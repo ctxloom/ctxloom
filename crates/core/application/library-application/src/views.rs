@@ -605,6 +605,24 @@ pub struct FindingRow {
     #[serde(skip_serializing_if = "no_text")]
     pub remedy: String,
     pub fatal: bool,
+    /// The finding's typed cause (its code and args), from which a reader
+    /// renders it; absent where the row was read from a message that did
+    /// not carry it. Never serialized: the wire carries it as `finding`.
+    #[serde(skip)]
+    pub cause: Option<coded_diagnostic::Report>,
+}
+
+impl FindingRow {
+    /// `found` as a row, `fatal` where it aborts the launch.
+    pub fn of(found: &library::findings::Finding, fatal: bool) -> FindingRow {
+        FindingRow {
+            kind: found.kind.clone(),
+            text: found.text.clone(),
+            remedy: found.remedy.clone(),
+            fatal,
+            cause: Some(found.cause.clone()),
+        }
+    }
 }
 
 /// What `run --dry-run` answers: the launch a run would carry. The pieces

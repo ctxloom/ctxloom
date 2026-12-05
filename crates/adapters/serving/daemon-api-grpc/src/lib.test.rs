@@ -23,14 +23,14 @@ struct Scripted {
     release: Mutex<Option<mpsc::Receiver<()>>>,
     /// The daemon's standing warnings (OD-55).
     warnings: Vec<v1::Notice>,
-    /// The daemon's own version, which it names; some, a request's caller
-    /// is admitted by the revision it speaks (`daemon_api::admit`); none,
-    /// every caller is.
+    /// The daemon's own version, which it names.
     version: Option<String>,
-    /// Each caller the edge asked to be admitted, in order.
-    admitted: Mutex<Vec<Option<v1::Caller>>>,
+    /// Each offer the edge agreed to, in order.
+    agreed: Mutex<Vec<daemon_api::Agreed>>,
     /// How many assemblies ran.
     assembled: Mutex<u32>,
+    /// How many session reads ran.
+    session_reads: Mutex<u32>,
     /// The "as of" notice a read of a projection behind carries, if one is
     /// behind; each read's projections the edge named, in order.
     as_of: Option<v1::Notice>,
@@ -57,12 +57,8 @@ impl Calls for Scripted {
         self.version.clone().unwrap_or_default()
     }
 
-    fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
-        self.admitted.lock().unwrap().push(caller.cloned());
-        match &self.version {
-            Some(_) => daemon_api::admit(&daemon_api::accepts(), caller).map(|_| ()),
-            None => Ok(()),
-        }
+    fn agreed(&self, agreed: &daemon_api::Agreed) {
+        self.agreed.lock().unwrap().push(agreed.clone());
     }
 
     fn get_daemon(&self) -> Answer<'_, v1::Daemon> {
@@ -109,6 +105,7 @@ impl Calls for Scripted {
     }
 
     fn get_session(&self, request: v1::GetSessionRequest) -> Answer<'_, v1::Session> {
+        *self.session_reads.lock().unwrap() += 1;
         Box::pin(async move {
             Ok(v1::Session {
                 name: request.name,
@@ -490,12 +487,28 @@ fn run_token() -> run_ports::Token {
     run_ports::Token::from_text(BEARER).unwrap()
 }
 
+/// `message` presenting `bearer` and offering every package this build sends.
 fn with_bearer<T>(message: T, bearer: &str) -> Request<T> {
+    with_offer(message, bearer, &daemon_api::offer().text())
+}
+
+/// `message` presenting `bearer` and offering `offer`.
+fn with_offer<T>(message: T, bearer: &str, offer: &str) -> Request<T> {
     let mut request = Request::new(message);
     request
         .metadata_mut()
         .insert("authorization", format!("Bearer {bearer}").parse().unwrap());
     request
+        .metadata_mut()
+        .insert(daemon_proto::API_METADATA, offer.parse().unwrap());
+    request
+}
+
+/// What an answer's `ctxloom-api` header echoes.
+fn echoed(metadata: &tonic::metadata::MetadataMap) -> Option<String> {
+    metadata
+        .get(daemon_proto::API_METADATA)
+        .map(|value| value.to_str().unwrap().to_string())
 }
 
 // The user bearer admits; the call is answered.
@@ -621,88 +634,118 @@ async fn the_transcript_and_the_assembly_are_served() {
     assert_eq!(assembled.context, "a,b");
 }
 
-/// A caller of the client stamped `version`, speaking `speaking`.
-fn caller_of(version: &str, speaking: Vec<String>) -> v1::Caller {
-    v1::Caller {
-        client: Some(v1::Client {
-            kind: v1::client::Kind::Mcp as i32,
-            version: version.to_string(),
-            speaks: speaking,
-            ..v1::Client::default()
-        }),
-        ..v1::Caller::default()
-    }
-}
-
-// A request made on a user's behalf is admitted by the revision its client
-// speaks before its use case, never by its stamp: one that speaks a newer
-// package (or names no client) is refused failed-precondition with its typed
-// `ClientRevisionNewer` or `ClientRevisionUnliftable`, and its use case never
-// runs; one of the daemon's revision is answered, whatever its stamp.
+// A call is judged by the packages its `ctxloom-api` header offers, never by
+// its client's stamp or its body: an offer of a newer package than the daemon
+// accepts is refused failed-precondition with the typed `ClientRevisionNewer`
+// naming the ranges, and its use case never runs; an offer of the daemon's
+// revision is answered and agreed, whatever the stamp it carries.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_client_of_another_revision_is_refused_before_its_use_case() {
-    let calls = Arc::new(Scripted {
-        version: Some("v1.2.3-abc".to_string()),
-        ..Scripted::default()
-    });
+async fn an_offer_of_another_revision_is_refused_before_its_use_case() {
+    let calls = Arc::new(Scripted::default());
     let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
-    let assemble = |caller: Option<v1::Caller>| {
-        with_bearer(
+    let assemble = |offer: &str| {
+        with_offer(
             v1::AssembleContextRequest {
                 fragments: vec!["a".to_string()],
-                caller,
                 ..v1::AssembleContextRequest::default()
             },
             BEARER,
+            offer,
         )
     };
-    let mut newer = daemon_api::speaks();
-    newer.push("ctxloom.sessions.v2".to_string());
-    let status = client
-        .assemble_context(assemble(Some(caller_of("v1.2.3-abc", newer))))
-        .await
-        .unwrap_err();
+    let newer = "ctxloom.v1,ctxloom.sessions.v2";
+    let status = client.assemble_context(assemble(newer)).await.unwrap_err();
     assert_eq!(status.code(), Code::FailedPrecondition);
     let details = super::RpcStatus::decode(status.details()).unwrap();
     let refused = v1::ClientRevisionNewer::decode(details.details[0].value.as_slice()).unwrap();
     assert_eq!(refused.package, "ctxloom.sessions.v2");
-    let status = client.assemble_context(assemble(None)).await.unwrap_err();
-    assert_eq!(status.code(), Code::FailedPrecondition);
+    assert_eq!(refused.accepts, daemon_api::accepts());
     assert_eq!(*calls.assembled.lock().unwrap(), 0, "no use case ran");
+    assert!(calls.agreed.lock().unwrap().is_empty());
     for stamp in ["v1.2.3-abc", "v1.2.4-def", "v0.0.1-old"] {
-        let answered = client
-            .assemble_context(assemble(Some(caller_of(stamp, daemon_api::speaks()))))
-            .await
-            .unwrap()
-            .into_inner();
+        let mut request = assemble(&daemon_api::offer().text());
+        request.get_mut().caller = Some(v1::Caller {
+            client: Some(v1::Client {
+                kind: v1::client::Kind::Mcp as i32,
+                version: stamp.to_string(),
+                ..v1::Client::default()
+            }),
+            ..v1::Caller::default()
+        });
+        let answered = client.assemble_context(request).await.unwrap().into_inner();
         assert_eq!(answered.context, "a");
     }
     assert_eq!(*calls.assembled.lock().unwrap(), 3);
 }
 
-// A read by name carries no caller, and the edge asks nothing of its
-// client: a session of a client of any version is read.
+// An offer that does not read, or one that names no `ctxloom` family package,
+// is refused with what the daemon accepts, whatever the call.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_read_by_name_is_admitted_whatever_its_client() {
-    let calls = Arc::new(Scripted {
-        version: Some("v1.2.3-abc".to_string()),
-        ..Scripted::default()
-    });
-    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
-    let name = "projects/calm-otter/sessions/amber-swift-owl".to_string();
-    let session = client
-        .get_session(with_bearer(
-            v1::GetSessionRequest {
-                name: name.clone(),
-                detail: false,
-            },
+async fn an_offer_that_does_not_read_or_omits_the_api_is_refused() {
+    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let status = client
+        .get_session(with_offer(
+            v1::GetSessionRequest::default(),
             BEARER,
+            "ctxloom.v1,ctxloom.v2",
         ))
         .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(session.name, name);
-    assert!(calls.admitted.lock().unwrap().is_empty());
+        .unwrap_err();
+    assert_eq!(status.code(), Code::FailedPrecondition);
+    let details = super::RpcStatus::decode(status.details()).unwrap();
+    let refused = v1::ClientRevisionUnoffered::decode(details.details[0].value.as_slice()).unwrap();
+    assert_eq!(refused.offered, "ctxloom.v1,ctxloom.v2");
+    let status = client
+        .get_session(with_offer(
+            v1::GetSessionRequest::default(),
+            BEARER,
+            "ctxloom.sessions.v1",
+        ))
+        .await
+        .unwrap_err();
+    let details = super::RpcStatus::decode(status.details()).unwrap();
+    let refused =
+        v1::ClientRevisionUnliftable::decode(details.details[0].value.as_slice()).unwrap();
+    assert_eq!(refused.package, "ctxloom.v1");
+}
+
+// The answer echoes the packages agreed, in the daemon's family order and
+// only those offered; a value repeated across header lines is one offer
+// (RFC 9110 section 5.3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_answer_echoes_the_packages_agreed_in_the_daemons_order() {
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let answered = client
+        .get_session(with_offer(
+            v1::GetSessionRequest::default(),
+            BEARER,
+            "ctxloom.trust.v1, ctxloom.v1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        echoed(answered.metadata()).as_deref(),
+        Some("ctxloom.v1,ctxloom.trust.v1")
+    );
+    let mut split = with_bearer(v1::GetSessionRequest::default(), BEARER);
+    split
+        .metadata_mut()
+        .insert(daemon_proto::API_METADATA, "ctxloom.v1".parse().unwrap());
+    split.metadata_mut().append(
+        daemon_proto::API_METADATA,
+        "ctxloom.runs.v1".parse().unwrap(),
+    );
+    let answered = client.get_session(split).await.unwrap();
+    assert_eq!(
+        echoed(answered.metadata()).as_deref(),
+        Some("ctxloom.v1,ctxloom.runs.v1")
+    );
+    assert_eq!(
+        calls.agreed.lock().unwrap().len(),
+        2,
+        "each agreement is told"
+    );
 }
 
 // Step 10a U2 (owner ruling 2026-11-17): a library read answers its
@@ -1209,28 +1252,26 @@ async fn every_answer_carries_the_standing_warnings() {
     assert_eq!(said(warnings_in(watched.metadata())), expected);
 }
 
-// Every answer names the release and the packages the daemon accepts, as
-// response metadata `ctxloom-version` and `ctxloom-api`: an answer, a
-// refusal, a failure and a watch alike, so a client learns what it is
-// talking to from any call it makes.
+// Every answer names the release (`ctxloom-version`) and echoes the packages
+// agreed (`ctxloom-api`): an answer, a refusal of its use case, a failure and
+// a watch alike, so a client learns what it is talking to from any call it
+// makes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn every_answer_carries_the_release_and_the_api_revision() {
+async fn every_answer_carries_the_release_and_the_agreed_packages() {
     let calls = Arc::new(Scripted {
         version: Some("v1.2.3-abc".to_string()),
         ..Scripted::default()
     });
     let mut client = CtxloomClient::new(serve(calls).await);
     let named = |metadata: &tonic::metadata::MetadataMap| -> (Option<String>, Option<String>) {
-        let text = |key: &str| {
-            metadata
-                .get(key)
-                .map(|value| value.to_str().unwrap().to_string())
-        };
-        (text("ctxloom-version"), text("ctxloom-api"))
+        let version = metadata
+            .get("ctxloom-version")
+            .map(|value| value.to_str().unwrap().to_string());
+        (version, echoed(metadata))
     };
     let expected = (
         Some("v1.2.3-abc".to_string()),
-        Some(daemon_proto::accepts_text(&daemon_api::accepts())),
+        Some(daemon_api::offer().text()),
     );
     let answered = client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))

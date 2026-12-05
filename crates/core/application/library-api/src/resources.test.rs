@@ -973,6 +973,7 @@ fn a_plan() -> library_application::DryRun {
         text: "T".into(),
         remedy: "R".into(),
         fatal: true,
+        cause: None,
     }];
     plan.settings = Some(agent_settings());
     plan.settings_agent = "dev".into();
@@ -1286,4 +1287,30 @@ fn an_agent_resource_carries_its_binding_s_description() {
         "Implements Rust changes"
     );
     assert_eq!(agent("users/me", &agent_row(), "").description, "");
+}
+
+// A plan's finding crosses as its typed cause (code and args) beside its
+// English, so the client renders it from its own catalog; one with no cause
+// carries none.
+#[test]
+fn a_finding_crosses_as_its_typed_cause_where_it_has_one() {
+    let row = |cause| library_application::FindingRow {
+        kind: "bundle".into(),
+        text: "T".into(),
+        remedy: "R".into(),
+        fatal: true,
+        cause,
+    };
+    let said = super::finding(&row(Some(
+        coded_diagnostic::Report::new("library-bundle-unloaded").arg("bundle", "hub/demo"),
+    )));
+    assert_eq!(said.text, "T");
+    let notice = said.finding.expect("the cause rides");
+    assert_eq!(notice.code, "library-bundle-unloaded");
+    assert_eq!(notice.args.len(), 1);
+    assert_eq!(
+        (notice.args[0].name.as_str(), notice.args[0].value.as_str()),
+        ("bundle", "hub/demo")
+    );
+    assert!(super::finding(&row(None)).finding.is_none());
 }

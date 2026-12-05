@@ -266,6 +266,7 @@ fn test_the_hud_hook_counts_the_records_the_sessions_outbox_holds() {
             .hold(
                 &root,
                 HeldFact {
+                    offer: None,
                     stamp: "v0.2.0-abcdef0".to_string(),
                     session: NAMED.to_string(),
                     external_id: id.to_string(),

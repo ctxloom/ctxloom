@@ -103,12 +103,12 @@ async fn the_in_process_sink_applies_a_fact_and_answers_its_redelivery_duplicate
     let book = book_of(&prompt("p1"));
     // Delivered from inside a runtime, as the launcher would.
     assert_eq!(
-        sink.deliver(book.clone(), Duration::from_secs(5)),
+        sink.deliver(book.clone(), None, Duration::from_secs(5)),
         Delivery::Applied
     );
     assert_eq!(pages(&edge).await.len(), before + 1);
     assert_eq!(
-        sink.deliver(book, Duration::from_secs(5)),
+        sink.deliver(book, None, Duration::from_secs(5)),
         Delivery::Duplicate
     );
     assert_eq!(pages(&edge).await.len(), before + 1);
@@ -121,7 +121,7 @@ async fn a_domain_the_edge_does_not_serve_is_refused_not_unavailable() {
     let mut book = book_of(&prompt("p1"));
     book.cover.as_mut().unwrap().domain = "nosuch".to_string();
     assert!(matches!(
-        sink.deliver(book, Duration::from_secs(5)),
+        sink.deliver(book, None, Duration::from_secs(5)),
         Delivery::Refused { .. }
     ));
 }
@@ -136,11 +136,11 @@ async fn a_fact_to_a_session_with_no_record_is_no_such_session() {
     let nobody = Uuid::from_bytes(*uuid::Uuid::from_u128(7).as_bytes());
     let book = observe(&prompt("p1"))[0].book(&nobody);
     assert_eq!(
-        sink.deliver(book, Duration::from_secs(5)),
+        sink.deliver(book, None, Duration::from_secs(5)),
         Delivery::NoSuchSession
     );
     assert_eq!(
-        sink.deliver(book_of(&prompt("p1")), Duration::from_secs(5)),
+        sink.deliver(book_of(&prompt("p1")), None, Duration::from_secs(5)),
         Delivery::Applied,
         "a live session's as ever"
     );
@@ -155,7 +155,7 @@ async fn a_fact_that_loses_every_race_is_parked() {
     ));
     let sink = EdgeSink::new(edge);
     assert_eq!(
-        sink.deliver(book_of(&prompt("p1")), Duration::from_secs(5)),
+        sink.deliver(book_of(&prompt("p1")), None, Duration::from_secs(5)),
         Delivery::Parked
     );
 }
@@ -191,7 +191,7 @@ fn an_edge_that_never_answers_is_timed_out_at_the_deadline() {
     let sink = EdgeSink::new(Arc::new(Silent));
     let started = std::time::Instant::now();
     assert_eq!(
-        sink.deliver(book_of(&prompt("p1")), Duration::from_millis(100)),
+        sink.deliver(book_of(&prompt("p1")), None, Duration::from_millis(100)),
         Delivery::TimedOut
     );
     assert!(started.elapsed() < Duration::from_secs(5));
@@ -200,7 +200,7 @@ fn an_edge_that_never_answers_is_timed_out_at_the_deadline() {
 #[test]
 fn the_sink_of_a_hook_process_without_a_listener_is_unavailable() {
     assert!(matches!(
-        Unreachable.deliver(book_of(&prompt("p1")), Duration::from_secs(1)),
+        Unreachable.deliver(book_of(&prompt("p1")), None, Duration::from_secs(1)),
         Delivery::Unavailable { detail } if detail.contains("listener")
     ));
 }
@@ -309,16 +309,21 @@ fn a_book() -> angzarr_embedded::v1::CommandBook {
 
 /// A certificate value in the form the run puts in the environment (a DER
 /// SEQUENCE, base64); the tests that reach no handshake need no real one.
+/// What the sinks under test offer.
+fn offer() -> daemon_proto::Packages {
+    daemon_proto::Packages::of(["ctxloom.v1"])
+}
+
 const A_CERT: &str = "MAMBAgM=";
 const ENDPOINT: &str = "https://127.0.0.1:9";
 
 #[test]
 fn the_hook_environment_makes_the_listener_sink_only_when_it_is_whole() {
-    let whole = HookSink::from_environment(Some(ENDPOINT), Some(A_BEARER), Some(A_CERT));
+    let whole = HookSink::from_environment(Some(ENDPOINT), Some(A_BEARER), Some(A_CERT), offer());
     assert!(matches!(whole, HookSink::Listener(_)));
     let unreachable = |endpoint, bearer, cert| {
         matches!(
-            HookSink::from_environment(endpoint, bearer, cert),
+            HookSink::from_environment(endpoint, bearer, cert, offer()),
             HookSink::Unreachable(_)
         )
     };
@@ -344,9 +349,9 @@ fn a_missing_or_garbled_certificate_is_refused_and_nothing_is_sent() {
         (Some("!!!!"), "not a certificate"),
         (Some("AAAA"), "not a certificate"),
     ] {
-        let sink = HookSink::from_environment(Some(&closed_url()), Some(A_BEARER), cert);
+        let sink = HookSink::from_environment(Some(&closed_url()), Some(A_BEARER), cert, offer());
         assert!(matches!(sink, HookSink::Refused(_)), "{cert:?}");
-        match sink.deliver(a_book(), Duration::from_secs(5)) {
+        match sink.deliver(a_book(), None, Duration::from_secs(5)) {
             Delivery::Unavailable { detail } => {
                 assert!(detail.contains("CTXLOOM_TLS_CERT"), "{detail}");
                 assert!(detail.contains(why), "{detail}");
@@ -360,8 +365,13 @@ fn a_missing_or_garbled_certificate_is_refused_and_nothing_is_sent() {
 // No downgrade: an http endpoint is refused by the sink, whatever the rest.
 #[test]
 fn a_plaintext_endpoint_is_refused_not_dialed() {
-    let sink = HookSink::from_environment(Some("http://127.0.0.1:9"), Some(A_BEARER), Some(A_CERT));
-    match sink.deliver(a_book(), Duration::from_secs(5)) {
+    let sink = HookSink::from_environment(
+        Some("http://127.0.0.1:9"),
+        Some(A_BEARER),
+        Some(A_CERT),
+        offer(),
+    );
+    match sink.deliver(a_book(), None, Duration::from_secs(5)) {
         Delivery::Unavailable { detail } => assert!(detail.contains("plaintext"), "{detail}"),
         other => panic!("{other:?}"),
     }
@@ -369,8 +379,8 @@ fn a_plaintext_endpoint_is_refused_not_dialed() {
 
 #[test]
 fn an_unreachable_hook_sink_says_the_listener_is_not_running() {
-    let sink = HookSink::from_environment(None, None, None);
-    match sink.deliver(a_book(), Duration::from_secs(1)) {
+    let sink = HookSink::from_environment(None, None, None, offer());
+    match sink.deliver(a_book(), None, Duration::from_secs(1)) {
         Delivery::Unavailable { detail } => assert!(detail.contains("not running"), "{detail}"),
         other => panic!("{other:?}"),
     }
@@ -378,8 +388,9 @@ fn an_unreachable_hook_sink_says_the_listener_is_not_running() {
 
 #[test]
 fn a_listener_hook_sink_at_a_dead_port_is_unavailable_and_keeps_the_bearer_out() {
-    let sink = HookSink::from_environment(Some(&closed_url()), Some(A_BEARER), Some(A_CERT));
-    match sink.deliver(a_book(), Duration::from_secs(5)) {
+    let sink =
+        HookSink::from_environment(Some(&closed_url()), Some(A_BEARER), Some(A_CERT), offer());
+    match sink.deliver(a_book(), None, Duration::from_secs(5)) {
         Delivery::Unavailable { detail } => {
             assert!(detail.contains("cannot reach"), "{detail}");
             assert!(!detail.contains(A_BEARER), "{detail}");
@@ -390,7 +401,8 @@ fn a_listener_hook_sink_at_a_dead_port_is_unavailable_and_keeps_the_bearer_out()
 
 #[test]
 fn a_hook_recording_over_a_dead_listener_says_unavailable_once_and_stops_trying() {
-    let sink = HookSink::from_environment(Some(&closed_url()), Some(A_BEARER), Some(A_CERT));
+    let sink =
+        HookSink::from_environment(Some(&closed_url()), Some(A_BEARER), Some(A_CERT), offer());
     let recording = HookRecording::new(sink, RunIds::from_environment(Some(SESSION)));
     let missed = recording.record("PostToolBatch", HARP, &answer(batch()));
     assert_eq!(missed.len(), 2);
@@ -515,7 +527,11 @@ async fn a_hook_presents_the_user_bearer_its_discovery_names_to_the_daemon() {
     };
     let deliver = |discovery: run_ports::Discovery, id: &'static str| {
         tokio::task::spawn_blocking(move || {
-            daemon_sink(discovery).deliver(book_of(&prompt(id)), Duration::from_secs(10))
+            daemon_sink(discovery, offer()).deliver(
+                book_of(&prompt(id)),
+                None,
+                Duration::from_secs(10),
+            )
         })
     };
     assert_eq!(deliver(discovery, "p1").await.unwrap(), Delivery::Applied);
@@ -552,7 +568,7 @@ async fn a_held_command_is_delivered_to_the_daemon_its_discovery_names() {
     let deliver = |discovery: run_ports::Discovery| {
         let command = command.clone();
         tokio::task::spawn_blocking(move || {
-            daemon_sink(discovery).deliver_command(&command, Duration::from_secs(10))
+            daemon_sink(discovery, offer()).deliver_command(&command, Duration::from_secs(10))
         })
     };
     assert_eq!(deliver(discovery.clone()).await.unwrap(), Delivery::Applied);
@@ -603,12 +619,17 @@ struct Racing {
 }
 
 impl FactSink for Racing {
-    fn deliver(&self, book: angzarr_embedded::v1::CommandBook, within: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        offer: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
         let during = self.during.lock().unwrap().take();
         if let Some(during) = during {
             during();
         }
-        self.sink.deliver(book, within)
+        self.sink.deliver(book, offer, within)
     }
 }
 
@@ -651,6 +672,7 @@ fn holding(
         RunIds::from_environment(Some(SESSION)),
         OWN,
         SESSION,
+        offer(),
         std::time::Instant::now(),
     )
 }
@@ -989,7 +1011,11 @@ async fn a_session_another_process_minted_a_moment_ago_is_seen_by_the_listener()
     let deliver = |id: &'static str| {
         let discovery = discovery.clone();
         tokio::task::spawn_blocking(move || {
-            daemon_sink(discovery).deliver(book_of(&prompt(id)), Duration::from_secs(10))
+            daemon_sink(discovery, offer()).deliver(
+                book_of(&prompt(id)),
+                None,
+                Duration::from_secs(10),
+            )
         })
     };
     assert_eq!(deliver("p0").await.unwrap(), Delivery::NoSuchSession);

@@ -101,6 +101,7 @@ impl daemon_api::LaunchPlans for ApiLaunchPlans {
                 .map(|finding| daemon_api::FatalFinding {
                     text: finding.text.clone(),
                     remedy: finding.remedy.clone(),
+                    finding: finding.finding.clone(),
                 })
                 .collect(),
             untrusted_settings: child.evidence.untrusted_settings.clone(),

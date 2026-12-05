@@ -462,7 +462,10 @@ fn test_a_bare_name_companions_list_is_read_as_the_names_it_registers() {
         .succeeds();
 }
 
-// A command in a registration is an unknown key (OD-10, a hard migrate).
+// A command in a registration is an unknown key (OD-10, a hard migrate). The
+// home config is the daemon's to read before it starts (owner, 2026-12-05):
+// the command that would start it fails (32), the end of the daemon's log
+// naming the key.
 #[test]
 fn test_a_registration_holding_a_command_is_refused_as_an_unknown_key() {
     let project = Project::initialized();
@@ -471,7 +474,7 @@ fn test_a_registration_holding_a_command_is_refused_as_an_unknown_key() {
         "schema_version: 9\ncompanions:\n  acme:\n    command: [acme-bin]\n",
     );
     let ran = project.run(&["companion", "list", "--format", "text"]);
-    assert_eq!(ran.code, 48, "{}", ran.said());
+    assert_eq!(ran.code, 32, "{}", ran.said());
     ran.contains("unknown key `companions.acme.command`");
 }
 

@@ -65,6 +65,10 @@ pub enum LibError {
     /// A `devcontainer.json` that could not be read or is not JSON (comments
     /// aside).
     DevcontainerUnreadable { path: String, detail: String },
+    /// The home config, which the daemon reads before it starts, does not
+    /// read: the daemon does not start (a failure, 32, never the decline a
+    /// spawner waits on). `path` is the config file; `cause` why.
+    DaemonConfigUnreadable { path: String, cause: Report },
     /// A hook's payload on standard input is longer than the bound
     /// ([`crate::hook_input::MAX_HOOK_INPUT_BYTES`]); it is refused.
     HookInputTooLarge { limit: u64 },
@@ -114,6 +118,7 @@ impl Diagnostic for LibError {
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
             LibError::DaemonWaitExpired { .. } => code!("daemon-wait-expired"),
             LibError::DaemonWaitInvalid { .. } => code!("daemon-wait-invalid"),
+            LibError::DaemonConfigUnreadable { .. } => code!("daemon-config-unreadable"),
             LibError::HookInputTooLarge { .. } => code!("hook-input-too-large"),
         }
     }
@@ -145,6 +150,10 @@ impl Diagnostic for LibError {
             ],
             LibError::HookInputTooLarge { limit } => vec![("limit", limit.to_string().into())],
             LibError::DaemonInstanceHeld { lock } => vec![("lock", lock.as_str().into())],
+            LibError::DaemonConfigUnreadable { path, cause } => vec![
+                ("path", path.as_str().into()),
+                ("cause", Arg::nested(cause)),
+            ],
             LibError::DaemonWaitInvalid { variable, value } => vec![
                 ("variable", variable.as_str().into()),
                 ("value", value.as_str().into()),
@@ -160,7 +169,7 @@ impl Diagnostic for LibError {
 /// One value of every error here, for a catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    let samples: Vec<Box<dyn Diagnostic>> = vec![
+    let mut samples: Vec<Box<dyn Diagnostic>> = vec![
         Box::new(LibError::NoHome {
             variable: "HOME".to_string(),
         }),
@@ -193,6 +202,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LibError::DaemonInstanceHeld {
             lock: "/home/u/.ctxloom/daemon/daemon.lock".to_string(),
         }),
+        Box::new(LibError::DaemonConfigUnreadable {
+            path: "/home/u/.ctxloom/config.yaml".to_string(),
+            cause: Report::new("library-application-config-unparsable"),
+        }),
         Box::new(LibError::DaemonWaitExpired {
             phase: "warming".to_string(),
             seconds: 300,
@@ -218,10 +231,31 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             detail: "expected value at line 1".to_string(),
         }),
         Box::new(LibError::HookInputTooLarge { limit: 16_777_216 }),
+    ];
+    samples.extend(daemon_samples());
+    samples
+}
+
+/// One value of every diagnostic the daemon's flush and wait say, for the
+/// same catalog test.
+#[cfg(any(test, feature = "test-support"))]
+fn daemon_samples() -> Vec<Box<dyn Diagnostic>> {
+    vec![
         Box::new(crate::daemon::flush::HeldSetAside {
             session: "brisk-copper-moth".to_string(),
             count: 2,
-            why: "the daemon refused it".to_string(),
+            why: crate::daemon::flush::Why::Said("the daemon refused it".to_string()),
+        }),
+        Box::new(crate::daemon::flush::HeldSetAside {
+            session: "brisk-copper-moth".to_string(),
+            count: 2,
+            why: crate::daemon::flush::Why::Refused(
+                daemon_api_contract::ApiRejection::ClientRevisionUnliftable {
+                    package: "ctxloom.sessions.v1".to_string(),
+                    floor: 2,
+                    accepts: "ctxloom=1-1,ctxloom.sessions=2-2".to_string(),
+                },
+            ),
         }),
         Box::new(crate::daemon::flush::Said::Queued(
             crate::daemon::flush::HeldQueued {
@@ -247,8 +281,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(crate::daemon::Waiting {
             phase: crate::daemon::Phase::Warming,
         }),
-    ];
-    samples
+    ]
 }
 
 #[cfg(test)]

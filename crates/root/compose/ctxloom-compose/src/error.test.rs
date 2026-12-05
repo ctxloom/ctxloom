@@ -79,6 +79,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-project-root-needed",
             "ctxloom-compose-project-unnamed",
             "ctxloom-compose-daemon-instance-held",
+            "ctxloom-compose-daemon-config-unreadable",
             "ctxloom-compose-daemon-wait-expired",
             "ctxloom-compose-daemon-wait-invalid",
             "ctxloom-compose-checkout",
@@ -86,6 +87,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-devcontainer-ambiguous",
             "ctxloom-compose-devcontainer-unreadable",
             "ctxloom-compose-hook-input-too-large",
+            "ctxloom-compose-held-set-aside",
             "ctxloom-compose-held-set-aside",
             "ctxloom-compose-held-queued",
             "ctxloom-compose-held-draining",
@@ -141,4 +143,25 @@ fn giving_up_on_the_daemon_is_a_failure_that_names_the_phase_and_the_time_given(
         let args = text(expired.args());
         assert!(args.contains(phase) && args.contains("300"), "{args}");
     }
+}
+
+// A home config the daemon cannot read is a failure (32), never the exit a
+// spawner reads as "lost the lock, wait for the holder" (48): the client
+// stops waiting, and the log's last line names the config.
+#[test]
+fn an_unreadable_home_config_is_a_failure_no_spawner_waits_on() {
+    use cli_support::{Exit, ExitClass};
+    let unreadable = LibError::DaemonConfigUnreadable {
+        path: "/home/u/.ctxloom/config.yaml".to_string(),
+        cause: coded_diagnostic::Report::new("library-application-config-unparsable"),
+    };
+    assert_eq!(unreadable.exit(), Exit::FAILED);
+    assert!(!crate::daemon::spawn_waits_on(Some(i32::from(
+        unreadable.exit().code(false)
+    ))));
+    let args = text(unreadable.args());
+    assert!(
+        args.contains("/home/u/.ctxloom/config.yaml") && args.contains("cause"),
+        "{args}"
+    );
 }

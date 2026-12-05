@@ -48,6 +48,7 @@ use std::time::Duration;
 
 use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
 use daemon_proto::google::protobuf::Timestamp;
+use daemon_proto::Packages;
 use run_ports::{
     up_to_date, Batch, Bound, CommandSink, Delivery, FactSink, Fate, Held, HeldCommand, HeldEntry,
     HeldFact, HeldFacts, HoldError, Settled,
@@ -133,7 +134,10 @@ impl Kept {
         matches!(
             self.outcome,
             Outcome::Delivered(
-                Delivery::Refused { .. } | Delivery::Parked | Delivery::NoSuchSession
+                Delivery::Refused { .. }
+                    | Delivery::Unaccepted { .. }
+                    | Delivery::Parked
+                    | Delivery::NoSuchSession
             ) | Outcome::NotHeld(NotHeld::Foreign)
         )
     }
@@ -193,6 +197,8 @@ pub struct Holding<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> {
     clock: &'a C,
     own: &'a str,
     session: &'a str,
+    /// The `ctxloom-api` offer each fact it holds is written under.
+    offer: Option<Packages>,
 }
 
 impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
@@ -204,6 +210,17 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
             clock,
             own,
             session,
+            offer: None,
+        }
+    }
+
+    /// This policy, each fact it holds recording that it was written under
+    /// `offer`: a later flush, by any process, presents it.
+    #[must_use]
+    pub fn offering(self, offer: Packages) -> Holding<'a, H, C> {
+        Holding {
+            offer: Some(offer),
+            ..self
         }
     }
 
@@ -324,7 +341,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
                 kept.push(self.hold_one(root, observation, Outcome::Held(Why::OutOfTime)));
                 continue;
             }
-            let delivery = sink.deliver(observation.book.clone(), within);
+            let delivery = sink.deliver(observation.book.clone(), None, within);
             if delivery.settled() {
                 kept.push(Kept {
                     external_id: observation.external_id.clone(),
@@ -374,6 +391,10 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
             self.clock.now(),
         )
         .of_run(observation.incarnation);
+        let fact = match &self.offer {
+            Some(offer) => fact.offering(offer.clone()),
+            None => fact,
+        };
         let outcome = match self.held.hold(root, fact) {
             Ok(Held::Kept) => held,
             Ok(Held::Full { bound, .. }) => Outcome::NotHeld(NotHeld::Full(bound)),
@@ -567,7 +588,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
             oldest_remaining: tally.oldest_remaining.as_ref().map(embedded_instant),
             last_key: tally.last_key.clone(),
         });
-        sink.deliver(fact.book(session), within).settled()
+        sink.deliver(fact.book(session), None, within).settled()
     }
 
     /// The outbox signal's "draining", before `batch`'s `deliverable`
@@ -592,7 +613,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                 .map(embedded_instant),
             first_key: deliverable[0].external_id.clone(),
         });
-        let delivery = sink.deliver(fact.book(session), within);
+        let delivery = sink.deliver(fact.book(session), None, within);
         (!delivery.settled()).then_some(Left::Unsettled(delivery))
     }
 
@@ -677,7 +698,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                         stopped = Some(Left::OutOfTime);
                         break;
                     }
-                    sink.deliver(book, within)
+                    sink.deliver(book, entry.offer.as_ref(), within)
                 };
                 if !delivery.settled() {
                     stopped = Some(Left::Unsettled(delivery));
@@ -686,9 +707,10 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                 // A final answer that is no record (refused, parked) is set
                 // aside, never retried and never dropped (H3).
                 fates[i] = match delivery {
-                    Delivery::Refused { .. } | Delivery::Parked | Delivery::NoSuchSession => {
-                        Fate::SetAside
-                    }
+                    Delivery::Refused { .. }
+                    | Delivery::Unaccepted { .. }
+                    | Delivery::Parked
+                    | Delivery::NoSuchSession => Fate::SetAside,
                     _ => Fate::Cut,
                 };
                 tally.count(&delivery);
@@ -725,6 +747,8 @@ struct Pending {
     book: Option<CommandBook>,
     /// A keyed command, delivered through the command sink; none for a fact.
     command: Option<HeldCommand>,
+    /// The offer a held fact was written under, which its delivery presents.
+    offer: Option<Packages>,
 }
 
 impl Pending {
@@ -736,6 +760,7 @@ impl Pending {
                 held_at: fact.held_at,
                 book: own_book(fact, session),
                 command: None,
+                offer: fact.offer.clone(),
             },
             HeldEntry::Command(command) => Pending {
                 stamp: command.stamp.clone(),
@@ -743,6 +768,7 @@ impl Pending {
                 held_at: command.held_at,
                 book: None,
                 command: Some(command.clone()),
+                offer: None,
             },
             // A fact the hold dropped: recorded in its place, on the hold's
             // own stream (H3).
@@ -754,6 +780,7 @@ impl Pending {
                     held_at: gap.held_at,
                     book: Some(observation.book(session)),
                     command: None,
+                    offer: None,
                 }
             }
         }

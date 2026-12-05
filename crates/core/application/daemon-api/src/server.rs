@@ -389,14 +389,12 @@ pub trait Calls: Send + Sync {
         Vec::new()
     }
 
-    /// Whether a request whose caller is `caller` is served (owner,
-    /// 2026-11-18): the edge asks it of every request that carries a
-    /// `Caller`, before its use case. The daemon admits a client by the
-    /// revision it speaks ([`crate::admit`]) and says each lift in its log;
-    /// an edge with no revision of its own admits every one.
-    fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
-        let _ = caller;
-        Ok(())
+    /// The offer the edge agreed to, told before the call's use case runs:
+    /// every call is judged by the `ctxloom-api` header it carries
+    /// (`daemon_api_contract::negotiate`), and the daemon says each lift in
+    /// its log; an edge with no log says nothing.
+    fn agreed(&self, agreed: &daemon_api_contract::Agreed) {
+        let _ = agreed;
     }
 
     // The library's reads (step 10a U2, D12), from the one table; each
@@ -508,12 +506,10 @@ impl<E: Edge + 'static> Calls for Api<E> {
         crate::AsOf::of_reads(projectors, &self.parts.hosting.projections_behind())
     }
 
-    fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
-        let admitted = crate::admit(&daemon_api_contract::accepts(), caller)?;
-        if let (Some(said), Some(log)) = (admitted.said(), &self.log) {
+    fn agreed(&self, agreed: &daemon_api_contract::Agreed) {
+        if let (Some(said), Some(log)) = (agreed.said(), &self.log) {
             log.say(&said);
         }
-        Ok(())
     }
 
     fn get_daemon(&self) -> Answer<'_, v1::Daemon> {
@@ -1328,13 +1324,13 @@ pub struct Api<E> {
     /// The sessions watched for the terminal wake, shared with the daemon's
     /// loop; none, `WatchSession` fails and no session is wakeable.
     pub(crate) watches: Option<Arc<daemon_application::WatchPace>>,
-    /// The daemon's log, which says each older client it admitted; none,
+    /// The daemon's log, which says each older client it agreed to; none,
     /// nothing is said.
     pub(crate) log: Option<Arc<dyn DaemonLog>>,
 }
 
 impl<E: Edge + 'static> Api<E> {
-    /// The API, saying in `log` (the daemon's) each older client it admits.
+    /// The API, saying in `log` (the daemon's) each older client it agrees to.
     #[must_use]
     pub fn logging(self, log: Arc<dyn DaemonLog>) -> Api<E> {
         Api {

@@ -1,6 +1,6 @@
 //! The resource messages carry the names a projection's `Any` is read by.
 
-use super::{accepts_from_text, accepts_text, v1};
+use super::{accepts_text, v1};
 use prost::Name;
 
 #[test]
@@ -192,6 +192,7 @@ fn test_the_service_declares_no_rpc_that_was_deleted_unserved() {
 fn test_a_held_command_with_a_request_any_round_trips_through_json_and_the_wire() {
     use prost::Message;
     let command = v1::HeldCommand {
+        offer: String::new(),
         stamp: "v0.2.0-abcdef0".to_string(),
         session: "projects/p/sessions/brisk-copper-moth".to_string(),
         key: "msg:one".to_string(),
@@ -210,10 +211,9 @@ fn test_a_held_command_with_a_request_any_round_trips_through_json_and_the_wire(
     assert_eq!(wire, command);
 }
 
-// `Daemon.accepts` rides the `ctxloom-api` header as text, and is read back
-// from it; text that is not ranges reads as none.
+// The ranges a refusal says it accepts are `family=floor-current` text.
 #[test]
-fn the_accepted_ranges_are_read_back_from_their_header_text() {
+fn the_accepted_ranges_are_rendered_as_family_floor_current_text() {
     let ranges = vec![
         v1::PackageRange {
             family: "ctxloom".to_string(),
@@ -227,8 +227,5 @@ fn the_accepted_ranges_are_read_back_from_their_header_text() {
         },
     ];
     assert_eq!(accepts_text(&ranges), "ctxloom=1-3,ctxloom.sessions=2-2");
-    assert_eq!(accepts_from_text(&accepts_text(&ranges)), Some(ranges));
-    for unread in ["ctxloom=x", "ctxloom", ""] {
-        assert_eq!(accepts_from_text(unread), None, "{unread:?}");
-    }
+    assert_eq!(accepts_text(&[]), "");
 }

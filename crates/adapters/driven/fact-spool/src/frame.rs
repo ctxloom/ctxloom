@@ -1,6 +1,7 @@
 //! A hold's file format, pure (held.proto's header): the magic
-//! `CTXHELD\x02` (a `CTXHELD\x01` file, facts and gaps alone, is read as
-//! revision 0 through a tidemark step), then records, each a little-endian u32 length, a
+//! `CTXHELD\x03` (a `CTXHELD\x02` file, which records no offers, is read as
+//! revision 1, and a `CTXHELD\x01` file, facts and gaps alone, as revision 0,
+//! each through a tidemark step), then records, each a little-endian u32 length, a
 //! little-endian u32 CRC-32 of the payload, and the payload, one
 //! `ctxloom.v1.HeldRecord`.
 //!
@@ -22,13 +23,14 @@ use std::sync::OnceLock;
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::google::protobuf::Timestamp;
 use daemon_proto::v1::{self, held_record::Kind};
+use daemon_proto::Packages;
 use prost::Message;
 use run_ports::{HeldBody, HeldCommand, HeldEntry, HeldFact, HeldGap};
 use tidemark::Registry;
 use tidemark_prost::Decoders;
 
 /// The file's magic: its last byte is the format.
-pub(crate) const MAGIC: &[u8; 8] = b"CTXHELD\x02";
+pub(crate) const MAGIC: &[u8; 8] = b"CTXHELD\x03";
 
 /// What every magic starts with; the byte after it is the format.
 const MAGIC_PREFIX: &[u8; 7] = b"CTXHELD";
@@ -38,7 +40,51 @@ const MAGIC_PREFIX: &[u8; 7] = b"CTXHELD";
 const LEGACY_FORMAT: u8 = 1;
 
 /// The revision of the current format: the magic's last byte, less one.
-const CURRENT_REVISION: u32 = 1;
+const CURRENT_REVISION: u32 = 2;
+
+/// A fact of revisions 0 and 1, frozen: it records no offer.
+#[derive(Clone, PartialEq, prost::Message)]
+struct HeldFactV1 {
+    #[prost(string, tag = "1")]
+    stamp: String,
+    #[prost(string, tag = "2")]
+    session: String,
+    #[prost(string, tag = "3")]
+    external_id: String,
+    #[prost(bytes = "vec", tag = "4")]
+    book: Vec<u8>,
+    #[prost(message, optional, tag = "5")]
+    held_at: Option<daemon_proto::google::protobuf::Timestamp>,
+    #[prost(uint32, tag = "6")]
+    incarnation: u32,
+}
+
+/// A command of revision 1, frozen: it records no offer.
+#[derive(Clone, PartialEq, prost::Message)]
+struct HeldCommandV1 {
+    #[prost(string, tag = "1")]
+    stamp: String,
+    #[prost(string, tag = "2")]
+    session: String,
+    #[prost(string, tag = "3")]
+    key: String,
+    #[prost(message, optional, tag = "4")]
+    held_at: Option<Timestamp>,
+    #[prost(oneof = "command_v1::Command", tags = "5, 6")]
+    command: Option<command_v1::Command>,
+}
+
+mod command_v1 {
+    use daemon_proto::google::protobuf::Any;
+
+    #[derive(Clone, PartialEq, prost::Oneof)]
+    pub(super) enum Command {
+        #[prost(bytes, tag = "5")]
+        Book(Vec<u8>),
+        #[prost(message, tag = "6")]
+        Request(Any),
+    }
+}
 
 /// A record of revision 0: a fact or a gap, frozen. A frozen version never
 /// changes.
@@ -54,20 +100,76 @@ mod record_v0 {
     #[derive(Clone, PartialEq, prost::Oneof)]
     pub(super) enum Kind {
         #[prost(message, tag = "1")]
-        Fact(v1::HeldFact),
+        Fact(super::HeldFactV1),
         #[prost(message, tag = "2")]
         Gap(v1::HeldGap),
     }
 }
 
-/// 0 to 1: a fact or a gap is carried unchanged into the current record;
-/// the current one only adds the command beside them.
-impl From<HeldRecordV0> for v1::HeldRecord {
+/// A record of revision 1: a fact, a gap or a command, none of them
+/// recording an offer, frozen.
+#[derive(Clone, PartialEq, prost::Message)]
+struct HeldRecordV1 {
+    #[prost(oneof = "record_v1::Kind", tags = "1, 2, 3")]
+    kind: Option<record_v1::Kind>,
+}
+
+mod record_v1 {
+    use daemon_proto::v1;
+
+    #[derive(Clone, PartialEq, prost::Oneof)]
+    pub(super) enum Kind {
+        #[prost(message, tag = "1")]
+        Fact(super::HeldFactV1),
+        #[prost(message, tag = "2")]
+        Gap(v1::HeldGap),
+        #[prost(message, tag = "3")]
+        Command(super::HeldCommandV1),
+    }
+}
+
+/// 0 to 1: a fact or a gap is carried unchanged; revision 1 only adds the
+/// command beside them.
+impl From<HeldRecordV0> for HeldRecordV1 {
     fn from(old: HeldRecordV0) -> Self {
+        HeldRecordV1 {
+            kind: old.kind.map(|kind| match kind {
+                record_v0::Kind::Fact(fact) => record_v1::Kind::Fact(fact),
+                record_v0::Kind::Gap(gap) => record_v1::Kind::Gap(gap),
+            }),
+        }
+    }
+}
+
+/// 1 to 2: a fact or a command is carried with no recorded offer (empty),
+/// which a flush reads as the flusher's own offer.
+impl From<HeldRecordV1> for v1::HeldRecord {
+    fn from(old: HeldRecordV1) -> Self {
         v1::HeldRecord {
             kind: old.kind.map(|kind| match kind {
-                record_v0::Kind::Fact(fact) => Kind::Fact(fact),
-                record_v0::Kind::Gap(gap) => Kind::Gap(gap),
+                record_v1::Kind::Fact(fact) => Kind::Fact(v1::HeldFact {
+                    stamp: fact.stamp,
+                    session: fact.session,
+                    external_id: fact.external_id,
+                    book: fact.book,
+                    held_at: fact.held_at,
+                    incarnation: fact.incarnation,
+                    offer: String::new(),
+                }),
+                record_v1::Kind::Gap(gap) => Kind::Gap(gap),
+                record_v1::Kind::Command(command) => Kind::Command(v1::HeldCommand {
+                    stamp: command.stamp,
+                    session: command.session,
+                    key: command.key,
+                    held_at: command.held_at,
+                    offer: String::new(),
+                    command: command.command.map(|body| match body {
+                        command_v1::Command::Book(book) => v1::held_command::Command::Book(book),
+                        command_v1::Command::Request(any) => {
+                            v1::held_command::Command::Request(any)
+                        }
+                    }),
+                }),
             }),
         }
     }
@@ -80,11 +182,13 @@ fn registry() -> &'static (Registry<v1::HeldRecord>, Decoders) {
     REGISTRY.get_or_init(|| {
         (
             Registry::builder(tidemark::UNSTAMPED, CURRENT_REVISION)
-                .forward::<HeldRecordV0, v1::HeldRecord>(tidemark::UNSTAMPED)
+                .forward::<HeldRecordV0, HeldRecordV1>(tidemark::UNSTAMPED)
+                .forward::<HeldRecordV1, v1::HeldRecord>(1)
                 .build()
                 .unwrap_or_else(|e| panic!("the HeldRecord versions do not chain: {e}")),
             Decoders::new()
                 .at::<HeldRecordV0>(tidemark::UNSTAMPED)
+                .at::<HeldRecordV1>(1)
                 .at::<v1::HeldRecord>(CURRENT_REVISION),
         )
     })
@@ -124,6 +228,7 @@ fn record_of(entry: &HeldEntry) -> v1::HeldRecord {
             book: fact.book.clone(),
             held_at: fact.held_at,
             incarnation: fact.incarnation,
+            offer: offer_text(&fact.offer),
         }),
         HeldEntry::Gap(gap) => Kind::Gap(v1::HeldGap {
             stamp: gap.stamp.clone(),
@@ -136,6 +241,7 @@ fn record_of(entry: &HeldEntry) -> v1::HeldRecord {
             session: command.session.clone(),
             key: command.key.clone(),
             held_at: command.held_at,
+            offer: offer_text(&command.offer),
             command: Some(match &command.body {
                 HeldBody::Book(book) => v1::held_command::Command::Book(book.clone()),
                 HeldBody::Request { type_url, value } => v1::held_command::Command::Request(Any {
@@ -157,6 +263,7 @@ fn entry_of(record: v1::HeldRecord) -> Option<HeldEntry> {
             book: fact.book,
             held_at: fact.held_at,
             incarnation: fact.incarnation,
+            offer: offer_of(&fact.offer),
         }),
         Kind::Gap(gap) => HeldEntry::Gap(HeldGap {
             stamp: gap.stamp,
@@ -169,6 +276,7 @@ fn entry_of(record: v1::HeldRecord) -> Option<HeldEntry> {
             session: command.session,
             key: command.key,
             held_at: command.held_at,
+            offer: offer_of(&command.offer),
             // A command with no body is no record.
             body: match command.command? {
                 v1::held_command::Command::Book(book) => HeldBody::Book(book),
@@ -179,6 +287,17 @@ fn entry_of(record: v1::HeldRecord) -> Option<HeldEntry> {
             },
         }),
     })
+}
+
+/// An offer as a record holds it: the header's text, empty for none.
+fn offer_text(offer: &Option<Packages>) -> String {
+    offer.as_ref().map(Packages::text).unwrap_or_default()
+}
+
+/// The offer a record's text names: none when it holds none, or none that
+/// reads (the flusher's own then stands).
+fn offer_of(text: &str) -> Option<Packages> {
+    Packages::read(text).ok().filter(|offer| !offer.is_empty())
 }
 
 /// When a record was held.

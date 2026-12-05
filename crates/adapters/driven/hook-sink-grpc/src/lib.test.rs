@@ -70,9 +70,17 @@ fn own_cert() -> HookCertificate {
     mint(SystemClock, &["127.0.0.1", "::1"], &[])
 }
 
+/// What the sink under test offers every listener.
+const OFFER: &str = "ctxloom.v1,ctxloom.sessions.v1";
+
 /// A sink that pins `cert` and dials `url`.
 fn sink_to(url: impl Into<String>, cert: &HookCertificate) -> GrpcSink {
-    GrpcSink::new(url, bearer(), cert.public().clone())
+    GrpcSink::new(
+        url,
+        bearer(),
+        cert.public().clone(),
+        daemon_proto::Packages::read(OFFER).unwrap(),
+    )
 }
 
 /// A loopback URL nobody listens on: a port that was bound, then released.
@@ -87,6 +95,12 @@ fn closed_url() -> String {
 enum Answer {
     Result(DeliveryOutcome),
     Fail(Code, &'static str),
+    /// Applied only to a call that offers exactly this text in its
+    /// `ctxloom-api` header, refused a failed precondition otherwise.
+    Offered(&'static str),
+    /// Refused as a daemon refuses an offer: a failed precondition with this
+    /// typed message in the status's details.
+    Revision(prost_types::Any),
     /// Tells the test the call arrived, then never answers.
     Never,
 }
@@ -111,7 +125,31 @@ impl CommandHandlerCoordinatorService for Fake {
             .map(str::to_string);
         self.seen.lock().unwrap().push(auth);
         let _ = self.arrived.send(());
+        let offered = request
+            .metadata()
+            .get(daemon_proto::API_METADATA)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         match &self.answer {
+            Answer::Offered(expected) => match offered.as_deref() == Some(*expected) {
+                true => Ok(Response::new(CommandResult {
+                    events: None,
+                    delivery: DeliveryOutcome::Applied.into(),
+                })),
+                false => Err(Status::failed_precondition("offered")),
+            },
+            Answer::Revision(refusal) => {
+                let details = RpcStatus {
+                    code: Code::FailedPrecondition as i32,
+                    message: "refused".to_string(),
+                    details: vec![refusal.clone()],
+                };
+                Err(Status::with_details(
+                    Code::FailedPrecondition,
+                    "refused",
+                    details.encode_to_vec().into(),
+                ))
+            }
             Answer::Result(outcome) => Ok(Response::new(CommandResult {
                 events: None,
                 delivery: (*outcome).into(),
@@ -434,7 +472,7 @@ fn an_applied_fact_is_applied_and_carries_the_bearer() {
     let sink = server.sink();
     let started = Instant::now();
     assert_eq!(
-        sink.deliver(CommandBook::default(), BUDGET),
+        sink.deliver(CommandBook::default(), None, BUDGET),
         Delivery::Applied
     );
     // Informational: the wall time of one delivery, connect included.
@@ -450,7 +488,7 @@ fn a_duplicate_is_an_answer_not_an_error() {
     let server = serve(Answer::Result(DeliveryOutcome::Duplicate));
     let sink = server.sink();
     assert_eq!(
-        sink.deliver(CommandBook::default(), BUDGET),
+        sink.deliver(CommandBook::default(), None, BUDGET),
         Delivery::Duplicate
     );
 }
@@ -460,7 +498,7 @@ fn a_result_with_no_outcome_is_refused() {
     let server = serve(Answer::Result(DeliveryOutcome::Unspecified));
     let sink = server.sink();
     assert!(matches!(
-        sink.deliver(CommandBook::default(), BUDGET),
+        sink.deliver(CommandBook::default(), None, BUDGET),
         Delivery::Refused { .. }
     ));
 }
@@ -472,7 +510,7 @@ fn an_unauthenticated_call_is_refused_and_says_why() {
         "angzarr-coordinator-unauthenticated",
     ));
     let sink = server.sink();
-    match sink.deliver(CommandBook::default(), BUDGET) {
+    match sink.deliver(CommandBook::default(), None, BUDGET) {
         Delivery::Refused { detail } => {
             assert!(
                 detail.contains("angzarr-coordinator-unauthenticated"),
@@ -482,6 +520,105 @@ fn an_unauthenticated_call_is_refused_and_says_why() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+// Every delivery offers the sink's packages in `ctxloom-api`: the daemon
+// judges the coordinator's calls as it does its own service's.
+#[test]
+fn a_delivery_offers_the_sinks_packages() {
+    let server = serve(Answer::Offered(OFFER));
+    assert_eq!(
+        server.sink().deliver(CommandBook::default(), None, BUDGET),
+        Delivery::Applied
+    );
+}
+
+// A fact held under an offer is delivered under it, not the sink's own: a
+// flush by another process presents what the writer did.
+#[test]
+fn a_delivery_presents_the_offer_it_is_given_instead_of_the_sinks_own() {
+    let server = serve(Answer::Offered("ctxloom.v1"));
+    let written = daemon_proto::Packages::of(["ctxloom.v1"]);
+    assert_eq!(
+        server
+            .sink()
+            .deliver(CommandBook::default(), Some(&written), BUDGET),
+        Delivery::Applied
+    );
+    assert!(
+        matches!(
+            server.sink().deliver(CommandBook::default(), None, BUDGET),
+            Delivery::Refused { .. }
+        ),
+        "with none given the sink's own is presented"
+    );
+}
+
+fn revision<M: prost::Message + Name>(refusal: &M) -> Answer {
+    Answer::Revision(prost_types::Any::from_msg(refusal).unwrap())
+}
+
+fn range() -> v1::PackageRange {
+    v1::PackageRange {
+        family: "ctxloom".to_string(),
+        floor: 1,
+        current: 1,
+    }
+}
+
+// A daemon older than the client cannot take its fact YET: held, to be
+// delivered to a daemon of the client's revision.
+#[test]
+fn a_daemon_older_than_the_client_leaves_the_fact_held() {
+    let server = serve(revision(&v1::ClientRevisionNewer {
+        package: "ctxloom.sessions.v2".to_string(),
+        current: 1,
+        accepts: vec![range()],
+    }));
+    match server.sink().deliver(CommandBook::default(), None, BUDGET) {
+        Delivery::Unavailable { detail } => {
+            assert!(detail.contains("ctxloom=1-1"), "{detail}");
+            assert!(detail.contains("ctxloom.sessions.v2"), "{detail}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+// A client too old for the daemon (or one offering nothing) can never have
+// its fact taken: set aside, carrying the daemon's typed refusal whole, so
+// that its code and args reach the edge that says it.
+#[test]
+fn a_fact_the_daemon_cannot_ever_take_is_set_aside_with_the_refusals_code_and_args() {
+    let unliftable = v1::ClientRevisionUnliftable {
+        package: "ctxloom.sessions.v1".to_string(),
+        floor: 2,
+        accepts: vec![range()],
+    };
+    let server = serve(revision(&unliftable));
+    match server.sink().deliver(CommandBook::default(), None, BUDGET) {
+        Delivery::Unaccepted { refusal } => {
+            assert!(refusal
+                .type_url
+                .ends_with(&v1::ClientRevisionUnliftable::full_name()));
+            let kept = v1::ClientRevisionUnliftable::decode(refusal.value.as_slice()).unwrap();
+            assert_eq!(kept, unliftable);
+        }
+        other => panic!("{other:?}"),
+    }
+    let unoffered = v1::ClientRevisionUnoffered {
+        offered: String::new(),
+        accepts: vec![range()],
+    };
+    let server = serve(revision(&unoffered));
+    let Delivery::Unaccepted { refusal } =
+        server.sink().deliver(CommandBook::default(), None, BUDGET)
+    else {
+        panic!("an offer of nothing is set aside as typed")
+    };
+    assert_eq!(
+        v1::ClientRevisionUnoffered::decode(refusal.value.as_slice()).unwrap(),
+        unoffered
+    );
 }
 
 #[test]
@@ -534,7 +671,7 @@ fn a_dead_lettered_fact_over_the_wire_is_parked() {
     let server = serve(Answer::Fail(Code::Internal, DEAD_LETTERED));
     let sink = server.sink();
     assert_eq!(
-        sink.deliver(CommandBook::default(), BUDGET),
+        sink.deliver(CommandBook::default(), None, BUDGET),
         Delivery::Parked
     );
 }
@@ -562,7 +699,7 @@ fn a_server_deadline_status_is_timed_out() {
     let server = serve(Answer::Fail(Code::DeadlineExceeded, "slow"));
     let sink = server.sink();
     assert_eq!(
-        sink.deliver(CommandBook::default(), BUDGET),
+        sink.deliver(CommandBook::default(), None, BUDGET),
         Delivery::TimedOut
     );
 }
@@ -574,7 +711,7 @@ fn a_server_that_never_answers_times_out_within_the_budget() {
     let budget = Duration::from_millis(300);
     let started = Instant::now();
     assert_eq!(
-        sink.deliver(CommandBook::default(), budget),
+        sink.deliver(CommandBook::default(), None, budget),
         Delivery::TimedOut
     );
     let elapsed = started.elapsed();
@@ -589,7 +726,7 @@ fn a_port_nobody_listens_on_is_unavailable_at_once() {
     let url = closed_url();
     let sink = sink_to(url.clone(), &own_cert());
     let started = Instant::now();
-    match sink.deliver(CommandBook::default(), BUDGET) {
+    match sink.deliver(CommandBook::default(), None, BUDGET) {
         Delivery::Unavailable { detail } => assert!(detail.contains("cannot reach"), "{detail}"),
         other => panic!("{other:?}"),
     }
@@ -615,7 +752,7 @@ fn a_stopped_server_is_unavailable() {
     server.stop();
     let sink = sink_to(url, &own);
     assert!(matches!(
-        sink.deliver(CommandBook::default(), BUDGET),
+        sink.deliver(CommandBook::default(), None, BUDGET),
         Delivery::Unavailable { .. }
     ));
 }
@@ -624,7 +761,7 @@ fn a_stopped_server_is_unavailable() {
 fn what_is_not_a_listener_url_is_unavailable_and_says_so() {
     for endpoint in ["/run/user/1000/ctxloom/a.sock", "", "http://h", "ftp://h:9"] {
         let sink = sink_to(endpoint, cert());
-        match sink.deliver(CommandBook::default(), BUDGET) {
+        match sink.deliver(CommandBook::default(), None, BUDGET) {
             Delivery::Unavailable { detail } => {
                 assert!(detail.contains("endpoint"), "{endpoint}: {detail}")
             }
@@ -640,7 +777,7 @@ fn what_is_not_a_listener_url_is_unavailable_and_says_so() {
 fn a_plaintext_endpoint_is_never_dialed_and_nothing_is_sent() {
     let server = serve_as(Answer::Result(DeliveryOutcome::Applied), Serving::Plain);
     assert!(server.url.starts_with("http://"));
-    match server.sink().deliver(CommandBook::default(), BUDGET) {
+    match server.sink().deliver(CommandBook::default(), None, BUDGET) {
         Delivery::Unavailable { detail } => assert!(detail.contains("plaintext"), "{detail}"),
         other => panic!("{other:?}"),
     }
@@ -654,7 +791,7 @@ fn a_listener_that_speaks_no_tls_is_unavailable_and_sees_nothing() {
     let server = serve_as(Answer::Result(DeliveryOutcome::Applied), Serving::Plain);
     let url = server.url.replacen("http://", "https://", 1);
     assert!(matches!(
-        sink_to(url, cert()).deliver(CommandBook::default(), BUDGET),
+        sink_to(url, cert()).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Unavailable { .. }
     ));
     assert!(server.seen.lock().unwrap().is_empty());
@@ -670,14 +807,14 @@ fn a_listener_with_another_certificate_is_refused_and_sees_nothing() {
         Serving::Tls(&served),
     );
     assert_eq!(
-        sink_to(server.url.clone(), &served).deliver(CommandBook::default(), BUDGET),
+        sink_to(server.url.clone(), &served).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Applied,
         "the control"
     );
     let seen = server.seen.lock().unwrap().len();
     let other = mint(SystemClock, &["127.0.0.1"], &[]);
     assert!(matches!(
-        sink_to(server.url.clone(), &other).deliver(CommandBook::default(), BUDGET),
+        sink_to(server.url.clone(), &other).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Unavailable { .. }
     ));
     assert_eq!(server.seen.lock().unwrap().len(), seen, "nothing was sent");
@@ -692,13 +829,13 @@ fn an_expired_certificate_is_refused_and_sees_nothing() {
         Serving::Tls(&expired),
     );
     assert!(matches!(
-        sink_to(server.url.clone(), &expired).deliver(CommandBook::default(), BUDGET),
+        sink_to(server.url.clone(), &expired).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Unavailable { .. }
     ));
     assert!(server.seen.lock().unwrap().is_empty());
     let fresh = serve(Answer::Result(DeliveryOutcome::Applied));
     assert_eq!(
-        fresh.sink().deliver(CommandBook::default(), BUDGET),
+        fresh.sink().deliver(CommandBook::default(), None, BUDGET),
         Delivery::Applied,
         "the control"
     );
@@ -714,7 +851,7 @@ fn an_ip_the_certificate_does_not_name_is_refused() {
         Serving::Tls(&wrong),
     );
     assert!(matches!(
-        sink_to(server.url.clone(), &wrong).deliver(CommandBook::default(), BUDGET),
+        sink_to(server.url.clone(), &wrong).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Unavailable { .. }
     ));
     assert!(server.seen.lock().unwrap().is_empty());
@@ -730,7 +867,7 @@ fn a_dns_name_is_checked_against_the_certificate() {
         Serving::Tls(&named),
     );
     assert_eq!(
-        sink_to(server.url_at("localhost"), &named).deliver(CommandBook::default(), BUDGET),
+        sink_to(server.url_at("localhost"), &named).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Applied
     );
     let unnamed = mint(SystemClock, &["127.0.0.1"], &["other.example"]);
@@ -739,7 +876,7 @@ fn a_dns_name_is_checked_against_the_certificate() {
         Serving::Tls(&unnamed),
     );
     assert!(matches!(
-        sink_to(server.url_at("localhost"), &unnamed).deliver(CommandBook::default(), BUDGET),
+        sink_to(server.url_at("localhost"), &unnamed).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Unavailable { .. }
     ));
     assert!(server.seen.lock().unwrap().is_empty());
@@ -754,7 +891,7 @@ fn a_wrong_bearer_over_tls_is_the_listeners_refusal() {
         "angzarr-coordinator-unauthenticated",
     ));
     assert!(matches!(
-        server.sink().deliver(CommandBook::default(), BUDGET),
+        server.sink().deliver(CommandBook::default(), None, BUDGET),
         Delivery::Refused { .. }
     ));
     assert_eq!(
@@ -770,7 +907,7 @@ fn a_server_that_closes_mid_call_is_unavailable_not_timed_out() {
     let budget = Duration::from_secs(20);
     let started = Instant::now();
     let delivered = std::thread::scope(|scope| {
-        let call = scope.spawn(|| sink.deliver(CommandBook::default(), budget));
+        let call = scope.spawn(|| sink.deliver(CommandBook::default(), None, budget));
         // Forced: the call is in the handler before the server is closed.
         server
             .arrived
@@ -792,13 +929,13 @@ fn the_bearer_never_appears_in_a_debug_or_a_detail() {
     let sink = sink_to(closed_url(), &own_cert());
     assert!(!format!("{sink:?}").contains(&secret));
     // Down: a transport failure.
-    let down = sink.deliver(CommandBook::default(), BUDGET);
+    let down = sink.deliver(CommandBook::default(), None, BUDGET);
     assert!(!format!("{down:?}").contains(&secret));
     // A server that echoes the bearer in its refusal: scrubbed.
     let echoed: &'static str = Box::leak(format!("bad bearer {secret}").into_boxed_str());
     let server = serve(Answer::Fail(Code::Unauthenticated, echoed));
     let sink = server.sink();
-    let refused = sink.deliver(CommandBook::default(), BUDGET);
+    let refused = sink.deliver(CommandBook::default(), None, BUDGET);
     let Delivery::Refused { detail } = &refused else {
         panic!("{refused:?}");
     };
@@ -816,7 +953,7 @@ fn delivery_may_be_called_from_inside_a_runtime() {
         .enable_all()
         .build()
         .unwrap();
-    let delivery = runtime.block_on(async { sink.deliver(CommandBook::default(), BUDGET) });
+    let delivery = runtime.block_on(async { sink.deliver(CommandBook::default(), None, BUDGET) });
     assert_eq!(delivery, Delivery::Applied);
 }
 
@@ -892,7 +1029,7 @@ fn a_fact_of_no_such_session_over_the_wire_is_answered_so() {
     let server = serve(Answer::Fail(Code::NotFound, run_ports::NO_SUCH_SESSION));
     let sink = server.sink();
     assert_eq!(
-        sink.deliver(CommandBook::default(), BUDGET),
+        sink.deliver(CommandBook::default(), None, BUDGET),
         Delivery::NoSuchSession
     );
 }
@@ -952,7 +1089,7 @@ fn the_keyed_infrastructure_errors_read_back_over_the_wire() {
         let message: &'static str = error.key().expect("a keyed error");
         let server = serve(Answer::Fail(status.code(), message));
         assert_eq!(
-            server.sink().deliver(CommandBook::default(), BUDGET),
+            server.sink().deliver(CommandBook::default(), None, BUDGET),
             expected,
             "{error:?}"
         );

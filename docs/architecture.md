@@ -193,6 +193,18 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   child, classifying how it ended (`Exited`: `Clean`, `Held`, `Crashed`). A
   crash is restarted on a doubling backoff (`BACKOFF_FIRST` to `BACKOFF_MAX`);
   `CRASH_CAP` crashes within `CRASH_WINDOW` end supervision as `Ended::CrashLoop`.
+  It fails fast in two cases. Before every start it asks `Means::configured`
+  (`ctxloom_compose::daemon::home_config`, the one reader of the home config);
+  one that does not read ends supervision as `Ended::Misconfigured` with no
+  server started, after the lock is taken (a lost lock still means "wait for the
+  holder"). And a FIRST server that exits, or is killed as wedged, before it was
+  seen serving ends it as `Ended::NeverServed`; a server that served keeps the
+  backoff and the cap. Both end as `LibError::DaemonConfigUnreadable` or a
+  `NoRuntime` failure, exit 32, never the 48 that `spawn_waits_on` reads as "lost
+  the lock, wait". The waiting client learns why by the existing path:
+  `wait_for_daemon` returns `Waited::Died`, `Unreached::Exited` renders the log
+  tail, whose last line names the config. `daemon serve` checks `home_config` as
+  it starts too (`Unserved::Misconfigured`).
   It reads the child's health and phase every `HEALTH_EVERY`; a server that does not answer, or says
   NOT_SERVING while it should serve, is killed by pid after `GRACE` and restarted
   as a crash, and one still `STARTING` gets `START_BOUND` before that counts. A
@@ -212,27 +224,55 @@ The values (backoff, cap, window, grace, start bound) are stated in README's
 
 ## 5. Admission
 
-As built: the daemon admits a client by the proto packages it speaks, not by
-build. Each request's `Caller.client.speaks` lists the package of every family
-the client sends (`ctxloom.v1`, `ctxloom.sessions.v1`, ...). The daemon
-publishes `Daemon.accepts` (one `PackageRange` per family: a floor and a
-current), and also on every answer's `ctxloom-api` header. `daemon-api-contract`'s
-`admit` (`revision.rs`) admits a request when every package it speaks lies in its
-family's range, and `daemon-api`'s `admit.rs` applies it to every call that
-carries a `Caller`. A package newer than the range is refused
-`ClientRevisionNewer`; one below the floor, or a client that speaks no
-`ctxloom.v1`, `ClientRevisionUnliftable`. The wire rule and the refusals are in
-`docs/clients.md`, "The packages a client speaks and the `Caller`".
+As built: the daemon agrees to a call by the proto packages the call OFFERS in
+its `ctxloom-api` request header, not by build and not by the body. It is HTTP
+proactive content negotiation (RFC 9110, section 12) with ALPN's shape: the
+client's offer goes in the request, the answer echoes the packages agreed, and
+no match is a refusal that says what would have been accepted.
+
+- **Grammar.** `daemon-proto`'s `Packages` reads and writes the header's list
+  (`ctxloom.v1,ctxloom.sessions.v1`: one package per family, order
+  meaningless, absent or blank means no offer).
+- **The judge.** `daemon-api-contract`'s `negotiate(accepts, offered)`
+  (`revision.rs`) is pure and reads headers alone. Each offered package must
+  lie in its family's `[floor, current]` range, and the `ctxloom` family must
+  be offered. It answers `Agreed { packages, lifted }` or a refusal.
+- **The wrapper.** `daemon-api-grpc`'s `Negotiated` is a tower service that
+  judges EVERY request, callerless RPCs and the coordinator's `Handle` and
+  `HandleSync` included, and echoes `Agreed.packages` in the answer's own
+  `ctxloom-api` header. A tonic interceptor cannot write a response header,
+  which is why it is a wrapper (`Gated` and `Warned` are the others). The
+  stack is `Gated<Warned<Negotiated<CtxloomServer>>>`: the bearer first, so a
+  caller that is not the user learns nothing of the API. A run's service is
+  `RunGated<Warned<Negotiated<..>>>`, and the coordinator is served through
+  `gated(negotiated(..))` by the `front` `ctxloom-daemon` hands the hook
+  listener. `grpc.health.v1` stays outside and unjudged. `Calls::agreed` is
+  the use cases' no-op hook; the daemon says each lift in its log.
+- **Refusals.** FAILED_PRECONDITION, each carrying `accepts` (the ranges):
+  `ClientRevisionNewer` (a package above the family's current, or a family the
+  daemon does not know), `ClientRevisionUnliftable` (below the floor, or no
+  `ctxloom.v1`) and `ClientRevisionUnoffered` (no header, or one that does not
+  read). The wire rule is in `docs/clients.md`, "The packages a client offers".
+- **Who offers what.** The offer is injected: `daemon-client` and
+  `hook-sink-grpc` (driven adapters) cannot see the family table, so
+  `ctxloom-compose` supplies it (`own_offer`) and the clients attach it to
+  every request. The lifecycle calls, `GetDaemon` and `StopDaemon`, offer the
+  `ctxloom` family alone, a client-side rule that lets a newer client still
+  ask an older daemon to stop when it is idle.
+- **Held work.** A hold records the offer each fact and command was written
+  under (`HeldFact.offer`, `HeldCommand.offer`), and a flush sends it per
+  entry, so a later flush by another process offers what the writer did. A
+  hold written before that is read as the flusher's own offer (the held
+  format's `CTXHELD\x03` upcaster). A flush that meets a daemon older than the
+  offer (`ClientRevisionNewer`) leaves the entry held; one the daemon can never
+  take (`ClientRevisionUnliftable`, `ClientRevisionUnoffered`) is set aside
+  with the daemon's words.
 
 A command separately reconciles build stamps before it calls: a command of
 another build than an idle daemon's replaces the daemon, and a daemon that
 hosts live runs is not replaced (the command is refused with
 `daemon-api-client-version-skew`). That stamp order is not admission. The hook
 hold's `newer` order is separate again (section 3).
-
-The owner has ruled (2026-12-05) that negotiation moves to request headers,
-Accept-style. That is not built; `Caller.client.speaks` and `Daemon.accepts` are
-what exist.
 
 ## 6. Typed errors
 

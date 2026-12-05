@@ -11,6 +11,8 @@
 //! migrate).
 
 pub mod drain;
+mod home_config;
+pub use home_config::{config_unreadable, home_config};
 pub mod files;
 pub mod flush;
 pub mod heard;
@@ -355,12 +357,14 @@ const DESTROY_WAIT: Duration = Duration::from_secs(
 const STOPPED_WAIT: Duration = Duration::from_secs(8);
 
 /// The daemon `found` names, as a client calls it: each request made on
-/// the user's behalf filled with `caller` (owner, 2026-11-18).
+/// the user's behalf filled with `caller` (owner, 2026-11-18) and offering
+/// `offer` ([`own_offer`]).
 pub fn client_of(
     found: &run_ports::Discovery,
     caller: daemon_proto::v1::Caller,
+    offer: daemon_proto::Packages,
 ) -> daemon_client::DaemonClient {
-    daemon_client::DaemonClient::new(found, CALL_WAIT)
+    daemon_client::DaemonClient::new(found, CALL_WAIT, offer)
         .destroying(DESTROY_WAIT)
         .filling(caller)
 }
@@ -370,8 +374,9 @@ pub fn client_of(
 pub fn hearing_client_of(
     found: &run_ports::Discovery,
     caller: daemon_proto::v1::Caller,
+    offer: daemon_proto::Packages,
 ) -> daemon_client::DaemonClient {
-    client_of(found, caller).hearing(std::sync::Arc::new(heard::hear))
+    client_of(found, caller, offer).hearing(std::sync::Arc::new(heard::hear))
 }
 
 /// `future`, on a runtime of its own.
@@ -411,33 +416,36 @@ pub fn own_stamp<'a>(_: &'a EnvSnapshot, stamp: &'a str) -> &'a str {
 #[cfg(feature = "test-support")]
 const STAMP_VARIABLE: &str = "CTXLOOM_TEST_STAMP";
 
-/// The packages this client speaks: the build's, or, under test-support,
-/// those a test names (`CTXLOOM_TEST_SPEAKS`, comma separated), each
-/// replacing its family's.
+/// The packages this client offers every daemon it calls: the build's, or,
+/// under test-support, those a test names (`CTXLOOM_TEST_OFFER`, comma
+/// separated), each replacing its family's.
 #[cfg(feature = "test-support")]
-pub fn own_speaks(env: &EnvSnapshot) -> Vec<String> {
-    let mut speaks = daemon_api_contract::speaks();
+pub fn own_offer(env: &EnvSnapshot) -> daemon_proto::Packages {
+    let mut offer: Vec<String> = daemon_api_contract::offer()
+        .iter()
+        .map(str::to_string)
+        .collect();
     for named in env
-        .utf8(SPEAKS_VARIABLE)
+        .utf8(OFFER_VARIABLE)
         .unwrap_or_default()
         .split(',')
         .filter(|package| !package.is_empty())
     {
         let family = named.rsplit_once('.').map_or(named, |(family, _)| family);
-        speaks.retain(|package| package.rsplit_once('.').map(|(f, _)| f) != Some(family));
-        speaks.push(named.to_string());
+        offer.retain(|package| package.rsplit_once('.').map(|(f, _)| f) != Some(family));
+        offer.push(named.to_string());
     }
-    speaks
+    daemon_proto::Packages::of(offer)
 }
 
 #[cfg(not(feature = "test-support"))]
-pub fn own_speaks(_: &EnvSnapshot) -> Vec<String> {
-    daemon_api_contract::speaks()
+pub fn own_offer(_: &EnvSnapshot) -> daemon_proto::Packages {
+    daemon_api_contract::offer()
 }
 
 /// The variable a test names a client's packages by.
 #[cfg(feature = "test-support")]
-const SPEAKS_VARIABLE: &str = "CTXLOOM_TEST_SPEAKS";
+const OFFER_VARIABLE: &str = "CTXLOOM_TEST_OFFER";
 
 /// M3: the serving daemon `found`, reconciled with this client's stamp
 /// `own`: of another version and idle, it is stopped and waited out (the
@@ -450,9 +458,14 @@ pub fn reconciled(
     let Some(found) = found else {
         return Ok(());
     };
-    // Its calls (`GetDaemon`, `StopDaemon`) carry no caller.
+    // Its calls (`GetDaemon`, `StopDaemon`) carry no caller, and offer the
+    // daemon API's family alone.
     let outcome = block_on(daemon_api_client::reconcile(
-        &hearing_client_of(found, daemon_proto::v1::Caller::default()),
+        &hearing_client_of(
+            found,
+            daemon_proto::v1::Caller::default(),
+            daemon_api_contract::offer(),
+        ),
         own,
         &found.stamp,
     ))?;
@@ -647,9 +660,10 @@ impl<'a> Reach<'a> {
             false => daemon_proto::v1::client::Kind::Cli,
         };
         let caller = caller_of(self.wiring.env(), kind, &self.stamp);
+        let offer = own_offer(self.wiring.env());
         match self.hears {
-            true => hearing_client_of(found, caller),
-            false => client_of(found, caller),
+            true => hearing_client_of(found, caller, offer),
+            false => client_of(found, caller, offer),
         }
     }
 
@@ -728,14 +742,14 @@ impl Daemons for Reach<'_> {
             // Its answers' warnings heard (OD-55).
             let api = self.client(&found);
             // OD-3: a session's call is served by a daemon that accepts what
-            // it speaks, stops an idle one that cannot, and is refused by
+            // it offers, stops an idle one that cannot, and is refused by
             // any other.
             let reconciled = if self.never_stops {
                 daemon_api_client::reconcile_session(
                     &api,
                     &self.stamp,
                     &found.stamp,
-                    &own_speaks(self.wiring.env()),
+                    &own_offer(self.wiring.env()),
                 )
                 .await
             } else {
@@ -793,7 +807,7 @@ pub fn env_vars(env: &EnvSnapshot) -> daemon_proto::v1::EnvVars {
 /// the running binary's file name and directory (what a launch it asks for
 /// runs for its hooks and leads its engine's `PATH` with), and its version
 /// stamp (`stamp`, a test's own under test-support), which the daemon never
-/// admits by (the packages it `speaks` are what the daemon admits).
+/// judges by (the packages a call offers are what the daemon agrees to).
 pub fn calling_client(
     env: &EnvSnapshot,
     kind: daemon_proto::v1::client::Kind,
@@ -805,7 +819,6 @@ pub fn calling_client(
         program: program.name.clone(),
         program_dir: program.dir.clone(),
         version: own_stamp(env, stamp).to_string(),
-        speaks: own_speaks(env),
     }
 }
 
@@ -1248,7 +1261,11 @@ pub fn status_of(found: &run_ports::Discovery) -> Option<daemon_proto::v1::Daemo
     std::thread::scope(|scope| {
         scope
             .spawn(|| {
-                let client = client_of(found, daemon_proto::v1::Caller::default());
+                let client = client_of(
+                    found,
+                    daemon_proto::v1::Caller::default(),
+                    daemon_api_contract::offer(),
+                );
                 let request = daemon_proto::v1::GetDaemonRequest {
                     name: "daemon".to_string(),
                 };

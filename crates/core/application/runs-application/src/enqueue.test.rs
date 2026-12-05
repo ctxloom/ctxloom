@@ -207,6 +207,7 @@ async fn the_fatal_findings_of_the_evidence_come_back_in_the_refusal() {
             fatal: vec![runs::LaunchFinding {
                 text: "failed to load bundle".to_string(),
                 remedy: "run `ctxloom deps pull`".to_string(),
+                finding: Default::default(),
             }],
             ..Evidence::passing("claude-code")
         },
@@ -221,6 +222,7 @@ async fn the_fatal_findings_of_the_evidence_come_back_in_the_refusal() {
             findings: vec![runs::LaunchFinding {
                 text: "failed to load bundle".to_string(),
                 remedy: "run `ctxloom deps pull`".to_string(),
+                finding: Default::default(),
             }],
         })
     );

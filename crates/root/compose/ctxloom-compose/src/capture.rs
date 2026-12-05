@@ -35,6 +35,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use angzarr_embedded::v1::{DeliveryOutcome, Uuid};
 use angzarr_embedded::{Failure, KernelError};
 use coded_diagnostic::Diagnostic;
+use daemon_proto::Packages;
 use hook_relay::HookAnswer;
 use hook_relay::{NotRecorded, Recording, Unrecorded};
 use hook_sink_grpc::GrpcSink;
@@ -59,7 +60,12 @@ impl<E: Edge + 'static> EdgeSink<E> {
 }
 
 impl<E: Edge + 'static> FactSink for EdgeSink<E> {
-    fn deliver(&self, book: angzarr_embedded::v1::CommandBook, within: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        _: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
         // A runtime of its own, on a thread of its own: this may be called
         // from inside another runtime's thread, which cannot block on one.
         let edge = &self.edge;
@@ -133,7 +139,12 @@ fn delivery_of(served: Result<angzarr_embedded::Answered, Unserved>) -> Delivery
 pub struct Unreachable;
 
 impl FactSink for Unreachable {
-    fn deliver(&self, _: angzarr_embedded::v1::CommandBook, _: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        _: angzarr_embedded::v1::CommandBook,
+        _: Option<&daemon_proto::Packages>,
+        _: Duration,
+    ) -> Delivery {
         Delivery::Unavailable {
             detail: "the listener is not running".to_string(),
         }
@@ -166,6 +177,7 @@ impl HookSink {
         endpoint: Option<&str>,
         bearer: Option<&str>,
         cert: Option<&str>,
+        offer: Packages,
     ) -> HookSink {
         let named = endpoint.filter(|e| !e.is_empty()).and_then(|endpoint| {
             let (run, token) = Bearer::parse(bearer?).ok()?;
@@ -174,7 +186,7 @@ impl HookSink {
         match named {
             None => HookSink::Unreachable(Unreachable),
             Some((endpoint, bearer)) => match PublicCert::from_environment(cert) {
-                Ok(cert) => HookSink::Listener(GrpcSink::new(endpoint, bearer, cert)),
+                Ok(cert) => HookSink::Listener(GrpcSink::new(endpoint, bearer, cert, offer)),
                 Err(error) => HookSink::Refused(error),
             },
         }
@@ -188,33 +200,42 @@ impl HookSink {
 pub struct DaemonSink {
     facts: GrpcSink,
     found: run_ports::Discovery,
+    offer: Packages,
 }
 
 /// The user daemon's listener as `discovery` (its discovery file, read at
 /// each hook) names it: its endpoint, its certificate pinned, and the USER
 /// bearer, so a restarted daemon's new port, certificate and bearer are
 /// found. The daemon has one principal, the user: a hook presents her
-/// bearer, never its run's.
-pub fn daemon_sink(discovery: run_ports::Discovery) -> DaemonSink {
+/// bearer, never its run's. Every call offers `offer`.
+pub fn daemon_sink(discovery: run_ports::Discovery, offer: Packages) -> DaemonSink {
     DaemonSink {
         facts: GrpcSink::new(
             discovery.endpoint.clone(),
             Bearer::user(&discovery.bearer),
             discovery.cert.clone(),
+            offer.clone(),
         ),
         found: discovery,
+        offer,
     }
 }
 
 impl FactSink for DaemonSink {
-    fn deliver(&self, book: angzarr_embedded::v1::CommandBook, within: Duration) -> Delivery {
-        self.facts.deliver(book, within)
+    fn deliver(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        offer: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
+        self.facts.deliver(book, offer, within)
     }
 }
 
 impl CommandSink for DaemonSink {
     fn deliver_command(&self, command: &HeldCommand, within: Duration) -> Delivery {
-        daemon_client::DaemonClient::new(&self.found, within).deliver_command(command, within)
+        daemon_client::DaemonClient::new(&self.found, within, self.offer.clone())
+            .deliver_command(command, within)
     }
 }
 
@@ -232,13 +253,18 @@ fn refusal_text(error: &CertError) -> String {
 }
 
 impl FactSink for HookSink {
-    fn deliver(&self, book: angzarr_embedded::v1::CommandBook, within: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        offer: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
         match self {
-            HookSink::Listener(sink) => sink.deliver(book, within),
+            HookSink::Listener(sink) => sink.deliver(book, offer, within),
             HookSink::Refused(error) => Delivery::Unavailable {
                 detail: refusal_text(error),
             },
-            HookSink::Unreachable(sink) => sink.deliver(book, within),
+            HookSink::Unreachable(sink) => sink.deliver(book, offer, within),
         }
     }
 }
@@ -391,7 +417,8 @@ impl HookReach for DaemonReach {
 
     fn reach(&self, wait: Duration) -> Option<(String, DaemonSink)> {
         let found = crate::daemon::hook_daemon(&self.0, wait)?;
-        Some((found.stamp.clone(), daemon_sink(found)))
+        let offer = crate::daemon::own_offer(&self.0);
+        Some((found.stamp.clone(), daemon_sink(found, offer)))
     }
 }
 
@@ -427,19 +454,22 @@ pub struct HoldingRecording<R: HookReach, H: HeldFacts, I: SessionIds> {
     own: String,
     /// `CTXLOOM_SESSION`'s resource name.
     session: String,
+    /// The `ctxloom-api` offer the facts it holds are written under.
+    offer: Packages,
     /// When the hook started: its bound runs from here.
     started: Instant,
 }
 
 impl<R: HookReach, H: HeldFacts, I: SessionIds> HoldingRecording<R, H, I> {
     /// The recording of a hook of stamp `own` for the session named
-    /// `session`, started at `started`.
+    /// `session`, writing under `offer`, started at `started`.
     pub fn new(
         reach: R,
         held: H,
         ids: I,
         own: impl Into<String>,
         session: impl Into<String>,
+        offer: Packages,
         started: Instant,
     ) -> HoldingRecording<R, H, I> {
         HoldingRecording {
@@ -448,6 +478,7 @@ impl<R: HookReach, H: HeldFacts, I: SessionIds> HoldingRecording<R, H, I> {
             ids,
             own: own.into(),
             session: session.into(),
+            offer,
             started,
         }
     }
@@ -479,7 +510,8 @@ impl<R: HookReach, H: HeldFacts, I: SessionIds> Recording for HoldingRecording<R
         };
         let clock = Deadline(self.started + hook_bound(native));
         let reached = self.reach.reach(spawn_wait(&clock));
-        let holding = Holding::new(&self.held, &clock, &self.own, &self.session);
+        let holding =
+            Holding::new(&self.held, &clock, &self.own, &self.session).offering(self.offer.clone());
         let report = match &reached {
             Some((stamp, sink)) => holding.record(
                 &session,

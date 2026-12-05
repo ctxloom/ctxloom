@@ -12,7 +12,7 @@ use angzarr_proto_transport_distributed::v1::{
 };
 use daemon_ports::{Called, DaemonApi};
 use daemon_proto::service::ctxloom_server::{Ctxloom, CtxloomServer};
-use daemon_proto::v1;
+use daemon_proto::{v1, Packages};
 use hook_tls::{Minter, SystemClock};
 use prost::{Message, Name};
 use run_ports::{
@@ -23,6 +23,23 @@ use tonic::transport::{Identity, Server, ServerTlsConfig};
 use tonic::{Code, Request, Response, Status};
 
 use super::{DaemonClient, RpcStatus};
+
+/// What the client under test offers every daemon it calls.
+const OFFER: &str = "ctxloom.v1,ctxloom.sessions.v1";
+
+fn offer() -> Packages {
+    Packages::read(OFFER).unwrap()
+}
+
+/// The `ctxloom-api` offer `request` carries.
+fn offered<T>(request: &Request<T>) -> String {
+    request
+        .metadata()
+        .get(daemon_proto::API_METADATA)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_string()
+}
 
 fn token(byte: u8) -> Token {
     Token::from_bytes([byte; 32])
@@ -65,15 +82,20 @@ struct Fake {
 }
 
 impl Fake {
+    /// Admits the bearer, and refuses a call that offers no packages as the
+    /// daemon does.
     fn admit<T>(&self, request: &Request<T>) -> Result<(), Status> {
         let presented = request
             .metadata()
             .get("authorization")
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default();
-        match presented == format!("Bearer {}", self.bearer) {
-            true => Ok(()),
-            false => Err(Status::unauthenticated("")),
+        if presented != format!("Bearer {}", self.bearer) {
+            return Err(Status::unauthenticated(""));
+        }
+        match offered(request).is_empty() {
+            false => Ok(()),
+            true => Err(Status::failed_precondition("no offer")),
         }
     }
 }
@@ -85,9 +107,11 @@ impl Ctxloom for Fake {
         request: Request<v1::GetDaemonRequest>,
     ) -> Result<Response<v1::Daemon>, Status> {
         self.admit(&request)?;
+        let endpoint = offered(&request);
         let mut response = Response::new(v1::Daemon {
             name: request.into_inner().name,
             pid: 99,
+            endpoint,
             ..v1::Daemon::default()
         });
         warned(response.metadata_mut(), "answered");
@@ -99,9 +123,11 @@ impl Ctxloom for Fake {
         request: Request<v1::GetTrustRequest>,
     ) -> Result<Response<v1::Trust>, Status> {
         self.admit(&request)?;
+        let etag = offered(&request);
         Ok(Response::new(v1::Trust {
             name: request.into_inner().name,
             trusted: true,
+            etag,
             ..v1::Trust::default()
         }))
     }
@@ -525,6 +551,7 @@ impl CommandHandlerCoordinatorService for Coordinator {
             bearer: self.bearer.clone(),
         }
         .admit(&request)?;
+        let offer = offered(&request);
         // A book that names no domain is the one this daemon does not serve.
         let delivery = match request
             .into_inner()
@@ -534,6 +561,8 @@ impl CommandHandlerCoordinatorService for Coordinator {
         {
             Some("again") => DeliveryOutcome::Duplicate,
             Some("sessions") => DeliveryOutcome::Applied,
+            // Applied only to a client offering what the tests' client does.
+            Some("offered") if offer == OFFER => DeliveryOutcome::Applied,
             _ => return Err(Status::unimplemented("handle")),
         };
         Ok(Response::new(CommandResult {
@@ -623,11 +652,39 @@ async fn serve(certificate: &HookCertificate, bearer: &Token) -> Discovery {
 
 const WITHIN: Duration = Duration::from_secs(5);
 
+// Every call carries the client's offer as `ctxloom-api` (the daemon judges
+// each by it); a lifecycle call (GetDaemon, StopDaemon) offers the daemon
+// API's family alone, so a newer client can still ask an older daemon to stop
+// (OD-3), and a coordinator call offers it whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn every_call_offers_the_clients_packages_and_a_lifecycle_call_the_api_family_alone() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN, offer());
+    let daemon = client
+        .get_daemon(v1::GetDaemonRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(daemon.endpoint, "ctxloom.v1", "a lifecycle call");
+    let trust = client
+        .get_trust(v1::GetTrustRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(trust.etag, OFFER, "a call of any other kind");
+    let book = angzarr_embedded::v1::CommandBook {
+        cover: Some(angzarr_embedded::v1::Cover {
+            domain: "offered".to_string(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(client.handle(book).await.unwrap(), "a coordinator call");
+}
+
 // The pinned certificate and the user bearer: the call is answered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_call_pins_the_certificate_and_presents_the_bearer() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let daemon = DaemonClient::new(&found, WITHIN)
+    let daemon = DaemonClient::new(&found, WITHIN, offer())
         .get_daemon(v1::GetDaemonRequest {
             name: "daemon".to_string(),
         })
@@ -640,7 +697,7 @@ async fn a_call_pins_the_certificate_and_presents_the_bearer() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_refusal_comes_back_as_its_typed_message() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let called = DaemonClient::new(&found, WITHIN)
+    let called = DaemonClient::new(&found, WITHIN, offer())
         .stop_daemon(v1::StopDaemonRequest::default())
         .await
         .unwrap_err();
@@ -661,13 +718,13 @@ async fn another_bearer_and_an_unserved_method_are_said() {
         ..found.clone()
     };
     assert_eq!(
-        DaemonClient::new(&other, WITHIN)
+        DaemonClient::new(&other, WITHIN, offer())
             .get_daemon(v1::GetDaemonRequest::default())
             .await,
         Err(Called::Unauthenticated)
     );
     assert_eq!(
-        DaemonClient::new(&found, WITHIN)
+        DaemonClient::new(&found, WITHIN, offer())
             .get_approval(v1::GetApprovalRequest::default())
             .await,
         Err(Called::Unimplemented {
@@ -675,7 +732,7 @@ async fn another_bearer_and_an_unserved_method_are_said() {
         })
     );
     assert_eq!(
-        DaemonClient::new(&found, WITHIN)
+        DaemonClient::new(&found, WITHIN, offer())
             .send_message(v1::SendMessageRequest::default())
             .await,
         Err(Called::Unimplemented {
@@ -692,7 +749,7 @@ async fn another_certificate_is_not_trusted() {
         cert: certificate().public().clone(),
         ..found
     };
-    let called = DaemonClient::new(&pinned_elsewhere, WITHIN)
+    let called = DaemonClient::new(&pinned_elsewhere, WITHIN, offer())
         .get_daemon(v1::GetDaemonRequest::default())
         .await
         .unwrap_err();
@@ -709,7 +766,7 @@ async fn nothing_at_the_endpoint_is_unreachable() {
         endpoint: format!("https://127.0.0.1:{port}"),
         ..serve(&certificate(), &token(0xab)).await
     };
-    let called = DaemonClient::new(&found, WITHIN)
+    let called = DaemonClient::new(&found, WITHIN, offer())
         .get_daemon(v1::GetDaemonRequest::default())
         .await
         .unwrap_err();
@@ -720,7 +777,7 @@ async fn nothing_at_the_endpoint_is_unreachable() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_debug_withholds_the_bearer() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let shown = format!("{:?}", DaemonClient::new(&found, WITHIN));
+    let shown = format!("{:?}", DaemonClient::new(&found, WITHIN, offer()));
     assert!(!shown.contains(&token(0xab).to_text()), "{shown}");
     // It says which daemon, and that the bearer is withheld.
     assert!(shown.starts_with("DaemonClient {"), "{shown}");
@@ -812,7 +869,7 @@ fn a_refusal_the_coordinator_names_by_its_type_reads_back_as_that_refusal() {
 async fn a_destroy_is_bounded_by_its_own_deadline_not_a_reads() {
     let found = serve(&certificate(), &token(0xab)).await;
     let quick = Duration::from_millis(200);
-    let client = DaemonClient::new(&found, quick).destroying(Duration::from_secs(10));
+    let client = DaemonClient::new(&found, quick, offer()).destroying(Duration::from_secs(10));
     let done = client
         .delete_session(v1::DeleteSessionRequest {
             name: "projects/p/sessions/s".to_string(),
@@ -827,7 +884,7 @@ async fn a_destroy_is_bounded_by_its_own_deadline_not_a_reads() {
         .unwrap();
     assert_eq!(swept.purge_cutoff, "2026-01-01");
 
-    let short = DaemonClient::new(&found, Duration::from_secs(10)).destroying(quick);
+    let short = DaemonClient::new(&found, Duration::from_secs(10), offer()).destroying(quick);
     let late = short
         .delete_session(v1::DeleteSessionRequest::default())
         .await
@@ -846,7 +903,7 @@ async fn a_destroy_is_bounded_by_its_own_deadline_not_a_reads() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_daemon_gone_mid_call_is_unreachable() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let gone = DaemonClient::new(&found, WITHIN)
+    let gone = DaemonClient::new(&found, WITHIN, offer())
         .get_project(v1::GetProjectRequest::default())
         .await
         .unwrap_err();
@@ -857,7 +914,7 @@ async fn a_daemon_gone_mid_call_is_unreachable() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_project_a_listing_and_a_search_are_answered() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let project = client
         .resolve_project(v1::ResolveProjectRequest {
             caller: Some(v1::Caller {
@@ -904,7 +961,7 @@ async fn a_project_a_listing_and_a_search_are_answered() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_filling_client_fills_each_requests_caller_where_it_names_none() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN).filling(v1::Caller {
+    let client = DaemonClient::new(&found, WITHIN, offer()).filling(v1::Caller {
         cwd: "/work/filled".to_string(),
         ..v1::Caller::default()
     });
@@ -963,7 +1020,7 @@ fn an_error_is_told_with_its_causes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_transcript_and_an_assembly_are_answered() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let transcript = client
         .get_transcript(v1::GetTranscriptRequest {
             name: "projects/p/sessions/s".to_string(),
@@ -988,7 +1045,7 @@ async fn a_transcript_and_an_assembly_are_answered() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_library_read_comes_back_with_its_notices() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let read = client
         .list_agents(v1::ListAgentsRequest {
             parent: "projects/p".to_string(),
@@ -1006,7 +1063,7 @@ async fn a_library_read_comes_back_with_its_notices() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_sync_says_applied_or_duplicate_with_its_projections() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let book = angzarr_embedded::v1::CommandBook::default();
     let applied = client
         .handle_sync(book.clone(), vec!["session-index".to_string()])
@@ -1028,7 +1085,7 @@ async fn a_sync_says_applied_or_duplicate_with_its_projections() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_run_is_created_read_and_watched() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let run = client
         .create_run(v1::CreateRunRequest {
             parent: "projects/calm-otter".to_string(),
@@ -1077,7 +1134,7 @@ async fn a_run_is_created_read_and_watched() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_session_is_watched_its_signals_as_they_come() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let mut signals = DaemonClient::new(&found, WITHIN)
+    let mut signals = DaemonClient::new(&found, WITHIN, offer())
         .watch_session(v1::WatchSessionRequest {
             name: "projects/calm-otter/sessions/amber-swift-owl".to_string(),
         })
@@ -1093,7 +1150,7 @@ async fn a_session_is_watched_its_signals_as_they_come() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_handle_to_a_daemon_with_no_coordinator_is_unimplemented() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let called = DaemonClient::new(&found, WITHIN)
+    let called = DaemonClient::new(&found, WITHIN, offer())
         .handle(daemon_ports::CommandBook::default())
         .await
         .unwrap_err();
@@ -1124,7 +1181,7 @@ fn heard_by() -> (
 async fn a_hearing_client_is_told_each_answers_warnings() {
     let found = serve(&certificate(), &token(0xab)).await;
     let (hears, heard) = heard_by();
-    let client = DaemonClient::new(&found, WITHIN).hearing(hears);
+    let client = DaemonClient::new(&found, WITHIN, offer()).hearing(hears);
     client
         .get_daemon(v1::GetDaemonRequest::default())
         .await
@@ -1148,7 +1205,7 @@ async fn a_hearing_client_is_told_each_answers_warnings() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_client_not_hearing_is_answered_as_ever() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let daemon = DaemonClient::new(&found, WITHIN)
+    let daemon = DaemonClient::new(&found, WITHIN, offer())
         .get_daemon(v1::GetDaemonRequest::default())
         .await
         .unwrap();
@@ -1167,38 +1224,27 @@ fn the_warnings_in_metadata_are_its_notices_in_order() {
     );
 }
 
-// An answer's metadata names the daemon's release and the packages it
-// accepts (`ctxloom-version`, `ctxloom-api`); one that names neither, or names
+// An answer's metadata names the daemon's release and the packages it agreed
+// to (`ctxloom-version`, `ctxloom-api`); one that names neither, or names
 // packages that do not read, says so as `None`.
 #[test]
-fn the_release_and_accepted_packages_in_metadata_are_read_back() {
+fn the_release_and_agreed_packages_in_metadata_are_read_back() {
     let mut metadata = tonic::metadata::MetadataMap::new();
     assert_eq!(super::served_by(&metadata), super::ServedBy::default());
     metadata.insert("ctxloom-version", "v1.2.3-abc".parse().unwrap());
     metadata.insert(
         "ctxloom-api",
-        "ctxloom=1-2,ctxloom.sessions=1-1".parse().unwrap(),
+        "ctxloom.v1,ctxloom.sessions.v1".parse().unwrap(),
     );
     assert_eq!(
         super::served_by(&metadata),
         super::ServedBy {
             version: Some("v1.2.3-abc".to_string()),
-            accepts: Some(vec![
-                v1::PackageRange {
-                    family: "ctxloom".to_string(),
-                    floor: 1,
-                    current: 2,
-                },
-                v1::PackageRange {
-                    family: "ctxloom.sessions".to_string(),
-                    floor: 1,
-                    current: 1,
-                },
-            ]),
+            agreed: Some(Packages::of(["ctxloom.v1", "ctxloom.sessions.v1"])),
         }
     );
     metadata.insert("ctxloom-api", "seven".parse().unwrap());
-    assert_eq!(super::served_by(&metadata).accepts, None);
+    assert_eq!(super::served_by(&metadata).agreed, None);
 }
 
 // One root for infrastructure errors (owner, 2026-11-14): each error the
@@ -1283,7 +1329,7 @@ fn a_diagnosed_failure_is_its_diagnostic() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_librarys_changes_are_watched_until_the_stream_ends() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let mut changes = client
         .watch_library(v1::WatchLibraryRequest {
             parent: "projects/calm-otter".to_string(),
@@ -1316,7 +1362,7 @@ async fn a_librarys_changes_are_watched_until_the_stream_ends() {
 async fn a_hearing_client_is_told_the_as_of_notice_a_read_carries() {
     let found = serve(&certificate(), &token(0xab)).await;
     let (hears, heard) = heard_by();
-    let client = DaemonClient::new(&found, WITHIN).hearing(hears);
+    let client = DaemonClient::new(&found, WITHIN, offer()).hearing(hears);
     client
         .get_session(v1::GetSessionRequest::default())
         .await
@@ -1329,7 +1375,7 @@ async fn a_hearing_client_is_told_the_as_of_notice_a_read_carries() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_trusts_listing_a_close_a_stop_and_an_import_are_answered() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let trusts = client
         .list_trusts(v1::ListTrustsRequest::default())
         .await
@@ -1359,7 +1405,7 @@ async fn a_trusts_listing_a_close_a_stop_and_an_import_are_answered() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_handle_says_applied_or_duplicate() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let book = |domain: &str| angzarr_embedded::v1::CommandBook {
         cover: Some(angzarr_embedded::v1::Cover {
             domain: domain.to_string(),
@@ -1401,7 +1447,7 @@ fn what_remains_of_a_deadline_is_its_distance_from_now_and_nothing_once_past() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn trusts_approvals_hooks_and_hand_offs_are_answered_as_the_daemon_answers() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let trust = client
         .get_trust(v1::GetTrustRequest {
             name: "projects/p/trust".to_string(),
@@ -1535,13 +1581,40 @@ async fn delivered(client: DaemonClient, command: HeldCommand) -> Delivery {
         .unwrap()
 }
 
+// A held command is delivered under the offer it was written under, not the
+// flusher's: a flush by another process presents what the writer did. One
+// that recorded none (a hold written before offers were) is delivered under
+// the flusher's own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_command_is_delivered_under_the_offer_it_was_held_under() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let flusher = DaemonClient::new(&found, WITHIN, Packages::of(["ctxloom.v1"]));
+    assert_eq!(
+        delivered(flusher.clone(), held_book("offered").offering(offer())).await,
+        Delivery::Applied,
+        "the writer's offer is the one presented"
+    );
+    assert!(
+        matches!(
+            delivered(flusher, held_book("offered")).await,
+            Delivery::Refused { .. }
+        ),
+        "with none recorded the flusher's own is presented, which this daemon's coordinator does not take"
+    );
+    let writer = DaemonClient::new(&found, WITHIN, offer());
+    assert_eq!(
+        delivered(writer, held_book("offered")).await,
+        Delivery::Applied
+    );
+}
+
 // A held book goes through the coordinator the daemon serves, keyed as it
 // was held: the daemon applying it is `Applied`, and its answer DUPLICATE is
 // `Duplicate` (settled, not an error).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_book_is_applied_or_a_duplicate() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     assert_eq!(
         delivered(client.clone(), held_book("sessions")).await,
         Delivery::Applied
@@ -1557,7 +1630,7 @@ async fn a_held_book_is_applied_or_a_duplicate() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_request_is_sent_as_its_method() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let close = v1::CloseSessionRequest {
         name: SESSION.to_string(),
         ..v1::CloseSessionRequest::default()
@@ -1579,7 +1652,7 @@ async fn a_held_request_is_sent_as_its_method() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_the_daemon_will_not_take_is_refused() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let Delivery::Refused { detail } = delivered(client.clone(), held_book("nowhere")).await else {
         panic!("a book to a domain nobody serves is refused")
     };
@@ -1597,7 +1670,7 @@ async fn a_command_the_daemon_will_not_take_is_refused() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_command_that_cannot_be_read_is_refused() {
     let found = serve(&certificate(), &token(0xab)).await;
-    let client = DaemonClient::new(&found, WITHIN);
+    let client = DaemonClient::new(&found, WITHIN, offer());
     let unknown = HeldCommand::of_request(
         "v0.2.0-aaaaaaa",
         SESSION,
@@ -1643,8 +1716,11 @@ async fn no_daemon_or_another_bearer_leaves_the_command_held() {
         bearer: token(0xcd),
         ..found.clone()
     };
-    let Delivery::Unavailable { .. } =
-        delivered(DaemonClient::new(&other, WITHIN), held_book("sessions")).await
+    let Delivery::Unavailable { .. } = delivered(
+        DaemonClient::new(&other, WITHIN, offer()),
+        held_book("sessions"),
+    )
+    .await
     else {
         panic!("another bearer is unavailable")
     };
@@ -1652,15 +1728,20 @@ async fn no_daemon_or_another_bearer_leaves_the_command_held() {
         endpoint: "https://127.0.0.1:1".to_string(),
         ..found
     };
-    let Delivery::Unavailable { .. } =
-        delivered(DaemonClient::new(&nobody, WITHIN), held_book("sessions")).await
+    let Delivery::Unavailable { .. } = delivered(
+        DaemonClient::new(&nobody, WITHIN, offer()),
+        held_book("sessions"),
+    )
+    .await
     else {
         panic!("nothing listening is unavailable")
     };
 }
 
 // What the daemon's answers mean to a held command: a daemon that is
-// draining or whose home is gone has not judged the command (it stays held);
+// draining, whose home is gone, or older than the command's offer has not
+// judged the command (it stays held); a client too old for the daemon, or one
+// that offered nothing, never can be served (final, set aside);
 // a refusal of the domain has (final); the transient statuses are unsettled,
 // the rest final.
 #[test]
@@ -1676,12 +1757,23 @@ fn each_answer_of_the_daemon_is_read_for_a_held_command() {
     for unjudged in [
         v1::DaemonDraining::full_name(),
         v1::DaemonHomeGone::full_name(),
+        v1::ClientRevisionNewer::full_name(),
     ] {
         let called = refused_with(unjudged.clone());
         assert!(
             matches!(delivery_of_called(&called), Delivery::Unavailable { .. }),
             "{unjudged} is the daemon's, not the domain's: the command stays held"
         );
+    }
+    for never in [
+        v1::ClientRevisionUnliftable::full_name(),
+        v1::ClientRevisionUnoffered::full_name(),
+    ] {
+        let Delivery::Unaccepted { refusal } = delivery_of_called(&refused_with(never.clone()))
+        else {
+            panic!("{never} cannot be served by this daemon, ever")
+        };
+        assert!(refusal.type_url.ends_with(&never), "{refusal:?}");
     }
     let Delivery::Refused { detail } = delivery_of_called(&refused_with(
         "ctxloom.sessions.v1.SessionClosed".to_string(),

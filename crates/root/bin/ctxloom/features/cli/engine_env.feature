@@ -180,7 +180,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
               CTXLOOM_RUN: "forged-not-real"
         """
       When I run "ctxloom engine show opencode --format json"
-      Then the command exits with code 48
+      Then the command exits with code 32
       And the output contains "engines.opencode.env.CTXLOOM_RUN"
 
   Rule: A dry run and show say the names and where they come from, never a value
@@ -253,7 +253,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
             env: [ALPHA_TOKEN]
         """
       When I run "ctxloom engine show opencode --format json"
-      Then the command exits with code 48
+      Then the command exits with code 32
       And the output contains "engines.opencode.env"
 
   Rule: The agent's entries merge over the engine's key by key, and --env writes them

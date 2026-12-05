@@ -2201,7 +2201,11 @@ fn discovery_now(w: &World) -> run_ports::Discovery {
 /// GetDaemon of the daemon `found` names, presenting `found`'s bearer.
 fn get_daemon(found: &run_ports::Discovery) -> Result<(), daemon_ports::Called> {
     use daemon_ports::DaemonApi;
-    let client = daemon_client::DaemonClient::new(found, Duration::from_secs(5));
+    let client = daemon_client::DaemonClient::new(
+        found,
+        Duration::from_secs(5),
+        daemon_api_contract::offer(),
+    );
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

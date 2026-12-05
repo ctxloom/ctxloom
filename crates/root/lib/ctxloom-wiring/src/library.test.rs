@@ -106,6 +106,7 @@ fn a_fatal_finding_renders_its_text_and_its_remedy_as_the_fix() {
     let with = runs::LaunchFinding {
         text: "failed to load bundle \"hub/demo\"".to_string(),
         remedy: "run `ctxloom deps pull`".to_string(),
+        finding: Default::default(),
     };
     assert_eq!(catalog.message(&with), "failed to load bundle \"hub/demo\"");
     // The fix line is the `-fix` id of the same code, over the same args.
@@ -128,6 +129,7 @@ fn a_fatal_finding_renders_its_text_and_its_remedy_as_the_fix() {
     let bare = runs::LaunchFinding {
         text: "second".to_string(),
         remedy: String::new(),
+        finding: Default::default(),
     };
     assert_eq!(catalog.message(&bare), "second");
 }

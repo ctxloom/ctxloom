@@ -90,10 +90,12 @@ impl std::fmt::Debug for HandOffContent {
 /// One fatal finding of the child's plan, as the library said it: its text
 /// and its remedy (empty: none said). A launch refused for it says it, for
 /// nothing else will.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FatalFinding {
     pub text: String,
     pub remedy: String,
+    /// Its typed cause, from which a reader renders it.
+    pub finding: Option<runs::RunDiagnostic>,
 }
 
 /// The plan's fatal findings as the enqueue command carries them.
@@ -103,6 +105,7 @@ fn wire_findings(findings: &[FatalFinding]) -> Vec<runs::FatalFinding> {
         .map(|finding| runs::FatalFinding {
             text: finding.text.clone(),
             remedy: finding.remedy.clone(),
+            finding: finding.finding.clone(),
         })
         .collect()
 }

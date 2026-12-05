@@ -19,6 +19,9 @@ fn previewed(engine: &str, auth: Sourced<AuthSource>, fatal: usize) -> Previewed
         text: "t".to_string(),
         remedy: String::new(),
         fatal: true,
+        cause: Some(
+            coded_diagnostic::Report::new("library-bundle-unloaded").arg("bundle", "hub/demo"),
+        ),
     };
     Previewed {
         plan: DryRun {
@@ -278,4 +281,26 @@ fn the_grant_names_ctxloom_once_and_no_server_for_a_launch_with_no_context() {
     planned.plan.surfaces.no_context = true;
     let bare = hosted_child(&planned, "claude-code", &drivable(), CLAUDE, &env(&[]));
     assert!(bare.grant().mcp_servers.is_empty(), "{:?}", bare.grant());
+}
+
+// The findings a child's launch carries are the library's typed causes (code
+// and flattened args), so the refusal that lists them is rendered from the
+// catalog.
+#[test]
+fn the_childs_fatal_findings_carry_their_typed_cause() {
+    let child = hosted_child(
+        &previewed("claude-code", builtin(), 1),
+        "claude-code",
+        &drivable(),
+        CLAUDE,
+        &env(&[]),
+    );
+    let found = &child.evidence.fatal[0];
+    let cause = found.finding.as_ref().expect("the cause rides");
+    assert_eq!(cause.code, "library-bundle-unloaded");
+    assert_eq!(
+        (cause.args[0].name.as_str(), cause.args[0].text.as_str()),
+        ("bundle", "hub/demo")
+    );
+    assert_eq!(found.text, "t");
 }

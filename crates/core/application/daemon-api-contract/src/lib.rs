@@ -23,11 +23,11 @@ mod revision;
 mod write_request;
 
 pub use refusal::{
-    app_error, deps_error, library_refusal, notice_report, rejection_of, setup_error, ApiError,
-    ApiRefusal, ApiRejection, Rejection, RemovalRejection,
+    app_error, deps_error, library_refusal, notice_report, rejection_of, rejection_of_parts,
+    setup_error, ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection,
 };
 pub use removed_nothing::RemovedNothing;
-pub use revision::{accepts, admit, speaks};
+pub use revision::{accepts, negotiate, offer, Agreed};
 pub use write_request::LibraryWriteRequest;
 
 /// How long a draining daemon waits for a busy child, steered to end its

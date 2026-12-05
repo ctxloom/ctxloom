@@ -89,12 +89,35 @@ pub(crate) enum Unserved {
     Held { lock: String },
     /// It could not start, or its run failed: why.
     Failed(String),
+    /// The home config does not read, which the daemon checks before it
+    /// starts (owner, 2026-12-05): the failure to end with.
+    Misconfigured(ctxloom_compose::LibError),
 }
 
 impl From<String> for Unserved {
     fn from(why: String) -> Unserved {
         Unserved::Failed(why)
     }
+}
+
+/// The instance lock, then the home config: one that does not read blocks
+/// the start, as the supervisor's own check does (owner, 2026-12-05). After
+/// the lock (a lost one still means "wait for the holder") and before
+/// anything is opened or advertised.
+fn admitted(
+    fs: &Arc<dyn Fs>,
+    files: &DaemonFiles,
+    home: &Path,
+    supervised: bool,
+) -> Result<Instance, Unserved> {
+    let held = instance(files, supervised)?;
+    ctxloom_compose::daemon::home_config(fs, home).map_err(|error| {
+        Unserved::Misconfigured(ctxloom_compose::daemon::config_unreadable(
+            home,
+            coded_diagnostic::Report::of(&error),
+        ))
+    })?;
+    Ok(held)
 }
 
 /// The single-instance lock, waited for within [`INSTANCE_WAIT`]; held by
@@ -139,7 +162,7 @@ pub(crate) fn serve(
     } = place;
     let home = home.as_path();
     let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
-    let held = instance(&files, pace.supervised)?;
+    let held = admitted(&fs, &files, home, pace.supervised)?;
     let say: Say = Arc::new(Mutex::new(say));
     // Watched from its own thread from the start, so a start-up or a loop
     // that is stuck does not outlive its test (test-support).
@@ -871,7 +894,6 @@ async fn start(
         &Arc<dyn run_ports::Sealing>,
     ),
 ) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
-    let code = |e: &dyn coded_diagnostic::Diagnostic| e.code().to_string();
     let edge = core.edge();
     // The user bearer (T12): minted at each start, advertised in the
     // discovery file alone.
@@ -925,18 +947,7 @@ async fn start(
     );
     let distilling = Arc::clone(&calls);
     let titling = Arc::clone(&calls);
-    let listener = HookListener::serve_tcp_beside(
-        coordinated(&edge, files),
-        UserGate::new(&bearer),
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-        TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
-        Some(api_served(
-            daemon_api_grpc::service(calls, UserGate::new(&bearer)),
-            say,
-        )),
-    )
-    .await
-    .map_err(|e| code(&e))?;
+    let listener = listening(&edge, files, &calls, (&bearer, &certificate), say).await?;
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
     shared.serving_at(&endpoint);
@@ -1311,6 +1322,36 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
         service,
         Arc::new(move |path: &str| said(&say, &format!("served {path}"))),
     )
+}
+
+/// The listener: the coordinator and the `Ctxloom` service on one socket,
+/// each behind the user's bearer and then the judge of its calls' offers, as
+/// every RPC is judged (`daemon_api_grpc::Negotiated`).
+async fn listening(
+    edge: &Arc<CoreEdge>,
+    files: &DaemonFiles,
+    calls: &Arc<dyn daemon_api::Calls>,
+    (bearer, certificate): (&run_ports::Token, &run_ports::HookCertificate),
+    say: &Say,
+) -> Result<HookListener, String> {
+    HookListener::serve_tcp_beside(
+        coordinated(edge, files),
+        UserGate::new(bearer),
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
+        |coordinator| {
+            daemon_api_grpc::gated(
+                daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
+                UserGate::new(bearer),
+            )
+        },
+        Some(api_served(
+            daemon_api_grpc::service(Arc::clone(calls), UserGate::new(bearer)),
+            say,
+        )),
+    )
+    .await
+    .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
 }
 
 /// The edge of the daemon's core, which the launcher writes through.

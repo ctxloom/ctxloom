@@ -116,8 +116,8 @@ mod read {
         assert_eq!(short["body_is_distilled"], true);
         assert_eq!(short["body"], "short form\n");
         // S51: the distilled form's state against its source, judged now.
-        assert_eq!(short["distilled"], "FRESH");
-        assert_eq!(fragment["distilled"], "NONE");
+        assert_eq!(short["distilled"], "DISTILLED_STATE_FRESH");
+        assert_eq!(fragment["distilled"], "DISTILLED_STATE_NONE");
     }
 }
 
@@ -278,7 +278,7 @@ mod distill {
         );
         assert_eq!(kept["applied"], false);
         assert_eq!(kept["detail"], serde_json::json!(["fresh"]));
-        assert_eq!(kept["fragment"]["distilled"], "FRESH");
+        assert_eq!(kept["fragment"]["distilled"], "DISTILLED_STATE_FRESH");
         assert!(
             text_of(&["bundle", "fragment", "distill", "demo#fragments/dist"])
                 .contains("its distilled form matches its source")

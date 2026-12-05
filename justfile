@@ -632,6 +632,17 @@ lint-path-deps:
 lint-unused-deps:
     @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' just --justfile {{TOP}}/justfile _run lint-unused-deps workspace unused-deps {{TOP}}/scripts/unused-deps-check.sh {{TOP}}
 
+# `buf lint` of ctxloom's own protos (proto/buf.yaml, scripts/lint-proto.sh):
+# buf's STANDARD ruleset, the vendored third_party protos the only thing left
+# out (owner ruling 2026-12-05, D23). A finding is fixed, never ignored.
+# `closeout`, `closeout-ratchet` and `land-ratchet` run it with
+# `proto-breaking`; lefthook's pre-push and post-merge steps run it beside it.
+[group('check')]
+[doc("buf lint (STANDARD) of ctxloom's own protos")]
+[no-exit-message]
+lint-proto:
+    @{{TOP}}/scripts/lint-proto.sh
+
 # `buf breaking` of the protos against a base commit (proto/buf.yaml,
 # scripts/proto-breaking.sh): a change a client or daemon speaking the base's
 # protos would not survive fails. A base with no buf module is said and
@@ -993,6 +1004,7 @@ selftest: _arch-lint-ready
     @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' {{TOP}}/scripts/unused-deps-check.selftest.sh
     @{{TOP}}/scripts/vendor-protos.selftest.sh
     @{{TOP}}/scripts/proto-breaking.selftest.sh
+    @{{TOP}}/scripts/lint-proto.selftest.sh
     @{{TOP}}/scripts/commit-msg.selftest.sh
     @{{TOP}}/scripts/release-package.selftest.sh
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh

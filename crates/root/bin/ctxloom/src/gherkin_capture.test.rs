@@ -798,7 +798,7 @@ fn compaction_recorded(w: &mut World, trigger: String) {
         "before and after, once each: {lines:#?}"
     );
     let (before, after) = (compactions[0], compactions[1]);
-    for (line, phase) in [(before, "BEFORE"), (after, "AFTER")] {
+    for (line, phase) in [(before, "PHASE_BEFORE"), (after, "PHASE_AFTER")] {
         let compaction = &line["compaction"];
         assert_eq!(compaction["phase"], phase, "{line}");
         assert_eq!(compaction["trigger"], trigger.as_str(), "{line}");
@@ -991,7 +991,7 @@ fn listed_state(listing: &str, harp: &str) -> Option<String> {
             Value::Object(map) if named(map) => map
                 .get("state")
                 .and_then(Value::as_str)
-                .map(str::to_lowercase),
+                .map(|state| state.trim_start_matches("STATE_").to_lowercase()),
             Value::Object(map) => map.values().find_map(|v| find(v, harp)),
             Value::Array(items) => items.iter().find_map(|v| find(v, harp)),
             _ => None,
@@ -1063,7 +1063,7 @@ fn still_under_its_harp(w: &mut World) {
     let doc: Value = serde_json::from_str(&shown.stdout).expect("json");
     assert_eq!(doc["title"], "titled while live", "{}", shown.stdout);
     assert_eq!(
-        doc["state"], "ENDED",
+        doc["state"], "STATE_ENDED",
         "its lock is where it was: {}",
         shown.stdout
     );

@@ -1214,7 +1214,7 @@ message AssembledFragment {
   // `projects/{project}/bundles/{bundle}/fragments/{fragment}`.
   string fragment = 1;
   // The form a fragment was used in (AIP-126: nested in its one owner, its
-  // values unprefixed).
+  // values prefixed with the enum's name).
   enum Form {
     // Unset (proto3's zero value); never answered.
     FORM_UNSPECIFIED = 0;

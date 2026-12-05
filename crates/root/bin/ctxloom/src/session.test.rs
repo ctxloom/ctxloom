@@ -160,10 +160,10 @@ fn harps(rows: &[Value]) -> Vec<String> {
     rows.iter().map(harp_of).collect()
 }
 
-/// A state word as proto3 JSON names the API's enum (`Session.State`,
-/// AIP-216: its values unprefixed).
+/// A state word as proto3 JSON names the API's enum (`Session.State`: its
+/// values prefixed with the enum's name, as buf's STANDARD lint asks).
 fn state(word: &str) -> String {
-    word.to_uppercase()
+    format!("STATE_{}", word.to_uppercase())
 }
 
 // ------------------------------------------------------ "Reading the record"

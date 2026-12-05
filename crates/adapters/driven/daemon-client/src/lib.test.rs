@@ -714,14 +714,13 @@ async fn a_response_without_its_resource_is_a_failure_naming_the_method() {
     let called = client
         .get_daemon(v1::GetDaemonRequest {
             name: EMPTY_ANSWER.to_string(),
-            ..v1::GetDaemonRequest::default()
         })
         .await
         .unwrap_err();
     assert_eq!(
         called,
         Called::Failed {
-            code: tonic::Code::Internal as i32,
+            code: run_ports::Infrastructure::Failed.status(),
             detail: "GetDaemon: GetDaemonResponse answered without its message".to_string(),
         }
     );

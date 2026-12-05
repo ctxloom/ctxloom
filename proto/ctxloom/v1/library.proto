@@ -87,14 +87,16 @@ syntax = "proto3";
 //     printed. The yes/no facts a reader must see as `false` have presence
 //     (`optional`): `applied`, `held`, `default`, `resolves`, `no_distill`.
 //   - ENUMS follow AIP-216 and AIP-126 (owner ruling 2026-11-13, OQ-B1),
-//     across the package: a state is `State`, nested in the message it
-//     describes, `STATE_UNSPECIFIED` its zero; any other enum's zero is
-//     `<NAME>_UNSPECIFIED` and its other values are unprefixed, nested in
-//     the one message that owns it. An enum several messages share stays
-//     top-level (`DistilledState`, `ItemView`, `ItemKind`), its values
-//     unprefixed but its zero: proto3 scopes a top-level enum's values to
-//     the package, so no two top-level enums may share a value name.
-//     JSON prints the bare value (`"origin": "PROJECT"`).
+//     across the package, and buf's STANDARD lint (owner ruling 2026-12-05,
+//     D23): a state is `State`, nested in the message it describes,
+//     `STATE_UNSPECIFIED` its zero; any other enum's zero is
+//     `<NAME>_UNSPECIFIED`; every value, the zero included, is prefixed with
+//     its enum's name in UPPER_SNAKE (`ORIGIN_PROJECT`), nested in the one
+//     message that owns it. An enum several messages share stays top-level
+//     (`DistilledState`, `ItemView`, `ItemKind`): proto3 scopes a top-level
+//     enum's values to the package, so no two top-level enums may share a
+//     value name, which the prefix guarantees. JSON prints the prefixed value
+//     (`"origin": "ORIGIN_PROJECT"`).
 //   - Counts and token estimates are `uint32` (JSON numbers), byte sizes
 //     `uint64` (JSON strings) (OQ-12).
 //   - A free-form document (an engine's permissions, the config) is a

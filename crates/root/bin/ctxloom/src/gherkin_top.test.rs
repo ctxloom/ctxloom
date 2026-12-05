@@ -527,8 +527,12 @@ mod race {
     #[test]
     fn test_a_snapshot_holding_the_session_live_is_reported_live() {
         let line = json!({"snapshot": {"sessions": [
-            {"name": "projects/p/sessions/brisk-copper-moth", "state": "LIVE"}]}});
-        assert!(reports_session_state(&line, "brisk-copper-moth", "LIVE"));
+            {"name": "projects/p/sessions/brisk-copper-moth", "state": "STATE_LIVE"}]}});
+        assert!(reports_session_state(
+            &line,
+            "brisk-copper-moth",
+            "STATE_LIVE"
+        ));
     }
 }
 
@@ -1192,9 +1196,9 @@ fn log_in_order(w: &mut World, seconds: u64, text: String, event: String) {
             (entry.get("words").is_some() || entry.get("prompt").is_some())
                 && entry.to_string().contains(&text)
         });
-        let ended = logs
-            .iter()
-            .position(|l| l["entry"]["lifecycle"]["kind"] == event.to_uppercase().as_str());
+        let ended = logs.iter().position(|l| {
+            l["entry"]["lifecycle"]["kind"] == format!("KIND_{}", event.to_uppercase()).as_str()
+        });
         if let (Some(said), Some(ended)) = (said, ended) {
             assert!(said < ended, "the entries came out of order: {logs:#?}");
             return;

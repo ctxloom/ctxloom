@@ -27,7 +27,7 @@ use run_ports::{
 };
 use tonic::metadata::MetadataMap;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
-use tonic::{Code, Request, Status};
+use tonic::{Request, Status};
 
 /// The service's own path, for a method a status names.
 const SERVICE: &str = "/ctxloom.v1.CtxloomService/";
@@ -601,7 +601,7 @@ where
     T::Error: std::fmt::Display,
 {
     T::try_from(wire).map_err(|unanswered| Called::Failed {
-        code: Code::Internal as i32,
+        code: Infrastructure::Failed.status(),
         detail: format!("{method}: {unanswered}"),
     })
 }

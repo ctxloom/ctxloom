@@ -850,7 +850,12 @@ fn a_daemon_that_holds_the_instance_lock_but_does_not_answer_is_not_serving() {
         "{}",
         status.said()
     );
-    assert_eq!(daemons[0]["health"], "NOT_SERVING", "{}", status.said());
+    assert_eq!(
+        daemons[0]["health"],
+        "HEALTH_NOT_SERVING",
+        "{}",
+        status.said()
+    );
     assert_eq!(
         daemons[0]["pid"].as_u64(),
         Some(u64::from(daemon.id())),

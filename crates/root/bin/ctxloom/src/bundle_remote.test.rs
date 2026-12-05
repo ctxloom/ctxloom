@@ -51,7 +51,7 @@ fn test_one_query_answers_from_both_sources_and_each_flag_narrows_it_to_one() {
                     &doc,
                     "local[resource$=/bundles/notes/fragments/demo-local-note].kind"
                 ),
-                "FRAGMENT"
+                "ITEM_KIND_FRAGMENT"
             );
             let doc = local.json();
             assert_eq!(reports_as(&doc, "count"), "1");
@@ -60,11 +60,14 @@ fn test_one_query_answers_from_both_sources_and_each_flag_narrows_it_to_one() {
                     &doc,
                     "local[resource$=/bundles/notes/fragments/demo-local-note].kind"
                 ),
-                "FRAGMENT"
+                "ITEM_KIND_FRAGMENT"
             );
             let doc = remote.json();
             assert_eq!(reports_as(&doc, "count"), "1");
-            assert_eq!(reports_as(&doc, "remote[item=demo].kind"), "BUNDLE");
+            assert_eq!(
+                reports_as(&doc, "remote[item=demo].kind"),
+                "ITEM_KIND_BUNDLE"
+            );
         }
     }
 }
@@ -86,7 +89,10 @@ fn test_narrowing_to_bundles_searches_upstream_alone() {
         } else {
             let doc = narrowed.json();
             assert_eq!(reports_as(&doc, "count"), "1");
-            assert_eq!(reports_as(&doc, "remote[item=demo].kind"), "BUNDLE");
+            assert_eq!(
+                reports_as(&doc, "remote[item=demo].kind"),
+                "ITEM_KIND_BUNDLE"
+            );
         }
     }
 }
@@ -201,7 +207,7 @@ fn test_moving_a_bundle_to_a_remote_publishes_it_then_removes_the_source() {
     let ran = world.run_with(&identity, &["bundle", "move", "authored", "--to", "team"]);
     ran.succeeds();
     // OD-40: `MoveBundleResponse`, the bundle now the remote's.
-    assert_eq!(reports_as(&ran.json(), "bundle.origin"), "REMOTE");
+    assert_eq!(reports_as(&ran.json(), "bundle.origin"), "ORIGIN_REMOTE");
     assert!(world
         .remote_file("team", &format!("{}/bundle.yaml", tree_bundle("authored")))
         .contains("acceptance fixture bundle"));
@@ -434,7 +440,7 @@ fn test_push_with_pr_opens_a_pull_request() {
         )
         .json();
     // OD-40: `PushBundleResponse`, its outcome a state.
-    assert_eq!(reports_as(&json, "state"), "PULL_REQUEST_OPENED");
+    assert_eq!(reports_as(&json, "state"), "STATE_PULL_REQUEST_OPENED");
     assert_eq!(
         reports_as(&json, "pull_request_url"),
         "https://github.com/acme/hub/pull/7"

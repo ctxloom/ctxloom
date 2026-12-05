@@ -17,7 +17,7 @@ mod read {
                 "name": "projects/calm-otter/companions/acme",
                 "bin": "ctxloom-companion-acme",
                 "resolves": true,
-                "state": "ENABLED",
+                "state": "STATE_ENABLED",
             }]})
         );
         assert_eq!(json_of(&["companion"]), companions);
@@ -77,7 +77,7 @@ mod write {
                 "companion": {
                     "name": "projects/calm-otter/companions/acme",
                     "bin": "ctxloom-companion-acme",
-                    "state": "ENABLED",
+                    "state": "STATE_ENABLED",
                 },
                 "applied": true,
             })
@@ -98,7 +98,7 @@ mod write {
                 "name": "projects/calm-otter/companions/acme",
                 "bin": "ctxloom-companion-acme",
                 "resolves": true,
-                "state": "ENABLED",
+                "state": "STATE_ENABLED",
             },
             "applied": true,
         });

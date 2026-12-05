@@ -245,7 +245,7 @@ fn a_listing_in_json_is_the_daemons_answer() {
         json!({"sessions": [{
             "name": "projects/calm-otter/sessions/amber-swift-owl",
             "uid": "01010101-0101-0101-0101-010101010101",
-            "state": "ENDED",
+            "state": "STATE_ENDED",
             "engine": "claude-code",
             "summary": "Seeded prompt for amber-swift-owl.",
             "start_time": "2026-07-17T12:00:00Z",
@@ -349,9 +349,9 @@ fn all_and_state_reach_the_daemon() {
     assert_eq!(
         *reads.asked.borrow(),
         [
-            "list true ENDED false false",
-            "list false LIVE false false",
-            "list false UNKNOWN false false",
+            "list true STATE_ENDED false false",
+            "list false STATE_LIVE false false",
+            "list false STATE_UNKNOWN false false",
             "list false STATE_UNSPECIFIED true false"
         ]
     );
@@ -429,7 +429,7 @@ fn a_search_carries_its_words_and_scope() {
     );
     assert_eq!(
         *reads.asked.borrow(),
-        ["search lockfile migration true LIVE false false"]
+        ["search lockfile migration true STATE_LIVE false false"]
     );
 }
 
@@ -530,7 +530,7 @@ fn show_in_json_is_the_session() {
     };
     let doc = json_of(&read_go(&reads, Format::Json, &["show", "amber-swift-owl"]));
     assert_eq!(doc["name"], "projects/calm-otter/sessions/amber-swift-owl");
-    assert_eq!(doc["state"], "ENDED");
+    assert_eq!(doc["state"], "STATE_ENDED");
     assert_eq!(doc["title"], "the auth refactor");
     assert!(doc.get("end_time").is_none(), "{doc}");
 }
@@ -1140,9 +1140,9 @@ fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
     assert_eq!(doc["applied"], false, "a plan prints applied false");
     assert_eq!(doc.get("events_destroyed"), None);
     assert_eq!(doc["files"][0]["rel"], "native/history.jsonl");
-    assert_eq!(doc["files"][0]["class"], "MACHINE");
+    assert_eq!(doc["files"][0]["class"], "CLASS_MACHINE");
     assert_eq!(doc["files"][0]["bytes"], "9");
-    assert_eq!(doc["files"][1]["class"], "AUTHORED");
+    assert_eq!(doc["files"][1]["class"], "CLASS_AUTHORED");
     assert_eq!(doc["authored"], json!(["notes.md"]));
     let notices = without_authored(ran.result.unwrap());
     assert_eq!(notices.len(), 1);

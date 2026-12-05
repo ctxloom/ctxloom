@@ -317,7 +317,7 @@ fn says_stale(w: &mut World, line: String) {
     assert_eq!(ran.code, 0, "{}", ran.said());
     let doc: Value = serde_json::from_str(&ran.stdout)
         .unwrap_or_else(|e| panic!("not json ({e}): {}", ran.said()));
-    assert_eq!(doc["distilled"], "STALE", "{doc}");
+    assert_eq!(doc["distilled"], "DISTILLED_STATE_STALE", "{doc}");
 }
 
 #[then(expr = "the assembled context holds the distilled form of {string}")]

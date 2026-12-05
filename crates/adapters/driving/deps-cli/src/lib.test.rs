@@ -742,7 +742,7 @@ fn test_remote_show_lists_what_is_published_and_what_is_not() {
             "url": URL,
             "items": [{
                 "item": "demo",
-                "kind": "BUNDLE",
+                "kind": "ITEM_KIND_BUNDLE",
                 "path": "demo",
                 "pull_reference": demo_ref(),
             }],
@@ -1027,27 +1027,30 @@ fn test_deps_pull_json_is_each_result_by_its_state_and_the_first_pins() {
             "results": [{
                 "dependency": dependency,
                 "reference": demo_ref(),
-                "kind": "BUNDLE",
-                "state": "INSTALLED",
+                "kind": "ITEM_KIND_BUNDLE",
+                "state": "STATE_INSTALLED",
             }],
             "changes": [{
                 "reference": demo_ref(),
                 "url": URL,
                 "new_commit": sha,
-                "items": [{"kind": "FRAGMENT", "item": "demo-frag", "change": "ADDED"}],
+                "items": [{"kind": "ITEM_KIND_FRAGMENT", "item": "demo-frag", "change": "CHANGE_KIND_ADDED"}],
                 "files": [
-                    {"path": "bundle.yaml", "change": "ADDED"},
-                    {"path": "fragments/demo-frag.md", "change": "ADDED"},
+                    {"path": "bundle.yaml", "change": "CHANGE_KIND_ADDED"},
+                    {"path": "fragments/demo-frag.md", "change": "CHANGE_KIND_ADDED"},
                 ],
             }],
             "reconciliation": {},
         })
     );
     let again = go(&fx, &["deps", "pull"], JSON).json();
-    assert_eq!(again["results"][0]["state"], "KEPT", "{again}");
+    assert_eq!(again["results"][0]["state"], "STATE_KEPT", "{again}");
     assert!(again.get("changes").is_none(), "{again}");
     let forced = go(&fx, &["deps", "pull", "--reinstall"], JSON).json();
-    assert_eq!(forced["results"][0]["state"], "REINSTALLED", "{forced}");
+    assert_eq!(
+        forced["results"][0]["state"], "STATE_REINSTALLED",
+        "{forced}"
+    );
     for gone in [
         "status",
         "message",
@@ -1194,7 +1197,7 @@ fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     let json = go(&fx, &["deps", "pull"], JSON);
     assert_eq!(json.refused(), ("deps-application-pull-failed", 32));
     let failed = &json.json()["results"][0];
-    assert_eq!(failed["state"], "FAILED", "{failed}");
+    assert_eq!(failed["state"], "STATE_FAILED", "{failed}");
     // The failure is its code and args, not words: the catalog says it where
     // it is read.
     assert_eq!(failed["error"]["code"], "deps-application-not-a-bundle");
@@ -1282,19 +1285,19 @@ fn test_deps_check_in_its_five_voices() {
         named(&format!("dependencies/{}", dependency_id(&demo_ref())))
     );
     assert_eq!(row["reference"], demo_ref());
-    assert_eq!(row["kind"], "BUNDLE");
-    assert_eq!(row["state"], "OUTDATED");
+    assert_eq!(row["kind"], "ITEM_KIND_BUNDLE");
+    assert_eq!(row["state"], "STATE_OUTDATED");
     assert_eq!(row["commit"], sha);
     assert_eq!(row["latest_commit"], later);
-    assert_eq!(row["selector"], "BRANCH");
+    assert_eq!(row["selector"], "SELECTOR_BRANCH");
     for gone in ["updates", "unchecked", "entries"] {
         assert!(json.get(gone).is_none(), "{gone}: {json}");
     }
     fx.remotes.set_unreachable(URL, true);
     let json = go(&fx, &["deps", "check"], JSON).json();
     let row = &json["checks"][0];
-    assert_eq!(row["state"], "UNCHECKED", "{json}");
-    assert_eq!(row["reason"], "NOT_REFRESHED", "{json}");
+    assert_eq!(row["state"], "STATE_UNCHECKED", "{json}");
+    assert_eq!(row["reason"], "UNCHECKED_REASON_NOT_REFRESHED", "{json}");
     assert_eq!(row["url"], URL, "{json}");
     assert_eq!(json["refresh_failures"][0]["url"], URL, "{json}");
     let unreachable = go(&fx, &["deps", "check"], TEXT);
@@ -1327,8 +1330,8 @@ fn test_deps_check_describes_a_range_and_says_what_it_could_not_resolve() {
     ran.ok();
     let checked = go(&fx, &["deps", "check"], JSON).json();
     let row = &checked["checks"][0];
-    assert_eq!(row["state"], "UNCHECKED", "{checked}");
-    assert_eq!(row["reason"], "UNRESOLVABLE", "{checked}");
+    assert_eq!(row["state"], "STATE_UNCHECKED", "{checked}");
+    assert_eq!(row["reason"], "UNCHECKED_REASON_UNRESOLVABLE", "{checked}");
     assert_eq!(row["constraint"], "^1.0", "{checked}");
     assert!(
         ran.err.contains("could not resolve \"^1.0\""),
@@ -1365,8 +1368,8 @@ fn test_deps_check_of_one_reference() {
         serde_json::json!({"checks": [{
             "dependency": dependency,
             "reference": "origin/demo",
-            "kind": "BUNDLE",
-            "state": "CURRENT",
+            "kind": "ITEM_KIND_BUNDLE",
+            "state": "STATE_CURRENT",
             "commit": sha,
             "latest_commit": sha,
         }]})
@@ -1386,10 +1389,13 @@ fn test_deps_check_of_one_reference() {
         format!("{other} not found in lockfile, checking latest version...\n\nRun 'ctxloom deps upgrade' to advance it.\n")
     );
     let behind = go(&fx, &["deps", "check", &demo_ref()], JSON).json();
-    assert_eq!(behind["checks"][0]["state"], "OUTDATED", "{behind}");
+    assert_eq!(behind["checks"][0]["state"], "STATE_OUTDATED", "{behind}");
     assert_eq!(behind["checks"][0]["latest_commit"], later, "{behind}");
     let unpinned = go(&fx, &["deps", "check", &other], JSON).json();
-    assert_eq!(unpinned["checks"][0]["state"], "NOT_PINNED", "{unpinned}");
+    assert_eq!(
+        unpinned["checks"][0]["state"], "STATE_NOT_PINNED",
+        "{unpinned}"
+    );
     assert!(
         unpinned["checks"][0].get("dependency").is_none(),
         "{unpinned}"
@@ -1427,10 +1433,13 @@ fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     assert_eq!(change["reference"], demo_ref(), "{json}");
     assert_eq!(change["old_commit"], sha, "{json}");
     assert_eq!(change["new_commit"], later, "{json}");
-    assert_eq!(change["compatibility"], "COMPATIBLE", "{json}");
+    assert_eq!(
+        change["compatibility"], "COMPATIBILITY_COMPATIBLE",
+        "{json}"
+    );
     assert_eq!(
         change["items"][0],
-        serde_json::json!({"kind": "FRAGMENT", "item": "demo-frag", "change": "MODIFIED"})
+        serde_json::json!({"kind": "ITEM_KIND_FRAGMENT", "item": "demo-frag", "change": "CHANGE_KIND_MODIFIED"})
     );
     let preview = go(&fx, &["deps", "upgrade"], TEXT);
     assert_eq!(
@@ -1567,7 +1576,7 @@ fn test_check_discover_push_and_move_render_what_the_daemon_answers() {
     );
     assert_eq!(
         go(&["deps", "check", "origin/demo"], JSON).ok().json()["checks"][0]["state"],
-        "CURRENT"
+        "STATE_CURRENT"
     );
     assert!(go(&["remote", "discover"], TEXT)
         .ok()
@@ -1663,7 +1672,7 @@ fn test_bundle_push_and_move_say_where_the_bundle_went() {
             "remote": named("remotes/team"),
             "target_path": ".ctxloom/content/bundles/v2/authored",
             "title": "Update bundle: authored",
-            "state": "COMMITTED",
+            "state": "STATE_COMMITTED",
             "size_bytes": json["size_bytes"],
             "commit": head,
         })
@@ -1680,7 +1689,7 @@ fn test_bundle_push_and_move_say_where_the_bundle_went() {
         "Created pull request: https://github.com/acme/hub/pull/7\n"
     );
     let json = go(&fx, &["bundle", "push", "authored", "hub", "--pr"], JSON).json();
-    assert_eq!(json["state"], "PULL_REQUEST_OPENED");
+    assert_eq!(json["state"], "STATE_PULL_REQUEST_OPENED");
     assert_eq!(
         json["pull_request_url"],
         "https://github.com/acme/hub/pull/7"
@@ -1733,7 +1742,7 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
         serde_json::json!({
             "bundle": {
                 "name": named("remotes/team/bundles/third"),
-                "origin": "REMOTE",
+                "origin": "ORIGIN_REMOTE",
                 "commit": fx.remotes.head("file:///srv/team.git"),
             },
             "path": ".ctxloom/content/bundles/v2/third",
@@ -1943,7 +1952,7 @@ fn test_a_pull_without_yes_carries_the_skipped_refresh_in_json() {
         serde_json::json!({"engine": named("engines/claude-code"), "written_kinds": ["hooks"]})
     );
     assert_eq!(json["apply_command"], "ctxloom deps pull --materialize");
-    assert_eq!(json["results"][0]["state"], "INSTALLED");
+    assert_eq!(json["results"][0]["state"], "STATE_INSTALLED");
 }
 
 // deps.feature: A pull with --materialize also refreshes the project's engine files
@@ -1980,5 +1989,5 @@ fn test_a_pull_with_yes_whose_refresh_is_refused_exits_20_after_the_pull() {
     };
     let ran = go_refreshing(&fx, &refresh, &["deps", "pull", "--materialize"], JSON);
     assert_eq!(ran.refused(), ("deps-application-refresh-aborted", 48));
-    assert_eq!(ran.json()["results"][0]["state"], "INSTALLED");
+    assert_eq!(ran.json()["results"][0]["state"], "STATE_INSTALLED");
 }

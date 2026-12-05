@@ -183,7 +183,7 @@ fn still_registered_disabled(w: &mut World, name: String) {
             c["name"]
                 .as_str()
                 .is_some_and(|n| n.ends_with(&format!("/companions/{name}")))
-                && c["state"] == "DISABLED"
+                && c["state"] == "STATE_DISABLED"
         });
     assert!(found, "not listed as disabled: {listed}");
 }

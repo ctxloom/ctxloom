@@ -39,7 +39,7 @@ fn test_bundle_listing_summarizes_each_bundle_by_version_and_content() {
             );
             assert_eq!(
                 reports_as(&doc, "bundles[name$=/bundles/demo].origin"),
-                "PROJECT"
+                "ORIGIN_PROJECT"
             );
         }
     }

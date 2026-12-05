@@ -1,6 +1,7 @@
 //! The setup reads, answered where the caller stands (step 10c U5, U6).
 
 use daemon_api::{SetupAnswer, SetupRead, SetupReads};
+use daemon_proto::v1;
 
 use super::SetupReaders;
 use ctxloom_compose::fixtures::World;
@@ -143,4 +144,67 @@ fn manage_check_reads_the_callers_project() {
     };
     assert!(check.work_dir.ends_with("work"), "{check:?}");
     assert!(!check.backends.is_empty());
+}
+
+/// The world's project with `config` as its config file.
+fn project_with(config: &str) -> World {
+    let world = World::new("setup-reads-auth");
+    crate::fixtures::mkdirs(world.work().join(".ctxloom"));
+    crate::fixtures::put_mode(world.work().join(".ctxloom/config.yaml"), config, 0o644);
+    world
+}
+
+fn auth_status(world: &World, env: &[(String, String)]) -> v1::GetAuthStatusResponse {
+    match readers(world)
+        .read(
+            &cwd(world),
+            env,
+            &client_args::Flags::default(),
+            SetupRead::AuthStatus,
+        )
+        .unwrap()
+    {
+        SetupAnswer::AuthStatus(status) => status,
+        other => panic!("{other:?}"),
+    }
+}
+
+// `init`'s token guide reads the caller's environment, never the daemon's: the
+// agents' credential is exported there or it is not, and never its value.
+#[test]
+fn the_auth_status_reads_the_callers_environment() {
+    let world = project_with(
+        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [CLAUDE_CODE_OAUTH_TOKEN]\n",
+    );
+    assert!(
+        !auth_status(&world, &pairs(&world)).agent_token_exported,
+        "no token is exported where the caller stands"
+    );
+    let mut env = pairs(&world);
+    env.push(("CLAUDE_CODE_OAUTH_TOKEN".to_string(), "x".to_string()));
+    let status = auth_status(&world, &env);
+    assert!(status.agent_token_exported, "{status:?}");
+    assert!(
+        !format!("{status:?}").contains("\"x\""),
+        "never the value: {status:?}"
+    );
+}
+
+// An engine in use whose source is a file alone authenticates no child (owner
+// ruling 64): the status names it as the refusal a child's run meets, by code
+// and args, for the client to say in its own catalog.
+#[test]
+fn a_file_only_source_is_said_as_the_refusal_a_childs_run_meets() {
+    let world = project_with(
+        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      file: /h/.claude/.credentials.json\n",
+    );
+    let status = auth_status(&world, &pairs(&world));
+    let said = status.file_only.first().expect("a file-only notice");
+    assert_eq!(said.code, "runs-file-only-credential", "{status:?}");
+    assert!(
+        said.args
+            .iter()
+            .any(|arg| arg.name == "engine" && arg.value == "claude-code"),
+        "{said:?}"
+    );
 }

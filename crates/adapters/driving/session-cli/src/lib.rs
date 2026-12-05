@@ -70,7 +70,7 @@ pub use error::diagnostic_samples;
 pub use error::{CliFault, EN_US};
 #[cfg(feature = "purge")]
 pub use run::destroy;
-pub use run::{child, is_child, is_destroy, is_read, read, run, Done, Failure};
+pub use run::{child, is_child, is_destroy, is_read, read, Done, Failure};
 pub use screen::{Effect, Frame, Key, Screen};
 #[cfg(any(test, feature = "test-support"))]
 pub use screen_run::Frames;

@@ -24,11 +24,8 @@ use config_files::ConfigFilesFs;
 use daemon_api::Answer;
 use daemon_api::ApiError;
 use file_system::Fs;
-#[cfg(feature = "purge")]
 use isolation_application::{WorktreeUse, Worktrees};
-#[cfg(feature = "purge")]
 use liveness::LockFiles;
-#[cfg(feature = "purge")]
 use process_env::EnvSnapshot;
 #[cfg(feature = "purge")]
 use reclaim_application::SweepConfig;
@@ -36,24 +33,32 @@ use reclaim_application::SweepConfig;
 use session_files::SessionDirs;
 #[cfg(feature = "purge")]
 use session_ports::SessionFiles;
-#[cfg(feature = "purge")]
 use worktree_git::GitWorkspaces;
 
 use crate::Wiring;
 #[cfg(feature = "purge")]
 use ctxloom_compose::SweepSettings;
 
-/// A project's places, over this process's filesystem, ctxloom's `home`
-/// and the temporary root.
-#[cfg(feature = "purge")]
-pub(crate) struct ProjectPlaces {
+/// A project's scratch worktrees (`ListWorktrees`, and a destroy's), over this
+/// process's filesystem, ctxloom's `home` and the temporary root. A listing
+/// removes nothing, so it is in every build.
+pub(crate) struct ProjectScratches {
     pub(crate) fs: Arc<dyn Fs>,
     pub(crate) home: PathBuf,
     pub(crate) temp: PathBuf,
 }
 
-#[cfg(feature = "purge")]
-impl ProjectPlaces {
+impl ProjectScratches {
+    /// The scratch worktrees under `home`, git run with `temp` as its
+    /// temporary root.
+    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path, temp: &std::path::Path) -> Self {
+        ProjectScratches {
+            fs: Arc::clone(fs),
+            home: home.to_path_buf(),
+            temp: temp.to_path_buf(),
+        }
+    }
+
     /// The caller's environment `env` (S7), as a process at `dir` sees it.
     fn snapshot(&self, dir: &str, env: &[(String, String)]) -> Arc<EnvSnapshot> {
         Arc::new(super::caller_env(
@@ -63,6 +68,38 @@ impl ProjectPlaces {
             pairs(env),
         ))
     }
+}
+
+impl daemon_api::Scratches for ProjectScratches {
+    fn worktrees(
+        &self,
+        project_dir: &str,
+        project_id: &str,
+        env: &[(String, String)],
+    ) -> Box<dyn WorktreeUse + Send> {
+        Box::new(Worktrees::new(
+            GitWorkspaces::new(
+                Arc::clone(&self.fs),
+                self.home.clone(),
+                project_id,
+                // Its checkouts are under the account's ctxloom home, by its
+                // project's id (owner ruling 2026-11-12, Q1); none, and the
+                // destroy would find none and never reclaim them.
+                Some(isolation_ports::worktrees_root(&self.home, project_id)),
+                self.snapshot(project_dir, env),
+            ),
+            LockFiles::new(Arc::clone(&self.fs), self.home.clone(), project_id),
+        ))
+    }
+}
+
+/// A project's places, over this process's filesystem, ctxloom's `home`
+/// and the temporary root.
+#[cfg(feature = "purge")]
+pub(crate) struct ProjectPlaces {
+    pub(crate) fs: Arc<dyn Fs>,
+    pub(crate) home: PathBuf,
+    pub(crate) temp: PathBuf,
 }
 
 #[cfg(feature = "purge")]
@@ -85,19 +122,12 @@ impl daemon_api::Places for ProjectPlaces {
         project_id: &str,
         env: &[(String, String)],
     ) -> Box<dyn WorktreeUse + Send> {
-        Box::new(Worktrees::new(
-            GitWorkspaces::new(
-                Arc::clone(&self.fs),
-                self.home.clone(),
-                project_id,
-                // Its checkouts are under the account's ctxloom home, by its
-                // project's id (owner ruling 2026-11-12, Q1); none, and the
-                // destroy would find none and never reclaim them.
-                Some(isolation_ports::worktrees_root(&self.home, project_id)),
-                self.snapshot(project_dir, env),
-            ),
-            LockFiles::new(Arc::clone(&self.fs), self.home.clone(), project_id),
-        ))
+        use daemon_api::Scratches as _;
+        ProjectScratches::at(&self.fs, &self.home, &self.temp).worktrees(
+            project_dir,
+            project_id,
+            env,
+        )
     }
 
     fn settings(&self, root: &str, env: &[(String, String)]) -> Box<dyn SweepConfig + Send> {

@@ -687,7 +687,7 @@ fn test_nothing_but_the_m10b_kept_list_calls_hook_environment() {
 
 /// The `Ctxloom` RPCs whose request carries no [`daemon_proto::v1::Caller`]
 /// (owner, 2026-11-18): the reads by name (a run, a session, its transcript,
-/// an approval, a trust, the project, a worktree listing not yet served) and
+/// an approval, a trust, the project, a worktree listing) and
 /// the daemon's own lifecycle (`GetDaemon`, `StopDaemon`, which a client of
 /// another version must still reach to stop it). Every other RPC acts on a
 /// user's behalf (it plans, reads the library, runs git, writes or launches)
@@ -702,7 +702,6 @@ const CALLERLESS_RPCS: &[&str] = &[
     "GetTranscript",
     "WatchSession",
     "WatchTop",
-    "ListWorktrees",
     "GetRun",
     "WatchRun",
     "CreateApproval",

@@ -333,6 +333,16 @@ impl surface_cli::Foreign for DaemonServed {
         let client = crate::daemon::library_client(&wiring, &self.version)?;
         crate::daemon::answered(client.uninstall_manage("", request))
     }
+
+    fn update_config(
+        &self,
+        request: daemon_proto::v1::UpdateConfigRequest,
+    ) -> Result<daemon_proto::v1::UpdateConfigResponse, Failure> {
+        use daemon_api_client::LibraryWrites;
+        let wiring = self.wiring()?;
+        let client = crate::daemon::library_client(&wiring, &self.version)?;
+        crate::daemon::answered(client.update_config("/config", request))
+    }
 }
 /// `init` through the daemon (step 10c U6): its preview and apply where this
 /// process stands, and the project it named bound at its root; each
@@ -396,6 +406,16 @@ impl setup_cli::SetupReading for DaemonServed {
         let wiring = self.wiring()?;
         let client = crate::daemon::library_client(&wiring, &self.version)?;
         crate::daemon::answered(client.get_init_prompt("", request))
+    }
+
+    fn auth_status(
+        &self,
+        request: daemon_proto::v1::GetAuthStatusRequest,
+    ) -> Result<daemon_proto::v1::GetAuthStatusResponse, Failure> {
+        use daemon_api_client::LibraryWrites;
+        let wiring = self.wiring()?;
+        let client = crate::daemon::library_client(&wiring, &self.version)?;
+        crate::daemon::answered(client.get_auth_status("", request))
     }
 }
 impl deps_cli::Served for DaemonServed {

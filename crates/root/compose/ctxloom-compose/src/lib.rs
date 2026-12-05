@@ -48,13 +48,10 @@ use ::process_env::EnvSnapshot;
 use config_files::{find_app_dir, AppDir, Surroundings};
 use file_system::{Fs, Os};
 use harp_names::HarpNames;
-use isolation_application::{IsolationError, Report, WorktreeUse, Worktrees};
 use library_build::PathSearch;
-use liveness::LockFiles;
 use os::Mode;
-use ports::{Names, ProjectIdentity};
+use ports::Names;
 use project_registry::{Environment, ProjectRegistry};
-use worktree_git::GitWorkspaces;
 
 use uuid::Uuid;
 
@@ -137,20 +134,6 @@ pub fn run_id(session: &str, incarnation: u64) -> Result<Uuid, LibError> {
         detail: e.to_string(),
     })?;
     Ok(Uuid::new_v5(&namespace, incarnation.to_string().as_bytes()))
-}
-
-/// What the `session` commands run in this process: the scratch worktrees
-/// sessions left behind (S11). Everything else a session command does is the
-/// daemon's, which this process reaches as a client.
-pub struct Sessions {
-    /// The scratch worktrees sessions left behind (S11).
-    pub worktrees: Worktrees<GitWorkspaces, LockFiles>,
-}
-
-impl WorktreeUse for Sessions {
-    fn worktrees(&mut self, harp: Option<&str>, apply: bool) -> Result<Report, IsolationError> {
-        self.worktrees.worktrees(harp, apply)
-    }
 }
 
 /// Every catalog the binary's diagnostics are rendered from, beside its
@@ -388,38 +371,6 @@ impl Wiring {
             dirs: self.env.search_path(),
             flavor: self.env.flavor(),
             pathext: self.env.utf8("PATHEXT").map(String::from),
-        }
-    }
-
-    /// The `session` commands this process runs itself over the default
-    /// adapters, for the project [`Wiring::environment`] resolves.
-    pub fn sessions(&self) -> Sessions {
-        let environment = self.environment();
-        let registry = || registry(Arc::clone(&self.fs), environment.clone(), HarpNames);
-        // The project's checkouts and sessions are under ctxloom's home, by
-        // its id (owner ruling 2026-11-12, Q1; 2026-12-03); a directory that
-        // is no project, or whose id cannot be read, has no checkouts, so
-        // no session of it is looked up and its id is left empty.
-        let id = registry()
-            .for_read(None)
-            .ok()
-            .flatten()
-            .map(|known| known.id);
-        let worktrees = id
-            .as_deref()
-            .map(|id| isolation_ports::worktrees_root(&self.home, id));
-        let id = id.unwrap_or_default();
-        Sessions {
-            worktrees: Worktrees::new(
-                GitWorkspaces::new(
-                    Arc::clone(&self.fs),
-                    &self.home,
-                    id.clone(),
-                    worktrees,
-                    Arc::clone(&self.env),
-                ),
-                LockFiles::new(Arc::clone(&self.fs), &self.home, id),
-            ),
         }
     }
 

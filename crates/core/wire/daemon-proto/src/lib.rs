@@ -227,6 +227,8 @@ macro_rules! library_writes {
             run_doctor (RunDoctor) RunDoctorRequest => RunDoctorResponse,
             check_manage (CheckManage) CheckManageRequest => CheckManageResponse,
             get_init_prompt (GetInitPrompt) GetInitPromptRequest => GetInitPromptResponse,
+            get_auth_status (GetAuthStatus) GetAuthStatusRequest => GetAuthStatusResponse,
+            list_worktrees (ListWorktrees) ListWorktreesRequest => ListWorktreesResponse,
             init_project (InitProject) InitProjectRequest => InitProjectResponse,
             distill_fragment (DistillFragment) DistillFragmentRequest => DistillFragmentResponse,
             distill_command (DistillCommand) DistillCommandRequest => DistillCommandResponse,

@@ -2,10 +2,9 @@
 //! renderers print them.
 
 use daemon_proto::v1;
-use isolation_application::Verdict;
 use sessions_application::Class;
 
-use super::{removal_of, report_of};
+use super::{listed_report, removal_of};
 
 // A file the daemon calls machine-written stays machine-written; any other
 // class is a person's.
@@ -29,40 +28,32 @@ fn a_removal_keeps_each_files_class() {
     assert_eq!(classes, [Class::Machine, Class::Authored]);
 }
 
-// Each owner state and verdict the daemon names is read as itself; a word
-// it does not name is indeterminate, and skipped.
+// A listing removes nothing: its report is the rows as the daemon said them,
+// with what a reap would leave (spared, skipped) counted from their verdicts,
+// and never applied.
 #[test]
-fn a_worktree_report_reads_each_owner_state_and_verdict() {
-    let row = |owner_state: &str, verdict: &str| v1::ScratchWorktree {
+fn a_worktree_listing_is_reported_unapplied_with_its_counts() {
+    let row = |verdict: &str| v1::ScratchWorktree {
         harp: "amber-swift-owl".to_string(),
         worktree: "ctxloom-wt-x".to_string(),
         path: "/h/wt".to_string(),
-        owner_state: owner_state.to_string(),
+        owner_state: "dead".to_string(),
         verdict: verdict.to_string(),
         reason: String::new(),
     };
-    let report = report_of(&v1::WorktreeReport {
+    let report = listed_report(&v1::ListWorktreesResponse {
         worktrees: vec![
-            row("alive", "reaped"),
-            row("dead", "reapable"),
-            row("gone", "spared"),
-            row("alive", "unheard-of"),
+            row("reapable"),
+            row("spared"),
+            row("spared"),
+            row("skipped"),
         ],
-        ..v1::WorktreeReport::default()
+        ..v1::ListWorktreesResponse::default()
     });
-    let read: Vec<(&str, Verdict)> = report
-        .worktrees
-        .iter()
-        .map(|r| (r.owner_state, r.verdict))
-        .collect();
+    assert_eq!(report.worktrees.len(), 4);
     assert_eq!(
-        read,
-        [
-            ("alive", Verdict::Reaped),
-            ("dead", Verdict::Reapable),
-            ("indeterminate", Verdict::Spared),
-            ("alive", Verdict::Skipped),
-        ]
+        (report.reaped, report.spared, report.skipped, report.applied),
+        (0, 2, 1, Some(false))
     );
 }
 

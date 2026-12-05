@@ -12,7 +12,6 @@ use sessions_application::Refusal;
 
 use daemon_proto::v1;
 
-use super::run;
 use crate::Session;
 
 // 2026-07-17T12:00:00Z.
@@ -22,47 +21,10 @@ fn ts(seconds: i64) -> sessions_application::Timestamp {
     sessions_application::Timestamp { seconds, nanos: 0 }
 }
 
-/// What the fake answers with and what it was asked.
+/// What the fake answers with.
 #[derive(Default)]
 struct Fake {
     transcript: Vec<v1::LogEntry>,
-    wt_report: Option<isolation_application::Report>,
-    /// What an applied worktree question answers, when it differs from the
-    /// plan (`wt_report`): a removal's outcome.
-    wt_applied: Option<isolation_application::Report>,
-    wt_asked: Vec<(Option<String>, bool)>,
-    /// Every worktree question and every removal, in the order asked.
-    log: Vec<&'static str>,
-    /// Answer every worktree question with a refusal that is not "no session".
-    wt_fails: bool,
-}
-
-impl isolation_application::WorktreeUse for Fake {
-    fn worktrees(
-        &mut self,
-        harp: Option<&str>,
-        apply: bool,
-    ) -> Result<isolation_application::Report, isolation_application::IsolationError> {
-        self.wt_asked.push((harp.map(str::to_string), apply));
-        self.log.push(if apply {
-            "worktrees apply"
-        } else {
-            "worktrees plan"
-        });
-        if self.wt_fails {
-            return Err(isolation_application::IsolationError::NoSession {
-                harp: harp.unwrap_or_default().to_string(),
-            });
-        }
-        let answer = if apply {
-            self.wt_applied.clone().or_else(|| self.wt_report.clone())
-        } else {
-            self.wt_report.clone()
-        };
-        answer.ok_or(isolation_application::IsolationError::NoSession {
-            harp: harp.unwrap_or_default().to_string(),
-        })
-    }
 }
 
 /// The parsed `session ...` of `words`.
@@ -77,16 +39,6 @@ fn parsed(words: &[&str]) -> Session {
 struct Ran {
     out: String,
     result: Result<crate::Done, crate::Failure>,
-}
-
-fn go(fake: &mut Fake, format: Format, words: &[&str]) -> Ran {
-    let session = parsed(words);
-    let mut out = Vec::new();
-    let result = run(&session, fake, format, &mut out);
-    Ran {
-        out: String::from_utf8(out).unwrap(),
-        result,
-    }
 }
 
 fn json_of(ran: &Ran) -> Value {
@@ -116,6 +68,8 @@ struct Reads {
     transcript: Vec<v1::LogEntry>,
     /// The `detail` each `get_session` was asked with.
     details: std::cell::RefCell<Vec<bool>>,
+    /// The scratch worktrees `worktrees` answers.
+    worktrees: Vec<v1::ScratchWorktree>,
 }
 
 impl daemon_api_client::SessionReads for Reads {
@@ -188,6 +142,22 @@ impl daemon_api_client::SessionReads for Reads {
             .ok_or(daemon_api_client::CallError::Call(
                 daemon_ports_like_unreachable(),
             ))
+    }
+
+    async fn worktrees(
+        &self,
+        session: Option<&str>,
+    ) -> Result<v1::ListWorktreesResponse, daemon_api_client::CallError> {
+        self.asked
+            .borrow_mut()
+            .push(format!("worktrees {}", session.unwrap_or("-")));
+        if let Some(refused) = &self.refuse {
+            return Err(refused.clone());
+        }
+        Ok(v1::ListWorktreesResponse {
+            worktrees: self.worktrees.clone(),
+            ..v1::ListWorktreesResponse::default()
+        })
     }
 
     async fn get_transcript(
@@ -1637,7 +1607,6 @@ fn transcript_show_prints_each_entry_as_its_proto3_json() {
             prompt("p1", "Seeded prompt for amber-swift-owl."),
             words("m", 0, "ok"),
         ],
-        ..Fake::default()
     };
     let ran = shown(
         &fake,
@@ -1665,7 +1634,6 @@ fn transcript_show_prints_each_entry_as_its_proto3_json() {
 fn transcript_show_in_text_reads_as_a_conversation() {
     let fake = Fake {
         transcript: vec![prompt("p1", "What now?"), words("m", 0, "This.")],
-        ..Fake::default()
     };
     let ran = shown(&fake, Format::Text, &["transcript", "show", "h"]);
     assert_eq!(ran.out, "user: What now?\nassistant: This.\n");
@@ -1691,7 +1659,6 @@ fn transcript_show_in_text_joins_a_messages_deltas() {
             words("m1", 0, "Hello "),
             words("m1", 1, "world"),
         ],
-        ..Fake::default()
     };
     let ran = shown(&fake, Format::Text, &["transcript", "show", "h"]);
     assert_eq!(ran.out, "user: Hi\nassistant: Hello world\n");
@@ -1742,36 +1709,18 @@ fn an_answer_that_cannot_be_written_fails_the_command() {
 
 // ---------------------------------------------------------------- worktrees
 // Ported from Go's cli/session_worktrees.go (release/0.7) and the scenarios
-// of cli/session.feature and j001300_closeout.feature.
+// of cli/session.feature and j001300_closeout.feature. The listing is the
+// daemon's (`ListWorktrees`): these tests pin what the CLI asks and how it
+// renders what it was answered.
 
-fn checkout(
-    harp: &str,
-    name: &str,
-    verdict: isolation_application::Verdict,
-    reason: &str,
-) -> isolation_application::Row {
-    isolation_application::Row {
+fn checkout(harp: &str, name: &str, verdict: &str, reason: &str) -> v1::ScratchWorktree {
+    v1::ScratchWorktree {
         harp: harp.to_string(),
         worktree: format!("ctxloom-wt-{name}"),
         path: format!("/home/.ctxloom/sessions/{harp}/work/ctxloom-wt-{name}"),
-        owner_state: "dead",
-        verdict,
+        owner_state: "dead".to_string(),
+        verdict: verdict.to_string(),
         reason: reason.to_string(),
-    }
-}
-
-fn wt_report(
-    rows: Vec<isolation_application::Row>,
-    applied: bool,
-) -> isolation_application::Report {
-    use isolation_application::Verdict;
-    let count = |v: Verdict| rows.iter().filter(|r| r.verdict == v).count() as u64;
-    isolation_application::Report {
-        reaped: count(Verdict::Reaped),
-        spared: count(Verdict::Spared),
-        skipped: count(Verdict::Skipped),
-        worktrees: rows,
-        applied,
     }
 }
 
@@ -1779,35 +1728,24 @@ fn wt_report(
 // form lists, and so does `list`, with or without a session.
 #[test]
 fn worktrees_lists_bare_and_by_verb_and_by_session() {
-    let mut fake = Fake {
-        wt_report: Some(wt_report(Vec::new(), false)),
-        ..Fake::default()
-    };
+    let reads = Reads::default();
     for words in [
         vec!["worktrees"],
         vec!["worktrees", "list"],
         vec!["worktrees", "list", "--session", "amber-swift-owl"],
     ] {
-        assert!(go(&mut fake, Format::Text, &words).result.is_ok());
+        assert!(read_go(&reads, Format::Text, &words).result.is_ok());
     }
     assert_eq!(
-        fake.wt_asked,
-        vec![
-            (None, false),
-            (None, false),
-            (Some("amber-swift-owl".to_string()), false)
-        ]
+        *reads.asked.borrow(),
+        ["worktrees -", "worktrees -", "worktrees amber-swift-owl"]
     );
 }
 
 #[test]
 fn worktrees_with_nothing_to_list_says_so() {
-    let mut fake = Fake {
-        wt_report: Some(wt_report(Vec::new(), false)),
-        ..Fake::default()
-    };
     assert_eq!(
-        go(&mut fake, Format::Text, &["worktrees"]).out,
+        read_go(&Reads::default(), Format::Text, &["worktrees"]).out,
         "no ctxloom-owned scratch worktrees\n"
     );
 }
@@ -1815,23 +1753,19 @@ fn worktrees_with_nothing_to_list_says_so() {
 // j001300 "The scratch worktrees are listed before anything is removed".
 #[test]
 fn the_text_listing_names_harp_owner_and_verdict_and_says_it_removed_nothing() {
-    use isolation_application::Verdict;
-    let mut fake = Fake {
-        wt_report: Some(wt_report(
-            vec![
-                checkout("amber-quiet-heron", "clean", Verdict::Reapable, ""),
-                checkout(
-                    "amber-quiet-heron",
-                    "wip",
-                    Verdict::Spared,
-                    "session amber-quiet-heron has ended, but the worktree has uncommitted changes (or unknown state)",
-                ),
-            ],
-            false,
-        )),
-        ..Fake::default()
+    let reads = Reads {
+        worktrees: vec![
+            checkout("amber-quiet-heron", "clean", "reapable", ""),
+            checkout(
+                "amber-quiet-heron",
+                "wip",
+                "spared",
+                "session amber-quiet-heron has ended, but the worktree has uncommitted changes (or unknown state)",
+            ),
+        ],
+        ..Reads::default()
     };
-    let ran = go(&mut fake, Format::Text, &["worktrees"]);
+    let ran = read_go(&reads, Format::Text, &["worktrees"]);
     for expected in [
         "HARP",
         "WORKTREE",
@@ -1849,26 +1783,17 @@ fn the_text_listing_names_harp_owner_and_verdict_and_says_it_removed_nothing() {
     }
 }
 
+// The json listing is the daemon's answer, as its proto3 JSON.
 #[test]
-fn the_json_listing_is_the_report() {
-    use isolation_application::Verdict;
-    let mut fake = Fake {
-        wt_report: Some(wt_report(
-            vec![checkout(
-                "amber-quiet-heron",
-                "clean",
-                Verdict::Reapable,
-                "",
-            )],
-            false,
-        )),
-        ..Fake::default()
+fn the_json_listing_is_the_daemons_answer() {
+    let reads = Reads {
+        worktrees: vec![checkout("amber-quiet-heron", "clean", "reapable", "")],
+        ..Reads::default()
     };
-    let doc = json_of(&go(&mut fake, Format::Json, &["worktrees", "list"]));
+    let doc = json_of(&read_go(&reads, Format::Json, &["worktrees", "list"]));
     assert_eq!(doc["worktrees"][0]["harp"], "amber-quiet-heron");
     assert_eq!(doc["worktrees"][0]["worktree"], "ctxloom-wt-clean");
     assert_eq!(doc["worktrees"][0]["verdict"], "reapable");
-    assert_eq!(doc["applied"], false);
 }
 
 // "The retired reap switch is gone, not hidden".
@@ -1879,22 +1804,23 @@ fn the_retired_reap_switch_is_refused() {
     assert!(refused.is_err());
 }
 
-// A session the use case cannot find is its error, with its exit code.
+// A session the daemon refuses is its refusal, with its exit code.
 #[test]
-fn a_session_with_no_directory_fails_the_listing() {
-    let mut fake = Fake::default();
-    let failure = go(
-        &mut fake,
+fn a_refused_listing_is_the_daemons_refusal() {
+    let reads = Reads {
+        refuse: Some(daemon_api_client::CallError::Call(
+            daemon_ports_like_unreachable(),
+        )),
+        ..Reads::default()
+    };
+    let failure = read_go(
+        &reads,
         Format::Text,
         &["worktrees", "list", "--session", "nobody"],
     )
     .result
     .unwrap_err();
-    assert_eq!(
-        failure.failure.cause.code(),
-        "isolation-application-no-session"
-    );
-    assert_eq!(failure.failure.exit, Exit::REFUSED);
+    assert_ne!(failure.failure.exit, Exit::OK);
 }
 
 // ----------------------------------------------------------------------- sweep
@@ -2295,7 +2221,6 @@ fn transcript_show_in_text_keeps_two_messages_apart() {
             words("m1", 1, "again"),
             words("m2", 1, "too"),
         ],
-        ..Fake::default()
     };
     let ran = shown(&fake, Format::Text, &["transcript", "show", "h"]);
     assert_eq!(ran.out, "assistant: One again\nassistant: Two too\n");
@@ -2357,7 +2282,6 @@ fn transcript_show_in_text_places_a_message_under_its_own_prompt_whatever_arrive
     for entries in orders {
         let fake = Fake {
             transcript: entries.clone(),
-            ..Fake::default()
         };
         let ran = shown(&fake, Format::Text, &["transcript", "show", "h"]);
         assert_eq!(

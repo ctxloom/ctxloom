@@ -24,6 +24,7 @@ struct World {
 
 const SCRIPT: &str = r#"#!/bin/sh
 d=$1
+echo $$ > "$d/pid"
 n=$(cat "$d/count" 2>/dev/null || echo 0)
 n=$((n+1))
 echo "$n" > "$d/count"
@@ -63,6 +64,16 @@ impl World {
     }
 
     fn run(&self, stop: &AtomicBool, raise_on_wait: bool) -> Result<Ended, Unsupervised> {
+        self.run_with(stop, raise_on_wait, None, &|| {})
+    }
+
+    fn run_with(
+        &self,
+        stop: &AtomicBool,
+        raise_on_wait: bool,
+        lifeline: Option<&std::path::Path>,
+        on_started: &dyn Fn(),
+    ) -> Result<Ended, Unsupervised> {
         // The clock stands still: a real process takes real time to start
         // and to end, which a clock that ran on every look would read as a
         // server that never serves. The race here is the process's own.
@@ -70,8 +81,11 @@ impl World {
             std::thread::yield_now();
             // Raised once the server has started (it wrote its count): the
             // stop meets a server that runs, never one not yet started.
-            if raise_on_wait && fixtures::exists(self.dir.join("count")) {
-                stop.store(true, Ordering::SeqCst);
+            if fixtures::exists(self.dir.join("count")) {
+                on_started();
+                if raise_on_wait {
+                    stop.store(true, Ordering::SeqCst);
+                }
             }
         };
         let now = || Duration::ZERO;
@@ -87,6 +101,7 @@ impl World {
                 now: &now,
             },
             Duration::ZERO,
+            lifeline,
         )
     }
 }
@@ -162,4 +177,52 @@ fn a_sigterm_raises_the_stop() {
         .expect("a runtime")
         .block_on(hear_stop(signals, Arc::clone(&flag)));
     assert!(flag.load(Ordering::SeqCst));
+}
+
+// The test that started a supervisor goes (its lifeline lock is let go): the
+// supervisor ends its server and itself, and starts no other. Forced, not
+// waited for: the test lets the lifeline go once the server runs, and the
+// stop flag is never raised (a safety that would is told apart below).
+#[test]
+fn a_supervisor_ends_with_its_test_and_takes_its_server_along() {
+    let world = World::new(&["hang", "exit 0"]);
+    let lifeline_files = DaemonFiles::with_instance(
+        fixtures::fs(),
+        &world.dir.join("test-home"),
+        world.dir.join("lifeline/daemon.lock"),
+    );
+    let lifeline = world.dir.join("lifeline/daemon.lock");
+    let held = std::cell::RefCell::new(Some(
+        lifeline_files
+            .hold_instance(Duration::ZERO)
+            .expect("the test's lifeline"),
+    ));
+    let stop = AtomicBool::new(false);
+    let looks = std::cell::Cell::new(0_u32);
+    let ended = world.run_with(&stop, false, Some(&lifeline), &|| {
+        // The test goes: its lifeline is let go. A safety stop, were the
+        // supervisor deaf to it, ends the run after a bounded number of looks.
+        held.borrow_mut().take();
+        looks.set(looks.get() + 1);
+        if looks.get() > 200 {
+            stop.store(true, Ordering::SeqCst);
+        }
+    });
+    assert_eq!(ended, Ok(Ended::Stopped));
+    assert!(
+        !stop.load(Ordering::SeqCst),
+        "the supervisor ended with its test, not by the safety stop"
+    );
+    assert_eq!(
+        world.starts(),
+        1,
+        "no server was started after the test went"
+    );
+    let pid: u32 = fixtures::fs()
+        .read_to_string(&world.dir.join("pid"))
+        .expect("the server's pid")
+        .trim()
+        .parse()
+        .expect("a pid");
+    assert!(super::super::pid::exited(pid), "its server is gone");
 }

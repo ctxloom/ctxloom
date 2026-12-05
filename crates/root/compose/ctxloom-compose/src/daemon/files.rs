@@ -74,6 +74,17 @@ pub struct Instance {
     held: File,
 }
 
+/// Whether the test behind the lifeline lock file `path` is gone: its file
+/// is not there (its test holds the lock for its life, and a reaper removes
+/// only a file whose lock is free), or its lock is taken at once (and let go
+/// at once). Held is alive; a file or a lock that cannot be tried is too.
+pub fn lifeline_cut(fs: &dyn Fs, path: &Path) -> bool {
+    match fs.exists(path) {
+        Ok(false) => true,
+        Ok(true) | Err(_) => file_lock::lock_within(fs, path, Duration::ZERO).is_ok(),
+    }
+}
+
 /// The daemon's files of one home.
 #[derive(Clone)]
 pub struct DaemonFiles {
@@ -234,6 +245,12 @@ impl DaemonFiles {
     fn read_pid(&self, name: &str) -> Option<u32> {
         let bytes = self.fs.read(&self.instance_dir().join(name)).ok()?;
         String::from_utf8(bytes).ok()?.trim().parse().ok()
+    }
+
+    /// Whether the test behind the lifeline lock file `path` is gone
+    /// ([`lifeline_cut`]).
+    pub fn lifeline_cut(&self, path: &Path) -> bool {
+        lifeline_cut(&*self.fs, path)
     }
 
     /// Whether `instance` is still the lock at the lock's path: the file it

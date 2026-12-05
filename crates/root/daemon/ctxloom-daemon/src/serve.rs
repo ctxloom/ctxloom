@@ -99,7 +99,15 @@ impl From<String> for Unserved {
 
 /// The single-instance lock, waited for within [`INSTANCE_WAIT`]; held by
 /// another, the daemon declines ([`Unserved::Held`]).
-fn instance(files: &DaemonFiles) -> Result<Instance, Unserved> {
+fn instance(files: &DaemonFiles, supervised: bool) -> Result<Instance, Unserved> {
+    // Under a supervisor, which holds the lock for both of them, the lock
+    // file is attended and nothing is taken.
+    if supervised {
+        return files.attend_instance().map_err(|unheld| match unheld {
+            Unheld::Held { lock } => Unserved::Held { lock },
+            Unheld::Failed(why) => Unserved::Failed(why),
+        });
+    }
     files
         .take_instance(INSTANCE_WAIT)
         .map_err(|unheld| match unheld {
@@ -131,7 +139,7 @@ pub(crate) fn serve(
     } = place;
     let home = home.as_path();
     let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
-    let held = instance(&files)?;
+    let held = instance(&files, pace.supervised)?;
     let say: Say = Arc::new(Mutex::new(say));
     // Watched from its own thread from the start, so a start-up or a loop
     // that is stuck does not outlive its test (test-support).

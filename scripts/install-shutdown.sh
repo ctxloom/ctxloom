@@ -12,7 +12,8 @@
 # daemon's loop taking the stop is ended by the loop, so the stop is never
 # outlived; that window is the only way a plain stop ends what is hosted.)
 #
-#   exit 0: install. No daemon served, or it stopped and its process exited;
+#   exit 0: install. No daemon served, or it stopped, its process exited and
+#           its supervisor let go of `daemon.lock`;
 #   exit 1: do not install. The daemon hosts runs, could not be asked, or
 #           its process outlived the stop; said with a FAIL line. (A daemon
 #           that does not answer its health check is killed by the plain
@@ -39,7 +40,20 @@ status=$(ctxloom daemon status --format json) || {
     exit 1
 }
 pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' <<< "$status" | head -n 1)
-if [ -z "$pid" ]; then
+# The supervisor (`daemon supervise`) holds `daemon.lock` for as long as it
+# supervises, and records its pid beside it. It outlives its server by a
+# moment, and with its server in backoff no daemon answers status at all, so
+# the install waits for the LOCK to be free (its holder, the recorded pid,
+# gone), never for the server's pid alone. A pid recorded by a supervisor
+# that is gone names no running process.
+supervisor=
+if [ -r "$home/daemon/supervisor.pid" ]; then
+    supervisor=$(tr -cd '0-9' < "$home/daemon/supervisor.pid")
+    if [ -n "$supervisor" ] && ! runs "$supervisor"; then
+        supervisor=
+    fi
+fi
+if [ -z "$pid" ] && [ -z "$supervisor" ]; then
     echo "ok   no ctxloom daemon is serving"
     exit 0
 fi
@@ -53,12 +67,13 @@ if [ "$rc" != 0 ]; then
 fi
 
 for ((waited = 0; waited < wait_seconds; waited++)); do
-    runs "$pid" || {
-        echo "ok   the old ctxloom daemon (pid $pid) exited"
+    if { [ -z "$pid" ] || ! runs "$pid"; } && { [ -z "$supervisor" ] || ! runs "$supervisor"; }; then
+        [ -n "$pid" ] && echo "ok   the old ctxloom daemon (pid $pid) exited"
+        [ -n "$supervisor" ] && echo "ok   the supervisor (pid $supervisor) let go of daemon.lock"
         exit 0
-    }
+    fi
     sleep 1
 done
-echo "FAIL install: the old ctxloom daemon (pid $pid) was asked to stop but still runs after ${wait_seconds}s; the installed binary is not replaced" >&2
+echo "FAIL install: the old ctxloom daemon (pid ${pid:-none}) and its supervisor (pid ${supervisor:-none}) were asked to stop but one still runs after ${wait_seconds}s; the installed binary is not replaced" >&2
 echo "  fix: look at its log (\`ctxloom daemon status\`), stop it, then install again" >&2
 exit 1

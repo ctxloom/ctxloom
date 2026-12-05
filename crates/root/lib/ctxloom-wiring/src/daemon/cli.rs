@@ -16,7 +16,9 @@ use std::time::Duration;
 
 use ctxloom_compose::{LibError, Wiring};
 
+use super::pid;
 use super::stop_error::StopError;
+use super::supervise_run;
 use super::*;
 
 #[derive(Subcommand, Debug)]
@@ -34,6 +36,16 @@ enum DaemonVerb {
         /// hands it over anyway, its turn cut
         #[arg(long, default_value_t = daemon_api_contract::HAND_OVER_PERIOD.as_secs())]
         hand_over_seconds: u64,
+        /// Run under `daemon supervise`, which holds the single-instance lock
+        #[arg(long, hide = true)]
+        supervised: bool,
+    },
+    /// Run the daemon, and start it again after a crash
+    #[command(hide = true)]
+    Supervise {
+        /// Handed to the server: exit after this many idle seconds
+        #[arg(long)]
+        idle_seconds: Option<u64>,
     },
     /// Say whether a daemon serves, and where
     Status,
@@ -234,41 +246,81 @@ impl Render for Stopped {
 /// the daemon is named as stalled). A zombie, which has exited and waits only
 /// for its parent to collect it, is gone.
 fn ended_stalled(files: &ctxloom_compose::daemon::files::DaemonFiles, pid: u32) -> stalled::Ended {
-    let signal = |signal: &str, pid: u32| {
-        std::process::Command::new("kill")
-            .args([signal, &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map_err(|e| e.to_string())
-            .and_then(|status| {
-                status
-                    .success()
-                    .then_some(())
-                    .ok_or_else(|| status.to_string())
-            })
-    };
+    // The supervisor, if one runs, is told to end supervision BEFORE its
+    // server is killed, so it reads the kill as the stop it is, never a
+    // crash to restart.
+    let supervisor = files.supervisor();
     stalled::end(
         pid,
         stall_grace(files),
         &stalled::Means {
             stalled: &|| not_serving(files).is_some_and(|daemon| daemon.pid == pid),
             wait: &std::thread::sleep,
-            kill: &|pid| signal("-KILL", pid),
-            gone: &exited,
+            kill: &|pid| {
+                if let Some(supervisor) = supervisor {
+                    pid::signal("-TERM", supervisor)?;
+                }
+                pid::signal("-KILL", pid)
+            },
+            gone: &pid::exited,
         },
     )
 }
 
-/// Whether the process `pid` has exited: `ps` knows none, or says it is a
-/// zombie.
-fn exited(pid: u32) -> bool {
-    std::process::Command::new("ps")
-        .args(["-o", "stat=", "-p", &pid.to_string()])
-        .output()
-        .is_ok_and(|out| {
-            let state = String::from_utf8_lossy(&out.stdout);
-            state.trim().is_empty() || state.trim_start().starts_with('Z')
-        })
+/// A supervisor with no server asked to end supervision (SIGTERM): given
+/// time to end its server and itself, then killed. A supervisor ends its
+/// server within two graces at most, so it is waited for three.
+fn ended_supervisor(pid: u32) -> stalled::Ended {
+    let asked = pid::signal("-TERM", pid);
+    stalled::end(
+        pid,
+        stalled::GRACE * 3,
+        &stalled::Means {
+            stalled: &|| asked.is_ok() && !pid::exited(pid),
+            wait: &std::thread::sleep,
+            kill: &|pid| pid::signal("-KILL", pid),
+            gone: &pid::exited,
+        },
+    )
+}
+
+/// No server answers and none is stalled, but a supervisor runs (its server
+/// is in backoff, or has not advertised yet): a plain stop ends supervision,
+/// so the server is not started again. None when no supervisor runs.
+fn end_supervision(
+    files: &ctxloom_compose::daemon::files::DaemonFiles,
+    out: &mut dyn Write,
+    format: presentation::Format,
+) -> Result<Option<Exit>, Failure> {
+    let Some(supervisor) = files.supervisor() else {
+        return Ok(None);
+    };
+    if ended_supervisor(supervisor) == stalled::Ended::Survived {
+        return Err(failed(StopError::Stalled {
+            pid: supervisor,
+            endpoint: String::new(),
+        }));
+    }
+    output(render(out, format, &Unsupervised(supervisor)))?;
+    Ok(Some(Exit::OK))
+}
+
+/// What `stop` answers for a supervisor that had no server running: it was
+/// told to end supervision. Its json is [`DaemonList`], empty.
+struct Unsupervised(u32);
+
+impl Render for Unsupervised {
+    fn json(&self) -> impl Serialize + '_ {
+        DaemonList::of(None)
+    }
+
+    fn text(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        writeln!(
+            out,
+            "stopped the ctxloom supervisor (pid {}): no daemon was serving",
+            self.0
+        )
+    }
 }
 
 /// How long a daemon that does not answer is given before it is killed: the
@@ -370,18 +422,25 @@ pub(crate) fn run(
         idle_seconds,
         poll_ms,
         hand_over_seconds,
+        supervised,
     } = verb
     {
         let pace = Pace {
             idle: Duration::from_secs(idle_seconds),
             poll: Duration::from_millis(poll_ms.max(1)),
             hand_over: Duration::from_secs(hand_over_seconds),
+            supervised,
         };
         return serve(env, stamp, pace);
     }
+    if let DaemonVerb::Supervise { idle_seconds } = verb {
+        return supervise_run::command(env, idle_seconds);
+    }
     let wiring = Wiring::new(Arc::clone(env)).map_err(failed)?;
     match verb {
-        DaemonVerb::Serve { .. } => unreachable!("served above"),
+        DaemonVerb::Serve { .. } | DaemonVerb::Supervise { .. } => {
+            unreachable!("run above")
+        }
         // Clients of the daemon (slice 2 step 6), answered here when none
         // serves (S14): neither starts one.
         // They look at the daemon and change nothing: no hold is delivered
@@ -442,6 +501,11 @@ pub(crate) fn run(
                             return Ok(Exit::OK);
                         }
                     }
+                }
+            }
+            if stopped.is_none() && how == Stopping::Plain {
+                if let Some(exit) = end_supervision(&files_of(&wiring), out, format)? {
+                    return Ok(exit);
                 }
             }
             output(render(out, format, &Stopped(stopped, how)))?;

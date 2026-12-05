@@ -46,10 +46,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "ctxloom/v1/launch.proto",
             "ctxloom/v1/needs.proto",
         ],
-        // The vendored googleapis protos (step 10 U1): the resource,
-        // field-behaviour and client annotations the drafts carry, options
-        // alone, so nothing of theirs is a field of a message.
-        &["../../../../proto", "../../../../proto/third_party"],
+        // The vendored root: angzarr's protos (`io/angzarr/v1/*`, the copy
+        // protoc reads) and, under the same root, googleapis' resource,
+        // field-behaviour and client annotations the drafts import (options
+        // alone, so nothing of theirs is a field of a message). googleapis
+        // resolves only because it is vendored here, beside angzarr's.
+        &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )?;
     // The files the five import are compiled too, but only the five are
     // watched by `wire`: a change to library.proto (imported by

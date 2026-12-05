@@ -4,7 +4,8 @@
 
 fn main() -> Result<(), angzarr_build::BuildError> {
     let protos = ["io/angzarr/scheduler/fixture/v1/fixture.proto"];
-    let includes = ["../../../../proto"];
+    let includes =
+        angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party");
     angzarr_build::wire(&protos, &includes)?;
     angzarr_build::markup_domain(
         &protos,

@@ -4,7 +4,7 @@
 fn main() -> Result<(), angzarr_build::BuildError> {
     angzarr_build::markup_domain(
         &["ctxloom/settings/v1/settings.proto"],
-        &["../../../../proto"],
+        &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
         &[("ctxloom.settings.v1", "::user_settings_proto::v1")],
     )
 }

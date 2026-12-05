@@ -128,10 +128,10 @@ fn test_a_push_that_cannot_go_is_refused_naming_why() {
 }
 
 #[test]
-fn test_a_move_to_a_remote_publishes_first_then_removes_the_source() {
+fn test_a_move_to_a_remote_publishes_and_leaves_the_source_to_the_caller_to_take() {
     let fx = authored();
     fx.origin("team", URL);
-    let moved = ok(fx.deps.move_bundle(&MoveRequest {
+    let moved = ok(fx.deps.publish_move(&MoveRequest {
         name: "authored".to_string(),
         to: "team".to_string(),
         message: "relocate".to_string(),
@@ -141,7 +141,52 @@ fn test_a_move_to_a_remote_publishes_first_then_removes_the_source() {
     assert_eq!(moved.remote, "team");
     assert_eq!(moved.dest, ".ctxloom/content/bundles/v2/authored");
     assert_eq!(moved.commit_sha, fx.remotes.head(URL));
-    assert!(!fx.files.has_authored("authored"));
+    assert!(
+        fx.files.has_authored("authored"),
+        "the source is the caller's to take away, once the remote holds it"
+    );
+}
+
+// A preview resolves and refuses as the push would, and publishes nothing:
+// the remote's tip stays where it was and no commit is named.
+#[test]
+fn test_a_push_preview_names_where_it_would_go_and_publishes_nothing() {
+    let fx = authored();
+    let before = fx.origin("team", URL);
+    let pushed = ok(fx.deps.push(&PushRequest {
+        dry_run: true,
+        ..push("authored", "team")
+    }));
+    assert_eq!(pushed.target_path, ".ctxloom/content/bundles/v2/authored");
+    assert_eq!(pushed.title, "Update bundle: authored");
+    assert_eq!(pushed.remote, "team");
+    assert_eq!(pushed.commit_sha, "");
+    assert_eq!(fx.remotes.head(URL), before, "nothing was published");
+    let refused = fx
+        .deps
+        .push(&PushRequest {
+            dry_run: true,
+            ..push("missing", "team")
+        })
+        .result
+        .expect_err("a preview refuses what the push would");
+    assert!(matches!(refused, AppError::BundleNotFound { .. }));
+}
+
+// A move's preview publishes nothing either.
+#[test]
+fn test_a_move_preview_publishes_nothing() {
+    let fx = authored();
+    let before = fx.origin("team", URL);
+    let moved = ok(fx.deps.publish_move(&MoveRequest {
+        name: "authored".to_string(),
+        to: "team".to_string(),
+        dry_run: true,
+        ..MoveRequest::default()
+    }));
+    assert_eq!(moved.dest, ".ctxloom/content/bundles/v2/authored");
+    assert_eq!(moved.commit_sha, "");
+    assert_eq!(fx.remotes.head(URL), before);
 }
 
 // bundle.feature: A destination that is neither a remote nor a directory is
@@ -149,18 +194,17 @@ fn test_a_move_to_a_remote_publishes_first_then_removes_the_source() {
 #[test]
 fn test_a_move_that_cannot_land_leaves_the_source_alone() {
     let fx = authored();
-    let moves = |to: &str, force: bool| {
+    let moves = |to: &str| {
         fx.deps
-            .move_bundle(&MoveRequest {
+            .publish_move(&MoveRequest {
                 name: "authored".to_string(),
                 to: to.to_string(),
-                force,
                 ..MoveRequest::default()
             })
             .result
             .expect_err("refused")
     };
-    match moves("nowhere", false) {
+    match moves("nowhere") {
         AppError::BadDestination { to, known } => {
             assert_eq!(
                 (to.as_str(), known.as_str()),
@@ -171,7 +215,7 @@ fn test_a_move_that_cannot_land_leaves_the_source_alone() {
     }
     fx.origin("team", URL);
     fx.origin("other", "file:///srv/other.git");
-    match moves("nowhere", false) {
+    match moves("nowhere") {
         AppError::BadDestination { known, .. } => {
             assert_eq!(known, " (configured remotes: other, team)")
         }
@@ -180,13 +224,13 @@ fn test_a_move_that_cannot_land_leaves_the_source_alone() {
     // A directory is no destination here: the daemon moves into one.
     fx.files.directory("elsewhere");
     assert!(matches!(
-        moves("elsewhere", false),
+        moves("elsewhere"),
         AppError::BadDestination { .. }
     ));
     assert!(fx.files.has_authored("authored"));
     assert!(matches!(
         fx.deps
-            .move_bundle(&MoveRequest {
+            .publish_move(&MoveRequest {
                 name: "missing".to_string(),
                 to: "elsewhere".to_string(),
                 ..MoveRequest::default()
@@ -196,7 +240,7 @@ fn test_a_move_that_cannot_land_leaves_the_source_alone() {
         AppError::BundleNotFound { .. }
     ));
     fx.remotes.set_unreachable(URL, true);
-    assert!(matches!(moves("team", false), AppError::Publish { .. }));
+    assert!(matches!(moves("team"), AppError::Publish { .. }));
     assert!(
         fx.files.has_authored("authored"),
         "a publish that failed took nothing"
@@ -436,7 +480,7 @@ fn test_a_file_with_nothing_in_it_is_refused_before_anything_is_published() {
 #[test]
 fn test_a_move_to_a_github_remote_still_publishes_by_git_not_a_pull_request() {
     let fx = on_github();
-    let moved = fx.deps.move_bundle(&MoveRequest {
+    let moved = fx.deps.publish_move(&MoveRequest {
         name: "authored".to_string(),
         to: "hub".to_string(),
         ..MoveRequest::default()

@@ -459,8 +459,13 @@ pub(crate) fn misanswered(
     verb: &str,
     other: &(crate::deps_writes::DepsAnswer, String),
 ) -> ApiError {
+    unanswered(verb, &other.0)
+}
+
+/// A deps call answered as another verb: a bug of the wiring.
+pub(crate) fn unanswered(verb: &str, other: &crate::deps_writes::DepsAnswer) -> ApiError {
     ApiError::Failed {
-        detail: format!("{verb} answered {:?}", other.0),
+        detail: format!("{verb} answered {other:?}"),
     }
 }
 
@@ -1040,6 +1045,69 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
+    /// `CheckDependencies`: the lock's entries against their remotes, where
+    /// the caller stands.
+    fn check_dependencies(
+        &self,
+        request: v1::CheckDependenciesRequest,
+    ) -> Answer<'_, v1::CheckDependenciesResponse> {
+        Box::pin(async move {
+            let ask = crate::deps_writes::DepsAsk::Check {
+                reference: Some(request.reference.clone())
+                    .filter(|reference| !reference.is_empty()),
+            };
+            match self.deps_call(&request, &ask).await? {
+                crate::deps_writes::DepsAnswer::Checked(answer) => Ok(answer),
+                other => Err(unanswered("deps check", &other)),
+            }
+        })
+    }
+
+    /// `DiscoverRemotes`: the forge searched where the caller stands; the
+    /// page size is `--limit`, 30 where none is given.
+    fn discover_remotes(
+        &self,
+        request: v1::DiscoverRemotesRequest,
+    ) -> Answer<'_, v1::DiscoverRemotesResponse> {
+        Box::pin(async move {
+            let ask = crate::deps_writes::DepsAsk::Discover {
+                query: request.query.clone(),
+                source: request.source.clone(),
+                limit: u32::try_from(request.page_size)
+                    .ok()
+                    .filter(|limit| *limit > 0)
+                    .unwrap_or(30),
+                min_stars: request.min_star_count,
+            };
+            match self.deps_call(&request, &ask).await? {
+                crate::deps_writes::DepsAnswer::Discovered(answer) => Ok(answer),
+                other => Err(unanswered("remote discover", &other)),
+            }
+        })
+    }
+
+    /// `PushBundle`: the bundle published where the caller stands, or, under
+    /// `validate_only`, only said where it would go.
+    fn push_bundle(&self, request: v1::PushBundleRequest) -> Answer<'_, v1::PushBundleResponse> {
+        Box::pin(async move {
+            let ask = crate::deps_writes::DepsAsk::Push {
+                bundle: library_api::names::bundle_under(
+                    library_api::names::parent_of(&request.name),
+                    &request.name,
+                )
+                .unwrap_or_else(|| request.name.clone()),
+                remote: library_api::names::remote_text(&request.remote),
+                message: request.commit_message.clone(),
+                pr: request.pull_request,
+                preview: request.validate_only,
+            };
+            match self.deps_call(&request, &ask).await? {
+                crate::deps_writes::DepsAnswer::Pushed(answer) => Ok(answer),
+                other => Err(unanswered("bundle push", &other)),
+            }
+        })
+    }
+
     /// `UpgradeDependencies` (step 10c U4): as a pull; a preview without
     /// `--yes`.
     fn upgrade_dependencies(
@@ -1079,20 +1147,30 @@ impl<E: Edge + 'static> Calls for Api<E> {
 /// [`Api`]'s served library writes, from `library_api::served_writes!`:
 /// each the daemon's `library_write` of its use case, answered by its
 /// response.
+///
+/// `MoveBundle` is the one row served by hand ([`Api::move_bundle_served`]):
+/// its destination may be a remote, which git publishes to where the caller
+/// stands before the library takes the source away.
 macro_rules! served_library_writes {
-    ($($method:ident ($rpc:ident) $request:ident => $response:ident, $verb:literal;)*) => {
-        $(
-            fn $method(&self, request: v1::$request) -> Answer<'_, v1::$response> {
-                Box::pin(async move {
-                    let wrote = self
-                        .library_write(&request, $verb, |library, flags, apply| {
-                            library_api::served_writes::$method::plan(library, flags, &request, apply)
-                        })
-                        .await?;
-                    Ok(library_api::served_writes::$method::respond(&request, wrote))
-                })
-            }
-        )*
+    () => {};
+    (move_bundle (MoveBundle) $request:ident => $response:ident, $verb:literal; $($rest:tt)*) => {
+        fn move_bundle(&self, request: v1::$request) -> Answer<'_, v1::$response> {
+            Box::pin(async move { self.move_bundle_served(request).await })
+        }
+        served_library_writes!($($rest)*);
+    };
+    ($method:ident ($rpc:ident) $request:ident => $response:ident, $verb:literal; $($rest:tt)*) => {
+        fn $method(&self, request: v1::$request) -> Answer<'_, v1::$response> {
+            Box::pin(async move {
+                let wrote = self
+                    .library_write(&request, $verb, |library, flags, apply| {
+                        library_api::served_writes::$method::plan(library, flags, &request, apply)
+                    })
+                    .await?;
+                Ok(library_api::served_writes::$method::respond(&request, wrote))
+            })
+        }
+        served_library_writes!($($rest)*);
     };
 }
 use served_library_writes;

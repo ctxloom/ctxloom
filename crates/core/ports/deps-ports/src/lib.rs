@@ -228,9 +228,6 @@ pub trait DepsFiles {
     /// The authored bundle `name`'s files, by path relative to it.
     fn read_local_bundle(&self, name: &str) -> Result<BTreeMap<String, Vec<u8>>, Why>;
 
-    /// Remove the authored bundle `name`, all of its tree.
-    fn remove_local_bundle(&self, name: &str) -> Result<(), Why>;
-
     /// Whether `path` is a directory.
     fn is_directory(&self, path: &str) -> bool;
 

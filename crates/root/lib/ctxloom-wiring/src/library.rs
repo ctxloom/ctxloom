@@ -110,11 +110,6 @@ impl library_cli::Names for DaemonNames {
         crate::daemon::library_parent_if_named(&self.wiring()?, &self.version, self.minting)
     }
 }
-impl deps_cli::Names for DaemonNames {
-    fn parent(&self) -> Result<String, Failure> {
-        DaemonNames::parent(self)
-    }
-}
 /// The library reads the daemon answers (step 10a U2), as this command
 /// asks them: its project's (registered at its root, minted there if it
 /// has no identity yet), at its working directory, with its environment.

@@ -11,8 +11,6 @@
 //! message (OD-40, B4: `api.rs`, `remote.rs`, `bundle.rs`, `dependency.rs`),
 //! with what it noticed said on the error stream.
 
-mod api;
-mod bundle;
 mod commands;
 mod pins;
 mod read_back;
@@ -26,9 +24,7 @@ use std::io::{self, Write};
 
 use clap::ArgMatches;
 use cli_support::{flag, one, say_notices};
-use deps_application::{
-    AppError, Deps, DiscoverRequest, MoveRequest, MoveTarget, Notice, Outcome, PushRequest,
-};
+use deps_application::AppError;
 use presentation::{Catalog, Format};
 use serde::Serialize;
 
@@ -38,15 +34,6 @@ pub use commands::{bundle_verbs, is_bundle_verb, nouns};
 const PROG: &str = "ctxloom";
 
 pub use cli_support::{Call, Failure};
-
-/// Where a remote's, a dependency's and a bundle's resource names are rooted
-/// (OD-40; OQ-2, OQ-3): the project as the daemon's `ResolveProject` names
-/// it, `projects/{harp}`, or `users/me` outside a project. Asked only when a
-/// json answer prints a name, so a text answer reaches no daemon.
-pub trait Names {
-    /// The parent of this command's resources.
-    fn parent(&self) -> Result<String, Failure>;
-}
 
 /// The deps reads the daemon answers (step 10a U2; D10: the CLI is the
 /// request and the render): one method per read this CLI asks (the rows of
@@ -83,6 +70,9 @@ macro_rules! served_writes {
             release_dependency (ReleaseDependency) ReleaseDependencyRequest => ReleaseDependencyResponse,
             pull_dependencies (PullDependencies) PullDependenciesRequest => PullDependenciesResponse,
             upgrade_dependencies (UpgradeDependencies) UpgradeDependenciesRequest => UpgradeDependenciesResponse,
+            check_dependencies (CheckDependencies) CheckDependenciesRequest => CheckDependenciesResponse,
+            discover_remotes (DiscoverRemotes) DiscoverRemotesRequest => DiscoverRemotesResponse,
+            push_bundle (PushBundle) PushBundleRequest => PushBundleResponse,
         }
     };
 }
@@ -152,8 +142,6 @@ impl IntoFailure for AppError {
 }
 
 struct Context<'a> {
-    deps: &'a Deps,
-    names: &'a dyn Names,
     served: &'a dyn Served,
     /// The global flags a served write is planned under (E1).
     globals: Option<v1::Globals>,
@@ -161,14 +149,12 @@ struct Context<'a> {
     catalog: &'a Catalog,
 }
 
-/// Run `noun` (given the matches of the whole line); `names` is where its
-/// json answer's names are rooted, `served` the daemon's reads and writes
+/// Run `noun` (given the matches of the whole line); `served` is the daemon's
+/// reads and writes
 /// (a pull and its project refresh the daemon's: step 10c U4), each write
 /// planned under `globals`.
 #[allow(clippy::too_many_arguments)]
 pub fn run<G>(
-    deps: &Deps,
-    names: &dyn Names,
     (served, globals): (&dyn Served, Option<v1::Globals>),
     noun: &str,
     call: &Call<'_, G>,
@@ -182,8 +168,6 @@ pub fn run<G>(
         call.default_format
     });
     let cx = Context {
-        deps,
-        names,
         served,
         globals,
         format,
@@ -203,12 +187,6 @@ pub fn run<G>(
         "deps" => dependencies(&cx, verb, args, out, err),
         _ => bundle(&cx, verb, args, out, err),
     }
-}
-
-/// The notices, said; then the answer's error or the answer.
-fn answer<T>(cx: &Context<'_>, outcome: Outcome<T>, err: &mut dyn Write) -> Result<T, Failure> {
-    say_notices(&outcome.notices, PROG, cx.format, cx.catalog, err);
-    outcome.result.map_err(IntoFailure::into_failure)
 }
 
 /// A served read's answer (step 10a U2, D10): the notices the read said,
@@ -256,47 +234,6 @@ fn emit<T: Serialize>(
         }
         .into_failure()
     })
-}
-
-/// A converted verb's answer (OD-40): as json, `message`, the view as its
-/// API message named under the parent the names give (asked only here, so
-/// a text answer reaches no daemon); else `text`.
-fn respond<M: Serialize>(
-    cx: &Context<'_>,
-    out: &mut dyn Write,
-    message: impl FnOnce(&str) -> M,
-    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-) -> Result<(), Failure> {
-    if cx.format == Format::Json {
-        let parent = cx.names.parent()?;
-        emit(cx.format, out, &message(&parent), text)
-    } else {
-        emit(cx.format, out, &(), text)
-    }
-}
-
-/// [`respond`], with a name at each of `names` always printed, `null` where
-/// it is unresolved (owner ruling 2026-11-14: "list the name as undefined
-/// -- don't outright skip the output"; `daemon_proto::with_unresolved_names`).
-fn respond_naming<M: Serialize>(
-    cx: &Context<'_>,
-    out: &mut dyn Write,
-    names: &[&str],
-    message: impl FnOnce(&str) -> M,
-    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-) -> Result<(), Failure> {
-    if cx.format != Format::Json {
-        return emit(cx.format, out, &(), text);
-    }
-    let parent = cx.names.parent()?;
-    let printed = daemon_proto::with_unresolved_names(&message(&parent), names).map_err(|e| {
-        AppError::File {
-            what: "the answer".to_string(),
-            detail: e.to_string(),
-        }
-        .into_failure()
-    })?;
-    emit(cx.format, out, &printed, text)
 }
 
 fn text_arg(matches: &ArgMatches, name: &str) -> String {
@@ -492,25 +429,30 @@ fn discover(
         .get_many::<String>("query")
         .map(|words| words.cloned().collect::<Vec<_>>().join(" "))
         .unwrap_or_default();
-    let request = DiscoverRequest {
+    let request = v1::DiscoverRemotesRequest {
         query: query.clone(),
         source: text_arg(args, "source"),
-        limit: args.get_one::<usize>("limit").copied().unwrap_or(30),
-        min_stars: args.get_one::<u64>("stars").copied().unwrap_or(0),
+        page_size: args
+            .get_one::<usize>("limit")
+            .map_or(30, |limit| i32::try_from(*limit).unwrap_or(i32::MAX)),
+        min_star_count: args
+            .get_one::<u64>("stars")
+            .map_or(0, |stars| u32::try_from(*stars).unwrap_or(u32::MAX)),
+        caller: v1::Caller::of(cx.globals.clone(), None),
+        ..v1::DiscoverRemotesRequest::default()
     };
     let _ = write!(err, "Searching repositories...");
-    let outcome = cx.deps.remote_discover(&request);
-    let _ = match &outcome.result {
-        Ok(found) => writeln!(err, " found {}", found.count),
+    let result = cx.served.discover_remotes("", request);
+    let _ = match &result {
+        Ok(found) => writeln!(err, " found {}", found.repositories.len()),
         Err(_) => writeln!(err),
     };
-    let found = answer(cx, outcome, err)?;
-    respond(
-        cx,
-        out,
-        |_| library_api::deps_wire::remote::discovered(&found),
-        |out| text::discovered(out, &found, &query),
-    )
+    let mut answered = result?;
+    let notices = std::mem::take(&mut answered.notices);
+    let found = written::discovered(&answered);
+    written(cx, (out, err), &notices, &answered, |out| {
+        text::discovered(out, &found, &query)
+    })
 }
 
 fn dependencies(
@@ -641,6 +583,8 @@ fn hold(
     Ok(())
 }
 
+/// `deps check [reference]`: the daemon's call, git run where this command
+/// runs; its warnings are the notices it said.
 fn check(
     cx: &Context<'_>,
     args: &ArgMatches,
@@ -648,53 +592,33 @@ fn check(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let reference = text_arg(args, "reference");
+    let request = v1::CheckDependenciesRequest {
+        reference: reference.clone(),
+        caller: v1::Caller::of(cx.globals.clone(), None),
+        ..v1::CheckDependenciesRequest::default()
+    };
+    let mut answered = cx.served.check_dependencies("", request)?;
+    let notices = std::mem::take(&mut answered.notices);
     if !reference.is_empty() {
-        let checked = answer(cx, cx.deps.check_reference(&reference), err)?;
-        respond(
-            cx,
-            out,
-            |parent| library_api::deps_wire::dependency::checked_one(parent, &checked),
-            |out| text::check_reference(out, &checked),
-        )?;
+        let checked = written::checked_one(&answered);
+        written(cx, (out, err), &notices, &answered, |out| {
+            text::check_reference(out, &checked)
+        })?;
         return Ok(Exit::OK);
     }
-    let report = answer(cx, cx.deps.check(), err)?;
+    let report = written::checked(&answered);
     if report.entries > 0 {
         let _ = writeln!(err, "Checking {} items for updates...", report.entries);
-        let warnings: Vec<Notice> = report
-            .refresh_failures
-            .iter()
-            .map(|f| Notice::text(format!("fetch {}: {}", f.url, f.error)))
-            .chain(report.unchecked.iter().filter_map(unchecked_warning))
-            .collect();
-        say_notices(&warnings, PROG, cx.format, cx.catalog, err);
     }
-    respond(
-        cx,
-        out,
-        |parent| library_api::deps_wire::dependency::checked(parent, &report),
-        |out| text::check(out, &report),
-    )?;
+    written(cx, (out, err), &notices, &answered, |out| {
+        text::check(out, &report)
+    })?;
     Ok(Exit::OK)
 }
 
-/// The warning an entry that failed to be checked earns (a fact about the
-/// entry is in the report instead).
-fn unchecked_warning(row: &deps_application::UncheckedRow) -> Option<Notice> {
-    let text = match row.reason {
-        "unparseable" => format!(
-            "{}: could not parse reference ({}); skipping the update check for it",
-            row.reference, row.error
-        ),
-        "unresolvable" => format!(
-            "{}: could not resolve {:?} ({}); skipping the update check for it",
-            row.reference, row.constraint, row.error
-        ),
-        _ => return None,
-    };
-    Some(Notice::text(text))
-}
-
+/// `bundle push` and `bundle move`: the daemon's writes, git run where this
+/// command runs. A move to a remote publishes the bundle, and only then does
+/// the daemon take the local one away; a move to a directory is the library's.
 fn bundle(
     cx: &Context<'_>,
     verb: &str,
@@ -702,87 +626,53 @@ fn bundle(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
+    let caller = v1::Caller::of(cx.globals.clone(), None);
     if verb == "push" {
         let name = text_arg(args, "bundle");
-        let pushed = answer(
-            cx,
-            cx.deps.push(&PushRequest {
-                bundle: name.clone(),
-                remote: text_arg(args, "remote"),
-                message: text_arg(args, "message"),
-                pr: flag(args, "pr"),
-            }),
-            err,
-        )?;
-        respond(
-            cx,
-            out,
-            |parent| bundle::pushed(parent, &name, &pushed),
-            |out| text::pushed(out, &pushed),
-        )?;
-    } else {
-        let name = text_arg(args, "name");
-        let to = text_arg(args, "to");
-        let target = cx
-            .deps
-            .move_target(&to)
-            .map_err(IntoFailure::into_failure)?;
-        let moved = if target == MoveTarget::Remote {
-            answer(
-                cx,
-                cx.deps.move_bundle(&MoveRequest {
-                    name,
-                    to,
-                    force: flag(args, "force"),
-                    message: text_arg(args, "message"),
-                }),
-                err,
-            )?
-        } else {
-            moved_locally(cx, &name, &to, flag(args, "force"), err)?
+        let request = v1::PushBundleRequest {
+            remote: text_arg(args, "remote"),
+            commit_message: text_arg(args, "message"),
+            pull_request: flag(args, "pr"),
+            caller,
+            ..v1::PushBundleRequest::default()
         };
-        // Into another project's directory the bundle's name is that
-        // project's, which this one cannot give: null (owner 2026-11-14).
-        respond_naming(
-            cx,
-            out,
-            &["bundle.name"],
-            |parent| bundle::moved(parent, &moved),
-            |out| text::moved(out, &moved),
-        )?;
+        let under = library_api::names::bundle_target(&name).map_err(refused)?;
+        let mut answered = cx.served.push_bundle(&under, request)?;
+        let notices = std::mem::take(&mut answered.notices);
+        answered.etag.clear();
+        let pushed = written::pushed(&answered);
+        written(cx, (out, err), &notices, &answered, |out| {
+            text::pushed(out, &pushed)
+        })?;
+        return Ok(Exit::OK);
     }
-    Ok(Exit::OK)
-}
-
-/// A local `bundle move <name> --to <dir>`: the daemon's `MoveBundle`
-/// (step 10b U9, QUESTIONS 1(a): one Move out of this project's tree, the
-/// other's next read recording the arrival), its notices said, its answer
-/// as the move it reports (the same text and json as ever).
-fn moved_locally(
-    cx: &Context<'_>,
-    name: &str,
-    to: &str,
-    force: bool,
-    err: &mut dyn Write,
-) -> Result<deps_application::Moved, Failure> {
+    let name = text_arg(args, "name");
     let request = v1::MoveBundleRequest {
-        destination: to.to_string(),
-        force,
+        destination: text_arg(args, "to"),
+        force: flag(args, "force"),
+        commit_message: text_arg(args, "message"),
+        caller,
         ..v1::MoveBundleRequest::default()
     };
-    let under = library_api::names::bundle_target(name).map_err(refused)?;
-    let answered = cx.served.move_bundle(&under, request)?;
-    let said: Vec<_> = library_api::reads::said_all(&answered.notices);
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
-    Ok(deps_application::Moved {
-        status: "moved",
-        name: name.to_string(),
-        source: answered.source,
-        dest_kind: "path",
-        dest: answered.path,
-        remote: String::new(),
-        commit_sha: String::new(),
-    })
+    let under = library_api::names::bundle_target(&name).map_err(refused)?;
+    let mut answered = cx.served.move_bundle(&under, request)?;
+    let notices = std::mem::take(&mut answered.notices);
+    answered.etag.clear();
+    let moved = written::moved(&name, &answered);
+    // Into another project's directory the bundle's name is that project's,
+    // which this one cannot give: null (owner 2026-11-14).
+    let printed =
+        daemon_proto::with_unresolved_names(&answered, &["bundle.name"]).map_err(|e| {
+            AppError::File {
+                what: "the answer".to_string(),
+                detail: e.to_string(),
+            }
+            .into_failure()
+        })?;
+    written(cx, (out, err), &notices, &printed, |out| {
+        text::moved(out, &moved)
+    })?;
+    Ok(Exit::OK)
 }
 
 #[cfg(test)]

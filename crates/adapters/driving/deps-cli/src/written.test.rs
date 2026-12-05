@@ -161,3 +161,157 @@ fn a_remotes_id_is_the_last_segment_of_its_name() {
     assert_eq!(remote_id("projects/p/remotes/origin"), "origin");
     assert_eq!(remote_id("origin"), "origin");
 }
+
+fn update(reference: &str, selector: &str) -> UpdateRow {
+    UpdateRow {
+        reference: reference.to_string(),
+        kind: "bundle",
+        current_sha: "a".repeat(40),
+        latest_sha: "b".repeat(40),
+        selector: selector.to_string(),
+        requested: "main".to_string(),
+        resolved: "v1.2.0".to_string(),
+    }
+}
+
+// A whole check read back is the report the daemon made the message from: its
+// outdated entries and its unchecked ones with why, the clones it could not
+// refresh, and the counts.
+#[test]
+fn a_whole_check_read_back_is_the_report_it_was_made_from() {
+    let report = CheckReport {
+        entries: 5,
+        updates: vec![
+            update("ctxloom+file:///r.git//bundles/a", "branch"),
+            update("ctxloom+file:///r.git//bundles/b", "version"),
+            update("ctxloom+file:///r.git//bundles/c", "tag"),
+            update("ctxloom+file:///r.git//bundles/d", "sha"),
+        ],
+        unchecked: vec![UncheckedRow {
+            reference: "ctxloom+file:///s.git//bundles/e".to_string(),
+            url: "file:///s.git".to_string(),
+            constraint: "^1".to_string(),
+            reason: "not_refreshed",
+            error: "unreachable".to_string(),
+        }],
+        refresh_failures: vec![RefreshFailure {
+            url: "file:///s.git".to_string(),
+            error: "unreachable".to_string(),
+        }],
+        skipped_empty: 2,
+    };
+    let message = library_api::deps_wire::dependency::checked("projects/p", &report);
+    assert_eq!(checked(&message), report);
+}
+
+// One reference's check: current, outdated, or not in the lock; the lock
+// identity is the daemon's (a hash in the Dependency's name) and is not read
+// back.
+#[test]
+fn a_check_of_one_reference_read_back_is_its_state() {
+    let base = CheckedRef {
+        reference: "origin/demo".to_string(),
+        identity: String::new(),
+        in_lockfile: true,
+        current_sha: "a".repeat(40),
+        latest_sha: "a".repeat(40),
+        up_to_date: true,
+        refresh_failures: vec![RefreshFailure {
+            url: "file:///r.git".to_string(),
+            error: "slow".to_string(),
+        }],
+    };
+    let outdated = CheckedRef {
+        latest_sha: "b".repeat(40),
+        up_to_date: false,
+        ..base.clone()
+    };
+    let unpinned = CheckedRef {
+        in_lockfile: false,
+        current_sha: String::new(),
+        latest_sha: "c".repeat(40),
+        up_to_date: false,
+        ..base.clone()
+    };
+    for one in [base, outdated, unpinned] {
+        let message = library_api::deps_wire::dependency::checked_one("projects/p", &one);
+        assert_eq!(checked_one(&message), one);
+    }
+}
+
+// A search read back is the repositories it found, each by its owner and
+// name, its stars and its words.
+#[test]
+fn a_search_read_back_is_the_repositories_it_found() {
+    let found = Discovered {
+        repositories: vec![DiscoveredRepo {
+            owner: "bob".to_string(),
+            name: "ctxloom-golang".to_string(),
+            description: "bob's context".to_string(),
+            stars: 10,
+            url: "https://github.com/bob/ctxloom-golang".to_string(),
+            forge: "github",
+            add_command:
+                "ctxloom remote create ctxloom-golang https://github.com/bob/ctxloom-golang"
+                    .to_string(),
+        }],
+        count: 1,
+        errors: Vec::new(),
+    };
+    let message = library_api::deps_wire::remote::discovered(&found);
+    assert_eq!(discovered(&message), found);
+}
+
+// A push read back names the remote by its ID, where the bundle landed, and
+// the commit or the pull request.
+#[test]
+fn a_push_read_back_is_where_the_bundle_went() {
+    let by_commit = Pushed {
+        status: "pushed",
+        path: "/p/.ctxloom/content/bundles/v2/demo/bundle.yaml".to_string(),
+        remote: "team".to_string(),
+        target_path: ".ctxloom/content/bundles/v2/demo".to_string(),
+        title: "Update bundle: demo".to_string(),
+        create_pr: false,
+        size_bytes: 58,
+        commit_sha: "abc123".to_string(),
+        pr_url: String::new(),
+    };
+    let by_pull_request = Pushed {
+        status: "pr-created",
+        create_pr: true,
+        pr_url: "https://example.test/pr/1".to_string(),
+        ..by_commit.clone()
+    };
+    for pushed_to in [by_commit, by_pull_request] {
+        let message =
+            library_api::deps_wire::bundle::pushed("projects/p", "demo", &pushed_to, true);
+        assert_eq!(pushed(&message), pushed_to);
+    }
+}
+
+// A move read back: to a remote, the remote by its ID and the commit; to a
+// directory, the path alone, its source the manifest it left.
+#[test]
+fn a_move_read_back_is_where_the_bundle_went() {
+    let to_remote = Moved {
+        status: "moved",
+        name: "demo".to_string(),
+        source: "/p/.ctxloom/content/bundles/v2/demo/bundle.yaml".to_string(),
+        dest_kind: "remote",
+        dest: ".ctxloom/content/bundles/v2/demo".to_string(),
+        remote: "team".to_string(),
+        commit_sha: "abc123".to_string(),
+    };
+    let message = library_api::deps_wire::bundle::moved("projects/p", &to_remote, true);
+    assert_eq!(moved("demo", &message), to_remote);
+    let to_directory = Moved {
+        dest_kind: "path",
+        dest: "other/.ctxloom/content/bundles/v2/demo".to_string(),
+        remote: String::new(),
+        commit_sha: String::new(),
+        ..to_remote
+    };
+    let message = library_api::deps_wire::bundle::moved("projects/p", &to_directory, true);
+    assert_eq!(moved("demo", &message), to_directory);
+}

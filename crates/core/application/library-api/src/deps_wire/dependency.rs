@@ -276,6 +276,31 @@ pub fn checked_one(parent: &str, checked: &CheckedRef) -> v1::CheckDependenciesR
     }
 }
 
+/// The warnings a whole check says: each clone that could not be refreshed,
+/// then each entry that could not be resolved or parsed.
+pub fn check_warnings(report: &deps_application::CheckReport) -> Vec<deps_application::Notice> {
+    use deps_application::Notice;
+    let refreshes = report
+        .refresh_failures
+        .iter()
+        .map(|failure| Notice::text(format!("fetch {}: {}", failure.url, failure.error)));
+    let unchecked = report.unchecked.iter().filter_map(|row| {
+        let text = match row.reason {
+            "unparseable" => format!(
+                "{}: could not parse reference ({}); skipping the update check for it",
+                row.reference, row.error
+            ),
+            "unresolvable" => format!(
+                "{}: could not resolve {:?} ({}); skipping the update check for it",
+                row.reference, row.constraint, row.error
+            ),
+            _ => return None,
+        };
+        Some(Notice::text(text))
+    });
+    refreshes.chain(unchecked).collect()
+}
+
 /// `deps upgrade [reference]`: `UpgradeDependenciesResponse`; a preview
 /// that would move or drop a pin carries the command that applies it
 /// (`reference` the one asked, if one was).

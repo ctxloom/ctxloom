@@ -20,7 +20,7 @@ use library_application::{
     BundleCreated, ItemCreated, ItemEdited, ItemKind, ItemRemoved, Library, Outcome, Removal,
 };
 
-use crate::names;
+use crate::names::{self, parent_of};
 
 /// What a write came to (the daemon's `library_write`).
 #[derive(Clone, Debug, PartialEq)]
@@ -1521,15 +1521,6 @@ pub mod update_mcp_server {
 
 /// The id of a removal preview's Confirm need (step 10b U3).
 pub const CONFIRM_NEED: &str = "confirm";
-
-/// The parent a resource name is under: its first two segments
-/// (`projects/{harp}`, `users/me`).
-fn parent_of(name: &str) -> &str {
-    match name.match_indices('/').nth(1) {
-        Some((offset, _)) => &name[..offset],
-        None => name,
-    }
-}
 
 /// A removal as its response says it (step 10b U3): whether it applied,
 /// the preview's detail and the command that applies it, and its Confirm

@@ -111,6 +111,9 @@ write_requests! {
     ReleaseDependencyRequest.parent;
     PullDependenciesRequest.parent;
     UpgradeDependenciesRequest.parent;
+    CheckDependenciesRequest.parent;
+    DiscoverRemotesRequest.parent;
+    PushBundleRequest.name;
     CheckContainerRequest.project;
     BuildContainerImageRequest.project;
     PruneContainerImagesRequest.project;

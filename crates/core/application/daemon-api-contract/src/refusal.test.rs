@@ -473,7 +473,9 @@ fn a_deps_decline_rides_as_its_cause_and_a_failure_keeps_its_words() {
         "{}",
         refused.refusal.type_url
     );
-    let failed = super::deps_error(&deps_application::AppError::DiscoverFailed);
+    let failed = super::deps_error(&deps_application::AppError::DiscoverFailed {
+        why: "github: HTTP 403".to_string(),
+    });
     assert!(matches!(failed, ApiError::Diagnosed { .. }), "{failed:?}");
 }
 

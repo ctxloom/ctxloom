@@ -112,7 +112,7 @@ fn test_an_error_is_failed_or_declined_by_its_kind() {
             remote: s(),
             detail: s(),
         },
-        AppError::DiscoverFailed,
+        AppError::DiscoverFailed { why: s() },
         AppError::CloneNotRefreshed {
             url: s(),
             detail: s(),

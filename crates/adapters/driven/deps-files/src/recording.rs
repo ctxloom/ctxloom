@@ -212,12 +212,6 @@ impl DepsFiles for RecordingDepsFiles {
         self.inner.read_local_bundle(name)
     }
 
-    /// A recording store removes nothing: no planned write takes an
-    /// authored bundle away through it.
-    fn remove_local_bundle(&self, name: &str) -> Result<(), Why> {
-        Err(format!("the bundle {name} is not removed by a plan"))
-    }
-
     fn is_directory(&self, path: &str) -> bool {
         self.inner.is_directory(path)
     }

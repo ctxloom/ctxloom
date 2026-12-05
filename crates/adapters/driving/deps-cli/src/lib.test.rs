@@ -77,15 +77,6 @@ fn go(fx: &Fixture, line: &[&str], how: How) -> Ran {
 /// would name it (OD-40, OQ-2).
 pub(crate) const PARENT: &str = "projects/calm-otter";
 
-/// The names a test's json answers are rooted at.
-struct Project;
-
-impl Names for Project {
-    fn parent(&self) -> Result<String, Failure> {
-        Ok(PARENT.to_string())
-    }
-}
-
 /// The daemon's reads in the tests: answered as the daemon answers them
 /// (library-api's deps reads), over the fixture's dependencies, each
 /// target [`PARENT`] followed by `under`.
@@ -146,15 +137,34 @@ impl ServedBy<'_> {
 impl Served for ServedBy<'_> {
     crate::served_reads!(served_by_library_api);
 
-    /// The daemon's local move as it answers one (the move itself is
-    /// library-api's and the daemon's, tested there): the bundle's manifest
-    /// as its source, and where it lands below the destination project.
+    /// The daemon's move as it answers one (the move itself is library-api's
+    /// and the daemon's, tested there): to a remote, the bundle published;
+    /// to a directory, the bundle's manifest as its source, and where it
+    /// lands below the destination project.
     fn move_bundle(
         &self,
         under: &str,
         request: daemon_proto::v1::MoveBundleRequest,
     ) -> Result<daemon_proto::v1::MoveBundleResponse, Failure> {
         let name = under.rsplit('/').next().unwrap_or(under).to_string();
+        let target = self
+            .0
+            .move_target(&request.destination)
+            .map_err(IntoFailure::into_failure)?;
+        if target == deps_application::MoveTarget::Remote {
+            let (moved, notices) = written(self.0.publish_move(&deps_application::MoveRequest {
+                name,
+                to: request.destination,
+                message: request.commit_message,
+                dry_run: request.validate_only,
+            }))?;
+            return Ok(library_api::deps_wire::bundle::moved(
+                PARENT,
+                &moved,
+                !request.validate_only,
+            )
+            .noticed(notices));
+        }
         let moved = deps_application::Moved {
             status: "moved",
             source: format!("/p/.ctxloom/content/bundles/v2/{name}/bundle.yaml"),
@@ -257,6 +267,55 @@ impl Served for ServedBy<'_> {
         })
     }
 
+    fn check_dependencies(
+        &self,
+        _: &str,
+        request: daemon_proto::v1::CheckDependenciesRequest,
+    ) -> Result<daemon_proto::v1::CheckDependenciesResponse, Failure> {
+        use library_api::deps_wire::dependency::{check_warnings, checked, checked_one};
+        if request.reference.is_empty() {
+            let (report, mut notices) = written(self.0.check())?;
+            notices.extend(check_warnings(&report).iter().map(said));
+            return Ok(checked(PARENT, &report).noticed(notices));
+        }
+        let (one, notices) = written(self.0.check_reference(&request.reference))?;
+        Ok(checked_one(PARENT, &one).noticed(notices))
+    }
+
+    fn discover_remotes(
+        &self,
+        _: &str,
+        request: daemon_proto::v1::DiscoverRemotesRequest,
+    ) -> Result<daemon_proto::v1::DiscoverRemotesResponse, Failure> {
+        let (found, notices) =
+            written(self.0.remote_discover(&deps_application::DiscoverRequest {
+                query: request.query,
+                source: request.source,
+                limit: usize::try_from(request.page_size).unwrap_or_default(),
+                min_stars: u64::from(request.min_star_count),
+            }))?;
+        Ok(library_api::deps_wire::remote::discovered(&found).noticed(notices))
+    }
+
+    fn push_bundle(
+        &self,
+        under: &str,
+        request: daemon_proto::v1::PushBundleRequest,
+    ) -> Result<daemon_proto::v1::PushBundleResponse, Failure> {
+        let name = under.rsplit('/').next().unwrap_or(under).to_string();
+        let (pushed, notices) = written(self.0.push(&deps_application::PushRequest {
+            bundle: name.clone(),
+            remote: request.remote,
+            message: request.commit_message,
+            pr: request.pull_request,
+            dry_run: request.validate_only,
+        }))?;
+        Ok(
+            library_api::deps_wire::bundle::pushed(PARENT, &name, &pushed, !request.validate_only)
+                .noticed(notices),
+        )
+    }
+
     fn pull_dependencies(
         &self,
         _: &str,
@@ -310,16 +369,17 @@ impl Served for ServedBy<'_> {
 fn written<T>(
     outcome: deps_application::Outcome<T>,
 ) -> Result<(T, Vec<daemon_proto::v1::Notice>), Failure> {
-    let notices = outcome
-        .notices
-        .iter()
-        .map(|notice| daemon_proto::v1::Notice {
-            code: coded_diagnostic::Diagnostic::code(notice).to_string(),
-            args: run_application::client::flat_args(notice),
-            text: notice.to_string(),
-        })
-        .collect();
+    let notices = outcome.notices.iter().map(said).collect();
     Ok((outcome.result.map_err(IntoFailure::into_failure)?, notices))
+}
+
+/// A use case's notice as the daemon says it.
+fn said(notice: &deps_application::Notice) -> daemon_proto::v1::Notice {
+    daemon_proto::v1::Notice {
+        code: coded_diagnostic::Diagnostic::code(notice).to_string(),
+        args: run_application::client::flat_args(notice),
+        text: notice.to_string(),
+    }
 }
 
 /// A served write's message, its notices set.
@@ -346,7 +406,11 @@ noticed!(
     PullDependenciesResponse,
     UpgradeDependenciesResponse,
     HoldDependencyResponse,
-    ReleaseDependencyResponse
+    ReleaseDependencyResponse,
+    CheckDependenciesResponse,
+    DiscoverRemotesResponse,
+    PushBundleResponse,
+    MoveBundleResponse
 );
 
 /// A resource name under [`PARENT`].
@@ -355,18 +419,6 @@ fn named(rest: &str) -> String {
 }
 
 fn go_refreshing(fx: &Fixture, refresh: &FakeRefresh, line: &[&str], how: How) -> Ran {
-    go_beside(&fx.deps, fx, refresh, line, how)
-}
-
-/// As [`go_refreshing`], with the in-process `local` use case a different
-/// one from the daemon's (`fx`'s): a verb that reaches `local` is not served.
-fn go_beside(
-    local: &deps_application::Deps,
-    fx: &Fixture,
-    refresh: &FakeRefresh,
-    line: &[&str],
-    how: How,
-) -> Ran {
     let mut argv = vec!["ctxloom"];
     argv.extend_from_slice(line);
     let matches = program()
@@ -385,8 +437,6 @@ fn go_beside(
     .expect("a catalog");
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let exit = run(
-        local,
-        &Project,
         (&ServedBy(&fx.deps, refresh), None),
         &noun,
         &call,
@@ -867,10 +917,8 @@ fn test_a_remote_discover_that_failed_closes_the_progress_line_and_warns_why() {
         .fail_search("search failed: HTTP 403: rate limit exceeded");
     let ran = go(&fx, &["remote", "discover"], TEXT);
     assert_eq!(ran.refused(), ("deps-application-discover-failed", 32));
-    assert_eq!(
-        ran.err,
-        "Searching repositories...\nctxloom: warning: github: search failed: HTTP 403: rate limit exceeded\n"
-    );
+    // The reason is the failure's own words (its `why` arg), not a warning.
+    assert_eq!(ran.err, "Searching repositories...\n");
     assert_eq!(ran.out, "");
 }
 
@@ -1497,30 +1545,52 @@ fn test_deps_upgrade_of_one_reference_moves_that_pin() {
     );
 }
 
-// Hold writes `lock.yaml`, which the daemon alone writes (one writer): the
-// verb is a client of `HoldDependency` and `ReleaseDependency`, and never
-// reaches the in-process use case. The in-process one here has an empty lock.
+// A check, a search, a push and a move to a remote run git where the caller
+// stands: the daemon plans them, and the verbs are its clients, rendering the
+// messages it answers (the CLI holds no deps use case to run them with).
 #[test]
-fn test_hold_and_its_undo_are_served_by_the_daemon_not_run_in_process() {
+fn test_check_discover_push_and_move_render_what_the_daemon_answers() {
     let (daemon, _) = pulled();
-    let elsewhere = Fixture::new();
-    let refresh = FakeRefresh::default();
-    let held = go_beside(
-        &elsewhere.deps,
-        &daemon,
-        &refresh,
-        &["deps", "hold", "origin/demo"],
-        TEXT,
+    daemon
+        .files
+        .author("authored", &[("bundle.yaml", "description: d\n")]);
+    daemon.origin("team", "file:///srv/team.git");
+    daemon.forge.serves(vec![forge_repo(
+        "bob",
+        "ctxloom-golang",
+        10,
+        "bob's context",
+    )]);
+    let go = |line: &[&str], how| go(&daemon, line, how);
+    assert_eq!(
+        go(&["deps", "check"], TEXT).ok().out,
+        "All items are up to date!\n"
     );
-    assert_eq!(held.ok().out, "Held \"origin/demo\" at its locked SHA.\n");
-    let released = go_beside(
-        &elsewhere.deps,
-        &daemon,
-        &refresh,
-        &["deps", "hold", "origin/demo", "--undo"],
-        JSON,
+    assert_eq!(
+        go(&["deps", "check", "origin/demo"], JSON).ok().json()["checks"][0]["state"],
+        "CURRENT"
     );
-    assert_eq!(released.ok().json()["held"], false);
+    assert!(go(&["remote", "discover"], TEXT)
+        .ok()
+        .out
+        .contains("bob/ctxloom-golang"));
+    let head = daemon.remotes.head("file:///srv/team.git");
+    let pushed = go(&["bundle", "push", "authored", "team"], TEXT);
+    assert!(
+        pushed
+            .ok()
+            .out
+            .starts_with("Pushed .ctxloom/content/bundles/v2/authored to team\nCommit: "),
+        "{}",
+        pushed.out
+    );
+    assert_ne!(daemon.remotes.head("file:///srv/team.git"), head);
+    let moved = go(&["bundle", "move", "authored", "--to", "team"], TEXT);
+    assert!(
+        moved.ok().out.contains("(remote team, commit "),
+        "{}",
+        moved.out
+    );
 }
 
 #[test]
@@ -1668,6 +1738,7 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
                 "commit": fx.remotes.head("file:///srv/team.git"),
             },
             "path": ".ctxloom/content/bundles/v2/third",
+            "source": "/p/.ctxloom/content/bundles/v2/third/bundle.yaml",
             "applied": true,
         })
     );
@@ -1686,6 +1757,7 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
         serde_json::json!({
             "bundle": {"name": null},
             "path": "other-project/.ctxloom/content/bundles/v2/fourth",
+            "source": "/p/.ctxloom/content/bundles/v2/fourth/bundle.yaml",
             "applied": true,
         })
     );
@@ -1754,35 +1826,6 @@ fn test_every_diagnostic_the_commands_raise_has_words() {
             sample.code()
         );
     }
-}
-
-fn row(reason: &'static str) -> deps_application::UncheckedRow {
-    deps_application::UncheckedRow {
-        reference: "ref".to_string(),
-        url: "file:///r.git".to_string(),
-        constraint: "^1".to_string(),
-        reason,
-        error: "why".to_string(),
-    }
-}
-
-#[test]
-fn test_an_entry_that_could_not_be_checked_earns_a_warning_by_the_reason() {
-    let words = |reason: &'static str| {
-        unchecked_warning(&row(reason)).map(|n| match n {
-            Notice::Text { text, .. } => text,
-            other => panic!("{other:?}"),
-        })
-    };
-    assert_eq!(
-        words("unparseable").as_deref(),
-        Some("ref: could not parse reference (why); skipping the update check for it")
-    );
-    assert_eq!(
-        words("unresolvable").as_deref(),
-        Some("ref: could not resolve \"^1\" (why); skipping the update check for it")
-    );
-    assert_eq!(words("not_refreshed"), None);
 }
 
 fn report() -> deps_application::CheckReport {

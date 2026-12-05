@@ -213,6 +213,9 @@ macro_rules! library_writes {
             release_dependency (ReleaseDependency) ReleaseDependencyRequest => ReleaseDependencyResponse,
             pull_dependencies (PullDependencies) PullDependenciesRequest => PullDependenciesResponse,
             upgrade_dependencies (UpgradeDependencies) UpgradeDependenciesRequest => UpgradeDependenciesResponse,
+            check_dependencies (CheckDependencies) CheckDependenciesRequest => CheckDependenciesResponse,
+            discover_remotes (DiscoverRemotes) DiscoverRemotesRequest => DiscoverRemotesResponse,
+            push_bundle (PushBundle) PushBundleRequest => PushBundleResponse,
         }
     };
 }

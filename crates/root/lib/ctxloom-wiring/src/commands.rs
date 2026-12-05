@@ -486,11 +486,6 @@ impl Commands {
             .to_string();
         let env = Arc::clone(&self.env);
         let version = self.version.clone();
-        let names = crate::library::DaemonNames {
-            env: Arc::clone(&self.env),
-            version: self.version.clone(),
-            minting: crate::library::minting(noun),
-        };
         let wired = self.wired().map_err(|e| Failure::new(e, Exit::FAILED))?;
         if noun == "run" {
             let run = call.matches.subcommand_matches("run");
@@ -509,16 +504,7 @@ impl Commands {
         }
         let served = crate::library::DaemonServed::new(env, version);
         let globals = library_api::reads::globals_of(&call.globals);
-        deps_cli::run(
-            &wired.deps,
-            &names,
-            (&served, Some(globals)),
-            noun,
-            call,
-            catalog,
-            out,
-            err,
-        )
+        deps_cli::run((&served, Some(globals)), noun, call, catalog, out, err)
     }
 }
 #[cfg(test)]

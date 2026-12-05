@@ -5,8 +5,10 @@
 
 use daemon_proto::v1;
 use deps_application::{
-    Change, Compat, ConstraintChangeView, ExecDelta, ExecSpec, FailedItem, FileChange, ItemChange,
-    PinChange, PullReport, ReconcileView, SyncItem, UncheckedRemote, UpgradeReport,
+    Change, CheckReport, CheckedRef, Compat, ConstraintChangeView, Discovered, DiscoveredRepo,
+    ExecDelta, ExecSpec, FailedItem, FileChange, ItemChange, Moved, PinChange, PullReport, Pushed,
+    ReconcileView, RefreshFailure, SyncItem, UncheckedRemote, UncheckedRow, UpdateRow,
+    UpgradeReport,
 };
 
 /// An item's kind as its view's word (`mcp`, as the pin disclosure says
@@ -237,6 +239,147 @@ pub(crate) fn removed(
         applied: false,
         target: answered.detail.first().cloned().unwrap_or_default(),
         apply: answered.apply_command.clone(),
+    }
+}
+
+fn refresh_failures(failures: &[v1::RefreshFailure]) -> Vec<RefreshFailure> {
+    failures
+        .iter()
+        .map(|failure| RefreshFailure {
+            url: failure.url.clone(),
+            error: failure.error.clone(),
+        })
+        .collect()
+}
+
+/// A whole `deps check` as its view: the entries outdated and the ones not
+/// checked, each with its words, and the clones that could not be refreshed.
+pub(crate) fn checked(answered: &v1::CheckDependenciesResponse) -> CheckReport {
+    use v1::dependency_check::{Selector, State, UncheckedReason};
+    let in_state = |wanted: State| {
+        answered
+            .checks
+            .iter()
+            .filter(move |check| check.state == wanted as i32)
+    };
+    CheckReport {
+        entries: u64::from(answered.dependency_count),
+        updates: in_state(State::Outdated)
+            .map(|check| UpdateRow {
+                reference: check.reference.clone(),
+                kind: kind_word(check.kind),
+                current_sha: check.commit.clone(),
+                latest_sha: check.latest_commit.clone(),
+                selector: match Selector::try_from(check.selector) {
+                    Ok(Selector::Sha) => "sha",
+                    Ok(Selector::Tag) => "tag",
+                    Ok(Selector::Version) => "version",
+                    Ok(Selector::Branch) => "branch",
+                    _ => "",
+                }
+                .to_string(),
+                requested: check.constraint.clone(),
+                resolved: check.resolved_version.clone(),
+            })
+            .collect(),
+        unchecked: in_state(State::Unchecked)
+            .map(|check| UncheckedRow {
+                reference: check.reference.clone(),
+                url: check.url.clone(),
+                constraint: check.constraint.clone(),
+                reason: match UncheckedReason::try_from(check.reason) {
+                    Ok(UncheckedReason::Unparseable) => "unparseable",
+                    Ok(UncheckedReason::Unresolvable) => "unresolvable",
+                    Ok(UncheckedReason::NotRefreshed) => "not_refreshed",
+                    _ => "",
+                },
+                error: check.error.clone(),
+            })
+            .collect(),
+        refresh_failures: refresh_failures(&answered.refresh_failures),
+        skipped_empty: u64::from(answered.skipped_count),
+    }
+}
+
+/// A `deps check <reference>` as its view: where the reference stands. The
+/// lock identity is the daemon's (a hash in the Dependency's name), so it is
+/// not read back.
+pub(crate) fn checked_one(answered: &v1::CheckDependenciesResponse) -> CheckedRef {
+    use v1::dependency_check::State;
+    let check = answered.checks.first().cloned().unwrap_or_default();
+    CheckedRef {
+        reference: check.reference,
+        identity: String::new(),
+        in_lockfile: check.state != State::NotPinned as i32,
+        current_sha: check.commit,
+        latest_sha: check.latest_commit,
+        up_to_date: check.state == State::Current as i32,
+        refresh_failures: refresh_failures(&answered.refresh_failures),
+    }
+}
+
+/// A `remote discover` as its view: each repository by its owner and name.
+pub(crate) fn discovered(answered: &v1::DiscoverRemotesResponse) -> Discovered {
+    let repositories: Vec<DiscoveredRepo> = answered
+        .repositories
+        .iter()
+        .map(|repo| DiscoveredRepo {
+            owner: repo.owner.clone(),
+            name: repo.repository.clone(),
+            description: repo.description.clone(),
+            stars: u64::from(repo.star_count),
+            url: repo.url.clone(),
+            forge: match repo.forge.as_str() {
+                "github" => "github",
+                _ => "git",
+            },
+            add_command: repo.add_command.clone(),
+        })
+        .collect();
+    Discovered {
+        count: repositories.len() as u64,
+        repositories,
+        errors: Vec::new(),
+    }
+}
+
+/// A `bundle push` as its view: the remote by its ID, what the push was and
+/// where it landed.
+pub(crate) fn pushed(answered: &v1::PushBundleResponse) -> Pushed {
+    let opened = answered.state == v1::push_bundle_response::State::PullRequestOpened as i32;
+    Pushed {
+        status: if opened { "pr-created" } else { "pushed" },
+        path: answered.path.clone(),
+        remote: remote_id(&answered.remote).to_string(),
+        target_path: answered.target_path.clone(),
+        title: answered.title.clone(),
+        create_pr: opened,
+        size_bytes: answered.size_bytes,
+        commit_sha: answered.commit.clone(),
+        pr_url: answered.pull_request_url.clone(),
+    }
+}
+
+/// A `bundle move` of the bundle `name` as its view: to a remote, the bundle
+/// there (its remote by its ID) and the commit it landed in; to a directory,
+/// where it went.
+pub(crate) fn moved(name: &str, answered: &v1::MoveBundleResponse) -> Moved {
+    let (dest_kind, remote, commit_sha) = match &answered.bundle {
+        Some(bundle) => (
+            "remote",
+            remote_id(bundle.name.split("/bundles/").next().unwrap_or_default()).to_string(),
+            bundle.commit.clone(),
+        ),
+        None => ("path", String::new(), String::new()),
+    };
+    Moved {
+        status: "moved",
+        name: name.to_string(),
+        source: answered.source.clone(),
+        dest_kind,
+        dest: answered.path.clone(),
+        remote,
+        commit_sha,
     }
 }
 

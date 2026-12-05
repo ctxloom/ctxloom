@@ -372,8 +372,15 @@ service Ctxloom {
   rpc ExportBundle(ExportBundleRequest) returns (ExportBundleResponse);
   // `bundle import`: a bundle tree copied into the project.
   rpc ImportBundle(ImportBundleRequest) returns (ImportBundleResponse);
-  // `bundle move`: a bundle to another parent.
+  // `bundle move`: a bundle to another parent: a project's directory, or a
+  // registered remote, where the daemon publishes it (git run where the
+  // caller stands) and then takes the local bundle away.
   rpc MoveBundle(MoveBundleRequest) returns (MoveBundleResponse);
+  // `bundle push <bundle> [remote]`: the bundle's files committed to the
+  // remote's default branch, or a pull request opened, git run where the
+  // caller stands. `validate_only` names where it would go and publishes
+  // nothing.
+  rpc PushBundle(PushBundleRequest) returns (PushBundleResponse);
   // (-- endregion --)
 
   // (-- region fragments and commands: a Bundle + `/fragments/{fragment}`,
@@ -567,6 +574,9 @@ service Ctxloom {
   rpc BrowseRemote(BrowseRemoteRequest) returns (BrowseRemoteResponse) {
     option (google.api.method_signature) = "name";
   }
+  // `remote discover`: the forge searched where the caller stands. It
+  // writes nothing.
+  rpc DiscoverRemotes(DiscoverRemotesRequest) returns (DiscoverRemotesResponse);
   // `remote create`.
   rpc CreateRemote(CreateRemoteRequest) returns (CreateRemoteResponse);
   // `remote edit`: one file per call, several of its fields allowed (T29).
@@ -600,6 +610,10 @@ service Ctxloom {
   // `deps upgrade [reference] [--yes]` (step 10c U4): as a pull; without
   // `--yes` (`validate_only`) a preview that writes nothing.
   rpc UpgradeDependencies(UpgradeDependenciesRequest) returns (UpgradeDependenciesResponse);
+  // `deps check [reference]`: the lock's entries against their remotes,
+  // git run where the caller stands (its `PATH`, `HOME` and credentials). It
+  // writes no lock; the clones it refreshes are the cache's.
+  rpc CheckDependencies(CheckDependenciesRequest) returns (CheckDependenciesResponse);
   // (-- endregion --)
 
   // (-- region config: `projects/{project}/config`, `users/me/config` (singletons) --)
@@ -693,11 +707,9 @@ service Ctxloom {
   // (-- endregion message-delivery-ack --)
 
   // The rest of the CLI, drafted with the milestone that ports each, by
-  // these rules (S33): hooks; remotes' DiscoverRemotes;
-  // dependencies' PullDependencies, UpgradeDependencies, CheckDependencies,
-  // ExplainDependency (B4's, their shapes on a ruling: library.proto's
-  // closing note); PushBundle (T26
-  // sequences; its response B4's); UninstallManage, CheckManage;
+  // these rules (S33): hooks;
+  // dependencies' ExplainDependency (B4's, its shape on a ruling:
+  // library.proto's closing note); UninstallManage, CheckManage;
   // Materialize (T26, its record written first); Clean; RunDoctor.
   //
   // (-- region containers --)

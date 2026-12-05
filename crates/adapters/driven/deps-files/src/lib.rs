@@ -168,10 +168,6 @@ impl DepsFiles for ProjectFiles {
         local::read(self, name)
     }
 
-    fn remove_local_bundle(&self, name: &str) -> Result<(), Why> {
-        local::remove(self, name)
-    }
-
     fn is_directory(&self, path: &str) -> bool {
         self.kind_of(Path::new(path)) == Some(Kind::Dir)
     }

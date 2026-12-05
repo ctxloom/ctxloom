@@ -5,7 +5,7 @@ use deps::forge;
 use deps_ports::Endpoint;
 
 use crate::views::{Discovered, DiscoveredRepo};
-use crate::{AppError, Deps, Notice, Outcome};
+use crate::{AppError, Deps, Outcome};
 
 /// How many repositories a search asks for when it is not told.
 const DEFAULT_LIMIT: usize = 30;
@@ -26,16 +26,13 @@ pub struct DiscoverRequest {
 impl Deps {
     /// `remote discover`.
     pub fn remote_discover(&self, request: &DiscoverRequest) -> Outcome<Discovered> {
-        let mut notices = Vec::new();
-        let result = self.discovering(request, &mut notices);
-        Outcome { result, notices }
+        Outcome {
+            result: self.discovering(request),
+            notices: Vec::new(),
+        }
     }
 
-    fn discovering(
-        &self,
-        request: &DiscoverRequest,
-        notices: &mut Vec<Notice>,
-    ) -> Result<Discovered, AppError> {
+    fn discovering(&self, request: &DiscoverRequest) -> Result<Discovered, AppError> {
         // Searching is a GitHub-only capability: plain git clones a known
         // address and cannot enumerate a host. `all` is therefore GitHub.
         if !matches!(request.source.as_str(), "" | "all" | "github") {
@@ -59,8 +56,9 @@ impl Deps {
         {
             Ok(found) => found,
             Err(why) => {
-                notices.push(Notice::text(format!("github: {why}")));
-                return Err(AppError::DiscoverFailed);
+                return Err(AppError::DiscoverFailed {
+                    why: format!("github: {why}"),
+                });
             }
         };
         let repositories: Vec<DiscoveredRepo> = found

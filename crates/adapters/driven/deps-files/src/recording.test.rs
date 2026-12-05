@@ -160,7 +160,6 @@ fn test_a_prune_is_recorded_and_removes_nothing() {
         [format!("cache/bundles/example.test/o/r/demo/{OLD}")]
     );
     assert!(fs.exists(&old.join("bundle.yaml")).expect("asks"));
-    assert!(recording.remove_local_bundle("demo").is_err());
 }
 
 // A write is based on the file the use case READ, taken when it read it;

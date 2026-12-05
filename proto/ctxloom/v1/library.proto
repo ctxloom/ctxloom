@@ -732,12 +732,16 @@ message ImportBundleResponse {
 message MoveBundleRequest {
   // The Bundle to move, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED];
-  // The new parent (a project or a remote).
+  // The new parent: a project's directory, or a registered remote's name.
+  // To a remote the daemon publishes the bundle there, as `PushBundle`
+  // would, and only once the remote holds it takes the local bundle away.
   string destination = 2 [(google.api.field_behavior) = REQUIRED];
   // `--force`: a move never replaces what is there (one NOREPLACE rename,
   // QUESTIONS 1(a)), so a served local move with it is still refused over a
   // bundle there. Additive proto extension, owner ruling 2026-11-18.
   bool force = 3 [(google.api.field_behavior) = OPTIONAL];
+  // To a remote: the commit's message (empty, `Update bundle: <name>`).
+  string commit_message = 4 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
@@ -824,7 +828,8 @@ message PushBundleResponse {
   string bundle = 1;
   // OUTPUT_ONLY: the local bundle's manifest.
   string path = 2;
-  // Printed true: a push has no preview yet.
+  // Whether the push was made: false on a preview (`validate_only`), which
+  // names where the bundle would go and publishes nothing.
   optional bool applied = 3;
   // What the preview would change, one line each.
   repeated string detail = 4;
@@ -848,8 +853,8 @@ message PushBundleResponse {
   // On a preview, the needs a person must answer before the apply
   // (needs.proto); empty once applied.
   repeated Need needs = 90;
-  // On a preview, the etag of what it was planned against, for the apply to
-  // send back (AIP-154).
+  // Empty: a push changes no file of this project, so there is no token of
+  // what it was planned against to send back (AIP-154).
   string etag = 91;
   // What is said beside the result, each notice its code, args and text.
   repeated Notice notices = 92;
@@ -3590,6 +3595,12 @@ message DiscoverRemotesRequest {
   // A previous response's `next_page_token`, to answer the page after it;
   // empty, the first page.
   string page_token = 81 [(google.api.field_behavior) = OPTIONAL];
+  // The client's id for this call (AIP-155); a search writes nothing, so a
+  // retry of it is only asked again.
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Carried as every request of the daemon's write table carries it: a
+  // search writes nothing, so a preview of it is the search.
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 96, 97;
   reserved "env", "globals", "cwd";
@@ -3606,6 +3617,8 @@ message DiscoverRemotesResponse {
   // The token of the next page (AIP-158); empty on the last. Every page is
   // the whole list today, so it is always empty.
   string next_page_token = 80;
+  // What is said beside the result, each notice its code, args and text.
+  repeated Notice notices = 92;
 }
 
 // (-- endregion --)
@@ -4086,6 +4099,12 @@ message CheckDependenciesRequest {
   // A previous response's `next_page_token`, to answer the page after it;
   // empty, the first page.
   string page_token = 81 [(google.api.field_behavior) = OPTIONAL];
+  // The client's id for this call (AIP-155); a check writes no lock, so a
+  // retry of it is only asked again.
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Carried as every request of the daemon's write table carries it: a
+  // check writes no lock, so a preview of it is the check.
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 96, 97;
   reserved "env", "globals", "cwd";
@@ -4109,6 +4128,9 @@ message CheckDependenciesResponse {
   // The token of the next page (AIP-158); empty on the last. Every page is
   // the whole list today, so it is always empty.
   string next_page_token = 80;
+  // What is said beside the result: each clone that could not be refreshed,
+  // and each entry that could not be checked, as a warning.
+  repeated Notice notices = 92;
 }
 
 // `deps upgrade [reference] [--yes]` (AIP-136, collection `:upgrade`).

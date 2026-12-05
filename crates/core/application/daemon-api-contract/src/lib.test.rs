@@ -23,6 +23,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-contract-client-revision-newer",
             "daemon-api-contract-client-revision-unliftable",
             "daemon-api-contract-client-revision-unoffered",
+            "daemon-api-contract-call-package-unoffered",
             "daemon-api-contract-home-gone",
             "daemon-api-contract-age-invalid",
             "daemon-api-contract-request-id-invalid",

@@ -39,12 +39,19 @@ pre-push:
       use_stdin: true
       files: echo justfile
       run: just push-proto-breaking {1} {files}
+    lint-proto:
+      # The protos keep to buf's STANDARD ruleset (`just lint-proto`); like
+      # proto-breaking, it must run for a push that changes no file.
+      files: echo justfile
+      run: just lint-proto
 
 # A merge into the default branch must not break the protos it held.
 post-merge:
   commands:
     proto-breaking:
       run: just merge-proto-breaking {1}
+    lint-proto:
+      run: just lint-proto
 
 # A merge commit is a landing step: the landing gate tests it.
 pre-merge-commit:

@@ -25,7 +25,7 @@ const FAMILIES: [Family; 7] = [
     Family {
         name: "ctxloom",
         floor: 1,
-        current: 1,
+        current: 2,
     },
     Family {
         name: "ctxloom.approvals",
@@ -174,6 +174,41 @@ pub fn negotiate(
         packages: Packages::of(agreed),
         lifted,
     })
+}
+
+/// The package of the daemon API's service a call's `path`
+/// (`/ctxloom.v2.CtxloomService/GetDaemon`) is made on; none for a path of
+/// another service (the coordinator's) or of another family.
+fn path_package(path: &str) -> Option<&str> {
+    let service = path.strip_prefix('/')?.split('/').next()?;
+    let (package, _) = service.rsplit_once('.')?;
+    (split(package)?.0 == API_FAMILY).then_some(package)
+}
+
+/// [`negotiate`] for the call made on `path`: the offer is agreed as there,
+/// and the package of the service the path names, when it is the daemon
+/// API's, is one the offer agreed. A call on the service of a package it did
+/// not name is refused `CallPackageUnoffered`, whatever else is right with
+/// it. A lifecycle call (`GetDaemon`, `StopDaemon`) offers the first package
+/// alone and calls its service, which this holds.
+pub fn negotiate_call(
+    accepts: &[v1::PackageRange],
+    offered: Option<&str>,
+    path: &str,
+) -> Result<Agreed, ApiRefusal> {
+    let agreed = negotiate(accepts, offered)?;
+    let Some(package) = path_package(path) else {
+        return Ok(agreed);
+    };
+    let of_api = agreed.packages.of_family(API_FAMILY);
+    if of_api.iter().any(|named| named == package) {
+        return Ok(agreed);
+    }
+    Err(ApiRefusal::of(&v1::CallPackageUnoffered {
+        package: package.to_string(),
+        agreed: of_api.iter().map(str::to_string).collect(),
+        accepts: accepts.to_vec(),
+    }))
 }
 
 fn newer(accepts: &[v1::PackageRange], package: &str, current: u32) -> ApiRefusal {

@@ -18,6 +18,10 @@ use std::fmt;
 /// name for a daemon to serve it at all.
 pub const API_FAMILY: &str = "ctxloom";
 
+/// The daemon API's first package, which every daemon of the API serves: a
+/// lifecycle call (`GetDaemon`, `StopDaemon`) speaks it and offers it alone.
+pub const API_FIRST: &str = "ctxloom.v1";
+
 /// What a value that does not read says; the text it was given follows.
 pub mod errmsg {
     pub const UNREADABLE: &str = "not a list of ctxloom packages";

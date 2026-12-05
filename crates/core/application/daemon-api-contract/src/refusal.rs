@@ -200,6 +200,14 @@ pub enum ApiRejection {
         offered: String,
         accepts: String,
     },
+    /// A call made on the service of a package the offer did not name (the
+    /// path says `ctxloom.v2`, the offer agreed `ctxloom.v1` alone): the
+    /// path's `package`, what the offer `agreed` and what the daemon accepts.
+    CallPackageUnoffered {
+        package: String,
+        agreed: String,
+        accepts: String,
+    },
     /// A call that would create files under the daemon's home once that
     /// home's ctxloom directory is gone (owner, 2026-11-17): `home`.
     HomeGone {
@@ -286,6 +294,7 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ClientRevisionNewer { .. } => code!("client-revision-newer"),
             ApiRejection::ClientRevisionUnliftable { .. } => code!("client-revision-unliftable"),
             ApiRejection::ClientRevisionUnoffered { .. } => code!("client-revision-unoffered"),
+            ApiRejection::CallPackageUnoffered { .. } => code!("call-package-unoffered"),
             ApiRejection::HomeGone { .. } => code!("home-gone"),
             ApiRejection::AgeInvalid { .. } => code!("age-invalid"),
             ApiRejection::RequestIdInvalid { .. } => code!("request-id-invalid"),
@@ -368,6 +377,15 @@ impl Diagnostic for ApiRejection {
                     ("accepts", accepts.as_str().into()),
                 ]
             }
+            ApiRejection::CallPackageUnoffered {
+                package,
+                agreed,
+                accepts,
+            } => vec![
+                ("package", package.as_str().into()),
+                ("agreed", agreed.as_str().into()),
+                ("accepts", accepts.as_str().into()),
+            ],
             ApiRejection::HomeGone { home } => vec![("home", home.as_str().into())],
             ApiRejection::AgeInvalid { key, value } => {
                 vec![
@@ -605,6 +623,13 @@ fn daemon_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
                 }
             })
         }
+        "ctxloom.v1.CallPackageUnoffered" => decode::<v1::CallPackageUnoffered>(refusal).map(|r| {
+            ApiRejection::CallPackageUnoffered {
+                package: r.package,
+                agreed: r.agreed.join(", "),
+                accepts: daemon_proto::accepts_text(&r.accepts),
+            }
+        }),
         _ => decode::<v1::DaemonHomeGone>(refusal).map(|r| ApiRejection::HomeGone { home: r.home }),
     }
 }
@@ -679,6 +704,7 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
         | "ctxloom.v1.ClientRevisionNewer"
         | "ctxloom.v1.ClientRevisionUnliftable"
         | "ctxloom.v1.ClientRevisionUnoffered"
+        | "ctxloom.v1.CallPackageUnoffered"
         | "ctxloom.v1.DaemonHomeGone" => daemon_rejection(name, refusal).map(Rejection::Api),
         "ctxloom.v1.AgeInvalid"
         | "ctxloom.v1.RequestIdInvalid"
@@ -939,6 +965,11 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ApiRejection::ClientRevisionUnoffered {
             offered: String::new(),
             accepts: "ctxloom=1-1,ctxloom.sessions=1-1".to_string(),
+        }),
+        Box::new(ApiRejection::CallPackageUnoffered {
+            package: "ctxloom.v2".to_string(),
+            agreed: "ctxloom.v1".to_string(),
+            accepts: "ctxloom=1-2,ctxloom.sessions=1-1".to_string(),
         }),
         Box::new(ApiRejection::HomeGone {
             home: "/home/u/.ctxloom".to_string(),

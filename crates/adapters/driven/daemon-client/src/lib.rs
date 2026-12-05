@@ -19,6 +19,7 @@ use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service
 use angzarr_proto_transport_distributed::v1::HandleSyncRequest;
 use daemon_ports::{Called, DaemonApi, LibraryChanges, RunEvents, SessionSignals, Synced};
 use daemon_proto::service::ctxloom_client::CtxloomClient;
+use daemon_proto::ClientV2;
 use daemon_proto::{v1, Packages};
 use prost::{Message, Name};
 use run_ports::{
@@ -137,7 +138,13 @@ impl DaemonClient {
     /// A client to the daemon, over a fresh channel (connected within
     /// `within`; each call is bounded by its own deadline, so a call past
     /// it is unreachable, never a cancelled status).
-    async fn client(&self) -> Result<CtxloomClient<Channel>, Called> {
+    async fn client(&self) -> Result<ClientV2<Channel>, Called> {
+        Ok(ClientV2::new(self.channel().await?, unliftable))
+    }
+
+    /// A client of the daemon API's first package, which a lifecycle call
+    /// speaks (see [`DaemonClient::lifecycle`]).
+    async fn first_client(&self) -> Result<CtxloomClient<Channel>, Called> {
         Ok(CtxloomClient::new(self.channel().await?))
     }
 
@@ -174,11 +181,12 @@ impl DaemonClient {
     }
 
     /// [`DaemonClient::asked`] for a lifecycle call (`GetDaemon`,
-    /// `StopDaemon`): it offers the daemon API's family alone, a client-side
-    /// rule so that a newer client can still ask an older daemon to stop
-    /// when it is idle (OD-3), with no exception on the server.
+    /// `StopDaemon`): it speaks the daemon API's FIRST package, and offers it
+    /// alone, a client-side rule so that a newer client can still ask an
+    /// older daemon to stop when it is idle (OD-3), with no exception on the
+    /// server: every daemon of the API serves the first package.
     fn lifecycle<T: daemon_proto::Carries>(&self, message: T) -> Result<Request<T>, Called> {
-        self.asked_offering(message, &self.offer.of_family(daemon_proto::API_FAMILY))
+        self.asked_offering(message, &Packages::of([daemon_proto::API_FIRST]))
     }
 
     fn asked_offering<T: daemon_proto::Carries>(
@@ -555,6 +563,15 @@ pub fn called(method: &str, status: &Status) -> Called {
     }
 }
 
+/// The status a message that does not lift to the first package's is read
+/// as: the daemon's own fault.
+fn unliftable(lifted: daemon_proto::Lifted) -> Status {
+    Status::new(
+        tonic::Code::from_i32(Infrastructure::Failed.status()),
+        lifted.to_string(),
+    )
+}
+
 /// What a call's `status` came to: one the transport raised (it has a
 /// source: the connection dropped or reset mid-call, the daemon gone) is
 /// unreachable, as a daemon not there is; one the daemon answered is
@@ -597,7 +614,7 @@ fn remaining(until: daemon_ports::Until) -> Duration {
 macro_rules! call {
     // A lifecycle call offers the daemon API's family alone.
     ($self:ident, lifecycle, $method:ident, $name:expr, $message:expr) => {{
-        call!(@on $self, client, lifecycle, $method, $name, $message, $self.within)
+        call!(@on $self, first_client, lifecycle, $method, $name, $message, $self.within)
     }};
     ($self:ident, $method:ident, $name:expr, $message:expr) => {{
         call!($self, $method, $name, $message, $self.within)
@@ -1003,12 +1020,16 @@ impl DaemonApi for DaemonClient {
 
 /// A server stream of `T` as the client reads it: a status that ends it
 /// early (the daemon gone) is what it came to.
-struct Streaming<T> {
-    inner: tonic::codec::Streaming<T>,
+struct Streaming<W, T> {
+    inner: daemon_proto::LiftedStream<W, T>,
     rpc: &'static str,
 }
 
-impl<T: Send + prost::Message + Default + 'static> daemon_ports::EventStream<T> for Streaming<T> {
+impl<W, T> daemon_ports::EventStream<T> for Streaming<W, T>
+where
+    W: Send + prost::Message + Default + daemon_proto::Lifts<V1 = T> + 'static,
+    T: Send + 'static,
+{
     fn next(&mut self) -> daemon_ports::NextOf<'_, T> {
         Box::pin(async move {
             match self.inner.message().await {
@@ -1083,7 +1104,7 @@ use library_read_calls;
 
 /// A run's events as `WatchRun` streams them: a status that ends the
 /// stream early (the daemon gone) is what it came to.
-struct Watching(tonic::codec::Streaming<v1::RunEvent>);
+struct Watching(daemon_proto::LiftedStream<daemon_proto::v2::WatchRunResponse, v1::RunEvent>);
 
 impl RunEvents for Watching {
     fn next(&mut self) -> daemon_ports::NextEvent<'_> {
@@ -1099,7 +1120,9 @@ impl RunEvents for Watching {
 
 /// A library's changes as `WatchLibrary` streams them: a status that ends
 /// the stream early (the daemon gone) is what it came to.
-struct WatchingLibrary(tonic::codec::Streaming<v1::LibraryChange>);
+struct WatchingLibrary(
+    daemon_proto::LiftedStream<daemon_proto::v2::WatchLibraryResponse, v1::LibraryChange>,
+);
 
 impl LibraryChanges for WatchingLibrary {
     fn next(&mut self) -> daemon_ports::NextChange<'_> {
@@ -1115,7 +1138,9 @@ impl LibraryChanges for WatchingLibrary {
 
 /// A watched session's signals as `WatchSession` streams them: a status
 /// that ends the stream (the daemon gone) is what it came to.
-struct Signals(tonic::codec::Streaming<v1::SessionSignal>);
+struct Signals(
+    daemon_proto::LiftedStream<daemon_proto::v2::WatchSessionResponse, v1::SessionSignal>,
+);
 
 impl SessionSignals for Signals {
     fn next(&mut self) -> daemon_ports::NextSignal<'_> {
@@ -1131,7 +1156,7 @@ impl SessionSignals for Signals {
 
 /// A `ctxloom top` watch's events as `WatchTop` streams them: a status that
 /// ends the stream (the daemon gone) is what it came to.
-struct TopWatching(tonic::codec::Streaming<v1::TopEvent>);
+struct TopWatching(daemon_proto::LiftedStream<daemon_proto::v2::WatchTopResponse, v1::TopEvent>);
 
 impl daemon_ports::TopEvents for TopWatching {
     fn next(&mut self) -> daemon_ports::NextTopEvent<'_> {

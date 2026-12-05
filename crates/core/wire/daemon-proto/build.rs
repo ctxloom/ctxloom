@@ -34,6 +34,12 @@ use std::path::{Path, PathBuf};
 /// The package the passes read.
 const PACKAGE: &str = "ctxloom.v1";
 
+/// The package beside it (the first one's successor, owner ruling
+/// 2026-12-05): compiled and served too, its messages and service the same
+/// as the first's but for the names buf's STANDARD lint asked for. Only its
+/// prost types and its stubs are generated; the core speaks `PACKAGE`'s.
+const NEXT: &str = "ctxloom.v2";
+
 /// angzarr's `refusal_status` extension of `MessageOptions`.
 const STATUS_EXTENSION: u64 = 50104;
 
@@ -45,6 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "ctxloom/v1/held.proto",
             "ctxloom/v1/launch.proto",
             "ctxloom/v1/needs.proto",
+            "ctxloom/v2/daemon.proto",
         ],
         // The vendored root: angzarr's protos (`io/angzarr/v1/*`, the copy
         // protoc reads) and, under the same root, googleapis' resource,
@@ -63,6 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
     std::fs::write(out.join("refusals.rs"), refusals(&set)?)?;
     std::fs::write(out.join("carries.rs"), carries(&set)?)?;
+    std::fs::write(out.join("bridge.rs"), bridge(&set)?)?;
     json(&out, &set)?;
     let server = std::env::var_os("CARGO_FEATURE_SERVER").is_some();
     let client = std::env::var_os("CARGO_FEATURE_CLIENT").is_some();
@@ -76,6 +84,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// watch.
 const IMPORTED: &[&str] = &[
     "ctxloom/v1/library.proto",
+    "ctxloom/v2/launch.proto",
+    "ctxloom/v2/library.proto",
+    "ctxloom/v2/needs.proto",
     "third_party/google/api/client.proto",
     "third_party/google/api/field_behavior.proto",
     "third_party/google/api/resource.proto",
@@ -100,8 +111,9 @@ fn json(out: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     let mut fds = prost_types::FileDescriptorSet::decode(set)?;
     // Only the package's own files and the well-known types they use:
     // angzarr's options and protobuf's descriptor are options, not fields.
-    fds.file
-        .retain(|file| file.package() == PACKAGE || WELL_KNOWN.contains(&file.name()));
+    fds.file.retain(|file| {
+        file.package() == PACKAGE || file.package() == NEXT || WELL_KNOWN.contains(&file.name())
+    });
     let filtered = fds.encode_to_vec();
     prost_build::Config::new()
         .enable_type_names()
@@ -109,7 +121,7 @@ fn json(out: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         .compile_well_known_types()
         // A variable's value may be a credential: its Debug is written by
         // hand (`lib.rs`), the name alone.
-        .skip_debug([format!(".{PACKAGE}.EnvVar")])
+        .skip_debug([format!(".{PACKAGE}.EnvVar"), format!(".{NEXT}.EnvVar")])
         .out_dir(&dir)
         .compile_fds(fds)?;
     pbjson_build::Builder::new()
@@ -141,6 +153,7 @@ fn services(
         // prost-types'.
         .compile_well_known_types(true)
         .extern_path(format!(".{PACKAGE}"), "crate::v1")
+        .extern_path(format!(".{NEXT}"), "crate::v2")
         .extern_path(".io.angzarr.v1", "crate::angzarr_v1")
         .extern_path(".google.protobuf", "crate::google::protobuf")
         .out_dir(&dir)
@@ -186,6 +199,188 @@ fn carries(set: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
             ));
         }
     }
+    Ok(source)
+}
+
+/// The messages of a package's files, by name.
+type Messages = std::collections::BTreeMap<String, prost_types::DescriptorProto>;
+
+/// The fields of a message as a comparison sees them: number, name, type
+/// (either package's own types by their short name), label.
+fn shape(message: &prost_types::DescriptorProto) -> Vec<String> {
+    let short = |name: &str| {
+        let name = name.strip_prefix(&format!(".{PACKAGE}.")).unwrap_or(name);
+        name.strip_prefix(&format!(".{NEXT}."))
+            .unwrap_or(name)
+            .to_string()
+    };
+    message
+        .field
+        .iter()
+        .map(|field| {
+            format!(
+                "{} {} {} {:?} {:?}",
+                field.number(),
+                field.name(),
+                short(field.type_name()),
+                field.r#type(),
+                field.label(),
+            )
+        })
+        .collect()
+}
+
+/// `Lifts` of `next` (a message of `NEXT`) for `first` (`PACKAGE`'s): the same
+/// bytes, or, with `field`, `first` as the one field of `next`.
+fn lifts(next: &str, first: &str, field: Option<&str>) -> String {
+    let (from, into) = match field {
+        Some(field) => (
+            format!("Ok(Self {{ {field}: Some(lift(&first)?) }})"),
+            format!("lift(&self.{field}.ok_or(Lifted::Unanswered(\"{next}\"))?)"),
+        ),
+        None => ("lift(&first)".to_string(), "lift(&self)".to_string()),
+    };
+    format!(
+        "impl Lifts for crate::v2::{next} {{\n    type V1 = crate::v1::{first};\n    \
+         fn from_v1(first: Self::V1) -> Result<Self, Lifted> {{\n        {from}\n    }}\n    \
+         fn into_v1(self) -> Result<Self::V1, Lifted> {{\n        {into}\n    }}\n}}\n"
+    )
+}
+
+/// The `Lifts` of the response `response` of `NEXT`'s method, whose
+/// counterpart in `PACKAGE` answers `old`: the same fields, or `old` as its
+/// field 1; anything else is an error.
+fn answer_lifts(
+    response: &str,
+    old: &str,
+    next: &Messages,
+    first: &Messages,
+) -> Result<String, String> {
+    let answer = next
+        .get(response)
+        .ok_or_else(|| format!("{NEXT}'s {response} is not a message of its own"))?;
+    let source = first
+        .get(old)
+        .ok_or_else(|| format!("{PACKAGE}'s {old} is not a message"))?;
+    let holds = answer.field.len() == 1
+        && answer.field[0].number() == 1
+        && answer.field[0].type_name() == format!(".{NEXT}.{old}");
+    if holds {
+        Ok(lifts(response, old, Some(answer.field[0].name())))
+    } else if shape(answer) == shape(source) {
+        Ok(lifts(response, old, None))
+    } else {
+        Err(format!(
+            "{NEXT}'s {response} is neither {PACKAGE}'s {old} nor holds it as its field 1"
+        ))
+    }
+}
+
+/// The messages of `package`'s files.
+fn messages_of(fds: &prost_types::FileDescriptorSet, package: &str) -> Messages {
+    fds.file
+        .iter()
+        .filter(|file| file.package() == package)
+        .flat_map(|file| file.message_type.clone())
+        .map(|message| (message.name().to_string(), message))
+        .collect()
+}
+
+/// The methods of `package`'s services.
+fn methods_of(
+    fds: &prost_types::FileDescriptorSet,
+    package: &str,
+) -> Vec<prost_types::MethodDescriptorProto> {
+    fds.file
+        .iter()
+        .filter(|file| file.package() == package)
+        .flat_map(|file| &file.service)
+        .flat_map(|service| service.method.clone())
+        .collect()
+}
+
+/// A method name as the snake case of its Rust function.
+fn snake(name: &str) -> String {
+    let mut out = String::new();
+    for (at, c) in name.chars().enumerate() {
+        if c.is_ascii_uppercase() && at > 0 {
+            out.push('_');
+        }
+        out.push(c.to_ascii_lowercase());
+    }
+    out
+}
+
+/// The bridge between `PACKAGE`'s service and `NEXT`'s (`bridge.rs`): `Lifts`
+/// for every request and response message of `NEXT`'s service, saying which
+/// message of `PACKAGE` it is the other form of, and the two tables of the
+/// service's methods (`v2_unary!`, `v2_streaming!`) that the server and the
+/// client generate their halves of the bridge from. A response message is
+/// one of `PACKAGE`'s as it is (the same fields), or holds it as its one
+/// field 1 (the `Get` of a resource); any other shape is a build error, as is
+/// a method `PACKAGE`'s service lacks or answers another request.
+fn bridge(set: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
+    use prost::Message;
+    let fds = prost_types::FileDescriptorSet::decode(set)?;
+    let (first, next) = (methods_of(&fds, PACKAGE), methods_of(&fds, NEXT));
+    let (first_messages, next_messages) = (messages_of(&fds, PACKAGE), messages_of(&fds, NEXT));
+    let short = |name: &str, package: &str| {
+        name.strip_prefix(&format!(".{package}."))
+            .unwrap_or(name)
+            .to_string()
+    };
+    let mut impls = std::collections::BTreeSet::new();
+    let (mut unary, mut streaming) = (String::new(), String::new());
+    for method in &next {
+        let name = method.name();
+        let counterpart = first
+            .iter()
+            .find(|other| other.name() == name)
+            .ok_or_else(|| format!("{NEXT}'s {name} is no method of {PACKAGE}'s service"))?;
+        let (request, response) = (
+            short(method.input_type(), NEXT),
+            short(method.output_type(), NEXT),
+        );
+        let (old_request, old_response) = (
+            short(counterpart.input_type(), PACKAGE),
+            short(counterpart.output_type(), PACKAGE),
+        );
+        if request != old_request
+            || method.server_streaming() != counterpart.server_streaming()
+            || method.client_streaming() != counterpart.client_streaming()
+        {
+            return Err(
+                format!("{NEXT}'s {name} takes another request or streams otherwise").into(),
+            );
+        }
+        if next_messages.get(&request).map(shape) != first_messages.get(&old_request).map(shape) {
+            return Err(format!("{NEXT}'s {request} has other fields than {PACKAGE}'s").into());
+        }
+        impls.insert(lifts(&request, &old_request, None));
+        impls.insert(answer_lifts(
+            &response,
+            &old_response,
+            &next_messages,
+            &first_messages,
+        )?);
+        let row = format!(
+            "        {} ({name}) {request} => {response},\n",
+            snake(name)
+        );
+        if method.server_streaming() {
+            streaming.push_str(&row);
+        } else {
+            unary.push_str(&row);
+        }
+    }
+    let mut source = impls
+        .into_iter()
+        .fold(String::new(), |all, each| all + &each + "\n");
+    source.push_str(&format!(
+        "/// The unary methods of `{NEXT}`'s service, one row each: `snake (Rpc) Request =>\n\
+         /// Response`, handed to `$each`.\nmacro_rules! v2_unary {{\n    ($each:ident) => {{\n        $each! {{\n{unary}        }}\n    }};\n}}\n\n\
+         /// The server-streaming methods, as [`v2_unary!`]'s rows.\nmacro_rules! v2_streaming {{\n    ($each:ident) => {{\n        $each! {{\n{streaming}        }}\n    }};\n}}\n\npub(crate) use {{v2_streaming, v2_unary}};\n"
+    ));
     Ok(source)
 }
 

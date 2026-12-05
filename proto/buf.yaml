@@ -2,12 +2,54 @@ version: v2
 # Two modules in one workspace: ctxloom's own protos, and the vendored ones
 # (third_party/, manifests in scripts/vendor-protos.sh) that they import.
 # `just proto-breaking <base>` (scripts/proto-breaking.sh) is `buf breaking`
-# of this workspace against a base commit, in the gates.
+# of this workspace against a base commit, in the gates; `just lint-proto`
+# (scripts/lint-proto.sh) is `buf lint` of ctxloom's own protos.
 modules:
   - path: .
     excludes:
       - third_party
   - path: third_party
+# What a client or daemon of the base's protos speaks must still be spoken:
+# WIRE_JSON (field numbers, types, JSON names), and, on top of it, the gRPC
+# level (owner ruling 2026-12-05): no service or RPC deleted, and an RPC keeps
+# its request and response types and its streaming (the four SAME rules are in
+# WIRE_JSON already; they are named here so they stay if its set changes).
 breaking:
   use:
     - WIRE_JSON
+    - SERVICE_NO_DELETE
+    - RPC_NO_DELETE
+    - RPC_SAME_REQUEST_TYPE
+    - RPC_SAME_RESPONSE_TYPE
+    - RPC_SAME_CLIENT_STREAMING
+    - RPC_SAME_SERVER_STREAMING
+# buf's STANDARD ruleset over ctxloom's own protos (owner ruling 2026-12-05,
+# D23). ctxloom.v2 is held to it with nothing excused. What is excused is
+# frozen: `ctxloom.v1` (the daemon API's first package, kept served beside v2
+# for clients that offer it, the editor's) and the persisted-event enums of
+# `ctxloom.library.v1` and `ctxloom.settings.v1`, whose value names are their
+# JSON names, which `proto-breaking` holds. Each entry is one rule in one file
+# of those, so a rule that does not fire there is still held, and a new file
+# is held to all of them. The vendored third_party protos are Google's and
+# angzarr's.
+lint:
+  use:
+    - STANDARD
+  ignore:
+    - third_party
+  ignore_only:
+    ENUM_VALUE_PREFIX:
+      - ctxloom/v1/daemon.proto
+      - ctxloom/v1/launch.proto
+      - ctxloom/v1/library.proto
+      - ctxloom/v1/needs.proto
+      - ctxloom/library/v1/library.proto
+      - ctxloom/settings/v1/settings.proto
+    RPC_RESPONSE_STANDARD_NAME:
+      - ctxloom/v1/daemon.proto
+    RPC_REQUEST_RESPONSE_UNIQUE:
+      - ctxloom/v1/daemon.proto
+    SERVICE_SUFFIX:
+      - ctxloom/v1/daemon.proto
+    IMPORT_USED:
+      - ctxloom/v1/daemon.proto

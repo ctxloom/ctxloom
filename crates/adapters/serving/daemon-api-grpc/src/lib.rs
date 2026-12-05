@@ -41,6 +41,7 @@ use angzarr_coordinator::{Arrival, Credential, Gate, Unauthenticated};
 use angzarr_coordinator_grpc::{bearer, status_of};
 use daemon_api::{ApiError, Calls, Infrastructure};
 use daemon_proto::service::ctxloom_server::{Ctxloom, CtxloomServer};
+use daemon_proto::service::v2::ctxloom_service_server::CtxloomServiceServer;
 use daemon_proto::v1;
 use prost::Message;
 use runs_application::{RunGate, UserGate};
@@ -92,6 +93,9 @@ impl daemon_api::Timer for TokioTimer {
 /// The service's own name, as a router routes it.
 pub use daemon_proto::service::ctxloom_server::SERVICE_NAME;
 
+/// The second package's service's own name.
+pub use daemon_proto::service::v2::ctxloom_service_server::SERVICE_NAME as SERVICE_NAME_V2;
+
 /// The service, ready to be added to a server: `calls` behind `gate`,
 /// every request admitted before it reaches a handler or the generated
 /// UNIMPLEMENTED.
@@ -125,6 +129,58 @@ pub fn service_limited(
     )
 }
 
+/// The daemon API's two packages' services, each behind its gate and its
+/// judge: `Ctxloom` of `ctxloom.v1` and `CtxloomService` of `ctxloom.v2`.
+pub type Services = (
+    Gated<Warned<Negotiated<CtxloomServer<Served>>>>,
+    Gated<Warned<Negotiated<CtxloomServiceServer<ServedV2>>>>,
+);
+
+/// The daemon API's two packages as the daemon serves them, side by side
+/// (`ctxloom.v1`'s `Ctxloom` and `ctxloom.v2`'s `CtxloomService`): the same
+/// `calls`, the same place cap for watches, each behind the bearer gate and
+/// the judge of its calls' offers.
+pub fn services(calls: Arc<dyn Calls>, gate: UserGate) -> Services {
+    services_accepting(calls, gate, daemon_api::accepts())
+}
+
+/// [`services`] judging offers against `accepts`, as
+/// [`negotiated_accepting`].
+pub fn services_accepting(
+    calls: Arc<dyn Calls>,
+    gate: UserGate,
+    accepts: Vec<v1::PackageRange>,
+) -> Services {
+    let served = Served {
+        calls: Arc::clone(&calls),
+        watches: Arc::new(tokio::sync::Semaphore::new(MAX_WATCHES_PER_PRINCIPAL)),
+    };
+    let first = gated(
+        Warned {
+            inner: negotiated_accepting(
+                CtxloomServer::new(served.clone()).max_decoding_message_size(MAX_REQUEST_BYTES),
+                Arc::clone(&calls),
+                accepts.clone(),
+            ),
+            calls: Arc::clone(&calls),
+        },
+        gate.clone(),
+    );
+    let second = gated(
+        Warned {
+            inner: negotiated_accepting(
+                CtxloomServiceServer::new(lifting(served))
+                    .max_decoding_message_size(MAX_REQUEST_BYTES),
+                Arc::clone(&calls),
+                accepts,
+            ),
+            calls,
+        },
+        gate,
+    );
+    (first, second)
+}
+
 /// `inner` behind the user bearer ([`Gated`]): the coordinator's front too.
 pub fn gated<S>(inner: S, gate: UserGate) -> Gated<S> {
     Gated {
@@ -136,7 +192,22 @@ pub fn gated<S>(inner: S, gate: UserGate) -> Gated<S> {
 /// `inner`, every request judged by the `ctxloom-api` offer it carries
 /// ([`Negotiated`]).
 pub fn negotiated<S>(inner: S, calls: Arc<dyn Calls>) -> Negotiated<S> {
-    Negotiated { inner, calls }
+    negotiated_accepting(inner, calls, daemon_api::accepts())
+}
+
+/// [`negotiated`] judging against `accepts`, not this build's own: the
+/// daemon's family table is [`daemon_api::accepts`]; another is a test's, to
+/// hold a server to the packages it names.
+pub fn negotiated_accepting<S>(
+    inner: S,
+    calls: Arc<dyn Calls>,
+    accepts: Vec<v1::PackageRange>,
+) -> Negotiated<S> {
+    Negotiated {
+        inner,
+        calls,
+        accepts: Arc::new(accepts),
+    }
 }
 
 /// A gRPC service `inner` that judges every request by the packages it
@@ -151,6 +222,9 @@ pub fn negotiated<S>(inner: S, calls: Arc<dyn Calls>) -> Negotiated<S> {
 pub struct Negotiated<S> {
     inner: S,
     calls: Arc<dyn Calls>,
+    /// What this daemon accepts: its build's ([`daemon_api::accepts`]), or
+    /// the set a test gives it.
+    accepts: Arc<Vec<v1::PackageRange>>,
 }
 
 impl<S: NamedService> NamedService for Negotiated<S> {
@@ -175,13 +249,23 @@ where
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
         let calls = Arc::clone(&self.calls);
+        let accepts = Arc::clone(&self.accepts);
         // As [`Gated`]: the clone made ready is the one called.
         let fresh = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, fresh);
         Box::pin(async move {
             let offered = offered_in(request.headers());
-            match daemon_api::negotiate(&daemon_api::accepts(), offered.as_deref()) {
-                Err(refused) => Ok(status_of_error(ApiError::Refused(refused)).into_http()),
+            let path = request.uri().path().to_string();
+            match daemon_api::negotiate_call(&accepts, offered.as_deref(), &path) {
+                Err(refused) => {
+                    // Spelled in the package of the path it was called on.
+                    let status = status_of_error(ApiError::Refused(refused));
+                    let status = match path_package_is_second(&path) {
+                        true => daemon_proto::status_to_v2(status),
+                        false => status,
+                    };
+                    Ok(status.into_http())
+                }
                 Ok(agreed) => {
                     calls.agreed(&agreed);
                     let mut response = inner.call(request).await?;
@@ -191,6 +275,11 @@ where
             }
         })
     }
+}
+
+/// Whether `path` names the service of the daemon API's second package.
+fn path_package_is_second(path: &str) -> bool {
+    path.starts_with("/ctxloom.v2.")
 }
 
 /// The `ctxloom-api` offer `headers` carry: repeated values joined with ","
@@ -322,6 +411,7 @@ pub fn name_release(headers: &mut http::HeaderMap, version: &str) {
 }
 
 /// The `Ctxloom` service's handlers.
+#[derive(Clone)]
 pub struct Served {
     calls: Arc<dyn Calls>,
     /// The places of the open watch streams: one is taken before a watch is
@@ -1273,6 +1363,22 @@ pub fn noticed(metadata: &mut MetadataMap, notices: &[v1::Notice]) {
             MetadataValue::from_bytes(&notice.encode_to_vec()),
         );
     }
+}
+
+/// `ctxloom.v2`'s `CtxloomService`, served by [`Served`]: each method lifts its
+/// request to the first package's message, calls the first package's handler
+/// (so every use case, the scope of a run and the watch cap are the same
+/// code), and lifts the answer back (`daemon_proto::Lifting`).
+pub type ServedV2 = daemon_proto::Lifting<Served>;
+
+/// `served` as the second package's service: a request that did not read is
+/// malformed, an answer that did not lift the daemon's own failure.
+fn lifting(served: Served) -> ServedV2 {
+    daemon_proto::Lifting::new(
+        served,
+        |lifted| infrastructure(Infrastructure::Malformed, lifted.to_string()),
+        |lifted| infrastructure(Infrastructure::Failed, lifted.to_string()),
+    )
 }
 
 #[cfg(test)]

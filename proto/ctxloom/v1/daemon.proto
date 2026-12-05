@@ -3160,6 +3160,21 @@ message ClientRevisionUnoffered {
   repeated PackageRange accepts = 2;
 }
 
+// A call to a package's service that the offer (`ctxloom-api` header) did not
+// name: the path says `ctxloom.v2.CtxloomService`, the offer `ctxloom.v1`
+// alone. The package in the path is what the call speaks, so it must be among
+// the packages agreed from the offer; nothing is served otherwise.
+message CallPackageUnoffered {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The package of the service the call was made on (`ctxloom.v2`).
+  string package = 1;
+  // The packages the offer agreed, in this daemon's family order.
+  repeated string agreed = 2;
+  // The packages this daemon accepts, one range per family.
+  repeated PackageRange accepts = 3;
+}
+
 // `StopDaemon` while it hosts live runs (S12), unless `even_if_live`: how
 // many, and their sessions' harps.
 message DaemonHosting {

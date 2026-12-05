@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The close-out of a slice landing on an integration branch that carries a red
 # spec on purpose (owner ruling 165): `just closeout-ratchet <base>`. The
-# gates of `just closeout` (build, lint, lint-deps, test, lint-os,
+# gates of `just closeout` (build, lint, lint-deps, test, lint-os, lint-proto,
 # proto-breaking, mutants-batch), each as usual, but for one thing: the
 # feature runner (its tests of one feature file each, `tests::gherkin_features::features::*`) may fail, so long
 # as the scenarios red on the slice are a SUBSET of those red on the base.
@@ -91,7 +91,7 @@ fi
 base=$1
 base_sha=$(git -C "$top" rev-parse --verify --quiet "$base^{commit}") || { echo "FAIL $name: $base is not a commit" >&2; exit 2; }
 fork=$(git -C "$top" merge-base "$base_sha" HEAD) || { echo "FAIL $name: $base and HEAD have no merge-base" >&2; exit 2; }
-read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-os proto-breaking mutants-batch}"
+read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-os lint-proto proto-breaking mutants-batch}"
 gates=()
 for gate in "${listed[@]}"; do
     [ -z "$mutation" ] && [ "$gate" = mutants-batch ] && continue

@@ -406,6 +406,7 @@ async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
             seen: counted,
         },
         None::<crate::Nothing>,
+        None::<crate::Nothing>,
     )
     .await
     .expect("the listener starts");
@@ -689,7 +690,7 @@ async fn limited_listener(limits: crate::Limits) -> (HookListener, Arc<Stalling>
         LOOPBACK_ANY_PORT,
         identity_of(&own),
         |served| served,
-        None::<crate::Nothing>,
+        (None::<crate::Nothing>, None::<crate::Nothing>),
         limits,
     )
     .await

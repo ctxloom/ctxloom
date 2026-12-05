@@ -108,7 +108,28 @@ started, warming or stalled).
   exception.
 - Deadlines: the CLI bounds reads by a deadline; streams (below) are unbounded.
 
-## 3. The `Ctxloom` service (`ctxloom.v1`, `proto/ctxloom/v1/daemon.proto`)
+## 3. The daemon service (`ctxloom.v1` and `ctxloom.v2`)
+
+The daemon serves the API as TWO packages side by side (owner ruling
+2026-12-05): `ctxloom.v1`'s `Ctxloom` (`proto/ctxloom/v1/daemon.proto`, frozen,
+kept for clients that offer it, the editor's) and `ctxloom.v2`'s
+`CtxloomService` (`proto/ctxloom/v2/daemon.proto`): the same methods and
+messages, field for field, with each enum value prefixed by its enum's name
+(`STATE_LIVE`, JSON and text alike), the service named `CtxloomService`
+(path `/ctxloom.v2.CtxloomService/<Method>`), and every method answering a
+response message of its own (a `Get` holds its resource as its one field 1).
+A call is judged by the package its `ctxloom-api` header offers: the daemon
+accepts `ctxloom` from v1 (floor) to v2 (current), serves the first to a
+client that offers it and the second to one that offers it, and echoes which.
+A server that accepts v2 alone refuses an offer of v1 as
+`ClientRevisionUnliftable`, naming what it accepts. This repo's own clients
+offer `ctxloom.v2` and speak it, but for the lifecycle calls (`GetDaemon`,
+`StopDaemon`), which speak and offer `ctxloom.v1`, so a newer client can still
+ask an older daemon to stop. A refusal is the same typed message in both, its
+type URL naming the package of the call (a refusal of the judge itself, before
+the call is routed, names `ctxloom.v1`).
+
+### The service (`ctxloom.v1`, `proto/ctxloom/v1/daemon.proto`)
 
 ### The packages a client offers: the `ctxloom-api` header and the `Caller`
 

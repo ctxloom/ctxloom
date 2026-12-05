@@ -16,6 +16,8 @@ daemon-api-contract-client-revision-unliftable = this client offers { $package }
 daemon-api-contract-client-revision-unoffered = this request offers no ctxloom packages (the ctxloom-api header said { $offered }); this daemon accepts { $accepts }
 daemon-api-contract-client-revision-unoffered-fix = send the packages the client compiles in the ctxloom-api request header, for example ctxloom.v1
 daemon-api-contract-client-revision-unliftable-fix = upgrade the client (restart the session's MCP server or the frontend) so it offers this daemon's revision
+daemon-api-contract-call-package-unoffered = this call was made on the service of { $package }, which the client's ctxloom-api offer did not name (it agreed { $agreed }); this daemon accepts { $accepts }
+daemon-api-contract-call-package-unoffered-fix = call the service of the package the client offers, or offer the package it calls
 daemon-api-contract-draining-fix = run the command again once it has exited (the next daemon resumes each child it handed over); to stop what it hosts now: ctxloom daemon stop now
 # Owner ruling 2026-11-17: DRAFT wording, the owner's to approve.
 daemon-api-contract-home-gone = the daemon's home { $home } is gone, so it creates nothing there and is exiting

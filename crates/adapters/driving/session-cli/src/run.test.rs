@@ -1607,7 +1607,6 @@ fn transcript_show_prints_each_entry_as_its_proto3_json() {
             prompt("p1", "Seeded prompt for amber-swift-owl."),
             words("m", 0, "ok"),
         ],
-        ..Fake::default()
     };
     let ran = shown(
         &fake,
@@ -1635,7 +1634,6 @@ fn transcript_show_prints_each_entry_as_its_proto3_json() {
 fn transcript_show_in_text_reads_as_a_conversation() {
     let fake = Fake {
         transcript: vec![prompt("p1", "What now?"), words("m", 0, "This.")],
-        ..Fake::default()
     };
     let ran = shown(&fake, Format::Text, &["transcript", "show", "h"]);
     assert_eq!(ran.out, "user: What now?\nassistant: This.\n");
@@ -1661,7 +1659,6 @@ fn transcript_show_in_text_joins_a_messages_deltas() {
             words("m1", 0, "Hello "),
             words("m1", 1, "world"),
         ],
-        ..Fake::default()
     };
     let ran = shown(&fake, Format::Text, &["transcript", "show", "h"]);
     assert_eq!(ran.out, "user: Hi\nassistant: Hello world\n");
@@ -2224,7 +2221,6 @@ fn transcript_show_in_text_keeps_two_messages_apart() {
             words("m1", 1, "again"),
             words("m2", 1, "too"),
         ],
-        ..Fake::default()
     };
     let ran = shown(&fake, Format::Text, &["transcript", "show", "h"]);
     assert_eq!(ran.out, "assistant: One again\nassistant: Two too\n");
@@ -2286,7 +2282,6 @@ fn transcript_show_in_text_places_a_message_under_its_own_prompt_whatever_arrive
     for entries in orders {
         let fake = Fake {
             transcript: entries.clone(),
-            ..Fake::default()
         };
         let ran = shown(&fake, Format::Text, &["transcript", "show", "h"]);
         assert_eq!(

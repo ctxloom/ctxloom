@@ -49,6 +49,16 @@ pub(crate) struct ProjectScratches {
 }
 
 impl ProjectScratches {
+    /// The scratch worktrees under `home`, git run with `temp` as its
+    /// temporary root.
+    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path, temp: &std::path::Path) -> Self {
+        ProjectScratches {
+            fs: Arc::clone(fs),
+            home: home.to_path_buf(),
+            temp: temp.to_path_buf(),
+        }
+    }
+
     /// The caller's environment `env` (S7), as a process at `dir` sees it.
     fn snapshot(&self, dir: &str, env: &[(String, String)]) -> Arc<EnvSnapshot> {
         Arc::new(super::caller_env(
@@ -113,12 +123,11 @@ impl daemon_api::Places for ProjectPlaces {
         env: &[(String, String)],
     ) -> Box<dyn WorktreeUse + Send> {
         use daemon_api::Scratches as _;
-        ProjectScratches {
-            fs: Arc::clone(&self.fs),
-            home: self.home.clone(),
-            temp: self.temp.clone(),
-        }
-        .worktrees(project_dir, project_id, env)
+        ProjectScratches::at(&self.fs, &self.home, &self.temp).worktrees(
+            project_dir,
+            project_id,
+            env,
+        )
     }
 
     fn settings(&self, root: &str, env: &[(String, String)]) -> Box<dyn SweepConfig + Send> {

@@ -56,7 +56,7 @@ impl super::Foreign for InProcess<'_> {
                 notices: done
                     .notices
                     .iter()
-                    .map(|notice| library_api::reads::notice_of(notice))
+                    .map(library_api::reads::notice_of)
                     .collect(),
                 ..v1::UpdateConfigResponse::default()
             })

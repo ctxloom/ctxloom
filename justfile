@@ -643,6 +643,18 @@ lint-unused-deps:
 lint-api:
     @just --justfile {{TOP}}/justfile _run lint-api proto/ctxloom/v1 api {{TOP}}/scripts/lint-api.sh
 
+# `buf breaking` of the protos against a base commit (proto/buf.yaml,
+# scripts/proto-breaking.sh): a change a client or daemon speaking the base's
+# protos would not survive fails. A base with no buf module is said and
+# skipped. `closeout`, `closeout-ratchet` and `land-ratchet` judge the slice
+# against their base; `push-check` the pushed commit against what the remote
+# holds; `merge-check` a fast-forward against where the branch was.
+[group('check')]
+[doc("buf breaking of the protos against a base: proto-breaking <base> [<head>]")]
+[no-exit-message]
+proto-breaking base head="":
+    @{{TOP}}/scripts/proto-breaking.sh '{{base}}' {{head}}
+
 # The vendored protos (proto/third_party): googleapis and angzarr-project's options.proto, fetched at the
 # commit their manifests (SHA256SUMS) pin, each refused unless its SHA-256 is
 # the manifest's (scripts/vendor-protos.sh fetch). `lint-api` checks them
@@ -853,8 +865,8 @@ mutants-score out +shards:
             | {mutants: $found, shards: $shards, verdict_exit: $rc, tiers: .}' > "$out/scores.json"
     exit "$vrc"
 
-# The whole mechanical close-out: build, lint, lint-deps, test, lint-os and
-# mutants-batch, one summary line each (scripts/closeout.sh).
+# The whole mechanical close-out: build, lint, lint-deps, test, lint-os,
+# proto-breaking and mutants-batch, one summary line each (scripts/closeout.sh).
 [group('closeout')]
 [doc("Close-out gates in one run: closeout [base]")]
 [no-exit-message]
@@ -911,7 +923,7 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, applier-skip check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, applier-skip check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -944,6 +956,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/path-deps-check.selftest.sh
     @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' {{TOP}}/scripts/unused-deps-check.selftest.sh
     @{{TOP}}/scripts/vendor-protos.selftest.sh
+    @{{TOP}}/scripts/proto-breaking.selftest.sh
     @{{TOP}}/scripts/commit-msg.selftest.sh
     @{{TOP}}/scripts/release-package.selftest.sh
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh

@@ -156,6 +156,8 @@ lint-deps:
     @echo "ok   lint-deps (stub) 0.1s"
 lint-os:
     @echo "ok   lint-os (stub) 0.1s"
+proto-breaking base:
+    @[ "${STUB_PROTO:-0}" = 0 ] || { echo "FAIL proto-breaking: stub" >&2; exit 1; }; echo "ok   proto-breaking (base=[{{base}}]) 0.1s"
 J
 git -C "$r" add justfile
 git -C "$r" -c user.name=t -c user.email=t@t commit -qm base
@@ -284,8 +286,13 @@ rc=0; out=$(land) || rc=$?
 ! grep -q 'mutants-batch' <<< "$out" || fail "land-ratchet ran mutation: $out"
 grep -q '^ok   lint-deps ' <<< "$out" || fail "land-ratchet skipped lint-deps: $out"
 grep -q '^ok   lint-os ' <<< "$out" || fail "land-ratchet skipped lint-os: $out"
+grep -q "^ok   proto-breaking (base=\\[$fork\\])" <<< "$out" || fail "land-ratchet did not judge the protos against the fork point: $out"
 grep -q '^ok   ratchet (base 2 red; here 1 red, 1 turned green)' <<< "$out" || fail "land-ratchet: no ratchet line: $out"
-grep -q '^ok   land-ratchet (5 gates; base [0-9a-f]\{7\}: 2 red, 1 turned green) ' <<< "$out" || fail "land-ratchet summary: $out"
+grep -q '^ok   land-ratchet (6 gates; base [0-9a-f]\{7\}: 2 red, 1 turned green) ' <<< "$out" || fail "land-ratchet summary: $out"
+# A breaking proto change fails it, and the other gates still run.
+rc=0; out=$(land STUB_PROTO=1) || rc=$?
+[ "$rc" -eq 1 ] || fail "land-ratchet with a breaking proto passed ($rc): $out"
+grep -q '^FAIL land-ratchet: 1 failed: proto-breaking ' <<< "$out" || fail "land-ratchet summary of a breaking proto: $out"
 # Even a gate list naming mutants-batch runs none.
 rc=0; out=$(land RATCHET_GATES="build test mutants-batch") || rc=$?
 [ "$rc" -eq 0 ] || fail "land-ratchet with mutants-batch named exited $rc: $out"
@@ -326,7 +333,7 @@ rc=0; out=$(lazy) || rc=$?
 [ "$rc" -eq 0 ] || fail "a landing with no red exited $rc: $out"
 [ ! -e "$mark" ] || fail "a landing with no red built the base's list"
 grep -q "^ok   ratchet (no red scenario here; the base's list is not needed)" <<< "$out" || fail "no-red ratchet line: $out"
-grep -q '^ok   land-ratchet (5 gates; base [0-9a-f]\{7\}: list not needed, no red here) ' <<< "$out" || fail "no-red summary: $out"
+grep -q '^ok   land-ratchet (6 gates; base [0-9a-f]\{7\}: list not needed, no red here) ' <<< "$out" || fail "no-red summary: $out"
 head_tree=$(git -C "$r" rev-parse 'HEAD^{tree}')
 "$here/../gates/tree-stamp.sh" check "$r" "$head_tree" | grep -q "^tree $head_tree passed land-ratchet at " \
     || fail "a passed landing stamped no tree: $(ls "$stamps" 2>&1)"

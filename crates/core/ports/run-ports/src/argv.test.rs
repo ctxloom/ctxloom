@@ -133,15 +133,51 @@ fn a_windows_batch_command_is_measured_as_if_every_character_were_escaped() {
     }
 }
 
-// macOS's limit is a sysctl (`kern.argmax`) and Linux's total a quarter of the
-// stack rlimit: neither is a constant, so neither total is checked (the spawn
-// fails as before); macOS has no per-argument limit of its own.
+// Linux's total is a quarter of the stack rlimit, which nothing here reads, so
+// only its per-string limit is checked; the other systems are not measured.
 #[test]
 fn where_no_constant_limit_is_known_nothing_is_refused() {
     let huge = session("claude", &"a".repeat(4 * 1024 * 1024));
-    for os in ["macos", "freebsd", ""] {
+    for os in ["freebsd", ""] {
         assert_eq!(check_command_line(os, &huge), Ok(()), "{os}");
     }
+}
+
+// macOS: ARG_MAX bounds the argument and environment strings together, each
+// with its NUL. The prompt that fills the rest of the bound exactly fits; one
+// byte more does not; and no single string is limited on its own.
+#[test]
+fn on_macos_the_arguments_and_environment_together_fit_up_to_arg_max() {
+    assert_eq!(MACOS_ARG_MAX, 1_048_576);
+    let fixed = {
+        let probe = session("claude", "");
+        let strings = std::iter::once(probe.program.len())
+            .chain(probe.args.iter().map(String::len))
+            .chain(probe.env.iter().map(|(k, v)| k.len() + 1 + v.len()));
+        strings.map(|n| n + 1).sum::<usize>()
+    };
+    let fits = session("claude", &"a".repeat(MACOS_ARG_MAX - fixed));
+    assert_eq!(check_command_line("macos", &fits), Ok(()));
+    let over = session("claude", &"a".repeat(MACOS_ARG_MAX - fixed + 1));
+    assert_eq!(
+        check_command_line("macos", &over),
+        Err(CommandTooLong {
+            os: "macos".to_string(),
+            measure: Measure::Total,
+            length: MACOS_ARG_MAX + 1,
+            limit: MACOS_ARG_MAX,
+        })
+    );
+}
+
+// The total is the sum, not the longest: many short arguments add up.
+#[test]
+fn on_macos_many_short_arguments_add_up_to_the_total() {
+    let mut command = TurnCommand::new("claude");
+    command.args = vec!["a".repeat(1023); 1025];
+    assert!(check_command_line("macos", &command).is_err());
+    command.args.truncate(1000);
+    assert_eq!(check_command_line("macos", &command), Ok(()));
 }
 
 // A child's turn has its prompt on stdin: stdin is not the command line.

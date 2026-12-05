@@ -71,6 +71,38 @@ accepts does it stop an idle daemon so its own can start, and it is refused,
 with the same message, by one that hosts runs. (Pinned by tests; showing it by
 hand needs two builds.)
 
+A command that needs a daemon and finds none starts it under
+`ctxloom daemon supervise` (a hidden verb: nobody types it). The supervisor
+holds the single-instance lock, runs `daemon serve` as its child, and looks at
+the child's health and lifecycle phase every 2 seconds.
+
+- A clean exit of the server, or another process holding the lock, ends
+  supervision; so does the ctxloom executable being replaced (the next client
+  starts the new one).
+- Any other end of the server (an error exit, a panic, a signal) is a crash.
+  The server is started again after 1 second; each further crash within the
+  window doubles the wait, to a longest of 30 seconds. After 5 crashes within
+  60 seconds the supervisor gives up and logs why.
+- A server that does not answer, or says NOT_SERVING while it should serve,
+  is killed by its pid after 10 seconds of it and restarted as a crash. One
+  that has not yet become ready is given 120 seconds to start before that
+  counts. A server that is draining or stopping is never killed for it.
+
+It writes `supervisor.pid` and `server.pid` beside the lock in the daemon's
+directory (`daemon/` under ctxloom's data directory); the server's pid is
+recorded while it runs and cleared when it is gone, and a supervisor clears
+only pids it wrote. `daemon.log` takes the supervisor's stderr.
+
+A plain `ctxloom daemon stop` of a daemon that holds the store but does not
+answer its health check waits 10 seconds in case it answers again, then
+kills its process by pid, without checking what the process is. A supervisor
+over it is asked to end supervision first, so the kill is not read as a crash.
+If the process cannot be killed, the stop is refused as `a ctxloom daemon (pid
+<pid>) holds the store at <endpoint> but does not answer its health check, so
+it cannot be asked to stop`. With a supervisor but no server (the server is in
+backoff or has not advertised yet), `daemon stop` ends supervision and says
+`stopped the ctxloom supervisor (pid <pid>): no daemon was serving`.
+
 ### Messaging a session: `session send`
 
 `ctxloom session send --session <session> <delivery> <text>` takes one of four

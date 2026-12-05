@@ -523,14 +523,17 @@ impl DepsPlans for OwnsRuntime {
         _: (&str, &[(String, String)]),
         _: &client_args::Flags,
         _: &str,
-        _: &DepsAsk,
+        ask: &DepsAsk,
     ) -> Result<DepsPlanned, ApiError> {
         let own = tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("a runtime");
         drop(own);
         Ok(DepsPlanned {
-            answer: DepsAnswer::Checked(Default::default()),
+            answer: match ask {
+                DepsAsk::CreateRemote { .. } => DepsAnswer::Created(Default::default()),
+                _ => DepsAnswer::Checked(Default::default()),
+            },
             registry: None,
             registry_base: String::new(),
             lock: None,
@@ -564,6 +567,33 @@ async fn a_plan_that_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
     .await
     .expect("the call did not panic");
     answered.expect("a check is served");
+}
+
+// A deps WRITE plans as a call does: off the serving task, so a plan whose
+// client owns a runtime is served under the gRPC layer's `Handle::block_on`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_whose_plan_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let mut f = deps_api(&asked).await;
+    f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api)
+        .writing_deps(std::sync::Arc::new(OwnsRuntime));
+    let handle = tokio::runtime::Handle::current();
+    let answered = tokio::task::spawn_blocking(move || {
+        handle.block_on(f.api.create_remote(v1::CreateRemoteRequest {
+            parent: PARENT.to_string(),
+            remote_id: "upstream".to_string(),
+            remote: Some(v1::Remote {
+                url: "https://example.invalid/r.git".to_string(),
+                ..<v1::Remote as Default>::default()
+            }),
+            caller: the_caller(),
+            ..v1::CreateRemoteRequest::default()
+        }))
+    })
+    .await
+    .expect("the call did not panic");
+    answered.expect("a remote create is served");
 }
 
 // `remote discover` is a daemon call: the words, the forge and the bounds the

@@ -19,8 +19,8 @@
 use std::collections::BTreeMap;
 
 use run_ports::{
-    copy_in, ContextDelivery, Credentials, Engine, EngineError, HomeFile, LeftOut, PrepareRequest,
-    Prepared, SessionHome, TurnCommand, TurnOutcome, TurnOutput, TurnRequest,
+    copy_in, Credentials, Engine, EngineError, HomeFile, LeftOut, PrepareRequest, Prepared,
+    SessionHome, TurnCommand, TurnOutcome, TurnOutput, TurnRequest,
 };
 
 use surface_ports::Json;
@@ -216,6 +216,21 @@ pub const SIGN_IN: &str = "sign in with /login in the session, or run `claude se
 /// other file of `~/.claude` crosses.
 pub const COPY_IN_ALLOWLIST: &[&str] = &[];
 
+/// At the next prompt submitted or tool result (step 10c U13; QUESTIONS
+/// 3(a)): the hook's context, which claude 2.1.325's hook schema takes
+/// as `hookSpecificOutput.additionalContext` on both. It caps one
+/// hook's additionalContext at 10,000 characters and shows the model a
+/// preview of a longer one, which this hands over whole all the same.
+impl run_ports::AgentFeed for Claude {
+    fn carries_context(&self, hook: &str) -> bool {
+        matches!(hook, "UserPromptSubmit" | "PostToolUse")
+    }
+
+    fn hand_context(&self, _: run_ports::Recorded, hook: &str, context: &str) -> Option<String> {
+        self.carries_context(hook).then(|| context.to_string())
+    }
+}
+
 impl Engine for Claude {
     fn name(&self) -> &str {
         NAME
@@ -358,21 +373,13 @@ impl Engine for Claude {
         crate::advice::advise(planned)
     }
 
+    fn feed(&self) -> &dyn run_ports::AgentFeed {
+        self
+    }
+
     /// The human's terminal run: no print mode, no stream, the context in
     /// the system prompt, and the prompt (when she gave one) as the
     /// conversation's opening. The command is given her terminal.
-    /// At the next prompt submitted or tool result (step 10c U13; QUESTIONS
-    /// 3(a)): the hook's context, which claude 2.1.325's hook schema takes
-    /// as `hookSpecificOutput.additionalContext` on both. It caps one
-    /// hook's additionalContext at 10,000 characters and shows the model a
-    /// preview of a longer one, which this hands over whole all the same.
-    fn deliver_context(&self, hook: &str, context: &str) -> ContextDelivery {
-        match hook {
-            "UserPromptSubmit" | "PostToolUse" => ContextDelivery::HookContext(context.to_string()),
-            _ => ContextDelivery::NotHere,
-        }
-    }
-
     fn drive_interactive(&self, request: &TurnRequest) -> Result<TurnCommand, EngineError> {
         let mut command = TurnCommand::new(program(request));
         command.args.push("--append-system-prompt-file".to_string());

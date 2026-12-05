@@ -18,7 +18,7 @@ use agent_client_protocol::v1::schema::{
 };
 use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
-use run_ports::{scripted_process, Handing};
+use run_ports::{scripted_process, Gate, Handing, Recorded};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
     EngineSettings, Exit, Launch, LaunchKind, MessageDelivery, Queued, StartedChild, Stdio,
@@ -139,6 +139,11 @@ fn run(body: &str) -> Running {
     run_with(body, |_| {})
 }
 
+/// The right to feed, as a test that is the turn's queueing has it.
+fn token() -> Recorded {
+    Recorded::folded(Gate::TurnQueued)
+}
+
 fn message(id: &str, text: &str) -> ChildMessage {
     ChildMessage::new(id, text)
 }
@@ -186,7 +191,7 @@ impl Running {
     fn send(&self, id: &str, text: &str, delivery: MessageDelivery) -> Queued {
         self.child
             .control
-            .send(message(id, text), delivery)
+            .send(token(), message(id, text), delivery)
             .expect("the child takes it")
     }
 }
@@ -437,7 +442,7 @@ fn a_child_carries_many_turns_in_one_process() {
         running
             .child
             .control
-            .send(message("m-3", "third"), MessageDelivery::Wake),
+            .send(token(), message("m-3", "third"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }
@@ -530,7 +535,10 @@ fn a_clear_makes_a_new_session_on_the_same_process() {
     running.send("m-1", "remember", MessageDelivery::Wake);
     running.until(ended(&["m-1"]));
     let pid = running.child.control.pid();
-    assert_eq!(running.child.control.clear().unwrap(), Queued::Written);
+    assert_eq!(
+        running.child.control.clear(token()).unwrap(),
+        Queued::Written
+    );
     assert_eq!(
         running.send("m-2", "recall", MessageDelivery::Wake),
         Queued::Held
@@ -668,7 +676,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
         running
             .child
             .control
-            .send(message("m-2", "again"), MessageDelivery::Wake),
+            .send(token(), message("m-2", "again"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }

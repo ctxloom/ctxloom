@@ -672,7 +672,7 @@ service Ctxloom {
   // 10c U13, G6/G7, protos.md §2-§3): asked by a live session's hook at its
   // next event. When a change to what the session's loadout names is owed
   // it, the daemon re-assembles the session's context, hands it to the
-  // session's engine's delivery (`run_ports::Engine::deliver_context`),
+  // session's engine's delivery (`run_ports::AgentFeed::hand_context`, behind a `Recorded` token),
   // records it in the session's record by size and SHA-256
   // (`RecordContextRedelivered`, once per change) and answers the context the
   // hook carries; otherwise, nothing. Additive (10c).

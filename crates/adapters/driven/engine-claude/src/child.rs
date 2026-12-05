@@ -25,9 +25,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use run_ports::{
-    ChildControl, ChildEngine, ChildError, ChildMessage, ChildSpec, Ended, EngineError, Exit,
-    Launch, MessageDelivery, PipedProcess, ProcessControl, ProcessError, Queued, RunnerLauncher,
-    StartedChild, Stdio, TurnCommand, TurnRequest, Waited,
+    AgentFeed, ChildControl, ChildEngine, ChildError, ChildMessage, ChildSpec, Ended, EngineError,
+    Exit, Launch, MessageDelivery, PipedProcess, ProcessControl, ProcessError, Queued, Recorded,
+    RunnerLauncher, StartedChild, Stdio, TurnCommand, TurnRequest, Waited,
 };
 
 use surface_ports::Json;
@@ -346,16 +346,30 @@ fn no_exit() -> Exit {
     }
 }
 
-impl ChildControl for Control {
-    fn pid(&self) -> u32 {
-        self.process.pid()
-    }
-
-    fn send(&self, message: ChildMessage, delivery: MessageDelivery) -> Result<Queued, ChildError> {
+impl AgentFeed for Control {
+    fn send(
+        &self,
+        _: Recorded,
+        message: ChildMessage,
+        delivery: MessageDelivery,
+    ) -> Result<Queued, ChildError> {
         let mut shared = lock(&self.shared);
         let (queued, writes) = shared.conversation.send(message, delivery)?;
         shared.write(&writes)?;
         Ok(queued)
+    }
+
+    fn clear(&self, _: Recorded) -> Result<Queued, ChildError> {
+        let mut shared = lock(&self.shared);
+        let (queued, writes) = shared.conversation.clear()?;
+        shared.write(&writes)?;
+        Ok(queued)
+    }
+}
+
+impl ChildControl for Control {
+    fn pid(&self) -> u32 {
+        self.process.pid()
     }
 
     fn interrupt(&self) -> Result<bool, ChildError> {
@@ -363,13 +377,6 @@ impl ChildControl for Control {
         let (asked, writes) = shared.conversation.interrupt()?;
         shared.write(&writes)?;
         Ok(asked)
-    }
-
-    fn clear(&self) -> Result<Queued, ChildError> {
-        let mut shared = lock(&self.shared);
-        let (queued, writes) = shared.conversation.clear()?;
-        shared.write(&writes)?;
-        Ok(queued)
     }
 
     fn end(&self, grace: Duration) -> Result<Ended, ChildError> {

@@ -12,19 +12,20 @@
 //! ([`Api::redeliver_context`], `RedeliverContext`), the daemon judges
 //! what it is owed (`daemon_application::reactions::owed`, pure, on the
 //! record alone), re-assembles it as `context assemble` would for its
-//! loadout, frames it (`run_launcher::redelivered_context`), hands it to
-//! the session's engine (`run_ports::Engine::deliver_context`, the one
-//! polymorphic interface), and records it in the session's record by size
-//! and SHA-256 (`RecordContextRedelivered`, keyed by the change's cause,
-//! so a second hook of one change is handed nothing). An engine that
+//! loadout, frames it (`run_launcher::redelivered_context`), records it in
+//! the session's record by size and SHA-256 (`RecordContextRedelivered`,
+//! keyed by the change's cause, so a second hook of one change is handed
+//! nothing), and only then hands it to the session's engine
+//! (`run_ports::AgentFeed::hand_context`, the one polymorphic interface,
+//! which takes the record's answer as its token). An engine that
 //! cannot carry it at this hook records nothing: the session stays owed.
 
 use std::sync::Arc;
 
-use angzarr_embedded::v1::{Cover, DeliveryOutcome, Uuid};
+use angzarr_embedded::v1::{Cover, Uuid};
 use daemon_proto::v1;
 use daemon_proto::Carries as _;
-use run_ports::{ContextDelivery, Edge};
+use run_ports::Edge;
 use session_index::SessionRecord;
 use sessions::SessionName;
 use sha2::{Digest, Sha256};
@@ -296,8 +297,8 @@ impl<E: Edge + 'static> Api<E> {
     /// assembled or handed is past it, and stays owed), the context framed
     /// within `budget` characters (over it, only the changed `fragments`,
     /// asked only then, else a pointer: `run_launcher::redelivered_within`),
-    /// handed to `engine` at `carried_by`, and recorded keyed by the
-    /// positions. The text and what changed; none when nothing is owed, the
+    /// recorded keyed by the positions, and only then handed to `engine` at
+    /// `carried_by` (record, then hand). The text and what changed; none when nothing is owed, the
     /// budget leaves no room, the engine cannot carry it here, or another
     /// hook was handed it first.
     pub(crate) async fn collect<F, A, G, B>(
@@ -334,21 +335,27 @@ impl<E: Edge + 'static> Api<E> {
         if framed.is_empty() {
             return Ok(None);
         }
-        let ContextDelivery::HookContext(text) = engine.deliver_context(carried_by, &framed) else {
+        let feed = engine.feed();
+        if !feed.carries_context(carried_by) {
             return Ok(None);
-        };
+        }
         let fact = sessions::RecordContextRedelivered {
             bundles: changed.clone(),
             cause: sessions::positions_text(&covered),
-            size: u64::try_from(text.len()).unwrap_or(u64::MAX),
-            sha256: hex::encode(Sha256::digest(text.as_bytes())),
+            size: u64::try_from(framed.len()).unwrap_or(u64::MAX),
+            sha256: hex::encode(Sha256::digest(framed.as_bytes())),
             carried_by: carried_by.to_string(),
             covered,
         };
-        if !self.redelivered(record, &fact).await? {
-            // Another hook of the same batch was handed it first.
+        // Record, then hand: only a first recording of the delivery is the
+        // right to feed it. Another hook of the same batch handed it first
+        // when the answer is a DUPLICATE.
+        let Some(recorded) = self.redelivered(record, &fact).await? else {
             return Ok(None);
-        }
+        };
+        let Some(text) = feed.hand_context(recorded, carried_by, &framed) else {
+            return Ok(None);
+        };
         Ok(Some((text, changed)))
     }
 
@@ -415,13 +422,13 @@ impl<E: Edge + 'static> Api<E> {
     }
 
     /// `fact` recorded on `record`'s session, keyed by the positions it
-    /// covers: whether this was its first delivery (a batch handed again is
-    /// a DUPLICATE).
+    /// covers: the right to hand it when this was its first delivery (a
+    /// batch handed again is a DUPLICATE: none).
     async fn redelivered(
         &self,
         record: &SessionRecord,
         fact: &sessions::RecordContextRedelivered,
-    ) -> Result<bool, ApiError> {
+    ) -> Result<Option<run_ports::Recorded>, ApiError> {
         let root = uuid::Uuid::parse_str(&record.id).map_err(|_| ApiError::Failed {
             detail: format!("the session id {} is not a UUID", record.id),
         })?;
@@ -437,7 +444,10 @@ impl<E: Edge + 'static> Api<E> {
             .handle(sessions::fact_book(cover, fact, &key))
             .await
             .map_err(ApiError::failed)?;
-        Ok(answered.delivery != DeliveryOutcome::Duplicate)
+        Ok(run_ports::Recorded::answered(
+            run_ports::Gate::ContextRedelivered,
+            answered.delivery,
+        ))
     }
 }
 

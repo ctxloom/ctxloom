@@ -27,6 +27,7 @@ use std::time::Duration;
 use coded_diagnostic::{code, Arg, Diagnostic};
 
 use crate::engine::{EngineError, TurnOutcome};
+use crate::feed::AgentFeed;
 use crate::launch::{Launch, Stdio};
 use crate::launcher::{Exit, LaunchFailure, RunnerLauncher, TurnCommand};
 
@@ -190,21 +191,15 @@ pub struct Ended {
     pub undelivered: Vec<String>,
 }
 
-/// A running child, steered from any thread.
-pub trait ChildControl: Send + Sync {
+/// A running child, steered from any thread. What it is told, a message or
+/// a clear, goes through its [`AgentFeed`] and needs a `Recorded`.
+pub trait ChildControl: AgentFeed {
     /// The engine process's id, from the spawn.
     fn pid(&self) -> u32;
-
-    /// Send `message` with `delivery`.
-    fn send(&self, message: ChildMessage, delivery: MessageDelivery) -> Result<Queued, ChildError>;
 
     /// Ask the turn in flight to stop. False when there was none to ask (or
     /// it was already asked).
     fn interrupt(&self) -> Result<bool, ChildError>;
-
-    /// Clear the conversation: now when idle, else after the turn in flight
-    /// and whatever waits for it.
-    fn clear(&self) -> Result<Queued, ChildError>;
 
     /// End the child: a turn in flight is interrupted, the engine's input is
     /// closed, and it gets `grace` to exit before its whole tree is stopped.

@@ -53,10 +53,10 @@ use agent_client_protocol::{Client, JsonRpcNotification, JsonRpcRequest, JsonRpc
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::{FutureExt, StreamExt};
 use run_ports::{
-    ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions,
-    ChildSpec, Ended, EngineError, Exit, Launch, MessageDelivery, PipedProcess, ProcessControl,
-    ProcessError, Queued, RunnerLauncher, StartedChild, Stdio, Token, TurnCommand, TurnRequest,
-    Waited,
+    AgentFeed, ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation,
+    ChildPermissions, ChildSpec, Ended, EngineError, Exit, Launch, MessageDelivery, PipedProcess,
+    ProcessControl, ProcessError, Queued, Recorded, RunnerLauncher, StartedChild, Stdio, Token,
+    TurnCommand, TurnRequest, Waited,
 };
 use serde::{Deserialize, Serialize};
 use surface_ports::Json;
@@ -619,16 +619,30 @@ fn no_exit() -> Exit {
     }
 }
 
-impl ChildControl for Control {
-    fn pid(&self) -> u32 {
-        self.process.pid()
-    }
-
-    fn send(&self, message: ChildMessage, delivery: MessageDelivery) -> Result<Queued, ChildError> {
+impl AgentFeed for Control {
+    fn send(
+        &self,
+        _: Recorded,
+        message: ChildMessage,
+        delivery: MessageDelivery,
+    ) -> Result<Queued, ChildError> {
         let mut shared = lock(&self.shared);
         let (queued, acts) = shared.conversation.send(message, delivery)?;
         shared.post(acts);
         Ok(queued)
+    }
+
+    fn clear(&self, _: Recorded) -> Result<Queued, ChildError> {
+        let mut shared = lock(&self.shared);
+        let (queued, acts) = shared.conversation.clear()?;
+        shared.post(acts);
+        Ok(queued)
+    }
+}
+
+impl ChildControl for Control {
+    fn pid(&self) -> u32 {
+        self.process.pid()
     }
 
     fn interrupt(&self) -> Result<bool, ChildError> {
@@ -636,13 +650,6 @@ impl ChildControl for Control {
         let (asked, acts) = shared.conversation.interrupt()?;
         shared.post(acts);
         Ok(asked)
-    }
-
-    fn clear(&self) -> Result<Queued, ChildError> {
-        let mut shared = lock(&self.shared);
-        let (queued, acts) = shared.conversation.clear()?;
-        shared.post(acts);
-        Ok(queued)
     }
 
     /// The turn in flight is cancelled and the input ended (opencode exits

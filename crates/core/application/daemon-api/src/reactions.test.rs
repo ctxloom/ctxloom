@@ -79,8 +79,73 @@ impl run_ports::Engine for Carries {
     ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
         unreachable!("a delivery drives nothing")
     }
-    fn deliver_context(&self, _: &str, context: &str) -> run_ports::ContextDelivery {
-        run_ports::ContextDelivery::HookContext(context.to_string())
+    fn feed(&self) -> &dyn run_ports::AgentFeed {
+        self
+    }
+}
+
+impl run_ports::AgentFeed for Carries {
+    fn carries_context(&self, _: &str) -> bool {
+        true
+    }
+
+    fn hand_context(&self, _: run_ports::Recorded, _: &str, context: &str) -> Option<String> {
+        Some(context.to_string())
+    }
+}
+
+/// An engine that carries a context at every hook and counts how many times
+/// its LLM was handed one.
+#[derive(Default)]
+struct Counting {
+    handed: std::sync::atomic::AtomicUsize,
+}
+
+impl Counting {
+    fn handed(&self) -> usize {
+        self.handed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl run_ports::AgentFeed for Counting {
+    fn carries_context(&self, _: &str) -> bool {
+        true
+    }
+
+    fn hand_context(&self, _: run_ports::Recorded, _: &str, context: &str) -> Option<String> {
+        self.handed
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(context.to_string())
+    }
+}
+
+impl run_ports::Engine for Counting {
+    fn name(&self) -> &str {
+        "claude-code"
+    }
+    fn prepare(
+        &self,
+        _: &run_ports::PrepareRequest,
+    ) -> Result<run_ports::Prepared, run_ports::EngineError> {
+        unreachable!("a delivery prepares nothing")
+    }
+    fn drive_turn(
+        &self,
+        _: &run_ports::TurnRequest,
+    ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+        unreachable!("a delivery drives nothing")
+    }
+    fn finish_turn(&self, _: &run_ports::TurnOutput) -> run_ports::TurnOutcome {
+        unreachable!("a delivery drives nothing")
+    }
+    fn drive_interactive(
+        &self,
+        _: &run_ports::TurnRequest,
+    ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+        unreachable!("a delivery drives nothing")
+    }
+    fn feed(&self) -> &dyn run_ports::AgentFeed {
+        self
     }
 }
 
@@ -220,6 +285,45 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
         .await
         .unwrap();
     assert_eq!(none, None);
+}
+
+// Rule 6: the engine's LLM is handed a context only after the delivery was
+// recorded, and a DUPLICATE (the same batch, collected by a second hook) never
+// reaches it: not a render thrown away, a feed that did not happen.
+#[tokio::test]
+async fn test_a_duplicate_delivery_never_reaches_the_engines_feed() {
+    let f = crate::server::tests::fixture(vec![]);
+    f.mint("amber-swift-owl").await;
+    let loadout = sessions::RecordLoadout {
+        loadout: sessions::SessionLoadout {
+            agent: "dev".to_string(),
+            profiles: Vec::new(),
+            bundles: vec!["demo".to_string()],
+        },
+        incarnation: 1,
+        covered: vec![sessions::TreePosition {
+            tree: TREE.to_string(),
+            sequence: 3,
+        }],
+    };
+    on_session(&f, "amber-swift-owl", &loadout, "loadout:1").await;
+    on_session(&f, "amber-swift-owl", &owed_at(4), "owed:4").await;
+    f.catch_up().await;
+    let record = f.index.index().find("amber-swift-owl").unwrap();
+    let engine = Counting::default();
+    let budget = run_launcher::HOOK_CONTEXT_BUDGET;
+    for _ in 0..2 {
+        f.api
+            .collect(
+                &record,
+                (&engine, "PostToolUse", budget),
+                || async { Ok("the context".to_string()) },
+                |_| async { Vec::new() },
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(engine.handed(), 1, "the second batch is a DUPLICATE");
 }
 
 // Step 10c U13 rework (owner, 2026-11-18): over the hook's budget a

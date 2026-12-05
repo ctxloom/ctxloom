@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
-use run_ports::{scripted_process, Handing, SCRIPTED_PID};
+use run_ports::{scripted_process, Gate, Handing, Recorded, SCRIPTED_PID};
 use run_ports::{
     ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
     EngineSettings, Exit, Launch, LaunchKind, MessageDelivery, Queued, StartedChild, Stdio,
@@ -121,6 +121,11 @@ fn run(body: &str) -> Running {
     let path = fixture_program::install_program(&dir, &os::fixture("/claude"), body).unwrap();
     let child = launched(&spec(path.to_str().unwrap())).expect("the fake claude starts");
     Running { dir, child }
+}
+
+/// The right to feed, as a test that is the turn's queueing has it.
+fn token() -> Recorded {
+    Recorded::folded(Gate::TurnQueued)
 }
 
 fn message(id: &str, text: &str) -> ChildMessage {
@@ -421,7 +426,7 @@ fn a_child_carries_many_turns_in_one_process() {
     let control = &running.child.control;
     assert_eq!(
         control
-            .send(message("m-1", "first"), MessageDelivery::Wake)
+            .send(token(), message("m-1", "first"), MessageDelivery::Wake)
             .unwrap(),
         Queued::Written
     );
@@ -433,7 +438,7 @@ fn a_child_carries_many_turns_in_one_process() {
     running
         .child
         .control
-        .send(message("m-2", "second"), MessageDelivery::Wake)
+        .send(token(), message("m-2", "second"), MessageDelivery::Wake)
         .unwrap();
     let seen = running.until(ended(&["m-2"]));
     assert_eq!(
@@ -465,7 +470,7 @@ fn a_child_carries_many_turns_in_one_process() {
         running
             .child
             .control
-            .send(message("m-3", "third"), MessageDelivery::Wake),
+            .send(token(), message("m-3", "third"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }
@@ -480,7 +485,7 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
     running
         .child
         .control
-        .send(message("m-1", "LONG count"), MessageDelivery::Wake)
+        .send(token(), message("m-1", "LONG count"), MessageDelivery::Wake)
         .unwrap();
     // The turn is in flight: its echo is heard, and the fake claude is
     // waiting on its input after streaming a delta.
@@ -489,7 +494,7 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
         running
             .child
             .control
-            .send(message("m-2", "held"), MessageDelivery::Wake)
+            .send(token(), message("m-2", "held"), MessageDelivery::Wake)
             .unwrap(),
         Queued::Held
     );
@@ -497,7 +502,11 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
         running
             .child
             .control
-            .send(message("m-3", "steered"), MessageDelivery::Interrupt)
+            .send(
+                token(),
+                message("m-3", "steered"),
+                MessageDelivery::Interrupt
+            )
             .unwrap(),
         Queued::Interrupting
     );
@@ -539,10 +548,13 @@ fn a_clear_rotates_the_native_id() {
     running
         .child
         .control
-        .send(message("m-1", "remember"), MessageDelivery::Wake)
+        .send(token(), message("m-1", "remember"), MessageDelivery::Wake)
         .unwrap();
     running.until(ended(&["m-1"]));
-    assert_eq!(running.child.control.clear().unwrap(), Queued::Written);
+    assert_eq!(
+        running.child.control.clear(token()).unwrap(),
+        Queued::Written
+    );
     assert_eq!(
         running.next(),
         ChildObservation::Cleared {
@@ -552,7 +564,7 @@ fn a_clear_rotates_the_native_id() {
     running
         .child
         .control
-        .send(message("m-2", "recall"), MessageDelivery::Wake)
+        .send(token(), message("m-2", "recall"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(
         running.until(ended(&["m-2"])),
@@ -570,13 +582,13 @@ fn an_end_mid_turn_interrupts_it_and_answers_what_was_held() {
     running
         .child
         .control
-        .send(message("m-1", "LONG work"), MessageDelivery::Wake)
+        .send(token(), message("m-1", "LONG work"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(running.next(), started("m-1"));
     running
         .child
         .control
-        .send(message("m-2", "later"), MessageDelivery::Wake)
+        .send(token(), message("m-2", "later"), MessageDelivery::Wake)
         .unwrap();
     let ended = running.child.control.end(Duration::from_secs(10)).unwrap();
     assert_eq!(ended.undelivered, vec!["m-2".to_string()]);
@@ -609,7 +621,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     running
         .child
         .control
-        .send(message("m-1", "EXIT now"), MessageDelivery::Wake)
+        .send(token(), message("m-1", "EXIT now"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(running.next(), started("m-1"));
     let seen = running.until(|o| matches!(o, ChildObservation::Exited { .. }));
@@ -638,7 +650,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
         running
             .child
             .control
-            .send(message("m-2", "again"), MessageDelivery::Wake),
+            .send(token(), message("m-2", "again"), MessageDelivery::Wake),
         Err(ChildError::Closed)
     );
 }
@@ -743,7 +755,7 @@ fn an_interrupt_asks_a_turn_in_flight_and_nothing_when_idle() {
     running
         .child
         .control
-        .send(message("m-1", "LONG count"), MessageDelivery::Wake)
+        .send(token(), message("m-1", "LONG count"), MessageDelivery::Wake)
         .unwrap();
     assert_eq!(running.next(), started("m-1"));
     assert!(running.child.control.interrupt().unwrap());
@@ -786,7 +798,7 @@ fn a_claude_child_converses_over_handed_pipes() {
     );
     child
         .control
-        .send(message("m-1", "hello"), MessageDelivery::Wake)
+        .send(token(), message("m-1", "hello"), MessageDelivery::Wake)
         .unwrap();
     let written = peer.heard().expect("the message was written to stdin");
     assert!(written.contains("hello"), "{written}");

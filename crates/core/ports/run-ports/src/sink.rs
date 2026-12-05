@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 use angzarr_embedded::v1::CommandBook;
+use daemon_proto::google::protobuf::Any;
 use daemon_proto::Packages;
 
 use crate::held::HeldCommand;
@@ -29,6 +30,11 @@ pub enum Delivery {
     TimedOut,
     /// The admission gate or the handler refused it: final.
     Refused { detail: String },
+    /// The daemon cannot take what the sender offers, now or ever: its
+    /// typed refusal (`ClientRevisionUnliftable`, `ClientRevisionUnoffered`),
+    /// final like [`Delivery::Refused`], carried whole so that its code and
+    /// args reach the edge that says it.
+    Unaccepted { refusal: Any },
     /// The daemon has no record of the session it is addressed to (its
     /// stream holds no session: never minted, or destroyed), so it was
     /// recorded nowhere: final (s4-Q14, H3 follow-up). Answered under the

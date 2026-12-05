@@ -1769,10 +1769,11 @@ fn each_answer_of_the_daemon_is_read_for_a_held_command() {
         v1::ClientRevisionUnliftable::full_name(),
         v1::ClientRevisionUnoffered::full_name(),
     ] {
-        let Delivery::Refused { detail } = delivery_of_called(&refused_with(never.clone())) else {
+        let Delivery::Unaccepted { refusal } = delivery_of_called(&refused_with(never.clone()))
+        else {
             panic!("{never} cannot be served by this daemon, ever")
         };
-        assert!(detail.contains(&never), "{detail}");
+        assert!(refusal.type_url.ends_with(&never), "{refusal:?}");
     }
     let Delivery::Refused { detail } = delivery_of_called(&refused_with(
         "ctxloom.sessions.v1.SessionClosed".to_string(),

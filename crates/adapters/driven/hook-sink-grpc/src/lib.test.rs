@@ -585,29 +585,40 @@ fn a_daemon_older_than_the_client_leaves_the_fact_held() {
 }
 
 // A client too old for the daemon (or one offering nothing) can never have
-// its fact taken: set aside, with the daemon's words.
+// its fact taken: set aside, carrying the daemon's typed refusal whole, so
+// that its code and args reach the edge that says it.
 #[test]
-fn a_fact_the_daemon_cannot_ever_take_is_set_aside_with_what_it_accepts() {
-    let server = serve(revision(&v1::ClientRevisionUnliftable {
+fn a_fact_the_daemon_cannot_ever_take_is_set_aside_with_the_refusals_code_and_args() {
+    let unliftable = v1::ClientRevisionUnliftable {
         package: "ctxloom.sessions.v1".to_string(),
         floor: 2,
         accepts: vec![range()],
-    }));
+    };
+    let server = serve(revision(&unliftable));
     match server.sink().deliver(CommandBook::default(), None, BUDGET) {
-        Delivery::Refused { detail } => {
-            assert!(detail.contains("ctxloom.sessions.v1"), "{detail}");
-            assert!(detail.contains("ctxloom=1-1"), "{detail}");
+        Delivery::Unaccepted { refusal } => {
+            assert!(refusal
+                .type_url
+                .ends_with(&v1::ClientRevisionUnliftable::full_name()));
+            let kept = v1::ClientRevisionUnliftable::decode(refusal.value.as_slice()).unwrap();
+            assert_eq!(kept, unliftable);
         }
         other => panic!("{other:?}"),
     }
-    let server = serve(revision(&v1::ClientRevisionUnoffered {
+    let unoffered = v1::ClientRevisionUnoffered {
         offered: String::new(),
         accepts: vec![range()],
-    }));
-    assert!(matches!(
-        server.sink().deliver(CommandBook::default(), None, BUDGET),
-        Delivery::Refused { .. }
-    ));
+    };
+    let server = serve(revision(&unoffered));
+    let Delivery::Unaccepted { refusal } =
+        server.sink().deliver(CommandBook::default(), None, BUDGET)
+    else {
+        panic!("an offer of nothing is set aside as typed")
+    };
+    assert_eq!(
+        v1::ClientRevisionUnoffered::decode(refusal.value.as_slice()).unwrap(),
+        unoffered
+    );
 }
 
 #[test]

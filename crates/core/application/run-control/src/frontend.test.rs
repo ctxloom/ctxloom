@@ -153,7 +153,7 @@ fn outcome(reported: &Reported) -> &'static str {
         Reported::Delivered(Delivery::Applied) => "applied",
         Reported::Delivered(Delivery::Duplicate) => "duplicate",
         Reported::Delivered(Delivery::Parked) => "parked",
-        Reported::Delivered(Delivery::Refused { .. }) => "refused",
+        Reported::Delivered(Delivery::Refused { .. } | Delivery::Unaccepted { .. }) => "refused",
         Reported::Delivered(Delivery::NoSuchSession) => "no-such-session",
         Reported::Delivered(Delivery::Unavailable { .. } | Delivery::TimedOut) => "unreached",
         Reported::Held { .. } => "held",

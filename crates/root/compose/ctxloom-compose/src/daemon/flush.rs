@@ -277,7 +277,7 @@ pub fn session_notices(session: &SessionFlush) -> Vec<Said> {
     let mut said = Vec::new();
     let aside = session.set_aside();
     if !aside.is_empty() {
-        let mut whys: Vec<String> = Vec::new();
+        let mut whys: Vec<Why> = Vec::new();
         for kept in &aside {
             let why = why_set_aside(&kept.outcome);
             if !whys.contains(&why) {
@@ -287,7 +287,7 @@ pub fn session_notices(session: &SessionFlush) -> Vec<Said> {
         said.push(Said::SetAside(HeldSetAside {
             session: session_said(session),
             count: aside.len() as u64,
-            why: whys.join("; "),
+            why: Why::of(whys),
         }));
     }
     said.extend(session.outbox.as_ref().map(|signal| {
@@ -329,18 +329,55 @@ pub fn harp_or_root(session: Option<&str>, root: &uuid::Uuid) -> String {
 
 /// Why a record was set aside, as the notice says it (PROPOSAL, the
 /// owner's to word).
-fn why_set_aside(outcome: &Outcome) -> String {
+fn why_set_aside(outcome: &Outcome) -> Why {
+    let said = |words: &str| Why::Said(words.to_string());
     match outcome {
         Outcome::Delivered(Delivery::Refused { detail }) => {
-            format!("the daemon refused it: {detail}")
+            Why::Said(format!("the daemon refused it: {detail}"))
+        }
+        Outcome::Delivered(Delivery::Unaccepted { refusal }) => {
+            match daemon_api_contract::rejection_of_parts(&refusal.type_url, &refusal.value) {
+                Some(daemon_api_contract::Rejection::Api(rejected)) => Why::Refused(rejected),
+                _ => Why::Said(format!(
+                    "the daemon refused it: {}",
+                    refusal.type_url.rsplit('/').next().unwrap_or_default()
+                )),
+            }
         }
         Outcome::Delivered(Delivery::Parked) => {
-            "the daemon parked it, as a fact it can never record".to_string()
+            said("the daemon parked it, as a fact it can never record")
         }
         Outcome::Delivered(Delivery::NoSuchSession) => {
-            "the daemon has no record of this session".to_string()
+            said("the daemon has no record of this session")
         }
-        _ => "it is not a fact of this session's stream".to_string(),
+        _ => said("it is not a fact of this session's stream"),
+    }
+}
+
+/// Why records were set aside: words, or the daemon's typed refusal, whose
+/// code and args the catalog says at the edge.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Why {
+    Said(String),
+    Refused(daemon_api_contract::ApiRejection),
+}
+
+impl Why {
+    /// The one reason `whys` come to: a single typed refusal as it is; any
+    /// other mix said in words, each reason in its own, joined.
+    fn of(mut whys: Vec<Why>) -> Why {
+        if whys.len() == 1 {
+            return whys.remove(0);
+        }
+        Why::Said(
+            whys.iter()
+                .map(|why| match why {
+                    Why::Said(words) => words.clone(),
+                    Why::Refused(rejected) => rejected.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
     }
 }
 
@@ -351,7 +388,7 @@ fn why_set_aside(outcome: &Outcome) -> String {
 pub struct HeldSetAside {
     pub session: String,
     pub count: u64,
-    pub why: String,
+    pub why: Why,
 }
 
 /// A session's outbox still holds facts after a flush settled: they wait for
@@ -446,7 +483,13 @@ impl Diagnostic for HeldSetAside {
         vec![
             ("session", self.session.clone().into()),
             ("count", self.count.into()),
-            ("why", self.why.clone().into()),
+            (
+                "why",
+                match &self.why {
+                    Why::Said(words) => words.clone().into(),
+                    Why::Refused(rejected) => Arg::Nested(Box::new(rejected.clone())),
+                },
+            ),
         ]
     }
 }

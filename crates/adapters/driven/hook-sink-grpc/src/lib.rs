@@ -29,7 +29,7 @@
 //! | connect or transport failure, UNAVAILABLE, ABORTED, RESOURCE_EXHAUSTED, UNKNOWN, INTERNAL, DATA_LOSS | `Unavailable` |
 //! | a plaintext (`http://`) endpoint, never dialed           | `Unavailable` |
 //! | a failed precondition `ClientRevisionNewer` (a daemon older than this client, whose fact stays held for one that serves it) | `Unavailable` |
-//! | a failed precondition `ClientRevisionUnliftable`, `ClientRevisionUnoffered` (a fact this daemon cannot take, now or ever) | `Refused`, saying what the daemon accepts |
+//! | a failed precondition `ClientRevisionUnliftable`, `ClientRevisionUnoffered` (a fact this daemon cannot take, now or ever) | `Unaccepted`, carrying the typed refusal whole |
 //! | any other status (unauthenticated, permission denied, not found, ...) | `Refused` |
 //!
 //! Each status is read back through `run_ports::Infrastructure`, the
@@ -323,28 +323,26 @@ fn revision_of(status: &Status) -> Option<Delivery> {
                 ),
             })
         } else if name == v1::ClientRevisionUnliftable::full_name() {
-            let refused = v1::ClientRevisionUnliftable::decode(value).ok()?;
-            Some(Delivery::Refused {
-                detail: format!(
-                    "the daemon cannot take this client's {}, below its floor {}: it accepts {}",
-                    refused.package,
-                    refused.floor,
-                    daemon_proto::accepts_text(&refused.accepts),
-                ),
-            })
+            v1::ClientRevisionUnliftable::decode(value).ok()?;
+            Some(unaccepted(any))
         } else if name == v1::ClientRevisionUnoffered::full_name() {
-            let refused = v1::ClientRevisionUnoffered::decode(value).ok()?;
-            Some(Delivery::Refused {
-                detail: format!(
-                    "the daemon was offered no packages ({:?}): it accepts {}",
-                    refused.offered,
-                    daemon_proto::accepts_text(&refused.accepts),
-                ),
-            })
+            v1::ClientRevisionUnoffered::decode(value).ok()?;
+            Some(unaccepted(any))
         } else {
             None
         }
     })
+}
+
+/// `refusal`, as the delivery that carries the daemon's typed refusal whole:
+/// its code and args are said where it is shown, not here.
+fn unaccepted(refusal: &prost_types::Any) -> Delivery {
+    Delivery::Unaccepted {
+        refusal: daemon_proto::google::protobuf::Any {
+            type_url: refusal.type_url.clone(),
+            value: refusal.value.clone(),
+        },
+    }
 }
 
 /// The reason key a status carries in its `google.rpc.ErrorInfo` detail.

@@ -516,7 +516,9 @@ fn what_the_daemon_refuses_is_set_aside_and_said_once_a_session() {
             Said::SetAside(HeldSetAside {
                 session: "amber-swift-owl".to_string(),
                 count: 2,
-                why: "the daemon refused it: the domain sessions is not served".to_string(),
+                why: Why::Said(
+                    "the daemon refused it: the domain sessions is not served".to_string()
+                ),
             }),
             clear("amber-swift-owl", 0, 0, 2),
         ]
@@ -527,6 +529,56 @@ fn what_the_daemon_refuses_is_set_aside_and_said_once_a_session() {
         vec![(root_of(ONE), 1, 0)],
         "set aside beside the hold, in one part"
     );
+}
+
+// A fact the daemon refuses as unliftable (its client's offer is below the
+// daemon's floor) is set aside carrying the refusal's code and args, said
+// through the catalog at the edge, not English built where it was refused.
+#[test]
+fn a_fact_refused_unliftable_is_set_aside_with_the_refusals_code_and_args() {
+    use coded_diagnostic::{Arg, Diagnostic};
+    let held = spool();
+    hold(&held, ONE, &prompt("p1"));
+    let refusal = prost::Message::encode_to_vec(&daemon_proto::v1::ClientRevisionUnliftable {
+        package: "ctxloom.sessions.v1".to_string(),
+        floor: 2,
+        accepts: vec![daemon_proto::v1::PackageRange {
+            family: "ctxloom.sessions".to_string(),
+            floor: 2,
+            current: 2,
+        }],
+    });
+    let refused = Answering(Delivery::Unaccepted {
+        refusal: daemon_proto::google::protobuf::Any {
+            type_url: "type.googleapis.com/ctxloom.v1.ClientRevisionUnliftable".to_string(),
+            value: refusal,
+        },
+    });
+    let flushed = flush_with(&held, &soon(), OWN, OWN, &refused);
+    let said = notices(&flushed);
+    let Said::SetAside(aside) = &said[0] else {
+        panic!("set aside first: {said:?}")
+    };
+    assert_eq!(
+        aside.why,
+        Why::Refused(
+            daemon_api_contract::ApiRejection::ClientRevisionUnliftable {
+                package: "ctxloom.sessions.v1".to_string(),
+                floor: 2,
+                accepts: "ctxloom.sessions=2-2".to_string(),
+            }
+        )
+    );
+    let args = aside.args();
+    let Some((_, Arg::Nested(cause))) = args.iter().find(|(name, _)| *name == "why") else {
+        panic!("the reason is the refusal, nested: {args:?}")
+    };
+    assert_eq!(
+        cause.code(),
+        "daemon-api-contract-client-revision-unliftable"
+    );
+    let named: Vec<&str> = cause.args().iter().map(|(name, _)| *name).collect();
+    assert_eq!(named, ["package", "floor", "accepts"]);
 }
 
 // A parked record and one that is no fact of its hold's session are set
@@ -556,9 +608,11 @@ fn a_parked_and_a_foreign_record_are_set_aside_each_reason_said_once() {
             Said::SetAside(HeldSetAside {
                 session: "amber-swift-owl".to_string(),
                 count: 3,
-                why: "the daemon parked it, as a fact it can never record; \
-                      it is not a fact of this session's stream"
-                    .to_string(),
+                why: Why::Said(
+                    "the daemon parked it, as a fact it can never record; \
+                     it is not a fact of this session's stream"
+                        .to_string()
+                ),
             }),
             clear("amber-swift-owl", 0, 0, 3),
         ]
@@ -659,7 +713,7 @@ fn what_is_to_be_said_is_taken_once() {
     let notice = Said::SetAside(HeldSetAside {
         session: "s".to_string(),
         count: 1,
-        why: "w".to_string(),
+        why: Why::Said("w".to_string()),
     });
     to_say(vec![notice.clone()]);
     assert_eq!(take_said(), vec![notice]);
@@ -686,7 +740,7 @@ async fn a_hold_of_a_session_the_daemon_has_no_record_of_is_set_aside_and_said()
             Said::SetAside(HeldSetAside {
                 session: "never-minted-wren".to_string(),
                 count: 1,
-                why: "the daemon has no record of this session".to_string(),
+                why: Why::Said("the daemon has no record of this session".to_string()),
             }),
             clear("never-minted-wren", 0, 0, 1),
         ]

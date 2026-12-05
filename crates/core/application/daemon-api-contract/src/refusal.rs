@@ -640,6 +640,15 @@ fn write_rejection(name: &str, refusal: &Any) -> Option<ApiRejection> {
     }
 }
 
+/// [`rejection_of`] for a refusal held as its type URL and encoded bytes (a
+/// sink's `Delivery::Unaccepted`, which cannot name this crate's `Any`).
+pub fn rejection_of_parts(type_url: &str, value: &[u8]) -> Option<Rejection> {
+    rejection_of(&Any {
+        type_url: type_url.to_string(),
+        value: value.to_vec(),
+    })
+}
+
 /// The rejection a typed refusal is, by its type; `None` for one this
 /// crate does not know.
 pub fn rejection_of(refusal: &Any) -> Option<Rejection> {

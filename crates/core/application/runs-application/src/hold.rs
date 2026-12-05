@@ -134,7 +134,10 @@ impl Kept {
         matches!(
             self.outcome,
             Outcome::Delivered(
-                Delivery::Refused { .. } | Delivery::Parked | Delivery::NoSuchSession
+                Delivery::Refused { .. }
+                    | Delivery::Unaccepted { .. }
+                    | Delivery::Parked
+                    | Delivery::NoSuchSession
             ) | Outcome::NotHeld(NotHeld::Foreign)
         )
     }
@@ -704,9 +707,10 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                 // A final answer that is no record (refused, parked) is set
                 // aside, never retried and never dropped (H3).
                 fates[i] = match delivery {
-                    Delivery::Refused { .. } | Delivery::Parked | Delivery::NoSuchSession => {
-                        Fate::SetAside
-                    }
+                    Delivery::Refused { .. }
+                    | Delivery::Unaccepted { .. }
+                    | Delivery::Parked
+                    | Delivery::NoSuchSession => Fate::SetAside,
                     _ => Fate::Cut,
                 };
                 tally.count(&delivery);

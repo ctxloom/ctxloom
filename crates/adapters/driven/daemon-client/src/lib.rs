@@ -354,6 +354,22 @@ pub(crate) fn delivery_of_called(called: &Called) -> Delivery {
             let name = refusal.type_url.rsplit('/').next().unwrap_or_default();
             let detail = format!("the daemon refused it: {name}");
             if [
+                v1::ClientRevisionUnliftable::full_name(),
+                v1::ClientRevisionUnoffered::full_name(),
+            ]
+            .iter()
+            .any(|never| never == name)
+            {
+                // Final, and carried whole: its code and args are said where
+                // it is shown.
+                return Delivery::Unaccepted {
+                    refusal: daemon_proto::google::protobuf::Any {
+                        type_url: refusal.type_url.clone(),
+                        value: refusal.value.clone(),
+                    },
+                };
+            }
+            if [
                 v1::DaemonDraining::full_name(),
                 v1::DaemonHomeGone::full_name(),
                 // A daemon older than the client: the command stays held for

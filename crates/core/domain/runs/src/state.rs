@@ -129,7 +129,8 @@ fn fold(
                 open.joined.extend(joined.message_ids.iter().cloned());
             }
         }
-        RunEvent::TurnStartedRecorded(_) => {}
+        // The buffer of unfed turns folds it; the run's own state does not.
+        RunEvent::TurnStartedRecorded(_) | RunEvent::TurnFed(_) => {}
         RunEvent::TurnCompletedRecorded(completed) => {
             state.answer = Some(completed.answer.clone());
             free_the_gate(state, completed.turn, &completed.message_ids);

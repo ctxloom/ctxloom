@@ -23,11 +23,11 @@ use crate::{
     QueueTurn, RecordDistillWritten, RecordFinalReported, RecordLaunchFailed, RecordLaunchOrphaned,
     RecordLaunchPrepared, RecordRunExited, RecordRunNoticed, RecordRunnerAttached,
     RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten,
-    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnStarted, RequestStop,
-    RunCommand, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection, RunState,
-    RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested, SummaryReportedRecorded,
-    TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnInterrupted, TurnQueued,
-    TurnStartedRecorded,
+    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted,
+    RequestStop, RunCommand, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed,
+    RunRejection, RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
+    SummaryReportedRecorded, TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnFed,
+    TurnInterrupted, TurnQueued, TurnStartedRecorded,
 };
 use crate::{lease_alarm, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 
@@ -617,7 +617,21 @@ impl RunAggregate {
     #[handles_fact(RecordTurnStarted)]
     fn turn_started(&self, fact: RecordTurnStarted, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
+        let turn = self.resolved_turn(fact.turn, &fact.message_ids);
         recorded(self.live().then_some(TurnStartedRecorded {
+            turn,
+            message_ids: fact.message_ids,
+        }))
+    }
+
+    /// The daemon fed a turn's (or a join's) messages to the child's LLM:
+    /// recorded on an enqueued run, ended or not (a fed record states the
+    /// past: the run may have ended between the feed and it). The aggregate
+    /// folds nothing from it; the pending-messages buffer drops what it names.
+    #[handles_fact(RecordTurnFed)]
+    fn turn_fed(&self, fact: RecordTurnFed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        recorded(self.enqueued().then_some(TurnFed {
             turn: fact.turn,
             message_ids: fact.message_ids,
         }))
@@ -955,6 +969,16 @@ impl RunAggregate {
 
     #[applies(TurnStartedRecorded)]
     fn turn_started_recorded(&mut self, event: TurnStartedRecorded, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(TurnFed)]
+    fn turn_fed_recorded(&mut self, event: TurnFed, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

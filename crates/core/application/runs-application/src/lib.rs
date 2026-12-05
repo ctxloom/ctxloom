@@ -44,8 +44,8 @@ pub use enqueue::{CredentialEvidence, EnqueueError, EnqueueRequest, Enqueued, En
 pub use error::diagnostic_samples;
 pub use error::{AppError, EN_US};
 pub use facts::{
-    launch_failed_book, lease_book, lease_graced_book, lease_renewed_book, lease_taken_book, Fact,
-    Facts, ModelFact, Recorded, RunnerFact,
+    launch_failed_book, lease_book, lease_graced_book, lease_renewed_book, lease_taken_book,
+    turn_fed_book, Fact, Facts, ModelFact, Recorded, RunnerFact,
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use gate::owns;

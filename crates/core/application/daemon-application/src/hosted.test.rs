@@ -52,13 +52,16 @@ struct Control(Arc<Mutex<Asked>>);
 impl agent_feed_port::AgentFeed for Control {
     fn send(
         &self,
-        _: agent_feed_port::Recorded,
+        recorded: agent_feed_port::Recorded,
         message: ChildMessage,
         delivery: ChildDelivery,
-    ) -> Result<Queued, FeedError> {
+    ) -> Result<Queued, agent_feed_port::Unsent> {
         let mut asked = self.0.lock().unwrap();
         if asked.send_refused.as_deref() == Some(message.id.as_str()) {
-            return Err(FeedError::Closed);
+            return Err(agent_feed_port::Unsent {
+                error: FeedError::Closed,
+                recorded,
+            });
         }
         asked.sent.push((message.id, delivery));
         Ok(Queued::Written)
@@ -1623,6 +1626,451 @@ async fn a_partial_feed_resumes_from_the_first_unsent_message() {
             ("m2".to_string(), ChildDelivery::Steer),
             ("m3".to_string(), ChildDelivery::Steer),
         ]
+    );
+}
+
+/// A message to the child, with `delivery`.
+fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMessage {
+    sessions::SendMessage {
+        message_id: id.to_string(),
+        delivery,
+        text: format!("text of {id}"),
+        requester: None,
+        in_reply_to: None,
+        record_unwakeable: false,
+    }
+}
+
+/// The sequences of the `TurnQueued` pages of the child's first run.
+async fn queued_turns(world: &World) -> Vec<u64> {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(runs::run_root(CHILD, 1)),
+        edition: None,
+    };
+    world
+        .edge
+        .events(&cover, 0)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|page| match page.body {
+            Some(event_page::Body::Event(any))
+                if matches!(RunEvent::from_any(&any), Ok(RunEvent::TurnQueued(_))) =>
+            {
+                Some(page.sequence)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the child's first run recorded fed: each record's turn and ids.
+async fn fed_records(world: &World) -> Vec<(u64, Vec<String>)> {
+    fed_records_of(world, 1).await
+}
+
+/// What the child's run of `incarnation` recorded fed.
+async fn fed_records_of(world: &World, incarnation: u32) -> Vec<(u64, Vec<String>)> {
+    world
+        .events_of_run(incarnation)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::TurnFed(fed) => Some((fed.turn, fed.message_ids)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn ids(of: &[&str]) -> Vec<String> {
+    of.iter().map(|id| id.to_string()).collect()
+}
+
+/// The turn the delivery policy would queue for `message_ids` (a wake), as a
+/// process that queued it and died before it fed would leave it: recorded
+/// under the policy's own key, never fed.
+async fn queued_and_never_fed(world: &World, trigger: &str, message_ids: &[&str]) {
+    queued_and_never_fed_on(world, 1, trigger, message_ids).await;
+}
+
+/// [`queued_and_never_fed`] on the child's run of `incarnation`.
+async fn queued_and_never_fed_on(
+    world: &World,
+    incarnation: u32,
+    trigger: &str,
+    message_ids: &[&str],
+) {
+    let queue = runs::QueueTurn {
+        prompt_ref: String::new(),
+        resume: true,
+        message_ids: ids(message_ids),
+        delivery: TurnDelivery::Wake,
+        requester: None,
+    };
+    world
+        .edge
+        .handle(sessions::keyed_book(
+            session_policies::run_cover(CHILD, incarnation),
+            &queue,
+            &format!("send:{trigger}"),
+        ))
+        .await
+        .unwrap();
+}
+
+// Rule 6 (owner redesign 2026-12-05): a turn is fed in the round its queueing
+// is recorded, and its fed record follows the feed.
+#[tokio::test]
+async fn a_turn_is_fed_in_the_round_its_queueing_is_recorded() {
+    let mut world = World::hosting().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    world.tick().await;
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [("m1".to_string(), ChildDelivery::Wake)]
+    );
+    let queued = queued_turns(&world).await;
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+}
+
+// A resent QueueTurn is a DUPLICATE and feeds nothing again: the turn was
+// recorded (and fed) by the first.
+#[tokio::test]
+async fn a_duplicate_queue_turn_feeds_nothing_twice() {
+    let mut world = World::hosting().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    world.tick().await;
+    let queue = runs::QueueTurn {
+        prompt_ref: String::new(),
+        resume: true,
+        message_ids: ids(&["m1"]),
+        delivery: TurnDelivery::Wake,
+        requester: None,
+    };
+    let key = "send:m1";
+    let again = session_policies::Sent {
+        key: key.to_string(),
+        project_id: "calm-otter".to_string(),
+        book: sessions::keyed_book(session_policies::run_cover(CHILD, 1), &queue, key),
+    };
+    let at = session_policies::RunAt {
+        session: CHILD.to_string(),
+        incarnation: 1,
+    };
+    let message = pending_messages::PendingMessage {
+        message_id: "m1".to_string(),
+        delivery: Delivery::Wake,
+        text: "text of m1".to_string(),
+        sender: None,
+        in_reply_to: None,
+    };
+    world.daemon.deliver(&at, &again, &[message]).await;
+    assert_eq!(world.engine.asked.lock().unwrap().sent.len(), 1, "fed once");
+    assert_eq!(fed_records(&world).await.len(), 1, "recorded fed once");
+}
+
+// A turn recorded and not fed (its process died between the two) is fed on a
+// later round, from the buffer, and recorded fed.
+#[tokio::test]
+async fn a_turn_recorded_but_not_fed_is_fed_on_a_later_round() {
+    let mut world = World::hosting().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    queued_and_never_fed(&world, "m1", &["m1"]).await;
+    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
+    for _ in 0..2 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [("m1".to_string(), ChildDelivery::Wake)]
+    );
+    let queued = queued_turns(&world).await;
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    for _ in 0..2 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent.len(),
+        1,
+        "fed once, not again once recorded"
+    );
+}
+
+// A turn that starts and ends before the board folded its queueing records
+// its start and end all the same: the run resolves the turn's number.
+#[tokio::test]
+async fn a_fast_turns_start_and_end_are_recorded_before_the_board_folds_its_queueing() {
+    let world = World::hosting().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    queued_and_never_fed(&world, "m1", &["m1"]).await;
+    world.say(ChildObservation::TurnStarted {
+        message_ids: ids(&["m1"]),
+    });
+    world.say(answered(&["m1"]));
+    assert!(hear().await);
+    let queued = queued_turns(&world).await;
+    let recorded: Vec<(&str, u64)> = world
+        .run_events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::TurnStartedRecorded(started) => Some(("started", started.turn)),
+            RunEvent::TurnCompletedRecorded(done) => Some(("completed", done.turn)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(recorded, [("started", queued[0]), ("completed", queued[0])]);
+}
+
+// R2 with the buffer: a feed that stops at the second of three records the
+// prefix it fed, and the rest, fed later, is recorded as its own range.
+#[tokio::test]
+async fn a_partial_feed_records_the_prefix_it_fed_and_later_the_rest() {
+    let mut world = World::hosting().await;
+    world.engine.asked.lock().unwrap().send_refused = Some("m2".to_string());
+    for (id, delivery) in [
+        ("m1", Delivery::Wake),
+        ("m2", Delivery::Steer),
+        ("m3", Delivery::Steer),
+    ] {
+        world.handle(CHILD, message_to_child(id, delivery)).await;
+    }
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    let queued = queued_turns(&world).await;
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    world.engine.asked.lock().unwrap().send_refused = None;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        fed_records(&world).await,
+        [(queued[0], ids(&["m1"])), (queued[0], ids(&["m2", "m3"]))]
+    );
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [
+            ("m1".to_string(), ChildDelivery::Wake),
+            ("m2".to_string(), ChildDelivery::Steer),
+            ("m3".to_string(), ChildDelivery::Steer),
+        ]
+    );
+}
+
+// A turn the run recorded before a drain began is fed while it drains: it is
+// recorded, and the child is owed it. What is delivered now is held but for
+// the drain's own guidance; a message sent after the drain began is not given
+// a turn.
+#[tokio::test]
+async fn a_draining_daemon_still_feeds_a_turn_already_recorded() {
+    let mut world = World::hosting().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    queued_and_never_fed(&world, "m1", &["m1"]).await;
+    world.daemon.hand_over();
+    world
+        .handle(CHILD, message_to_child("m-late", Delivery::Wake))
+        .await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [
+            ("m1".to_string(), ChildDelivery::Wake),
+            (guidance_id(), ChildDelivery::Steer),
+        ],
+        "the recorded turn, then the drain's guidance; never m-late"
+    );
+}
+
+// Rule 6 (owner redesign 2026-12-05): a run that ended with a turn recorded
+// and never fed (its daemon died between the two) gives its messages back,
+// and the next incarnation is handed them.
+#[tokio::test]
+async fn an_ended_runs_unfed_messages_are_delivered_to_the_next_run() {
+    let mut world = killed_with_a_bound_child().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    queued_and_never_fed(&world, "m1", &["m1"]).await;
+    // Recorded after the upgrade: the migration of earlier history has run.
+    mark_migrated(&world).await;
+    world
+        .daemon
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+    for _ in 0..5 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [("m1".to_string(), ChildDelivery::Wake)],
+        "handed to the second incarnation, once"
+    );
+    let second: Vec<Vec<String>> = world
+        .events_of_run(2)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::TurnQueued(queued) => Some(queued.message_ids),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(second, [ids(&["m1"])]);
+}
+
+/// How many times the feed-buffer migration was recorded applied.
+async fn migrations_applied(world: &World) -> usize {
+    let cover = Cover {
+        domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
+        root: Some(store_migrations::store_migration_root(
+            store_migrations::FEED_BUFFER_MIGRATION,
+        )),
+        edition: None,
+    };
+    events(&world.edge, &cover).await.len()
+}
+
+/// A store with pre-upgrade history: the child's first run queued the turn of
+/// `m1` and its daemon died before feeding it, and no daemon since has
+/// started (so no migration ran).
+async fn pre_upgrade_history() -> World {
+    let world = killed_with_a_bound_child().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    queued_and_never_fed(&world, "m1", &["m1"]).await;
+    world
+}
+
+/// The feed-buffer migration recorded applied, as an earlier start left it:
+/// what is recorded after it is no history.
+async fn mark_migrated(world: &World) {
+    let name = store_migrations::FEED_BUFFER_MIGRATION;
+    let cover = Cover {
+        domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
+        root: Some(store_migrations::store_migration_root(name)),
+        edition: None,
+    };
+    let applied = store_migrations::RecordMigrationApplied {
+        name: name.to_string(),
+    };
+    world
+        .edge
+        .handle(sessions::fact_book(
+            cover,
+            &applied,
+            &store_migrations::store_migration_key(name),
+        ))
+        .await
+        .unwrap();
+}
+
+async fn start_up(world: &mut World) {
+    world
+        .daemon
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+}
+
+// One-time migration (owner 2026-12-05): a turn recorded before the buffer
+// existed was fed, or lost, by the daemon that recorded it: the first start
+// records it fed, so the buffer does not hand it to the child, and records the
+// marker.
+#[tokio::test]
+async fn the_migration_records_a_historical_turn_fed_and_nothing_historical_is_fed() {
+    let mut world = pre_upgrade_history().await;
+    let queued = queued_turns(&world).await;
+    start_up(&mut world).await;
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    assert_eq!(migrations_applied(&world).await, 1, "the marker");
+    for _ in 0..5 {
+        world.tick().await;
+    }
+    assert!(
+        world.engine.asked.lock().unwrap().sent.is_empty(),
+        "nothing historical is fed"
+    );
+    let second: Vec<RunEvent> = world.events_of_run(2).await;
+    assert!(
+        !second.iter().any(|e| matches!(e, RunEvent::TurnQueued(_))),
+        "nothing historical is delivered to the next run"
+    );
+}
+
+// A turn recorded on a run that had already ended is as historical as any: its
+// fed record is accepted on the ended run, so its messages are not given back
+// to the next one.
+#[tokio::test]
+async fn the_migration_records_the_turn_of_an_ended_run_fed_too() {
+    let mut world = pre_upgrade_history().await;
+    let queued = queued_turns(&world).await;
+    world
+        .edge
+        .handle(sessions::fact_book(
+            session_policies::run_cover(CHILD, 1),
+            &runs::RecordRunExited {
+                code: 0,
+                signal: 0,
+                diagnosis: Default::default(),
+            },
+            "exit:history",
+        ))
+        .await
+        .unwrap();
+    start_up(&mut world).await;
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    assert_eq!(migrations_applied(&world).await, 1);
+}
+
+// The migration runs once: a start after it does nothing, and a turn recorded
+// after the marker and never fed (a crash) is fed, to the next incarnation,
+// as the buffer does.
+#[tokio::test]
+async fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed() {
+    let mut world = pre_upgrade_history().await;
+    start_up(&mut world).await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.daemon.hosting(),
+        1,
+        "the second incarnation is hosted"
+    );
+    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
+    world
+        .handle(CHILD, message_to_child("m2", Delivery::Wake))
+        .await;
+    queued_and_never_fed_on(&world, 2, "m2", &["m2"]).await;
+    world.daemon = restarted(&world);
+    start_up(&mut world).await;
+    assert_eq!(migrations_applied(&world).await, 1, "recorded once");
+    assert!(
+        fed_records_of(&world, 2).await.is_empty(),
+        "the second start recorded nothing fed"
+    );
+    for _ in 0..5 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [("m2".to_string(), ChildDelivery::Wake)],
+        "the recovery turn is fed, once, and nothing historical"
     );
 }
 

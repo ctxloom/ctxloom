@@ -43,6 +43,7 @@ library-checkout.workspace = true
 library-tree.workspace = true
 session-policies.workspace = true
 sessions.workspace = true
+store-migrations.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

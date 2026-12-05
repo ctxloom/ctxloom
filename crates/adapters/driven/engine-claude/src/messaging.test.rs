@@ -63,7 +63,10 @@ fn a_post_to_no_listener_fails_saying_where() {
     ]))
     .unwrap();
     let failed = wake
-        .post_wake(Recorded::folded(Gate::WakeIssued), LINE)
+        .post_wake(
+            Recorded::applied(Gate::WakeIssued, true).expect("a recorded wake"),
+            LINE,
+        )
         .unwrap_err();
     assert!(
         failed.contains("/nonexistent/ctxloom-wake-test.sock"),

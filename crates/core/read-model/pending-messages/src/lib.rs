@@ -1,17 +1,35 @@
-//! The pending messages (D28 K3): a read model a projector folds from the
-//! session and run streams. A message is pending from its `MessageSent` on
-//! the recipient session until a `TurnQueued` on one of the session's runs
-//! (or a `MessagesJoined`) carries its id; a session's close drops what it still has pending (no turn
-//! will carry it: the record of it stays in the stream).
+//! The pending messages (D28 K3) and the buffer of recorded, unfed turns: a
+//! read model a projector folds from the session and run streams.
+//!
+//! A message is PENDING from its `MessageSent` on the recipient session until
+//! a `TurnQueued` on one of the session's runs (or a `MessagesJoined`) carries
+//! its id; a session's close drops what it still has pending (no turn will
+//! carry it: the record of it stays in the stream).
+//!
+//! The same fold is the BUFFER of rule 6's turn feed (owner redesign
+//! 2026-12-05): each `TurnQueued` and `MessagesJoined` is an unfed entry of its
+//! run, in stream order, and is dropped by the `TurnFed` that says its
+//! messages were fed (a partial feed's record drops the prefix, and the rest
+//! is fed as steers), or by the engine's own `TurnStartedRecorded` or turn end
+//! naming them (it took them: whatever the feed's record says, they are owed
+//! no more; a turn failed by the loss of its host is no feed, the sweep and a
+//! lapsed lease record it for turns never fed too). A run that ENDS with entries unfed (a crash between the turn's
+//! record and its feed) gives its messages back as pending, for the session's
+//! next run to carry. [`Pending::unfed`] and [`Pending::unfed_runs`] are what
+//! the daemon feeds from; an entry whose `MessageSent` is not folded yet is
+//! withheld, and so is every entry behind it (the feed's order is the
+//! stream's).
 //!
 //! The streams are caught up one at a time, in no order across them (there is
 //! no global position, S-d), so a run's `TurnQueued` may be folded before the
 //! `MessageSent` it consumes: the consumed ids are kept per run, and a message
 //! is pending when no run of its session consumed it, whichever came first.
 //!
-//! Nothing decides from it: the delivery policy reads it to choose what a
-//! `QueueTurn` carries, and the run's turn gate and the command ids
-//! (`send:<message_id>`) decide. `session show` lists it (D30).
+//! Nothing decides from it: the delivery policy reads what is pending to
+//! choose what a `QueueTurn` carries, the feed reads what is unfed, and the
+//! run's turn gate and the command ids (`send:<message_id>`,
+//! `fed:<run>:<turn>:<first id>:<count>`) decide. `session show` lists what is
+//! pending (D30).
 //!
 //! It is HELD in memory ([`catch_up`] is a `CatchUp::new`), rebuilt from each
 //! stream's start by a process's first step, like `pending-launches`. On the
@@ -44,6 +62,31 @@ pub struct PendingMessage {
     pub in_reply_to: Option<String>,
 }
 
+/// A turn recorded (`TurnQueued`, or a steer `MessagesJoined`) whose messages
+/// no `TurnFed` has said were fed: what the daemon feeds a run's child, in
+/// the order the run's stream recorded them. The messages are those the
+/// session was sent, with their text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unfed {
+    /// The sequence of the page that recorded it: the turn number, as the
+    /// fed record that drops it keys it.
+    pub turn: u64,
+    /// The messages still to feed, in order.
+    pub messages: Vec<PendingMessage>,
+    /// Every one is fed as a steer: the entry is a join, or the rest of a
+    /// turn whose first message was fed already.
+    pub steers: bool,
+}
+
+/// The ids of a turn (or a join) a run recorded and no fed record has
+/// dropped, as the one-time migration scans them: no message resolved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Buffered {
+    /// The sequence of the page that recorded it.
+    pub turn: u64,
+    pub message_ids: Vec<String>,
+}
+
 /// One session's messages, as its stream holds them.
 #[derive(Default)]
 struct Inbound {
@@ -56,12 +99,79 @@ struct Inbound {
     delivered: BTreeSet<String>,
 }
 
-/// What one run stream says: its session, and the message ids its turns
-/// carried.
+/// A turn (or a join) the run recorded and no fed record has dropped: the
+/// ids still to feed.
+struct Entry {
+    /// The sequence of the page that recorded it.
+    turn: u64,
+    ids: Vec<String>,
+    /// Every one is fed as a steer: a join, or the rest of a turn whose first
+    /// message was fed already.
+    steers: bool,
+}
+
+/// Drop `ids` from `entries`. An entry that loses some but not all of its
+/// ids was fed from the front, so the rest are steers.
+fn drop_ids(entries: &mut Vec<Entry>, ids: &[String]) {
+    for entry in entries.iter_mut() {
+        let before = entry.ids.len();
+        entry.ids.retain(|id| !ids.contains(id));
+        if entry.ids.len() < before {
+            entry.steers = true;
+        }
+    }
+    entries.retain(|entry| !entry.ids.is_empty());
+}
+
+/// What one run stream says: its session, the message ids its turns
+/// carried, and which of them no fed record has dropped yet.
 #[derive(Default)]
 struct Carried {
     session: String,
     ids: BTreeSet<String>,
+    unfed: Vec<Entry>,
+    /// The run ended: what it never fed is in `given_back`.
+    ended: bool,
+    /// The entries the run ended with, unfed: their messages are pending
+    /// again for the session's next run, until a fed record (the run ended
+    /// between the feed and its record) says they were fed.
+    given_back: Vec<Entry>,
+}
+
+impl Carried {
+    /// Record `ids`, queued by the page at `turn`, as carried and unfed.
+    fn record(&mut self, turn: u64, ids: Vec<String>, steers: bool) {
+        self.ids.extend(ids.iter().cloned());
+        self.unfed.push(Entry { turn, ids, steers });
+    }
+
+    /// `ids` were fed (the engine's own start or end of them): they are owed
+    /// no more.
+    fn fed(&mut self, ids: &[String]) {
+        drop_ids(&mut self.unfed, ids);
+    }
+
+    /// A fed record, which states the past: after the run's end too, when it
+    /// takes the messages back from the next run's.
+    fn recorded_fed(&mut self, ids: &[String]) {
+        self.fed(ids);
+        if self.ended {
+            drop_ids(&mut self.given_back, ids);
+            self.ids.extend(ids.iter().cloned());
+        }
+    }
+
+    /// The run ended: what it never fed is carried by none, so it is pending
+    /// again for the session's next run.
+    fn end(&mut self) {
+        self.ended = true;
+        for entry in std::mem::take(&mut self.unfed) {
+            for id in &entry.ids {
+                self.ids.remove(id);
+            }
+            self.given_back.push(entry);
+        }
+    }
 }
 
 /// The pending messages.
@@ -102,13 +212,13 @@ impl Pending {
         let domain = book.cover.as_ref().map_or("", |c| c.domain.as_str());
         let root = root_of(book);
         let session = text_of(&root);
-        for step in steps(book) {
+        for (sequence, step) in steps(book) {
             match (domain, step) {
                 (RUN_DOMAIN, Step::Closed) => {
                     self.runs.remove(&root);
                 }
                 (RUN_DOMAIN, Step::Event(event)) => {
-                    self.fold_run(&root, RunEvent::from_any(event)?);
+                    self.fold_run(&root, sequence, RunEvent::from_any(event)?);
                 }
                 (SESSION_DOMAIN, Step::Closed) => {
                     self.sessions.remove(&session);
@@ -122,26 +232,42 @@ impl Pending {
         Ok(())
     }
 
-    fn fold_run(&mut self, root: &[u8], event: RunEvent) {
+    fn fold_run(&mut self, root: &[u8], sequence: u64, event: RunEvent) {
+        let relevant = matches!(
+            event,
+            RunEvent::RunEnqueued(_)
+                | RunEvent::TurnQueued(_)
+                | RunEvent::MessagesJoined(_)
+                | RunEvent::TurnFed(_)
+                | RunEvent::TurnStartedRecorded(_)
+                | RunEvent::TurnCompletedRecorded(_)
+                | RunEvent::TurnFailedRecorded(_)
+                | RunEvent::TurnInterrupted(_)
+                | RunEvent::RunEnded(_)
+        );
+        if !relevant {
+            return;
+        }
+        let run = self.runs.entry(root.to_vec()).or_default();
         match event {
-            RunEvent::RunEnqueued(enqueued) => {
-                self.runs.entry(root.to_vec()).or_default().session = enqueued.session;
+            RunEvent::RunEnqueued(enqueued) => run.session = enqueued.session,
+            RunEvent::TurnQueued(queued) => run.record(sequence, queued.message_ids, false),
+            // A steer taken into the turn in flight is carried by it, and fed
+            // as a steer.
+            RunEvent::MessagesJoined(joined) => run.record(sequence, joined.message_ids, true),
+            RunEvent::TurnFed(fed) => run.recorded_fed(&fed.message_ids),
+            // The engine started or ended the turn: it was fed, whether or
+            // not the fed record followed.
+            RunEvent::TurnStartedRecorded(started) => run.fed(&started.message_ids),
+            RunEvent::TurnCompletedRecorded(completed) => run.fed(&completed.message_ids),
+            // A turn failed by the loss of its host says nothing of a feed.
+            RunEvent::TurnFailedRecorded(failed)
+                if failed.class != runs::TurnFailureClass::RunnerLost =>
+            {
+                run.fed(&failed.message_ids);
             }
-            RunEvent::TurnQueued(queued) => {
-                self.runs
-                    .entry(root.to_vec())
-                    .or_default()
-                    .ids
-                    .extend(queued.message_ids);
-            }
-            // A steer taken into the turn in flight is carried by it.
-            RunEvent::MessagesJoined(joined) => {
-                self.runs
-                    .entry(root.to_vec())
-                    .or_default()
-                    .ids
-                    .extend(joined.message_ids);
-            }
+            RunEvent::TurnInterrupted(cut) => run.fed(&cut.message_ids),
+            RunEvent::RunEnded(_) => run.end(),
             _ => {}
         }
     }
@@ -204,6 +330,82 @@ impl Pending {
 
     /// Every session with a message pending, by its id text, and its pending
     /// messages: what a driver acts on.
+    /// What `run` (its root as text) recorded and no fed record dropped, in
+    /// stream order, as far as every message of it is known: an entry whose
+    /// `MessageSent` is not folded yet is withheld, and the entries behind it
+    /// with it (the order is the feed's). Nothing once its session is closed.
+    pub fn unfed(&self, run: &str) -> Vec<Unfed> {
+        let Ok(root) = uuid::Uuid::parse_str(run) else {
+            return Vec::new();
+        };
+        self.runs
+            .get(root.as_bytes().as_slice())
+            .map(|carried| self.unfed_of(carried))
+            .unwrap_or_default()
+    }
+
+    /// Every run with something unfed, by its root as text.
+    pub fn unfed_runs(&self) -> BTreeMap<String, Vec<Unfed>> {
+        self.runs
+            .iter()
+            .map(|(root, carried)| (text_of(root), self.unfed_of(carried)))
+            .filter(|(_, unfed)| !unfed.is_empty())
+            .collect()
+    }
+
+    /// Every run with an entry no fed record has dropped, live or ended (an
+    /// ended run's are those it gave back), by its root as text: what the
+    /// migration of the buffer records fed.
+    pub fn buffered_runs(&self) -> BTreeMap<String, Vec<Buffered>> {
+        self.runs
+            .iter()
+            .map(|(root, carried)| {
+                let entries = carried.unfed.iter().chain(&carried.given_back);
+                let buffered = entries
+                    .map(|entry| Buffered {
+                        turn: entry.turn,
+                        message_ids: entry.ids.clone(),
+                    })
+                    .collect::<Vec<_>>();
+                (text_of(root), buffered)
+            })
+            .filter(|(_, buffered)| !buffered.is_empty())
+            .collect()
+    }
+
+    fn unfed_of(&self, carried: &Carried) -> Vec<Unfed> {
+        let Some(inbound) = self
+            .sessions
+            .get(&carried.session)
+            .filter(|inbound| !inbound.closed)
+        else {
+            return Vec::new();
+        };
+        let mut unfed = Vec::new();
+        for entry in &carried.unfed {
+            let messages: Option<Vec<PendingMessage>> = entry
+                .ids
+                .iter()
+                .map(|id| {
+                    inbound
+                        .sent
+                        .iter()
+                        .find(|sent| &sent.message_id == id)
+                        .cloned()
+                })
+                .collect();
+            let Some(messages) = messages else {
+                break;
+            };
+            unfed.push(Unfed {
+                turn: entry.turn,
+                messages,
+                steers: entry.steers,
+            });
+        }
+        unfed
+    }
+
     pub fn owed(&self) -> Vec<(String, Vec<PendingMessage>)> {
         self.sessions
             .keys()
@@ -221,19 +423,19 @@ enum Step<'a> {
     Event(&'a angzarr_embedded::Any),
 }
 
-/// The steps of `book`; a framework meta page is no domain's event.
-fn steps(book: &EventBook) -> impl Iterator<Item = Step<'_>> {
+/// The steps of `book`, each with the sequence of its page; a framework meta
+/// page is no domain's event.
+fn steps(book: &EventBook) -> impl Iterator<Item = (u64, Step<'_>)> {
     book.pages.iter().filter_map(|page| {
         if tombstone::is(page) {
-            return Some(Step::Closed);
+            return Some((page.sequence, Step::Closed));
         }
         match &page.body {
-            Some(event_page::Body::Event(event)) => Some(Step::Event(event)),
+            Some(event_page::Body::Event(event)) => Some((page.sequence, Step::Event(event))),
             _ => None,
         }
     })
 }
-
 /// The model's view of a stream (S32): the session it is of (a run stream's,
 /// its run's session), as the resource message, holding its pending
 /// messages. A sender is not named yet (its resource name needs its harps,

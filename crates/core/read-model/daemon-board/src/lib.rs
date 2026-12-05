@@ -32,8 +32,8 @@ use angzarr_embedded::{
 use held_projection::{Fill, Held, Lock, Model};
 use runs::{RunEvent, RunState, TurnFailureClass, RUN_DOMAIN};
 use sessions::{
-    ChildLaunched, Delivery, IncarnationEnded, Origin, SessionAggregate, SessionEvent,
-    SessionState, SESSION_DOMAIN,
+    ChildLaunched, IncarnationEnded, Origin, SessionAggregate, SessionEvent, SessionState,
+    SESSION_DOMAIN,
 };
 
 pub use hosting::{Agent, RestartDue};
@@ -166,21 +166,12 @@ pub struct TitleDue {
     pub answer: String,
 }
 
-/// A message a session was sent, as its `MessageSent` says.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Message {
-    pub delivery: Delivery,
-    pub text: String,
-}
-
 /// One session stream: its aggregate, and what of its events the aggregate's
-/// state does not keep (the launches it made, the messages it was sent, the
-/// clears it was asked).
+/// state does not keep (the launches it made, the clears it was asked).
 #[derive(Default)]
 struct SessionFold {
     aggregate: SessionAggregate,
     launched: Vec<ChildLaunched>,
-    messages: BTreeMap<String, Message>,
     /// The clears it was asked and the daemon has not recorded handing.
     clears: Vec<String>,
     /// Its last incarnation's end: the incarnation and its cause.
@@ -198,15 +189,6 @@ impl SessionFold {
     fn fold(&mut self, event: &SessionEvent) {
         match event {
             SessionEvent::ChildLaunched(launched) => self.launched.push(launched.clone()),
-            SessionEvent::MessageSent(sent) => {
-                self.messages.insert(
-                    sent.message_id.clone(),
-                    Message {
-                        delivery: sent.delivery,
-                        text: sent.text.clone(),
-                    },
-                );
-            }
             SessionEvent::ClearRequested(clear) => self.clears.push(clear.clear_id.clone()),
             SessionEvent::ClearHanded(handed) => self.clears.retain(|id| *id != handed.clear_id),
             SessionEvent::OneShotHanded(handed) => {
@@ -418,11 +400,6 @@ impl Board {
             .iter()
             .rev()
             .find(|launched| launched.child.as_ref().is_some_and(|c| c.session == child))
-    }
-
-    /// The message `message_id` sent to `session`.
-    pub fn message(&self, session: &str, message_id: &str) -> Option<&Message> {
-        self.sessions.get(session)?.messages.get(message_id)
     }
 
     /// The clears `session` was asked and the daemon has not recorded handing,

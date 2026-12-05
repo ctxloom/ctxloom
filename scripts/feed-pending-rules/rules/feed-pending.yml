@@ -1,0 +1,13 @@
+id: feed-pending
+language: rust
+severity: error
+message: Recorded::pending is the buffered turn feed's token, and only the daemon's feed module may take it.
+note: >
+  The token says a recorded turn is owed its feed. It exists because the
+  pending-messages buffer holds an entry no fed record has dropped, and the
+  feed module (crates/core/application/daemon-application/src/feed.rs) is the
+  one place that reads that buffer. Anywhere else a token is minted from an
+  answer that recorded the gate's fact (Recorded::answered, Recorded::applied).
+rule:
+  kind: scoped_identifier
+  regex: '(^|::)Recorded::pending$'

@@ -1323,6 +1323,7 @@ dependencies = [
  "sessions-application",
  "setup-api",
  "setup-application",
+ "store-migrations",
  "surface-api",
  "surface-files",
  "surface-ports",
@@ -1697,6 +1698,7 @@ dependencies = [
  "session-policies",
  "session-timeline",
  "sessions",
+ "store-migrations",
  "tokio",
  "trust",
  "trust-index",
@@ -4827,6 +4829,7 @@ dependencies = [
  "runs-application",
  "serde_json",
  "sessions",
+ "store-migrations",
  "surface-ports",
  "tokio",
  "trust",
@@ -5908,6 +5911,18 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "store-migrations"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-macros",
+ "mutants",
+ "runs-proto",
+ "sessions",
+]
 
 [[package]]
 name = "stringprep"

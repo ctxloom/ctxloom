@@ -15,8 +15,8 @@ use crate::{
     run_root, CredentialEvidence, EndCause, EnqueueRun, Grant, QueueTurn, RecordFinalReported,
     RecordLaunchFailed, RecordLaunchOrphaned, RecordRunExited, RecordRunnerAttached,
     RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported, RecordTurnCompleted,
-    RecordTurnFailed, RecordTurnStarted, RequestStop, RunAggregate, RunCommand, RunEnded, RunEvent,
-    RunMode, RunRejection, RunState, TurnFailureClass, RUN_DOMAIN,
+    RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunAggregate, RunCommand,
+    RunEnded, RunEvent, RunMode, RunRejection, RunState, TurnFailureClass, RUN_DOMAIN,
 };
 
 const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
@@ -317,6 +317,88 @@ fn the_turn_in_flight_is_the_sequence_of_its_turn_queued_event() {
     let mut run = Run::enqueued();
     run.command(queue_turn()).unwrap();
     assert_eq!(run.state().turn_in_flight, Some(1));
+}
+
+// Rule 6 (owner 2026-12-05): the recorder no longer reads the board for a
+// turn's number, so a turn's start names its messages with turn 0 and the run
+// resolves the number from the turn its messages queued, as an end does.
+#[test]
+fn a_turn_started_naming_only_its_messages_resolves_the_turn_from_the_stream() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m-1".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    let events = run.fact(
+        RecordTurnStarted {
+            turn: 0,
+            message_ids: vec!["m-1".to_string()],
+        },
+        "turn:r:m-1:started",
+    );
+    let [RunEvent::TurnStartedRecorded(started)] = events.as_slice() else {
+        panic!("one TurnStartedRecorded, got {events:?}");
+    };
+    assert_eq!(started.turn, 1, "the TurnQueued page's sequence");
+}
+
+fn fed(turn: u64, ids: &[&str]) -> RecordTurnFed {
+    RecordTurnFed {
+        turn,
+        message_ids: ids.iter().map(|id| id.to_string()).collect(),
+    }
+}
+
+// Rule 6 (owner 2026-12-05): the record that a turn's messages were fed is a
+// fact of the run, and the run's own state moves by none of it.
+#[test]
+fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
+    let mut run = Run::enqueued();
+    run.command(QueueTurn {
+        message_ids: vec!["m-1".to_string()],
+        ..queue_turn()
+    })
+    .unwrap();
+    let before = run.state();
+    let events = run.fact(fed(1, &["m-1"]), "fed:r:1:m-1:1");
+    let [RunEvent::TurnFed(recorded)] = events.as_slice() else {
+        panic!("one TurnFed, got {events:?}");
+    };
+    assert_eq!(
+        (recorded.turn, recorded.message_ids.clone()),
+        (1, vec!["m-1".to_string()])
+    );
+    assert_eq!(run.state(), before);
+}
+
+// A fed record states the past (owner 2026-12-05): a run that ended between
+// the feed and its record still takes it, and a stream with no run takes none.
+#[test]
+fn a_turn_fed_is_recorded_on_an_ended_run_too_and_on_no_run_not() {
+    let mut ended = Run::enqueued();
+    ended.fact(exited(0), "exit:r");
+    let events = ended.fact(fed(1, &["m-1"]), "fed:r:1:m-1:1");
+    assert!(
+        matches!(events.as_slice(), [RunEvent::TurnFed(_)]),
+        "{events:?}"
+    );
+    assert!(Run::new()
+        .fact(fed(1, &["m-1"]), "fed:r:1:m-1:1")
+        .is_empty());
+}
+
+// The same fed record again is a duplicate.
+#[test]
+fn a_turn_fed_again_is_a_duplicate() {
+    let mut run = Run::enqueued();
+    run.fact(fed(1, &["m-1"]), "fed:r:1:m-1:1");
+    let again = run
+        .harness
+        .when_book(fact_book(fed(1, &["m-1"]), "fed:r:1:m-1:1"))
+        .handled()
+        .unwrap();
+    assert!(matches!(again, Handled::Duplicate(..)));
 }
 
 // NEW-DESIGN (D5 Q7, settled by the owner: one run per incarnation, not per
@@ -763,6 +845,7 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
         ),
         (fact_book(summary(1, 0), "summary"), "summary"),
         (fact_book(final_claim(1), "final"), "final"),
+        (fact_book(fed(1, &["m-1"]), "fed"), "fed"),
     ]
 }
 
@@ -775,7 +858,7 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
 fn every_fact_applies_in_every_state() {
     // The domain's facts are not an enum the compiler can match on; the count
     // is the guard: a new fact in runs.proto fails here until it is added above.
-    assert_eq!(facts().len(), 9, "one case per fact of the runs proto");
+    assert_eq!(facts().len(), 10, "one case per fact of the runs proto");
     let states: [State; 5] = [
         ("never enqueued", Run::new),
         ("enqueued", Run::enqueued),

@@ -76,6 +76,7 @@ trust-index.workspace = true
 library-tree.workspace = true
 user-settings.workspace = true
 distill-runs.workspace = true
+store-migrations.workspace = true
 library-domain-proto.workspace = true
 library-checkout.workspace = true
 # The permission asks (step 8 U4): registered in the kernel, read by the API.

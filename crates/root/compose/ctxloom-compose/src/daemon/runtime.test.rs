@@ -62,7 +62,7 @@ impl agent_feed_port::AgentFeed for Steered {
         _: agent_feed_port::Recorded,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<Queued, FeedError> {
+    ) -> Result<Queued, agent_feed_port::Unsent> {
         self.0.lock().unwrap().push((message.id, delivery));
         Ok(Queued::Written)
     }
@@ -130,7 +130,8 @@ fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_p
         served(move || {
             to_child
                 .send(
-                    agent_feed_port::Recorded::folded(agent_feed_port::Gate::TurnQueued),
+                    agent_feed_port::Recorded::applied(agent_feed_port::Gate::TurnQueued, true)
+                        .expect("a recorded turn"),
                     ChildMessage::new("m-1", "stop"),
                     MessageDelivery::Steer,
                 )

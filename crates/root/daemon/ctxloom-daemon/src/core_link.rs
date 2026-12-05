@@ -504,6 +504,14 @@ where
                 distill_runs::DistillRunAggregate::default,
             )
             .expect("the distill-run aggregate registers");
+        // The once-markers of the store's migrations (owner ruling
+        // 2026-12-05): one stream per migration name, written by the daemon's
+        // own edge alone, so it is exposed to nobody.
+        registry
+            .aggregate::<store_migrations::StoreMigrationAggregate>(
+                store_migrations::StoreMigrationAggregate::default,
+            )
+            .expect("the store-migration aggregate registers");
         // The permission asks and their names (step 8 U4): an answer and a
         // withdrawal are the user's, on loopback; the ask and its name's
         // claim are the daemon's own.

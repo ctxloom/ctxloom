@@ -1,0 +1,72 @@
+//! The store-migration stream through the kernel (`Harness`): a migration
+//! applied is recorded once, and a resend of it nothing.
+
+use angzarr_embedded::markup::DomainMessage;
+use angzarr_embedded::testing::{Harness, Samples};
+use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin};
+use angzarr_embedded::{Any, Registry};
+
+use crate::{
+    store_migration_key, store_migration_root, MigrationEvent, RecordMigrationApplied,
+    StoreMigrationAggregate, FEED_BUFFER_MIGRATION, STORE_MIGRATION_DOMAIN,
+};
+
+fn cover(name: &str) -> Cover {
+    Cover {
+        domain: STORE_MIGRATION_DOMAIN.to_string(),
+        root: Some(store_migration_root(name)),
+        edition: None,
+    }
+}
+
+fn harness(name: &str) -> Harness<StoreMigrationAggregate> {
+    let mut registry = Registry::new();
+    registry
+        .aggregate::<StoreMigrationAggregate>(StoreMigrationAggregate::default)
+        .unwrap();
+    Harness::new(registry, cover(name)).with_samples(Samples::starting_at(100))
+}
+
+fn book(name: &str) -> CommandBook {
+    let fact = RecordMigrationApplied {
+        name: name.to_string(),
+    };
+    CommandBook {
+        cover: Some(cover(name)),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Fact(Fact {
+                payload: Some(Any::from_msg(&fact.to_wire()).unwrap()),
+                origin: Some(FactOrigin {
+                    external_id: store_migration_key(name),
+                    description: String::new(),
+                }),
+            })),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+#[test]
+fn the_key_and_the_root_name_the_migration() {
+    assert_eq!(
+        store_migration_key(FEED_BUFFER_MIGRATION),
+        "migration:feed-buffer"
+    );
+    assert_ne!(store_migration_root("a"), store_migration_root("b"));
+}
+
+#[test]
+fn a_migration_applied_is_recorded_once_per_name() {
+    let mut harness = harness("feed-buffer");
+    let events = harness.when_book(book("feed-buffer")).events();
+    let [MigrationEvent::MigrationApplied(applied)] = events.as_slice() else {
+        panic!("one MigrationApplied, got {events:?}");
+    };
+    assert_eq!(applied.name, "feed-buffer");
+    assert!(harness.state().applied());
+    let again = harness.when_book(book("feed-buffer")).handled().unwrap();
+    assert!(
+        matches!(again, angzarr_embedded::Handled::Duplicate(..)),
+        "a resend is a DUPLICATE"
+    );
+}

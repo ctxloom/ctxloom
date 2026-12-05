@@ -5,8 +5,14 @@
 //! tokens, so each input is an at-most-once side effect, and only a fact
 //! recorded for it first, through the coordinator, lets it happen. The token
 //! is [`Recorded`], and it cannot be built any other way than from an answer
-//! that recorded the gate fact (never a DUPLICATE), or from the plan's folded
-//! state where the fact is a step before the feed ([`Recorded::folded`]).
+//! that recorded the gate fact (never a DUPLICATE), or, for the one input
+//! whose gate fact is recorded a step before its feed, from the buffered
+//! entry that fact left ([`Recorded::pending`]): a turn recorded (`TurnQueued`)
+//! and not yet recorded fed (`TurnFed`) is fed from the pending-messages
+//! buffer, feed first and then the fed record, so the input is at-least-once
+//! (at most once more after a crash between the two). Only the daemon's feed
+//! module may call `pending`; `just lint-feed-pending` refuses it anywhere
+//! else, tests included.
 //!
 //! This is a crate of its own so that rule 6 is a gate: `arch-rules.toml`
 //! lists the crates that may depend on it, and `just lint-arch` refuses any
@@ -16,7 +22,7 @@
 use angzarr_embedded::v1::DeliveryOutcome;
 mod feed;
 
-pub use feed::{AgentFeed, ChildMessage, FeedError, MessageDelivery, NoFeed, Queued};
+pub use feed::{AgentFeed, ChildMessage, FeedError, MessageDelivery, NoFeed, Queued, Unsent};
 
 /// The fact an input is gated by (the table of design 6.13.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +31,7 @@ pub enum Gate {
     ContextRedelivered,
     /// `WakeIssued`, keyed `wake:<session>:<nonce>`.
     WakeIssued,
-    /// `TurnQueued` on the run's stream, keyed `deliver:<trigger>`.
+    /// `TurnQueued` on the run's stream, keyed `send:<trigger>`.
     TurnQueued,
     /// `ClearHanded` on the child's session stream, keyed
     /// `clear-handed:<session>:<clear_id>`.
@@ -37,24 +43,14 @@ pub enum Gate {
     OneShotHanded,
 }
 
-/// How a [`Recorded`] came to be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Basis {
-    /// The coordinator answered that it recorded the gate's fact.
-    Answered(Gate),
-    /// The gate's fact is on the plan's folded state, which is what made the
-    /// step due, and no answer for it is in hand (the turn's queueing is a
-    /// step before its feed).
-    Folded(Gate),
-}
-
 /// The right to feed an agent's LLM once: what the coordinator answered when
-/// the gate's fact was recorded. It is spent by the feed (no `Clone`), and
-/// there is no public way to make one but the constructors below.
+/// the gate's fact was recorded, or a buffered entry of a fact so recorded.
+/// It is spent by the feed (no `Clone`), and there is no public way to make
+/// one but the constructors below.
 ///
 /// ```compile_fail
-/// use agent_feed_port::{Basis, Gate, Recorded};
-/// let _ = Recorded { basis: Basis::Answered(Gate::WakeIssued) };
+/// use agent_feed_port::{Gate, Recorded};
+/// let _ = Recorded { gate: Gate::WakeIssued };
 /// ```
 ///
 /// ```compile_fail
@@ -63,7 +59,7 @@ pub enum Basis {
 #[derive(Debug, PartialEq, Eq)]
 #[must_use = "a Recorded is the right to feed once"]
 pub struct Recorded {
-    basis: Basis,
+    gate: Gate,
 }
 
 impl Recorded {
@@ -71,9 +67,7 @@ impl Recorded {
     /// Only `Applied` is a first recording; a DUPLICATE (and anything that
     /// recorded nothing) is none: do nothing.
     pub fn answered(gate: Gate, outcome: DeliveryOutcome) -> Option<Recorded> {
-        (outcome == DeliveryOutcome::Applied).then_some(Recorded {
-            basis: Basis::Answered(gate),
-        })
+        (outcome == DeliveryOutcome::Applied).then_some(Recorded { gate })
     }
 
     /// The token for `gate`'s fact, from a daemon's answer as the clients
@@ -86,17 +80,20 @@ impl Recorded {
         Recorded::answered(gate, outcome)
     }
 
-    /// The token for a step whose `gate` fact the plan read folded (no
-    /// answer is in hand).
-    pub fn folded(gate: Gate) -> Recorded {
+    /// The token of a buffered entry: a `TurnQueued` (or `MessagesJoined`) the
+    /// pending-messages buffer holds and no `TurnFed` has dropped. The entry
+    /// exists only because the fact was recorded, which is the proof; it is
+    /// the one sanctioned token not minted from an answer, and only the
+    /// daemon's feed module takes it (a lint refuses any other call).
+    pub fn pending() -> Recorded {
         Recorded {
-            basis: Basis::Folded(gate),
+            gate: Gate::TurnQueued,
         }
     }
 
-    /// How it was built.
-    pub fn basis(&self) -> Basis {
-        self.basis
+    /// The gate whose fact it is the right for.
+    pub fn gate(&self) -> Gate {
+        self.gate
     }
 }
 

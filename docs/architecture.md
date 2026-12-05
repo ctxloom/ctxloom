@@ -76,13 +76,19 @@ An agent's LLM context is lossy and cannot be rebuilt, and every input costs
 tokens. So an input to it (a message, a wake, hook context, a clear) is an
 at-most-once side effect: the daemon records a keyed fact for it first, through
 the coordinator, and only a first recording lets the input happen. A restart,
-a refold or a resend rebuilds state and never re-feeds.
+a refold or a resend rebuilds state and never re-feeds. The one input that is
+at-least-once is a turn's messages, whose gate fact (`TurnQueued`) is recorded a
+step before the feed: those are fed, then recorded fed (`TurnFed`), so rule 6
+for a turn reads "at most once more after a crash between the feed and its
+record".
 
-The structure that holds this is one crate, `agent-feed-port` (`crates/core/feed/agent-feed-port`), a crate of its own so that the rule is a gate: `arch-rules.toml` has no role that may depend on it, only the `RULE 6` `[[exception]]` entries, and `just lint-arch` refuses any other crate (proved by `scripts/feed-port-rule.selftest.sh`). It holds the token (`Recorded`, `Gate`, `Basis`), the port that takes it (`AgentFeed`, `NoFeed`), the types its methods carry (`ChildMessage`, `MessageDelivery`, `Queued`) and the errors it refuses with (`FeedError`: `agent-feed-port-closed`, `-io`, `-delivery-unsupported`):
+The structure that holds this is one crate, `agent-feed-port` (`crates/core/feed/agent-feed-port`), a crate of its own so that the rule is a gate: `arch-rules.toml` has no role that may depend on it, only the `RULE 6` `[[exception]]` entries, and `just lint-arch` refuses any other crate (proved by `scripts/feed-port-rule.selftest.sh`). It holds the token (`Recorded`, `Gate`), the port that takes it (`AgentFeed`, `NoFeed`), the types its methods carry (`ChildMessage`, `MessageDelivery`, `Queued`, `Unsent`) and the errors it refuses with (`FeedError`: `agent-feed-port-closed`, `-io`, `-delivery-unsupported`):
 
 - `AgentFeed` is the one trait whose methods reach an LLM (`send`, `clear`,
   `post_wake`, `hand_context`). Each takes a `Recorded`. A medium implements
-  the inputs it takes and the rest refuse; `NoFeed` refuses all.
+  the inputs it takes and the rest refuse; `NoFeed` refuses all. A `send` that
+  fails returns `Unsent { error, recorded }`: the unspent token goes back to
+  the caller, which records what it did feed and retries the rest.
 - `Recorded` is the right to feed once. Its field is private, it has no
   `Default` and no `Clone`, and it is `#[must_use]`. Two `compile_fail`
   doctests on the type prove a caller cannot build one by struct literal or
@@ -92,8 +98,16 @@ The structure that holds this is one crate, `agent-feed-port` (`crates/core/feed
   nothing. `Recorded::applied(gate, applied)` is the same for a client's
   answer (a bool: applied or not).
 - `Gate` names the fact an input is gated by: `ContextRedelivered`,
-  `WakeIssued`, `TurnQueued`, `ClearHanded`. `Basis` says how a token came to
-  be (`Answered(gate)` or `Folded(gate)`).
+  `WakeIssued`, `TurnQueued`, `ClearHanded`, `OneShotHanded`. `Recorded::gate()`
+  says which a token is for.
+- `Recorded::pending()` is the one token not minted from an answer: the token of
+  a buffered entry (a `TurnQueued` or `MessagesJoined` the pending-messages
+  buffer holds and no `TurnFed` has dropped), which exists only because the
+  turn was recorded. Only `daemon-application`'s `feed.rs` may call it:
+  `just lint-feed-pending` (`scripts/feed-pending-check.sh`, selftest
+  `scripts/feed-pending-check.selftest.sh`) refuses any other path ending
+  `Recorded::pending`, tests included. A test mints with
+  `Recorded::applied(gate, true).expect(..)`.
 
 How each gate's token is made:
 
@@ -102,7 +116,7 @@ How each gate's token is made:
 | `WakeIssued` | the MCP server's wake poster (`act_on` in `mcp-server`'s `wake.rs`) records the wake through `Caller::issue_wake`, and builds a token with `Recorded::applied`; a DUPLICATE is forgotten, not posted |
 | `ContextRedelivered` | `daemon-api`'s reactions record `RecordContextRedelivered` keyed by the positions it covers, and build the token from the coordinator's `delivery` |
 | `ClearHanded` | the daemon's run loop records `RecordClearHanded` (external id `clear-handed:<session>:<clear_id>`) before it hands the clear to the child, and builds the token with `Recorded::answered`; a DUPLICATE answer returns `Taken::Done` without a clear |
-| `TurnQueued` | see "the remaining escape hatch" |
+| `TurnQueued` | the turn feed, below: the daemon's `deliver` takes the token from the answer to `QueueTurn` (`Recorded::answered`); its `feed` takes `Recorded::pending()` for an entry the buffer holds |
 
 **ClearHanded.** The fact is recorded before the hand. A daemon that dies
 between the record and the hand loses the clear and never hands it twice
@@ -114,12 +128,61 @@ the wake is for. `SessionState.woken` folds it (kept in the order woken, dedupli
 drops an id once `MessagesDelivered` covers it. A restarted poster starts from
 that folded set, so it does not wake for the same messages again.
 
-**The remaining escape hatch.** `Recorded::folded(gate)` makes a token with no
-answer in hand. Its one use is the hosted child's turn feed in
-`daemon-application`'s `feed`, where `TurnQueued` is read from the plan's
-folded state because it is a step before the feed. What remains of rule 6
-(the agent-feed port crate, the one-shot LLM calls, the hook ack, and deleting
-`Recorded::folded`) is task `available-fancy`.
+**The turn feed.** A turn is two records and a feed: `QueueTurn` records it
+(`TurnQueued`, or `MessagesJoined` for a steer taken into the turn in flight, on
+the run's stream), the daemon puts its messages into the child's conversation,
+and `RecordTurnFed` records that it did (`TurnFed { turn, message_ids }`, keyed
+`fed:<run>:<turn>:<first message id>:<count>`, recorded while the run is live;
+the run aggregate folds nothing from it). FEED, THEN RECORD FED, so a turn is
+at-least-once: a crash between the two feeds it once more, usually to a new
+incarnation that never saw it, and a turn nothing fed is never lost.
+
+`pending-messages` is the buffer. It folds each `TurnQueued` and `MessagesJoined`
+as an unfed entry of its run (the turn is the page's sequence) and drops
+messages on a `TurnFed`, or on the engine's own `TurnStartedRecorded` or turn
+end naming them (a turn failed by the loss of its host, class `RunnerLost`, is
+no feed); a partial feed's record drops the prefix and the rest is fed as
+steers. A run that ends with entries unfed gives its messages back as pending,
+and the session's next run is given them; a closed session or a tombstone drops
+them. `unfed(run)` and `unfed_runs()` list the entries in stream order and
+withhold an entry whose `MessageSent` is not folded yet, with those behind it.
+
+Each plan round, per hosted live run: the clears first, then `Step::Feed` (the
+run's buffered entries), then `Step::Deliver` (the `QueueTurn` the delivery
+policy gives the session's pending messages, and the messages it carries). The
+daemon's `feed` (`daemon-application`'s `feed.rs`) sends each entry's messages
+in order, the first with its turn's delivery and the rest as steers, and records
+the prefix the child took as `TurnFed`; a send the child refuses (`Unsent`)
+stops that run for the round and the rest stays buffered, and a run behind on its
+buffer is given no new turn that round. `deliver` records the `QueueTurn` and
+feeds from its answer, a DUPLICATE answer feeding nothing now (an earlier attempt
+recorded the turn, and the buffer feeds it). A conversation that already took a
+message id answers `Queued::Already`, which counts as fed. A draining daemon
+still feeds what is recorded and holds every delivery but its drain guidance.
+
+**A fed record states the past.** `RecordTurnFed` is accepted on an enqueued run
+whether or not it is still live. A run that ends between the feed and its record
+has its unfed entries given back (pending again, for the next run); the record
+that follows the end drops them and consumes the messages again, so the next run
+is not handed what the child already took.
+
+**The migration of the buffer** (`migrate_feed_buffer`, `daemon-application`'s
+`feed.rs`). Turns recorded before the buffer existed carry no `TurnFed`, so the
+buffer would call them owed, and an ended run's would be given to the child's
+next run. `Daemon::start_up` therefore runs the migration once, after the read
+models caught up and before the sweep and the first plan round: for every entry
+the buffer holds (of a live run or an ended one) it records a keyed `TurnFed`
+through the daemon's edge (`fed:<run>:<turn>:<first>:<count>`, so a rerun is
+DUPLICATE), and only then the migration's marker. The marker is the
+`store-migrations` aggregate (`crates/core/domain/store-migrations`): one stream
+per migration name (`feed-buffer`), a fact `RecordMigrationApplied{name}` keyed
+`migration:<name>` that records `MigrationApplied{name}` once, a second being a
+DUPLICATE. The start reads the marker as the stream itself, through the edge's
+read of a stream (present means applied), not through a projection. A start that
+finds it does nothing, so a turn recorded after it and never fed (a crash)
+stays owed and is fed, as the buffer does. A migration that died halfway runs
+again: its facts come back DUPLICATE and the marker lands. Later migrations
+reuse the aggregate under their own names.
 
 ## 3. The outbox
 

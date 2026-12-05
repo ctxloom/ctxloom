@@ -109,19 +109,32 @@ impl Diagnostic for FeedError {
     }
 }
 
+/// A send that did not reach the child: why, and the token it did not spend,
+/// handed back so a retry (the next round's feed) still holds the right.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use = "an Unsent holds the unspent right to feed"]
+pub struct Unsent {
+    pub error: FeedError,
+    pub recorded: Recorded,
+}
+
 /// What an agent's LLM is fed through: a hosted child's conversation, a
 /// terminal session's messaging socket, an engine's hook context. A medium
 /// implements the inputs it takes; the rest refuse.
 pub trait AgentFeed: Send + Sync {
-    /// Send `message` into the child's conversation with `delivery`.
+    /// Send `message` into the child's conversation with `delivery`. A send
+    /// that fails hands the token back ([`Unsent`]).
     fn send(
         &self,
         recorded: Recorded,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<Queued, FeedError> {
-        let _ = (recorded, message, delivery);
-        Err(FeedError::Closed)
+    ) -> Result<Queued, Unsent> {
+        let _ = (message, delivery);
+        Err(Unsent {
+            error: FeedError::Closed,
+            recorded,
+        })
     }
 
     /// Clear the child's conversation: now when idle, else after the turn in

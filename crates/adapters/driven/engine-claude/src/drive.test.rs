@@ -2231,7 +2231,7 @@ fn a_context_is_handed_to_claude_at_its_next_prompt_or_tool_result() {
     use agent_feed_port::AgentFeed;
     use agent_feed_port::{Gate, Recorded};
     let claude = Claude::new();
-    let token = || Recorded::folded(Gate::ContextRedelivered);
+    let token = || Recorded::applied(Gate::ContextRedelivered, true).expect("recorded");
     for hook in ["UserPromptSubmit", "PostToolUse"] {
         assert!(claude.carries_context(hook), "{hook}");
         assert_eq!(

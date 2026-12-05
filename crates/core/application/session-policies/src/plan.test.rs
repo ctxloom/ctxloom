@@ -17,7 +17,9 @@ use sessions::{
     SESSION_DOMAIN,
 };
 
-use crate::{plan, Fed, RunAt, Scene, Step, CHILD_ENGINE};
+use pending_messages::{PendingMessage, Unfed};
+
+use crate::{plan, RunAt, Scene, Step, CHILD_ENGINE};
 
 const PROJECT: &str = "calm-otter";
 const OWNER: &str = "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a";
@@ -249,6 +251,7 @@ impl World {
             project_id: project,
             board: &board,
             pending: &pending.owed().into_iter().collect(),
+            unfed: &pending.unfed_runs(),
             hosted: &hosted,
             done: &self.done,
             now: Timestamp::default(),
@@ -268,7 +271,7 @@ fn keys(steps: &[Step]) -> Vec<&str> {
 }
 
 fn command<M: angzarr_embedded::markup::DomainMessage>(step: &Step) -> M {
-    let Step::Send(sent) = step else {
+    let (Step::Send(sent) | Step::Deliver { queue: sent, .. }) = step else {
         panic!("not a send: {step:?}");
     };
     let Some(command_page::Body::Command(command)) =
@@ -448,47 +451,102 @@ fn a_hosted_child_with_a_wake_pending_is_given_its_turn() {
     let turn: QueueTurn = command(&steps[0]);
     assert_eq!(turn.message_ids, ["m1"]);
     assert_eq!(turn.delivery, TurnDelivery::Wake);
-    let Step::Send(sent) = &steps[0] else {
-        unreachable!()
+    let Step::Deliver {
+        queue,
+        messages,
+        at,
+        ..
+    } = &steps[0]
+    else {
+        panic!("a delivery: {steps:?}");
     };
+    assert_eq!(at, &child_run());
     assert_eq!(
-        sent.book.cover.as_ref().unwrap().root,
+        queue.book.cover.as_ref().unwrap().root,
         Some(run_root(CHILD, 1))
     );
+    // What the turn carries, with its text, for the child to be handed once
+    // the turn is recorded.
+    assert_eq!(messages, &[pending_message("m1", Delivery::Wake, "go")]);
 }
 
-// A turn queued on a hosted run is handed to the child once, with its texts.
+fn pending_message(id: &str, delivery: Delivery, text: &str) -> PendingMessage {
+    PendingMessage {
+        message_id: id.to_string(),
+        delivery,
+        text: text.to_string(),
+        sender: None,
+        in_reply_to: None,
+    }
+}
+
+/// The key of the fed record of `ids` queued by the page `turn` of the
+/// child's run.
+fn fed_key(turn: u64, ids: &[&str]) -> String {
+    let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+    runs::turn_fed_key(&run_text(CHILD, 1), turn, &ids)
+}
+
+// A turn recorded on a hosted run and not recorded fed is handed to the child,
+// with its texts, in the order recorded; once fed this process it is not
+// planned again.
 #[test]
-fn a_queued_turn_is_fed_to_the_hosted_child_once() {
+fn a_recorded_turn_not_yet_fed_is_handed_to_the_hosted_child_once() {
     let mut world =
         World::with_child().hosting(vec![enqueued(), queued(&["m1", "m2"], TurnDelivery::Wake)]);
     world.child.push(sent("m1", Delivery::Steer, "fyi"));
     world.child.push(sent("m2", Delivery::Wake, "go"));
     let steps = world.plan();
-    let key = format!("feed:{}:1", run_text(CHILD, 1));
+    let key = fed_key(1, &["m1", "m2"]);
     assert_eq!(keys(&steps), [key.as_str()]);
     assert_eq!(
         steps[0],
         Step::Feed {
             key: key.clone(),
             at: child_run(),
-            turn: 1,
-            messages: vec![
-                Fed {
-                    message_id: "m1".to_string(),
-                    delivery: Delivery::Steer,
-                    text: "fyi".to_string()
-                },
-                Fed {
-                    message_id: "m2".to_string(),
-                    delivery: Delivery::Wake,
-                    text: "go".to_string()
-                },
-            ],
+            entries: vec![Unfed {
+                turn: 1,
+                messages: vec![
+                    pending_message("m1", Delivery::Steer, "fyi"),
+                    pending_message("m2", Delivery::Wake, "go"),
+                ],
+                steers: false,
+            }],
         }
     );
     world.done.insert(key);
     assert!(world.plan().is_empty());
+}
+
+// Entries are handed in the order the run recorded them; one fed already in
+// this process (its record not folded yet) is left out, and the key of the step
+// is the first entry still to feed.
+#[test]
+fn an_entry_fed_in_this_process_is_left_out_and_the_next_is_planned() {
+    let mut world = World::with_child().hosting(vec![
+        enqueued(),
+        queued(&["m1"], TurnDelivery::Wake),
+        RunEvent::MessagesJoined(runs::MessagesJoined {
+            turn: 1,
+            message_ids: vec!["m2".to_string()],
+        }),
+    ]);
+    world.child.push(sent("m1", Delivery::Wake, "one"));
+    world.child.push(sent("m2", Delivery::Steer, "two"));
+    let steps = world.plan();
+    let [Step::Feed { entries, .. }] = steps.as_slice() else {
+        panic!("one feed: {steps:?}");
+    };
+    assert_eq!(
+        entries
+            .iter()
+            .map(|e| (e.turn, e.steers, e.messages.len()))
+            .collect::<Vec<_>>(),
+        [(1, false, 1), (2, true, 1)]
+    );
+    world.done.insert(fed_key(1, &["m1"]));
+    let steps = world.plan();
+    assert_eq!(keys(&steps), [fed_key(2, &["m2"])]);
 }
 
 // S-b: a wake waits while a turn is in flight; a steer goes.
@@ -497,23 +555,23 @@ fn a_wake_waits_for_the_turn_in_flight_and_a_steer_does_not() {
     let mut world =
         World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
     world.child.push(sent("m1", Delivery::Wake, "one"));
-    world.done.insert(format!("feed:{}:1", run_text(CHILD, 1)));
+    world.done.insert(fed_key(1, &["m1"]));
     world.child.push(sent("m2", Delivery::Wake, "two"));
     assert!(world.plan().is_empty());
     world.child.push(sent("m3", Delivery::Steer, "stop"));
     assert_eq!(keys(&world.plan()), ["send:m3"]);
 }
 
-// A message no stream holds is fed with no text rather than lost.
+// A turn whose message is not folded yet (the streams are caught up in no
+// order) is not handed to the child: no message of it is guessed, and it is
+// fed once the message is known.
 #[test]
-fn a_turn_whose_message_is_not_on_the_board_is_fed_without_text() {
-    let world =
-        World::with_child().hosting(vec![enqueued(), queued(&["gone"], TurnDelivery::Steer)]);
-    let Step::Feed { messages, .. } = &world.plan()[0] else {
-        panic!()
-    };
-    assert_eq!(messages[0].text, "");
-    assert_eq!(messages[0].delivery, Delivery::Wake);
+fn a_recorded_turn_whose_message_is_not_folded_yet_is_not_fed() {
+    let mut world =
+        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Steer)]);
+    assert!(world.plan().is_empty());
+    world.child.push(sent("m1", Delivery::Steer, "now known"));
+    assert_eq!(keys(&world.plan()), [fed_key(1, &["m1"])]);
 }
 
 // M1: a clear asked of a hosted child is handed to it once.
@@ -573,8 +631,33 @@ fn a_clear_is_planned_before_a_turn_is_fed() {
         .iter()
         .position(|k| k.starts_with("clear-child:"))
         .unwrap();
-    let feed = order.iter().position(|k| k.starts_with("feed:")).unwrap();
+    let feed = order.iter().position(|k| k.starts_with("fed:")).unwrap();
     assert!(clear < feed, "{order:?}");
+}
+
+// What the run recorded is handed before what is delivered now: in one plan the
+// order is the clear, the buffered turns, then the new turn, so the child's one
+// queue holds them in the order they happened.
+#[test]
+fn a_clear_then_the_buffer_then_a_new_delivery_is_the_order_of_a_plan() {
+    let mut world =
+        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake)]);
+    world.child.push(sent("m1", Delivery::Wake, "old"));
+    world
+        .child
+        .push(SessionEvent::ClearRequested(ClearRequested {
+            clear_id: "c1".to_string(),
+        }));
+    world.child.push(sent("m2", Delivery::Steer, "new"));
+    let steps = world.plan();
+    assert_eq!(
+        keys(&steps),
+        [
+            format!("clear-child:{CHILD}:c1").as_str(),
+            fed_key(1, &["m1"]).as_str(),
+            "send:m2"
+        ]
+    );
 }
 
 // D13, D14: a hosted child whose session closed is ended, and nothing else
@@ -1373,7 +1456,7 @@ fn a_restart_waiting_for_the_turn_lets_a_steer_through_and_holds_the_rest() {
     world.child.push(bound());
     world.child.push(sent("m1", Delivery::Wake, "one"));
     world.child.push(restart_owed());
-    world.done.insert(format!("feed:{}:1", run_text(CHILD, 1)));
+    world.done.insert(fed_key(1, &["m1"]));
     world.child.push(sent("m2", Delivery::Wake, "two"));
     assert!(world.plan().is_empty(), "{:?}", keys(&world.plan()));
     world.child.push(sent("m3", Delivery::Steer, "stop"));

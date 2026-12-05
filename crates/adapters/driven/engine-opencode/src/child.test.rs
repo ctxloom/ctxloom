@@ -9,7 +9,7 @@
 //! `TurnStarted` and by the fake's input, never by a sleep. A prompt holding
 //! `PERMIT` asks a permission first and answers with the option chosen.
 
-use agent_feed_port::FeedError;
+use agent_feed_port::{FeedError, Unsent};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -143,7 +143,7 @@ fn run(body: &str) -> Running {
 
 /// The right to feed, as a test that is the turn's queueing has it.
 fn token() -> Recorded {
-    Recorded::folded(Gate::TurnQueued)
+    Recorded::applied(Gate::TurnQueued, true).expect("a recorded turn")
 }
 
 fn message(id: &str, text: &str) -> ChildMessage {
@@ -445,7 +445,10 @@ fn a_child_carries_many_turns_in_one_process() {
             .child
             .control
             .send(token(), message("m-3", "third"), MessageDelivery::Wake),
-        Err(FeedError::Closed)
+        Err(Unsent {
+            error: FeedError::Closed,
+            recorded: token()
+        })
     );
 }
 
@@ -679,7 +682,10 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
             .child
             .control
             .send(token(), message("m-2", "again"), MessageDelivery::Wake),
-        Err(FeedError::Closed)
+        Err(Unsent {
+            error: FeedError::Closed,
+            recorded: token()
+        })
     );
 }
 

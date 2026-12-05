@@ -23,11 +23,18 @@
 //! - start (D2): a child with an incarnation owed and no run enqueued for it
 //!   is started, a long-lived child the daemon hosts, resuming its engine's
 //!   own conversation from its second incarnation on;
-//! - delivery (S-a): a session the daemon hosts with messages pending is
-//!   given its next turn ([`crate::deliver`]);
-//! - feed: each turn queued on a hosted run is handed to its child once;
 //! - clear (M1): each clear asked of a hosted child is handed to it once, and
-//!   is planned AHEAD of delivery and feed, so a task sent after it follows it;
+//!   is planned AHEAD of feed and delivery, so a task sent after it follows it;
+//! - feed (rule 6, owner redesign 2026-12-05): what a hosted run recorded
+//!   (`TurnQueued`, `MessagesJoined`) and no `TurnFed` has dropped, the buffer
+//!   `pending-messages` holds, is handed to its child in the order recorded,
+//!   and each entry then recorded fed (`fed:<run>:<turn>:<first id>:<count>`);
+//!   an entry fed in this process is left out until its record is folded;
+//! - delivery (S-a): a session the daemon hosts with messages pending is
+//!   given its next turn ([`crate::deliver`]), `send:<message_id>`, and the
+//!   messages that turn carries are handed to the child in the same step; it
+//!   is planned AFTER the feed, so what was recorded earlier reaches the
+//!   child first;
 //! - end (D13, D14): a hosted child whose session closed is ended;
 //! - stop (S19, OD-57): a hosted child whose run was asked to stop has its
 //!   run stopped, the child left open;
@@ -45,8 +52,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use angzarr_embedded::v1::CommandBook;
 use angzarr_embedded::Timestamp;
-use daemon_board::{run_text, Board, Message, TitleOwed};
-use pending_messages::PendingMessage;
+use daemon_board::{run_text, Board, TitleOwed};
+use pending_messages::{PendingMessage, Unfed};
 use sessions::{Delivery, SendMessage, SessionRef, SessionState};
 
 use crate::{
@@ -90,14 +97,6 @@ impl<F: angzarr_embedded::markup::DomainMessage> From<KeyedFact<F>> for Sent {
             project_id: keyed.project_id,
         }
     }
-}
-
-/// One message of a turn handed to a child.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Fed {
-    pub message_id: String,
-    pub delivery: Delivery,
-    pub text: String,
 }
 
 /// What a run of a session is, for the daemon's steps on it.
@@ -150,13 +149,20 @@ pub enum Step {
         /// never counted).
         cause: String,
     },
-    /// Hand the turn `turn` (its messages, in order) to the hosted child, or
-    /// the messages that joined it.
+    /// Hand the hosted child what its run recorded and no fed record has
+    /// dropped (the buffer of `pending-messages`), in the order recorded.
     Feed {
         key: String,
         at: RunAt,
-        turn: u64,
-        messages: Vec<Fed>,
+        entries: Vec<Unfed>,
+    },
+    /// Give the hosted child's run its next turn: send `queue` (a
+    /// `QueueTurn`), then hand the child `messages`, the ones it carries.
+    Deliver {
+        key: String,
+        at: RunAt,
+        queue: Sent,
+        messages: Vec<PendingMessage>,
     },
     /// Hand the clear `clear_id` to the hosted child.
     Clear {
@@ -184,7 +190,7 @@ impl Step {
     /// draining daemon no longer does (s4-Q4), the messages left pending
     /// for the daemon that re-hosts the child.
     pub fn delivers(&self) -> bool {
-        matches!(self, Step::Send(sent) if sent.key.starts_with(crate::DELIVERY_KEY))
+        matches!(self, Step::Deliver { .. })
     }
 
     /// The step's key: what the daemon marks done.
@@ -195,6 +201,7 @@ impl Step {
             | Step::Start { key, .. }
             | Step::Rehost { key, .. }
             | Step::Feed { key, .. }
+            | Step::Deliver { key, .. }
             | Step::Clear { key, .. }
             | Step::End { key, .. }
             | Step::Stop { key, .. }
@@ -212,6 +219,10 @@ pub struct Scene<'a> {
     /// messages (`Pending::owed`) before the board is locked, so a plan holds
     /// no second projection's lock; one with nothing owed is absent.
     pub pending: &'a BTreeMap<String, Vec<PendingMessage>>,
+    /// What each run (its root's text) recorded and no fed record dropped,
+    /// copied out of the pending messages likewise (`Pending::unfed_runs`);
+    /// a run with none is absent.
+    pub unfed: &'a BTreeMap<String, Vec<Unfed>>,
     /// The runs (their roots' text) this daemon hosts now.
     pub hosted: &'a BTreeSet<String>,
     /// The keys of the steps already taken in this process.
@@ -618,62 +629,53 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             id,
             scene.pending.get(id).map_or(&[][..], Vec::as_slice),
         );
-        if let Some(keyed) = deliver(&gate, &owed).filter(|_| !parked) {
-            steps.push(Step::Send(keyed.into()));
-        }
-        feeds(scene, id, &at, &run.state.turns, steps);
-    }
-}
-
-/// The steps handing each turn in flight its messages, and each steer taken
-/// into it, to the child.
-fn feeds(scene: &Scene<'_>, id: &str, at: &RunAt, turns: &[runs::OpenTurn], steps: &mut Vec<Step>) {
-    for turn in turns {
-        let messages = turn
-            .message_ids
-            .iter()
-            .map(|message_id| {
-                let Message { delivery, text } = scene
-                    .board
-                    .message(id, message_id)
-                    .cloned()
-                    .unwrap_or(Message {
-                        delivery: Delivery::Wake,
-                        text: String::new(),
-                    });
-                Fed {
-                    message_id: message_id.clone(),
-                    delivery,
-                    text,
-                }
-            })
+        // What the run recorded and no fed record has dropped goes first, in
+        // the order recorded, then the turn this plan records: the child's one
+        // queue holds them in the order they happened. An entry fed in this
+        // process (its record not folded yet) is left out.
+        let run_key = at.run();
+        let unfed: Vec<Unfed> = scene
+            .unfed
+            .get(&run_key)
+            .into_iter()
+            .flatten()
+            .filter(|entry| !scene.done.contains(&fed_key(&at, entry)))
+            .cloned()
             .collect();
-        steps.push(Step::Feed {
-            key: format!("feed:{}:{}", at.run(), turn.turn),
-            at: at.clone(),
-            turn: turn.turn,
-            messages,
-        });
-        // A steer taken into the turn is handed to the child at once, one
-        // step each, so the join is not fed with the turn's own messages.
-        for joined in &turn.joined {
-            let text = scene
-                .board
-                .message(id, joined)
-                .map(|message| message.text.clone())
-                .unwrap_or_default();
+        if let Some(first) = unfed.first() {
             steps.push(Step::Feed {
-                key: format!("feed:{}:{}:join:{joined}", at.run(), turn.turn),
+                key: fed_key(&at, first),
                 at: at.clone(),
-                turn: turn.turn,
-                messages: vec![Fed {
-                    message_id: joined.clone(),
-                    delivery: Delivery::Steer,
-                    text,
-                }],
+                entries: unfed,
+            });
+        }
+        if let Some(keyed) = deliver(&gate, &owed).filter(|_| !parked) {
+            let messages = keyed
+                .command
+                .message_ids
+                .iter()
+                .filter_map(|id| owed.iter().find(|m| &m.message_id == id).cloned())
+                .collect();
+            steps.push(Step::Deliver {
+                key: keyed.key.clone(),
+                at: at.clone(),
+                queue: keyed.into(),
+                messages,
             });
         }
     }
+}
+
+/// The key of the fed record of `entry`, an entry of `at`'s run: the step's
+/// key and what the daemon marks done once it recorded it
+/// (`runs::turn_fed_key`).
+pub fn fed_key(at: &RunAt, entry: &Unfed) -> String {
+    let ids: Vec<String> = entry
+        .messages
+        .iter()
+        .map(|m| m.message_id.clone())
+        .collect();
+    runs::turn_fed_key(&at.run(), entry.turn, &ids)
 }
 
 #[cfg(test)]

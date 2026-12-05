@@ -73,6 +73,13 @@ impl TestEdge {
         registry
             .aggregate::<library_tree::LibraryAggregate>(library_tree::LibraryAggregate::default)
             .unwrap();
+        // The once-markers of the store's migrations, which the daemon's
+        // start-up reads and records.
+        registry
+            .aggregate::<store_migrations::StoreMigrationAggregate>(
+                store_migrations::StoreMigrationAggregate::default,
+            )
+            .unwrap();
         // The pending launches, folded inline as the daemon's kernel folds
         // them: what the runner under test reads.
         let launches = pending_launches::PendingLaunches::default();

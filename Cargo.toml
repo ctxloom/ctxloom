@@ -118,6 +118,7 @@ session-timeline = { path = "crates/core/read-model/session-timeline" }
 agent-feed-port = { path = "crates/core/feed/agent-feed-port" }
 run-ports = { path = "crates/core/ports/run-ports" }
 distill-runs = { path = "crates/core/domain/distill-runs" }
+store-migrations = { path = "crates/core/domain/store-migrations" }
 runs-application = { path = "crates/core/application/runs-application" }
 run-launcher = { path = "crates/core/application/run-launcher" }
 sealing-application = { path = "crates/core/application/sealing-application" }

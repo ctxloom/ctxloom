@@ -46,6 +46,16 @@ pub fn run_root(session: &str, incarnation: u32) -> angzarr_embedded::v1::Uuid {
     angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())
 }
 
+/// The external id of the fact that `message_ids` of `run` (its root as text)
+/// were fed to the child's LLM, from the page (`turn`: the sequence of the
+/// `TurnQueued` or `MessagesJoined`) they were queued by: `fed:<run>:<turn>:
+/// <first message id>:<count>`. A resend of the same range is a DUPLICATE; a
+/// partial feed's prefix is a range of its own.
+pub fn turn_fed_key(run: &str, turn: u64, message_ids: &[String]) -> String {
+    let first = message_ids.first().map_or("", String::as_str);
+    format!("fed:{run}:{turn}:{first}:{}", message_ids.len())
+}
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

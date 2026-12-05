@@ -2,10 +2,8 @@
 //! saw it (opencode 1.18.4 over ACP, 2026-11-10): the races are forced by
 //! WHERE in that order a message is sent, never by time.
 
-use run_ports::{
-    ChildError, ChildMessage, ChildObservation, Exit, FailureClass, MessageDelivery, Queued,
-    TurnOutcome,
-};
+use agent_feed_port::{ChildMessage, FeedError, MessageDelivery, Queued};
+use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
 
 use crate::conversation::{Act, Conversation, Heard, Opening, Stop};
 
@@ -164,7 +162,7 @@ fn an_opening_that_fails_ends_the_input_and_the_exit_says_why() {
     );
     assert_eq!(
         conversation.send(message("m-1", "x"), MessageDelivery::Wake),
-        Err(ChildError::Closed)
+        Err(FeedError::Closed)
     );
     let exit = Exit {
         code: Some(0),
@@ -284,7 +282,7 @@ fn an_urgent_is_refused_and_nothing_is_asked() {
     let mut conversation = opened();
     assert_eq!(
         conversation.send(message("u-1", "stop writing"), MessageDelivery::Urgent),
-        Err(ChildError::DeliveryUnsupported { delivery: "urgent" })
+        Err(FeedError::DeliveryUnsupported { delivery: "urgent" })
     );
     assert_eq!(
         conversation
@@ -607,9 +605,9 @@ fn an_end_cancels_the_turn_closes_the_input_and_names_what_was_held() {
             Vec::new()
         )
     );
-    assert_eq!(conversation.end(), Err(ChildError::Closed));
-    assert_eq!(conversation.interrupt(), Err(ChildError::Closed));
-    assert_eq!(conversation.clear(), Err(ChildError::Closed));
+    assert_eq!(conversation.end(), Err(FeedError::Closed));
+    assert_eq!(conversation.interrupt(), Err(FeedError::Closed));
+    assert_eq!(conversation.clear(), Err(FeedError::Closed));
     assert!(conversation.release().is_empty());
 }
 
@@ -629,7 +627,7 @@ fn a_release_closes_the_input_once() {
     assert!(conversation.release().is_empty());
     assert_eq!(
         conversation.send(message("m-1", "x"), MessageDelivery::Wake),
-        Err(ChildError::Closed)
+        Err(FeedError::Closed)
     );
 }
 
@@ -667,6 +665,6 @@ fn an_exit_mid_turn_fails_every_prompt_in_flight() {
     );
     assert_eq!(
         conversation.send(message("m-3", "c"), MessageDelivery::Wake),
-        Err(ChildError::Closed)
+        Err(FeedError::Closed)
     );
 }

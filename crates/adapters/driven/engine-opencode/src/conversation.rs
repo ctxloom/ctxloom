@@ -22,7 +22,7 @@
 //!   killed, the prompts reply `cancelled`), and the message is held FIRST
 //!   and written once they have replied: it gets its own turn;
 //! - urgent: opencode has no way to end a turn without killing its work, so
-//!   it is refused ([`ChildError::DeliveryUnsupported`]), never weakened;
+//!   it is refused ([`FeedError::DeliveryUnsupported`]), never weakened;
 //! - clear: `session/new` on the same process (opencode has no `/clear`),
 //!   when idle, else held in order; its new session id is the rotation.
 //!
@@ -31,11 +31,11 @@
 //! id) is its answer. Nothing else of `session/update` is kept: a child's
 //! words are its plugin's to record (owner ruling 58).
 
+use agent_feed_port::FeedError;
 use std::collections::{BTreeSet, VecDeque};
 
-use run_ports::{
-    ChildError, ChildMessage, ChildObservation, FailureClass, MessageDelivery, Queued, TurnOutcome,
-};
+use agent_feed_port::{ChildMessage, MessageDelivery, Queued};
+use run_ports::{ChildObservation, FailureClass, TurnOutcome};
 
 /// How a child is opened: where it works, the model it is set to, and the
 /// opencode session it continues (none starts a new one).
@@ -191,7 +191,7 @@ impl Conversation {
         &mut self,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<(Queued, Vec<Act>), ChildError> {
+    ) -> Result<(Queued, Vec<Act>), FeedError> {
         self.open()?;
         if self.taken.contains(&message.id) {
             return Ok((Queued::Already, Vec::new()));
@@ -209,11 +209,11 @@ impl Conversation {
         &mut self,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<(Queued, Vec<Act>), ChildError> {
+    ) -> Result<(Queued, Vec<Act>), FeedError> {
         let first = delivery != MessageDelivery::Wake;
         let item = Item::Turn { message, first };
         match delivery {
-            MessageDelivery::Urgent => Err(ChildError::DeliveryUnsupported {
+            MessageDelivery::Urgent => Err(FeedError::DeliveryUnsupported {
                 delivery: delivery.name(),
             }),
             MessageDelivery::Wake => Ok(self.queue(item)),
@@ -246,21 +246,21 @@ impl Conversation {
     }
 
     /// Ask the turn in flight to stop: whether one was asked, and the call.
-    pub(crate) fn interrupt(&mut self) -> Result<(bool, Vec<Act>), ChildError> {
+    pub(crate) fn interrupt(&mut self) -> Result<(bool, Vec<Act>), FeedError> {
         self.open()?;
         let acts = self.cancel();
         Ok((!acts.is_empty(), acts))
     }
 
     /// Clear the conversation, now or after what is ahead of it.
-    pub(crate) fn clear(&mut self) -> Result<(Queued, Vec<Act>), ChildError> {
+    pub(crate) fn clear(&mut self) -> Result<(Queued, Vec<Act>), FeedError> {
         self.open()?;
         Ok(self.queue(Item::Clear))
     }
 
     /// End: the ids never asked, and the calls (a turn in flight cancelled,
     /// then the input's end).
-    pub(crate) fn end(&mut self) -> Result<(Vec<String>, Vec<Act>), ChildError> {
+    pub(crate) fn end(&mut self) -> Result<(Vec<String>, Vec<Act>), FeedError> {
         self.open()?;
         let mut acts = self.cancel();
         acts.push(Act::CloseInput);
@@ -349,9 +349,9 @@ impl Conversation {
         observations
     }
 
-    fn open(&self) -> Result<(), ChildError> {
+    fn open(&self) -> Result<(), FeedError> {
         if self.closed {
-            return Err(ChildError::Closed);
+            return Err(FeedError::Closed);
         }
         Ok(())
     }

@@ -9,9 +9,14 @@ publish.workspace = true
 
 [dependencies]
 angzarr-embedded.workspace = true
+coded-diagnostic.workspace = true
 
 [dev-dependencies]
 mutants.workspace = true
+
+[features]
+# `diagnostic_samples`, for the binary's catalog test.
+test-support = []
 
 [lints]
 workspace = true

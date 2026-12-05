@@ -34,7 +34,7 @@ mod trust;
 mod waker;
 
 pub use ::runs::{LaunchFinding, RunDiagnostic, RunRejection};
-pub use agent_feed_port::{Gate, Recorded};
+pub use agent_feed_port::{AgentFeed, Gate, Recorded};
 pub use approvals::{ask_of, settled_of, AnswerTarget, Answered, ApprovalAnswers};
 pub use backoff::Backoff;
 pub use caller::{
@@ -48,7 +48,7 @@ pub use daemon_api_contract::{
 };
 pub use keys::KeyWrites;
 pub use library_api::premise::{render_premise_index, Shown};
-pub use run_ports::{wake_line, wake_nonce, AgentFeed};
+pub use run_ports::{wake_line, wake_nonce};
 pub use session_client::{
     Client, ContainerCalls, LibraryReads, LibraryWrites, Removed, RequestIds, SessionReads,
     SessionRemovals,

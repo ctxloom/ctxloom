@@ -2,10 +2,9 @@ use std::collections::BTreeMap;
 
 use coded_diagnostic::Diagnostic;
 
-use crate::{
-    ChildError, ChildMessage, ChildPermissions, ChildSpec, EngineError, EngineSettings,
-    MessageDelivery,
-};
+use agent_feed_port::FeedError;
+
+use crate::{ChildError, ChildPermissions, ChildSpec, EngineError, EngineSettings};
 
 fn spec() -> ChildSpec {
     ChildSpec {
@@ -24,21 +23,6 @@ fn spec() -> ChildSpec {
         session_id: None,
         permissions: ChildPermissions::default(),
     }
-}
-
-#[test]
-fn the_urgencies_are_named_as_the_design_names_them() {
-    assert_eq!(MessageDelivery::Wake.name(), "wake");
-    assert_eq!(MessageDelivery::Steer.name(), "steer");
-    assert_eq!(MessageDelivery::Urgent.name(), "urgent");
-    assert_eq!(MessageDelivery::Interrupt.name(), "interrupt");
-}
-
-#[test]
-fn a_message_is_its_id_and_its_text() {
-    let message = ChildMessage::new("m-1", "look at the build");
-    assert_eq!(message.id, "m-1");
-    assert_eq!(message.text, "look at the build");
 }
 
 #[test]
@@ -71,15 +55,7 @@ fn the_child_errors_have_codes_of_their_own() {
         .iter()
         .map(|d| d.code().to_string())
         .collect();
-    assert_eq!(
-        codes,
-        vec![
-            "run-ports-child-not-started",
-            "run-ports-child-closed",
-            "run-ports-child-delivery-unsupported",
-            "run-ports-child-io"
-        ]
-    );
+    assert_eq!(codes, vec!["run-ports-child-not-started",]);
 }
 
 #[test]
@@ -92,10 +68,10 @@ fn a_spawn_failure_names_the_program_and_the_system_text() {
     let names: Vec<&str> = error.args().iter().map(|(name, _)| *name).collect();
     assert_eq!(names, vec!["program", "ext_err_txt"]);
     assert!(error.to_string().contains("claude"), "{error}");
-    assert!(ChildError::Closed.args().is_empty());
-    let io = ChildError::Io {
+    assert!(ChildError::Feed(FeedError::Closed).args().is_empty());
+    let io = ChildError::Feed(FeedError::Io {
         ext_err_txt: "Broken pipe".to_string(),
-    };
+    });
     assert!(io.to_string().contains("Broken pipe"), "{io}");
 }
 

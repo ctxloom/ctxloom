@@ -38,12 +38,11 @@
 //! Everything else (deltas, assistant and tool messages, hook and rate-limit
 //! notices) is skipped: a child's words are its hooks' (owner ruling 51).
 
+use agent_feed_port::FeedError;
 use std::collections::{BTreeSet, VecDeque};
 
-use run_ports::{
-    ChildError, ChildMessage, ChildObservation, Exit, FailureClass, MessageDelivery, Queued,
-    TurnOutcome,
-};
+use agent_feed_port::{ChildMessage, MessageDelivery, Queued};
+use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
 use surface_ports::Json;
 
 /// What claude's `/clear` is, sent as a user message.
@@ -117,7 +116,7 @@ impl Conversation {
         &mut self,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<(Queued, Vec<String>), ChildError> {
+    ) -> Result<(Queued, Vec<String>), FeedError> {
         self.open()?;
         if self.taken.contains(&message.id) {
             return Ok((Queued::Already, Vec::new()));
@@ -135,7 +134,7 @@ impl Conversation {
         &mut self,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<(Queued, Vec<String>), ChildError> {
+    ) -> Result<(Queued, Vec<String>), FeedError> {
         let item = |interrupt| Item::Turn {
             message: message.clone(),
             interrupt,
@@ -171,20 +170,20 @@ impl Conversation {
     }
 
     /// Ask the turn in flight to stop: whether one was asked, and the line.
-    pub(crate) fn interrupt(&mut self) -> Result<(bool, Vec<String>), ChildError> {
+    pub(crate) fn interrupt(&mut self) -> Result<(bool, Vec<String>), FeedError> {
         self.open()?;
         let writes = self.ask_interrupt();
         Ok((!writes.is_empty(), writes))
     }
 
     /// Clear the conversation, now or after what is ahead of it.
-    pub(crate) fn clear(&mut self) -> Result<(Queued, Vec<String>), ChildError> {
+    pub(crate) fn clear(&mut self) -> Result<(Queued, Vec<String>), FeedError> {
         self.open()?;
         Ok(self.queue(Item::Clear))
     }
 
     /// End: the ids never written, and the interrupt of a turn in flight.
-    pub(crate) fn end(&mut self) -> Result<(Vec<String>, Vec<String>), ChildError> {
+    pub(crate) fn end(&mut self) -> Result<(Vec<String>, Vec<String>), FeedError> {
         self.open()?;
         let writes = self.ask_interrupt();
         self.closed = true;
@@ -291,9 +290,9 @@ impl Conversation {
         observations
     }
 
-    fn open(&self) -> Result<(), ChildError> {
+    fn open(&self) -> Result<(), FeedError> {
         if self.closed {
-            return Err(ChildError::Closed);
+            return Err(FeedError::Closed);
         }
         Ok(())
     }

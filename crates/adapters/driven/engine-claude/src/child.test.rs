@@ -5,17 +5,18 @@
 //! interrupt or its mid-turn message exactly while that turn is in flight,
 //! told so by the turn's own `TurnStarted`, never by a sleep.
 
+use agent_feed_port::FeedError;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use agent_feed_port::{ChildMessage, MessageDelivery, Queued};
 use agent_feed_port::{Gate, Recorded};
 use engine_test_support::Spawning;
 use file_system::{Fs, Rooted};
 use run_ports::{scripted_process, Handing, SCRIPTED_PID};
 use run_ports::{
-    ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions, ChildSpec,
-    EngineSettings, Exit, Launch, LaunchKind, MessageDelivery, Queued, StartedChild, Stdio,
-    TurnOutcome,
+    ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, EngineSettings, Exit,
+    Launch, LaunchKind, StartedChild, Stdio, TurnOutcome,
 };
 
 use crate::child::{child_command, detail_of};
@@ -472,7 +473,7 @@ fn a_child_carries_many_turns_in_one_process() {
             .child
             .control
             .send(token(), message("m-3", "third"), MessageDelivery::Wake),
-        Err(ChildError::Closed)
+        Err(FeedError::Closed)
     );
 }
 
@@ -608,7 +609,7 @@ fn an_end_mid_turn_interrupts_it_and_answers_what_was_held() {
     assert!(matches!(rest.last(), Some(ChildObservation::Exited { .. })));
     assert_eq!(
         running.child.control.end(Duration::from_secs(1)),
-        Err(ChildError::Closed)
+        Err(ChildError::Feed(FeedError::Closed))
     );
 }
 
@@ -652,7 +653,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
             .child
             .control
             .send(token(), message("m-2", "again"), MessageDelivery::Wake),
-        Err(ChildError::Closed)
+        Err(FeedError::Closed)
     );
 }
 
@@ -856,7 +857,7 @@ fn an_end_after_the_engines_exit_was_seen_is_closed() {
     ));
     assert_eq!(
         child.control.end(Duration::from_secs(10)).err(),
-        Some(ChildError::Closed)
+        Some(ChildError::Feed(FeedError::Closed))
     );
 }
 

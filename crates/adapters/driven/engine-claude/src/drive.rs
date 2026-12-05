@@ -221,7 +221,7 @@ pub const COPY_IN_ALLOWLIST: &[&str] = &[];
 /// as `hookSpecificOutput.additionalContext` on both. It caps one
 /// hook's additionalContext at 10,000 characters and shows the model a
 /// preview of a longer one, which this hands over whole all the same.
-impl run_ports::AgentFeed for Claude {
+impl agent_feed_port::AgentFeed for Claude {
     fn carries_context(&self, hook: &str) -> bool {
         matches!(hook, "UserPromptSubmit" | "PostToolUse")
     }
@@ -378,7 +378,7 @@ impl Engine for Claude {
         crate::advice::advise(planned)
     }
 
-    fn feed(&self) -> &dyn run_ports::AgentFeed {
+    fn feed(&self) -> &dyn agent_feed_port::AgentFeed {
         self
     }
 

@@ -55,6 +55,7 @@ name = "agent-feed-port"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "coded-diagnostic",
  "mutants",
 ]
 
@@ -4798,6 +4799,7 @@ dependencies = [
 name = "run-launcher"
 version = "0.1.0"
 dependencies = [
+ "agent-feed-port",
  "angzarr-embedded",
  "coded-diagnostic",
  "env-template",

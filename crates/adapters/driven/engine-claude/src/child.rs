@@ -17,6 +17,7 @@
 //! The control's `Drop` closes the engine's input, so a child no one holds
 //! ends after the turn it is on (claude exits on its input's end).
 
+use agent_feed_port::FeedError;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -25,10 +26,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use agent_feed_port::Recorded;
+use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued};
 use run_ports::{
-    AgentFeed, ChildControl, ChildEngine, ChildError, ChildMessage, ChildSpec, Ended, EngineError,
-    Exit, Launch, MessageDelivery, PipedProcess, ProcessControl, ProcessError, Queued,
-    RunnerLauncher, StartedChild, Stdio, TurnCommand, TurnRequest, Waited,
+    ChildControl, ChildEngine, ChildError, ChildSpec, Ended, EngineError, Exit, Launch,
+    PipedProcess, ProcessControl, ProcessError, RunnerLauncher, StartedChild, Stdio, TurnCommand,
+    TurnRequest, Waited,
 };
 
 use surface_ports::Json;
@@ -207,12 +209,12 @@ struct Shared {
 }
 
 impl Shared {
-    /// Write `lines`, a line each. Nothing to write to is [`ChildError::Closed`].
-    fn write(&mut self, lines: &[String]) -> Result<(), ChildError> {
+    /// Write `lines`, a line each. Nothing to write to is [`FeedError::Closed`].
+    fn write(&mut self, lines: &[String]) -> Result<(), FeedError> {
         if lines.is_empty() {
             return Ok(());
         }
-        let stdin = self.stdin.as_mut().ok_or(ChildError::Closed)?;
+        let stdin = self.stdin.as_mut().ok_or(FeedError::Closed)?;
         for line in lines {
             writeln!(stdin, "{line}").map_err(io)?;
         }
@@ -220,8 +222,8 @@ impl Shared {
     }
 }
 
-fn io(error: std::io::Error) -> ChildError {
-    ChildError::Io {
+fn io(error: std::io::Error) -> FeedError {
+    FeedError::Io {
         ext_err_txt: error.to_string(),
     }
 }
@@ -353,14 +355,14 @@ impl AgentFeed for Control {
         _: Recorded,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<Queued, ChildError> {
+    ) -> Result<Queued, FeedError> {
         let mut shared = lock(&self.shared);
         let (queued, writes) = shared.conversation.send(message, delivery)?;
         shared.write(&writes)?;
         Ok(queued)
     }
 
-    fn clear(&self, _: Recorded) -> Result<Queued, ChildError> {
+    fn clear(&self, _: Recorded) -> Result<Queued, FeedError> {
         let mut shared = lock(&self.shared);
         let (queued, writes) = shared.conversation.clear()?;
         shared.write(&writes)?;
@@ -420,8 +422,8 @@ fn run_error_text(error: &ProcessError) -> String {
     }
 }
 
-fn run_error(error: ProcessError) -> ChildError {
-    ChildError::Io {
+fn run_error(error: ProcessError) -> FeedError {
+    FeedError::Io {
         ext_err_txt: run_error_text(&error),
     }
 }

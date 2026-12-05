@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+agent-feed-port.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
 isolation-ports.workspace = true

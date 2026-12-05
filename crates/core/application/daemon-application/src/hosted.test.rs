@@ -6,14 +6,16 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use agent_feed_port::MessageDelivery as ChildDelivery;
+use agent_feed_port::{ChildMessage, FeedError, Queued};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover};
 use angzarr_embedded::{CommandBookExt, Payload};
 use library_application::{AuthSource, DryRun, Previewed, Source, Sourced};
 use run_launcher::fakes::{session_cover, TestEdge};
 use run_ports::{
-    ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildSpec, Edge, Ended,
-    Engine, EngineError, Exit, HomeFile, MessageDelivery as ChildDelivery, PrepareRequest,
-    Prepared, Queued, StartedChild, TurnCommand, TurnOutcome, TurnOutput, TurnRequest,
+    ChildControl, ChildEngine, ChildError, ChildObservation, ChildSpec, Edge, Ended, Engine,
+    EngineError, Exit, HomeFile, PrepareRequest, Prepared, StartedChild, TurnCommand, TurnOutcome,
+    TurnOutput, TurnRequest,
 };
 use runs::{RunEvent, TurnDelivery};
 use sessions::{Delivery, SessionEvent, SessionRef};
@@ -47,26 +49,26 @@ struct Asked {
 
 struct Control(Arc<Mutex<Asked>>);
 
-impl run_ports::AgentFeed for Control {
+impl agent_feed_port::AgentFeed for Control {
     fn send(
         &self,
         _: agent_feed_port::Recorded,
         message: ChildMessage,
         delivery: ChildDelivery,
-    ) -> Result<Queued, ChildError> {
+    ) -> Result<Queued, FeedError> {
         let mut asked = self.0.lock().unwrap();
         if asked.send_refused.as_deref() == Some(message.id.as_str()) {
-            return Err(ChildError::Closed);
+            return Err(FeedError::Closed);
         }
         asked.sent.push((message.id, delivery));
         Ok(Queued::Written)
     }
 
-    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, ChildError> {
+    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, FeedError> {
         let mut asked = self.0.lock().unwrap();
         asked.clear_attempts += 1;
         if asked.clear_refused {
-            return Err(ChildError::Closed);
+            return Err(FeedError::Closed);
         }
         asked.clears += 1;
         Ok(Queued::Written)
@@ -195,12 +197,12 @@ impl Engine for Scripted {
 }
 
 impl ChildEngine for Scripted {
-    fn deliveries(&self) -> &'static [run_ports::MessageDelivery] {
+    fn deliveries(&self) -> &'static [agent_feed_port::MessageDelivery] {
         &[
-            run_ports::MessageDelivery::Wake,
-            run_ports::MessageDelivery::Steer,
-            run_ports::MessageDelivery::Urgent,
-            run_ports::MessageDelivery::Interrupt,
+            agent_feed_port::MessageDelivery::Wake,
+            agent_feed_port::MessageDelivery::Steer,
+            agent_feed_port::MessageDelivery::Urgent,
+            agent_feed_port::MessageDelivery::Interrupt,
         ]
     }
     /// Its spec's environment as it is, under the configured program.

@@ -14,6 +14,9 @@
 //! it (`run_ports::AgentFeed`) stays with the child types its methods carry.
 
 use angzarr_embedded::v1::DeliveryOutcome;
+mod feed;
+
+pub use feed::{AgentFeed, ChildMessage, FeedError, MessageDelivery, NoFeed, Queued};
 
 /// The fact an input is gated by (the table of design 6.13.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +93,24 @@ impl Recorded {
     pub fn basis(&self) -> Basis {
         self.basis
     }
+}
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
+
+/// One value of every error, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
+    vec![
+        Box::new(FeedError::Closed),
+        Box::new(FeedError::DeliveryUnsupported { delivery: "urgent" }),
+        Box::new(FeedError::Io {
+            ext_err_txt: "Broken pipe (os error 32)".to_string(),
+        }),
+    ]
 }
 
 #[cfg(test)]

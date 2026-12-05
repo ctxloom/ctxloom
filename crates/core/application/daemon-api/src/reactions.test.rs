@@ -79,12 +79,12 @@ impl run_ports::Engine for Carries {
     ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
         unreachable!("a delivery drives nothing")
     }
-    fn feed(&self) -> &dyn run_ports::AgentFeed {
+    fn feed(&self) -> &dyn agent_feed_port::AgentFeed {
         self
     }
 }
 
-impl run_ports::AgentFeed for Carries {
+impl agent_feed_port::AgentFeed for Carries {
     fn carries_context(&self, _: &str) -> bool {
         true
     }
@@ -107,7 +107,7 @@ impl Counting {
     }
 }
 
-impl run_ports::AgentFeed for Counting {
+impl agent_feed_port::AgentFeed for Counting {
     fn carries_context(&self, _: &str) -> bool {
         true
     }
@@ -144,7 +144,7 @@ impl run_ports::Engine for Counting {
     ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
         unreachable!("a delivery drives nothing")
     }
-    fn feed(&self) -> &dyn run_ports::AgentFeed {
+    fn feed(&self) -> &dyn agent_feed_port::AgentFeed {
         self
     }
 }

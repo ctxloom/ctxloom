@@ -11,18 +11,20 @@
 //! by the same use case `ctxloom container build` runs, and a missing podman
 //! FAILS the test.
 
+use agent_feed_port::FeedError;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use agent_feed_port::{ChildMessage, MessageDelivery, Queued};
 use angzarr_embedded::v1::{CommandBook, Cover};
 use angzarr_embedded::CommandBookExt;
 use daemon_application::HostedEngine;
 use run_ports::{
-    ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildSpec, Ended,
-    Engine, EngineError, Exit, HomeFile, MessageDelivery, PrepareRequest, Prepared, Queued,
-    StartedChild, TurnCommand, TurnOutcome, TurnOutput, TurnRequest,
+    ChildControl, ChildEngine, ChildError, ChildObservation, ChildSpec, Ended, Engine, EngineError,
+    Exit, HomeFile, PrepareRequest, Prepared, StartedChild, TurnCommand, TurnOutcome, TurnOutput,
+    TurnRequest,
 };
 
 use crate::{fixtures, InProcessCore};
@@ -78,18 +80,18 @@ impl Engine for Shell {
 
 struct Done;
 
-impl run_ports::AgentFeed for Done {
+impl agent_feed_port::AgentFeed for Done {
     fn send(
         &self,
         _: agent_feed_port::Recorded,
         _: ChildMessage,
         _: MessageDelivery,
-    ) -> Result<Queued, ChildError> {
-        Err(ChildError::Closed)
+    ) -> Result<Queued, FeedError> {
+        Err(FeedError::Closed)
     }
 
-    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, ChildError> {
-        Err(ChildError::Closed)
+    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, FeedError> {
+        Err(FeedError::Closed)
     }
 }
 
@@ -161,7 +163,7 @@ impl ChildEngine for Shell {
         let failed = said.is_err();
         *self.said.lock().unwrap() = Some(said);
         if failed {
-            return Err(ChildError::Closed);
+            return Err(ChildError::Feed(FeedError::Closed));
         }
         Ok(StartedChild {
             control: Box::new(Done),

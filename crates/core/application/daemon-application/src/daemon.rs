@@ -3,13 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use agent_feed_port::ChildMessage;
 use agent_feed_port::{Gate, Recorded};
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Processed, ReadStore, Store, Watch};
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
-use run_ports::{ChildControl, ChildMessage, Edge, HeldLock, RunnerLauncher};
+use run_ports::{ChildControl, Edge, HeldLock, RunnerLauncher};
 
 use crate::lease::root_of;
 use crate::unlaunched::Unlaunched;
@@ -358,12 +359,12 @@ pub struct Ports<E: Edge> {
 }
 
 /// A message's delivery as a child takes it: one to one.
-pub(crate) fn child_delivery(message: Delivery) -> run_ports::MessageDelivery {
+pub(crate) fn child_delivery(message: Delivery) -> agent_feed_port::MessageDelivery {
     match message {
-        Delivery::Wake => run_ports::MessageDelivery::Wake,
-        Delivery::Steer => run_ports::MessageDelivery::Steer,
-        Delivery::Urgent => run_ports::MessageDelivery::Urgent,
-        Delivery::Interrupt => run_ports::MessageDelivery::Interrupt,
+        Delivery::Wake => agent_feed_port::MessageDelivery::Wake,
+        Delivery::Steer => agent_feed_port::MessageDelivery::Steer,
+        Delivery::Urgent => agent_feed_port::MessageDelivery::Urgent,
+        Delivery::Interrupt => agent_feed_port::MessageDelivery::Interrupt,
     }
 }
 
@@ -1495,7 +1496,7 @@ impl<E: Edge + 'static> Daemon<E> {
             }
             let delivery = match at {
                 0 => child_delivery(message.delivery),
-                _ => run_ports::MessageDelivery::Steer,
+                _ => agent_feed_port::MessageDelivery::Steer,
             };
             // The turn's queueing (`TurnQueued`) is what made this step due,
             // read from the plan's folded state: no answer for it is in hand.

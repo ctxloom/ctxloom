@@ -16,7 +16,7 @@
 //! the session's record by size and SHA-256 (`RecordContextRedelivered`,
 //! keyed by the change's cause, so a second hook of one change is handed
 //! nothing), and only then hands it to the session's engine
-//! (`run_ports::AgentFeed::hand_context`, the one polymorphic interface,
+//! (`agent_feed_port::AgentFeed::hand_context`, the one polymorphic interface,
 //! which takes the record's answer as its token). An engine that
 //! cannot carry it at this hook records nothing: the session stays owed.
 

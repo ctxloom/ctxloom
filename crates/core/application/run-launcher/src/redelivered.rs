@@ -1,6 +1,6 @@
 //! A live session's re-assembled context, as its engine is handed it (step
 //! 10c U13, G6/G7; texts.md §1): one framing for every engine, carried by
-//! each engine's own `run_ports::AgentFeed::hand_context`.
+//! each engine's own `agent_feed_port::AgentFeed::hand_context`.
 
 use std::fmt;
 

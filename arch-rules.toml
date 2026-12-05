@@ -43,7 +43,12 @@ client = ["daemon-api-contract", "daemon-api-client", "client-args", "hook-relay
 # hook codecs and the programs a run starts) and the editor round trip
 # (editor-process: $EDITOR on the user's terminal). Any other driven adapter
 # or port is a ledger entry.
-client_infra = ["daemon-client", "daemon-ports", "run-ports", "agent-feed-port", "surface-ports", "fact-spool", "engine-claude", "engine-opencode", "editor-process"]
+# The crates a client-class crate may reach that no frontend or composition
+# may name (scripts/client-boundary-check.sh counts them as client-class for
+# the transitive check only): rule 6's feed port, which run-ports, the engines
+# and the client vocabulary carry, and which no allow list lists.
+reached = ["agent-feed-port"]
+client_infra = ["daemon-client", "daemon-ports", "run-ports", "surface-ports", "fact-spool", "engine-claude", "engine-opencode", "editor-process"]
 
 [roles."core/wire"]
 allow = ["core/wire"]
@@ -194,6 +199,16 @@ reason = "rule 6: redelivered context is handed behind a ContextRedelivered answ
 from = "daemon-api-client"
 to = "agent-feed-port"
 reason = "rule 6: the client vocabulary the MCP server's wake poster mints WakeIssued tokens from"
+
+[[exception]]
+from = "run-launcher"
+to = "agent-feed-port"
+reason = "rule 6: the redelivered-context hand takes the token"
+
+[[exception]]
+from = "ctxloom-compose"
+to = "agent-feed-port"
+reason = "the catalog source of the feed port's error messages (EN_US), registered with every other crate's"
 
 [[exception]]
 from = "engine-claude"

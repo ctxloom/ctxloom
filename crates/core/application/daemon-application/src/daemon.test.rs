@@ -55,12 +55,12 @@ impl Engine for Named {
 }
 
 impl ChildEngine for Named {
-    fn deliveries(&self) -> &'static [run_ports::MessageDelivery] {
+    fn deliveries(&self) -> &'static [agent_feed_port::MessageDelivery] {
         &[
-            run_ports::MessageDelivery::Wake,
-            run_ports::MessageDelivery::Steer,
-            run_ports::MessageDelivery::Urgent,
-            run_ports::MessageDelivery::Interrupt,
+            agent_feed_port::MessageDelivery::Wake,
+            agent_feed_port::MessageDelivery::Steer,
+            agent_feed_port::MessageDelivery::Urgent,
+            agent_feed_port::MessageDelivery::Interrupt,
         ]
     }
     fn command(&self, _: &ChildSpec) -> Result<TurnCommand, ChildError> {

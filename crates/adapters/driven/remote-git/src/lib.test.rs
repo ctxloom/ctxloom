@@ -685,6 +685,26 @@ fn test_a_file_url_spells_the_path_with_slashes_from_the_top() {
     );
 }
 
+// `canonicalize` on Windows returns the verbatim form (`\\?\C:\...`), which git
+// does not read in a URL: the prefix is dropped, and a verbatim UNC share
+// (`\\?\UNC\host\share`) is the host-form URL.
+#[test]
+fn test_a_windows_verbatim_path_is_a_file_url_without_its_prefix() {
+    assert_eq!(
+        file_url(os::Flavor::Windows, Path::new(r"\\?\C:\Users\u\r.git")),
+        "file:///C:/Users/u/r.git"
+    );
+    assert_eq!(
+        file_url(os::Flavor::Windows, Path::new(r"\\?\UNC\srv\share\r.git")),
+        "file://srv/share/r.git"
+    );
+    // Only the Windows flavor knows the prefix: on unix it is a file name.
+    assert_eq!(
+        file_url(os::Flavor::Unix, Path::new("/a/?/b")),
+        "file:///a/?/b"
+    );
+}
+
 // remote.go resolveLocalRepoURL
 #[test]
 fn test_a_path_is_the_file_url_of_the_repository_there() {

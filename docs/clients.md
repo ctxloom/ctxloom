@@ -72,7 +72,16 @@ SERVING means the daemon's loop is making progress.
 **Readiness** is the same check for the service name `ctxloom.v1.Ctxloom`. A
 daemon that registers no readiness service answers NOT_FOUND for it, which with
 liveness SERVING is ready: such a daemon is ready once it is bound. A readiness
-service that answers NOT_SERVING is a daemon that is alive and warming.
+service that answers NOT_SERVING is a daemon that is alive and either warming
+or leaving: readiness is SERVING only once every probe in `Daemon.readiness`
+(a `ReadinessProbe`: `service`, `outcome` PENDING, PASSED or FAILED, `why`)
+has passed, and it goes NOT_SERVING again the moment a drain starts. To tell
+the two apart read `Daemon.phase` on `GetDaemon`, the status RPC: `PHASE_STARTING`
+(bound and advertised, start-up not finished), `PHASE_SERVING`, `PHASE_DRAINING`
+(asked to drain: no new call is taken, what it hosts is handed over) or
+`PHASE_STOPPING` (asked to stop, or its loop has ended). A client that finds
+`PHASE_DRAINING` calls the daemon, and is refused `ctxloom.v1.DaemonDraining`;
+it does not wait for readiness that will not come.
 
 **Waiting.** A client waits for a ready daemon before it calls, looking again
 after a delay that starts at a six-thousandth of the most it waits, doubles, and
@@ -172,6 +181,12 @@ four session actions of section 4 and the hooks' facts (CLAUDE.md, DRAIN).
 
 ### Metadata on answers
 
+- `ctxloom-version`: the daemon's build stamp (the version `GetDaemon` reports),
+  as text, on every answer of the `Ctxloom` service including refusals.
+- `ctxloom-api`: the packages the daemon accepts, as `family=floor-current`
+  text, comma separated (the text of `Daemon.accepts`; the packages a client
+  speaks are admitted against it). Both headers go to the user bearer alone,
+  like the warnings.
 - `ctxloom-warning-bin`: the daemon's standing warnings, **on every answer**
   including refusals, one value per warning, each a prost-encoded
   `ctxloom.v1.Notice` (`code`, `args`). Binary metadata (the `-bin` suffix),

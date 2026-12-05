@@ -1,0 +1,9 @@
+# angzarr-project commit 93df3f5f821dcf75dc5146589d369bd048dcc4ca
+# github.com/angzarr-io/angzarr-project, proto/ below the commit: the commit Cargo.lock pins for the
+# angzarr-project package (the source of angzarr-proto's embedded io/angzarr/v1 protos, which
+# angzarr-build adds to every proto include). Checked by scripts/vendor-protos.sh
+# (`just vendor-protos` fetches, `just lint-api` and `just selftest` check); the check holds the commit to Cargo.lock's.
+# Apache-2.0 OR BSD-3-Clause: io/LICENSE-APACHE, io/LICENSE-BSD.
+62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a  io/LICENSE-APACHE
+9b3adf056a4cd7abcae76aa6a59a767479814768b6d057a9a189ecc9353a6362  io/LICENSE-BSD
+51f4e07ba51524e5e0ea456b10cdeb3efc21f894a4a317bc9dddf0bdc68f0a37  io/angzarr/v1/options.proto

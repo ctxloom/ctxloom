@@ -103,8 +103,26 @@ impl<'a> DaemonList<'a> {
 }
 
 /// What `status` answers: the daemon as it says itself (`GetDaemon`), or
-/// none serving. Its json is [`DaemonList`].
-struct Status(Option<daemon_proto::v1::Daemon>, Vec<String>);
+/// none serving; its warnings and, for each of its readiness probes in order,
+/// the words of why it failed (empty for one that did not), all said in the
+/// command's catalog. Its json is [`DaemonList`].
+struct Status(Option<daemon_proto::v1::Daemon>, Vec<String>, Vec<String>);
+
+impl Status {
+    /// `found`, its warnings and its probes' failures said in `catalog`'s
+    /// words.
+    fn in_words(found: Option<daemon_proto::v1::Daemon>, catalog: &Catalog) -> Self {
+        let warnings = found
+            .as_ref()
+            .map(|daemon| warned(&daemon.warnings, catalog))
+            .unwrap_or_default();
+        let whys = found
+            .as_ref()
+            .map(|daemon| probe_whys(daemon, catalog))
+            .unwrap_or_default();
+        Status(found, warnings, whys)
+    }
+}
 
 impl Render for Status {
     fn json(&self) -> impl Serialize + '_ {
@@ -142,8 +160,9 @@ impl Render for Status {
                 "draining: handing what it hosts over to the next daemon"
             )?;
         }
-        for probe in &daemon.readiness {
-            writeln!(out, "probe {}: {}", probe.service, probe_word(probe))?;
+        for (at, probe) in daemon.readiness.iter().enumerate() {
+            let why = self.2.get(at).map_or("", String::as_str);
+            writeln!(out, "probe {}: {}", probe.service, probe_word(probe, why))?;
         }
         // What it warns of (OD-52), in this command's catalog's words.
         for warning in &self.1 {
@@ -157,13 +176,13 @@ impl Render for Status {
 }
 
 /// What `status` says of one readiness probe: its outcome, and why when it
-/// failed.
-fn probe_word(probe: &daemon_proto::v1::ReadinessProbe) -> String {
+/// failed (`why`, said in the catalog's words).
+fn probe_word(probe: &daemon_proto::v1::ReadinessProbe, why: &str) -> String {
     use daemon_proto::v1::readiness_probe::Outcome;
     match Outcome::try_from(probe.outcome) {
         Ok(Outcome::Pending) => "pending".to_string(),
         Ok(Outcome::Passed) => "passed".to_string(),
-        Ok(Outcome::Failed) => format!("failed: {}", probe.why),
+        Ok(Outcome::Failed) => format!("failed: {why}"),
         Ok(Outcome::Unspecified) | Err(_) => "unknown".to_string(),
     }
 }
@@ -369,6 +388,20 @@ fn warned(warnings: &[daemon_proto::v1::Notice], catalog: &Catalog) -> Vec<Strin
         .collect()
 }
 
+/// Why each of `daemon`'s readiness probes failed, in `catalog`'s words, in
+/// the probes' order; empty for a probe that did not fail.
+fn probe_whys(daemon: &daemon_proto::v1::Daemon, catalog: &Catalog) -> Vec<String> {
+    daemon
+        .readiness
+        .iter()
+        .map(|probe| {
+            probe.why.as_ref().map_or_else(String::new, |notice| {
+                catalog.message(&run_control::client::report_of(&notice.code, &notice.args))
+            })
+        })
+        .collect()
+}
+
 /// How `daemon stop` is asked: the duration given (a span of the one
 /// grammar, or `now`) is a drain within it; `--drain` alone, a drain within
 /// the daemon's own configured time (`daemon.drain_timeout`, else its
@@ -449,11 +482,7 @@ pub(crate) fn run(
             let reach = Reach::new(&wiring, stamp).observing().showing_warnings();
             let found = block_on(client_reaching(&wiring, reach).status())?.map_err(called)?;
             let found = found.or_else(|| not_serving(&files_of(&wiring)));
-            let warnings = found
-                .as_ref()
-                .map(|daemon| warned(&daemon.warnings, catalog))
-                .unwrap_or_default();
-            output(render(out, format, &Status(found, warnings)))?;
+            output(render(out, format, &Status::in_words(found, catalog)))?;
             Ok(Exit::OK)
         }
         DaemonVerb::Stop {

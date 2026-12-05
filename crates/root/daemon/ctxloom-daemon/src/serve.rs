@@ -1066,7 +1066,8 @@ async fn become_ready<S: angzarr_embedded::EventStore>(
                 say,
                 &format!(
                     "not ready: the {} probe failed: {}",
-                    failed.service, failed.why
+                    failed.service,
+                    failed.why.as_ref().map_or("", |why| why.code.as_str())
                 ),
             );
         }

@@ -1,18 +1,22 @@
-//! The one way ctxloom puts anything into an agent's LLM (owner ruling
-//! 2026-12-04, rule 6: replay never re-feeds an agent's LLM).
+//! Rule 6's token (owner rulings 2026-12-04 and 2026-12-05, D25): replay
+//! never re-feeds an agent's LLM.
 //!
 //! An agent's context is lossy, cannot be rebuilt, and every input costs
 //! tokens, so each input is an at-most-once side effect, and only a fact
-//! recorded for it first, through the coordinator, lets it happen. This
-//! port is where that is made structural: every method that reaches an LLM
-//! takes a [`Recorded`], and a `Recorded` cannot be built any other way than
-//! from an answer that recorded the gate fact (never a DUPLICATE), or from
-//! the plan's folded state where the fact is a step before the feed
-//! ([`Recorded::folded`]).
+//! recorded for it first, through the coordinator, lets it happen. The token
+//! is [`Recorded`], and it cannot be built any other way than from an answer
+//! that recorded the gate fact (never a DUPLICATE), or from the plan's folded
+//! state where the fact is a step before the feed ([`Recorded::folded`]).
+//!
+//! This is a crate of its own so that rule 6 is a gate: `arch-rules.toml`
+//! lists the crates that may depend on it, and `just lint-arch` refuses any
+//! other, so no crate can mint or take the token unseen. The port that spends
+//! it (`run_ports::AgentFeed`) stays with the child types its methods carry.
 
 use angzarr_embedded::v1::DeliveryOutcome;
+mod feed;
 
-use crate::child::{ChildError, ChildMessage, MessageDelivery, Queued};
+pub use feed::{AgentFeed, ChildMessage, FeedError, MessageDelivery, NoFeed, Queued};
 
 /// The fact an input is gated by (the table of design 6.13.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +30,11 @@ pub enum Gate {
     /// `ClearHanded` on the child's session stream, keyed
     /// `clear-handed:<session>:<clear_id>`.
     ClearHanded,
+    /// `OneShotHanded`: on the titled session's stream, keyed
+    /// `title-run:<session>:<retitle>:<attempt>`, or on a distill-run's own
+    /// stream, keyed `distill-run:<request_id>`. Ctxloom's own one-shot LLM
+    /// calls (the titler, the distiller) launch behind it.
+    OneShotHanded,
 }
 
 /// How a [`Recorded`] came to be.
@@ -44,12 +53,12 @@ pub enum Basis {
 /// there is no public way to make one but the constructors below.
 ///
 /// ```compile_fail
-/// use run_ports::{Basis, Gate, Recorded};
+/// use agent_feed_port::{Basis, Gate, Recorded};
 /// let _ = Recorded { basis: Basis::Answered(Gate::WakeIssued) };
 /// ```
 ///
 /// ```compile_fail
-/// let _ = run_ports::Recorded::default();
+/// let _ = agent_feed_port::Recorded::default();
 /// ```
 #[derive(Debug, PartialEq, Eq)]
 #[must_use = "a Recorded is the right to feed once"]
@@ -91,57 +100,24 @@ impl Recorded {
     }
 }
 
-/// What an agent's LLM is fed through: a hosted child's conversation, a
-/// terminal session's messaging socket, an engine's hook context. A medium
-/// implements the inputs it takes; the rest refuse.
-pub trait AgentFeed: Send + Sync {
-    /// Send `message` into the child's conversation with `delivery`.
-    fn send(
-        &self,
-        recorded: Recorded,
-        message: ChildMessage,
-        delivery: MessageDelivery,
-    ) -> Result<Queued, ChildError> {
-        let _ = (recorded, message, delivery);
-        Err(ChildError::Closed)
-    }
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
 
-    /// Clear the child's conversation: now when idle, else after the turn in
-    /// flight and whatever waits for it.
-    fn clear(&self, recorded: Recorded) -> Result<Queued, ChildError> {
-        let _ = recorded;
-        Err(ChildError::Closed)
-    }
-
-    /// Post a wake `line` where the engine takes input from outside (claude's
-    /// messaging socket). A failure is said, never a token.
-    fn post_wake(&self, recorded: Recorded, line: &str) -> Result<(), String> {
-        let _ = (recorded, line);
-        Err("this feed posts no wake".to_string())
-    }
-
-    /// Whether the engine can carry a context at its native hook `hook`. A
-    /// question, not a feed: it takes no token, so a session that cannot be
-    /// handed it here stays owed with nothing recorded.
-    fn carries_context(&self, hook: &str) -> bool {
-        let _ = hook;
-        false
-    }
-
-    /// `context` as the engine hands it at `hook`: the text the hook's answer
-    /// carries into the LLM. None where it does not [carry](Self::carries_context)
-    /// it.
-    fn hand_context(&self, recorded: Recorded, hook: &str, context: &str) -> Option<String> {
-        let _ = (recorded, hook, context);
-        None
-    }
+/// One value of every error, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
+    vec![
+        Box::new(FeedError::Closed),
+        Box::new(FeedError::DeliveryUnsupported { delivery: "urgent" }),
+        Box::new(FeedError::Io {
+            ext_err_txt: "Broken pipe (os error 32)".to_string(),
+        }),
+    ]
 }
 
-/// A medium that feeds nothing: every method is the trait's refusal.
-pub struct NoFeed;
-
-impl AgentFeed for NoFeed {}
-
 #[cfg(test)]
-#[path = "feed.test.rs"]
+#[path = "lib.test.rs"]
 mod tests;

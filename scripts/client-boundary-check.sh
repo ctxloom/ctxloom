@@ -16,7 +16,7 @@
 # TRANSITIVE REACH (owner ruling D20): a frontend may reach only client-class
 # crates, by ANY path. The ledger above covers a frontend's own edges; this
 # check walks the normal-dependency graph from every frontend through client-
-# class crates (`[classes]` client, client_infra, presentation, support, and
+# class crates (`[classes]` client, client_infra, presentation, support, reached, and
 # core/wire) and reads each edge that leaves them: a client-class crate
 # depending on a crate that is not, which every frontend above it then
 # compiles. Each such first hop is a `[[entry]]` of
@@ -74,7 +74,7 @@ def deps(n):
     return sorted({d["name"] for d in pk[n]["dependencies"] if d["name"] in pk and d.get("kind") in (None, "normal")})
 def clientish(n):
     pres = cl.get("presentation", [])
-    return (n in cl.get("client", []) or n in cl.get("client_infra", []) or n in cl.get("support", [])
+    return (n in cl.get("client", []) or n in cl.get("client_infra", []) or n in cl.get("support", []) or n in cl.get("reached", [])
             or any(fnmatch.fnmatch(n, x) for x in pres) or roles[n] == "core/wire")
 fronts = {n for n in pk if roles[n] in ("adapters/driving", "root/lib")}
 seen, hops, stack = set(), set(), sorted(fronts)

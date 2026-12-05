@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 # The transport-free gRPC status (`Code`) the infrastructure root names.
+agent-feed-port.workspace = true
 angzarr-coordinator.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true

@@ -16,7 +16,7 @@
 //! the session's record by size and SHA-256 (`RecordContextRedelivered`,
 //! keyed by the change's cause, so a second hook of one change is handed
 //! nothing), and only then hands it to the session's engine
-//! (`run_ports::AgentFeed::hand_context`, the one polymorphic interface,
+//! (`agent_feed_port::AgentFeed::hand_context`, the one polymorphic interface,
 //! which takes the record's answer as its token). An engine that
 //! cannot carry it at this hook records nothing: the session stays owed.
 
@@ -428,7 +428,7 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         record: &SessionRecord,
         fact: &sessions::RecordContextRedelivered,
-    ) -> Result<Option<run_ports::Recorded>, ApiError> {
+    ) -> Result<Option<agent_feed_port::Recorded>, ApiError> {
         let root = uuid::Uuid::parse_str(&record.id).map_err(|_| ApiError::Failed {
             detail: format!("the session id {} is not a UUID", record.id),
         })?;
@@ -444,8 +444,8 @@ impl<E: Edge + 'static> Api<E> {
             .handle(sessions::fact_book(cover, fact, &key))
             .await
             .map_err(ApiError::failed)?;
-        Ok(run_ports::Recorded::answered(
-            run_ports::Gate::ContextRedelivered,
+        Ok(agent_feed_port::Recorded::answered(
+            agent_feed_port::Gate::ContextRedelivered,
             answered.delivery,
         ))
     }

@@ -31,6 +31,7 @@
 
 use std::sync::Arc;
 
+use agent_feed_port::{Gate, Recorded};
 use coded_diagnostic::Report;
 use daemon_proto::v1;
 use exit_code::{Exit, ExitClass};
@@ -138,6 +139,8 @@ impl LibraryWriteRequest for ItemWrite {
 /// again, and where and in what its caller runs.
 #[derive(Clone, Debug)]
 pub(crate) struct Asked {
+    /// The client's id for the distill (AIP-155), empty when it named none.
+    pub(crate) request_id: String,
     pub(crate) kind: ItemKind,
     pub(crate) write: ItemWrite,
     pub(crate) force: bool,
@@ -146,6 +149,7 @@ pub(crate) struct Asked {
 impl Asked {
     fn of_fragment(request: &v1::DistillFragmentRequest) -> Asked {
         Asked {
+            request_id: request.request_id.clone(),
             kind: ItemKind::Fragment,
             write: ItemWrite {
                 name: request.name.clone(),
@@ -158,6 +162,7 @@ impl Asked {
 
     fn of_command(request: &v1::DistillCommandRequest) -> Asked {
         Asked {
+            request_id: request.request_id.clone(),
             kind: ItemKind::Command,
             write: ItemWrite {
                 name: request.name.clone(),
@@ -217,6 +222,33 @@ pub(crate) fn failed_end(reference: &str, end: v1::RunEnd) -> v1::RunEnd {
 }
 
 impl<E: Edge + 'static> Api<E> {
+    /// Record that the distiller of `request_id` is handed (rule 6, D28):
+    /// on its own stream, keyed `distill-run:<request_id>`, BEFORE the run
+    /// is launched. The token to launch when this was the first recording;
+    /// none for a DUPLICATE, which launches nothing.
+    pub(crate) async fn hand_distill(
+        &self,
+        request_id: &str,
+    ) -> Result<Option<Recorded>, ApiError> {
+        let cover = angzarr_embedded::v1::Cover {
+            domain: distill_runs::DISTILL_RUN_DOMAIN.to_string(),
+            root: Some(distill_runs::distill_run_root(request_id)),
+            edition: None,
+        };
+        let key = distill_runs::distill_run_key(request_id);
+        let answered = self
+            .parts
+            .edge
+            .handle(sessions::fact_book(
+                cover,
+                &distill_runs::RecordDistillHanded {},
+                &key,
+            ))
+            .await
+            .map_err(ApiError::failed)?;
+        Ok(Recorded::answered(Gate::OneShotHanded, answered.delivery))
+    }
+
     /// `DistillFragment`.
     pub async fn distill_fragment(
         &self,
@@ -333,7 +365,19 @@ impl<E: Edge + 'static> Api<E> {
                 .map(|c| c.cwd.clone())
                 .unwrap_or_default(),
         });
-        let run = crate::runs::run_created(&run_request, one_shots.create(host));
+        // Recorded BEFORE the run is launched (rule 6, D28): a resend of this
+        // request, or a daemon that restarts, launches no second distiller.
+        let request_id = sessions::request_id(&asked.request_id)
+            .map_err(ApiError::request_id_invalid)?
+            .to_string();
+        let Some(handed) = self.hand_distill(&request_id).await? else {
+            return Ok(Distilling {
+                done: model.done,
+                run: String::new(),
+                notices,
+            });
+        };
+        let run = crate::runs::run_created(&run_request, one_shots.create_handed(handed, host));
         if let Some(end) = run.end.as_ref() {
             let error = run_control::client::error_of(end);
             return Err(error.map_or_else(

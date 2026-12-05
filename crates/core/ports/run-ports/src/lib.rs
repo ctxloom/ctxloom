@@ -17,7 +17,6 @@ mod discovery;
 mod edge;
 mod engine;
 mod env_apply;
-mod feed;
 mod future;
 mod git;
 mod held;
@@ -48,8 +47,8 @@ mod wake;
 pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WINDOWS_COMMAND_LINE};
 pub use bind::BindPlan;
 pub use child::{
-    ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation, ChildPermissions,
-    ChildSpec, Ended, MessageDelivery, Queued, StartedChild,
+    ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, Ended,
+    StartedChild,
 };
 pub use closed::{is_closed, since_closed};
 pub use discovery::{
@@ -68,7 +67,6 @@ pub use env_apply::{apply_env, Dotenv, Ignored, ProjectDotenv};
 pub use env_template::{
     Ctx as EnvCtx, Entry as EnvEntry, Template as EnvTemplate, World as EnvWorld,
 };
-pub use feed::{AgentFeed, Basis, Gate, NoFeed, Recorded};
 pub use future::BoxFuture;
 pub use git::{git_config, GitUser, GIT_CONFIG_FILE};
 pub use held::{

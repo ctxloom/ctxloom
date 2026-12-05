@@ -120,17 +120,43 @@ impl<D: Daemons> Caller<D> {
         Ok(acknowledged.delivered)
     }
 
-    /// The messages `ids` its hook delivered, and the wake `nonce` its
-    /// prompt was (empty for none), keyed `deliver:<session>:<nonce>:<ids,
-    /// comma-joined>`; whether this call applied it.
-    pub async fn deliver(&self, ids: &[String], nonce: &str) -> Result<bool, CallError> {
+    /// The messages `ids` its hook PRINTED, and the wake `nonce` its prompt
+    /// was (empty for none): recorded as a FACT of the session, keyed
+    /// `deliver:<session>:<nonce>:<ids, comma-joined>`, so a resend is a
+    /// DUPLICATE (owner ruling 2026-12-05, D22/R4: at-least-once, "printed"
+    /// is a fact). No daemon to take it is no error: the fact is held in the
+    /// session's outbox and delivered by the next flush, in order
+    /// ([`Printed::Held`]); only a hold that cannot be written is the error.
+    pub async fn deliver(&self, ids: &[String], nonce: &str) -> Result<Printed, CallError> {
         let me = self.own()?;
         let key = format!("deliver:{}:{nonce}:{}", me.uid(), ids.join(","));
         let command = DeliverMessages {
             message_ids: ids.to_vec(),
             wake_nonce: nonce.to_string(),
         };
-        let (_, applied) = on_daemon!(self, |api| self.write(api, me, &command, &key).await)?;
-        Ok(applied)
+        let written =
+            async { on_daemon!(self, |api| self.write(api, me, &command, &key).await) }.await;
+        match written {
+            Ok((_, applied)) => Ok(Printed::Recorded { applied }),
+            Err(error) if crate::caller::unreached(&error) => {
+                let book = Self::keyed(me, &command, &key);
+                let body = run_ports::HeldBody::Book(prost::Message::encode_to_vec(&book));
+                match self.queue(&key, "the messages its hook printed", body) {
+                    Some(_) => Ok(Printed::Held),
+                    None => Err(error),
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
+}
+
+/// What recording a printed delivery came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Printed {
+    /// The daemon took it: `applied` false is a DUPLICATE, recorded before.
+    Recorded { applied: bool },
+    /// No daemon served: held in the session's outbox, to be delivered by a
+    /// later flush.
+    Held,
 }

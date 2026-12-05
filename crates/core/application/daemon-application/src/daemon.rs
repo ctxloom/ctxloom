@@ -3,12 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use agent_feed_port::ChildMessage;
+use agent_feed_port::{Gate, Recorded};
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Processed, ReadStore, Store, Watch};
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
-use run_ports::{ChildControl, ChildMessage, Edge, Gate, HeldLock, Recorded, RunnerLauncher};
+use run_ports::{ChildControl, Edge, HeldLock, RunnerLauncher};
 
 use crate::lease::root_of;
 use crate::unlaunched::Unlaunched;
@@ -110,6 +112,10 @@ impl Placed {
 /// Why a titler's hand-off could not be opened: the code its failure is
 /// recorded under.
 const HAND_OFF_UNREADABLE: &str = "title-hand-off-unreadable";
+/// The reason of a failed titler attempt whose run was lost with no answer.
+const TITLE_RUN_LOST: &str = "title-run-lost";
+/// The reason of a failed titler attempt handed and never launched.
+const TITLE_LAUNCH_LOST: &str = "title-launch-lost";
 
 /// What a step came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -357,12 +363,12 @@ pub struct Ports<E: Edge> {
 }
 
 /// A message's delivery as a child takes it: one to one.
-pub(crate) fn child_delivery(message: Delivery) -> run_ports::MessageDelivery {
+pub(crate) fn child_delivery(message: Delivery) -> agent_feed_port::MessageDelivery {
     match message {
-        Delivery::Wake => run_ports::MessageDelivery::Wake,
-        Delivery::Steer => run_ports::MessageDelivery::Steer,
-        Delivery::Urgent => run_ports::MessageDelivery::Urgent,
-        Delivery::Interrupt => run_ports::MessageDelivery::Interrupt,
+        Delivery::Wake => agent_feed_port::MessageDelivery::Wake,
+        Delivery::Steer => agent_feed_port::MessageDelivery::Steer,
+        Delivery::Urgent => agent_feed_port::MessageDelivery::Urgent,
+        Delivery::Interrupt => agent_feed_port::MessageDelivery::Interrupt,
     }
 }
 
@@ -511,8 +517,18 @@ impl<E: Edge + 'static> Daemon<E> {
                 if unchanged(&inputs) {
                     return Taken::Again;
                 }
-                one_shots.start(*request);
-                Taken::Done
+                // Recorded BEFORE the launch (rule 6, D28): only a first
+                // recording is the right to launch, a DUPLICATE launches
+                // nothing, and a daemon that dies after the one-shot answered
+                // and before the answer was recorded launches no second one.
+                match self.hand_title(owed).await {
+                    Ok(Some(handed)) => {
+                        one_shots.start(handed, *request);
+                        Taken::Done
+                    }
+                    Ok(None) => Taken::Done,
+                    Err(taken) => taken,
+                }
             }
             crate::TitleHost::Declined(failure) => {
                 if unchanged(&failure.inputs) {
@@ -533,13 +549,90 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 
+    /// Record that `owed`'s titler launch is handed, keyed
+    /// `title-run:<session>:<retitle>:<attempt>`: the token to launch when
+    /// this was the first recording, none for a DUPLICATE (or a session with
+    /// nothing to record it on), `Err` when the record was not made and the
+    /// attempt stays owed.
+    async fn hand_title(
+        &mut self,
+        owed: &daemon_board::TitleOwed,
+    ) -> Result<Option<Recorded>, Taken> {
+        let Some(cover) = session_policies::session_cover(&owed.session) else {
+            return Ok(None);
+        };
+        let fact = sessions::RecordOneShotHanded {
+            retitle: owed.retitle.clone(),
+            attempt: owed.attempt,
+        };
+        let key = sessions::title_run_key(&owed.session, &owed.retitle, owed.attempt);
+        match self
+            .edge
+            .handle(sessions::fact_book(cover, &fact, &key))
+            .await
+        {
+            Ok(answered) => Ok(Recorded::answered(Gate::OneShotHanded, answered.delivery)),
+            Err(failure) => {
+                if self.complained.insert(key.clone()) {
+                    (self.say)(&format!("{key} failed: {failure:?}"));
+                }
+                Err(Taken::Again)
+            }
+        }
+    }
+
+    /// The titler attempts asked and lost (a run that ended with no answer
+    /// for want of a daemon), each recorded as a failed attempt, retryable:
+    /// retried under the backoff and the cap, never launched again at once
+    /// (D28). Whether any was.
+    async fn record_lost_titles(&mut self) -> bool {
+        let lost = self.board.projector().board().titles_lost();
+        self.record_title_losses(lost, TITLE_RUN_LOST).await
+    }
+
+    /// At the start, before this daemon has launched anything: a titler
+    /// attempt handed that no run was ever enqueued for (the daemon died
+    /// between the record and the launch) is a failed attempt.
+    async fn record_unrun_titles(&mut self) {
+        let unrun = self.board.projector().board().titles_handed_unrun();
+        self.record_title_losses(unrun, TITLE_LAUNCH_LOST).await;
+    }
+
+    async fn record_title_losses(
+        &mut self,
+        lost: Vec<daemon_board::TitleLost>,
+        reason: &str,
+    ) -> bool {
+        let mut busy = false;
+        for attempt in lost {
+            let purpose = runs::TitlePurpose {
+                session: attempt.session,
+                project_id: attempt.project_id,
+                retitle: attempt.retitle,
+                attempt: attempt.attempt,
+                inputs: String::new(),
+            };
+            let failure = session_policies::TitleFailure {
+                reason: reason.to_string(),
+                kind: sessions::TitleFailureKind::Retryable,
+                inputs: String::new(),
+            };
+            if let Some(fact) = session_policies::title_failed(&purpose, &failure) {
+                busy = true;
+                self.send(&Sent::from(fact)).await;
+            }
+        }
+        busy
+    }
+
     /// The titler runs the board lists as answered and not yet written:
     /// each answer offered to its session as a suggested title (the session
     /// decides), then recorded on the run as dealt with. A suggestion not
-    /// delivered leaves the run due. Whether any was due.
+    /// delivered leaves the run due. A run lost with no answer is recorded as
+    /// a failed attempt first. Whether any was due.
     async fn write_titles(&mut self) -> bool {
+        let mut busy = self.record_lost_titles().await;
         let due = self.board.projector().board().titles_due();
-        let mut busy = false;
         for title in due {
             let Some((suggest, written)) = session_policies::title_written(&title) else {
                 if self.complained.insert(format!("title:{}", title.run)) {
@@ -798,7 +891,9 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
         self.close_stale_watches().await;
-        self.sweep().await
+        let swept = self.sweep().await?;
+        self.record_unrun_titles().await;
+        Ok(swept)
     }
 
     /// The start's judgement of the runs the store holds, on their leases
@@ -1494,7 +1589,7 @@ impl<E: Edge + 'static> Daemon<E> {
             }
             let delivery = match at {
                 0 => child_delivery(message.delivery),
-                _ => run_ports::MessageDelivery::Steer,
+                _ => agent_feed_port::MessageDelivery::Steer,
             };
             // The turn's queueing (`TurnQueued`) is what made this step due,
             // read from the plan's folded state: no answer for it is in hand.

@@ -78,7 +78,7 @@ at-most-once side effect: the daemon records a keyed fact for it first, through
 the coordinator, and only a first recording lets the input happen. A restart,
 a refold or a resend rebuilds state and never re-feeds.
 
-The structure that holds this is in `run_ports` (`crates/core/ports/run-ports/src/feed.rs`):
+The structure that holds this is one crate, `agent-feed-port` (`crates/core/feed/agent-feed-port`), a crate of its own so that the rule is a gate: `arch-rules.toml` has no role that may depend on it, only the `RULE 6` `[[exception]]` entries, and `just lint-arch` refuses any other crate (proved by `scripts/feed-port-rule.selftest.sh`). It holds the token (`Recorded`, `Gate`, `Basis`), the port that takes it (`AgentFeed`, `NoFeed`), the types its methods carry (`ChildMessage`, `MessageDelivery`, `Queued`) and the errors it refuses with (`FeedError`: `agent-feed-port-closed`, `-io`, `-delivery-unsupported`):
 
 - `AgentFeed` is the one trait whose methods reach an LLM (`send`, `clear`,
   `post_wake`, `hand_context`). Each takes a `Recorded`. A medium implements

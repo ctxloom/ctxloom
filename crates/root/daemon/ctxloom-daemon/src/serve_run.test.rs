@@ -332,7 +332,10 @@ fn a_run_hosted_when_a_plain_stop_is_taken_is_ended_and_the_daemon_exits_in_time
             release: Mutex::new(Some(run_ended)),
         })));
         world.launcher = world.launcher.hosting_one_shots(Arc::clone(&one_shots));
-        one_shots.start(daemon_application::HostRequest::default());
+        one_shots.start(
+            agent_feed_port::Recorded::applied(agent_feed_port::Gate::OneShotHanded, true).unwrap(),
+            daemon_application::HostRequest::default(),
+        );
         assert_eq!(world.launcher.hosting(), 1, "a run is hosted");
         world.shared.stop(false);
         world.run(pace, &no_lifeline()).await.expect("exited");

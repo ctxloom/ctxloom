@@ -36,6 +36,7 @@
 //! The control's `Drop` closes the engine's input, so a child no one holds
 //! ends (opencode runs its plugin's `dispose` and exits on its input's end).
 
+use agent_feed_port::FeedError;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -50,13 +51,14 @@ use agent_client_protocol::v1::schema::{
     SelectedPermissionOutcome, SessionNotification, SessionUpdate, StopReason, TextContent,
 };
 use agent_client_protocol::{Client, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, Lines};
+use agent_feed_port::Recorded;
+use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::{FutureExt, StreamExt};
 use run_ports::{
-    AgentFeed, ChildControl, ChildEngine, ChildError, ChildMessage, ChildObservation,
-    ChildPermissions, ChildSpec, Ended, EngineError, Exit, Launch, MessageDelivery, PipedProcess,
-    ProcessControl, ProcessError, Queued, Recorded, RunnerLauncher, StartedChild, Stdio, Token,
-    TurnCommand, TurnRequest, Waited,
+    ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, Ended,
+    EngineError, Exit, Launch, PipedProcess, ProcessControl, ProcessError, RunnerLauncher,
+    StartedChild, Stdio, Token, TurnCommand, TurnRequest, Waited,
 };
 use serde::{Deserialize, Serialize};
 use surface_ports::Json;
@@ -148,7 +150,7 @@ impl ChildEngine for Opencode {
 /// A fresh password: 256 random bits, as 64 hexadecimal digits.
 fn password() -> Result<String, ChildError> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|error| ChildError::Io {
+    getrandom::fill(&mut bytes).map_err(|error| FeedError::Io {
         ext_err_txt: error.to_string(),
     })?;
     Ok(Token::from_bytes(bytes).to_text())
@@ -625,14 +627,14 @@ impl AgentFeed for Control {
         _: Recorded,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<Queued, ChildError> {
+    ) -> Result<Queued, FeedError> {
         let mut shared = lock(&self.shared);
         let (queued, acts) = shared.conversation.send(message, delivery)?;
         shared.post(acts);
         Ok(queued)
     }
 
-    fn clear(&self, _: Recorded) -> Result<Queued, ChildError> {
+    fn clear(&self, _: Recorded) -> Result<Queued, FeedError> {
         let mut shared = lock(&self.shared);
         let (queued, acts) = shared.conversation.clear()?;
         shared.post(acts);
@@ -695,8 +697,8 @@ fn run_error_text(error: &ProcessError) -> String {
     }
 }
 
-fn run_error(error: ProcessError) -> ChildError {
-    ChildError::Io {
+fn run_error(error: ProcessError) -> FeedError {
+    FeedError::Io {
         ext_err_txt: run_error_text(&error),
     }
 }

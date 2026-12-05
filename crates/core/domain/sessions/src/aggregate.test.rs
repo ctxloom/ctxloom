@@ -1013,11 +1013,11 @@ fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
 
 use crate::{
     AssistantTextShown, CaptureGapped, ClearHanded, Compacted, CompactionPhase,
-    ConversationCleared, OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase,
-    PromptSubmitted, RecordAssistantText, RecordCaptureGap, RecordClearHanded, RecordCompaction,
-    RecordConversationCleared, RecordOutboxDraining, RecordOutboxFlushed, RecordOutboxNoticeSaid,
-    RecordPromptSubmitted, RecordToolCall, RecordTurnEnded, SessionEnded, ToolCallStatus,
-    ToolCalled, TurnEnded,
+    ConversationCleared, OneShotHanded, OutboxDraining, OutboxFlushed, OutboxNoticeSaid,
+    OutboxPhase, PromptSubmitted, RecordAssistantText, RecordCaptureGap, RecordClearHanded,
+    RecordCompaction, RecordConversationCleared, RecordOneShotHanded, RecordOutboxDraining,
+    RecordOutboxFlushed, RecordOutboxNoticeSaid, RecordPromptSubmitted, RecordToolCall,
+    RecordTurnEnded, SessionEnded, ToolCallStatus, ToolCalled, TurnEnded,
 };
 
 fn cleared_fact() -> RecordConversationCleared {
@@ -1284,6 +1284,36 @@ fn a_clear_handed_is_recorded_once_per_clear() {
         "a later clear is its own"
     );
     assert!(Session::new().fact(handed("c1"), &key("c1")).is_empty());
+}
+
+// Rule 6, D28 (owner ruling 2026-12-05): the daemon's record that it is about
+// to launch a titler one-shot is recorded on a live session once per attempt
+// (a resend is a DUPLICATE, so no second launch), keyed by the session, the
+// retitle id and the attempt, and nothing on a stream with no session.
+#[test]
+fn a_titler_launch_handed_is_recorded_once_per_attempt() {
+    let handed = |retitle: &str, attempt: u32| RecordOneShotHanded {
+        retitle: retitle.to_string(),
+        attempt,
+    };
+    let key = |retitle: &str, attempt: u32| crate::title_run_key("s", retitle, attempt);
+    assert_eq!(key("", 1), "title-run:s::1");
+    assert_eq!(key("r7", 2), "title-run:s:r7:2");
+    let mut session = Session::minted();
+    assert_eq!(
+        session.fact(handed("", 1), &key("", 1)),
+        [SessionEvent::OneShotHanded(OneShotHanded {
+            retitle: String::new(),
+            attempt: 1,
+        })]
+    );
+    assert!(session.fact(handed("", 1), &key("", 1)).is_empty(), "once");
+    assert_eq!(
+        session.fact(handed("", 2), &key("", 2)).len(),
+        1,
+        "a later attempt is its own"
+    );
+    assert!(Session::new().fact(handed("", 1), &key("", 1)).is_empty());
 }
 
 fn prompt_fact() -> RecordPromptSubmitted {

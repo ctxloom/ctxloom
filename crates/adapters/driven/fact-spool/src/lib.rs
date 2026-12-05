@@ -435,6 +435,19 @@ impl HeldFacts for Spool {
             .count() as u64)
     }
 
+    fn holds_command(&self, session: &Uuid, prefix: &str) -> Result<bool, HoldError> {
+        let path = self.hold_path(session);
+        let bytes = match self.fs.read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(io_error(&path, &e)),
+        };
+        let scan = self.scan(&path, &bytes)?;
+        Ok(scan.entries.iter().any(
+            |(entry, _)| matches!(entry, HeldEntry::Command(command) if command.key.starts_with(prefix)),
+        ))
+    }
+
     fn is_empty(&self, session: &Uuid) -> Result<bool, HoldError> {
         self.private_dir()?;
         let append = self.append_lock(session)?;

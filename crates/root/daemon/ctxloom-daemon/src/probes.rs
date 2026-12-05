@@ -1,0 +1,85 @@
+//! What the daemon asks of the services in its domain before it reports
+//! ready (`grpc.health.v1`'s `ctxloom.v1.Ctxloom`): the list is computed once
+//! at start-up from the daemon's runtime, configuration and build, run once,
+//! and shown in `daemon status`.
+//!
+//! The event store is always in the list, probed through the store port's
+//! own `health` (each adapter answers for itself), never through code that
+//! knows which adapter it is. A service the daemon will not use has no
+//! entry: probing it would hold the daemon back for something it does not
+//! need.
+
+use angzarr_embedded::EventStore;
+use daemon_proto::v1::readiness_probe::Outcome;
+use daemon_proto::v1::ReadinessProbe;
+
+/// The event store's name in the list.
+pub(crate) const EVENT_STORE: &str = "event-store";
+
+/// A service the daemon probes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Probe {
+    /// The event store, through the store port.
+    EventStore,
+}
+
+impl Probe {
+    fn service(self) -> &'static str {
+        match self {
+            Probe::EventStore => EVENT_STORE,
+        }
+    }
+}
+
+/// The probes of one daemon, in the order they run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Probes(Vec<Probe>);
+
+impl Probes {
+    /// The probes of this daemon's domain.
+    pub(crate) fn computed() -> Probes {
+        Probes(vec![Probe::EventStore])
+    }
+
+    /// The list before any probe ran.
+    pub(crate) fn pending(&self) -> Vec<ReadinessProbe> {
+        self.0
+            .iter()
+            .map(|probe| report(*probe, Outcome::Pending, String::new()))
+            .collect()
+    }
+
+    /// Every probe run, over the daemon's event store.
+    pub(crate) async fn run<S: EventStore>(&self, store: &S) -> Vec<ReadinessProbe> {
+        let mut reports = Vec::with_capacity(self.0.len());
+        for probe in &self.0 {
+            let asked = match probe {
+                Probe::EventStore => store.health().await,
+            };
+            reports.push(match asked {
+                Ok(()) => report(*probe, Outcome::Passed, String::new()),
+                Err(e) => report(*probe, Outcome::Failed, e.code().to_string()),
+            });
+        }
+        reports
+    }
+}
+
+fn report(probe: Probe, outcome: Outcome, why: String) -> ReadinessProbe {
+    ReadinessProbe {
+        service: probe.service().to_string(),
+        outcome: outcome as i32,
+        why,
+    }
+}
+
+/// Whether every probe in `report` passed.
+pub(crate) fn passed(report: &[ReadinessProbe]) -> bool {
+    report
+        .iter()
+        .all(|probe| probe.outcome == Outcome::Passed as i32)
+}
+
+#[cfg(test)]
+#[path = "probes.test.rs"]
+mod tests;

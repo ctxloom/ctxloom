@@ -123,11 +123,15 @@ impl Render for Status {
             duration_text::format_exact(Duration::from_secs(daemon.idle_seconds)),
             duration_text::format_exact(Duration::from_secs(daemon.idle_limit_seconds))
         )?;
-        if daemon.draining {
+        writeln!(out, "phase: {}", phase_word(daemon.phase))?;
+        if daemon.phase == daemon_proto::v1::daemon::Phase::Draining as i32 {
             writeln!(
                 out,
                 "draining: handing what it hosts over to the next daemon"
             )?;
+        }
+        for probe in &daemon.readiness {
+            writeln!(out, "probe {}: {}", probe.service, probe_word(probe))?;
         }
         // What it warns of (OD-52), in this command's catalog's words.
         for warning in &self.1 {
@@ -137,6 +141,30 @@ impl Render for Status {
             writeln!(out, "hosting {} ({})", run.harp, run.session)?;
         }
         Ok(())
+    }
+}
+
+/// What `status` says of one readiness probe: its outcome, and why when it
+/// failed.
+fn probe_word(probe: &daemon_proto::v1::ReadinessProbe) -> String {
+    use daemon_proto::v1::readiness_probe::Outcome;
+    match Outcome::try_from(probe.outcome) {
+        Ok(Outcome::Pending) => "pending".to_string(),
+        Ok(Outcome::Passed) => "passed".to_string(),
+        Ok(Outcome::Failed) => format!("failed: {}", probe.why),
+        Ok(Outcome::Unspecified) | Err(_) => "unknown".to_string(),
+    }
+}
+
+/// The word `status` says for a daemon's phase.
+fn phase_word(phase: i32) -> &'static str {
+    use daemon_proto::v1::daemon::Phase;
+    match Phase::try_from(phase) {
+        Ok(Phase::Starting) => "starting",
+        Ok(Phase::Serving) => "serving",
+        Ok(Phase::Draining) => "draining",
+        Ok(Phase::Stopping) => "stopping",
+        Ok(Phase::Unspecified) | Err(_) => "unknown",
     }
 }
 
@@ -197,6 +225,79 @@ impl Render for Stopped {
                 within.map_or("its configured drain time".to_string(), duration_text::format_exact)
             ),
         }
+    }
+}
+
+/// A daemon that holds the store and does not answer, given the grace to
+/// answer and then killed ([`stalled::end`]), the process killed with
+/// `kill -KILL` and looked at with `ps` (unix; elsewhere the kill fails and
+/// the daemon is named as stalled). A zombie, which has exited and waits only
+/// for its parent to collect it, is gone.
+fn ended_stalled(files: &ctxloom_compose::daemon::files::DaemonFiles, pid: u32) -> stalled::Ended {
+    let signal = |signal: &str, pid: u32| {
+        std::process::Command::new("kill")
+            .args([signal, &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|e| e.to_string())
+            .and_then(|status| {
+                status
+                    .success()
+                    .then_some(())
+                    .ok_or_else(|| status.to_string())
+            })
+    };
+    stalled::end(
+        pid,
+        stall_grace(files),
+        &stalled::Means {
+            stalled: &|| not_serving(files).is_some_and(|daemon| daemon.pid == pid),
+            wait: &std::thread::sleep,
+            kill: &|pid| signal("-KILL", pid),
+            gone: &exited,
+        },
+    )
+}
+
+/// Whether the process `pid` has exited: `ps` knows none, or says it is a
+/// zombie.
+fn exited(pid: u32) -> bool {
+    std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .is_ok_and(|out| {
+            let state = String::from_utf8_lossy(&out.stdout);
+            state.trim().is_empty() || state.trim_start().starts_with('Z')
+        })
+}
+
+/// How long a daemon that does not answer is given before it is killed: the
+/// default's, or under test-support the switch's.
+#[cfg(feature = "test-support")]
+fn stall_grace(files: &ctxloom_compose::daemon::files::DaemonFiles) -> Duration {
+    files.stall_grace_override().unwrap_or(stalled::GRACE)
+}
+
+#[cfg(not(feature = "test-support"))]
+fn stall_grace(_: &ctxloom_compose::daemon::files::DaemonFiles) -> Duration {
+    stalled::GRACE
+}
+
+/// What `stop` answers for a daemon that did not answer and was killed after
+/// the grace ([`stalled`]). Its json is [`DaemonList`].
+struct Killed(daemon_proto::v1::Daemon);
+
+impl Render for Killed {
+    fn json(&self) -> impl Serialize + '_ {
+        DaemonList::of(Some(&self.0))
+    }
+
+    fn text(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        writeln!(
+            out,
+            "killed the ctxloom daemon (pid {}), ctxloom {}: it did not answer its health check",
+            self.0.pid, self.0.version
+        )
     }
 }
 
@@ -315,13 +416,32 @@ pub(crate) fn run(
             }
             .map_err(called)?;
             // A daemon that holds the store and does not answer is running,
-            // never absent: it cannot be asked, and is named.
+            // never absent: it cannot be asked. A plain stop gives it the
+            // grace to answer and then kills its process (owner ruling D14c);
+            // a drain, which only asks, names it.
             if stopped.is_none() {
-                if let Some(silent) = not_serving(&files_of(&wiring)) {
-                    return Err(failed(StopError::Stalled {
+                let files = files_of(&wiring);
+                if let Some(silent) = not_serving(&files) {
+                    let stalled = StopError::Stalled {
                         pid: silent.pid,
-                        endpoint: silent.endpoint,
-                    }));
+                        endpoint: silent.endpoint.clone(),
+                    };
+                    if how != Stopping::Plain {
+                        return Err(failed(stalled));
+                    }
+                    match ended_stalled(&files, silent.pid) {
+                        stalled::Ended::Killed => {
+                            output(render(out, format, &Killed(silent)))?;
+                            return Ok(Exit::OK);
+                        }
+                        stalled::Ended::Survived => return Err(failed(stalled)),
+                        // It answers again: asked to stop as any daemon.
+                        stalled::Ended::Recovered => {
+                            let stopped = block_on(client.stop(even_if_live))?.map_err(called)?;
+                            output(render(out, format, &Stopped(stopped, how)))?;
+                            return Ok(Exit::OK);
+                        }
+                    }
                 }
             }
             output(render(out, format, &Stopped(stopped, how)))?;

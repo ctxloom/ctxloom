@@ -20,6 +20,7 @@ mod hosted_terminals;
 mod key_files;
 mod launch_plans;
 mod places;
+mod probes;
 mod project_secrets;
 mod run_record;
 mod scheduling;

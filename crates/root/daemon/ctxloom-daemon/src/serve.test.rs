@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use daemon_application::{ChildHomes, Ears};
+use hook_listener::HealthStatus;
 use run_ports::{ChildObservation, Exit};
 
 use super::{
@@ -1314,4 +1315,135 @@ fn a_stop_taken_while_runs_are_hosted_ends_them_whether_or_not_it_asked() {
         !super::ends_hosted(false, 0),
         "nothing hosted, nothing to end"
     );
+}
+
+// The phase the daemon tells (`GetDaemon`'s phase) follows its real
+// transitions: STARTING until its start-up is done, SERVING after, DRAINING
+// from the drain's request, STOPPING from a plain stop's request, which a
+// drain does not outrank (a second SIGTERM is the plain stop).
+#[test]
+fn the_phase_follows_start_up_then_a_drain_then_a_stop() {
+    use daemon_api::Hosting;
+    use daemon_proto::v1::daemon::Phase;
+    let shared = unsaid_shared();
+    assert_eq!(
+        shared.phase(),
+        Phase::Starting,
+        "before its start-up is done"
+    );
+    shared.started_up();
+    assert_eq!(shared.phase(), Phase::Serving);
+    shared.drain_at(None, Instant::now());
+    assert_eq!(shared.phase(), Phase::Draining);
+    shared.stop(false);
+    assert_eq!(shared.phase(), Phase::Stopping, "a stop outranks a drain");
+}
+
+// A stop asked while it still starts up is a stop: the phase is not left
+// STARTING for a daemon that is already leaving.
+#[test]
+fn a_stop_asked_during_start_up_is_stopping_not_starting() {
+    use daemon_api::Hosting;
+    let shared = unsaid_shared();
+    shared.stop(true);
+    assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Stopping);
+}
+
+// The loop's end (idle exit, home gone, a test's cut lifeline) is a stop
+// the phase tells, though nobody asked through the API.
+#[tokio::test]
+async fn the_loop_ending_is_the_stopping_phase() {
+    use daemon_api::Hosting;
+    let shared = unsaid_shared();
+    shared.started_up();
+    shared.begin_leaving(true, &quiet_readiness()).await;
+    assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Stopping);
+}
+
+// A drain's start tells readiness NOT_SERVING and leaves the phase DRAINING:
+// only a plain stop or the loop's end is STOPPING.
+#[tokio::test]
+async fn a_drain_leaving_is_draining_not_stopping() {
+    use daemon_api::Hosting;
+    let shared = unsaid_shared();
+    shared.started_up();
+    shared.drain_at(None, Instant::now());
+    shared.begin_leaving(false, &quiet_readiness()).await;
+    assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Draining);
+}
+
+/// What `become_ready` told the readiness, in order, and the log it said.
+async fn became_ready_over<S: angzarr_embedded::EventStore>(
+    store: &S,
+    shared: &super::Shared,
+) -> (Vec<HealthStatus>, Vec<String>) {
+    let told: Arc<Mutex<Vec<HealthStatus>>> = Arc::default();
+    let sink = Arc::clone(&told);
+    let readiness = super::Readiness::reporting(move |status| {
+        let sink = Arc::clone(&sink);
+        Box::pin(async move { sink.lock().unwrap().push(status) })
+    });
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let say: super::Say = Arc::new(Mutex::new(Box::new(move |line: &str| {
+        log.lock().unwrap().push(line.to_string());
+    })));
+    super::become_ready(
+        &crate::probes::Probes::computed(),
+        store,
+        shared,
+        &readiness,
+        &say,
+    )
+    .await;
+    let told = told.lock().unwrap().clone();
+    let said = said.lock().unwrap().clone();
+    (told, said)
+}
+
+// Owner ruling 2026-12-04: the daemon reports SERVING only after the probes of
+// its domain pass, the event store through the store port. A store that
+// answers its health makes the daemon ready: readiness SERVING, phase SERVING,
+// the probe passed in its status.
+#[tokio::test]
+async fn a_daemon_whose_store_answers_its_health_becomes_ready() {
+    use daemon_api::Hosting;
+    use daemon_proto::v1::{daemon::Phase, readiness_probe::Outcome};
+    let store =
+        angzarr_embedded::testing::FaultyStore::new(angzarr_embedded::testing::MemoryStore::new());
+    let shared = unsaid_shared();
+    let (told, _) = became_ready_over(&store, &shared).await;
+    assert_eq!(told, vec![HealthStatus::Serving]);
+    assert_eq!(shared.phase(), Phase::Serving);
+    let report = shared.readiness();
+    assert_eq!(report.len(), 1, "{report:?}");
+    assert_eq!(report[0].outcome, Outcome::Passed as i32);
+}
+
+// A daemon whose store's health fails never reports SERVING: it stays
+// NOT_SERVING in the phase STARTING and says why, in its status and its log.
+#[tokio::test]
+async fn a_daemon_whose_stores_health_fails_stays_not_serving_and_starting_and_says_why() {
+    use daemon_api::Hosting;
+    use daemon_proto::v1::{daemon::Phase, readiness_probe::Outcome};
+    let store =
+        angzarr_embedded::testing::FaultyStore::new(angzarr_embedded::testing::MemoryStore::new());
+    store.fail_read(1);
+    let shared = unsaid_shared();
+    let (told, said) = became_ready_over(&store, &shared).await;
+    assert!(!told.contains(&HealthStatus::Serving), "{told:?}");
+    assert_eq!(shared.phase(), Phase::Starting);
+    let report = shared.readiness();
+    assert_eq!(report.len(), 1, "{report:?}");
+    assert_eq!(report[0].outcome, Outcome::Failed as i32);
+    assert!(!report[0].why.is_empty(), "{report:?}");
+    assert!(
+        said.iter().any(|line| line.contains(&report[0].why)),
+        "the log says why: {said:?}"
+    );
+}
+
+/// A readiness that tells nothing.
+fn quiet_readiness() -> super::Readiness {
+    super::Readiness::reporting(|_| Box::pin(async {}))
 }

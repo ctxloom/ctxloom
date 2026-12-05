@@ -34,6 +34,21 @@ fn daemon_stop_says_what_it_stopped_and_when_nothing_served() {
     );
 }
 
+// A stalled daemon that `daemon stop` killed after the grace is told as
+// killed, with why, so the person knows its process did not stop on its own.
+#[test]
+fn daemon_stop_says_it_killed_a_daemon_that_did_not_answer() {
+    let daemon = daemon_proto::v1::Daemon {
+        pid: 4242,
+        version: "v0.1.0-abc1234".to_string(),
+        ..daemon_proto::v1::Daemon::default()
+    };
+    assert_eq!(
+        said_text(&super::Killed(daemon)),
+        "killed the ctxloom daemon (pid 4242), ctxloom v0.1.0-abc1234: it did not answer its health check\n"
+    );
+}
+
 /// What `render` says of `value` in json.
 fn said_json(value: &impl presentation::Render) -> serde_json::Value {
     let mut out = Vec::new();
@@ -69,6 +84,70 @@ fn daemon_status_and_stop_json_are_a_list_of_daemons() {
         assert_eq!(listed[0]["pid"], 4242, "{json}");
         assert_eq!(json.as_object().unwrap().len(), 1, "only `daemons`: {json}");
     }
+}
+
+// `daemon status` tells the daemon's phase, so a starting daemon and a
+// draining one are told apart (owner ruling 2026-12-04); a draining one also
+// says what it hands over.
+#[test]
+fn daemon_status_text_names_the_phase() {
+    use daemon_proto::v1::daemon::Phase;
+    let text_in = |phase: Phase| {
+        said_text(&super::Status(
+            Some(daemon_proto::v1::Daemon {
+                pid: 4242,
+                endpoint: "https://127.0.0.1:4242".to_string(),
+                version: "v0.1.0-abc1234".to_string(),
+                phase: phase as i32,
+                ..daemon_proto::v1::Daemon::default()
+            }),
+            Vec::new(),
+        ))
+    };
+    for (phase, word) in [
+        (Phase::Starting, "starting"),
+        (Phase::Serving, "serving"),
+        (Phase::Draining, "draining"),
+        (Phase::Stopping, "stopping"),
+    ] {
+        let text = text_in(phase);
+        assert!(text.contains(&format!("phase: {word}\n")), "{text}");
+    }
+    assert!(text_in(Phase::Draining).contains("handing what it hosts over"));
+    assert!(!text_in(Phase::Serving).contains("handing what it hosts over"));
+}
+
+// `daemon status` shows the services the daemon probes before it is ready
+// and what each came to, so a daemon held back says by what (owner ruling
+// 2026-12-04).
+#[test]
+fn daemon_status_text_shows_each_readiness_probe_and_why_one_failed() {
+    use daemon_proto::v1::readiness_probe::Outcome;
+    let probe = |service: &str, outcome: Outcome, why: &str| daemon_proto::v1::ReadinessProbe {
+        service: service.to_string(),
+        outcome: outcome as i32,
+        why: why.to_string(),
+    };
+    let text = said_text(&super::Status(
+        Some(daemon_proto::v1::Daemon {
+            pid: 4242,
+            endpoint: "https://127.0.0.1:4242".to_string(),
+            version: "v0.1.0-abc1234".to_string(),
+            readiness: vec![
+                probe("event-store", Outcome::Failed, "store-unavailable"),
+                probe("engine", Outcome::Pending, ""),
+                probe("remote", Outcome::Passed, ""),
+            ],
+            ..daemon_proto::v1::Daemon::default()
+        }),
+        Vec::new(),
+    ));
+    assert!(
+        text.contains("probe event-store: failed: store-unavailable\n"),
+        "{text}"
+    );
+    assert!(text.contains("probe engine: pending\n"), "{text}");
+    assert!(text.contains("probe remote: passed\n"), "{text}");
 }
 
 // `daemon status` of a daemon that holds the lock and does not answer its

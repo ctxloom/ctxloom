@@ -1196,8 +1196,13 @@ fn callable(health: Health, says_draining: impl FnOnce() -> bool) -> Health {
     }
 }
 
+/// Whether `daemon`, as it says itself, was asked to drain.
+fn in_draining_phase(daemon: &daemon_proto::v1::Daemon) -> bool {
+    daemon.phase == daemon_proto::v1::daemon::Phase::Draining as i32
+}
+
 /// Whether the warming daemon `found` says, in its status (`GetDaemon`'s
-/// `draining`), that it was asked to drain. A daemon that does not answer
+/// phase), that it was asked to drain. A daemon that does not answer
 /// is not.
 fn says_draining(found: &run_ports::Discovery) -> bool {
     use daemon_ports::DaemonApi;
@@ -1213,7 +1218,7 @@ fn says_draining(found: &run_ports::Discovery) -> bool {
                 block_on(client.get_daemon(request))
                     .ok()
                     .and_then(Result::ok)
-                    .is_some_and(|daemon| daemon.draining)
+                    .is_some_and(|daemon| in_draining_phase(&daemon))
             })
             .join()
             .unwrap_or(false)

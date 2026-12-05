@@ -374,6 +374,17 @@ impl DaemonFiles {
         Some(std::time::Duration::from_millis(millis))
     }
 
+    /// The test-support switch that replaces how long `daemon stop` gives a
+    /// daemon that does not answer before it kills it (`test-stall-grace-ms`,
+    /// its one line whole milliseconds), so a test of the kill does not wait
+    /// the default's seconds.
+    #[cfg(feature = "test-support")]
+    pub fn stall_grace_override(&self) -> Option<std::time::Duration> {
+        let bytes = self.fs.read(&self.path(STALL_GRACE_MS)).ok()?;
+        let millis = String::from_utf8_lossy(&bytes).trim().parse().ok()?;
+        Some(std::time::Duration::from_millis(millis))
+    }
+
     /// The test-support switch that fails the daemon's start-up catch-up
     /// (OD-52, `test-start-up-fails`): while it is there, every start-up
     /// attempt (the start's, and each round's again) fails, its why the
@@ -413,6 +424,11 @@ const IDLE_SECONDS: &str = "test-idle-seconds";
 /// The test-support switch that replaces the loop beat's staleness bound.
 #[cfg(feature = "test-support")]
 const STALE_AFTER_MS: &str = "test-stale-after-ms";
+
+/// The test-support switch that replaces the grace before a stalled
+/// daemon is killed.
+#[cfg(feature = "test-support")]
+const STALL_GRACE_MS: &str = "test-stall-grace-ms";
 
 /// The test-support switch that fails a daemon's start-up catch-up (OD-52).
 #[cfg(feature = "test-support")]

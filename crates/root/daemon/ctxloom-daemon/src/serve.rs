@@ -38,7 +38,7 @@ use runs_application::UserGate;
 use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
-use crate::{heartbeat, InProcessCore, Pace, Projectors};
+use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
 /// How long a daemon starting waits for the single-instance lock.
 const INSTANCE_WAIT: Duration = Duration::from_secs(5);
@@ -213,7 +213,7 @@ pub(crate) fn serve(
         .await;
         // Whatever ended the loop (an idle exit, its home gone), it is not
         // ready from here on, before its liveness goes with its listener.
-        readiness.leaving().await;
+        shared.begin_leaving(true, &readiness).await;
         stop_watching_health(health).await;
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
@@ -1014,6 +1014,9 @@ async fn advertised_and_swept(
     (own, readiness): (&Discovery, &Readiness),
     say: &Say,
 ) -> Result<Daemon<CoreEdge>, String> {
+    // The services it will probe, shown while it starts: computed once.
+    let probes = probes::Probes::computed();
+    shared.probed(probes.pending());
     if let Err(e) = files.publish(own) {
         drop(launcher);
         return Err(format!("the discovery file cannot be written: {e}"));
@@ -1025,8 +1028,40 @@ async fn advertised_and_swept(
         said(say, &incomplete_line(&detail));
         shared.start_up_failed_with(Some(detail));
     }
-    readiness.ready().await;
+    become_ready(&probes, core.store(), shared, readiness, say).await;
     Ok(launcher)
+}
+
+/// Ready once the probes of the daemon's domain (`probes`, run over `store`)
+/// have all passed: its phase is then SERVING and its readiness SERVING. One
+/// that failed leaves it NOT_SERVING and STARTING, the failed probe in its
+/// status and its log; the probes run once, at start-up.
+async fn become_ready<S: angzarr_embedded::EventStore>(
+    probes: &probes::Probes,
+    store: &S,
+    shared: &Shared,
+    readiness: &Readiness,
+    say: &Say,
+) {
+    let report = probes.run(store).await;
+    shared.probed(report.clone());
+    if !probes::passed(&report) {
+        for failed in report
+            .iter()
+            .filter(|probe| !probes::passed(std::slice::from_ref(probe)))
+        {
+            said(
+                say,
+                &format!(
+                    "not ready: the {} probe failed: {}",
+                    failed.service, failed.why
+                ),
+            );
+        }
+        return;
+    }
+    shared.started_up();
+    readiness.ready().await;
 }
 
 /// What the log says of a start-up that failed (OD-52), `detail` its why.
@@ -1670,7 +1705,7 @@ async fn run<E: run_ports::Edge + 'static>(
         // that waits for readiness is held back.
         if (staying.plain || handing_over) && !leaving {
             leaving = true;
-            readiness.leaving().await;
+            shared.begin_leaving(staying.plain, readiness).await;
             held_at(files, "leaving", say);
         }
         let draining = stopping;
@@ -1978,6 +2013,12 @@ struct Round {
     stop: Option<bool>,
     /// Asked to drain (OD-54).
     drain: bool,
+    /// Its start-up is done.
+    up: bool,
+    /// The services it probes before it reports ready, and what each came to.
+    probes: Vec<daemon_proto::v1::ReadinessProbe>,
+    /// On its way out: asked to stop, or its loop ended.
+    leaving: bool,
     /// When the drain was first asked.
     drain_at: Option<Instant>,
     /// The drain's deadline: the earliest of the "now + DURATION" its
@@ -2073,6 +2114,26 @@ impl Shared {
     /// Why the start-up failed (OD-52), or none once one succeeded.
     fn start_up_failed_with(&self, why: Option<String>) {
         *self.start_up.lock().unwrap_or_else(PoisonError::into_inner) = why;
+    }
+
+    /// The services it probes and what each came to.
+    fn probed(&self, report: Vec<daemon_proto::v1::ReadinessProbe>) {
+        self.round().probes = report;
+    }
+
+    /// Its start-up is done: it serves.
+    fn started_up(&self) {
+        self.round().up = true;
+    }
+
+    /// It starts to leave: its readiness is NOT_SERVING, and its phase is
+    /// STOPPING when it is a plain stop or the loop's end (`stopping`), the
+    /// DRAINING its drain's request made it otherwise.
+    async fn begin_leaving(&self, stopping: bool, readiness: &Readiness) {
+        if stopping {
+            self.round().leaving = true;
+        }
+        readiness.leaving().await;
     }
 
     fn take_stop(&self) -> Option<bool> {
@@ -2177,6 +2238,7 @@ impl daemon_api::Hosting for Shared {
 
     fn stop(&self, end_hosted: bool) {
         let mut round = self.round();
+        round.leaving = true;
         round.stop = Some(end_hosted || round.stop.unwrap_or(false));
         drop(round);
         // A stop is a round owed at once, not at the poll's end: the daemon
@@ -2194,6 +2256,24 @@ impl daemon_api::Hosting for Shared {
 
     fn draining(&self) -> bool {
         self.round().drain
+    }
+
+    fn readiness(&self) -> Vec<daemon_proto::v1::ReadinessProbe> {
+        self.round().probes.clone()
+    }
+
+    fn phase(&self) -> daemon_proto::v1::daemon::Phase {
+        use daemon_proto::v1::daemon::Phase;
+        let round = self.round();
+        if round.leaving {
+            Phase::Stopping
+        } else if round.drain {
+            Phase::Draining
+        } else if round.up {
+            Phase::Serving
+        } else {
+            Phase::Starting
+        }
     }
 
     fn home_gone(&self) -> Option<String> {

@@ -550,10 +550,15 @@ _tests-capped +packages:
     root='{{gates_root}}'
     # An array that may be empty is spelled ${a[@]+"${a[@]}"}: macOS's bash
     # 3.2 calls a bare "${a[@]}" of an empty one unbound under set -u.
-    terse=(--status-level fail --final-status-level fail --success-output never --failure-output final
-        --hide-progress-bar --cargo-quiet)
+    # The quiet output itself is the nextest profile's (.config/nextest.toml);
+    # only the progress bar and cargo's own chatter are flags. VERBOSE=1 asks
+    # for nextest's own defaults over the profile's.
+    terse=(--hide-progress-bar --cargo-quiet)
     cargo_terse=(-q --message-format=short)
-    if [ "${VERBOSE:-}" = 1 ]; then terse=(); cargo_terse=(); fi
+    if [ "${VERBOSE:-}" = 1 ]; then
+        terse=(--status-level pass --final-status-level flaky --success-output never --failure-output immediate)
+        cargo_terse=()
+    fi
     read -ra rules <<< "{{feature_rules}}"
     features=() narrow=()
     # `--filter=<set>` first: the nextest filterset the run is held to.

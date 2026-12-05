@@ -52,13 +52,16 @@ struct Control(Arc<Mutex<Asked>>);
 impl agent_feed_port::AgentFeed for Control {
     fn send(
         &self,
-        _: agent_feed_port::Recorded,
+        recorded: agent_feed_port::Recorded,
         message: ChildMessage,
         delivery: ChildDelivery,
-    ) -> Result<Queued, FeedError> {
+    ) -> Result<Queued, agent_feed_port::Unsent> {
         let mut asked = self.0.lock().unwrap();
         if asked.send_refused.as_deref() == Some(message.id.as_str()) {
-            return Err(FeedError::Closed);
+            return Err(agent_feed_port::Unsent {
+                error: FeedError::Closed,
+                recorded,
+            });
         }
         asked.sent.push((message.id, delivery));
         Ok(Queued::Written)

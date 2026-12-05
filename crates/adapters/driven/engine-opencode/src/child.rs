@@ -52,7 +52,7 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{Client, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, Lines};
 use agent_feed_port::Recorded;
-use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued};
+use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued, Unsent};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::{FutureExt, StreamExt};
 use run_ports::{
@@ -624,14 +624,18 @@ fn no_exit() -> Exit {
 impl AgentFeed for Control {
     fn send(
         &self,
-        _: Recorded,
+        recorded: Recorded,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<Queued, FeedError> {
+    ) -> Result<Queued, Unsent> {
         let mut shared = lock(&self.shared);
-        let (queued, acts) = shared.conversation.send(message, delivery)?;
-        shared.post(acts);
-        Ok(queued)
+        match shared.conversation.send(message, delivery) {
+            Ok((queued, acts)) => {
+                shared.post(acts);
+                Ok(queued)
+            }
+            Err(error) => Err(Unsent { error, recorded }),
+        }
     }
 
     fn clear(&self, _: Recorded) -> Result<Queued, FeedError> {

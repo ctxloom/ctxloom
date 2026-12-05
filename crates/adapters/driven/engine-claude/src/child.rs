@@ -26,7 +26,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use agent_feed_port::Recorded;
-use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued};
+use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued, Unsent};
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildSpec, Ended, EngineError, Exit, Launch,
     PipedProcess, ProcessControl, ProcessError, RunnerLauncher, StartedChild, Stdio, TurnCommand,
@@ -352,14 +352,20 @@ fn no_exit() -> Exit {
 impl AgentFeed for Control {
     fn send(
         &self,
-        _: Recorded,
+        recorded: Recorded,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<Queued, FeedError> {
+    ) -> Result<Queued, Unsent> {
         let mut shared = lock(&self.shared);
-        let (queued, writes) = shared.conversation.send(message, delivery)?;
-        shared.write(&writes)?;
-        Ok(queued)
+        let unsent = |error| Unsent { error, recorded };
+        let (queued, writes) = match shared.conversation.send(message, delivery) {
+            Ok(sent) => sent,
+            Err(error) => return Err(unsent(error)),
+        };
+        match shared.write(&writes) {
+            Ok(()) => Ok(queued),
+            Err(error) => Err(unsent(error)),
+        }
     }
 
     fn clear(&self, _: Recorded) -> Result<Queued, FeedError> {

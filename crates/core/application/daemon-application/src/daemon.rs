@@ -1594,7 +1594,7 @@ impl<E: Edge + 'static> Daemon<E> {
             // The turn's queueing (`TurnQueued`) is what made this step due,
             // read from the plan's folded state: no answer for it is in hand.
             let sent = hosted.control.send(
-                Recorded::folded(Gate::TurnQueued),
+                Recorded::pending(),
                 ChildMessage::new(message.message_id.clone(), message.text.clone()),
                 delivery,
             );

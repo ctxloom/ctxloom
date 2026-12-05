@@ -3,12 +3,12 @@
 
 use angzarr_embedded::v1::DeliveryOutcome;
 
-use crate::{Basis, Gate, Recorded};
+use crate::{Gate, Recorded};
 
 #[test]
 fn an_applied_answer_is_the_right_to_feed_once() {
     let token = Recorded::answered(Gate::WakeIssued, DeliveryOutcome::Applied).unwrap();
-    assert_eq!(token.basis(), Basis::Answered(Gate::WakeIssued));
+    assert_eq!(token.gate(), Gate::WakeIssued);
 }
 
 // A DUPLICATE means the feed already happened (or is owed to nobody): do
@@ -22,10 +22,9 @@ fn a_duplicate_or_unrecorded_answer_is_no_token() {
     assert_eq!(Recorded::applied(Gate::WakeIssued, false), None);
 }
 
+// A buffered entry exists only because its `TurnQueued` was recorded: its
+// token is the turn gate's, and nothing else's.
 #[test]
-fn a_step_whose_fact_the_plan_folded_says_so() {
-    assert_eq!(
-        Recorded::folded(Gate::TurnQueued).basis(),
-        Basis::Folded(Gate::TurnQueued)
-    );
+fn a_buffered_entry_is_the_right_for_the_turn_gate_alone() {
+    assert_eq!(Recorded::pending().gate(), Gate::TurnQueued);
 }

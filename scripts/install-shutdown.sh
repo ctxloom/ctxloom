@@ -13,9 +13,10 @@
 # outlived; that window is the only way a plain stop ends what is hosted.)
 #
 #   exit 0: install. No daemon served, or it stopped and its process exited;
-#   exit 1: do not install. The daemon hosts runs, does not answer its
-#           health check (stalled), could not be asked, or its process
-#           outlived the stop; said with a FAIL line.
+#   exit 1: do not install. The daemon hosts runs, could not be asked, or
+#           its process outlived the stop; said with a FAIL line. (A daemon
+#           that does not answer its health check is killed by the plain
+#           stop after its grace, and only a survivor of that refuses.)
 #
 # Usage: install-shutdown.sh <built binary> <ctxloom home>
 # INSTALL_STOP_WAIT: seconds to wait for the process to exit (default 60).

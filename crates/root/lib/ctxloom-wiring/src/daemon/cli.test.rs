@@ -34,6 +34,21 @@ fn daemon_stop_says_what_it_stopped_and_when_nothing_served() {
     );
 }
 
+// A stalled daemon that `daemon stop` killed after the grace is told as
+// killed, with why, so the person knows its process did not stop on its own.
+#[test]
+fn daemon_stop_says_it_killed_a_daemon_that_did_not_answer() {
+    let daemon = daemon_proto::v1::Daemon {
+        pid: 4242,
+        version: "v0.1.0-abc1234".to_string(),
+        ..daemon_proto::v1::Daemon::default()
+    };
+    assert_eq!(
+        said_text(&super::Killed(daemon)),
+        "killed the ctxloom daemon (pid 4242), ctxloom v0.1.0-abc1234: it did not answer its health check\n"
+    );
+}
+
 /// What `render` says of `value` in json.
 fn said_json(value: &impl presentation::Render) -> serde_json::Value {
     let mut out = Vec::new();

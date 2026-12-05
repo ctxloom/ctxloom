@@ -7128,11 +7128,47 @@ fn serving_stalled(w: &mut World) {
     files::mkdirs(daemon_dir(w));
     files::put(daemon_dir(w).join("test-wedge-loop"), "");
     files::put(daemon_dir(w).join("test-stale-after-ms"), "200");
+    // The grace a plain stop gives it before it kills it, shortened.
+    files::put(daemon_dir(w).join("test-stall-grace-ms"), "200");
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
     until(w, "the daemon stalled", DAEMON_WAIT, |w| {
         let status = run_now(w, &["daemon", "status", "--format", "json"]);
         (status.json()["daemons"][0]["health"] == "NOT_SERVING").then_some(())
     });
+}
+
+#[then("the output says the stalled daemon was killed")]
+fn output_says_killed(w: &mut World) {
+    let ran = w.common.ran();
+    assert!(
+        ran.stdout.contains("killed the ctxloom daemon"),
+        "{}",
+        ran.said()
+    );
+}
+
+#[then("the stalled daemon's process was killed")]
+fn stalled_process_killed(w: &mut World) {
+    let daemon = w
+        .daemon_spec
+        .daemon
+        .as_mut()
+        .expect("the scenario started a daemon");
+    let status = daemon
+        .try_wait()
+        .expect("the daemon is waited for")
+        .expect("the stop's kill left the process gone");
+    assert_eq!(status.code(), None, "ended by a signal, not an exit");
+}
+
+#[then("the stalled daemon's process still runs")]
+fn stalled_process_runs(w: &mut World) {
+    let daemon = w
+        .daemon_spec
+        .daemon
+        .as_mut()
+        .expect("the scenario started a daemon");
+    assert!(daemon.try_wait().expect("waited for").is_none());
 }
 
 #[then("the error names the daemon's pid")]

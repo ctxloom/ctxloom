@@ -3,6 +3,7 @@
 //! `ctxloom_wiring::daemon::...` the commands name is still one).
 
 pub mod cli;
+pub(crate) mod stalled;
 pub mod stop_error;
 pub mod watch;
 

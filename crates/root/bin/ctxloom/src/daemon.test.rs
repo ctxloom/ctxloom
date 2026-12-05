@@ -2893,10 +2893,12 @@ fn a_daemon_stop_with_nothing_running_says_so_and_starts_nothing() {
 
 // A daemon whose loop is stalled (its liveness NOT_SERVING; `test-wedge-loop`
 // parks the loop and `test-stale-after-ms` makes it look so at once) still
-// holds the store: a stop never reports it absent, and never succeeds as if
-// nothing ran. It names the daemon by its pid.
+// holds the store: a stop never reports it absent. A plain stop gives it the
+// grace (`test-stall-grace-ms` shortens it) and then kills its pid (owner
+// ruling D14c, stuck-boil): the command succeeds and says it killed it, and
+// the process is gone.
 #[test]
-fn a_daemon_stop_never_reports_a_stalled_daemon_absent() {
+fn a_daemon_stop_kills_a_stalled_daemon_after_the_grace() {
     if !files::unix_only() {
         return;
     }
@@ -2905,18 +2907,55 @@ fn a_daemon_stop_never_reports_a_stalled_daemon_absent() {
     files::mkdirs(&dir);
     files::put(dir.join("test-wedge-loop"), "");
     files::put(dir.join("test-stale-after-ms"), "200");
+    files::put(dir.join("test-stall-grace-ms"), "200");
     let (daemon, _) = served(&world);
-    let daemon = Killed(daemon);
+    let mut daemon = Killed(daemon);
     world.until("the daemon stalled", |w| {
         (health_of(w) == Some(Probed::Other)).then_some(())
     });
-    let stop = world.run(&["daemon", "stop"]);
-    assert_ne!(stop.code, 0, "{}\n{}", stop.said(), world.log());
+    let stop = world.run(&["daemon", "stop", "--format", "text"]);
+    assert_eq!(stop.code, 0, "{}\n{}", stop.said(), world.log());
     assert!(!stop.stdout.contains("nothing to stop"), "{}", stop.said());
+    assert!(
+        stop.stdout.contains("killed the ctxloom daemon")
+            && stop.stdout.contains(&daemon.0.id().to_string()),
+        "{}",
+        stop.said()
+    );
+    assert!(
+        daemon.0.try_wait().expect("waited").is_some(),
+        "the stalled daemon's process is gone"
+    );
+}
+
+// A drain only asks, so a stalled daemon cannot hear it: it is named as
+// stalled, not killed (the kill is the plain stop's).
+#[test]
+fn a_daemon_drain_names_a_stalled_daemon_and_does_not_kill_it() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let dir = world.project.home().join(".ctxloom/daemon");
+    files::mkdirs(&dir);
+    files::put(dir.join("test-wedge-loop"), "");
+    files::put(dir.join("test-stale-after-ms"), "200");
+    files::put(dir.join("test-stall-grace-ms"), "200");
+    let (daemon, _) = served(&world);
+    let mut daemon = Killed(daemon);
+    world.until("the daemon stalled", |w| {
+        (health_of(w) == Some(Probed::Other)).then_some(())
+    });
+    let stop = world.run(&["daemon", "stop", "--drain"]);
+    assert_ne!(stop.code, 0, "{}\n{}", stop.said(), world.log());
     assert!(
         stop.stderr.contains("ctxloom-wiring-daemon-stalled")
             && stop.stderr.contains(&daemon.0.id().to_string()),
         "{}",
         stop.said()
+    );
+    assert!(
+        daemon.0.try_wait().expect("waited").is_none(),
+        "it was not killed"
     );
 }

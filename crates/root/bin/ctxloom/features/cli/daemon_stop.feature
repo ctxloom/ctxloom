@@ -73,12 +73,21 @@ Feature: daemon stop — ask the user's daemon to stop, or to drain within a tim
       And the error names "soon"
       And the daemon still serves
 
-    Scenario: A daemon that holds the store and does not answer is never reported absent
-      # new: stuck-boil (owner rulings 2026-12-03): a stalled daemon is a running daemon.
+    Scenario: A plain stop kills a daemon that holds the store and does not answer, after a grace
+      # new: stuck-boil (owner ruling D14c, 2026-12-04): a stalled daemon is a running daemon, and its pid is killed.
       Given a ctxloom daemon is serving for this home whose loop is stalled
-      When I run "ctxloom daemon stop"
+      When I run "ctxloom daemon stop --format text"
+      Then the command exits with code 0
+      And the output says the stalled daemon was killed
+      And the stalled daemon's process was killed
+
+    Scenario: A drain asks, so a stalled daemon that cannot hear it is named, not killed
+      # new: stuck-boil (owner ruling D14c, 2026-12-04): only the plain stop kills.
+      Given a ctxloom daemon is serving for this home whose loop is stalled
+      When I run "ctxloom daemon stop --drain"
       Then the command exits with code 32
       And the error names the daemon's pid
+      And the stalled daemon's process still runs
 
   Rule: A SIGTERM to the daemon is a drain within the configured time, and a draining daemon takes no new work
 

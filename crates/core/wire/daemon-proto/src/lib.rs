@@ -73,6 +73,18 @@ pub use ctxloom::v1;
 /// for a list.
 pub const WARNING_METADATA: &str = "ctxloom-warning-bin";
 
+/// The response metadata key naming the binary's release: every answer of
+/// the daemon's `Ctxloom` service, a refusal's status too, carries the
+/// daemon's build stamp (the version its `GetDaemon` reports) under it, as
+/// text. Sent to the user bearer alone, like [`WARNING_METADATA`].
+pub const VERSION_METADATA: &str = "ctxloom-version";
+
+/// The response metadata key naming the API revision the daemon speaks
+/// (`daemon_api::API_REVISION`, the number a client's `api_revision` is
+/// admitted against): carried on every answer beside [`VERSION_METADATA`],
+/// as decimal text.
+pub const API_METADATA: &str = "ctxloom-api";
+
 /// The response metadata key a library read's own notices ride on (step 10a
 /// U2, owner ruling 2026-11-17): every answer of a library Get, List or
 /// Search (`library_reads!`) carries one value per notice the read said (its

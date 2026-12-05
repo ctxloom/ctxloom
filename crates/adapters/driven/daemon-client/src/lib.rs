@@ -200,6 +200,27 @@ pub fn warnings_in(metadata: &MetadataMap) -> Vec<v1::Notice> {
         .collect()
 }
 
+/// What an answer's metadata says of the daemon that gave it
+/// ([`daemon_proto::VERSION_METADATA`], [`daemon_proto::API_METADATA`]): its
+/// release and its API revision, each `None` where the answer names none or
+/// names one that does not read. Read only; admission is `daemon_api::admit`'s.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServedBy {
+    /// The daemon's build stamp.
+    pub version: Option<String>,
+    /// The API revision the daemon speaks.
+    pub api: Option<u32>,
+}
+
+/// The release and API revision `metadata` names ([`ServedBy`]).
+pub fn served_by(metadata: &MetadataMap) -> ServedBy {
+    let text = |key: &str| metadata.get(key).and_then(|value| value.to_str().ok());
+    ServedBy {
+        version: text(daemon_proto::VERSION_METADATA).map(str::to_string),
+        api: text(daemon_proto::API_METADATA).and_then(|api| api.parse().ok()),
+    }
+}
+
 /// The notices a library read's answer carries (step 10a U2,
 /// [`daemon_proto::NOTICE_METADATA`]), in order; one that does not decode
 /// is left out.

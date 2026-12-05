@@ -671,6 +671,8 @@ async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
     assert!(daemon.frontends.is_empty());
     // A client learns the API revision an editor is admitted on.
     assert_eq!(daemon.api_revision, crate::API_REVISION);
+    // The edge names the same release on every answer.
+    assert_eq!(Calls::version(&f.api), daemon.version);
 }
 
 // OD-52: a daemon whose start-up catch-up failed says so in GetDaemon, as

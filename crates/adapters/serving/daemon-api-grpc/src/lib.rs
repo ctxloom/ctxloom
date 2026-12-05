@@ -112,7 +112,8 @@ pub fn service_limited(
     }
 }
 
-/// A gRPC service `inner` whose every answer carries the daemon's standing
+/// A gRPC service `inner` whose every answer carries the daemon's release
+/// and API revision ([`name_release`]) and its standing
 /// warnings (owner ruling OD-55) as response metadata
 /// ([`daemon_proto::WARNING_METADATA`], one prost-encoded `Notice` per
 /// value), a refusal's or failure's status too: a command learns them from
@@ -153,6 +154,7 @@ where
         Box::pin(async move {
             let mut response = inner.call(request).await?;
             warn(response.headers_mut(), &calls.warnings());
+            name_release(response.headers_mut(), &calls.version());
             Ok(response)
         })
     }
@@ -206,6 +208,21 @@ pub fn warn(headers: &mut http::HeaderMap, warnings: &[v1::Notice]) {
         );
     }
     headers.extend(metadata.into_headers());
+}
+
+/// `version` (the build stamp) and the API revision added to `headers`
+/// as [`daemon_proto::VERSION_METADATA`] and [`daemon_proto::API_METADATA`].
+/// A stamp that is empty, or not a legal header value, names none.
+pub fn name_release(headers: &mut http::HeaderMap, version: &str) {
+    if let Ok(version) = http::HeaderValue::from_str(version) {
+        if !version.is_empty() {
+            headers.insert(daemon_proto::VERSION_METADATA, version);
+        }
+    }
+    headers.insert(
+        daemon_proto::API_METADATA,
+        http::HeaderValue::from(daemon_api::API_REVISION),
+    );
 }
 
 /// The `Ctxloom` service's handlers.

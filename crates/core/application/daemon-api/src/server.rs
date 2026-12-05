@@ -367,6 +367,11 @@ pub trait Calls: Send + Sync {
     fn warnings(&self) -> Vec<v1::Notice> {
         Vec::new()
     }
+    /// The daemon's build stamp, the release its edge names on every
+    /// answer (`ctxloom-version`). An edge with none, none.
+    fn version(&self) -> String {
+        String::new()
+    }
 
     /// The "as of" notices a read of `projectors` carries (a read of a
     /// projection that is behind says how current it is, and only then):
@@ -482,6 +487,10 @@ fn not_served(method: &str) -> ApiError {
 impl<E: Edge + 'static> Calls for Api<E> {
     fn warnings(&self) -> Vec<v1::Notice> {
         Api::warnings(self)
+    }
+
+    fn version(&self) -> String {
+        self.parts.about.version.clone()
     }
 
     fn as_of(&self, projectors: &[&str]) -> Vec<v1::Notice> {

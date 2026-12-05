@@ -634,7 +634,7 @@ lint-unused-deps:
 
 # api-linter over the daemon's API protos, proto/ctxloom/v1 (owner rulings
 # S36/S37/S57, D6; step 10 U1): the pinned release (scripts/lint-api.sh: its
-# version and its archive's SHA-256), after the vendored googleapis protos
+# version and its archive's SHA-256), after the vendored protos (third_party)
 # are checked against their manifest. Linux x86_64 only; Linux CI runs it.
 # Its config, with each departure commented, is proto/api-linter.yaml.
 [group('check')]
@@ -643,15 +643,15 @@ lint-unused-deps:
 lint-api:
     @just --justfile {{TOP}}/justfile _run lint-api proto/ctxloom/v1 api {{TOP}}/scripts/lint-api.sh
 
-# The vendored googleapis protos (proto/third_party/google): fetched at the
-# commit their manifest (SHA256SUMS) pins, each refused unless its SHA-256 is
-# the manifest's (scripts/vendor-googleapis.sh fetch). `lint-api` checks them
+# The vendored protos (proto/third_party): googleapis and angzarr-project's options.proto, fetched at the
+# commit their manifests (SHA256SUMS) pin, each refused unless its SHA-256 is
+# the manifest's (scripts/vendor-protos.sh fetch). `lint-api` checks them
 # without the network.
 [group('setup')]
-[doc("Fetch the vendored googleapis protos at their pinned commit, checked by SHA-256")]
+[doc("Fetch the vendored protos at their pinned commit, checked by SHA-256")]
 [no-exit-message]
-vendor-googleapis:
-    @{{TOP}}/scripts/vendor-googleapis.sh fetch
+vendor-protos:
+    @{{TOP}}/scripts/vendor-protos.sh fetch
 
 # lint-api's failure: the linter's findings count (its yaml), then the log.
 [private]
@@ -911,7 +911,7 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, applier-skip check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, applier-skip check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -943,7 +943,7 @@ selftest: _arch-lint-ready
     @if [ -e {{TOP}}/.dev ]; then just dev::selftest; fi
     @{{TOP}}/scripts/path-deps-check.selftest.sh
     @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' {{TOP}}/scripts/unused-deps-check.selftest.sh
-    @{{TOP}}/scripts/vendor-googleapis.selftest.sh
+    @{{TOP}}/scripts/vendor-protos.selftest.sh
     @{{TOP}}/scripts/commit-msg.selftest.sh
     @{{TOP}}/scripts/release-package.selftest.sh
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh

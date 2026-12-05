@@ -7,10 +7,8 @@
 
 use std::sync::Arc;
 
-use daemon_board::Boards;
 use run_ports::{BoxFuture, ChildObservation, Edge, FailureClass, TurnOutcome};
 use runs_application::{Facts, Identity, RunnerFact};
-use session_policies::RunAt;
 
 use crate::ports::Recording;
 
@@ -18,13 +16,9 @@ use crate::ports::Recording;
 pub(crate) struct Recorder<E: Edge> {
     pub edge: Arc<E>,
     pub who: Identity,
-    pub at: RunAt,
     /// Where its engine writes its transcripts: a bind names the transcript
     /// of its native id, as the engine's hook would (D-N51).
     pub transcripts: Option<String>,
-    /// The board: the turn a message belongs to is the run stream's
-    /// `TurnQueued` of it.
-    pub board: Boards,
 }
 
 fn failure_class(class: FailureClass) -> runs::TurnFailureClass {
@@ -37,17 +31,6 @@ fn failure_class(class: FailureClass) -> runs::TurnFailureClass {
 }
 
 impl<E: Edge> Recorder<E> {
-    /// The turn that carries one of `ids`, as the run's stream queued it.
-    fn turn_of(&self, ids: &[String]) -> Option<u64> {
-        let board = self.board.board();
-        let run = board.run(&self.at.session, self.at.incarnation)?;
-        run.state
-            .turns
-            .iter()
-            .find(|open| open.message_ids.iter().any(|id| ids.contains(id)))
-            .map(|open| open.turn)
-    }
-
     /// Record `observation`; what is worth saying in the log, if anything.
     async fn say(&self, observation: ChildObservation) -> Option<String> {
         let facts = Facts::new(Arc::clone(&self.edge));
@@ -86,16 +69,21 @@ impl<E: Edge> Recorder<E> {
                     engine_version: None,
                 },
             )),
-            ChildObservation::TurnStarted { message_ids } => self
-                .turn_of(&message_ids)
-                .map(|turn| RunnerFact::TurnStarted(runs::RecordTurnStarted { turn, message_ids })),
+            // The turn's number is the run's to resolve from the messages it
+            // queued: the recorder reads no board.
+            ChildObservation::TurnStarted { message_ids } => {
+                Some(RunnerFact::TurnStarted(runs::RecordTurnStarted {
+                    turn: 0,
+                    message_ids,
+                }))
+            }
             ChildObservation::TurnEnded {
                 message_ids,
                 outcome,
-            } => self.turn_of(&message_ids).map(|turn| match outcome {
+            } => Some(match outcome {
                 TurnOutcome::Answered { native_id, .. } => {
                     RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
-                        turn,
+                        turn: 0,
                         native_key: native_id.unwrap_or_default(),
                         exit_code: 0,
                         message_ids,
@@ -104,7 +92,7 @@ impl<E: Edge> Recorder<E> {
                 }
                 TurnOutcome::Failed { class, detail, .. } => {
                     RunnerFact::TurnFailed(runs::RecordTurnFailed {
-                        turn,
+                        turn: 0,
                         class: failure_class(class),
                         detail,
                         message_ids,
@@ -112,7 +100,7 @@ impl<E: Edge> Recorder<E> {
                 }
                 TurnOutcome::Cut { output, exited, .. } => {
                     RunnerFact::TurnCut(runs::RecordTurnCut {
-                        turn,
+                        turn: 0,
                         message_ids,
                         output,
                         engine_exited: exited,

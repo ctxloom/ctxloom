@@ -1,7 +1,7 @@
 //! The rules that need no stream: the run's root and the catalog.
 //! RED (S5): `run_root` is a stub.
 
-use crate::{diagnostic_samples, run_root, EN_US, RUN_DOMAIN};
+use crate::{diagnostic_samples, run_root, turn_fed_key, EN_US, RUN_DOMAIN};
 
 const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const OTHER: &str = "5f0c7a52-2222-5222-8222-000000000002";
@@ -25,6 +25,17 @@ fn incarnations_and_sessions_have_distinct_run_roots_and_the_same_input_the_same
     assert_ne!(run_root(SESSION, 1), run_root(SESSION, 2));
     assert_ne!(run_root(SESSION, 1), run_root(OTHER, 1));
     assert_eq!(run_root(SESSION, 2), run_root(SESSION, 2));
+}
+
+// Rule 6 (owner 2026-12-05): the fed record is keyed by the range it covers,
+// so a partial feed's prefix and the rest it later feeds are two facts, and a
+// resend of either is a duplicate.
+#[test]
+fn a_fed_record_is_keyed_by_its_run_page_first_message_and_count() {
+    let ids = |of: &[&str]| of.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    assert_eq!(turn_fed_key("r", 4, &ids(&["a", "b", "c"])), "fed:r:4:a:3");
+    assert_eq!(turn_fed_key("r", 4, &ids(&["a"])), "fed:r:4:a:1");
+    assert_eq!(turn_fed_key("r", 4, &ids(&["b", "c"])), "fed:r:4:b:2");
 }
 
 #[test]

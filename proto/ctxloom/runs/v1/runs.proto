@@ -517,6 +517,22 @@ message RecordTurnStarted {
   repeated string message_ids = 2;
 }
 
+// The daemon fed `message_ids` (a turn's messages, or the steers that joined
+// it) to the child's LLM, and says so (owner ruling 2026-12-05, rule 6): the
+// record that drops them from the pending-messages buffer of recorded and
+// unfed turns. Recorded while the run is live, after the feed (at-least-once).
+// `turn` is the sequence of the TurnQueued (or MessagesJoined) page the ids came
+// from; keyed `fed:<run>:<turn>:<first message id>:<count>`.
+message RecordTurnFed {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.TurnFed"]
+  };
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+}
+
 message RecordTurnCompleted {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
@@ -894,6 +910,15 @@ message MessagesJoined {
 }
 
 message TurnStartedRecorded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+}
+
+// The messages of a turn (or of the steers joined to it) were fed to the
+// child's LLM. Folded by no aggregate: the pending-messages buffer drops them.
+message TurnFed {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
   uint64 turn = 1;

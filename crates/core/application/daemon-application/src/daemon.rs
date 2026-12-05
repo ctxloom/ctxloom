@@ -1942,9 +1942,7 @@ impl<E: Edge + 'static> Daemon<E> {
         let recording = crate::recorder::Recorder {
             edge: Arc::clone(&self.edge),
             who: who.clone(),
-            at: at.clone(),
             transcripts,
-            board: self.board.projector().clone(),
         };
         self.ears
             .listen(run.clone(), child.observations, Box::new(recording));

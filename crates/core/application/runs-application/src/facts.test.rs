@@ -8,7 +8,7 @@ use angzarr_embedded::v1::{DeliveryOutcome, Uuid};
 use angzarr_embedded::Answered;
 
 use crate::fakes::{uuid, World, SESSION_ME};
-use crate::{Facts, Identity, ModelFact, Recorded, RunnerFact};
+use crate::{turn_fed_book, Facts, Identity, ModelFact, Recorded, RunnerFact};
 
 fn identity() -> Identity {
     Identity {
@@ -517,4 +517,26 @@ async fn an_observation_lands_on_the_sessions_stream_once_and_only_for_the_runne
         world.edge.pages(&who.session_cover()).await.len(),
         before + 1
     );
+}
+
+// Rule 6 (owner 2026-12-05): the daemon's record that a turn was fed is a fact
+// on the run's stream, keyed by the range it covers.
+#[test]
+fn a_turn_fed_is_a_fact_on_the_runs_stream_keyed_by_its_range() {
+    use angzarr_embedded::v1::command_page;
+    let run = identity().run;
+    let book = turn_fed_book(&run, 3, &["m-1".to_string(), "m-2".to_string()]);
+    let cover = book.cover.unwrap();
+    assert_eq!(
+        (cover.domain.as_str(), cover.root),
+        (runs::RUN_DOMAIN, Some(run))
+    );
+    let Some(command_page::Body::Fact(fact)) = book.page.unwrap().body else {
+        panic!("a fact");
+    };
+    assert_eq!(
+        fact.origin.unwrap().external_id,
+        format!("fed:{RUN}:3:m-1:2")
+    );
+    assert!(fact.payload.unwrap().type_url.ends_with("RecordTurnFed"));
 }

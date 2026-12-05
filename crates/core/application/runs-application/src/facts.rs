@@ -146,6 +146,25 @@ pub fn lease_graced_book(run: &Uuid, start: &str) -> CommandBook {
     lease_book(run, &runs::RecordLeaseGraced {}, &format!("grace:{start}"))
 }
 
+/// The book of the daemon's fact that `message_ids` of `run` were fed to the
+/// child's LLM (`runs::turn_fed_key`), from the queueing page `turn`.
+pub fn turn_fed_book(run: &Uuid, turn: u64, message_ids: &[String]) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let fact = runs::RecordTurnFed {
+        turn,
+        message_ids: message_ids.to_vec(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        runs::turn_fed_key(&text(run), turn, message_ids),
+    )
+}
+
 /// The book of a fact on `cover`.
 fn book_of(cover: Cover, payload: Any, external_id: String) -> CommandBook {
     CommandBook {

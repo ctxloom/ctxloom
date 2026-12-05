@@ -3,8 +3,11 @@
 //! `ctxloom_wiring::daemon::...` the commands name is still one).
 
 pub mod cli;
+pub(crate) mod pid;
 pub(crate) mod stalled;
 pub mod stop_error;
+pub(crate) mod supervise;
+pub(crate) mod supervise_run;
 pub mod watch;
 
 pub use ctxloom_compose::daemon::*;

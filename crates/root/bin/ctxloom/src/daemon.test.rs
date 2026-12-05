@@ -964,8 +964,14 @@ fn a_daemon_that_dies_at_its_start_says_why_in_its_log_and_to_its_command() {
         return;
     }
     let world = World::new();
+    // The daemon is restarted after each crash (its supervisor), and the
+    // command is told only when the supervisor gives up: five crashes in
+    // a minute, which its wait outlasts.
     let ran = world.run_also(
-        &[("CTXLOOM_TEST_DAEMON_START", "stack:256")],
+        &[
+            ("CTXLOOM_TEST_DAEMON_START", "stack:256"),
+            ("CTXLOOM_DAEMON_WAIT", "120"),
+        ],
         &["bundle", "list"],
     );
     assert_eq!(ran.code, 32, "{}", ran.said());
@@ -1514,6 +1520,34 @@ fn a_daemons_home_is_its_accounts_never_the_home_it_was_started_with() {
 
 /// What procfs says of process `pid`: its session id, and the names of its
 /// environment's variables. None off Linux.
+/// The fields of `/proc/<pid>/stat` after the command: its parent, its
+/// process group and its session.
+fn stat_ids(pid: u32) -> Option<(u32, u32, u32)> {
+    let stat = files::read(format!("/proc/{pid}/stat")).ok()?;
+    let after = &stat[stat.rfind(')')? + 2..];
+    let mut fields = after.split(' ').skip(1);
+    let mut next = || fields.next()?.parse().ok();
+    Some((next()?, next()?, next()?))
+}
+
+/// The supervisor of the daemon `pid` (its parent), which leads a session
+/// and a process group of its own, the daemon in both of them.
+fn detached_supervisor(pid: u32) -> u32 {
+    let (parent, group, session) = stat_ids(pid).expect("the daemon's procfs");
+    let (_, parent_group, parent_session) = stat_ids(parent).expect("the supervisor's procfs");
+    assert_eq!(
+        parent_session, parent,
+        "its supervisor leads a session of its own"
+    );
+    assert_eq!(
+        parent_group, parent,
+        "its supervisor leads a process group of its own"
+    );
+    assert_eq!(session, parent, "it is in that session");
+    assert_eq!(group, parent, "and in that process group");
+    parent
+}
+
 fn proc_of(pid: u32) -> Option<(u32, Vec<String>)> {
     let stat = files::read(format!("/proc/{pid}/stat")).ok()?;
     // `pid (comm) state ppid pgrp session ...`; comm may hold spaces.
@@ -1553,7 +1587,8 @@ fn a_daemon_a_client_starts_is_detached_and_given_none_of_its_homes() {
     .unwrap();
     let pid = run_ports::Discovery::decode(&bytes).unwrap().pid;
     let (session, names) = proc_of(pid).expect("the daemon's procfs");
-    assert_eq!(session, pid, "it leads a session of its own");
+    let _ = session;
+    detached_supervisor(pid);
     for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
         assert!(!names.iter().any(|n| n == name), "{name} in {names:?}");
     }
@@ -1582,11 +1617,7 @@ fn a_daemon_a_client_starts_serves_on_after_that_client_has_exited() {
     )
     .unwrap();
     let pid = run_ports::Discovery::decode(&bytes).unwrap().pid;
-    let stat = files::read(format!("/proc/{pid}/stat")).expect("the daemon's procfs");
-    let after = &stat[stat.rfind(')').unwrap() + 2..];
-    let mut fields = after.split(' ').skip(2);
-    let group: u32 = fields.next().unwrap().parse().unwrap();
-    assert_eq!(group, pid, "it leads a process group of its own");
+    detached_supervisor(pid);
     assert!(world.serving(), "it serves after its starter exited");
     let _ = world.run(&["daemon", "stop"]);
 }

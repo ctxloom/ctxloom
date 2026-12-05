@@ -37,8 +37,11 @@ case "$1 $2" in
         echo "a stop step"
         echo "ctxloom: what stop said" >&2
         if [ "${FAKE_STOP_RC:-0}" = 0 ] && [ -z "${FAKE_SURVIVES:-}" ]; then
-            kill "$FAKE_PID"
-            while kill -0 "$FAKE_PID" 2>/dev/null; do sleep 0.05; done
+            [ -z "${FAKE_PID:-}" ] || kill "$FAKE_PID"
+            [ -z "${FAKE_SUP:-}" ] || kill "$FAKE_SUP"
+            for p in ${FAKE_PID:-} ${FAKE_SUP:-}; do
+                while kill -0 "$p" 2>/dev/null; do sleep 0.05; done
+            done
         fi
         exit "${FAKE_STOP_RC:-0}"
         ;;
@@ -51,7 +54,7 @@ chmod +x "$fake"
 run() {
     : > "$tmp/log"
     set +e
-    FAKE_LOG=$tmp/log FAKE_PID=$1 FAKE_STOP_RC=$2 FAKE_SURVIVES=${3:-} INSTALL_STOP_WAIT=2 \
+    FAKE_LOG=$tmp/log FAKE_SUP=${sup_pid:-} FAKE_PID=$1 FAKE_STOP_RC=$2 FAKE_SURVIVES=${3:-} INSTALL_STOP_WAIT=2 \
         "$script" "$fake" "$tmp/home" > "$tmp/out" 2> "$tmp/err"
     got=$?
     set -e
@@ -78,6 +81,38 @@ grep -qx "ok   daemon stop: a stop step" "$tmp/out" || fail "stdout prefixed: $(
 grep -qx "ok   the old ctxloom daemon (pid $daemon_pid) exited" "$tmp/out" || fail "exit confirmed: $(cat "$tmp/out")"
 grep -qx "ctxloom: what stop said" "$tmp/err" || fail "stderr as it is: $(cat "$tmp/err")"
 kill -0 "$daemon_pid" 2>/dev/null && fail "the fake daemon still runs"
+
+# A supervisor whose server is in backoff: no daemon answers status, but the
+# supervisor holds `daemon.lock` and recorded its pid beside it. The install
+# stops it (a plain stop) and goes on only once it has let go; a supervisor
+# that outlives the stop refuses the install.
+mkdir -p "$tmp/home/daemon"
+sleep 300 &
+sup_pid=$!
+disown "$sup_pid"
+echo "$sup_pid" > "$tmp/home/daemon/supervisor.pid"
+run "" 0
+[ "$got" = 0 ] || fail "a supervisor in backoff: the install goes on once it ended, got $got ($(cat "$tmp/err"))"
+grep -qx "home $tmp/home args daemon stop --format text" "$tmp/log" || fail "a supervisor in backoff was not stopped: $(cat "$tmp/log")"
+grep -qx "ok   the supervisor (pid $sup_pid) let go of daemon.lock" "$tmp/out" || fail "the supervisor said: $(cat "$tmp/out")"
+kill -0 "$sup_pid" 2>/dev/null && fail "the supervisor still runs"
+# One that outlives the stop refuses the install.
+sleep 300 &
+sup_pid=$!
+disown "$sup_pid"
+echo "$sup_pid" > "$tmp/home/daemon/supervisor.pid"
+run "" 0 survives
+[ "$got" = 1 ] || fail "a supervisor that outlives the stop refuses the install: got $got"
+grep -q "supervisor (pid $sup_pid).*still runs" "$tmp/err" || fail "the surviving supervisor said: $(cat "$tmp/err")"
+kill "$sup_pid" 2>/dev/null || true
+# A pid file a killed supervisor left names no process: nothing to stop.
+echo "$sup_pid" > "$tmp/home/daemon/supervisor.pid"
+while kill -0 "$sup_pid" 2>/dev/null; do sleep 0.05; done
+run "" 0
+[ "$got" = 0 ] || fail "a stale supervisor pid: the install goes on, got $got"
+grep -qx "ok   no ctxloom daemon is serving" "$tmp/out" || fail "a stale pid said: $(cat "$tmp/out")"
+rm -f "$tmp/home/daemon/supervisor.pid"
+sup_pid=
 
 # A daemon that hosts children refuses the stop (a decline, 48): the install
 # is refused, the daemon and what it hosts untouched.

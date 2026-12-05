@@ -11,9 +11,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use file_lock::{take_current, take_once, until, LockError, Locked};
-use file_system::{Fs, Perms};
+use file_system::{Fs, Open, Perms};
 use os::Mode;
 use run_ports::{Discovery, DAEMON_DIR, DAEMON_LOCK_FILE, DISCOVERY_FILE};
+
+/// The pid the supervisor records, beside the lock it holds.
+pub const SUPERVISOR_PID_FILE: &str = "supervisor.pid";
+
+/// The pid of the server the supervisor runs, recorded while it does.
+pub const SERVER_PID_FILE: &str = "server.pid";
 
 /// The daemon's log: what it says while nobody reads its stderr.
 pub const LOG_FILE: &str = "daemon.log";
@@ -64,7 +70,7 @@ pub enum Unheld {
 /// handle on the file it locked, to tell whether that is still the file at
 /// the lock's path ([`DaemonFiles::still_holds`]).
 pub struct Instance {
-    _locked: Locked,
+    _locked: Option<Locked>,
     held: File,
 }
 
@@ -150,9 +156,79 @@ impl DaemonFiles {
         })?;
         let held = held.ok_or_else(|| Unheld::Failed("the lock was not kept".to_string()))?;
         Ok(Instance {
-            _locked: locked,
+            _locked: Some(locked),
             held,
         })
+    }
+
+    /// The single-instance lock a server under a supervisor serves under:
+    /// the supervisor holds it, so this takes none. It keeps a handle on the
+    /// lock file, to tell, as any holder does ([`Self::still_holds`]), when
+    /// the file was replaced or removed. The file is the supervisor's to
+    /// have made: none there is a failure.
+    pub fn attend_instance(&self) -> Result<Instance, Unheld> {
+        let held = self
+            .fs
+            .open(&self.lock, Open::Read)
+            .map_err(|e| Unheld::Failed(format!("the lock cannot be attended: {e}")))?;
+        Ok(Instance {
+            _locked: None,
+            held,
+        })
+    }
+
+    /// Record the supervisor's own pid beside the lock it holds.
+    pub fn record_supervisor(&self, pid: u32) -> std::io::Result<()> {
+        self.write_pid(SUPERVISOR_PID_FILE, pid)
+    }
+
+    /// Record the pid of the server the supervisor runs, or (none) that
+    /// there is none now.
+    pub fn record_server(&self, pid: Option<u32>) -> std::io::Result<()> {
+        match pid {
+            Some(pid) => self.write_pid(SERVER_PID_FILE, pid),
+            None => match self
+                .fs
+                .remove_file(&self.instance_dir().join(SERVER_PID_FILE))
+            {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// The pid of the server a supervisor recorded, as it left it.
+    pub fn server_pid(&self) -> Option<u32> {
+        self.read_pid(SERVER_PID_FILE)
+    }
+
+    /// The supervisor of this home: the pid it recorded, while another
+    /// process holds the lock it holds (a file a killed supervisor left is
+    /// none, and its number, reused, is never signalled).
+    pub fn supervisor(&self) -> Option<u32> {
+        let pid = self.read_pid(SUPERVISOR_PID_FILE)?;
+        matches!(self.take_instance(Duration::ZERO), Err(Unheld::Held { .. })).then_some(pid)
+    }
+
+    /// Remove the pids a supervisor recorded, as it ends.
+    pub fn clear_supervisor(&self) {
+        for name in [SUPERVISOR_PID_FILE, SERVER_PID_FILE] {
+            let _ = self.fs.remove_file(&self.instance_dir().join(name));
+        }
+    }
+
+    fn write_pid(&self, name: &str, pid: u32) -> std::io::Result<()> {
+        self.private_dir(self.instance_dir())?;
+        self.fs.write_atomic(
+            &self.instance_dir().join(name),
+            pid.to_string().as_bytes(),
+            Perms::Exact(Mode::from_bits(FILE_MODE)),
+        )
+    }
+
+    fn read_pid(&self, name: &str) -> Option<u32> {
+        let bytes = self.fs.read(&self.instance_dir().join(name)).ok()?;
+        String::from_utf8(bytes).ok()?.trim().parse().ok()
     }
 
     /// Whether `instance` is still the lock at the lock's path: the file it

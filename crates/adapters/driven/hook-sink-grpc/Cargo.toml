@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 angzarr-proto-transport-distributed.workspace = true
+# The ctxloom-api offer a delivery presents, and the refusal of a daemon that
+# does not accept it (ClientRevisionNewer, ClientRevisionUnliftable).
+daemon-proto.workspace = true
 run-ports.workspace = true
 prost.workspace = true
 prost-types.workspace = true

@@ -234,7 +234,18 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(crate::daemon::flush::HeldSetAside {
             session: "brisk-copper-moth".to_string(),
             count: 2,
-            why: "the daemon refused it".to_string(),
+            why: crate::daemon::flush::Why::Said("the daemon refused it".to_string()),
+        }),
+        Box::new(crate::daemon::flush::HeldSetAside {
+            session: "brisk-copper-moth".to_string(),
+            count: 2,
+            why: crate::daemon::flush::Why::Refused(
+                daemon_api_contract::ApiRejection::ClientRevisionUnliftable {
+                    package: "ctxloom.sessions.v1".to_string(),
+                    floor: 2,
+                    accepts: "ctxloom=1-1,ctxloom.sessions=2-2".to_string(),
+                },
+            ),
         }),
         Box::new(crate::daemon::flush::Said::Queued(
             crate::daemon::flush::HeldQueued {

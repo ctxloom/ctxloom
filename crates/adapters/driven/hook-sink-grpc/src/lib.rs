@@ -28,6 +28,8 @@
 //! | DEADLINE_EXCEEDED, or the deadline passing             | `TimedOut`    |
 //! | connect or transport failure, UNAVAILABLE, ABORTED, RESOURCE_EXHAUSTED, UNKNOWN, INTERNAL, DATA_LOSS | `Unavailable` |
 //! | a plaintext (`http://`) endpoint, never dialed           | `Unavailable` |
+//! | a failed precondition `ClientRevisionNewer` (a daemon older than this client, whose fact stays held for one that serves it) | `Unavailable` |
+//! | a failed precondition `ClientRevisionUnliftable`, `ClientRevisionUnoffered` (a fact this daemon cannot take, now or ever) | `Unaccepted`, carrying the typed refusal whole |
 //! | any other status (unauthenticated, permission denied, not found, ...) | `Refused` |
 //!
 //! Each status is read back through `run_ports::Infrastructure`, the
@@ -50,7 +52,8 @@ use std::time::Duration;
 use angzarr_embedded::v1::{CommandBook, DeliveryOutcome};
 use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
 use angzarr_proto_transport_distributed::v1::CommandResult;
-use prost::Message;
+use daemon_proto::{v1, Packages};
+use prost::{Message, Name};
 use run_ports::{parse_endpoint, Bearer, Delivery, FactSink, Infrastructure, PublicCert};
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
@@ -90,26 +93,45 @@ pub struct GrpcSink {
     endpoint: String,
     bearer: Bearer,
     cert: PublicCert,
+    /// The packages every delivery offers in its `ctxloom-api` header: the
+    /// daemon judges each call by it.
+    offer: Packages,
 }
 
 impl GrpcSink {
     /// A sink delivering to the listener at the URL `endpoint`
-    /// (`https://<host>:<port>`), authenticated by `bearer`, pinning `cert`.
-    pub fn new(endpoint: impl Into<String>, bearer: Bearer, cert: PublicCert) -> GrpcSink {
+    /// (`https://<host>:<port>`), authenticated by `bearer`, pinning `cert`,
+    /// every delivery offering `offer`.
+    pub fn new(
+        endpoint: impl Into<String>,
+        bearer: Bearer,
+        cert: PublicCert,
+        offer: Packages,
+    ) -> GrpcSink {
         GrpcSink {
             endpoint: endpoint.into(),
             bearer,
             cert,
+            offer,
         }
     }
 
-    async fn call(&self, book: CommandBook) -> Result<CommandResult, Failed> {
+    async fn call(
+        &self,
+        book: CommandBook,
+        offer: Option<&Packages>,
+    ) -> Result<CommandResult, Failed> {
         let channel = connect(&self.endpoint, &self.cert).await?;
         let mut request = Request::new(book);
         let mut value = MetadataValue::try_from(format!("Bearer {}", self.bearer.expose()))
             .map_err(|_| Failed::Transport("the bearer is not valid header text".to_string()))?;
         value.set_sensitive(true);
         request.metadata_mut().insert("authorization", value);
+        let offered = MetadataValue::try_from(offer.unwrap_or(&self.offer).text())
+            .map_err(|_| Failed::Transport("the offer is not valid header text".to_string()))?;
+        request
+            .metadata_mut()
+            .insert(daemon_proto::API_METADATA, offered);
         CommandHandlerCoordinatorServiceClient::new(channel)
             .handle(request)
             .await
@@ -124,7 +146,7 @@ impl GrpcSink {
         }
     }
 
-    fn block_on(&self, book: CommandBook, within: Duration) -> Delivery {
+    fn block_on(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery {
         let runtime = match tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .enable_io()
@@ -138,7 +160,7 @@ impl GrpcSink {
             }
         };
         runtime.block_on(async {
-            match tokio::time::timeout(within, self.call(book)).await {
+            match tokio::time::timeout(within, self.call(book, offer)).await {
                 Err(_) => Delivery::TimedOut,
                 Ok(Ok(result)) => delivery_of_result(&result),
                 Ok(Err(Failed::Status(status))) => self.delivery_of_status(&status),
@@ -150,6 +172,17 @@ impl GrpcSink {
     }
 
     fn delivery_of_status(&self, status: &Status) -> Delivery {
+        if let Some(revision) = revision_of(status) {
+            return match revision {
+                Delivery::Unavailable { detail } => Delivery::Unavailable {
+                    detail: self.scrub(detail),
+                },
+                Delivery::Refused { detail } => Delivery::Refused {
+                    detail: self.scrub(detail),
+                },
+                other => other,
+            };
+        }
         let reason = reason_of(status);
         match delivery_of_code(status.code(), status.message(), &reason) {
             Delivery::Unavailable { detail } => Delivery::Unavailable {
@@ -174,17 +207,20 @@ impl fmt::Debug for GrpcSink {
 }
 
 impl FactSink for GrpcSink {
-    fn deliver(&self, book: CommandBook, within: Duration) -> Delivery {
+    fn deliver(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery {
         // A thread of its own: this may be called from inside another
         // runtime's thread, which cannot block on one.
-        std::thread::scope(
-            |scope| match scope.spawn(move || self.block_on(book, within)).join() {
+        std::thread::scope(|scope| {
+            match scope
+                .spawn(move || self.block_on(book, offer, within))
+                .join()
+            {
                 Ok(delivery) => delivery,
                 Err(_) => Delivery::Unavailable {
                     detail: "the delivery panicked".to_string(),
                 },
-            },
-        )
+            }
+        })
     }
 }
 
@@ -262,6 +298,50 @@ fn delivery_of_code(code: Code, message: &str, reason: &str) -> Delivery {
             | Infrastructure::Unmet,
         )
         | None => Delivery::Refused { detail },
+    }
+}
+
+/// What a daemon's refusal of this client's offer means to a fact: held for
+/// a daemon that serves it when the daemon is OLDER than the client
+/// (`ClientRevisionNewer`), set aside when this client is too old, or offers
+/// nothing, for it ever to be taken (`ClientRevisionUnliftable`,
+/// `ClientRevisionUnoffered`); each says what the daemon accepts. None for
+/// any other status.
+fn revision_of(status: &Status) -> Option<Delivery> {
+    let rpc = RpcStatus::decode(status.details()).ok()?;
+    rpc.details.iter().find_map(|any| {
+        let name = any.type_url.rsplit('/').next()?;
+        let value = any.value.as_slice();
+        if name == v1::ClientRevisionNewer::full_name() {
+            let refused = v1::ClientRevisionNewer::decode(value).ok()?;
+            Some(Delivery::Unavailable {
+                detail: format!(
+                    "the daemon is older than this client: it accepts {} (this client offers {}, newer than {})",
+                    daemon_proto::accepts_text(&refused.accepts),
+                    refused.package,
+                    refused.current,
+                ),
+            })
+        } else if name == v1::ClientRevisionUnliftable::full_name() {
+            v1::ClientRevisionUnliftable::decode(value).ok()?;
+            Some(unaccepted(any))
+        } else if name == v1::ClientRevisionUnoffered::full_name() {
+            v1::ClientRevisionUnoffered::decode(value).ok()?;
+            Some(unaccepted(any))
+        } else {
+            None
+        }
+    })
+}
+
+/// `refusal`, as the delivery that carries the daemon's typed refusal whole:
+/// its code and args are said where it is shown, not here.
+fn unaccepted(refusal: &prost_types::Any) -> Delivery {
+    Delivery::Unaccepted {
+        refusal: daemon_proto::google::protobuf::Any {
+            type_url: refusal.type_url.clone(),
+            value: refusal.value.clone(),
+        },
     }
 }
 

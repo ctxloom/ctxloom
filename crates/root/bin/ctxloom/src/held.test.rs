@@ -74,6 +74,7 @@ fn hold(env: &Env, name: &str, count: usize) -> PathBuf {
             .hold(
                 &root,
                 HeldFact {
+                    offer: None,
                     stamp: NEWER.to_string(),
                     session: name.to_string(),
                     external_id: format!("hook:prompt:{root}:p{n}"),

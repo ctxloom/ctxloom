@@ -29,7 +29,6 @@ fn context() -> v1::Caller {
             program: "ctxloom".to_string(),
             program_dir: "/opt/ctxloom".to_string(),
             version: "v1.2.3-abc".to_string(),
-            speaks: Vec::new(),
         }),
         ..v1::Caller::default()
     }
@@ -2188,9 +2187,12 @@ fn session_caller(
     )
     .unwrap();
     match spool {
-        Some(spool) => {
-            caller.outboxed(crate::Outbox::new(spool.clone(), "v0.2.0-aaaaaaa", || None))
-        }
+        Some(spool) => caller.outboxed(crate::Outbox::new(
+            spool.clone(),
+            "v0.2.0-aaaaaaa",
+            daemon_proto::Packages::of(["ctxloom.v1"]),
+            || None,
+        )),
         None => caller,
     }
 }
@@ -2227,6 +2229,11 @@ async fn a_message_with_no_daemon_is_held_and_answered_queued() {
     assert_eq!(command.key, "id-1");
     assert_eq!(command.session, ME);
     assert_eq!(command.stamp, "v0.2.0-aaaaaaa");
+    assert_eq!(
+        command.offer,
+        Some(daemon_proto::Packages::of(["ctxloom.v1"])),
+        "the offer it was written under travels with it"
+    );
     let run_ports::HeldBody::Request { type_url, value } = &command.body else {
         panic!("a daemon-API request")
     };

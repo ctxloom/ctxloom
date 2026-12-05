@@ -194,7 +194,7 @@ message Client {
     MCP = 2;
     // An engine's hook (`ctxloom hook ...`).
     HOOK = 3;
-    // An editor extension (a VS Code gRPC client). It speaks `ctxloom.v1`
+    // An editor extension (a VS Code gRPC client). It offers `ctxloom.v1`
     // alone; it has no ctxloom program, so a launch it asks for runs the
     // daemon's own.
     EDITOR = 4;
@@ -212,14 +212,9 @@ message Client {
   // Its full versionator stamp. Said in reports and used by the CLI's
   // hand-over to a newer binary; it never decides admission.
   string version = 4 [(google.api.field_behavior) = REQUIRED];
-  // The API revision field of an earlier shape, a number the daemon admitted
-  // an editor on: replaced by `speaks`.
-  reserved 5;
-  reserved "api_revision";
-  // The package of every family the client sends (`ctxloom.v1`,
-  // `ctxloom.sessions.v1`, ...), the same for every kind of client but an
-  // EDITOR, whose set is `ctxloom.v1` alone. The daemon admits the client
-  // when every package lies in its family's `Daemon.accepts` range
-  // (`ClientRevisionNewer`, `ClientRevisionUnliftable` otherwise).
-  repeated string speaks = 6 [(google.api.field_behavior) = OPTIONAL];
+  // The API revision field of an earlier shape, and the packages a client
+  // sends: both replaced by the `ctxloom-api` request header, which every
+  // call carries (`Packages`).
+  reserved 5, 6;
+  reserved "api_revision", "speaks";
 }

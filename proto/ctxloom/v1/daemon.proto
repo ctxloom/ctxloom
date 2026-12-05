@@ -861,8 +861,8 @@ message Daemon {
   // its start-up from its runtime, configuration and build, each with what
   // its probe came to. Readiness is SERVING only once every one passed.
   repeated ReadinessProbe readiness = 18;
-  // The packages this daemon admits a client's `speaks` in: one range per
-  // family. A client is admitted when every package it speaks lies in its
+  // The packages this daemon agrees to: one range per family. A request is
+  // served when every package its `ctxloom-api` header offers lies in its
   // family's range. Additive.
   repeated PackageRange accepts = 19;
 
@@ -3114,30 +3114,46 @@ message ProjectNotFound {
   string name = 1;
 }
 
-// A request whose client speaks a package NEWER than the daemon's current of
-// its family: there is no downcasting, so the client keeps what it holds until
-// a daemon of its revision serves. A family the daemon does not know is
-// named with `current` 0.
+// A request whose offer (`ctxloom-api` header) names a package NEWER than the
+// daemon's current of its family: there is no downcasting, so the client keeps
+// what it holds until a daemon of its revision serves. A family the daemon
+// does not know is named with `current` 0.
 message ClientRevisionNewer {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
-  // The package the client speaks (`ctxloom.sessions.v2`).
+  // The package the client offered (`ctxloom.sessions.v2`).
   string package = 1;
   // The newest version of its family the daemon serves; 0 when it knows none.
   uint32 current = 2;
+  // The packages this daemon accepts, one range per family.
+  repeated PackageRange accepts = 3;
 }
 
-// A request whose client speaks a package BELOW the floor of its family, or
-// names no `ctxloom.v1` at all: some message it sends has no chain to the
-// daemon's current. The fix is to upgrade the client.
+// A request whose offer names a package BELOW the floor of its family, or
+// no `ctxloom.v1` at all: some message it sends has no chain to the daemon's
+// current. The fix is to upgrade the client.
 message ClientRevisionUnliftable {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
-  // The package the client speaks; the family's floor package when it names
+  // The package the client offered; the family's floor package when it names
   // none.
   string package = 1;
   // The oldest version of its family the daemon accepts.
   uint32 floor = 2;
+  // The packages this daemon accepts, one range per family.
+  repeated PackageRange accepts = 3;
+}
+
+// A request that offers no packages (no `ctxloom-api` header, or one that
+// does not read): the daemon judges every call by the offer it carries and
+// cannot serve one that makes none.
+message ClientRevisionUnoffered {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The header's text as the client sent it; empty when it sent none.
+  string offered = 1;
+  // The packages this daemon accepts, one range per family.
+  repeated PackageRange accepts = 2;
 }
 
 // `StopDaemon` while it hosts live runs (S12), unless `even_if_live`: how

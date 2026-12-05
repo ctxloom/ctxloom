@@ -110,52 +110,75 @@ started, warming or stalled).
 
 ## 3. The `Ctxloom` service (`ctxloom.v1`, `proto/ctxloom/v1/daemon.proto`)
 
-### The packages a client speaks and the `Caller`
+### The packages a client offers: the `ctxloom-api` header and the `Caller`
 
-The daemon admits a request by the client it names, and by the proto
-packages that client **speaks**, never by its build stamp. The check is made
-for every request whose message carries a `Caller caller = 98`.
+The daemon judges **every** RPC of the `Ctxloom` service, and every call to
+its command coordinator, by the proto packages the call **offers** in its
+`ctxloom-api` request header, never by a build stamp and never by the body. It
+follows HTTP proactive content negotiation (RFC 9110, section 12) and ALPN: the
+client states what it can send, the server picks what it serves and says what
+it picked.
 
-- **Every kind of client** (`CLI`, `MCP`, `HOOK`, `EDITOR`) lists in
-  `client.speaks` the package of every family it sends (`ctxloom.v1`,
-  `ctxloom.sessions.v1`, ...). An editor, released apart from ctxloom, sends
-  `client.kind = EDITOR` and speaks `ctxloom.v1` alone. It names no ctxloom
-  program: its `program` and `program_dir` are ignored, and a launch it asks
-  for runs the daemon's own program.
-- The daemon publishes `Daemon.accepts` (field 19) on the callerless
-  `GetDaemon`, and on every response's `ctxloom-api` header as
-  `family=floor-current` text: one range per family. A client is admitted
-  when every package it speaks lies in its family's range; two builds of one
-  tree with different stamps are both admitted.
-  - A package newer than the family's current: refused
-    `ctxloom.v1.ClientRevisionNewer` (FAILED_PRECONDITION; the CLI shows
-    `daemon-api-contract-client-revision-newer`). A family the daemon does not
-    know, or a package naming no version, is refused alike, `current` 0.
-  - A package below the family's floor, or a client that speaks no
-    `ctxloom.v1`: refused `ctxloom.v1.ClientRevisionUnliftable`
+```
+ctxloom-api = package *( OWS "," OWS package )      ; ASCII metadata, not -bin
+package     = family ".v" 1*DIGIT                   ; ctxloom.v1, ctxloom.sessions.v1
+family      = "ctxloom" *( "." 1*( lower / DIGIT / "_" ) )
+```
+
+- **Request: the offer.** One package per family at most (a family named twice
+  does not read); order carries no meaning; a value repeated across header
+  lines joins with "," (RFC 9110, section 5.3). **Every kind of client** (`CLI`,
+  `MCP`, `HOOK`, `EDITOR`) offers the package of every family it sends
+  (`ctxloom.v1`, `ctxloom.sessions.v1`, ...). An editor, released apart from
+  ctxloom, offers `ctxloom.v1` alone and sends `client.kind = EDITOR` in its
+  `Caller`. It names no ctxloom program: its `program` and `program_dir` are
+  ignored, and a launch it asks for runs the daemon's own program.
+- **Answer: the agreement.** The daemon publishes `Daemon.accepts` (field 19):
+  one range per family. A call is served when every package it offers lies in
+  its family's range and the `ctxloom` family is among them; two builds of one
+  tree with different stamps are both served. The answer echoes the packages
+  agreed, in the daemon's family order, in its own `ctxloom-api` header.
+- **Refusal: FAILED_PRECONDITION, naming what the daemon accepts.** A refusal
+  echoes nothing; its details carry `accepts`, the ranges, as the 406 of HTTP
+  carries what is acceptable.
+  - A package newer than the family's current: `ctxloom.v1.ClientRevisionNewer`
+    (the CLI shows `daemon-api-contract-client-revision-newer`). A family the
+    daemon does not know is refused alike, `current` 0.
+  - A package below the family's floor, or an offer with no `ctxloom.v1`:
+    `ctxloom.v1.ClientRevisionUnliftable`
     (`daemon-api-contract-client-revision-unliftable`).
+  - No offer: no header, a blank one, or one that does not read:
+    `ctxloom.v1.ClientRevisionUnoffered`, with `offered` the text as sent
+    (`daemon-api-contract-client-revision-unoffered`). A call is never served
+    on a guess.
+- The bearer gate answers first: a caller that is not the user is a bare
+  UNAUTHENTICATED and learns nothing of the API. `grpc.health.v1` is never
+  judged.
 - A breaking change to a family is a new package (`ctxloom.sessions.v2`),
   never a revision number; an additive change stays in the package. Until a
   family has a second package its floor is its current.
+- The lifecycle calls, `GetDaemon` and `StopDaemon`, offer the `ctxloom`
+  family alone (a client-side rule; the daemon has no exception for them), so
+  a client of a newer revision can still ask an older daemon what it accepts
+  and, when it is idle, to stop (OD-3).
 
 So an editor:
 
-1. Call `GetDaemon` (callerless; request `name: "daemon"`). Read
-   `Daemon.accepts` (and `Daemon.version`, also `Discovery.stamp`, for
-   display).
-2. Put `client = {kind: EDITOR, speaks: ["ctxloom.v1"]}` in every later
-   request's `Caller`.
+1. Send `ctxloom-api: ctxloom.v1` with every call, and call `GetDaemon`
+   (request `name: "daemon"`). Read `Daemon.accepts` (and `Daemon.version`,
+   also `Discovery.stamp`, for display).
+2. Put `client = {kind: EDITOR}` in every later request's `Caller`.
 
 `Caller` (`proto/ctxloom/v1/needs.proto`): `cwd` (the client's directory; the
 daemon resolves the project and checkout from it, empty means the project's
 registered root), `env` (the client's whole environment, optional), `globals`,
 `presentable`, and `client` (**required**): `kind` (`CLI`, `MCP`, `HOOK` or
-`EDITOR`), `program`, `program_dir`, `version` (the build stamp, for reports and the CLI's
-hand-over; it decides no admission) and `speaks`.
+`EDITOR`), `program`, `program_dir` and `version` (the build stamp, for
+reports and the CLI's hand-over; it decides nothing).
 
-**Callerless RPCs** (they take no `Caller`, and no version check): `GetDaemon`,
-`StopDaemon`, `GetProject`, `GetSession`, `ListSessions`, `SearchSessions`,
-`GetTranscript`, `WatchSession`, `WatchTop`,
+**Callerless RPCs** (they take no `Caller`; the offer is judged all the same):
+`GetDaemon`, `StopDaemon`, `GetProject`, `GetSession`, `ListSessions`,
+`SearchSessions`, `GetTranscript`, `WatchSession`, `WatchTop`,
 `GetRun`, `WatchRun`, `CreateApproval`, `GetApproval`,
 `ListApprovals`, `WaitApproval`, `GetTrust`, `ListTrusts` (the list is
 `CALLERLESS_RPCS` in `workspace.test.rs`, which fails any other RPC that lacks
@@ -185,10 +208,11 @@ four session actions of section 4 and the hooks' facts (CLAUDE.md, DRAIN).
 
 - `ctxloom-version`: the daemon's build stamp (the version `GetDaemon` reports),
   as text, on every answer of the `Ctxloom` service including refusals.
-- `ctxloom-api`: the packages the daemon accepts, as `family=floor-current`
-  text, comma separated (the text of `Daemon.accepts`; the packages a client
-  speaks are admitted against it). Both headers go to the user bearer alone,
-  like the warnings.
+- `ctxloom-api`: the packages the daemon agreed to serve the call in, the
+  offered packages in the daemon's family order (`ctxloom.v1,ctxloom.runs.v1`),
+  on every answer the daemon serves, an answer of the use case that refused or
+  failed too; a call it refused for its offer carries none. Both headers go to
+  the user bearer alone, like the warnings.
 - `ctxloom-warning-bin`: the daemon's standing warnings, **on every answer**
   including refusals, one value per warning, each a prost-encoded
   `ctxloom.v1.Notice` (`code`, `args`). Binary metadata (the `-bin` suffix),

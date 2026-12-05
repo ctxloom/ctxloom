@@ -686,7 +686,7 @@ impl<S: FactSink> Capture<S> {
         for observation in &observed {
             let external_id = observation.external_id(session);
             let delivery = if reachable {
-                let delivery = self.sink.deliver(observation.book(session), share);
+                let delivery = self.sink.deliver(observation.book(session), None, share);
                 reachable = !matches!(delivery, Delivery::Unavailable { .. } | Delivery::TimedOut);
                 Some(delivery)
             } else {

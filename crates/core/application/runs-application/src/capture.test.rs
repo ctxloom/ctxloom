@@ -518,7 +518,12 @@ impl Sink {
 }
 
 impl FactSink for &Sink {
-    fn deliver(&self, book: CommandBook, within: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        book: CommandBook,
+        _: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
         self.got.lock().unwrap().push((book, within));
         self.script
             .lock()

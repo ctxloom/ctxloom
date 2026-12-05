@@ -33,6 +33,7 @@ pub(crate) fn wake_issued(
     }
     Ok(WakeIssued {
         nonce: issue.nonce.clone(),
+        woken: issue.woken.clone(),
     })
 }
 
@@ -84,6 +85,11 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
         SessionEvent::WakeIssued(issued) => {
             state.wake_outstanding = issued.nonce.clone();
             state.wake_unanswered.clear();
+            for id in &issued.woken {
+                if !state.woken.contains(id) {
+                    state.woken.push(id.clone());
+                }
+            }
         }
         SessionEvent::WakeDisarmed(disarmed) => {
             state.wake_outstanding.clear();
@@ -102,6 +108,7 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             state
                 .pending_messages
                 .retain(|id| !delivered.message_ids.contains(id));
+            state.woken.retain(|id| !delivered.message_ids.contains(id));
         }
         SessionEvent::WatchOpened(opened) => {
             if !state.watchers.contains(&opened.watcher) {

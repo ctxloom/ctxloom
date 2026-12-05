@@ -103,7 +103,7 @@ async fn act_on<D>(
             // right to post it. A DUPLICATE is one issued before, and posting
             // it again would start another turn; it is forgotten as a refused
             // one is.
-            let recorded = match caller.issue_wake(&nonce).await {
+            let recorded = match caller.issue_wake(&nonce, waker.armed_ids()).await {
                 Ok(applied) => Recorded::applied(Gate::WakeIssued, applied),
                 Err(_) => None,
             };

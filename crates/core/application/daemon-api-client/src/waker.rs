@@ -62,6 +62,13 @@ impl Waker {
         self.armed.as_ref().map(|armed| armed.nonce.as_str())
     }
 
+    /// The ids its armed wake was issued for.
+    pub fn armed_ids(&self) -> &[String] {
+        self.armed
+            .as_ref()
+            .map_or(&[], |armed| armed.ids.as_slice())
+    }
+
     /// What `signal` asks of it; `mint` mints the nonce of a wake that is
     /// due.
     pub fn heard(
@@ -72,6 +79,9 @@ impl Waker {
         let first = !self.heard_once;
         self.heard_once = true;
         let outstanding = signal.outstanding_wake.as_str();
+        // What the daemon folded as already woken for, whichever poster
+        // issued it: a restarted poster starts from it.
+        self.woken_for.extend(signal.woken.iter().cloned());
         if let Some(armed) = self.armed.as_mut() {
             match outstanding == armed.nonce {
                 true => armed.seen = true,

@@ -33,6 +33,7 @@ pub fn signal_of(pending: &[PendingMessage], state: Option<&SessionState>) -> Se
         outstanding_wake: state
             .map(|state| state.wake_outstanding.clone())
             .unwrap_or_default(),
+        woken: state.map(|state| state.woken.clone()).unwrap_or_default(),
     }
 }
 

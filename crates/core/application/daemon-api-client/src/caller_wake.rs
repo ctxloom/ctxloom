@@ -42,13 +42,14 @@ impl<D: Daemons> Caller<D> {
             .map_err(CallError::from)
     }
 
-    /// Its wake `nonce` issued, keyed `wake:<session>:<nonce>`; whether
-    /// this call applied it.
-    pub async fn issue_wake(&self, nonce: &str) -> Result<bool, CallError> {
+    /// Its wake `nonce` issued for the messages `woken`, keyed
+    /// `wake:<session>:<nonce>`; whether this call applied it.
+    pub async fn issue_wake(&self, nonce: &str, woken: &[String]) -> Result<bool, CallError> {
         let me = self.own()?;
         let key = format!("wake:{}:{nonce}", me.uid());
         let command = IssueWake {
             nonce: nonce.to_string(),
+            woken: woken.to_vec(),
         };
         let (_, applied) = on_daemon!(self, |api| self.write(api, me, &command, &key).await)?;
         Ok(applied)

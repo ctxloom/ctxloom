@@ -16,6 +16,7 @@ fn signal(wakes: &[&str], outstanding: &str) -> SessionSignal {
     SessionSignal {
         wakes: wakes.iter().map(ToString::to_string).collect(),
         outstanding_wake: outstanding.to_string(),
+        woken: Vec::new(),
     }
 }
 
@@ -51,6 +52,19 @@ fn the_signal_is_the_pending_wakes_in_order_and_the_outstanding_wake() {
         signal(&["m1", "m4"], "0123456789abcdef")
     );
     assert_eq!(signal_of(&messages, None), signal(&["m1", "m4"], ""));
+}
+
+// Rule 6, R3: the signal carries the session's folded `woken`, so a restarted
+// poster starts from the ids already woken for.
+#[test]
+fn test_the_signal_carries_the_ids_already_woken_for() {
+    let state = SessionState {
+        woken: vec!["m1".to_string()],
+        ..SessionState::default()
+    };
+    let messages = [pending("m1", Delivery::Wake)];
+    assert_eq!(signal_of(&messages, Some(&state)).woken, ["m1"]);
+    assert!(signal_of(&messages, None).woken.is_empty());
 }
 
 #[test]

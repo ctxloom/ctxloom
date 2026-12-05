@@ -433,6 +433,7 @@ impl Ctxloom for Fake {
             Ok(v1::SessionSignal {
                 wakes: wakes.iter().map(ToString::to_string).collect(),
                 outstanding_wake: String::new(),
+                woken: Vec::new(),
             })
         };
         let signals = vec![signal(&[]), signal(&["m1"])];

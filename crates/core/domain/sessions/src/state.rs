@@ -89,6 +89,9 @@ pub struct SessionState {
     /// The last wake, disarmed unanswered with nothing issued or redeemed
     /// after it, by its nonce: `session show`'s "wake sent, not answered".
     pub wake_unanswered: String,
+    /// The ids of the pending messages a wake was issued for, in the order
+    /// woken, dropped once delivered: what a restarted poster starts from.
+    pub woken: Vec<String>,
     /// The ids of the messages sent and not yet delivered, in the order
     /// sent: what a `DeliverMessages` may still record (the lean hook RPC).
     pub pending_messages: Vec<String>,
@@ -157,6 +160,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             runtime: value.runtime,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
+            woken: value.woken,
             pending_messages: value.pending_messages,
             watchers: value.watchers,
             restart_owed: value
@@ -231,6 +235,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             runtime: value.runtime,
             wake_outstanding: value.wake_outstanding,
             wake_unanswered: value.wake_unanswered,
+            woken: value.woken,
             pending_messages: value.pending_messages,
             watchers: value.watchers,
             restart_owed: value

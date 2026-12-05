@@ -141,6 +141,10 @@ message SessionState {
   // Where its outbox stands, folded from `OutboxDraining` and `OutboxFlushed`;
   // absent until either is recorded. Additive.
   optional OutboxState outbox = 47;
+  // The ids of its still-pending messages a wake was issued for, in the order
+  // woken, folded from `WakeIssued.woken` and dropped when delivered: what a
+  // restarted poster starts from. Additive.
+  repeated string woken = 48;
 }
 
 // What a titler failure says about trying again.

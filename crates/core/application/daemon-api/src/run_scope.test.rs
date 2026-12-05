@@ -378,7 +378,7 @@ async fn drive(method: &str, caller: &Caller<Reached>) {
                 .delete_session("brisk-copper-moth", v1::DeleteSessionRequest::default())
                 .await,
         ),
-        "issue_wake" => drop(caller.issue_wake("n").await),
+        "issue_wake" => drop(caller.issue_wake("n", &[]).await),
         "disarm_wake" => drop(caller.disarm_wake("n").await),
         "answer_approval" => drop(
             caller

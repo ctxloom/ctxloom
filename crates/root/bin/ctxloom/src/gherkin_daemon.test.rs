@@ -3367,14 +3367,22 @@ fn started_detached(w: &mut World) {
     // T3: detached, it leads a session of its own (its session id is its
     // pid). Seen through procfs, so on Linux alone; elsewhere its discovery
     // file is what is seen.
-    if let Ok(stat) = files::read(format!("/proc/{}/stat", found.pid)) {
-        let after = &stat[stat.rfind(')').expect("a stat line") + 2..];
-        let session: u32 = after
-            .split(' ')
-            .nth(3)
-            .and_then(|s| s.parse().ok())
-            .expect("a session id");
-        assert_eq!(session, found.pid, "it leads a session of its own");
+    // The daemon is its supervisor's child: the supervisor is the detached
+    // process, and the daemon is in the session it leads.
+    let ids = |pid: u32| -> Option<(u32, u32, u32)> {
+        let stat = files::read(format!("/proc/{pid}/stat")).ok()?;
+        let after = &stat[stat.rfind(')')? + 2..];
+        let mut fields = after.split(' ').skip(1);
+        let mut next = || fields.next()?.parse().ok();
+        Some((next()?, next()?, next()?))
+    };
+    if let Some((parent, _, session)) = ids(found.pid) {
+        let (_, _, supervisor_session) = ids(parent).expect("its supervisor's procfs");
+        assert_eq!(
+            supervisor_session, parent,
+            "its supervisor leads a session of its own"
+        );
+        assert_eq!(session, parent, "it is in its supervisor's session");
     }
 }
 

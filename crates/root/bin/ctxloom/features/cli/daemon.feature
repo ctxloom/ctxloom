@@ -77,7 +77,8 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
   empty service name, READINESS the `ctxloom.v1.Ctxloom` service's. A file
   whose lock is free, or whose daemon does not answer, is stale. With none
   serving, the client starts
-  `ctxloom daemon serve` detached, in a session of its own, its output in
+  `ctxloom daemon supervise` detached, in a session of its own (the supervisor
+  runs `ctxloom daemon serve` and starts it again after a crash), its output in
   `~/.ctxloom/daemon/daemon.log`, waits for the discovery file, then calls.
 
   WAITING. A client tells three states apart: no daemon answering, a daemon

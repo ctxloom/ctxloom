@@ -177,6 +177,11 @@ pub(crate) fn stop_on_signal(
     Ok((flag, runtime))
 }
 
+/// The refusal of a supervisor that found the lock held.
+fn held(lock: String) -> ctxloom_cli::Failure {
+    ctxloom_cli::Failure::of(ctxloom_compose::LibError::DaemonInstanceHeld { lock })
+}
+
 /// `daemon supervise`: supervise this home's server until supervision ends.
 /// `idle_seconds` is handed on to the server, which exits clean after it
 /// when idle.
@@ -220,11 +225,10 @@ pub(crate) fn command(
     );
     match ended {
         Ok(Ended::Clean | Ended::Stopped | Ended::Replaced) => Ok(cli_support::Exit::OK),
-        Ok(Ended::Held) | Err(Unsupervised::Held { .. }) => {
-            Err(daemon::failed(LibError::DaemonInstanceHeld {
-                lock: files.discovery_path().display().to_string(),
-            }))
-        }
+        // A decline (its class's exit), which the spawner reads as another
+        // daemon to wait for.
+        Ok(Ended::Held) => Err(held(daemon::instance_lock(&wiring).display().to_string())),
+        Err(Unsupervised::Held { lock }) => Err(held(lock)),
         Ok(Ended::CrashLoop(why)) => Err(daemon::failed(LibError::NoRuntime {
             detail: format!("the daemon crashed too often, supervision stopped: {why}"),
         })),

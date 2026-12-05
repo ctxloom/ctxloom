@@ -158,8 +158,12 @@ pub enum Step {
         turn: u64,
         messages: Vec<Fed>,
     },
-    /// Hand a clear to the hosted child.
-    Clear { key: String, at: RunAt },
+    /// Hand the clear `clear_id` to the hosted child.
+    Clear {
+        key: String,
+        at: RunAt,
+        clear_id: String,
+    },
     /// End the hosted child, its session closed (by `closed_by`: absent, the
     /// user).
     End {
@@ -596,6 +600,7 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             steps.push(Step::Clear {
                 key: format!("clear-child:{id}:{clear}"),
                 at: at.clone(),
+                clear_id: clear.clone(),
             });
         }
         let gate = RunGate {

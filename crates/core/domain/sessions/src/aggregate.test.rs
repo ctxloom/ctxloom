@@ -1012,11 +1012,12 @@ fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
 // the stream is the transcript's order.
 
 use crate::{
-    AssistantTextShown, CaptureGapped, Compacted, CompactionPhase, ConversationCleared,
-    OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase, PromptSubmitted,
-    RecordAssistantText, RecordCaptureGap, RecordCompaction, RecordConversationCleared,
-    RecordOutboxDraining, RecordOutboxFlushed, RecordOutboxNoticeSaid, RecordPromptSubmitted,
-    RecordToolCall, RecordTurnEnded, SessionEnded, ToolCallStatus, ToolCalled, TurnEnded,
+    AssistantTextShown, CaptureGapped, ClearHanded, Compacted, CompactionPhase,
+    ConversationCleared, OutboxDraining, OutboxFlushed, OutboxNoticeSaid, OutboxPhase,
+    PromptSubmitted, RecordAssistantText, RecordCaptureGap, RecordClearHanded, RecordCompaction,
+    RecordConversationCleared, RecordOutboxDraining, RecordOutboxFlushed, RecordOutboxNoticeSaid,
+    RecordPromptSubmitted, RecordToolCall, RecordTurnEnded, SessionEnded, ToolCallStatus,
+    ToolCalled, TurnEnded,
 };
 
 fn cleared_fact() -> RecordConversationCleared {
@@ -1256,6 +1257,33 @@ fn an_outbox_notice_said_is_recorded_once_and_folds_which_clear_was_said() {
         ("k4", "")
     );
     assert!(Session::new().fact(said(), key).is_empty());
+}
+
+// Rule 6, R1 (owner rulings 2026-12-04, Q-R2): the daemon's record that it
+// handed a clear to the engine is recorded on a live session once (a resend
+// is a DUPLICATE, and so no clear is handed twice), keyed by the session and
+// the clear, and nothing on a stream with no session.
+#[test]
+fn a_clear_handed_is_recorded_once_per_clear() {
+    let handed = |id: &str| RecordClearHanded {
+        clear_id: id.to_string(),
+    };
+    let key = |id: &str| crate::clear_handed_key("s", id);
+    assert_eq!(key("c1"), "clear-handed:s:c1");
+    let mut session = Session::minted();
+    assert_eq!(
+        session.fact(handed("c1"), &key("c1")),
+        [SessionEvent::ClearHanded(ClearHanded {
+            clear_id: "c1".to_string(),
+        })]
+    );
+    assert!(session.fact(handed("c1"), &key("c1")).is_empty(), "once");
+    assert_eq!(
+        session.fact(handed("c2"), &key("c2")).len(),
+        1,
+        "a later clear is its own"
+    );
+    assert!(Session::new().fact(handed("c1"), &key("c1")).is_empty());
 }
 
 fn prompt_fact() -> RecordPromptSubmitted {

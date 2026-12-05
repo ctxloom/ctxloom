@@ -3,9 +3,7 @@
 
 use angzarr_embedded::v1::DeliveryOutcome;
 
-use crate::{
-    AgentFeed, Basis, ChildError, ChildMessage, Gap, Gate, MessageDelivery, NoFeed, Recorded,
-};
+use crate::{AgentFeed, Basis, ChildError, ChildMessage, Gate, MessageDelivery, NoFeed, Recorded};
 
 #[test]
 fn an_applied_answer_is_the_right_to_feed_once() {
@@ -25,11 +23,7 @@ fn a_duplicate_or_unrecorded_answer_is_no_token() {
 }
 
 #[test]
-fn a_site_without_a_record_says_which_gap_it_is() {
-    assert_eq!(
-        Recorded::ungated(Gap::ClearNotRecorded).basis(),
-        Basis::Ungated(Gap::ClearNotRecorded)
-    );
+fn a_step_whose_fact_the_plan_folded_says_so() {
     assert_eq!(
         Recorded::folded(Gate::TurnQueued).basis(),
         Basis::Folded(Gate::TurnQueued)

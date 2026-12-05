@@ -33,8 +33,8 @@ use crate::{
 };
 use crate::{
     daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ChildTargetMissing,
-    ClearChild, ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported, EndChild,
-    ForgetChild, IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent,
+    ClearChild, ClearHanded, ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported,
+    EndChild, ForgetChild, IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent,
     NoOpenIncarnation, NotOwner, OwnerIsClosed, RecordChildLaunchFailed, SendMessage,
     SessionClosed, SessionIsClosed, SessionNotWakeable, UntrustedTarget,
 };
@@ -46,9 +46,9 @@ use crate::{
 use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ContextOwed, ContextRedelivered,
     ConversationCleared, LoadoutRecorded, PromptSubmitted, RecordAssistantText, RecordCaptureGap,
-    RecordCompaction, RecordContextRedelivered, RecordConversationCleared, RecordLibraryChanged,
-    RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted, RecordTurnEnded,
-    SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
+    RecordClearHanded, RecordCompaction, RecordContextRedelivered, RecordConversationCleared,
+    RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
+    RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
 };
 use crate::{ElicitationAnswered, RecordElicitationAnswered};
 use crate::{ElicitationAsked, RecordElicitationAsked};
@@ -1373,6 +1373,25 @@ impl SessionAggregate {
     #[cfg_attr(test, mutants::skip)]
     #[applies(ClearRequested)]
     fn clear_requested(&mut self, event: ClearRequested, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    /// RecordClearHanded: a FACT (the daemon is about to hand a clear to the
+    /// engine), so never refused; recorded on a live session, nothing on a
+    /// stream with none.
+    #[handles_fact(RecordClearHanded)]
+    fn clear_handed(&self, fact: RecordClearHanded, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| ClearHanded {
+            clear_id: fact.clear_id,
+        }))
+    }
+
+    // Equivalent: a clear handed is the read side's, as a clear asked is;
+    // `crate::apply` changes no state for it.
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(ClearHanded)]
+    fn clear_handed_applied(&mut self, event: ClearHanded, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

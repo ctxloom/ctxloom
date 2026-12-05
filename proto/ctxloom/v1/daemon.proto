@@ -840,6 +840,10 @@ message Daemon {
   // standard health says only whether it can be called, and NOT_SERVING
   // alone does not tell a daemon still starting up from one that is leaving.
   Phase phase = 17;
+  // The services this daemon probes before it reports ready, computed at
+  // its start-up from its runtime, configuration and build, each with what
+  // its probe came to. Readiness is SERVING only once every one passed.
+  repeated ReadinessProbe readiness = 18;
 
   // What `grpc.health.v1` answers.
   enum Health {
@@ -862,6 +866,23 @@ message Daemon {
     // Asked to stop (a plain stop, a second SIGTERM) or its loop has ended:
     // it is on its way out.
     PHASE_STOPPING = 4;
+  }
+}
+
+// One service in a daemon's domain, and what asking it came to.
+message ReadinessProbe {
+  // The service probed (`event-store`).
+  string service = 1;
+  Outcome outcome = 2;
+  // Why it failed, in the service's own code; empty unless FAILED.
+  string why = 3;
+
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // Not asked yet: the daemon is still starting up.
+    OUTCOME_PENDING = 1;
+    OUTCOME_PASSED = 2;
+    OUTCOME_FAILED = 3;
   }
 }
 

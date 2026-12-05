@@ -66,6 +66,11 @@ pub trait Hosting: Send + Sync {
     fn draining(&self) -> bool;
     /// Where it is in its life: starting up, serving, draining, stopping.
     fn phase(&self) -> v1::daemon::Phase;
+    /// The services it probes before it reports ready, and what each came
+    /// to; none told, none.
+    fn readiness(&self) -> Vec<v1::ReadinessProbe> {
+        Vec::new()
+    }
     /// How long is left of the drain in progress, in seconds: until its
     /// deadline, zero once past (OD-54; time left, owner 2026-12-03).
     fn hand_over_seconds(&self) -> u64;
@@ -1563,6 +1568,7 @@ impl<E: Edge + 'static> Api<E> {
             frontends: self.parts.hosting.frontends(),
             api_revision: crate::API_REVISION,
             phase: self.parts.hosting.phase() as i32,
+            readiness: self.parts.hosting.readiness(),
         }
     }
 

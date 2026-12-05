@@ -102,6 +102,39 @@ fn daemon_status_text_names_the_phase() {
     assert!(!text_in(Phase::Serving).contains("handing what it hosts over"));
 }
 
+// `daemon status` shows the services the daemon probes before it is ready
+// and what each came to, so a daemon held back says by what (owner ruling
+// 2026-12-04).
+#[test]
+fn daemon_status_text_shows_each_readiness_probe_and_why_one_failed() {
+    use daemon_proto::v1::readiness_probe::Outcome;
+    let probe = |service: &str, outcome: Outcome, why: &str| daemon_proto::v1::ReadinessProbe {
+        service: service.to_string(),
+        outcome: outcome as i32,
+        why: why.to_string(),
+    };
+    let text = said_text(&super::Status(
+        Some(daemon_proto::v1::Daemon {
+            pid: 4242,
+            endpoint: "https://127.0.0.1:4242".to_string(),
+            version: "v0.1.0-abc1234".to_string(),
+            readiness: vec![
+                probe("event-store", Outcome::Failed, "store-unavailable"),
+                probe("engine", Outcome::Pending, ""),
+                probe("remote", Outcome::Passed, ""),
+            ],
+            ..daemon_proto::v1::Daemon::default()
+        }),
+        Vec::new(),
+    ));
+    assert!(
+        text.contains("probe event-store: failed: store-unavailable\n"),
+        "{text}"
+    );
+    assert!(text.contains("probe engine: pending\n"), "{text}");
+    assert!(text.contains("probe remote: passed\n"), "{text}");
+}
+
 // `daemon status` of a daemon that holds the lock and does not answer its
 // health check says so, with its pid, instead of "no ctxloom daemon is
 // serving"; its json keeps the one `{"daemons": [...]}` schema.

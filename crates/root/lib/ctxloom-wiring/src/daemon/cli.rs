@@ -130,6 +130,9 @@ impl Render for Status {
                 "draining: handing what it hosts over to the next daemon"
             )?;
         }
+        for probe in &daemon.readiness {
+            writeln!(out, "probe {}: {}", probe.service, probe_word(probe))?;
+        }
         // What it warns of (OD-52), in this command's catalog's words.
         for warning in &self.1 {
             writeln!(out, "{warning}")?;
@@ -138,6 +141,18 @@ impl Render for Status {
             writeln!(out, "hosting {} ({})", run.harp, run.session)?;
         }
         Ok(())
+    }
+}
+
+/// What `status` says of one readiness probe: its outcome, and why when it
+/// failed.
+fn probe_word(probe: &daemon_proto::v1::ReadinessProbe) -> String {
+    use daemon_proto::v1::readiness_probe::Outcome;
+    match Outcome::try_from(probe.outcome) {
+        Ok(Outcome::Pending) => "pending".to_string(),
+        Ok(Outcome::Passed) => "passed".to_string(),
+        Ok(Outcome::Failed) => format!("failed: {}", probe.why),
+        Ok(Outcome::Unspecified) | Err(_) => "unknown".to_string(),
     }
 }
 

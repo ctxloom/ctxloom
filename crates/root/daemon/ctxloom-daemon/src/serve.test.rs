@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use daemon_application::{ChildHomes, Ears};
+use hook_listener::HealthStatus;
 use run_ports::{ChildObservation, Exit};
 
 use super::{
@@ -1357,4 +1358,75 @@ fn the_loop_ending_is_the_stopping_phase() {
     shared.started_up();
     shared.leaving();
     assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Stopping);
+}
+
+/// What `become_ready` told the readiness, in order, and the log it said.
+async fn became_ready_over<S: angzarr_embedded::EventStore>(
+    store: &S,
+    shared: &super::Shared,
+) -> (Vec<HealthStatus>, Vec<String>) {
+    let told: Arc<Mutex<Vec<HealthStatus>>> = Arc::default();
+    let sink = Arc::clone(&told);
+    let readiness = super::Readiness::reporting(move |status| {
+        let sink = Arc::clone(&sink);
+        Box::pin(async move { sink.lock().unwrap().push(status) })
+    });
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let say: super::Say = Arc::new(Mutex::new(Box::new(move |line: &str| {
+        log.lock().unwrap().push(line.to_string());
+    })));
+    super::become_ready(
+        &crate::probes::Probes::computed(),
+        store,
+        shared,
+        &readiness,
+        &say,
+    )
+    .await;
+    let told = told.lock().unwrap().clone();
+    let said = said.lock().unwrap().clone();
+    (told, said)
+}
+
+// Owner ruling 2026-12-04: the daemon reports SERVING only after the probes of
+// its domain pass, the event store through the store port. A store that
+// answers its health makes the daemon ready: readiness SERVING, phase SERVING,
+// the probe passed in its status.
+#[tokio::test]
+async fn a_daemon_whose_store_answers_its_health_becomes_ready() {
+    use daemon_api::Hosting;
+    use daemon_proto::v1::{daemon::Phase, readiness_probe::Outcome};
+    let store =
+        angzarr_embedded::testing::FaultyStore::new(angzarr_embedded::testing::MemoryStore::new());
+    let shared = unsaid_shared();
+    let (told, _) = became_ready_over(&store, &shared).await;
+    assert_eq!(told, vec![HealthStatus::Serving]);
+    assert_eq!(shared.phase(), Phase::Serving);
+    let report = shared.readiness();
+    assert_eq!(report.len(), 1, "{report:?}");
+    assert_eq!(report[0].outcome, Outcome::Passed as i32);
+}
+
+// A daemon whose store's health fails never reports SERVING: it stays
+// NOT_SERVING in the phase STARTING and says why, in its status and its log.
+#[tokio::test]
+async fn a_daemon_whose_stores_health_fails_stays_not_serving_and_starting_and_says_why() {
+    use daemon_api::Hosting;
+    use daemon_proto::v1::{daemon::Phase, readiness_probe::Outcome};
+    let store =
+        angzarr_embedded::testing::FaultyStore::new(angzarr_embedded::testing::MemoryStore::new());
+    store.fail_read(1);
+    let shared = unsaid_shared();
+    let (told, said) = became_ready_over(&store, &shared).await;
+    assert!(!told.contains(&HealthStatus::Serving), "{told:?}");
+    assert_eq!(shared.phase(), Phase::Starting);
+    let report = shared.readiness();
+    assert_eq!(report.len(), 1, "{report:?}");
+    assert_eq!(report[0].outcome, Outcome::Failed as i32);
+    assert!(!report[0].why.is_empty(), "{report:?}");
+    assert!(
+        said.iter().any(|line| line.contains(&report[0].why)),
+        "the log says why: {said:?}"
+    );
 }

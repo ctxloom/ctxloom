@@ -38,7 +38,7 @@ use runs_application::UserGate;
 use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
-use crate::{heartbeat, InProcessCore, Pace, Projectors};
+use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
 /// How long a daemon starting waits for the single-instance lock.
 const INSTANCE_WAIT: Duration = Duration::from_secs(5);
@@ -1015,6 +1015,9 @@ async fn advertised_and_swept(
     (own, readiness): (&Discovery, &Readiness),
     say: &Say,
 ) -> Result<Daemon<CoreEdge>, String> {
+    // The services it will probe, shown while it starts: computed once.
+    let probes = probes::Probes::computed();
+    shared.probed(probes.pending());
     if let Err(e) = files.publish(own) {
         drop(launcher);
         return Err(format!("the discovery file cannot be written: {e}"));
@@ -1026,9 +1029,40 @@ async fn advertised_and_swept(
         said(say, &incomplete_line(&detail));
         shared.start_up_failed_with(Some(detail));
     }
+    become_ready(&probes, core.store(), shared, readiness, say).await;
+    Ok(launcher)
+}
+
+/// Ready once the probes of the daemon's domain (`probes`, run over `store`)
+/// have all passed: its phase is then SERVING and its readiness SERVING. One
+/// that failed leaves it NOT_SERVING and STARTING, the failed probe in its
+/// status and its log; the probes run once, at start-up.
+async fn become_ready<S: angzarr_embedded::EventStore>(
+    probes: &probes::Probes,
+    store: &S,
+    shared: &Shared,
+    readiness: &Readiness,
+    say: &Say,
+) {
+    let report = probes.run(store).await;
+    shared.probed(report.clone());
+    if !probes::passed(&report) {
+        for failed in report
+            .iter()
+            .filter(|probe| !probes::passed(std::slice::from_ref(probe)))
+        {
+            said(
+                say,
+                &format!(
+                    "not ready: the {} probe failed: {}",
+                    failed.service, failed.why
+                ),
+            );
+        }
+        return;
+    }
     shared.started_up();
     readiness.ready().await;
-    Ok(launcher)
 }
 
 /// What the log says of a start-up that failed (OD-52), `detail` its why.
@@ -1960,6 +1994,8 @@ struct Shared {
     /// Why its start-up catch-up (or its sweep) failed, while no later one
     /// has succeeded (OD-52).
     start_up: Mutex<Option<String>>,
+    /// The services it probes before it reports ready, and what each came to.
+    probes: Mutex<Vec<daemon_proto::v1::ReadinessProbe>>,
     /// Where a drain's period comes from.
     period: Period,
     /// The read models, asked where each is behind (a standing warning).
@@ -2022,6 +2058,7 @@ impl Shared {
             wake: Arc::new(tokio::sync::Notify::new()),
             heartbeat: Arc::default(),
             start_up: Mutex::new(None),
+            probes: Mutex::new(Vec::new()),
             behindness: Vec::new(),
             home_gone: Box::new(|| None),
         }
@@ -2082,6 +2119,11 @@ impl Shared {
     /// Why the start-up failed (OD-52), or none once one succeeded.
     fn start_up_failed_with(&self, why: Option<String>) {
         *self.start_up.lock().unwrap_or_else(PoisonError::into_inner) = why;
+    }
+
+    /// The services it probes and what each came to.
+    fn probed(&self, report: Vec<daemon_proto::v1::ReadinessProbe>) {
+        *self.probes.lock().unwrap_or_else(PoisonError::into_inner) = report;
     }
 
     /// Its start-up is done: it serves.
@@ -2215,6 +2257,13 @@ impl daemon_api::Hosting for Shared {
 
     fn draining(&self) -> bool {
         self.round().drain
+    }
+
+    fn readiness(&self) -> Vec<daemon_proto::v1::ReadinessProbe> {
+        self.probes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn phase(&self) -> daemon_proto::v1::daemon::Phase {

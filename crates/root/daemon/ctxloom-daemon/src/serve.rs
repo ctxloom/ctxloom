@@ -143,6 +143,15 @@ pub(crate) fn serve(
     let home = home.as_path();
     let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
     let held = instance(&files, pace.supervised)?;
+    // After the lock (a lost one still means "wait for the holder"), and
+    // before anything is opened or advertised: a home config that does not
+    // read blocks the start, as the supervisor's own check does.
+    ctxloom_compose::daemon::home_config(&fs, home).map_err(|error| {
+        Unserved::Misconfigured(ctxloom_compose::daemon::config_unreadable(
+            home,
+            coded_diagnostic::Report::of(&error),
+        ))
+    })?;
     let say: Say = Arc::new(Mutex::new(say));
     // Watched from its own thread from the start, so a start-up or a loop
     // that is stuck does not outlive its test (test-support).

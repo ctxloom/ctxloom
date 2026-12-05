@@ -48,14 +48,28 @@ was; in json the daemon it stopped (`name`, `pid`, `endpoint`,
 daemon that hosts live runs refuses unless you pass `--even-if-live`, which
 ends them first; `--drain` hands them to the next daemon.
 
-One ctxloom version serves at a time. A command of a newer version replaces
-an idle daemon of an older one. In every other mismatch (a daemon that hosts
-live runs, a daemon newer than the command, and always `ctxloom mcp serve`
-and the hooks, which never stop a daemon) the command is refused, exit 48:
-`the serving daemon is ctxloom X, and this mcp client is ctxloom Y: one
-ctxloom version serves at a time`. The fix is `ctxloom daemon stop`; the next
-command starts the daemon of the version you are running. (Pinned by tests;
-showing it by hand needs two builds.)
+The daemon admits a client by revision, not by build. Each request names
+the proto packages its client speaks, and the daemon serves it when every one
+lies in the range the daemon accepts for that family, so two builds of one
+tree are both served. A client that speaks a package newer than the daemon's
+is refused, `this client speaks <package>, newer than the serving daemon's
+newest of its family (<current>)`; one that speaks a package below the daemon's
+floor is refused, `this client speaks <package>, below the serving daemon's
+oldest accepted version of its family (<floor>)`. Both exit 48, the code of a
+refusal. The rule is in `docs/clients.md`, "The packages a client speaks and
+the `Caller`".
+
+A command still compares build stamps before it calls. A command of another
+build than the serving daemon's stops an idle daemon and starts its own. A
+daemon that hosts live runs is not replaced: the command is refused, exit 48,
+`the serving daemon is ctxloom X, not this ctxloom Y (it hosts: <runs>)`, and
+the fix it names is `stop it with `ctxloom daemon stop` (`--even-if-live`
+ends what it hosts), then run the command again`. `ctxloom mcp serve` never
+ends what a daemon hosts and does not go by the stamp: a daemon that accepts
+what it speaks serves it. Only when it speaks a newer package than the daemon
+accepts does it stop an idle daemon so its own can start, and it is refused,
+with the same message, by one that hosts runs. (Pinned by tests; showing it by
+hand needs two builds.)
 
 ### Messaging a session: `session send`
 

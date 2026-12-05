@@ -351,7 +351,7 @@ fn fed(turn: u64, ids: &[&str]) -> RecordTurnFed {
 }
 
 // Rule 6 (owner 2026-12-05): the record that a turn's messages were fed is a
-// fact of the live run, and the run's own state moves by none of it.
+// fact of the run, and the run's own state moves by none of it.
 #[test]
 fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
     let mut run = Run::enqueued();
@@ -372,13 +372,17 @@ fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
     assert_eq!(run.state(), before);
 }
 
-// A run that ended is fed nothing: the fact records nothing there, and nor
-// does one on a stream with no run.
+// A fed record states the past (owner 2026-12-05): a run that ended between
+// the feed and its record still takes it, and a stream with no run takes none.
 #[test]
-fn a_turn_fed_on_a_run_that_is_not_live_records_nothing() {
+fn a_turn_fed_is_recorded_on_an_ended_run_too_and_on_no_run_not() {
     let mut ended = Run::enqueued();
     ended.fact(exited(0), "exit:r");
-    assert!(ended.fact(fed(1, &["m-1"]), "fed:r:1:m-1:1").is_empty());
+    let events = ended.fact(fed(1, &["m-1"]), "fed:r:1:m-1:1");
+    assert!(
+        matches!(events.as_slice(), [RunEvent::TurnFed(_)]),
+        "{events:?}"
+    );
     assert!(Run::new()
         .fact(fed(1, &["m-1"]), "fed:r:1:m-1:1")
         .is_empty());

@@ -14,7 +14,7 @@ use sessions::{
     SESSION_DOMAIN,
 };
 
-use crate::{catch_up, Pending, PendingMessage, PendingMessages, Unfed};
+use crate::{catch_up, Buffered, Pending, PendingMessage, PendingMessages, Unfed};
 
 /// The session stream root `n`, and its text as a run names its session.
 fn session(n: u8) -> (Uuid, String) {
@@ -629,6 +629,60 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_fed() {
         .project(&on_run_events(1, 1, 6, vec![ended()]))
         .unwrap();
     assert_eq!(pending.pending(&session(1).1), vec![m2], "m1 was fed");
+}
+
+// A fed record states the past (owner 2026-12-05). The live race: the run
+// ended between the feed and its record; the record then follows the end and
+// the messages are consumed again, so the next run is not handed them.
+#[test]
+fn a_fed_record_after_the_runs_end_consumes_its_messages_again() {
+    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
+    let mut pending = buffered(&[&m1, &m2], vec![queued(&["m1"]), queued(&["m2"]), ended()]);
+    assert_eq!(pending.pending(&session(1).1), vec![m1.clone(), m2.clone()]);
+    pending
+        .project(&on_run_events(1, 1, 4, vec![fed(1, &["m1"])]))
+        .unwrap();
+    assert_eq!(pending.pending(&session(1).1), vec![m2], "m1 was fed");
+    assert!(pending.unfed_runs().is_empty());
+}
+
+// What the migration scans: the entries no fed record has dropped, of a live
+// run and of an ended one (given back), with no message resolved.
+#[test]
+fn the_buffered_entries_of_live_and_ended_runs_are_listed_for_the_migration() {
+    let mut pending = buffered(
+        &[],
+        vec![queued(&["m1"]), queued(&["m2", "m3"]), fed(1, &["m1"])],
+    );
+    let live = run_text(1, 1);
+    assert_eq!(
+        pending.buffered_runs(),
+        BTreeMap::from([(
+            live.clone(),
+            vec![Buffered {
+                turn: 2,
+                message_ids: ids(&["m2", "m3"])
+            }]
+        )])
+    );
+    pending
+        .project(&on_run_events(1, 1, 4, vec![ended()]))
+        .unwrap();
+    assert_eq!(
+        pending.buffered_runs(),
+        BTreeMap::from([(
+            live,
+            vec![Buffered {
+                turn: 2,
+                message_ids: ids(&["m2", "m3"])
+            }]
+        )]),
+        "given back by the end, still listed until a fed record"
+    );
+    pending
+        .project(&on_run_events(1, 1, 5, vec![fed(2, &["m2", "m3"])]))
+        .unwrap();
+    assert!(pending.buffered_runs().is_empty());
 }
 
 // An entry whose MessageSent is not folded yet (the streams are caught up in

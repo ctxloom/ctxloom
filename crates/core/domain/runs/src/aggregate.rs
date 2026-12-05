@@ -625,12 +625,13 @@ impl RunAggregate {
     }
 
     /// The daemon fed a turn's (or a join's) messages to the child's LLM:
-    /// recorded while the run is live. The aggregate folds nothing from it;
-    /// the pending-messages buffer drops what it names.
+    /// recorded on an enqueued run, ended or not (a fed record states the
+    /// past: the run may have ended between the feed and it). The aggregate
+    /// folds nothing from it; the pending-messages buffer drops what it names.
     #[handles_fact(RecordTurnFed)]
     fn turn_fed(&self, fact: RecordTurnFed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        recorded(self.live().then_some(TurnFed {
+        recorded(self.enqueued().then_some(TurnFed {
             turn: fact.turn,
             message_ids: fact.message_ids,
         }))

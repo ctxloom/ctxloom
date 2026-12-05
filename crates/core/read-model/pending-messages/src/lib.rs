@@ -78,6 +78,15 @@ pub struct Unfed {
     pub steers: bool,
 }
 
+/// The ids of a turn (or a join) a run recorded and no fed record has
+/// dropped, as the one-time migration scans them: no message resolved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Buffered {
+    /// The sequence of the page that recorded it.
+    pub turn: u64,
+    pub message_ids: Vec<String>,
+}
+
 /// One session's messages, as its stream holds them.
 #[derive(Default)]
 struct Inbound {
@@ -101,6 +110,19 @@ struct Entry {
     steers: bool,
 }
 
+/// Drop `ids` from `entries`. An entry that loses some but not all of its
+/// ids was fed from the front, so the rest are steers.
+fn drop_ids(entries: &mut Vec<Entry>, ids: &[String]) {
+    for entry in entries.iter_mut() {
+        let before = entry.ids.len();
+        entry.ids.retain(|id| !ids.contains(id));
+        if entry.ids.len() < before {
+            entry.steers = true;
+        }
+    }
+    entries.retain(|entry| !entry.ids.is_empty());
+}
+
 /// What one run stream says: its session, the message ids its turns
 /// carried, and which of them no fed record has dropped yet.
 #[derive(Default)]
@@ -108,6 +130,12 @@ struct Carried {
     session: String,
     ids: BTreeSet<String>,
     unfed: Vec<Entry>,
+    /// The run ended: what it never fed is in `given_back`.
+    ended: bool,
+    /// The entries the run ended with, unfed: their messages are pending
+    /// again for the session's next run, until a fed record (the run ended
+    /// between the feed and its record) says they were fed.
+    given_back: Vec<Entry>,
 }
 
 impl Carried {
@@ -117,27 +145,31 @@ impl Carried {
         self.unfed.push(Entry { turn, ids, steers });
     }
 
-    /// `ids` were fed (a fed record, or the engine's own start or end of
-    /// them): they are owed no more. An entry that loses some but not all of
-    /// its ids was fed from the front, so the rest are steers.
+    /// `ids` were fed (the engine's own start or end of them): they are owed
+    /// no more.
     fn fed(&mut self, ids: &[String]) {
-        for entry in &mut self.unfed {
-            let before = entry.ids.len();
-            entry.ids.retain(|id| !ids.contains(id));
-            if entry.ids.len() < before {
-                entry.steers = true;
-            }
+        drop_ids(&mut self.unfed, ids);
+    }
+
+    /// A fed record, which states the past: after the run's end too, when it
+    /// takes the messages back from the next run's.
+    fn recorded_fed(&mut self, ids: &[String]) {
+        self.fed(ids);
+        if self.ended {
+            drop_ids(&mut self.given_back, ids);
+            self.ids.extend(ids.iter().cloned());
         }
-        self.unfed.retain(|entry| !entry.ids.is_empty());
     }
 
     /// The run ended: what it never fed is carried by none, so it is pending
     /// again for the session's next run.
-    fn ended(&mut self) {
-        for entry in self.unfed.drain(..) {
-            for id in entry.ids {
-                self.ids.remove(&id);
+    fn end(&mut self) {
+        self.ended = true;
+        for entry in std::mem::take(&mut self.unfed) {
+            for id in &entry.ids {
+                self.ids.remove(id);
             }
+            self.given_back.push(entry);
         }
     }
 }
@@ -223,7 +255,7 @@ impl Pending {
             // A steer taken into the turn in flight is carried by it, and fed
             // as a steer.
             RunEvent::MessagesJoined(joined) => run.record(sequence, joined.message_ids, true),
-            RunEvent::TurnFed(fed) => run.fed(&fed.message_ids),
+            RunEvent::TurnFed(fed) => run.recorded_fed(&fed.message_ids),
             // The engine started or ended the turn: it was fed, whether or
             // not the fed record followed.
             RunEvent::TurnStartedRecorded(started) => run.fed(&started.message_ids),
@@ -235,7 +267,7 @@ impl Pending {
                 run.fed(&failed.message_ids);
             }
             RunEvent::TurnInterrupted(cut) => run.fed(&cut.message_ids),
-            RunEvent::RunEnded(_) => run.ended(),
+            RunEvent::RunEnded(_) => run.end(),
             _ => {}
         }
     }
@@ -318,6 +350,26 @@ impl Pending {
             .iter()
             .map(|(root, carried)| (text_of(root), self.unfed_of(carried)))
             .filter(|(_, unfed)| !unfed.is_empty())
+            .collect()
+    }
+
+    /// Every run with an entry no fed record has dropped, live or ended (an
+    /// ended run's are those it gave back), by its root as text: what the
+    /// migration of the buffer records fed.
+    pub fn buffered_runs(&self) -> BTreeMap<String, Vec<Buffered>> {
+        self.runs
+            .iter()
+            .map(|(root, carried)| {
+                let entries = carried.unfed.iter().chain(&carried.given_back);
+                let buffered = entries
+                    .map(|entry| Buffered {
+                        turn: entry.turn,
+                        message_ids: entry.ids.clone(),
+                    })
+                    .collect::<Vec<_>>();
+                (text_of(root), buffered)
+            })
+            .filter(|(_, buffered)| !buffered.is_empty())
             .collect()
     }
 

@@ -8,7 +8,7 @@ use angzarr_embedded::{Catalog, CatchUp, Failure, Processed, ReadStore, Store, W
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
-use run_ports::{ChildControl, ChildMessage, Edge, Gap, Gate, HeldLock, Recorded, RunnerLauncher};
+use run_ports::{ChildControl, ChildMessage, Edge, Gate, HeldLock, Recorded, RunnerLauncher};
 
 use crate::lease::root_of;
 use crate::unlaunched::Unlaunched;
@@ -81,6 +81,10 @@ struct Hosted {
     _session_lock: Option<HeldLock>,
     /// The checkout it works in, let go WIP-safe once it exits (s4-Q11).
     checkout: Option<Placed>,
+    /// The ids of the messages of a turn's feed it took, so a feed that failed
+    /// partway resumes at the first unsent message. A cache: its conversation
+    /// drops an id it took (rule 6), whatever this holds.
+    fed: BTreeSet<String>,
 }
 
 /// A hosted child's checkout: where the launch placed it, what it wrote
@@ -1398,18 +1402,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 ..
             } => self.rehost(project_id, &at, &harp, &owner, &cause).await,
             Step::Feed { at, messages, .. } => self.feed(&at, &messages),
-            Step::Clear { at, .. } => match self.hosted.get(&at.run()) {
-                // R1: a clear has no `ClearHanded` fact before it, so a
-                // restart hands it again.
-                Some(hosted) => match hosted
-                    .control
-                    .clear(Recorded::ungated(Gap::ClearNotRecorded))
-                {
-                    Ok(_) => Taken::Done,
-                    Err(_) => Taken::Again,
-                },
-                None => Taken::Again,
-            },
+            Step::Clear { at, clear_id, .. } => self.clear(&at, &clear_id).await,
             // Its run asked to stop (S19): its engine ended, the child left
             // open, its hand-off kept for its next run.
             Step::Title { owed, .. } => self.host_title(&owed).await,
@@ -1423,6 +1416,50 @@ impl<E: Edge + 'static> Daemon<E> {
             },
             Step::End { at, closed_by, .. } => self.end_closed(&at, closed_by).await,
         }
+    }
+
+    /// Hand a clear to its hosted child, once. The coordinator's answer to
+    /// `ClearHanded`, recorded BEFORE the hand (owner ruling 2026-12-04, rule
+    /// 6), is the token: a DUPLICATE (handed in a life this one replays, or
+    /// by a restart that read the board before it folded the record) is none,
+    /// and nothing reaches the engine. A clear the engine then refuses is
+    /// lost, never handed again.
+    async fn clear(&mut self, at: &RunAt, clear_id: &str) -> Taken {
+        if !self.hosted.contains_key(&at.run()) {
+            return Taken::Again;
+        }
+        let Ok(root) = uuid::Uuid::parse_str(&at.session) else {
+            return Taken::Done;
+        };
+        let cover = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes(*root.as_bytes())),
+            edition: None,
+        };
+        let fact = sessions::RecordClearHanded {
+            clear_id: clear_id.to_string(),
+        };
+        let handed = sessions::clear_handed_key(&at.session, clear_id);
+        let outcome = match self
+            .edge
+            .handle(sessions::fact_book(cover, &fact, &handed))
+            .await
+        {
+            Ok(answered) => answered.delivery,
+            Err(failure) => {
+                if self.complained.insert(handed.clone()) {
+                    (self.say)(&format!("{handed} failed: {failure:?}"));
+                }
+                return Taken::Again;
+            }
+        };
+        let Some(token) = Recorded::answered(Gate::ClearHanded, outcome) else {
+            return Taken::Done;
+        };
+        if let Some(hosted) = self.hosted.get(&at.run()) {
+            let _ = hosted.control.clear(token);
+        }
+        Taken::Done
     }
 
     /// Its session was closed: the run records why its turn in flight is cut
@@ -1452,6 +1489,9 @@ impl<E: Edge + 'static> Daemon<E> {
             return Taken::Again;
         };
         for (at, message) in messages.iter().enumerate() {
+            if hosted.fed.contains(&message.message_id) {
+                continue;
+            }
             let delivery = match at {
                 0 => child_delivery(message.delivery),
                 _ => run_ports::MessageDelivery::Steer,
@@ -1466,6 +1506,10 @@ impl<E: Edge + 'static> Daemon<E> {
             if sent.is_err() {
                 return Taken::Again;
             }
+            hosted.fed.insert(message.message_id.clone());
+        }
+        for message in messages {
+            hosted.fed.remove(&message.message_id);
         }
         Taken::Done
     }
@@ -1817,6 +1861,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 control: child.control,
                 _session_lock: locks.session,
                 checkout: locks.checkout,
+                fed: BTreeSet::new(),
             },
         );
     }

@@ -161,6 +161,12 @@ fn sent(send: &SendMessage) -> MessageSent {
     }
 }
 
+/// The external id of the fact that the clear `clear_id` was handed to
+/// `session`'s engine: `clear-handed:<session>:<clear_id>`.
+pub fn clear_handed_key(session: &str, clear_id: &str) -> String {
+    format!("clear-handed:{session}:{clear_id}")
+}
+
 /// What a clear records: refused on a closed session and from a session that
 /// is not the owner.
 pub(crate) fn clear_requested(

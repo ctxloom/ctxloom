@@ -38,7 +38,7 @@
 //! Everything else (deltas, assistant and tool messages, hook and rate-limit
 //! notices) is skipped: a child's words are its hooks' (owner ruling 51).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use run_ports::{
     ChildError, ChildMessage, ChildObservation, Exit, FailureClass, MessageDelivery, Queued,
@@ -106,6 +106,9 @@ pub(crate) struct Conversation {
     native_id: Option<String>,
     started: bool,
     closed: bool,
+    /// The ids of every message it took, so one sent again (a partial feed
+    /// resent) is dropped, never fed to the LLM twice.
+    taken: BTreeSet<String>,
 }
 
 impl Conversation {
@@ -116,6 +119,23 @@ impl Conversation {
         delivery: MessageDelivery,
     ) -> Result<(Queued, Vec<String>), ChildError> {
         self.open()?;
+        if self.taken.contains(&message.id) {
+            return Ok((Queued::Already, Vec::new()));
+        }
+        let id = message.id.clone();
+        let sent = self.deliver(message, delivery);
+        if sent.is_ok() {
+            self.taken.insert(id);
+        }
+        sent
+    }
+
+    /// Take `message`, new to this conversation, with `delivery`.
+    fn deliver(
+        &mut self,
+        message: ChildMessage,
+        delivery: MessageDelivery,
+    ) -> Result<(Queued, Vec<String>), ChildError> {
         let item = |interrupt| Item::Turn {
             message: message.clone(),
             interrupt,

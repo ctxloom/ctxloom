@@ -50,6 +50,18 @@ impl Heartbeat {
         }
     }
 
+    /// A heartbeat whose last beat is `by` old: a loop that has been
+    /// starting for that long, with no waiting for it.
+    #[cfg(test)]
+    pub fn aged(by: Duration) -> Heartbeat {
+        Heartbeat {
+            origin: Instant::now()
+                .checked_sub(by)
+                .expect("an age the clock can go back"),
+            last: AtomicU64::new(0),
+        }
+    }
+
     /// The loop made progress.
     pub fn beat(&self) {
         let now = u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX);

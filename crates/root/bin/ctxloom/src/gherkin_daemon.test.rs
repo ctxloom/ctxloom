@@ -72,6 +72,9 @@ pub(super) struct State {
     /// idle limit down to this many seconds by the switch ([`BUSY_IDLE_SECONDS`]).
     idle_wait: Option<u64>,
     run: Option<Child>,
+    /// A command started and not waited for, with the switch that holds the
+    /// daemon it started before its discovery is published.
+    slow_start: Option<(Child, PathBuf)>,
     /// The file whose presence lets the stub engine end.
     release: Option<PathBuf>,
     /// What a client's call to the daemon came to.
@@ -224,6 +227,16 @@ impl Drop for State {
             files::put(&unblock, "go");
             let _ = blocker.kill();
             let _ = blocker.wait();
+        }
+        if let Some((mut command, hold)) = self.slow_start.take() {
+            files::remove(&hold);
+            let _ = command.kill();
+            let _ = command.wait();
+            // The supervisor and server it started are no child of the
+            // scenario: they end with it, not at the lifeline's leisure.
+            if let Some(dir) = hold.parent() {
+                end_supervised_in(dir);
+            }
         }
         if let Some(mut run) = self.run.take() {
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -517,16 +530,37 @@ pub(super) fn serving_draining(w: &mut World, child: String) {
 /// under a live supervisor is a crash that is restarted, and these scenarios
 /// are of a home with no daemon (the supervisor's lock goes with it).
 fn kill_with_supervisor(w: &World, pid: u32) {
-    let supervisor: Option<u32> = files::read(daemon_dir(w).join("supervisor.pid"))
-        .ok()
-        .and_then(|text| text.trim().parse().ok());
+    let supervisor = pid_in(&daemon_dir(w), "supervisor.pid");
     for target in supervisor.into_iter().chain([pid]) {
-        let killed = std::process::Command::new("kill")
-            .args(["-KILL", &target.to_string()])
-            .status()
-            .expect("kill runs");
-        assert!(killed.success(), "pid {target} was killed");
+        assert!(kill_outright(target), "pid {target} was killed");
         wait_for(w, "the killed process's end", || !alive(target));
+    }
+}
+
+/// The pid a daemon directory's file `name` records, if it is there.
+fn pid_in(dir: &Path, name: &str) -> Option<u32> {
+    files::read(dir.join(name))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+}
+
+/// `kill -KILL pid`: whether it was sent.
+fn kill_outright(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-KILL", &pid.to_string()])
+        .status()
+        .expect("kill runs")
+        .success()
+}
+
+/// Whatever supervisor and server the daemon directory `dir` records, killed
+/// outright, the supervisor first (a server killed under a live supervisor is
+/// restarted). For a scenario's end, failed or not: it cannot panic.
+fn end_supervised_in(dir: &Path) {
+    for name in ["supervisor.pid", "server.pid"] {
+        if let Some(pid) = pid_in(dir, name) {
+            kill_outright(pid);
+        }
     }
 }
 
@@ -2520,6 +2554,22 @@ fn start_up_will_fail(w: &mut World, why: String) {
         .set_env(IDLE_VARIABLE, SPAWNED_IDLE_SECONDS.to_string());
 }
 
+/// The test-support switch that holds the daemon at a named point, its one
+/// line the point's word; `unpublished` is after it binds, before its
+/// discovery file is written.
+const HOLD_AT: &str = "test-hold-at";
+
+/// The line the daemon logs when it finds itself held at `unpublished`: the
+/// harness's synchronisation point (the daemon says it is there).
+const HELD_UNPUBLISHED: &str = "test-hold-at: held at unpublished";
+
+#[given("the daemon will be held before it publishes its discovery file")]
+fn held_before_publish(w: &mut World) {
+    files::put(daemon_dir(w).join(HOLD_AT), "unpublished\n");
+    w.common
+        .set_env(IDLE_VARIABLE, SPAWNED_IDLE_SECONDS.to_string());
+}
+
 // ------------------------------------------------------------------- when
 
 #[when("the cause of the failure is gone")]
@@ -2704,6 +2754,24 @@ fn idle_passes(w: &mut World) {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[when(expr = "I run {string} without waiting for it")]
+fn run_without_waiting(w: &mut World, line: String) {
+    let env = env_of(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let args: Vec<&str> = line.split_whitespace().skip(1).collect();
+    let command = w.common.project.start_with(&env, &args);
+    w.daemon_spec.slow_start = Some((command, daemon_dir(w).join(HOLD_AT)));
+}
+
+#[when("the daemon is let go")]
+fn let_go(w: &mut World) {
+    let (command, hold) = w.daemon_spec.slow_start.take().expect("a command waits");
+    files::remove(&hold);
+    w.common.ran = Some(crate::tests::Ran::of(
+        command.wait_with_output().expect("it ran"),
+    ));
 }
 
 #[when(expr = "two commands are run at once, {string} and {string}")]
@@ -3407,12 +3475,38 @@ fn daemon_log(w: &mut World, path: String) {
     );
 }
 
+#[then("the daemon is held with no discovery file, and the command is still waiting")]
+fn held_and_waited_for(w: &mut World) {
+    until(
+        w,
+        "the daemon to say it is held before it publishes",
+        DAEMON_WAIT,
+        |w| daemon_log_text(w).contains(HELD_UNPUBLISHED).then_some(()),
+    );
+    assert!(
+        !files::exists(discovery_path(w)),
+        "the discovery file is there while the daemon is held; its log:\n{}",
+        daemon_log_text(w)
+    );
+    let (command, _) = w.daemon_spec.slow_start.as_mut().expect("a command waits");
+    assert!(
+        matches!(command.try_wait(), Ok(None)),
+        "the command ended before the daemon served; its log:\n{}",
+        daemon_log_text(w)
+    );
+}
+
 #[then("both commands succeed")]
 fn both_succeed(w: &mut World) {
     assert_eq!(w.daemon_spec.both.len(), 2, "two commands ran");
     for ran in &w.daemon_spec.both {
         assert_eq!(ran.code, 0, "{}", ran.said());
     }
+}
+
+#[then("exactly one daemon served it")]
+fn exactly_one_for_it(w: &mut World) {
+    exactly_one(w);
 }
 
 #[then("exactly one daemon served them both")]

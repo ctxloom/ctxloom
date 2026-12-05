@@ -465,3 +465,37 @@ async fn the_health_watch_says_serving_while_the_loop_beats() {
     heartbeat::stopped(watch).await;
     assert_eq!(*said.lock().unwrap(), [HealthStatus::Serving]);
 }
+
+// The beat that `watching_health` makes comes BEFORE the watch's first look:
+// the heartbeat was made with `Shared`, a start-up ago, and is older than the
+// bound by now. FORCED, not waited for: the heartbeat is made already an hour
+// old (no sleep), the watch's reports are taken from a channel (its first
+// one, whenever the task runs), and the first look must find a beat of now.
+// With no beat, the first report is NOT_SERVING. (A beat moved AFTER the spawn
+// is not told apart here: a task spawned on this test's single-thread runtime
+// does not run until the caller yields, so the order of two sync calls is not
+// observable on it.)
+#[tokio::test]
+async fn the_health_watch_is_beaten_before_its_first_look() {
+    let beat = Arc::new(Heartbeat::aged(Duration::from_secs(3600)));
+    let bound = heartbeat::stale_after(pace(Duration::ZERO).poll);
+    assert_eq!(
+        heartbeat::status(beat.age(), bound),
+        HealthStatus::NotServing,
+        "the beat is stale before the watch starts"
+    );
+    let (said, mut reports) = tokio::sync::mpsc::unbounded_channel();
+    let watch = super::beaten_then_watched(&beat, bound, move |status| {
+        let said = said.clone();
+        async move {
+            let _ = said.send(status);
+        }
+    });
+    let first = reports.recv().await.expect("the watch reports");
+    heartbeat::stopped(watch).await;
+    assert_eq!(
+        first,
+        HealthStatus::Serving,
+        "its first look found a stale beat"
+    );
+}

@@ -6,9 +6,9 @@
 //! recorded for it first, through the coordinator, lets it happen. This
 //! port is where that is made structural: every method that reaches an LLM
 //! takes a [`Recorded`], and a `Recorded` cannot be built any other way than
-//! from an answer that recorded the gate fact (never a DUPLICATE), or by the
-//! one named exception, [`Recorded::ungated`], which names the gap that
-//! leaves a site without a record.
+//! from an answer that recorded the gate fact (never a DUPLICATE), or from
+//! the plan's folded state where the fact is a step before the feed
+//! ([`Recorded::folded`]).
 
 use angzarr_embedded::v1::DeliveryOutcome;
 
@@ -23,15 +23,9 @@ pub enum Gate {
     WakeIssued,
     /// `TurnQueued` on the run's stream, keyed `deliver:<trigger>`.
     TurnQueued,
-}
-
-/// A feed that has no record first: a gap of the design (6.13.7) whose fix is
-/// a later unit, which deletes its variant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Gap {
-    /// R1: a clear is handed with no `ClearHanded` fact before it, so a
-    /// restart hands it again.
-    ClearNotRecorded,
+    /// `ClearHanded` on the child's session stream, keyed
+    /// `clear-handed:<session>:<clear_id>`.
+    ClearHanded,
 }
 
 /// How a [`Recorded`] came to be.
@@ -43,8 +37,6 @@ pub enum Basis {
     /// step due, and no answer for it is in hand (the turn's queueing is a
     /// step before its feed).
     Folded(Gate),
-    /// Nothing recorded it: the named gap.
-    Ungated(Gap),
 }
 
 /// The right to feed an agent's LLM once: what the coordinator answered when
@@ -90,14 +82,6 @@ impl Recorded {
     pub fn folded(gate: Gate) -> Recorded {
         Recorded {
             basis: Basis::Folded(gate),
-        }
-    }
-
-    /// The token for a feed nothing records first: it names `gap`, so every
-    /// such site is found by it, and fixing the gap deletes the variant.
-    pub fn ungated(gap: Gap) -> Recorded {
-        Recorded {
-            basis: Basis::Ungated(gap),
         }
     }
 

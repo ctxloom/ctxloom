@@ -248,6 +248,35 @@ fn a_wake_mid_turn_is_held_and_asked_when_the_turn_replies() {
     );
 }
 
+// Rule 6, R2 (owner rulings 2026-12-04): a feed resent after a partial one
+// puts a message of an id the conversation already took nowhere: the agent's
+// LLM is not fed it twice.
+#[test]
+fn a_message_id_the_conversation_already_took_is_dropped() {
+    let mut conversation = opened();
+    conversation
+        .send(message("m-1", "long"), MessageDelivery::Wake)
+        .unwrap();
+    for delivery in [
+        MessageDelivery::Wake,
+        MessageDelivery::Steer,
+        MessageDelivery::Interrupt,
+    ] {
+        assert_eq!(
+            conversation.send(message("m-1", "long"), delivery).unwrap(),
+            (Queued::Already, Vec::new()),
+            "{delivery:?}"
+        );
+    }
+    assert_eq!(
+        conversation
+            .send(message("m-2", "next"), MessageDelivery::Wake)
+            .unwrap(),
+        (Queued::Held, Vec::new()),
+        "a new id is still taken"
+    );
+}
+
 // opencode has no way to end a turn without killing its work: an urgent is
 // refused, never weakened to another delivery.
 #[test]
@@ -493,7 +522,7 @@ fn a_turn_that_stops_short_or_errs_fails() {
         (3, Stop::Refusal, "refusal"),
     ] {
         conversation
-            .send(message("m", "b"), MessageDelivery::Wake)
+            .send(message(&format!("m-{key}"), "b"), MessageDelivery::Wake)
             .unwrap();
         let (seen, _) = conversation.hear(Heard::Answered {
             key,

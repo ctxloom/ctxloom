@@ -11,8 +11,8 @@ use runs::{
     TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
-    ChildLaunched, ClearRequested, Delivery, IncarnationOwed, MessageSent, Origin, SessionClosed,
-    SessionEvent, SessionMinted, SessionRef, SESSION_DOMAIN,
+    ChildLaunched, ClearHanded, ClearRequested, Delivery, IncarnationOwed, MessageSent, Origin,
+    SessionClosed, SessionEvent, SessionMinted, SessionRef, SESSION_DOMAIN,
 };
 
 use crate::{catch_up, run_text, Board, Boards, EndedTurn, Interruption, Message, TurnFailure};
@@ -367,6 +367,34 @@ fn the_port_folds_what_a_catch_up_hands_it() {
         error.extras
     );
     let _ = catch_up();
+}
+
+// Rule 6, R1 (owner rulings 2026-12-04, Q-R2): a clear is owed until the
+// daemon recorded that it handed it, and then it is retired: a restart that
+// folds the stream again does not owe it, and a later clear (a repurposed
+// task's) is still owed.
+#[test]
+fn a_clear_handed_is_retired_and_a_later_clear_is_still_owed() {
+    let asked = |id: &str| {
+        SessionEvent::ClearRequested(ClearRequested {
+            clear_id: id.to_string(),
+        })
+        .to_any()
+    };
+    let mut events = minted(None);
+    events.extend([
+        asked("c1"),
+        SessionEvent::ClearHanded(ClearHanded {
+            clear_id: "c1".to_string(),
+        })
+        .to_any(),
+        asked("c2"),
+    ]);
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, events))
+        .unwrap();
+    assert_eq!(board.clears(ID), ["c2".to_string()]);
 }
 
 #[test]

@@ -164,6 +164,7 @@ struct SessionFold {
     aggregate: SessionAggregate,
     launched: Vec<ChildLaunched>,
     messages: BTreeMap<String, Message>,
+    /// The clears it was asked and the daemon has not recorded handing.
     clears: Vec<String>,
     /// Its last incarnation's end: the incarnation and its cause.
     last_end: Option<(u32, String)>,
@@ -187,6 +188,7 @@ impl SessionFold {
                 );
             }
             SessionEvent::ClearRequested(clear) => self.clears.push(clear.clear_id.clone()),
+            SessionEvent::ClearHanded(handed) => self.clears.retain(|id| *id != handed.clear_id),
             SessionEvent::PromptSubmitted(submitted) => {
                 if self.first_prompt.is_none() && !submitted.prompt.trim().is_empty() {
                     self.first_prompt = Some(submitted.prompt.clone());
@@ -389,7 +391,8 @@ impl Board {
         self.sessions.get(session)?.messages.get(message_id)
     }
 
-    /// The clears `session` was asked, by id, in the order asked.
+    /// The clears `session` was asked and the daemon has not recorded handing,
+    /// by id, in the order asked.
     pub fn clears(&self, session: &str) -> &[String] {
         self.sessions
             .get(session)

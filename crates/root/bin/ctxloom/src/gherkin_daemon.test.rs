@@ -232,6 +232,11 @@ impl Drop for State {
             files::remove(&hold);
             let _ = command.kill();
             let _ = command.wait();
+            // The supervisor and server it started are no child of the
+            // scenario: they end with it, not at the lifeline's leisure.
+            if let Some(dir) = hold.parent() {
+                end_supervised_in(dir);
+            }
         }
         if let Some(mut run) = self.run.take() {
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -525,16 +530,37 @@ pub(super) fn serving_draining(w: &mut World, child: String) {
 /// under a live supervisor is a crash that is restarted, and these scenarios
 /// are of a home with no daemon (the supervisor's lock goes with it).
 fn kill_with_supervisor(w: &World, pid: u32) {
-    let supervisor: Option<u32> = files::read(daemon_dir(w).join("supervisor.pid"))
-        .ok()
-        .and_then(|text| text.trim().parse().ok());
+    let supervisor = pid_in(&daemon_dir(w), "supervisor.pid");
     for target in supervisor.into_iter().chain([pid]) {
-        let killed = std::process::Command::new("kill")
-            .args(["-KILL", &target.to_string()])
-            .status()
-            .expect("kill runs");
-        assert!(killed.success(), "pid {target} was killed");
+        assert!(kill_outright(target), "pid {target} was killed");
         wait_for(w, "the killed process's end", || !alive(target));
+    }
+}
+
+/// The pid a daemon directory's file `name` records, if it is there.
+fn pid_in(dir: &Path, name: &str) -> Option<u32> {
+    files::read(dir.join(name))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+}
+
+/// `kill -KILL pid`: whether it was sent.
+fn kill_outright(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-KILL", &pid.to_string()])
+        .status()
+        .expect("kill runs")
+        .success()
+}
+
+/// Whatever supervisor and server the daemon directory `dir` records, killed
+/// outright, the supervisor first (a server killed under a live supervisor is
+/// restarted). For a scenario's end, failed or not: it cannot panic.
+fn end_supervised_in(dir: &Path) {
+    for name in ["supervisor.pid", "server.pid"] {
+        if let Some(pid) = pid_in(dir, name) {
+            kill_outright(pid);
+        }
     }
 }
 

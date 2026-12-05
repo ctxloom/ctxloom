@@ -4634,7 +4634,11 @@ fn handled_n(w: &mut World, command: String, times: usize) {
 fn served_rpc(w: &mut World, rpc: String) {
     let served: Vec<String> = daemon_log_text(w)
         .lines()
-        .filter_map(|line| line.split("served /ctxloom.v1.Ctxloom/").nth(1))
+        .filter_map(|line| {
+            line.split("served /ctxloom.v2.CtxloomService/")
+                .nth(1)
+                .or_else(|| line.split("served /ctxloom.v1.Ctxloom/").nth(1))
+        })
         .map(|rest| rest.trim().to_string())
         .collect();
     assert!(

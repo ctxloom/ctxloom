@@ -13,8 +13,16 @@
 //! holds, whatever its kind (a free-form document, OQ-11), a `Struct` the
 //! object itself (its keys sorted), a `FieldMask` its paths in one string.
 
-/// The generated package, nested as its proto package is.
+/// The generated packages, nested as their proto packages are.
 pub mod ctxloom {
+    // Generated: `ctxloom.v2`, the daemon API's second package, beside the
+    // first (owner ruling 2026-12-05). The core speaks `v1`; `bridge` lifts
+    // between them.
+    #[allow(clippy::large_enum_variant)]
+    pub mod v2 {
+        include!(concat!(env!("OUT_DIR"), "/json/ctxloom.v2.rs"));
+    }
+
     // Generated: the request oneofs carry whole messages (a launch beside a
     // word), as the drafts define them.
     #[allow(clippy::large_enum_variant)]
@@ -47,6 +55,16 @@ pub mod google {
 
 mod wkt;
 
+impl std::fmt::Debug for v2::EnvVar {
+    /// The name alone, as [`v1::EnvVar`]'s.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EnvVar")
+            .field("name", &self.name)
+            .field("value", &"<redacted>")
+            .finish()
+    }
+}
+
 impl std::fmt::Debug for v1::EnvVar {
     /// The name alone: a value may be a credential, and `Caller` and
     /// `EnvVars` print their variables through this (the convention of
@@ -63,10 +81,23 @@ mod names;
 pub use names::with_unresolved_names;
 
 mod packages;
-pub use packages::{Packages, Unreadable, API_FAMILY};
+pub use packages::{Packages, Unreadable, API_FAMILY, API_FIRST};
 
 /// `ctxloom.v1`.
 pub use ctxloom::v1;
+
+/// `ctxloom.v2`.
+pub use ctxloom::v2;
+
+mod bridge;
+pub use bridge::{lift, Lifted, Lifts};
+mod lifting;
+#[cfg(any(feature = "server", feature = "client"))]
+pub use bridge::{status_to_v1, status_to_v2};
+#[cfg(feature = "server")]
+pub use lifting::Lifting;
+#[cfg(feature = "client")]
+pub use lifting::{ClientV2, LiftedStream};
 
 /// The response metadata key the daemon's standing warnings ride on (owner
 /// ruling OD-55): every answer of its `Ctxloom` service, a refusal's status
@@ -370,6 +401,13 @@ pub mod service {
     // Generated.
     #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
     include!(concat!(env!("OUT_DIR"), "/services/ctxloom.v1.rs"));
+
+    /// The second package's service (`ctxloom.v2.CtxloomService`).
+    pub mod v2 {
+        // Generated.
+        #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
+        include!(concat!(env!("OUT_DIR"), "/services/ctxloom.v2.rs"));
+    }
 }
 
 #[cfg(test)]

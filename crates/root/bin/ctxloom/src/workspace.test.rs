@@ -305,12 +305,22 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
 fn test_the_accepted_families_are_the_proto_directories_with_their_newest_version() {
     let proto = super::repo_root().join("proto/ctxloom");
     let mut on_disk = Vec::new();
+    // `ctxloom/v1`, `ctxloom/v2`: the daemon API's own packages, version
+    // directories at the root; the newest is the family's current.
+    let api: Vec<u32> = files::children(&proto)
+        .iter()
+        .filter_map(|child| {
+            let name = child.file_name().unwrap().to_string_lossy().into_owned();
+            name.strip_prefix('v')
+                .map(|version| version.parse::<u32>().unwrap())
+        })
+        .collect();
+    if let Some(newest) = api.into_iter().max() {
+        on_disk.push(("ctxloom".to_string(), newest));
+    }
     for family in files::children(&proto) {
         let name = family.file_name().unwrap().to_string_lossy().into_owned();
-        // `ctxloom/v1` is the daemon API's own package: a version directory
-        // at the root.
-        if let Some(version) = name.strip_prefix('v') {
-            on_disk.push(("ctxloom".to_string(), version.parse::<u32>().unwrap()));
+        if name.starts_with('v') {
             continue;
         }
         let newest = files::children(&family)

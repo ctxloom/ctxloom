@@ -25,7 +25,7 @@ const FAMILIES: [Family; 7] = [
     Family {
         name: "ctxloom",
         floor: 1,
-        current: 1,
+        current: 2,
     },
     Family {
         name: "ctxloom.approvals",

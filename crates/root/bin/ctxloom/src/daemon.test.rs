@@ -1852,9 +1852,10 @@ fn a_daemon_whose_start_up_catch_up_fails_serves_and_says_so_until_one_succeeds(
     assert!(log.contains("the store is made to fail"), "{log}");
     // OD-55: said from the answers the command already had, never asked
     // for: the daemon served its calls and no `GetDaemon` among them.
-    assert!(log.contains("served /ctxloom.v1.Ctxloom/"), "{log}");
+    assert!(log.contains("served /ctxloom.v2.CtxloomService/"), "{log}");
     assert!(
-        !log.contains("served /ctxloom.v1.Ctxloom/GetDaemon"),
+        !log.contains("served /ctxloom.v1.Ctxloom/GetDaemon")
+            && !log.contains("served /ctxloom.v2.CtxloomService/GetDaemon"),
         "the command asked GetDaemon:\n{log}"
     );
     assert_eq!(

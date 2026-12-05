@@ -156,23 +156,32 @@ impl HookListener {
         E: Edge + 'static,
         G: Gate + 'static,
     {
-        HookListener::serve_tcp_beside(edge, gate, addr, identity, |served| served, None::<Nothing>)
-            .await
+        HookListener::serve_tcp_beside(
+            edge,
+            gate,
+            addr,
+            identity,
+            |served| served,
+            None::<Nothing>,
+            None::<Nothing>,
+        )
+        .await
     }
 
     /// [`HookListener::serve_tcp_gated`], the coordinator served through
     /// `front` (what stands in front of the generated service: the daemon's
     /// judges every request's offer there, as it does its own service's),
-    /// and serving `beside` too on the same listener (the user daemon's
-    /// `Ctxloom` service, slice 2 step 5): one socket, one certificate, its
-    /// own admission.
-    pub async fn serve_tcp_beside<E, G, F, W, S>(
+    /// and serving `beside` and `and_beside` too on the same listener (the
+    /// user daemon's `Ctxloom` service, slice 2 step 5, and its second
+    /// package's): one socket, one certificate, its own admission.
+    pub async fn serve_tcp_beside<E, G, F, W, S, T>(
         edge: Arc<E>,
         gate: G,
         addr: std::net::SocketAddr,
         identity: TlsIdentity,
         front: F,
         beside: Option<S>,
+        and_beside: Option<T>,
     ) -> Result<HookListener, ListenerError>
     where
         E: Edge + 'static,
@@ -198,6 +207,16 @@ impl HookListener {
             + Sync
             + 'static,
         S::Future: Send + 'static,
+        T: tonic::codegen::Service<
+                tonic::codegen::http::Request<tonic::body::Body>,
+                Response = tonic::codegen::http::Response<tonic::body::Body>,
+                Error = std::convert::Infallible,
+            > + tonic::server::NamedService
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        T::Future: Send + 'static,
     {
         HookListener::serve_tcp_limited(
             edge,
@@ -205,7 +224,7 @@ impl HookListener {
             addr,
             identity,
             front,
-            beside,
+            (beside, and_beside),
             Limits::default(),
         )
         .await
@@ -213,13 +232,13 @@ impl HookListener {
 
     /// [`HookListener::serve_tcp_beside`] with the listener's [`Limits`]
     /// given (a test's small ones; the daemon's are the default).
-    pub async fn serve_tcp_limited<E, G, F, W, S>(
+    pub async fn serve_tcp_limited<E, G, F, W, S, T>(
         edge: Arc<E>,
         gate: G,
         addr: std::net::SocketAddr,
         identity: TlsIdentity,
         front: F,
-        beside: Option<S>,
+        (beside, and_beside): (Option<S>, Option<T>),
         limits: Limits,
     ) -> Result<HookListener, ListenerError>
     where
@@ -246,6 +265,16 @@ impl HookListener {
             + Sync
             + 'static,
         S::Future: Send + 'static,
+        T: tonic::codegen::Service<
+                tonic::codegen::http::Request<tonic::body::Body>,
+                Response = tonic::codegen::http::Response<tonic::body::Body>,
+                Error = std::convert::Infallible,
+            > + tonic::server::NamedService
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        T::Future: Send + 'static,
     {
         if addr.ip().is_unspecified() {
             return Err(ListenerError::Unspecified {
@@ -268,6 +297,9 @@ impl HookListener {
         let mut server = Server::builder().add_service(service);
         if let Some(beside) = beside {
             server = server.add_service(beside);
+        }
+        if let Some(and_beside) = and_beside {
+            server = server.add_service(and_beside);
         }
         let running = server
             .listen(listener)

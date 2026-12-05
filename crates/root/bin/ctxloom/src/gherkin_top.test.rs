@@ -218,7 +218,7 @@ fn spawn_stream(w: &mut World, line: &str) -> Stream {
 /// How many `WatchTop` calls the daemon's log says it served.
 fn watches_served(w: &World) -> usize {
     daemon_spec::daemon_log_text(w)
-        .matches("served /ctxloom.v1.Ctxloom/WatchTop")
+        .matches("served /ctxloom.v2.CtxloomService/WatchTop")
         .count()
 }
 
@@ -908,7 +908,11 @@ fn started_three(w: &mut World, a: String, b: String, c: String) {
 fn served_watches(w: &World) -> Vec<String> {
     daemon_spec::daemon_log_text(w)
         .lines()
-        .filter_map(|line| line.split("served /ctxloom.v1.Ctxloom/").nth(1))
+        .filter_map(|line| {
+            line.split("served /ctxloom.v2.CtxloomService/")
+                .nth(1)
+                .or_else(|| line.split("served /ctxloom.v1.Ctxloom/").nth(1))
+        })
         .filter(|rpc| rpc.starts_with("Watch"))
         .map(str::to_string)
         .collect()

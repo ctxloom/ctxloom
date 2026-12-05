@@ -14,8 +14,9 @@ use std::fmt;
 use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_proto::v1;
 
-/// The path every RPC of the `Ctxloom` service has as a prefix.
-const SERVICE_PATH: &str = "/ctxloom.v1.Ctxloom/";
+/// The path every RPC of the `Ctxloom` service has as a prefix, in each of
+/// the two packages it is served in.
+const SERVICE_PATHS: [&str; 2] = ["/ctxloom.v1.Ctxloom/", "/ctxloom.v2.CtxloomService/"];
 
 /// The RPCs a run may call, by their name in `ctxloom.v1.Ctxloom`.
 pub const RUN_SCOPED: &[&str] = &[
@@ -40,7 +41,7 @@ pub const RUN_SCOPED: &[&str] = &[
 /// Whether a run's bearer may call the RPC `rpc` (its name, or its full
 /// gRPC path `/ctxloom.v1.Ctxloom/<name>`).
 pub fn run_scoped(rpc: &str) -> bool {
-    let name = match rpc.strip_prefix(SERVICE_PATH) {
+    let name = match SERVICE_PATHS.iter().find_map(|path| rpc.strip_prefix(path)) {
         Some(name) => name,
         None if rpc.contains('/') => return false,
         None => rpc,

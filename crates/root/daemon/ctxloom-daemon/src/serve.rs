@@ -352,6 +352,12 @@ impl Readiness {
                 health
                     .set(daemon_proto::service::ctxloom_server::SERVICE_NAME, status)
                     .await;
+                health
+                    .set(
+                        daemon_proto::service::v2::ctxloom_service_server::SERVICE_NAME,
+                        status,
+                    )
+                    .await;
             })
         })
     }
@@ -1334,6 +1340,7 @@ async fn listening(
     (bearer, certificate): (&run_ports::Token, &run_ports::HookCertificate),
     say: &Say,
 ) -> Result<HookListener, String> {
+    let (first, second) = daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer));
     HookListener::serve_tcp_beside(
         coordinated(edge, files),
         UserGate::new(bearer),
@@ -1345,10 +1352,8 @@ async fn listening(
                 UserGate::new(bearer),
             )
         },
-        Some(api_served(
-            daemon_api_grpc::service(Arc::clone(calls), UserGate::new(bearer)),
-            say,
-        )),
+        Some(api_served(first, say)),
+        Some(api_served(second, say)),
     )
     .await
     .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())

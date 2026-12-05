@@ -635,6 +635,17 @@ async fn serve(certificate: &HookCertificate, bearer: &Token) -> Discovery {
         .add_service(CtxloomServer::new(Fake {
             bearer: bearer.to_text(),
         }))
+        .add_service(
+            daemon_proto::service::v2::ctxloom_service_server::CtxloomServiceServer::new(
+                daemon_proto::Lifting::new(
+                    Fake {
+                        bearer: bearer.to_text(),
+                    },
+                    |lifted| Status::invalid_argument(lifted.to_string()),
+                    |lifted| Status::internal(lifted.to_string()),
+                ),
+            ),
+        )
         .add_service(CommandHandlerCoordinatorServiceServer::new(Coordinator {
             bearer: bearer.to_text(),
         }))

@@ -1802,3 +1802,179 @@ async fn a_container_build_streams_its_output_and_a_failure_ends_it() {
     let ended = stream.message().await.unwrap_err();
     assert_eq!(ended.code(), Code::Internal, "{ended:?}");
 }
+
+// ---------------------------------------------------------------------------
+// The package's version is what client and server negotiate (owner, 2026-12-05):
+// the daemon API is served as `ctxloom.v1` (`Ctxloom`) and `ctxloom.v2`
+// (`CtxloomService`) side by side, over the real gRPC server, each call judged
+// by the `ctxloom-api` header it offers and the daemon's accepted set.
+
+/// This build's accepted set (`daemon_api::accepts`), the daemon API's range
+/// narrowed to `floor..=current` (`2..=2`: a server of the second package
+/// alone).
+fn accepting_api(floor: u32, current: u32) -> Vec<v1::PackageRange> {
+    daemon_api::accepts()
+        .into_iter()
+        .map(|mut range| {
+            if range.family == daemon_proto::API_FAMILY {
+                range.floor = floor;
+                range.current = current;
+            }
+            range
+        })
+        .collect()
+}
+
+/// Both packages of the API on a loopback port, judging offers against
+/// `accepts`; a channel to it.
+async fn serve_accepting(calls: Arc<Scripted>, accepts: Vec<v1::PackageRange>) -> Channel {
+    let token = run_token();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (first, second) = crate::services_accepting(calls, UserGate::new(&token), accepts);
+    tokio::spawn(
+        Server::builder()
+            .add_service(first)
+            .add_service(second)
+            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener)),
+    );
+    Channel::from_shared(format!("http://{addr}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap()
+}
+
+// A client of the first package only, calling a server of the second package
+// only, is refused: failed-precondition, the typed refusal naming the package
+// below the floor and what the server accepts, and no use case ran. The first
+// package's path and the second's are judged alike.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_client_of_ctxloom_v1_is_refused_by_a_server_of_ctxloom_v2_alone() {
+    let calls = Arc::new(Scripted::default());
+    let accepts = accepting_api(2, 2);
+    let channel = serve_accepting(Arc::clone(&calls), accepts.clone()).await;
+    let name = "projects/calm-otter/sessions/amber-swift-owl".to_string();
+    let refusal_of = |status: &tonic::Status| {
+        assert_eq!(status.code(), Code::FailedPrecondition);
+        let details = super::RpcStatus::decode(status.details()).unwrap();
+        v1::ClientRevisionUnliftable::decode(details.details[0].value.as_slice()).unwrap()
+    };
+
+    let mut first = CtxloomClient::new(channel.clone());
+    let status = first
+        .get_session(with_offer(
+            v1::GetSessionRequest {
+                name: name.clone(),
+                ..Default::default()
+            },
+            BEARER,
+            "ctxloom.v1",
+        ))
+        .await
+        .unwrap_err();
+    let refused = refusal_of(&status);
+    assert_eq!(refused.package, "ctxloom.v1");
+    assert_eq!(refused.floor, 2);
+    assert_eq!(refused.accepts, accepts, "it names what it accepts");
+    assert!(
+        echoed(status.metadata()).is_none(),
+        "a refusal agrees nothing"
+    );
+
+    // The same offer on the second package's path is refused alike.
+    let mut second =
+        daemon_proto::service::v2::ctxloom_service_client::CtxloomServiceClient::new(channel);
+    let status = second
+        .get_session(with_offer(
+            daemon_proto::v2::GetSessionRequest {
+                name,
+                ..Default::default()
+            },
+            BEARER,
+            "ctxloom.v1",
+        ))
+        .await
+        .unwrap_err();
+    assert_eq!(refusal_of(&status).floor, 2);
+    assert_eq!(*calls.session_reads.lock().unwrap(), 0, "no use case ran");
+    assert!(calls.agreed.lock().unwrap().is_empty());
+}
+
+// A client of the first package calling a server that accepts both is served
+// the first package: the answer is the first package's shape (the resource
+// itself, not a response message), on its path (`Ctxloom`), and the echoed
+// `ctxloom-api` header names `ctxloom.v1`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_client_of_ctxloom_v1_is_served_ctxloom_v1_by_a_server_of_both() {
+    let calls = Arc::new(Scripted::default());
+    let channel = serve_accepting(Arc::clone(&calls), accepting_api(1, 2)).await;
+    let mut client = CtxloomClient::new(channel);
+    let name = "projects/calm-otter/sessions/amber-swift-owl".to_string();
+    let answered = client
+        .get_session(with_offer(
+            v1::GetSessionRequest {
+                name: name.clone(),
+                ..Default::default()
+            },
+            BEARER,
+            "ctxloom.v1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(echoed(answered.metadata()).as_deref(), Some("ctxloom.v1"));
+    let session: v1::Session = answered.into_inner();
+    assert_eq!(session.name, name, "the first package answers the resource");
+    assert_eq!(*calls.session_reads.lock().unwrap(), 1);
+    // The daemon lifts what it agreed below its current, and says so.
+    let agreed = calls.agreed.lock().unwrap();
+    assert_eq!(agreed.len(), 1);
+    assert_eq!(agreed[0].lifted, ["ctxloom.v1"]);
+}
+
+// A client of the second package calling the same server is served the second
+// package: its shape (a response message holding the resource), on its path
+// (`CtxloomService`), enum values named with their enum's prefix, and the echo
+// names `ctxloom.v2`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_client_of_ctxloom_v2_is_served_ctxloom_v2_by_a_server_of_both() {
+    let calls = Arc::new(Scripted::default());
+    let channel = serve_accepting(Arc::clone(&calls), accepting_api(1, 2)).await;
+    let mut client =
+        daemon_proto::service::v2::ctxloom_service_client::CtxloomServiceClient::new(channel);
+    let name = "projects/calm-otter/sessions/amber-swift-owl".to_string();
+    let answered = client
+        .get_session(with_offer(
+            daemon_proto::v2::GetSessionRequest {
+                name: name.clone(),
+                ..Default::default()
+            },
+            BEARER,
+            "ctxloom.v2",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(echoed(answered.metadata()).as_deref(), Some("ctxloom.v2"));
+    let response: daemon_proto::v2::GetSessionResponse = answered.into_inner();
+    let session = response
+        .session
+        .expect("the second package answers a response message");
+    assert_eq!(session.name, name);
+    assert_eq!(
+        daemon_proto::v2::session::State::try_from(session.state)
+            .unwrap()
+            .as_str_name(),
+        "STATE_UNSPECIFIED"
+    );
+    assert_eq!(
+        *calls.session_reads.lock().unwrap(),
+        1,
+        "the same use case ran"
+    );
+    let agreed = calls.agreed.lock().unwrap();
+    assert_eq!(agreed.len(), 1);
+    assert!(
+        agreed[0].lifted.is_empty(),
+        "the daemon's current is not lifted"
+    );
+}

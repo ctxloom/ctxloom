@@ -676,15 +676,23 @@ fn gone_within(pid: u32, within: Duration) -> bool {
     true
 }
 
-/// A stamp of a version above any this repository builds.
-const NEWER: &str = "v99.0.0-abcdef0";
+/// A package of the sessions family newer than any this build compiles.
+const NEWER_PACKAGE: &str = "ctxloom.sessions.v99";
 
-// OD-3 (owner, 2026-11-14): a session's call of a NEWER version meets an
-// idle daemon of an older one: the old daemon is asked to stop (never a
-// drain, OD-62; it hosts nothing, so it ends nothing) and exits, this binary starts its own, and the call is answered
-// there.
+/// A stamp of an older version than this repository builds.
+const OLDER: &str = "v0.0.1-abcdef0";
+
+/// A stamp of a version above any this repository builds.
+const NEWER_STAMP: &str = "v99.0.0-abcdef0";
+
+// OD-3 (owner, 2026-11-14), on the revision contract (owner rulings
+// 2026-12-04): a session's call that speaks a NEWER PACKAGE than an idle
+// daemon accepts: the old daemon is asked to stop (never a drain, OD-62; it
+// hosts nothing, so it ends nothing) and exits, this binary starts its own, and
+// the call is answered there.
 #[test]
-fn test_a_newer_sessions_call_stops_an_idle_older_daemon_and_is_answered_by_its_own() {
+fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_is_answered_by_its_own()
+{
     if !super::files::exists("/proc/self/stat") {
         return;
     }
@@ -692,8 +700,14 @@ fn test_a_newer_sessions_call_stops_an_idle_older_daemon_and_is_answered_by_its_
     world.seed("amber-quiet-heron", &[]);
     let me = world.session("amber-quiet-heron");
     let old = discovered(&world.project);
-    assert_ne!(old.stamp, NEWER);
-    let mut mcp = Mcp::for_session(&world.project, &me, &[("CTXLOOM_TEST_STAMP", NEWER)]);
+    let mut mcp = Mcp::for_session(
+        &world.project,
+        &me,
+        &[
+            ("CTXLOOM_TEST_STAMP", NEWER_STAMP),
+            ("CTXLOOM_TEST_SPEAKS", NEWER_PACKAGE),
+        ],
+    );
     let listed = answered_json(&mcp.call("session_list", json!({})));
     assert_eq!(listed["sessions"][0]["name"], me.as_str(), "{listed}");
     assert!(
@@ -701,22 +715,36 @@ fn test_a_newer_sessions_call_stops_an_idle_older_daemon_and_is_answered_by_its_
         "the old daemon stopped and exited"
     );
     let new = discovered(&world.project);
-    // The daemon this binary started (the test stamp is the client's
-    // alone: the daemon it starts serves with the binary's own).
+    // The daemon this binary started (the test stamp and packages are the
+    // client's alone: the daemon it starts serves with the binary's own).
     assert_ne!(new.pid, old.pid, "another daemon serves");
     let (code, err) = mcp.finish();
     assert_eq!(code, 0, "{err}");
 }
 
-// A session's MCP server of an OLDER version is served by the newer daemon
-// (amending OD-3, which refused it): a session already
-// running across an upgrade keeps its tools. The daemon serves on (neither
-// replaced nor stopped) and its log says it admitted an older session's MCP
-// server, naming both stamps. The tool is `context_assemble`: its request
-// carries a Caller, so the daemon's admission sees the older stamp (a
-// `session_list` request carries none and is never admitted by version).
+// A call of a NEWER stamp that speaks the daemon's packages is served by the
+// daemon it met, which serves on: the stamp decides no admission.
 #[test]
-fn test_an_older_sessions_call_is_served_and_the_daemon_serves_on() {
+fn test_a_newer_stamp_speaking_the_same_packages_is_served_and_stops_nothing() {
+    let world = World::new();
+    world.seed("amber-quiet-heron", &[]);
+    let me = world.session("amber-quiet-heron");
+    let old = discovered(&world.project);
+    let mut mcp = Mcp::for_session(&world.project, &me, &[("CTXLOOM_TEST_STAMP", NEWER_STAMP)]);
+    let listed = answered_json(&mcp.call("session_list", json!({})));
+    assert_eq!(listed["sessions"][0]["name"], me.as_str(), "{listed}");
+    assert_eq!(discovered(&world.project).pid, old.pid, "the same daemon");
+    let (code, err) = mcp.finish();
+    assert_eq!(code, 0, "{err}");
+}
+
+// A session's MCP server of an OLDER stamp that speaks the daemon's packages
+// is served by it, whatever the stamps: a session already running across an
+// upgrade keeps its tools, and the daemon serves on (neither replaced nor
+// stopped). The tool is `context_assemble`: its request carries a Caller,
+// which the daemon's admission judges by what it speaks.
+#[test]
+fn test_an_older_stamp_speaking_the_same_packages_is_served_and_the_daemon_serves_on() {
     let world = World::new();
     world.project.bundle("demo");
     world.project.write(
@@ -726,8 +754,7 @@ fn test_an_older_sessions_call_is_served_and_the_daemon_serves_on() {
     world.seed("amber-quiet-heron", &[]);
     let me = world.session("amber-quiet-heron");
     let old = discovered(&world.project);
-    let older = "v0.0.1-abcdef0";
-    let mut mcp = Mcp::for_session(&world.project, &me, &[("CTXLOOM_TEST_STAMP", older)]);
+    let mut mcp = Mcp::for_session(&world.project, &me, &[("CTXLOOM_TEST_STAMP", OLDER)]);
     let served = mcp.call(
         "context_assemble",
         json!({"bundles": ["demo#fragments/golang"]}),
@@ -735,17 +762,6 @@ fn test_an_older_sessions_call_is_served_and_the_daemon_serves_on() {
     assert_eq!(served["isError"], false, "{served}");
     assert!(served.to_string().contains("GO-RULES-BODY"), "{served}");
     assert_eq!(discovered(&world.project).pid, old.pid, "the same daemon");
-    let log = super::files::read_bytes(world.project.home().join(".ctxloom/daemon/daemon.log"))
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .unwrap_or_default();
-    let said = log
-        .lines()
-        .find(|line| line.contains("admitted an older session's MCP server"))
-        .unwrap_or_else(|| panic!("the daemon's log says no older client was admitted: {log}"));
-    assert!(
-        said.contains(older) && said.contains(&old.stamp),
-        "both stamps are said: {said}"
-    );
     let (code, err) = mcp.finish();
     assert_eq!(code, 0, "{err}");
 }

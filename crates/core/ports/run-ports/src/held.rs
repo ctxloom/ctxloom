@@ -403,6 +403,12 @@ pub trait HeldFacts: Send + Sync {
     /// its caller can say so at once.
     fn hold_command(&self, session: &Uuid, command: HeldCommand) -> Result<Held, HoldError>;
 
+    /// How many records `session`'s hold keeps that await delivery (its
+    /// facts and its commands; a gap is a hole, not a record to deliver),
+    /// read without taking a lock or changing the hold: the count a status
+    /// line shows while no daemon serves. 0 when there is no hold.
+    fn count(&self, session: &Uuid) -> Result<u64, HoldError>;
+
     /// Whether `session` holds nothing, judged under its append lock.
     fn is_empty(&self, session: &Uuid) -> Result<bool, HoldError>;
 

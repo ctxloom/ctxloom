@@ -416,6 +416,25 @@ impl HeldFacts for Spool {
         Ok(Held::Full { bound, gap: false })
     }
 
+    fn count(&self, session: &Uuid) -> Result<u64, HoldError> {
+        // Read as it is: no lock, no repair and no mode tightened, so the
+        // asker (a status line, which may be of another user's process
+        // view) changes nothing and waits for nothing. A torn tail in the
+        // middle of an append is the valid prefix.
+        let path = self.hold_path(session);
+        let bytes = match self.fs.read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(io_error(&path, &e)),
+        };
+        let scan = self.scan(&path, &bytes)?;
+        Ok(scan
+            .entries
+            .iter()
+            .filter(|(entry, _)| !matches!(entry, HeldEntry::Gap(_)))
+            .count() as u64)
+    }
+
     fn is_empty(&self, session: &Uuid) -> Result<bool, HoldError> {
         self.private_dir()?;
         let append = self.append_lock(session)?;

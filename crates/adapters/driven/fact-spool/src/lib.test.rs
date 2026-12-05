@@ -1402,3 +1402,51 @@ fn reading_a_ctxheld_v1_file_without_writing_leaves_it_as_it_was() {
     assert_eq!(spool.survey().unwrap()[0].facts, 1);
     assert_eq!(fs.read(&spool.hold_path(&s)).unwrap(), V1_FILE);
 }
+
+// The count a status line shows: the facts and commands a hold keeps, none
+// for a gap (a hole), none for no hold, and the hold is not touched or
+// locked by the asking.
+#[test]
+fn a_count_is_the_facts_and_commands_held_and_changes_nothing() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    assert_eq!(spool.count(&s).unwrap(), 0, "no hold");
+    spool.hold(&s, fact("a")).unwrap();
+    spool.hold_command(&s, command("m1")).unwrap();
+    let bounded = spool.clone().bounded(1, u64::MAX);
+    assert!(matches!(
+        bounded.hold(&s, fact("dropped")).unwrap(),
+        Held::Full { .. }
+    ));
+    let before = fs.read(&spool.hold_path(&s)).unwrap();
+    assert_eq!(spool.count(&s).unwrap(), 2, "one fact and one command");
+    assert_eq!(fs.read(&spool.hold_path(&s)).unwrap(), before);
+    assert_eq!(spool.count(&root(2)).unwrap(), 0, "another session's hold");
+}
+
+// A hold another process is flushing (its flush lock) or appending to is
+// still counted: the status line never waits.
+#[test]
+fn a_count_waits_for_no_lock() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    let _flushing = spool.take(&s).unwrap().expect("no other taker");
+    let _ = &fs;
+    assert_eq!(spool.count(&s).unwrap(), 1);
+}
+
+// A hold of a format this ctxloom does not know is an error, never zero.
+#[test]
+fn a_count_of_a_hold_of_another_format_is_a_format_error() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
+    let mut future = MAGIC.to_vec();
+    future[7] = 3;
+    append_raw(&fs, &spool.hold_path(&s), &future);
+    assert!(matches!(
+        spool.count(&s).unwrap_err(),
+        HoldError::Format { .. }
+    ));
+}

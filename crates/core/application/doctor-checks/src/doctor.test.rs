@@ -650,6 +650,10 @@ impl run_ports::HeldFacts for Held {
         unreachable!("doctor holds nothing")
     }
 
+    fn count(&self, _: &uuid::Uuid) -> Result<u64, run_ports::HoldError> {
+        unreachable!("doctor counts nothing")
+    }
+
     fn is_empty(&self, _: &uuid::Uuid) -> Result<bool, run_ports::HoldError> {
         unreachable!("doctor asks no emptiness")
     }

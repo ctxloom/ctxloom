@@ -57,6 +57,10 @@ impl HeldFacts for Fake {
         unreachable!("a destroy holds nothing")
     }
 
+    fn count(&self, _: &Uuid) -> Result<u64, HoldError> {
+        unreachable!("a destroy counts nothing")
+    }
+
     fn is_empty(&self, _: &Uuid) -> Result<bool, HoldError> {
         unreachable!("a destroy asks no emptiness")
     }

@@ -195,6 +195,28 @@ fn declined(cause: Box<dyn Diagnostic>) -> Failure {
     Failure::boxed(cause, Exit::REFUSED)
 }
 
+/// The records the outbox of the session `CTXLOOM_SESSION` names holds,
+/// counted from the local spool without a lock, a write or a daemon. 0
+/// where the session is unnamed, there is no home or the hold cannot be
+/// read: the statusline must never break the engine's screen.
+fn held_in_outbox(env: &Arc<process_env::EnvSnapshot>) -> u32 {
+    use run_ports::HeldFacts;
+    let Some(name) = env.utf8(run_ports::SESSION_VARIABLE) else {
+        return 0;
+    };
+    let Ok(session) = sessions::SessionName::parse(name) else {
+        return 0;
+    };
+    let Ok(wiring) = crate::Wiring::new(Arc::clone(env)) else {
+        return 0;
+    };
+    let spool = fact_spool::Spool::at_home(wiring.fs(), wiring.home());
+    let root = uuid::Uuid::from_bytes(*session.id().as_bytes());
+    spool
+        .count(&root)
+        .map_or(0, |held| u32::try_from(held).unwrap_or(u32::MAX))
+}
+
 impl Commands {
     /// The sessions use cases, built when a command first needs them: a
     /// command that needs none (the statusline hook) works where there is no
@@ -410,11 +432,15 @@ impl Commands {
         let outcome = if hook_name == hook_cli::STATUSLINE {
             // Rendering only, with the project's waiting asks counted by a
             // daemon already serving (never started for it, and 0 when it
-            // cannot answer in time): no application and no home.
+            // cannot answer in time), and the records its session's outbox
+            // holds counted from the spool on disk (a home and a file
+            // system, read-only; owner ruling 2026-12-04), so the count is
+            // there when no daemon is. No application is built.
             Ok(hook_cli::statusline(
                 input,
                 &harp,
                 crate::hook_asks::waiting(&self.env),
+                held_in_outbox(&self.env),
             ))
         } else {
             // A hook is a process of its own. One whose environment names an

@@ -50,16 +50,17 @@ was; in json the daemon it stopped (`name`, `pid`, `endpoint`,
 daemon that hosts live runs refuses unless you pass `--even-if-live`, which
 ends them first; `--drain` hands them to the next daemon.
 
-The daemon admits a client by revision, not by build. Each request names
-the proto packages its client speaks, and the daemon serves it when every one
-lies in the range the daemon accepts for that family, so two builds of one
-tree are both served. A client that speaks a package newer than the daemon's
-is refused, `this client speaks <package>, newer than the serving daemon's
-newest of its family (<current>)`; one that speaks a package below the daemon's
-floor is refused, `this client speaks <package>, below the serving daemon's
-oldest accepted version of its family (<floor>)`. Both exit 48, the code of a
-refusal. The rule is in `docs/clients.md`, "The packages a client speaks and
-the `Caller`".
+The daemon agrees to a call by revision, not by build. Every call carries
+the proto packages its client offers in a `ctxloom-api` request header, and
+the daemon serves it when every one lies in the range the daemon accepts for
+that family, so two builds of one tree are both served; the answer echoes the
+packages agreed. An offer of a package newer than the daemon's is refused,
+`this client offers <package>, newer than the serving daemon's newest of its
+family (<current>); this daemon accepts <ranges>`; one below the daemon's floor
+is refused, `this client offers <package>, below the serving daemon's oldest
+accepted version of its family (<floor>); this daemon accepts <ranges>`; a call
+that offers nothing is refused too. All exit 48, the code of a refusal. The
+rule is in `docs/clients.md`, "The packages a client offers".
 
 A command still compares build stamps before it calls. A command of another
 build than the serving daemon's stops an idle daemon and starts its own. A
@@ -68,7 +69,7 @@ daemon that hosts live runs is not replaced: the command is refused, exit 48,
 the fix it names is `stop it with `ctxloom daemon stop` (`--even-if-live`
 ends what it hosts), then run the command again`. `ctxloom mcp serve` never
 ends what a daemon hosts and does not go by the stamp: a daemon that accepts
-what it speaks serves it. Only when it speaks a newer package than the daemon
+what it offers serves it. Only when it offers a newer package than the daemon
 accepts does it stop an idle daemon so its own can start, and it is refused,
 with the same message, by one that hosts runs. (Pinned by tests; showing it by
 hand needs two builds.)

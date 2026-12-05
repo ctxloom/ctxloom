@@ -383,6 +383,18 @@ fn json_text<T: serde::Serialize>(message: &T) -> String {
     serde_json::to_string(message).unwrap_or_default()
 }
 
+/// The id a write is answered under, `{id_field: id}`; a write held for want
+/// of a daemon is answered `queued{key}` with its notice besides, neither
+/// success nor error: the agent learns it is queued, not done.
+fn answered_id(id_field: &str, written: &daemon_api_client::Written) -> String {
+    let mut answer = json!({ id_field: written.id });
+    if let Some(queued) = &written.queued {
+        answer["queued"] = json!({"key": queued.key});
+        answer["notice"] = json!({"code": queued.notice.code, "text": queued.notice.text});
+    }
+    answer.to_string()
+}
+
 /// The engine, asked a question (step 10c U11): the rmcp peer of the call,
 /// or a test's stand-in.
 pub(crate) trait Elicit: Sync {
@@ -502,7 +514,7 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
                 .map_err(failed)?;
             Ok(vec![
                 json_text(&written.session),
-                json!({"message_id": written.id}).to_string(),
+                answered_id("message_id", &written),
             ])
         }
         "child_close" => {
@@ -596,7 +608,7 @@ async fn retitle<D: Daemons>(
         .map_err(|e: CallError| -> Refused { Box::new(e) })?;
     Ok(vec![
         json_text(&written.session),
-        json!({"retitle_id": written.id}).to_string(),
+        answered_id("retitle_id", &written),
     ])
 }
 

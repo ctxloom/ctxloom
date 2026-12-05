@@ -11,7 +11,7 @@ use angzarr_embedded::{Answered, CommandBookExt, Failure, Rejected, StoreError};
 use embedded_edge::EmbeddedEdge;
 use hook_relay::HookAnswer;
 use hook_relay::Recording;
-use run_ports::{Arrival, Delivery, Edge, FactSink, Unserved};
+use run_ports::{Arrival, CommandSink, Delivery, Edge, FactSink, Unserved};
 use runs_application::observe;
 use surface_ports::{HookEvent, ToolCall};
 
@@ -528,6 +528,42 @@ async fn a_hook_presents_the_user_bearer_its_discovery_names_to_the_daemon() {
     listener.stop().await.unwrap();
 }
 
+// A held command is delivered to the daemon the discovery file names, as
+// its facts are, by the same user bearer: the coordinator takes it (its book
+// keyed as it was held), the same key again is a DUPLICATE, and a bearer the
+// daemon did not mint leaves it held (unlike a fact, a command is not set
+// aside for a credential a later discovery read may fix).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_command_is_delivered_to_the_daemon_its_discovery_names() {
+    let (_store, edge) = world().await;
+    let minted = run_ports::Token::from_bytes([5; 32]);
+    let (listener, discovery) = a_daemon(&edge, &minted).await;
+    let stale = run_ports::Discovery {
+        bearer: run_ports::Token::from_bytes([6; 32]),
+        ..discovery.clone()
+    };
+    let command = run_ports::HeldCommand::of_book(
+        OWN,
+        "projects/amber-quiet-heron/sessions/brisk-copper-moth",
+        "cmd:1",
+        &book_of(&prompt("c1")),
+        None,
+    );
+    let deliver = |discovery: run_ports::Discovery| {
+        let command = command.clone();
+        tokio::task::spawn_blocking(move || {
+            daemon_sink(discovery).deliver_command(&command, Duration::from_secs(10))
+        })
+    };
+    assert_eq!(deliver(discovery.clone()).await.unwrap(), Delivery::Applied);
+    assert_eq!(deliver(discovery).await.unwrap(), Delivery::Duplicate);
+    assert!(matches!(
+        deliver(stale).await.unwrap(),
+        Delivery::Unavailable { .. }
+    ));
+    listener.stop().await.unwrap();
+}
+
 // ------------------------------------------- HoldingRecording (s4-Q14, H2)
 
 /// The hook's own stamp, and an older and a newer daemon's.
@@ -573,6 +609,12 @@ impl FactSink for Racing {
             during();
         }
         self.sink.deliver(book, within)
+    }
+}
+
+impl CommandSink for Racing {
+    fn deliver_command(&self, _: &run_ports::HeldCommand, _: Duration) -> Delivery {
+        panic!("this test holds no command")
     }
 }
 

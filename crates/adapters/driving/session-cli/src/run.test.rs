@@ -2455,6 +2455,7 @@ impl Writes {
             session: session(harp, v1::session::State::Live),
             id: id.to_string(),
             applied: !self.duplicate,
+            queued: None,
         }
     }
 }

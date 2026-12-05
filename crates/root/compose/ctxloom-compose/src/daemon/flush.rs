@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex};
 use coded_diagnostic::{code, Arg, Diagnostic};
 use std::time::{Duration, Instant};
 
-use run_ports::{Delivery, FactSink, HeldFacts, HoldError};
+use run_ports::{CommandSink, Delivery, FactSink, HeldFacts, HoldError};
 use runs_application::{command_flushes, Flush, HookClock, Outcome, SessionFlush};
 
 use super::{files_of, own_stamp, serving_here};
@@ -100,7 +100,7 @@ pub fn flush_with<H, C, S>(held: &H, clock: &C, own: &str, daemon: &str, sink: &
 where
     H: HeldFacts + ?Sized,
     C: HookClock + ?Sized,
-    S: FactSink + ?Sized,
+    S: FactSink + CommandSink + ?Sized,
 {
     if !command_flushes(own, daemon) {
         return Flushed::Older {

@@ -22,6 +22,13 @@
 //!   left unsettled (the daemon died under it) is held, and every later one
 //!   behind it.
 //!
+//! A hold's KEYED COMMANDS (`HeldCommand`, the outbox's second kind of record)
+//! are delivered by the same flush through a [`CommandSink`], each in the
+//! place it was held: a command never overtakes a fact held before it, and
+//! one left unsettled keeps itself and everything behind it. A command the
+//! daemon has (DUPLICATE) is settled; one it refused is set aside with its
+//! refusal said, as a refused fact is.
+//!
 //! A final answer (`Refused`, `Parked`) is never held: a retry would be
 //! answered the same. A held record the daemon is not up to date for (a
 //! downgrade) is kept and passed over, so it blocks nothing after it; a gap
@@ -42,8 +49,8 @@ use std::time::Duration;
 use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
 use daemon_proto::google::protobuf::Timestamp;
 use run_ports::{
-    up_to_date, Batch, Bound, Delivery, FactSink, Fate, Held, HeldEntry, HeldFact, HeldFacts,
-    HoldError, Settled,
+    up_to_date, Batch, Bound, CommandSink, Delivery, FactSink, Fate, Held, HeldCommand, HeldEntry,
+    HeldFact, HeldFacts, HoldError, Settled,
 };
 use surface_ports::HookEvent;
 
@@ -63,7 +70,7 @@ pub trait HookClock {
 }
 
 /// Whom the hook would deliver to.
-pub enum Serving<'a, S: FactSink + ?Sized> {
+pub enum Serving<'a, S: FactSink + CommandSink + ?Sized> {
     /// The user's daemon, of the versionator stamp `stamp`, through `sink`.
     Daemon { stamp: &'a str, sink: &'a S },
     /// No daemon could be reached or started within the hook's bound:
@@ -202,7 +209,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
 
     /// Deliver or hold `event`'s observations for `session` (the stream
     /// root), as `serving` allows. Infallible by type.
-    pub fn record<S: FactSink + ?Sized>(
+    pub fn record<S: FactSink + CommandSink + ?Sized>(
         &self,
         session: &Uuid,
         event: &HookEvent,
@@ -226,7 +233,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
     /// when no up-to-date daemon takes them, so the next attempt (the
     /// frontend's next report, or any command's flush) delivers them in
     /// order. Infallible by type.
-    pub fn report<S: FactSink + ?Sized>(
+    pub fn report<S: FactSink + CommandSink + ?Sized>(
         &self,
         session: &Uuid,
         reports: &[RunReport],
@@ -244,7 +251,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
     }
 
     /// Deliver or hold `observed`, in order, as `serving` allows.
-    fn items<S: FactSink + ?Sized>(
+    fn items<S: FactSink + CommandSink + ?Sized>(
         &self,
         session: &Uuid,
         observed: &[Item],
@@ -283,7 +290,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
 
     /// Deliver what `root`'s hold holds that `daemon` is up to date for, in
     /// order: whether nothing it can deliver is left.
-    fn flush<S: FactSink + ?Sized>(
+    fn flush<S: FactSink + CommandSink + ?Sized>(
         &self,
         root: &uuid::Uuid,
         daemon: &str,
@@ -298,7 +305,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
 
     /// Deliver the hook's own observations; one left unsettled is held, and
     /// every later one behind it.
-    fn deliver_own<S: FactSink + ?Sized>(
+    fn deliver_own<S: FactSink + CommandSink + ?Sized>(
         &self,
         root: &uuid::Uuid,
         observed: &[Item],
@@ -475,7 +482,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
     /// session's hold holds, in the order [`HeldFacts::sessions`] lists
     /// them, until the time is spent: one [`SessionFlush`] per hold (one
     /// the time did not reach is [`Left::OutOfTime`], untouched).
-    pub fn every<S: FactSink + ?Sized>(
+    pub fn every<S: FactSink + CommandSink + ?Sized>(
         &self,
         daemon: &str,
         sink: &S,
@@ -503,7 +510,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
     /// [`TAKE_ROUNDS`] times. A gap record is delivered as the gap fact in
     /// its place; a record that is not a fact of `root`'s stream is dropped
     /// ([`NotHeld::Foreign`]).
-    pub fn session<S: FactSink + ?Sized>(
+    pub fn session<S: FactSink + CommandSink + ?Sized>(
         &self,
         root: &uuid::Uuid,
         daemon: &str,
@@ -535,7 +542,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
     /// last. Not sent when no draining was said, when what is held is
     /// unknown, or when the daemon stopped answering or the time is spent
     /// (the next flush says its own). Whether the daemon settled it.
-    fn say_flushed<S: FactSink + ?Sized>(
+    fn say_flushed<S: FactSink + CommandSink + ?Sized>(
         &self,
         session: &Uuid,
         sink: &S,
@@ -568,7 +575,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
     /// Sent live and never held. `Some(left)` when the flush must stop here
     /// (the time is spent, or the daemon did not settle it): the batch is
     /// left as it was, so the queue stays queued.
-    fn say_draining<S: FactSink + ?Sized>(
+    fn say_draining<S: FactSink + CommandSink + ?Sized>(
         &self,
         session: &Uuid,
         sink: &S,
@@ -589,7 +596,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
         (!delivery.settled()).then_some(Left::Unsettled(delivery))
     }
 
-    fn rounds<S: FactSink + ?Sized>(
+    fn rounds<S: FactSink + CommandSink + ?Sized>(
         &self,
         root: &uuid::Uuid,
         session: &Uuid,
@@ -622,7 +629,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                 .collect();
             let deliverable: Vec<&Pending> = pending
                 .iter()
-                .filter(|p| !p.command && up_to_date(daemon, &p.stamp))
+                .filter(|p| up_to_date(daemon, &p.stamp))
                 .collect();
             if !deliverable.is_empty() {
                 if let Some(left) = self.say_draining(session, sink, &deliverable) {
@@ -637,31 +644,41 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
             let mut removed = false;
             let mut stopped = None;
             for (i, entry) in pending.iter().enumerate() {
-                // A held command is not a fact: no fact sink delivers it, so
-                // it stays in its place, between the facts around it.
-                if entry.command || !up_to_date(daemon, &entry.stamp) {
+                if !up_to_date(daemon, &entry.stamp) {
                     continue;
                 }
                 let external_id = entry.external_id.clone();
                 tally.last_key.clone_from(&external_id);
-                // No fact of this session's stream: never delivered, never
-                // dropped either (H3), but set aside.
-                let Some(book) = entry.book.clone() else {
-                    fates[i] = Fate::SetAside;
-                    removed = true;
-                    tally.set_aside += 1;
-                    flushed.push(Kept {
-                        external_id,
-                        outcome: Outcome::NotHeld(NotHeld::Foreign),
-                    });
-                    continue;
+                // A held command is delivered through the command sink, in
+                // the place it was held: it never overtakes a fact held
+                // before it, and a fact held after it waits for it.
+                let delivery = if let Some(command) = &entry.command {
+                    let within = self.clock.remaining();
+                    if within.is_zero() {
+                        stopped = Some(Left::OutOfTime);
+                        break;
+                    }
+                    sink.deliver_command(command, within)
+                } else {
+                    // No fact of this session's stream: never delivered,
+                    // never dropped either (H3), but set aside.
+                    let Some(book) = entry.book.clone() else {
+                        fates[i] = Fate::SetAside;
+                        removed = true;
+                        tally.set_aside += 1;
+                        flushed.push(Kept {
+                            external_id,
+                            outcome: Outcome::NotHeld(NotHeld::Foreign),
+                        });
+                        continue;
+                    };
+                    let within = self.clock.remaining();
+                    if within.is_zero() {
+                        stopped = Some(Left::OutOfTime);
+                        break;
+                    }
+                    sink.deliver(book, within)
                 };
-                let within = self.clock.remaining();
-                if within.is_zero() {
-                    stopped = Some(Left::OutOfTime);
-                    break;
-                }
-                let delivery = sink.deliver(book, within);
                 if !delivery.settled() {
                     stopped = Some(Left::Unsettled(delivery));
                     break;
@@ -706,8 +723,8 @@ struct Pending {
     held_at: Option<Timestamp>,
     /// None: a record that is no fact of the session's stream.
     book: Option<CommandBook>,
-    /// A keyed command, which a fact flush passes over.
-    command: bool,
+    /// A keyed command, delivered through the command sink; none for a fact.
+    command: Option<HeldCommand>,
 }
 
 impl Pending {
@@ -718,14 +735,14 @@ impl Pending {
                 external_id: fact.external_id.clone(),
                 held_at: fact.held_at,
                 book: own_book(fact, session),
-                command: false,
+                command: None,
             },
             HeldEntry::Command(command) => Pending {
                 stamp: command.stamp.clone(),
                 external_id: command.key.clone(),
                 held_at: command.held_at,
                 book: None,
-                command: true,
+                command: Some(command.clone()),
             },
             // A fact the hold dropped: recorded in its place, on the hold's
             // own stream (H3).
@@ -736,7 +753,7 @@ impl Pending {
                     external_id: observation.external_id(session),
                     held_at: gap.held_at,
                     book: Some(observation.book(session)),
-                    command: false,
+                    command: None,
                 }
             }
         }

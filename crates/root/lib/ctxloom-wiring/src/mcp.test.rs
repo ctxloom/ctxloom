@@ -89,3 +89,57 @@ fn test_the_mcp_servers_catalog_says_every_library_diagnostic_in_english() {
         );
     }
 }
+
+/// Daemons that cannot be reached.
+struct Down;
+
+impl daemon_api_client::Daemons for Down {
+    type Api = daemon_client::DaemonClient;
+
+    async fn serving(
+        &self,
+    ) -> Result<Option<daemon_client::DaemonClient>, daemon_api_client::Unreached> {
+        self.reach().await.map(Some)
+    }
+
+    async fn reach(&self) -> Result<daemon_client::DaemonClient, daemon_api_client::Unreached> {
+        Err(daemon_api_client::Unreached::NotStarted {
+            log: "daemon.log".to_string(),
+        })
+    }
+}
+
+// A session's MCP server holds the writes it cannot deliver in its session's
+// hold under the home, where its hooks' facts are held and the next flush
+// delivers them: with no daemon, a message is answered queued and the
+// session's hold counts it.
+#[tokio::test]
+async fn test_a_message_with_no_daemon_waits_in_the_sessions_hold_under_the_home() {
+    use run_ports::HeldFacts as _;
+    const NAMED: &str = "projects/amber-quiet-heron/sessions/jolly-mute-magma";
+    let world = crate::fixtures::World::new("mcp-outbox");
+    let wiring = world.wiring();
+    let caller = daemon_api_client::Caller::new(
+        Down,
+        NAMED,
+        daemon_proto::v1::Caller::default(),
+        Box::new(|| "id-1".to_string()),
+    )
+    .unwrap_or_else(|_| panic!("a session's name"))
+    .outboxed(super::outbox(&wiring, "v0.2.0-abcdef0"));
+    let written = caller
+        .message(
+            "brisk-copper-moth",
+            sessions::Delivery::Wake,
+            "hello",
+            None,
+            None,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("queued, not failed: {e:?}"));
+    assert!(written.queued.is_some());
+    let spool = fact_spool::Spool::at_home(wiring.fs(), wiring.home());
+    let root =
+        uuid::Uuid::from_bytes(*sessions::SessionName::parse(NAMED).unwrap().id().as_bytes());
+    assert_eq!(spool.count(&root).unwrap(), 1);
+}

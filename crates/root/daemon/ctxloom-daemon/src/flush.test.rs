@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use angzarr_embedded::testing::MemoryStore;
 use angzarr_embedded::v1::{CommandBook, Cover, Uuid};
 use angzarr_embedded::CommandBookExt;
-use run_ports::{Delivery, Edge, FactSink, Held, HeldEntry, HeldFact, HeldFacts};
+use run_ports::{CommandSink, Delivery, Edge, FactSink, Held, HeldEntry, HeldFact, HeldFacts};
 use runs_application::{observe, Left};
 use surface_ports::HookEvent;
 
@@ -178,6 +178,12 @@ impl FactSink for Racing {
     }
 }
 
+impl CommandSink for Racing {
+    fn deliver_command(&self, _: &run_ports::HeldCommand, _: Duration) -> Delivery {
+        panic!("this test holds no command")
+    }
+}
+
 fn soon() -> Deadline {
     Deadline(Instant::now() + FLUSH_BOUND)
 }
@@ -276,6 +282,12 @@ fn an_older_command_delivers_nothing() {
             panic!("nothing is delivered")
         }
     }
+
+    impl CommandSink for Never {
+        fn deliver_command(&self, _: &run_ports::HeldCommand, _: Duration) -> Delivery {
+            panic!("this test holds no command")
+        }
+    }
     assert_eq!(
         flush_with(&held, &soon(), OLDER, OWN, &Never),
         Flushed::Older {
@@ -295,6 +307,12 @@ fn a_spent_bound_delivers_nothing() {
     impl FactSink for Never {
         fn deliver(&self, _: CommandBook, _: Duration) -> Delivery {
             panic!("nothing is delivered")
+        }
+    }
+
+    impl CommandSink for Never {
+        fn deliver_command(&self, _: &run_ports::HeldCommand, _: Duration) -> Delivery {
+            panic!("this test holds no command")
         }
     }
     let spent = Deadline(Instant::now());
@@ -324,6 +342,12 @@ impl FactSink for Costing {
         let mut left = self.0.lock().unwrap();
         *left = left.saturating_sub(self.1);
         Delivery::Applied
+    }
+}
+
+impl CommandSink for Costing {
+    fn deliver_command(&self, _: &run_ports::HeldCommand, _: Duration) -> Delivery {
+        panic!("this test holds no command")
     }
 }
 
@@ -440,6 +464,12 @@ struct Answering(Delivery);
 impl FactSink for Answering {
     fn deliver(&self, _: CommandBook, _: Duration) -> Delivery {
         self.0.clone()
+    }
+}
+
+impl CommandSink for Answering {
+    fn deliver_command(&self, _: &run_ports::HeldCommand, _: Duration) -> Delivery {
+        panic!("this test holds no command")
     }
 }
 
@@ -581,6 +611,12 @@ fn a_flush_says_queued_when_records_remain_and_draining_when_the_daemon_stopped(
             } else {
                 Delivery::TimedOut
             }
+        }
+    }
+
+    impl CommandSink for Dying {
+        fn deliver_command(&self, _: &run_ports::HeldCommand, _: Duration) -> Delivery {
+            panic!("this test holds no command")
         }
     }
     let held = spool();

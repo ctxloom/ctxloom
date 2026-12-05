@@ -279,6 +279,7 @@ fn served_exit(served: Result<(), serve::Unserved>) -> Result<Exit, Failure> {
             Err(Failure::of(LibError::DaemonInstanceHeld { lock }))
         }
         Err(serve::Unserved::Failed(detail)) => Err(failed(LibError::NoRuntime { detail })),
+        Err(serve::Unserved::Misconfigured(unreadable)) => Err(failed(unreadable)),
     }
 }
 /// A log line writer: each line appended with its time to `path`, opened

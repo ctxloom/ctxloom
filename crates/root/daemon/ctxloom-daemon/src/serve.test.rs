@@ -1448,3 +1448,62 @@ async fn a_daemon_whose_stores_health_fails_stays_not_serving_and_starting_and_s
 fn quiet_readiness() -> super::Readiness {
     super::Readiness::reporting(|_| Box::pin(async {}))
 }
+
+// Owner ruling D26 (2026-12-05): `daemon serve` checks the home config as it
+// starts, as the supervisor does: one that does not read ends it, naming the
+// config, before anything is served or advertised.
+#[test]
+fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    fixtures::put_mode(
+        home.join(config_files::CONFIG_FILE_NAME),
+        "schema_version: [unclosed\n",
+        0o644,
+    );
+    let temp = root.root().join("tmp");
+    fixtures::mkdirs(&temp);
+    let home_text = home.display().to_string();
+    let place = super::Place {
+        stamp: "v0.0.0-test".to_string(),
+        home: home.clone(),
+        instance_lock: root.root().join("instance.lock"),
+        temp,
+        os: std::env::consts::OS.to_string(),
+        user_home: None,
+        engines: Vec::new(),
+        env: Arc::new(process_env::EnvSnapshot::of([("HOME", home_text.as_str())])),
+    };
+    let pace = super::Pace {
+        idle: Duration::from_millis(300),
+        poll: Duration::from_millis(20),
+        hand_over: Duration::from_secs(1),
+        supervised: false,
+    };
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let say: Box<dyn FnMut(&str) + Send> =
+        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
+    let served = super::serve(fixtures::fs(), place, pace, say);
+    let Err(super::Unserved::Misconfigured(unreadable)) = served else {
+        panic!("the daemon served over a config that does not read: {served:?}");
+    };
+    let path = home
+        .join(config_files::CONFIG_FILE_NAME)
+        .display()
+        .to_string();
+    assert!(
+        matches!(&unreadable, ctxloom_compose::LibError::DaemonConfigUnreadable { path: at, .. } if *at == path),
+        "{unreadable:?}"
+    );
+    assert!(
+        !said
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.starts_with("serving at ")),
+        "it served: {:?}",
+        said.lock().unwrap()
+    );
+}

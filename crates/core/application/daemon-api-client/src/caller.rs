@@ -28,7 +28,6 @@ use std::sync::Arc;
 
 use daemon_ports::{Called, DaemonApi, Daemons};
 use daemon_proto::v1;
-use run_ports::NamedLocks;
 use sessions::{
     ClearChild, Delivery, LaunchChild, ProjectName, RequestRestart, RestartReason, SessionName,
     SessionRef, TargetTrust,
@@ -89,9 +88,6 @@ pub struct Caller<D> {
     pub(crate) ids: RequestIds,
     /// Mints a child's harp where a launch names none.
     names: Option<RequestIds>,
-    /// The launch locks a launch holds from before its `CreateHandOff` to
-    /// after its `LaunchChild` (T6); none, a launch holds none.
-    locks: Option<Arc<dyn NamedLocks>>,
     /// What a launch into another project (`--project <dir>`, the tool's
     /// `project`, step 8 Q1) registers that project with: the directory as
     /// given, resolved where the caller resolves it (the CLI's working
@@ -104,13 +100,6 @@ pub struct Caller<D> {
 /// `daemon-api-contract-project-unknown` for a directory in no ctxloom project.
 pub type ProjectResolver =
     dyn Fn(&str) -> Result<v1::ResolveProjectRequest, CallError> + Send + Sync;
-
-/// The name of the launch lock of the child `child` (its stable id), among
-/// the run locks: what a launch holds while it is made, and the daemon's
-/// sweep probes for a hand-off still marked in launch.
-pub fn launch_lock_name(child: &str) -> String {
-    format!("launch-{child}")
-}
 
 /// What a write came to: the target as the daemon has it after, the id the
 /// write was sent under (a message's, a clear's; a close's and a launch's
@@ -165,21 +154,6 @@ fn reason_of(rejection: &sessions::SessionRejection) -> String {
         sessions::SessionRejection::NameMalformed { reason, .. } => reason.clone(),
         sessions::SessionRejection::HarpInvalid { reason, .. } => reason.clone(),
         _ => "shape".to_string(),
-    }
-}
-
-/// A launch lock that could not be taken: one held is another launch of
-/// the same child, under way (refused); any other, failed.
-fn launch_unheld(harp: &str, error: session_ports::LockError) -> CallError {
-    match error {
-        session_ports::LockError::Held(_) => {
-            CallError::Refused(Rejection::Api(ApiRejection::LaunchInProgress {
-                harp: harp.to_string(),
-            }))
-        }
-        session_ports::LockError::Failed(report) => CallError::LaunchLock {
-            detail: report.to_string(),
-        },
     }
 }
 
@@ -249,7 +223,6 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
-            locks: None,
             projects: None,
         })
     }
@@ -271,7 +244,6 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
-            locks: None,
             projects: None,
         })
     }
@@ -288,7 +260,6 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
-            locks: None,
             projects: None,
         }
     }
@@ -304,17 +275,6 @@ impl<D: Daemons> Caller<D> {
     pub fn resolving(self, projects: Arc<ProjectResolver>) -> Caller<D> {
         Caller {
             projects: Some(projects),
-            ..self
-        }
-    }
-
-    /// This caller, each launch holding its launch lock among `locks` (T6:
-    /// taken at once or not at all, so a second launch of one child while the
-    /// first is made is refused).
-    #[must_use]
-    pub fn holding(self, locks: Arc<dyn NamedLocks>) -> Caller<D> {
-        Caller {
-            locks: Some(locks),
             ..self
         }
     }
@@ -965,13 +925,13 @@ impl<D: Daemons> Caller<D> {
     }
 
     /// `child_launch`, `session launch` (T6, S10): a child of `launch`'s
-    /// owner (none: this caller), its launch lock held (a second launch of
-    /// it meanwhile refused), its environment handed to the daemon first
+    /// owner (none: this caller), its environment handed to the daemon first
     /// (`CreateHandOff`, refused before anything is made), which answers
     /// the launch's inputs, its secrets sealed; then the owner's
     /// `LaunchChild` on the engine the daemon planned it on, recording them,
-    /// keyed by the owner and the child, so its retry on a new daemon is one
-    /// launch. Answered with the child as the
+    /// keyed by the owner and the child, so its retry on a new daemon, and a
+    /// second launch of the same child made meanwhile, is one launch (the
+    /// later write is a DUPLICATE, `applied: false`). Answered with the child as the
     /// daemon has it (as launched, until its daemon has minted it).
     pub async fn launch(&self, launch: &Launch) -> Result<Written, CallError> {
         let owner = match (&launch.owner, &self.me) {
@@ -1004,16 +964,6 @@ impl<D: Daemons> Caller<D> {
         let child = project
             .session(&harp)
             .map_err(|rejection| not_a_name(&harp, &reason_of(&rejection)))?;
-        // Held for the launch's whole life, its retry on a new daemon too,
-        // and let go once its `LaunchChild` is answered.
-        let _held = match &self.locks {
-            Some(locks) => Some(
-                locks
-                    .hold_named(&launch_lock_name(&child.uid()))
-                    .map_err(|error| launch_unheld(&harp, error))?,
-            ),
-            None => None,
-        };
         let request_id = (self.ids)();
         let into = LaunchInto {
             owner: &owner,

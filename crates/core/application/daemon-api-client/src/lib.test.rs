@@ -6,11 +6,5 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
         .iter()
         .map(|s| s.code().to_string())
         .collect();
-    assert_eq!(
-        codes,
-        [
-            "daemon-api-client-version-skew",
-            "daemon-api-client-launch-lock",
-        ]
-    );
+    assert_eq!(codes, ["daemon-api-client-version-skew"]);
 }

@@ -34,11 +34,6 @@ reason = "the client half of the daemon API reaches a daemon-side crate through 
 
 [[entry]]
 from = "daemon-api-client"
-to = "session-ports"
-reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
-
-[[entry]]
-from = "daemon-api-client"
 to = "sessions"
 reason = "the client half of the daemon API reaches a daemon-side crate through its typed mapping; retires: the client half holds only wire types and the contract (the read-back halves move to client crates, rows unloved-cardigan and judicial-entire)"
 

@@ -1084,7 +1084,6 @@ fn caller_in_project<'a>(
         let base = wiring.env().cwd().unwrap_or_default();
         caller
             .naming(Box::new(crate::session_name))
-            .holding(launch_locks(wiring))
             .resolving(project_resolver(wiring, base))
     })
     .map_err(|e| {
@@ -1155,12 +1154,6 @@ pub fn project_resolver(wiring: &Wiring, base: PathBuf) -> Arc<daemon_api_client
             )),
         }
     })
-}
-
-/// The launch locks a launch from `wiring`'s home holds (T6): mutual
-/// exclusion over one child's launch, never liveness.
-pub fn launch_locks(wiring: &Wiring) -> Arc<dyn run_ports::NamedLocks> {
-    Arc::new(files_of(wiring).launch_locks())
 }
 
 /// A write's request id (S8): a fresh UUIDv7, unique per call.

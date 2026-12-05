@@ -17,9 +17,8 @@
 //!
 //! The run holds its session's lock for its life ([`SessionLock`], defect 1),
 //! taken with the platform's `file-lock`, at once or not at all. A launch
-//! lock ([`LaunchLocks`]) keeps two processes from launching one child at
-//! once. Neither says whether a RUN is alive: that is its lease's (recorded
-//! as facts, P5).
+//! lock says nothing of whether a RUN is alive: that is its lease's
+//! (recorded as facts, P5).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -130,62 +129,6 @@ impl LockAt {
 impl SessionLock for LockAt {
     fn hold(&mut self, _harp: &str) -> Result<Held, LockError> {
         take(&*self.fs, &self.path).map(Held::new)
-    }
-}
-
-/// Named locks under ctxloom's home (`<home>/runs/<name>.lock`, `home` being `~/.ctxloom` on a default install;
-/// machine-local, so a refused launch leaves nothing in the project): what a
-/// child's launch holds while it is made, so a second launch of one child is
-/// refused. Mutual exclusion between processes, never liveness.
-pub struct LaunchLocks {
-    fs: Arc<dyn Fs>,
-    home: PathBuf,
-}
-
-impl LaunchLocks {
-    /// The launch locks under ctxloom's home `home`, through `fs`.
-    pub fn new(fs: Arc<dyn Fs>, home: impl Into<PathBuf>) -> LaunchLocks {
-        LaunchLocks {
-            fs,
-            home: home.into(),
-        }
-    }
-
-    /// Where the lock `name` is.
-    pub fn path(&self, name: &str) -> PathBuf {
-        self.home.join("runs").join(format!("{name}.lock"))
-    }
-}
-
-/// A launch lock held: its file is removed, then the lock let go, when it is
-/// dropped (so it is only a dead holder's lock file that is ever left).
-struct LaunchHeld {
-    fs: Arc<dyn Fs>,
-    path: PathBuf,
-    locked: Option<file_lock::Locked>,
-}
-
-impl Drop for LaunchHeld {
-    fn drop(&mut self) {
-        // Removed while still held: no other taker can lock the file between
-        // the two (a taker re-checks the file is still at its path).
-        let _ = self.fs.remove_file(&self.path);
-        drop(self.locked.take());
-    }
-}
-
-impl run_ports::NamedLocks for LaunchLocks {
-    fn hold_named(&self, name: &str) -> Result<run_ports::HeldLock, LockError> {
-        let path = self.path(name);
-        let locked = take(&*self.fs, &path)?;
-        Ok(run_ports::HeldLock::new(
-            path.display().to_string(),
-            LaunchHeld {
-                fs: Arc::clone(&self.fs),
-                path,
-                locked: Some(locked),
-            },
-        ))
     }
 }
 

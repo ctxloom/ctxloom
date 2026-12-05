@@ -52,6 +52,16 @@ struct Seen {
     projectors: Vec<Vec<String>>,
     /// The agents every project declares.
     agents: Vec<String>,
+    /// Whether the daemon keys each write like the domain does: a command
+    /// id it has recorded is answered as a duplicate (applied false).
+    dedupe_by_key: bool,
+    /// The command ids recorded so far, for `dedupe_by_key`.
+    recorded: std::collections::BTreeSet<Vec<u8>>,
+    /// While set, the first `CreateHandOff` waits on it: an interleaving
+    /// the test forces, never a race it waits for.
+    park_first_hand_off: Option<Arc<tokio::sync::Notify>>,
+    /// The `CreateHandOff`s answered or parked so far.
+    hand_offs: usize,
 }
 
 /// A daemon numbered `n`; `dying` ones cannot be reached for a write, after
@@ -274,6 +284,16 @@ impl DaemonApi for Fake {
     }
 
     async fn create_hand_off(&self, r: v1::CreateHandOffRequest) -> Result<v1::HandOff, Called> {
+        let parked = {
+            let mut seen = self.seen.lock().unwrap();
+            seen.hand_offs += 1;
+            seen.park_first_hand_off
+                .clone()
+                .filter(|_| seen.hand_offs == 1)
+        };
+        if let Some(gate) = parked {
+            gate.notified().await;
+        }
         self.ask(&format!(
             "hand-off {} {} {} {} {}{}",
             r.parent,
@@ -557,6 +577,12 @@ impl DaemonApi for Fake {
             })
             .map(|payload| payload.type_url.rsplit('.').next().unwrap().to_string())
             .unwrap_or_default();
+        let key = book
+            .page
+            .as_ref()
+            .and_then(|page| page.command_id.clone())
+            .map(|id| id.value.to_vec())
+            .unwrap_or_default();
         {
             let mut seen = self.seen.lock().unwrap();
             seen.books.push(book);
@@ -587,8 +613,9 @@ impl DaemonApi for Fake {
             false => Vec::new(),
         };
         let applied = {
-            let seen = self.seen.lock().unwrap();
-            !seen.duplicate && !seen.duplicate_writes.contains(&kind.as_str())
+            let mut seen = self.seen.lock().unwrap();
+            let new_key = !seen.dedupe_by_key || seen.recorded.insert(key);
+            new_key && !seen.duplicate && !seen.duplicate_writes.contains(&kind.as_str())
         };
         Ok(Synced {
             applied,
@@ -1474,52 +1501,6 @@ async fn a_closed_session_takes_no_message_or_clear_and_its_close_says_so() {
     assert!(!closed.applied, "closed already");
 }
 
-/// Launch locks in memory: each taken and let go recorded in `seen`'s
-/// asks; one held refuses a second taker.
-#[derive(Clone, Default)]
-struct Locks {
-    held: Arc<Mutex<std::collections::BTreeSet<String>>>,
-    seen: Arc<Mutex<Seen>>,
-}
-
-/// A held launch lock: let go, and said, when dropped.
-struct Holding {
-    name: String,
-    locks: Locks,
-}
-
-impl Drop for Holding {
-    fn drop(&mut self) {
-        self.locks.held.lock().unwrap().remove(&self.name);
-        self.locks
-            .seen
-            .lock()
-            .unwrap()
-            .asked
-            .push(format!("let go {}", self.name));
-    }
-}
-
-impl run_ports::NamedLocks for Locks {
-    fn hold_named(&self, run: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        if !self.held.lock().unwrap().insert(run.to_string()) {
-            return Err(run_ports::LockError::Held(coded_diagnostic::Report::of(
-                &crate::ApiRejection::LaunchInProgress {
-                    harp: run.to_string(),
-                },
-            )));
-        }
-        self.seen.lock().unwrap().asked.push(format!("hold {run}"));
-        Ok(run_ports::HeldLock::new(
-            run.to_string(),
-            Holding {
-                name: run.to_string(),
-                locks: self.clone(),
-            },
-        ))
-    }
-}
-
 fn a_launch() -> super::Launch {
     super::Launch {
         owner: Some("amber-quiet-heron".to_string()),
@@ -1528,60 +1509,42 @@ fn a_launch() -> super::Launch {
     }
 }
 
-// T6 (owner ruling on U3): a launch holds its launch lock from before its
-// `CreateHandOff` to after its `LaunchChild`, and lets it go then.
+// container-children U5: two launches of one child, forced to interleave (the
+// first parked inside its `CreateHandOff` until the second has finished), make
+// ONE child. The daemon keys `LaunchChild`, so the second to write is a
+// duplicate: `applied: false`, never a refusal. No lock is taken.
 #[tokio::test]
-async fn a_launch_holds_its_lock_across_its_hand_off_and_its_launch_child() {
+async fn two_concurrent_launches_of_one_child_make_one_child_and_the_second_is_a_duplicate() {
     let world = World::new();
-    let locks = Locks {
-        seen: Arc::clone(&world.seen),
-        ..Locks::default()
+    let gate = Arc::new(tokio::sync::Notify::new());
+    {
+        let mut seen = world.seen.lock().unwrap();
+        seen.dedupe_by_key = true;
+        seen.park_first_hand_off = Some(Arc::clone(&gate));
+    }
+    let caller = world.user(false);
+    let launch = a_launch();
+    let first = caller.launch(&launch);
+    let second = async {
+        let second = caller.launch(&launch).await;
+        gate.notify_one();
+        second
     };
-    let caller = world.user(false).holding(Arc::new(locks.clone()));
-    caller.launch(&a_launch()).await.unwrap();
-    let child = sessions::SessionName::parse(CHILD).unwrap();
-    let name = super::launch_lock_name(&child.uid());
-    let asked = world.asked();
-    let at = |what: &str| {
-        asked
-            .iter()
-            .position(|a| a.starts_with(what))
-            .unwrap_or_else(|| panic!("{what}: {asked:?}"))
+    let (first, second) = tokio::join!(first, second);
+    let applied = |launched: Result<super::Written, CallError>| {
+        launched
+            .expect("a concurrent launch of one child is answered, not refused")
+            .applied
     };
-    assert!(at(&format!("hold {name}")) < at("1:hand-off"), "{asked:?}");
-    assert!(at("1:write") < at(&format!("let go {name}")), "{asked:?}");
-    assert!(locks.held.lock().unwrap().is_empty(), "let go");
-}
-
-// T6, the race of two launches of one child: while one is made, a second
-// is refused at once, before anything is asked of the daemon.
-#[tokio::test]
-async fn a_second_launch_of_a_child_while_the_first_is_made_is_refused() {
-    let world = World::new();
-    let locks = Locks {
-        seen: Arc::clone(&world.seen),
-        ..Locks::default()
-    };
-    let child = sessions::SessionName::parse(CHILD).unwrap();
-    let first =
-        run_ports::NamedLocks::hold_named(&locks, &super::launch_lock_name(&child.uid())).unwrap();
-    let caller = world.user(false).holding(Arc::new(locks.clone()));
-    let refused = caller.launch(&a_launch()).await;
+    // The second runs while the first is parked, so it writes first.
     assert_eq!(
-        refused,
-        Err(CallError::Refused(crate::Rejection::Api(
-            crate::ApiRejection::LaunchInProgress {
-                harp: "brisk-copper-moth".to_string()
-            }
-        )))
+        (applied(first), applied(second)),
+        (false, true),
+        "the launch that wrote second is the duplicate"
     );
-    assert!(
-        !world.asked().iter().any(|a| a.contains("hand-off")),
-        "nothing asked: {:?}",
-        world.asked()
-    );
-    drop(first);
-    caller.launch(&a_launch()).await.unwrap();
+    assert_eq!(world.commands().len(), 2, "both sent the one keyed command");
+    let ids = world.command_ids();
+    assert_eq!(ids[0], ids[1], "one command id: one child");
 }
 
 // U5: a wait retried on a new daemon (the first died while it waited) ends
@@ -1950,13 +1913,6 @@ fn only_an_empty_not_owner_is_told_its_requester() {
         value: Vec::new(),
     });
     assert_eq!(world.user(false).naming_requester(bare.clone()), bare);
-}
-
-// The launch lock's name is shared with the daemon's sweep, which probes it
-// by this spelling.
-#[test]
-fn a_launch_lock_is_named_launch_then_the_childs_stable_id() {
-    assert_eq!(super::launch_lock_name("abc-123"), "launch-abc-123");
 }
 
 // The launching client's program is what the child's hooks run; a client

@@ -72,8 +72,6 @@ pub struct Instance {
 #[derive(Clone)]
 pub struct DaemonFiles {
     fs: Arc<dyn Fs>,
-    /// ctxloom's home, whose run locks a launch's lock is among.
-    home: PathBuf,
     dir: PathBuf,
     lock: PathBuf,
 }
@@ -90,7 +88,6 @@ impl DaemonFiles {
     pub fn with_instance(fs: Arc<dyn Fs>, home: &Path, lock: PathBuf) -> DaemonFiles {
         DaemonFiles {
             fs,
-            home: home.to_path_buf(),
             dir: home.join(DAEMON_DIR),
             lock,
         }
@@ -267,11 +264,6 @@ impl DaemonFiles {
         if self.discovery().as_ref() == Some(own) {
             self.withdraw();
         }
-    }
-
-    /// The run locks a launch's lock is among (`daemon_api_client::launch_lock_name`).
-    pub fn launch_locks(&self) -> liveness::LaunchLocks {
-        liveness::LaunchLocks::new(Arc::clone(&self.fs), self.home.clone())
     }
 
     /// The log file's path.

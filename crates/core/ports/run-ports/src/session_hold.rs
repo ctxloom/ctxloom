@@ -36,14 +36,6 @@ impl fmt::Debug for HeldLock {
     }
 }
 
-/// Named locks, for the mutual exclusion of two processes over one piece of
-/// work (a child's launch): taken at once or refused. A lock of this kind
-/// says nothing of whether a run is alive; that is a lease's.
-pub trait NamedLocks: Send + Sync {
-    /// Take the lock `name`, at once or not at all.
-    fn hold_named(&self, name: &str) -> Result<HeldLock, LockError>;
-}
-
 #[cfg(test)]
 #[path = "session_hold.test.rs"]
 mod tests;

@@ -11,8 +11,8 @@
 //! and not yet recorded fed (`TurnFed`) is fed from the pending-messages
 //! buffer, feed first and then the fed record, so the input is at-least-once
 //! (at most once more after a crash between the two). Only the daemon's feed
-//! module may call `pending`; `just lint-handoffs`' sibling rule
-//! (`scripts/feed-port-rules`) refuses it anywhere else, tests included.
+//! module may call `pending`; `just lint-feed-pending` refuses it anywhere
+//! else, tests included.
 //!
 //! This is a crate of its own so that rule 6 is a gate: `arch-rules.toml`
 //! lists the crates that may depend on it, and `just lint-arch` refuses any

@@ -21,10 +21,3 @@ fn a_duplicate_or_unrecorded_answer_is_no_token() {
     assert!(Recorded::applied(Gate::WakeIssued, true).is_some());
     assert_eq!(Recorded::applied(Gate::WakeIssued, false), None);
 }
-
-// A buffered entry exists only because its `TurnQueued` was recorded: its
-// token is the turn gate's, and nothing else's.
-#[test]
-fn a_buffered_entry_is_the_right_for_the_turn_gate_alone() {
-    assert_eq!(Recorded::pending().gate(), Gate::TurnQueued);
-}

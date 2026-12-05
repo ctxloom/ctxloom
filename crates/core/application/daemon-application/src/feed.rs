@@ -15,7 +15,7 @@
 //!   recorded them. The entry exists only because its turn was recorded,
 //!   which is the proof, and [`Recorded::pending`] is the token that proof
 //!   makes: this module is the one place that may call it (a lint,
-//!   `scripts/feed-port-check.sh`, refuses it anywhere else, tests included).
+//!   `just lint-feed-pending`, refuses it anywhere else, tests included).
 //! - [`Daemon::deliver`] records the turn a plan gives a session and hands
 //!   the child its messages in the same step, from the answer that recorded
 //!   it ([`Recorded::answered`]); a DUPLICATE answer feeds nothing now, for

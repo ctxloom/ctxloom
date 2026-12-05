@@ -9,8 +9,6 @@ daemon-api-contract-transcript-empty = { $name } has no captured transcript yet
 daemon-api-contract-project-unknown = { $cwd } is in no ctxloom project
 daemon-api-contract-daemon-hosting = the daemon hosts { $runs } live run(s): { $harps }
 daemon-api-contract-daemon-hosting-fix = wait for them to end, or end them with it: ctxloom daemon stop --even-if-live
-# OD-62 (2026-11-15): DRAFT wording, the owner's to approve (the successor
-# version is gone).
 daemon-api-contract-draining = the serving daemon, ctxloom { $daemon }, is shutting down and takes no new call; it still hosts: { $harps }
 daemon-api-contract-client-revision-newer = this client speaks { $package }, newer than the serving daemon's newest of its family ({ $current })
 daemon-api-contract-client-revision-newer-fix = start a daemon of this client's revision (a newer ctxloom install), or use a client of this daemon's; what the client holds is kept until one serves

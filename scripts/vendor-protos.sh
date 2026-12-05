@@ -20,7 +20,7 @@
 # A manifest is the one place its commit and digests are spelled. To move a
 # pin: change the commit and the digests together, by hand, after reading what
 # changed upstream; `fetch` never rewrites a manifest. angzarr-build reads the
-# vendored io/angzarr/v1/options.proto (every build.rs lists this include root)
+# vendored io/angzarr/v1/options.proto (every build.rs names this root, AngzarrProtos::Vendored)
 # as the one options.proto of Rust proto generation, as buf and the linter do;
 # the Rust types of angzarr's messages are angzarr-proto's, from the
 # angzarr-project package Cargo.lock pins, so the vendored file is held to

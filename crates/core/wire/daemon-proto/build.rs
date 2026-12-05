@@ -49,7 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The vendored googleapis protos (step 10 U1): the resource,
         // field-behaviour and client annotations the drafts carry, options
         // alone, so nothing of theirs is a field of a message.
-        &["../../../../proto", "../../../../proto/third_party"],
+        &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )?;
     // The files the five import are compiled too, but only the five are
     // watched by `wire`: a change to library.proto (imported by

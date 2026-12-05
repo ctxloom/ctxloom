@@ -4,6 +4,6 @@
 fn main() -> Result<(), angzarr_build::BuildError> {
     angzarr_build::wire(
         &["ctxloom/trust/v1/trust.proto"],
-        &["../../../../proto", "../../../../proto/third_party"],
+        &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )
 }

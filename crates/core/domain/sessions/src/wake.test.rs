@@ -16,6 +16,7 @@ const LATER: &str = "fedcba9876543210";
 fn issue(nonce: &str) -> IssueWake {
     IssueWake {
         nonce: nonce.to_string(),
+        woken: Vec::new(),
     }
 }
 
@@ -45,7 +46,8 @@ fn a_wake_issued_is_recorded_and_is_the_outstanding_one() {
     assert_eq!(
         events,
         vec![SessionEvent::WakeIssued(WakeIssued {
-            nonce: NONCE.to_string()
+            nonce: NONCE.to_string(),
+            woken: Vec::new(),
         })]
     );
     assert_eq!(session.state().wake_outstanding, NONCE);
@@ -155,6 +157,31 @@ fn sent(session: &mut Session, ids: &[&str]) {
             in_reply_to: None,
         })]);
     }
+}
+
+// Rule 6, R3: the ids a wake is issued for are recorded with it and folded
+// into `woken`, and a delivered message leaves the set: what a restarted
+// poster starts from is only what still waits.
+#[test]
+fn test_a_wake_records_the_ids_it_woke_for_until_they_are_delivered() {
+    let mut session = Session::minted();
+    sent(&mut session, &["m1", "m2"]);
+    let events = session
+        .run(IssueWake {
+            nonce: NONCE.to_string(),
+            woken: vec!["m1".to_string(), "m2".to_string()],
+        })
+        .unwrap();
+    assert_eq!(
+        events,
+        vec![SessionEvent::WakeIssued(WakeIssued {
+            nonce: NONCE.to_string(),
+            woken: vec!["m1".to_string(), "m2".to_string()],
+        })]
+    );
+    assert_eq!(session.state().woken, ["m1", "m2"]);
+    session.run(deliver(&["m1"], "")).unwrap();
+    assert_eq!(session.state().woken, ["m2"], "a delivered id is dropped");
 }
 
 #[test]

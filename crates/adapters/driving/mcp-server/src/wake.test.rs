@@ -162,6 +162,7 @@ impl World {
             .send(v1::SessionSignal {
                 wakes: wakes.iter().map(ToString::to_string).collect(),
                 outstanding_wake: outstanding.to_string(),
+                woken: Vec::new(),
             })
             .unwrap();
     }

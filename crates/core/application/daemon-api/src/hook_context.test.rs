@@ -244,6 +244,7 @@ async fn test_a_wake_prompts_ack_redeems_its_wake() {
     let nonce = "0123456789abcdef";
     let issue = sessions::IssueWake {
         nonce: nonce.to_string(),
+        woken: Vec::new(),
     };
     let root = sessions::SessionName::parse(&name()).unwrap().root();
     let cover = Cover {
@@ -270,6 +271,7 @@ async fn test_a_wake_prompts_ack_redeems_its_wake() {
     // The wake was redeemed: a second wake may now be issued.
     let again = sessions::IssueWake {
         nonce: "fedcba9876543210".to_string(),
+        woken: Vec::new(),
     };
     let cover = Cover {
         domain: sessions::SESSION_DOMAIN.to_string(),

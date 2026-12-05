@@ -14,6 +14,7 @@ fn signal(wakes: &[&str], outstanding: &str) -> SessionSignal {
     SessionSignal {
         wakes: wakes.iter().map(ToString::to_string).collect(),
         outstanding_wake: outstanding.to_string(),
+        woken: Vec::new(),
     }
 }
 
@@ -33,6 +34,33 @@ fn woken() -> Waker {
         Some(WakeAct::Wake(N1.to_string()))
     );
     waker
+}
+
+/// A signal of the daemon's fold, `woken` already woken for.
+fn folded(wakes: &[&str], woken: &[&str]) -> SessionSignal {
+    SessionSignal {
+        woken: woken.iter().map(ToString::to_string).collect(),
+        ..signal(wakes, "")
+    }
+}
+
+// Rule 6, R3: a poster started again (the MCP server restarted) builds from
+// the signal's folded `woken`, so a wake already issued for a message is not
+// issued for it again; a message it was never woken for still wakes.
+#[test]
+fn test_a_restarted_poster_does_not_wake_for_ids_the_fold_says_were_woken() {
+    let mut restarted = Waker::new();
+    assert_eq!(restarted.heard(&folded(&["m1"], &["m1"]), mint(N2)), None);
+    assert_eq!(restarted.armed(), None);
+    assert_eq!(
+        restarted.heard(&folded(&["m1", "m2"], &["m1"]), mint(N1)),
+        Some(WakeAct::Wake(N1.to_string()))
+    );
+    assert_eq!(
+        restarted.armed_ids(),
+        ["m2"],
+        "only what it was not woken for"
+    );
 }
 
 #[test]

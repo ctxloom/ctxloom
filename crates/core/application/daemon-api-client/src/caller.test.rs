@@ -547,6 +547,7 @@ impl DaemonApi for Fake {
         Ok(Box::new(OneSignal(Some(v1::SessionSignal {
             wakes: vec!["m1".to_string()],
             outstanding_wake: String::new(),
+            woken: Vec::new(),
         }))))
     }
 
@@ -1696,7 +1697,7 @@ async fn a_wake_is_issued_and_disarmed_on_the_sessions_own_stream() {
     let issued = World::new();
     issued
         .caller(false)
-        .issue_wake("0123456789abcdef")
+        .issue_wake("0123456789abcdef", &["m1".to_string(), "m2".to_string()])
         .await
         .unwrap();
     let packed = the_command(&issued);
@@ -1709,6 +1710,13 @@ async fn a_wake_is_issued_and_disarmed_on_the_sessions_own_stream() {
             .unwrap()
             .nonce,
         "0123456789abcdef"
+    );
+    // Rule 6, R3: the ids the wake is for ride with it.
+    assert_eq!(
+        wire::IssueWake::decode(packed.value.as_slice())
+            .unwrap()
+            .woken,
+        ["m1", "m2"]
     );
     assert_eq!(
         issued.command_ids(),

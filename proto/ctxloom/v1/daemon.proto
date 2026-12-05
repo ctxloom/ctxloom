@@ -2079,6 +2079,9 @@ message SessionSignal {
   repeated string wakes = 1;
   // Its outstanding wake's nonce; empty when none is.
   string outstanding_wake = 2;
+  // The ids of its pending messages a wake was already issued for (its
+  // folded `woken`), so a restarted poster does not wake for them again.
+  repeated string woken = 3;
 }
 
 // DRAFT (`ctxloom top`): the scope and filters of a watch. The scope is the

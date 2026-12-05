@@ -68,6 +68,7 @@ async fn a_watch_opens_with_the_sessions_signal_and_makes_it_wakeable_while_open
         &f,
         &sessions::IssueWake {
             nonce: NONCE.to_string(),
+            woken: Vec::new(),
         },
         "wake:1",
     )
@@ -86,6 +87,25 @@ async fn a_watch_opens_with_the_sessions_signal_and_makes_it_wakeable_while_open
     }
     f.catch_up().await;
     assert!(!shown(&f).await.wakeable, "its watch is recorded closed");
+}
+
+// Rule 6, R3: the signal a restarted poster's watch opens with names the ids
+// the recorded wake was issued for, read from the folded session.
+#[tokio::test]
+async fn test_a_watch_opens_with_the_ids_already_woken_for() {
+    let (f, _watches) = watched().await;
+    on_session(
+        &f,
+        &sessions::IssueWake {
+            nonce: NONCE.to_string(),
+            woken: vec!["m1".to_string()],
+        },
+        "wake:1",
+    )
+    .await;
+    f.catch_up().await;
+    let mut stream = f.api.watch_session(watch_of(NAME)).await.unwrap();
+    assert_eq!(stream.next_change().await.woken, ["m1"]);
 }
 
 #[tokio::test]
@@ -121,6 +141,7 @@ async fn a_watch_awaits_a_change_without_a_thread_and_yields_it() {
         &f,
         &sessions::IssueWake {
             nonce: NONCE.to_string(),
+            woken: Vec::new(),
         },
         "wake:1",
     )
@@ -142,6 +163,7 @@ async fn get_session_says_a_wake_outstanding_and_one_not_answered() {
         &f,
         &sessions::IssueWake {
             nonce: NONCE.to_string(),
+            woken: Vec::new(),
         },
         "wake:1",
     )

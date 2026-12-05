@@ -257,6 +257,9 @@ message IssueWake {
 
   // The wake's nonce: 16 hex digits, minted by the poster.
   string nonce = 1;
+  // The ids of the pending messages this wake is woken for (rule 6: a
+  // restarted poster must not wake for them again). Additive.
+  repeated string woken = 2;
 }
 
 // The outstanding wake `nonce`, not answered within its time (60 s), is
@@ -454,6 +457,8 @@ message WakeIssued {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   string nonce = 1;
+  // The ids of the pending messages it woke for (`IssueWake.woken`). Additive.
+  repeated string woken = 2;
 }
 
 // The outstanding wake was not answered in time, and is no longer awaited.

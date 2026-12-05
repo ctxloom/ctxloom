@@ -300,7 +300,7 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
 /// The daemon's `accepts` is a table in `daemon-api-contract`, floor and
 /// current of each family: it must name every family under `proto/ctxloom/`
 /// and the newest `vN` each holds as its current, so a new package cannot be
-/// added without the table (and so `speaks` and `accepts`) following.
+/// added without the table (and so `offer` and `accepts`) following.
 #[test]
 fn test_the_accepted_families_are_the_proto_directories_with_their_newest_version() {
     let proto = super::repo_root().join("proto/ctxloom");

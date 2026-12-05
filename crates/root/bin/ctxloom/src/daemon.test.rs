@@ -1340,7 +1340,7 @@ fn a_daemon_serves_its_api_to_the_user_bearer_alone() {
     let found = run_ports::Discovery::decode(&bytes).expect("a discovery file");
     let within = Duration::from_secs(5);
     let about = block_on(
-        daemon_client::DaemonClient::new(&found, within)
+        daemon_client::DaemonClient::new(&found, within, daemon_api_contract::offer())
             .get_daemon(daemon_proto::v1::GetDaemonRequest::default()),
     )
     .unwrap_or_else(|e| panic!("{e:?}; the log:\n{}", world.log()));
@@ -1355,7 +1355,7 @@ fn a_daemon_serves_its_api_to_the_user_bearer_alone() {
     };
     assert_eq!(
         block_on(
-            daemon_client::DaemonClient::new(&other, within)
+            daemon_client::DaemonClient::new(&other, within, daemon_api_contract::offer())
                 .get_daemon(daemon_proto::v1::GetDaemonRequest::default())
         ),
         Err(Called::Unauthenticated)

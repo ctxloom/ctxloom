@@ -686,13 +686,16 @@ const OLDER: &str = "v0.0.1-abcdef0";
 const NEWER_STAMP: &str = "v99.0.0-abcdef0";
 
 // OD-3 (owner, 2026-11-14), on the revision contract (owner rulings
-// 2026-12-04): a session's call that speaks a NEWER PACKAGE than an idle
-// daemon accepts: the old daemon is asked to stop (never a drain, OD-62; it
-// hosts nothing, so it ends nothing) and exits, this binary starts its own, and
-// the call is answered there.
+// 2026-12-04, 2026-12-05): a session's call that offers a NEWER PACKAGE than an
+// idle daemon accepts: the old daemon is asked to stop (a lifecycle call, which
+// offers the daemon API's family alone; never a drain, OD-62; it hosts
+// nothing, so it ends nothing) and exits, and this binary starts its own. The
+// test's client offers a package newer than ANY daemon of this binary's
+// revision accepts, so the call itself is then refused by the daemon it
+// started, naming the package; in the field a newer client's own daemon
+// accepts what it offers.
 #[test]
-fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_is_answered_by_its_own()
-{
+fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_starts_its_own() {
     if !super::files::exists("/proc/self/stat") {
         return;
     }
@@ -705,11 +708,12 @@ fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_is_an
         &me,
         &[
             ("CTXLOOM_TEST_STAMP", NEWER_STAMP),
-            ("CTXLOOM_TEST_SPEAKS", NEWER_PACKAGE),
+            ("CTXLOOM_TEST_OFFER", NEWER_PACKAGE),
         ],
     );
-    let listed = answered_json(&mcp.call("session_list", json!({})));
-    assert_eq!(listed["sessions"][0]["name"], me.as_str(), "{listed}");
+    let refused = mcp.call("session_list", json!({}));
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(refused.to_string().contains(NEWER_PACKAGE), "{refused}");
     assert!(
         gone_within(old.pid, Duration::from_secs(20)),
         "the old daemon stopped and exited"
@@ -722,10 +726,10 @@ fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_is_an
     assert_eq!(code, 0, "{err}");
 }
 
-// A call of a NEWER stamp that speaks the daemon's packages is served by the
-// daemon it met, which serves on: the stamp decides no admission.
+// A call of a NEWER stamp that offers the daemon's packages is served by the
+// daemon it met, which serves on: the stamp decides nothing.
 #[test]
-fn test_a_newer_stamp_speaking_the_same_packages_is_served_and_stops_nothing() {
+fn test_a_newer_stamp_offering_the_same_packages_is_served_and_stops_nothing() {
     let world = World::new();
     world.seed("amber-quiet-heron", &[]);
     let me = world.session("amber-quiet-heron");
@@ -738,13 +742,13 @@ fn test_a_newer_stamp_speaking_the_same_packages_is_served_and_stops_nothing() {
     assert_eq!(code, 0, "{err}");
 }
 
-// A session's MCP server of an OLDER stamp that speaks the daemon's packages
+// A session's MCP server of an OLDER stamp that offers the daemon's packages
 // is served by it, whatever the stamps: a session already running across an
 // upgrade keeps its tools, and the daemon serves on (neither replaced nor
-// stopped). The tool is `context_assemble`: its request carries a Caller,
-// which the daemon's admission judges by what it speaks.
+// stopped). The tool is `context_assemble`, whose request carries a Caller: the
+// stamp in it decides nothing, the offer in the header does.
 #[test]
-fn test_an_older_stamp_speaking_the_same_packages_is_served_and_the_daemon_serves_on() {
+fn test_an_older_stamp_offering_the_same_packages_is_served_and_the_daemon_serves_on() {
     let world = World::new();
     world.project.bundle("demo");
     world.project.write(

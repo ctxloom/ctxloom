@@ -156,14 +156,25 @@ fn test_a_bare_project_lists_as_project_list_does() {
     assert_eq!(code_of(&["project"]), listed);
 }
 
+// `deps check`, `remote discover`, `bundle push` and `bundle move` are the
+// daemon's calls (CheckDependencies, DiscoverRemotes, PushBundle, MoveBundle),
+// never run in process: with no daemon to be had (this world has none) each
+// fails asking it.
 #[test]
-fn test_a_dependency_command_is_run_over_the_home() {
+fn test_the_dependency_commands_that_run_git_ask_the_daemon_and_run_nothing_without_one() {
     let world = World::new("deps");
-    // A verb still in process (`remote list` and `deps list` are the
-    // daemon's since step 10a U2, and a unit test starts no daemon).
-    let (code, out, _) = run_line(&mut world.commands(), &["deps", "check"]);
-    assert_eq!(code, 16);
-    assert!(!out.is_empty());
+    for line in [
+        &["deps", "check"][..],
+        &["remote", "discover"],
+        &["bundle", "push", "nosuch"],
+        &["bundle", "move", "nosuch", "--to", "elsewhere"],
+    ] {
+        let Err(failure) = try_line(&mut world.commands(), Format::Json, line) else {
+            panic!("{line:?} ran in process")
+        };
+        let code = coded_diagnostic::Diagnostic::code(failure.cause.as_ref()).to_string();
+        assert!(code.starts_with("daemon-"), "{line:?}: {code}");
+    }
 }
 
 #[test]
@@ -313,35 +324,4 @@ fn test_a_pull_that_is_refused_answers_the_refusal_code() {
     let puller = DepsPuller(Rc::new(fx.deps));
     let said = puller.pull().unwrap_err();
     assert!(said.contains("not-registered"), "{said}");
-}
-
-// `bundle push` is the dependency commands', not the library's: pushing a
-// bundle with no remote to push to is refused by them, with their code.
-#[test]
-fn test_a_bundle_publishing_verb_is_run_by_the_dependency_commands() {
-    let world = World::new("push");
-    let mut commands = world.commands();
-    let program = Command::new("ctxloom").subcommands(commands.nouns());
-    let matches = program
-        .try_get_matches_from(["ctxloom", "bundle", "push", "nosuch"])
-        .unwrap();
-    let call = Call::with_globals(
-        &matches,
-        Some(presentation::Format::Json),
-        presentation::Format::Json,
-        client_args::Flags::default(),
-    );
-    let catalog = Catalog::en_us(&[crate::EN_US]).unwrap();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let result = commands.run("bundle", &call, &catalog, &mut out, &mut err);
-    let failure = result.expect_err("no remote is set to push to");
-    assert_eq!(failure.exit, Exit::REFUSED);
-    assert!(
-        failure
-            .cause
-            .to_string()
-            .contains("deps-application-required"),
-        "{}",
-        failure.cause
-    );
 }

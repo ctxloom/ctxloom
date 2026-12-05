@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use run_ports::{
-    ChildControl, ChildError, ChildMessage, Ended, Exit, LaunchFailure, MessageDelivery, Parks,
-    Queued, Running, TurnOutput,
+    AgentFeed, ChildControl, ChildError, ChildMessage, Ended, Exit, LaunchFailure, MessageDelivery,
+    Parks, Queued, Running, TurnOutput,
 };
 
 use super::{build, workers_for, BlockingParks, DAEMON_STACK, MIN_WORKERS};
@@ -57,22 +57,29 @@ impl Running for Held {
 #[derive(Default)]
 struct Steered(Mutex<Vec<(String, MessageDelivery)>>);
 
+impl run_ports::AgentFeed for Steered {
+    fn send(
+        &self,
+        _: run_ports::Recorded,
+        message: ChildMessage,
+        delivery: MessageDelivery,
+    ) -> Result<Queued, ChildError> {
+        self.0.lock().unwrap().push((message.id, delivery));
+        Ok(Queued::Written)
+    }
+
+    fn clear(&self, _: run_ports::Recorded) -> Result<Queued, ChildError> {
+        Ok(Queued::Written)
+    }
+}
+
 impl ChildControl for Steered {
     fn pid(&self) -> u32 {
         2
     }
 
-    fn send(&self, message: ChildMessage, delivery: MessageDelivery) -> Result<Queued, ChildError> {
-        self.0.lock().unwrap().push((message.id, delivery));
-        Ok(Queued::Written)
-    }
-
     fn interrupt(&self) -> Result<bool, ChildError> {
         Ok(true)
-    }
-
-    fn clear(&self) -> Result<Queued, ChildError> {
-        Ok(Queued::Written)
     }
 
     fn end(&self, _: Duration) -> Result<Ended, ChildError> {
@@ -123,7 +130,11 @@ fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_p
     runtime.spawn(async move {
         served(move || {
             to_child
-                .send(ChildMessage::new("m-1", "stop"), MessageDelivery::Steer)
+                .send(
+                    run_ports::Recorded::folded(run_ports::Gate::TurnQueued),
+                    ChildMessage::new("m-1", "stop"),
+                    MessageDelivery::Steer,
+                )
                 .unwrap()
         })
         .await;

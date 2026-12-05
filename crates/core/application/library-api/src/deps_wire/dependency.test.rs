@@ -285,3 +285,61 @@ fn test_a_check_carries_each_entrys_fields_and_the_failed_refreshes() {
     assert_eq!(one.refresh_failures.len(), 1);
     assert_eq!(one.refresh_failures[0].error, "unreachable");
 }
+
+fn report() -> deps_application::CheckReport {
+    deps_application::CheckReport {
+        entries: 3,
+        updates: Vec::new(),
+        unchecked: vec![
+            deps_application::UncheckedRow {
+                reference: "demo".to_string(),
+                url: "file:///srv/r.git".to_string(),
+                constraint: "^1".to_string(),
+                reason: "unresolvable",
+                error: "no such tag".to_string(),
+            },
+            deps_application::UncheckedRow {
+                reference: "odd".to_string(),
+                url: String::new(),
+                constraint: String::new(),
+                reason: "unparseable",
+                error: "bad reference".to_string(),
+            },
+            deps_application::UncheckedRow {
+                reference: "stale".to_string(),
+                url: "file:///srv/s.git".to_string(),
+                constraint: String::new(),
+                reason: "not_refreshed",
+                error: "unreachable".to_string(),
+            },
+        ],
+        refresh_failures: vec![deps_application::RefreshFailure {
+            url: "file:///srv/s.git".to_string(),
+            error: "unreachable".to_string(),
+        }],
+        skipped_empty: 0,
+    }
+}
+
+// `deps check` says each clone it could not refresh and each entry it could not
+// resolve or parse as a warning in the response's own notices; an entry that
+// was not checked because its clone was not refreshed is the refresh failure's
+// to say, so it is not said twice.
+#[test]
+fn a_check_warns_of_each_failed_refresh_and_each_entry_it_could_not_check() {
+    let said: Vec<String> = check_warnings(&report())
+        .into_iter()
+        .map(|notice| match notice {
+            deps_application::Notice::Text { text, .. } => text,
+            other => panic!("a plain warning, not {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "fetch file:///srv/s.git: unreachable",
+            "demo: could not resolve \"^1\" (no such tag); skipping the update check for it",
+            "odd: could not parse reference (bad reference); skipping the update check for it",
+        ]
+    );
+}

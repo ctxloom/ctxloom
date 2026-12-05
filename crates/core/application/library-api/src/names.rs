@@ -444,6 +444,23 @@ fn unescaped(text: &str) -> String {
     text.replace("%2F", "/").replace("%25", "%")
 }
 
+/// The parent a resource name is under: its first two segments
+/// (`projects/{harp}`, `users/me`).
+pub fn parent_of(name: &str) -> &str {
+    match name.match_indices('/').nth(1) {
+        Some((offset, _)) => &name[..offset],
+        None => name,
+    }
+}
+
+/// A remote as the person typed it: its name, read from a resource name
+/// (`<parent>/remotes/<name>`), else the text as it is.
+pub fn remote_text(text: &str) -> String {
+    text.rsplit_once("/remotes/")
+        .map_or(text, |(_, name)| name)
+        .to_string()
+}
+
 #[cfg(test)]
 #[path = "names.test.rs"]
 mod tests;

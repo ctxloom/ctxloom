@@ -149,6 +149,24 @@ impl DepsPlans for std::sync::Arc<Asked> {
             DepsAsk::EditRemote { .. } => DepsAnswer::Edited(Default::default()),
             DepsAsk::RemoveRemote { .. } => DepsAnswer::Removed(Default::default()),
             DepsAsk::DefaultRemote { .. } => DepsAnswer::Defaulted(Default::default()),
+            DepsAsk::Check { .. } => DepsAnswer::Checked(v1::CheckDependenciesResponse {
+                notices: vec![said("planned-check")],
+                ..Default::default()
+            }),
+            DepsAsk::Discover { .. } => DepsAnswer::Discovered(v1::DiscoverRemotesResponse {
+                notices: vec![said("planned-discover")],
+                ..Default::default()
+            }),
+            DepsAsk::Push { .. } => DepsAnswer::Pushed(v1::PushBundleResponse {
+                notices: vec![said("planned-push")],
+                ..Default::default()
+            }),
+            DepsAsk::Publish { to, .. } => {
+                DepsAnswer::Published((to == "origin").then(|| v1::MoveBundleResponse {
+                    notices: vec![said("planned-publish")],
+                    ..Default::default()
+                }))
+            }
         };
         Ok(DepsPlanned {
             answer,
@@ -161,6 +179,19 @@ impl DepsPlans for std::sync::Arc<Asked> {
             foreign: Vec::new(),
         })
     }
+}
+
+/// A notice of the code `code`.
+fn said(code: &str) -> v1::Notice {
+    v1::Notice {
+        code: code.to_string(),
+        ..v1::Notice::default()
+    }
+}
+
+/// The codes of `notices`.
+fn codes(notices: &[v1::Notice]) -> Vec<&str> {
+    notices.iter().map(|notice| notice.code.as_str()).collect()
 }
 
 /// Every directory is its own project's root.
@@ -440,4 +471,311 @@ async fn a_remote_removal_and_a_pull_ask_what_their_requests_say() {
             },
         ]
     );
+}
+
+// `deps check [reference]` is a daemon call: with no reference it asks the plan
+// for the whole closure, with one for that reference as typed; it writes no
+// lock, so its answer carries no etag, and the plan's notices ride in the
+// response's own `notices`.
+#[tokio::test]
+async fn a_check_asks_the_plan_for_the_closure_or_the_reference_and_says_its_notices() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let f = deps_api(&asked).await;
+    let whole = f
+        .api
+        .check_dependencies(v1::CheckDependenciesRequest {
+            parent: PARENT.to_string(),
+            caller: the_caller(),
+            ..v1::CheckDependenciesRequest::default()
+        })
+        .await
+        .expect("a check is served");
+    f.api
+        .check_dependencies(v1::CheckDependenciesRequest {
+            parent: PARENT.to_string(),
+            reference: "demo".to_string(),
+            caller: the_caller(),
+            ..v1::CheckDependenciesRequest::default()
+        })
+        .await
+        .expect("a check of one reference is served");
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [
+            DepsAsk::Check { reference: None },
+            DepsAsk::Check {
+                reference: Some("demo".to_string())
+            },
+        ]
+    );
+    assert!(codes(&whole.notices).contains(&"planned-check"));
+}
+
+/// A plan that builds and drops a tokio runtime, as a blocking HTTP client
+/// (the forge's) does: a runtime dropped where blocking is not allowed
+/// panics.
+struct OwnsRuntime;
+
+impl DepsPlans for OwnsRuntime {
+    fn plan(
+        &self,
+        _: (&str, &[(String, String)]),
+        _: &client_args::Flags,
+        _: &str,
+        ask: &DepsAsk,
+    ) -> Result<DepsPlanned, ApiError> {
+        let own = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        drop(own);
+        Ok(DepsPlanned {
+            answer: match ask {
+                DepsAsk::CreateRemote { .. } => DepsAnswer::Created(Default::default()),
+                _ => DepsAnswer::Checked(Default::default()),
+            },
+            registry: None,
+            registry_base: String::new(),
+            lock: None,
+            lock_base: String::new(),
+            installs: Vec::new(),
+            removed: Vec::new(),
+            foreign: Vec::new(),
+        })
+    }
+}
+
+// A deps call's plan is synchronous and may own a runtime of its own (the
+// forge's blocking client does), so it never runs on the task that serves the
+// call, where dropping one panics: the gRPC layer runs the call under
+// `Handle::block_on` on a blocking thread, as here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_that_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let mut f = deps_api(&asked).await;
+    f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api)
+        .writing_deps(std::sync::Arc::new(OwnsRuntime));
+    let handle = tokio::runtime::Handle::current();
+    let answered = tokio::task::spawn_blocking(move || {
+        handle.block_on(f.api.check_dependencies(v1::CheckDependenciesRequest {
+            parent: PARENT.to_string(),
+            caller: the_caller(),
+            ..v1::CheckDependenciesRequest::default()
+        }))
+    })
+    .await
+    .expect("the call did not panic");
+    answered.expect("a check is served");
+}
+
+// A deps WRITE plans as a call does: off the serving task, so a plan whose
+// client owns a runtime is served under the gRPC layer's `Handle::block_on`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_whose_plan_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let mut f = deps_api(&asked).await;
+    f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api)
+        .writing_deps(std::sync::Arc::new(OwnsRuntime));
+    let handle = tokio::runtime::Handle::current();
+    let answered = tokio::task::spawn_blocking(move || {
+        handle.block_on(f.api.create_remote(v1::CreateRemoteRequest {
+            parent: PARENT.to_string(),
+            remote_id: "upstream".to_string(),
+            remote: Some(v1::Remote {
+                url: "https://example.invalid/r.git".to_string(),
+                ..<v1::Remote as Default>::default()
+            }),
+            caller: the_caller(),
+            ..v1::CreateRemoteRequest::default()
+        }))
+    })
+    .await
+    .expect("the call did not panic");
+    answered.expect("a remote create is served");
+}
+
+// `remote discover` is a daemon call: the words, the forge and the bounds the
+// person gave reach the plan as given, the page size standing for `--limit`
+// (30 where none is given), and the plan's notices ride in the response.
+#[tokio::test]
+async fn a_discover_asks_the_plan_for_the_search_the_request_names() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let f = deps_api(&asked).await;
+    f.api
+        .discover_remotes(v1::DiscoverRemotesRequest {
+            parent: PARENT.to_string(),
+            query: "rust agents".to_string(),
+            source: "github".to_string(),
+            min_star_count: 5,
+            page_size: 7,
+            caller: the_caller(),
+            ..v1::DiscoverRemotesRequest::default()
+        })
+        .await
+        .expect("a search is served");
+    let defaulted = f
+        .api
+        .discover_remotes(v1::DiscoverRemotesRequest {
+            parent: PARENT.to_string(),
+            caller: the_caller(),
+            ..v1::DiscoverRemotesRequest::default()
+        })
+        .await
+        .expect("a search with no limit is served");
+    let asks = asked.0.lock().unwrap().clone();
+    assert_eq!(
+        asks,
+        [
+            DepsAsk::Discover {
+                query: "rust agents".to_string(),
+                source: "github".to_string(),
+                limit: 7,
+                min_stars: 5,
+            },
+            DepsAsk::Discover {
+                query: String::new(),
+                source: String::new(),
+                limit: 30,
+                min_stars: 0,
+            },
+        ]
+    );
+    assert!(codes(&defaulted.notices).contains(&"planned-discover"));
+}
+
+// `bundle push` is a daemon call: the bundle and the remote as the request names
+// them (a resource name or the plain text), the message and `--pr` reach the
+// plan, `validate_only` makes it a preview that publishes nothing, and a push
+// changes no file of the project, so its etag is empty.
+#[tokio::test]
+async fn a_push_asks_the_plan_to_publish_the_bundle_or_only_to_preview_it() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let f = deps_api(&asked).await;
+    let pushed = f
+        .api
+        .push_bundle(v1::PushBundleRequest {
+            name: format!("{PARENT}/bundles/demo"),
+            remote: format!("{PARENT}/remotes/origin"),
+            commit_message: "Add demo".to_string(),
+            pull_request: true,
+            caller: the_caller(),
+            ..v1::PushBundleRequest::default()
+        })
+        .await
+        .expect("a push is served");
+    f.api
+        .push_bundle(v1::PushBundleRequest {
+            name: format!("{PARENT}/bundles/demo"),
+            validate_only: true,
+            caller: the_caller(),
+            ..v1::PushBundleRequest::default()
+        })
+        .await
+        .expect("a push preview is served");
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [
+            DepsAsk::Push {
+                bundle: "demo".to_string(),
+                remote: "origin".to_string(),
+                message: "Add demo".to_string(),
+                pr: true,
+                preview: false,
+            },
+            DepsAsk::Push {
+                bundle: "demo".to_string(),
+                remote: String::new(),
+                message: String::new(),
+                pr: false,
+                preview: true,
+            },
+        ]
+    );
+    assert!(codes(&pushed.notices).contains(&"planned-push"));
+    assert_eq!(pushed.etag, "");
+}
+
+/// A writing daemon whose deps plans are `asked`.
+async fn writing_with(asked: &std::sync::Arc<Asked>) -> crate::library_writes::harness::Writing {
+    let mut w = crate::library_writes::harness::writing().await;
+    let api = std::mem::replace(&mut w.api, crate::server::tests::fixture(vec![]).api);
+    w.api = api.writing_deps(std::sync::Arc::new(std::sync::Arc::clone(asked)));
+    w
+}
+
+/// Whether the demo bundle's manifest is still in the tree.
+fn has_demo(w: &crate::library_writes::harness::Writing) -> bool {
+    w.operations
+        .files
+        .lock()
+        .unwrap()
+        .keys()
+        .any(|path| path.starts_with("content/bundles/v2/demo/"))
+}
+
+fn move_to(destination: &str, validate_only: bool) -> v1::MoveBundleRequest {
+    v1::MoveBundleRequest {
+        name: format!("{PARENT}/bundles/demo"),
+        destination: destination.to_string(),
+        commit_message: "relocate".to_string(),
+        validate_only,
+        caller: the_caller(),
+        ..v1::MoveBundleRequest::default()
+    }
+}
+
+// `bundle move <bundle> --to <remote>` is a daemon write: the plan publishes
+// the bundle where the caller stands, and only once the remote holds it does
+// the daemon take the local bundle away, as one library write; the plan's
+// notices ride in the answer, which says the move applied.
+#[tokio::test]
+async fn a_move_to_a_remote_publishes_first_then_takes_the_local_bundle_away() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let w = writing_with(&asked).await;
+    assert!(has_demo(&w), "the bundle is there to move");
+    let moved = w
+        .api
+        .move_bundle(move_to("origin", false))
+        .await
+        .expect("a move to a remote is served");
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [DepsAsk::Publish {
+            bundle: "demo".to_string(),
+            to: "origin".to_string(),
+            message: "relocate".to_string(),
+            preview: false,
+        }]
+    );
+    assert!(!has_demo(&w), "the remote holds it, so the source goes");
+    assert_eq!(moved.applied, Some(true));
+    assert!(codes(&moved.notices).contains(&"planned-publish"));
+}
+
+// A preview publishes nothing and takes nothing away: the plan is asked as a
+// preview and the local bundle stays.
+#[tokio::test]
+async fn a_move_to_a_remote_previewed_takes_nothing_away() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let w = writing_with(&asked).await;
+    w.api
+        .move_bundle(move_to("origin", true))
+        .await
+        .expect("a move preview is served");
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [DepsAsk::Publish {
+            bundle: "demo".to_string(),
+            to: "origin".to_string(),
+            message: "relocate".to_string(),
+            preview: true,
+        }]
+    );
+    assert!(has_demo(&w), "a preview takes nothing away");
 }

@@ -17,6 +17,7 @@ use std::fmt;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 
+use crate::feed::{AgentFeed, NoFeed};
 use crate::launcher::{TurnCommand, TurnOutput};
 
 /// The variable that names ctxloom's home (the directory ctxloom keeps
@@ -384,18 +385,6 @@ pub struct Planned {
 /// there is one), said as a notice. Never a refusal: the run goes on.
 pub type Advice = Box<dyn coded_diagnostic::Diagnostic + Send + Sync>;
 
-/// How a re-assembled context reaches a live session at the hook its
-/// engine fired (step 10c U13, G6/G7: one polymorphic interface, every
-/// engine).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ContextDelivery {
-    /// The hook's answer carries this as its context (claude:
-    /// `hookSpecificOutput.additionalContext`, which its codec writes).
-    HookContext(String),
-    /// Not at this hook: the session stays owed, for its next.
-    NotHere,
-}
-
 /// An agent engine's contribution to running a child.
 pub trait Engine: Send + Sync {
     /// The engine's name.
@@ -430,15 +419,14 @@ pub trait Engine: Send + Sync {
     /// The command of the human's terminal run.
     fn drive_interactive(&self, request: &TurnRequest) -> Result<TurnCommand, EngineError>;
 
-    /// How `context`, a live session's re-assembled context, is handed to
-    /// the engine at its native hook `hook` (step 10c U13, G6/G7, owner: one
+    /// What this engine's LLM is fed through where ctxloom feeds it itself:
+    /// the context of a live session's hook (step 10c U13, G6/G7, owner: one
     /// polymorphic interface, every engine; protos.md §3). An engine that
-    /// cannot carry it there answers [`ContextDelivery::NotHere`], and the session
-    /// stays owed; by default none can (opencode's TUI and the ACP profiles
-    /// are slice 10d's).
-    fn deliver_context(&self, hook: &str, context: &str) -> ContextDelivery {
-        let _ = (hook, context);
-        ContextDelivery::NotHere
+    /// cannot carry a context at a hook leaves the session owed for its
+    /// next; by default none can (opencode's TUI and the ACP profiles are
+    /// slice 10d's).
+    fn feed(&self) -> &dyn AgentFeed {
+        &NoFeed
     }
 
     /// The home files (relative to it) the engine merges its own keys into

@@ -14,8 +14,10 @@ use daemon_ports::{Called, DaemonApi};
 use daemon_proto::service::ctxloom_server::{Ctxloom, CtxloomServer};
 use daemon_proto::v1;
 use hook_tls::{Minter, SystemClock};
-use prost::Message;
-use run_ports::{CertMint, CertNames, Discovery, HookCertificate, Token};
+use prost::{Message, Name};
+use run_ports::{
+    CertMint, CertNames, CommandSink, Delivery, Discovery, HeldCommand, HookCertificate, Token,
+};
 use tonic::codegen::Bytes;
 use tonic::transport::{Identity, Server, ServerTlsConfig};
 use tonic::{Code, Request, Response, Status};
@@ -1480,4 +1482,221 @@ async fn trusts_approvals_hooks_and_hand_offs_are_answered_as_the_daemon_answers
         (handed.name.as_str(), handed.engine.as_str()),
         ("h-1", "amber-quiet-heron")
     );
+}
+
+// ------------------------------------------------- held commands, delivered
+
+const SESSION: &str = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
+
+/// A command held with a book of `domain`, under `key`.
+fn held_book(domain: &str) -> HeldCommand {
+    let book = angzarr_embedded::v1::CommandBook {
+        cover: Some(angzarr_embedded::v1::Cover {
+            domain: domain.to_string(),
+            ..angzarr_embedded::v1::Cover::default()
+        }),
+        ..angzarr_embedded::v1::CommandBook::default()
+    };
+    HeldCommand::of_book("v0.2.0-aaaaaaa", SESSION, "retitle:1", &book, None)
+}
+
+/// A command held as the daemon-API request `request`.
+fn held_request<M: prost::Name>(request: &M) -> HeldCommand {
+    HeldCommand::of_request(
+        "v0.2.0-aaaaaaa",
+        SESSION,
+        "close:1",
+        format!("type.googleapis.com/{}", M::full_name()),
+        request.encode_to_vec(),
+        None,
+    )
+}
+
+/// The delivery of `command` through `client`, on a thread that is no
+/// runtime's (the sink blocks).
+async fn delivered(client: DaemonClient, command: HeldCommand) -> Delivery {
+    tokio::task::spawn_blocking(move || client.deliver_command(&command, WITHIN))
+        .await
+        .unwrap()
+}
+
+// A held book goes through the coordinator the daemon serves, keyed as it
+// was held: the daemon applying it is `Applied`, and its answer DUPLICATE is
+// `Duplicate` (settled, not an error).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_book_is_applied_or_a_duplicate() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN);
+    assert_eq!(
+        delivered(client.clone(), held_book("sessions")).await,
+        Delivery::Applied
+    );
+    assert_eq!(
+        delivered(client, held_book("again")).await,
+        Delivery::Duplicate
+    );
+}
+
+// A held daemon-API request is read back by its type URL and sent as the
+// method it is the request of: the daemon's answer is the delivery.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_request_is_sent_as_its_method() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN);
+    let close = v1::CloseSessionRequest {
+        name: SESSION.to_string(),
+        ..v1::CloseSessionRequest::default()
+    };
+    assert_eq!(
+        delivered(client.clone(), held_request(&close)).await,
+        Delivery::Applied,
+        "the fake closes it: applied"
+    );
+    let ack = v1::AcknowledgeHookDeliveryRequest::default();
+    assert_eq!(
+        delivered(client, held_request(&ack)).await,
+        Delivery::Applied
+    );
+}
+
+// The daemon refusing the command, or not serving the method, is final: the
+// delivery is `Refused`, with the words of what the daemon said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_the_daemon_will_not_take_is_refused() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN);
+    let Delivery::Refused { detail } = delivered(client.clone(), held_book("nowhere")).await else {
+        panic!("a book to a domain nobody serves is refused")
+    };
+    assert!(detail.contains("Handle"), "{detail}");
+    let Delivery::Refused { .. } =
+        delivered(client, held_request(&v1::SendMessageRequest::default())).await
+    else {
+        panic!("a method the daemon does not serve is refused")
+    };
+}
+
+// A held request of a type this client does not send, or a book that does
+// not decode, can never be delivered: `Refused`, named, so it is set aside
+// and said instead of held for ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_command_that_cannot_be_read_is_refused() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN);
+    let unknown = HeldCommand::of_request(
+        "v0.2.0-aaaaaaa",
+        SESSION,
+        "k",
+        "type.googleapis.com/ctxloom.v1.NoSuchRequest",
+        Vec::new(),
+        None,
+    );
+    let Delivery::Refused { detail } = delivered(client.clone(), unknown).await else {
+        panic!("an unknown type URL is refused")
+    };
+    assert!(detail.contains("NoSuchRequest"), "{detail}");
+    let torn = HeldCommand {
+        body: run_ports::HeldBody::Book(vec![0xff, 0xff, 0xff]),
+        ..held_book("sessions")
+    };
+    let Delivery::Refused { .. } = delivered(client.clone(), torn).await else {
+        panic!("a book that does not decode is refused")
+    };
+    let torn = HeldCommand::of_request(
+        "v0.2.0-aaaaaaa",
+        SESSION,
+        "k",
+        format!(
+            "type.googleapis.com/{}",
+            v1::CloseSessionRequest::full_name()
+        ),
+        vec![0xff, 0xff, 0xff],
+        None,
+    );
+    let Delivery::Refused { .. } = delivered(client, torn).await else {
+        panic!("a request that does not decode is refused")
+    };
+}
+
+// Nobody there, or a credential the daemon did not take (a daemon that
+// restarted since the discovery file was read), settles nothing: the command
+// stays held for the next flush.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_daemon_or_another_bearer_leaves_the_command_held() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let other = Discovery {
+        bearer: token(0xcd),
+        ..found.clone()
+    };
+    let Delivery::Unavailable { .. } =
+        delivered(DaemonClient::new(&other, WITHIN), held_book("sessions")).await
+    else {
+        panic!("another bearer is unavailable")
+    };
+    let nobody = Discovery {
+        endpoint: "https://127.0.0.1:1".to_string(),
+        ..found
+    };
+    let Delivery::Unavailable { .. } =
+        delivered(DaemonClient::new(&nobody, WITHIN), held_book("sessions")).await
+    else {
+        panic!("nothing listening is unavailable")
+    };
+}
+
+// What the daemon's answers mean to a held command: a daemon that is
+// draining or whose home is gone has not judged the command (it stays held);
+// a refusal of the domain has (final); the transient statuses are unsettled,
+// the rest final.
+#[test]
+fn each_answer_of_the_daemon_is_read_for_a_held_command() {
+    use super::delivery_of_called;
+    let refused_with = |name: String| Called::Refused {
+        code: Code::FailedPrecondition as i32,
+        refusal: prost_types::Any {
+            type_url: format!("type.googleapis.com/{name}"),
+            value: Vec::new(),
+        },
+    };
+    for unjudged in [
+        v1::DaemonDraining::full_name(),
+        v1::DaemonHomeGone::full_name(),
+    ] {
+        let called = refused_with(unjudged.clone());
+        assert!(
+            matches!(delivery_of_called(&called), Delivery::Unavailable { .. }),
+            "{unjudged} is the daemon's, not the domain's: the command stays held"
+        );
+    }
+    let Delivery::Refused { detail } = delivery_of_called(&refused_with(
+        "ctxloom.sessions.v1.SessionClosed".to_string(),
+    )) else {
+        panic!("a domain refusal is final")
+    };
+    assert!(detail.contains("SessionClosed"), "{detail}");
+    let failed = |code: Code| Called::Failed {
+        code: code as i32,
+        detail: "x".to_string(),
+    };
+    assert!(matches!(
+        delivery_of_called(&failed(Code::Internal)),
+        Delivery::Unavailable { .. }
+    ));
+    assert!(matches!(
+        delivery_of_called(&failed(Code::InvalidArgument)),
+        Delivery::Refused { .. }
+    ));
+    let Delivery::Refused { detail } = delivery_of_called(&Called::Diagnosed {
+        code: "daemon-api-x".to_string(),
+        args: Vec::new(),
+    }) else {
+        panic!("a diagnosed failure is final")
+    };
+    assert!(detail.contains("daemon-api-x"), "{detail}");
+    assert!(matches!(
+        delivery_of_called(&Called::Unreachable {
+            detail: "gone".to_string()
+        }),
+        Delivery::Unavailable { .. }
+    ));
 }

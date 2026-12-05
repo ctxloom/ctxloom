@@ -1,7 +1,7 @@
 //! claude's messaging socket as the terminal wake posts to it (owner ruling
 //! 2026-11-18; the wire measured live by `just validate-wake-claude`).
 
-use run_ports::WakePost;
+use run_ports::{AgentFeed, Gate, Recorded};
 
 use crate::messaging::{messaging_wake, wire, SOCKET_VARIABLE, TOKEN_VARIABLE};
 
@@ -61,7 +61,9 @@ fn a_post_to_no_listener_fails_saying_where() {
         (TOKEN_VARIABLE, "secret-token-value"),
     ]))
     .unwrap();
-    let failed = wake.post(LINE).unwrap_err();
+    let failed = wake
+        .post_wake(Recorded::folded(Gate::WakeIssued), LINE)
+        .unwrap_err();
     assert!(
         failed.contains("/nonexistent/ctxloom-wake-test.sock"),
         "{failed}"

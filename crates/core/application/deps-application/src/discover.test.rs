@@ -4,7 +4,7 @@ use deps_ports::{Endpoint, ForgeRepo};
 use exit_code::{Exit, ExitClass};
 
 use crate::fakes::Fixture;
-use crate::{AppError, DiscoverRequest, Notice};
+use crate::{AppError, DiscoverRequest};
 
 fn repo(owner: &str, name: &str, stars: u64) -> ForgeRepo {
     ForgeRepo {
@@ -170,22 +170,26 @@ fn test_discover_reaches_the_github_forge_the_registry_configures() {
 }
 
 // remote_discover.go: a search that failed is no result, and is not an empty
-// one; the warning says why.
+// one; the failure says why in its own words (it reaches a client as the
+// refusal's args, where a warning beside it would not).
 #[test]
-fn test_a_search_that_failed_is_an_error_with_the_reason_as_a_warning() {
+fn test_a_search_that_failed_is_an_error_that_says_why() {
+    use coded_diagnostic::Diagnostic;
     let fx = found();
     fx.forge
         .fail_search("search failed: HTTP 403: rate limit exceeded");
     let outcome = fx.deps.remote_discover(&DiscoverRequest::default());
-    assert_eq!(
-        outcome.notices,
-        vec![Notice::text(
-            "github: search failed: HTTP 403: rate limit exceeded"
-        )]
-    );
+    assert!(outcome.notices.is_empty());
     let refused = outcome.result.expect_err("failed");
-    assert!(matches!(refused, AppError::DiscoverFailed), "{refused:?}");
+    assert!(
+        matches!(&refused, AppError::DiscoverFailed { why }
+            if why == "github: search failed: HTTP 403: rate limit exceeded"),
+        "{refused:?}"
+    );
     assert_eq!(refused.exit(), Exit::FAILED);
+    let args = refused.args();
+    assert_eq!(args.len(), 1, "the reason alone");
+    assert_eq!(args[0].0, "why");
 }
 
 #[test]
@@ -203,9 +207,11 @@ fn test_a_build_with_no_forge_adapter_says_so() {
     let fx = Fixture::new();
     let bare = crate::Deps::new(fx.remotes.clone(), fx.files.clone(), fx.content.clone());
     let outcome = bare.remote_discover(&DiscoverRequest::default());
-    assert!(matches!(outcome.result, Err(AppError::DiscoverFailed)));
-    assert_eq!(
-        outcome.notices,
-        vec![Notice::text("github: this build has no forge adapter")]
+    assert!(outcome.notices.is_empty());
+    assert!(
+        matches!(&outcome.result, Err(AppError::DiscoverFailed { why })
+            if why == "github: this build has no forge adapter"),
+        "{:?}",
+        outcome.result
     );
 }

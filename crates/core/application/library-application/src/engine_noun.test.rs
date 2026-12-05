@@ -246,6 +246,41 @@ fn test_a_login_file_under_home_is_found_beneath_home() {
     assert_eq!(present.via.as_deref(), Some("~/.acme/c.json"));
 }
 
+// Windows exports USERPROFILE, not HOME: `~/` resolves beneath it there, and
+// HOME wins where both are set.
+#[test]
+fn test_a_login_file_under_tilde_resolves_beneath_userprofile_when_home_is_unset() {
+    let fixture = |environ: &'static [(&'static str, &'static str)]| {
+        Setup {
+            layers: &[
+                "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [ACME_TOKEN]\n      file: ~/.acme/c.json\n",
+                "schema_version: 9\n",
+            ],
+            environ,
+            ..Setup::default()
+        }
+        .fixture()
+    };
+    let state = |library: &Library| {
+        library
+            .engine_show(&plain(), "claude-code")
+            .result
+            .unwrap()
+            .auth
+            .state
+    };
+    let (library, mem) = fixture(&[("PATH", "/bin"), ("USERPROFILE", "/users/u")]);
+    mem.put_user("/users/u/.acme/c.json", b"{}", false);
+    assert_eq!(state(&library), "present");
+    let (library, mem) = fixture(&[
+        ("PATH", "/bin"),
+        ("HOME", "/home/u"),
+        ("USERPROFILE", "/users/u"),
+    ]);
+    mem.put_user("/users/u/.acme/c.json", b"{}", false);
+    assert_eq!(state(&library), "missing", "HOME wins over USERPROFILE");
+}
+
 // An auth source prints as the word it was written as, or as the names it
 // reads (never a value).
 #[test]

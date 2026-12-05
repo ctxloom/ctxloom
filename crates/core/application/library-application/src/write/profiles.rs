@@ -279,7 +279,7 @@ impl Project {
         let mut plan = self.plan_of(&found.bundle)?;
         let path = profile_path(&found.name);
         let text = plan.text(&path).unwrap_or_default();
-        let command = editor_command(&self.config, &self.environ);
+        let command = editor_command(&self.config, &self.environ)?;
         let next = ports
             .editor
             .edit(&command, &format!("{}.yaml", found.name), &text)

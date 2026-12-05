@@ -6,6 +6,7 @@
 //! frontend (owner ruling 2026-11-27).
 
 pub mod api;
+pub mod bundle;
 pub mod dependency;
 pub mod refresh;
 pub mod remote;

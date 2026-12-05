@@ -35,8 +35,8 @@ pub use ::runs::{LaunchFinding, RunRejection};
 pub use approvals::{ask_of, settled_of, AnswerTarget, Answered, ApprovalAnswers};
 pub use backoff::Backoff;
 pub use caller::{
-    delivery_of, launch_lock_name, AgentDescriptions, Caller, ChildWrites, Launch, ProjectResolver,
-    Written, DELEGATION_LIMIT,
+    delivery_of, AgentDescriptions, Caller, ChildWrites, Launch, Outbox, ProjectResolver, Queued,
+    Written, DELEGATION_LIMIT, HELD_QUEUED,
 };
 pub use client::{
     newer, reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError,
@@ -47,7 +47,7 @@ pub use daemon_api_contract::{
 };
 pub use keys::KeyWrites;
 pub use library_api::premise::{render_premise_index, Shown};
-pub use run_ports::{wake_line, wake_nonce, WakePost};
+pub use run_ports::{wake_line, wake_nonce, AgentFeed, Gate, Recorded};
 pub use session_client::{
     Client, ContainerCalls, LibraryReads, LibraryWrites, Removed, RequestIds, SessionReads,
     SessionRemovals,

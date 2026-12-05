@@ -174,63 +174,6 @@ fn a_session_lock_another_holds_is_refused_at_once() {
     assert_eq!(first.lock_state("brisk-copper-moth"), LockState::Unproven);
 }
 
-// ------------------------------------------------------ launch locks
-
-use run_ports::NamedLocks;
-
-use super::LaunchLocks;
-
-const LAUNCH: &str = "launch-0a1b2c3d-0000-4000-8000-000000000001";
-
-fn launch_locks() -> (Arc<Rooted>, LaunchLocks) {
-    let fs = Arc::new(Rooted::temp().unwrap());
-    (fs.clone(), LaunchLocks::new(fs, home()))
-}
-
-// A launch's lock is machine-local, under ctxloom's home, named by what it
-// guards.
-#[test]
-fn a_held_launch_lock_names_its_file_under_the_home() {
-    let (_, locks) = launch_locks();
-    let held = locks.hold_named(LAUNCH).expect("the lock is taken");
-    assert_eq!(
-        held.path(),
-        at("/home/u/.ctxloom/runs/launch-0a1b2c3d-0000-4000-8000-000000000001.lock")
-    );
-}
-
-// Let go, the lock leaves no file behind (a refused launch leaves nothing).
-#[test]
-fn a_launch_lock_let_go_leaves_no_file() {
-    let (fs, locks) = launch_locks();
-    let held = locks.hold_named(LAUNCH).unwrap();
-    let path = held.path().to_string();
-    drop(held);
-    assert!(!fs.exists(Path::new(&path)).unwrap(), "no file is left");
-}
-
-// A launch lock another holds is refused at once, as held; one that cannot
-// be made is a failure.
-#[test]
-fn a_launch_lock_another_holds_is_refused_and_one_that_cannot_be_made_failed() {
-    let (fs, locks) = launch_locks();
-    let _held = locks.hold_named(LAUNCH).unwrap();
-    let other = LaunchLocks::new(fs.clone(), home());
-    assert!(matches!(
-        other.hold_named(LAUNCH),
-        Err(run_ports::LockError::Held(_))
-    ));
-    let (fs, runs) = launch_locks();
-    let dir = runs.path(LAUNCH).parent().unwrap().to_path_buf();
-    fs.create_dir_all(dir.parent().unwrap(), Mode::from_bits(0o755))
-        .unwrap();
-    fs.open(&dir, Open::Create(Mode::from_bits(0o600))).unwrap();
-    assert!(matches!(
-        runs.hold_named(LAUNCH),
-        Err(run_ports::LockError::Failed(_))
-    ));
-}
-
 // A session's lock another process holds is refused as held; its directory
 // not made, a failure.
 #[test]
@@ -253,10 +196,9 @@ fn a_session_lock_another_holds_is_held_and_one_that_cannot_be_made_failed() {
     ));
 }
 
-// The state directory (`~/.ctxloom` on a default install) is `home`: the
-// launch lock is `<home>/runs/<name>.lock`.
+// The state directory (`~/.ctxloom` on a default install) is `home`.
 #[test]
-fn the_scratch_root_and_launch_lock_doc_comments_name_the_right_directory() {
+fn the_lock_doc_comments_name_the_right_directory() {
     let source = include_str!("lib.rs");
     assert!(
         !source.contains("<home>/.ctxloom"),

@@ -572,11 +572,6 @@ impl DepsFiles for FakeFiles {
         Ok(self.state().local.get(name).cloned().unwrap_or_default())
     }
 
-    fn remove_local_bundle(&self, name: &str) -> Result<(), Why> {
-        self.state().local.remove(name);
-        Ok(())
-    }
-
     fn is_directory(&self, path: &str) -> bool {
         self.state().directories.contains(path)
     }

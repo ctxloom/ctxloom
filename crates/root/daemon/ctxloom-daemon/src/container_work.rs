@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cli_support::ExitClass;
-use container_application::{CheckReport, ContainerError, PruneReport};
+use container_application::{CheckReport, ContainerError, PruneOutcome, PruneStep};
 use daemon_api::{ApiError, ContainerSite, ContainerWork};
 use daemon_proto::v1;
 use process_env::EnvSnapshot;
@@ -76,23 +76,26 @@ fn capability(report: CheckReport) -> v1::ContainerCapability {
     }
 }
 
-fn pruned(report: PruneReport, tell: &mut dyn FnMut(v1::ImagePruneEvent)) {
-    for image in report.images {
-        let event = if report.failed.contains(&image) {
-            v1::image_prune_event::Event::Kept(v1::ImageKept {
-                image,
-                runtime: report.runtime.clone(),
-                reason: v1::image_kept::Reason::RemovalFailed as i32,
-            })
-        } else {
+/// One image's fate as the call's event: told the moment the use case knows
+/// it, `applied` false for a plan.
+fn prune_event(step: &PruneStep) -> v1::ImagePruneEvent {
+    let image = step.image.clone();
+    let runtime = step.runtime.clone();
+    let event = match step.outcome {
+        PruneOutcome::Kept => v1::image_prune_event::Event::Kept(v1::ImageKept {
+            image,
+            runtime,
+            reason: v1::image_kept::Reason::RemovalFailed as i32,
+        }),
+        PruneOutcome::Removed | PruneOutcome::WouldRemove => {
             v1::image_prune_event::Event::Removed(v1::ImageRemoved {
                 image,
-                runtime: report.runtime.clone(),
-                applied: !report.dry_run,
+                runtime,
+                applied: step.outcome == PruneOutcome::Removed,
             })
-        };
-        tell(v1::ImagePruneEvent { event: Some(event) });
-    }
+        }
+    };
+    v1::ImagePruneEvent { event: Some(event) }
 }
 
 impl ContainerWork for ContainerWorkers {
@@ -148,10 +151,9 @@ impl ContainerWork for ContainerWorkers {
         tell: &mut dyn FnMut(v1::ImagePruneEvent),
     ) -> Result<(), ApiError> {
         let containers = self.at(site, true)?;
-        let report = containers
-            .prune(runtime, apply, min_age)
+        containers
+            .prune(runtime, apply, min_age, &mut |step| tell(prune_event(step)))
             .map_err(|e| failed(&e))?;
-        pruned(report, tell);
         Ok(())
     }
 

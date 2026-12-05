@@ -59,8 +59,8 @@ use worktree_git::GitWorkspaces;
 use uuid::Uuid;
 
 pub use capture::{
-    daemon_sink, Deadline, EdgeSink, HoldingRecording, HookReach, HookRecording, HookSink, RunIds,
-    SessionIds, Unreachable,
+    daemon_sink, DaemonSink, Deadline, EdgeSink, HoldingRecording, HookReach, HookRecording,
+    HookSink, RunIds, SessionIds, Unreachable,
 };
 pub use checkout::{checkout_file, checkout_harp, checkout_tree, mint_checkout_harp};
 pub use compose::engines;

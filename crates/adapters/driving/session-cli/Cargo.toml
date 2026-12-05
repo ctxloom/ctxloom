@@ -21,6 +21,8 @@ daemon-proto.workspace = true
 isolation-application.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The TUI wrap (owner ruling, 2026-12-04).
+textwrap.workspace = true
 reclaim-application.workspace = true
 sessions-application.workspace = true
 # The runtime a command blocks on (the kernel's backoff waits on its timer).

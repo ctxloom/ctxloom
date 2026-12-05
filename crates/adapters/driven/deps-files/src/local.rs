@@ -69,10 +69,3 @@ fn collect(
     }
     Ok(())
 }
-
-pub(crate) fn remove(files: &ProjectFiles, name: &str) -> Result<(), Why> {
-    files
-        .fs
-        .remove_dir_all(&tree_of(files, name)?)
-        .map_err(|e| e.to_string())
-}

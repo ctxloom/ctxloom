@@ -306,7 +306,7 @@ fn test_pruning_with_nothing_installed_is_nothing() {
 
 // bundle.feature: the authored bundles
 #[test]
-fn test_an_authored_bundle_is_found_read_and_removed_whole() {
+fn test_an_authored_bundle_is_found_and_read_whole() {
     let (files, fs) = files();
     assert_eq!(files.local_bundle("demo"), Ok(None));
     let root = "/proj/.ctxloom/content/bundles/v2/demo";
@@ -328,9 +328,6 @@ fn test_an_authored_bundle_is_found_read_and_removed_whole() {
         vec!["bundle.yaml", "fragments/example.md", "skills/s/.meta.yaml"]
     );
     assert_eq!(read["fragments/example.md"], b"# Example\n");
-    files.remove_local_bundle("demo").expect("removes");
-    assert_eq!(files.local_bundle("demo"), Ok(None));
-    assert!(!files.exists(root));
 }
 
 #[test]
@@ -339,7 +336,6 @@ fn test_a_bundle_name_cannot_climb_out_of_the_bundles_directory() {
     for name in ["", "..", "../x", "a/../b", "/etc", "./x"] {
         assert!(files.local_bundle(name).is_err(), "{name:?}");
         assert!(files.read_local_bundle(name).is_err(), "{name:?}");
-        assert!(files.remove_local_bundle(name).is_err(), "{name:?}");
     }
 }
 

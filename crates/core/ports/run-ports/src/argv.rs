@@ -12,13 +12,13 @@
 //! |---------|-----------------------------------------------------------|
 //! | windows | 32767 UTF-16 units for the whole command line, its NUL included, as CreateProcess takes it |
 //! | linux   | 131072 bytes per argument or environment string, its NUL included (MAX_ARG_STRLEN) |
+//! | macos   | 1048576 bytes for the argument and environment strings together, each NUL included (ARG_MAX) |
 //! | other   | none                                                      |
 //!
-//! Only these two are constants. Linux's total for argv and the environment
-//! (ARG_MAX) is a quarter of the stack rlimit, and macOS's (`kern.argmax`) a
-//! sysctl; the platform crates read neither, so neither total is checked and
-//! a command over it fails at the spawn as it did before. Pure: nothing here
-//! reads the system.
+//! Linux's total for argv and the environment (ARG_MAX) is a quarter of the
+//! stack rlimit, which the platform crates do not read, so only its
+//! per-string limit is checked; the macOS constant is Apple's header value.
+//! Pure: nothing here reads the system.
 
 use std::fmt;
 
@@ -34,6 +34,11 @@ pub const MAX_ARG_STRLEN: usize = 131_072;
 /// included.
 pub const WINDOWS_COMMAND_LINE: usize = 32_767;
 
+/// macOS's `ARG_MAX` (`<sys/syslimits.h>`, and `kern.argmax` on a stock
+/// system): the argument and environment strings of one `exec`, each with its
+/// NUL, together.
+pub const MACOS_ARG_MAX: usize = 1_048_576;
+
 /// What was measured against a limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Measure {
@@ -41,6 +46,9 @@ pub enum Measure {
     Argument,
     /// The whole command line.
     CommandLine,
+    /// The argument strings and the environment strings together (a Unix
+    /// `ARG_MAX`).
+    Total,
 }
 
 impl Measure {
@@ -48,6 +56,7 @@ impl Measure {
         match self {
             Measure::Argument => "argument",
             Measure::CommandLine => "command line",
+            Measure::Total => "arguments and environment",
         }
     }
 }
@@ -110,6 +119,16 @@ pub fn check_command_line(os: &str, command: &TurnCommand) -> Result<(), Command
                 if longest + 1 > MAX_ARG_STRLEN {
                     return Err(too_long(Measure::Argument, longest + 1, MAX_ARG_STRLEN));
                 }
+            }
+        }
+        "macos" => {
+            let env = command.env.iter().map(|(k, v)| k.len() + 1 + v.len() + 1);
+            let total: usize = std::iter::once(command.program.len() + 1)
+                .chain(command.args.iter().map(|a| a.len() + 1))
+                .chain(env)
+                .sum();
+            if total > MACOS_ARG_MAX {
+                return Err(too_long(Measure::Total, total, MACOS_ARG_MAX));
             }
         }
         _ => {}

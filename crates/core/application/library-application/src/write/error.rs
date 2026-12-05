@@ -65,6 +65,9 @@ write_errors! {
     ItemNotFound { kind, name } = "write-item-not-found";
     /// An editor that returned nothing.
     EmptyEdit { kind, name } = "write-empty-edit";
+    /// An editor command (config, `$VISUAL`, `$EDITOR`) whose quoting does
+    /// not close, so it names no program and arguments.
+    EditorUnparsable { command } = "write-editor-unparsable";
     /// An export with nowhere to go.
     ExportNeedsDest { } = "write-export-needs-dest";
     /// An export onto a file that is there.

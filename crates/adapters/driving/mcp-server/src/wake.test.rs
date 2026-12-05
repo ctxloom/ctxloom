@@ -29,6 +29,8 @@ struct Daemon {
     seen: Arc<Mutex<Seen>>,
     feed: Arc<Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<v1::SessionSignal>>>>,
     refusing: bool,
+    /// Answers every write as one it had already.
+    duplicate: bool,
 }
 
 impl daemon_api_client::Daemons for Daemon {
@@ -119,7 +121,7 @@ impl daemon_api_client::DaemonApi for Daemon {
             });
         }
         Ok(Synced {
-            applied: true,
+            applied: !self.duplicate,
             projections: Vec::new(),
         })
     }
@@ -131,8 +133,8 @@ struct Socket {
     failing: bool,
 }
 
-impl daemon_api_client::WakePost for Socket {
-    fn post(&self, line: &str) -> Result<(), String> {
+impl daemon_api_client::AgentFeed for Socket {
+    fn post_wake(&self, _: daemon_api_client::Recorded, line: &str) -> Result<(), String> {
         if self.failing {
             return Err("no listener".to_string());
         }
@@ -175,12 +177,19 @@ async fn settle() {
 /// A poster for `ME` started, over a daemon that refuses every write when
 /// `refusing` and a socket that fails every post when `failing`.
 fn started(refusing: bool, failing: bool) -> World {
+    started_as(refusing, failing, false)
+}
+
+/// As [`started`], over a daemon that answers every write a DUPLICATE when
+/// `duplicate`.
+fn started_as(refusing: bool, failing: bool, duplicate: bool) -> World {
     let seen = Arc::new(Mutex::new(Seen::default()));
     let (feed, fed) = tokio::sync::mpsc::unbounded_channel();
     let daemon = Daemon {
         seen: Arc::clone(&seen),
         feed: Arc::new(Mutex::new(Some(fed))),
         refusing,
+        duplicate,
     };
     let caller =
         daemon_api_client::Caller::new(daemon, ME, v1::Caller::default(), Box::new(String::new))
@@ -204,6 +213,19 @@ async fn a_pending_wake_is_issued_then_posted() {
     settle().await;
     assert_eq!(world.commands(), ["IssueWake"]);
     assert_eq!(world.posted(), [daemon_api_client::wake_line(N1)]);
+}
+
+// Rule 6: a wake the daemon already had (a DUPLICATE answer) is one that was
+// issued before, and posting it again would start a second turn. Nothing is
+// posted; it is forgotten, and what it was for is woken for again at the next
+// signal.
+#[tokio::test(start_paused = true)]
+async fn a_wake_the_daemon_answers_as_a_duplicate_is_never_posted() {
+    let world = started_as(false, false, true);
+    world.signal(&["m1"], "");
+    settle().await;
+    assert_eq!(world.commands(), ["IssueWake"]);
+    assert!(world.posted().is_empty(), "{:?}", world.posted());
 }
 
 // Not answered in its time: disarmed, its messages left for the next

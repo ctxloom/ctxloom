@@ -14,11 +14,13 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
-use daemon_api_client::{wake_line, Backoff, Caller, Daemons, WakeAct, WakePost, Waker};
+use daemon_api_client::{
+    wake_line, AgentFeed, Backoff, Caller, Daemons, Gate, Recorded, WakeAct, Waker,
+};
 
 /// What the poster posts on, and how it mints a wake's nonce.
 pub struct Wakes {
-    pub post: Arc<dyn WakePost>,
+    pub post: Arc<dyn AgentFeed>,
     pub mint: Box<dyn Fn() -> String + Send + Sync>,
     /// The delays between looks for a daemon to watch through, once a watch
     /// is lost.
@@ -85,7 +87,7 @@ where
 }
 
 /// Do `act`: a wake issued, then posted and timed (its post failed:
-/// disarmed at once; its issue refused: forgotten), or a wake disarmed.
+/// disarmed at once; its issue refused or a DUPLICATE: forgotten), or a wake disarmed.
 async fn act_on<D>(
     caller: &Caller<D>,
     wakes: &Wakes,
@@ -97,11 +99,19 @@ async fn act_on<D>(
 {
     match act {
         Some(WakeAct::Wake(nonce)) => {
-            if caller.issue_wake(&nonce).await.is_err() {
+            // Record, then post: only a first recording of the wake is the
+            // right to post it. A DUPLICATE is one issued before, and posting
+            // it again would start another turn; it is forgotten as a refused
+            // one is.
+            let recorded = match caller.issue_wake(&nonce).await {
+                Ok(applied) => Recorded::applied(Gate::WakeIssued, applied),
+                Err(_) => None,
+            };
+            let Some(recorded) = recorded else {
                 waker.not_issued(&nonce);
                 return;
-            }
-            match wakes.post.post(&wake_line(&nonce)) {
+            };
+            match wakes.post.post_wake(recorded, &wake_line(&nonce)) {
                 Ok(()) => {
                     let sleep = Box::pin(tokio::time::sleep(daemon_api_client::DISARM_AFTER));
                     *timer = Some((nonce, sleep));

@@ -266,7 +266,7 @@ install:
     export CTXLOOM_DATA_DIR="$HOME/.ctxloom"
     exec "$HOME/.local/lib/ctxloom/ctxloom" "$@"'
     text=$(sed 's/^    //' <<< "$text")
-    if [ -f "$wrapper" ] && [ "$(cat "$wrapper")" = "$text" ] && [ "$(stat -c %a "$wrapper")" = 755 ]; then
+    if [ -f "$wrapper" ] && [ "$(cat "$wrapper")" = "$text" ] && [ -n "$(find "$wrapper" -prune -perm 755)" ]; then
         echo "ok   unchanged $wrapper"
     else
         printf '%s\n' "$text" > "$wrapper.new"

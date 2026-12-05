@@ -33,13 +33,6 @@ pub fn wake_nonce(prompt: &str) -> Option<&str> {
     shaped.then_some(nonce)
 }
 
-/// Where a wake is posted: the engine's own messaging endpoint, as the
-/// engine exported it to the process that posts (claude's
-/// `CLAUDE_CODE_MESSAGING_SOCKET`). A failure is said, never a token.
-pub trait WakePost: Send + Sync {
-    fn post(&self, line: &str) -> Result<(), String>;
-}
-
 #[cfg(test)]
 #[path = "wake.test.rs"]
 mod tests;

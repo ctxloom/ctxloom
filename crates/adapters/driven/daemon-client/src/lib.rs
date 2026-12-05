@@ -20,8 +20,11 @@ use angzarr_proto_transport_distributed::v1::HandleSyncRequest;
 use daemon_ports::{Called, DaemonApi, LibraryChanges, RunEvents, SessionSignals, Synced};
 use daemon_proto::service::ctxloom_client::CtxloomClient;
 use daemon_proto::v1;
-use prost::Message;
-use run_ports::{parse_endpoint, Discovery, Infrastructure, PublicCert, Token};
+use prost::{Message, Name};
+use run_ports::{
+    parse_endpoint, CommandSink, Delivery, Discovery, HeldBody, HeldCommand, Infrastructure,
+    PublicCert, Token,
+};
 use tonic::metadata::MetadataMap;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
 use tonic::{Request, Status};
@@ -174,6 +177,168 @@ impl DaemonClient {
             .map_err(|_| Called::Unauthenticated)?;
         request.metadata_mut().insert("authorization", value);
         Ok(request)
+    }
+}
+
+impl CommandSink for DaemonClient {
+    /// A held command through the daemon this client names, within `within`
+    /// in all (connect included): a held book through the coordinator's
+    /// `Handle`, a held request as the method of its type URL, the typed
+    /// client's own calls, so every status is read back as [`Called`] and
+    /// then for the command ([`delivery_of_called`]).
+    fn deliver_command(&self, command: &HeldCommand, within: Duration) -> Delivery {
+        // A runtime of its own, on a thread of its own: this may be called
+        // from inside another runtime's thread, which cannot block on one.
+        std::thread::scope(|scope| {
+            let sent = scope.spawn(|| {
+                let runtime = match tokio::runtime::Builder::new_current_thread()
+                    .enable_time()
+                    .enable_io()
+                    .build()
+                {
+                    Ok(runtime) => runtime,
+                    Err(e) => {
+                        return Delivery::Unavailable {
+                            detail: format!("no runtime to deliver on: {e}"),
+                        }
+                    }
+                };
+                runtime.block_on(async {
+                    match tokio::time::timeout(within, self.held(command)).await {
+                        Ok(delivery) => delivery,
+                        Err(_) => Delivery::TimedOut,
+                    }
+                })
+            });
+            sent.join().unwrap_or_else(|_| Delivery::Unavailable {
+                detail: "the delivery panicked".to_string(),
+            })
+        })
+    }
+}
+
+impl DaemonClient {
+    /// `command`, sent: what the daemon said of it.
+    async fn held(&self, command: &HeldCommand) -> Delivery {
+        match &command.body {
+            HeldBody::Book(bytes) => match CommandBook::decode(bytes.as_slice()) {
+                Ok(book) => match self.handle(book).await {
+                    Ok(true) => Delivery::Applied,
+                    Ok(false) => Delivery::Duplicate,
+                    Err(called) => delivery_of_called(&called),
+                },
+                Err(e) => unreadable(&command.key, &format!("its book does not decode: {e}")),
+            },
+            HeldBody::Request { type_url, value } => {
+                let name = type_url.rsplit('/').next().unwrap_or_default();
+                if name == v1::SendMessageRequest::full_name() {
+                    match request::<v1::SendMessageRequest>(command, value) {
+                        Ok(asked) => answered(self.send_message(asked).await, |r| r.applied),
+                        Err(refused) => refused,
+                    }
+                } else if name == v1::CloseSessionRequest::full_name() {
+                    match request::<v1::CloseSessionRequest>(command, value) {
+                        Ok(asked) => answered(self.close_session(asked).await, |r| r.applied),
+                        Err(refused) => refused,
+                    }
+                } else if name == v1::AcknowledgeHookDeliveryRequest::full_name() {
+                    match request::<v1::AcknowledgeHookDeliveryRequest>(command, value) {
+                        Ok(asked) => {
+                            answered(self.acknowledge_hook_delivery(asked).await, |_| None)
+                        }
+                        Err(refused) => refused,
+                    }
+                } else {
+                    unreadable(
+                        &command.key,
+                        &format!("it is a {name}, which no client sends"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/// A held command that can never be delivered: final, said.
+fn unreadable(key: &str, why: &str) -> Delivery {
+    Delivery::Refused {
+        detail: format!("the held command {key} cannot be sent: {why}"),
+    }
+}
+
+/// `value` as the request `M` the command held, or the final refusal that
+/// it is not.
+fn request<M: Message + Default>(command: &HeldCommand, value: &[u8]) -> Result<M, Delivery> {
+    M::decode(value)
+        .map_err(|e| unreadable(&command.key, &format!("its request does not decode: {e}")))
+}
+
+/// What a daemon-API write's answer means: its response's `applied` says a
+/// call that did nothing because the daemon had it already (false) is a
+/// duplicate; a response that says nothing is applied.
+fn answered<R>(answer: Result<R, Called>, applied: impl Fn(&R) -> Option<bool>) -> Delivery {
+    match answer {
+        Ok(response) if applied(&response) == Some(false) => Delivery::Duplicate,
+        Ok(_) => Delivery::Applied,
+        Err(called) => delivery_of_called(&called),
+    }
+}
+
+/// What `called` means to a held command: the daemon not answering, or not
+/// being in a state to judge it (draining, its home gone), or failing in a
+/// way a later try may not, leaves it unsettled (held); the daemon's
+/// judgement of the command (a domain refusal, a method it does not serve,
+/// a request it cannot read) is final.
+///
+/// A credential the daemon did not take is unsettled too, not final: the
+/// discovery file a flush read may name a daemon that has restarted since,
+/// and the next flush reads it again. A command is a person's or an
+/// agent's act, never dropped for it.
+pub(crate) fn delivery_of_called(called: &Called) -> Delivery {
+    match called {
+        Called::Unreachable { detail } => Delivery::Unavailable {
+            detail: detail.clone(),
+        },
+        Called::Unauthenticated => Delivery::Unavailable {
+            detail: "the daemon did not take the bearer".to_string(),
+        },
+        Called::Refused { refusal, .. } => {
+            let name = refusal.type_url.rsplit('/').next().unwrap_or_default();
+            let detail = format!("the daemon refused it: {name}");
+            if [
+                v1::DaemonDraining::full_name(),
+                v1::DaemonHomeGone::full_name(),
+            ]
+            .iter()
+            .any(|unjudged| unjudged == name)
+            {
+                Delivery::Unavailable { detail }
+            } else {
+                Delivery::Refused { detail }
+            }
+        }
+        Called::Unimplemented { method } => Delivery::Refused {
+            detail: format!("the daemon does not serve {method}"),
+        },
+        Called::Diagnosed { code, .. } => Delivery::Refused {
+            detail: format!("the daemon refused it: {code}"),
+        },
+        Called::Failed { code, detail } => match Infrastructure::read(*code, &[]) {
+            Some(
+                Infrastructure::Conflict
+                | Infrastructure::Exhausted
+                | Infrastructure::Unknown
+                | Infrastructure::Failed
+                | Infrastructure::DataLoss
+                | Infrastructure::Unavailable
+                | Infrastructure::TimedOut,
+            ) => Delivery::Unavailable {
+                detail: detail.clone(),
+            },
+            _ => Delivery::Refused {
+                detail: format!("the daemon refused it: {detail}"),
+            },
+        },
     }
 }
 

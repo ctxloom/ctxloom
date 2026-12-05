@@ -73,6 +73,35 @@ pub enum DepsAsk {
     RemoveRemote { name: String, apply: bool },
     /// `remote default <remote>`, or (none) `--unset`.
     DefaultRemote { name: Option<String> },
+    /// `deps check [reference]`: the whole closure, or the one reference.
+    /// Writes no lock.
+    Check { reference: Option<String> },
+    /// `remote discover [query] [--source] [--limit] [--stars]`. Writes
+    /// nothing.
+    Discover {
+        query: String,
+        source: String,
+        limit: u32,
+        min_stars: u32,
+    },
+    /// `bundle push <bundle> [remote] [--message] [--pr]`: the bundle's
+    /// files published; `preview` names where, and publishes nothing.
+    Push {
+        bundle: String,
+        remote: String,
+        message: String,
+        pr: bool,
+        preview: bool,
+    },
+    /// `bundle move <bundle> --to <destination>` when the destination is a
+    /// remote: the bundle published there (`preview`: named, not published).
+    /// Its source is the daemon's to take away once the remote holds it.
+    Publish {
+        bundle: String,
+        to: String,
+        message: String,
+        preview: bool,
+    },
 }
 
 /// A deps write's answer, as the API says it.
@@ -86,6 +115,13 @@ pub enum DepsAnswer {
     Edited(v1::UpdateRemoteResponse),
     Removed(v1::DeleteRemoteResponse),
     Defaulted(v1::SetDefaultRemoteResponse),
+    Checked(v1::CheckDependenciesResponse),
+    Discovered(v1::DiscoverRemotesResponse),
+    Pushed(v1::PushBundleResponse),
+    /// A `bundle move`'s destination: a remote, which published the bundle
+    /// (the answer, its source still to be taken away), or none, a
+    /// directory, which the library moves the bundle into.
+    Published(Option<v1::MoveBundleResponse>),
 }
 
 /// A tree a pull installs: its directory below the tree's `.ctxloom`
@@ -269,6 +305,30 @@ fn evidence() -> Evidence {
     }
 }
 
+/// `ask` planned by `plans` where `site` stands, on the blocking pool. A plan
+/// is synchronous, and a forge's client owns a runtime of its own; dropping
+/// one is allowed only off the task that serves the call, which runs under
+/// the gRPC layer's `Handle::block_on`. Every deps plan is made here.
+async fn planned_off_the_serving_task(
+    plans: &std::sync::Arc<dyn DepsPlans>,
+    site: &crate::library_reads::ReadSite<'_>,
+    ask: &DepsAsk,
+) -> Result<DepsPlanned, ApiError> {
+    let plans = std::sync::Arc::clone(plans);
+    let (at, env, flags, parent) = (
+        site.at.clone(),
+        site.env.clone(),
+        site.flags.clone(),
+        site.parent.clone(),
+    );
+    let ask = ask.clone();
+    tokio::task::spawn_blocking(move || plans.plan((&at, &env), &flags, &parent, &ask))
+        .await
+        .map_err(|joined| ApiError::Failed {
+            detail: format!("the dependency plan did not finish: {joined}"),
+        })?
+}
+
 impl<E: Edge + 'static> Api<E> {
     /// `CreateRemote` (step 10c U4): `remotes.yaml`, one library write; init
     /// makes it for each `--remote` too.
@@ -317,12 +377,12 @@ impl<E: Edge + 'static> Api<E> {
             Some(End::Done) => {
                 // Its retry: it wrote what it wrote; the answer is the
                 // plan of the tree it left.
-                let planned = plans.plan((&site.at, &site.env), &site.flags, &site.parent, ask)?;
+                let planned = planned_off_the_serving_task(plans, &site, ask).await?;
                 return Ok((saying(planned.answer, &trees), String::new()));
             }
             _ => {}
         }
-        let planned = plans.plan((&site.at, &site.env), &site.flags, &site.parent, ask)?;
+        let planned = planned_off_the_serving_task(plans, &site, ask).await?;
         let landing = landing_of(&trees.seen, Lands::Content).ok_or_else(|| ApiError::Failed {
             detail: "the tree a dependency write lands in was not observed".to_string(),
         })?;
@@ -377,6 +437,91 @@ impl<E: Edge + 'static> Api<E> {
         self.pull_steps(&landing, (verb, request_id), &planned, pending)
             .await?;
         Ok((answer, lock_etag(&planned)))
+    }
+
+    /// The deps call `request` served as `ask` where the caller stands, for
+    /// one that writes nothing of the project's (a check, a search, a
+    /// publication): planned, answered, the trees' notices said before its
+    /// own. The git it runs is the caller's, never the daemon's.
+    pub(crate) async fn deps_call<Q: LibraryWriteRequest>(
+        &self,
+        request: &Q,
+        ask: &DepsAsk,
+    ) -> Result<DepsAnswer, ApiError> {
+        self.open()?;
+        let plans = self.deps.as_ref().ok_or_else(|| ApiError::Failed {
+            detail: "this daemon plans no dependency call".to_string(),
+        })?;
+        let (site, trees) = self.write_site(request).await?;
+        let planned = planned_off_the_serving_task(plans, &site, ask).await?;
+        Ok(saying(planned.answer, &trees))
+    }
+
+    /// `MoveBundle`: a destination that is a registered remote is published
+    /// to where the caller stands, and only once the remote holds the bundle
+    /// is the local one taken away (one library write, `bundle remove`'s,
+    /// applied); any other destination is the library's own move into
+    /// another project. A preview publishes and takes nothing.
+    pub(crate) async fn move_bundle_served(
+        &self,
+        request: v1::MoveBundleRequest,
+    ) -> Result<v1::MoveBundleResponse, ApiError> {
+        let bundle = library_api::names::bundle_under(
+            library_api::names::parent_of(&request.name),
+            &request.name,
+        )
+        .unwrap_or_else(|| request.name.clone());
+        let ask = DepsAsk::Publish {
+            bundle: bundle.clone(),
+            to: request.destination.clone(),
+            message: request.commit_message.clone(),
+            preview: request.validate_only,
+        };
+        let published = match self.deps_call(&request, &ask).await? {
+            DepsAnswer::Published(Some(published)) => published,
+            DepsAnswer::Published(None) => {
+                let wrote = self
+                    .library_write(&request, "bundle move", |library, flags, apply| {
+                        library_api::served_writes::move_bundle::plan(
+                            library, flags, &request, apply,
+                        )
+                    })
+                    .await?;
+                return Ok(library_api::served_writes::move_bundle::respond(
+                    &request, wrote,
+                ));
+            }
+            other => return Err(crate::server::unanswered("bundle move", &other)),
+        };
+        if request.validate_only {
+            return Ok(published);
+        }
+        // The destination holds it; only now does the source go.
+        let removed = self
+            .library_write(&request, "bundle move", |library, flags, apply| {
+                library.bundle_remove(flags, &bundle, apply)
+            })
+            .await
+            .map_err(|failure| {
+                let stranded = deps_application::AppError::File {
+                    what: format!(
+                        "{bundle}: the bundle was written to {} but its source could not be removed, so it now exists in both places",
+                        published.path
+                    ),
+                    detail: format!("{failure:?}"),
+                };
+                crate::deps_error(&stranded)
+            })?;
+        Ok(v1::MoveBundleResponse {
+            applied: Some(true),
+            etag: removed.etag,
+            notices: published
+                .notices
+                .into_iter()
+                .chain(removed.notices)
+                .collect(),
+            ..published
+        })
     }
 
     /// A pull's or an upgrade's plan made as its sequence (intended under
@@ -645,6 +790,23 @@ fn saying(answer: DepsAnswer, trees: &library_api::Trees) -> DepsAnswer {
             a.notices = with(&a.notices);
             DepsAnswer::Defaulted(a)
         }
+        DepsAnswer::Checked(mut a) => {
+            a.notices = with(&a.notices);
+            DepsAnswer::Checked(a)
+        }
+        DepsAnswer::Discovered(mut a) => {
+            a.notices = with(&a.notices);
+            DepsAnswer::Discovered(a)
+        }
+        DepsAnswer::Pushed(mut a) => {
+            a.notices = with(&a.notices);
+            DepsAnswer::Pushed(a)
+        }
+        DepsAnswer::Published(Some(mut a)) => {
+            a.notices = with(&a.notices);
+            DepsAnswer::Published(Some(a))
+        }
+        DepsAnswer::Published(None) => DepsAnswer::Published(None),
     }
 }
 

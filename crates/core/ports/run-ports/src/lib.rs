@@ -17,6 +17,7 @@ mod discovery;
 mod edge;
 mod engine;
 mod env_apply;
+mod feed;
 mod future;
 mod git;
 mod held;
@@ -57,9 +58,9 @@ pub use discovery::{
 };
 pub use edge::{Arrival, Edge, SyncAnswered, Unserved};
 pub use engine::{
-    copy_in, Advice, ContextDelivery, Credentials, Engine, EngineError, FailureClass, HomeFile,
-    LaunchSurfaces, LeftOut, Planned, PrepareRequest, Prepared, TurnOutcome, TurnRequest,
-    UserSettings, DATA_DIR_VARIABLE, ROOT_VARIABLE,
+    copy_in, Advice, Credentials, Engine, EngineError, FailureClass, HomeFile, LaunchSurfaces,
+    LeftOut, Planned, PrepareRequest, Prepared, TurnOutcome, TurnRequest, UserSettings,
+    DATA_DIR_VARIABLE, ROOT_VARIABLE,
 };
 pub use env_apply::{apply_env, Dotenv, Ignored, ProjectDotenv};
 /// The engine environment's template vocabulary, for the adapters that hold
@@ -67,6 +68,7 @@ pub use env_apply::{apply_env, Dotenv, Ignored, ProjectDotenv};
 pub use env_template::{
     Ctx as EnvCtx, Entry as EnvEntry, Template as EnvTemplate, World as EnvWorld,
 };
+pub use feed::{AgentFeed, Basis, Gap, Gate, NoFeed, Recorded};
 pub use future::BoxFuture;
 pub use git::{git_config, GitUser, GIT_CONFIG_FILE};
 pub use held::{
@@ -107,17 +109,17 @@ pub use sealing::{
     KeyInfo, KeySet, KeysSeen, ProjectEvidence, ProjectFacts, ProjectSecrets, Sealer, Sealing,
     SealingError,
 };
-pub use session_hold::{HeldLock, LockError, NamedLocks};
+pub use session_hold::{HeldLock, LockError};
 pub use settings::{
     AuthSetting, CredentialPolicy, EngineSettings, SessionHome, APPROVAL_TIMEOUT_DEFAULT,
 };
-pub use sink::{Delivery, FactSink, NO_SUCH_SESSION};
+pub use sink::{CommandSink, Delivery, FactSink, NO_SUCH_SESSION};
 pub use tls::{CertError, CertMint, CertNames, HookCertificate, PublicCert};
 pub use token::{Token, TokenError, TokenHash, TokenSource, EN_US};
 pub use tool_homes::{tool_homes, CARGO_HOME, NPM_CACHE, RUSTUP_HOME, TOOL_HOME_VARIABLES};
 pub use user_files::{SettingsFile, SettingsFileKind, SettingsFiles};
 pub use version::newer;
-pub use wake::{wake_line, wake_nonce, WakePost, NONCE_DIGITS};
+pub use wake::{wake_line, wake_nonce, NONCE_DIGITS};
 
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]

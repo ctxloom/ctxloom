@@ -13,6 +13,7 @@ use sessions_proto::v1 as wire;
 use super::{delivery_of, reason_of, Caller};
 use crate::KeyWrites as _;
 use crate::{ApiRejection, CallError, Rejection};
+use sessions::Delivery;
 
 const ME: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
 const CHILD: &str = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
@@ -52,6 +53,16 @@ struct Seen {
     projectors: Vec<Vec<String>>,
     /// The agents every project declares.
     agents: Vec<String>,
+    /// Whether the daemon keys each write like the domain does: a command
+    /// id it has recorded is answered as a duplicate (applied false).
+    dedupe_by_key: bool,
+    /// The command ids recorded so far, for `dedupe_by_key`.
+    recorded: std::collections::BTreeSet<Vec<u8>>,
+    /// While set, the first `CreateHandOff` waits on it: an interleaving
+    /// the test forces, never a race it waits for.
+    park_first_hand_off: Option<Arc<tokio::sync::Notify>>,
+    /// The `CreateHandOff`s answered or parked so far.
+    hand_offs: usize,
 }
 
 /// A daemon numbered `n`; `dying` ones cannot be reached for a write, after
@@ -274,6 +285,16 @@ impl DaemonApi for Fake {
     }
 
     async fn create_hand_off(&self, r: v1::CreateHandOffRequest) -> Result<v1::HandOff, Called> {
+        let parked = {
+            let mut seen = self.seen.lock().unwrap();
+            seen.hand_offs += 1;
+            seen.park_first_hand_off
+                .clone()
+                .filter(|_| seen.hand_offs == 1)
+        };
+        if let Some(gate) = parked {
+            gate.notified().await;
+        }
         self.ask(&format!(
             "hand-off {} {} {} {} {}{}",
             r.parent,
@@ -557,6 +578,12 @@ impl DaemonApi for Fake {
             })
             .map(|payload| payload.type_url.rsplit('.').next().unwrap().to_string())
             .unwrap_or_default();
+        let key = book
+            .page
+            .as_ref()
+            .and_then(|page| page.command_id.clone())
+            .map(|id| id.value.to_vec())
+            .unwrap_or_default();
         {
             let mut seen = self.seen.lock().unwrap();
             seen.books.push(book);
@@ -587,8 +614,9 @@ impl DaemonApi for Fake {
             false => Vec::new(),
         };
         let applied = {
-            let seen = self.seen.lock().unwrap();
-            !seen.duplicate && !seen.duplicate_writes.contains(&kind.as_str())
+            let mut seen = self.seen.lock().unwrap();
+            let new_key = !seen.dedupe_by_key || seen.recorded.insert(key);
+            new_key && !seen.duplicate && !seen.duplicate_writes.contains(&kind.as_str())
         };
         Ok(Synced {
             applied,
@@ -1474,52 +1502,6 @@ async fn a_closed_session_takes_no_message_or_clear_and_its_close_says_so() {
     assert!(!closed.applied, "closed already");
 }
 
-/// Launch locks in memory: each taken and let go recorded in `seen`'s
-/// asks; one held refuses a second taker.
-#[derive(Clone, Default)]
-struct Locks {
-    held: Arc<Mutex<std::collections::BTreeSet<String>>>,
-    seen: Arc<Mutex<Seen>>,
-}
-
-/// A held launch lock: let go, and said, when dropped.
-struct Holding {
-    name: String,
-    locks: Locks,
-}
-
-impl Drop for Holding {
-    fn drop(&mut self) {
-        self.locks.held.lock().unwrap().remove(&self.name);
-        self.locks
-            .seen
-            .lock()
-            .unwrap()
-            .asked
-            .push(format!("let go {}", self.name));
-    }
-}
-
-impl run_ports::NamedLocks for Locks {
-    fn hold_named(&self, run: &str) -> Result<run_ports::HeldLock, run_ports::LockError> {
-        if !self.held.lock().unwrap().insert(run.to_string()) {
-            return Err(run_ports::LockError::Held(coded_diagnostic::Report::of(
-                &crate::ApiRejection::LaunchInProgress {
-                    harp: run.to_string(),
-                },
-            )));
-        }
-        self.seen.lock().unwrap().asked.push(format!("hold {run}"));
-        Ok(run_ports::HeldLock::new(
-            run.to_string(),
-            Holding {
-                name: run.to_string(),
-                locks: self.clone(),
-            },
-        ))
-    }
-}
-
 fn a_launch() -> super::Launch {
     super::Launch {
         owner: Some("amber-quiet-heron".to_string()),
@@ -1528,60 +1510,42 @@ fn a_launch() -> super::Launch {
     }
 }
 
-// T6 (owner ruling on U3): a launch holds its launch lock from before its
-// `CreateHandOff` to after its `LaunchChild`, and lets it go then.
+// container-children U5: two launches of one child, forced to interleave (the
+// first parked inside its `CreateHandOff` until the second has finished), make
+// ONE child. The daemon keys `LaunchChild`, so the second to write is a
+// duplicate: `applied: false`, never a refusal. No lock is taken.
 #[tokio::test]
-async fn a_launch_holds_its_lock_across_its_hand_off_and_its_launch_child() {
+async fn two_concurrent_launches_of_one_child_make_one_child_and_the_second_is_a_duplicate() {
     let world = World::new();
-    let locks = Locks {
-        seen: Arc::clone(&world.seen),
-        ..Locks::default()
+    let gate = Arc::new(tokio::sync::Notify::new());
+    {
+        let mut seen = world.seen.lock().unwrap();
+        seen.dedupe_by_key = true;
+        seen.park_first_hand_off = Some(Arc::clone(&gate));
+    }
+    let caller = world.user(false);
+    let launch = a_launch();
+    let first = caller.launch(&launch);
+    let second = async {
+        let second = caller.launch(&launch).await;
+        gate.notify_one();
+        second
     };
-    let caller = world.user(false).holding(Arc::new(locks.clone()));
-    caller.launch(&a_launch()).await.unwrap();
-    let child = sessions::SessionName::parse(CHILD).unwrap();
-    let name = super::launch_lock_name(&child.uid());
-    let asked = world.asked();
-    let at = |what: &str| {
-        asked
-            .iter()
-            .position(|a| a.starts_with(what))
-            .unwrap_or_else(|| panic!("{what}: {asked:?}"))
+    let (first, second) = tokio::join!(first, second);
+    let applied = |launched: Result<super::Written, CallError>| {
+        launched
+            .expect("a concurrent launch of one child is answered, not refused")
+            .applied
     };
-    assert!(at(&format!("hold {name}")) < at("1:hand-off"), "{asked:?}");
-    assert!(at("1:write") < at(&format!("let go {name}")), "{asked:?}");
-    assert!(locks.held.lock().unwrap().is_empty(), "let go");
-}
-
-// T6, the race of two launches of one child: while one is made, a second
-// is refused at once, before anything is asked of the daemon.
-#[tokio::test]
-async fn a_second_launch_of_a_child_while_the_first_is_made_is_refused() {
-    let world = World::new();
-    let locks = Locks {
-        seen: Arc::clone(&world.seen),
-        ..Locks::default()
-    };
-    let child = sessions::SessionName::parse(CHILD).unwrap();
-    let first =
-        run_ports::NamedLocks::hold_named(&locks, &super::launch_lock_name(&child.uid())).unwrap();
-    let caller = world.user(false).holding(Arc::new(locks.clone()));
-    let refused = caller.launch(&a_launch()).await;
+    // The second runs while the first is parked, so it writes first.
     assert_eq!(
-        refused,
-        Err(CallError::Refused(crate::Rejection::Api(
-            crate::ApiRejection::LaunchInProgress {
-                harp: "brisk-copper-moth".to_string()
-            }
-        )))
+        (applied(first), applied(second)),
+        (false, true),
+        "the launch that wrote second is the duplicate"
     );
-    assert!(
-        !world.asked().iter().any(|a| a.contains("hand-off")),
-        "nothing asked: {:?}",
-        world.asked()
-    );
-    drop(first);
-    caller.launch(&a_launch()).await.unwrap();
+    assert_eq!(world.commands().len(), 2, "both sent the one keyed command");
+    let ids = world.command_ids();
+    assert_eq!(ids[0], ids[1], "one command id: one child");
 }
 
 // U5: a wait retried on a new daemon (the first died while it waited) ends
@@ -1952,13 +1916,6 @@ fn only_an_empty_not_owner_is_told_its_requester() {
     assert_eq!(world.user(false).naming_requester(bare.clone()), bare);
 }
 
-// The launch lock's name is shared with the daemon's sweep, which probes it
-// by this spelling.
-#[test]
-fn a_launch_lock_is_named_launch_then_the_childs_stable_id() {
-    assert_eq!(super::launch_lock_name("abc-123"), "launch-abc-123");
-}
-
 // The launching client's program is what the child's hooks run; a client
 // naming none names none.
 #[test]
@@ -2117,4 +2074,262 @@ async fn a_key_import_is_asked_of_the_daemon_under_the_calls_id() {
         .unwrap();
     assert!(done.installed);
     assert_eq!(world.asked(), ["1:import-key demo /in/k id-1"]);
+}
+
+// ------------------------------------- a session's writes, queued offline
+
+/// A session's hold in memory: the commands held, in order, by the session's
+/// root; `full` refuses each as a hold at its bound does.
+#[derive(Default)]
+struct Spool {
+    commands: Mutex<Vec<(uuid::Uuid, run_ports::HeldCommand)>>,
+    full: bool,
+}
+
+impl run_ports::HeldFacts for Spool {
+    fn hold(
+        &self,
+        _: &uuid::Uuid,
+        _: run_ports::HeldFact,
+    ) -> Result<run_ports::Held, run_ports::HoldError> {
+        unreachable!("a caller holds commands, never facts")
+    }
+
+    fn hold_command(
+        &self,
+        session: &uuid::Uuid,
+        command: run_ports::HeldCommand,
+    ) -> Result<run_ports::Held, run_ports::HoldError> {
+        if self.full {
+            return Ok(run_ports::Held::Full {
+                bound: run_ports::Bound::Session(1),
+                gap: false,
+            });
+        }
+        self.commands.lock().unwrap().push((*session, command));
+        Ok(run_ports::Held::Kept)
+    }
+
+    fn count(&self, _: &uuid::Uuid) -> Result<u64, run_ports::HoldError> {
+        Ok(self.commands.lock().unwrap().len() as u64)
+    }
+
+    fn is_empty(&self, _: &uuid::Uuid) -> Result<bool, run_ports::HoldError> {
+        Ok(self.commands.lock().unwrap().is_empty())
+    }
+
+    fn sessions(&self) -> Result<Vec<uuid::Uuid>, run_ports::HoldError> {
+        Ok(Vec::new())
+    }
+
+    fn take(&self, _: &uuid::Uuid) -> Result<Option<run_ports::Batch>, run_ports::HoldError> {
+        Ok(None)
+    }
+
+    fn discard(&self, _: &uuid::Uuid) -> Result<u64, run_ports::HoldError> {
+        Ok(0)
+    }
+
+    fn survey(&self) -> Result<Vec<run_ports::HoldSummary>, run_ports::HoldError> {
+        Ok(Vec::new())
+    }
+}
+
+/// Daemons that serve while `up` and cannot be reached once it is lowered.
+struct Switched {
+    up: Arc<std::sync::atomic::AtomicBool>,
+    inner: Reached,
+}
+
+impl Daemons for Switched {
+    type Api = Fake;
+
+    async fn serving(&self) -> Result<Option<Fake>, Unreached> {
+        self.reach().await.map(Some)
+    }
+
+    async fn reach(&self) -> Result<Fake, Unreached> {
+        match self.up.load(std::sync::atomic::Ordering::SeqCst) {
+            true => self.inner.reach().await,
+            false => Err(Unreached::NotStarted {
+                log: "daemon.log".to_string(),
+            }),
+        }
+    }
+}
+
+/// A session's caller, its daemon `up` (or down), its outbox `spool`.
+fn session_caller(
+    world: &World,
+    up: &Arc<std::sync::atomic::AtomicBool>,
+    spool: Option<&Arc<Spool>>,
+) -> Caller<Switched> {
+    let ids = Arc::new(Mutex::new(0));
+    let caller = Caller::new(
+        Switched {
+            up: Arc::clone(up),
+            inner: world.reached(true),
+        },
+        ME,
+        context(),
+        Box::new(move || {
+            let mut n = ids.lock().unwrap();
+            *n += 1;
+            format!("id-{n}")
+        }),
+    )
+    .unwrap();
+    match spool {
+        Some(spool) => {
+            caller.outboxed(crate::Outbox::new(spool.clone(), "v0.2.0-aaaaaaa", || None))
+        }
+        None => caller,
+    }
+}
+
+fn down() -> Arc<std::sync::atomic::AtomicBool> {
+    Arc::default()
+}
+
+// `message_send` with no daemon to reach holds the request in its session's
+// outbox, under the message's id, and answers `queued{key}` with a notice:
+// not applied, not an error. The held record is the request as the daemon
+// will be sent it (its name, text, requester and `request_id`), for the
+// session's root, under the session's stamp.
+#[tokio::test]
+async fn a_message_with_no_daemon_is_held_and_answered_queued() {
+    let world = World::new();
+    let spool = Arc::new(Spool::default());
+    let caller = session_caller(&world, &down(), Some(&spool));
+    let written = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap();
+    let queued = written.queued.expect("answered queued");
+    assert_eq!(queued.key, "id-1", "the message's own id is its key");
+    assert_eq!(written.id, "id-1");
+    assert!(!written.applied, "nothing was applied");
+    assert_eq!(queued.notice.code, crate::HELD_QUEUED);
+    assert!(!queued.notice.text.is_empty());
+    assert!(world.asked().is_empty(), "no daemon was asked");
+    let held = spool.commands.lock().unwrap();
+    assert_eq!(held.len(), 1);
+    let (root, command) = &held[0];
+    assert_eq!(*root, sessions::SessionName::parse(ME).unwrap().id());
+    assert_eq!(command.key, "id-1");
+    assert_eq!(command.session, ME);
+    assert_eq!(command.stamp, "v0.2.0-aaaaaaa");
+    let run_ports::HeldBody::Request { type_url, value } = &command.body else {
+        panic!("a daemon-API request")
+    };
+    assert!(
+        type_url.ends_with("/ctxloom.v1.SendMessageRequest"),
+        "{type_url}"
+    );
+    let request = v1::SendMessageRequest::decode(value.as_slice()).unwrap();
+    assert_eq!(
+        (
+            request.name.as_str(),
+            request.text.as_str(),
+            request.requester.as_str(),
+            request.request_id.as_str()
+        ),
+        (CHILD, "hello", ME, "id-1")
+    );
+}
+
+// Without an outbox (a person's command) nothing is held: it fails as it did.
+#[tokio::test]
+async fn a_message_with_no_daemon_and_no_outbox_fails_as_before() {
+    let world = World::new();
+    let caller = session_caller(&world, &down(), None);
+    let error = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, CallError::Unreached(_)), "{error:?}");
+}
+
+// A hold at its bound refuses the command, and nothing is answered queued
+// that is not on disk: the caller sees the failure it would have seen.
+#[tokio::test]
+async fn a_full_outbox_does_not_answer_queued() {
+    let world = World::new();
+    let spool = Arc::new(Spool {
+        full: true,
+        ..Spool::default()
+    });
+    let caller = session_caller(&world, &down(), Some(&spool));
+    let error = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, CallError::Unreached(_)), "{error:?}");
+    assert!(spool.commands.lock().unwrap().is_empty());
+}
+
+// A daemon that is up delivers, and holds nothing.
+#[tokio::test]
+async fn a_message_with_a_daemon_is_sent_and_not_held() {
+    let world = World::new();
+    let spool = Arc::new(Spool::default());
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let caller = session_caller(&world, &up, Some(&spool));
+    let written = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap();
+    assert_eq!(written.queued, None);
+    assert!(spool.commands.lock().unwrap().is_empty());
+}
+
+// Q-N3: a message to `parent` is held addressed by NAME. The owner the
+// daemon once said is kept, so a send to `parent` after the daemon is gone
+// needs no read: the held request names the owner.
+#[tokio::test]
+async fn a_message_to_the_parent_is_held_by_the_parents_name() {
+    let world = World::new();
+    let spool = Arc::new(Spool::default());
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let caller = session_caller(&world, &up, Some(&spool));
+    assert_eq!(caller.parent().await.unwrap(), ME);
+    up.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        caller.parent().await.unwrap(),
+        ME,
+        "the daemon said it once; no read is needed again"
+    );
+}
+
+// `child_retitle` with no daemon holds the command, its book built as it
+// is sent (the session's stream, keyed `retitle:<uid>:<call>`), and answers
+// queued under that key.
+#[tokio::test]
+async fn a_retitle_with_no_daemon_is_held_and_answered_queued() {
+    let world = World::new();
+    let spool = Arc::new(Spool::default());
+    let caller = session_caller(&world, &down(), Some(&spool));
+    let written = caller.retitle("brisk-copper-moth").await.unwrap();
+    let child = sessions::SessionName::parse(CHILD).unwrap();
+    let key = format!("retitle:{}:id-1", child.uid());
+    assert_eq!(
+        written.queued.as_ref().map(|q| q.key.as_str()),
+        Some(key.as_str())
+    );
+    assert_eq!(written.id, "id-1", "the call's id, as when it is sent");
+    let held = spool.commands.lock().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].1.key, key);
+    let run_ports::HeldBody::Book(bytes) = &held[0].1.body else {
+        panic!("a coordinator book")
+    };
+    let book = angzarr_embedded::v1::CommandBook::decode(bytes.as_slice()).unwrap();
+    assert_eq!(book.cover.unwrap().root, Some(child.root()));
+    let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
+        book.page.and_then(|page| page.body)
+    else {
+        panic!("a command page")
+    };
+    let asked = wire::RequestRetitle::decode(command.payload.unwrap().value.as_slice()).unwrap();
+    assert_eq!(asked.id, "id-1");
 }

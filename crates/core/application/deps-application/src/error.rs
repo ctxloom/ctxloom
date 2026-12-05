@@ -50,8 +50,8 @@ pub enum AppError {
     PullRequestNeedsForge { remote: String, forge: String },
     /// `remote discover` of a source that cannot be searched.
     DiscoverSource { source: String },
-    /// `remote discover` whose search failed; the warnings say why.
-    DiscoverFailed,
+    /// `remote discover` whose search failed, and why in the forge's words.
+    DiscoverFailed { why: String },
     /// A file with nothing in it, which would replace the remote's with
     /// nothing.
     EmptyFile { path: String },
@@ -86,7 +86,7 @@ impl ExitClass for AppError {
             | AppError::PullFailed { .. }
             | AppError::Browse { .. }
             | AppError::Publish { .. }
-            | AppError::DiscoverFailed
+            | AppError::DiscoverFailed { .. }
             | AppError::CloneNotRefreshed { .. }
             | AppError::Unreadable { .. } => Exit::FAILED,
             AppError::Declined(_)
@@ -133,7 +133,7 @@ impl Diagnostic for AppError {
             AppError::Publish { .. } => code!("publish"),
             AppError::PullRequestNeedsForge { .. } => code!("pull-request-needs-forge"),
             AppError::DiscoverSource { .. } => code!("discover-source"),
-            AppError::DiscoverFailed => code!("discover-failed"),
+            AppError::DiscoverFailed { .. } => code!("discover-failed"),
             AppError::EmptyFile { .. } => code!("empty-file"),
             AppError::CloneNotRefreshed { .. } => code!("clone-not-refreshed"),
             AppError::NotRemoteReference { .. } => code!("not-remote-reference"),
@@ -163,7 +163,8 @@ impl Diagnostic for AppError {
             AppError::NoRemoteNamed { name } | AppError::BundleNotFound { name } => {
                 vec![("name", name.as_str().into())]
             }
-            AppError::DefaultNeedsName | AppError::DiscoverFailed => Vec::new(),
+            AppError::DefaultNeedsName => Vec::new(),
+            AppError::DiscoverFailed { why } => vec![("why", why.as_str().into())],
             AppError::PullRequestNeedsForge { remote, forge } => vec![
                 ("remote", remote.as_str().into()),
                 ("forge", forge.as_str().into()),
@@ -339,7 +340,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(AppError::DiscoverSource {
             source: s("gitlab"),
         }),
-        Box::new(AppError::DiscoverFailed),
+        Box::new(AppError::DiscoverFailed {
+            why: s("github: HTTP 403"),
+        }),
         Box::new(AppError::EmptyFile {
             path: s("fragments/empty.md"),
         }),

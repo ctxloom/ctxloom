@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use angzarr_embedded::v1::CommandBook;
 
+use crate::held::HeldCommand;
+
 /// What became of one delivered fact book.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Delivery {
@@ -51,6 +53,21 @@ impl Delivery {
 pub trait FactSink {
     /// Deliver `book` (a fact), waiting at most `within` for the answer.
     fn deliver(&self, book: CommandBook, within: Duration) -> Delivery;
+}
+
+/// Where a process sends the keyed commands it held (the outbox's second
+/// kind of record, beside the facts): the port a flush delivers a
+/// [`HeldCommand`] through, so a command and a fact held for one session
+/// reach it in the order they were held.
+///
+/// The answer is a [`Delivery`] as a fact's is, read for a command:
+/// `Applied` the daemon took it; `Duplicate` it had it already (the key), so
+/// the command is settled; `Refused` the domain (or the admission gate)
+/// refused it, final, carrying the refusal's words; `Unavailable` and
+/// `TimedOut` nobody settled it, so it stays held.
+pub trait CommandSink {
+    /// Deliver `command` under its key, waiting at most `within`.
+    fn deliver_command(&self, command: &HeldCommand, within: Duration) -> Delivery;
 }
 
 #[cfg(test)]

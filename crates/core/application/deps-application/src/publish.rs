@@ -25,6 +25,9 @@ pub struct PushRequest {
     pub message: String,
     /// `--pr`, which needs a forge's API.
     pub pr: bool,
+    /// A preview: everything is resolved and refused as a push would be, and
+    /// nothing is published, so no commit or pull request is named.
+    pub dry_run: bool,
 }
 
 /// What `bundle move --to` names ([`Deps::move_target`]).
@@ -42,9 +45,9 @@ pub struct MoveRequest {
     pub name: String,
     /// A registered remote's name, or an existing directory.
     pub to: String,
-    /// Overwrite a bundle of the same name at a directory.
-    pub force: bool,
     pub message: String,
+    /// A preview: the bundle is not published.
+    pub dry_run: bool,
 }
 
 impl Deps {
@@ -91,10 +94,7 @@ impl Deps {
         let size: usize = files.values().map(Vec::len).sum();
         // What the skills' sidecars declare is committed executable, on
         // every OS (owner ruling 2026-11-12).
-        let executable: BTreeSet<String> = library::write::skill::declared_executables(&files)
-            .into_iter()
-            .map(|rel| format!("{target}/{rel}"))
-            .collect();
+        let executable = declared_executables(&files, &target);
         let in_repository: BTreeMap<String, Vec<u8>> = files
             .into_iter()
             .map(|(rel, data)| (format!("{target}/{rel}"), data))
@@ -118,26 +118,32 @@ impl Deps {
                 ))
             })?;
             let (fitted, overflow) = fit_title(&title);
-            let opened = self
-                .forge
-                .open_pull_request(
-                    &Endpoint {
-                        api_url: forge.api(),
-                        token_vars: forge.token_vars(),
-                    },
-                    &PullRequest {
-                        owner,
-                        repo,
-                        branch: format!("ctxloom/bundle/{}", request.bundle),
-                        message,
-                        title: fitted,
-                        body: pull_request_body(&body, &overflow, &request.bundle, &target),
-                        files: in_repository,
-                        executable,
-                    },
-                )
-                .map_err(published)?;
-            ("pr-created", opened.commit, opened.url)
+            if request.dry_run {
+                ("pr-created", String::new(), String::new())
+            } else {
+                let opened = self
+                    .forge
+                    .open_pull_request(
+                        &Endpoint {
+                            api_url: forge.api(),
+                            token_vars: forge.token_vars(),
+                        },
+                        &PullRequest {
+                            owner,
+                            repo,
+                            branch: format!("ctxloom/bundle/{}", request.bundle),
+                            message,
+                            title: fitted,
+                            body: pull_request_body(&body, &overflow, &request.bundle, &target),
+                            files: in_repository,
+                            executable,
+                        },
+                    )
+                    .map_err(published)?;
+                ("pr-created", opened.commit, opened.url)
+            }
+        } else if request.dry_run {
+            ("pushed", String::new(), String::new())
         } else {
             let commit = ByAddress(self.remotes.as_ref())
                 .publish(&remote.url, &in_repository, &executable, &message)
@@ -188,49 +194,40 @@ impl Deps {
         Err(self.bad_destination(to, &registry))
     }
 
-    /// `bundle move` to a remote (a move into another project's directory
-    /// is the daemon's `MoveBundle`, step 10b U9; any other destination is
-    /// refused here).
-    pub fn move_bundle(&self, request: &MoveRequest) -> Outcome<Moved> {
+    /// `bundle move` to a remote, its publishing half: the bundle published
+    /// there, its source left where it is (the caller takes it away once the
+    /// remote holds it, which only the caller's own store can write). A move
+    /// into another project's directory is the library's, and any other
+    /// destination is refused here.
+    pub fn publish_move(&self, request: &MoveRequest) -> Outcome<Moved> {
         Outcome {
-            result: self.moving(request),
+            result: self.publishing(request),
             notices: Vec::new(),
         }
     }
 
-    fn moving(&self, request: &MoveRequest) -> Result<Moved, AppError> {
+    fn publishing(&self, request: &MoveRequest) -> Result<Moved, AppError> {
         let registry = self.registry()?;
         let (source, _) = self.authored(&request.name)?;
-        let moved = if registry.get(&request.to).is_some() {
-            let pushed = self.pushing(&PushRequest {
-                bundle: request.name.clone(),
-                remote: request.to.clone(),
-                message: request.message.clone(),
-                pr: false,
-            })?;
-            Moved {
-                status: "moved",
-                name: request.name.clone(),
-                source,
-                dest_kind: "remote",
-                dest: pushed.target_path,
-                remote: pushed.remote,
-                commit_sha: pushed.commit_sha,
-            }
-        } else {
+        if registry.get(&request.to).is_none() {
             return Err(self.bad_destination(&request.to, &registry));
-        };
-        // The destination holds it; only now does the source go.
-        self.files
-            .remove_local_bundle(&request.name)
-            .map_err(|detail| AppError::File {
-                what: format!(
-                    "{}: the bundle was written to {} but its source could not be removed, so it now exists in both places",
-                    request.name, moved.dest
-                ),
-                detail,
-            })?;
-        Ok(moved)
+        }
+        let pushed = self.pushing(&PushRequest {
+            bundle: request.name.clone(),
+            remote: request.to.clone(),
+            message: request.message.clone(),
+            pr: false,
+            dry_run: request.dry_run,
+        })?;
+        Ok(Moved {
+            status: "moved",
+            name: request.name.clone(),
+            source,
+            dest_kind: "remote",
+            dest: pushed.target_path,
+            remote: pushed.remote,
+            commit_sha: pushed.commit_sha,
+        })
     }
 
     fn bad_destination(&self, to: &str, registry: &deps::registry::Registry) -> AppError {
@@ -245,6 +242,15 @@ impl Deps {
             known,
         }
     }
+}
+
+/// What the skills' sidecars of `files` declare executable, by their path in
+/// the repository below `target`.
+fn declared_executables(files: &BTreeMap<String, Vec<u8>>, target: &str) -> BTreeSet<String> {
+    library::write::skill::declared_executables(files)
+        .into_iter()
+        .map(|rel| format!("{target}/{rel}"))
+        .collect()
 }
 
 /// The longest a pull request's title is left (Go's `maxPRTitleRunes`).

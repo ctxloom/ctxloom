@@ -474,3 +474,26 @@ fn test_a_run_names_its_agent_and_profile_as_a_person_types_them() {
         Err(NameRefused::WrongKind { .. })
     ));
 }
+
+// A push or a move names its remote as the person typed it or as a resource
+// name; the daemon asks the use case for the plain name either way.
+#[test]
+fn a_remote_is_its_name_from_a_resource_name_or_as_typed() {
+    assert_eq!(
+        super::remote_text("projects/calm-otter/remotes/origin"),
+        "origin"
+    );
+    assert_eq!(super::remote_text("users/me/remotes/origin"), "origin");
+    assert_eq!(super::remote_text("origin"), "origin");
+    assert_eq!(super::remote_text(""), "");
+}
+
+// A resource name's parent is its first two segments, whole when it has no more.
+#[test]
+fn a_names_parent_is_its_first_two_segments() {
+    assert_eq!(
+        super::parent_of("projects/calm-otter/bundles/demo"),
+        "projects/calm-otter"
+    );
+    assert_eq!(super::parent_of("users/me"), "users/me");
+}

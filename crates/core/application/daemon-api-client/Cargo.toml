@@ -19,7 +19,6 @@ run-ports.workspace = true
 runs.workspace = true
 session-index.workspace = true
 session-policies.workspace = true
-session-ports.workspace = true
 trust.workspace = true
 approvals.workspace = true
 sessions.workspace = true
@@ -35,7 +34,7 @@ deps-application = { workspace = true, features = ["test-support"] }
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 run-ports = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 prost-types.workspace = true
 trust-proto.workspace = true
 approvals-proto.workspace = true

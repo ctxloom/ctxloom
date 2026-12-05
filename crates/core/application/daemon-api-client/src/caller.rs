@@ -28,7 +28,6 @@ use std::sync::Arc;
 
 use daemon_ports::{Called, DaemonApi, Daemons};
 use daemon_proto::v1;
-use run_ports::NamedLocks;
 use sessions::{
     ClearChild, Delivery, LaunchChild, ProjectName, RequestRestart, RestartReason, SessionName,
     SessionRef, TargetTrust,
@@ -43,6 +42,10 @@ const EVERY_PROJECT: &str = "projects/-";
 
 /// The read model a session command's answer is projected by.
 const SESSION_INDEX: &str = "session-index";
+
+/// The code of the notice a queued write is answered with (wording DRAFT,
+/// Q-N9: the owner's to word).
+pub const HELD_QUEUED: &str = "daemon-api-client-held-queued";
 
 /// The id of a close's one need, its cascade's confirmation (D16).
 pub const CLOSE_NEED: &str = "confirm";
@@ -89,28 +92,25 @@ pub struct Caller<D> {
     pub(crate) ids: RequestIds,
     /// Mints a child's harp where a launch names none.
     names: Option<RequestIds>,
-    /// The launch locks a launch holds from before its `CreateHandOff` to
-    /// after its `LaunchChild` (T6); none, a launch holds none.
-    locks: Option<Arc<dyn NamedLocks>>,
     /// What a launch into another project (`--project <dir>`, the tool's
     /// `project`, step 8 Q1) registers that project with: the directory as
     /// given, resolved where the caller resolves it (the CLI's working
     /// directory; a session's project root, Q-C); none, such a launch is
     /// refused.
     projects: Option<Arc<ProjectResolver>>,
+    /// Where a keyed write is held when no daemon can be reached; none,
+    /// such a write fails as it does for a person's command.
+    outbox: Option<Outbox>,
+    /// This session's owner, by name, as the daemon last said it (Q-N3: a
+    /// message to `parent` is held addressed by name, so it needs no read
+    /// while no daemon serves).
+    parent: std::sync::Mutex<Option<String>>,
 }
 
 /// A directory's project as `ResolveProject` registers it: refused
 /// `daemon-api-contract-project-unknown` for a directory in no ctxloom project.
 pub type ProjectResolver =
     dyn Fn(&str) -> Result<v1::ResolveProjectRequest, CallError> + Send + Sync;
-
-/// The name of the launch lock of the child `child` (its stable id), among
-/// the run locks: what a launch holds while it is made, and the daemon's
-/// sweep probes for a hand-off still marked in launch.
-pub fn launch_lock_name(child: &str) -> String {
-    format!("launch-{child}")
-}
 
 /// What a write came to: the target as the daemon has it after, the id the
 /// write was sent under (a message's, a clear's; a close's and a launch's
@@ -121,6 +121,45 @@ pub struct Written {
     pub session: v1::Session,
     pub id: String,
     pub applied: bool,
+    /// Set where no daemon could be reached and the write is HELD for the
+    /// next one that serves: it is neither done nor failed (`applied` is
+    /// false, `session` names the target only).
+    pub queued: Option<Queued>,
+}
+
+/// A write held in its session's outbox for want of a daemon: the key it
+/// will be delivered under, and the notice its caller is told it with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Queued {
+    /// The command's idempotency key: a redelivery is a DUPLICATE.
+    pub key: String,
+    /// What the caller says beside the answer (wording DRAFT, Q-N9).
+    pub notice: v1::Notice,
+}
+
+/// Where a session process holds the keyed writes it could not deliver: its
+/// session's hold, and the stamp it holds them under.
+pub struct Outbox {
+    held: Arc<dyn run_ports::HeldFacts>,
+    stamp: String,
+    /// The time now, a held command's `held_at` (an age; it orders nothing).
+    now: fn() -> Option<daemon_proto::google::protobuf::Timestamp>,
+}
+
+impl Outbox {
+    /// The outbox over `held`, for a process of the versionator stamp
+    /// `stamp`, its clock `now`.
+    pub fn new(
+        held: Arc<dyn run_ports::HeldFacts>,
+        stamp: impl Into<String>,
+        now: fn() -> Option<daemon_proto::google::protobuf::Timestamp>,
+    ) -> Outbox {
+        Outbox {
+            held,
+            stamp: stamp.into(),
+            now,
+        }
+    }
 }
 
 /// A child's launch, as asked.
@@ -165,21 +204,6 @@ fn reason_of(rejection: &sessions::SessionRejection) -> String {
         sessions::SessionRejection::NameMalformed { reason, .. } => reason.clone(),
         sessions::SessionRejection::HarpInvalid { reason, .. } => reason.clone(),
         _ => "shape".to_string(),
-    }
-}
-
-/// A launch lock that could not be taken: one held is another launch of
-/// the same child, under way (refused); any other, failed.
-fn launch_unheld(harp: &str, error: session_ports::LockError) -> CallError {
-    match error {
-        session_ports::LockError::Held(_) => {
-            CallError::Refused(Rejection::Api(ApiRejection::LaunchInProgress {
-                harp: harp.to_string(),
-            }))
-        }
-        session_ports::LockError::Failed(report) => CallError::LaunchLock {
-            detail: report.to_string(),
-        },
     }
 }
 
@@ -249,8 +273,9 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
-            locks: None,
             projects: None,
+            outbox: None,
+            parent: std::sync::Mutex::default(),
         })
     }
 
@@ -271,8 +296,9 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
-            locks: None,
             projects: None,
+            outbox: None,
+            parent: std::sync::Mutex::default(),
         })
     }
 
@@ -288,8 +314,9 @@ impl<D: Daemons> Caller<D> {
             context,
             ids,
             names: None,
-            locks: None,
             projects: None,
+            outbox: None,
+            parent: std::sync::Mutex::default(),
         }
     }
 
@@ -308,13 +335,12 @@ impl<D: Daemons> Caller<D> {
         }
     }
 
-    /// This caller, each launch holding its launch lock among `locks` (T6:
-    /// taken at once or not at all, so a second launch of one child while the
-    /// first is made is refused).
+    /// This caller, a keyed write it cannot deliver for want of a daemon
+    /// held in `outbox` and answered `queued`, never as success or failure.
     #[must_use]
-    pub fn holding(self, locks: Arc<dyn NamedLocks>) -> Caller<D> {
+    pub fn outboxed(self, outbox: Outbox) -> Caller<D> {
         Caller {
-            locks: Some(locks),
+            outbox: Some(outbox),
             ..self
         }
     }
@@ -364,10 +390,28 @@ impl<D: Daemons> Caller<D> {
             .me
             .clone()
             .ok_or_else(|| not_a_name("parent", "the user is no session with an owner"))?;
-        let held = on_daemon!(self, |api| self.read(api, &me).await)?;
+        let held = match async { on_daemon!(self, |api| self.read(api, &me).await) }.await {
+            Ok(held) => held,
+            // No daemon to ask: the owner it last said stands (Q-N3), so a
+            // message to the parent can be held addressed by name.
+            Err(error) if unreached(&error) => {
+                return self
+                    .parent
+                    .lock()
+                    .ok()
+                    .and_then(|known| known.clone())
+                    .ok_or(error)
+            }
+            Err(error) => return Err(error),
+        };
         match held.owner.is_empty() {
             true => Err(not_a_name("parent", "this session has no owner")),
-            false => Ok(held.owner),
+            false => {
+                if let Ok(mut known) = self.parent.lock() {
+                    *known = Some(held.owner.clone());
+                }
+                Ok(held.owner)
+            }
         }
     }
 
@@ -632,6 +676,21 @@ impl<D: Daemons> Caller<D> {
         .await
     }
 
+    /// `command` as a book on `target`'s stream, keyed `key`: what a write
+    /// sends the coordinator, and what a held one keeps.
+    fn keyed<M: angzarr_embedded::markup::DomainMessage>(
+        target: &SessionName,
+        command: &M,
+        key: &str,
+    ) -> angzarr_embedded::v1::CommandBook {
+        let cover = angzarr_embedded::v1::Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(target.root()),
+            edition: None,
+        };
+        sessions::keyed_book(cover, command, key)
+    }
+
     /// `command` to `target`'s stream through the coordinator, keyed `key`,
     /// answered with the target as the index projected it (as `GetSession`
     /// reads it when no projection came back), and whether it was applied
@@ -643,12 +702,7 @@ impl<D: Daemons> Caller<D> {
         command: &M,
         key: &str,
     ) -> Result<(v1::Session, bool), Called> {
-        let cover = angzarr_embedded::v1::Cover {
-            domain: sessions::SESSION_DOMAIN.to_string(),
-            root: Some(target.root()),
-            edition: None,
-        };
-        let book = sessions::keyed_book(cover, command, key);
+        let book = Self::keyed(target, command, key);
         let synced = api
             .handle_sync(book, vec![SESSION_INDEX.to_string()])
             .await
@@ -660,18 +714,17 @@ impl<D: Daemons> Caller<D> {
         Ok((session, synced.applied))
     }
 
-    /// One `SendMessage` of `message_id` to `target` on `api`: the daemon
-    /// judges what the target takes, and owns the command and its key.
-    async fn sent(
+    /// The `SendMessage` of `message_id` to `target`: the daemon judges what
+    /// the target takes, and owns the command and its key.
+    fn message_request(
         &self,
-        api: &D::Api,
         target: &SessionName,
         message_id: &str,
         delivery: Delivery,
         text: &str,
         in_reply_to: Option<&str>,
-    ) -> Result<v1::SendMessageResponse, Called> {
-        api.send_message(v1::SendMessageRequest {
+    ) -> v1::SendMessageRequest {
+        v1::SendMessageRequest {
             name: target.to_string(),
             text: text.to_string(),
             delivery: sessions::delivery_word(delivery).to_string(),
@@ -683,8 +736,45 @@ impl<D: Daemons> Caller<D> {
                 .unwrap_or_default(),
             request_id: message_id.to_string(),
             caller: Some(self.context.clone()),
-        })
-        .await
+        }
+    }
+
+    /// One `SendMessage` of `message_id` to `target` on `api`.
+    async fn sent(
+        &self,
+        api: &D::Api,
+        target: &SessionName,
+        message_id: &str,
+        delivery: Delivery,
+        text: &str,
+        in_reply_to: Option<&str>,
+    ) -> Result<v1::SendMessageResponse, Called> {
+        api.send_message(self.message_request(target, message_id, delivery, text, in_reply_to))
+            .await
+    }
+
+    /// `body` held in this session's outbox under `key`, for the next daemon
+    /// that serves, and what the caller is told of it; none where it cannot
+    /// be held (this caller has no outbox, the hold is at its bound or
+    /// cannot be written), so nothing is ever answered queued that is not on
+    /// disk.
+    fn queue(&self, key: &str, what: &str, body: run_ports::HeldBody) -> Option<Queued> {
+        let outbox = self.outbox.as_ref()?;
+        let me = self.me.as_ref()?;
+        let command = run_ports::HeldCommand {
+            stamp: outbox.stamp.clone(),
+            session: me.to_string(),
+            key: key.to_string(),
+            held_at: (outbox.now)(),
+            body,
+        };
+        match outbox.held.hold_command(&me.id(), command) {
+            Ok(run_ports::Held::Kept) => Some(Queued {
+                key: key.to_string(),
+                notice: held_queued(what, key),
+            }),
+            Ok(run_ports::Held::Full { .. }) | Err(_) => None,
+        }
     }
 
     /// `child_send`: `text` to the child `target`, at `delivery`, under an id
@@ -728,16 +818,47 @@ impl<D: Daemons> Caller<D> {
             Some(id) => id.to_string(),
             None => (self.ids)(),
         };
-        let sent = on_daemon!(self, |api| self
-            .sent(api, &name, &message_id, delivery, text, in_reply_to)
-            .await)?;
+        // An async block: the macro's `?` ends the block, not the call, so
+        // a daemon that cannot be reached is the held case below.
+        let sent = async {
+            on_daemon!(self, |api| self
+                .sent(api, &name, &message_id, delivery, text, in_reply_to)
+                .await)
+        }
+        .await;
+        let session = v1::Session {
+            name: name.to_string(),
+            ..v1::Session::default()
+        };
+        let sent = match sent {
+            Ok(sent) => sent,
+            Err(error) if unreached(&error) => {
+                let request = self.message_request(&name, &message_id, delivery, text, in_reply_to);
+                let body = run_ports::HeldBody::Request {
+                    type_url: format!(
+                        "type.googleapis.com/{}",
+                        <v1::SendMessageRequest as prost::Name>::full_name()
+                    ),
+                    value: prost::Message::encode_to_vec(&request),
+                };
+                let what = format!("the message to {}", name.harp());
+                return match self.queue(&message_id, &what, body) {
+                    Some(queued) => Ok(Written {
+                        session,
+                        id: message_id,
+                        applied: false,
+                        queued: Some(queued),
+                    }),
+                    None => Err(error),
+                };
+            }
+            Err(error) => return Err(error),
+        };
         Ok(Written {
-            session: v1::Session {
-                name: name.to_string(),
-                ..v1::Session::default()
-            },
+            session,
             id: message_id,
             applied: sent.applied.unwrap_or_default(),
+            queued: None,
         })
     }
 
@@ -760,6 +881,7 @@ impl<D: Daemons> Caller<D> {
             session: closed.session.unwrap_or_default(),
             id: name.uid(),
             applied: closed.applied.unwrap_or_default(),
+            queued: None,
         })
     }
 
@@ -789,6 +911,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: call,
             applied,
+            queued: None,
         })
     }
 
@@ -820,6 +943,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: call,
             applied,
+            queued: None,
         })
     }
 
@@ -838,13 +962,38 @@ impl<D: Daemons> Caller<D> {
             id: call.clone(),
             requester: None,
         };
-        let (session, applied) =
-            on_daemon!(self, |api| self.write(api, &name, &command, &key).await)
-                .map_err(|error| known(error, &name))?;
+        let written =
+            async { on_daemon!(self, |api| self.write(api, &name, &command, &key).await) }
+                .await
+                .map_err(|error| known(error, &name));
+        let (session, applied) = match written {
+            Ok(written) => written,
+            // The command is local (its key and its book need no read), so
+            // it is held as it would be sent.
+            Err(error) if unreached(&error) => {
+                let book = Self::keyed(&name, &command, &key);
+                let what = format!("the retitle of {}", name.harp());
+                let body = run_ports::HeldBody::Book(prost::Message::encode_to_vec(&book));
+                return match self.queue(&key, &what, body) {
+                    Some(queued) => Ok(Written {
+                        session: v1::Session {
+                            name: name.to_string(),
+                            ..v1::Session::default()
+                        },
+                        id: call,
+                        applied: false,
+                        queued: Some(queued),
+                    }),
+                    None => Err(error),
+                };
+            }
+            Err(error) => return Err(error),
+        };
         Ok(Written {
             session,
             id: call,
             applied,
+            queued: None,
         })
     }
 
@@ -861,6 +1010,7 @@ impl<D: Daemons> Caller<D> {
             id: name.uid(),
             session: stopped.session.unwrap_or_default(),
             applied: stopped.applied.unwrap_or_default(),
+            queued: None,
         })
     }
 
@@ -878,6 +1028,7 @@ impl<D: Daemons> Caller<D> {
             id: name.uid(),
             session,
             applied,
+            queued: None,
         })
     }
 
@@ -925,6 +1076,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: clear_id,
             applied,
+            queued: None,
         })
     }
 
@@ -961,17 +1113,18 @@ impl<D: Daemons> Caller<D> {
             },
             id: call,
             applied: cleared || titled || sent.applied.unwrap_or_default(),
+            queued: None,
         })
     }
 
     /// `child_launch`, `session launch` (T6, S10): a child of `launch`'s
-    /// owner (none: this caller), its launch lock held (a second launch of
-    /// it meanwhile refused), its environment handed to the daemon first
+    /// owner (none: this caller), its environment handed to the daemon first
     /// (`CreateHandOff`, refused before anything is made), which answers
     /// the launch's inputs, its secrets sealed; then the owner's
     /// `LaunchChild` on the engine the daemon planned it on, recording them,
-    /// keyed by the owner and the child, so its retry on a new daemon is one
-    /// launch. Answered with the child as the
+    /// keyed by the owner and the child, so its retry on a new daemon, and a
+    /// second launch of the same child made meanwhile, is one launch (the
+    /// later write is a DUPLICATE, `applied: false`). Answered with the child as the
     /// daemon has it (as launched, until its daemon has minted it).
     pub async fn launch(&self, launch: &Launch) -> Result<Written, CallError> {
         let owner = match (&launch.owner, &self.me) {
@@ -1004,16 +1157,6 @@ impl<D: Daemons> Caller<D> {
         let child = project
             .session(&harp)
             .map_err(|rejection| not_a_name(&harp, &reason_of(&rejection)))?;
-        // Held for the launch's whole life, its retry on a new daemon too,
-        // and let go once its `LaunchChild` is answered.
-        let _held = match &self.locks {
-            Some(locks) => Some(
-                locks
-                    .hold_named(&launch_lock_name(&child.uid()))
-                    .map_err(|error| launch_unheld(&harp, error))?,
-            ),
-            None => None,
-        };
         let request_id = (self.ids)();
         let into = LaunchInto {
             owner: &owner,
@@ -1030,6 +1173,7 @@ impl<D: Daemons> Caller<D> {
             session,
             id: child.uid(),
             applied,
+            queued: None,
         })
     }
 
@@ -1328,6 +1472,37 @@ impl<D: Daemons> ChildWrites for Caller<D> {
 
     async fn restart(&self, target: &str, note: &str) -> Result<Written, CallError> {
         Caller::restart(self, target, note).await
+    }
+}
+
+/// Whether `error` is that no daemon could be reached (none started, or the
+/// one reached went away mid-call): the one failure a session's keyed write
+/// is held for, never a refusal.
+fn unreached(error: &CallError) -> bool {
+    matches!(
+        error,
+        CallError::Unreached(_) | CallError::Call(Called::Unreachable { .. })
+    )
+}
+
+/// The notice a write held for want of a daemon is answered with (wording
+/// DRAFT, Q-N9: the owner words it with the code).
+fn held_queued(what: &str, key: &str) -> v1::Notice {
+    v1::Notice {
+        code: HELD_QUEUED.to_string(),
+        args: vec![
+            v1::NeedArg {
+                name: "what".to_string(),
+                value: what.to_string(),
+            },
+            v1::NeedArg {
+                name: "key".to_string(),
+                value: key.to_string(),
+            },
+        ],
+        text: format!(
+            "no daemon could be reached: {what} is queued as {key} and will be delivered when one serves"
+        ),
     }
 }
 

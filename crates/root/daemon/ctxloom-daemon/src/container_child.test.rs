@@ -78,21 +78,28 @@ impl Engine for Shell {
 
 struct Done;
 
+impl run_ports::AgentFeed for Done {
+    fn send(
+        &self,
+        _: run_ports::Recorded,
+        _: ChildMessage,
+        _: MessageDelivery,
+    ) -> Result<Queued, ChildError> {
+        Err(ChildError::Closed)
+    }
+
+    fn clear(&self, _: run_ports::Recorded) -> Result<Queued, ChildError> {
+        Err(ChildError::Closed)
+    }
+}
+
 impl ChildControl for Done {
     fn pid(&self) -> u32 {
         0
     }
 
-    fn send(&self, _: ChildMessage, _: MessageDelivery) -> Result<Queued, ChildError> {
-        Err(ChildError::Closed)
-    }
-
     fn interrupt(&self) -> Result<bool, ChildError> {
         Ok(false)
-    }
-
-    fn clear(&self) -> Result<Queued, ChildError> {
-        Err(ChildError::Closed)
     }
 
     fn end(&self, _: Duration) -> Result<Ended, ChildError> {

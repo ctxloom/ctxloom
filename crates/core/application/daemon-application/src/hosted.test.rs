@@ -40,23 +40,30 @@ struct Asked {
 
 struct Control(Arc<Mutex<Asked>>);
 
+impl run_ports::AgentFeed for Control {
+    fn send(
+        &self,
+        _: run_ports::Recorded,
+        message: ChildMessage,
+        delivery: ChildDelivery,
+    ) -> Result<Queued, ChildError> {
+        self.0.lock().unwrap().sent.push((message.id, delivery));
+        Ok(Queued::Written)
+    }
+
+    fn clear(&self, _: run_ports::Recorded) -> Result<Queued, ChildError> {
+        self.0.lock().unwrap().clears += 1;
+        Ok(Queued::Written)
+    }
+}
+
 impl ChildControl for Control {
     fn pid(&self) -> u32 {
         4242
     }
 
-    fn send(&self, message: ChildMessage, delivery: ChildDelivery) -> Result<Queued, ChildError> {
-        self.0.lock().unwrap().sent.push((message.id, delivery));
-        Ok(Queued::Written)
-    }
-
     fn interrupt(&self) -> Result<bool, ChildError> {
         Ok(false)
-    }
-
-    fn clear(&self) -> Result<Queued, ChildError> {
-        self.0.lock().unwrap().clears += 1;
-        Ok(Queued::Written)
     }
 
     fn end(&self, _: std::time::Duration) -> Result<Ended, ChildError> {

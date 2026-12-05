@@ -1,0 +1,13 @@
+version: v2
+# Two modules in one workspace: ctxloom's own protos, and the vendored ones
+# (third_party/, manifests in scripts/vendor-protos.sh) that they import.
+# Breaking-change detection (`just lint-proto-breaking`, scripts/buf-breaking.sh)
+# judges ctxloom's module alone: a vendored file moves only by its manifest.
+modules:
+  - path: .
+    excludes:
+      - third_party
+  - path: third_party
+breaking:
+  use:
+    - WIRE_JSON

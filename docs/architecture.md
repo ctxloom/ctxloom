@@ -193,6 +193,18 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   child, classifying how it ended (`Exited`: `Clean`, `Held`, `Crashed`). A
   crash is restarted on a doubling backoff (`BACKOFF_FIRST` to `BACKOFF_MAX`);
   `CRASH_CAP` crashes within `CRASH_WINDOW` end supervision as `Ended::CrashLoop`.
+  It fails fast in two cases. Before every start it asks `Means::configured`
+  (`ctxloom_compose::daemon::home_config`, the one reader of the home config);
+  one that does not read ends supervision as `Ended::Misconfigured` with no
+  server started, after the lock is taken (a lost lock still means "wait for the
+  holder"). And a FIRST server that exits, or is killed as wedged, before it was
+  seen serving ends it as `Ended::NeverServed`; a server that served keeps the
+  backoff and the cap. Both end as `LibError::DaemonConfigUnreadable` or a
+  `NoRuntime` failure, exit 32, never the 48 that `spawn_waits_on` reads as "lost
+  the lock, wait". The waiting client learns why by the existing path:
+  `wait_for_daemon` returns `Waited::Died`, `Unreached::Exited` renders the log
+  tail, whose last line names the config. `daemon serve` checks `home_config` as
+  it starts too (`Unserved::Misconfigured`).
   It reads the child's health and phase every `HEALTH_EVERY`; a server that does not answer, or says
   NOT_SERVING while it should serve, is killed by pid after `GRACE` and restarted
   as a crash, and one still `STARTING` gets `START_BOUND` before that counts. A

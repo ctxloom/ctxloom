@@ -582,3 +582,20 @@ fn test_a_host_home_is_the_resolved_home_and_her_profile_passes_on() {
         }
     }
 }
+
+// A hook an engine runs after the daemon that hosted it is gone starts a
+// daemon of its own, whose reaper is the lifeline of the test that began it
+// (`CTXLOOM_TEST_LIFELINE`, read only by a test-support build): an engine
+// not given it leaves that daemon to outlive the test, to its idle limit.
+#[test]
+fn test_a_tests_lifeline_reaches_every_engine_the_hooks_of_which_may_start_a_daemon() {
+    for (list, which) in [
+        (ENV_ALLOWLIST, "a turn"),
+        (INTERACTIVE_ENV_ALLOWLIST, "the TUI"),
+    ] {
+        assert!(
+            list.contains(&"CTXLOOM_TEST_LIFELINE"),
+            "the lifeline reaches {which}: {list:?}"
+        );
+    }
+}

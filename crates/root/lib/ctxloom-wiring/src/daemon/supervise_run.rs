@@ -201,7 +201,8 @@ fn held(lock: String) -> ctxloom_cli::Failure {
 /// (`CTXLOOM_TEST_LIFELINE`); a plain build has none.
 #[cfg(feature = "test-support")]
 fn lifeline(env: &process_env::EnvSnapshot) -> Option<PathBuf> {
-    env.non_empty(daemon::LIFELINE_VARIABLE).map(PathBuf::from)
+    env.non_empty(run_ports::LIFELINE_VARIABLE)
+        .map(PathBuf::from)
 }
 
 #[cfg(not(feature = "test-support"))]

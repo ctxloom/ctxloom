@@ -59,7 +59,7 @@ pub use edge::{Arrival, Edge, SyncAnswered, Unserved};
 pub use engine::{
     copy_in, Advice, Credentials, Engine, EngineError, FailureClass, HomeFile, LaunchSurfaces,
     LeftOut, Planned, PrepareRequest, Prepared, TurnOutcome, TurnRequest, UserSettings,
-    DATA_DIR_VARIABLE, ROOT_VARIABLE,
+    DATA_DIR_VARIABLE, LIFELINE_VARIABLE, ROOT_VARIABLE,
 };
 pub use env_apply::{apply_env, Dotenv, Ignored, ProjectDotenv};
 /// The engine environment's template vocabulary, for the adapters that hold

@@ -192,3 +192,40 @@ fn test_a_terminal_session_serves_no_listener_and_tells_its_engine_none() {
     assert_eq!(ran.code, 0, "{}", ran.said());
     no_listener(&seen.expect("the engine ran"));
 }
+
+// A hook the engine runs after its daemon is gone starts a daemon of its own,
+// which only the lifeline of the test that began it ends (a test killed, or
+// its home removed and made again by that late hook, leaves it to its idle
+// limit): the engine is handed it, as the daemon is.
+#[test]
+fn test_a_one_shot_hands_its_engine_the_lifeline_of_its_test() {
+    let Some((project, bin, path)) = project() else {
+        return;
+    };
+    let ran = project.run_with(
+        &[
+            ("PATH", &path),
+            ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture-not-real"), // gitleaks:allow
+        ],
+        &[
+            "run",
+            "--profile",
+            "dev",
+            "--one-shot",
+            "hello",
+            "--format",
+            "json",
+        ],
+    );
+    let env = files::read(bin.join("engine-env")).unwrap_or_default();
+    stop_daemon(&project);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    let line = format!(
+        "CTXLOOM_TEST_LIFELINE={}",
+        crate::tests::lifeline().display()
+    );
+    assert!(
+        env.lines().any(|l| l == line),
+        "the engine was not handed {line}: {env}"
+    );
+}

@@ -1074,6 +1074,10 @@ pub(crate) fn findings(run: &v1::Run) -> Vec<library_application::FindingRow> {
             text: found.text.clone(),
             remedy: found.remedy.clone(),
             fatal: found.fatal,
+            cause: found
+                .finding
+                .as_ref()
+                .map(library_api::deps_wire::api::report_of),
         })
         .collect()
 }

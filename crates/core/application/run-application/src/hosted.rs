@@ -18,7 +18,7 @@ use crate::credential::credential_evidence;
 use crate::one_shot::settings_of;
 
 /// How a hosted child is started, and what its enqueue is judged on.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HostedChild {
     /// How the plan says the engine is run.
     pub settings: EngineSettings,
@@ -72,6 +72,10 @@ pub fn hosted_child(
             .map(|row| runs::LaunchFinding {
                 text: row.text.clone(),
                 remedy: row.remedy.clone(),
+                finding: row
+                    .cause
+                    .as_ref()
+                    .map(|cause| runs_application::run_diagnostic(cause)),
             })
             .collect(),
         untrusted_settings: previewed.plan.untrusted.clone(),

@@ -35,7 +35,7 @@ pub struct EnqueueRequest {
 /// ports: the run's aggregate judges it in `EnqueueRun`'s decide (owner
 /// rulings 73e, 73f). Names and yes-or-no only, never a credential's value;
 /// the run's event journals none of it.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Evidence {
     /// Whether the plan gave a prompt that is not blank.
     pub prompt_given: bool,
@@ -130,7 +130,17 @@ impl<E: Edge> Enqueuer<E> {
                 .evidence
                 .fatal
                 .into_iter()
-                .map(|runs::LaunchFinding { text, remedy }| runs::FatalFinding { text, remedy })
+                .map(
+                    |runs::LaunchFinding {
+                         text,
+                         remedy,
+                         finding,
+                     }| runs::FatalFinding {
+                        text,
+                        remedy,
+                        finding,
+                    },
+                )
                 .collect(),
             untrusted_settings: request.evidence.untrusted_settings,
             grant: request.grant,

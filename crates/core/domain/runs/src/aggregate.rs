@@ -244,6 +244,7 @@ fn launchable(cmd: &EnqueueRun) -> Result<(), RunRejection> {
                 .map(|finding| LaunchFinding {
                     text: finding.text.clone(),
                     remedy: finding.remedy.clone(),
+                    finding: finding.finding.clone(),
                 })
                 .collect(),
         }),
@@ -343,7 +344,17 @@ fn launch_refused(
         untrusted_project_settings: Vec::new(),
         findings: findings
             .into_iter()
-            .map(|LaunchFinding { text, remedy }| crate::FatalFinding { text, remedy })
+            .map(
+                |LaunchFinding {
+                     text,
+                     remedy,
+                     finding,
+                 }| crate::FatalFinding {
+                    text,
+                    remedy,
+                    finding,
+                },
+            )
             .collect(),
     };
     for refusal in refusals {

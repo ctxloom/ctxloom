@@ -2843,10 +2843,12 @@ fn a_launch_refused_for_fatal_findings_lists_them() {
                 daemon_api_client::LaunchFinding {
                     text: "failed to load bundle \"hub/demo\"".to_string(),
                     remedy: "run `ctxloom deps pull`".to_string(),
+                    finding: Default::default(),
                 },
                 daemon_api_client::LaunchFinding {
                     text: "second".to_string(),
                     remedy: String::new(),
+                    finding: Default::default(),
                 },
             ],
         },
@@ -2859,6 +2861,34 @@ fn a_launch_refused_for_fatal_findings_lists_them() {
         .map(|r| r.code().to_string())
         .collect();
     assert_eq!(said, ["runs-fatal-finding", "runs-fatal-finding-said"]);
+}
+
+// A fatal finding that carries its typed cause is listed as that cause (its
+// code, for the catalog to render), the English only for one that does not.
+#[test]
+fn a_launch_refused_for_a_finding_with_its_cause_lists_the_cause() {
+    let error = daemon_api_client::CallError::Refused(daemon_api_client::Rejection::Runs(
+        daemon_api_client::RunRejection::LaunchRefused {
+            refusals: Vec::new(),
+            fatal_findings: 1,
+            findings: vec![daemon_api_client::LaunchFinding {
+                text: "failed to load bundle".to_string(),
+                remedy: String::new(),
+                finding: Some(daemon_api_client::RunDiagnostic {
+                    code: "library-bundle-unloaded".to_string(),
+                    args: Vec::new(),
+                }),
+            }],
+        },
+    ));
+    let failure = crate::run::call_failure(error);
+    let said: Vec<String> = failure
+        .failure
+        .refusals
+        .iter()
+        .map(|r| r.code().to_string())
+        .collect();
+    assert_eq!(said, ["library-bundle-unloaded"]);
 }
 
 // The extension drives the CLI with `--format json`: each child write that

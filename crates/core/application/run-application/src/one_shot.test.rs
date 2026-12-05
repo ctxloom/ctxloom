@@ -884,6 +884,7 @@ async fn a_fatal_startup_finding_refuses_the_run_before_any_session() {
             text: "no such bundle".to_string(),
             remedy: String::new(),
             fatal: true,
+            cause: None,
         }],
         ..Script::answering()
     });
@@ -2324,6 +2325,7 @@ fn a_fatal_finding() -> Vec<FindingRow> {
         text: "no such bundle".to_string(),
         remedy: String::new(),
         fatal: true,
+        cause: None,
     }]
 }
 
@@ -3737,4 +3739,34 @@ fn a_session_id_that_is_no_uuid_has_no_cover() {
     assert!(session_cover("not a uuid").is_err());
     assert!(session_cover("00000000-0000-0000-0000-000000000000").is_err());
     assert!(session_cover("0195f0a4-7b1e-7000-8000-000000000001").is_ok());
+}
+
+// The fatal findings said beside a refusal are said from their typed cause
+// where they have one (its code, rendered from the catalog), from their
+// English where they do not.
+#[test]
+fn findings_beside_a_refusal_are_said_from_their_cause() {
+    let row = |cause| FindingRow {
+        kind: "bundle".to_string(),
+        text: "no such bundle".to_string(),
+        remedy: String::new(),
+        fatal: true,
+        cause,
+    };
+    let rows = [
+        row(Some(coded_diagnostic::Report::new(
+            "library-bundle-unloaded",
+        ))),
+        row(None),
+    ];
+    let said: Vec<String> = super::findings_beside_refusal(&rows)
+        .map(|notice| coded_diagnostic::Diagnostic::code(&notice).to_string())
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "library-bundle-unloaded",
+            "library-application-notice-finding"
+        ]
+    );
 }

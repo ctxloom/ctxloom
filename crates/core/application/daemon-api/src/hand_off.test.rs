@@ -230,6 +230,7 @@ async fn a_hand_off_whose_plan_has_fatal_findings_is_refused_saying_them() {
         fatal: vec![crate::FatalFinding {
             text: "no model is set".to_string(),
             remedy: "set one".to_string(),
+            finding: Default::default(),
         }],
         ..Kept::default()
     });
@@ -246,6 +247,7 @@ async fn a_hand_off_whose_plan_has_fatal_findings_is_refused_saying_them() {
             findings: vec![runs::LaunchFinding {
                 text: "no model is set".to_string(),
                 remedy: "set one".to_string(),
+                finding: Default::default(),
             }],
         }))
     );

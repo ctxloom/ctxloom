@@ -89,12 +89,35 @@ pub(crate) enum Unserved {
     Held { lock: String },
     /// It could not start, or its run failed: why.
     Failed(String),
+    /// The home config does not read, which the daemon checks before it
+    /// starts (owner, 2026-12-05): the failure to end with.
+    Misconfigured(ctxloom_compose::LibError),
 }
 
 impl From<String> for Unserved {
     fn from(why: String) -> Unserved {
         Unserved::Failed(why)
     }
+}
+
+/// The instance lock, then the home config: one that does not read blocks
+/// the start, as the supervisor's own check does (owner, 2026-12-05). After
+/// the lock (a lost one still means "wait for the holder") and before
+/// anything is opened or advertised.
+fn admitted(
+    fs: &Arc<dyn Fs>,
+    files: &DaemonFiles,
+    home: &Path,
+    supervised: bool,
+) -> Result<Instance, Unserved> {
+    let held = instance(files, supervised)?;
+    ctxloom_compose::daemon::home_config(fs, home).map_err(|error| {
+        Unserved::Misconfigured(ctxloom_compose::daemon::config_unreadable(
+            home,
+            coded_diagnostic::Report::of(&error),
+        ))
+    })?;
+    Ok(held)
 }
 
 /// The single-instance lock, waited for within [`INSTANCE_WAIT`]; held by
@@ -139,7 +162,7 @@ pub(crate) fn serve(
     } = place;
     let home = home.as_path();
     let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
-    let held = instance(&files, pace.supervised)?;
+    let held = admitted(&fs, &files, home, pace.supervised)?;
     let say: Say = Arc::new(Mutex::new(say));
     // Watched from its own thread from the start, so a start-up or a loop
     // that is stuck does not outlive its test (test-support).

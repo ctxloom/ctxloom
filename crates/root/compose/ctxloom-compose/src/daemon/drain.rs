@@ -28,13 +28,5 @@ pub fn epoch_seconds() -> u64 {
 /// afresh, as a command reads the home layer: none when it is not said, or
 /// the config does not read.
 pub fn configured_drain_timeout(fs: &Arc<dyn Fs>, home: &Path) -> Option<Duration> {
-    let app = config_files::AppDir {
-        path: home.to_path_buf(),
-        source: ctxloom_ports::Source::Home,
-        ignored_root: None,
-    };
-    let files = config_files::ConfigFilesFs::new(Arc::clone(fs), app, home);
-    library_application::load_config(&files, &[], &client_args::Flags::default(), &mut Vec::new())
-        .ok()?
-        .drain_timeout()
+    super::home_config(fs, home).ok()?.drain_timeout()
 }

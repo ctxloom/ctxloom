@@ -2990,3 +2990,35 @@ fn a_daemon_drain_names_a_stalled_daemon_and_does_not_kill_it() {
         "it was not killed"
     );
 }
+
+// Owner ruling D26 (2026-12-05): the supervisor reads the home config and
+// fails fast. A home config that does not read fails the command that would
+// have started the daemon, in seconds and with the config named (exit 32, not
+// the 48 a client waits on); no daemon was ever started, and the cause is the
+// supervisor's own, in the daemon's log, not the command's.
+#[test]
+fn a_home_config_that_does_not_read_fails_the_command_that_starts_the_daemon_at_once() {
+    let world = World::new();
+    world.project.write_home(
+        ".ctxloom/config.yaml",
+        "schema_version: [unclosed\nengines:\n",
+    );
+    let started = Instant::now();
+    let ran = world.run(&["session", "list", "--ended", "--format", "json"]);
+    assert_eq!(ran.code, 32, "{}\n{}", ran.said(), world.log());
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "it failed fast, not at the wait's end: {:?}",
+        started.elapsed()
+    );
+    let log = world.log();
+    assert!(
+        log.contains("config.yaml"),
+        "the supervisor said which config: {log}"
+    );
+    assert!(
+        ran.said().contains("config.yaml"),
+        "the client's own report names the config: {}",
+        ran.said()
+    );
+}

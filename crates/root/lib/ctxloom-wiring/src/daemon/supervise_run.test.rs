@@ -10,8 +10,9 @@ use std::time::Duration;
 use ctxloom_compose::daemon::files::DaemonFiles;
 use ctxloom_compose::fixtures;
 
-use super::super::supervise::Ended;
+use super::super::supervise::{Ended, Misread, Phase, Seen};
 use super::{hear_stop, supervise, Start, Time, Unsupervised};
+use ctxloom_compose::daemon::Health;
 
 /// A world: a home, its daemon files, and a fake server script whose Nth
 /// start does what line N of its plan says.
@@ -20,6 +21,11 @@ struct World {
     dir: std::path::PathBuf,
     server: std::path::PathBuf,
     files: DaemonFiles,
+    /// The home config's misreading, while it does not read.
+    misread: std::cell::RefCell<Option<Misread>>,
+    /// Whether the servers are seen serving (a real one is seen through its
+    /// discovery file and a health call, which the fake script has not).
+    serving: std::cell::Cell<bool>,
 }
 
 const SCRIPT: &str = r#"#!/bin/sh
@@ -53,6 +59,8 @@ impl World {
             dir,
             server,
             files,
+            misread: std::cell::RefCell::new(None),
+            serving: std::cell::Cell::new(true),
         }
     }
 
@@ -89,6 +97,20 @@ impl World {
             }
         };
         let now = || Duration::ZERO;
+        let look = |_: u32| match self.serving.get() {
+            true => Seen {
+                health: Health::Ready,
+                phase: Some(Phase::Serving),
+            },
+            false => Seen {
+                health: Health::Down,
+                phase: None,
+            },
+        };
+        let configured = || match self.misread.borrow().clone() {
+            Some(misread) => Err(misread),
+            None => Ok(()),
+        };
         supervise(
             &self.files,
             &Start {
@@ -99,9 +121,11 @@ impl World {
             &Time {
                 wait: &wait,
                 now: &now,
+                look: &look,
             },
             Duration::ZERO,
             lifeline,
+            &configured,
         )
     }
 }
@@ -225,4 +249,46 @@ fn a_supervisor_ends_with_its_test_and_takes_its_server_along() {
         .parse()
         .expect("a pid");
     assert!(super::super::pid::exited(pid), "its server is gone");
+}
+
+// A home config that does not read ends a real supervision with no server
+// started, and the lock and the pids are let go as they are at any end.
+#[test]
+fn a_misread_home_config_starts_no_real_server() {
+    let world = World::new(&["exit 0"]);
+    let misread = Misread(coded_diagnostic::Report::new(
+        "library-application-config-unparsable",
+    ));
+    *world.misread.borrow_mut() = Some(misread.clone());
+    let ended = world.run(&AtomicBool::new(false), false);
+    assert_eq!(ended, Ok(Ended::Misconfigured(misread)));
+    assert_eq!(world.starts(), 0);
+    assert_eq!(world.files.supervisor(), None, "the pids are cleared");
+    assert!(
+        world.files.hold_instance(Duration::ZERO).is_some(),
+        "the lock is let go"
+    );
+}
+
+// The lock comes first: with another supervisor holding it, a config that
+// does not read is not this one's to report (the holder is waited for).
+#[test]
+fn a_held_lock_is_told_before_a_misread_config() {
+    let world = World::new(&["exit 0"]);
+    *world.misread.borrow_mut() = Some(Misread(coded_diagnostic::Report::new("x")));
+    let _held = world.files.hold_instance(Duration::ZERO).expect("held");
+    let ended = world.run(&AtomicBool::new(false), false);
+    assert!(matches!(ended, Err(Unsupervised::Held { .. })), "{ended:?}");
+}
+
+// A first server that ends before it was ever seen serving is not started
+// again: the supervision ends, saying why (the second start would be the same
+// start). A real exit 32 here, a real process that never answered.
+#[test]
+fn a_real_first_server_that_never_served_is_not_restarted() {
+    let world = World::new(&["exit 32", "exit 0"]);
+    world.serving.set(false);
+    let ended = world.run(&AtomicBool::new(false), false);
+    assert!(matches!(ended, Ok(Ended::NeverServed(_))), "{ended:?}");
+    assert_eq!(world.starts(), 1);
 }

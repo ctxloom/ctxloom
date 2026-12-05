@@ -65,6 +65,10 @@ pub enum LibError {
     /// A `devcontainer.json` that could not be read or is not JSON (comments
     /// aside).
     DevcontainerUnreadable { path: String, detail: String },
+    /// The home config, which the daemon reads before it starts, does not
+    /// read: the daemon does not start (a failure, 32, never the decline a
+    /// spawner waits on). `path` is the config file; `cause` why.
+    DaemonConfigUnreadable { path: String, cause: Report },
     /// A hook's payload on standard input is longer than the bound
     /// ([`crate::hook_input::MAX_HOOK_INPUT_BYTES`]); it is refused.
     HookInputTooLarge { limit: u64 },
@@ -114,6 +118,7 @@ impl Diagnostic for LibError {
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
             LibError::DaemonWaitExpired { .. } => code!("daemon-wait-expired"),
             LibError::DaemonWaitInvalid { .. } => code!("daemon-wait-invalid"),
+            LibError::DaemonConfigUnreadable { .. } => code!("daemon-config-unreadable"),
             LibError::HookInputTooLarge { .. } => code!("hook-input-too-large"),
         }
     }
@@ -145,6 +150,10 @@ impl Diagnostic for LibError {
             ],
             LibError::HookInputTooLarge { limit } => vec![("limit", limit.to_string().into())],
             LibError::DaemonInstanceHeld { lock } => vec![("lock", lock.as_str().into())],
+            LibError::DaemonConfigUnreadable { path, cause } => vec![
+                ("path", path.as_str().into()),
+                ("cause", Arg::nested(cause)),
+            ],
             LibError::DaemonWaitInvalid { variable, value } => vec![
                 ("variable", variable.as_str().into()),
                 ("value", value.as_str().into()),
@@ -192,6 +201,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(LibError::DaemonInstanceHeld {
             lock: "/home/u/.ctxloom/daemon/daemon.lock".to_string(),
+        }),
+        Box::new(LibError::DaemonConfigUnreadable {
+            path: "/home/u/.ctxloom/config.yaml".to_string(),
+            cause: Report::new("library-application-config-unparsable"),
         }),
         Box::new(LibError::DaemonWaitExpired {
             phase: "warming".to_string(),

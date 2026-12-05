@@ -58,4 +58,6 @@ ctxloom-compose-held-clear = the hold of { $session } is clear: { $delivered } f
 ctxloom-compose-devcontainer-ambiguous = more than one devcontainer is found, and none is the project's own: { $paths }
 ctxloom-compose-devcontainer-ambiguous-fix = keep one, or put the project's at .devcontainer/devcontainer.json or .devcontainer.json
 ctxloom-compose-devcontainer-unreadable = the devcontainer at { $path } could not be read: { $ext_err_txt }
+ctxloom-compose-daemon-config-unreadable = the daemon did not start: the home config at { $path } does not read: { $cause }
+ctxloom-compose-daemon-config-unreadable-fix = fix or remove the home config, then run the command again; `ctxloom doctor` names what is wrong with it
 ctxloom-compose-hook-input-too-large = a hook's input is longer than { $limit } bytes and was refused

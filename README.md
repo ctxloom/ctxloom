@@ -81,6 +81,15 @@ the child's health and lifecycle phase every 2 seconds.
 - A clean exit of the server, or another process holding the lock, ends
   supervision; so does the ctxloom executable being replaced (the next client
   starts the new one).
+- The home config (`config.yaml` in ctxloom's home) is read before every start
+  of the server, and a home config that does not read ends supervision with no
+  server started: the command exits 32 (a failure, never the 48 a client reads
+  as "another daemon holds the lock, wait") and the last line of `daemon.log`
+  names the config and why. A home config the daemon used to ignore now
+  blocks its start. `daemon serve` run by hand checks it the same way.
+- A first server that exits, or is killed as wedged, before it was ever seen
+  serving also ends supervision, with the cause: starting it again would be
+  the same start. A server that served keeps the rule below.
 - Any other end of the server (an error exit, a panic, a signal) is a crash.
   The server is started again after 1 second; each further crash within the
   window doubles the wait, to a longest of 30 seconds. After 5 crashes within

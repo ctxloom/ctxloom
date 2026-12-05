@@ -5298,6 +5298,7 @@ dependencies = [
  "serde_json",
  "session-cli",
  "sessions-application",
+ "textwrap",
  "tokio",
 ]
 

@@ -417,46 +417,21 @@ fn fit(text: &str, width: usize) -> String {
     kept
 }
 
-/// `text` cut into lines of at most `width` columns; those after the first
-/// are indented as the first is, plus two.
+/// `text` cut into lines of at most `width` columns, at spaces where it can
+/// be and inside a word only where the word is wider than a line; those after
+/// the first are indented as the first is, plus two.
 fn wrap(text: &str, width: usize) -> Vec<String> {
     if columns_of(text) <= width {
         return vec![text.to_string()];
     }
     let indent = " ".repeat(text.chars().take_while(|c| *c == ' ').count() + 2);
-    let room = width.saturating_sub(indent.len()).max(1);
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for c in text.chars() {
-        let limit = if lines.is_empty() {
-            width
-        } else {
-            room + indent.len()
-        };
-        if columns_of(&line) + columns_of(&c.to_string()) > limit {
-            // Break at the last space past the indent where there is one,
-            // else in the word.
-            let at = line
-                .char_indices()
-                .rev()
-                .find(|(at, ch)| *ch == ' ' && *at > indent.len())
-                .map(|(at, _)| at);
-            let carried = match at {
-                Some(at) => {
-                    let rest = line[at + 1..].to_string();
-                    line.truncate(at);
-                    rest
-                }
-                None => String::new(),
-            };
-            lines.push(std::mem::take(&mut line));
-            line.push_str(&indent);
-            line.push_str(&carried);
-        }
-        line.push(c);
-    }
-    lines.push(line);
-    lines
+    let options = textwrap::Options::new(width)
+        .wrap_algorithm(textwrap::WrapAlgorithm::FirstFit)
+        .subsequent_indent(&indent);
+    textwrap::wrap(text, options)
+        .into_iter()
+        .map(std::borrow::Cow::into_owned)
+        .collect()
 }
 
 /// The header: the screen's name bold, then how many sessions are in view

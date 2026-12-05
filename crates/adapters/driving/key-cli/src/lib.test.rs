@@ -28,9 +28,10 @@ impl Fake {
             .unwrap()
             .push(format!("{verb} {} {file}", project.unwrap_or("-")));
         match self.refusing {
-            true => Err(CallError::LaunchLock {
+            true => Err(CallError::Call(daemon_api_client::Called::Failed {
+                code: 0,
                 detail: "no daemon".to_string(),
-            }),
+            })),
             false => Ok(()),
         }
     }

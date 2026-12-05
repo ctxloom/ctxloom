@@ -33,8 +33,6 @@ daemon-api-contract-plan-stale-fix = look again: run the command without --yes, 
 daemon-api-contract-needs-unanswered = the apply did not answer what its preview asked ({ $needs }), so nothing was applied
 daemon-api-contract-needs-unanswered-fix = run the command without --yes, and answer what it asks
 daemon-api-contract-config-unreadable = the configuration of the project at { $root } does not read: { $ext_err_txt }
-daemon-api-contract-launch-in-progress = another launch of { $harp } is being made now
-daemon-api-contract-launch-in-progress-fix = wait for it to finish, then look at the child: ctxloom session show { $harp }
 # Step 8 U4 (texts.md §5, D14): accepted verbatim (owner, 2026-11-16; reviewed before release).
 # DRAFT (step 10e Stage 2a, `session restart`).
 daemon-api-contract-primary-not-hosted = { $harp } is a terminal session run by its own ctxloom process: the daemon does not host its engine, so it can neither restart nor stop it

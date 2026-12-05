@@ -876,7 +876,6 @@ dependencies = [
  "mutants",
  "os",
  "process-env",
- "run-ports",
  "run-within",
 ]
 
@@ -1583,7 +1582,6 @@ dependencies = [
  "runs",
  "session-index",
  "session-policies",
- "session-ports",
  "sessions",
  "sessions-application",
  "sessions-proto",
@@ -3622,7 +3620,6 @@ dependencies = [
  "file-system",
  "mutants",
  "os",
- "run-ports",
  "session-ports",
 ]
 

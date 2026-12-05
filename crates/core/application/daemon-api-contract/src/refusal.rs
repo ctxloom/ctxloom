@@ -233,11 +233,6 @@ pub enum ApiRejection {
         root: String,
         detail: String,
     },
-    /// A launch of a child another launch of it is making now (its launch
-    /// lock held, T6).
-    LaunchInProgress {
-        harp: String,
-    },
     /// A restart of a terminal session (a primary): its own `ctxloom run`
     /// process holds its engine, not the daemon (step 10e Stage 2a,
     /// `ctxloom.v1.PrimaryIsNotHosted`).
@@ -291,7 +286,6 @@ impl Diagnostic for ApiRejection {
             ApiRejection::PlanStale { .. } => code!("plan-stale"),
             ApiRejection::NeedsUnanswered { .. } => code!("needs-unanswered"),
             ApiRejection::ConfigUnreadable { .. } => code!("config-unreadable"),
-            ApiRejection::LaunchInProgress { .. } => code!("launch-in-progress"),
             ApiRejection::PrimaryNotHosted { .. } => code!("primary-not-hosted"),
             ApiRejection::RunEnded { .. } => code!("run-ended"),
             ApiRejection::SessionNotHosted { .. } => code!("session-not-hosted"),
@@ -329,9 +323,7 @@ impl Diagnostic for ApiRejection {
             ApiRejection::ApprovalNoneWaiting { harp } => vec![("harp", harp.as_str().into())],
             ApiRejection::ApprovalNeedsProject { word } => vec![("word", word.as_str().into())],
             ApiRejection::ProjectUnknown { cwd } => vec![("cwd", cwd.as_str().into())],
-            ApiRejection::LaunchInProgress { harp }
-            | ApiRejection::PrimaryNotHosted { harp }
-            | ApiRejection::RunEnded { harp } => {
+            ApiRejection::PrimaryNotHosted { harp } | ApiRejection::RunEnded { harp } => {
                 vec![("harp", harp.as_str().into())]
             }
             ApiRejection::DaemonHosting { runs, harps } => {
@@ -950,9 +942,6 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ApiRejection::ConfigUnreadable {
             root: "/work/calm".to_string(),
             detail: "it does not parse".to_string(),
-        }),
-        Box::new(ApiRejection::LaunchInProgress {
-            harp: "brisk-copper-moth".to_string(),
         }),
         Box::new(ApiRejection::PrimaryNotHosted {
             harp: "amber-quiet-heron".to_string(),

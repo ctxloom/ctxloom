@@ -188,7 +188,9 @@ fn on_a_host_with_no_runtime_prune_declines_and_check_reports_none() {
         ctxloom_compose::containers::ImageSettings::default(),
         temp.root(),
     );
-    let refused = containers.prune(None, false, None).unwrap_err();
+    let refused = containers
+        .prune(None, false, None, &mut |_| {})
+        .unwrap_err();
     assert_eq!(refused.exit(), Exit::REFUSED);
     assert_eq!(refused.code(), "container-application-no-prune-runtime");
     let report = containers.check(Some("mock")).unwrap();

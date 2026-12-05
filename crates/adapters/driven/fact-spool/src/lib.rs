@@ -34,8 +34,9 @@
 //! start clean. A settle's records the flusher sets aside (`Fate::SetAside`:
 //! ones it can never deliver, s4-Q14 H3) go there too, their frames as
 //! they were, one part a settle. A hold in a format this ctxloom does not know is never
-//! touched. No record is fsync'd: the hold's durability is the store's, a
-//! process's crash and not the machine's.
+//! touched. Every append is synced (`Fs::sync_file`) before it is answered, so a
+//! kept record survives the machine's crash, not only the process's; a settle
+//! and a creation go through `write_atomic`, which syncs too.
 //!
 //! Modes: the `held` directory is made and tightened 0700, a hold created
 //! 0600 and tightened 0600, at every use, before any lock is taken, as the

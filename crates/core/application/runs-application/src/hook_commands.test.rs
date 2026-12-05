@@ -235,14 +235,15 @@ fn an_edge_failure_made_of_a_coded_answers_that_coded() {
 /// real counts), not its type alone.
 #[test]
 fn a_typed_refusal_crossing_the_coordinator_keeps_its_object() {
-    use angzarr_embedded::angzarr_router::error::{BusinessStatus, CodedError};
+    use angzarr_embedded::angzarr_router::error::CodedError;
     use angzarr_embedded::v1::ExpectedSequenceMismatch;
+    use runs::{NoRun, Refusal};
 
     let object = angzarr_embedded::pack(&ExpectedSequenceMismatch {
         expected: 4,
         head: 7,
     });
-    let refused = CodedError::refused(BusinessStatus::FailedPrecondition, object.clone());
+    let refused = CodedError::refused(<NoRun as Refusal>::REFUSAL_STATUS, object.clone());
     let coded = super::coded_of_router(refused);
     assert_eq!(coded.refusal, Some(object));
 }

@@ -1121,3 +1121,42 @@ fn session_show_offers_no_detail_argument() {
     let tool = listed.iter().find(|t| t.name == "session_show").unwrap();
     assert!(tool.input_schema["properties"].get("detail").is_none());
 }
+
+// A write held for want of a daemon is answered `queued{key}` with its
+// notice, beside the id it would have been answered under: neither success
+// (no `applied`, no session state) nor an error. A write that was sent is
+// answered as it always was.
+#[test]
+fn a_queued_write_is_answered_queued_with_its_key_and_notice() {
+    let sent = daemon_api_client::Written {
+        session: daemon_proto::v1::Session::default(),
+        id: "id-1".to_string(),
+        applied: true,
+        queued: None,
+    };
+    assert_eq!(
+        super::answered_id("message_id", &sent),
+        json!({"message_id": "id-1"}).to_string()
+    );
+    let queued = daemon_api_client::Written {
+        applied: false,
+        queued: Some(daemon_api_client::Queued {
+            key: "id-1".to_string(),
+            notice: daemon_proto::v1::Notice {
+                code: daemon_api_client::HELD_QUEUED.to_string(),
+                args: Vec::new(),
+                text: "the message is queued".to_string(),
+            },
+        }),
+        ..sent
+    };
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&super::answered_id("message_id", &queued))
+            .unwrap(),
+        json!({
+            "message_id": "id-1",
+            "queued": {"key": "id-1"},
+            "notice": {"code": daemon_api_client::HELD_QUEUED, "text": "the message is queued"},
+        })
+    );
+}

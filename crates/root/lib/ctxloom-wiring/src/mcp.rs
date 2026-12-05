@@ -55,6 +55,7 @@ pub fn serve(
         .or_else(|| env.cwd().ok())
         .unwrap_or_default();
     let resolver = crate::daemon::project_resolver(&wiring, base);
+    let outbox = outbox(&wiring, stamp);
     let caller = Caller::new(
         SessionReach {
             wiring: Arc::new(wiring),
@@ -71,6 +72,8 @@ pub fn serve(
             .naming(Box::new(crate::session_name))
             .holding(locks)
             .resolving(resolver)
+            // Keyed writes that find no daemon wait in the session's hold.
+            .outboxed(outbox)
     })
     .map_err(|e| {
         let exit = cli_support::ExitClass::exit(&e);
@@ -111,6 +114,16 @@ pub fn serve(
     };
     mcp_server::serve(server, out).map_err(|e| Failure::new(e, Exit::FAILED))?;
     Ok(Exit::OK)
+}
+
+/// Where this session's keyed writes wait when no daemon can be reached:
+/// the session's hold under the home, as its hooks' facts are held, so the
+/// next hook or command that reaches a daemon delivers them in order.
+fn outbox(wiring: &Wiring, stamp: &str) -> daemon_api_client::Outbox {
+    daemon_api_client::Outbox::new(
+        Arc::new(fact_spool::Spool::at_home(wiring.fs(), wiring.home())),
+        stamp,
+    )
 }
 
 /// A wake's nonce: the random tail of a fresh v7 id, 16 hex digits.

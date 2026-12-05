@@ -13,6 +13,7 @@ use sessions_proto::v1 as wire;
 use super::{delivery_of, reason_of, Caller};
 use crate::KeyWrites as _;
 use crate::{ApiRejection, CallError, Rejection};
+use sessions::Delivery;
 
 const ME: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
 const CHILD: &str = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
@@ -2117,4 +2118,260 @@ async fn a_key_import_is_asked_of_the_daemon_under_the_calls_id() {
         .unwrap();
     assert!(done.installed);
     assert_eq!(world.asked(), ["1:import-key demo /in/k id-1"]);
+}
+
+// ------------------------------------- a session's writes, queued offline
+
+/// A session's hold in memory: the commands held, in order, by the session's
+/// root; `full` refuses each as a hold at its bound does.
+#[derive(Default)]
+struct Spool {
+    commands: Mutex<Vec<(uuid::Uuid, run_ports::HeldCommand)>>,
+    full: bool,
+}
+
+impl run_ports::HeldFacts for Spool {
+    fn hold(
+        &self,
+        _: &uuid::Uuid,
+        _: run_ports::HeldFact,
+    ) -> Result<run_ports::Held, run_ports::HoldError> {
+        unreachable!("a caller holds commands, never facts")
+    }
+
+    fn hold_command(
+        &self,
+        session: &uuid::Uuid,
+        command: run_ports::HeldCommand,
+    ) -> Result<run_ports::Held, run_ports::HoldError> {
+        if self.full {
+            return Ok(run_ports::Held::Full {
+                bound: run_ports::Bound::Session(1),
+                gap: false,
+            });
+        }
+        self.commands.lock().unwrap().push((*session, command));
+        Ok(run_ports::Held::Kept)
+    }
+
+    fn count(&self, _: &uuid::Uuid) -> Result<u64, run_ports::HoldError> {
+        Ok(self.commands.lock().unwrap().len() as u64)
+    }
+
+    fn is_empty(&self, _: &uuid::Uuid) -> Result<bool, run_ports::HoldError> {
+        Ok(self.commands.lock().unwrap().is_empty())
+    }
+
+    fn sessions(&self) -> Result<Vec<uuid::Uuid>, run_ports::HoldError> {
+        Ok(Vec::new())
+    }
+
+    fn take(&self, _: &uuid::Uuid) -> Result<Option<run_ports::Batch>, run_ports::HoldError> {
+        Ok(None)
+    }
+
+    fn discard(&self, _: &uuid::Uuid) -> Result<u64, run_ports::HoldError> {
+        Ok(0)
+    }
+
+    fn survey(&self) -> Result<Vec<run_ports::HoldSummary>, run_ports::HoldError> {
+        Ok(Vec::new())
+    }
+}
+
+/// Daemons that serve while `up` and cannot be reached once it is lowered.
+struct Switched {
+    up: Arc<std::sync::atomic::AtomicBool>,
+    inner: Reached,
+}
+
+impl Daemons for Switched {
+    type Api = Fake;
+
+    async fn serving(&self) -> Result<Option<Fake>, Unreached> {
+        self.reach().await.map(Some)
+    }
+
+    async fn reach(&self) -> Result<Fake, Unreached> {
+        match self.up.load(std::sync::atomic::Ordering::SeqCst) {
+            true => self.inner.reach().await,
+            false => Err(Unreached::NotStarted {
+                log: "daemon.log".to_string(),
+            }),
+        }
+    }
+}
+
+/// A session's caller, its daemon `up` (or down), its outbox `spool`.
+fn session_caller(
+    world: &World,
+    up: &Arc<std::sync::atomic::AtomicBool>,
+    spool: Option<&Arc<Spool>>,
+) -> Caller<Switched> {
+    let ids = Arc::new(Mutex::new(0));
+    let caller = Caller::new(
+        Switched {
+            up: Arc::clone(up),
+            inner: world.reached(true),
+        },
+        ME,
+        context(),
+        Box::new(move || {
+            let mut n = ids.lock().unwrap();
+            *n += 1;
+            format!("id-{n}")
+        }),
+    )
+    .unwrap();
+    match spool {
+        Some(spool) => caller.outboxed(crate::Outbox::new(spool.clone(), "v0.2.0-aaaaaaa")),
+        None => caller,
+    }
+}
+
+fn down() -> Arc<std::sync::atomic::AtomicBool> {
+    Arc::default()
+}
+
+// `message_send` with no daemon to reach holds the request in its session's
+// outbox, under the message's id, and answers `queued{key}` with a notice:
+// not applied, not an error. The held record is the request as the daemon
+// will be sent it (its name, text, requester and `request_id`), for the
+// session's root, under the session's stamp.
+#[tokio::test]
+async fn a_message_with_no_daemon_is_held_and_answered_queued() {
+    let world = World::new();
+    let spool = Arc::new(Spool::default());
+    let caller = session_caller(&world, &down(), Some(&spool));
+    let written = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap();
+    let queued = written.queued.expect("answered queued");
+    assert_eq!(queued.key, "id-1", "the message's own id is its key");
+    assert_eq!(written.id, "id-1");
+    assert!(!written.applied, "nothing was applied");
+    assert_eq!(queued.notice.code, crate::HELD_QUEUED);
+    assert!(!queued.notice.text.is_empty());
+    assert!(world.asked().is_empty(), "no daemon was asked");
+    let held = spool.commands.lock().unwrap();
+    assert_eq!(held.len(), 1);
+    let (root, command) = &held[0];
+    assert_eq!(*root, sessions::SessionName::parse(ME).unwrap().id());
+    assert_eq!(command.key, "id-1");
+    assert_eq!(command.session, ME);
+    assert_eq!(command.stamp, "v0.2.0-aaaaaaa");
+    let run_ports::HeldBody::Request { type_url, value } = &command.body else {
+        panic!("a daemon-API request")
+    };
+    assert!(
+        type_url.ends_with("/ctxloom.v1.SendMessageRequest"),
+        "{type_url}"
+    );
+    let request = v1::SendMessageRequest::decode(value.as_slice()).unwrap();
+    assert_eq!(
+        (
+            request.name.as_str(),
+            request.text.as_str(),
+            request.requester.as_str(),
+            request.request_id.as_str()
+        ),
+        (CHILD, "hello", ME, "id-1")
+    );
+}
+
+// Without an outbox (a person's command) nothing is held: it fails as it did.
+#[tokio::test]
+async fn a_message_with_no_daemon_and_no_outbox_fails_as_before() {
+    let world = World::new();
+    let caller = session_caller(&world, &down(), None);
+    let error = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, CallError::Unreached(_)), "{error:?}");
+}
+
+// A hold at its bound refuses the command, and nothing is answered queued
+// that is not on disk: the caller sees the failure it would have seen.
+#[tokio::test]
+async fn a_full_outbox_does_not_answer_queued() {
+    let world = World::new();
+    let spool = Arc::new(Spool {
+        full: true,
+        ..Spool::default()
+    });
+    let caller = session_caller(&world, &down(), Some(&spool));
+    let error = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, CallError::Unreached(_)), "{error:?}");
+    assert!(spool.commands.lock().unwrap().is_empty());
+}
+
+// A daemon that is up delivers, and holds nothing.
+#[tokio::test]
+async fn a_message_with_a_daemon_is_sent_and_not_held() {
+    let world = World::new();
+    let spool = Arc::new(Spool::default());
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let caller = session_caller(&world, &up, Some(&spool));
+    let written = caller
+        .message("brisk-copper-moth", Delivery::Wake, "hello", None, None)
+        .await
+        .unwrap();
+    assert_eq!(written.queued, None);
+    assert!(spool.commands.lock().unwrap().is_empty());
+}
+
+// Q-N3: a message to `parent` is held addressed by NAME. The owner the
+// daemon once said is kept, so a send to `parent` after the daemon is gone
+// needs no read: the held request names the owner.
+#[tokio::test]
+async fn a_message_to_the_parent_is_held_by_the_parents_name() {
+    let world = World::new();
+    let spool = Arc::new(Spool::default());
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let caller = session_caller(&world, &up, Some(&spool));
+    assert_eq!(caller.parent().await.unwrap(), ME);
+    up.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        caller.parent().await.unwrap(),
+        ME,
+        "the daemon said it once; no read is needed again"
+    );
+}
+
+// `child_retitle` with no daemon holds the command, its book built as it
+// is sent (the session's stream, keyed `retitle:<uid>:<call>`), and answers
+// queued under that key.
+#[tokio::test]
+async fn a_retitle_with_no_daemon_is_held_and_answered_queued() {
+    let world = World::new();
+    let spool = Arc::new(Spool::default());
+    let caller = session_caller(&world, &down(), Some(&spool));
+    let written = caller.retitle("brisk-copper-moth").await.unwrap();
+    let child = sessions::SessionName::parse(CHILD).unwrap();
+    let key = format!("retitle:{}:id-1", child.uid());
+    assert_eq!(
+        written.queued.as_ref().map(|q| q.key.as_str()),
+        Some(key.as_str())
+    );
+    assert_eq!(written.id, "id-1", "the call's id, as when it is sent");
+    let held = spool.commands.lock().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].1.key, key);
+    let run_ports::HeldBody::Book(bytes) = &held[0].1.body else {
+        panic!("a coordinator book")
+    };
+    let book = angzarr_embedded::v1::CommandBook::decode(bytes.as_slice()).unwrap();
+    assert_eq!(book.cover.unwrap().root, Some(child.root()));
+    let Some(angzarr_embedded::v1::command_page::Body::Command(command)) =
+        book.page.and_then(|page| page.body)
+    else {
+        panic!("a command page")
+    };
+    let asked = wire::RequestRetitle::decode(command.payload.unwrap().value.as_slice()).unwrap();
+    assert_eq!(asked.id, "id-1");
 }

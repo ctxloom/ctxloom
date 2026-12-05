@@ -2,6 +2,8 @@
 //! the orders a catch-up can hand them (no global position, S-d), to force the
 //! cross-stream races.
 
+use std::collections::BTreeMap;
+
 use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
 use angzarr_embedded::testing::block_on_ready as ready;
 use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
@@ -12,7 +14,7 @@ use sessions::{
     SESSION_DOMAIN,
 };
 
-use crate::{catch_up, Pending, PendingMessage, PendingMessages};
+use crate::{catch_up, Pending, PendingMessage, PendingMessages, Unfed};
 
 /// The session stream root `n`, and its text as a run names its session.
 fn session(n: u8) -> (Uuid, String) {
@@ -389,4 +391,282 @@ fn a_message_joined_to_a_turn_in_flight_is_consumed() {
         ))
         .unwrap();
     assert!(pending.pending(&session(1).1).is_empty());
+}
+
+// ---------------------------------------------------------------- the buffer
+//
+// A turn recorded and not recorded fed is buffered (owner redesign
+// 2026-12-05): the feed takes the entries in order and records TurnFed.
+
+fn ids(of: &[&str]) -> Vec<String> {
+    of.iter().map(|id| id.to_string()).collect()
+}
+
+/// Run `incarnation` of session `n`, `events` from `first` on.
+fn on_run_events(n: u8, incarnation: u32, first: u64, events: Vec<RunEvent>) -> EventBook {
+    let (_, text) = session(n);
+    let pages = (first..)
+        .zip(events)
+        .map(|(sequence, event)| page(sequence, event.to_any()))
+        .collect();
+    book(RUN_DOMAIN, run_root(&text, incarnation), pages)
+}
+
+fn enqueued(n: u8, incarnation: u32) -> RunEvent {
+    RunEvent::RunEnqueued(RunEnqueued {
+        session: session(n).1,
+        incarnation,
+        mode: RunMode::OneShot,
+        grant: None,
+        spec: None,
+    })
+}
+
+fn queued(of: &[&str]) -> RunEvent {
+    RunEvent::TurnQueued(TurnQueued {
+        prompt_ref: String::new(),
+        resume: true,
+        message_ids: ids(of),
+        delivery: TurnDelivery::Wake,
+    })
+}
+
+fn joined(turn: u64, of: &[&str]) -> RunEvent {
+    RunEvent::MessagesJoined(runs::MessagesJoined {
+        turn,
+        message_ids: ids(of),
+    })
+}
+
+fn fed(turn: u64, of: &[&str]) -> RunEvent {
+    RunEvent::TurnFed(runs::TurnFed {
+        turn,
+        message_ids: ids(of),
+    })
+}
+
+fn ended() -> RunEvent {
+    RunEvent::RunEnded(runs::RunEnded {
+        cause: runs::EndCause::RunnerLoss,
+        exit_code: None,
+        detail: String::new(),
+        code: String::new(),
+        args: Vec::new(),
+        refusals: Vec::new(),
+        notices: Vec::new(),
+        exit_status: 0,
+    })
+}
+
+fn run_text(n: u8, incarnation: u32) -> String {
+    let root = run_root(&session(n).1, incarnation);
+    uuid::Uuid::from_slice(&root.value)
+        .unwrap()
+        .hyphenated()
+        .to_string()
+}
+
+fn entry(turn: u64, messages: &[&PendingMessage], steers: bool) -> Unfed {
+    Unfed {
+        turn,
+        messages: messages.iter().map(|m| (*m).clone()).collect(),
+        steers,
+    }
+}
+
+/// Session 1 sent `messages`, and run 1 recorded `events` (after its enqueue).
+fn buffered(messages: &[&PendingMessage], events: Vec<RunEvent>) -> Pending {
+    let mut pending = Pending::new();
+    pending
+        .project(&on_session(
+            1,
+            0,
+            messages.iter().map(|m| sent(m)).collect(),
+        ))
+        .unwrap();
+    let mut all = vec![enqueued(1, 1)];
+    all.extend(events);
+    pending.project(&on_run_events(1, 1, 0, all)).unwrap();
+    pending
+}
+
+// A turn recorded is buffered whole, its number the page that recorded it,
+// until a fed record names its messages: they are consumed either way.
+#[test]
+fn a_turn_queued_is_unfed_until_a_turn_fed_drops_it() {
+    let (m1, m2) = (
+        message("m1", Delivery::Wake),
+        message("m2", Delivery::Steer),
+    );
+    let mut pending = buffered(&[&m1, &m2], vec![queued(&["m1", "m2"])]);
+    let run = run_text(1, 1);
+    assert_eq!(pending.unfed(&run), vec![entry(1, &[&m1, &m2], false)]);
+    assert!(pending.pending(&session(1).1).is_empty(), "consumed");
+    pending
+        .project(&on_run_events(1, 1, 2, vec![fed(1, &["m1", "m2"])]))
+        .unwrap();
+    assert!(pending.unfed(&run).is_empty());
+    assert!(pending.unfed_runs().is_empty());
+}
+
+// A steer taken into the turn in flight is an entry of its own, fed as steers.
+#[test]
+fn a_joined_steer_is_an_entry_of_its_own_fed_as_a_steer() {
+    let (m1, m2) = (
+        message("m1", Delivery::Wake),
+        message("m2", Delivery::Steer),
+    );
+    let pending = buffered(&[&m1, &m2], vec![queued(&["m1"]), joined(1, &["m2"])]);
+    assert_eq!(
+        pending.unfed(&run_text(1, 1)),
+        vec![entry(1, &[&m1], false), entry(2, &[&m2], true)]
+    );
+}
+
+// A partial feed's record drops the prefix it fed; what is left is fed as
+// steers (the turn's first was fed already).
+#[test]
+fn a_fed_prefix_leaves_the_rest_of_the_turn_to_be_fed_as_steers() {
+    let (m1, m2, m3) = (
+        message("m1", Delivery::Wake),
+        message("m2", Delivery::Wake),
+        message("m3", Delivery::Steer),
+    );
+    let pending = buffered(
+        &[&m1, &m2, &m3],
+        vec![queued(&["m1", "m2", "m3"]), fed(1, &["m1"])],
+    );
+    assert_eq!(
+        pending.unfed(&run_text(1, 1)),
+        vec![entry(1, &[&m2, &m3], true)]
+    );
+}
+
+// The engine started or ended the turn: it was fed, whatever the fed record
+// says, and is owed no more.
+#[test]
+fn a_turn_the_engine_started_or_ended_is_no_longer_unfed() {
+    let m1 = message("m1", Delivery::Wake);
+    let started = RunEvent::TurnStartedRecorded(runs::TurnStartedRecorded {
+        turn: 1,
+        message_ids: ids(&["m1"]),
+    });
+    let completed = RunEvent::TurnCompletedRecorded(runs::TurnCompletedRecorded {
+        turn: 1,
+        message_ids: ids(&["m1"]),
+        ..Default::default()
+    });
+    let failed = RunEvent::TurnFailedRecorded(runs::TurnFailedRecorded {
+        turn: 1,
+        class: runs::TurnFailureClass::EngineError,
+        detail: String::new(),
+        message_ids: ids(&["m1"]),
+    });
+    let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
+        turn: 1,
+        message_ids: ids(&["m1"]),
+        ..Default::default()
+    });
+    for (name, event) in [
+        ("started", started),
+        ("completed", completed),
+        ("failed", failed),
+        ("interrupted", cut),
+    ] {
+        let pending = buffered(&[&m1], vec![queued(&["m1"]), event]);
+        assert!(pending.unfed(&run_text(1, 1)).is_empty(), "{name}");
+    }
+}
+
+// The run ended with a turn unfed (a crash between its record and its feed):
+// its messages are pending again, for the session's next run; what was fed
+// stays consumed.
+#[test]
+fn an_ended_runs_unfed_messages_are_pending_again() {
+    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
+    let mut pending = buffered(
+        &[&m1, &m2],
+        vec![queued(&["m1"]), fed(1, &["m1"]), queued(&["m2"])],
+    );
+    assert!(pending.pending(&session(1).1).is_empty());
+    pending
+        .project(&on_run_events(1, 1, 4, vec![ended()]))
+        .unwrap();
+    assert_eq!(pending.pending(&session(1).1), vec![m2]);
+    assert!(pending.unfed(&run_text(1, 1)).is_empty());
+    assert!(pending.unfed_runs().is_empty());
+}
+
+// An entry whose MessageSent is not folded yet (the streams are caught up in
+// no order) is withheld, and so is every entry behind it: the feed's order.
+#[test]
+fn an_entry_whose_message_is_not_folded_yet_is_withheld_with_those_behind_it() {
+    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
+    let mut pending = Pending::new();
+    pending
+        .project(&on_run_events(
+            1,
+            1,
+            0,
+            vec![enqueued(1, 1), queued(&["m1"]), joined(1, &["m2"])],
+        ))
+        .unwrap();
+    let run = run_text(1, 1);
+    assert!(pending.unfed(&run).is_empty(), "no message known");
+    pending.project(&on_session(1, 0, vec![sent(&m2)])).unwrap();
+    assert!(pending.unfed(&run).is_empty(), "m2 known, m1 not: in order");
+    pending.project(&on_session(1, 1, vec![sent(&m1)])).unwrap();
+    assert_eq!(
+        pending.unfed(&run),
+        vec![entry(1, &[&m1], false), entry(2, &[&m2], true)]
+    );
+}
+
+// A closed session is fed nothing, and a tombstone on the run stream or the
+// session's drops what it held.
+#[test]
+fn a_closed_session_or_a_tombstoned_run_has_nothing_unfed() {
+    let m1 = message("m1", Delivery::Wake);
+    let mut closed = buffered(&[&m1], vec![queued(&["m1"])]);
+    closed
+        .project(&on_session(
+            1,
+            1,
+            vec![SessionEvent::SessionClosed(SessionClosed {
+                cause: "done".to_string(),
+                requester: None,
+            })],
+        ))
+        .unwrap();
+    assert!(closed.unfed(&run_text(1, 1)).is_empty());
+
+    let mut gone = buffered(&[&m1], vec![queued(&["m1"])]);
+    let mut tomb = book(RUN_DOMAIN, run_root(&session(1).1, 1), Vec::new());
+    tomb.pages
+        .push(angzarr_embedded::angzarr_ports::tombstone::page(2));
+    gone.project(&tomb).unwrap();
+    assert!(gone.unfed(&run_text(1, 1)).is_empty());
+}
+
+// Each run is its own buffer, listed by its root.
+#[test]
+fn every_run_with_something_unfed_is_listed_by_its_root() {
+    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
+    let mut pending = buffered(&[&m1], vec![queued(&["m1"])]);
+    pending.project(&on_session(2, 0, vec![sent(&m2)])).unwrap();
+    pending
+        .project(&on_run_events(
+            2,
+            1,
+            0,
+            vec![enqueued(2, 1), queued(&["m2"])],
+        ))
+        .unwrap();
+    assert_eq!(
+        pending.unfed_runs(),
+        BTreeMap::from([
+            (run_text(1, 1), vec![entry(1, &[&m1], false)]),
+            (run_text(2, 1), vec![entry(1, &[&m2], false)]),
+        ])
+    );
 }

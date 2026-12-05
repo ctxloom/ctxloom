@@ -8,8 +8,7 @@ use daemon_proto::v1;
 use exit_code::{Exit, ExitClass};
 
 use super::{
-    newer, reconcile, reconcile_session, resolve, session_in, stop, CallError, Reconciled,
-    SkewError,
+    reconcile, reconcile_session, resolve, session_in, stop, CallError, Reconciled, SkewError,
 };
 
 /// A daemon that hosts `hosted`, answers `stop` as told, and keeps what it
@@ -518,19 +517,6 @@ async fn a_revision_below_the_daemons_floor_never_stops_it() {
         .unwrap_err();
     assert_eq!(refused, mismatch(OLD, NEW));
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
-}
-
-// The skew rule's `newer` is run-ports' one function (s4-Q14, H-Q1), the
-// hook's hold judging by the same: re-exported here, where it was named.
-#[test]
-fn newer_is_run_ports_one_function() {
-    for (a, b) in [
-        ("v0.2.0-aaaaaaa", "v0.1.0-bbbbbbb"),
-        ("v0.1.0-a", "v0.1.0-b"),
-    ] {
-        assert_eq!(newer(a, b), run_ports::newer(a, b), "{a} vs {b}");
-    }
-    assert!(newer("v0.2.0-aaaaaaa", "v0.1.0-bbbbbbb"));
 }
 
 // A full name a command refuses is said as a diagnostic that carries each of

@@ -16,10 +16,6 @@ use std::fmt;
 use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_ports::{Called, DaemonApi};
 use exit_code::{Exit, ExitClass};
-/// The one semver "newer" (run-ports'), which the hook's hold
-/// (`run_ports::up_to_date`) and a command's flush (`command_flushes`) judge
-/// by. Neither [`reconcile`] nor [`reconcile_session`] compares versions.
-pub use run_ports::newer;
 
 /// What the client does with the daemon it found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

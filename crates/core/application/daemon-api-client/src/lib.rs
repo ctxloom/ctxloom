@@ -40,9 +40,7 @@ pub use caller::{
     delivery_of, AgentDescriptions, Caller, ChildWrites, Launch, Outbox, ProjectResolver, Queued,
     Written, DELEGATION_LIMIT, HELD_QUEUED,
 };
-pub use client::{
-    newer, reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError,
-};
+pub use client::{reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError};
 pub use daemon_api_contract::{
     deps_error, launch, library_refusal, rejection_of, setup_error, ApiError, ApiRefusal,
     ApiRejection, LibraryWriteRequest, Rejection, RemovalRejection, TRUST_INDEX,

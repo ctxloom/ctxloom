@@ -67,13 +67,13 @@ file-lock = { git = "https://github.com/benjaminabbitt/rust-support", rev = "5ea
 
 # taskloom, by commit (D3 (b), D2 (a)): harp-names and the ports it implements.
 # taskloom is pinned on the same angzarr rev as above; only these crates are consumed.
-harp-names = { git = "https://github.com/ctxloom/taskloom", rev = "aa5e96b03505d4f56af3fd94de08b198e9cd55c7" }
-ports = { git = "https://github.com/ctxloom/taskloom", rev = "aa5e96b03505d4f56af3fd94de08b198e9cd55c7" }
+harp-names = { git = "https://github.com/ctxloom/taskloom", rev = "e51d4df5bc85807f73d36af8fb0fc610f5020d66" }
+ports = { git = "https://github.com/ctxloom/taskloom", rev = "e51d4df5bc85807f73d36af8fb0fc610f5020d66" }
 # taskloom's system adapter: the clock, command ids, delay and jitter ports.
-system = { git = "https://github.com/ctxloom/taskloom", rev = "aa5e96b03505d4f56af3fd94de08b198e9cd55c7" }
+system = { git = "https://github.com/ctxloom/taskloom", rev = "e51d4df5bc85807f73d36af8fb0fc610f5020d66" }
 # taskloom's project identity (the work root, the `.project-id` marker and the
 # home registry of projects), read through, not copied (D2 (a)).
-project-registry = { git = "https://github.com/ctxloom/taskloom", rev = "aa5e96b03505d4f56af3fd94de08b198e9cd55c7" }
+project-registry = { git = "https://github.com/ctxloom/taskloom", rev = "e51d4df5bc85807f73d36af8fb0fc610f5020d66" }
 # Harp's word lists, at taskloom's rev, so the lock holds one.
 harp-core = { git = "https://github.com/benjaminabbitt/harp", rev = "85a943390853c8eaa870d508aaaf8a39c57929fd" }
 

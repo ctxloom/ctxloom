@@ -597,18 +597,12 @@ impl Lifeline {
         }
     }
 
-    /// Whether the test that started it is gone: its file is not there (its
-    /// test holds the lock for its life, and a reaper removes only a file
-    /// whose lock is free), or its lock taken at once (and let go at once).
-    /// Held is alive; a file or a lock that cannot be tried is too.
+    /// Whether the test that started it is gone ([`files::lifeline_cut`]).
     fn cut(&self) -> bool {
         let Some(path) = self.path.as_deref() else {
             return false;
         };
-        match self.fs.exists(path) {
-            Ok(false) => true,
-            Ok(true) | Err(_) => file_lock::lock_within(&*self.fs, path, Duration::ZERO).is_ok(),
-        }
+        super::files::lifeline_cut(&*self.fs, path)
     }
 
     /// Watch the lifeline from a thread of its own, which no round of the

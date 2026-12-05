@@ -3,7 +3,7 @@
 //! [`supervise::run`]'s; this hands it its means.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -102,6 +102,7 @@ pub(crate) fn supervise(
     stop: &AtomicBool,
     time: &Time<'_>,
     lock_wait: Duration,
+    lifeline: Option<&Path>,
 ) -> Result<Ended, Unsupervised> {
     let _lock = files.take_instance(lock_wait).map_err(|e| match e {
         Unheld::Held { lock } => Unsupervised::Held { lock },
@@ -110,6 +111,7 @@ pub(crate) fn supervise(
     files.record_supervisor(std::process::id()).map_err(|e| {
         Unsupervised::Failed(format!("the supervisor's pid cannot be recorded: {e}"))
     })?;
+    said(&format!("supervising: pid {}", std::process::id()));
     let spawn = || -> Result<Box<dyn Server + '_>, String> {
         let child = Command::new(&start.program)
             .args(&start.args)
@@ -120,7 +122,10 @@ pub(crate) fn supervise(
         Ok(Box::new(ServerChild { child }))
     };
     let look = |server: u32| seen(files, server);
-    let asked = || stop.load(Ordering::SeqCst);
+    // The test that started this supervisor, gone (its lifeline cut), is a
+    // stop: its server and it end together, never restarted.
+    let asked =
+        || stop.load(Ordering::SeqCst) || lifeline.is_some_and(|line| files.lifeline_cut(line));
     let terminate = |server: u32| pid::signal("-TERM", server);
     let kill = |server: u32| pid::signal("-KILL", server);
     let replaced = || {
@@ -141,7 +146,8 @@ pub(crate) fn supervise(
         record: &record,
         say: &said,
     });
-    files.clear_supervisor();
+    said(&format!("supervision ended: {ended:?}"));
+    files.clear_supervisor(std::process::id());
     Ok(ended)
 }
 
@@ -180,6 +186,18 @@ pub(crate) fn stop_on_signal(
 /// The refusal of a supervisor that found the lock held.
 fn held(lock: String) -> ctxloom_cli::Failure {
     ctxloom_cli::Failure::of(ctxloom_compose::LibError::DaemonInstanceHeld { lock })
+}
+
+/// The lifeline of the test that started this supervisor
+/// (`CTXLOOM_TEST_LIFELINE`); a plain build has none.
+#[cfg(feature = "test-support")]
+fn lifeline(env: &process_env::EnvSnapshot) -> Option<PathBuf> {
+    env.non_empty(daemon::LIFELINE_VARIABLE).map(PathBuf::from)
+}
+
+#[cfg(not(feature = "test-support"))]
+fn lifeline(_: &process_env::EnvSnapshot) -> Option<PathBuf> {
+    None
 }
 
 /// `daemon supervise`: supervise this home's server until supervision ends.
@@ -222,6 +240,7 @@ pub(crate) fn command(
             now: &now,
         },
         LOCK_WAIT,
+        lifeline(env).as_deref(),
     );
     match ended {
         Ok(Ended::Clean | Ended::Stopped | Ended::Replaced) => Ok(cli_support::Exit::OK),

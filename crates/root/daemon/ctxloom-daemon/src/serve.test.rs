@@ -1351,13 +1351,25 @@ fn a_stop_asked_during_start_up_is_stopping_not_starting() {
 
 // The loop's end (idle exit, home gone, a test's cut lifeline) is a stop
 // the phase tells, though nobody asked through the API.
-#[test]
-fn the_loop_ending_is_the_stopping_phase() {
+#[tokio::test]
+async fn the_loop_ending_is_the_stopping_phase() {
     use daemon_api::Hosting;
     let shared = unsaid_shared();
     shared.started_up();
-    shared.leaving();
+    shared.begin_leaving(true, &quiet_readiness()).await;
     assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Stopping);
+}
+
+// A drain's start tells readiness NOT_SERVING and leaves the phase DRAINING:
+// only a plain stop or the loop's end is STOPPING.
+#[tokio::test]
+async fn a_drain_leaving_is_draining_not_stopping() {
+    use daemon_api::Hosting;
+    let shared = unsaid_shared();
+    shared.started_up();
+    shared.drain_at(None, Instant::now());
+    shared.begin_leaving(false, &quiet_readiness()).await;
+    assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Draining);
 }
 
 /// What `become_ready` told the readiness, in order, and the log it said.
@@ -1429,4 +1441,9 @@ async fn a_daemon_whose_stores_health_fails_stays_not_serving_and_starting_and_s
         said.iter().any(|line| line.contains(&report[0].why)),
         "the log says why: {said:?}"
     );
+}
+
+/// A readiness that tells nothing.
+fn quiet_readiness() -> super::Readiness {
+    super::Readiness::reporting(|_| Box::pin(async {}))
 }

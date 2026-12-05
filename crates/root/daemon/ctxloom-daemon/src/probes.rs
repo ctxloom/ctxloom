@@ -10,7 +10,6 @@
 //! need.
 
 use angzarr_embedded::EventStore;
-use coded_diagnostic::Diagnostic;
 use daemon_proto::v1::readiness_probe::Outcome;
 use daemon_proto::v1::ReadinessProbe;
 

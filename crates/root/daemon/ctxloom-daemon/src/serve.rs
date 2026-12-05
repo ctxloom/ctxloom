@@ -213,8 +213,7 @@ pub(crate) fn serve(
         .await;
         // Whatever ended the loop (an idle exit, its home gone), it is not
         // ready from here on, before its liveness goes with its listener.
-        shared.leaving();
-        readiness.leaving().await;
+        shared.begin_leaving(true, &readiness).await;
         stop_watching_health(health).await;
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
@@ -1706,10 +1705,7 @@ async fn run<E: run_ports::Edge + 'static>(
         // that waits for readiness is held back.
         if (staying.plain || handing_over) && !leaving {
             leaving = true;
-            if staying.plain {
-                shared.leaving();
-            }
-            readiness.leaving().await;
+            shared.begin_leaving(staying.plain, readiness).await;
             held_at(files, "leaving", say);
         }
         let draining = stopping;
@@ -1994,8 +1990,6 @@ struct Shared {
     /// Why its start-up catch-up (or its sweep) failed, while no later one
     /// has succeeded (OD-52).
     start_up: Mutex<Option<String>>,
-    /// The services it probes before it reports ready, and what each came to.
-    probes: Mutex<Vec<daemon_proto::v1::ReadinessProbe>>,
     /// Where a drain's period comes from.
     period: Period,
     /// The read models, asked where each is behind (a standing warning).
@@ -2021,6 +2015,8 @@ struct Round {
     drain: bool,
     /// Its start-up is done.
     up: bool,
+    /// The services it probes before it reports ready, and what each came to.
+    probes: Vec<daemon_proto::v1::ReadinessProbe>,
     /// On its way out: asked to stop, or its loop ended.
     leaving: bool,
     /// When the drain was first asked.
@@ -2058,7 +2054,6 @@ impl Shared {
             wake: Arc::new(tokio::sync::Notify::new()),
             heartbeat: Arc::default(),
             start_up: Mutex::new(None),
-            probes: Mutex::new(Vec::new()),
             behindness: Vec::new(),
             home_gone: Box::new(|| None),
         }
@@ -2123,7 +2118,7 @@ impl Shared {
 
     /// The services it probes and what each came to.
     fn probed(&self, report: Vec<daemon_proto::v1::ReadinessProbe>) {
-        *self.probes.lock().unwrap_or_else(PoisonError::into_inner) = report;
+        self.round().probes = report;
     }
 
     /// Its start-up is done: it serves.
@@ -2131,10 +2126,14 @@ impl Shared {
         self.round().up = true;
     }
 
-    /// It is on its way out: a plain stop was asked or taken, or its loop
-    /// ended.
-    fn leaving(&self) {
-        self.round().leaving = true;
+    /// It starts to leave: its readiness is NOT_SERVING, and its phase is
+    /// STOPPING when it is a plain stop or the loop's end (`stopping`), the
+    /// DRAINING its drain's request made it otherwise.
+    async fn begin_leaving(&self, stopping: bool, readiness: &Readiness) {
+        if stopping {
+            self.round().leaving = true;
+        }
+        readiness.leaving().await;
     }
 
     fn take_stop(&self) -> Option<bool> {
@@ -2260,10 +2259,7 @@ impl daemon_api::Hosting for Shared {
     }
 
     fn readiness(&self) -> Vec<daemon_proto::v1::ReadinessProbe> {
-        self.probes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.round().probes.clone()
     }
 
     fn phase(&self) -> daemon_proto::v1::daemon::Phase {

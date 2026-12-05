@@ -387,7 +387,7 @@ pub(crate) fn planned(
             };
             let tree = remotes
                 .bundle_tree(&repo, &install.sha, &bundle)
-                .map_err(|why| ApiError::Failed { detail: why })?;
+                .map_err(|why| ApiError::diagnosed(&why))?;
             Ok(DepsTree {
                 path: install.path.clone(),
                 files: install

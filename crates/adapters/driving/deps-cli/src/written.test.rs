@@ -9,6 +9,13 @@ use deps_application::{
 
 use super::*;
 
+/// A repository's own diagnostic, as the adapters give one.
+fn cause(detail: &str) -> coded_diagnostic::Report {
+    coded_diagnostic::Report::new("remote-git-said")
+        .arg("label", "fetch")
+        .arg("said", detail)
+}
+
 fn first_pin() -> PinChange {
     PinChange {
         identity: "ctxloom+file:///r.git//bundles/demo".to_string(),
@@ -60,7 +67,6 @@ fn sync(reference: &str, status: &'static str) -> SyncItem {
         reference: reference.to_string(),
         kind: "bundle",
         status,
-        error: String::new(),
     }
 }
 
@@ -82,8 +88,7 @@ fn a_pulls_answer_reads_back_as_its_report() {
             reference: "f".to_string(),
             kind: "bundle",
             status: "failed",
-            error: "gone".to_string(),
-            fix: "pull again".to_string(),
+            error: cause("gone"),
         }],
         removed: vec!["old".to_string()],
         pruned_checkouts: vec!["/c/old".to_string()],
@@ -101,7 +106,7 @@ fn a_pulls_answer_reads_back_as_its_report() {
             gone: vec!["g".to_string()],
             unreachable: vec![UncheckedRemote {
                 url: "file:///u.git".to_string(),
-                reason: "down".to_string(),
+                reason: cause("down"),
                 refs: vec!["u".to_string()],
             }],
         }),
@@ -192,11 +197,11 @@ fn a_whole_check_read_back_is_the_report_it_was_made_from() {
             url: "file:///s.git".to_string(),
             constraint: "^1".to_string(),
             reason: "not_refreshed",
-            error: "unreachable".to_string(),
+            error: cause("unreachable"),
         }],
         refresh_failures: vec![RefreshFailure {
             url: "file:///s.git".to_string(),
-            error: "unreachable".to_string(),
+            error: cause("unreachable"),
         }],
         skipped_empty: 2,
     };
@@ -218,7 +223,7 @@ fn a_check_of_one_reference_read_back_is_its_state() {
         up_to_date: true,
         refresh_failures: vec![RefreshFailure {
             url: "file:///r.git".to_string(),
-            error: "slow".to_string(),
+            error: cause("slow"),
         }],
     };
     let outdated = CheckedRef {

@@ -1,14 +1,15 @@
 # Messages for the crate's errors and notices. Each id is a code, which begins
 # with the crate's name; the variables are its args. An id ending in -fix is
-# the remedy of the error whose code it follows.
+# the remedy of the error whose code it follows. A { $cause } is the
+# diagnostic of the layer that failed, rendered from its own message.
 
-deps-application-file = cannot access { $what }: { $detail }
+deps-application-file = cannot access { $what }: { $cause }
 deps-application-required = { $what } is required
 deps-application-not-registered = remote not registered: { $url } is reached only by reference; register it first: ctxloom remote create <name> { $url }
-deps-application-conflict = { $text }
+deps-application-conflict = dependency hash conflict — the same item is referenced at differing commits:{ $items }
 deps-application-conflict-fix = make the profiles agree on one commit, or pin the item the same way everywhere
 deps-application-pull-failed = deps pull: { $count } failed ({ $refs }); check network/auth and retry (ctxloom deps pull), or drop the reference from its profile
-deps-application-browse = browse { $remote }: { $detail }
+deps-application-browse = browse { $remote }: { $cause }
 deps-application-no-remote-named = no remote named "{ $name }"
 deps-application-no-remote-named-fix = `ctxloom remote list` names the registered remotes
 deps-application-default-needs-name = remote name required (or use --clear); see the current default in 'ctxloom remote list'
@@ -16,28 +17,49 @@ deps-application-nothing-to-hold = "{ $name }" is neither a local bundle nor an 
 deps-application-bundle-not-found = bundle "{ $name }" not found: bundle not found: { $name }
 deps-application-bundle-not-found-fix = `ctxloom bundle list` names the bundles of this project
 deps-application-bad-destination = destination "{ $to }" is neither a configured remote nor an existing directory{ $known }
-deps-application-publish = cannot publish to { $remote }: { $detail }
+deps-application-publish = cannot publish to { $remote }: { $cause }
 deps-application-publish-fix = check the remote's address and your git credentials, then retry
 deps-application-pull-request-needs-forge = remote { $remote } is on the { $forge } forge, which has no API to open a pull request through
 deps-application-pull-request-needs-forge-fix = bind it to GitHub with `ctxloom remote edit { $remote } --forge github`, or push without --pr and open the pull request in the forge
 deps-application-discover-source = unsupported discovery source "{ $source }": only "github" is searchable
 deps-application-discover-source-fix = leave --source out, or give github
-deps-application-discover-failed = repository search failed: { $why }; no results could be retrieved
+deps-application-discover-failed = repository search failed: github: { $cause }; no results could be retrieved
 deps-application-discover-failed-fix = check the network, and GH_TOKEN or GITHUB_TOKEN if GitHub is rate limiting you, then retry
 deps-application-empty-file = refusing to publish empty file { $path }: a 0-byte file would overwrite the remote with nothing
 deps-application-empty-file-fix = put content in it or remove it from the bundle, then push again
-deps-application-clone-not-refreshed = the repository could not be fetched, so whether this reference is current is unknown: { $url }: { $detail }
+deps-application-clone-not-refreshed = the repository could not be fetched, so whether this reference is current is unknown: { $url }: { $cause }
 deps-application-not-remote-reference = reference has no repository URL: { $reference }
-deps-application-refresh-aborted = aborting project refresh: { $detail }
+deps-application-refresh-aborted = aborting project refresh: { $cause }
 deps-application-refresh-aborted-fix = the pull itself landed and wrote nothing into the project; fix what is named, then run `ctxloom deps pull --materialize` again
-deps-application-unreadable = cannot read { $what }: { $detail }
-# The remedy is the fix's; the message names it so that it is an arg of both.
-deps-application-notice =
-    { $text }{ $remedy ->
-       *[other] { "" }
-    }
-deps-application-notice-fix = { $remedy }
+deps-application-unreadable = cannot read { $what }: { $cause }
+deps-application-no-repository = refusing to cache "{ $url }": it names no repository
+deps-application-no-bundle-path = { $identity } names no bundle path
+deps-application-bundle-not-at-commit = bundle { $bundle } not found in { $url } at { $sha }: there is no { $dir }/{ $bundle }/ at that commit
+deps-application-not-a-bundle = { $identity } has no bundle.yaml at { $sha }: it is not a bundle
+deps-application-no-such-bundle = no such bundle at { $sha }
+deps-application-unparseable = cannot parse { $identity }
+deps-application-no-remotes-configured = no remotes configured
+deps-application-move-stranded = { $bundle }: the bundle was written to { $path } but its source could not be removed, so it now exists in both places: { $cause }
+deps-application-output = cannot write the answer: { $detail }
+deps-application-no-forge = this build has no forge adapter
+deps-application-remote-unreadable = { $remote } (bundle): { $cause }
 deps-application-notice-unexpanded = could not expand remote parent profile { $what }: { $cause } (its dependencies are preserved from the existing lockfile)
-deps-application-notice-remote-not-fetched = { $remote }: clone failed: { $detail } (the remote is added; its content was not fetched)
-deps-application-notice-remote-not-fetched-fix = run `ctxloom deps pull` to fetch { $remote } once its repository is reachable
 deps-application-notice-unlisted = could not list what { $identity } at { $sha } brings in: { $cause }
+deps-application-notice-remote-not-fetched = { $remote }: clone failed: { $cause } (the remote is added; its content was not fetched)
+deps-application-notice-remote-not-fetched-fix = run `ctxloom deps pull` to fetch { $remote } once its repository is reachable
+deps-application-notice-remote-unregistered = remote not registered: { $url } is reached only by reference
+deps-application-notice-remote-unregistered-fix = ctxloom remote create <name> { $url }
+deps-application-notice-fetch-failed = fetch { $url }: { $cause }
+deps-application-notice-resolve-skipped = could not resolve { $identity }@{ $constraint }; skipping: { $cause }
+deps-application-notice-parent-not-bundle-profile = could not expand remote parent profile { $parent }: not a bundle-profile reference (<url>@bundles/x#profiles/y)
+deps-application-notice-parent-profile-missing = could not expand remote parent profile { $identity }: bundle has no profile "{ $name }"
+deps-application-notice-parent-bundle-missing = could not expand remote parent profile { $identity }: no such bundle at { $sha }
+deps-application-notice-parent-unreadable = could not expand remote parent profile { $identity }: { $cause }
+deps-application-notice-closure-incomplete = dependency closure is incomplete ({ $unreachable } parent profile(s) unreachable); preserving { $kept } existing lockfile entry(ies)
+deps-application-notice-closure-incomplete-upgrade = dependency closure is incomplete ({ $unreachable } parent profile(s) unreachable); preserving the existing lockfile entries it owns
+deps-application-notice-tree-not-moved = { $identity } was upgraded to { $commit } but its cached tree could not be moved to that commit ({ $cause })
+deps-application-notice-tree-not-moved-fix = run `ctxloom deps pull` to re-install it
+deps-application-notice-refresh-preview-failed = could not preview the project refresh: { $cause }
+deps-application-notice-local-not-tracked = "{ $name }" is a local bundle, not tracked in the active lockfile; nothing to { $verb }. `deps upgrade` never advances a local bundle, so it is already frozen.
+deps-application-notice-check-unparseable = { $reference }: could not parse reference ({ $cause }); skipping the update check for it
+deps-application-notice-check-unresolvable = { $reference }: could not resolve "{ $constraint }" ({ $cause }); skipping the update check for it

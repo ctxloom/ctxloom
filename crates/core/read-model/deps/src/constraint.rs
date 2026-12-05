@@ -15,6 +15,8 @@
 
 use std::fmt;
 
+use coded_diagnostic::{code, Arg, Diagnostic, Report};
+
 use crate::version;
 
 /// How a selector resolves, and whether it ever moves.
@@ -105,14 +107,14 @@ pub fn entry_kind(recorded: Option<Kind>, version: &str, requested: &str) -> Kin
 /// A repository's versions, as a resolution reads them.
 pub trait RepoVersions {
     /// The repository's tag names.
-    fn tags(&self) -> Result<Vec<String>, String>;
+    fn tags(&self) -> Result<Vec<String>, Report>;
     /// A tag, branch or commit name as the commit it is (a branch from the
     /// last fetch's remote-tracking ref, never the clone's checked-out one).
-    fn resolve_ref(&self, name: &str) -> Result<String, String>;
+    fn resolve_ref(&self, name: &str) -> Result<String, Report>;
     /// A tag name as its commit, through the tags alone.
-    fn resolve_tag(&self, name: &str) -> Result<String, String>;
+    fn resolve_tag(&self, name: &str) -> Result<String, Report>;
     /// The default branch's name.
-    fn default_branch(&self) -> Result<String, String>;
+    fn default_branch(&self) -> Result<String, Report>;
 }
 
 /// The outcome of a resolution: the commit to lock, the tag chosen (empty for
@@ -124,11 +126,26 @@ pub struct Resolution {
     pub kind: Kind,
 }
 
-/// Why an expression could not be resolved.
+/// Why an expression could not be resolved. Each repository failure names
+/// the step that failed and carries the repository's own diagnostic as the
+/// cause (rendered from its own catalog); every message is in
+/// `locales/en-US/messages.ftl`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ResolveError {
-    /// The repository could not answer; what it said.
-    Repository { what: String, cause: String },
+    /// A commit name the repository could not resolve.
+    Commit { name: String, cause: Report },
+    /// The default branch could not be determined.
+    DefaultBranch { cause: Report },
+    /// A branch the repository could not resolve.
+    Branch { name: String, cause: Report },
+    /// A tag the repository could not resolve.
+    Tag { name: String, cause: Report },
+    /// The tags could not be listed to tell whether `name` is one.
+    TagListing { name: String, cause: Report },
+    /// The tags could not be listed to match a version range.
+    ListTags { cause: Report },
+    /// The newest tag a range allows could not be resolved.
+    MatchedTag { tag: String, cause: Report },
     /// An expression forced to be a version (`version:`) that is not a range.
     Range { expr: String },
     /// No tag is that version.
@@ -137,13 +154,46 @@ pub enum ResolveError {
 
 impl fmt::Display for ResolveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for ResolveError {}
+
+impl Diagnostic for ResolveError {
+    fn code(&self) -> &str {
         match self {
-            ResolveError::Repository { what, cause } => write!(f, "{what}: {cause}"),
-            ResolveError::Range { expr } => {
-                write!(f, "\"{expr}\" is not a version or a version range")
+            ResolveError::Commit { .. } => code!("resolve-commit"),
+            ResolveError::DefaultBranch { .. } => code!("resolve-default-branch"),
+            ResolveError::Branch { .. } => code!("resolve-branch"),
+            ResolveError::Tag { .. } => code!("resolve-tag"),
+            ResolveError::TagListing { .. } => code!("resolve-tag-listing"),
+            ResolveError::ListTags { .. } => code!("resolve-list-tags"),
+            ResolveError::MatchedTag { .. } => code!("resolve-matched-tag"),
+            ResolveError::Range { .. } => code!("not-a-range"),
+            ResolveError::NoTag { .. } => code!("no-tag"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            ResolveError::Commit { name, cause }
+            | ResolveError::Branch { name, cause }
+            | ResolveError::Tag { name, cause }
+            | ResolveError::TagListing { name, cause } => {
+                vec![
+                    ("name", name.as_str().into()),
+                    ("cause", Arg::nested(cause)),
+                ]
             }
-            ResolveError::NoTag { expr } => {
-                write!(f, "no tag satisfies version constraint \"{expr}\"")
+            ResolveError::MatchedTag { tag, cause } => {
+                vec![("tag", tag.as_str().into()), ("cause", Arg::nested(cause))]
+            }
+            ResolveError::DefaultBranch { cause } | ResolveError::ListTags { cause } => {
+                vec![("cause", Arg::nested(cause))]
+            }
+            ResolveError::Range { expr } | ResolveError::NoTag { expr } => {
+                vec![("expr", expr.as_str().into())]
             }
         }
     }
@@ -158,7 +208,10 @@ pub fn resolve(expr: &str, repo: &dyn RepoVersions) -> Result<Resolution, Resolv
         Some(Kind::Sha) => {
             let sha = repo
                 .resolve_ref(bare)
-                .map_err(failed(format!("resolve commit \"{bare}\"")))?;
+                .map_err(|cause| ResolveError::Commit {
+                    name: bare.to_string(),
+                    cause,
+                })?;
             Ok(Resolution {
                 sha,
                 version: String::new(),
@@ -171,21 +224,20 @@ pub fn resolve(expr: &str, repo: &dyn RepoVersions) -> Result<Resolution, Resolv
     }
 }
 
-fn failed(what: String) -> impl FnOnce(String) -> ResolveError {
-    move |cause| ResolveError::Repository { what, cause }
-}
-
 /// The tip of a branch; an empty name is the default branch's.
 fn resolve_branch(name: &str, repo: &dyn RepoVersions) -> Result<Resolution, ResolveError> {
     let name = if name.is_empty() {
         repo.default_branch()
-            .map_err(failed("determine default branch".to_string()))?
+            .map_err(|cause| ResolveError::DefaultBranch { cause })?
     } else {
         name.to_string()
     };
     let sha = repo
         .resolve_ref(&name)
-        .map_err(failed(format!("resolve branch \"{name}\"")))?;
+        .map_err(|cause| ResolveError::Branch {
+            name: name.clone(),
+            cause,
+        })?;
     Ok(Resolution {
         sha,
         version: String::new(),
@@ -195,9 +247,10 @@ fn resolve_branch(name: &str, repo: &dyn RepoVersions) -> Result<Resolution, Res
 
 /// An exact tag, through the tag namespace alone.
 fn resolve_tag(name: &str, repo: &dyn RepoVersions) -> Result<Resolution, ResolveError> {
-    let sha = repo
-        .resolve_tag(name)
-        .map_err(failed(format!("resolve tag \"{name}\"")))?;
+    let sha = repo.resolve_tag(name).map_err(|cause| ResolveError::Tag {
+        name: name.to_string(),
+        cause,
+    })?;
     Ok(Resolution {
         sha,
         version: name.to_string(),
@@ -209,9 +262,10 @@ fn resolve_tag(name: &str, repo: &dyn RepoVersions) -> Result<Resolution, Resolv
 /// track). A failed tag listing is reported, never read as "not a tag": that
 /// would turn a tag pin into branch tracking behind the user's back.
 fn resolve_name(name: &str, repo: &dyn RepoVersions) -> Result<Resolution, ResolveError> {
-    let tags = repo
-        .tags()
-        .map_err(failed(format!("determine whether \"{name}\" is a tag")))?;
+    let tags = repo.tags().map_err(|cause| ResolveError::TagListing {
+        name: name.to_string(),
+        cause,
+    })?;
     if tags.iter().any(|tag| tag == name) {
         resolve_tag(name, repo)
     } else {
@@ -225,13 +279,18 @@ fn resolve_version(expr: &str, repo: &dyn RepoVersions) -> Result<Resolution, Re
     let range = version::range(expr).ok_or_else(|| ResolveError::Range {
         expr: expr.to_string(),
     })?;
-    let tags = repo.tags().map_err(failed("list tags".to_string()))?;
+    let tags = repo
+        .tags()
+        .map_err(|cause| ResolveError::ListTags { cause })?;
     let tag = version::newest_matching(&range, &tags).ok_or_else(|| ResolveError::NoTag {
         expr: expr.to_string(),
     })?;
     let sha = repo
         .resolve_tag(&tag)
-        .map_err(failed(format!("resolve matched tag \"{tag}\"")))?;
+        .map_err(|cause| ResolveError::MatchedTag {
+            tag: tag.clone(),
+            cause,
+        })?;
     Ok(Resolution {
         sha,
         version: tag,

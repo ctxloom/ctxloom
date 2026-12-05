@@ -77,11 +77,11 @@ impl Forge for NoForge {
         _: &str,
         _: usize,
     ) -> Result<Vec<deps_ports::ForgeRepo>, Why> {
-        Err("this build has no forge adapter".to_string())
+        Err(AppError::NoForge.into())
     }
 
     fn open_pull_request(&self, _: &Endpoint, _: &PullRequest) -> Result<Opened, Why> {
-        Err("this build has no forge adapter".to_string())
+        Err(AppError::NoForge.into())
     }
 }
 
@@ -112,16 +112,16 @@ impl Deps {
         match self.files.read_registry() {
             Ok(Some(text)) => Registry::decode(&text, &path).map_err(AppError::cause),
             Ok(None) => Ok(Registry::empty()),
-            Err(detail) => Err(AppError::File { what: path, detail }),
+            Err(cause) => Err(AppError::File { what: path, cause }),
         }
     }
 
     pub(crate) fn save_registry(&self, registry: &Registry) -> Result<(), AppError> {
         self.files
             .write_registry(&registry.encode())
-            .map_err(|detail| AppError::File {
+            .map_err(|cause| AppError::File {
                 what: self.files.registry_path(),
-                detail,
+                cause,
             })
     }
 
@@ -135,7 +135,7 @@ impl Deps {
                 Some(text),
             )),
             Ok(None) => Ok((Lock::default(), None)),
-            Err(detail) => Err(AppError::File { what: path, detail }),
+            Err(cause) => Err(AppError::File { what: path, cause }),
         }
     }
 
@@ -165,9 +165,9 @@ impl Deps {
         }
         self.files
             .write_lock(&text)
-            .map_err(|detail| AppError::File {
+            .map_err(|cause| AppError::File {
                 what: self.files.lock_path(),
-                detail,
+                cause,
             })
     }
 }

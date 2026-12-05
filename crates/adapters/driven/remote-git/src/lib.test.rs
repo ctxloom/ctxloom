@@ -10,6 +10,8 @@ use std::sync::Arc;
 use deps_ports::{CachePath, Remotes, Repository};
 use file_system::Os;
 
+use coded_diagnostic::Diagnostic;
+
 use super::*;
 use crate::fixtures::{
     canonical, exists, is_dir, link, mkdirs, names, put, put_exec, remove, rename, root,
@@ -241,7 +243,12 @@ fn test_refresh_clones_what_is_not_there_and_a_failed_clone_leaves_nothing_behin
         .remotes
         .ensure(&repo(&missing))
         .expect_err("no such repository");
-    assert!(refused.starts_with("git clone: "), "{refused}");
+    assert!(
+        refused
+            .to_string()
+            .starts_with("remote-git-said label=clone "),
+        "{refused}"
+    );
     assert!(!exists(c.remotes.clone_dir(&repo(&missing))));
     assert!(c.remotes.refresh(&repo(&missing)).is_err());
 }
@@ -328,15 +335,17 @@ fn test_versions_resolve_as_branch_then_tag_then_commit() {
         assert_eq!(
             c.remotes
                 .resolve_ref(&repo(&url), refused)
-                .expect_err(refused),
-            format!("unknown revision {refused}")
+                .expect_err(refused)
+                .to_string(),
+            format!("remote-git-unknown-revision name={refused}")
         );
     }
     assert_eq!(
         c.remotes
             .resolve_tag(&repo(&url), "main")
-            .expect_err("a branch"),
-        "unknown tag main"
+            .expect_err("a branch")
+            .to_string(),
+        "remote-git-unknown-tag name=main"
     );
 }
 
@@ -384,8 +393,9 @@ fn test_the_default_branch_is_what_the_remote_head_points_at_else_main_or_master
     assert_eq!(
         c.remotes
             .default_branch(&repo(&origin.url()))
-            .expect_err("none"),
-        "cannot determine the repository's default branch"
+            .expect_err("none")
+            .to_string(),
+        "remote-git-no-default-branch"
     );
 }
 
@@ -621,7 +631,12 @@ fn test_a_remote_that_cannot_be_read_fails_the_fetch_and_the_clone_stays_readabl
     c.remotes.ensure(&repo(&url)).expect("clones");
     origin.vanish();
     let refused = c.remotes.refresh(&repo(&url)).expect_err("unreachable");
-    assert!(refused.starts_with("git fetch: "), "{refused}");
+    assert!(
+        refused
+            .to_string()
+            .starts_with("remote-git-said label=fetch "),
+        "{refused}"
+    );
     assert!(c
         .remotes
         .read_bundle(&repo(&url), &first, "demo")
@@ -636,7 +651,10 @@ fn test_what_was_never_cloned_cannot_be_read() {
     let c = cache();
     let url = origin.url();
     let said = c.remotes.tags(&repo(&url)).expect_err("not cloned");
-    assert!(said.ends_with("is not cloned yet"), "{said}");
+    assert!(
+        said.to_string().starts_with("remote-git-not-cloned url="),
+        "{said}"
+    );
     assert!(c.remotes.resolve_ref(&repo(&url), "main").is_err());
     assert!(c.remotes.read_bundle(&repo(&url), "abc", "demo").is_err());
     assert!(c.remotes.list_bundles(&repo(&url)).is_err());
@@ -669,7 +687,10 @@ fn test_a_clone_is_kept_exactly_under_the_segments_it_is_handed() {
         ..handed
     };
     let why = c.remotes.tags(&elsewhere).expect_err("not cloned there");
-    assert!(why.ends_with("is not cloned yet"), "{why}");
+    assert!(
+        why.to_string().starts_with("remote-git-not-cloned url="),
+        "{why}"
+    );
 }
 
 // A file URL is the path as git reads one in a URL, on either host.
@@ -723,7 +744,7 @@ fn test_a_path_is_the_file_url_of_the_repository_there() {
         .remotes
         .local_repository(origin.root.root().to_str().expect("utf-8"))
         .expect_err("no repository");
-    assert!(refused.contains("holds no git repository"), "{refused}");
+    assert_eq!(refused.code(), "remote-git-no-repository", "{refused}");
 }
 
 // bundle.feature: Pushing a bundle to a plain git remote lands its tree there
@@ -908,8 +929,9 @@ fn test_a_clone_is_made_only_in_a_place_of_the_cache() {
         let refused = remotes
             .clone_into("file:///nowhere.git", Path::new(place), false)
             .expect_err("refused");
-        assert!(
-            refused.contains("not a place of the cache"),
+        assert_eq!(
+            refused.code(),
+            "remote-git-outside-cache",
             "{place:?}: {refused}"
         );
     }
@@ -921,6 +943,8 @@ fn test_a_clone_is_made_only_in_a_place_of_the_cache() {
 // A token for a private repository reaches git only through its environment:
 // never argv, never the URL, never an error's text, never the clone's config.
 mod credentials {
+    use coded_diagnostic::Diagnostic;
+
     use super::*;
 
     const TOKEN: &str = "ghp_sekrit0123456789"; // gitleaks:allow
@@ -958,13 +982,14 @@ mod credentials {
             .remotes
             .ensure(&repo("https://127.0.0.1:1/o/r"))
             .expect_err("nothing listens there");
+        let err = err.to_string();
         assert!(
             !err.contains(TOKEN)
                 && !err.contains("basic ")
                 && !err.to_lowercase().contains("authorization"),
             "{err}"
         );
-        assert!(err.starts_with("git clone"), "{err}");
+        assert!(err.starts_with("remote-git-said label=clone "), "{err}");
     }
 
     #[test]
@@ -1002,10 +1027,12 @@ mod credentials {
 // S11 hardening: a hung git fails the call at its limit, with the limit named,
 // and is never read as an answer about the repository.
 mod hung_git {
+    use coded_diagnostic::Diagnostic;
+
     use super::*;
     use crate::command::tests::{stub, HANGS};
 
-    const TIMED_OUT: &str = "did not finish within 20ms and was killed";
+    const TIMED_OUT: &str = "20ms";
 
     /// The cache's directory, over a git that never finishes.
     fn hung(c: &Cache) -> (file_system::Rooted, GitRemotes) {
@@ -1029,7 +1056,10 @@ mod hung_git {
         let c = cache();
         let (_stub, remotes) = hung(&c);
         let why = remotes.ensure(&repo(&origin.url())).unwrap_err();
-        assert_eq!(why, format!("git clone: {TIMED_OUT}"));
+        assert_eq!(
+            why.to_string(),
+            format!("remote-git-timed-out label=clone limit={TIMED_OUT}")
+        );
         let dir = remotes.clone_dir(&repo(&origin.url()));
         assert!(
             !exists(&dir),
@@ -1049,7 +1079,10 @@ mod hung_git {
         c.remotes.ensure(&repo(&origin.url())).unwrap();
         let (_stub, remotes) = hung(&c);
         let why = remotes.refresh(&repo(&origin.url())).unwrap_err();
-        assert_eq!(why, format!("git fetch: {TIMED_OUT}"));
+        assert_eq!(
+            why.to_string(),
+            format!("remote-git-timed-out label=fetch limit={TIMED_OUT}")
+        );
         assert!(c.remotes.tags(&repo(&origin.url())).is_ok());
     }
 
@@ -1064,7 +1097,10 @@ mod hung_git {
         let why = remotes
             .local_repository(&origin.work.display().to_string())
             .unwrap_err();
-        assert_eq!(why, format!("git rev-parse: {TIMED_OUT}"));
+        assert_eq!(
+            why.to_string(),
+            format!("remote-git-timed-out label=rev-parse limit={TIMED_OUT}")
+        );
     }
 
     #[test]
@@ -1078,7 +1114,10 @@ mod hung_git {
         c.remotes.ensure(&repo(&origin.url())).unwrap();
         let (_stub, remotes) = hung(&c);
         let why = remotes.tags(&repo(&origin.url())).unwrap_err();
-        assert_eq!(why, format!("git tag: {TIMED_OUT}"));
+        assert_eq!(
+            why.to_string(),
+            format!("remote-git-timed-out label=tag limit={TIMED_OUT}")
+        );
     }
 
     #[test]
@@ -1094,7 +1133,10 @@ mod hung_git {
         let why = remotes
             .publish(&repo(&origin.url()), &files, &none(), "msg")
             .unwrap_err();
-        assert_eq!(why, format!("git clone: {TIMED_OUT}"));
+        assert_eq!(
+            why.to_string(),
+            format!("remote-git-timed-out label=clone limit={TIMED_OUT}")
+        );
         let left = names(c.dir.root());
         assert!(left.is_empty(), "{left:?}");
     }

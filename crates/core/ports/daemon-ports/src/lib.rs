@@ -22,7 +22,7 @@ use std::fmt;
 use std::future::Future;
 
 pub use angzarr_embedded::v1::{CommandBook, Projection};
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{code, Arg, Diagnostic, Report};
 use daemon_proto::v1;
 
 pub use prost_types::Any;
@@ -726,12 +726,66 @@ impl Diagnostic for Called {
                 ("code", i64::from(*code).into()),
                 ("ext_err_txt", detail.as_str().into()),
             ],
-            Called::Diagnosed { args, .. } => args
-                .iter()
-                .map(|(name, value)| (name.as_str(), value.as_str().into()))
-                .collect(),
+            Called::Diagnosed { args, .. } => {
+                let pairs: Vec<(&str, &str)> = args
+                    .iter()
+                    .map(|(name, value)| (name.as_str(), value.as_str()))
+                    .collect();
+                args_of(&pairs)
+            }
         }
     }
+}
+
+/// The diagnostic `code` with the flattened `pairs` (a wrapped cause's args
+/// under `<name>.<arg>`, the cause's code as the arg `<name>`), rebuilt: an
+/// arg that reads back as an integer is one, and an arg whose name others
+/// extend is the cause it wrapped, so the catalog renders it from its own
+/// message.
+pub fn report_of_pairs(code: &str, pairs: &[(&str, &str)]) -> Report {
+    let mut report = Report::new(code.to_string());
+    for (name, arg) in args_of(pairs) {
+        report = report.arg(name.to_string(), arg);
+    }
+    report
+}
+
+/// The top-level args of `pairs`, each a cause where others extend its name.
+fn args_of<'a>(pairs: &[(&'a str, &str)]) -> Vec<(&'a str, Arg)> {
+    let mut out = Vec::new();
+    for (index, (name, value)) in pairs.iter().enumerate() {
+        if name.contains('.') {
+            continue;
+        }
+        let prefix = format!("{name}.");
+        let inner: Vec<(&str, &str)> = pairs[index + 1..]
+            .iter()
+            .filter_map(|(n, v)| n.strip_prefix(prefix.as_str()).map(|rest| (rest, *v)))
+            .collect();
+        let arg = if inner.is_empty() {
+            integer_or_text(value)
+        } else {
+            Arg::Nested(Box::new(report_of_pairs(value, &inner)))
+        };
+        out.push((*name, arg));
+    }
+    out
+}
+
+/// `value` as an arg: an integer where it is one's canonical digits, else
+/// its text.
+fn integer_or_text(value: &str) -> Arg {
+    if let Ok(n) = value.parse::<i64>() {
+        if n.to_string() == value {
+            return Arg::Int(n);
+        }
+    }
+    if let Ok(n) = value.parse::<u64>() {
+        if n.to_string() == value {
+            return Arg::Uint(n);
+        }
+    }
+    Arg::Str(value.to_string())
 }
 
 /// This crate's en-US messages, its name first.

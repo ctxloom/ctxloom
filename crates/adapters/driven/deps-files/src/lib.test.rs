@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+use coded_diagnostic::Diagnostic;
 use deps_ports::{BundleSlot, CachePath, DepsFiles, RepoTree};
 use file_system::{Fs, Rooted};
 use os::Mode;
@@ -133,7 +134,8 @@ fn test_a_file_that_cannot_be_read_is_an_error_not_an_absence() {
         Mode::from_bits(0o755),
     )
     .expect("a directory in its place");
-    assert!(files.read_lock().is_err());
+    let unreadable = files.read_lock().expect_err("a directory is no file");
+    assert_eq!(unreadable.code(), "deps-files-read", "{unreadable}");
 }
 
 #[test]
@@ -334,8 +336,15 @@ fn test_an_authored_bundle_is_found_and_read_whole() {
 fn test_a_bundle_name_cannot_climb_out_of_the_bundles_directory() {
     let (files, _) = files();
     for name in ["", "..", "../x", "a/../b", "/etc", "./x"] {
-        assert!(files.local_bundle(name).is_err(), "{name:?}");
-        assert!(files.read_local_bundle(name).is_err(), "{name:?}");
+        for refused in [
+            files.local_bundle(name).expect_err(name).to_string(),
+            files.read_local_bundle(name).expect_err(name).to_string(),
+        ] {
+            assert!(
+                refused.starts_with("deps-files-not-bundle-name name="),
+                "{name:?}: {refused}"
+            );
+        }
     }
 }
 

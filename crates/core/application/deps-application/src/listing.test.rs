@@ -132,7 +132,7 @@ fn test_holding_a_bundle_of_this_project_holds_nothing_and_says_so() {
         assert_eq!(result.identity, "");
         let verb = if held { "hold" } else { "release" };
         assert!(
-            matches!(&notices[..], [Notice::Text { text, .. }] if text.contains(&format!("nothing to {verb}"))),
+            matches!(&notices[..], [Notice::LocalNotTracked { verb: said, .. }] if said == verb),
             "{notices:?}"
         );
     }

@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use coded_diagnostic::Report;
 use deps::constraint::{self, Kind, RepoVersions};
 use deps::lock::Lock;
 use deps::plan::{Closure, Pin};
@@ -114,19 +115,19 @@ pub(crate) struct RepoView<'r> {
 }
 
 impl RepoVersions for RepoView<'_> {
-    fn tags(&self) -> Result<Vec<String>, String> {
+    fn tags(&self) -> Result<Vec<String>, Report> {
         ByAddress(self.remotes).tags(self.url)
     }
 
-    fn resolve_ref(&self, name: &str) -> Result<String, String> {
+    fn resolve_ref(&self, name: &str) -> Result<String, Report> {
         ByAddress(self.remotes).resolve_ref(self.url, name)
     }
 
-    fn resolve_tag(&self, name: &str) -> Result<String, String> {
+    fn resolve_tag(&self, name: &str) -> Result<String, Report> {
         ByAddress(self.remotes).resolve_tag(self.url, name)
     }
 
-    fn default_branch(&self) -> Result<String, String> {
+    fn default_branch(&self) -> Result<String, Report> {
         ByAddress(self.remotes).default_branch(self.url)
     }
 }
@@ -146,16 +147,16 @@ pub(crate) struct Walk<'a> {
     visited: BTreeSet<String>,
     resolved: BTreeMap<String, Option<Resolved>>,
     /// The repositories fetched this walk, and whether they could be.
-    pub fetched: BTreeMap<String, Result<(), String>>,
+    pub fetched: BTreeMap<String, Result<(), Report>>,
     bundles: BTreeMap<(String, String, String), Option<Bundle>>,
     /// Why each reference that could not be resolved, and that the lock has
     /// no pin for, could not be: the repository's fetch failure when it had
     /// one, else the resolution's; by identity.
-    causes: BTreeMap<String, String>,
+    causes: BTreeMap<String, Report>,
     /// A profile's own bundle references among them, by identity, with
     /// their cause: pins that cannot be had (a parent's bundle out of reach
     /// is an unexpanded part, kept, not one of these).
-    pub unresolved: BTreeMap<String, String>,
+    pub unresolved: BTreeMap<String, Report>,
     pub notices: Vec<Notice>,
 }
 
@@ -204,10 +205,7 @@ impl<'a> Walk<'a> {
         let mut urls = std::mem::take(&mut self.refused).into_iter();
         let first = urls.next()?;
         for url in urls {
-            self.notices.push(Notice::with_fix(
-                format!("remote not registered: {url} is reached only by reference"),
-                format!("ctxloom remote create <name> {url}"),
-            ));
+            self.notices.push(Notice::RemoteUnregistered { url });
         }
         Some(AppError::NotRegistered { url: first })
     }
@@ -297,9 +295,11 @@ impl<'a> Walk<'a> {
             return;
         }
         let outcome = ByAddress(self.deps.remotes.as_ref()).refresh(url);
-        if let Err(detail) = &outcome {
-            self.notices
-                .push(Notice::text(format!("fetch {url}: {detail}")));
+        if let Err(cause) = &outcome {
+            self.notices.push(Notice::FetchFailed {
+                url: url.to_string(),
+                cause: cause.clone(),
+            });
         }
         self.fetched.insert(url.to_string(), outcome);
     }
@@ -370,13 +370,14 @@ impl<'a> Walk<'a> {
             }),
             Err(cause) => {
                 if locked.is_none() {
-                    self.notices.push(Notice::text(format!(
-                        "could not resolve {}@{}; skipping: {cause}",
-                        remote.identity, remote.constraint
-                    )));
+                    self.notices.push(Notice::ResolveSkipped {
+                        identity: remote.identity.clone(),
+                        constraint: remote.constraint.clone(),
+                        cause: Report::of(&cause),
+                    });
                     let why = match self.fetched.get(&remote.url) {
                         Some(Err(fetch)) => fetch.clone(),
-                        _ => cause.to_string(),
+                        _ => Report::of(&cause),
                     };
                     self.causes.insert(remote.identity.clone(), why);
                 }
@@ -395,9 +396,9 @@ impl<'a> Walk<'a> {
         };
         let Some(name) = remote.item.strip_prefix("profiles/").map(str::to_string) else {
             self.closure.mark_unexpanded(parent);
-            self.notices.push(Notice::text(format!(
-                "could not expand remote parent profile {parent}: not a bundle-profile reference (<url>@bundles/x#profiles/y)"
-            )));
+            self.notices.push(Notice::ParentNotBundleProfile {
+                parent: parent.to_string(),
+            });
             return;
         };
         let Some((rec, resolved)) = self.record(&remote.bundle_ref(), false) else {
@@ -413,10 +414,10 @@ impl<'a> Walk<'a> {
         };
         let Some(profile) = bundle.profiles.get(&name) else {
             self.closure.mark_unexpanded(&rec.identity);
-            self.notices.push(Notice::text(format!(
-                "could not expand remote parent profile {}: bundle has no profile {name:?}",
-                rec.identity
-            )));
+            self.notices.push(Notice::ParentProfileMissing {
+                identity: rec.identity.clone(),
+                name,
+            });
             return;
         };
         let mut profile = profile.clone();
@@ -463,18 +464,17 @@ impl<'a> Walk<'a> {
         ) {
             Ok(Some(tree)) => tree,
             Ok(None) => {
-                self.notices.push(Notice::text(format!(
-                    "could not expand remote parent profile {}: no such bundle at {}",
-                    remote.identity,
-                    sha.get(..7).unwrap_or(sha)
-                )));
+                self.notices.push(Notice::ParentBundleMissing {
+                    identity: remote.identity.clone(),
+                    sha: sha.get(..7).unwrap_or(sha).to_string(),
+                });
                 return None;
             }
-            Err(detail) => {
-                self.notices.push(Notice::text(format!(
-                    "could not expand remote parent profile {}: {detail}",
-                    remote.identity
-                )));
+            Err(cause) => {
+                self.notices.push(Notice::ParentUnreadable {
+                    identity: remote.identity.clone(),
+                    cause,
+                });
                 return None;
             }
         };

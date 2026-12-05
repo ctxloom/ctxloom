@@ -8,33 +8,40 @@ use daemon_proto::v1;
 use deps_files::{ProjectFiles, RecordingDepsFiles};
 use deps_ports::{BundleSlot, CachePath, DepsFiles, RepoTree, Repository, Why};
 
+/// What a question nobody was to ask is answered with.
+fn unasked() -> Why {
+    Why::new("remote-git-said")
+        .arg("label", "unasked")
+        .arg("said", "unasked")
+}
+
 /// Remotes that answer one tree id, and fail every other question.
 struct TreeOf;
 
 impl deps_ports::Remotes for TreeOf {
     fn local_repository(&self, _: &str) -> Result<String, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn ensure(&self, _: &Repository) -> Result<(), Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn refresh(&self, _: &Repository) -> Result<(), Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn tags(&self, _: &Repository) -> Result<Vec<String>, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn resolve_ref(&self, _: &Repository, _: &str) -> Result<String, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn resolve_tag(&self, _: &Repository, _: &str) -> Result<String, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn default_branch(&self, _: &Repository) -> Result<String, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn read_bundle(&self, _: &Repository, _: &str, _: &str) -> Result<Option<RepoTree>, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn bundle_tree(&self, repo: &Repository, sha: &str, bundle: &str) -> Result<String, Why> {
         Ok(format!(
@@ -44,10 +51,10 @@ impl deps_ports::Remotes for TreeOf {
         ))
     }
     fn list_bundles(&self, _: &Repository) -> Result<Vec<String>, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn has_bundle(&self, _: &Repository, _: &str) -> Result<bool, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
     fn publish(
         &self,
@@ -56,7 +63,7 @@ impl deps_ports::Remotes for TreeOf {
         _: &BTreeSet<String>,
         _: &str,
     ) -> Result<String, Why> {
-        Err("unasked".to_string())
+        Err(unasked())
     }
 }
 

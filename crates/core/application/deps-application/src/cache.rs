@@ -8,12 +8,16 @@ use std::collections::BTreeMap;
 
 use deps_ports::{BundleSlot, CachePath, DepsFiles, Remotes, RepoTree, Repository, Why};
 
+use crate::AppError;
+
 /// The repository at `url` and where its clone is cached; why it has no place
 /// if its address names no repository.
 pub(crate) fn repository(url: &str) -> Result<Repository, Why> {
     let cache = cache_segments(url)
         .and_then(CachePath::new)
-        .ok_or_else(|| format!("refusing to cache {url:?}: it names no repository"))?;
+        .ok_or_else(|| AppError::NoRepository {
+            url: url.to_string(),
+        })?;
     Ok(Repository {
         url: url.to_string(),
         cache,
@@ -82,10 +86,14 @@ impl ByAddress<'_> {
 pub(crate) fn slot(remote: &RemoteRef) -> Result<BundleSlot, Why> {
     let repository = cache_segments(&remote.url)
         .and_then(CachePath::new)
-        .ok_or_else(|| format!("{} names no repository", remote.url))?;
+        .ok_or_else(|| AppError::NoRepository {
+            url: remote.url.clone(),
+        })?;
     // The reference parser has cleaned the path: no empty, `.` or `..` part.
     let bundle = CachePath::new(remote.bundle.split('/').map(str::to_string).collect())
-        .ok_or_else(|| format!("{} names no bundle path", remote.identity))?;
+        .ok_or_else(|| AppError::NoBundlePath {
+            identity: remote.identity.clone(),
+        })?;
     Ok(BundleSlot {
         identity: remote.identity.clone(),
         repository,
@@ -95,8 +103,9 @@ pub(crate) fn slot(remote: &RemoteRef) -> Result<BundleSlot, Why> {
 
 /// Where the trees installed for the bundle `identity` are kept.
 pub(crate) fn slot_of(identity: &str) -> Result<BundleSlot, Why> {
-    let remote = RemoteRef::parse(identity)
-        .ok_or_else(|| format!("{identity} is not a remote bundle reference"))?;
+    let remote = RemoteRef::parse(identity).ok_or_else(|| AppError::NotRemoteReference {
+        reference: identity.to_string(),
+    })?;
     slot(&remote)
 }
 

@@ -1,5 +1,6 @@
 //! What the library reads of the remotes, over the fakes.
 
+use coded_diagnostic::Report;
 use deps_ports::{RemoteLibrary, Remotes};
 
 use crate::fakes::{demo, Fixture, BUNDLES};
@@ -175,14 +176,22 @@ fn test_a_search_with_no_remote_says_so_and_a_remote_that_fails_is_said_by_name(
     let fx = Fixture::new();
     let none = fx.deps.search("demo").expect("searches");
     assert!(none.hits.is_empty());
-    assert_eq!(none.warnings, vec!["no remotes configured"]);
+    assert_eq!(
+        none.warnings
+            .iter()
+            .map(Report::to_string)
+            .collect::<Vec<_>>(),
+        vec!["deps-application-no-remotes-configured"]
+    );
     fx.origin("good", "file:///srv/good.git");
     fx.register("bad", "file:///srv/bad.git");
     let found = fx.deps.search("demo").expect("searches");
     assert_eq!(found.hits.len(), 1);
     assert_eq!(found.warnings.len(), 1);
     assert!(
-        found.warnings[0].starts_with("bad (bundle): "),
+        found.warnings[0]
+            .to_string()
+            .starts_with("deps-application-remote-unreadable remote=bad "),
         "{:?}",
         found.warnings
     );

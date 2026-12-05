@@ -13,8 +13,9 @@
 //! The cache paths the adapters keep things under ([`CachePath`], [`Repository`],
 //! [`BundleSlot`]) are computed by the application and handed across as data.
 //!
-//! A failure carries git's own account (third-party text, shown as it is): a
-//! reason is something to say, not a code to branch on.
+//! A failure is a coded diagnostic of the adapter behind the port ([`Why`]):
+//! its code and args, with git's own account (third-party text) as an arg,
+//! rendered from the adapter's catalog where it is said.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,8 +33,8 @@ use coded_diagnostic::Diagnostic;
 pub type Failure = Box<dyn Diagnostic>;
 
 /// Why a repository, a file or a tree could not be read or written: the
-/// third party's own words.
-pub type Why = String;
+/// adapter's diagnostic, as its code and args.
+pub type Why = coded_diagnostic::Report;
 
 /// A tree: files' bytes by path relative to its root. No mode is read: a
 /// file's executability is its skill sidecar's to say, on every OS (owner
@@ -271,7 +272,7 @@ pub struct RemoteHit {
 pub struct RemoteSearch {
     pub hits: Vec<RemoteHit>,
     /// What could not be searched, and why.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Why>,
 }
 
 /// What the library reads of the remotes.

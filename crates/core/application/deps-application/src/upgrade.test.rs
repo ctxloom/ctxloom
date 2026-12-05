@@ -254,9 +254,10 @@ fn test_an_unreachable_remote_makes_the_round_incomplete() {
     let (fx, _) = pulled();
     fx.remotes.set_unreachable(URL, true);
     let outcome = fx.deps.upgrade(true);
-    assert!(outcome.notices.iter().any(
-        |n| matches!(n, Notice::Text { text, .. } if text.starts_with(&format!("fetch {URL}")))
-    ));
+    assert!(outcome
+        .notices
+        .iter()
+        .any(|n| matches!(n, Notice::FetchFailed { url, .. } if url == URL)));
     let report = ok(outcome);
     assert!(report.incomplete && report.changes.is_empty());
 }
@@ -277,7 +278,14 @@ fn test_a_part_of_the_closure_that_cannot_be_read_keeps_its_entries_and_is_said(
         ],
     );
     let outcome = fx.deps.upgrade(true);
-    assert!(outcome.notices.iter().any(|n| matches!(n, Notice::Text { text, .. } if text.contains("closure is incomplete (1 parent profile(s) unreachable)"))), "{:?}", outcome.notices);
+    assert!(
+        outcome
+            .notices
+            .iter()
+            .any(|n| matches!(n, Notice::ClosureIncompleteUpgrade { unreachable: 1 })),
+        "{:?}",
+        outcome.notices
+    );
     let report = ok(outcome);
     assert!(report.incomplete && report.removed.is_empty());
     assert!(fx.files.lock_text().expect("a lock").contains(&sha));
@@ -396,7 +404,7 @@ fn test_a_tree_that_cannot_be_moved_is_said_and_the_lock_stands() {
     let later = commit(&fx, &mcp("1.1.0", "fixture-mcp-one", "ONE"));
     fx.files.fail_installs(true);
     let outcome = fx.deps.upgrade(true);
-    assert!(outcome.notices.iter().any(|n| matches!(n, Notice::Text { text, remedy } if text.contains("could not be moved to that commit (disk full)") && remedy.contains("ctxloom deps pull"))), "{:?}", outcome.notices);
+    assert!(outcome.notices.iter().any(|n| matches!(n, Notice::TreeNotMoved { cause, .. } if cause.code() == "deps-files-write")), "{:?}", outcome.notices);
     ok(outcome);
     assert!(fx.files.lock_text().expect("a lock").contains(&later));
 }
@@ -423,7 +431,7 @@ fn test_a_complete_closure_says_nothing_of_preserving_entries() {
         !outcome
             .notices
             .iter()
-            .any(|n| matches!(n, Notice::Text { text, .. } if text.contains("incomplete"))),
+            .any(|n| matches!(n, Notice::ClosureIncompleteUpgrade { .. })),
         "{:?}",
         outcome.notices
     );

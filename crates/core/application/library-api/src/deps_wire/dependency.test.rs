@@ -6,6 +6,13 @@ use deps_application::{DepRow, ExecDelta, FileChange, ItemChange};
 
 use super::*;
 
+/// A repository's own diagnostic, as the adapters give one.
+fn cause(detail: &str) -> Report {
+    Report::new("remote-git-said")
+        .arg("label", "fetch")
+        .arg("said", detail)
+}
+
 fn spec(command: &str, env: &[(&str, &str)]) -> ExecSpec {
     ExecSpec {
         command: command.to_string(),
@@ -232,7 +239,7 @@ fn test_a_check_carries_each_entrys_fields_and_the_failed_refreshes() {
     use v1::dependency_check::State;
     let failures = vec![RefreshFailure {
         url: "file:///r.git".to_string(),
-        error: "unreachable".to_string(),
+        error: cause("unreachable"),
     }];
     let report = CheckReport {
         entries: 2,
@@ -250,7 +257,7 @@ fn test_a_check_carries_each_entrys_fields_and_the_failed_refreshes() {
             url: "file:///l.git".to_string(),
             constraint: "v2".to_string(),
             reason: "unresolvable",
-            error: "no such tag".to_string(),
+            error: cause("no such tag"),
         }],
         refresh_failures: failures.clone(),
         skipped_empty: 0,
@@ -267,7 +274,14 @@ fn test_a_check_carries_each_entrys_fields_and_the_failed_refreshes() {
     assert!(!unchecked.dependency.is_empty());
     assert_eq!(unchecked.reference, "lost");
     assert_eq!(unchecked.kind, v1::ItemKind::Bundle as i32);
-    assert_eq!(unchecked.error, "no such tag");
+    assert_eq!(
+        unchecked.error.as_ref().map(|e| e.code.as_str()),
+        Some("remote-git-said")
+    );
+    assert!(unchecked.error.as_ref().is_some_and(|e| e
+        .args
+        .iter()
+        .any(|a| a.name == "said" && a.value == "no such tag")));
     assert_eq!(message.refresh_failures.len(), 1);
     assert_eq!(message.refresh_failures[0].url, "file:///r.git");
     let one = checked_one(
@@ -283,7 +297,13 @@ fn test_a_check_carries_each_entrys_fields_and_the_failed_refreshes() {
         },
     );
     assert_eq!(one.refresh_failures.len(), 1);
-    assert_eq!(one.refresh_failures[0].error, "unreachable");
+    assert_eq!(
+        one.refresh_failures[0]
+            .error
+            .as_ref()
+            .map(|e| e.code.as_str()),
+        Some("remote-git-said")
+    );
 }
 
 fn report() -> deps_application::CheckReport {
@@ -296,26 +316,26 @@ fn report() -> deps_application::CheckReport {
                 url: "file:///srv/r.git".to_string(),
                 constraint: "^1".to_string(),
                 reason: "unresolvable",
-                error: "no such tag".to_string(),
+                error: cause("no such tag"),
             },
             deps_application::UncheckedRow {
                 reference: "odd".to_string(),
                 url: String::new(),
                 constraint: String::new(),
                 reason: "unparseable",
-                error: "bad reference".to_string(),
+                error: cause("bad reference"),
             },
             deps_application::UncheckedRow {
                 reference: "stale".to_string(),
                 url: "file:///srv/s.git".to_string(),
                 constraint: String::new(),
                 reason: "not_refreshed",
-                error: "unreachable".to_string(),
+                error: cause("unreachable"),
             },
         ],
         refresh_failures: vec![deps_application::RefreshFailure {
             url: "file:///srv/s.git".to_string(),
-            error: "unreachable".to_string(),
+            error: cause("unreachable"),
         }],
         skipped_empty: 0,
     }
@@ -329,17 +349,16 @@ fn report() -> deps_application::CheckReport {
 fn a_check_warns_of_each_failed_refresh_and_each_entry_it_could_not_check() {
     let said: Vec<String> = check_warnings(&report())
         .into_iter()
-        .map(|notice| match notice {
-            deps_application::Notice::Text { text, .. } => text,
-            other => panic!("a plain warning, not {other:?}"),
-        })
+        .map(|notice| notice.to_string())
         .collect();
+    // Each is its own code and args, the repository's diagnostic its cause:
+    // the catalog renders both.
     assert_eq!(
         said,
         [
-            "fetch file:///srv/s.git: unreachable",
-            "demo: could not resolve \"^1\" (no such tag); skipping the update check for it",
-            "odd: could not parse reference (bad reference); skipping the update check for it",
+            "deps-application-notice-fetch-failed url=file:///srv/s.git cause=remote-git-said cause.label=fetch cause.said=unreachable",
+            "deps-application-notice-check-unresolvable reference=demo constraint=^1 cause=remote-git-said cause.label=fetch cause.said=\"no such tag\"",
+            "deps-application-notice-check-unparseable reference=odd cause=remote-git-said cause.label=fetch cause.said=\"bad reference\"",
         ]
     );
 }

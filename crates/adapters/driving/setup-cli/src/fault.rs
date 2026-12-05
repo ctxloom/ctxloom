@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{code, Arg, Diagnostic, Report};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CliFault {
@@ -27,6 +27,19 @@ pub enum CliFault {
     /// `--runtime` asked for a container runtime and the doctor --check container
     /// fails on this machine: refused.
     RuntimeContainerUnavailable { runtime: String, reason: String },
+    /// A notice, not a failure: a remote the setup could not add, and why.
+    RemoteNotAdded {
+        remote: String,
+        url: String,
+        cause: Report,
+    },
+    /// A notice, not a failure: a profile or agent the setup could not
+    /// create, and why.
+    NotCreated {
+        kind: String,
+        name: String,
+        cause: Report,
+    },
 }
 
 impl fmt::Display for CliFault {
@@ -48,6 +61,8 @@ impl Diagnostic for CliFault {
             CliFault::RuntimeContainerUnavailable { .. } => {
                 code!("runtime-container-unavailable")
             }
+            CliFault::RemoteNotAdded { .. } => code!("remote-not-added"),
+            CliFault::NotCreated { .. } => code!("not-created"),
         }
     }
 
@@ -75,6 +90,16 @@ impl Diagnostic for CliFault {
             CliFault::RuntimeContainerUnavailable { runtime, reason } => vec![
                 ("runtime", runtime.as_str().into()),
                 ("reason", reason.as_str().into()),
+            ],
+            CliFault::RemoteNotAdded { remote, url, cause } => vec![
+                ("remote", remote.as_str().into()),
+                ("url", url.as_str().into()),
+                ("cause", Arg::nested(cause)),
+            ],
+            CliFault::NotCreated { kind, name, cause } => vec![
+                ("kind", kind.as_str().into()),
+                ("name", name.as_str().into()),
+                ("cause", Arg::nested(cause)),
             ],
         }
     }
@@ -111,6 +136,16 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(CliFault::RuntimeContainerUnavailable {
             runtime: "container-rootless".to_string(),
             reason: "no container runtime is reachable".to_string(),
+        }),
+        Box::new(CliFault::RemoteNotAdded {
+            remote: "origin".to_string(),
+            url: "file:///srv/r.git".to_string(),
+            cause: Report::of(&CliFault::TokenNotExported),
+        }),
+        Box::new(CliFault::NotCreated {
+            kind: "agent".to_string(),
+            name: "dev".to_string(),
+            cause: Report::of(&CliFault::TokenNotExported),
         }),
     ]
 }

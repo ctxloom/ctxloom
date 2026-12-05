@@ -2,13 +2,14 @@
 //! §5.10 and the owner's rulings on the B4 draft): the Dependency resource
 //! and the custom methods pull, check and upgrade.
 
+use coded_diagnostic::Report;
 use daemon_proto::v1;
 use deps_application::{
     Change, CheckReport, CheckedRef, Compat, DepsListing, ExecSpec, HoldResult, PinChange,
     PullReport, UpgradeReport,
 };
 
-use super::api::{count, item_kind};
+use super::api::{count, item_kind, notice_of};
 use super::refresh::{self, Skipped};
 use crate::deps::dependency_name;
 
@@ -111,28 +112,24 @@ pub fn pulled(
     report: &PullReport,
     skipped: Option<&Skipped>,
 ) -> v1::PullDependenciesResponse {
-    let row = |reference: &str, kind: &str, status: &str, error: &str, fix: &str| v1::PullResult {
+    let row = |reference: &str, kind: &str, status: &str, error: Option<&Report>| v1::PullResult {
         dependency: dependency_name(parent, reference),
         reference: reference.to_string(),
         kind: item_kind(kind),
         state: pull_state(status),
-        error: error.to_string(),
-        fix: fix.to_string(),
+        error: error.map(|error| notice_of(error)),
     };
     let results: Vec<v1::PullResult> = report
         .synced
         .iter()
         .chain(&report.skipped)
-        .map(|item| row(&item.reference, item.kind, item.status, &item.error, ""))
-        .chain(report.failed.iter().map(|item| {
-            row(
-                &item.reference,
-                item.kind,
-                item.status,
-                &item.error,
-                &item.fix,
-            )
-        }))
+        .map(|item| row(&item.reference, item.kind, item.status, None))
+        .chain(
+            report
+                .failed
+                .iter()
+                .map(|item| row(&item.reference, item.kind, item.status, Some(&item.error))),
+        )
         .collect();
     let refresh = skipped.map(|skipped| refresh::message(parent, skipped));
     let applies = skipped.is_some_and(refresh::applies);
@@ -166,7 +163,7 @@ pub fn pulled(
                 .iter()
                 .map(|u| v1::UnreachableRemote {
                     url: u.url.clone(),
-                    reason: u.reason.clone(),
+                    reason: Some(notice_of(&u.reason)),
                     references: u.refs.clone(),
                 })
                 .collect(),
@@ -204,7 +201,7 @@ fn refresh_failures(failures: &[deps_application::RefreshFailure]) -> Vec<v1::Re
         .iter()
         .map(|f| v1::RefreshFailure {
             url: f.url.clone(),
-            error: f.error.clone(),
+            error: Some(notice_of(&f.error)),
         })
         .collect()
 }
@@ -233,7 +230,7 @@ pub fn checked(parent: &str, report: &CheckReport) -> v1::CheckDependenciesRespo
         constraint: row.constraint.clone(),
         url: row.url.clone(),
         reason: unchecked_reason(row.reason),
-        error: row.error.clone(),
+        error: Some(notice_of(&row.error)),
         ..v1::DependencyCheck::default()
     });
     v1::CheckDependenciesResponse {
@@ -283,20 +280,21 @@ pub fn check_warnings(report: &deps_application::CheckReport) -> Vec<deps_applic
     let refreshes = report
         .refresh_failures
         .iter()
-        .map(|failure| Notice::text(format!("fetch {}: {}", failure.url, failure.error)));
-    let unchecked = report.unchecked.iter().filter_map(|row| {
-        let text = match row.reason {
-            "unparseable" => format!(
-                "{}: could not parse reference ({}); skipping the update check for it",
-                row.reference, row.error
-            ),
-            "unresolvable" => format!(
-                "{}: could not resolve {:?} ({}); skipping the update check for it",
-                row.reference, row.constraint, row.error
-            ),
-            _ => return None,
-        };
-        Some(Notice::text(text))
+        .map(|failure| Notice::FetchFailed {
+            url: failure.url.clone(),
+            cause: failure.error.clone(),
+        });
+    let unchecked = report.unchecked.iter().filter_map(|row| match row.reason {
+        "unparseable" => Some(Notice::CheckUnparseable {
+            reference: row.reference.clone(),
+            cause: row.error.clone(),
+        }),
+        "unresolvable" => Some(Notice::CheckUnresolvable {
+            reference: row.reference.clone(),
+            constraint: row.constraint.clone(),
+            cause: row.error.clone(),
+        }),
+        _ => None,
     });
     refreshes.chain(unchecked).collect()
 }

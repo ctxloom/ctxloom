@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use coded_diagnostic::Report;
 use deps_ports::{Endpoint, PullRequest};
 
 use crate::cache::ByAddress;
@@ -99,9 +100,9 @@ impl Deps {
             .into_iter()
             .map(|(rel, data)| (format!("{target}/{rel}"), data))
             .collect();
-        let published = |detail| AppError::Publish {
+        let published = |cause: Report| AppError::Publish {
             remote: remote.name.clone(),
-            detail,
+            cause,
         };
         let (status, commit, pr_url) = if request.pr {
             let forge = deps::forge::resolve(&remote.url, &remote.forge, &registry);
@@ -112,10 +113,9 @@ impl Deps {
                 });
             }
             let (owner, repo) = deps::address::owner_repo(&remote.url).ok_or_else(|| {
-                published(format!(
-                    "{} names no owner and repository for the forge's API",
-                    remote.url
-                ))
+                published(Report::of(&deps::DepsError::NoOwnerRepository {
+                    url: remote.url.clone(),
+                }))
             })?;
             let (fitted, overflow) = fit_title(&title);
             if request.dry_run {
@@ -165,9 +165,9 @@ impl Deps {
 
     /// The authored bundle: its manifest as shown, and its files.
     fn authored(&self, name: &str) -> Result<(String, BTreeMap<String, Vec<u8>>), AppError> {
-        let file = |detail| AppError::File {
+        let file = |cause: Report| AppError::File {
             what: format!("bundle {name}"),
-            detail,
+            cause,
         };
         let path = self
             .files

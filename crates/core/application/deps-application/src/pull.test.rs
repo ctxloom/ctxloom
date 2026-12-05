@@ -223,7 +223,7 @@ fn test_every_unregistered_repository_is_named() {
     );
     let said: Vec<&Notice> = outcome.notices.iter().collect();
     assert_eq!(said.len(), 1);
-    assert!(matches!(said[0], Notice::Text { text, .. } if text.contains("file:///srv/b.git")));
+    assert!(matches!(said[0], Notice::RemoteUnregistered { url } if url == "file:///srv/b.git"));
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn test_the_same_item_at_two_commits_is_a_conflict_and_pins_nothing() {
         ],
     );
     match err(fx.deps.pull(false, true)) {
-        AppError::Conflict { text } => {
+        AppError::Conflict { items: text } => {
             assert!(text.contains(&demo_ref()), "{text}");
             assert!(
                 text.contains(&format!("{}, {}", &sha[..7], &second[..7])),
@@ -290,9 +290,10 @@ fn test_an_unreachable_remote_removes_nothing_and_is_reported_unchecked() {
         .delete(URL, &[&format!("{BUNDLES}/demo/bundle.yaml")]);
     fx.remotes.set_unreachable(URL, true);
     let outcome = fx.deps.pull(false, true);
-    assert!(outcome.notices.iter().any(
-        |n| matches!(n, Notice::Text { text, .. } if text.starts_with(&format!("fetch {URL}: ")))
-    ));
+    assert!(outcome
+        .notices
+        .iter()
+        .any(|n| matches!(n, Notice::FetchFailed { url, .. } if url == URL)));
     let again = ok(outcome);
     let reconcile = again.reconcile.expect("a reconcile ran");
     assert!(reconcile.gone.is_empty());
@@ -300,7 +301,10 @@ fn test_an_unreachable_remote_removes_nothing_and_is_reported_unchecked() {
     assert_eq!(reconcile.unreachable[0].url, URL);
     assert_eq!(reconcile.unreachable[0].refs, vec![demo_ref()]);
     assert!(
-        reconcile.unreachable[0].reason.contains("could not read"),
+        reconcile.unreachable[0]
+            .reason
+            .to_string()
+            .contains("could not read"),
         "{:?}",
         reconcile.unreachable
     );
@@ -365,7 +369,14 @@ fn test_an_incomplete_closure_keeps_the_entries_it_could_not_walk() {
         ],
     );
     let outcome = fx.deps.pull(false, true);
-    assert!(outcome.notices.iter().any(|n| matches!(n, Notice::Text { text, .. } if text.contains("preserving 1 existing lockfile entry"))), "{:?}", outcome.notices);
+    assert!(
+        outcome
+            .notices
+            .iter()
+            .any(|n| matches!(n, Notice::ClosureIncomplete { kept: 1, .. })),
+        "{:?}",
+        outcome.notices
+    );
     let again = ok(outcome);
     assert!(again.incomplete);
     assert!(again.removed.is_empty());
@@ -432,12 +443,10 @@ fn test_a_bundle_that_cannot_be_installed_fails_the_pull_and_is_not_locked() {
     let report = pull(&fx);
     assert_eq!((report.status, report.errors), ("completed_with_errors", 1));
     assert_eq!(report.failed[0].reference, demo_ref());
-    assert!(
-        report.failed[0].error.contains("not a bundle"),
-        "{}",
-        report.failed[0].error
+    assert_eq!(
+        report.failed[0].error.code(),
+        "deps-application-not-a-bundle"
     );
-    assert!(report.failed[0].fix.contains("ctxloom deps pull"));
     match report.failure() {
         Some(AppError::PullFailed { count, refs }) => {
             assert_eq!((count, refs.as_str()), (1, demo_ref().as_str()))
@@ -461,9 +470,9 @@ fn test_a_bundle_missing_from_its_commit_names_where_it_was_looked_for() {
     let report = pull(&fx);
     assert_eq!(report.errors, 1);
     let error = &report.failed[0].error;
-    assert!(error.contains("bundle demo not found in"), "{error}");
+    assert_eq!(error.code(), "deps-application-bundle-not-at-commit");
     assert!(
-        error.contains(&format!("{BUNDLES}/demo/")),
+        error.to_string().contains(&format!("dir={BUNDLES}")),
         "it names where it looked: {error}"
     );
 }
@@ -474,7 +483,8 @@ fn test_an_install_that_fails_is_reported_per_item() {
     fx.files.fail_installs(true);
     let report = pull(&fx);
     assert_eq!(report.errors, 1);
-    assert_eq!(report.failed[0].error, "disk full");
+    assert_eq!(report.failed[0].error.code(), "deps-files-write");
+    assert!(report.failed[0].error.to_string().contains("disk full"));
 }
 
 #[test]
@@ -644,7 +654,8 @@ fn test_an_unresolvable_constraint_is_skipped_with_the_reason() {
     let (fx, _) = unpulled();
     fx.profile("dev", &[&format!("{}@no-such-branch", demo_ref())]);
     let outcome = fx.deps.pull(false, true);
-    assert!(outcome.notices.iter().any(|n| matches!(n, Notice::Text { text, .. } if text.starts_with("could not resolve") && text.contains("no-such-branch"))), "{:?}", outcome.notices);
+    assert!(outcome.notices.iter().any(|n| matches!(n, Notice::ResolveSkipped { constraint, cause, .. } if constraint == "no-such-branch" && cause.to_string()
+                == "deps-resolve-branch name=no-such-branch cause=remote-git-unknown-revision cause.name=no-such-branch")), "{:?}", outcome.notices);
     let report = ok(outcome);
     assert!(report.incomplete);
     assert!(fx.files.lock_text().is_none());
@@ -703,7 +714,7 @@ fn test_an_incomplete_closure_with_nothing_locked_says_nothing_of_preserving() {
         !outcome
             .notices
             .iter()
-            .any(|n| matches!(n, Notice::Text { text, .. } if text.contains("preserving"))),
+            .any(|n| matches!(n, Notice::ClosureIncomplete { .. })),
         "{:?}",
         outcome.notices
     );
@@ -839,6 +850,7 @@ fn test_a_first_pin_from_a_remote_that_cannot_be_read_fails_the_pull() {
     assert!(
         report.failed[0]
             .error
+            .to_string()
             .contains("does not appear to be a git repository"),
         "{:?}",
         report.failed

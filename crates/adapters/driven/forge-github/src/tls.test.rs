@@ -4,6 +4,8 @@ use rustls::pki_types::CertificateDer;
 
 use super::*;
 
+presentation::english_for!(&[crate::EN_US.1]);
+
 fn a_root() -> CertificateDer<'static> {
     let key = rcgen::KeyPair::generate().expect("a key");
     let params = rcgen::CertificateParams::new(vec!["root.test".to_string()]).expect("params");
@@ -31,7 +33,7 @@ fn test_the_provider_is_ring() {
 fn test_a_store_with_no_root_is_refused_saying_so() {
     let refused = config(Vec::new(), Vec::new()).expect_err("no root");
     assert_eq!(
-        refused,
+        refused.english(),
         "cannot make an HTTPS client: the system's certificate store holds no trusted root"
     );
 }
@@ -40,7 +42,7 @@ fn test_a_store_with_no_root_is_refused_saying_so() {
 fn test_a_store_with_no_root_says_what_the_store_answered() {
     let refused = config(Vec::new(), vec!["no such file".to_string()]).expect_err("no root");
     assert_eq!(
-        refused,
+        refused.english(),
         "cannot make an HTTPS client: the system's certificate store holds no trusted root: no such file"
     );
 }

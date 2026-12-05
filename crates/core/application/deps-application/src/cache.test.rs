@@ -1,5 +1,7 @@
 use std::sync::Mutex;
 
+use coded_diagnostic::Report;
+
 use super::*;
 
 fn segments(url: &str) -> Option<Vec<String>> {
@@ -46,8 +48,11 @@ fn test_an_address_that_names_no_repository_has_no_cache_place() {
     ] {
         let why = repository(url).expect_err(url);
         assert_eq!(
-            why,
-            format!("refusing to cache {url:?}: it names no repository")
+            why.to_string(),
+            format!(
+                "deps-application-no-repository url={}",
+                coded_diagnostic::quote(url)
+            )
         );
     }
 }
@@ -179,7 +184,10 @@ fn test_every_call_to_the_remotes_hands_over_the_place_worked_out_from_the_addre
 fn test_an_address_that_names_no_repository_never_reaches_the_remotes() {
     let spy = Spy::default();
     let remotes = ByAddress(&spy);
-    let refused = "refusing to cache \"bundles\": it names no repository".to_string();
+    let refused: Report = AppError::NoRepository {
+        url: "bundles".to_string(),
+    }
+    .into();
     assert_eq!(remotes.ensure("bundles"), Err(refused.clone()));
     assert_eq!(remotes.refresh("bundles"), Err(refused.clone()));
     assert_eq!(remotes.tags("bundles"), Err(refused.clone()));
@@ -213,7 +221,13 @@ fn test_a_bundle_slot_is_its_repository_s_place_then_the_bundle_s_path() {
 fn test_a_slot_of_an_identity_that_is_no_remote_bundle_is_refused() {
     for identity in ["demo", "ctxloom+local:demo", ""] {
         let why = slot_of(identity).expect_err(identity);
-        assert_eq!(why, format!("{identity} is not a remote bundle reference"));
+        assert_eq!(
+            why.to_string(),
+            format!(
+                "deps-application-not-remote-reference reference={}",
+                coded_diagnostic::quote(identity)
+            )
+        );
     }
     assert!(slot_of("ctxloom+git://example.test/o/r//bundles/demo").is_ok());
 }

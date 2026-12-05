@@ -8,6 +8,8 @@ use serde_json::json;
 use super::stub::{Reply, Stub, BASE_SHA, BASE_TREE, NEW_COMMIT, NEW_TREE};
 use super::*;
 
+presentation::english_for!(&[crate::EN_US.1]);
+
 const TOKEN: &str = "s3cret-token-value";
 
 fn env(pairs: &[(&'static str, &'static str)]) -> GitHub {
@@ -223,8 +225,8 @@ fn test_a_token_that_is_not_a_header_value_is_refused_by_variable_name_not_value
     let refused = env(&[("GH_TOKEN", "bad\ntoken-value")])
         .search_repositories(&endpoint(&stub), "", 1)
         .expect_err("refused");
-    assert!(refused.contains("GH_TOKEN"), "{refused}");
-    assert!(!refused.contains("token-value"), "{refused}");
+    assert!(refused.english().contains("GH_TOKEN"), "{refused}");
+    assert!(!refused.english().contains("token-value"), "{refused}");
     assert!(stub.requests().is_empty());
 }
 
@@ -240,7 +242,10 @@ fn test_an_error_answer_is_the_status_and_githubs_own_message() {
     let refused = authed()
         .search_repositories(&endpoint(&stub), "", 1)
         .expect_err("refused");
-    assert_eq!(refused, "search failed: HTTP 403: API rate limit exceeded");
+    assert_eq!(
+        refused.english(),
+        "search failed: HTTP 403: API rate limit exceeded"
+    );
 }
 
 #[test]
@@ -249,7 +254,7 @@ fn test_an_error_answer_that_is_not_json_is_the_status_alone() {
     let refused = authed()
         .search_repositories(&endpoint(&stub), "", 1)
         .expect_err("refused");
-    assert_eq!(refused, "search failed: HTTP 502");
+    assert_eq!(refused.english(), "search failed: HTTP 502");
 }
 
 #[test]
@@ -263,7 +268,10 @@ fn test_a_server_that_is_not_there_is_an_error_and_not_a_panic() {
     let refused = env(&[])
         .search_repositories(&gone, "", 1)
         .expect_err("nothing listens");
-    assert!(refused.starts_with("search failed: "), "{refused}");
+    assert!(
+        refused.english().starts_with("search failed: "),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -272,7 +280,10 @@ fn test_an_answer_that_is_not_the_search_shape_is_an_error() {
     let refused = env(&[])
         .search_repositories(&endpoint(&stub), "", 1)
         .expect_err("no items");
-    assert!(refused.starts_with("search failed: "), "{refused}");
+    assert!(
+        refused.english().starts_with("search failed: "),
+        "{refused}"
+    );
 }
 
 // ------------------------------------------------------------ pull request
@@ -476,7 +487,7 @@ fn test_a_pull_request_with_no_token_is_refused_before_any_request_naming_the_va
         .open_pull_request(&endpoint(&stub), &notes())
         .expect_err("no token");
     assert_eq!(
-        refused,
+        refused.english(),
         "no GitHub token: set GH_TOKEN or GITHUB_TOKEN to open a pull request"
     );
     assert!(stub.requests().is_empty());
@@ -493,7 +504,7 @@ fn test_the_token_a_forge_names_is_the_one_the_refusal_asks_for() {
         .open_pull_request(&corp, &notes())
         .expect_err("no token");
     assert_eq!(
-        refused,
+        refused.english(),
         "no GitHub token: set CORP_TOKEN to open a pull request"
     );
 }
@@ -506,8 +517,11 @@ fn test_a_token_the_api_turns_down_is_reported_as_the_api_says_and_not_echoed() 
     let refused = env(&[("GH_TOKEN", TOKEN)])
         .open_pull_request(&endpoint(&stub), &notes())
         .expect_err("rejected");
-    assert!(refused.contains("HTTP 401: Bad credentials"), "{refused}");
-    assert!(!refused.contains(TOKEN), "{refused}");
+    assert!(
+        refused.english().contains("HTTP 401: Bad credentials"),
+        "{refused}"
+    );
+    assert!(!refused.english().contains(TOKEN), "{refused}");
 }
 
 // A failure says which step it was at, and what GitHub said.
@@ -567,8 +581,8 @@ fn test_a_failure_names_the_step_it_was_at() {
         let refused = authed()
             .open_pull_request(&endpoint(&stub), &notes())
             .expect_err(at);
-        assert_eq!(refused, expected, "{at}");
-        assert!(!refused.contains(TOKEN), "{refused}");
+        assert_eq!(refused.english(), expected, "{at}");
+        assert!(!refused.english().contains(TOKEN), "{refused}");
     }
 }
 
@@ -585,7 +599,10 @@ fn test_the_base_is_the_repository_s_default_branch() {
     let refused = authed()
         .open_pull_request(&endpoint(&stub), &notes())
         .expect_err("no such ref");
-    assert_eq!(refused, "resolve branch release/1.x: HTTP 404: Not Found");
+    assert_eq!(
+        refused.english(),
+        "resolve branch release/1.x: HTTP 404: Not Found"
+    );
     assert_eq!(
         stub.lines()[1],
         "GET /repos/acme/hub/git/ref/heads/release/1.x"
@@ -600,7 +617,7 @@ fn test_an_empty_file_set_or_an_empty_file_is_refused_before_any_request() {
         .open_pull_request(&endpoint(&stub), &request(&[]))
         .expect_err("nothing");
     assert_eq!(
-        none,
+        none.english(),
         "refusing to publish an empty file set to acme/hub: nothing would be written"
     );
     let hollow = authed()
@@ -610,7 +627,7 @@ fn test_an_empty_file_set_or_an_empty_file_is_refused_before_any_request() {
         )
         .expect_err("empty");
     assert_eq!(
-        hollow,
+        hollow.english(),
         "refusing to publish empty content to acme/hub/a/empty.md: a 0-byte write would replace the remote file with nothing"
     );
     assert!(stub.requests().is_empty());
@@ -638,7 +655,7 @@ fn test_an_owner_or_repository_that_is_not_a_github_name_is_refused() {
             )
             .expect_err("refused");
         assert_eq!(
-            refused,
+            refused.english(),
             format!("{owner}/{repo} is not an owner and repository GitHub names")
         );
     }
@@ -673,7 +690,7 @@ fn test_an_endpoint_that_names_no_token_variable_says_to_give_the_forge_one() {
         .open_pull_request(&nameless, &notes())
         .expect_err("no token");
     assert_eq!(
-        refused,
+        refused.english(),
         "no GitHub token: give the forge a token_env naming the variable that holds one"
     );
     assert!(stub.requests().is_empty());
@@ -857,5 +874,5 @@ fn test_an_https_api_is_spoken_to_over_tls() {
     let refused = env(&[])
         .search_repositories(&over_tls, "", 1)
         .expect_err("no TLS on the stub");
-    assert!(refused.contains("tls handshake"), "{refused}");
+    assert!(refused.english().contains("tls handshake"), "{refused}");
 }

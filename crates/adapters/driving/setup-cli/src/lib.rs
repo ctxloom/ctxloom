@@ -28,7 +28,6 @@ use cli_support::{say_notices, say_warning};
 use coded_diagnostic::Diagnostic;
 use daemon_api_contract::RemovedNothing;
 use daemon_proto::v1;
-use deps_application::Notice;
 use init_application::{interview, Outcome, Prompts, Sessions, Terminal};
 use presentation::{write_json, Catalog, Format};
 use reclaim_application::{CleanReport, CleanTarget};
@@ -588,12 +587,13 @@ fn say_registered(
             writeln!(out, "Added remote \"{}\": {}", remote.remote_id, remote.url)
                 .map_err(output)?;
         } else {
-            let why = Notice::text(format!(
-                "failed to add remote \"{}\" ({}): {}",
-                remote.remote_id,
-                remote.url,
-                remote.error.as_ref().map_or("", |e| e.text.as_str())
-            ));
+            let why = CliFault::RemoteNotAdded {
+                remote: remote.remote_id.clone(),
+                url: remote.url.clone(),
+                cause: library_api::deps_wire::api::report_of(
+                    &remote.error.clone().unwrap_or_default(),
+                ),
+            };
             say_warning(&why, PROG, Format::Text, catalog, err);
         }
     }
@@ -620,12 +620,13 @@ fn say_setup(
             ),
             ("default-agent", "created") => writeln!(out, "Default agent: {}", made.name),
             _ => {
-                let why = Notice::text(format!(
-                    "failed to create {} \"{}\": {}",
-                    made.kind,
-                    made.name,
-                    made.error.as_ref().map_or("", |e| e.text.as_str())
-                ));
+                let why = CliFault::NotCreated {
+                    kind: made.kind.clone(),
+                    name: made.name.clone(),
+                    cause: library_api::deps_wire::api::report_of(
+                        &made.error.clone().unwrap_or_default(),
+                    ),
+                };
                 say_warning(&why, PROG, Format::Text, catalog, err);
                 Ok(())
             }

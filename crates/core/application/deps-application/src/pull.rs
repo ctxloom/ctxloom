@@ -21,10 +21,6 @@ use crate::views::{
 };
 use crate::{AppError, Deps, Notice, Outcome};
 
-/// The fix a failed install names.
-const INSTALL_FIX: &str =
-    "check network/auth and retry (ctxloom deps pull), or drop the reference from its profile";
-
 impl PullReport {
     /// The error the command exits on: dependencies that could not be
     /// installed (the payload is printed first).
@@ -100,7 +96,7 @@ impl Deps {
         let conflicts = walk.closure.conflicts();
         if !conflicts.is_empty() {
             return Err(AppError::Conflict {
-                text: plan::conflict_text(&conflicts),
+                items: plan::conflict_items(&conflicts),
             });
         }
         let pins = walk.closure.pins();
@@ -120,16 +116,15 @@ impl Deps {
                 kind: "bundle",
                 status: "failed",
                 error,
-                fix: INSTALL_FIX.to_string(),
             }));
         let mut next = plan::relock(&active, &installable(&pins, &installs, &active));
         if !unexpanded.is_empty() {
             let kept = plan::preserve_unreached(&active, &mut next);
             if kept > 0 {
-                notices.push(Notice::text(format!(
-                    "dependency closure is incomplete ({} parent profile(s) unreachable); preserving {kept} existing lockfile entry(ies)",
-                    unexpanded.len()
-                )));
+                notices.push(Notice::ClosureIncomplete {
+                    unreachable: unexpanded.len() as u64,
+                    kept: kept as u64,
+                });
             }
         }
         let removed = plan::dropped(&active, &next);
@@ -185,7 +180,7 @@ impl Deps {
             let present = cache::slot_of(&pin.identity)
                 .is_ok_and(|slot| self.files.is_installed(&slot, &pin.hash));
             if pinned && present && !force {
-                out.skipped.push(item(pin, "skipped", ""));
+                out.skipped.push(item(pin, "skipped"));
                 continue;
             }
             match self.install(pin) {
@@ -193,19 +188,18 @@ impl Deps {
                     out.trees.insert(pin.identity.clone(), tree);
                     if pinned {
                         out.reinstalled += 1;
-                        out.synced.push(item(pin, "reinstalled", ""));
+                        out.synced.push(item(pin, "reinstalled"));
                     } else {
                         out.installed += 1;
                         out.first.push(pin.identity.clone());
-                        out.synced.push(item(pin, "installed", ""));
+                        out.synced.push(item(pin, "installed"));
                     }
                 }
-                Err(detail) => out.failed.push(FailedItem {
+                Err(error) => out.failed.push(FailedItem {
                     reference: pin.identity.clone(),
                     kind: "bundle",
                     status: "failed",
-                    error: detail,
-                    fix: INSTALL_FIX.to_string(),
+                    error,
                 }),
             }
         }
@@ -214,26 +208,24 @@ impl Deps {
 
     /// Read the pinned bundle out of its clone and install it.
     fn install(&self, pin: &Pin) -> Result<RepoTree, Why> {
-        let remote = RemoteRef::parse(&pin.identity)
-            .ok_or_else(|| format!("{} is not a remote bundle reference", pin.identity))?;
+        let remote =
+            RemoteRef::parse(&pin.identity).ok_or_else(|| AppError::NotRemoteReference {
+                reference: pin.identity.clone(),
+            })?;
         let tree = ByAddress(self.remotes.as_ref())
             .read_bundle(&pin.url, &pin.hash, &remote.bundle)?
-            .ok_or_else(|| {
-                format!(
-                    "bundle {} not found in {} at {}: there is no {}/{}/ at that commit",
-                    remote.bundle,
-                    pin.url,
-                    pin.hash.get(..7).unwrap_or(&pin.hash),
-                    deps_ports::BUNDLES_IN_REPOSITORY,
-                    remote.bundle
-                )
+            .ok_or_else(|| AppError::BundleNotAtCommit {
+                bundle: remote.bundle.clone(),
+                url: pin.url.clone(),
+                sha: pin.hash.get(..7).unwrap_or(&pin.hash).to_string(),
+                dir: deps_ports::BUNDLES_IN_REPOSITORY.to_string(),
             })?;
         if !tree.contains_key("bundle.yaml") {
-            return Err(format!(
-                "{} has no bundle.yaml at {}: it is not a bundle",
-                pin.identity,
-                pin.hash.get(..7).unwrap_or(&pin.hash)
-            ));
+            return Err(AppError::NotABundle {
+                identity: pin.identity.clone(),
+                sha: pin.hash.get(..7).unwrap_or(&pin.hash).to_string(),
+            }
+            .into());
         }
         cache::install(
             self.files.as_ref(),
@@ -260,7 +252,12 @@ impl Deps {
         };
         let mut content = |reference: &str| {
             let Some(remote) = RemoteRef::parse(reference) else {
-                return Probe::Failed(format!("{reference} does not parse"));
+                return Probe::Failed(
+                    AppError::NotRemoteReference {
+                        reference: reference.to_string(),
+                    }
+                    .into(),
+                );
             };
             match ByAddress(self.remotes.as_ref()).has_bundle(&remote.url, &remote.bundle) {
                 Ok(true) => Probe::Present,
@@ -351,12 +348,11 @@ fn installable(pins: &[Pin], installs: &Installs, active: &Lock) -> Vec<Pin> {
         .collect()
 }
 
-fn item(pin: &Pin, status: &'static str, error: &str) -> SyncItem {
+fn item(pin: &Pin, status: &'static str) -> SyncItem {
     SyncItem {
         reference: pin.identity.clone(),
         kind: "bundle",
         status,
-        error: error.to_string(),
     }
 }
 

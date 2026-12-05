@@ -6,6 +6,8 @@
 use std::sync::Arc;
 
 use deps_ports::Why;
+
+use crate::error::ForgeError;
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
 
@@ -22,19 +24,21 @@ fn config(roots: Vec<CertificateDer<'static>>, errors: Vec<String>) -> Result<Cl
     let mut store = RootCertStore::empty();
     store.add_parsable_certificates(roots);
     if store.is_empty() {
-        let mut why =
-            "cannot make an HTTPS client: the system's certificate store holds no trusted root"
-                .to_string();
-        for error in errors {
-            why.push_str(": ");
-            why.push_str(&error);
+        return Err(if errors.is_empty() {
+            ForgeError::NoTrustedRoot
+        } else {
+            ForgeError::NoTrustedRootSaid {
+                detail: errors.join(": "),
+            }
         }
-        return Err(why);
+        .into());
     }
     let config =
         ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_safe_default_protocol_versions()
-            .map_err(|e| format!("cannot make an HTTPS client: {e}"))?
+            .map_err(|e| ForgeError::HttpsClient {
+                detail: e.to_string(),
+            })?
             .with_root_certificates(store)
             .with_no_client_auth();
     Ok(config)

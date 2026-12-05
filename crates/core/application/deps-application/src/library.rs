@@ -2,13 +2,14 @@
 //! their pins, a short reference spelled out, and a search of what they
 //! publish.
 
+use coded_diagnostic::Report;
 use deps::reference::RemoteRef;
 use deps::short;
 use deps_ports::{Failure, InstalledBundle, RemoteHit, RemoteLibrary, RemoteSearch};
 use library::tree::read_tree;
 
 use crate::cache::{self, ByAddress};
-use crate::Deps;
+use crate::{AppError, Deps};
 
 impl RemoteLibrary for Deps {
     fn installed(&self) -> Result<Vec<InstalledBundle>, Failure> {
@@ -65,7 +66,9 @@ impl RemoteLibrary for Deps {
         let remotes = registry.remotes();
         let mut found = RemoteSearch::default();
         if remotes.is_empty() {
-            found.warnings.push("no remotes configured".to_string());
+            found
+                .warnings
+                .push(Report::of(&AppError::NoRemotesConfigured));
             return Ok(found);
         }
         let query = query.to_lowercase();
@@ -88,9 +91,10 @@ impl RemoteLibrary for Deps {
                         }
                     }
                 }
-                Err(detail) => found
-                    .warnings
-                    .push(format!("{} (bundle): {detail}", remote.name)),
+                Err(cause) => found.warnings.push(Report::of(&AppError::RemoteUnreadable {
+                    remote: remote.name.clone(),
+                    cause,
+                })),
             }
         }
         Ok(found)
@@ -107,7 +111,7 @@ struct Meta {
 impl Deps {
     /// The bundles a repository publishes at its default branch's tip, each
     /// with what its manifest says of it, by name.
-    fn published(&self, url: &str) -> Result<Vec<(String, Meta)>, String> {
+    fn published(&self, url: &str) -> Result<Vec<(String, Meta)>, Report> {
         ByAddress(self.remotes.as_ref()).ensure(url)?;
         let names = ByAddress(self.remotes.as_ref()).list_bundles(url)?;
         let branch = ByAddress(self.remotes.as_ref()).default_branch(url)?;

@@ -1,5 +1,6 @@
 //! `remote discover` over the fakes.
 
+use coded_diagnostic::Diagnostic;
 use deps_ports::{Endpoint, ForgeRepo};
 use exit_code::{Exit, ExitClass};
 
@@ -182,14 +183,14 @@ fn test_a_search_that_failed_is_an_error_that_says_why() {
     assert!(outcome.notices.is_empty());
     let refused = outcome.result.expect_err("failed");
     assert!(
-        matches!(&refused, AppError::DiscoverFailed { why }
-            if why == "github: search failed: HTTP 403: rate limit exceeded"),
+        matches!(&refused, AppError::DiscoverFailed { cause }
+            if cause.to_string().contains("search failed: HTTP 403: rate limit exceeded")),
         "{refused:?}"
     );
     assert_eq!(refused.exit(), Exit::FAILED);
     let args = refused.args();
     assert_eq!(args.len(), 1, "the reason alone");
-    assert_eq!(args[0].0, "why");
+    assert_eq!(args[0].0, "cause");
 }
 
 #[test]
@@ -209,8 +210,8 @@ fn test_a_build_with_no_forge_adapter_says_so() {
     let outcome = bare.remote_discover(&DiscoverRequest::default());
     assert!(outcome.notices.is_empty());
     assert!(
-        matches!(&outcome.result, Err(AppError::DiscoverFailed { why })
-            if why == "github: this build has no forge adapter"),
+        matches!(&outcome.result, Err(AppError::DiscoverFailed { cause })
+            if cause.code() == "deps-application-no-forge"),
         "{:?}",
         outcome.result
     );

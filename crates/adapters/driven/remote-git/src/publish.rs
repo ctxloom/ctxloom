@@ -10,6 +10,7 @@ use file_system::{Fs, Perms};
 use os::Mode;
 
 use crate::command::Git;
+use crate::error::GitError;
 use crate::read::default_branch;
 
 pub(crate) fn publish(
@@ -22,10 +23,15 @@ pub(crate) fn publish(
     message: &str,
 ) -> Result<String, Why> {
     fs.create_dir_all(cache, Mode::from_bits(0o755))
-        .map_err(|e| format!("cannot make {}: {e}", cache.display()))?;
+        .map_err(|e| GitError::Make {
+            path: cache.display().to_string(),
+            detail: e.to_string(),
+        })?;
     let work = fs
         .make_temp_dir(cache, "publish-")
-        .map_err(|e| format!("cannot make a working clone: {e}"))?;
+        .map_err(|e| GitError::WorkingClone {
+            detail: e.to_string(),
+        })?;
     let outcome = land(git, fs, &work, url, files, executable, message);
     let _ = fs.remove_dir_all(&work);
     outcome
@@ -58,10 +64,16 @@ fn land(
         let at = work.join(path);
         if let Some(parent) = at.parent() {
             fs.create_dir_all(parent, Mode::from_bits(0o755))
-                .map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
+                .map_err(|e| GitError::Make {
+                    path: parent.display().to_string(),
+                    detail: e.to_string(),
+                })?;
         }
         fs.write_atomic(&at, data, Perms::Exact(Mode::from_bits(0o644)))
-            .map_err(|e| format!("cannot write {}: {e}", at.display()))?;
+            .map_err(|e| GitError::Write {
+                path: at.display().to_string(),
+                detail: e.to_string(),
+            })?;
         // The index's mode is set as the file is added, so it is the same on
         // every OS (Windows keeps none on disk): 100755 for what the sidecars
         // declare, 100644 for every other (owner ruling 2026-11-12).

@@ -121,9 +121,10 @@ impl Deps {
         }
         match self.files.local_bundle(name) {
             Ok(Some(_)) => {
-                notices.push(Notice::text(format!(
-                    "{name:?} is a local bundle, not tracked in the active lockfile; nothing to {verb}. `deps upgrade` never advances a local bundle, so it is already frozen."
-                )));
+                notices.push(Notice::LocalNotTracked {
+                    name: name.to_string(),
+                    verb: verb.to_string(),
+                });
                 Ok(HoldResult {
                     status: "not_tracked",
                     name: name.to_string(),

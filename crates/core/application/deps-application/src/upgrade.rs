@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 
+use coded_diagnostic::Report;
 use deps::lock::Lock;
 use deps::plan::{self, Pin};
 use deps::reference::RemoteRef;
@@ -74,7 +75,7 @@ impl Deps {
         let conflicts = walk.closure.conflicts();
         if !conflicts.is_empty() {
             return Err(AppError::Conflict {
-                text: plan::conflict_text(&conflicts),
+                items: plan::conflict_items(&conflicts),
             });
         }
         let unexpanded = walk.closure.unexpanded().len();
@@ -85,9 +86,9 @@ impl Deps {
             None => decided,
         };
         if unexpanded > 0 {
-            notices.push(Notice::text(format!(
-                "dependency closure is incomplete ({unexpanded} parent profile(s) unreachable); preserving the existing lockfile entries it owns"
-            )));
+            notices.push(Notice::ClosureIncompleteUpgrade {
+                unreachable: unexpanded as u64,
+            });
         }
         let changes = self.disclose(&active, &decided.moved, notices);
         let nothing = decided.next.is_empty() && active.is_empty();
@@ -119,14 +120,14 @@ impl Deps {
             let to = self.tree_at(&remote, &pin.hash);
             let prior = active.entries.get(&pin.identity);
             let from = prior.map(|entry| (entry, self.tree_at(&remote, &entry.sha)));
-            let read = |result: &Result<_, String>, sha: &str, notices: &mut Vec<Notice>| {
-                if let Err(detail) = result {
+            let read = |result: &Result<_, Report>, sha: &str, notices: &mut Vec<Notice>| {
+                if let Err(cause) = result {
                     notices.push(Notice::unlisted(
                         &pin.identity,
                         sha,
                         &AppError::Unreadable {
                             what: pin.identity.clone(),
-                            detail: detail.clone(),
+                            cause: cause.clone(),
                         },
                     ));
                 }
@@ -165,7 +166,7 @@ impl Deps {
 
     /// The bundle's tree at a commit: the installed one where it is, else the
     /// clone's.
-    fn tree_at(&self, remote: &RemoteRef, sha: &str) -> Result<pin_changes::Tree, String> {
+    fn tree_at(&self, remote: &RemoteRef, sha: &str) -> Result<pin_changes::Tree, Report> {
         if let Ok(Some(tree)) =
             cache::slot(remote).and_then(|slot| self.files.read_installed(&slot, sha))
         {
@@ -173,8 +174,11 @@ impl Deps {
         }
         match ByAddress(self.remotes.as_ref()).read_bundle(&remote.url, sha, &remote.bundle) {
             Ok(Some(tree)) => Ok(disclosed(&tree)),
-            Ok(None) => Err(format!("no such bundle at {}", sha.get(..7).unwrap_or(sha))),
-            Err(detail) => Err(detail),
+            Ok(None) => Err(AppError::NoSuchBundle {
+                sha: sha.get(..7).unwrap_or(sha).to_string(),
+            }
+            .into()),
+            Err(cause) => Err(cause),
         }
     }
 
@@ -189,17 +193,22 @@ impl Deps {
             let outcome = cache::slot(&remote).and_then(|slot| {
                 ByAddress(self.remotes.as_ref())
                     .read_bundle(&pin.url, &pin.hash, &remote.bundle)
-                    .and_then(|tree| tree.ok_or_else(|| "no such bundle".to_string()))
+                    .and_then(|tree| {
+                        tree.ok_or_else(|| {
+                            AppError::NoSuchBundle {
+                                sha: pin.hash.get(..7).unwrap_or(&pin.hash).to_string(),
+                            }
+                            .into()
+                        })
+                    })
                     .and_then(|tree| cache::install(self.files.as_ref(), &slot, &pin.hash, &tree))
             });
-            if let Err(detail) = outcome {
-                notices.push(Notice::with_fix(
-                    format!(
-                        "{} was upgraded to {} but its cached tree could not be moved to that commit ({detail})",
-                        pin.identity, pin.hash
-                    ),
-                    "run `ctxloom deps pull` to re-install it",
-                ));
+            if let Err(cause) = outcome {
+                notices.push(Notice::TreeNotMoved {
+                    identity: pin.identity.clone(),
+                    commit: pin.hash.clone(),
+                    cause,
+                });
             }
         }
         let keep: BTreeSet<(String, String)> = next

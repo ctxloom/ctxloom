@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 
+use coded_diagnostic::Report;
 use deps::constraint::{self, entry_kind};
 use deps::lock::Lock;
 use deps::reference::RemoteRef;
@@ -47,10 +48,10 @@ impl Deps {
         let lock = self.closure_lock(&registry, lock);
         report.entries = lock.entries.len() as u64;
         report.refresh_failures = self.refresh_all(&registry, &lock);
-        let failed: BTreeMap<&str, &str> = report
+        let failed: BTreeMap<&str, &Report> = report
             .refresh_failures
             .iter()
-            .map(|f| (f.url.as_str(), f.error.as_str()))
+            .map(|f| (f.url.as_str(), &f.error))
             .collect();
         let mut updates = Vec::new();
         let mut unchecked = Vec::new();
@@ -90,9 +91,9 @@ impl Deps {
         &self,
         identity: &str,
         expression: &str,
-        failed: &BTreeMap<&str, &str>,
+        failed: &BTreeMap<&str, &Report>,
     ) -> Result<String, UncheckedRow> {
-        let row = |url: &str, reason: &'static str, error: String| UncheckedRow {
+        let row = |url: &str, reason: &'static str, error: Report| UncheckedRow {
             reference: identity.to_string(),
             url: url.to_string(),
             constraint: expression.to_string(),
@@ -100,10 +101,17 @@ impl Deps {
             error,
         };
         let Some(remote) = RemoteRef::parse(identity) else {
-            return Err(row("", "unparseable", format!("cannot parse {identity}")));
+            return Err(row(
+                "",
+                "unparseable",
+                AppError::Unparseable {
+                    identity: identity.to_string(),
+                }
+                .into(),
+            ));
         };
         if let Some(error) = failed.get(remote.url.as_str()) {
-            return Err(row(&remote.url, "not_refreshed", (*error).to_string()));
+            return Err(row(&remote.url, "not_refreshed", (*error).clone()));
         }
         let view = RepoView {
             remotes: self.remotes.as_ref(),
@@ -111,7 +119,7 @@ impl Deps {
         };
         constraint::resolve(expression, &view)
             .map(|found| found.sha)
-            .map_err(|cause| row(&remote.url, "unresolvable", cause.to_string()))
+            .map_err(|cause| row(&remote.url, "unresolvable", Report::of(&cause)))
     }
 
     /// Fetch each repository the lock names once; the ones that could not be
@@ -127,10 +135,10 @@ impl Deps {
                 continue;
             }
             let outcome = if registry.lookup_url(&remote.url).is_none() {
-                Err(format!(
-                    "remote not registered: {} is reached only by reference",
-                    remote.url
-                ))
+                Err(AppError::NotRegistered {
+                    url: remote.url.clone(),
+                }
+                .into())
             } else {
                 ByAddress(self.remotes.as_ref()).refresh(&remote.url)
             };
@@ -196,9 +204,9 @@ impl Deps {
         }
         ByAddress(self.remotes.as_ref())
             .refresh(&remote.url)
-            .map_err(|detail| AppError::CloneNotRefreshed {
+            .map_err(|cause| AppError::CloneNotRefreshed {
                 url: remote.url.clone(),
-                detail,
+                cause,
             })?;
         let (lock, _) = self.lock()?;
         let current = lock
@@ -214,7 +222,7 @@ impl Deps {
             .map(|found| found.sha)
             .map_err(|cause| AppError::Unreadable {
                 what: format!("the latest version of {reference}"),
-                detail: cause.to_string(),
+                cause: Report::of(&cause),
             })?;
         Ok(CheckedRef {
             reference: reference.to_string(),

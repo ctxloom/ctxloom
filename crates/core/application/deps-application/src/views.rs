@@ -3,10 +3,16 @@
 //! `ctxloom.v1` API message at the edge (OD-40, B4), and these stay as they
 //! are until that mapping moves into the daemon (T13).
 
-use serde::Serialize;
+use coded_diagnostic::Report;
+use serde::{Serialize, Serializer};
 
 pub use deps::version::Compat;
 pub use pin_changes::{Change, ExecDelta, ExecSpec, FileChange, ItemChange, PinChange};
+
+/// A diagnostic as json says it: its code and args, as it displays.
+fn said<S: Serializer>(report: &Report, out: S) -> Result<S::Ok, S::Error> {
+    out.collect_str(report)
+}
 
 fn not(flag: &bool) -> bool {
     !*flag
@@ -37,9 +43,6 @@ pub struct Created {
     pub status: &'static str,
     pub name: String,
     pub url: String,
-    /// The clone that failed, said: the remote stays registered.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub warning: String,
 }
 
 /// A remote as an edit shows it before and after.
@@ -139,19 +142,17 @@ pub struct SyncItem {
     pub kind: &'static str,
     /// `installed`, `reinstalled`, `skipped` or `failed`.
     pub status: &'static str,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub error: String,
 }
 
-/// An item that failed, with the fix its failure names.
+/// An item that failed, and why.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct FailedItem {
     pub reference: String,
     #[serde(rename = "type")]
     pub kind: &'static str,
     pub status: &'static str,
-    pub error: String,
-    pub fix: String,
+    #[serde(serialize_with = "said")]
+    pub error: Report,
 }
 
 /// A pin kept at its commit although the manifest asks for something else.
@@ -167,7 +168,8 @@ pub struct ConstraintChangeView {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct UncheckedRemote {
     pub url: String,
-    pub reason: String,
+    #[serde(serialize_with = "said")]
+    pub reason: Report,
     pub refs: Vec<String>,
 }
 
@@ -223,14 +225,16 @@ pub struct UncheckedRow {
     pub constraint: String,
     /// `unparseable`, `unresolvable` or `not_refreshed`.
     pub reason: &'static str,
-    pub error: String,
+    #[serde(serialize_with = "said")]
+    pub error: Report,
 }
 
 /// A clone that could not be refreshed before a check.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct RefreshFailure {
     pub url: String,
-    pub error: String,
+    #[serde(serialize_with = "said")]
+    pub error: Report,
 }
 
 /// `deps check`.

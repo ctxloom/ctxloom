@@ -1072,6 +1072,7 @@ dependencies = [
  "daemon-proto",
  "deps",
  "deps-application",
+ "deps-files",
  "duration-text",
  "editor-process",
  "fact-spool",
@@ -1097,6 +1098,7 @@ dependencies = [
  "process-env",
  "project-dir",
  "reclaim-application",
+ "remote-git",
  "run-application",
  "run-cli",
  "run-control",
@@ -1866,9 +1868,11 @@ dependencies = [
 name = "deps-files"
 version = "0.1.0"
 dependencies = [
+ "coded-diagnostic",
  "deps-ports",
  "file-system",
  "os",
+ "presentation",
 ]
 
 [[package]]
@@ -2316,8 +2320,10 @@ name = "forge-github"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "coded-diagnostic",
  "deps-ports",
  "percent-encoding",
+ "presentation",
  "process-env",
  "rcgen",
  "reqwest",
@@ -4596,12 +4602,14 @@ name = "remote-git"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "coded-diagnostic",
  "deps-ports",
  "duration-text",
  "file-system",
  "fixture-program",
  "git-cli",
  "os",
+ "presentation",
  "process-env",
  "run-within",
 ]

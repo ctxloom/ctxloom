@@ -62,7 +62,7 @@ use ctxloom_compose::daemon::{
 #[cfg(feature = "test-support")]
 use ctxloom_compose::daemon::library_parent_if_named;
 #[cfg(feature = "test-support")]
-use ctxloom_compose::daemon::{LIFELINE_VARIABLE, START_VARIABLE};
+use ctxloom_compose::daemon::START_VARIABLE;
 #[cfg(test)]
 use ctxloom_compose::fixtures;
 #[cfg(test)]

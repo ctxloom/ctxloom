@@ -40,7 +40,7 @@ pub(crate) fn temp_root() -> std::path::PathBuf {
 }
 
 /// The variable that names a test process's lifeline to every `ctxloom` it
-/// spawns (the wiring's `LIFELINE_VARIABLE`, test-support only).
+/// spawns (`run_ports::LIFELINE_VARIABLE`, test-support only).
 pub(crate) const LIFELINE: &str = "CTXLOOM_TEST_LIFELINE";
 
 /// The most a `ctxloom` a test spawns waits for the daemon, in seconds

@@ -36,6 +36,16 @@ pub const DATA_DIR_VARIABLE: &str = "CTXLOOM_DATA_DIR";
 /// project's tracked `.ctxloom`, never its id, sessions or cache).
 pub const ROOT_VARIABLE: &str = "CTXLOOM_ROOT";
 
+/// The test-support variable naming a test's LIFELINE: a lock file the test
+/// process holds for its life (the harness's `tests::lifeline`). A daemon
+/// given it that can take that lock has outlived its test (one killed by
+/// nextest's timeout drops nothing, so nothing else stops it): it ends what
+/// it hosts and exits. A test-support build alone reads it; a plain build
+/// ignores it. It is in the engines' allowlists because a hook an engine runs
+/// after the daemon that hosted it is gone starts a daemon of its own, which
+/// only the lifeline of the test that began it ends.
+pub const LIFELINE_VARIABLE: &str = "CTXLOOM_TEST_LIFELINE";
+
 /// A file to write under a session home.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HomeFile {

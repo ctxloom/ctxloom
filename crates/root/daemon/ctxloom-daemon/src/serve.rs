@@ -615,7 +615,7 @@ fn wedge_loop(_: &DaemonFiles) -> bool {
 }
 
 /// Under test-support, the lifeline to the test that started the daemon
-/// (`CTXLOOM_TEST_LIFELINE`, `super::LIFELINE_VARIABLE`): a lock file the
+/// (`CTXLOOM_TEST_LIFELINE`, `run_ports::LIFELINE_VARIABLE`): a lock file the
 /// test process holds for its life. Once the daemon can take that lock
 /// (the kernel lets it go however the test ended, SIGKILL included, and a
 /// pid reused names no lock) its test is gone. A plain build has none.
@@ -629,7 +629,9 @@ impl Lifeline {
     fn of(fs: &Arc<dyn Fs>, env: &process_env::EnvSnapshot) -> Lifeline {
         Lifeline {
             fs: Arc::clone(fs),
-            path: env.non_empty(super::LIFELINE_VARIABLE).map(PathBuf::from),
+            path: env
+                .non_empty(run_ports::LIFELINE_VARIABLE)
+                .map(PathBuf::from),
         }
     }
 

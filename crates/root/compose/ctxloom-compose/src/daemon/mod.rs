@@ -252,15 +252,6 @@ pub fn lease_seconds(_: &process_env::EnvSnapshot) -> u32 {
     run_ports::LEASE_SECONDS
 }
 
-/// The test-support variable naming a test's LIFELINE: a lock file the
-/// test process holds for its life (the harness's `tests::lifeline`). A
-/// daemon given it that can take that lock has outlived its test (one
-/// killed by nextest's timeout drops nothing, so nothing else stops it):
-/// it ends what it hosts and exits (`serve::Lifeline`). Passed on to a
-/// daemon a command starts. Read only under `test-support`.
-#[cfg(feature = "test-support")]
-pub const LIFELINE_VARIABLE: &str = "CTXLOOM_TEST_LIFELINE";
-
 /// The test-support variable naming the OS account's home, so a test's
 /// temporary home is the account's for the daemon (and a test can tell the
 /// account's home from a moved HOME). Read only under `test-support`.
@@ -1609,8 +1600,8 @@ fn spawn_daemon(
     }
     // A test's lifeline is its daemon's, whoever starts it.
     #[cfg(feature = "test-support")]
-    if let Some(line) = env.non_empty(LIFELINE_VARIABLE) {
-        kept.push((LIFELINE_VARIABLE.into(), line.to_os_string()));
+    if let Some(line) = env.non_empty(run_ports::LIFELINE_VARIABLE) {
+        kept.push((run_ports::LIFELINE_VARIABLE.into(), line.to_os_string()));
     }
     #[cfg(feature = "test-support")]
     if let Some(start) = env.non_empty(START_VARIABLE) {

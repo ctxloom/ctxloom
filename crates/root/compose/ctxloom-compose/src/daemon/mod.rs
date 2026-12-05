@@ -29,7 +29,7 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_api_client::Backoff;
 use daemon_ports::{Daemons, Unreached};
 use file_system::Open;
-use hook_sink_grpc::Health;
+pub use hook_sink_grpc::Health;
 use os::Mode;
 use process_env::EnvSnapshot;
 use sessions::ProjectName;
@@ -43,6 +43,9 @@ pub struct Pace {
     pub idle: Duration,
     pub poll: Duration,
     pub hand_over: Duration,
+    /// Run under a supervisor, which holds the single-instance lock: this
+    /// daemon takes none, and attends the lock file only.
+    pub supervised: bool,
 }
 
 /// What `ctxloom daemon serve` runs: the daemon's composition
@@ -1208,10 +1211,9 @@ fn in_draining_phase(daemon: &daemon_proto::v1::Daemon) -> bool {
     daemon.phase == daemon_proto::v1::daemon::Phase::Draining as i32
 }
 
-/// Whether the warming daemon `found` says, in its status (`GetDaemon`'s
-/// phase), that it was asked to drain. A daemon that does not answer
-/// is not.
-fn says_draining(found: &run_ports::Discovery) -> bool {
+/// What the daemon `found` names says of itself (its status, `GetDaemon`:
+/// the lifecycle phase among it); none for a daemon that does not answer.
+pub fn status_of(found: &run_ports::Discovery) -> Option<daemon_proto::v1::Daemon> {
     use daemon_ports::DaemonApi;
     // A thread of its own, as the health check's: the caller may be inside
     // a runtime's thread, which cannot block on another.
@@ -1225,11 +1227,16 @@ fn says_draining(found: &run_ports::Discovery) -> bool {
                 block_on(client.get_daemon(request))
                     .ok()
                     .and_then(Result::ok)
-                    .is_some_and(|daemon| in_draining_phase(&daemon))
             })
             .join()
-            .unwrap_or(false)
+            .unwrap_or(None)
     })
+}
+
+/// Whether the warming daemon `found` says, in its status, that it was asked
+/// to drain. A daemon that does not answer is not.
+fn says_draining(found: &run_ports::Discovery) -> bool {
+    status_of(found).is_some_and(|daemon| in_draining_phase(&daemon))
 }
 
 /// [`health`], for a client that calls the daemon: see [`callable`].
@@ -1503,7 +1510,10 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
     }
 }
 
-/// The daemon of `wiring`'s home spawned, detached, its stderr its log.
+/// The daemon of `wiring`'s home spawned, detached, its stderr its log: its
+/// supervisor (`daemon supervise`), which runs the server and starts it
+/// again after a crash. A supervisor that finds the lock held exits as a
+/// server does, which the spawner reads as a daemon to wait for.
 fn spawn_daemon(
     wiring: &Wiring,
     env: &EnvSnapshot,
@@ -1511,7 +1521,7 @@ fn spawn_daemon(
 ) -> Option<os::process::Detached> {
     let exe = own_executable()?;
     let mut command = os::process::Detach::new(exe);
-    command.args(["daemon", "serve"]);
+    command.args(["daemon", "supervise"]);
     if let Some(idle) = env.utf8(IDLE_VARIABLE) {
         command.args(["--idle-seconds", idle]);
     }

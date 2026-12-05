@@ -6,8 +6,8 @@
 
 use crate::compose::{build_deps, build_setup};
 use crate::sessions::{self, NOUNS as SESSION_NOUNS};
-use crate::setup::{SetupUseCases, NOUNS as SETUP_NOUNS};
-use crate::{LibError, LibraryCommands, Sessions, Wiring};
+use crate::setup::NOUNS as SETUP_NOUNS;
+use crate::{LibError, LibraryCommands, Wiring};
 use clap::Command;
 use cli_support::Exit;
 use ctxloom_cli::{Call, Extension, Failure};
@@ -137,8 +137,6 @@ pub struct Commands {
     /// The binary's version stamp, as `ctxloom version` says it.
     pub version: String,
     wired: Option<Wired>,
-    /// The sessions use cases, built when a command first needs them.
-    pub sessions: Option<Sessions>,
     /// The daemon's composition, handed in by the binary.
     entry: crate::daemon::DaemonEntry,
     /// The diagnostics beyond the wiring's and the command line's that
@@ -150,7 +148,6 @@ struct Wired {
     deps: Rc<Deps>,
     library: LibraryCommands,
     surface: Setup,
-    setup: SetupUseCases,
 }
 impl Commands {
     /// The commands over `env`, of the binary stamped `version`.
@@ -159,7 +156,6 @@ impl Commands {
             env,
             version: version.to_string(),
             wired: None,
-            sessions: None,
             entry: crate::daemon::DaemonEntry::NONE,
             #[cfg(feature = "test-support")]
             samples: Vec::new,
@@ -199,11 +195,9 @@ impl Commands {
                 .with_version(&self.version);
             let surface =
                 with_hook_clients(build_setup(&wiring, deps.clone())?, &wiring, &self.version);
-            let setup = SetupUseCases::build(&wiring, &self.version)?;
             self.wired = Some(Wired {
                 deps,
                 library,
-                setup,
                 surface,
             });
         }
@@ -240,13 +234,11 @@ impl Commands {
         let cleaning = crate::library::DaemonServed::new(Arc::clone(&env), stamp.clone());
         let pulling = InitPulls(&wired.deps);
         let uses = setup_cli::UseCases {
-            auth: &wired.setup.auth,
             pulling: &pulling,
             engines: library_application::ENGINES,
             cleaning: &cleaning,
             reading: &cleaning,
             globals: library_api::reads::globals_of(&call.globals),
-            doctor: &wired.setup.doctor,
             initializing: &cleaning,
             terminal: &terminal,
             containers: &containers,

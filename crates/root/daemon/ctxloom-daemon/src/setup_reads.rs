@@ -65,12 +65,27 @@ impl daemon_api::SetupReads for SetupReaders {
                     notices: done
                         .notices
                         .iter()
-                        .map(run_application::client::notice_of)
+                        .map(run_control::client::notice_of)
                         .collect(),
                     ..surface_api::wire::checked(&done.value)
                 })
             }
             SetupRead::InitPrompt => unreachable!("answered above"),
+            SetupRead::AuthStatus => {
+                let uses = ctxloom_compose::setup::SetupUseCases::build(&wiring, &self.stamp)
+                    .map_err(|e| failed(&e))?;
+                let layers = uses.doctor.layer_texts();
+                SetupAnswer::AuthStatus(v1::GetAuthStatusResponse {
+                    agent_token_exported: uses.auth.agent_token_exported(&layers),
+                    file_only: uses
+                        .auth
+                        .file_only(&layers)
+                        .iter()
+                        .map(|only| crate::foreign::notice_of(only))
+                        .collect(),
+                    ..v1::GetAuthStatusResponse::default()
+                })
+            }
         })
     }
 }
@@ -108,7 +123,7 @@ fn init_prompt(
             .notices
             .iter()
             .filter(|notice| matches!(notice, library_application::Notice::PromptUntrusted { .. }))
-            .map(run_application::client::notice_of)
+            .map(run_control::client::notice_of)
             .collect(),
     }))
 }

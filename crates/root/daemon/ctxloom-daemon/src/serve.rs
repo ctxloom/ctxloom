@@ -99,7 +99,15 @@ impl From<String> for Unserved {
 
 /// The single-instance lock, waited for within [`INSTANCE_WAIT`]; held by
 /// another, the daemon declines ([`Unserved::Held`]).
-fn instance(files: &DaemonFiles) -> Result<Instance, Unserved> {
+fn instance(files: &DaemonFiles, supervised: bool) -> Result<Instance, Unserved> {
+    // Under a supervisor, which holds the lock for both of them, the lock
+    // file is attended and nothing is taken.
+    if supervised {
+        return files.attend_instance().map_err(|unheld| match unheld {
+            Unheld::Held { lock } => Unserved::Held { lock },
+            Unheld::Failed(why) => Unserved::Failed(why),
+        });
+    }
     files
         .take_instance(INSTANCE_WAIT)
         .map_err(|unheld| match unheld {
@@ -131,7 +139,7 @@ pub(crate) fn serve(
     } = place;
     let home = home.as_path();
     let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
-    let held = instance(&files)?;
+    let held = instance(&files, pace.supervised)?;
     let say: Say = Arc::new(Mutex::new(say));
     // Watched from its own thread from the start, so a start-up or a loop
     // that is stuck does not outlive its test (test-support).
@@ -589,18 +597,12 @@ impl Lifeline {
         }
     }
 
-    /// Whether the test that started it is gone: its file is not there (its
-    /// test holds the lock for its life, and a reaper removes only a file
-    /// whose lock is free), or its lock taken at once (and let go at once).
-    /// Held is alive; a file or a lock that cannot be tried is too.
+    /// Whether the test that started it is gone ([`files::lifeline_cut`]).
     fn cut(&self) -> bool {
         let Some(path) = self.path.as_deref() else {
             return false;
         };
-        match self.fs.exists(path) {
-            Ok(false) => true,
-            Ok(true) | Err(_) => file_lock::lock_within(&*self.fs, path, Duration::ZERO).is_ok(),
-        }
+        super::files::lifeline_cut(&*self.fs, path)
     }
 
     /// Watch the lifeline from a thread of its own, which no round of the
@@ -886,7 +888,11 @@ async fn start(
     .watching(watches)
     // Each older session's MCP server it admits, said in its log.
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
-    .running_containers(super::container_work::workers(home, temp, env));
+    .running_containers(super::container_work::workers(home, temp, env))
+    // `session worktrees`, in every build (a listing removes nothing).
+    .scratching(Arc::new(super::places::ProjectScratches::at(
+        fs, home, temp,
+    )));
     #[cfg(feature = "purge")]
     let api = api.destroying(
         Arc::new(super::places::ProjectPlaces {

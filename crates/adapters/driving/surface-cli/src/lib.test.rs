@@ -235,7 +235,7 @@ mod commands_run {
             },
         };
         let mut err = Vec::new();
-        let foreign = crate::InProcess {
+        let foreign = crate::in_process::InProcess {
             setup: &world.setup,
             notice_of: &said,
         };
@@ -282,7 +282,7 @@ mod commands_run {
         };
         let failure = run(
             &world.setup,
-            &crate::InProcess {
+            &crate::in_process::InProcess {
                 setup: &world.setup,
                 notice_of: &said,
             },
@@ -324,7 +324,7 @@ mod commands_run {
         let mut out = Vec::new();
         run(
             &world.setup,
-            &crate::InProcess {
+            &crate::in_process::InProcess {
                 setup: &world.setup,
                 notice_of: &said,
             },
@@ -342,7 +342,7 @@ mod commands_run {
         let mut out = Vec::new();
         run(
             &world.setup,
-            &crate::InProcess {
+            &crate::in_process::InProcess {
                 setup: &world.setup,
                 notice_of: &said,
             },
@@ -432,6 +432,97 @@ mod commands_run {
         let json = go(&["project", "statusline"], Format::Json);
         assert!(json.out.contains("\"status\": \"enabled\""), "{}", json.out);
         assert!(json.out.contains("\"statusline\": true"), "{}", json.out);
+    }
+
+    /// A daemon that takes a config write and records it; it writes no
+    /// other tool's files.
+    #[derive(Default)]
+    struct Configuring(std::sync::Mutex<Vec<v1::UpdateConfigRequest>>);
+
+    impl Foreign for Configuring {
+        fn materialize(
+            &self,
+            _: v1::MaterializeRequest,
+        ) -> Result<v1::MaterializeResponse, Failure> {
+            unreachable!("no materialize here")
+        }
+
+        fn uninstall(
+            &self,
+            _: v1::UninstallManageRequest,
+        ) -> Result<v1::UninstallManageResponse, Failure> {
+            unreachable!("no uninstall here")
+        }
+
+        fn update_config(
+            &self,
+            request: v1::UpdateConfigRequest,
+        ) -> Result<v1::UpdateConfigResponse, Failure> {
+            self.0.lock().unwrap().push(request);
+            Ok(v1::UpdateConfigResponse {
+                applied: Some(true),
+                ..v1::UpdateConfigResponse::default()
+            })
+        }
+    }
+
+    fn statusline_through(line: &[&str], foreign: &Configuring) -> String {
+        let world = world(CONFIG);
+        let matches = parse(line);
+        let path = path_of(&matches);
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        let call = Call {
+            matches: &matches,
+            explicit_format: Some(Format::Text),
+            default_format: Format::Json,
+            stdout_is_terminal: false,
+            globals: client_args::Flags::default(),
+        };
+        let mut out = Vec::new();
+        run(
+            &world.setup,
+            foreign,
+            &path,
+            &call,
+            &catalog(),
+            &mut out,
+            &mut Vec::new(),
+        )
+        .expect("runs");
+        String::from_utf8(out).unwrap()
+    }
+
+    // `project statusline` is a config write the DAEMON makes (batch 12,
+    // stipulate-bulb): the key `config.statusline`, `ctxloom` to manage it and
+    // `none` to stop, as one `UpdateConfig`; this process writes no config.
+    #[test]
+    fn the_statusline_is_a_config_write_the_daemon_makes() {
+        let foreign = Configuring::default();
+        let on = statusline_through(&["project", "statusline"], &foreign);
+        assert!(on.starts_with("ctxloom HUD statusline: enabled\n"), "{on}");
+        let off = statusline_through(&["project", "statusline", "--undo", "--yes"], &foreign);
+        assert!(
+            off.starts_with("ctxloom HUD statusline: disabled\n"),
+            "{off}"
+        );
+        let written: Vec<(String, String, bool)> = foreign
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| (r.path.clone(), r.value.clone(), r.validate_only))
+            .collect();
+        assert_eq!(
+            written,
+            [
+                (
+                    "config.statusline".to_string(),
+                    "ctxloom".to_string(),
+                    false
+                ),
+                ("config.statusline".to_string(), "none".to_string(), false),
+            ]
+        );
     }
 
     // Rulings 2026-12-03 (the review's F2 and vocabulary section 6): a verb
@@ -551,7 +642,7 @@ mod commands_run {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let exit = run(
             &world.setup,
-            &crate::InProcess {
+            &crate::in_process::InProcess {
                 setup: &world.setup,
                 notice_of: &said,
             },
@@ -716,7 +807,7 @@ mod commands_run {
         let mut out = Vec::new();
         let failure = run(
             &world.setup,
-            &crate::InProcess {
+            &crate::in_process::InProcess {
                 setup: &world.setup,
                 notice_of: &said,
             },
@@ -801,7 +892,7 @@ mod commands_run {
             let setup = world(CONFIG).setup.with_foreign(files.clone());
             let matches = parse(line);
             let (_, sub) = matches.subcommand().expect("util");
-            let foreign = crate::InProcess {
+            let foreign = crate::in_process::InProcess {
                 setup: &setup,
                 notice_of: &said,
             };
@@ -843,7 +934,7 @@ mod commands_run {
             let setup = world(CONFIG).setup;
             let matches = parse(WRITE);
             let (_, sub) = matches.subcommand().unwrap();
-            let foreign = crate::InProcess {
+            let foreign = crate::in_process::InProcess {
                 setup: &setup,
                 notice_of: &said,
             };
@@ -863,7 +954,7 @@ mod commands_run {
             let matches = parse(&["util"]);
             let (_, sub) = matches.subcommand().unwrap();
             let setup = world(CONFIG).setup;
-            let foreign = crate::InProcess {
+            let foreign = crate::in_process::InProcess {
                 setup: &setup,
                 notice_of: &said,
             };

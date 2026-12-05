@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use host_launcher::Stop;
 use os::{Signal, Signals};
-use run_application::RunError;
+use run_control::RunControlError;
 
 use super::{forward, CommandStops, Heard, HEARD, STOP_ONE_SHOT, STOP_SESSION};
 
@@ -79,7 +79,7 @@ fn test_the_humans_session_lets_an_interrupt_pass_and_stops_on_a_hangup_or_a_ter
 
 #[test]
 fn test_a_stopped_run_ends_as_the_signal_says_and_one_not_stopped_as_it_did() {
-    let mut kept = Ok::<u8, RunError>(4);
+    let mut kept = Ok::<u8, RunControlError>(4);
     Heard::default().overrule(&mut kept);
     assert_eq!(kept.unwrap(), 4);
     let runtime = runtime();
@@ -91,16 +91,16 @@ fn test_a_stopped_run_ends_as_the_signal_says_and_one_not_stopped_as_it_did() {
         .block_on(async { tokio::time::timeout(Duration::from_secs(10), task).await })
         .expect("the run was not stopped")
         .unwrap();
-    let mut ended = Ok::<u8, RunError>(0);
+    let mut ended = Ok::<u8, RunControlError>(0);
     heard.overrule(&mut ended);
     let ended = ended.unwrap_err();
     assert!(
-        matches!(&ended, RunError::Stopped { signal, status: 143 } if signal == "SIGTERM"),
+        matches!(&ended, RunControlError::Stopped { signal, status: 143 } if signal == "SIGTERM"),
         "{ended:?}"
     );
     assert_eq!(ended.exit(), Exit::signal(15));
     // The signal is the cause even of a run that failed after it.
-    let mut failed = Err::<u8, RunError>(RunError::EmptyAnswer);
+    let mut failed = Err::<u8, RunControlError>(RunControlError::EmptyAnswer);
     heard.overrule(&mut failed);
     assert_eq!(failed.unwrap_err().exit(), Exit::signal(15));
 }

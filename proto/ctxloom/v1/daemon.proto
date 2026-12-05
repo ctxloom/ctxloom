@@ -655,6 +655,12 @@ service Ctxloom {
   // (-- api-linter: core::0131::request-name-required=disabled
   //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
   rpc GetInitPrompt(GetInitPromptRequest) returns (GetInitPromptResponse);
+  // `init`'s token guide: `projects/{project}:getAuthStatus`: whether the
+  // agents' credential is exported where the caller stands, and the engines
+  // whose source is a file alone (owner ruling 64). Never a value.
+  // (-- api-linter: core::0131::request-name-required=disabled
+  //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
+  rpc GetAuthStatus(GetAuthStatusRequest) returns (GetAuthStatusResponse);
   // (-- endregion --)
 
   // `search`: `projects/{project}:searchLibrary` (AIP-136, stateless).
@@ -2451,44 +2457,38 @@ message TopLog {
   LogEntry entry = 7;
 }
 
-// One scratch checkout of a session, on its own branch for its agent.
-message Worktree {
-  option (google.api.resource) = {
-    type: "ctxloom.dev/Worktree"
-    pattern: "projects/{project}/sessions/{session}/worktrees/{worktree}"
-    singular: "worktree"
-    plural: "worktrees"
-  };
-
-  // `projects/{project}/sessions/{session}/worktrees/{worktree}`.
-  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // Its directory, under ctxloom's home.
-  string path = 2;
-  // Its branch, `ctxloom/<harp>/<agent>`.
-  string branch = 3;
-  // It holds work not committed.
-  bool dirty = 4;
-}
-
-// `session worktrees <harp>`.
+// `session worktrees [--session <harp>]`: a project's scratch worktrees, each
+// with the verdict a reap would give it (read-only: nothing is removed).
 message ListWorktreesRequest {
-  // The parent whose Worktree resources to list.
-  string parent = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).child_type = "ctxloom.dev/Worktree"];
+  // `projects/{project}`: the project whose sessions' scratch worktrees are
+  // listed.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED];
+  // Only this session's (its harp); empty, every session's of the project. A
+  // session the project does not know is refused.
+  string session = 2 [(google.api.field_behavior) = OPTIONAL];
   // The most results to answer in one page (AIP-158); 0 is the server's
   // choice. Every page is the whole list today.
   int32 page_size = 80 [(google.api.field_behavior) = OPTIONAL];
   // A previous response's `next_page_token`, to answer the page after it;
   // empty, the first page.
   string page_token = 81 [(google.api.field_behavior) = OPTIONAL];
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  // The client's working context (needs.proto): its environment is the one git
+  // runs in, as every request made on a user's behalf carries it.
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// A session's scratch worktrees.
+// A project's scratch worktrees, classified.
 message ListWorktreesResponse {
-  // The Worktree resources of this page.
-  repeated Worktree worktrees = 1;
+  // The scratch worktrees of this page, each with its owner's state and its
+  // verdict (`reapable`, `spared` or `skipped`; none is `reaped`, a listing
+  // removes nothing).
+  repeated ScratchWorktree worktrees = 1;
   // The token of the next page (AIP-158); empty on the last. Every page is
   // the whole list today, so it is always empty.
   string next_page_token = 80;
+  repeated Notice notices = 92;
 }
 
 // A child's hand-off (`session launch`, the MCP server's `child_launch`),

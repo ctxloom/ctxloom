@@ -5,8 +5,8 @@
 
 use daemon_proto::v1;
 use library_application::Notice;
-use run_application::client::{answered, end_of, notice_of};
 use run_application::Done;
+use run_control::client::{answered, end_of, notice_of};
 
 /// Where a hosting thread records the stop a frontend is to be told: on the
 /// run's own stream, as `runs.RequestStop`. A run's end, and how it ended, is

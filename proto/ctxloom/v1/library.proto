@@ -4586,6 +4586,32 @@ message GetInitPromptRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
+// `init`'s token guide (owner ruling 64), read where the caller stands: the
+// credential the delegated agents authenticate with, by what is exported
+// there. Additive proto extension (batch 12, untrimmed-bullfight).
+message GetAuthStatusRequest {
+  // The project, `projects/{project}`; empty, the caller's (its `cwd`).
+  string project = 1 [(google.api.field_behavior) = OPTIONAL];
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
+  // The client's working context (needs.proto), as every request made on a
+  // user's behalf carries it (owner, 2026-11-18).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Whether the agents' credential is exported where the caller stands, never
+// its value.
+message GetAuthStatusResponse {
+  // Every engine the delegated agents use whose `auth` reads the environment
+  // has its credential exported.
+  bool agent_token_exported = 1;
+  // The engines in use whose `auth` is a file alone, so no child of theirs can
+  // authenticate (owner ruling 64): each said as the refusal a child's run of
+  // it meets (`runs-file-only-credential`), by its code and args.
+  repeated Notice file_only = 2;
+  repeated Notice notices = 92;
+}
+
 // The setup interview (step 10c U6): its body as the caller's catalog
 // holds it, and what reading it noticed (a project `ctxloom` bundle passed
 // over, untrusted).

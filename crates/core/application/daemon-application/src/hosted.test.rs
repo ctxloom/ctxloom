@@ -4013,7 +4013,7 @@ impl crate::TitleHosting for Titling {
             Reply::Host { inputs } => crate::TitleHost::Host {
                 request: Box::new(crate::HostRequest {
                     env: handed.env.clone(),
-                    request: run_application::OneShot {
+                    request: run_control::OneShot {
                         run: client_args::RunRequest {
                             prompt: owed.prompt.clone(),
                             ..Default::default()

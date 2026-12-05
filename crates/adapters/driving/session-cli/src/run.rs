@@ -13,7 +13,6 @@ use daemon_api_client::{Removed, SessionRemovals};
 #[cfg(feature = "purge")]
 use daemon_api_contract::RemovedNothing;
 use daemon_proto::v1;
-use isolation_application::{IsolationError, WorktreeUse};
 use presentation::{write_json, Format};
 #[cfg(feature = "purge")]
 use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
@@ -29,7 +28,7 @@ use crate::render::{
 };
 #[cfg(feature = "purge")]
 use crate::{
-    render::{removal_of, removal_text, report_of, sweep_text},
+    render::{removal_of, removal_text, sweep_text},
     RemoveArgs,
 };
 use crate::{
@@ -79,13 +78,16 @@ impl Failure {
 /// Whether `session`'s command is one of the reads the daemon answers
 /// (`list`, the bare noun, `search`, `show`: slice 2 step 6; `transcript
 /// show`, owner's H3 follow-up, so the flush on the way in runs before it
-/// reads), which [`read`] runs; a destroy ([`is_destroy`]) is the daemon's
-/// too, and every other runs on the sessions use cases ([`run`]).
+/// reads; `worktrees`, batch 12: the daemon runs git for it), which [`read`]
+/// runs; a destroy ([`is_destroy`]) is the daemon's too.
 pub fn is_read(session: &Session) -> bool {
     matches!(
         &session.verb,
         None | Some(SessionVerb::List(_) | SessionVerb::Show(_))
-    ) || matches!(&session.verb, Some(SessionVerb::Transcript(_)))
+    ) || matches!(
+        &session.verb,
+        Some(SessionVerb::Transcript(_) | SessionVerb::Worktrees(_))
+    )
 }
 
 /// Whether `session`'s command is a destroy the daemon runs (`remove`: owner,
@@ -393,6 +395,9 @@ pub fn read<R: SessionReads>(
                 })?;
                 Ok(Done::default())
             }
+            Some(SessionVerb::Worktrees(worktrees)) => {
+                worktree_verb(reads, worktrees, format, out).await
+            }
             Some(SessionVerb::Transcript(Transcript {
                 verb: Some(TranscriptVerb::Show(args)),
             })) => {
@@ -428,25 +433,6 @@ pub fn read<R: SessionReads>(
 /// One log entry as one line of proto3 JSON.
 fn json_line(entry: &v1::LogEntry) -> String {
     serde_json::to_string(entry).unwrap_or_default()
-}
-
-/// Run `session`'s command (one that is not a read, [`is_read`]) on
-/// `service`, writing its answer to `out`.
-pub fn run<S: WorktreeUse>(
-    session: &Session,
-    service: &mut S,
-    format: Format,
-    out: &mut dyn Write,
-) -> Result<Done, Failure> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .map_err(|e| {
-            fault(CliFault::Runtime {
-                ext_err_txt: e.to_string(),
-            })
-        })?;
-    runtime.block_on(execute(session, service, format, out))
 }
 
 /// A call to the daemon that came to nothing: its diagnostic and its exit.
@@ -509,55 +495,12 @@ fn state_of(word: Option<&String>) -> Result<Option<State>, Failure> {
     })
 }
 
-async fn execute<S: WorktreeUse>(
-    session: &Session,
-    service: &mut S,
-    format: Format,
-    out: &mut dyn Write,
-) -> Result<Done, Failure> {
-    match &session.verb {
-        // The daemon's: `read` runs them.
-        None | Some(SessionVerb::List(_) | SessionVerb::Show(_)) => {
-            unreachable!("a read is the daemon's: session_cli::read")
-        }
-        // The daemon's: `destroy` runs them.
-        #[cfg(feature = "purge")]
-        Some(SessionVerb::Remove(_)) => {
-            unreachable!("a destroy is the daemon's: session_cli::destroy")
-        }
-        // The daemon's: `read` runs them.
-        Some(SessionVerb::Transcript(_)) => {
-            unreachable!("a transcript verb is the daemon's: session_cli::read")
-        }
-        Some(SessionVerb::Worktrees(worktrees)) => worktree_verb(service, worktrees, format, out),
-        // The daemon's: `child` runs them.
-        Some(
-            SessionVerb::Launch(_)
-            | SessionVerb::Send(_)
-            | SessionVerb::Clear(_)
-            | SessionVerb::Close(_)
-            | SessionVerb::Stop(_)
-            | SessionVerb::Restart(_)
-            | SessionVerb::Keep(_)
-            | SessionVerb::Title(_),
-        ) => unreachable!("a child verb is the daemon's: session_cli::child"),
-        Some(SessionVerb::Asks(_) | SessionVerb::Answer(_)) => {
-            unreachable!("the asks are the daemon's: session_cli::asks")
-        }
-    }
-}
-
-/// An isolation use case's failure: its diagnostic and exit code.
-fn isolation_failure(error: IsolationError) -> Failure {
-    let exit = error.exit();
-    Failure::new(error, exit, Vec::new())
-}
-
-/// `session worktrees ...`: the scratch checkouts, listed. Nothing is removed
-/// by this verb: `session remove` takes a session's with it, and the daemon
-/// is the one writer of them.
-fn worktree_verb<S: WorktreeUse>(
-    service: &mut S,
+/// `session worktrees ...`: the project's scratch checkouts the daemon
+/// listed, each with the verdict a reap would give it. Nothing is removed by
+/// this verb: `session remove` takes a session's with it, and the daemon is
+/// the one writer of them.
+async fn worktree_verb<R: SessionReads>(
+    reads: &R,
     worktrees: &Worktrees,
     format: Format,
     out: &mut dyn Write,
@@ -566,10 +509,10 @@ fn worktree_verb<S: WorktreeUse>(
         None => None,
         Some(WorktreesVerb::List(args)) => args.harp.as_deref(),
     };
-    let report = service.worktrees(harp, false).map_err(isolation_failure)?;
+    let listed = reads.worktrees(harp).await.map_err(call_failure)?;
     wrote(match format {
-        Format::Text => worktrees_text(&report, out),
-        _ => write_json(out, &report),
+        Format::Text => worktrees_text(&crate::render::listed_report(&listed), out),
+        _ => write_json(out, &listed),
     })?;
     Ok(Done::default())
 }
@@ -646,8 +589,7 @@ async fn remove<R: SessionRemovals>(
         .worktrees
         .as_ref()
         .filter(|w| !w.worktrees.is_empty())
-        .filter(|_| !matches!(why, Some(daemon_api_client::RemovalRejection::Session(_))))
-        .map(report_of);
+        .filter(|_| !matches!(why, Some(daemon_api_client::RemovalRejection::Session(_))));
     wrote(match format {
         Format::Text => removal_text(&removal_of(&plan), out).and_then(|()| match &worktrees {
             Some(report) => worktrees_text(report, out),

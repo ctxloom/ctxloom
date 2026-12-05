@@ -271,3 +271,38 @@ fn warnings_are_said_in_the_catalogs_words_with_their_fix() {
     assert!(said[0].contains("\n  fix: "), "{said:?}");
     assert!(super::warned(&[], &catalog).is_empty());
 }
+
+// A plain stop with no server answering ends the supervisor by its recorded
+// pid: asked to stop (SIGTERM), it exits, and the stop says it ended.
+#[test]
+fn a_supervisor_asked_to_end_supervision_exits() {
+    use super::{ended_supervisor, pid};
+    let mut supervisor = std::process::Command::new("sleep")
+        .arg("600")
+        .spawn()
+        .expect("`sleep` starts");
+    let ended = ended_supervisor(supervisor.id());
+    let waited = supervisor.wait().expect("it was ended");
+    assert_ne!(ended, super::stalled::Ended::Survived);
+    assert!(!waited.success(), "it was signalled: {waited:?}");
+    assert!(pid::exited(supervisor.id()));
+}
+
+// The supervisor's say of a stop is no daemon's: its json lists none.
+#[test]
+fn a_stopped_supervisor_says_so_and_lists_no_daemon() {
+    let said = said_text(&super::Unsupervised(4242));
+    assert_eq!(
+        said,
+        "stopped the ctxloom supervisor (pid 4242): no daemon was serving\n"
+    );
+    let mut out = Vec::new();
+    presentation::render(
+        &mut out,
+        presentation::Format::Json,
+        &super::Unsupervised(4242),
+    )
+    .expect("rendered");
+    let json: serde_json::Value = serde_json::from_slice(&out).expect("json");
+    assert_eq!(json, serde_json::json!({"daemons": []}));
+}

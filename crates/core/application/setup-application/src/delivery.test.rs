@@ -1,5 +1,7 @@
 //! A primary's hooks' delivery of its pending messages (the terminal wake).
 
+use hook_relay::{contained_reply, REPLY_NOTE};
+
 use super::*;
 
 fn message(id: &str, delivery: &str, text: &str, sender: &str) -> HookMessage {

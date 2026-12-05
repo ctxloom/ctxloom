@@ -47,7 +47,7 @@ impl<E: Edge + 'static> Api<E> {
         let project = self.host_project(&request.parent).await?;
         // Planned outside the daemon's reads: its trees observed first.
         self.observe_for(&request).await?;
-        let (asked, mut flags) = run_application::client::asked_of(&request);
+        let (asked, mut flags) = run_control::client::asked_of(&request);
         // The project's trust is the daemon's to read, never the client's
         // to say (step 8 U2).
         flags.trusted = project.as_ref().is_some_and(|p| self.trusts(&p.id));

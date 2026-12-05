@@ -182,9 +182,20 @@ impl Rig {
         })
     }
 
-    /// Kill the serving daemon outright, and wait it gone.
+    /// Kill the serving daemon outright, and wait it gone. Its supervisor
+    /// goes first: a server killed under a live one is a crash it restarts,
+    /// and these tests are of a home with no daemon.
     fn kill_daemon(&self) -> u64 {
         let pid = self.daemon_pid().expect("a daemon serves");
+        if let Some(supervisor) = files::read(self.home_file("daemon/supervisor.pid"))
+            .ok()
+            .and_then(|text| text.trim().parse::<u64>().ok())
+        {
+            send(supervisor, "-KILL");
+            wait(&self.log(), "the killed supervisor's end", || {
+                !alive(supervisor)
+            });
+        }
         let killed = std::process::Command::new("kill")
             .args(["-KILL", &pid.to_string()])
             .status()

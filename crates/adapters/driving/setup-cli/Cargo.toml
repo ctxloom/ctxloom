@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 coded-diagnostic.workspace = true
 presentation.workspace = true
-auth-application.workspace = true
 cli-support.workspace = true
 clap.workspace = true
 daemon-api-contract.workspace = true
@@ -24,6 +23,7 @@ reclaim-application.workspace = true
 setup-api.workspace = true
 
 [dev-dependencies]
+auth-application.workspace = true
 presentation = { workspace = true, features = ["test-support"] }
 deps-application = { workspace = true, features = ["test-support"] }
 mutants.workspace = true

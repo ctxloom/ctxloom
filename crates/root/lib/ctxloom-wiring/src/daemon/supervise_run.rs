@@ -1,0 +1,260 @@
+//! `daemon supervise` over the real thing: the lock, the child process, the
+//! server's health and the signals of the machine. The decisions are
+//! [`supervise::run`]'s; this hands it its means.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ctxloom_compose::daemon::files::{DaemonFiles, Unheld};
+use ctxloom_compose::daemon::{self, Health};
+
+use super::pid;
+use super::supervise::{self, classify, Ended, Exited, Means, Phase, Seen, Server};
+
+/// How long the supervisor waits for the lock another still holds (an
+/// older supervisor letting go as it ends).
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// Why supervision could not begin.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unsupervised {
+    /// Another process holds the single-instance lock.
+    Held { lock: String },
+    /// The lock could not be taken, or the pids not recorded.
+    Failed(String),
+}
+
+/// The server child process.
+struct ServerChild {
+    child: Child,
+}
+
+impl Server for ServerChild {
+    fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    fn exited(&mut self) -> Option<Exited> {
+        let status = self.child.try_wait().ok().flatten()?;
+        Some(classify(status.code(), &status.to_string()))
+    }
+}
+
+/// How the server is started: the command, its arguments after `daemon`.
+pub(crate) struct Start {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+}
+
+/// What the machine gives the supervisor of time and of a request to stop;
+/// a test hands in its own.
+pub(crate) struct Time<'a> {
+    pub wait: &'a dyn Fn(Duration),
+    pub now: &'a dyn Fn() -> Duration,
+}
+
+/// The server's health and phase as `files`' discovery file names them for
+/// the server with this pid; a discovery of another process's is no answer.
+fn seen(files: &DaemonFiles, server: u32) -> Seen {
+    let Some(found) = files.discovery().filter(|found| found.pid == server) else {
+        return Seen {
+            health: Health::Down,
+            phase: None,
+        };
+    };
+    let health = daemon::health(&found);
+    let phase = match health {
+        Health::Down => None,
+        _ => daemon::status_of(&found).and_then(|status| phase_of(status.phase)),
+    };
+    Seen { health, phase }
+}
+
+/// The supervisor's phase for the daemon's.
+fn phase_of(phase: i32) -> Option<Phase> {
+    use daemon_proto::v1::daemon::Phase as Wire;
+    match Wire::try_from(phase) {
+        Ok(Wire::Starting) => Some(Phase::Starting),
+        Ok(Wire::Serving) => Some(Phase::Serving),
+        Ok(Wire::Draining | Wire::Stopping) => Some(Phase::Leaving),
+        Ok(Wire::Unspecified) | Err(_) => None,
+    }
+}
+
+/// A line of the supervisor in the log (its stderr, which is the log).
+fn said(line: &str) {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let _ = writeln!(std::io::stderr(), "{seconds} supervisor: {line}");
+}
+
+/// Supervise the server `start` names, under the single-instance lock of
+/// `files` (waited for `lock_wait`), until supervision ends; `stop` is raised
+/// by the signal that asks the supervisor to stop.
+pub(crate) fn supervise(
+    files: &DaemonFiles,
+    start: &Start,
+    stop: &AtomicBool,
+    time: &Time<'_>,
+    lock_wait: Duration,
+    lifeline: Option<&Path>,
+) -> Result<Ended, Unsupervised> {
+    let _lock = files.take_instance(lock_wait).map_err(|e| match e {
+        Unheld::Held { lock } => Unsupervised::Held { lock },
+        Unheld::Failed(why) => Unsupervised::Failed(why),
+    })?;
+    files.record_supervisor(std::process::id()).map_err(|e| {
+        Unsupervised::Failed(format!("the supervisor's pid cannot be recorded: {e}"))
+    })?;
+    said(&format!("supervising: pid {}", std::process::id()));
+    let spawn = || -> Result<Box<dyn Server + '_>, String> {
+        let child = Command::new(&start.program)
+            .args(&start.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(Box::new(ServerChild { child }))
+    };
+    let look = |server: u32| seen(files, server);
+    // The test that started this supervisor, gone (its lifeline cut), is a
+    // stop: its server and it end together, never restarted.
+    let asked =
+        || stop.load(Ordering::SeqCst) || lifeline.is_some_and(|line| files.lifeline_cut(line));
+    let terminate = |server: u32| pid::signal("-TERM", server);
+    let kill = |server: u32| pid::signal("-KILL", server);
+    let replaced = || {
+        std::env::current_exe().is_ok_and(|exe| daemon::replaced_at_its_path(exe.clone()) != exe)
+    };
+    let record = |server: Option<u32>| {
+        let _ = files.record_server(server);
+    };
+    let ended = supervise::run(&Means {
+        spawn: &spawn,
+        look: &look,
+        wait: time.wait,
+        now: time.now,
+        asked_to_stop: &asked,
+        terminate: &terminate,
+        kill: &kill,
+        replaced: &replaced,
+        record: &record,
+        say: &said,
+    });
+    said(&format!("supervision ended: {ended:?}"));
+    files.clear_supervisor(std::process::id());
+    Ok(ended)
+}
+
+/// The machine's time: sleeps, and a clock from when it was made.
+pub(crate) fn machine_time(started: Instant) -> impl Fn() -> Duration {
+    move || started.elapsed()
+}
+
+/// Wait for the first of `signals`, and raise `flag`.
+pub(crate) async fn hear_stop(mut signals: os::Signals, flag: Arc<AtomicBool>) {
+    let heard = signals.recv().await;
+    said(&format!("{heard}: asked to stop"));
+    flag.store(true, Ordering::SeqCst);
+}
+
+/// A stop flag raised by SIGTERM or SIGINT, heard on a runtime of its own
+/// that lives as long as the returned runtime.
+pub(crate) fn stop_on_signal(
+    os: &dyn os::Os,
+) -> Result<(Arc<AtomicBool>, tokio::runtime::Runtime), String> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let flag = Arc::new(AtomicBool::new(false));
+    let signals = {
+        let _entered = runtime.enter();
+        os.signals(&[os::Signal::Terminate, os::Signal::Interrupt])
+            .map_err(|e| e.to_string())?
+    };
+    runtime.spawn(hear_stop(signals, Arc::clone(&flag)));
+    Ok((flag, runtime))
+}
+
+/// The refusal of a supervisor that found the lock held.
+fn held(lock: String) -> ctxloom_cli::Failure {
+    ctxloom_cli::Failure::of(ctxloom_compose::LibError::DaemonInstanceHeld { lock })
+}
+
+/// The lifeline of the test that started this supervisor
+/// (`CTXLOOM_TEST_LIFELINE`); a plain build has none.
+#[cfg(feature = "test-support")]
+fn lifeline(env: &process_env::EnvSnapshot) -> Option<PathBuf> {
+    env.non_empty(daemon::LIFELINE_VARIABLE).map(PathBuf::from)
+}
+
+#[cfg(not(feature = "test-support"))]
+fn lifeline(_: &process_env::EnvSnapshot) -> Option<PathBuf> {
+    None
+}
+
+/// `daemon supervise`: supervise this home's server until supervision ends.
+/// `idle_seconds` is handed on to the server, which exits clean after it
+/// when idle.
+pub(crate) fn command(
+    env: &Arc<process_env::EnvSnapshot>,
+    idle_seconds: Option<u64>,
+) -> Result<cli_support::Exit, ctxloom_cli::Failure> {
+    use ctxloom_compose::{LibError, Wiring};
+    let home = daemon::daemon_home(env).ok_or_else(|| {
+        daemon::failed(LibError::NoHome {
+            variable: run_ports::DATA_DIR_VARIABLE.to_string(),
+        })
+    })?;
+    daemon::refuse_real_home(env, &home).map_err(daemon::failed)?;
+    let wiring = Wiring::at(Arc::clone(env), home).with_user_home(daemon::account_home(env));
+    let files = daemon::files_of(&wiring);
+    let program = std::env::current_exe().map_err(|e| {
+        daemon::failed(LibError::NoRuntime {
+            detail: format!("the executable cannot be named: {e}"),
+        })
+    })?;
+    let mut args: Vec<String> = ["daemon", "serve", "--supervised"]
+        .map(str::to_string)
+        .into();
+    if let Some(idle) = idle_seconds {
+        args.extend(["--idle-seconds".to_string(), idle.to_string()]);
+    }
+    let (stop, _runtime) = stop_on_signal(wiring.fs().os())
+        .map_err(|detail| daemon::failed(LibError::NoRuntime { detail }))?;
+    let started = Instant::now();
+    let now = machine_time(started);
+    let ended = supervise(
+        &files,
+        &Start { program, args },
+        &stop,
+        &Time {
+            wait: &std::thread::sleep,
+            now: &now,
+        },
+        LOCK_WAIT,
+        lifeline(env).as_deref(),
+    );
+    match ended {
+        Ok(Ended::Clean | Ended::Stopped | Ended::Replaced) => Ok(cli_support::Exit::OK),
+        // A decline (its class's exit), which the spawner reads as another
+        // daemon to wait for.
+        Ok(Ended::Held) => Err(held(daemon::instance_lock(&wiring).display().to_string())),
+        Err(Unsupervised::Held { lock }) => Err(held(lock)),
+        Ok(Ended::CrashLoop(why)) => Err(daemon::failed(LibError::NoRuntime {
+            detail: format!("the daemon crashed too often, supervision stopped: {why}"),
+        })),
+        Err(Unsupervised::Failed(detail)) => Err(daemon::failed(LibError::NoRuntime { detail })),
+    }
+}
+
+#[cfg(test)]
+#[path = "supervise_run.test.rs"]
+mod tests;

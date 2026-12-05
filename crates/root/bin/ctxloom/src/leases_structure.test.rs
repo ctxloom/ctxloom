@@ -89,7 +89,7 @@ fn test_no_judgement_of_a_run_probes_a_lock_file() {
         "crates/core/application/daemon-application/src/daemon.rs",
         "crates/core/application/daemon-application/src/adopt.rs",
         "crates/core/application/run-launcher/src/launcher.rs",
-        "crates/core/application/run-application/src/frontend.rs",
+        "crates/core/application/run-control/src/frontend.rs",
     ] {
         if count(&source(rel), &probe) > 0 {
             held.push(rel);

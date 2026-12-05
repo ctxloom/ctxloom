@@ -23,7 +23,7 @@ impl StartUpIncomplete {
     pub fn notice(&self) -> v1::Notice {
         v1::Notice {
             code: self.code().to_string(),
-            args: run_application::client::flat_args(self),
+            args: run_control::client::flat_args(self),
             text: self.to_string(),
         }
     }

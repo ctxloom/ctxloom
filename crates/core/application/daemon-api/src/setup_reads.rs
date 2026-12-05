@@ -1,5 +1,5 @@
 //! The setup reads, served (step 10c U5 and U6, D1): `doctor`, its
-//! `engine-wiring` row's read and `init prompt`. Each is answered by the setup
+//! `engine-wiring` row's read, `init prompt` and the auth status `init` guides by. Each is answered by the setup
 //! use cases run where the caller stands (its directory, its environment,
 //! its flags under the project's trust), as a process there would run
 //! them: the wiring's [`SetupReads`]. No CLI answers one in process, so a
@@ -21,6 +21,8 @@ pub enum SetupRead {
     },
     CheckManage,
     InitPrompt,
+    /// `init`'s token guide: the agents' credential, by what is exported.
+    AuthStatus,
 }
 
 /// A setup read's answer, as the API says it.
@@ -29,6 +31,7 @@ pub enum SetupAnswer {
     Doctor(v1::RunDoctorResponse),
     CheckManage(v1::CheckManageResponse),
     InitPrompt(v1::GetInitPromptResponse),
+    AuthStatus(v1::GetAuthStatusResponse),
 }
 
 /// The setup use cases that read, each run where a process at `dir`, in

@@ -25,7 +25,9 @@ use run_ports::{
 };
 use runs_application::{AppError as CoreError, Enqueuer};
 
-use crate::{Core, OneShot, Parts, Place, Planner, RunError, Runs};
+use run_control::{EndedBy as _, OneShot};
+
+use crate::{Core, Parts, Place, Planner, RunError, Runs};
 
 /// The edge the use cases see, over the test edge, with two ways to be
 /// unfaithful that a test turns on: a run stream shown without its end, and a

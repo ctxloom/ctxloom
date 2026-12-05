@@ -24,6 +24,7 @@ fn pace(idle: Duration) -> Pace {
         idle,
         poll: Duration::from_millis(5),
         hand_over: Duration::from_secs(1),
+        supervised: false,
     }
 }
 

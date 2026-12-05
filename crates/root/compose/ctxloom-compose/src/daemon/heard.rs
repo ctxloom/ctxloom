@@ -50,7 +50,7 @@ pub fn take_heard() -> Vec<coded_diagnostic::Report> {
         .map(|mut heard| std::mem::take(&mut heard.unsaid))
         .unwrap_or_default()
         .iter()
-        .map(|notice| run_application::client::report_of(&notice.code, &notice.args))
+        .map(|notice| run_control::client::report_of(&notice.code, &notice.args))
         .collect()
 }
 

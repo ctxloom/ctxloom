@@ -18,7 +18,8 @@ use daemon_application::{
 };
 use host_launcher::HostLauncher;
 use prost::Message as _;
-use run_application::{Done, Ended, RunError};
+use run_application::{Done, RunError};
+use run_control::Ended;
 use run_ports::{Edge, Launch, LaunchAt, LaunchFailure};
 use session_ports::{Held, LockError, SessionLock};
 

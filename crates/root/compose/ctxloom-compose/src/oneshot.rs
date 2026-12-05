@@ -23,12 +23,11 @@ use library_application::Library;
 use ports::{Names, Project, ProjectIdentity};
 use process_env::EnvSnapshot;
 use project_registry::Environment;
-use run_application::{
-    Answer, Core, Done, Ended, OneShot, Parts, Place, RunError, RunService, Runs,
-};
+use run_application::{Core, Parts, Place, Runs};
+use run_control::{Answer, Done, Ended, OneShot, RunControlError, RunService};
 use run_launcher::Launcher;
 use run_ports::{Engine, Limits};
-use runs_application::{AppError as CoreError, Enqueuer};
+use runs_application::Enqueuer;
 use session_files::SessionDirs;
 
 use crate::signals;
@@ -86,10 +85,10 @@ impl<'a> OneShots<'a> {
 }
 
 /// A run's session that could not be made, for `cause`.
-fn unmade(cause: &dyn std::fmt::Display) -> RunError {
-    RunError::Session(CoreError::Failed {
+fn unmade(cause: &dyn std::fmt::Display) -> RunControlError {
+    RunControlError::Session {
         reason: cause.to_string(),
-    })
+    }
 }
 
 /// How a run's engine is started and its session's lock held: by this
@@ -451,7 +450,7 @@ pub(crate) fn prepared(
     wiring: &Wiring,
     stamp: &str,
     request: &OneShot,
-) -> Result<(String, OneShot), Box<RunError>> {
+) -> Result<(String, OneShot), Box<RunControlError>> {
     wiring.require_project_root().map_err(|e| {
         Box::new(failed(cli_support::Failure::new(
             e,
@@ -471,8 +470,8 @@ pub(crate) fn asked_of(
     stamp: &str,
     flags: &Flags,
     (parent, request): (String, OneShot),
-) -> run_application::client::Asked {
-    run_application::client::Asked {
+) -> run_control::client::Asked {
+    run_control::client::Asked {
         parent,
         cwd: wiring
             .env()
@@ -503,7 +502,7 @@ pub fn client_one_shot(
     flags: &Flags,
     request: &OneShot,
 ) -> Done<Answer> {
-    let refused = |error: RunError| Done {
+    let refused = |error: RunControlError| Done {
         result: Err(error),
         notices: Vec::new(),
     };
@@ -521,11 +520,11 @@ pub fn client_one_shot(
     runtime.block_on(async {
         let api = match crate::daemon::Reach::new(wiring, stamp).reach().await {
             Ok(api) => api,
-            Err(unreached) => return refused(RunError::Unreached(unreached)),
+            Err(unreached) => return refused(RunControlError::Unreached(unreached)),
         };
         let asked = asked_of(wiring, stamp, flags, prepared);
         let (heard, hearing, unheard) = heard_stops(wiring);
-        let mut done = run_application::client::one_shot(&api, &asked, heard).await;
+        let mut done = run_control::client::one_shot(&api, &asked, heard).await;
         if let Some(hearing) = hearing {
             hearing.abort();
         }
@@ -544,7 +543,7 @@ pub fn client_follow(
     run: &str,
     stops: Option<&crate::signals::CommandStops>,
 ) -> Done<Answer> {
-    let refused = |error: RunError| Done {
+    let refused = |error: RunControlError| Done {
         result: Err(error),
         notices: Vec::new(),
     };
@@ -558,7 +557,7 @@ pub fn client_follow(
     runtime.block_on(async {
         let api = match crate::daemon::Reach::new(wiring, stamp).reach().await {
             Ok(api) => api,
-            Err(unreached) => return refused(RunError::Unreached(unreached)),
+            Err(unreached) => return refused(RunControlError::Unreached(unreached)),
         };
         let asked = daemon_proto::v1::Run {
             name: run.to_string(),
@@ -570,7 +569,7 @@ pub fn client_follow(
         let (heard, hearing, unheard, signal) = match stops {
             Some(stops) => {
                 let signal = stops.signal().map(|signal| signal.name().to_string());
-                let heard: run_application::client::Heard<'static> = if signal.is_some() {
+                let heard: run_control::client::Heard<'static> = if signal.is_some() {
                     Box::pin(std::future::pending())
                 } else {
                     stops.heard()
@@ -583,7 +582,7 @@ pub fn client_follow(
                 (heard, hearing, unheard, None)
             }
         };
-        let mut done = run_application::client::followed(&api, &asked, heard, signal).await;
+        let mut done = run_control::client::followed(&api, &asked, heard, signal).await;
         if let Some(hearing) = hearing {
             hearing.abort();
         }
@@ -596,7 +595,7 @@ pub fn client_follow(
 /// (`library_api::names`): a full name `list` printed is taken as the short
 /// text it stands for, one in another project refused, so the daemon plans
 /// the run as it plans the short form.
-pub fn named_in(parent: &str, request: &OneShot) -> Result<OneShot, Box<RunError>> {
+pub fn named_in(parent: &str, request: &OneShot) -> Result<OneShot, Box<RunControlError>> {
     let refused = |error| {
         Box::new(failed(cli_support::Failure::new(
             error,
@@ -613,8 +612,8 @@ pub fn named_in(parent: &str, request: &OneShot) -> Result<OneShot, Box<RunError
 
 /// A command's failure, as the run's error: its diagnostic, exit and
 /// refusals, said as they were.
-pub fn failed(failure: cli_support::Failure) -> RunError {
-    RunError::Hosted(Box::new(run_application::HostedEnd {
+pub fn failed(failure: cli_support::Failure) -> RunControlError {
+    RunControlError::Hosted(Box::new(run_control::HostedEnd {
         report: Report::of(&*failure.cause),
         exit: failure.exit,
         refusals: failure
@@ -639,7 +638,7 @@ fn unheard_notice(why: &str) -> library_application::Notice {
 fn heard_stops(
     wiring: &Wiring,
 ) -> (
-    run_application::client::Heard<'static>,
+    run_control::client::Heard<'static>,
     Option<tokio::task::JoinHandle<()>>,
     Vec<library_application::Notice>,
 ) {

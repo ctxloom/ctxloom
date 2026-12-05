@@ -341,3 +341,72 @@ fn the_gone_home_is_named_only_once_it_is_gone() {
     fixtures::fs().remove_dir_all(&home).unwrap();
     assert_eq!(files.gone_home(), Some(home.display().to_string()));
 }
+
+// A supervisor holds the lock and records its pid beside it: it is found
+// only while the lock is held by another, so a pid a killed supervisor left
+// is no supervisor (and its number, reused, is never signalled).
+#[test]
+fn a_supervisor_is_its_recorded_pid_while_another_holds_the_lock() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    assert_eq!(files.supervisor(), None, "nothing recorded");
+    files.record_supervisor(4242).unwrap();
+    assert_eq!(files.supervisor(), None, "recorded, but the lock is free");
+    let _held = files.hold_instance(Duration::ZERO).expect("held");
+    assert_eq!(files.supervisor(), Some(4242), "the lock is held");
+}
+
+// The server's pid is recorded while it runs and cleared when it is gone.
+#[test]
+fn the_servers_pid_is_recorded_and_cleared() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    assert_eq!(files.server_pid(), None);
+    files.record_server(Some(77)).unwrap();
+    assert_eq!(files.server_pid(), Some(77));
+    files.record_server(None).unwrap();
+    assert_eq!(files.server_pid(), None);
+    files.record_server(None).unwrap();
+}
+
+// A server under a supervisor does not take the lock: the supervisor holds
+// it. It keeps a handle on the lock file, to tell as any holder when the
+// file was replaced or removed.
+#[test]
+fn a_server_attends_the_lock_its_supervisor_holds_without_taking_it() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    let fs = fixtures::fs();
+    let held = files.hold_instance(Duration::ZERO).expect("the supervisor");
+    let attending = files.attend_instance().expect("attends a held lock");
+    assert!(files.still_holds(&attending), "the file is the lock");
+    fs.remove_file(&home.join("daemon/daemon.lock")).unwrap();
+    assert!(!files.still_holds(&attending), "removed");
+    drop(held);
+    let free = files.hold_instance(Duration::ZERO).expect("free to take");
+    let attending = files.attend_instance().expect("attends");
+    drop(attending);
+    assert!(
+        files.hold_instance(Duration::ZERO).is_none(),
+        "attending took no lock and gave none up"
+    );
+    drop(free);
+}
+
+// A supervisor ending clears the pids it recorded, and only its own: a pid a
+// later supervisor recorded is left, so the one that ends last cannot erase
+// the one that serves.
+#[test]
+fn a_supervisor_clears_only_the_pids_it_recorded() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    files.record_supervisor(4242).unwrap();
+    files.record_server(Some(77)).unwrap();
+    files.clear_supervisor(1);
+    assert_eq!(files.server_pid(), Some(77), "another's are left");
+    let _held = files.hold_instance(Duration::ZERO).expect("held");
+    assert_eq!(files.supervisor(), Some(4242));
+    files.clear_supervisor(4242);
+    assert_eq!(files.supervisor(), None);
+    assert_eq!(files.server_pid(), None);
+}

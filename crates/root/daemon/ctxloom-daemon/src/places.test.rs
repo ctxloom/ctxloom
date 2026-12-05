@@ -3,7 +3,7 @@
 
 use daemon_api::Places;
 
-use super::ProjectPlaces;
+use super::{ProjectPlaces, ProjectScratches};
 use crate::fixtures;
 
 fn places(root: &file_system::Rooted) -> ProjectPlaces {
@@ -55,6 +55,14 @@ fn a_sessions_files_are_its_projects_in_the_home() {
 fn now_is_the_clocks() {
     let root = fixtures::root();
     assert!(places(&root).now().seconds > 1_700_000_000);
+}
+
+fn scratches(root: &file_system::Rooted) -> ProjectScratches {
+    ProjectScratches {
+        fs: fixtures::fs(),
+        home: root.root().join("home"),
+        temp: root.root().join("tmp"),
+    }
 }
 
 /// git in `dir` with a clean identity and none of the caller's environment.
@@ -126,7 +134,8 @@ fn a_sessions_checkout_under_the_account_home_is_found_and_spared() {
         ],
     );
     fixtures::put_mode(checkout.join("wip.txt"), "unsaved", 0o644);
-    let mut worktrees = places(&root).worktrees(
+    use daemon_api::Scratches;
+    let mut worktrees = scratches(&root).worktrees(
         &project.display().to_string(),
         "calm-otter",
         &[("PATH".to_string(), path())],

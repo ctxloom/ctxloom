@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use auth_application::ExportedVars;
+use auth_application::{Auth, ExportedVars};
 use clap::Command;
 use deps_application::fakes::Fixture;
 use doctor_checks::{
-    ConfigFiles, Executables, Failure as PortFailure, GitIdentity, LayerText, Put, Scope, Source,
-    UserFiles,
+    ConfigFiles, Doctor, Executables, Failure as PortFailure, GitIdentity, LayerText, Put, Scope,
+    Source, UserFiles,
 };
 use init_application::{Ended, LaunchFailure};
 use reclaim_application::{Cleaner, ProjectCache};
@@ -43,6 +43,9 @@ struct World {
     stale_surfaces: Mutex<Vec<daemon_proto::v1::ManagedSurface>>,
     /// How many dependencies a pull installs.
     pull_installs: std::sync::atomic::AtomicU64,
+    /// What the daemon answers `GetAuthStatus`, when it is not what the
+    /// launch's own environment and config say.
+    auth_answer: Mutex<Option<daemon_proto::v1::GetAuthStatusResponse>>,
 }
 
 /// Her terminal: there or not, and what she answers.
@@ -611,6 +614,9 @@ struct CleaningIn(Cleaner);
 /// the caller stands (step 10c U5, U6).
 struct ReadingIn<'a> {
     doctor: &'a Doctor,
+    auth: &'a Auth,
+    /// What the daemon answers the auth status, when told.
+    auth_answer: Option<daemon_proto::v1::GetAuthStatusResponse>,
     prompts: &'a dyn init_application::Prompts,
     /// The delivered kinds its engines' files no longer show.
     stale_surfaces: Vec<daemon_proto::v1::ManagedSurface>,
@@ -641,6 +647,40 @@ impl super::SetupReading for ReadingIn<'_> {
             }],
             surfaces: self.stale_surfaces.clone(),
             ..daemon_proto::v1::CheckManageResponse::default()
+        })
+    }
+
+    fn auth_status(
+        &self,
+        _: daemon_proto::v1::GetAuthStatusRequest,
+    ) -> Result<daemon_proto::v1::GetAuthStatusResponse, Failure> {
+        if let Some(told) = &self.auth_answer {
+            return Ok(told.clone());
+        }
+        let layers = self.doctor.layer_texts();
+        Ok(daemon_proto::v1::GetAuthStatusResponse {
+            agent_token_exported: self.auth.agent_token_exported(&layers),
+            file_only: self
+                .auth
+                .file_only(&layers)
+                .iter()
+                .map(|only| daemon_proto::v1::Notice {
+                    code: only.code().to_string(),
+                    args: only
+                        .args()
+                        .into_iter()
+                        .filter_map(|(name, arg)| match arg {
+                            coded_diagnostic::Arg::Str(value) => Some(daemon_proto::v1::NeedArg {
+                                name: name.to_string(),
+                                value,
+                            }),
+                            _ => None,
+                        })
+                        .collect(),
+                    text: only.to_string(),
+                })
+                .collect(),
+            ..daemon_proto::v1::GetAuthStatusResponse::default()
         })
     }
 
@@ -744,17 +784,17 @@ fn go_with_companions(
         requests: Mutex::default(),
     };
     let uses = UseCases {
-        auth: &auth,
         cleaning: &CleaningIn(cleaner),
         reading: &ReadingIn {
             doctor: &doctor,
+            auth: &auth,
+            auth_answer: world.auth_answer.lock().unwrap().clone(),
             prompts: sessions,
             stale_surfaces: world.stale_surfaces.lock().unwrap().clone(),
         },
         pulling: &pulls,
         engines: &["claude-code", "mock"],
         globals: daemon_proto::v1::Globals::default(),
-        doctor: &doctor,
         initializing: &initializing,
         terminal: person,
         containers: person,
@@ -1147,6 +1187,31 @@ fn init_with_an_api_key_exported_needs_no_guide() {
     });
     assert_eq!(r.exit.unwrap(), Exit::OK);
     assert_eq!(r.err, "");
+}
+
+// The token guide is the DAEMON's reading of the caller's environment (owner
+// ruling 64, batch 12 untrimmed-bullfight): init says it when `GetAuthStatus`
+// says the agents' credential is not exported, whatever this process's own
+// launch and config would say.
+#[test]
+fn init_gives_the_token_guide_the_daemon_says_is_needed() {
+    let r = go(&["init"], Format::Text, |world, _| {
+        world
+            .exported
+            .lock()
+            .unwrap()
+            .push("CLAUDE_CODE_OAUTH_TOKEN".to_string());
+        *world.auth_answer.lock().unwrap() = Some(daemon_proto::v1::GetAuthStatusResponse {
+            agent_token_exported: false,
+            ..daemon_proto::v1::GetAuthStatusResponse::default()
+        });
+    });
+    assert_eq!(r.exit.unwrap(), Exit::OK);
+    assert!(
+        r.err.contains("delegated agents need a token"),
+        "the daemon said no token: {}",
+        r.err
+    );
 }
 
 // Ruling 64: an engine in use whose source is a file alone authenticates no

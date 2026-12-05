@@ -85,17 +85,10 @@ impl Refusal for EdgeFailure {
 /// INTERNAL under its own code. Every status this side names is an
 /// infrastructure error's ([`Infrastructure`], the tree's one root).
 fn coded_of(failure: &Failure<Rejected>) -> Coded {
-    let from_router = |coded: CodedError| {
-        Coded::new(
-            Code::from_number(coded.grpc as i32).unwrap_or(Infrastructure::Failed.code()),
-            coded.code,
-            coded.extras,
-        )
-    };
     match failure {
-        Failure::Rejected(rejected) => from_router(rejected.as_coded()),
+        Failure::Rejected(rejected) => coded_of_router(rejected.as_coded()),
         Failure::Kernel(kernel) => match kernel.as_coded() {
-            Some(coded) => from_router(coded),
+            Some(coded) => coded_of_router(coded),
             None => {
                 let error = match kernel.recovery() {
                     Recovery::Invalid => Infrastructure::Malformed,
@@ -105,6 +98,21 @@ fn coded_of(failure: &Failure<Rejected>) -> Coded {
             }
         },
         other => Coded::from_diagnostic(Infrastructure::Failed.code(), other),
+    }
+}
+
+/// The router's coded error as the coordinator's [`Coded`]: key, args and
+/// status, and a typed refusal's object, which the status carries in its
+/// details so a client reads the refusal's own fields.
+fn coded_of_router(coded: CodedError) -> Coded {
+    let answered = Coded::new(
+        Code::from_number(coded.grpc as i32).unwrap_or(Infrastructure::Failed.code()),
+        coded.code,
+        coded.extras,
+    );
+    match coded.refusal {
+        Some(refusal) => answered.with_refusal(*refusal),
+        None => answered,
     }
 }
 

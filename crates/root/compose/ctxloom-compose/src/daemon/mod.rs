@@ -501,7 +501,9 @@ pub fn serving_here(
     wiring: &Wiring,
     files: &DaemonFiles,
 ) -> Result<Option<run_ports::Discovery>, LibError> {
-    serving_by(wiring, files, ready)
+    serving_by(wiring, files, |found| {
+        callable_health(found) == Health::Ready
+    })
 }
 
 /// The daemon the discovery file names while it is ALIVE, warming or ready,
@@ -1188,6 +1190,48 @@ fn health_within(found: &run_ports::Discovery, within: Duration) -> Health {
     )
 }
 
+/// What a client that CALLS the daemon makes of `health`: a warming daemon
+/// that `says_draining` is a draining one, whose readiness went NOT_SERVING
+/// with the drain (owner, 2026-12-04) but which still answers `GetDaemon`
+/// and refuses every new call with its own refusal, which the client is to
+/// be told: it is not waited for as a start-up is. [`Health::Ready`] stands
+/// for it, for a call to it is what says so. Only a warming daemon is asked.
+fn callable(health: Health, says_draining: impl FnOnce() -> bool) -> Health {
+    match health {
+        Health::Warming if says_draining() => Health::Ready,
+        other => other,
+    }
+}
+
+/// Whether the warming daemon `found` says, in its status (`GetDaemon`'s
+/// `draining`), that it was asked to drain. A daemon that does not answer
+/// is not.
+fn says_draining(found: &run_ports::Discovery) -> bool {
+    use daemon_ports::DaemonApi;
+    // A thread of its own, as the health check's: the caller may be inside
+    // a runtime's thread, which cannot block on another.
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let client = client_of(found, daemon_proto::v1::Caller::default());
+                let request = daemon_proto::v1::GetDaemonRequest {
+                    name: "daemon".to_string(),
+                };
+                block_on(client.get_daemon(request))
+                    .ok()
+                    .and_then(Result::ok)
+                    .is_some_and(|daemon| daemon.draining)
+            })
+            .join()
+            .unwrap_or(false)
+    })
+}
+
+/// [`health`], for a client that calls the daemon: see [`callable`].
+pub fn callable_health(found: &run_ports::Discovery) -> Health {
+    callable(health(found), || says_draining(found))
+}
+
 /// Whether the daemon `found` names is alive, warming or ready.
 pub fn live(found: &run_ports::Discovery) -> bool {
     health(found).is_alive()
@@ -1398,7 +1442,7 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
     // another's: never a second.
     let first = files
         .discovery()
-        .map_or(Health::Down, |found| health(&found));
+        .map_or(Health::Down, |found| callable_health(&found));
     if first == Health::Ready {
         return None;
     }
@@ -1415,7 +1459,7 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
         || {
             files
                 .discovery()
-                .map_or(Health::Down, |found| health(&found))
+                .map_or(Health::Down, |found| callable_health(&found))
         },
         || {
             spawned

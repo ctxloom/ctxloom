@@ -1234,3 +1234,28 @@ fn test_an_executable_that_was_not_replaced_is_spawned_as_it_is() {
     let kept = std::path::PathBuf::from("/home/u/.local/lib/ctxloom/ctxloom");
     assert_eq!(replaced_at_its_path(kept.clone()), kept);
 }
+
+/// A warming daemon that says it is draining is one a call is made to, for
+/// the call is what is refused (the draining refusal): a client does not wait
+/// for it as it waits for a start-up. Forced: the daemon's answer is the
+/// closure's.
+#[test]
+fn a_warming_daemon_that_says_it_drains_is_called_not_waited_for() {
+    assert_eq!(super::callable(Health::Warming, || true), Health::Ready);
+}
+
+/// A warming daemon that does not say it drains is warming: waited for.
+#[test]
+fn a_warming_daemon_that_does_not_say_it_drains_is_waited_for() {
+    assert_eq!(super::callable(Health::Warming, || false), Health::Warming);
+}
+
+/// Only a warming daemon is asked whether it drains: a ready, a stalled and
+/// an absent one are what their health says, with no call made.
+#[test]
+fn only_a_warming_daemon_is_asked_whether_it_drains() {
+    for health in [Health::Ready, Health::Stalled, Health::Down] {
+        let said = super::callable(health, || panic!("asked a {health:?} daemon"));
+        assert_eq!(said, health);
+    }
+}

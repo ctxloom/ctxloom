@@ -19,7 +19,7 @@ use crate::{names, resources};
 /// A notice a read said, as the command says it: its code and args,
 /// rendered by the command's own catalog.
 pub fn said(notice: &v1::Notice) -> library_application::Notice {
-    run_application::client::noticed(notice)
+    run_control::client::noticed(notice)
 }
 
 /// A read's notices as a command says them: the daemon's, with every stale
@@ -33,13 +33,13 @@ pub fn said_all(notices: &[v1::Notice]) -> Vec<library_application::Notice> {
 /// rebuilt), for a client to say in its own catalog's words or end a
 /// command with.
 pub fn reported(notice: &v1::Notice) -> coded_diagnostic::Report {
-    run_application::client::report_of(&notice.code, &notice.args)
+    run_control::client::report_of(&notice.code, &notice.args)
 }
 
 /// A notice a read said, as the daemon answers it: its code, flattened
 /// args and text.
 pub fn notice_of(notice: &library_application::Notice) -> v1::Notice {
-    run_application::client::notice_of(notice)
+    run_control::client::notice_of(notice)
 }
 
 /// A command's global flags as a read's request carries them (E1).

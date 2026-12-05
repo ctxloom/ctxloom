@@ -65,7 +65,7 @@ impl daemon_api::SetupReads for SetupReaders {
                     notices: done
                         .notices
                         .iter()
-                        .map(run_application::client::notice_of)
+                        .map(run_control::client::notice_of)
                         .collect(),
                     ..surface_api::wire::checked(&done.value)
                 })
@@ -123,7 +123,7 @@ fn init_prompt(
             .notices
             .iter()
             .filter(|notice| matches!(notice, library_application::Notice::PromptUntrusted { .. }))
-            .map(run_application::client::notice_of)
+            .map(run_control::client::notice_of)
             .collect(),
     }))
 }

@@ -85,7 +85,7 @@ impl ApiError {
     pub fn diagnosed(cause: &dyn Diagnostic) -> ApiError {
         ApiError::Diagnosed {
             code: cause.code().to_string(),
-            args: run_application::client::flat_args(cause),
+            args: run_control::client::flat_args(cause),
         }
     }
 }
@@ -687,7 +687,7 @@ pub fn rejection_of(refusal: &Any) -> Option<Rejection> {
 /// The diagnostic a refusal's `cause` is, by its code and its args.
 fn cause_report(cause: Option<v1::Cause>) -> Report {
     let cause = cause.unwrap_or_default();
-    run_application::client::report_of(&cause.code, &cause.args)
+    run_control::client::report_of(&cause.code, &cause.args)
 }
 
 /// A setup use case's error (step 10c U10: `materialize`, `manage
@@ -699,7 +699,7 @@ pub fn setup_error(error: &dyn Diagnostic, exit: Exit) -> ApiError {
     let cause = || {
         Some(v1::Cause {
             code: error.code().to_string(),
-            args: run_application::client::flat_args(error),
+            args: run_control::client::flat_args(error),
         })
     };
     if exit == Exit::FATAL_FINDINGS {
@@ -965,7 +965,7 @@ pub fn deps_error(error: &deps_application::AppError) -> ApiError {
         ApiError::Refused(ApiRefusal::of(&daemon_proto::v1::LibraryDeclined {
             cause: Some(daemon_proto::v1::Cause {
                 code: d.code().to_string(),
-                args: run_application::client::flat_args(d),
+                args: run_control::client::flat_args(d),
             }),
         }))
     };

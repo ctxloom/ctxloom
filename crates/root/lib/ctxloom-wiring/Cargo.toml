@@ -48,7 +48,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync"] }
 uuid.workspace = true
 sessions.workspace = true
 run-ports.workspace = true
-run-application.workspace = true
+run-control.workspace = true
 run-cli.workspace = true
 # The read models the daemon registers in its kernel (S32), sharing one fold
 # with its catch-ups, their gaps filled from the store.

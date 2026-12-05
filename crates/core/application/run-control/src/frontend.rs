@@ -37,11 +37,13 @@
 //! ports, so a test forces each race it is about.
 
 use library_application::Notice;
-use run_ports::{BoxFuture, Delivery, Launch, LaunchFailure, Limits, Running, TurnOutput};
-use session_ports::{Held, SessionLock};
+use run_ports::{
+    BoxFuture, Delivery, Launch, LaunchFailure, Limits, Running, SessionHeld, SessionLock,
+    TurnOutput,
+};
 
-use crate::error::RunError;
-use crate::one_shot::{Done, Ended};
+use crate::error::RunControlError;
+use crate::request::{Done, Ended};
 
 /// What the frontend tells the daemon of its run.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,7 +137,7 @@ impl Frontend<'_> {
         &mut self,
         prepared: &Prepared,
         notices: &mut Vec<Notice>,
-    ) -> Result<Ended, RunError> {
+    ) -> Result<Ended, RunControlError> {
         let launch = &prepared.launch;
         let lock = match self.locks.hold(&launch.at.harp) {
             Ok(lock) => lock,
@@ -145,7 +147,7 @@ impl Frontend<'_> {
                     detail: error.report().to_string(),
                 };
                 self.report(launch, &report, notices).await;
-                return Err(RunError::Lock(error));
+                return Err(RunControlError::Lock(error));
             }
         };
         // The frontend holds the run from here: the lease it takes replaces
@@ -191,16 +193,16 @@ impl Frontend<'_> {
         &mut self,
         launch: &Launch,
         failure: LaunchFailure,
-        lock: Held,
+        lock: SessionHeld,
         notices: &mut Vec<Notice>,
-    ) -> RunError {
+    ) -> RunControlError {
         let report = Report::NotStarted {
             deterministic: failure.deterministic,
             detail: failure.detail.clone(),
         };
         self.report(launch, &report, notices).await;
         drop(lock);
-        RunError::NotStarted {
+        RunControlError::NotStarted {
             detail: failure.detail,
         }
     }

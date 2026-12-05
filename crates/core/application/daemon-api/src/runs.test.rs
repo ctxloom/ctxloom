@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use daemon_application::{HostRequest, OneShotHost, OneShots, Told};
 use daemon_proto::v1;
-use run_application::{Answer, Done, Placement, RunError};
+use run_application::{Done, Placement, RunError};
+use run_control::Answer;
 use run_ports::Edge as _;
 
 use crate::server::tests::{fixture, refused};

@@ -5,7 +5,9 @@
 //! speak these; the use cases that make them stay in the daemon's side.
 
 mod answer;
+mod contained;
 mod recording;
 
 pub use answer::{HookAnswer, Offered};
+pub use contained::{attribute, contained_reply, element, escaped, HookMessage, REPLY_NOTE};
 pub use recording::{NotRecorded, Recording, Unrecorded};

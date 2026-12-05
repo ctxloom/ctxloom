@@ -40,6 +40,10 @@ use sessions::{
 
 use crate::credential::{credential_evidence, holds, share_login};
 use crate::error::RunError;
+use run_control::{Answer, Ended, OneShot};
+
+/// What a command came to: its answer or its error, and what it noticed.
+pub type Done<T> = run_control::Done<T, RunError>;
 
 /// How many names are tried for a session before a taken one is the error.
 const NAME_TRIES: usize = 3;
@@ -48,30 +52,6 @@ const NAME_TRIES: usize = 3;
 /// exited, or its launch failed before that.
 const RUNNER_EXIT: &str = "runner-exit";
 const LAUNCH_FAILED: &str = "launch-failed";
-
-/// What a one-shot is asked.
-#[derive(Clone, Debug, Default)]
-pub struct OneShot {
-    /// What the library plans from: the agent or the hand-assembled context,
-    /// the prompt, the saved command.
-    pub run: RunRequest,
-    /// `--engine`: the engine to drive instead of the plan's.
-    pub engine: String,
-    /// `--session <harp>`: the session to resume (owner ruling 115); empty
-    /// is a new session.
-    pub session: String,
-    /// What the run is FOR when it is for more than its prompt: a distill's
-    /// item, recorded on the run's enqueue so its answer is written as the
-    /// item's distilled form by a policy on the recorded answer.
-    pub distill: Option<runs::DistillPurpose>,
-    /// The title the session is minted with (what the run is called in a
-    /// listing); empty is untitled, and a title is generated for it if it is
-    /// a person's or an agent's.
-    pub title: String,
-    /// What the run is FOR when it is a session's titler: the session its
-    /// answer is to suggest a title for, recorded on the run's enqueue.
-    pub titling: Option<runs::TitlePurpose>,
-}
 
 /// What a session is minted as, beside its place: who it is for, and the
 /// title it is launched with.
@@ -90,34 +70,6 @@ fn origin_of(request: &OneShot, interactive: bool) -> Origin {
         (false, Some(_), _) | (false, _, Some(_)) => Origin::Internal,
         (false, None, None) => Origin::Oneshot,
     }
-}
-
-/// What a one-shot answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Answer {
-    pub harp: String,
-    pub session: String,
-    pub engine: String,
-    pub answer: String,
-}
-
-impl Answer {
-    /// The reply as a primary may hold it where no human reads it: one
-    /// escaped `<message>` element (owner ruling 2026-11-20), the same
-    /// containment a hook-delivered message has. The reply is trimmed.
-    pub fn contained(&self) -> String {
-        setup_application::contained_reply(&self.session, &self.harp, self.answer.trim_end())
-    }
-}
-
-/// What a human's session came to: it was hers, and it is over.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ended {
-    pub harp: String,
-    pub session: String,
-    pub engine: String,
-    /// The engine's exit code, none where a signal ended it.
-    pub code: Option<i32>,
 }
 
 /// This session's launch among those a step made.
@@ -152,12 +104,6 @@ fn not_ended(session: &str) -> RunError {
     }
 }
 
-/// What a command came to: its answer or its error, and what it noticed.
-pub struct Done<T> {
-    pub result: Result<T, RunError>,
-    pub notices: Vec<Notice>,
-}
-
 /// What the library plans a run with: its answer to `run --dry-run`.
 pub trait Planner {
     fn plan(&self, flags: &Flags, request: &RunRequest) -> Outcome<Previewed>;
@@ -167,15 +113,6 @@ impl Planner for library_application::Library {
     fn plan(&self, flags: &Flags, request: &RunRequest) -> Outcome<Previewed> {
         self.dry_run(flags, request)
     }
-}
-
-/// What a driving adapter calls: the run use cases behind one trait, blocking.
-pub trait RunService {
-    /// `run --one-shot`.
-    fn one_shot(&mut self, flags: &Flags, request: &OneShot) -> Done<Answer>;
-
-    /// `run`: the human's session, in her terminal.
-    fn interactive(&mut self, flags: &Flags, request: &OneShot) -> Done<Ended>;
 }
 
 /// The core the run is served by: its edge, and the store and catalog the
@@ -741,7 +678,7 @@ where
             agent,
             approval_timeout: settings.approval_timeout,
             interactive,
-            notices: notices.iter().map(crate::client::notice_of).collect(),
+            notices: notices.iter().map(run_control::client::notice_of).collect(),
         };
         if let Some(told) = self.told.as_mut() {
             told(&placement);
@@ -1076,7 +1013,7 @@ where
         (error, notices): (RunError, &[Notice]),
     ) -> RunError {
         let facts = runs_application::Facts::new(self.core.edge());
-        let diagnosis = crate::client::diagnosis_of(Some(&error), notices);
+        let diagnosis = crate::diagnosis_of(Some(&error), notices);
         let _ = facts
             .launch_failed_as(run, false, error.code(), diagnosis)
             .await;
@@ -1349,7 +1286,7 @@ where
                 });
         match reason {
             Some(signal) => Err(RunError::Stopped {
-                status: crate::client::status_of(&signal),
+                status: run_control::client::status_of(&signal),
                 signal,
             }),
             None => result,
@@ -1365,7 +1302,7 @@ where
         notices: &[Notice],
     ) -> Result<(), RunError> {
         let facts = runs_application::Facts::new(self.core.edge());
-        let diagnosis = crate::client::diagnosis_of(result.as_ref().err(), notices);
+        let diagnosis = crate::diagnosis_of(result.as_ref().err(), notices);
         let recorded = match end {
             run_launcher::PendingEnd::Exited { code, signal } => {
                 let session = sessions::parse_id(who.session)?;

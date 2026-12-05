@@ -991,6 +991,7 @@ const LAUNCH_CODE: &[&str] = &[
     "crates/core/ports/run-ports/src",
     "crates/core/application/run-launcher/src",
     "crates/core/application/run-application/src",
+    "crates/core/application/run-control/src",
     "crates/core/application/daemon-application/src",
     "crates/adapters/driven/engine-claude/src",
     "crates/adapters/driven/engine-opencode/src",

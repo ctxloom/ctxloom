@@ -101,7 +101,7 @@ pub(crate) fn trashed_notice(
 pub(crate) fn notice_of(notice: &library_api::LibraryApiNotice) -> v1::Notice {
     v1::Notice {
         code: coded_diagnostic::Diagnostic::code(notice).to_string(),
-        args: run_application::client::flat_args(notice),
+        args: run_control::client::flat_args(notice),
         text: notice.to_string(),
     }
 }
@@ -210,7 +210,7 @@ impl<E: Edge + 'static> Api<E> {
         let (answer, shaped, outside) = {
             let planned = self.planned(&site, apply, &plan)?;
             let said = planned.outcome.notices.iter();
-            notices.extend(said.map(run_application::client::notice_of));
+            notices.extend(said.map(run_control::client::notice_of));
             let answer = planned.outcome.result.map_err(|error| read_error(&error));
             (answer, planned.shaped, planned.outside)
         };

@@ -27,11 +27,13 @@ support = ["git-cli"]
 # The client's daemon-API vocabulary (owner ruling 2026-12-03, client
 # boundary): the daemon API's shared contract and its client half, the only
 # application crates a frontend may see without a ledger entry (hook-relay: what
-# the hook relay carries between an engine's hook, its frontend and the daemon). The areas'
+# the hook relay carries between an engine's hook, its frontend and the daemon;
+# run-control: the client's half of the run use case, `Runs` staying in the
+# daemon's run-application). The areas'
 # `*-api` crates (isolation-api, library-api, setup-api, surface-api) map a
 # use case's result to the API's message AND back, so a frontend that calls
 # them holds the backend's half too; each use is a ledger entry below.
-client = ["daemon-api-contract", "daemon-api-client", "client-args", "hook-relay"]
+client = ["daemon-api-contract", "daemon-api-client", "client-args", "hook-relay", "run-control"]
 # What the CLI's composition may hold besides the client, by name (owner
 # ruling 2026-12-03): the gRPC transport and the trait it implements
 # (daemon-client, daemon-ports: retry, deadlines, reconnect, auto-start), run
@@ -244,11 +246,6 @@ to = "library-application"
 reason = "`Flags`, `SourcedValue`, `AgentSettings` and hints, rendered; retires: move `Flags` client-side; render `AgentSettings`/`SourcedValue` from the library RPCs' messages"
 
 [[exception]]
-from = "run-cli"
-to = "run-application"
-reason = "the run's use case, in process; retires: split run-application: the frontend half (run control) becomes a client crate, `Runs` stays in the daemon"
-
-[[exception]]
 from = "session-cli"
 to = "reclaim-application"
 reason = "holds and `parse_age`; retires: `parse_age` to the duration crate; the holds read (SessionHolds) moves behind a daemon RPC"
@@ -365,11 +362,6 @@ reason = "`sessions.rs`: `session worktrees` and the holds in process; retires: 
 
 [[exception]]
 from = "ctxloom-wiring"
-to = "run-application"
-reason = "`top.rs`, `interview.rs`, `library.rs`, `daemon/cli.rs`: the run's frontend and client; retires: split run-application: the frontend/client half becomes a client crate"
-
-[[exception]]
-from = "ctxloom-wiring"
 to = "sessions"
 reason = "`commands.rs`, `library.rs`: the sessions domain's names and validation; retires: session names parsed in the daemon (names are resources); the client sends strings"
 
@@ -378,8 +370,3 @@ from = "ctxloom-wiring"
 to = "setup-application"
 reason = "`commands.rs`: the setup use cases composed in process; retires: setup verbs are `Served` clients only"
 
-[[exception]]
-from = "deps-cli"
-to = "run-application"
-kind = "dev"
-reason = "test-only: a served write's notices as the daemon flattens them (step 10c U4)"

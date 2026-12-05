@@ -71,6 +71,7 @@ fn test_the_mcp_catalog_sources_hold_every_library_and_run_catalog_whole() {
         ("library-application", library_application::EN_US),
         ("library", library::EN_US),
         ("run-application", run_application::EN_US),
+        ("run-control", run_control::EN_US),
         ("run-launcher", run_launcher::EN_US),
     ] {
         assert!(

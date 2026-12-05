@@ -15,7 +15,7 @@ use cli_support::{flag, many, one, say_notices};
 use client_args::Flags;
 use client_args::RunRequest;
 use presentation::{Catalog, Format};
-use run_application::{Answer, Notice, OneShot, RunError, RunService};
+use run_control::{Answer, EndedBy, Notice, OneShot, RunControlError, RunService};
 use serde::Serialize;
 
 pub use cli_support::Failure;
@@ -23,7 +23,7 @@ pub use cli_support::Failure;
 /// What a run's error ends the command with: its exit, and the refusals an
 /// aggregate refusal holds, in check order, for the command line to list
 /// (owner rulings 73b, 73i).
-fn failed(error: RunError) -> Failure {
+fn failed(error: RunControlError) -> Failure {
     let exit = error.exit();
     let refusals = error.refusals();
     Failure::new(error, exit).with_refusals(refusals)

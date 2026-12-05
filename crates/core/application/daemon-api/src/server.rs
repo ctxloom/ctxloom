@@ -1489,7 +1489,7 @@ impl<E: Edge + 'static> Api<E> {
             .iter()
             .map(|notice| v1::Notice {
                 code: coded_diagnostic::Diagnostic::code(notice).to_string(),
-                args: run_application::client::flat_args(notice),
+                args: run_control::client::flat_args(notice),
                 text: notice.to_string(),
             })
             .collect())

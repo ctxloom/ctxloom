@@ -29,7 +29,8 @@ use std::thread::JoinHandle;
 
 use client_args::Flags;
 use daemon_proto::v1;
-use run_application::{Answer, Done, OneShot, Placement};
+use run_application::{Done, Placement};
+use run_control::{Answer, OneShot};
 
 use crate::reports::events_of;
 

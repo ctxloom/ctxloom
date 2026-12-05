@@ -40,7 +40,7 @@ impl<E: Edge + 'static> EdgeRunRecord<E> {
 impl<E: Edge + 'static> RunRecord for EdgeRunRecord<E> {
     fn noticed(&self, run: &str, notices: &[&library_application::Notice]) {
         let fact = runs::RecordRunNoticed {
-            notices: run_application::client::diagnosis_of(None, notices.iter().copied()).notices,
+            notices: run_application::diagnosis_of(None, notices.iter().copied()).notices,
         };
         let Ok(cover) = cover(run) else { return };
         self.send(sessions::fact_book(cover, &fact, &format!("noticed:{run}")));

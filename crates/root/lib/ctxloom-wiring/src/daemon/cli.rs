@@ -359,9 +359,8 @@ fn warned(warnings: &[daemon_proto::v1::Notice], catalog: &Catalog) -> Vec<Strin
     warnings
         .iter()
         .map(|notice| {
-            let warning = run_application::client::report_of(&notice.code, &notice.args);
-            let fix =
-                run_application::client::report_of(&format!("{}-fix", notice.code), &notice.args);
+            let warning = run_control::client::report_of(&notice.code, &notice.args);
+            let fix = run_control::client::report_of(&format!("{}-fix", notice.code), &notice.args);
             match catalog.render(&fix) {
                 Ok(fix) => format!("warning: {}\n  fix: {fix}", catalog.message(&warning)),
                 Err(_) => format!("warning: {}", catalog.message(&warning)),

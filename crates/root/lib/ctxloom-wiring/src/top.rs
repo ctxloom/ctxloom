@@ -134,7 +134,7 @@ impl session_cli::TopSource for DaemonTop<'_> {
 
     fn stopped(&self) -> Option<session_cli::Failure> {
         self.stops.signal().map(|signal| {
-            session_cli::Failure::of(run_application::RunError::Stopped {
+            session_cli::Failure::of(run_control::RunControlError::Stopped {
                 signal: signal.name().to_string(),
                 status: signal.exit_status(),
             })

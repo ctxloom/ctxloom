@@ -40,6 +40,7 @@ tokio = { workspace = true, features = ["rt", "sync"] }
 # `session remove`'s one safe order, and the sweep's table, run here.
 reclaim-application.workspace = true
 run-application.workspace = true
+run-control.workspace = true
 # The framing of a live session's re-assembled context (step 10c U13).
 run-launcher.workspace = true
 run-ports.workspace = true

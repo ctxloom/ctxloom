@@ -121,6 +121,7 @@ run-launcher = { path = "crates/core/application/run-launcher" }
 sealing-application = { path = "crates/core/application/sealing-application" }
 daemon-application = { path = "crates/core/application/daemon-application" }
 run-application = { path = "crates/core/application/run-application" }
+run-control = { path = "crates/core/application/run-control" }
 credentials = { path = "crates/adapters/driven/credentials" }
 hook-sink-grpc = { path = "crates/adapters/driven/hook-sink-grpc" }
 embedded-edge = { path = "crates/adapters/kernel/embedded-edge" }

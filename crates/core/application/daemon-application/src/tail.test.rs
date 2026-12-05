@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use daemon_proto::v1;
-use run_application::client::answered;
+use run_control::client::answered;
 
 use super::{stop_requested, BoxFuture, Logged, RunLog, RunTail};
 

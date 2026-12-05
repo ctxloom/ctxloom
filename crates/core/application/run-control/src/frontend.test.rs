@@ -15,7 +15,7 @@ use run_ports::{
 use session_ports::{Held, LockError, SessionLock};
 
 use super::{Frontend, Prepared, Report, Reported, Reports, Terminal};
-use crate::RunError;
+use crate::RunControlError;
 
 /// Everything that happened, in order.
 type Timeline = Arc<Mutex<Vec<String>>>;
@@ -282,7 +282,7 @@ async fn test_a_lock_another_holds_starts_nothing_and_reports_the_launch_failed(
     let done = run(&mut rig).await;
     assert!(matches!(
         done.result,
-        Err(RunError::Lock(LockError::Held(_)))
+        Err(RunControlError::Lock(LockError::Held(_)))
     ));
     assert_eq!(timeline(&rig), ["report not-started applied"]);
 }
@@ -293,7 +293,7 @@ async fn test_a_launch_that_does_not_start_is_reported_and_its_lock_let_go() {
     rig.tty.refuse = true;
     let done = run(&mut rig).await;
     assert!(
-        matches!(&done.result, Err(RunError::NotStarted { detail }) if detail == "no such program")
+        matches!(&done.result, Err(RunControlError::NotStarted { detail }) if detail == "no such program")
     );
     assert_eq!(
         timeline(&rig),

@@ -5,7 +5,7 @@
 use angzarr_embedded::v1::command_page;
 use daemon_proto::v1;
 use prost::Message;
-use run_application::frontend::Report;
+use run_control::frontend::Report;
 use run_ports::{Delivery, Launch, LaunchKind, Stdio, TurnCommand};
 
 use super::{external_id_of, report_book, reported_of, StopCause};
@@ -103,7 +103,7 @@ fn a_report_of_a_run_or_session_id_that_is_no_uuid_is_not_made() {
 // Slice 4: what a report's one attempt came to, as the frontend is told it.
 #[test]
 fn a_reports_holding_is_what_the_frontend_is_told() {
-    use run_application::frontend::Reported;
+    use run_control::frontend::Reported;
     use runs_application::{Kept, NotHeld, Outcome, Why};
     let kept = |outcome| Kept {
         external_id: "started:r".to_string(),

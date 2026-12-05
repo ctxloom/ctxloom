@@ -333,7 +333,7 @@ impl Served for ServedBy<'_> {
             .as_ref()
             .map(|failure| daemon_proto::v1::Notice {
                 code: coded_diagnostic::Diagnostic::code(failure).to_string(),
-                args: run_application::client::flat_args(failure),
+                args: run_control::client::flat_args(failure),
                 text: failure.to_string(),
             });
         let catalog = Catalog::en_us(&[deps_application::EN_US]).expect("a catalog");
@@ -377,7 +377,7 @@ fn written<T>(
 fn said(notice: &deps_application::Notice) -> daemon_proto::v1::Notice {
     daemon_proto::v1::Notice {
         code: coded_diagnostic::Diagnostic::code(notice).to_string(),
-        args: run_application::client::flat_args(notice),
+        args: run_control::client::flat_args(notice),
         text: notice.to_string(),
     }
 }

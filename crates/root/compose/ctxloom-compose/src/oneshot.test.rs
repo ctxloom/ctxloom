@@ -692,7 +692,7 @@ mod opencode_recent_models {
 // another project, or of another kind, is refused before the daemon is asked.
 mod named_in {
     use coded_diagnostic::Diagnostic;
-    use run_application::OneShot;
+    use run_control::OneShot;
 
     use super::super::named_in;
 

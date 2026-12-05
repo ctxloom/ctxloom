@@ -22,7 +22,7 @@ use init_application::{
     Ended, LaunchFailure, PromptFailure, PromptRead, Prompts, Sessions, Terminal,
 };
 use process_env::EnvSnapshot;
-use run_application::{OneShot, RunService};
+use run_control::{OneShot, RunService};
 use setup_cli::SetupReading as _;
 
 use crate::oneshot::OneShots;
@@ -178,7 +178,7 @@ impl SetupSessions<'_> {
 /// What init is told of a session's run: its exit code and notices, or, for
 /// a run that refused or failed, a launch failure with the run's own exit
 /// (as `ctxloom run` ends with it).
-fn ended_of(done: run_application::Done<run_application::Ended>) -> Result<Ended, LaunchFailure> {
+fn ended_of(done: run_control::Done<run_control::Ended>) -> Result<Ended, LaunchFailure> {
     let notices = done
         .notices
         .into_iter()

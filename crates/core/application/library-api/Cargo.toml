@@ -23,7 +23,7 @@ serde_json.workspace = true
 # An MCP server's file, read to seal the values of its secrets.
 angzarr-yaml.workspace = true
 # A notice the daemon said, rebuilt from its code and flattened args.
-run-application.workspace = true
+run-control.workspace = true
 # The library domain: its fact, its names, its fold and its refusals.
 library-tree.workspace = true
 # A trash slot's purge is one command, its id derived from the slot (G12).

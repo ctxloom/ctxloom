@@ -170,6 +170,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         run_ports::EN_US,
         trust::EN_US,
         run_application::EN_US,
+        run_control::EN_US,
         run_launcher::EN_US,
     ]);
     sources.push(container_runtime::EN_US);

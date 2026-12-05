@@ -10,7 +10,7 @@ ctxloom ships TWO builds from one source tree, and so does every member of the f
 
 - **The non-destructive build** (the default, `ctxloom`) cannot destroy event-store history.
   - The code that would is REMOVED AT COMPILE TIME, behind the cargo feature `purge`. It is absent, not merely disabled: no verb, no handler, no store call.
-  - Its CLI does not know the destroy verbs (`session remove`, `session sweep`), so they are unknown commands.
+  - Its CLI does not know the destroy verbs (`session remove`, `session remove`), so they are unknown commands.
   - Its daemon answers the destroy RPCs (`DeleteSession`, `SweepSessions`) with the generated UNIMPLEMENTED, meaning "unsupported here".
   - `scripts/plain-destroy-check.sh` holds the plain binary to this.
 - **The destructive build** (`ctxloom-purge`, `--features purge`) has them.

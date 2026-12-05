@@ -66,8 +66,8 @@ substance:
 - `ctxloom deps pull` — if init said the remote's content was not fetched (it
   was offline), the `default` profile still names the bundles; this fetches them.
 - `ctxloom engine list` — the engines this build drives.
-- `ctxloom container check` — whether containerized agents are viable here.
-- `ctxloom manage check` — hooks/MCP/statusline wiring per backend, and which
+- `ctxloom doctor --check container` — whether containerized agents are viable here.
+- `ctxloom doctor --check engine-wiring` — hooks/MCP/statusline wiring per backend, and which
   first-party companions are on PATH.
 - Scan the project root for its stack (go.mod, Cargo.toml, package.json,
   pyproject.toml, Dockerfile, justfile, CI configs).
@@ -82,11 +82,11 @@ ctxloom ships alongside two first-party companion binaries:
 - **ltk** — a command-redirect pre-tool hook that intercepts risky shell
   invocations before they run.
 
-Detect them (`which taskloom`, `which ltk`, or `ctxloom manage check`). For one
+Detect them (`which taskloom`, `which ltk`, or `ctxloom doctor --check engine-wiring`). For one
 that is missing, give the install command (`brew install ctxloom/tap/taskloom`,
 `brew install ctxloom/tap/ltk`); the user runs it themselves, ctxloom never
 installs a binary. Once on PATH its loadout is picked up automatically:
-`ctxloom manage check` and `ctxloom manage hooks check` should show it.
+`ctxloom doctor --check engine-wiring` and `ctxloom manage hooks check` should show it.
 
 ## Step 3 — What init made
 
@@ -110,10 +110,10 @@ ask the user, once, where agents run — `host` (runs as them, with their
 logins and tools; not an isolation boundary), `container-rootless` (a real
 boundary, but needs an image built with `ctxloom container build`, and host
 tools are absent unless the image has them) or `container-rootful` — and offer
-the container choices only if `ctxloom container check` says they are viable
+the container choices only if `ctxloom doctor --check container` says they are viable
 and `ctxloom engine show <engine>` lists them for the engine. Then create what
-the table lists (`ctxloom profile create <name> [--include <ref>]`,
-`ctxloom agent create <name> --engine <engine> --profiles <profile> --runtime
+the table lists (`ctxloom profile create <name> [--add-bundle <ref>]`,
+`ctxloom agent create <name> --engine <engine> --profile <profile> --runtime
 <chosen>`, `ctxloom agent default orchestrator`). Pass `--runtime` on every
 agent: a runtime is never left to an inherited default. If there are agents,
 do not ask this at all.

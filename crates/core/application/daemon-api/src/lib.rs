@@ -20,7 +20,7 @@
 //! - [`reconcile`]: a command's stamp reconcile (M3) over the `daemon-ports`
 //!   API: an idle daemon of another stamp is stopped, one that hosts runs
 //!   refuses the command; `reconcile_session` is a session's, which goes by
-//!   the daemon's `accepts` (revision admission is `admit`'s);
+//!   the daemon's `accepts` (revision negotiation is `negotiate`'s);
 //! - [`Client`]: a command as the daemon's client (slice 2 step 6):
 //!   `daemon status|stop` and the session reads ([`SessionReads`]), each
 //!   reaching a daemon, resolving its project and sending its environment,
@@ -57,7 +57,6 @@
 //!   `pending-approvals`, and the MCP server's ask, wait and withdrawal.
 
 mod actions;
-mod admit;
 mod approvals;
 mod as_of;
 mod clean;
@@ -76,6 +75,7 @@ mod init_setup;
 mod keys;
 mod library_reads;
 pub mod library_writes;
+mod program;
 mod projection_behind;
 mod reactions;
 mod run_log;
@@ -94,14 +94,14 @@ mod watch_gap;
 mod worktrees;
 
 pub use ::runs::{LaunchFinding, RunRejection};
-pub use admit::{admit, program_of, Admission};
 pub use approvals::{Approving, AskNames};
 pub use as_of::AsOf;
 pub use clean::Caches;
 pub use containers::{ContainerSite, ContainerStream, ContainerWork};
 pub use daemon_api_contract::{
-    accepts, app_error, deps_error, launch, library_refusal, rejection_of, setup_error, speaks,
-    ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection, TRUST_INDEX,
+    accepts, app_error, deps_error, launch, library_refusal, negotiate, offer, rejection_of,
+    setup_error, Agreed, ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection,
+    TRUST_INDEX,
 };
 pub use deps_writes::{DepsAnswer, DepsAsk, DepsPlanned, DepsPlans, DepsTree};
 #[cfg(feature = "purge")]
@@ -112,6 +112,7 @@ pub use hand_over::HandingOver;
 pub use keys::Keys;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use library_reads::{Libraries, LibraryRequest};
+pub use program::program_of;
 pub use projection_behind::ProjectionBehind;
 pub use reactions::{Deliveries, LibraryTail};
 pub use run_log::{RunStream, StreamRunLog};

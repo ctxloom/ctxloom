@@ -49,6 +49,10 @@ use tonic::transport::{Identity, ServerTlsConfig};
 pub use error::diagnostic_samples;
 pub use error::{ListenerError, CATALOGS, EN_US};
 
+/// The generated coordinator service over the daemon's edge, as the
+/// listener hands it to its `front`.
+pub type Coordinated<E, G> = CommandHandlerCoordinatorServiceServer<Served<EdgeCommands<E>, (), G>>;
+
 /// How long the open calls have to finish when the listener is stopped.
 pub const STOP_GRACE: Duration = Duration::from_secs(3);
 
@@ -152,22 +156,38 @@ impl HookListener {
         E: Edge + 'static,
         G: Gate + 'static,
     {
-        HookListener::serve_tcp_beside(edge, gate, addr, identity, None::<Nothing>).await
+        HookListener::serve_tcp_beside(edge, gate, addr, identity, |served| served, None::<Nothing>)
+            .await
     }
 
-    /// [`HookListener::serve_tcp_gated`], serving `beside` too on the same
-    /// listener (the user daemon's `Ctxloom` service, slice 2 step 5): one
-    /// socket, one certificate, its own admission.
-    pub async fn serve_tcp_beside<E, G, S>(
+    /// [`HookListener::serve_tcp_gated`], the coordinator served through
+    /// `front` (what stands in front of the generated service: the daemon's
+    /// judges every request's offer there, as it does its own service's),
+    /// and serving `beside` too on the same listener (the user daemon's
+    /// `Ctxloom` service, slice 2 step 5): one socket, one certificate, its
+    /// own admission.
+    pub async fn serve_tcp_beside<E, G, F, W, S>(
         edge: Arc<E>,
         gate: G,
         addr: std::net::SocketAddr,
         identity: TlsIdentity,
+        front: F,
         beside: Option<S>,
     ) -> Result<HookListener, ListenerError>
     where
         E: Edge + 'static,
         G: Gate + 'static,
+        F: FnOnce(Coordinated<E, G>) -> W,
+        W: tonic::codegen::Service<
+                tonic::codegen::http::Request<tonic::body::Body>,
+                Response = tonic::codegen::http::Response<tonic::body::Body>,
+                Error = std::convert::Infallible,
+            > + tonic::server::NamedService
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        W::Future: Send + 'static,
         S: tonic::codegen::Service<
                 tonic::codegen::http::Request<tonic::body::Body>,
                 Response = tonic::codegen::http::Response<tonic::body::Body>,
@@ -179,22 +199,43 @@ impl HookListener {
             + 'static,
         S::Future: Send + 'static,
     {
-        HookListener::serve_tcp_limited(edge, gate, addr, identity, beside, Limits::default()).await
+        HookListener::serve_tcp_limited(
+            edge,
+            gate,
+            addr,
+            identity,
+            front,
+            beside,
+            Limits::default(),
+        )
+        .await
     }
 
     /// [`HookListener::serve_tcp_beside`] with the listener's [`Limits`]
     /// given (a test's small ones; the daemon's are the default).
-    pub async fn serve_tcp_limited<E, G, S>(
+    pub async fn serve_tcp_limited<E, G, F, W, S>(
         edge: Arc<E>,
         gate: G,
         addr: std::net::SocketAddr,
         identity: TlsIdentity,
+        front: F,
         beside: Option<S>,
         limits: Limits,
     ) -> Result<HookListener, ListenerError>
     where
         E: Edge + 'static,
         G: Gate + 'static,
+        F: FnOnce(Coordinated<E, G>) -> W,
+        W: tonic::codegen::Service<
+                tonic::codegen::http::Request<tonic::body::Body>,
+                Response = tonic::codegen::http::Response<tonic::body::Body>,
+                Error = std::convert::Infallible,
+            > + tonic::server::NamedService
+            + Clone
+            + Send
+            + Sync
+            + 'static,
+        W::Future: Send + 'static,
         S: tonic::codegen::Service<
                 tonic::codegen::http::Request<tonic::body::Body>,
                 Response = tonic::codegen::http::Response<tonic::body::Body>,
@@ -212,9 +253,10 @@ impl HookListener {
             });
         }
         let coordinator = Coordinator::new(EdgeCommands::new(Arc::clone(&edge)), (), gate);
-        let service =
+        let service = front(
             CommandHandlerCoordinatorServiceServer::new(Served::new(Arc::new(coordinator)))
-                .max_decoding_message_size(MAX_REQUEST_BYTES);
+                .max_decoding_message_size(MAX_REQUEST_BYTES),
+        );
         let tls = ServerTlsConfig::new()
             .identity(Identity::from_pem(identity.cert_pem, identity.key_pem));
         let listener = Listener::tcp(addr)

@@ -1,6 +1,7 @@
 //! The command-side stamp reconcile (M3, owner 2026-11-12), beside the
-//! daemon's admission by revision (`daemon_api::admit`, `Client.speaks` against
-//! `Daemon.accepts`, floor = current), which this does not replace.
+//! daemon's negotiation of each call's offer (`daemon_api_contract::negotiate`,
+//! the `ctxloom-api` header against `Daemon.accepts`), which this does not
+//! replace.
 //!
 //! [`reconcile`] is a command's: a client whose full versionator stamp is not
 //! the serving daemon's asks the daemon (`GetDaemon`) whether it hosts live
@@ -23,8 +24,8 @@ pub enum Reconciled {
     /// The same stamp: it uses the daemon without asking it anything.
     Same,
     /// A session's call of an older version than the daemon's: it uses the
-    /// daemon as it is, which admits it (and says so) and is never asked
-    /// anything.
+    /// daemon as it is, which agrees to its offer (and says so) and is
+    /// never asked anything.
     Permitted,
     /// Another stamp, hosting nothing: it was asked to stop, and the client
     /// starts its own.
@@ -103,8 +104,8 @@ async fn stop_if_idle<A: DaemonApi>(
 /// session's call (its MCP server) meets the serving daemon. It never ends
 /// what a daemon hosts. Of the same stamp, it is used. Otherwise the daemon
 /// is asked what it `accepts` (owner rulings 2026-12-04, O3/O4): one that
-/// admits the packages the call `speaks` serves it, whatever either stamp
-/// ([`Reconciled::Permitted`]). One that cannot, because the call speaks a
+/// agrees to the `offer` the call carries serves it, whatever either stamp
+/// ([`Reconciled::Permitted`]). One that cannot, because the offer names a
 /// NEWER package than it serves, is asked to stop if it hosts nothing (never
 /// `even_if_live`), so the caller starts its own and its call goes there; one
 /// that hosts runs (or refuses the stop for them) refuses the call
@@ -115,7 +116,7 @@ pub async fn reconcile_session<A: DaemonApi>(
     api: &A,
     own: &str,
     daemon: &str,
-    speaks: &[String],
+    offer: &daemon_proto::Packages,
 ) -> Result<Reconciled, SkewError> {
     if own == daemon {
         return Ok(Reconciled::Same);
@@ -124,7 +125,7 @@ pub async fn reconcile_session<A: DaemonApi>(
         name: "daemon".to_string(),
     };
     let found = api.get_daemon(request).await.map_err(SkewError::Call)?;
-    let Err(refused) = daemon_api_contract::admit(&found.accepts, speaks) else {
+    let Err(refused) = daemon_api_contract::negotiate(&found.accepts, Some(&offer.text())) else {
         return Ok(Reconciled::Permitted);
     };
     if refused

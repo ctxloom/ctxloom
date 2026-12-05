@@ -619,6 +619,7 @@ async fn limited_listener(limits: crate::Limits) -> (HookListener, Arc<Stalling>
         runs_application::UserGate::new(&user()),
         LOOPBACK_ANY_PORT,
         identity_of(&own),
+        |served| served,
         None::<crate::Nothing>,
         limits,
     )

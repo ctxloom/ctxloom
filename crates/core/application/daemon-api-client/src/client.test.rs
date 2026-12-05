@@ -369,7 +369,7 @@ fn busy(own: &str, daemon: &str) -> SkewError {
     }
 }
 
-/// A daemon that accepts what this build speaks.
+/// A daemon that accepts what this build offers.
 fn accepting() -> Daemon {
     Daemon {
         accepts: daemon_api_contract::accepts(),
@@ -377,12 +377,15 @@ fn accepting() -> Daemon {
     }
 }
 
-/// What a client of a newer revision than any daemon here accepts speaks.
-fn speaks_newer() -> Vec<String> {
-    let mut speaks = daemon_api_contract::speaks();
-    speaks.retain(|package| package != "ctxloom.sessions.v1");
-    speaks.push("ctxloom.sessions.v2".to_string());
-    speaks
+/// What a client of a newer revision than any daemon here accepts offers.
+fn offer_newer() -> daemon_proto::Packages {
+    let mut offer: Vec<String> = daemon_api_contract::offer()
+        .iter()
+        .filter(|package| *package != "ctxloom.sessions.v1")
+        .map(str::to_string)
+        .collect();
+    offer.push("ctxloom.sessions.v2".to_string());
+    daemon_proto::Packages::of(offer)
 }
 
 // The same stamp: the daemon is used, and asked nothing.
@@ -390,18 +393,18 @@ fn speaks_newer() -> Vec<String> {
 async fn a_sessions_call_uses_a_daemon_of_its_own_stamp() {
     let daemon = Daemon::default();
     assert_eq!(
-        reconcile_session(&daemon, NEW, NEW, &speaks_newer()).await,
+        reconcile_session(&daemon, NEW, NEW, &offer_newer()).await,
         Ok(Reconciled::Same)
     );
     assert!(daemon.asked.lock().unwrap().is_empty());
 }
 
 // Owner rulings 2026-12-04 (O3, O4): a session's call is permitted by a
-// daemon whose `accepts` admit the packages it speaks, whatever either stamp:
+// daemon whose `accepts` agree to the packages it offers, whatever either stamp:
 // older, newer, two builds of one tree, or none of versionator's shape. It is
 // asked once (`GetDaemon`), never stopped.
 #[tokio::test]
-async fn a_sessions_call_is_permitted_by_a_daemon_that_accepts_what_it_speaks() {
+async fn a_sessions_call_is_permitted_by_a_daemon_that_accepts_what_it_offers() {
     for (own, daemon_stamp) in [
         (OLD, NEW),
         (NEW, OLD),
@@ -411,7 +414,7 @@ async fn a_sessions_call_is_permitted_by_a_daemon_that_accepts_what_it_speaks() 
     ] {
         let daemon = accepting();
         assert_eq!(
-            reconcile_session(&daemon, own, daemon_stamp, &daemon_api_contract::speaks()).await,
+            reconcile_session(&daemon, own, daemon_stamp, &daemon_api_contract::offer()).await,
             Ok(Reconciled::Permitted),
             "{own} vs {daemon_stamp}"
         );
@@ -423,14 +426,14 @@ async fn a_sessions_call_is_permitted_by_a_daemon_that_accepts_what_it_speaks() 
     }
 }
 
-// A session's call that speaks a NEWER package than an idle daemon accepts
+// A session's call that offers a NEWER package than an idle daemon accepts
 // asks it to stop (a stop that ends nothing: never `even_if_live`, never a
 // drain), so the caller starts its own and its call goes there.
 #[tokio::test]
 async fn a_newer_revision_stops_an_idle_daemon_that_cannot_serve_it() {
     let daemon = accepting();
     assert_eq!(
-        reconcile_session(&daemon, NEW, OLD, &speaks_newer()).await,
+        reconcile_session(&daemon, NEW, OLD, &offer_newer()).await,
         Ok(Reconciled::Stopped)
     );
     assert_eq!(*daemon.asked.lock().unwrap(), ["get", "stop"]);
@@ -447,7 +450,7 @@ async fn a_newer_revision_is_refused_by_a_busy_daemon_that_cannot_serve_it() {
         hosted: vec!["brisk-copper-moth"],
         ..accepting()
     };
-    let refused = reconcile_session(&daemon, NEW, OLD, &speaks_newer())
+    let refused = reconcile_session(&daemon, NEW, OLD, &offer_newer())
         .await
         .unwrap_err();
     assert_eq!(refused, busy(NEW, OLD));
@@ -471,7 +474,7 @@ async fn a_run_started_between_the_look_and_the_stop_refuses_the_call() {
         }),
         ..accepting()
     };
-    let refused = reconcile_session(&daemon, NEW, OLD, &speaks_newer())
+    let refused = reconcile_session(&daemon, NEW, OLD, &offer_newer())
         .await
         .unwrap_err();
     assert_eq!(refused, busy(NEW, OLD));
@@ -493,13 +496,13 @@ async fn a_daemon_gone_before_it_is_asked_is_a_failed_call() {
         ..accepting()
     };
     assert_eq!(
-        reconcile_session(&daemon, NEW, OLD, &speaks_newer()).await,
+        reconcile_session(&daemon, NEW, OLD, &offer_newer()).await,
         Err(SkewError::Call(gone))
     );
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
 }
 
-// A session's call that speaks a package BELOW a daemon's floor is refused,
+// A session's call that offers a package BELOW a daemon's floor is refused,
 // typed, and the daemon is never stopped: a newer daemon is not replaced by
 // an older client's.
 #[tokio::test]
@@ -512,7 +515,7 @@ async fn a_revision_below_the_daemons_floor_never_stops_it() {
         }],
         ..Daemon::default()
     };
-    let refused = reconcile_session(&daemon, OLD, NEW, &daemon_api_contract::speaks())
+    let refused = reconcile_session(&daemon, OLD, NEW, &daemon_api_contract::offer())
         .await
         .unwrap_err();
     assert_eq!(refused, mismatch(OLD, NEW));

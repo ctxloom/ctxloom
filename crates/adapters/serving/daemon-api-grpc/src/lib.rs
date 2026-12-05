@@ -9,6 +9,13 @@
 //!   UNAUTHENTICATED the gate answers, which says nothing of why (S11), nor
 //!   whether the RPC is served: a caller that is not the user learns
 //!   nothing of the API, not even its shape.
+//! - NEGOTIATE SECOND, EVERYTHING (owner, 2026-12-05): behind the gate,
+//!   [`Negotiated`] judges the `ctxloom-api` request header of every RPC,
+//!   callerless ones and the coordinator's included, as HTTP proactive
+//!   content negotiation does (RFC 9110 section 12): an offer the daemon
+//!   accepts is echoed in the answer's `ctxloom-api` header, one it does not
+//!   is FAILED_PRECONDITION naming the ranges it accepts, and a call that
+//!   offers nothing is refused as such. `grpc.health.v1` is never judged.
 //! - Its use case runs on the runtime's BLOCKING pool (`spawn_blocking`,
 //!   M10), never on the two async workers that serve the listener: a slow
 //!   use case holds a blocking thread, never the sockets.
@@ -88,7 +95,10 @@ pub use daemon_proto::service::ctxloom_server::SERVICE_NAME;
 /// The service, ready to be added to a server: `calls` behind `gate`,
 /// every request admitted before it reaches a handler or the generated
 /// UNIMPLEMENTED.
-pub fn service(calls: Arc<dyn Calls>, gate: UserGate) -> Gated<Warned<CtxloomServer<Served>>> {
+pub fn service(
+    calls: Arc<dyn Calls>,
+    gate: UserGate,
+) -> Gated<Warned<Negotiated<CtxloomServer<Served>>>> {
     service_limited(calls, gate, MAX_WATCHES_PER_PRINCIPAL)
 }
 
@@ -98,22 +108,112 @@ pub fn service_limited(
     calls: Arc<dyn Calls>,
     gate: UserGate,
     watches: usize,
-) -> Gated<Warned<CtxloomServer<Served>>> {
-    Gated {
-        inner: Warned {
-            inner: CtxloomServer::new(Served {
-                calls: Arc::clone(&calls),
-                watches: Arc::new(tokio::sync::Semaphore::new(watches)),
-            })
-            .max_decoding_message_size(MAX_REQUEST_BYTES),
+) -> Gated<Warned<Negotiated<CtxloomServer<Served>>>> {
+    gated(
+        Warned {
+            inner: negotiated(
+                CtxloomServer::new(Served {
+                    calls: Arc::clone(&calls),
+                    watches: Arc::new(tokio::sync::Semaphore::new(watches)),
+                })
+                .max_decoding_message_size(MAX_REQUEST_BYTES),
+                Arc::clone(&calls),
+            ),
             calls,
         },
+        gate,
+    )
+}
+
+/// `inner` behind the user bearer ([`Gated`]): the coordinator's front too.
+pub fn gated<S>(inner: S, gate: UserGate) -> Gated<S> {
+    Gated {
+        inner,
         gate: Arc::new(gate),
     }
 }
 
+/// `inner`, every request judged by the `ctxloom-api` offer it carries
+/// ([`Negotiated`]).
+pub fn negotiated<S>(inner: S, calls: Arc<dyn Calls>) -> Negotiated<S> {
+    Negotiated { inner, calls }
+}
+
+/// A gRPC service `inner` that judges every request by the packages it
+/// offers in its `ctxloom-api` header, before the request reaches `inner`
+/// (headers alone: a body is never read). An offer the daemon accepts is
+/// told to [`Calls::agreed`], and the agreement is echoed in the answer's
+/// own `ctxloom-api` header, in `accepts` order; one it does not is the
+/// typed refusal of [`daemon_api_contract::negotiate`], FAILED_PRECONDITION
+/// naming what is accepted, with no echo. Behind [`Gated`], so a caller that
+/// is not the user is told none of it.
+#[derive(Clone)]
+pub struct Negotiated<S> {
+    inner: S,
+    calls: Arc<dyn Calls>,
+}
+
+impl<S: NamedService> NamedService for Negotiated<S> {
+    const NAME: &'static str = S::NAME;
+}
+
+impl<S> Service<http::Request<Body>> for Negotiated<S>
+where
+    S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
+        + Clone
+        + Send
+        + 'static,
+    S::Future: Send + 'static,
+{
+    type Response = http::Response<Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<Self::Response, Self::Error>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        let calls = Arc::clone(&self.calls);
+        // As [`Gated`]: the clone made ready is the one called.
+        let fresh = self.inner.clone();
+        let mut inner = std::mem::replace(&mut self.inner, fresh);
+        Box::pin(async move {
+            let offered = offered_in(request.headers());
+            match daemon_api::negotiate(&daemon_api::accepts(), offered.as_deref()) {
+                Err(refused) => Ok(status_of_error(ApiError::Refused(refused)).into_http()),
+                Ok(agreed) => {
+                    calls.agreed(&agreed);
+                    let mut response = inner.call(request).await?;
+                    echo(response.headers_mut(), &agreed.packages);
+                    Ok(response)
+                }
+            }
+        })
+    }
+}
+
+/// The `ctxloom-api` offer `headers` carry: repeated values joined with ","
+/// (RFC 9110 section 5.3); none when it names none, or a value is not text.
+fn offered_in(headers: &http::HeaderMap) -> Option<String> {
+    let values = headers
+        .get_all(daemon_proto::API_METADATA)
+        .iter()
+        .map(|value| value.to_str().ok())
+        .collect::<Option<Vec<_>>>()?;
+    (!values.is_empty()).then(|| values.join(","))
+}
+
+/// `agreed` echoed in `headers` as the answer's [`daemon_proto::API_METADATA`].
+fn echo(headers: &mut http::HeaderMap, agreed: &daemon_proto::Packages) {
+    headers.insert(
+        daemon_proto::API_METADATA,
+        http::HeaderValue::from_str(&agreed.text()).expect("package names are header text"),
+    );
+}
+
 /// A gRPC service `inner` whose every answer carries the daemon's release
-/// and the packages it accepts ([`name_release`]) and its standing
+/// ([`name_release`]) and its standing
 /// warnings (owner ruling OD-55) as response metadata
 /// ([`daemon_proto::WARNING_METADATA`], one prost-encoded `Notice` per
 /// value), a refusal's or failure's status too: a command learns them from
@@ -210,20 +310,15 @@ pub fn warn(headers: &mut http::HeaderMap, warnings: &[v1::Notice]) {
     headers.extend(metadata.into_headers());
 }
 
-/// `version` (the build stamp) and the packages the daemon accepts added to `headers`
-/// as [`daemon_proto::VERSION_METADATA`] and [`daemon_proto::API_METADATA`].
-/// A stamp that is empty, or not a legal header value, names none.
+/// `version` (the build stamp) added to `headers` as
+/// [`daemon_proto::VERSION_METADATA`]. A stamp that is empty, or not a legal
+/// header value, names none.
 pub fn name_release(headers: &mut http::HeaderMap, version: &str) {
     if let Ok(version) = http::HeaderValue::from_str(version) {
         if !version.is_empty() {
             headers.insert(daemon_proto::VERSION_METADATA, version);
         }
     }
-    headers.insert(
-        daemon_proto::API_METADATA,
-        http::HeaderValue::from_str(&daemon_proto::accepts_text(&daemon_api::accepts()))
-            .expect("package ranges are header text"),
-    );
 }
 
 /// The `Ctxloom` service's handlers.
@@ -322,14 +417,17 @@ pub fn run_service(
     calls: Arc<dyn Calls>,
     gate: RunGate,
     scope: RunScope,
-) -> RunGated<Warned<CtxloomServer<Served>>> {
+) -> RunGated<Warned<Negotiated<CtxloomServer<Served>>>> {
     RunGated {
         inner: Warned {
-            inner: CtxloomServer::new(Served {
-                calls: Arc::clone(&calls),
-                watches: Arc::new(tokio::sync::Semaphore::new(MAX_WATCHES_PER_PRINCIPAL)),
-            })
-            .max_decoding_message_size(MAX_REQUEST_BYTES),
+            inner: negotiated(
+                CtxloomServer::new(Served {
+                    calls: Arc::clone(&calls),
+                    watches: Arc::new(tokio::sync::Semaphore::new(MAX_WATCHES_PER_PRINCIPAL)),
+                })
+                .max_decoding_message_size(MAX_REQUEST_BYTES),
+                Arc::clone(&calls),
+            ),
             calls,
         },
         gate: Arc::new(gate),
@@ -538,7 +636,7 @@ impl Served {
         call: F,
     ) -> Result<Response<R>, Status>
     where
-        T: daemon_proto::Carries + Send + 'static,
+        T: Send + 'static,
         R: Send + 'static,
         F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
         Fut: Future<Output = Result<R, ApiError>> + Send,
@@ -548,27 +646,22 @@ impl Served {
         Ok(response)
     }
 
-    /// Answer `request` (admitted already, by [`Gated`]) with `call`'s use
-    /// case, run on the blocking pool (M10). A request that carries a
-    /// `Caller` is first admitted by the revision its client speaks
-    /// ([`Calls::admit`]): one the daemon does not accept is refused, and its
-    /// use case never runs.
+    /// Answer `request` (admitted already, by [`Gated`], and its offer
+    /// agreed, by [`Negotiated`]) with `call`'s use case, run on the blocking
+    /// pool (M10).
     async fn answer<T, R, F, Fut>(
         &self,
         request: Request<T>,
         call: F,
     ) -> Result<Response<R>, Status>
     where
-        T: daemon_proto::Carries + Send + 'static,
+        T: Send + 'static,
         R: Send + 'static,
         F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
         Fut: Future<Output = Result<R, ApiError>> + Send,
     {
         let calls = Arc::clone(&self.calls);
         let message = request.into_inner();
-        if T::CALLER {
-            calls.admit(message.caller()).map_err(status_of_error)?;
-        }
         let runtime = tokio::runtime::Handle::current();
         let answered = tokio::task::spawn_blocking(move || runtime.block_on(call(calls, message)))
             .await

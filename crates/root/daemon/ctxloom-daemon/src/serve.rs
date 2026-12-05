@@ -930,8 +930,16 @@ async fn start(
         UserGate::new(&bearer),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
+        // The coordinator is judged as the `Ctxloom` service is: the bearer
+        // first, then the offer.
+        |coordinator| {
+            daemon_api_grpc::gated(
+                daemon_api_grpc::negotiated(coordinator, Arc::clone(&calls)),
+                UserGate::new(&bearer),
+            )
+        },
         Some(api_served(
-            daemon_api_grpc::service(calls, UserGate::new(&bearer)),
+            daemon_api_grpc::service(Arc::clone(&calls), UserGate::new(&bearer)),
             say,
         )),
     )

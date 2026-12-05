@@ -16,7 +16,7 @@ use run_ports::{Edge, Unserved};
 use session_index::{SessionIndex, SessionIndexes, State};
 use sessions::{MintSession, Origin};
 
-use super::{About, Api, Calls, Harps, Hosting, Parts, SessionStates};
+use super::{About, Api, Calls, DaemonLog, Harps, Hosting, Parts, SessionStates};
 pub(crate) use crate::destroy::tests::FakePlaces;
 use crate::{ApiError, ApiRefusal};
 
@@ -1981,4 +1981,39 @@ async fn test_an_assembly_asked_to_refresh_forgets_what_was_seen_first() {
         })
         .await;
     assert_eq!(forgot(), 1);
+}
+
+/// A daemon's log, kept.
+#[derive(Default)]
+struct Kept(std::sync::Mutex<Vec<String>>);
+
+impl DaemonLog for Kept {
+    fn say(&self, line: &str) {
+        self.0.lock().unwrap().push(line.to_string());
+    }
+}
+
+// An offer below the daemon's current is lifted, and the daemon's log says
+// so; an offer of its current revision says nothing.
+#[test]
+fn the_api_says_each_lifted_offer_in_its_log_and_an_own_offer_nothing() {
+    let log = Arc::new(Kept::default());
+    let api = fixture(vec![])
+        .api
+        .logging(Arc::clone(&log) as Arc<dyn DaemonLog>);
+    let own = daemon_api_contract::negotiate(
+        &daemon_api_contract::accepts(),
+        Some(&daemon_api_contract::offer().text()),
+    )
+    .unwrap();
+    Calls::agreed(&api, &own);
+    assert!(log.0.lock().unwrap().is_empty());
+    let older = daemon_api_contract::Agreed {
+        packages: daemon_proto::Packages::of(["ctxloom.v1"]),
+        lifted: vec!["ctxloom.sessions.v1".to_string()],
+    };
+    Calls::agreed(&api, &older);
+    let said = log.0.lock().unwrap().clone();
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("ctxloom.sessions.v1"), "{said:?}");
 }

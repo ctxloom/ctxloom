@@ -12,7 +12,7 @@ fn main() -> Result<(), angzarr_build::BuildError> {
             "ctxloom/sessions/v1/outbox.proto",
             "ctxloom/sessions/v1/daemon.proto",
         ],
-        &["../../../../proto"],
+        &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
         &[("ctxloom.sessions.v1", "::sessions_proto::v1")],
     )
 }

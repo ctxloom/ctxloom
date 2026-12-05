@@ -7,6 +7,6 @@ fn main() -> Result<(), angzarr_build::BuildError> {
             "ctxloom/runs/v1/runs.proto",
             "ctxloom/runs/v1/distill_runs.proto",
         ],
-        &["../../../../proto"],
+        &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
     )
 }

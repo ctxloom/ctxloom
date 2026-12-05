@@ -154,6 +154,9 @@ pub enum Queued {
     Held,
     /// The turn in flight was asked to stop; this message is the next turn.
     Interrupting,
+    /// The conversation already took a message of this id: nothing is queued
+    /// (a feed resent after a partial one, rule 6).
+    Already,
 }
 
 /// What the caller hears from a child, in the order it happened.

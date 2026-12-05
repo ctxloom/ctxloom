@@ -147,6 +147,35 @@ fn a_wake_to_an_idle_child_is_written_as_one_user_message_line() {
     );
 }
 
+// Rule 6, R2 (owner rulings 2026-12-04): a feed resent after a partial one
+// puts a message of an id the conversation already took nowhere: the agent's
+// LLM is not fed it twice, whether it is held, written or already answered.
+#[test]
+fn a_message_id_the_conversation_already_took_is_dropped() {
+    let mut conversation = Conversation::default();
+    let (queued, writes) = conversation
+        .send(message("m-1", "ONE."), MessageDelivery::Wake)
+        .unwrap();
+    assert_eq!((queued, writes.len()), (Queued::Written, 1));
+    for delivery in [
+        MessageDelivery::Wake,
+        MessageDelivery::Steer,
+        MessageDelivery::Urgent,
+        MessageDelivery::Interrupt,
+    ] {
+        let (queued, writes) = conversation.send(message("m-1", "ONE."), delivery).unwrap();
+        assert_eq!(
+            (queued, writes),
+            (Queued::Already, Vec::new()),
+            "{delivery:?}"
+        );
+    }
+    let (queued, _) = conversation
+        .send(message("m-2", "TWO."), MessageDelivery::Wake)
+        .unwrap();
+    assert_eq!(queued, Queued::Held, "a new id is still taken");
+}
+
 #[test]
 fn the_first_init_names_the_child_and_the_echo_starts_the_turn() {
     let session = session_of(TWO_TURNS);

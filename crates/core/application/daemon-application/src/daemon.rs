@@ -81,6 +81,10 @@ struct Hosted {
     _session_lock: Option<HeldLock>,
     /// The checkout it works in, let go WIP-safe once it exits (s4-Q11).
     checkout: Option<Placed>,
+    /// The ids of the messages of a turn's feed it took, so a feed that failed
+    /// partway resumes at the first unsent message. A cache: its conversation
+    /// drops an id it took (rule 6), whatever this holds.
+    fed: BTreeSet<String>,
 }
 
 /// A hosted child's checkout: where the launch placed it, what it wrote
@@ -1485,6 +1489,9 @@ impl<E: Edge + 'static> Daemon<E> {
             return Taken::Again;
         };
         for (at, message) in messages.iter().enumerate() {
+            if hosted.fed.contains(&message.message_id) {
+                continue;
+            }
             let delivery = match at {
                 0 => child_delivery(message.delivery),
                 _ => run_ports::MessageDelivery::Steer,
@@ -1499,6 +1506,10 @@ impl<E: Edge + 'static> Daemon<E> {
             if sent.is_err() {
                 return Taken::Again;
             }
+            hosted.fed.insert(message.message_id.clone());
+        }
+        for message in messages {
+            hosted.fed.remove(&message.message_id);
         }
         Taken::Done
     }
@@ -1850,6 +1861,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 control: child.control,
                 _session_lock: locks.session,
                 checkout: locks.checkout,
+                fed: BTreeSet::new(),
             },
         );
     }

@@ -39,6 +39,9 @@ struct Asked {
     clear_attempts: usize,
     /// Its engine refuses a clear, as one whose conversation is gone does.
     clear_refused: bool,
+    /// The id of a message its engine refuses to take, as one that fails
+    /// partway through a turn's feed does.
+    send_refused: Option<String>,
     ends: usize,
 }
 
@@ -51,7 +54,11 @@ impl run_ports::AgentFeed for Control {
         message: ChildMessage,
         delivery: ChildDelivery,
     ) -> Result<Queued, ChildError> {
-        self.0.lock().unwrap().sent.push((message.id, delivery));
+        let mut asked = self.0.lock().unwrap();
+        if asked.send_refused.as_deref() == Some(message.id.as_str()) {
+            return Err(ChildError::Closed);
+        }
+        asked.sent.push((message.id, delivery));
         Ok(Queued::Written)
     }
 
@@ -1577,6 +1584,42 @@ async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
         [
             ("m-wake".to_string(), ChildDelivery::Wake),
             ("m-steer".to_string(), ChildDelivery::Steer),
+        ]
+    );
+}
+
+// Rule 6, R2 (owner rulings 2026-12-04): a feed that fails on the second of
+// three messages resumes at the second on the next round; the first, which
+// the child took, is not sent to its LLM again. The failed send is forced
+// (the engine refuses `m2` for three rounds), never timed.
+#[tokio::test]
+async fn a_partial_feed_resumes_from_the_first_unsent_message() {
+    let mut world = World::hosting().await;
+    let send = |id: &str, delivery| sessions::SendMessage {
+        message_id: id.to_string(),
+        delivery,
+        text: format!("text of {id}"),
+        requester: None,
+        in_reply_to: None,
+        record_unwakeable: false,
+    };
+    world.engine.asked.lock().unwrap().send_refused = Some("m2".to_string());
+    world.handle(CHILD, send("m1", Delivery::Wake)).await;
+    world.handle(CHILD, send("m2", Delivery::Steer)).await;
+    world.handle(CHILD, send("m3", Delivery::Steer)).await;
+    for _ in 0..4 {
+        world.tick().await;
+    }
+    world.engine.asked.lock().unwrap().send_refused = None;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [
+            ("m1".to_string(), ChildDelivery::Wake),
+            ("m2".to_string(), ChildDelivery::Steer),
+            ("m3".to_string(), ChildDelivery::Steer),
         ]
     );
 }

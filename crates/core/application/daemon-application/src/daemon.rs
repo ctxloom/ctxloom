@@ -8,7 +8,7 @@ use angzarr_embedded::{Catalog, CatchUp, Failure, Processed, ReadStore, Store, W
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
-use run_ports::{ChildControl, ChildMessage, Edge, HeldLock, RunnerLauncher};
+use run_ports::{ChildControl, ChildMessage, Edge, Gap, Gate, HeldLock, Recorded, RunnerLauncher};
 
 use crate::lease::root_of;
 use crate::unlaunched::Unlaunched;
@@ -1399,7 +1399,12 @@ impl<E: Edge + 'static> Daemon<E> {
             } => self.rehost(project_id, &at, &harp, &owner, &cause).await,
             Step::Feed { at, messages, .. } => self.feed(&at, &messages),
             Step::Clear { at, .. } => match self.hosted.get(&at.run()) {
-                Some(hosted) => match hosted.control.clear() {
+                // R1: a clear has no `ClearHanded` fact before it, so a
+                // restart hands it again.
+                Some(hosted) => match hosted
+                    .control
+                    .clear(Recorded::ungated(Gap::ClearNotRecorded))
+                {
                     Ok(_) => Taken::Done,
                     Err(_) => Taken::Again,
                 },
@@ -1451,7 +1456,10 @@ impl<E: Edge + 'static> Daemon<E> {
                 0 => child_delivery(message.delivery),
                 _ => run_ports::MessageDelivery::Steer,
             };
+            // The turn's queueing (`TurnQueued`) is what made this step due,
+            // read from the plan's folded state: no answer for it is in hand.
             let sent = hosted.control.send(
+                Recorded::folded(Gate::TurnQueued),
                 ChildMessage::new(message.message_id.clone(), message.text.clone()),
                 delivery,
             );

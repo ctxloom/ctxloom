@@ -112,7 +112,7 @@ pub use library_reads::{Libraries, LibraryRequest};
 pub use projection_behind::ProjectionBehind;
 pub use reactions::{Deliveries, LibraryTail};
 pub use run_log::{RunStream, StreamRunLog};
-pub use run_ports::{wake_line, wake_nonce, WakePost};
+pub use run_ports::{wake_line, wake_nonce};
 /// The infrastructure tree's one root (owner, 2026-11-14), for the daemon's
 /// service, which answers an error that is no refusal through it.
 pub use run_ports::{Infrastructure, DIAGNOSED};

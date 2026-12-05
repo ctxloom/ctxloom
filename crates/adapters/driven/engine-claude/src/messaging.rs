@@ -15,7 +15,7 @@
 
 use std::fmt;
 
-use run_ports::WakePost;
+use run_ports::{AgentFeed, Recorded};
 use surface_ports::Json;
 
 /// Where claude says its messaging socket is.
@@ -72,8 +72,8 @@ pub fn wire(token: &str, line: &str) -> String {
         .collect()
 }
 
-impl WakePost for MessagingWake {
-    fn post(&self, line: &str) -> Result<(), String> {
+impl AgentFeed for MessagingWake {
+    fn post_wake(&self, _: Recorded, line: &str) -> Result<(), String> {
         let socket = std::path::Path::new(&self.socket);
         os::socket::post_local(socket, wire(&self.token, line).as_bytes(), WRITE_TIMEOUT)
             .map_err(|e| format!("claude's messaging socket {}: {e}", self.socket))

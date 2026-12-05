@@ -2211,19 +2211,22 @@ fn a_set_mcp_tool_timeout_is_owned_and_no_entry_replaces_it() {
 // place, and the session stays owed.
 #[test]
 fn a_context_is_handed_to_claude_at_its_next_prompt_or_tool_result() {
-    use run_ports::ContextDelivery as Delivery;
+    use run_ports::{AgentFeed, Gate, Recorded};
     let claude = Claude::new();
+    let token = || Recorded::folded(Gate::ContextRedelivered);
     for hook in ["UserPromptSubmit", "PostToolUse"] {
+        assert!(claude.carries_context(hook), "{hook}");
         assert_eq!(
-            claude.deliver_context(hook, "the context"),
-            Delivery::HookContext("the context".to_string()),
+            claude.hand_context(token(), hook, "the context"),
+            Some("the context".to_string()),
             "{hook}"
         );
     }
     for hook in ["SessionStart", "Stop", "PreCompact", ""] {
+        assert!(!claude.carries_context(hook), "{hook}");
         assert_eq!(
-            claude.deliver_context(hook, "the context"),
-            Delivery::NotHere,
+            claude.hand_context(token(), hook, "the context"),
+            None,
             "{hook}"
         );
     }

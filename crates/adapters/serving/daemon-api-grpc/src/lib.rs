@@ -14,7 +14,7 @@
 //!   callerless ones and the coordinator's included, as HTTP proactive
 //!   content negotiation does (RFC 9110 section 12): an offer the daemon
 //!   accepts is echoed in the answer's `ctxloom-api` header, one it does not
-//!   is FAILED_PRECONDITION naming the ranges it accepts, and a call that
+//!   is a failed precondition naming the ranges it accepts, and a call that
 //!   offers nothing is refused as such. `grpc.health.v1` is never judged.
 //! - Its use case runs on the runtime's BLOCKING pool (`spawn_blocking`,
 //!   M10), never on the two async workers that serve the listener: a slow
@@ -144,7 +144,7 @@ pub fn negotiated<S>(inner: S, calls: Arc<dyn Calls>) -> Negotiated<S> {
 /// (headers alone: a body is never read). An offer the daemon accepts is
 /// told to [`Calls::agreed`], and the agreement is echoed in the answer's
 /// own `ctxloom-api` header, in `accepts` order; one it does not is the
-/// typed refusal of [`daemon_api_contract::negotiate`], FAILED_PRECONDITION
+/// typed refusal of [`daemon_api_contract::negotiate`], a failed precondition
 /// naming what is accepted, with no echo. Behind [`Gated`], so a caller that
 /// is not the user is told none of it.
 #[derive(Clone)]

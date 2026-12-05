@@ -871,7 +871,6 @@ async fn start(
         &Arc<dyn run_ports::Sealing>,
     ),
 ) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
-    let code = |e: &dyn coded_diagnostic::Diagnostic| e.code().to_string();
     let edge = core.edge();
     // The user bearer (T12): minted at each start, advertised in the
     // discovery file alone.
@@ -925,26 +924,7 @@ async fn start(
     );
     let distilling = Arc::clone(&calls);
     let titling = Arc::clone(&calls);
-    let listener = HookListener::serve_tcp_beside(
-        coordinated(&edge, files),
-        UserGate::new(&bearer),
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-        TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
-        // The coordinator is judged as the `Ctxloom` service is: the bearer
-        // first, then the offer.
-        |coordinator| {
-            daemon_api_grpc::gated(
-                daemon_api_grpc::negotiated(coordinator, Arc::clone(&calls)),
-                UserGate::new(&bearer),
-            )
-        },
-        Some(api_served(
-            daemon_api_grpc::service(Arc::clone(&calls), UserGate::new(&bearer)),
-            say,
-        )),
-    )
-    .await
-    .map_err(|e| code(&e))?;
+    let listener = listening(&edge, files, &calls, (&bearer, &certificate), say).await?;
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
     shared.serving_at(&endpoint);
@@ -1318,6 +1298,36 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
         service,
         Arc::new(move |path: &str| said(&say, &format!("served {path}"))),
     )
+}
+
+/// The listener: the coordinator and the `Ctxloom` service on one socket,
+/// each behind the user's bearer and then the judge of its calls' offers, as
+/// every RPC is judged (`daemon_api_grpc::Negotiated`).
+async fn listening(
+    edge: &Arc<CoreEdge>,
+    files: &DaemonFiles,
+    calls: &Arc<dyn daemon_api::Calls>,
+    (bearer, certificate): (&run_ports::Token, &run_ports::HookCertificate),
+    say: &Say,
+) -> Result<HookListener, String> {
+    HookListener::serve_tcp_beside(
+        coordinated(edge, files),
+        UserGate::new(bearer),
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
+        |coordinator| {
+            daemon_api_grpc::gated(
+                daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
+                UserGate::new(bearer),
+            )
+        },
+        Some(api_served(
+            daemon_api_grpc::service(Arc::clone(calls), UserGate::new(bearer)),
+            say,
+        )),
+    )
+    .await
+    .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
 }
 
 /// The edge of the daemon's core, which the launcher writes through.

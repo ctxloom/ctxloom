@@ -96,9 +96,9 @@ enum Answer {
     Result(DeliveryOutcome),
     Fail(Code, &'static str),
     /// Applied only to a call that offers exactly this text in its
-    /// `ctxloom-api` header, refused FAILED_PRECONDITION otherwise.
+    /// `ctxloom-api` header, refused a failed precondition otherwise.
     Offered(&'static str),
-    /// Refused as a daemon refuses an offer: FAILED_PRECONDITION with this
+    /// Refused as a daemon refuses an offer: a failed precondition with this
     /// typed message in the status's details.
     Revision(prost_types::Any),
     /// Tells the test the call arrived, then never answers.

@@ -28,8 +28,8 @@
 //! | DEADLINE_EXCEEDED, or the deadline passing             | `TimedOut`    |
 //! | connect or transport failure, UNAVAILABLE, ABORTED, RESOURCE_EXHAUSTED, UNKNOWN, INTERNAL, DATA_LOSS | `Unavailable` |
 //! | a plaintext (`http://`) endpoint, never dialed           | `Unavailable` |
-//! | FAILED_PRECONDITION `ClientRevisionNewer` (a daemon older than this client, whose fact stays held for one that serves it) | `Unavailable` |
-//! | FAILED_PRECONDITION `ClientRevisionUnliftable`, `ClientRevisionUnoffered` (a fact this daemon cannot take, now or ever) | `Refused`, saying what the daemon accepts |
+//! | a failed precondition `ClientRevisionNewer` (a daemon older than this client, whose fact stays held for one that serves it) | `Unavailable` |
+//! | a failed precondition `ClientRevisionUnliftable`, `ClientRevisionUnoffered` (a fact this daemon cannot take, now or ever) | `Refused`, saying what the daemon accepts |
 //! | any other status (unauthenticated, permission denied, not found, ...) | `Refused` |
 //!
 //! Each status is read back through `run_ports::Infrastructure`, the

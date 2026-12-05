@@ -39,7 +39,8 @@ use hook_relay::HookAnswer;
 use hook_relay::{NotRecorded, Recording, Unrecorded};
 use hook_sink_grpc::GrpcSink;
 use run_ports::{
-    Arrival, Bearer, Bound, CertError, Delivery, Edge, FactSink, HeldFacts, PublicCert, Unserved,
+    Arrival, Bearer, Bound, CertError, CommandSink, Delivery, Edge, FactSink, HeldCommand,
+    HeldFacts, PublicCert, Unserved,
 };
 use runs_application::{
     delivery_budget, Capture, HoldReport, Holding, HookClock, Kept, NotHeld, Outcome, Serving, Why,
@@ -92,6 +93,17 @@ impl<E: Edge + 'static> FactSink for EdgeSink<E> {
     }
 }
 
+impl<E: Edge + 'static> CommandSink for EdgeSink<E> {
+    /// The in-process edge serves the coordinator only, none of the daemon
+    /// API: a held command is left for a client process to deliver (the
+    /// daemon's start-up sweep leaves it held, and the facts behind it).
+    fn deliver_command(&self, _: &HeldCommand, _: Duration) -> Delivery {
+        Delivery::Unavailable {
+            detail: "the daemon's own start-up delivers no held command".to_string(),
+        }
+    }
+}
+
 /// What the edge's answer to a fact means to its sender.
 fn delivery_of(served: Result<angzarr_embedded::Answered, Unserved>) -> Delivery {
     match served {
@@ -122,6 +134,14 @@ pub struct Unreachable;
 
 impl FactSink for Unreachable {
     fn deliver(&self, _: angzarr_embedded::v1::CommandBook, _: Duration) -> Delivery {
+        Delivery::Unavailable {
+            detail: "the listener is not running".to_string(),
+        }
+    }
+}
+
+impl CommandSink for Unreachable {
+    fn deliver_command(&self, _: &HeldCommand, _: Duration) -> Delivery {
         Delivery::Unavailable {
             detail: "the listener is not running".to_string(),
         }
@@ -161,17 +181,41 @@ impl HookSink {
     }
 }
 
+/// What a process delivers to the user daemon through: its facts through
+/// the coordinator's `Handle` ([`GrpcSink`]), its held commands through the
+/// daemon API's typed client ([`daemon_client::DaemonClient`]), both over
+/// the one listener the discovery file names, with the user bearer.
+pub struct DaemonSink {
+    facts: GrpcSink,
+    found: run_ports::Discovery,
+}
+
 /// The user daemon's listener as `discovery` (its discovery file, read at
 /// each hook) names it: its endpoint, its certificate pinned, and the USER
 /// bearer, so a restarted daemon's new port, certificate and bearer are
 /// found. The daemon has one principal, the user: a hook presents her
 /// bearer, never its run's.
-pub fn daemon_sink(discovery: run_ports::Discovery) -> GrpcSink {
-    GrpcSink::new(
-        discovery.endpoint,
-        Bearer::user(&discovery.bearer),
-        discovery.cert,
-    )
+pub fn daemon_sink(discovery: run_ports::Discovery) -> DaemonSink {
+    DaemonSink {
+        facts: GrpcSink::new(
+            discovery.endpoint.clone(),
+            Bearer::user(&discovery.bearer),
+            discovery.cert.clone(),
+        ),
+        found: discovery,
+    }
+}
+
+impl FactSink for DaemonSink {
+    fn deliver(&self, book: angzarr_embedded::v1::CommandBook, within: Duration) -> Delivery {
+        self.facts.deliver(book, within)
+    }
+}
+
+impl CommandSink for DaemonSink {
+    fn deliver_command(&self, command: &HeldCommand, within: Duration) -> Delivery {
+        daemon_client::DaemonClient::new(&self.found, within).deliver_command(command, within)
+    }
 }
 
 /// Why nothing was delivered for want of a usable certificate, as the hook
@@ -195,6 +239,16 @@ impl FactSink for HookSink {
                 detail: refusal_text(error),
             },
             HookSink::Unreachable(sink) => sink.deliver(book, within),
+        }
+    }
+}
+
+impl CommandSink for HookSink {
+    /// A hook's run listener serves facts only: it holds no command and
+    /// delivers none.
+    fn deliver_command(&self, _: &HeldCommand, _: Duration) -> Delivery {
+        Delivery::Unavailable {
+            detail: "a hook's run listener takes no held command".to_string(),
         }
     }
 }
@@ -321,7 +375,7 @@ fn delivery_text(delivery: &Delivery) -> String {
 
 /// The user's daemon, as a hook reaches it.
 pub trait HookReach {
-    type Sink: FactSink;
+    type Sink: FactSink + CommandSink;
     /// The daemon serving this home (one started if none serves, waited for
     /// at most `wait`): its versionator stamp and the sink to it; none when
     /// none could be reached or started.
@@ -333,9 +387,9 @@ pub trait HookReach {
 pub struct DaemonReach(pub Arc<process_env::EnvSnapshot>);
 
 impl HookReach for DaemonReach {
-    type Sink = GrpcSink;
+    type Sink = DaemonSink;
 
-    fn reach(&self, wait: Duration) -> Option<(String, GrpcSink)> {
+    fn reach(&self, wait: Duration) -> Option<(String, DaemonSink)> {
         let found = crate::daemon::hook_daemon(&self.0, wait)?;
         Some((found.stamp.clone(), daemon_sink(found)))
     }

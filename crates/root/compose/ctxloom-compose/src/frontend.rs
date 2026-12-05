@@ -448,7 +448,7 @@ impl<H: run_ports::HeldFacts> ReportAt<'_, H> {
                     },
                 )
             }
-            None => holding.report::<hook_sink_grpc::GrpcSink>(
+            None => holding.report::<crate::capture::DaemonSink>(
                 &session,
                 std::slice::from_ref(&item),
                 runs_application::Serving::Unreached {

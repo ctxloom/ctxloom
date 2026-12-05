@@ -12,8 +12,8 @@ use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{command_page, CommandBook, Uuid};
 use daemon_proto::google::protobuf::Timestamp;
 use run_ports::{
-    Batch, Bound, Delivery, FactSink, Fate, Held, HeldEntry, HeldFact, HeldFacts, HeldGap,
-    HoldError, HoldSummary, Settle, Settled,
+    Batch, Bound, CommandSink, Delivery, FactSink, Fate, Held, HeldEntry, HeldFact, HeldFacts,
+    HeldGap, HoldError, HoldSummary, Settle, Settled,
 };
 use surface_ports::{HookEvent, MessageDisplay};
 
@@ -319,6 +319,11 @@ struct Sink<'c> {
     signals: RefCell<Vec<CommandBook>>,
     /// What the signal facts are answered, `Applied` once it runs out.
     signal_answers: RefCell<VecDeque<Delivery>>,
+    /// The keys of the held commands delivered, in order (each also in
+    /// `order`, as `cmd:<key>`).
+    commands: RefCell<Vec<String>>,
+    /// What the commands are answered, `Applied` once it runs out.
+    command_answers: RefCell<VecDeque<Delivery>>,
 }
 
 impl<'c> Sink<'c> {
@@ -334,6 +339,8 @@ impl<'c> Sink<'c> {
             order: RefCell::new(Vec::new()),
             signals: RefCell::new(Vec::new()),
             signal_answers: RefCell::new(VecDeque::new()),
+            commands: RefCell::new(Vec::new()),
+            command_answers: RefCell::new(VecDeque::new()),
         }
     }
 
@@ -352,6 +359,11 @@ impl<'c> Sink<'c> {
 
     fn signal_answering(self, answers: impl IntoIterator<Item = Delivery>) -> Sink<'c> {
         *self.signal_answers.borrow_mut() = answers.into_iter().collect();
+        self
+    }
+
+    fn command_answering(self, answers: impl IntoIterator<Item = Delivery>) -> Sink<'c> {
+        *self.command_answers.borrow_mut() = answers.into_iter().collect();
         self
     }
 
@@ -407,6 +419,17 @@ impl FactSink for Sink<'_> {
             clock.spend(self.cost);
         }
         self.answers
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or(Delivery::Applied)
+    }
+}
+
+impl CommandSink for Sink<'_> {
+    fn deliver_command(&self, command: &run_ports::HeldCommand, _: Duration) -> Delivery {
+        self.order.borrow_mut().push(format!("cmd:{}", command.key));
+        self.commands.borrow_mut().push(command.key.clone());
+        self.command_answers
             .borrow_mut()
             .pop_front()
             .unwrap_or(Delivery::Applied)
@@ -1736,14 +1759,19 @@ fn command_of(key: &str, stamp: &str) -> HeldEntry {
     ))
 }
 
-// A held command is no fact: a fact flush has no sink for it, so it stays
-// held in its place while the facts around it go, and nothing is said of it
-// as delivered.
+/// The `order` entry of a fact's external id or a command's key.
+fn cmd(key: &str) -> String {
+    format!("cmd:{key}")
+}
+
+// A held command is delivered in the place it was held, between the facts
+// around it, through the command sink: a command never overtakes a fact
+// recorded before it, and a fact never overtakes a command held before it.
 #[test]
-fn a_flush_delivers_the_facts_around_a_held_command_and_leaves_it_held() {
+fn a_flush_delivers_facts_and_commands_in_the_order_they_were_held() {
     let memory = Memory::holding(vec![
-        held_of(&prompt("p1"), OLDER),
-        command_of("msg:one", OLDER),
+        held_of(&prompt("p1"), OWN),
+        command_of("msg:one", OWN),
         held_of(&pieces(1), OWN),
     ]);
     let clock = long();
@@ -1753,15 +1781,119 @@ fn a_flush_delivers_the_facts_around_a_held_command_and_leaves_it_held() {
         &turn_end("p1"),
         daemon(OWN, &sink),
     );
+    let order: Vec<String> = sink
+        .order
+        .borrow()
+        .iter()
+        .filter(|id| !id.contains("outbox"))
+        .cloned()
+        .collect();
     assert_eq!(
-        sink.delivered()[..ids_of(&prompt("p1")).len() + ids_of(&pieces(1)).len()],
-        [ids_of(&prompt("p1")), ids_of(&pieces(1))].concat(),
-        "the facts, in order, the command passed over"
+        order[..ids_of(&prompt("p1")).len() + 1 + ids_of(&pieces(1)).len()],
+        [
+            ids_of(&prompt("p1")),
+            vec![cmd("msg:one")],
+            ids_of(&pieces(1))
+        ]
+        .concat(),
+        "one FIFO order across the two kinds of record"
+    );
+    assert_eq!(memory.entries(), vec![], "all three are cut");
+    assert_eq!(report.flushed.len(), 3, "each is reported, the command too");
+    assert_eq!(
+        report.flushed[1],
+        Kept {
+            external_id: "msg:one".to_string(),
+            outcome: Outcome::Delivered(Delivery::Applied)
+        }
+    );
+}
+
+// A command the daemon answers DUPLICATE is settled: it is cut, counted as
+// a duplicate and not retried.
+#[test]
+fn a_command_the_daemon_has_is_settled() {
+    let memory = Memory::holding(vec![command_of("msg:one", OWN)]);
+    let clock = long();
+    let sink = Sink::new().command_answering([Delivery::Duplicate]);
+    let done = Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(done.left, Left::Nothing);
+    assert_eq!(memory.entries(), vec![], "settled: cut");
+    assert!(memory.aside().is_empty(), "a duplicate is not a refusal");
+    assert_eq!(
+        done.outbox
+            .map(|o| (o.phase, o.delivered, o.duplicate, o.remaining)),
+        Some((sessions::OutboxPhase::Clear, 0, 1, 0))
+    );
+}
+
+// A command the domain refused is settled with its refusal said: it moves
+// to the hold's set-aside part (kept, not dropped), is reported as set
+// aside with the refusal's words, and is not retried: the facts behind it
+// go on.
+#[test]
+fn a_command_the_domain_refused_is_set_aside_with_its_refusal_said() {
+    let memory = Memory::holding(vec![
+        command_of("msg:one", OWN),
+        held_of(&prompt("p1"), OWN),
+    ]);
+    let clock = long();
+    let refusal = Delivery::Refused {
+        detail: "the target is closed".to_string(),
+    };
+    let sink = Sink::new().command_answering([refusal.clone()]);
+    let done = Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(done.left, Left::Nothing);
+    assert_eq!(memory.aside(), vec![cmd("msg:one")], "kept, set aside");
+    assert_eq!(memory.entries(), vec![], "not held again");
+    let aside = done.set_aside();
+    assert_eq!(aside.len(), 1);
+    assert_eq!(aside[0].external_id, "msg:one");
+    assert_eq!(aside[0].outcome, Outcome::Delivered(refusal));
+    assert_eq!(
+        sink.delivered(),
+        ids_of(&prompt("p1")),
+        "the fact behind it was delivered"
+    );
+    assert_eq!(*sink.commands.borrow(), vec!["msg:one".to_string()], "once");
+}
+
+// An unreachable daemon leaves the command held, and everything behind it:
+// no fact overtakes it.
+#[test]
+fn an_unreachable_daemon_leaves_the_command_and_what_follows_held() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OWN),
+        command_of("msg:one", OWN),
+        held_of(&pieces(1), OWN),
+    ]);
+    let clock = long();
+    let down = Delivery::Unavailable {
+        detail: "no daemon".to_string(),
+    };
+    let sink = Sink::new().command_answering([down.clone()]);
+    let done = Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(done.left, Left::Unsettled(down));
+    assert_eq!(
+        sink.delivered(),
+        ids_of(&prompt("p1")),
+        "only the fact before it went"
     );
     assert_eq!(
         memory.entries(),
-        vec![command_of("msg:one", OLDER)],
-        "the command is still held"
+        vec![command_of("msg:one", OWN), held_of(&pieces(1), OWN)],
+        "the command and the fact behind it stay held, in order"
     );
-    assert_eq!(report.flushed.len(), 2, "only the two facts were delivered");
+}
+
+// A command held by a ctxloom newer than the daemon is passed over, as a
+// newer fact is: it waits for a daemon it is up to date for.
+#[test]
+fn a_command_of_a_newer_ctxloom_than_the_daemon_is_passed_over() {
+    let memory = Memory::holding(vec![command_of("msg:one", NEWER)]);
+    let clock = long();
+    let sink = Sink::new();
+    Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert!(sink.commands.borrow().is_empty());
+    assert_eq!(memory.entries(), vec![command_of("msg:one", NEWER)]);
 }

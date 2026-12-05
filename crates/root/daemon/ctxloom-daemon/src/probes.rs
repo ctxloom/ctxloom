@@ -11,7 +11,9 @@
 
 use angzarr_embedded::EventStore;
 use daemon_proto::v1::readiness_probe::Outcome;
-use daemon_proto::v1::ReadinessProbe;
+use daemon_proto::v1::{self, ReadinessProbe};
+
+use crate::foreign::notice_of;
 
 /// The event store's name in the list.
 pub(crate) const EVENT_STORE: &str = "event-store";
@@ -45,7 +47,7 @@ impl Probes {
     pub(crate) fn pending(&self) -> Vec<ReadinessProbe> {
         self.0
             .iter()
-            .map(|probe| report(*probe, Outcome::Pending, String::new()))
+            .map(|probe| report(*probe, Outcome::Pending, None))
             .collect()
     }
 
@@ -57,15 +59,15 @@ impl Probes {
                 Probe::EventStore => store.health().await,
             };
             reports.push(match asked {
-                Ok(()) => report(*probe, Outcome::Passed, String::new()),
-                Err(e) => report(*probe, Outcome::Failed, e.code().to_string()),
+                Ok(()) => report(*probe, Outcome::Passed, None),
+                Err(e) => report(*probe, Outcome::Failed, Some(notice_of(&e))),
             });
         }
         reports
     }
 }
 
-fn report(probe: Probe, outcome: Outcome, why: String) -> ReadinessProbe {
+fn report(probe: Probe, outcome: Outcome, why: Option<v1::Notice>) -> ReadinessProbe {
     ReadinessProbe {
         service: probe.service().to_string(),
         outcome: outcome as i32,

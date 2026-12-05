@@ -634,7 +634,7 @@ lint-unused-deps:
 
 # api-linter over the daemon's API protos, proto/ctxloom/v1 (owner rulings
 # S36/S37/S57, D6; step 10 U1): the pinned release (scripts/lint-api.sh: its
-# version and its archive's SHA-256), after the vendored googleapis protos
+# version and its archive's SHA-256), after the vendored protos (third_party)
 # are checked against their manifest. Linux x86_64 only; Linux CI runs it.
 # Its config, with each departure commented, is proto/api-linter.yaml.
 [group('check')]
@@ -643,15 +643,84 @@ lint-unused-deps:
 lint-api:
     @just --justfile {{TOP}}/justfile _run lint-api proto/ctxloom/v1 api {{TOP}}/scripts/lint-api.sh
 
-# The vendored googleapis protos (proto/third_party/google): fetched at the
-# commit their manifest (SHA256SUMS) pins, each refused unless its SHA-256 is
-# the manifest's (scripts/vendor-googleapis.sh fetch). `lint-api` checks them
+# `buf breaking` of the protos against a base commit (proto/buf.yaml,
+# scripts/proto-breaking.sh): a change a client or daemon speaking the base's
+# protos would not survive fails. A base with no buf module is said and
+# skipped. `closeout`, `closeout-ratchet` and `land-ratchet` judge the slice
+# against their base; `push-check` the pushed commit against what the remote
+# holds; `merge-check` a fast-forward against where the branch was.
+[group('check')]
+[doc("buf breaking of the protos against a base: proto-breaking <base> [<head>]")]
+[no-exit-message]
+proto-breaking base head="":
+    @{{TOP}}/scripts/proto-breaking.sh '{{base}}' {{head}}
+
+# lefthook's pre-push step (`push-check`'s twin, given the remote's name and
+# git's pushed refs on stdin): a push to the remote's default branch is judged
+# by `proto-breaking`, the pushed commit against the tip the remote holds
+# (the pushed ref's old sha); a new branch has no tip, and is said and passed.
+# Other branches go through, as `push-check`'s do. When the remote's default
+# branch is unknown, every pushed branch is held to it.
+[positional-arguments]
+[no-exit-message]
+[private]
+[group('hook')]
+[doc("pre-push: buf breaking of the pushed commit against the remote's tip")]
+push-proto-breaking remote *lefthook:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    default=$(just --justfile '{{TOP}}/justfile' _default-branch "$1") || default=
+    judged=0
+    while read -r local_ref local_sha remote_ref remote_sha _; do
+        [ -n "${local_sha:-}" ] || continue
+        [ "${local_sha//0/}" = "" ] && continue  # a deletion
+        if [ -n "$default" ] && [ "$remote_ref" != "refs/heads/$default" ]; then continue; fi
+        judged=1
+        if [ "${remote_sha//0/}" = "" ]; then
+            echo "ok   proto-breaking (skip: $remote_ref is new on $1, no tip to compare)"
+            continue
+        fi
+        if ! {{TOP}}/scripts/proto-breaking.sh "$remote_sha" "$local_sha"; then
+            echo "FAIL push-proto-breaking: $local_ref cannot be pushed to $1: it breaks the protos the remote holds." >&2
+            exit 1
+        fi
+    done
+    [ "$judged" = 1 ] || echo "ok   proto-breaking (no push to the default branch of $1: nothing to judge)"
+
+# lefthook's post-merge step (`merge-check`'s twin): a merge into the default
+# branch is judged by `proto-breaking`, HEAD against where the branch was
+# (ORIG_HEAD). No hook can refuse a fast-forward, so a failure names the way
+# back.
+[positional-arguments]
+[no-exit-message]
+[private]
+[group('hook')]
+[doc("post-merge: buf breaking of a merge into the default branch against where it was")]
+merge-proto-breaking squash="0":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd '{{TOP}}'
+    [ "${1:-0}" = 1 ] && exit 0
+    branch=$(git symbolic-ref --quiet --short HEAD) || exit 0
+    default=$(just --justfile '{{TOP}}/justfile' _default-branch) || default=$branch
+    [ "$branch" = "$default" ] || exit 0
+    orig=$(git rev-parse --verify --quiet ORIG_HEAD) || exit 0
+    [ "$orig" != "$(git rev-parse HEAD)" ] || exit 0
+    if ! scripts/proto-breaking.sh "$orig" HEAD; then
+        echo "FAIL merge-proto-breaking: $branch was merged to protos that break what it held." >&2
+        echo "Undo it: git reset --keep $orig   (then merge once the change is compatible)" >&2
+        exit 1
+    fi
+
+# The vendored protos (proto/third_party): googleapis and angzarr-project's options.proto, fetched at the
+# commit their manifests (SHA256SUMS) pin, each refused unless its SHA-256 is
+# the manifest's (scripts/vendor-protos.sh fetch). `lint-api` checks them
 # without the network.
 [group('setup')]
-[doc("Fetch the vendored googleapis protos at their pinned commit, checked by SHA-256")]
+[doc("Fetch the vendored protos at their pinned commit, checked by SHA-256")]
 [no-exit-message]
-vendor-googleapis:
-    @{{TOP}}/scripts/vendor-googleapis.sh fetch
+vendor-protos:
+    @{{TOP}}/scripts/vendor-protos.sh fetch
 
 # lint-api's failure: the linter's findings count (its yaml), then the log.
 [private]
@@ -853,8 +922,8 @@ mutants-score out +shards:
             | {mutants: $found, shards: $shards, verdict_exit: $rc, tiers: .}' > "$out/scores.json"
     exit "$vrc"
 
-# The whole mechanical close-out: build, lint, lint-deps, test, lint-os and
-# mutants-batch, one summary line each (scripts/closeout.sh).
+# The whole mechanical close-out: build, lint, lint-deps, test, lint-os,
+# proto-breaking and mutants-batch, one summary line each (scripts/closeout.sh).
 [group('closeout')]
 [doc("Close-out gates in one run: closeout [base]")]
 [no-exit-message]
@@ -911,7 +980,7 @@ trim-targets *args:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, applier-skip check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored googleapis, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, applier-skip check, client-boundary ledger, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -943,7 +1012,8 @@ selftest: _arch-lint-ready
     @if [ -e {{TOP}}/.dev ]; then just dev::selftest; fi
     @{{TOP}}/scripts/path-deps-check.selftest.sh
     @UNUSED_DEPS_MACHETE_VERSION='{{cargo_machete_version}}' {{TOP}}/scripts/unused-deps-check.selftest.sh
-    @{{TOP}}/scripts/vendor-googleapis.selftest.sh
+    @{{TOP}}/scripts/vendor-protos.selftest.sh
+    @{{TOP}}/scripts/proto-breaking.selftest.sh
     @{{TOP}}/scripts/commit-msg.selftest.sh
     @{{TOP}}/scripts/release-package.selftest.sh
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh

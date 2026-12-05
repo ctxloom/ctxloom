@@ -6,6 +6,10 @@ use daemon_proto::v1::readiness_probe::Outcome;
 
 use super::{passed, Probes, EVENT_STORE};
 
+/// The code of the store error a failed read raises, as the store's own
+/// catalog names it.
+const STORE_UNAVAILABLE: &str = "angzarr-ports-store-unavailable";
+
 fn outcomes(report: &[daemon_proto::v1::ReadinessProbe]) -> Vec<(String, i32)> {
     report
         .iter()
@@ -50,7 +54,8 @@ async fn a_store_whose_health_fails_fails_its_probe_and_says_why() {
         vec![(EVENT_STORE.to_string(), Outcome::Failed as i32)]
     );
     assert!(!passed(&report));
-    assert!(!report[0].why.is_empty(), "it says why: {report:?}");
+    let why = report[0].why.as_ref().expect("it says why");
+    assert_eq!(why.code, STORE_UNAVAILABLE, "{why:?}");
 }
 
 // No probe passed is not a pass of an empty list's opposite: every one must.
@@ -59,7 +64,7 @@ fn one_failed_probe_among_passes_is_not_a_pass() {
     let one = |outcome: Outcome| daemon_proto::v1::ReadinessProbe {
         service: "x".to_string(),
         outcome: outcome as i32,
-        why: String::new(),
+        why: None,
     };
     assert!(passed(&[one(Outcome::Passed), one(Outcome::Passed)]));
     assert!(!passed(&[one(Outcome::Passed), one(Outcome::Failed)]));

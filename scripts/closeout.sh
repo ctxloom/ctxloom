@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # The mechanical part of closing out a batch: `just closeout [base]`.
-# build, lint, lint-deps, test, lint-os, then mutants-batch over base..HEAD
-# (base defaults to the merge-base with main). Every gate runs, so one report
-# shows everything that is red; each prints its own terse line (a pass is one
+# build, lint, lint-deps, test, lint-os, proto-breaking (buf breaking against
+# the base) and mutants-batch over base..HEAD (base defaults to the merge-base
+# with main). Every gate runs, so one report shows everything that is red; each prints its own terse line (a pass is one
 # `ok` line, a failure its FAIL line and extract), then a summary line. Exits
 # non-zero when any gate failed.
 #
-# Environment: CLOSEOUT_GATES (space-separated recipe names; default the six
-# above; the self-test's seam) and the mutants-batch variables.
+# Environment: CLOSEOUT_GATES (space-separated recipe names; default the
+# gates above; the self-test's seam) and the mutants-batch variables.
 set -uo pipefail
 top=$(git rev-parse --show-toplevel)
 base=${1:-}
-read -ra gates <<< "${CLOSEOUT_GATES:-build lint lint-deps test lint-os mutants-batch}"
+read -ra gates <<< "${CLOSEOUT_GATES:-build lint lint-deps test lint-os proto-breaking mutants-batch}"
 start=$(date +%s)
 failed=()
 for gate in "${gates[@]}"; do
     args=()
     [ "$gate" = mutants-batch ] && [ -n "$base" ] && args=("$base")
+    [ "$gate" = proto-breaking ] && args=("$(git merge-base "${base:-main}" HEAD)")
     if ! just --justfile "$top/justfile" "$gate" "${args[@]}" 2>&1; then
         failed+=("$gate")
     fi

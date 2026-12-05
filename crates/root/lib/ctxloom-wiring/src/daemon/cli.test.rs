@@ -63,7 +63,7 @@ fn said_json(value: &impl presentation::Render) -> serde_json::Value {
 fn daemon_status_and_stop_json_are_a_list_of_daemons() {
     use super::{Status, Stopped, Stopping};
     assert_eq!(
-        said_json(&Status(None, Vec::new())),
+        said_json(&Status(None, Vec::new(), Vec::new())),
         serde_json::json!({"daemons": []})
     );
     assert_eq!(
@@ -76,7 +76,7 @@ fn daemon_status_and_stop_json_are_a_list_of_daemons() {
         ..daemon_proto::v1::Daemon::default()
     };
     for json in [
-        said_json(&Status(Some(daemon.clone()), Vec::new())),
+        said_json(&Status(Some(daemon.clone()), Vec::new(), Vec::new())),
         said_json(&Stopped(Some(daemon.clone()), Stopping::Drain(None))),
     ] {
         let listed = json["daemons"].as_array().expect("a list");
@@ -102,6 +102,7 @@ fn daemon_status_text_names_the_phase() {
                 ..daemon_proto::v1::Daemon::default()
             }),
             Vec::new(),
+            Vec::new(),
         ))
     };
     for (phase, word) in [
@@ -119,31 +120,45 @@ fn daemon_status_text_names_the_phase() {
 
 // `daemon status` shows the services the daemon probes before it is ready
 // and what each came to, so a daemon held back says by what (owner ruling
-// 2026-12-04).
+// 2026-12-04): a failed probe's why is its coded notice, said in the
+// catalog's words.
 #[test]
 fn daemon_status_text_shows_each_readiness_probe_and_why_one_failed() {
     use daemon_proto::v1::readiness_probe::Outcome;
-    let probe = |service: &str, outcome: Outcome, why: &str| daemon_proto::v1::ReadinessProbe {
-        service: service.to_string(),
-        outcome: outcome as i32,
-        why: why.to_string(),
+    let catalog = presentation::Catalog::en_us(&crate::catalog_sources()).expect("builds");
+    let probe = |service: &str, outcome: Outcome, why: Option<daemon_proto::v1::Notice>| {
+        daemon_proto::v1::ReadinessProbe {
+            service: service.to_string(),
+            outcome: outcome as i32,
+            why,
+        }
     };
-    let text = said_text(&super::Status(
-        Some(daemon_proto::v1::Daemon {
-            pid: 4242,
-            endpoint: "https://127.0.0.1:4242".to_string(),
-            version: "v0.1.0-abc1234".to_string(),
-            readiness: vec![
-                probe("event-store", Outcome::Failed, "store-unavailable"),
-                probe("engine", Outcome::Pending, ""),
-                probe("remote", Outcome::Passed, ""),
-            ],
-            ..daemon_proto::v1::Daemon::default()
-        }),
-        Vec::new(),
-    ));
+    let daemon = daemon_proto::v1::Daemon {
+        pid: 4242,
+        endpoint: "https://127.0.0.1:4242".to_string(),
+        version: "v0.1.0-abc1234".to_string(),
+        readiness: vec![
+            probe(
+                "event-store",
+                Outcome::Failed,
+                Some(daemon_proto::v1::Notice {
+                    code: "angzarr-ports-store-unavailable".to_string(),
+                    args: vec![daemon_proto::v1::NeedArg {
+                        name: "cause".to_string(),
+                        value: "disk gone".to_string(),
+                    }],
+                    text: String::new(),
+                }),
+            ),
+            probe("engine", Outcome::Pending, None),
+            probe("remote", Outcome::Passed, None),
+        ],
+        ..daemon_proto::v1::Daemon::default()
+    };
+    let whys = super::probe_whys(&daemon, &catalog);
+    let text = said_text(&super::Status(Some(daemon), Vec::new(), whys));
     assert!(
-        text.contains("probe event-store: failed: store-unavailable\n"),
+        text.contains("probe event-store: failed: the store is unavailable: disk gone\n"),
         "{text}"
     );
     assert!(text.contains("probe engine: pending\n"), "{text}");
@@ -163,11 +178,11 @@ fn daemon_status_reports_a_not_serving_daemon_with_its_pid() {
         health: daemon_proto::v1::daemon::Health::NotServing as i32,
         ..daemon_proto::v1::Daemon::default()
     };
-    let text = said_text(&Status(Some(daemon.clone()), Vec::new()));
+    let text = said_text(&Status(Some(daemon.clone()), Vec::new(), Vec::new()));
     assert!(text.contains("pid 4242"), "{text}");
     assert!(text.contains("NOT_SERVING"), "{text}");
     assert!(!text.contains("no ctxloom daemon is serving"), "{text}");
-    let json = said_json(&Status(Some(daemon), Vec::new()));
+    let json = said_json(&Status(Some(daemon), Vec::new(), Vec::new()));
     assert_eq!(json["daemons"][0]["pid"], 4242, "{json}");
     assert_eq!(json["daemons"][0]["health"], "NOT_SERVING", "{json}");
     assert_eq!(json.as_object().unwrap().len(), 1, "{json}");

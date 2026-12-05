@@ -1,0 +1,13 @@
+version: v2
+# Two modules in one workspace: ctxloom's own protos, and the vendored ones
+# (third_party/, manifests in scripts/vendor-protos.sh) that they import.
+# `just proto-breaking <base>` (scripts/proto-breaking.sh) is `buf breaking`
+# of this workspace against a base commit, in the gates.
+modules:
+  - path: .
+    excludes:
+      - third_party
+  - path: third_party
+breaking:
+  use:
+    - WIRE_JSON

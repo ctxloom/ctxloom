@@ -4,11 +4,9 @@
 # SHA-256 before it is unpacked. Linux x86_64 only (D6: Linux CI runs it);
 # elsewhere it says so and fails, never passes unrun.
 #
-# The import paths: proto/ (ctxloom's), proto/third_party (the vendored
-# googleapis, checked against its manifest first: scripts/vendor-googleapis.sh
-# check) and angzarr's own protos at the commit Cargo.lock pins (the
-# angzarr-proto package's checkout, found by `cargo metadata`): its
-# io/angzarr/v1/options.proto. The linter's config is proto/api-linter.yaml.
+# The import paths: proto/ (ctxloom's) and proto/third_party (the vendored
+# googleapis and angzarr options.proto, checked against their manifests first:
+# scripts/vendor-protos.sh check). The linter's config is proto/api-linter.yaml.
 #
 # The binary is cached at ~/.cache/ctxloom-api-linter/<version>/api-linter,
 # and the archive is checked again whenever it is fetched. Exit 0 no
@@ -27,7 +25,7 @@ if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
     exit 1
 fi
 
-"$top/scripts/vendor-googleapis.sh" check >/dev/null
+"$top/scripts/vendor-protos.sh" check >/dev/null
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/ctxloom-api-linter/$version"
 linter="$cache/api-linter"
@@ -49,15 +47,6 @@ if [ "$("$linter" --version)" != "api-linter $version" ]; then
     exit 1
 fi
 
-# angzarr's protos, at the commit the lock pins.
-manifest=$(cargo metadata --format-version 1 --offline --manifest-path "$top/Cargo.toml" |
-    jq -r '.packages[] | select(.name == "angzarr-proto") | .manifest_path' | head -n 1)
-angzarr="$(dirname "$(dirname "$(dirname "$manifest")")")/angzarr-project/proto"
-if [ ! -f "$angzarr/io/angzarr/v1/options.proto" ]; then
-    echo "FAIL lint-api: angzarr's options.proto is not under $angzarr" >&2
-    exit 1
-fi
-
 cd "$top/proto"
 exec "$linter" --set-exit-status --config api-linter.yaml --output-format yaml \
-    -I . -I third_party -I "$angzarr" ctxloom/v1/*.proto
+    -I . -I third_party ctxloom/v1/*.proto

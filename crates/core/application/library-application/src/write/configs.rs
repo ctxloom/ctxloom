@@ -116,7 +116,7 @@ impl Library {
         };
         let edited = ports
             .editor
-            .edit(&editor_from_env(&self.environ), "config.yaml", &layer.text)
+            .edit(&editor_from_env(&self.environ)?, "config.yaml", &layer.text)
             .map_err(AppError::Cause)?;
         let changed = edited != layer.text;
         if changed {

@@ -6,7 +6,7 @@ use ratatui::backend::TestBackend;
 use ratatui::style::{Color, Modifier};
 use ratatui::Terminal;
 
-use super::{colour_wanted, input_of, named, paint, utf8_wanted, wrap, Look};
+use super::{colour_wanted, columns_of, input_of, named, paint, utf8_wanted, wrap, Look};
 use crate::bindings::{bar_rows, scope_of};
 use crate::screen::{Frame, Key, Mark, Tone};
 
@@ -1093,14 +1093,45 @@ fn test_a_terminal_event_is_a_key_a_wheel_notch_or_a_resize_and_nothing_else() {
 #[test]
 fn test_wrap_leaves_text_that_fits_and_cuts_a_word_longer_than_the_line() {
     assert_eq!(wrap("abcde", 5), ["abcde"]);
-    assert_eq!(wrap("abcdefghij", 5), ["abcde", "  fgh", "  ij"]);
+    // textwrap cuts a word wider than a line at the continuation width, the
+    // first piece included: "abc", not "abcde".
+    assert_eq!(wrap("abcdefghij", 5), ["abc", "  def", "  ghi", "  j"]);
 }
 
 #[test]
 fn test_wrap_breaks_at_a_space_past_the_indent_and_indents_each_line_after_the_first() {
     assert_eq!(
         wrap("  ab cd ef gh", 6),
-        ["  ab c", "    d", "    ef", "     g", "    h"]
+        ["  ab", "    cd", "    ef", "    gh"]
+    );
+}
+
+// Characterization of `wrap` before it moved to textwrap: each of these held
+// of the hand-written wrapper and must hold of the replacement.
+#[test]
+fn test_wrap_of_an_empty_line_is_one_empty_line() {
+    assert_eq!(wrap("", 5), [""]);
+}
+
+#[test]
+fn test_wrap_counts_a_wide_character_as_two_columns() {
+    // Each of these is two columns, so each line holds at most the width in
+    // columns; the word is cut at the continuation width (four columns), the
+    // first piece included.
+    let lines = wrap("\u{4e00}\u{4e8c}\u{4e09}\u{56db}", 6);
+    assert_eq!(lines, ["\u{4e00}\u{4e8c}", "  \u{4e09}\u{56db}"]);
+    assert!(lines.iter().all(|l| columns_of(l) <= 6), "{lines:?}");
+}
+
+#[test]
+fn test_wrap_keeps_every_word_and_no_line_is_wider_than_the_width() {
+    let text = format!("    {}", "word ".repeat(30));
+    let lines = wrap(&text, 40);
+    assert_eq!(lines.concat().matches("word").count(), 30, "{lines:#?}");
+    assert!(lines.iter().all(|l| columns_of(l) <= 40), "{lines:#?}");
+    assert!(
+        lines[1..].iter().all(|l| l.starts_with("      ")),
+        "{lines:#?}"
     );
 }
 

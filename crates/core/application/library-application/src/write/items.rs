@@ -151,7 +151,7 @@ impl Project {
         };
         let template = kind.placeholder(&name);
         let ports = self.write_ports()?;
-        let command = editor_command(&self.config, &self.environ);
+        let command = editor_command(&self.config, &self.environ)?;
         let edited = ports
             .editor
             .edit(&command, &format!("{name}.md"), &template)
@@ -248,7 +248,7 @@ impl Project {
         let path = item::item_path(kind.tree_dir(), &name);
         let held = plan.text(&path).unwrap_or_default();
         let body = item::body_of(&held).to_string();
-        let command = editor_command(&self.config, &self.environ);
+        let command = editor_command(&self.config, &self.environ)?;
         let edited = ports
             .editor
             .edit(&command, &format!("{name}.md"), &body)

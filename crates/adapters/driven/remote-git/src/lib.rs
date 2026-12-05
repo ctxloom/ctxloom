@@ -296,7 +296,16 @@ fn file_url(flavor: os::Flavor, path: &Path) -> String {
     let shown = path.display().to_string();
     match flavor {
         os::Flavor::Unix => format!("file://{shown}"),
-        os::Flavor::Windows => format!("file:///{}", shown.replace('\\', "/")),
+        os::Flavor::Windows => {
+            // `canonicalize` spells a path verbatim (`\\?\C:\a`, a share as
+            // `\\?\UNC\host\share`); git reads neither prefix in a URL.
+            if let Some(share) = shown.strip_prefix(r"\\?\UNC\") {
+                format!("file://{}", share.replace('\\', "/"))
+            } else {
+                let drive = shown.strip_prefix(r"\\?\").unwrap_or(&shown);
+                format!("file:///{}", drive.replace('\\', "/"))
+            }
+        }
     }
 }
 

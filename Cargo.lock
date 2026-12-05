@@ -77,7 +77,7 @@ dependencies = [
 [[package]]
 name = "angzarr-build"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-codegen",
  "angzarr-proto",
@@ -88,7 +88,7 @@ dependencies = [
 [[package]]
 name = "angzarr-bus"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -98,7 +98,7 @@ dependencies = [
 [[package]]
 name = "angzarr-codegen"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-embedded-host-config",
  "angzarr-proto",
@@ -115,7 +115,7 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-coordinator-base",
  "angzarr-ports",
@@ -126,7 +126,7 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator-base"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -137,7 +137,7 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator-grpc"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-coordinator",
  "angzarr-coordinator-base",
@@ -157,7 +157,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-bus",
  "angzarr-ports",
@@ -172,7 +172,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-host"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-host-config",
@@ -197,7 +197,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-host-config"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-yaml",
  "serde",
@@ -206,7 +206,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-macros"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -216,7 +216,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-runner"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-embedded",
  "coded-diagnostic",
@@ -225,7 +225,7 @@ dependencies = [
 [[package]]
 name = "angzarr-ports"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-proto",
  "coded-diagnostic",
@@ -241,7 +241,7 @@ source = "git+https://github.com/angzarr-io/angzarr-project?rev=93df3f5f821dcf75
 [[package]]
 name = "angzarr-proto"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-project",
  "bytes",
@@ -256,7 +256,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-component"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -273,7 +273,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-handler"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -286,7 +286,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-transport-distributed"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -303,7 +303,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-transport-embedded"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -315,7 +315,7 @@ dependencies = [
 [[package]]
 name = "angzarr-router"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -328,7 +328,7 @@ dependencies = [
 [[package]]
 name = "angzarr-sealed"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "bytes",
  "coded-diagnostic",
@@ -342,7 +342,7 @@ dependencies = [
 [[package]]
 name = "angzarr-store-sqlite"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-ports",
  "coded-diagnostic",
@@ -358,7 +358,7 @@ dependencies = [
 [[package]]
 name = "angzarr-yaml"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "coded-diagnostic",
  "serde",
@@ -749,7 +749,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 [[package]]
 name = "cli-support"
 version = "0.2.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "clap",
  "coded-diagnostic",
@@ -766,7 +766,7 @@ version = "0.1.0"
 [[package]]
 name = "coded-diagnostic"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "tagma-core",
 ]
@@ -2008,7 +2008,7 @@ checksum = "669a445ee724c5c69b1b06fe0b63e70a1c84bc9bb7d9696cd4f4e3ec45050408"
 [[package]]
 name = "duration-text"
 version = "0.2.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "coded-diagnostic",
  "jiff",
@@ -2129,7 +2129,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2156,7 +2156,7 @@ dependencies = [
 [[package]]
 name = "exit-code"
 version = "0.2.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 
 [[package]]
 name = "fact-spool"
@@ -2190,7 +2190,7 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 [[package]]
 name = "file-lock"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -2200,7 +2200,7 @@ dependencies = [
 [[package]]
 name = "file-system"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "coded-diagnostic",
  "os",
@@ -2222,7 +2222,7 @@ checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 [[package]]
 name = "fixture-program"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "file-system",
  "os",
@@ -2294,7 +2294,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 [[package]]
 name = "fnv-hash"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 
 [[package]]
 name = "foldhash"
@@ -2585,7 +2585,7 @@ dependencies = [
 [[package]]
 name = "harp-core"
 version = "0.1.2"
-source = "git+https://github.com/benjaminabbitt/harp?rev=b8301ca8d3ae510d333cd73edda9f2921fdd983b#b8301ca8d3ae510d333cd73edda9f2921fdd983b"
+source = "git+https://github.com/benjaminabbitt/harp?rev=85a943390853c8eaa870d508aaaf8a39c57929fd#85a943390853c8eaa870d508aaaf8a39c57929fd"
 dependencies = [
  "flate2",
  "fnv-hash",
@@ -2598,7 +2598,7 @@ dependencies = [
 [[package]]
 name = "harp-names"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=1ec72e05f688a2d6b62ee911b4fc000f274b0188#1ec72e05f688a2d6b62ee911b4fc000f274b0188"
+source = "git+https://github.com/ctxloom/taskloom?rev=b6d7cc94b312c016c26db2bfea2b0bdde81078f3#b6d7cc94b312c016c26db2bfea2b0bdde81078f3"
 dependencies = [
  "harp-core",
  "ports",
@@ -3357,7 +3357,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3835,7 +3835,7 @@ dependencies = [
 [[package]]
 name = "occurrence"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "coded-diagnostic",
 ]
@@ -3861,7 +3861,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "os"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "fs4",
  "junction",
@@ -4155,7 +4155,7 @@ dependencies = [
 [[package]]
 name = "ports"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=1ec72e05f688a2d6b62ee911b4fc000f274b0188#1ec72e05f688a2d6b62ee911b4fc000f274b0188"
+source = "git+https://github.com/ctxloom/taskloom?rev=b6d7cc94b312c016c26db2bfea2b0bdde81078f3#b6d7cc94b312c016c26db2bfea2b0bdde81078f3"
 dependencies = [
  "angzarr-ports",
  "coded-diagnostic",
@@ -4191,7 +4191,7 @@ dependencies = [
 [[package]]
 name = "presentation"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "coded-diagnostic",
  "fluent-bundle",
@@ -4236,7 +4236,7 @@ dependencies = [
 [[package]]
 name = "process-env"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "os",
 ]
@@ -4255,7 +4255,7 @@ dependencies = [
 [[package]]
 name = "project-dir"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -4264,7 +4264,7 @@ dependencies = [
 [[package]]
 name = "project-registry"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=1ec72e05f688a2d6b62ee911b4fc000f274b0188#1ec72e05f688a2d6b62ee911b4fc000f274b0188"
+source = "git+https://github.com/ctxloom/taskloom?rev=b6d7cc94b312c016c26db2bfea2b0bdde81078f3#b6d7cc94b312c016c26db2bfea2b0bdde81078f3"
 dependencies = [
  "angzarr-yaml",
  "coded-diagnostic",
@@ -4292,8 +4292,8 @@ version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
- "heck 0.4.1",
- "itertools 0.14.0",
+ "heck 0.5.0",
+ "itertools 0.13.0",
  "log",
  "multimap",
  "petgraph",
@@ -4312,7 +4312,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.13.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -4792,7 +4792,7 @@ dependencies = [
 [[package]]
 name = "run-within"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -4875,7 +4875,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5123,7 +5123,7 @@ dependencies = [
 [[package]]
 name = "secret-mask"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 
 [[package]]
 name = "security-framework"
@@ -5631,7 +5631,7 @@ dependencies = [
 [[package]]
 name = "sqlite-store-opener"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31#932ff79ef2bb85c02a3fedfd0cc4c9512cca8d31"
+source = "git+https://github.com/angzarr-io/angzarr?rev=7c33e79e5936c7a67b5f4ce6ec94cc264476fa88#7c33e79e5936c7a67b5f4ce6ec94cc264476fa88"
 dependencies = [
  "angzarr-ports",
  "angzarr-store-sqlite",
@@ -6021,7 +6021,7 @@ dependencies = [
 [[package]]
 name = "system"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=1ec72e05f688a2d6b62ee911b4fc000f274b0188#1ec72e05f688a2d6b62ee911b4fc000f274b0188"
+source = "git+https://github.com/ctxloom/taskloom?rev=b6d7cc94b312c016c26db2bfea2b0bdde81078f3#b6d7cc94b312c016c26db2bfea2b0bdde81078f3"
 dependencies = [
  "ports",
  "prost-types",
@@ -6071,7 +6071,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6081,13 +6081,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "test-dir"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 
 [[package]]
 name = "textwrap"
@@ -6143,7 +6143,7 @@ dependencies = [
 [[package]]
 name = "tidemark"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "coded-diagnostic",
 ]
@@ -6151,7 +6151,7 @@ dependencies = [
 [[package]]
 name = "tidemark-prost"
 version = "0.1.0"
-source = "git+https://www.github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=5eac122961061c9ceb5f498b2812d24254a1647e#5eac122961061c9ceb5f498b2812d24254a1647e"
 dependencies = [
  "prost",
  "tidemark",
@@ -6849,7 +6849,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

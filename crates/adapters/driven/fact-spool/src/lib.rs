@@ -263,6 +263,21 @@ impl Spool {
         if scan.tail == Tail::Corrupt {
             self.set_aside(session, &bytes[scan.valid_end..])?;
         }
+        if scan.legacy {
+            // An older format is made the current one before anything is
+            // appended behind it: a reader of the older format would take a
+            // newer record for corruption and set the rest aside. Each
+            // record is framed anew, as the current format carries it.
+            let frames: Vec<u8> = scan
+                .entries
+                .iter()
+                .flat_map(|(entry, _)| frame::frame(entry))
+                .collect();
+            bytes = [&MAGIC[..], &frames].concat();
+            self.write(&path, &bytes)?;
+            let scan = self.scan(&path, &bytes)?;
+            return Ok(Some((bytes, scan)));
+        }
         if scan.tail != Tail::Clean {
             // The magic, then the whole frames: a valid prefix past the
             // magic starts with it, and one that tore before its magic was
@@ -444,6 +459,7 @@ impl HeldFacts for Spool {
                             entries: Vec::new(),
                             valid_end: 0,
                             tail: Tail::Clean,
+                            legacy: false,
                         },
                     )
                 }

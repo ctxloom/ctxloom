@@ -16,6 +16,10 @@ file-system.workspace = true
 os.workspace = true
 prost.workspace = true
 run-ports.workspace = true
+# The file's format versions: the magic's last byte is the revision, and a
+# `\x01` file is read through a registry step (stored-data-upcasters).
+tidemark.workspace = true
+tidemark-prost.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

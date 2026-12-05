@@ -1,5 +1,6 @@
 //! A hold's file format, pure (held.proto's header): the magic
-//! `CTXHELD\x01`, then records, each a little-endian u32 length, a
+//! `CTXHELD\x02` (a `CTXHELD\x01` file, facts and gaps alone, is read as
+//! revision 0 through a tidemark step), then records, each a little-endian u32 length, a
 //! little-endian u32 CRC-32 of the payload, and the payload, one
 //! `ctxloom.v1.HeldRecord`.
 //!
@@ -16,15 +17,88 @@
 //!   aside, never parsed again.
 
 use std::ops::Range;
+use std::sync::OnceLock;
 
 use daemon_proto::google::protobuf::Any;
 use daemon_proto::google::protobuf::Timestamp;
 use daemon_proto::v1::{self, held_record::Kind};
 use prost::Message;
 use run_ports::{HeldBody, HeldCommand, HeldEntry, HeldFact, HeldGap};
+use tidemark::Registry;
+use tidemark_prost::Decoders;
 
 /// The file's magic: its last byte is the format.
-pub(crate) const MAGIC: &[u8; 8] = b"CTXHELD\x01";
+pub(crate) const MAGIC: &[u8; 8] = b"CTXHELD\x02";
+
+/// What every magic starts with; the byte after it is the format.
+const MAGIC_PREFIX: &[u8; 7] = b"CTXHELD";
+
+/// The format of a file written before commands: revision 0, as
+/// `tidemark::UNSTAMPED` names it.
+const LEGACY_FORMAT: u8 = 1;
+
+/// The revision of the current format: the magic's last byte, less one.
+const CURRENT_REVISION: u32 = 1;
+
+/// A record of revision 0: a fact or a gap, frozen. A frozen version never
+/// changes.
+#[derive(Clone, PartialEq, prost::Message)]
+struct HeldRecordV0 {
+    #[prost(oneof = "record_v0::Kind", tags = "1, 2")]
+    kind: Option<record_v0::Kind>,
+}
+
+mod record_v0 {
+    use daemon_proto::v1;
+
+    #[derive(Clone, PartialEq, prost::Oneof)]
+    pub(super) enum Kind {
+        #[prost(message, tag = "1")]
+        Fact(v1::HeldFact),
+        #[prost(message, tag = "2")]
+        Gap(v1::HeldGap),
+    }
+}
+
+/// 0 to 1: a fact or a gap is carried unchanged into the current record;
+/// the current one only adds the command beside them.
+impl From<HeldRecordV0> for v1::HeldRecord {
+    fn from(old: HeldRecordV0) -> Self {
+        v1::HeldRecord {
+            kind: old.kind.map(|kind| match kind {
+                record_v0::Kind::Fact(fact) => Kind::Fact(fact),
+                record_v0::Kind::Gap(gap) => Kind::Gap(gap),
+            }),
+        }
+    }
+}
+
+/// The record's revisions: the one registry every file's records are read
+/// through, by the revision its magic names.
+fn registry() -> &'static (Registry<v1::HeldRecord>, Decoders) {
+    static REGISTRY: OnceLock<(Registry<v1::HeldRecord>, Decoders)> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        (
+            Registry::builder(tidemark::UNSTAMPED, CURRENT_REVISION)
+                .forward::<HeldRecordV0, v1::HeldRecord>(tidemark::UNSTAMPED)
+                .build()
+                .unwrap_or_else(|e| panic!("the HeldRecord versions do not chain: {e}")),
+            Decoders::new()
+                .at::<HeldRecordV0>(tidemark::UNSTAMPED)
+                .at::<v1::HeldRecord>(CURRENT_REVISION),
+        )
+    })
+}
+
+/// The revision a file's magic names, or none when the magic is no format
+/// this build reads.
+fn revision_of(magic: &[u8]) -> Option<u32> {
+    let format = *magic.strip_prefix(&MAGIC_PREFIX[..])?.first()?;
+    let current = MAGIC[MAGIC.len() - 1];
+    (LEGACY_FORMAT..=current)
+        .contains(&format)
+        .then(|| u32::from(format - LEGACY_FORMAT))
+}
 
 /// A record's header: its length and its CRC.
 pub(crate) const HEADER: usize = 8;
@@ -131,6 +205,9 @@ pub(crate) struct Scan {
     pub(crate) entries: Vec<(HeldEntry, Range<usize>)>,
     pub(crate) valid_end: usize,
     pub(crate) tail: Tail,
+    /// The file is of an older format than the current: its next writer
+    /// rewrites it.
+    pub(crate) legacy: bool,
 }
 
 /// The file is no hold this ctxloom reads: another file, or a format it
@@ -146,6 +223,7 @@ pub(crate) fn scan(bytes: &[u8], max: u64) -> Result<Scan, Unreadable> {
         entries: Vec::new(),
         valid_end: 0,
         tail,
+        legacy: false,
     };
     if bytes.len() < MAGIC.len() {
         return if MAGIC.starts_with(bytes) {
@@ -158,9 +236,10 @@ pub(crate) fn scan(bytes: &[u8], max: u64) -> Result<Scan, Unreadable> {
             Err(Unreadable)
         };
     }
-    if &bytes[..MAGIC.len()] != MAGIC {
+    let Some(revision) = revision_of(&bytes[..MAGIC.len()]) else {
         return Err(Unreadable);
-    }
+    };
+    let (registry, decoders) = registry();
     let mut entries = Vec::new();
     let mut at = MAGIC.len();
     let tail = loop {
@@ -185,7 +264,10 @@ pub(crate) fn scan(bytes: &[u8], max: u64) -> Result<Scan, Unreadable> {
         if crc32fast::hash(payload) != crc {
             break Tail::Corrupt;
         }
-        let Some(entry) = v1::HeldRecord::decode(payload).ok().and_then(entry_of) else {
+        let Some(entry) = tidemark_prost::load(registry, decoders, payload, revision)
+            .ok()
+            .and_then(|loaded| entry_of(loaded.object))
+        else {
             break Tail::Corrupt;
         };
         let end = at + HEADER + len;
@@ -196,6 +278,7 @@ pub(crate) fn scan(bytes: &[u8], max: u64) -> Result<Scan, Unreadable> {
         entries,
         valid_end: at,
         tail,
+        legacy: revision < CURRENT_REVISION,
     })
 }
 

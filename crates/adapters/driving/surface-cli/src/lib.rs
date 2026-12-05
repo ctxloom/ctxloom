@@ -7,9 +7,7 @@
 //! the setup [`nouns`] and, given the matches of one, [`run`]s it.
 
 mod commands;
-mod in_process;
 mod text;
-pub use in_process::InProcess;
 
 use cli_support::{Exit, ExitClass};
 use std::io::{self, Read, Write};
@@ -29,6 +27,9 @@ pub use commands::{nouns, project_verbs};
 
 /// The program's name, for the warnings.
 const PROG: &str = "ctxloom";
+
+/// The config key whether ctxloom manages the HUD statusline is written to.
+const STATUSLINE_KEY: &str = "config.statusline";
 
 pub use cli_support::Failure;
 
@@ -62,6 +63,12 @@ pub trait Foreign {
         &self,
         request: v1::UninstallManageRequest,
     ) -> Result<v1::UninstallManageResponse, Failure>;
+    /// `UpdateConfig`: a config key written by the daemon, the one writer of
+    /// the project's config (`project statusline`).
+    fn update_config(
+        &self,
+        request: v1::UpdateConfigRequest,
+    ) -> Result<v1::UpdateConfigResponse, Failure>;
 }
 
 /// The report a materialize's answer says, as it has always been printed.
@@ -236,18 +243,20 @@ fn statusline(
         })?;
         return Ok(Exit::OK);
     }
-    let done = cx.setup.set_statusline(!undo, &cx.flags).map_err(failed)?;
-    say_notices(
-        &Notice::collapse_stale(done.notices),
-        PROG,
-        cx.format,
-        cx.catalog,
-        err,
-    );
-    let state = if done.value { "enabled" } else { "disabled" };
+    // One config write, the daemon's: the key words are the schema's
+    // (`config.statusline: ctxloom | none`).
+    let enabled = !undo;
+    let answered = cx.foreign.update_config(v1::UpdateConfigRequest {
+        path: STATUSLINE_KEY.to_string(),
+        value: if enabled { "ctxloom" } else { "none" }.to_string(),
+        caller: v1::Caller::of(Some(library_api::reads::globals_of(&cx.flags)), None),
+        ..v1::UpdateConfigRequest::default()
+    })?;
+    say_v1(cx, &answered.notices, err);
+    let state = if enabled { "enabled" } else { "disabled" };
     let doc = StatuslineAnswer {
         status: state,
-        statusline: done.value,
+        statusline: enabled,
     };
     emit(cx, out, &doc, |w| {
         writeln!(w, "ctxloom HUD statusline: {state}")?;
@@ -377,3 +386,9 @@ mod tests;
 #[cfg(test)]
 #[path = "world.test.rs"]
 mod world;
+
+/// The setup writes served by the use cases in this process, as the tests'
+/// fake of the daemon (`project statusline`, `materialize` and `uninstall`
+/// run in the daemon; nothing constructs this outside a test).
+#[cfg(test)]
+mod in_process;

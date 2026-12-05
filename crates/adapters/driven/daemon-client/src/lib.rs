@@ -243,9 +243,9 @@ fn diagnosed(details: &[prost_types::Any]) -> Option<Called> {
     })
 }
 
-/// The typed refusal a coordinator's refused command names by its type
-/// alone (its ErrorInfo's `refusal_type` arg: the status carries no
-/// object, step 8 U1), as that type with no fields.
+/// The typed refusal a refused command's ErrorInfo names by its type alone
+/// (its `refusal_type` arg), as that type with no fields: the answer when the
+/// status carries no refusal object beside the ErrorInfo.
 fn named_refusal(details: &[prost_types::Any]) -> Option<prost_types::Any> {
     let key = angzarr_embedded::angzarr_proto::v1::reason_args::REFUSAL_TYPE;
     details
@@ -267,7 +267,8 @@ pub fn called(method: &str, status: &Status) -> Called {
         .unwrap_or_default();
     // A typed refusal is the one detail that is no `google.rpc.ErrorInfo`
     // (angzarr's own statuses, UNAUTHENTICATED's among them, carry one);
-    // the coordinator's refusal of a command names its type alone.
+    // a coordinator's refusal of a command carries its object there, and
+    // failing that its ErrorInfo names the type.
     let typed = details
         .iter()
         .find(|any| !any.type_url.ends_with("/google.rpc.ErrorInfo"))

@@ -229,6 +229,24 @@ fn an_edge_failure_made_of_a_coded_answers_that_coded() {
     assert_eq!(EdgeFailure::from(coded.clone()).coded(), coded);
 }
 
+/// A domain's typed refusal crossing the coordinator keeps its object: the
+/// `Coded` the status is built from carries the packed refusal beside the key
+/// and args, so a client reads the refusal's own fields (a delegation limit's
+/// real counts), not its type alone.
+#[test]
+fn a_typed_refusal_crossing_the_coordinator_keeps_its_object() {
+    use angzarr_embedded::angzarr_router::error::{BusinessStatus, CodedError};
+    use angzarr_embedded::v1::ExpectedSequenceMismatch;
+
+    let object = angzarr_embedded::pack(&ExpectedSequenceMismatch {
+        expected: 4,
+        head: 7,
+    });
+    let refused = CodedError::refused(BusinessStatus::FailedPrecondition, object.clone());
+    let coded = super::coded_of_router(refused);
+    assert_eq!(coded.refusal, Some(object));
+}
+
 /// An edge whose SIMPLE requests answer what it is told, recording what it
 /// was asked.
 struct SyncEdge {

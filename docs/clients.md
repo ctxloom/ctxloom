@@ -186,8 +186,9 @@ call's status (the `grpc-status-details-bin` trailer), under the gRPC code its
 FAILED_PRECONDITION with a `google.rpc.ErrorInfo` of domain
 `ctxloom.dev/diagnostic` whose `reason` is the diagnostic code and `metadata`
 its args. A refusal of a command sent through the coordinator (section 4)
-carries only an `ErrorInfo` whose `metadata` key `refusal_type` (angzarr's
-`REFUSAL_TYPE`) names the refusal's message type, with no fields.
+carries the same typed message beside an `ErrorInfo` whose `metadata` key
+`refusal_type` (angzarr's `REFUSAL_TYPE`) names its type, so its fields (a
+delegation limit's counts) reach the client.
 The CLI maps these in `daemon-client`'s `called`.
 
 ## 4. Writes: four actions are RPCs, the rest are commands

@@ -1437,9 +1437,10 @@ async fn a_daemon_whose_stores_health_fails_stays_not_serving_and_starting_and_s
     let report = shared.readiness();
     assert_eq!(report.len(), 1, "{report:?}");
     assert_eq!(report[0].outcome, Outcome::Failed as i32);
-    assert!(!report[0].why.is_empty(), "{report:?}");
+    let why = report[0].why.as_ref().expect("the probe says why");
+    assert!(!why.code.is_empty(), "{report:?}");
     assert!(
-        said.iter().any(|line| line.contains(&report[0].why)),
+        said.iter().any(|line| line.contains(&why.code)),
         "the log says why: {said:?}"
     );
 }

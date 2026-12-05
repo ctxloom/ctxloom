@@ -154,12 +154,13 @@ hand-over; it decides no admission) and `speaks`.
 
 **Callerless RPCs** (they take no `Caller`, and no version check): `GetDaemon`,
 `StopDaemon`, `GetProject`, `GetSession`, `ListSessions`, `SearchSessions`,
-`GetTranscript`, `WatchSession`, `WatchTop`, `ListWorktrees`,
+`GetTranscript`, `WatchSession`, `WatchTop`,
 `GetRun`, `WatchRun`, `CreateApproval`, `GetApproval`,
 `ListApprovals`, `WaitApproval`, `GetTrust`, `ListTrusts` (the list is
 `CALLERLESS_RPCS` in `workspace.test.rs`, which fails any other RPC that lacks
-`caller = 98`). Everything else (the library, config, run, init and setup
-RPCs) needs the `Caller`.
+`caller = 98`). Everything else (the library, dependency, remote, container,
+config, run, init and setup RPCs, `ListWorktrees` among them) needs the
+`Caller`.
 
 A daemon that is draining refuses new calls with `ctxloom.v1.DaemonDraining`
 except `GetDaemon`, `StopDaemon`, the project names, the approvals' calls, the
@@ -212,7 +213,17 @@ carries the same typed message beside an `ErrorInfo` whose `metadata` key
 delegation limit's counts) reach the client.
 The CLI maps these in `daemon-client`'s `called`.
 
-## 4. Writes: four actions are RPCs, the rest are commands
+## 4. Writes: four actions are RPCs, the rest of the session domains' are commands
+
+This section is about the sessions, approvals, runs and trust domains. A write
+outside them, such as a bundle's or fragment's create, update, move
+(`MoveBundle`) or push (`PushBundle`), a dependency's hold or release
+(`HoldDependency`, `ReleaseDependency`), a remote's create or update, or a
+container image's build, is an ordinary RPC of `Ctxloom` that takes a
+`Caller`, and is no command to the coordinator. Their reads
+(`CheckDependencies`, `DiscoverRemotes`, `GetAuthStatus`, `CheckContainer`,
+`ListContainerTooling`) are RPCs likewise. `proto/ctxloom/v1/daemon.proto`
+lists them all.
 
 ### The four actions
 

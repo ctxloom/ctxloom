@@ -1,6 +1,6 @@
 //! The resource messages carry the names a projection's `Any` is read by.
 
-use super::v1;
+use super::{accepts_from_text, accepts_text, v1};
 use prost::Name;
 
 #[test]
@@ -208,4 +208,27 @@ fn test_a_held_command_with_a_request_any_round_trips_through_json_and_the_wire(
     assert_eq!(read, command, "{text}");
     let wire = v1::HeldCommand::decode(command.encode_to_vec().as_slice()).expect("decodes");
     assert_eq!(wire, command);
+}
+
+// `Daemon.accepts` rides the `ctxloom-api` header as text, and is read back
+// from it; text that is not ranges reads as none.
+#[test]
+fn the_accepted_ranges_are_read_back_from_their_header_text() {
+    let ranges = vec![
+        v1::PackageRange {
+            family: "ctxloom".to_string(),
+            floor: 1,
+            current: 3,
+        },
+        v1::PackageRange {
+            family: "ctxloom.sessions".to_string(),
+            floor: 2,
+            current: 2,
+        },
+    ];
+    assert_eq!(accepts_text(&ranges), "ctxloom=1-3,ctxloom.sessions=2-2");
+    assert_eq!(accepts_from_text(&accepts_text(&ranges)), Some(ranges));
+    for unread in ["ctxloom=x", "ctxloom", ""] {
+        assert_eq!(accepts_from_text(unread), None, "{unread:?}");
+    }
 }

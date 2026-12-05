@@ -79,11 +79,36 @@ pub const WARNING_METADATA: &str = "ctxloom-warning-bin";
 /// text. Sent to the user bearer alone, like [`WARNING_METADATA`].
 pub const VERSION_METADATA: &str = "ctxloom-version";
 
-/// The response metadata key naming the API revision the daemon speaks
-/// (`daemon_api::API_REVISION`, the number a client's `api_revision` is
-/// admitted against): carried on every answer beside [`VERSION_METADATA`],
-/// as decimal text.
+/// The response metadata key naming the packages the daemon accepts (its
+/// `Daemon.accepts`, which a client's `speaks` is admitted against): carried
+/// on every answer beside [`VERSION_METADATA`], as `family=floor-current`
+/// text, comma separated.
 pub const API_METADATA: &str = "ctxloom-api";
+
+/// `accepts` as the text of the `ctxloom-api` response header:
+/// `family=floor-current`, comma separated.
+pub fn accepts_text(accepts: &[v1::PackageRange]) -> String {
+    accepts
+        .iter()
+        .map(|range| format!("{}={}-{}", range.family, range.floor, range.current))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The ranges `text` renders; none when it does not read.
+pub fn accepts_from_text(text: &str) -> Option<Vec<v1::PackageRange>> {
+    text.split(',')
+        .map(|part| {
+            let (family, versions) = part.split_once('=')?;
+            let (floor, current) = versions.split_once('-')?;
+            Some(v1::PackageRange {
+                family: family.to_string(),
+                floor: floor.parse().ok()?,
+                current: current.parse().ok()?,
+            })
+        })
+        .collect()
+}
 
 /// The response metadata key a library read's own notices ride on (step 10a
 /// U2, owner ruling 2026-11-17): every answer of a library Get, List or

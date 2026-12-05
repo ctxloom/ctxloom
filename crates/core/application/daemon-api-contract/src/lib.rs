@@ -19,6 +19,7 @@ pub mod launch;
 mod library_refusals;
 mod refusal;
 mod removed_nothing;
+mod revision;
 mod write_request;
 
 pub use refusal::{
@@ -26,6 +27,7 @@ pub use refusal::{
     ApiRejection, Rejection, RemovalRejection,
 };
 pub use removed_nothing::RemovedNothing;
+pub use revision::{accepts, admit, speaks};
 pub use write_request::LibraryWriteRequest;
 
 /// How long a draining daemon waits for a busy child, steered to end its

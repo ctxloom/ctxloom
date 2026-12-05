@@ -844,10 +844,9 @@ message Daemon {
   // holders of the open leases of terminal runs (`frontend:<pid>`), which
   // a drain's end asks to stop. Additive.
   repeated uint32 frontends = 15;
-  // The API revision the daemon serves: what an EDITOR client's
-  // `Client.api_revision` must equal. Bumped on any change that breaks an
-  // existing client of the API. Additive.
-  uint32 api_revision = 16;
+  // The API revision field of an earlier shape: replaced by `accepts`.
+  reserved 16;
+  reserved "api_revision";
   // Where the daemon is in its life, told from its own transitions: the
   // standard health says only whether it can be called, and NOT_SERVING
   // alone does not tell a daemon still starting up from one that is leaving.
@@ -856,6 +855,10 @@ message Daemon {
   // its start-up from its runtime, configuration and build, each with what
   // its probe came to. Readiness is SERVING only once every one passed.
   repeated ReadinessProbe readiness = 18;
+  // The packages this daemon admits a client's `speaks` in: one range per
+  // family. A client is admitted when every package it speaks lies in its
+  // family's range. Additive.
+  repeated PackageRange accepts = 19;
 
   // What `grpc.health.v1` answers.
   enum Health {
@@ -879,6 +882,17 @@ message Daemon {
     // it is on its way out.
     PHASE_STOPPING = 4;
   }
+}
+
+// The versions of one proto package family a daemon accepts: the family
+// `ctxloom.sessions` is spoken as `ctxloom.sessions.v<N>`.
+message PackageRange {
+  // The family: the package without its version (`ctxloom.sessions`).
+  string family = 1;
+  // The oldest version of the family the daemon lifts every message of.
+  uint32 floor = 2;
+  // The newest version of the family this build compiles.
+  uint32 current = 3;
 }
 
 // One service in a daemon's domain, and what asking it came to.
@@ -3096,32 +3110,30 @@ message ProjectNotFound {
   string name = 1;
 }
 
-// A request whose client is not this daemon's version (owner, 2026-11-18):
-// its `Caller.client.version` is not the daemon's own stamp, or it names none
-// (no `Caller`). Every kind of client alike: one ctxloom version runs at a
-// time (OD-61/OD-62), so the fix is `ctxloom daemon stop`, after which the
-// client's own version starts.
-message ClientVersionMismatch {
+// A request whose client speaks a package NEWER than the daemon's current of
+// its family: there is no downcasting, so the client keeps what it holds until
+// a daemon of its revision serves. A family the daemon does not know is
+// named with `current` 0.
+message ClientRevisionNewer {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
-  // The client's stamp; empty when it named none.
-  string client_version = 1;
-  // The daemon's own stamp.
-  string daemon_version = 2;
-  // The kind of client.
-  Client.Kind kind = 3;
+  // The package the client speaks (`ctxloom.sessions.v2`).
+  string package = 1;
+  // The newest version of its family the daemon serves; 0 when it knows none.
+  uint32 current = 2;
 }
 
-// A request whose client is an EDITOR speaking another API revision than the
-// daemon's: its `Caller.client.api_revision` is not `Daemon.api_revision`.
-// Editors are admitted on the revision, never the build stamp.
-message ClientApiRevisionMismatch {
+// A request whose client speaks a package BELOW the floor of its family, or
+// names no `ctxloom.v1` at all: some message it sends has no chain to the
+// daemon's current. The fix is to upgrade the client.
+message ClientRevisionUnliftable {
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
 
-  // The revision the client spoke; 0 when it named none.
-  uint32 client_revision = 1;
-  // The daemon's own revision.
-  uint32 daemon_revision = 2;
+  // The package the client speaks; the family's floor package when it names
+  // none.
+  string package = 1;
+  // The oldest version of its family the daemon accepts.
+  uint32 floor = 2;
 }
 
 // `StopDaemon` while it hosts live runs (S12), unless `even_if_live`: how

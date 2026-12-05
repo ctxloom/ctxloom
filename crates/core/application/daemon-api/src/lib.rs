@@ -91,14 +91,14 @@ mod watch;
 mod watch_gap;
 
 pub use ::runs::{LaunchFinding, RunRejection};
-pub use admit::{admit, program_of, Admission, API_REVISION};
+pub use admit::{admit, program_of, Admission};
 pub use approvals::{Approving, AskNames};
 pub use as_of::AsOf;
 pub use clean::Caches;
 pub use containers::{ContainerSite, ContainerStream, ContainerWork};
 pub use daemon_api_contract::{
-    app_error, deps_error, launch, library_refusal, rejection_of, setup_error, ApiError,
-    ApiRefusal, ApiRejection, Rejection, RemovalRejection, TRUST_INDEX,
+    accepts, app_error, deps_error, launch, library_refusal, rejection_of, setup_error, speaks,
+    ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection, TRUST_INDEX,
 };
 pub use deps_writes::{DepsAnswer, DepsAsk, DepsPlanned, DepsPlans, DepsTree};
 #[cfg(feature = "purge")]

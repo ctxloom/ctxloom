@@ -100,42 +100,48 @@ started, warming or stalled).
 
 ## 3. The `Ctxloom` service (`ctxloom.v1`, `proto/ctxloom/v1/daemon.proto`)
 
-### The version stamp, the API revision and the `Caller`
+### The packages a client speaks and the `Caller`
 
-The daemon admits a request by the client it names. The check is made for
-every request whose message carries a `Caller caller = 98`.
+The daemon admits a request by the client it names, and by the proto
+packages that client **speaks**, never by its build stamp. The check is made
+for every request whose message carries a `Caller caller = 98`.
 
-- **An editor or other extension, released apart from ctxloom, sends
-  `client.kind = EDITOR`** and is admitted on its **API revision**, never the
-  build stamp: `client.api_revision` must equal the daemon's. Another revision
-  is refused `ctxloom.v1.ClientApiRevisionMismatch` (FAILED_PRECONDITION; the
-  CLI shows it as `daemon-api-contract-client-api-revision`, naming both
-  revisions). The revision is `Daemon.api_revision` (field 16) on the
-  callerless `GetDaemon`; the daemon bumps it only on a change that breaks an
-  existing client (a removed or renumbered field, a changed meaning, a removed
-  RPC), never for an additive one, so an extension keeps working across
-  ctxloom releases that add RPCs. An editor names no ctxloom program: its
-  `program` and `program_dir` are ignored, and a launch it asks for runs the
-  daemon's own program.
-- **Any other kind** (`CLI`, `MCP`, `HOOK`: a program of ctxloom's own) is
-  admitted only when `client.version` is the daemon's stamp
-  (`ctxloom.v1.ClientVersionMismatch`, `daemon-api-contract-client-version`),
-  and a request with no client is refused alike.
+- **Every kind of client** (`CLI`, `MCP`, `HOOK`, `EDITOR`) lists in
+  `client.speaks` the package of every family it sends (`ctxloom.v1`,
+  `ctxloom.sessions.v1`, ...). An editor, released apart from ctxloom, sends
+  `client.kind = EDITOR` and speaks `ctxloom.v1` alone. It names no ctxloom
+  program: its `program` and `program_dir` are ignored, and a launch it asks
+  for runs the daemon's own program.
+- The daemon publishes `Daemon.accepts` (field 19) on the callerless
+  `GetDaemon`, and on every response's `ctxloom-api` header as
+  `family=floor-current` text: one range per family. A client is admitted
+  when every package it speaks lies in its family's range; two builds of one
+  tree with different stamps are both admitted.
+  - A package newer than the family's current: refused
+    `ctxloom.v1.ClientRevisionNewer` (FAILED_PRECONDITION; the CLI shows
+    `daemon-api-contract-client-revision-newer`). A family the daemon does not
+    know, or a package naming no version, is refused alike, `current` 0.
+  - A package below the family's floor, or a client that speaks no
+    `ctxloom.v1`: refused `ctxloom.v1.ClientRevisionUnliftable`
+    (`daemon-api-contract-client-revision-unliftable`).
+- A breaking change to a family is a new package (`ctxloom.sessions.v2`),
+  never a revision number; an additive change stays in the package. Until a
+  family has a second package its floor is its current.
 
 So an editor:
 
 1. Call `GetDaemon` (callerless; request `name: "daemon"`). Read
-   `Daemon.api_revision` (and `Daemon.version`, also `Discovery.stamp`, for
+   `Daemon.accepts` (and `Daemon.version`, also `Discovery.stamp`, for
    display).
-2. Put `client = {kind: EDITOR, api_revision: <that>}` in every later
+2. Put `client = {kind: EDITOR, speaks: ["ctxloom.v1"]}` in every later
    request's `Caller`.
 
 `Caller` (`proto/ctxloom/v1/needs.proto`): `cwd` (the client's directory; the
 daemon resolves the project and checkout from it, empty means the project's
 registered root), `env` (the client's whole environment, optional), `globals`,
 `presentable`, and `client` (**required**): `kind` (`CLI`, `MCP`, `HOOK` or
-`EDITOR`), `program`, `program_dir`, `version` (the stamp; a ctxloom program's)
-and `api_revision` (an editor's).
+`EDITOR`), `program`, `program_dir`, `version` (the build stamp, for reports and the CLI's
+hand-over; it decides no admission) and `speaks`.
 
 **Callerless RPCs** (they take no `Caller`, and no version check): `GetDaemon`,
 `StopDaemon`, `GetProject`, `GetSession`, `ListSessions`, `SearchSessions`,

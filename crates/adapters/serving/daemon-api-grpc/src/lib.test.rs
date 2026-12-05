@@ -23,8 +23,9 @@ struct Scripted {
     release: Mutex<Option<mpsc::Receiver<()>>>,
     /// The daemon's standing warnings (OD-55).
     warnings: Vec<v1::Notice>,
-    /// The daemon's own version: a request's caller is admitted by it
-    /// (`daemon_api::admit`); none, every caller is.
+    /// The daemon's own version, which it names; some, a request's caller
+    /// is admitted by the revision it speaks (`daemon_api::admit`); none,
+    /// every caller is.
     version: Option<String>,
     /// Each caller the edge asked to be admitted, in order.
     admitted: Mutex<Vec<Option<v1::Caller>>>,
@@ -59,7 +60,7 @@ impl Calls for Scripted {
     fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
         self.admitted.lock().unwrap().push(caller.cloned());
         match &self.version {
-            Some(version) => daemon_api::admit(version, caller).map(|_| ()),
+            Some(_) => daemon_api::admit(&daemon_api::accepts(), caller).map(|_| ()),
             None => Ok(()),
         }
     }
@@ -620,24 +621,26 @@ async fn the_transcript_and_the_assembly_are_served() {
     assert_eq!(assembled.context, "a,b");
 }
 
-/// A caller of the client stamped `version`.
-fn caller_of(version: &str) -> v1::Caller {
+/// A caller of the client stamped `version`, speaking `speaking`.
+fn caller_of(version: &str, speaking: Vec<String>) -> v1::Caller {
     v1::Caller {
         client: Some(v1::Client {
             kind: v1::client::Kind::Mcp as i32,
             version: version.to_string(),
+            speaks: speaking,
             ..v1::Client::default()
         }),
         ..v1::Caller::default()
     }
 }
 
-// Owner, 2026-11-18: a request made on a user's behalf is admitted by its
-// client's version before its use case: one of another version (or none)
-// is refused failed-precondition with its typed `ClientVersionMismatch`,
-// and its use case never runs; one of the daemon's own is answered.
+// A request made on a user's behalf is admitted by the revision its client
+// speaks before its use case, never by its stamp: one that speaks a newer
+// package (or names no client) is refused failed-precondition with its typed
+// `ClientRevisionNewer` or `ClientRevisionUnliftable`, and its use case never
+// runs; one of the daemon's revision is answered, whatever its stamp.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_client_of_another_version_is_refused_before_its_use_case() {
+async fn a_client_of_another_revision_is_refused_before_its_use_case() {
     let calls = Arc::new(Scripted {
         version: Some("v1.2.3-abc".to_string()),
         ..Scripted::default()
@@ -653,60 +656,28 @@ async fn a_client_of_another_version_is_refused_before_its_use_case() {
             BEARER,
         )
     };
-    for caller in [Some(caller_of("v1.2.4-def")), None] {
-        let status = client.assemble_context(assemble(caller)).await.unwrap_err();
-        assert_eq!(status.code(), Code::FailedPrecondition);
-        let details = super::RpcStatus::decode(status.details()).unwrap();
-        let mismatch =
-            v1::ClientVersionMismatch::decode(details.details[0].value.as_slice()).unwrap();
-        assert_eq!(mismatch.daemon_version, "v1.2.3-abc");
-    }
-    assert_eq!(*calls.assembled.lock().unwrap(), 0, "no use case ran");
-    let answered = client
-        .assemble_context(assemble(Some(caller_of("v1.2.3-abc"))))
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(answered.context, "a");
-    assert_eq!(*calls.assembled.lock().unwrap(), 1);
-}
-
-// A session's MCP server of an OLDER version than the daemon's (one that
-// outlived a reinstall and restart) is answered over the wire, its use case
-// run; a NEWER one is refused with the typed `ClientVersionMismatch`.
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn an_older_sessions_mcp_server_is_answered_and_a_newer_one_refused() {
-    let calls = Arc::new(Scripted {
-        version: Some("v0.2.0-abc".to_string()),
-        ..Scripted::default()
-    });
-    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
-    let assemble = |version: &str| {
-        with_bearer(
-            v1::AssembleContextRequest {
-                fragments: vec!["a".to_string()],
-                caller: Some(caller_of(version)),
-                ..v1::AssembleContextRequest::default()
-            },
-            BEARER,
-        )
-    };
-    let answered = client
-        .assemble_context(assemble("v0.1.0-old"))
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(answered.context, "a");
+    let mut newer = daemon_api::speaks();
+    newer.push("ctxloom.sessions.v2".to_string());
     let status = client
-        .assemble_context(assemble("v0.3.0-new"))
+        .assemble_context(assemble(Some(caller_of("v1.2.3-abc", newer))))
         .await
         .unwrap_err();
     assert_eq!(status.code(), Code::FailedPrecondition);
-    assert_eq!(
-        *calls.assembled.lock().unwrap(),
-        1,
-        "only the older one ran"
-    );
+    let details = super::RpcStatus::decode(status.details()).unwrap();
+    let refused = v1::ClientRevisionNewer::decode(details.details[0].value.as_slice()).unwrap();
+    assert_eq!(refused.package, "ctxloom.sessions.v2");
+    let status = client.assemble_context(assemble(None)).await.unwrap_err();
+    assert_eq!(status.code(), Code::FailedPrecondition);
+    assert_eq!(*calls.assembled.lock().unwrap(), 0, "no use case ran");
+    for stamp in ["v1.2.3-abc", "v1.2.4-def", "v0.0.1-old"] {
+        let answered = client
+            .assemble_context(assemble(Some(caller_of(stamp, daemon_api::speaks()))))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(answered.context, "a");
+    }
+    assert_eq!(*calls.assembled.lock().unwrap(), 3);
 }
 
 // A read by name carries no caller, and the edge asks nothing of its
@@ -1238,7 +1209,7 @@ async fn every_answer_carries_the_standing_warnings() {
     assert_eq!(said(warnings_in(watched.metadata())), expected);
 }
 
-// Every answer names the release and the API revision the daemon speaks, as
+// Every answer names the release and the packages the daemon accepts, as
 // response metadata `ctxloom-version` and `ctxloom-api`: an answer, a
 // refusal, a failure and a watch alike, so a client learns what it is
 // talking to from any call it makes.
@@ -1259,7 +1230,7 @@ async fn every_answer_carries_the_release_and_the_api_revision() {
     };
     let expected = (
         Some("v1.2.3-abc".to_string()),
-        Some(daemon_api::API_REVISION.to_string()),
+        Some(daemon_proto::accepts_text(&daemon_api::accepts())),
     );
     let answered = client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))

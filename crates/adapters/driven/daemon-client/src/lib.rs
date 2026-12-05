@@ -367,22 +367,23 @@ pub fn warnings_in(metadata: &MetadataMap) -> Vec<v1::Notice> {
 
 /// What an answer's metadata says of the daemon that gave it
 /// ([`daemon_proto::VERSION_METADATA`], [`daemon_proto::API_METADATA`]): its
-/// release and its API revision, each `None` where the answer names none or
-/// names one that does not read. Read only; admission is `daemon_api::admit`'s.
+/// release and the packages it accepts, each `None` where the answer names
+/// none or names one that does not read. Read only; admission is
+/// `daemon_api::admit`'s.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServedBy {
     /// The daemon's build stamp.
     pub version: Option<String>,
-    /// The API revision the daemon speaks.
-    pub api: Option<u32>,
+    /// The packages the daemon accepts.
+    pub accepts: Option<Vec<v1::PackageRange>>,
 }
 
-/// The release and API revision `metadata` names ([`ServedBy`]).
+/// The release and accepted packages `metadata` names ([`ServedBy`]).
 pub fn served_by(metadata: &MetadataMap) -> ServedBy {
     let text = |key: &str| metadata.get(key).and_then(|value| value.to_str().ok());
     ServedBy {
         version: text(daemon_proto::VERSION_METADATA).map(str::to_string),
-        api: text(daemon_proto::API_METADATA).and_then(|api| api.parse().ok()),
+        accepts: text(daemon_proto::API_METADATA).and_then(daemon_proto::accepts_from_text),
     }
 }
 

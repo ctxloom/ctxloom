@@ -56,7 +56,7 @@ fn asked() -> Asked {
             program: "ctxloom".to_string(),
             program_dir: "/opt/ctxloom".to_string(),
             version: "v1.2.3-abc".to_string(),
-            api_revision: 0,
+            speaks: Vec::new(),
         },
     }
 }

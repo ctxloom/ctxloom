@@ -255,8 +255,17 @@ where
         let mut inner = std::mem::replace(&mut self.inner, fresh);
         Box::pin(async move {
             let offered = offered_in(request.headers());
-            match daemon_api::negotiate(&accepts, offered.as_deref()) {
-                Err(refused) => Ok(status_of_error(ApiError::Refused(refused)).into_http()),
+            let path = request.uri().path().to_string();
+            match daemon_api::negotiate_call(&accepts, offered.as_deref(), &path) {
+                Err(refused) => {
+                    // Spelled in the package of the path it was called on.
+                    let status = status_of_error(ApiError::Refused(refused));
+                    let status = match path_package_is_second(&path) {
+                        true => daemon_proto::status_to_v2(status),
+                        false => status,
+                    };
+                    Ok(status.into_http())
+                }
                 Ok(agreed) => {
                     calls.agreed(&agreed);
                     let mut response = inner.call(request).await?;
@@ -266,6 +275,11 @@ where
             }
         })
     }
+}
+
+/// Whether `path` names the service of the daemon API's second package.
+fn path_package_is_second(path: &str) -> bool {
+    path.starts_with("/ctxloom.v2.")
 }
 
 /// The `ctxloom-api` offer `headers` carry: repeated values joined with ","

@@ -487,9 +487,17 @@ fn run_token() -> run_ports::Token {
     run_ports::Token::from_text(BEARER).unwrap()
 }
 
+/// Every package this build sends, the daemon API's the first (the tests of
+/// this service call `ctxloom.v1`'s, whose path the offer must name).
+fn first_offer() -> String {
+    daemon_api::offer()
+        .text()
+        .replace("ctxloom.v2", "ctxloom.v1")
+}
+
 /// `message` presenting `bearer` and offering every package this build sends.
 fn with_bearer<T>(message: T, bearer: &str) -> Request<T> {
-    with_offer(message, bearer, &daemon_api::offer().text())
+    with_offer(message, bearer, &first_offer())
 }
 
 /// `message` presenting `bearer` and offering `offer`.
@@ -663,7 +671,7 @@ async fn an_offer_of_another_revision_is_refused_before_its_use_case() {
     assert_eq!(*calls.assembled.lock().unwrap(), 0, "no use case ran");
     assert!(calls.agreed.lock().unwrap().is_empty());
     for stamp in ["v1.2.3-abc", "v1.2.4-def", "v0.0.1-old"] {
-        let mut request = assemble(&daemon_api::offer().text());
+        let mut request = assemble(&first_offer());
         request.get_mut().caller = Some(v1::Caller {
             client: Some(v1::Client {
                 kind: v1::client::Kind::Mcp as i32,
@@ -1269,10 +1277,7 @@ async fn every_answer_carries_the_release_and_the_agreed_packages() {
             .map(|value| value.to_str().unwrap().to_string());
         (version, echoed(metadata))
     };
-    let expected = (
-        Some("v1.2.3-abc".to_string()),
-        Some(daemon_api::offer().text()),
-    );
+    let expected = (Some("v1.2.3-abc".to_string()), Some(first_offer()));
     let answered = client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
         .await
@@ -1977,4 +1982,115 @@ async fn a_client_of_ctxloom_v2_is_served_ctxloom_v2_by_a_server_of_both() {
         agreed[0].lifted.is_empty(),
         "the daemon's current is not lifted"
     );
+}
+
+// The package in a call's path is what the call speaks, so the judge holds it
+// to the offer: a call on `ctxloom.v2`'s service whose offer agreed `ctxloom.v1`
+// alone (and the reverse) is refused failed-precondition with the typed
+// `CallPackageUnoffered`, spelled in the package of the path it was called on,
+// naming the path's package, what the offer agreed and what the server
+// accepts; no use case runs and nothing is echoed. A family offers one
+// package, so a client that wants both paths cannot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_call_on_a_package_the_offer_did_not_name_is_refused_before_its_use_case() {
+    let calls = Arc::new(Scripted::default());
+    let accepts = accepting_api(1, 2);
+    let channel = serve_accepting(Arc::clone(&calls), accepts.clone()).await;
+    let name = "projects/calm-otter/sessions/amber-swift-owl".to_string();
+    let type_url_of = |status: &tonic::Status| {
+        assert_eq!(status.code(), Code::FailedPrecondition);
+        assert!(
+            echoed(status.metadata()).is_none(),
+            "a refusal agrees nothing"
+        );
+        super::RpcStatus::decode(status.details()).unwrap().details[0].clone()
+    };
+
+    // Offers ctxloom.v1, calls the v2 path: refused, in ctxloom.v2's words.
+    let mut second = daemon_proto::service::v2::ctxloom_service_client::CtxloomServiceClient::new(
+        channel.clone(),
+    );
+    let status = second
+        .get_session(with_offer(
+            daemon_proto::v2::GetSessionRequest {
+                name: name.clone(),
+                ..Default::default()
+            },
+            BEARER,
+            "ctxloom.v1",
+        ))
+        .await
+        .unwrap_err();
+    let any = type_url_of(&status);
+    assert_eq!(any.type_url, "/ctxloom.v2.CallPackageUnoffered");
+    let refused = daemon_proto::v2::CallPackageUnoffered::decode(any.value.as_slice()).unwrap();
+    assert_eq!(refused.package, "ctxloom.v2");
+    assert_eq!(refused.agreed, ["ctxloom.v1"]);
+    assert_eq!(refused.accepts.len(), accepts.len());
+
+    // Offers ctxloom.v2, calls the v1 path: refused, in ctxloom.v1's words.
+    let mut first = CtxloomClient::new(channel.clone());
+    let status = first
+        .get_session(with_offer(
+            v1::GetSessionRequest {
+                name,
+                ..Default::default()
+            },
+            BEARER,
+            "ctxloom.v2",
+        ))
+        .await
+        .unwrap_err();
+    let any = type_url_of(&status);
+    assert_eq!(any.type_url, "/ctxloom.v1.CallPackageUnoffered");
+    let refused = v1::CallPackageUnoffered::decode(any.value.as_slice()).unwrap();
+    assert_eq!(refused.package, "ctxloom.v1");
+    assert_eq!(refused.agreed, ["ctxloom.v2"]);
+    assert_eq!(*calls.session_reads.lock().unwrap(), 0, "no use case ran");
+    assert!(calls.agreed.lock().unwrap().is_empty());
+
+    // The lifecycle call (OD-3): offers ctxloom.v1 alone on the v1 path, which
+    // is its own package, and is served.
+    let answered = first
+        .get_daemon(with_offer(
+            v1::GetDaemonRequest::default(),
+            BEARER,
+            "ctxloom.v1",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(echoed(answered.metadata()).as_deref(), Some("ctxloom.v1"));
+}
+
+// A refusal of the judge is spelled in the package of the path it was called
+// on: a caller of `ctxloom.v2`'s service reads `ctxloom.v2.ClientRevision*`,
+// a caller of `ctxloom.v1`'s the first package's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_refusal_of_the_judge_is_spelled_in_the_package_of_the_path() {
+    let channel = serve_accepting(Arc::default(), accepting_api(1, 2)).await;
+    let newer = "ctxloom.v3";
+    let mut second = daemon_proto::service::v2::ctxloom_service_client::CtxloomServiceClient::new(
+        channel.clone(),
+    );
+    let status = second
+        .get_session(with_offer(
+            daemon_proto::v2::GetSessionRequest::default(),
+            BEARER,
+            newer,
+        ))
+        .await
+        .unwrap_err();
+    let any = super::RpcStatus::decode(status.details()).unwrap().details[0].clone();
+    assert_eq!(any.type_url, "/ctxloom.v2.ClientRevisionNewer");
+    let refused = daemon_proto::v2::ClientRevisionNewer::decode(any.value.as_slice()).unwrap();
+    assert_eq!(refused.package, "ctxloom.v3");
+    assert_eq!(refused.current, 2);
+
+    let mut first = CtxloomClient::new(channel);
+    let status = first
+        .get_session(with_offer(v1::GetSessionRequest::default(), BEARER, newer))
+        .await
+        .unwrap_err();
+    let any = super::RpcStatus::decode(status.details()).unwrap().details[0].clone();
+    assert_eq!(any.type_url, "/ctxloom.v1.ClientRevisionNewer");
 }

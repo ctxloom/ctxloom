@@ -67,11 +67,12 @@ struct RpcStatus {
     details: Vec<prost_types::Any>,
 }
 
-/// The type URL prefix of a typed refusal of each package.
+/// The name prefix of a typed refusal of each package, after the `/` of its
+/// type URL (`/ctxloom.v1.DaemonHosting`, `type.googleapis.com/...`).
 #[cfg(any(feature = "server", feature = "client"))]
-const FIRST: &str = "type.googleapis.com/ctxloom.v1.";
+const FIRST: &str = "ctxloom.v1.";
 #[cfg(any(feature = "server", feature = "client"))]
-const SECOND: &str = "type.googleapis.com/ctxloom.v2.";
+const SECOND: &str = "ctxloom.v2.";
 
 /// `status` with each typed refusal in its details named by `to`'s package
 /// instead of `from`'s: a refusal is the same message in both.
@@ -84,8 +85,11 @@ fn renamed(status: tonic::Status, from: &str, to: &str) -> tonic::Status {
         return status;
     }
     for any in &mut details.details {
-        if let Some(name) = any.type_url.strip_prefix(from) {
-            any.type_url = format!("{to}{name}");
+        let Some((host, name)) = any.type_url.rsplit_once('/') else {
+            continue;
+        };
+        if let Some(rest) = name.strip_prefix(from) {
+            any.type_url = format!("{host}/{to}{rest}");
         }
     }
     tonic::Status::with_details_and_metadata(

@@ -99,9 +99,9 @@ pub use as_of::AsOf;
 pub use clean::Caches;
 pub use containers::{ContainerSite, ContainerStream, ContainerWork};
 pub use daemon_api_contract::{
-    accepts, app_error, deps_error, launch, library_refusal, negotiate, offer, rejection_of,
-    setup_error, Agreed, ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection,
-    TRUST_INDEX,
+    accepts, app_error, deps_error, launch, library_refusal, negotiate, negotiate_call, offer,
+    rejection_of, setup_error, Agreed, ApiError, ApiRefusal, ApiRejection, Rejection,
+    RemovalRejection, TRUST_INDEX,
 };
 pub use deps_writes::{DepsAnswer, DepsAsk, DepsPlanned, DepsPlans, DepsTree};
 #[cfg(feature = "purge")]

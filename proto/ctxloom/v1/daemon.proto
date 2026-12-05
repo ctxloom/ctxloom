@@ -1325,6 +1325,30 @@ message Session {
   // Why its titler's last attempt failed (no title was generated for it); empty
   // when none did.
   string title_failure = 33 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Where the session's outbox stands, as its last outbox fact said: the
+  // records its processes kept because no daemon took them (queued), a flush
+  // delivering them (draining), or a flush that left none (clear). Said in
+  // the top watch alone; absent where no outbox fact was recorded.
+  optional SessionOutbox outbox = 35 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A session's outbox, as `Session.outbox` says it.
+message SessionOutbox {
+  enum Phase {
+    PHASE_UNSPECIFIED = 0;
+    // Records remain held after a flush settled (passed over, or the bound).
+    QUEUED = 1;
+    // A flush began delivering a held batch and has not settled.
+    DRAINING = 2;
+    // A flush settled with nothing held.
+    CLEAR = 3;
+  }
+  Phase phase = 1;
+  // DRAINING: the records the flush took. Otherwise: the records still held.
+  uint32 entries = 2;
+  // The oldest held record's age, as the flusher read it; absent when none.
+  optional google.protobuf.Timestamp oldest = 3;
 }
 
 // What a run was launched with: its MCP servers' NAMES and its engine's

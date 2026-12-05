@@ -26,7 +26,7 @@ fn asked(env: &Arc<EnvSnapshot>) -> Option<u32> {
     let session = env.non_empty(run_ports::SESSION_VARIABLE)?;
     let listing = crate::frontend_asks::project_listing(&session.to_string_lossy())?;
     let found = crate::daemon::hook_daemon_serving(env)?;
-    let api = daemon_client::DaemonClient::new(&found, ASK_WITHIN);
+    let api = daemon_client::DaemonClient::new(&found, ASK_WITHIN, crate::daemon::own_offer(env));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

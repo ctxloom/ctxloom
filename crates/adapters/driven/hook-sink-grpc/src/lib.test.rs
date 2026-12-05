@@ -70,9 +70,17 @@ fn own_cert() -> HookCertificate {
     mint(SystemClock, &["127.0.0.1", "::1"], &[])
 }
 
+/// What the sink under test offers every listener.
+const OFFER: &str = "ctxloom.v1,ctxloom.sessions.v1";
+
 /// A sink that pins `cert` and dials `url`.
 fn sink_to(url: impl Into<String>, cert: &HookCertificate) -> GrpcSink {
-    GrpcSink::new(url, bearer(), cert.public().clone())
+    GrpcSink::new(
+        url,
+        bearer(),
+        cert.public().clone(),
+        daemon_proto::Packages::read(OFFER).unwrap(),
+    )
 }
 
 /// A loopback URL nobody listens on: a port that was bound, then released.
@@ -87,6 +95,12 @@ fn closed_url() -> String {
 enum Answer {
     Result(DeliveryOutcome),
     Fail(Code, &'static str),
+    /// Applied only to a call that offers exactly this text in its
+    /// `ctxloom-api` header, refused FAILED_PRECONDITION otherwise.
+    Offered(&'static str),
+    /// Refused as a daemon refuses an offer: FAILED_PRECONDITION with this
+    /// typed message in the status's details.
+    Revision(prost_types::Any),
     /// Tells the test the call arrived, then never answers.
     Never,
 }
@@ -111,7 +125,31 @@ impl CommandHandlerCoordinatorService for Fake {
             .map(str::to_string);
         self.seen.lock().unwrap().push(auth);
         let _ = self.arrived.send(());
+        let offered = request
+            .metadata()
+            .get(daemon_proto::API_METADATA)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         match &self.answer {
+            Answer::Offered(expected) => match offered.as_deref() == Some(*expected) {
+                true => Ok(Response::new(CommandResult {
+                    events: None,
+                    delivery: DeliveryOutcome::Applied.into(),
+                })),
+                false => Err(Status::failed_precondition("offered")),
+            },
+            Answer::Revision(refusal) => {
+                let details = RpcStatus {
+                    code: Code::FailedPrecondition as i32,
+                    message: "refused".to_string(),
+                    details: vec![refusal.clone()],
+                };
+                Err(Status::with_details(
+                    Code::FailedPrecondition,
+                    "refused",
+                    details.encode_to_vec().into(),
+                ))
+            }
             Answer::Result(outcome) => Ok(Response::new(CommandResult {
                 events: None,
                 delivery: (*outcome).into(),
@@ -482,6 +520,73 @@ fn an_unauthenticated_call_is_refused_and_says_why() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+// Every delivery offers the sink's packages in `ctxloom-api`: the daemon
+// judges the coordinator's calls as it does its own service's.
+#[test]
+fn a_delivery_offers_the_sinks_packages() {
+    let server = serve(Answer::Offered(OFFER));
+    assert_eq!(
+        server.sink().deliver(CommandBook::default(), BUDGET),
+        Delivery::Applied
+    );
+}
+
+fn revision<M: prost::Message + Name>(refusal: &M) -> Answer {
+    Answer::Revision(prost_types::Any::from_msg(refusal).unwrap())
+}
+
+fn range() -> v1::PackageRange {
+    v1::PackageRange {
+        family: "ctxloom".to_string(),
+        floor: 1,
+        current: 1,
+    }
+}
+
+// A daemon older than the client cannot take its fact YET: held, to be
+// delivered to a daemon of the client's revision.
+#[test]
+fn a_daemon_older_than_the_client_leaves_the_fact_held() {
+    let server = serve(revision(&v1::ClientRevisionNewer {
+        package: "ctxloom.sessions.v2".to_string(),
+        current: 1,
+        accepts: vec![range()],
+    }));
+    match server.sink().deliver(CommandBook::default(), BUDGET) {
+        Delivery::Unavailable { detail } => {
+            assert!(detail.contains("ctxloom=1-1"), "{detail}");
+            assert!(detail.contains("ctxloom.sessions.v2"), "{detail}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+// A client too old for the daemon (or one offering nothing) can never have
+// its fact taken: set aside, with the daemon's words.
+#[test]
+fn a_fact_the_daemon_cannot_ever_take_is_set_aside_with_what_it_accepts() {
+    let server = serve(revision(&v1::ClientRevisionUnliftable {
+        package: "ctxloom.sessions.v1".to_string(),
+        floor: 2,
+        accepts: vec![range()],
+    }));
+    match server.sink().deliver(CommandBook::default(), BUDGET) {
+        Delivery::Refused { detail } => {
+            assert!(detail.contains("ctxloom.sessions.v1"), "{detail}");
+            assert!(detail.contains("ctxloom=1-1"), "{detail}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let server = serve(revision(&v1::ClientRevisionUnoffered {
+        offered: String::new(),
+        accepts: vec![range()],
+    }));
+    assert!(matches!(
+        server.sink().deliver(CommandBook::default(), BUDGET),
+        Delivery::Refused { .. }
+    ));
 }
 
 #[test]

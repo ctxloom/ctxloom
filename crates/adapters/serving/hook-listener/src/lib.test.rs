@@ -353,6 +353,75 @@ async fn a_capture_fact_with_the_user_bearer_is_applied_to_the_session_stream() 
     listener.stop().await.unwrap();
 }
 
+/// A service in front of `S` that counts each request it lets through.
+#[derive(Clone)]
+struct Counting<S> {
+    inner: S,
+    seen: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl<S: tonic::server::NamedService> tonic::server::NamedService for Counting<S> {
+    const NAME: &'static str = S::NAME;
+}
+
+impl<S> tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> for Counting<S>
+where
+    S: tonic::codegen::Service<
+        tonic::codegen::http::Request<tonic::body::Body>,
+        Response = tonic::codegen::http::Response<tonic::body::Body>,
+        Error = std::convert::Infallible,
+    >,
+{
+    type Response = S::Response;
+    type Error = S::Error;
+    type Future = S::Future;
+
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
+        self.seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.call(request)
+    }
+}
+
+// What stands in front of the coordinator sees every request to it: the
+// daemon judges each call's offer there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
+    let world = World::new().await;
+    let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&seen);
+    let listener = HookListener::serve_tcp_beside(
+        Arc::clone(&world.edge),
+        runs_application::UserGate::new(&user()),
+        LOOPBACK_ANY_PORT,
+        identity(),
+        move |coordinator| Counting {
+            inner: coordinator,
+            seen: counted,
+        },
+        None::<crate::Nothing>,
+    )
+    .await
+    .expect("the listener starts");
+    *world.addr.lock().unwrap() = Some(listener.local_addr());
+    let mut client = world.client().await;
+    let bearer = format!("Bearer {}", world.bearer);
+    let answered = client
+        .handle(request(world.turn_ended("p1"), Some(&bearer)))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(answered.delivery(), DeliveryOutcome::Applied);
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1);
+    listener.stop().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_same_origin_again_is_a_duplicate_and_writes_no_page() {
     let world = World::new().await;

@@ -63,7 +63,7 @@ mod names;
 pub use names::with_unresolved_names;
 
 mod packages;
-pub use packages::{Packages, Unreadable};
+pub use packages::{Packages, Unreadable, API_FAMILY};
 
 /// `ctxloom.v1`.
 pub use ctxloom::v1;
@@ -82,35 +82,21 @@ pub const WARNING_METADATA: &str = "ctxloom-warning-bin";
 /// text. Sent to the user bearer alone, like [`WARNING_METADATA`].
 pub const VERSION_METADATA: &str = "ctxloom-version";
 
-/// The response metadata key naming the packages the daemon accepts (its
-/// `Daemon.accepts`, which a client's `speaks` is admitted against): carried
-/// on every answer beside [`VERSION_METADATA`], as `family=floor-current`
-/// text, comma separated.
+/// The metadata key both directions of the daemon's API negotiation ride on
+/// (RFC 9110 section 12, proactive content negotiation; ALPN's shape): a
+/// request's `ctxloom-api` is the client's OFFER, the packages it sends, and
+/// an answer's is the daemon's AGREEMENT, the offered packages it serves
+/// ([`Packages`]). Plain text, not `-bin`.
 pub const API_METADATA: &str = "ctxloom-api";
 
-/// `accepts` as the text of the `ctxloom-api` response header:
-/// `family=floor-current`, comma separated.
+/// `accepts` as the text a refusal says it accepts: `family=floor-current`,
+/// comma separated.
 pub fn accepts_text(accepts: &[v1::PackageRange]) -> String {
     accepts
         .iter()
         .map(|range| format!("{}={}-{}", range.family, range.floor, range.current))
         .collect::<Vec<_>>()
         .join(",")
-}
-
-/// The ranges `text` renders; none when it does not read.
-pub fn accepts_from_text(text: &str) -> Option<Vec<v1::PackageRange>> {
-    text.split(',')
-        .map(|part| {
-            let (family, versions) = part.split_once('=')?;
-            let (floor, current) = versions.split_once('-')?;
-            Some(v1::PackageRange {
-                family: family.to_string(),
-                floor: floor.parse().ok()?,
-                current: current.parse().ok()?,
-            })
-        })
-        .collect()
 }
 
 /// The response metadata key a library read's own notices ride on (step 10a

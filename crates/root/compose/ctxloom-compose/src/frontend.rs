@@ -401,7 +401,7 @@ fn renewed(env: &Arc<process_env::EnvSnapshot>, book: CommandBook) -> Reported {
             why: "no ctxloom daemon could be reached for the renewal".to_string(),
         };
     };
-    let sink = crate::capture::daemon_sink(found);
+    let sink = crate::capture::daemon_sink(found, crate::daemon::own_offer(env));
     use run_ports::FactSink as _;
     Reported::Delivered(sink.deliver(book, REPORT_BOUND))
 }
@@ -438,7 +438,8 @@ impl<H: run_ports::HeldFacts> ReportAt<'_, H> {
         let holding = runs_application::Holding::new(self.held, &clock, self.own, self.session);
         let report = match &found {
             Some(found) => {
-                let sink = crate::capture::daemon_sink(found.clone());
+                let sink =
+                    crate::capture::daemon_sink(found.clone(), crate::daemon::own_offer(self.env));
                 holding.report(
                     &session,
                     std::slice::from_ref(&item),

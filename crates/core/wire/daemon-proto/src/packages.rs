@@ -14,6 +14,10 @@
 
 use std::fmt;
 
+/// The family of the daemon API itself (`ctxloom.v1`): the one an offer must
+/// name for a daemon to serve it at all.
+pub const API_FAMILY: &str = "ctxloom";
+
 /// What a value that does not read says; the text it was given follows.
 pub mod errmsg {
     pub const UNREADABLE: &str = "not a list of ctxloom packages";
@@ -110,7 +114,7 @@ fn family_of(package: &str) -> Option<&str> {
 
 fn is_family(family: &str) -> bool {
     let mut parts = family.split('.');
-    parts.next() == Some("ctxloom")
+    parts.next() == Some(API_FAMILY)
         && parts.all(|part| {
             !part.is_empty()
                 && part

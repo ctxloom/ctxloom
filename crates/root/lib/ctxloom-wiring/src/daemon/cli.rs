@@ -628,7 +628,7 @@ fn resolve(
         .unwrap_or_default();
     let caller = caller_of(env, daemon_proto::v1::client::Kind::Cli, stamp);
     block_on(daemon_api_client::resolve(
-        &hearing_client_of(&found, caller),
+        &hearing_client_of(&found, caller, own_offer(env)),
         request,
     ))?
     .map_err(called)

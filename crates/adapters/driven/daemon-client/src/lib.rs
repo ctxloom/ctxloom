@@ -19,7 +19,7 @@ use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service
 use angzarr_proto_transport_distributed::v1::HandleSyncRequest;
 use daemon_ports::{Called, DaemonApi, LibraryChanges, RunEvents, SessionSignals, Synced};
 use daemon_proto::service::ctxloom_client::CtxloomClient;
-use daemon_proto::v1;
+use daemon_proto::{v1, Packages};
 use prost::{Message, Name};
 use run_ports::{
     parse_endpoint, CommandSink, Delivery, Discovery, HeldBody, HeldCommand, Infrastructure,
@@ -47,6 +47,9 @@ pub struct DaemonClient {
     /// (owner, 2026-11-18): filled into each one's `Caller` where the
     /// request says none of its own.
     caller: Option<v1::Caller>,
+    /// The packages every request offers the daemon, in its `ctxloom-api`
+    /// header (a held command offers the offer it was written under).
+    offer: Packages,
 }
 
 /// What a client tells the daemon's warnings an answer carried: called
@@ -63,8 +66,10 @@ impl std::fmt::Debug for DaemonClient {
 }
 
 impl DaemonClient {
-    /// The daemon `found` names, each call within `within`.
-    pub fn new(found: &Discovery, within: Duration) -> DaemonClient {
+    /// The daemon `found` names, each call within `within`, each request
+    /// offering `offer`: the daemon judges every call by it, so a client
+    /// built without one is refused.
+    pub fn new(found: &Discovery, within: Duration, offer: Packages) -> DaemonClient {
         DaemonClient {
             endpoint: found.endpoint.clone(),
             cert: found.cert.clone(),
@@ -73,6 +78,7 @@ impl DaemonClient {
             destroying: within,
             hears: None,
             caller: None,
+            offer,
         }
     }
 
@@ -161,21 +167,48 @@ impl DaemonClient {
     }
 
     /// `message`, a request of the `Ctxloom` service, its caller filled
-    /// with this client's ([`DaemonClient::filling`]), with the user bearer.
-    fn asked<T: daemon_proto::Carries>(&self, mut message: T) -> Result<Request<T>, Called> {
+    /// with this client's ([`DaemonClient::filling`]), with the user bearer
+    /// and this client's offer.
+    fn asked<T: daemon_proto::Carries>(&self, message: T) -> Result<Request<T>, Called> {
+        self.asked_offering(message, &self.offer)
+    }
+
+    /// [`DaemonClient::asked`] for a lifecycle call (`GetDaemon`,
+    /// `StopDaemon`): it offers the daemon API's family alone, a client-side
+    /// rule so that a newer client can still ask an older daemon to stop
+    /// when it is idle (OD-3), with no exception on the server.
+    fn lifecycle<T: daemon_proto::Carries>(&self, message: T) -> Result<Request<T>, Called> {
+        self.asked_offering(message, &self.offer.of_family(daemon_proto::API_FAMILY))
+    }
+
+    fn asked_offering<T: daemon_proto::Carries>(
+        &self,
+        mut message: T,
+        offer: &Packages,
+    ) -> Result<Request<T>, Called> {
         if let Some(caller) = &self.caller {
             message.fill_caller_from(caller);
         }
-        self.request(message)
+        self.request(message, offer)
     }
 
-    /// `message`, with the user bearer.
-    fn request<T>(&self, message: T) -> Result<Request<T>, Called> {
+    /// `message`, a request of the coordinator (it carries no caller), with
+    /// the user bearer and this client's offer.
+    fn coordinated<T>(&self, message: T) -> Result<Request<T>, Called> {
+        self.request(message, &self.offer)
+    }
+
+    /// `message`, with the user bearer and `offer` as its `ctxloom-api`.
+    fn request<T>(&self, message: T, offer: &Packages) -> Result<Request<T>, Called> {
         let mut request = Request::new(message);
         let value = format!("Bearer {}", self.bearer.to_text())
             .parse()
             .map_err(|_| Called::Unauthenticated)?;
         request.metadata_mut().insert("authorization", value);
+        let offered = offer.text().parse().map_err(|_| Called::Unauthenticated)?;
+        request
+            .metadata_mut()
+            .insert(daemon_proto::API_METADATA, offered);
         Ok(request)
     }
 }
@@ -308,6 +341,9 @@ pub(crate) fn delivery_of_called(called: &Called) -> Delivery {
             if [
                 v1::DaemonDraining::full_name(),
                 v1::DaemonHomeGone::full_name(),
+                // A daemon older than the client: the command stays held for
+                // one of its revision.
+                v1::ClientRevisionNewer::full_name(),
             ]
             .iter()
             .any(|unjudged| unjudged == name)
@@ -367,23 +403,22 @@ pub fn warnings_in(metadata: &MetadataMap) -> Vec<v1::Notice> {
 
 /// What an answer's metadata says of the daemon that gave it
 /// ([`daemon_proto::VERSION_METADATA`], [`daemon_proto::API_METADATA`]): its
-/// release and the packages it accepts, each `None` where the answer names
-/// none or names one that does not read. Read only; admission is
-/// `daemon_api::admit`'s.
+/// release and the packages it agreed to serve this call in, each `None`
+/// where the answer names none or names one that does not read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServedBy {
     /// The daemon's build stamp.
     pub version: Option<String>,
-    /// The packages the daemon accepts.
-    pub accepts: Option<Vec<v1::PackageRange>>,
+    /// The packages the daemon agreed to, echoing the call's offer.
+    pub agreed: Option<Packages>,
 }
 
-/// The release and accepted packages `metadata` names ([`ServedBy`]).
+/// The release and agreed packages `metadata` names ([`ServedBy`]).
 pub fn served_by(metadata: &MetadataMap) -> ServedBy {
     let text = |key: &str| metadata.get(key).and_then(|value| value.to_str().ok());
     ServedBy {
         version: text(daemon_proto::VERSION_METADATA).map(str::to_string),
-        accepts: text(daemon_proto::API_METADATA).and_then(daemon_proto::accepts_from_text),
+        agreed: text(daemon_proto::API_METADATA).and_then(|text| Packages::read(text).ok()),
     }
 }
 
@@ -529,6 +564,10 @@ fn remaining(until: daemon_ports::Until) -> Duration {
 /// One call: `$method` of the client with `$message`, its status read back,
 /// within the client's deadline for a read (or `$within`).
 macro_rules! call {
+    // A lifecycle call offers the daemon API's family alone.
+    ($self:ident, lifecycle, $method:ident, $name:expr, $message:expr) => {{
+        call!(@on $self, client, lifecycle, $method, $name, $message, $self.within)
+    }};
     ($self:ident, $method:ident, $name:expr, $message:expr) => {{
         call!($self, $method, $name, $message, $self.within)
     }};
@@ -537,7 +576,7 @@ macro_rules! call {
     }};
     // The coordinator's own messages carry no caller.
     ($self:ident, coordinator, $method:ident, $name:expr, $message:expr, $within:expr) => {{
-        call!(@on $self, coordinator, request, $method, $name, $message, $within)
+        call!(@on $self, coordinator, coordinated, $method, $name, $message, $within)
     }};
     (@on $self:ident, $client:ident, $made:ident, $method:ident, $name:expr, $message:expr, $within:expr) => {{
         let within: Duration = $within;
@@ -563,11 +602,11 @@ macro_rules! call {
 
 impl DaemonApi for DaemonClient {
     async fn get_daemon(&self, request: v1::GetDaemonRequest) -> Result<v1::Daemon, Called> {
-        call!(self, get_daemon, "GetDaemon", request)
+        call!(self, lifecycle, get_daemon, "GetDaemon", request)
     }
 
     async fn stop_daemon(&self, request: v1::StopDaemonRequest) -> Result<v1::Daemon, Called> {
-        call!(self, stop_daemon, "StopDaemon", request)
+        call!(self, lifecycle, stop_daemon, "StopDaemon", request)
     }
 
     async fn resolve_project(

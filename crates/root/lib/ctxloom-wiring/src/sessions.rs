@@ -448,6 +448,7 @@ impl Commands {
                         Some(endpoint),
                         self.env.utf8(run_ports::BEARER_VARIABLE),
                         self.env.utf8(run_ports::TLS_CERT_VARIABLE),
+                        ctxloom_compose::daemon::own_offer(&self.env),
                     ),
                     ids,
                 )),

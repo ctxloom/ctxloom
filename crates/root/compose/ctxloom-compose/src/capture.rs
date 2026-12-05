@@ -35,6 +35,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use angzarr_embedded::v1::{DeliveryOutcome, Uuid};
 use angzarr_embedded::{Failure, KernelError};
 use coded_diagnostic::Diagnostic;
+use daemon_proto::Packages;
 use hook_relay::HookAnswer;
 use hook_relay::{NotRecorded, Recording, Unrecorded};
 use hook_sink_grpc::GrpcSink;
@@ -166,6 +167,7 @@ impl HookSink {
         endpoint: Option<&str>,
         bearer: Option<&str>,
         cert: Option<&str>,
+        offer: Packages,
     ) -> HookSink {
         let named = endpoint.filter(|e| !e.is_empty()).and_then(|endpoint| {
             let (run, token) = Bearer::parse(bearer?).ok()?;
@@ -174,7 +176,7 @@ impl HookSink {
         match named {
             None => HookSink::Unreachable(Unreachable),
             Some((endpoint, bearer)) => match PublicCert::from_environment(cert) {
-                Ok(cert) => HookSink::Listener(GrpcSink::new(endpoint, bearer, cert)),
+                Ok(cert) => HookSink::Listener(GrpcSink::new(endpoint, bearer, cert, offer)),
                 Err(error) => HookSink::Refused(error),
             },
         }
@@ -188,21 +190,24 @@ impl HookSink {
 pub struct DaemonSink {
     facts: GrpcSink,
     found: run_ports::Discovery,
+    offer: Packages,
 }
 
 /// The user daemon's listener as `discovery` (its discovery file, read at
 /// each hook) names it: its endpoint, its certificate pinned, and the USER
 /// bearer, so a restarted daemon's new port, certificate and bearer are
 /// found. The daemon has one principal, the user: a hook presents her
-/// bearer, never its run's.
-pub fn daemon_sink(discovery: run_ports::Discovery) -> DaemonSink {
+/// bearer, never its run's. Every call offers `offer`.
+pub fn daemon_sink(discovery: run_ports::Discovery, offer: Packages) -> DaemonSink {
     DaemonSink {
         facts: GrpcSink::new(
             discovery.endpoint.clone(),
             Bearer::user(&discovery.bearer),
             discovery.cert.clone(),
+            offer.clone(),
         ),
         found: discovery,
+        offer,
     }
 }
 
@@ -214,7 +219,8 @@ impl FactSink for DaemonSink {
 
 impl CommandSink for DaemonSink {
     fn deliver_command(&self, command: &HeldCommand, within: Duration) -> Delivery {
-        daemon_client::DaemonClient::new(&self.found, within).deliver_command(command, within)
+        daemon_client::DaemonClient::new(&self.found, within, self.offer.clone())
+            .deliver_command(command, within)
     }
 }
 
@@ -391,7 +397,8 @@ impl HookReach for DaemonReach {
 
     fn reach(&self, wait: Duration) -> Option<(String, DaemonSink)> {
         let found = crate::daemon::hook_daemon(&self.0, wait)?;
-        Some((found.stamp.clone(), daemon_sink(found)))
+        let offer = crate::daemon::own_offer(&self.0);
+        Some((found.stamp.clone(), daemon_sink(found, offer)))
     }
 }
 

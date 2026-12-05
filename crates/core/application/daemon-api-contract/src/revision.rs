@@ -8,7 +8,7 @@
 //! (proactive content negotiation, RFC 9110 section 12). The judge reads
 //! headers alone, never a body.
 
-use daemon_proto::{v1, Packages};
+use daemon_proto::{v1, Packages, API_FAMILY};
 
 use crate::ApiRefusal;
 
@@ -58,9 +58,6 @@ const FAMILIES: [Family; 7] = [
         current: 1,
     },
 ];
-
-/// The family a client must speak to call the daemon at all.
-const API_FAMILY: &str = "ctxloom";
 
 /// The package of every family this build sends, at its current version.
 pub fn offer() -> Packages {

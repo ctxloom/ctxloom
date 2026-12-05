@@ -89,7 +89,7 @@ pub fn flush_within(
     bound: Duration,
 ) -> Flushed {
     let held = fact_spool::Spool::at_home(wiring.fs(), wiring.home());
-    let sink = daemon_sink(found.clone());
+    let sink = daemon_sink(found.clone(), super::own_offer(wiring.env()));
     let clock = Deadline(Instant::now() + bound);
     flush_with(&held, &clock, own, &found.stamp, &sink)
 }

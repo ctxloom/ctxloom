@@ -28,6 +28,8 @@
 //! | DEADLINE_EXCEEDED, or the deadline passing             | `TimedOut`    |
 //! | connect or transport failure, UNAVAILABLE, ABORTED, RESOURCE_EXHAUSTED, UNKNOWN, INTERNAL, DATA_LOSS | `Unavailable` |
 //! | a plaintext (`http://`) endpoint, never dialed           | `Unavailable` |
+//! | FAILED_PRECONDITION `ClientRevisionNewer` (a daemon older than this client, whose fact stays held for one that serves it) | `Unavailable` |
+//! | FAILED_PRECONDITION `ClientRevisionUnliftable`, `ClientRevisionUnoffered` (a fact this daemon cannot take, now or ever) | `Refused`, saying what the daemon accepts |
 //! | any other status (unauthenticated, permission denied, not found, ...) | `Refused` |
 //!
 //! Each status is read back through `run_ports::Infrastructure`, the
@@ -50,7 +52,8 @@ use std::time::Duration;
 use angzarr_embedded::v1::{CommandBook, DeliveryOutcome};
 use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
 use angzarr_proto_transport_distributed::v1::CommandResult;
-use prost::Message;
+use daemon_proto::{v1, Packages};
+use prost::{Message, Name};
 use run_ports::{parse_endpoint, Bearer, Delivery, FactSink, Infrastructure, PublicCert};
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
@@ -90,16 +93,26 @@ pub struct GrpcSink {
     endpoint: String,
     bearer: Bearer,
     cert: PublicCert,
+    /// The packages every delivery offers in its `ctxloom-api` header: the
+    /// daemon judges each call by it.
+    offer: Packages,
 }
 
 impl GrpcSink {
     /// A sink delivering to the listener at the URL `endpoint`
-    /// (`https://<host>:<port>`), authenticated by `bearer`, pinning `cert`.
-    pub fn new(endpoint: impl Into<String>, bearer: Bearer, cert: PublicCert) -> GrpcSink {
+    /// (`https://<host>:<port>`), authenticated by `bearer`, pinning `cert`,
+    /// every delivery offering `offer`.
+    pub fn new(
+        endpoint: impl Into<String>,
+        bearer: Bearer,
+        cert: PublicCert,
+        offer: Packages,
+    ) -> GrpcSink {
         GrpcSink {
             endpoint: endpoint.into(),
             bearer,
             cert,
+            offer,
         }
     }
 
@@ -110,6 +123,11 @@ impl GrpcSink {
             .map_err(|_| Failed::Transport("the bearer is not valid header text".to_string()))?;
         value.set_sensitive(true);
         request.metadata_mut().insert("authorization", value);
+        let offered = MetadataValue::try_from(self.offer.text())
+            .map_err(|_| Failed::Transport("the offer is not valid header text".to_string()))?;
+        request
+            .metadata_mut()
+            .insert(daemon_proto::API_METADATA, offered);
         CommandHandlerCoordinatorServiceClient::new(channel)
             .handle(request)
             .await
@@ -150,6 +168,17 @@ impl GrpcSink {
     }
 
     fn delivery_of_status(&self, status: &Status) -> Delivery {
+        if let Some(revision) = revision_of(status) {
+            return match revision {
+                Delivery::Unavailable { detail } => Delivery::Unavailable {
+                    detail: self.scrub(detail),
+                },
+                Delivery::Refused { detail } => Delivery::Refused {
+                    detail: self.scrub(detail),
+                },
+                other => other,
+            };
+        }
         let reason = reason_of(status);
         match delivery_of_code(status.code(), status.message(), &reason) {
             Delivery::Unavailable { detail } => Delivery::Unavailable {
@@ -263,6 +292,52 @@ fn delivery_of_code(code: Code, message: &str, reason: &str) -> Delivery {
         )
         | None => Delivery::Refused { detail },
     }
+}
+
+/// What a daemon's refusal of this client's offer means to a fact: held for
+/// a daemon that serves it when the daemon is OLDER than the client
+/// (`ClientRevisionNewer`), set aside when this client is too old, or offers
+/// nothing, for it ever to be taken (`ClientRevisionUnliftable`,
+/// `ClientRevisionUnoffered`); each says what the daemon accepts. None for
+/// any other status.
+fn revision_of(status: &Status) -> Option<Delivery> {
+    let rpc = RpcStatus::decode(status.details()).ok()?;
+    rpc.details.iter().find_map(|any| {
+        let name = any.type_url.rsplit('/').next()?;
+        let value = any.value.as_slice();
+        if name == v1::ClientRevisionNewer::full_name() {
+            let refused = v1::ClientRevisionNewer::decode(value).ok()?;
+            Some(Delivery::Unavailable {
+                detail: format!(
+                    "the daemon is older than this client: it accepts {} (this client offers {}, newer than {})",
+                    daemon_proto::accepts_text(&refused.accepts),
+                    refused.package,
+                    refused.current,
+                ),
+            })
+        } else if name == v1::ClientRevisionUnliftable::full_name() {
+            let refused = v1::ClientRevisionUnliftable::decode(value).ok()?;
+            Some(Delivery::Refused {
+                detail: format!(
+                    "the daemon cannot take this client's {}, below its floor {}: it accepts {}",
+                    refused.package,
+                    refused.floor,
+                    daemon_proto::accepts_text(&refused.accepts),
+                ),
+            })
+        } else if name == v1::ClientRevisionUnoffered::full_name() {
+            let refused = v1::ClientRevisionUnoffered::decode(value).ok()?;
+            Some(Delivery::Refused {
+                detail: format!(
+                    "the daemon was offered no packages ({:?}): it accepts {}",
+                    refused.offered,
+                    daemon_proto::accepts_text(&refused.accepts),
+                ),
+            })
+        } else {
+            None
+        }
+    })
 }
 
 /// The reason key a status carries in its `google.rpc.ErrorInfo` detail.

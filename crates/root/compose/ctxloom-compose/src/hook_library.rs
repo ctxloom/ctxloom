@@ -58,7 +58,12 @@ impl HookDaemons {
     }
 
     fn client(&self, found: &run_ports::Discovery) -> daemon_client::DaemonClient {
-        daemon_client::DaemonClient::new(found, self.remaining()).filling(crate::daemon::caller_of(
+        daemon_client::DaemonClient::new(
+            found,
+            self.remaining(),
+            crate::daemon::own_offer(&self.env),
+        )
+        .filling(crate::daemon::caller_of(
             &self.env,
             v1::client::Kind::Hook,
             &self.stamp,

@@ -142,6 +142,19 @@ pub struct TitleOwed {
     pub needs_change_since: Option<String>,
 }
 
+/// A titler attempt that was launched or handed to be, and ended with no
+/// answer for want of a daemon (or never began): it counts as a failed
+/// attempt, which the daemon records against the session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TitleLost {
+    /// The session's id.
+    pub session: String,
+    pub project_id: String,
+    /// The retitle request the attempt answers; empty for the automatic title.
+    pub retitle: String,
+    pub attempt: u32,
+}
+
 /// A titler run whose answer waits to be offered to its session as a title.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TitleDue {
@@ -176,6 +189,9 @@ struct SessionFold {
     ends: Vec<IncarnationEnded>,
     /// The first prompt submitted that says anything, whole.
     first_prompt: Option<String>,
+    /// The titler attempts whose launch the daemon recorded handing, by
+    /// retitle id and attempt.
+    title_handed: BTreeSet<(String, u32)>,
 }
 
 impl SessionFold {
@@ -193,6 +209,10 @@ impl SessionFold {
             }
             SessionEvent::ClearRequested(clear) => self.clears.push(clear.clear_id.clone()),
             SessionEvent::ClearHanded(handed) => self.clears.retain(|id| *id != handed.clear_id),
+            SessionEvent::OneShotHanded(handed) => {
+                self.title_handed
+                    .insert((handed.retitle.clone(), handed.attempt));
+            }
             SessionEvent::PromptSubmitted(submitted) => {
                 if self.first_prompt.is_none() && !submitted.prompt.trim().is_empty() {
                     self.first_prompt = Some(submitted.prompt.clone());
@@ -462,15 +482,14 @@ impl Board {
     /// recorded for the retitle id, when the failure's kind and age allow it
     /// (retryable: under [`sessions::TITLE_RETRYABLE_ATTEMPTS`] and past its backoff;
     /// needs-change: listed with the inputs it failed on, for the caller to
-    /// compare). An attempt whose titler run is enqueued is asked, unless that
-    /// run ended without an answer for want of a daemon to finish it (a stop,
-    /// a drain, a lost runner): that is no failure, and the attempt is owed
-    /// again.
+    /// compare). An attempt whose launch was recorded handed, or whose titler
+    /// run is enqueued, is asked, and never owed again (rule 6, D28): one that
+    /// ended without an answer for want of a daemon to finish it (a stop, a
+    /// drain, a lost runner) is [`Board::titles_lost`], a failed attempt.
     pub fn titles_owed(&self, now: Timestamp) -> Vec<TitleOwed> {
         let asked: BTreeSet<(&str, &str, u32)> = self
             .runs
             .values()
-            .filter(|fold| !lost(&fold.state))
             .filter_map(|fold| fold.state.title.as_ref())
             .map(|purpose| {
                 (
@@ -488,7 +507,12 @@ impl Board {
                     return None;
                 }
                 let failures = sessions::failures_for(state, &state.retitle);
-                if asked.contains(&(id.as_str(), state.retitle.as_str(), failures + 1)) {
+                let attempt = failures + 1;
+                if asked.contains(&(id.as_str(), state.retitle.as_str(), attempt))
+                    || fold
+                        .title_handed
+                        .contains(&(state.retitle.clone(), attempt))
+                {
                     return None;
                 }
                 let needs_change_since = retry_gate(state, failures, now)?;
@@ -504,6 +528,71 @@ impl Board {
                 })
             })
             .collect()
+    }
+
+    /// The titler attempts asked and lost (rule 6, D28; amending "a lost run is
+    /// retried without counting"): the launch was recorded, the run ended
+    /// with no answer for want of a daemon, and no failure is recorded for
+    /// the attempt yet. Each is a failed attempt for the daemon to record, so
+    /// it is retried under the backoff and the cap, never at once.
+    pub fn titles_lost(&self) -> Vec<TitleLost> {
+        self.runs
+            .values()
+            .filter(|fold| lost(&fold.state))
+            .filter_map(|fold| fold.state.title.as_ref())
+            .filter_map(|purpose| {
+                self.owed_a_failure(&purpose.session, &purpose.retitle, purpose.attempt)
+            })
+            .collect()
+    }
+
+    /// The titler attempts recorded handed to which no run was ever enqueued:
+    /// the daemon died between the record and the launch. Only a daemon that
+    /// has launched nothing yet can say so (a live one has launches in
+    /// flight), so it asks once, at its start.
+    pub fn titles_handed_unrun(&self) -> Vec<TitleLost> {
+        let enqueued: BTreeSet<(&str, &str, u32)> = self
+            .runs
+            .values()
+            .filter_map(|fold| fold.state.title.as_ref())
+            .map(|purpose| {
+                (
+                    purpose.session.as_str(),
+                    purpose.retitle.as_str(),
+                    purpose.attempt,
+                )
+            })
+            .collect();
+        self.sessions
+            .iter()
+            .flat_map(|(id, fold)| {
+                fold.title_handed
+                    .iter()
+                    .filter(|(retitle, attempt)| {
+                        !enqueued.contains(&(id.as_str(), retitle.as_str(), *attempt))
+                    })
+                    .map(move |(retitle, attempt)| (id, retitle, *attempt))
+            })
+            .filter_map(|(id, retitle, attempt)| self.owed_a_failure(id, retitle, attempt))
+            .collect()
+    }
+
+    /// `attempt` for `retitle` of `session` as a failure owed it: the
+    /// session is live, still wants that retitle's title, and holds exactly
+    /// the failures before it.
+    fn owed_a_failure(&self, session: &str, retitle: &str, attempt: u32) -> Option<TitleLost> {
+        let state = self.sessions.get(session)?.aggregate.state();
+        let current = !state.closed && state.open_incarnation.is_some();
+        (current
+            && wants_title(state)
+            && state.retitle == retitle
+            && sessions::failures_for(state, retitle) + 1 == attempt)
+            .then(|| TitleLost {
+                session: session.to_string(),
+                project_id: state.project_id.clone(),
+                retitle: retitle.to_string(),
+                attempt,
+            })
     }
 
     /// The ids of the sessions a generated title is wanted for and no titler

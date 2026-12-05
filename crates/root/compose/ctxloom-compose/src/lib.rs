@@ -168,6 +168,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         runs::EN_US,
         runs_application::EN_US,
         run_ports::EN_US,
+        agent_feed_port::EN_US,
         trust::EN_US,
         run_application::EN_US,
         run_control::EN_US,

@@ -167,6 +167,13 @@ pub fn clear_handed_key(session: &str, clear_id: &str) -> String {
     format!("clear-handed:{session}:{clear_id}")
 }
 
+/// The external id of the fact that the titler one-shot of `session`'s
+/// `attempt` for `retitle` was handed to the launcher:
+/// `title-run:<session>:<retitle>:<attempt>`.
+pub fn title_run_key(session: &str, retitle: &str, attempt: u32) -> String {
+    format!("title-run:{session}:{retitle}:{attempt}")
+}
+
 /// What a clear records: refused on a closed session and from a session that
 /// is not the owner.
 pub(crate) fn clear_requested(

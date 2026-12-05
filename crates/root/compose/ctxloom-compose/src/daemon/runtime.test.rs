@@ -1,14 +1,13 @@
 //! The daemon runtime keeps capacity for messages while turns are parked
 //! (owner, 2026-11-19 evening), and its threads carry the daemon's stack.
 
+use agent_feed_port::FeedError;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use run_ports::{
-    AgentFeed, ChildControl, ChildError, ChildMessage, Ended, Exit, LaunchFailure, MessageDelivery,
-    Parks, Queued, Running, TurnOutput,
-};
+use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued};
+use run_ports::{ChildControl, ChildError, Ended, Exit, LaunchFailure, Parks, Running, TurnOutput};
 
 use super::{build, workers_for, BlockingParks, DAEMON_STACK, MIN_WORKERS};
 
@@ -57,18 +56,18 @@ impl Running for Held {
 #[derive(Default)]
 struct Steered(Mutex<Vec<(String, MessageDelivery)>>);
 
-impl run_ports::AgentFeed for Steered {
+impl agent_feed_port::AgentFeed for Steered {
     fn send(
         &self,
-        _: run_ports::Recorded,
+        _: agent_feed_port::Recorded,
         message: ChildMessage,
         delivery: MessageDelivery,
-    ) -> Result<Queued, ChildError> {
+    ) -> Result<Queued, FeedError> {
         self.0.lock().unwrap().push((message.id, delivery));
         Ok(Queued::Written)
     }
 
-    fn clear(&self, _: run_ports::Recorded) -> Result<Queued, ChildError> {
+    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, FeedError> {
         Ok(Queued::Written)
     }
 }
@@ -83,7 +82,7 @@ impl ChildControl for Steered {
     }
 
     fn end(&self, _: Duration) -> Result<Ended, ChildError> {
-        Err(ChildError::Closed)
+        Err(ChildError::Feed(FeedError::Closed))
     }
 }
 
@@ -131,7 +130,7 @@ fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_p
         served(move || {
             to_child
                 .send(
-                    run_ports::Recorded::folded(run_ports::Gate::TurnQueued),
+                    agent_feed_port::Recorded::folded(agent_feed_port::Gate::TurnQueued),
                     ChildMessage::new("m-1", "stop"),
                     MessageDelivery::Steer,
                 )

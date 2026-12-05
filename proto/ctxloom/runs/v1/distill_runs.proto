@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+// A DISTILL RUN, before it is a run (rule 6, owner ruling D28, 2026-12-05): the
+// distiller is ctxloom's own LLM call, and replay never feeds an LLM twice.
+// One stream per request id, written by the daemon's own edge alone: the
+// record that the launch was handed is made BEFORE it, so a client that sends
+// the same DistillFragment or DistillCommand again, or a daemon that restarts
+// after the one-shot answered and before the answer was recorded, launches no
+// second one.
+//
+// Compiled by `core/wire/runs-proto`; the aggregate is `core/domain/distill-runs`.
+package ctxloom.runs.v1;
+
+import "io/angzarr/v1/options.proto";
+
+message DistillRunState {
+  option (io.angzarr.v1.component) = {
+    component_name: "distill-run"
+    aggregate: {domain: "distill-run"}
+  };
+
+  // Whether the launch was handed.
+  bool handed = 1;
+}
+
+// The daemon is about to launch the distiller one-shot of this request.
+// external_id `distill-run:<request_id>`; a DUPLICATE answer means it was
+// handed, and nothing is launched.
+message RecordDistillHanded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.DistillRunState"
+    emits: ["ctxloom.runs.v1.DistillHanded"]
+  };
+}
+
+message DistillHanded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.DistillRunState"};
+}

@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+use agent_feed_port::Recorded;
 use client_args::Flags;
 use daemon_proto::v1;
 use run_application::{Done, Placement};
@@ -160,6 +161,18 @@ impl OneShots {
     /// Host `request`, and answer once it is placed or ended. Blocks until
     /// then (the API's edge runs it on a blocking thread).
     pub fn create(&self, request: HostRequest) -> Created {
+        self.hosted(request)
+    }
+
+    /// Host a one-shot of ctxloom's own (the distiller) behind its recorded
+    /// `OneShotHanded`: the token is spent here, so no launch of ctxloom's own
+    /// LLM is made without it (rule 6, D28).
+    pub fn create_handed(&self, handed: Recorded, request: HostRequest) -> Created {
+        let _ = handed;
+        self.hosted(request)
+    }
+
+    fn hosted(&self, request: HostRequest) -> Created {
         let reply: Arc<Mutex<Option<Heard>>> = Arc::default();
         let told = Told {
             reply: Arc::clone(&reply),
@@ -182,8 +195,10 @@ impl OneShots {
     }
 
     /// Host `request` and go on, without waiting for it to be placed: for a
-    /// run nobody awaits (a session's titler), whose stream is its record.
-    pub fn start(&self, request: HostRequest) {
+    /// run nobody awaits (a session's titler), whose stream is its record,
+    /// behind its recorded `OneShotHanded` (rule 6, D28).
+    pub fn start(&self, handed: Recorded, request: HostRequest) {
+        let _ = handed;
         let told = Told {
             reply: Arc::default(),
             creator: std::thread::current(),

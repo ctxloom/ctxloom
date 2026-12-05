@@ -63,7 +63,7 @@ pub type ProjectNameEvent = ProjectNameStateEvent;
 
 pub use aggregate::SessionAggregate;
 pub use context::{drawn_on, owes, touched, CONFIG_CHANGED};
-pub use daemon::{clear_handed_key, command_id, delivery_word, keyed_book};
+pub use daemon::{clear_handed_key, command_id, delivery_word, keyed_book, title_run_key};
 pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
 pub use generated::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
@@ -193,6 +193,8 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // A clear is the read side's (the clear policy): no state of the
         // session.
         SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {}
+        // A titler launch handed is the read side's, as a clear handed is.
+        SessionEvent::OneShotHanded(_) => {}
         // Where its outbox stands: a flusher's draining and flushed facts.
         SessionEvent::OutboxDraining(_)
         | SessionEvent::OutboxFlushed(_)

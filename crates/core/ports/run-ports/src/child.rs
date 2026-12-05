@@ -27,58 +27,9 @@ use std::time::Duration;
 use coded_diagnostic::{code, Arg, Diagnostic};
 
 use crate::engine::{EngineError, TurnOutcome};
-use crate::feed::AgentFeed;
 use crate::launch::{Launch, Stdio};
 use crate::launcher::{Exit, LaunchFailure, RunnerLauncher, TurnCommand};
-
-/// How a message reaches a child (D12: one message type, with a delivery).
-/// The same delivery means the same outcome on every engine (D20); an engine
-/// that cannot honour one refuses it, never weakens it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MessageDelivery {
-    /// Start a turn when the child is idle; one that arrives mid-turn waits
-    /// for the turn in flight to end.
-    Wake,
-    /// Join the turn in flight without cutting it: read once the running tool
-    /// calls finish, inside that turn; if the turn ends first it starts the
-    /// next. To an idle child it is a wake.
-    Steer,
-    /// End the turn in flight at its next point without an error (a running
-    /// tool finishes), then start a turn on this message. To an idle child it
-    /// is a wake.
-    Urgent,
-    /// Cut the turn in flight now (its running tools are killed), then start
-    /// a turn on this message. To an idle child it is a wake.
-    Interrupt,
-}
-
-impl MessageDelivery {
-    /// The delivery's name, as the surfaces spell it.
-    pub fn name(self) -> &'static str {
-        match self {
-            MessageDelivery::Wake => "wake",
-            MessageDelivery::Steer => "steer",
-            MessageDelivery::Urgent => "urgent",
-            MessageDelivery::Interrupt => "interrupt",
-        }
-    }
-}
-
-/// One message to a child: its id (the key its turn is known by) and its text.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ChildMessage {
-    pub id: String,
-    pub text: String,
-}
-
-impl ChildMessage {
-    pub fn new(id: impl Into<String>, text: impl Into<String>) -> ChildMessage {
-        ChildMessage {
-            id: id.into(),
-            text: text.into(),
-        }
-    }
-}
+use agent_feed_port::{AgentFeed, FeedError, MessageDelivery};
 
 /// How a child's requests for permission are answered (an engine that asks
 /// over its protocol, as opencode's ACP `session/request_permission`): no
@@ -144,21 +95,6 @@ impl fmt::Debug for ChildSpec {
     }
 }
 
-/// What became of a message sent to a child.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Queued {
-    /// Handed to the engine: its turn starts now.
-    Written,
-    /// Held by the adapter: it goes with a later turn, or when
-    /// the turn in flight ends (a wake, or anything behind a clear).
-    Held,
-    /// The turn in flight was asked to stop; this message is the next turn.
-    Interrupting,
-    /// The conversation already took a message of this id: nothing is queued
-    /// (a feed resent after a partial one, rule 6).
-    Already,
-}
-
 /// What the caller hears from a child, in the order it happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChildObservation {
@@ -206,7 +142,7 @@ pub trait ChildControl: AgentFeed {
 
     /// End the child: a turn in flight is interrupted, the engine's input is
     /// closed, and it gets `grace` to exit before its whole tree is stopped.
-    /// Later calls refuse [`ChildError::Closed`].
+    /// Later calls refuse [`FeedError::Closed`].
     fn end(&self, grace: Duration) -> Result<Ended, ChildError>;
 }
 
@@ -285,13 +221,9 @@ pub enum ChildError {
         deterministic: bool,
         ext_err_txt: String,
     },
-    /// The child was ended, or its engine exited: it takes nothing more.
-    Closed,
-    /// Writing to the engine, or stopping it, failed.
-    Io { ext_err_txt: String },
-    /// A delivery the engine cannot honour reached it: the send's capability
-    /// evidence should have refused it first; it is never weakened.
-    DeliveryUnsupported { delivery: &'static str },
+    /// The child could not be fed or ended: closed, unwritable, or asked for
+    /// a delivery it cannot honour (its codes are `agent-feed-port`'s).
+    Feed(FeedError),
 }
 
 impl ChildError {
@@ -311,9 +243,16 @@ impl From<EngineError> for ChildError {
     }
 }
 
+impl From<FeedError> for ChildError {
+    fn from(error: FeedError) -> ChildError {
+        ChildError::Feed(error)
+    }
+}
+
 impl fmt::Display for ChildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // An engine error's code and args are its own, so its words are too.
+        // An engine's or the feed's error has its own code and args, so its
+        // words are its own too.
         coded_diagnostic::display(self, f)
     }
 }
@@ -323,9 +262,7 @@ impl Diagnostic for ChildError {
         match self {
             ChildError::Engine(error) => error.code(),
             ChildError::NotStarted { .. } => code!("child-not-started"),
-            ChildError::Closed => code!("child-closed"),
-            ChildError::Io { .. } => code!("child-io"),
-            ChildError::DeliveryUnsupported { .. } => code!("child-delivery-unsupported"),
+            ChildError::Feed(error) => error.code(),
         }
     }
 
@@ -340,9 +277,7 @@ impl Diagnostic for ChildError {
                 ("program", program.as_str().into()),
                 ("ext_err_txt", ext_err_txt.as_str().into()),
             ],
-            ChildError::Closed => Vec::new(),
-            ChildError::Io { ext_err_txt } => vec![("ext_err_txt", ext_err_txt.as_str().into())],
-            ChildError::DeliveryUnsupported { delivery } => vec![("delivery", (*delivery).into())],
+            ChildError::Feed(error) => error.args(),
         }
     }
 }
@@ -350,18 +285,11 @@ impl Diagnostic for ChildError {
 /// One value of every error of this module, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![
-        Box::new(ChildError::NotStarted {
-            program: "claude".to_string(),
-            deterministic: true,
-            ext_err_txt: "No such file or directory (os error 2)".to_string(),
-        }),
-        Box::new(ChildError::Closed),
-        Box::new(ChildError::DeliveryUnsupported { delivery: "urgent" }),
-        Box::new(ChildError::Io {
-            ext_err_txt: "Broken pipe (os error 32)".to_string(),
-        }),
-    ]
+    vec![Box::new(ChildError::NotStarted {
+        program: "claude".to_string(),
+        deterministic: true,
+        ext_err_txt: "No such file or directory (os error 2)".to_string(),
+    })]
 }
 
 #[cfg(test)]

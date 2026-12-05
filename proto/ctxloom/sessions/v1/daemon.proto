@@ -408,6 +408,31 @@ message ClearHanded {
   string clear_id = 1;
 }
 
+// The daemon is about to launch a titler one-shot for this session (rule 6:
+// replay never feeds an LLM). Recorded BEFORE the launch, so a daemon that
+// dies after the one-shot answered and before the answer was recorded launches
+// no second one: a DUPLICATE answer means the attempt was handed, and nothing
+// is launched. A handed attempt whose run is lost counts as a failed one.
+// external_id `title-run:<session>:<retitle>:<attempt>`.
+message RecordOneShotHanded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.OneShotHanded"]
+  };
+
+  // The retitle request the attempt answers; empty for the automatic title.
+  string retitle = 1;
+  // The attempt, counted from 1 within one retitle id.
+  uint32 attempt = 2;
+}
+
+message OneShotHanded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string retitle = 1;
+  uint32 attempt = 2;
+}
+
 message ChildLaunched {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 

@@ -79,17 +79,17 @@ impl run_ports::Engine for Carries {
     ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
         unreachable!("a delivery drives nothing")
     }
-    fn feed(&self) -> &dyn run_ports::AgentFeed {
+    fn feed(&self) -> &dyn agent_feed_port::AgentFeed {
         self
     }
 }
 
-impl run_ports::AgentFeed for Carries {
+impl agent_feed_port::AgentFeed for Carries {
     fn carries_context(&self, _: &str) -> bool {
         true
     }
 
-    fn hand_context(&self, _: run_ports::Recorded, _: &str, context: &str) -> Option<String> {
+    fn hand_context(&self, _: agent_feed_port::Recorded, _: &str, context: &str) -> Option<String> {
         Some(context.to_string())
     }
 }
@@ -107,12 +107,12 @@ impl Counting {
     }
 }
 
-impl run_ports::AgentFeed for Counting {
+impl agent_feed_port::AgentFeed for Counting {
     fn carries_context(&self, _: &str) -> bool {
         true
     }
 
-    fn hand_context(&self, _: run_ports::Recorded, _: &str, context: &str) -> Option<String> {
+    fn hand_context(&self, _: agent_feed_port::Recorded, _: &str, context: &str) -> Option<String> {
         self.handed
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Some(context.to_string())
@@ -144,7 +144,7 @@ impl run_ports::Engine for Counting {
     ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
         unreachable!("a delivery drives nothing")
     }
-    fn feed(&self) -> &dyn run_ports::AgentFeed {
+    fn feed(&self) -> &dyn agent_feed_port::AgentFeed {
         self
     }
 }

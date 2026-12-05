@@ -6,10 +6,8 @@
 //! The races are forced by WHERE in the stream a message is sent, never by
 //! time.
 
-use run_ports::{
-    ChildError, ChildMessage, ChildObservation, Exit, FailureClass, MessageDelivery, Queued,
-    TurnOutcome,
-};
+use agent_feed_port::{ChildMessage, FeedError, MessageDelivery, Queued};
+use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
 use surface_ports::Json;
 
 use crate::conversation::Conversation;
@@ -643,11 +641,11 @@ fn ending_interrupts_the_turn_in_flight_and_answers_what_was_never_written() {
     // Ended: nothing more is taken, and the end writes nothing more.
     assert_eq!(
         conversation.send(message("m-3", "three"), MessageDelivery::Wake),
-        Err(ChildError::Closed)
+        Err(FeedError::Closed)
     );
-    assert_eq!(conversation.clear(), Err(ChildError::Closed));
-    assert_eq!(conversation.interrupt(), Err(ChildError::Closed));
-    assert_eq!(conversation.end(), Err(ChildError::Closed));
+    assert_eq!(conversation.clear(), Err(FeedError::Closed));
+    assert_eq!(conversation.interrupt(), Err(FeedError::Closed));
+    assert_eq!(conversation.end(), Err(FeedError::Closed));
     let step =
         conversation.read(r#"{"type":"result","subtype":"success","result":"","session_id":"n"}"#);
     assert!(step.writes.is_empty(), "{:?}", step.writes);
@@ -690,7 +688,7 @@ fn an_exit_mid_turn_ends_the_turn_failed_then_the_child() {
     );
     assert_eq!(
         conversation.send(message("m-2", "two"), MessageDelivery::Wake),
-        Err(ChildError::Closed)
+        Err(FeedError::Closed)
     );
 }
 

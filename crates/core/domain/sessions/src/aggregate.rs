@@ -35,8 +35,8 @@ use crate::{
     daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ChildTargetMissing,
     ClearChild, ClearHanded, ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported,
     EndChild, ForgetChild, IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent,
-    NoOpenIncarnation, NotOwner, OwnerIsClosed, RecordChildLaunchFailed, SendMessage,
-    SessionClosed, SessionIsClosed, SessionNotWakeable, UntrustedTarget,
+    NoOpenIncarnation, NotOwner, OneShotHanded, OwnerIsClosed, RecordChildLaunchFailed,
+    SendMessage, SessionClosed, SessionIsClosed, SessionNotWakeable, UntrustedTarget,
 };
 use crate::{title_retry_due, TitleRetryDue};
 use crate::{
@@ -47,8 +47,9 @@ use crate::{
     AssistantTextShown, CaptureGapped, Compacted, ContextOwed, ContextRedelivered,
     ConversationCleared, LoadoutRecorded, PromptSubmitted, RecordAssistantText, RecordCaptureGap,
     RecordClearHanded, RecordCompaction, RecordContextRedelivered, RecordConversationCleared,
-    RecordLibraryChanged, RecordLoadout, RecordPromptSubmitted, RecordToolCall, RecordToolStarted,
-    RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled, ToolStarted, TurnEnded,
+    RecordLibraryChanged, RecordLoadout, RecordOneShotHanded, RecordPromptSubmitted,
+    RecordToolCall, RecordToolStarted, RecordTurnEnded, SessionEnded, SessionReopened, ToolCalled,
+    ToolStarted, TurnEnded,
 };
 use crate::{ElicitationAnswered, RecordElicitationAnswered};
 use crate::{ElicitationAsked, RecordElicitationAsked};
@@ -1390,6 +1391,30 @@ impl SessionAggregate {
     // Equivalent: a clear handed is the read side's, as a clear asked is;
     // `crate::apply` changes no state for it.
     #[cfg_attr(test, mutants::skip)]
+    /// RecordOneShotHanded: a FACT (the daemon is about to launch a titler),
+    /// so never refused; recorded on a live session, nothing on a stream
+    /// with none.
+    #[handles_fact(RecordOneShotHanded)]
+    fn one_shot_handed(
+        &self,
+        fact: RecordOneShotHanded,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(live(&self.session).ok().map(|_| OneShotHanded {
+            retitle: fact.retitle,
+            attempt: fact.attempt,
+        }))
+    }
+
+    // Equivalent: a launch handed is the read side's; `crate::apply` changes
+    // no state for it.
+    #[cfg_attr(test, mutants::skip)]
+    #[applies(OneShotHanded)]
+    fn one_shot_handed_applied(&mut self, event: OneShotHanded, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
     #[applies(ClearHanded)]
     fn clear_handed_applied(&mut self, event: ClearHanded, page: &PageContext) {
         fold(&mut self.session, event.into(), page);

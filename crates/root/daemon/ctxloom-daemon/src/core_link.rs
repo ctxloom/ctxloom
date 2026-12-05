@@ -496,6 +496,14 @@ where
                 user_settings::SettingsAggregate::default,
             )
             .expect("the user-settings aggregate registers");
+        // The distillers' launches handed (rule 6, D28): one stream per
+        // request id, written by the daemon's own edge alone, so it is
+        // exposed to nobody.
+        registry
+            .aggregate::<distill_runs::DistillRunAggregate>(
+                distill_runs::DistillRunAggregate::default,
+            )
+            .expect("the distill-run aggregate registers");
         // The permission asks and their names (step 8 U4): an answer and a
         // withdrawal are the user's, on loopback; the ask and its name's
         // claim are the daemon's own.

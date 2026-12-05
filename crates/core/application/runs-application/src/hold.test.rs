@@ -202,6 +202,10 @@ impl HeldFacts for Memory {
             .count() as u64)
     }
 
+    fn holds_command(&self, _: &uuid::Uuid, _: &str) -> Result<bool, HoldError> {
+        Ok(false)
+    }
+
     fn is_empty(&self, _: &uuid::Uuid) -> Result<bool, HoldError> {
         let mut inner = self.0.lock().unwrap();
         inner.calls.push("is_empty");
@@ -1109,6 +1113,10 @@ impl HeldFacts for Many {
         self.of(session).count(session)
     }
 
+    fn holds_command(&self, _: &uuid::Uuid, _: &str) -> Result<bool, HoldError> {
+        Ok(false)
+    }
+
     fn is_empty(&self, session: &uuid::Uuid) -> Result<bool, HoldError> {
         self.of(session).is_empty(session)
     }
@@ -1305,6 +1313,10 @@ fn a_hold_that_cannot_be_read_leaves_the_others_flushing() {
         fn count(&self, s: &uuid::Uuid) -> Result<u64, HoldError> {
             self.0.count(s)
         }
+        fn holds_command(&self, _: &uuid::Uuid, _: &str) -> Result<bool, HoldError> {
+            Ok(false)
+        }
+
         fn is_empty(&self, s: &uuid::Uuid) -> Result<bool, HoldError> {
             if *s == root() {
                 return Err(HoldError::Format {

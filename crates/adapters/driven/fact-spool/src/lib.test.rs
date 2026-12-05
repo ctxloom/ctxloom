@@ -1287,6 +1287,27 @@ fn a_command_is_held_among_the_facts_in_the_order_held() {
     assert_eq!(held(&spool, &s), ["a", "cmd:m1", "b"]);
 }
 
+// A hook asks whether a printed delivery is still waiting for a daemon: a
+// command held under its key's prefix, in this session's hold alone.
+#[test]
+fn a_held_command_is_found_by_its_keys_prefix_in_its_own_session_alone() {
+    let (_fs, spool) = spool();
+    let (s, other) = (root(1), root(2));
+    assert!(!spool.holds_command(&s, "deliver:a:").unwrap(), "no hold");
+    spool.hold(&s, fact("a")).unwrap();
+    assert!(!spool.holds_command(&s, "deliver:a:").unwrap(), "a fact");
+    spool.hold_command(&s, command("deliver:a::m1")).unwrap();
+    assert!(spool.holds_command(&s, "deliver:a:").unwrap());
+    assert!(
+        !spool.holds_command(&s, "deliver:b:").unwrap(),
+        "another key"
+    );
+    assert!(
+        !spool.holds_command(&other, "deliver:a:").unwrap(),
+        "another session"
+    );
+}
+
 // A command is never dropped for a gap: past the bound it is refused, as
 // full with no gap, and NOTHING is written, so its caller can say so at once.
 #[test]

@@ -80,6 +80,11 @@ impl World {
             .aggregate::<runs::RunAggregate>(runs::RunAggregate::default)
             .unwrap();
         registry
+            .aggregate::<distill_runs::DistillRunAggregate>(
+                distill_runs::DistillRunAggregate::default,
+            )
+            .unwrap();
+        registry
             .aggregate::<trust::TrustAggregate>(trust::TrustAggregate::default)
             .unwrap();
         registry

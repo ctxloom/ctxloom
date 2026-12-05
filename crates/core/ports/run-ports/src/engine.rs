@@ -17,8 +17,8 @@ use std::fmt;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 
-use crate::feed::{AgentFeed, NoFeed};
 use crate::launcher::{TurnCommand, TurnOutput};
+use agent_feed_port::{AgentFeed, NoFeed};
 
 /// The variable that names ctxloom's home (the directory ctxloom keeps
 /// `.ctxloom` under) in an engine's environment (the terminal session's and a

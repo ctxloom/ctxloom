@@ -24,6 +24,7 @@ fn hold(name: &str, facts: u64, stamps: &[&str], ago: i64) -> HoldSummary {
         session: Some(name.to_string()),
         facts,
         gaps: 0,
+        commands: 0,
         bytes: 4_096,
         stamps: stamps.iter().map(|s| s.to_string()).collect(),
         oldest: at(NOW - ago),
@@ -106,6 +107,7 @@ fn facts_of_a_newer_ctxloom_warn_naming_it() {
 fn gaps_set_aside_parts_an_unreadable_hold_and_a_bad_tail_each_warn() {
     let gapped = HoldSummary {
         gaps: 2,
+        commands: 0,
         ..hold(NAME, 1, &[OWN], 60)
     };
     let aside = HoldSummary {

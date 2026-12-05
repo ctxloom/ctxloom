@@ -22,6 +22,7 @@ fn summary(name: &str, facts: u64, set_aside: u32) -> HoldSummary {
         session: Some(name.to_string()),
         facts,
         gaps: 0,
+        commands: 0,
         bytes: 100,
         stamps: vec!["v0.1.0-abc1234".to_string()],
         oldest: None,
@@ -49,6 +50,10 @@ fn failure() -> HoldError {
 
 impl HeldFacts for Fake {
     fn hold(&self, _: &Uuid, _: HeldFact) -> Result<Held, HoldError> {
+        unreachable!("a destroy holds nothing")
+    }
+
+    fn hold_command(&self, _: &Uuid, _: run_ports::HeldCommand) -> Result<Held, HoldError> {
         unreachable!("a destroy holds nothing")
     }
 

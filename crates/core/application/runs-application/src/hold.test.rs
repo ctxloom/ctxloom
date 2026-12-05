@@ -108,6 +108,7 @@ fn ids_held(memory: &Memory) -> Vec<String> {
         .map(|e| match e {
             HeldEntry::Fact(f) => f.external_id.clone(),
             HeldEntry::Gap(g) => format!("gap:{}", g.external_id),
+            HeldEntry::Command(c) => format!("cmd:{}", c.key),
         })
         .collect()
 }
@@ -158,6 +159,7 @@ impl Memory {
             .map(|e| match e {
                 HeldEntry::Fact(f) => f.external_id.clone(),
                 HeldEntry::Gap(g) => format!("gap:{}", g.external_id),
+                HeldEntry::Command(c) => format!("cmd:{}", c.key),
             })
             .collect()
     }
@@ -176,6 +178,18 @@ impl HeldFacts for Memory {
             return answer;
         }
         inner.entries.push(HeldEntry::Fact(fact));
+        Ok(Held::Kept)
+    }
+
+    fn hold_command(
+        &self,
+        session: &uuid::Uuid,
+        command: run_ports::HeldCommand,
+    ) -> Result<Held, HoldError> {
+        assert_eq!(*session, root(), "the hold is the session's");
+        let mut inner = self.0.lock().unwrap();
+        inner.calls.push("hold_command");
+        inner.entries.push(HeldEntry::Command(command));
         Ok(Held::Kept)
     }
 
@@ -995,6 +1009,10 @@ impl HeldFacts for Many {
         panic!("a flush holds nothing")
     }
 
+    fn hold_command(&self, _: &uuid::Uuid, _: run_ports::HeldCommand) -> Result<Held, HoldError> {
+        panic!("a flush holds nothing")
+    }
+
     fn is_empty(&self, session: &uuid::Uuid) -> Result<bool, HoldError> {
         self.of(session).is_empty(session)
     }
@@ -1180,6 +1198,13 @@ fn a_hold_that_cannot_be_read_leaves_the_others_flushing() {
     impl HeldFacts for Broken {
         fn hold(&self, s: &uuid::Uuid, f: HeldFact) -> Result<Held, HoldError> {
             self.0.hold(s, f)
+        }
+        fn hold_command(
+            &self,
+            s: &uuid::Uuid,
+            c: run_ports::HeldCommand,
+        ) -> Result<Held, HoldError> {
+            self.0.hold_command(s, c)
         }
         fn is_empty(&self, s: &uuid::Uuid) -> Result<bool, HoldError> {
             if *s == root() {
@@ -1682,4 +1707,45 @@ fn a_hooks_hold_report_carries_where_its_flush_left_the_outbox() {
         report.outbox.map(|o| (o.phase, o.delivered, o.remaining)),
         Some((sessions::OutboxPhase::Clear, 1, 0))
     );
+}
+
+fn command_of(key: &str, stamp: &str) -> HeldEntry {
+    HeldEntry::Command(run_ports::HeldCommand::of_request(
+        stamp,
+        SESSION_ME,
+        key,
+        "type.googleapis.com/ctxloom.v1.SendMessageRequest",
+        key.as_bytes().to_vec(),
+        None,
+    ))
+}
+
+// A held command is no fact: a fact flush has no sink for it, so it stays
+// held in its place while the facts around it go, and nothing is said of it
+// as delivered.
+#[test]
+fn a_flush_delivers_the_facts_around_a_held_command_and_leaves_it_held() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OLDER),
+        command_of("msg:one", OLDER),
+        held_of(&pieces(1), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new();
+    let report = Holding::new(&memory, &clock, OWN, NAME).record(
+        &session(),
+        &turn_end("p1"),
+        daemon(OWN, &sink),
+    );
+    assert_eq!(
+        sink.delivered()[..ids_of(&prompt("p1")).len() + ids_of(&pieces(1)).len()],
+        [ids_of(&prompt("p1")), ids_of(&pieces(1))].concat(),
+        "the facts, in order, the command passed over"
+    );
+    assert_eq!(
+        memory.entries(),
+        vec![command_of("msg:one", OLDER)],
+        "the command is still held"
+    );
+    assert_eq!(report.flushed.len(), 2, "only the two facts were delivered");
 }

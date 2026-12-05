@@ -17,10 +17,11 @@
 
 use std::ops::Range;
 
+use daemon_proto::google::protobuf::Any;
 use daemon_proto::google::protobuf::Timestamp;
 use daemon_proto::v1::{self, held_record::Kind};
 use prost::Message;
-use run_ports::{HeldEntry, HeldFact, HeldGap};
+use run_ports::{HeldBody, HeldCommand, HeldEntry, HeldFact, HeldGap};
 
 /// The file's magic: its last byte is the format.
 pub(crate) const MAGIC: &[u8; 8] = b"CTXHELD\x01";
@@ -56,6 +57,19 @@ fn record_of(entry: &HeldEntry) -> v1::HeldRecord {
             held_at: gap.held_at,
             why: gap.why.clone(),
         }),
+        HeldEntry::Command(command) => Kind::Command(v1::HeldCommand {
+            stamp: command.stamp.clone(),
+            session: command.session.clone(),
+            key: command.key.clone(),
+            held_at: command.held_at,
+            command: Some(match &command.body {
+                HeldBody::Book(book) => v1::held_command::Command::Book(book.clone()),
+                HeldBody::Request { type_url, value } => v1::held_command::Command::Request(Any {
+                    type_url: type_url.clone(),
+                    value: value.clone(),
+                }),
+            }),
+        }),
     };
     v1::HeldRecord { kind: Some(kind) }
 }
@@ -76,6 +90,20 @@ fn entry_of(record: v1::HeldRecord) -> Option<HeldEntry> {
             held_at: gap.held_at,
             why: gap.why,
         }),
+        Kind::Command(command) => HeldEntry::Command(HeldCommand {
+            stamp: command.stamp,
+            session: command.session,
+            key: command.key,
+            held_at: command.held_at,
+            // A command with no body is no record.
+            body: match command.command? {
+                v1::held_command::Command::Book(book) => HeldBody::Book(book),
+                v1::held_command::Command::Request(any) => HeldBody::Request {
+                    type_url: any.type_url,
+                    value: any.value,
+                },
+            },
+        }),
     })
 }
 
@@ -84,6 +112,7 @@ pub(crate) fn held_at(entry: &HeldEntry) -> Option<Timestamp> {
     match entry {
         HeldEntry::Fact(fact) => fact.held_at,
         HeldEntry::Gap(gap) => gap.held_at,
+        HeldEntry::Command(command) => command.held_at,
     }
 }
 

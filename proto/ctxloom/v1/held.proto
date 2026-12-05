@@ -19,13 +19,16 @@ package ctxloom.v1;
 import "google/protobuf/any.proto";
 import "google/protobuf/timestamp.proto";
 
-// One record of a hold: a fact kept, or where one could not be.
+// One record of a hold: a fact kept, where one could not be, or a keyed
+// command kept.
 message HeldRecord {
   oneof kind {
     // A fact kept, to deliver later.
     HeldFact fact = 1;
     // A fact that could not be kept.
     HeldGap gap = 2;
+    // A keyed command kept, to deliver later.
+    HeldCommand command = 3;
   }
 }
 

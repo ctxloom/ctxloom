@@ -10,7 +10,9 @@ use std::thread;
 
 use file_system::{Call, Fs, Open, Recording, Rooted};
 use os::Mode;
-use run_ports::{Bound, Fate, Held, HeldEntry, HeldFact, HeldFacts, HoldError, Settled};
+use run_ports::{
+    Bound, Fate, Held, HeldBody, HeldCommand, HeldEntry, HeldFact, HeldFacts, HoldError, Settled,
+};
 use uuid::Uuid;
 
 use super::frame::{self, Tail, MAGIC};
@@ -47,6 +49,7 @@ fn ids(entries: &[HeldEntry]) -> Vec<String> {
         .map(|entry| match entry {
             HeldEntry::Fact(fact) => fact.external_id.clone(),
             HeldEntry::Gap(gap) => format!("gap:{}:{}", gap.external_id, gap.why),
+            HeldEntry::Command(command) => format!("cmd:{}", command.key),
         })
         .collect()
 }
@@ -1254,5 +1257,75 @@ fn a_gap_appended_past_the_bound_is_synced_before_it_is_answered() {
     assert!(
         recording.calls()[before..].contains(&Call::SyncFile(path)),
         "the gap's append is synced"
+    );
+}
+
+fn command(key: &str) -> HeldCommand {
+    HeldCommand {
+        stamp: "v0.2.0-abcdef0".to_string(),
+        session: "projects/p/sessions/brisk-copper-moth".to_string(),
+        key: key.to_string(),
+        held_at: None,
+        body: HeldBody::Request {
+            type_url: "type.googleapis.com/ctxloom.v1.SendMessageRequest".to_string(),
+            value: key.as_bytes().to_vec(),
+        },
+    }
+}
+
+// Commands and facts share one hold and one order: what was sent first is
+// delivered first, whichever kind it is.
+#[test]
+fn a_command_is_held_among_the_facts_in_the_order_held() {
+    let (_fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    assert_eq!(spool.hold_command(&s, command("m1")).unwrap(), Held::Kept);
+    spool.hold(&s, fact("b")).unwrap();
+    assert_eq!(held(&spool, &s), ["a", "cmd:m1", "b"]);
+}
+
+// A command is never dropped for a gap: past the bound it is refused, as
+// full with no gap, and NOTHING is written, so its caller can say so at once.
+#[test]
+fn a_command_past_the_bound_is_refused_and_nothing_is_written() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    let size = fs.metadata(&spool.hold_path(&s)).unwrap().len;
+    let bounded = spool.bounded(size + 8, u64::MAX);
+    let answer = bounded.hold_command(&s, command("m1")).unwrap();
+    assert!(
+        matches!(answer, Held::Full { gap: false, .. }),
+        "refused, no gap: {answer:?}"
+    );
+    assert_eq!(fs.metadata(&bounded.hold_path(&s)).unwrap().len, size);
+    assert_eq!(held(&bounded, &s), ["a"]);
+}
+
+#[test]
+fn a_survey_counts_the_commands_a_hold_holds() {
+    let (_fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    spool.hold_command(&s, command("m1")).unwrap();
+    spool.hold_command(&s, command("m2")).unwrap();
+    let summary = spool.survey().unwrap();
+    assert_eq!((summary[0].facts, summary[0].commands), (1, 2));
+}
+
+// A command is appended like a fact, so it is synced like one (O8).
+#[test]
+fn a_command_appended_to_an_existing_hold_is_synced_before_it_is_answered() {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let recording = Arc::new(Recording::over(rooted));
+    let spool = Spool::at_home(recording.clone(), &home());
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    let before = recording.calls().len();
+    spool.hold_command(&s, command("m1")).unwrap();
+    assert!(
+        recording.calls()[before..].contains(&Call::SyncFile(spool.hold_path(&s))),
+        "the command's append is synced"
     );
 }

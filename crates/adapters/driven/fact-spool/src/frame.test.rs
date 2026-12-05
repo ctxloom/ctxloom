@@ -3,6 +3,7 @@
 //! test's own: no property crate is in the lock).
 
 use super::*;
+use run_ports::{HeldBody, HeldCommand};
 
 /// A small deterministic generator (xorshift64*).
 pub(crate) struct Gen(u64);
@@ -243,7 +244,45 @@ fn held_at_is_the_records_own() {
         match &mut entry {
             HeldEntry::Fact(f) => f.held_at = at,
             HeldEntry::Gap(g) => g.held_at = at,
+            HeldEntry::Command(c) => c.held_at = at,
         }
         assert_eq!(held_at(&entry), at);
     }
+}
+
+// ---- the outbox: commands ----
+
+fn request_command() -> HeldEntry {
+    HeldEntry::Command(HeldCommand::of_request(
+        "v0.2.0-abcdef0",
+        "projects/p/sessions/brisk-copper-moth",
+        "msg:one",
+        "type.googleapis.com/ctxloom.v1.SendMessageRequest",
+        vec![9, 8, 7],
+        Some(Timestamp {
+            seconds: 5,
+            nanos: 6,
+        }),
+    ))
+}
+
+fn book_command() -> HeldEntry {
+    HeldEntry::Command(HeldCommand {
+        stamp: "v0.2.0-abcdef0".to_string(),
+        session: "projects/p/sessions/brisk-copper-moth".to_string(),
+        key: "clear:c1".to_string(),
+        held_at: None,
+        body: HeldBody::Book(vec![1, 2, 3, 4]),
+    })
+}
+
+// A command is a record beside the facts: framed, read back whole, in the
+// order held, whichever shape it has (a coordinator book or a request).
+#[test]
+fn a_held_command_reads_back_whole_in_the_order_held_among_facts() {
+    let mut gen = Gen::new(3);
+    let held = vec![gen.entry(), request_command(), gen.entry(), book_command()];
+    let scan = read(&file_of(&held));
+    assert_eq!(entries(&scan), held);
+    assert_eq!(scan.tail, Tail::Clean);
 }

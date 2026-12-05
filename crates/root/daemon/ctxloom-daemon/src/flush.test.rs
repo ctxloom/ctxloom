@@ -148,6 +148,7 @@ fn held_ids(held: &fact_spool::Spool, name: &str) -> Vec<String> {
         .map(|entry| match entry {
             HeldEntry::Fact(fact) => fact.external_id.clone(),
             HeldEntry::Gap(gap) => format!("gap:{}", gap.external_id),
+            HeldEntry::Command(command) => format!("cmd:{}", command.key),
         })
         .collect()
 }

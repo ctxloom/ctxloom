@@ -642,6 +642,14 @@ impl run_ports::HeldFacts for Held {
         unreachable!("doctor holds nothing")
     }
 
+    fn hold_command(
+        &self,
+        _: &uuid::Uuid,
+        _: run_ports::HeldCommand,
+    ) -> Result<run_ports::Held, run_ports::HoldError> {
+        unreachable!("doctor holds nothing")
+    }
+
     fn is_empty(&self, _: &uuid::Uuid) -> Result<bool, run_ports::HoldError> {
         unreachable!("doctor asks no emptiness")
     }
@@ -674,6 +682,7 @@ fn a_doctor_reporting_the_holds_has_their_row_before_the_stated_limit() {
         session: Some(name.to_string()),
         facts: 3,
         gaps: 0,
+        commands: 0,
         bytes: 10,
         stamps: vec!["v0.5.0-fed4321".to_string()],
         oldest: None,

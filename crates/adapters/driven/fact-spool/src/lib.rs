@@ -332,7 +332,11 @@ impl Spool {
             .fs
             .open(path, Open::Append(Mode::PRIVATE_FILE))
             .map_err(|e| io_error(path, &e))?;
-        file.write_all(framed).map_err(|e| io_error(path, &e))
+        file.write_all(framed).map_err(|e| io_error(path, &e))?;
+        // A held record is answered "kept" only once it is on the disk (O8).
+        self.fs
+            .sync_file(&file, path)
+            .map_err(|e| io_error(path, &e))
     }
 }
 

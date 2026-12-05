@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
 
-use file_system::{Fs, Open, Rooted};
+use file_system::{Call, Fs, Open, Recording, Rooted};
 use os::Mode;
 use run_ports::{Bound, Fate, Held, HeldEntry, HeldFact, HeldFacts, HoldError, Settled};
 use uuid::Uuid;
@@ -1208,4 +1208,51 @@ fn a_lock_granted_on_an_unlinked_file_is_taken_again() {
         "the lock was taken anew, on a file made at the path"
     );
     assert_eq!(held(&spool, &s), ["a", "b"]);
+}
+
+/// O8: a held fact is durable before `hold` answers. After the append to an
+/// existing hold, the file's handle is synced under the hold's own path (the
+/// first append goes through `write_atomic`, which syncs by itself).
+#[test]
+fn an_append_to_an_existing_hold_is_synced_before_it_is_answered() {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let recording = Arc::new(Recording::over(rooted));
+    let spool = Spool::at_home(recording.clone(), &home());
+    let s = root(1);
+    assert_eq!(spool.hold(&s, fact("a")).unwrap(), Held::Kept);
+    let before = recording.calls().len();
+    assert_eq!(spool.hold(&s, fact("b")).unwrap(), Held::Kept);
+    let path = spool.hold_path(&s);
+    let calls = recording.calls()[before..].to_vec();
+    let created = calls.iter().position(|c| *c == Call::Create(path.clone()));
+    let synced = calls
+        .iter()
+        .position(|c| *c == Call::SyncFile(path.clone()));
+    assert!(
+        matches!((created, synced), (Some(c), Some(s)) if c < s),
+        "a sync of the hold follows its append: {calls:?}"
+    );
+}
+
+/// A gap is appended like a fact, so it is synced like one.
+#[test]
+fn a_gap_appended_past_the_bound_is_synced_before_it_is_answered() {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let recording = Arc::new(Recording::over(rooted));
+    let spool = Spool::at_home(recording.clone(), &home());
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    let size = frame::frame(&HeldEntry::Fact(fact("a"))).len() as u64 + MAGIC.len() as u64;
+    let bounded = spool.bounded(size + 10, u64::MAX);
+    let before = recording.calls().len();
+    let answer = bounded.hold(&s, fact("b")).unwrap();
+    assert!(
+        matches!(answer, Held::Full { gap: true, .. }),
+        "the gap fits the slack: {answer:?}"
+    );
+    let path = bounded.hold_path(&s);
+    assert!(
+        recording.calls()[before..].contains(&Call::SyncFile(path)),
+        "the gap's append is synced"
+    );
 }

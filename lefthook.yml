@@ -8,6 +8,20 @@ extends:
 # module is not linked.
 pre-commit:
   commands:
+    # Owner ruling 2026-12-05: a commit hook stays FAST. Clippy, the purge
+    # binary and the tests run once, at landing (`just land-ratchet`), and an
+    # implementer runs the tests its change needs; here they ran on every
+    # commit and cost 10-20 minutes each. What stays is cheap: fmt, secrets,
+    # path-deps, deps, the pins, and the architecture rules (seconds).
+    clippy:
+      skip: true
+    purge-binary:
+      skip: true
+    tests:
+      skip: true
+    arch:
+      priority: 4
+      run: just lint-arch
     pins-check:
       priority: 1
       glob: "{Cargo.toml,**/Cargo.toml,Cargo.lock,pins.toml,justfile,.cargo/config.toml}"
@@ -18,3 +32,8 @@ pre-push:
     pins-reachable:
       run: if [ -e .dev ]; then just dev::pins-reachable; fi
 
+# A merge commit is a landing step: the landing gate tests it.
+pre-merge-commit:
+  commands:
+    tests:
+      skip: true

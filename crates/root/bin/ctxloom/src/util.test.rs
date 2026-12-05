@@ -94,6 +94,7 @@ fn test_config_write_creates_a_missing_file_and_reports_it() {
     assert_eq!(doc["created"], true);
     assert_eq!(doc["verified"], true);
     assert_eq!(doc["mergedKeys"], serde_json::json!(["a"]));
+    assert!(doc.get("filetype").is_none(), "{doc}");
     assert_eq!(project.json_file("new-tool.json")["a"]["b"], 1);
 }
 

@@ -223,3 +223,15 @@ fn test_a_blank_file_is_an_empty_document() {
     assert!(!written.created);
     assert!(text(&files).contains("\"a\": 1"));
 }
+
+// The JSON a write answers with names the file, whether it was created, the
+// merged keys, the verification and the record. It carries no `filetype`: the
+// target is always JSON, so the field said nothing.
+#[test]
+fn test_a_write_answer_in_json_carries_no_filetype() {
+    let files = Arc::new(Files::default());
+    let written = setup(&files).config_write(F, r#"{"a": 1}"#).unwrap();
+    let doc = serde_json::to_value(&written).unwrap();
+    assert!(doc.get("filetype").is_none(), "{doc}");
+    assert_eq!(doc["mergedKeys"], serde_json::json!(["a"]));
+}

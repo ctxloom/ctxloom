@@ -25,7 +25,6 @@ use crate::{Setup, SetupError};
 #[derive(Clone, Debug, Serialize)]
 pub struct ConfigWritten {
     pub file: String,
-    pub filetype: String,
     pub created: bool,
     #[serde(rename = "mergedKeys")]
     pub merged_keys: Vec<String>,
@@ -232,7 +231,6 @@ impl Setup {
         keys.sort();
         Ok(ConfigWritten {
             file: file.to_string(),
-            filetype: "json".to_string(),
             created,
             merged_keys: keys,
             verified,

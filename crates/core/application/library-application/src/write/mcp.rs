@@ -112,7 +112,7 @@ impl Project {
         };
         let ports = self.write_ports()?;
         let text = mcpfile::editor_text(held);
-        let command = editor_command(&self.config, &self.environ);
+        let command = editor_command(&self.config, &self.environ)?;
         let edited = ports
             .editor
             .edit(&command, &format!("{name}.yaml"), &text)

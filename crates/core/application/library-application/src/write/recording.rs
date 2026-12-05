@@ -598,7 +598,7 @@ impl Library {
             .ports
             .as_ref()
             .ok_or_else(|| crate::AppError::from(crate::WriteError::NotWired {}))?;
-        let command = crate::write::editor::editor_from_env(&self.environ);
+        let command = crate::write::editor::editor_from_env(&self.environ)?;
         ports
             .editor
             .edit(&command, file_name, text)

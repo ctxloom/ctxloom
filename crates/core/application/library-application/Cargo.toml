@@ -24,6 +24,7 @@ run-ports.workspace = true
 surface-ports.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+shell-words.workspace = true
 
 [dev-dependencies]
 presentation = { workspace = true, features = ["test-support"] }

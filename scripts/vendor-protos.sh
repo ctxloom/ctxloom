@@ -11,8 +11,8 @@
 #   vendor-protos.sh check   the files on disk match the manifests (no
 #                            network), nothing is vendored that a manifest
 #                            does not name, and the angzarr-project commit is
-#                            the one Cargo.lock pins; `just lint-api` and
-#                            `just lint-proto` run it first
+#                            the one Cargo.lock pins; `just lint-api` runs it
+#                            first, and `just selftest` holds the tree to it
 #   vendor-protos.sh fetch   fetch each file of each manifest at its pinned
 #                            commit, refuse one whose digest is not the
 #                            manifest's, then write them all

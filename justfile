@@ -655,6 +655,63 @@ lint-api:
 proto-breaking base head="":
     @{{TOP}}/scripts/proto-breaking.sh '{{base}}' {{head}}
 
+# lefthook's pre-push step (`push-check`'s twin, given the remote's name and
+# git's pushed refs on stdin): a push to the remote's default branch is judged
+# by `proto-breaking`, the pushed commit against the tip the remote holds
+# (the pushed ref's old sha); a new branch has no tip, and is said and passed.
+# Other branches go through, as `push-check`'s do. When the remote's default
+# branch is unknown, every pushed branch is held to it.
+[positional-arguments]
+[no-exit-message]
+[private]
+[group('hook')]
+[doc("pre-push: buf breaking of the pushed commit against the remote's tip")]
+push-proto-breaking remote *lefthook:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    default=$(just --justfile '{{TOP}}/justfile' _default-branch "$1") || default=
+    judged=0
+    while read -r local_ref local_sha remote_ref remote_sha _; do
+        [ -n "${local_sha:-}" ] || continue
+        [ "${local_sha//0/}" = "" ] && continue  # a deletion
+        if [ -n "$default" ] && [ "$remote_ref" != "refs/heads/$default" ]; then continue; fi
+        judged=1
+        if [ "${remote_sha//0/}" = "" ]; then
+            echo "ok   proto-breaking (skip: $remote_ref is new on $1, no tip to compare)"
+            continue
+        fi
+        if ! {{TOP}}/scripts/proto-breaking.sh "$remote_sha" "$local_sha"; then
+            echo "FAIL push-proto-breaking: $local_ref cannot be pushed to $1: it breaks the protos the remote holds." >&2
+            exit 1
+        fi
+    done
+    [ "$judged" = 1 ] || echo "ok   proto-breaking (no push to the default branch of $1: nothing to judge)"
+
+# lefthook's post-merge step (`merge-check`'s twin): a merge into the default
+# branch is judged by `proto-breaking`, HEAD against where the branch was
+# (ORIG_HEAD). No hook can refuse a fast-forward, so a failure names the way
+# back.
+[positional-arguments]
+[no-exit-message]
+[private]
+[group('hook')]
+[doc("post-merge: buf breaking of a merge into the default branch against where it was")]
+merge-proto-breaking squash="0":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd '{{TOP}}'
+    [ "${1:-0}" = 1 ] && exit 0
+    branch=$(git symbolic-ref --quiet --short HEAD) || exit 0
+    default=$(just --justfile '{{TOP}}/justfile' _default-branch) || default=$branch
+    [ "$branch" = "$default" ] || exit 0
+    orig=$(git rev-parse --verify --quiet ORIG_HEAD) || exit 0
+    [ "$orig" != "$(git rev-parse HEAD)" ] || exit 0
+    if ! scripts/proto-breaking.sh "$orig" HEAD; then
+        echo "FAIL merge-proto-breaking: $branch was merged to protos that break what it held." >&2
+        echo "Undo it: git reset --keep $orig   (then merge once the change is compatible)" >&2
+        exit 1
+    fi
+
 # The vendored protos (proto/third_party): googleapis and angzarr-project's options.proto, fetched at the
 # commit their manifests (SHA256SUMS) pin, each refused unless its SHA-256 is
 # the manifest's (scripts/vendor-protos.sh fetch). `lint-api` checks them

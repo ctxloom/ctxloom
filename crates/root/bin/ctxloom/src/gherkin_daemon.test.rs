@@ -464,8 +464,7 @@ pub(super) fn second_project_running(w: &mut World, name: &str, harp: &str) {
     // Live to her daemon's reads before a scenario asks.
     until(w, "the second project's session live", DAEMON_WAIT, |w| {
         let ran = run_in_beside(w, name, &["session", "list", "--ended", "--format", "json"]);
-        (ran.code == 0 && ran.stdout.contains(harp) && ran.stdout.contains("STATE_LIVE"))
-            .then_some(())
+        (ran.code == 0 && ran.stdout.contains(harp) && ran.stdout.contains("LIVE")).then_some(())
     });
 }
 
@@ -653,7 +652,7 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
     w.daemon_spec.run = Some(assistant);
     w.daemon_spec.release = Some(release);
     until(w, "her session's lock held", DAEMON_WAIT, |w| {
-        listed_state(w, owner).filter(|s| s == "STATE_LIVE")
+        listed_state(w, owner).filter(|s| s == "LIVE")
     });
 }
 
@@ -1933,7 +1932,7 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
     w.daemon_spec.run = Some(assistant);
     w.daemon_spec.release = Some(release);
     until(w, "her session's lock held", DAEMON_WAIT, |w| {
-        listed_state(w, &owner).filter(|s| s == "STATE_LIVE")
+        listed_state(w, &owner).filter(|s| s == "LIVE")
     });
     // Its child, in the middle of a turn.
     w.common.set_env("ANTHROPIC_API_KEY", "a-key".to_string()); // gitleaks:allow
@@ -3394,7 +3393,7 @@ fn new_daemon(w: &mut World) {
 
 #[then(regex = r#"^"([^"]+)" is listed as live, and its assistant never stopped$"#)]
 fn still_live(w: &mut World, harp: String) {
-    assert_eq!(listed_state(w, &harp).as_deref(), Some("STATE_LIVE"));
+    assert_eq!(listed_state(w, &harp).as_deref(), Some("LIVE"));
     let assistant = w.daemon_spec.run.as_mut().expect("her assistant");
     assert!(
         matches!(assistant.try_wait(), Ok(None)),
@@ -4635,7 +4634,7 @@ fn handled_n(w: &mut World, command: String, times: usize) {
 fn served_rpc(w: &mut World, rpc: String) {
     let served: Vec<String> = daemon_log_text(w)
         .lines()
-        .filter_map(|line| line.split("served /ctxloom.v1.CtxloomService/").nth(1))
+        .filter_map(|line| line.split("served /ctxloom.v1.Ctxloom/").nth(1))
         .map(|rest| rest.trim().to_string())
         .collect();
     assert!(
@@ -7251,7 +7250,7 @@ fn serving_stalled(w: &mut World) {
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
     until(w, "the daemon stalled", DAEMON_WAIT, |w| {
         let status = run_now(w, &["daemon", "status", "--format", "json"]);
-        (status.json()["daemons"][0]["health"] == "HEALTH_NOT_SERVING").then_some(())
+        (status.json()["daemons"][0]["health"] == "NOT_SERVING").then_some(())
     });
 }
 
@@ -9399,7 +9398,7 @@ fn session_sent_a_wake(w: &mut World, harp: String, id: String, text: String) {
 #[then(expr = "the session {string} is shown ended")]
 fn session_shown_ended(w: &mut World, harp: String) {
     until(w, &format!("{harp} shown ended"), DAEMON_WAIT, |w| {
-        (shown(w, &harp)["state"] == "STATE_ENDED").then_some(())
+        (shown(w, &harp)["state"] == "ENDED").then_some(())
     });
 }
 

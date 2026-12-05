@@ -327,7 +327,7 @@ async fn store_closed(
 }
 
 /// The daemon API's readiness: the health service named by the generated
-/// service's own constant (`ctxloom.v1.CtxloomService`), beside liveness (`""`).
+/// service's own constant (`ctxloom.v1.Ctxloom`), beside liveness (`""`).
 /// NOT_SERVING from bind until the start-up is done, SERVING after, and
 /// NOT_SERVING again from the moment the daemon takes a plain stop, starts a
 /// drain (owner, 2026-12-04), or the loop ends (its idle exit), so a client
@@ -350,10 +350,7 @@ impl Readiness {
             let health = health.clone();
             Box::pin(async move {
                 health
-                    .set(
-                        daemon_proto::service::ctxloom_service_server::SERVICE_NAME,
-                        status,
-                    )
+                    .set(daemon_proto::service::ctxloom_server::SERVICE_NAME, status)
                     .await;
             })
         })
@@ -874,7 +871,7 @@ fn terminals_over(
 }
 
 /// The daemon started (its bearer and certificate minted, its listener
-/// serving the coordinator and the `CtxloomService` service, the launcher
+/// serving the coordinator and the `Ctxloom` service, the launcher
 /// composed, the discovery file published): the listener, the launcher and
 /// its own advertisement. On a failure what it started is let go (the
 /// listener stopped) before it answers, so its caller can close the store.
@@ -1309,7 +1306,7 @@ fn served(
     )
 }
 
-/// The `CtxloomService` service as the listener serves it.
+/// The `Ctxloom` service as the listener serves it.
 #[cfg(not(feature = "test-support"))]
 fn api_served<S>(service: S, _: &Say) -> S {
     service
@@ -1327,7 +1324,7 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
     )
 }
 
-/// The listener: the coordinator and the `CtxloomService` service on one socket,
+/// The listener: the coordinator and the `Ctxloom` service on one socket,
 /// each behind the user's bearer and then the judge of its calls' offers, as
 /// every RPC is judged (`daemon_api_grpc::Negotiated`).
 async fn listening(

@@ -65,7 +65,7 @@ mod read {
         );
         assert_eq!(
             engine["auth"],
-            serde_json::json!({"value": {"word": "none"}, "source": "engine", "state": "STATE_NOT_NEEDED"})
+            serde_json::json!({"value": {"word": "none"}, "source": "engine", "state": "NOT_NEEDED"})
         );
         // OD-41: how long an ask waits, as written, with its layer.
         assert_eq!(
@@ -152,20 +152,20 @@ mod api {
                 json!("login"),
                 "present"
             ))),
-            json!({"value": {"word": "login"}, "source": "engine", "state": "STATE_PRESENT"})
+            json!({"value": {"word": "login"}, "source": "engine", "state": "PRESENT"})
         );
         let mut source = setting(json!({"env": ["A", "B"], "file": "~/k"}), "missing");
         source.via = Some("A".to_string());
         assert_eq!(
             json_of(&library_api::resources::engine_auth(&source)),
-            json!({"value": {"env": ["A", "B"], "file": "~/k"}, "source": "engine", "state": "STATE_MISSING", "via": "A"})
+            json!({"value": {"env": ["A", "B"], "file": "~/k"}, "source": "engine", "state": "MISSING", "via": "A"})
         );
         assert_eq!(
             json_of(&library_api::resources::engine_auth(&setting(
                 json!({"env": ["A"]}),
                 "not-needed"
             ))),
-            json!({"value": {"env": ["A"]}, "source": "engine", "state": "STATE_NOT_NEEDED"})
+            json!({"value": {"env": ["A"]}, "source": "engine", "state": "NOT_NEEDED"})
         );
         assert_eq!(
             json_of(&library_api::resources::engine_auth(&setting(

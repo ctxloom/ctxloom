@@ -1,4 +1,4 @@
-//! The daemon's API (slice 2 step 5; daemon.proto's `CtxloomService` service):
+//! The daemon's API (slice 2 step 5; daemon.proto's `Ctxloom` service):
 //!
 //! - [`Api`], the use cases the daemon serves: `GetDaemon`, `StopDaemon`,
 //!   `ResolveProject` (register-or-recheck, owner 2026-11-12), `GetProject`,

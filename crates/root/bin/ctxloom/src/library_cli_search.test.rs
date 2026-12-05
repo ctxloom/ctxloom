@@ -70,11 +70,11 @@ fn test_one_query_finds_matching_content_of_more_than_one_kind() {
             assert_eq!(reports_as(&doc, "count"), "2");
             assert_eq!(
                 reports_as(&doc, "local[resource$=/fragments/testing].kind"),
-                "ITEM_KIND_FRAGMENT"
+                "FRAGMENT"
             );
             assert_eq!(
                 reports_as(&doc, "local[resource$=/commands/testing-review].kind"),
-                "ITEM_KIND_COMMAND"
+                "COMMAND"
             );
         }
     }
@@ -85,8 +85,8 @@ fn test_one_query_finds_matching_content_of_more_than_one_kind() {
 #[test]
 fn test_restricting_to_a_kind_drops_the_other_kinds() {
     for (kind, survivor, collection, value) in [
-        ("fragment", "testing", "fragments", "ITEM_KIND_FRAGMENT"),
-        ("command", "testing-review", "commands", "ITEM_KIND_COMMAND"),
+        ("fragment", "testing", "fragments", "FRAGMENT"),
+        ("command", "testing-review", "commands", "COMMAND"),
     ] {
         let project = demo_with_testing();
         project.command("demo", "testing-review");
@@ -143,7 +143,7 @@ fn test_restricting_to_profiles_finds_a_composition_and_nothing_else() {
             assert_eq!(reports_as(&doc, "count"), "1");
             assert_eq!(
                 reports_as(&doc, "local[resource$=/profiles/dev].kind"),
-                "ITEM_KIND_PROFILE"
+                "PROFILE"
             );
         }
     }
@@ -161,7 +161,7 @@ fn test_a_tag_search_returns_what_carries_the_tag() {
                 &by_name.succeeds().json(),
                 "local[resource$=/fragments/testing].kind"
             ),
-            "ITEM_KIND_FRAGMENT"
+            "FRAGMENT"
         );
         let ran = run_with_flags(&project, &["search", "--local", "--tag", "example"], flags);
         ran.succeeds();

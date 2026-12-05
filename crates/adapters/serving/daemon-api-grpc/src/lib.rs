@@ -1,4 +1,4 @@
-//! The daemon's `CtxloomService` service (`proto/ctxloom/v1/daemon.proto`)
+//! The daemon's `Ctxloom` service (`proto/ctxloom/v1/daemon.proto`)
 //! over gRPC, served beside angzarr's coordinator on the daemon's one
 //! listener (slice 2 step 5): translation only.
 //!
@@ -40,7 +40,7 @@ use std::task::{Context, Poll};
 use angzarr_coordinator::{Arrival, Credential, Gate, Unauthenticated};
 use angzarr_coordinator_grpc::{bearer, status_of};
 use daemon_api::{ApiError, Calls, Infrastructure};
-use daemon_proto::service::ctxloom_service_server::{CtxloomService, CtxloomServiceServer};
+use daemon_proto::service::ctxloom_server::{Ctxloom, CtxloomServer};
 use daemon_proto::v1;
 use prost::Message;
 use runs_application::{RunGate, UserGate};
@@ -65,7 +65,7 @@ const WATCH_BUFFER: usize = 16;
 /// principals counts each separately.
 pub const MAX_WATCHES_PER_PRINCIPAL: usize = 64;
 
-/// The most bytes a request to the `CtxloomService` service may hold; past it a
+/// The most bytes a request to the `Ctxloom` service may hold; past it a
 /// request is refused before it is decoded (and after the gate has
 /// authenticated it). The largest requests are a library write's document,
 /// an import and a launch's environment and prompt; tonic's own default is
@@ -90,7 +90,7 @@ impl daemon_api::Timer for TokioTimer {
 }
 
 /// The service's own name, as a router routes it.
-pub use daemon_proto::service::ctxloom_service_server::SERVICE_NAME;
+pub use daemon_proto::service::ctxloom_server::SERVICE_NAME;
 
 /// The service, ready to be added to a server: `calls` behind `gate`,
 /// every request admitted before it reaches a handler or the generated
@@ -98,7 +98,7 @@ pub use daemon_proto::service::ctxloom_service_server::SERVICE_NAME;
 pub fn service(
     calls: Arc<dyn Calls>,
     gate: UserGate,
-) -> Gated<Warned<Negotiated<CtxloomServiceServer<Served>>>> {
+) -> Gated<Warned<Negotiated<CtxloomServer<Served>>>> {
     service_limited(calls, gate, MAX_WATCHES_PER_PRINCIPAL)
 }
 
@@ -108,11 +108,11 @@ pub fn service_limited(
     calls: Arc<dyn Calls>,
     gate: UserGate,
     watches: usize,
-) -> Gated<Warned<Negotiated<CtxloomServiceServer<Served>>>> {
+) -> Gated<Warned<Negotiated<CtxloomServer<Served>>>> {
     gated(
         Warned {
             inner: negotiated(
-                CtxloomServiceServer::new(Served {
+                CtxloomServer::new(Served {
                     calls: Arc::clone(&calls),
                     watches: Arc::new(tokio::sync::Semaphore::new(watches)),
                 })
@@ -261,7 +261,7 @@ where
 }
 
 /// A gRPC service `inner` that tells `tell` each request's path (its
-/// method, `/ctxloom.v1.CtxloomService/GetDaemon`) as it arrives: the daemon's
+/// method, `/ctxloom.v1.Ctxloom/GetDaemon`) as it arrives: the daemon's
 /// own record of the calls made of it, for a test under test-support to
 /// count them (OD-55: no command asks `GetDaemon` for the warnings).
 #[derive(Clone)]
@@ -321,7 +321,7 @@ pub fn name_release(headers: &mut http::HeaderMap, version: &str) {
     }
 }
 
-/// The `CtxloomService` service's handlers.
+/// The `Ctxloom` service's handlers.
 pub struct Served {
     calls: Arc<dyn Calls>,
     /// The places of the open watch streams: one is taken before a watch is
@@ -411,17 +411,17 @@ impl RunScope {
     }
 }
 
-/// The `CtxloomService` service of ONE container run: `calls` behind the run's own
+/// The `Ctxloom` service of ONE container run: `calls` behind the run's own
 /// bearer, and only the RPCs of `daemon-api`'s run table.
 pub fn run_service(
     calls: Arc<dyn Calls>,
     gate: RunGate,
     scope: RunScope,
-) -> RunGated<Warned<Negotiated<CtxloomServiceServer<Served>>>> {
+) -> RunGated<Warned<Negotiated<CtxloomServer<Served>>>> {
     RunGated {
         inner: Warned {
             inner: negotiated(
-                CtxloomServiceServer::new(Served {
+                CtxloomServer::new(Served {
                     calls: Arc::clone(&calls),
                     watches: Arc::new(tokio::sync::Semaphore::new(MAX_WATCHES_PER_PRINCIPAL)),
                 })
@@ -629,16 +629,15 @@ impl Served {
     /// [`Served::answer`], the answer's `NOTICE_METADATA` carrying how
     /// current it is when a projection it reads (`reads`, by name) is behind
     /// ([`Calls::as_of`]), and nothing otherwise.
-    async fn answer_as_of<T, R, W, F, Fut>(
+    async fn answer_as_of<T, R, F, Fut>(
         &self,
         request: Request<T>,
         reads: &[&str],
         call: F,
-    ) -> Result<Response<W>, Status>
+    ) -> Result<Response<R>, Status>
     where
         T: Send + 'static,
         R: Send + 'static,
-        W: From<R> + Send + 'static,
         F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
         Fut: Future<Output = Result<R, ApiError>> + Send,
     {
@@ -647,9 +646,10 @@ impl Served {
         Ok(response)
     }
 
-    /// [`Served::answer`] of a use case whose answer is its own wire message,
-    /// the streams'.
-    async fn answered_as_is<T, R, F, Fut>(
+    /// Answer `request` (admitted already, by [`Gated`], and its offer
+    /// agreed, by [`Negotiated`]) with `call`'s use case, run on the blocking
+    /// pool (M10).
+    async fn answer<T, R, F, Fut>(
         &self,
         request: Request<T>,
         call: F,
@@ -660,42 +660,22 @@ impl Served {
         F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
         Fut: Future<Output = Result<R, ApiError>> + Send,
     {
-        self.answer(request, call).await
-    }
-
-    /// Answer `request` (admitted already, by [`Gated`], and its offer
-    /// agreed, by [`Negotiated`]) with `call`'s use case, run on the blocking
-    /// pool (M10).
-    async fn answer<T, R, W, F, Fut>(
-        &self,
-        request: Request<T>,
-        call: F,
-    ) -> Result<Response<W>, Status>
-    where
-        T: Send + 'static,
-        R: Send + 'static,
-        W: From<R> + Send + 'static,
-        F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<R, ApiError>> + Send,
-    {
         let calls = Arc::clone(&self.calls);
         let message = request.into_inner();
         let runtime = tokio::runtime::Handle::current();
         let answered = tokio::task::spawn_blocking(move || runtime.block_on(call(calls, message)))
             .await
             .map_err(|joined| infrastructure(Infrastructure::Failed, joined.to_string()))?;
-        answered
-            .map(|resource| Response::new(W::from(resource)))
-            .map_err(status_of_error)
+        answered.map(Response::new).map_err(status_of_error)
     }
 }
 
 #[tonic::async_trait]
-impl CtxloomService for Served {
+impl Ctxloom for Served {
     async fn get_daemon(
         &self,
         request: Request<v1::GetDaemonRequest>,
-    ) -> Result<Response<v1::GetDaemonResponse>, Status> {
+    ) -> Result<Response<v1::Daemon>, Status> {
         self.answer(request, |calls, _| async move { calls.get_daemon().await })
             .await
     }
@@ -703,7 +683,7 @@ impl CtxloomService for Served {
     async fn stop_daemon(
         &self,
         request: Request<v1::StopDaemonRequest>,
-    ) -> Result<Response<v1::StopDaemonResponse>, Status> {
+    ) -> Result<Response<v1::Daemon>, Status> {
         self.answer(request, |calls, message| async move {
             calls.stop_daemon(message).await
         })
@@ -713,7 +693,7 @@ impl CtxloomService for Served {
     async fn resolve_project(
         &self,
         request: Request<v1::ResolveProjectRequest>,
-    ) -> Result<Response<v1::ResolveProjectResponse>, Status> {
+    ) -> Result<Response<v1::Project>, Status> {
         self.answer(request, |calls, message| async move {
             calls.resolve_project(message).await
         })
@@ -723,7 +703,7 @@ impl CtxloomService for Served {
     async fn get_project(
         &self,
         request: Request<v1::GetProjectRequest>,
-    ) -> Result<Response<v1::GetProjectResponse>, Status> {
+    ) -> Result<Response<v1::Project>, Status> {
         self.answer_as_of(request, SESSION_READS, |calls, message| async move {
             calls.get_project(message).await
         })
@@ -733,7 +713,7 @@ impl CtxloomService for Served {
     async fn get_session(
         &self,
         request: Request<v1::GetSessionRequest>,
-    ) -> Result<Response<v1::GetSessionResponse>, Status> {
+    ) -> Result<Response<v1::Session>, Status> {
         self.answer_as_of(request, SESSION_DETAIL_READS, |calls, message| async move {
             calls.get_session(message).await
         })
@@ -753,7 +733,7 @@ impl CtxloomService for Served {
     async fn search_sessions(
         &self,
         request: Request<v1::SearchSessionsRequest>,
-    ) -> Result<Response<v1::SearchSessionsResponse>, Status> {
+    ) -> Result<Response<v1::ListSessionsResponse>, Status> {
         self.answer_as_of(request, SESSION_READS, |calls, message| async move {
             calls.search_sessions(message).await
         })
@@ -763,7 +743,7 @@ impl CtxloomService for Served {
     async fn get_transcript(
         &self,
         request: Request<v1::GetTranscriptRequest>,
-    ) -> Result<Response<v1::GetTranscriptResponse>, Status> {
+    ) -> Result<Response<v1::Transcript>, Status> {
         self.answer_as_of(request, SESSION_READS, |calls, message| async move {
             calls.get_transcript(message).await
         })
@@ -773,7 +753,7 @@ impl CtxloomService for Served {
     async fn assemble_context(
         &self,
         request: Request<v1::AssembleContextRequest>,
-    ) -> Result<Response<v1::AssembleContextResponse>, Status> {
+    ) -> Result<Response<v1::AssembledContext>, Status> {
         self.answer(request, |calls, message| async move {
             calls.assemble_context(message).await
         })
@@ -783,7 +763,7 @@ impl CtxloomService for Served {
     async fn create_approval(
         &self,
         request: Request<v1::CreateApprovalRequest>,
-    ) -> Result<Response<v1::CreateApprovalResponse>, Status> {
+    ) -> Result<Response<v1::Approval>, Status> {
         self.answer(request, |calls, message| async move {
             calls.create_approval(message).await
         })
@@ -793,7 +773,7 @@ impl CtxloomService for Served {
     async fn get_approval(
         &self,
         request: Request<v1::GetApprovalRequest>,
-    ) -> Result<Response<v1::GetApprovalResponse>, Status> {
+    ) -> Result<Response<v1::Approval>, Status> {
         self.answer_as_of(request, APPROVAL_READS, |calls, message| async move {
             calls.get_approval(message).await
         })
@@ -864,19 +844,19 @@ impl CtxloomService for Served {
     async fn wait_approval(
         &self,
         request: Request<v1::WaitApprovalRequest>,
-    ) -> Result<Response<v1::WaitApprovalResponse>, Status> {
+    ) -> Result<Response<v1::Approval>, Status> {
         let calls = Arc::clone(&self.calls);
         calls
             .wait_approval(request.into_inner())
             .await
-            .map(|approval| Response::new(approval.into()))
+            .map(Response::new)
             .map_err(status_of_error)
     }
 
     async fn get_trust(
         &self,
         request: Request<v1::GetTrustRequest>,
-    ) -> Result<Response<v1::GetTrustResponse>, Status> {
+    ) -> Result<Response<v1::Trust>, Status> {
         self.answer_as_of(request, TRUST_READS, |calls, message| async move {
             calls.get_trust(message).await
         })
@@ -896,7 +876,7 @@ impl CtxloomService for Served {
     async fn create_run(
         &self,
         request: Request<v1::CreateRunRequest>,
-    ) -> Result<Response<v1::CreateRunResponse>, Status> {
+    ) -> Result<Response<v1::Run>, Status> {
         self.answer(request, |calls, message| async move {
             calls.create_run(message).await
         })
@@ -906,7 +886,7 @@ impl CtxloomService for Served {
     async fn create_hand_off(
         &self,
         request: Request<v1::CreateHandOffRequest>,
-    ) -> Result<Response<v1::CreateHandOffResponse>, Status> {
+    ) -> Result<Response<v1::HandOff>, Status> {
         let scope = RunScope::of_request(&request);
         self.answer(request, move |calls, mut message| async move {
             if let Some(scope) = scope {
@@ -920,7 +900,7 @@ impl CtxloomService for Served {
     async fn redeliver_context(
         &self,
         request: Request<v1::RedeliverContextRequest>,
-    ) -> Result<Response<v1::RedeliverContextResponse>, Status> {
+    ) -> Result<Response<v1::RedeliveredContext>, Status> {
         self.answer(request, |calls, message| async move {
             calls.redeliver_context(message).await
         })
@@ -930,7 +910,7 @@ impl CtxloomService for Served {
     async fn deliver_hook_context(
         &self,
         request: Request<v1::DeliverHookContextRequest>,
-    ) -> Result<Response<v1::DeliverHookContextResponse>, Status> {
+    ) -> Result<Response<v1::HookContext>, Status> {
         self.answer(request, |calls, message| async move {
             calls.deliver_hook_context(message).await
         })
@@ -940,7 +920,7 @@ impl CtxloomService for Served {
     async fn acknowledge_hook_delivery(
         &self,
         request: Request<v1::AcknowledgeHookDeliveryRequest>,
-    ) -> Result<Response<v1::AcknowledgeHookDeliveryResponse>, Status> {
+    ) -> Result<Response<v1::HookDeliveryAcknowledged>, Status> {
         self.answer(request, |calls, message| async move {
             calls.acknowledge_hook_delivery(message).await
         })
@@ -950,7 +930,7 @@ impl CtxloomService for Served {
     async fn get_run(
         &self,
         request: Request<v1::GetRunRequest>,
-    ) -> Result<Response<v1::GetRunResponse>, Status> {
+    ) -> Result<Response<v1::Run>, Status> {
         self.answer(request, |calls, message| async move {
             calls.get_run(message).await
         })
@@ -963,10 +943,10 @@ impl CtxloomService for Served {
     async fn watch_run(
         &self,
         request: Request<v1::WatchRunRequest>,
-    ) -> Result<Response<BoxStream<v1::WatchRunResponse>>, Status> {
+    ) -> Result<Response<BoxStream<v1::RunEvent>>, Status> {
         let place = self.watch_place()?;
         let mut events = self
-            .answered_as_is(request, |calls, message| async move {
+            .answer(request, |calls, message| async move {
                 calls.watch_run(message).await
             })
             .await?
@@ -980,7 +960,7 @@ impl CtxloomService for Served {
                     () = tell.closed() => return,
                 };
                 let Some(event) = next else { return };
-                if tell.send(Ok(event.into())).await.is_err() {
+                if tell.send(Ok(event)).await.is_err() {
                     return;
                 }
             }
@@ -994,10 +974,10 @@ impl CtxloomService for Served {
     async fn watch_library(
         &self,
         request: Request<v1::WatchLibraryRequest>,
-    ) -> Result<Response<BoxStream<v1::WatchLibraryResponse>>, Status> {
+    ) -> Result<Response<BoxStream<v1::LibraryChange>>, Status> {
         let place = self.watch_place()?;
         let mut tail = self
-            .answered_as_is(request, |calls, message| async move {
+            .answer(request, |calls, message| async move {
                 calls.watch_library(message).await
             })
             .await?
@@ -1018,7 +998,7 @@ impl CtxloomService for Served {
                     }
                 };
                 for change in changes {
-                    if tell.send(Ok(change.into())).await.is_err() {
+                    if tell.send(Ok(change)).await.is_err() {
                         return;
                     }
                 }
@@ -1034,10 +1014,10 @@ impl CtxloomService for Served {
     async fn watch_session(
         &self,
         request: Request<v1::WatchSessionRequest>,
-    ) -> Result<Response<BoxStream<v1::WatchSessionResponse>>, Status> {
+    ) -> Result<Response<BoxStream<v1::SessionSignal>>, Status> {
         let place = self.watch_place()?;
         let mut tail = self
-            .answered_as_is(request, |calls, message| async move {
+            .answer(request, |calls, message| async move {
                 calls.watch_session(message).await
             })
             .await?
@@ -1053,7 +1033,7 @@ impl CtxloomService for Served {
                     }
                     () = tell.closed() => return,
                 };
-                if tell.send(Ok(signal.into())).await.is_err() {
+                if tell.send(Ok(signal)).await.is_err() {
                     return;
                 }
             }
@@ -1068,10 +1048,10 @@ impl CtxloomService for Served {
     async fn watch_top(
         &self,
         request: Request<v1::WatchTopRequest>,
-    ) -> Result<Response<BoxStream<v1::WatchTopResponse>>, Status> {
+    ) -> Result<Response<BoxStream<v1::TopEvent>>, Status> {
         let place = self.watch_place()?;
         let mut events = self
-            .answered_as_is(request, |calls, message| async move {
+            .answer(request, |calls, message| async move {
                 calls.watch_top(message).await
             })
             .await?
@@ -1085,7 +1065,7 @@ impl CtxloomService for Served {
                     () = tell.closed() => return,
                 };
                 let Some(event) = next else { return };
-                if tell.send(Ok(event.into())).await.is_err() {
+                if tell.send(Ok(event)).await.is_err() {
                     return;
                 }
             }
@@ -1165,10 +1145,10 @@ impl CtxloomService for Served {
     async fn build_container_image(
         &self,
         request: Request<v1::BuildContainerImageRequest>,
-    ) -> Result<Response<BoxStream<v1::BuildContainerImageResponse>>, Status> {
+    ) -> Result<Response<BoxStream<v1::ImageBuildEvent>>, Status> {
         let place = self.watch_place()?;
         let events = self
-            .answered_as_is(request, |calls, message| async move {
+            .answer(request, |calls, message| async move {
                 calls.build_container_image(message).await
             })
             .await?
@@ -1180,10 +1160,10 @@ impl CtxloomService for Served {
     async fn prune_container_images(
         &self,
         request: Request<v1::PruneContainerImagesRequest>,
-    ) -> Result<Response<BoxStream<v1::PruneContainerImagesResponse>>, Status> {
+    ) -> Result<Response<BoxStream<v1::ImagePruneEvent>>, Status> {
         let place = self.watch_place()?;
         let events = self
-            .answered_as_is(request, |calls, message| async move {
+            .answer(request, |calls, message| async move {
                 calls.prune_container_images(message).await
             })
             .await?
@@ -1194,10 +1174,10 @@ impl CtxloomService for Served {
 
 /// `events` pumped to the caller on a task of its own, under a watch's
 /// place, with a failure as the stream's last status.
-fn pumped<T: Send + 'static, W: From<T> + Send + 'static>(
+fn pumped<T: Send + 'static>(
     mut events: daemon_api::ContainerStream<T>,
     place: tokio::sync::OwnedSemaphorePermit,
-) -> BoxStream<W> {
+) -> BoxStream<T> {
     let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
     tokio::spawn(async move {
         let _place = place;
@@ -1207,7 +1187,7 @@ fn pumped<T: Send + 'static, W: From<T> + Send + 'static>(
                 () = tell.closed() => return,
             };
             let Some(event) = next else { return };
-            let event = event.map(W::from).map_err(status_of_error);
+            let event = event.map_err(status_of_error);
             let failed = event.is_err();
             if tell.send(event).await.is_err() || failed {
                 return;
@@ -1227,7 +1207,7 @@ macro_rules! library_write_handlers {
                 request: Request<v1::$request>,
             ) -> std::pin::Pin<
                 Box<
-                    dyn Future<Output = Result<Response<<v1::$request as daemon_proto::Rpc>::Response>, Status>>
+                    dyn Future<Output = Result<Response<v1::$response>, Status>>
                         + Send
                         + 'async_trait,
                 >,
@@ -1258,7 +1238,7 @@ macro_rules! library_read_handlers {
                 request: Request<v1::$request>,
             ) -> std::pin::Pin<
                 Box<
-                    dyn Future<Output = Result<Response<<v1::$request as daemon_proto::Rpc>::Response>, Status>>
+                    dyn Future<Output = Result<Response<v1::$response>, Status>>
                         + Send
                         + 'async_trait,
                 >,
@@ -1269,12 +1249,12 @@ macro_rules! library_read_handlers {
             {
                 Box::pin(async move {
                     let read = self
-                        .answered_as_is(request, |calls, message| async move {
+                        .answer(request, |calls, message| async move {
                             calls.$method(message).await
                         })
                         .await?
                         .into_inner();
-                    let mut response = Response::new(read.answer.into());
+                    let mut response = Response::new(read.answer);
                     noticed(response.metadata_mut(), &read.notices);
                     Ok(response)
                 })

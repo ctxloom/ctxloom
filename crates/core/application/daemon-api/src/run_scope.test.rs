@@ -14,7 +14,7 @@ use crate::run_scope::{run_scoped, OutsideRunScope, RUN_SCOPED};
 
 const ME: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
 const CHILD: &str = "projects/calm-quiet-heron/sessions/brisk-copper-moth";
-const SERVICE: &str = "/ctxloom.v1.CtxloomService/";
+const SERVICE: &str = "/ctxloom.v1.Ctxloom/";
 
 // The RPCs of 8.1, and only those: the table is the source, and this is its
 // reading. A change to the table is a change to this list.
@@ -99,7 +99,7 @@ fn an_unknown_rpc_and_an_empty_one_are_refused() {
     for rpc in [
         "",
         "NoSuchRpc",
-        "/ctxloom.v1.CtxloomService/",
+        "/ctxloom.v1.Ctxloom/",
         "/other.Service/GetDaemon/x",
     ] {
         assert!(!run_scoped(rpc), "{rpc:?}");
@@ -119,7 +119,7 @@ fn service_methods() -> Vec<String> {
     set.file
         .iter()
         .flat_map(|file| file.service.iter())
-        .filter(|service| service.name() == "CtxloomService")
+        .filter(|service| service.name() == "Ctxloom")
         .flat_map(|service| service.method.iter().map(|m| m.name().to_string()))
         .collect()
 }

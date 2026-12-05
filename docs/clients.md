@@ -69,7 +69,7 @@ Never log, copy elsewhere or display the bearer.
 answering SERVING; it needs no bearer. The pid and a present file prove nothing.
 SERVING means the daemon's loop is making progress.
 
-**Readiness** is the same check for the service name `ctxloom.v1.CtxloomService`. A
+**Readiness** is the same check for the service name `ctxloom.v1.Ctxloom`. A
 daemon that registers no readiness service answers NOT_FOUND for it, which with
 liveness SERVING is ready: such a daemon is ready once it is bound. A readiness
 service that answers NOT_SERVING is a daemon that is alive and either warming
@@ -108,11 +108,11 @@ started, warming or stalled).
   exception.
 - Deadlines: the CLI bounds reads by a deadline; streams (below) are unbounded.
 
-## 3. The `CtxloomService` service (`ctxloom.v1`, `proto/ctxloom/v1/daemon.proto`)
+## 3. The `Ctxloom` service (`ctxloom.v1`, `proto/ctxloom/v1/daemon.proto`)
 
 ### The packages a client offers: the `ctxloom-api` header and the `Caller`
 
-The daemon judges **every** RPC of the `CtxloomService` service, and every call to
+The daemon judges **every** RPC of the `Ctxloom` service, and every call to
 its command coordinator, by the proto packages the call **offers** in its
 `ctxloom-api` request header, never by a build stamp and never by the body. It
 follows HTTP proactive content negotiation (RFC 9110, section 12) and ALPN: the
@@ -207,7 +207,7 @@ four session actions of section 4 and the hooks' facts (CLAUDE.md, DRAIN).
 ### Metadata on answers
 
 - `ctxloom-version`: the daemon's build stamp (the version `GetDaemon` reports),
-  as text, on every answer of the `CtxloomService` service including refusals.
+  as text, on every answer of the `Ctxloom` service including refusals.
 - `ctxloom-api`: the packages the daemon agreed to serve the call in, the
   offered packages in the daemon's family order (`ctxloom.v1,ctxloom.runs.v1`),
   on every answer the daemon serves, an answer of the use case that refused or
@@ -244,7 +244,7 @@ This section is about the sessions, approvals, runs and trust domains. A write
 outside them, such as a bundle's or fragment's create, update, move
 (`MoveBundle`) or push (`PushBundle`), a dependency's hold or release
 (`HoldDependency`, `ReleaseDependency`), a remote's create or update, or a
-container image's build, is an ordinary RPC of `CtxloomService` that takes a
+container image's build, is an ordinary RPC of `Ctxloom` that takes a
 `Caller`, and is no command to the coordinator. Their reads
 (`CheckDependencies`, `DiscoverRemotes`, `GetAuthStatus`, `CheckContainer`,
 `ListContainerTooling`) are RPCs likewise. `proto/ctxloom/v1/daemon.proto`
@@ -252,7 +252,7 @@ lists them all.
 
 ### The four actions
 
-Four writes a console makes are RPCs of `CtxloomService` (`ctxloom.v1`). Each takes
+Four writes a console makes are RPCs of `Ctxloom` (`ctxloom.v1`). Each takes
 **resource names** and the user's intent, never a command id, a stream root or
 evidence: the daemon sends the domain command through its own core, keyed by
 the id the request names, and owns the checks a client used to make. Each
@@ -295,7 +295,7 @@ changed anything, and is served while the daemon drains.
 ### Every other write: angzarr's coordinator
 
 The other session writes (`clear`, `keep`, rename, `restart`, a launch's
-`LaunchChild`) and the trust commands are not `CtxloomService` RPCs. They are commands
+`LaunchChild`) and the trust commands are not `Ctxloom` RPCs. They are commands
 sent to
 the coordinator the daemon serves **on the same listener** (same TLS, same
 bearer): `io.angzarr.transport.distributed.v1.CommandHandlerCoordinatorService`

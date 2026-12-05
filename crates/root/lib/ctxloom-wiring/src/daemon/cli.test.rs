@@ -184,7 +184,7 @@ fn daemon_status_reports_a_not_serving_daemon_with_its_pid() {
     assert!(!text.contains("no ctxloom daemon is serving"), "{text}");
     let json = said_json(&Status(Some(daemon), Vec::new(), Vec::new()));
     assert_eq!(json["daemons"][0]["pid"], 4242, "{json}");
-    assert_eq!(json["daemons"][0]["health"], "HEALTH_NOT_SERVING", "{json}");
+    assert_eq!(json["daemons"][0]["health"], "NOT_SERVING", "{json}");
     assert_eq!(json.as_object().unwrap().len(), 1, "{json}");
 }
 

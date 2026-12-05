@@ -10,7 +10,7 @@ mod read {
         let list = json_of(&["bundle", "list"]);
         let demo = &list["bundles"][0];
         assert_eq!(demo["name"], "projects/calm-otter/bundles/demo");
-        assert_eq!(demo["origin"], "ORIGIN_PROJECT");
+        assert_eq!(demo["origin"], "PROJECT");
         assert_eq!(demo["reference"], "ctxloom+local:demo");
         assert_eq!(demo["fragment_count"], 4);
         assert_eq!(demo["mcp_server_count"], 1);
@@ -26,7 +26,7 @@ mod read {
         // The `Bundle` (FULL): each child summarised by its name (OQ-14).
         let show = json_of(&["bundle", "show", "demo"]);
         assert_eq!(show["name"], "projects/calm-otter/bundles/demo");
-        assert_eq!(show["origin"], "ORIGIN_PROJECT");
+        assert_eq!(show["origin"], "PROJECT");
         let golang = show["fragments"]
             .as_array()
             .unwrap()
@@ -35,7 +35,7 @@ mod read {
             .expect("golang summarised");
         assert_eq!(golang["premise"], "when editing Go code");
         assert_eq!(golang["no_distill"], false);
-        assert_eq!(golang["distilled"], "DISTILLED_STATE_NONE");
+        assert_eq!(golang["distilled"], "NONE");
         assert_eq!(
             show["mcp_servers"][0]["item"],
             "projects/calm-otter/bundles/demo/mcpServers/tree-sitter"
@@ -373,7 +373,7 @@ mod messages {
     fn test_a_listed_bundle_carries_every_field_of_its_row() {
         let expected = json!({
             "name": "projects/calm-otter/remotes/acme/bundles/rules",
-            "origin": "ORIGIN_REMOTE",
+            "origin": "REMOTE",
             "reference": "https://example.com/acme@bundles/rules",
             "commit": "abc123",
             "path": "cache/rules/bundle.yaml",
@@ -472,7 +472,7 @@ mod messages {
             as_json(library_api::resources::bundle_shown(P, &show())),
             json!({
                 "name": b,
-                "origin": "ORIGIN_PROJECT",
+                "origin": "PROJECT",
                 "reference": "ctxloom+local:demo",
                 "commit": "def456",
                 "path": "bundles/demo/bundle.yaml",
@@ -491,7 +491,7 @@ mod messages {
                     "item": format!("{b}/fragments/golang"),
                     "tags": ["lang"],
                     "preview": "GO-RULES",
-                    "distilled": "DISTILLED_STATE_FRESH",
+                    "distilled": "FRESH",
                     "no_distill": true,
                     "premise": "when editing Go",
                 }],
@@ -500,7 +500,7 @@ mod messages {
                     "tags": ["qa"],
                     "description": "Review code",
                     "preview": "REVIEW",
-                    "distilled": "DISTILLED_STATE_STALE",
+                    "distilled": "STALE",
                     "no_distill": false,
                 }],
                 "skills": [{
@@ -561,11 +561,11 @@ mod distill {
             json!({
                 "name": b,
                 "fragments": [
-                    {"item": format!("{b}/fragments/dist"), "distilled": "DISTILLED_STATE_FRESH", "no_distill": false},
-                    {"item": format!("{b}/fragments/plain"), "distilled": "DISTILLED_STATE_NONE", "no_distill": true},
+                    {"item": format!("{b}/fragments/dist"), "distilled": "FRESH", "no_distill": false},
+                    {"item": format!("{b}/fragments/plain"), "distilled": "NONE", "no_distill": true},
                 ],
                 "commands": [
-                    {"item": format!("{b}/commands/quiet"), "distilled": "DISTILLED_STATE_NONE", "no_distill": true},
+                    {"item": format!("{b}/commands/quiet"), "distilled": "NONE", "no_distill": true},
                 ],
             })
         );

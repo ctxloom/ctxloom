@@ -96,10 +96,10 @@ fn ended(cause: &str) -> SessionEvent {
 fn word_of(entry: &Entry) -> String {
     match &entry.log.entry {
         Some(Arm::Lifecycle(l)) => log_lifecycle::Kind::try_from(l.kind)
-            .map_or("?", |k| k.as_str_name().trim_start_matches("KIND_"))
+            .map_or("?", |k| k.as_str_name())
             .to_lowercase(),
         Some(Arm::Ask(a)) => log_ask::State::try_from(a.state)
-            .map_or("?", |s| s.as_str_name().trim_start_matches("STATE_"))
+            .map_or("?", |s| s.as_str_name())
             .to_lowercase(),
         Some(Arm::Prompt(_)) => "prompt".to_string(),
         other => format!("{other:?}"),

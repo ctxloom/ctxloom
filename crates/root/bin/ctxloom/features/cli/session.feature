@@ -134,10 +134,10 @@ Feature: session — the record of what your assistant did, and the tools to pru
       And a finished session "calm-dusty-wren" with a transcript but no session lock
       When I run "ctxloom session list --ended --all --format json"
       Then the command succeeds
-      And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "STATE_LIVE"
+      And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "LIVE"
       And the output reports no "sessions[name=projects/{project}/sessions/amber-swift-owl].end_time"
-      And the output reports "sessions[name=projects/{project}/sessions/brisk-copper-moth].state" as "STATE_ENDED"
-      And the output reports "sessions[name=projects/{project}/sessions/calm-dusty-wren].state" as "STATE_UNKNOWN"
+      And the output reports "sessions[name=projects/{project}/sessions/brisk-copper-moth].state" as "ENDED"
+      And the output reports "sessions[name=projects/{project}/sessions/calm-dusty-wren].state" as "UNKNOWN"
       When I run "ctxloom session list --ended --all --format text"
       Then the command succeeds
       And the output contains "STATE"
@@ -158,11 +158,11 @@ Feature: session — the record of what your assistant did, and the tools to pru
 
       Examples: both forms of the listing filter the same way
         | leaf           | state   | shown   | kept              | dropped1          | dropped2          |
-        | list           | live    | STATE_LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
-        | list           | ended   | STATE_ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
-        | list           | unknown | STATE_UNKNOWN | calm-dusty-wren   | amber-swift-owl   | brisk-copper-moth |
-        | list seeded    | live    | STATE_LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
-        | list seeded    | ended   | STATE_ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
+        | list           | live    | LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
+        | list           | ended   | ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
+        | list           | unknown | UNKNOWN | calm-dusty-wren   | amber-swift-owl   | brisk-copper-moth |
+        | list seeded    | live    | LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
+        | list seeded    | ended   | ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
 
     # One rule across `session list` (with or without words), the MCP `session_list`
     # and `ctxloom top` (cli/top.feature): a session whose lock proves it
@@ -176,13 +176,13 @@ Feature: session — the record of what your assistant did, and the tools to pru
       And a finished session "calm-dusty-wren" with a transcript but no session lock
       When I run "ctxloom session <leaf> --all --format json"
       Then the command succeeds
-      And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "STATE_LIVE"
-      And the output reports "sessions[name=projects/{project}/sessions/calm-dusty-wren].state" as "STATE_UNKNOWN"
+      And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "LIVE"
+      And the output reports "sessions[name=projects/{project}/sessions/calm-dusty-wren].state" as "UNKNOWN"
       And the output reports no "sessions[name=projects/{project}/sessions/brisk-copper-moth]"
       When I run "ctxloom session <leaf> --all --ended --format json"
       Then the command succeeds
-      And the output reports "sessions[name=projects/{project}/sessions/brisk-copper-moth].state" as "STATE_ENDED"
-      And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "STATE_LIVE"
+      And the output reports "sessions[name=projects/{project}/sessions/brisk-copper-moth].state" as "ENDED"
+      And the output reports "sessions[name=projects/{project}/sessions/amber-swift-owl].state" as "LIVE"
 
       Examples: both listings leave the ended out
         | leaf          |

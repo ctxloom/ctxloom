@@ -5,7 +5,7 @@ syntax = "proto3";
 // Every library verb's `--format json` is the proto3 JSON of its API
 // message, generated (OQ-21), converted from library-application's views at
 // the CLI's edge (design §6: views unchanged; at T13 the same mapping moves
-// into the daemon). The `CtxloomService` service's methods over these messages are
+// into the daemon). The `Ctxloom` service's methods over these messages are
 // in daemon.proto; this file holds the messages alone (S1 amended: one
 // service, one package, AIP-215).
 //
@@ -87,16 +87,14 @@ syntax = "proto3";
 //     printed. The yes/no facts a reader must see as `false` have presence
 //     (`optional`): `applied`, `held`, `default`, `resolves`, `no_distill`.
 //   - ENUMS follow AIP-216 and AIP-126 (owner ruling 2026-11-13, OQ-B1),
-//     across the package, and buf's STANDARD lint (owner ruling 2026-12-05,
-//     D23): a state is `State`, nested in the message it describes,
-//     `STATE_UNSPECIFIED` its zero; any other enum's zero is
-//     `<NAME>_UNSPECIFIED`; every value, the zero included, is prefixed with
-//     its enum's name in UPPER_SNAKE (`ORIGIN_PROJECT`), nested in the one
-//     message that owns it. An enum several messages share stays top-level
-//     (`DistilledState`, `ItemView`, `ItemKind`): proto3 scopes a top-level
-//     enum's values to the package, so no two top-level enums may share a
-//     value name, which the prefix guarantees. JSON prints the prefixed value
-//     (`"origin": "ORIGIN_PROJECT"`).
+//     across the package: a state is `State`, nested in the message it
+//     describes, `STATE_UNSPECIFIED` its zero; any other enum's zero is
+//     `<NAME>_UNSPECIFIED` and its other values are unprefixed, nested in
+//     the one message that owns it. An enum several messages share stays
+//     top-level (`DistilledState`, `ItemView`, `ItemKind`), its values
+//     unprefixed but its zero: proto3 scopes a top-level enum's values to
+//     the package, so no two top-level enums may share a value name.
+//     JSON prints the bare value (`"origin": "PROJECT"`).
 //   - Counts and token estimates are `uint32` (JSON numbers), byte sizes
 //     `uint64` (JSON strings) (OQ-12).
 //   - A free-form document (an engine's permissions, the config) is a
@@ -272,11 +270,11 @@ message Bundle {
     // Unset: BASIC for a List, FULL for a Get.
     VIEW_UNSPECIFIED = 0;
     // `bundle list`.
-    VIEW_BASIC = 1;
+    BASIC = 1;
     // `bundle show`.
-    VIEW_FULL = 2;
+    FULL = 2;
     // `bundle show <bundle>#<path>` of a path no item kind serves.
-    VIEW_CONTENT = 3;
+    CONTENT = 3;
   }
 
   // Where a bundle comes from.
@@ -284,15 +282,15 @@ message Bundle {
     // Unset (proto3's zero value); never answered.
     ORIGIN_UNSPECIFIED = 0;
     // The project's own (`.ctxloom/content/bundles/...`).
-    ORIGIN_PROJECT = 1;
+    PROJECT = 1;
     // ctxloom's built-in bundle (`ctxloom/builtin`, ruling 127).
-    ORIGIN_BUILTIN = 2;
+    BUILTIN = 2;
     // An installed remote bundle.
-    ORIGIN_REMOTE = 3;
+    REMOTE = 3;
     // A companion's loadout.
-    ORIGIN_COMPANION = 4;
+    COMPANION = 4;
     // users/me's own bundles, if any exist (OQ-3).
-    ORIGIN_HOME = 5;
+    HOME = 5;
   }
 
   // IDENTIFIER: one of the four Bundle patterns.
@@ -409,11 +407,6 @@ message GetBundleRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetBundle`: the `Bundle`.
-message GetBundleResponse {
-  Bundle bundle = 1;
-}
-
 // `bundle list`.
 message ListBundlesRequest {
   // `projects/{project}` answers the whole catalog, every origin (a lint
@@ -463,6 +456,8 @@ message CreateBundleRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -540,6 +535,8 @@ message UpdateBundleRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -589,6 +586,8 @@ message DeleteBundleRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0135::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -819,9 +818,9 @@ message PushBundleResponse {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
     // One commit on the remote's default branch.
-    STATE_COMMITTED = 1;
+    COMMITTED = 1;
     // A branch `ctxloom/bundle/<bundle>` and a pull request on the forge.
-    STATE_PULL_REQUEST_OPENED = 2;
+    PULL_REQUEST_OPENED = 2;
   }
 
   // OUTPUT_ONLY: the Bundle pushed, `projects/{p}/bundles/{b}` (as
@@ -870,11 +869,11 @@ enum DistilledState {
   // Unset (proto3's zero value); never answered.
   DISTILLED_STATE_UNSPECIFIED = 0;
   // No distilled form.
-  DISTILLED_STATE_NONE = 1;
+  NONE = 1;
   // Its recorded source digest matches the `.md` now.
-  DISTILLED_STATE_FRESH = 2;
+  FRESH = 2;
   // It does not, or records none (T30).
-  DISTILLED_STATE_STALE = 3;
+  STALE = 3;
 }
 
 // How much of an item to answer (AIP-157), shared by fragments, commands,
@@ -883,9 +882,9 @@ enum ItemView {
   // Unset: BASIC for a List, FULL for a Get.
   ITEM_VIEW_UNSPECIFIED = 0;
   // A list row (`<noun> list`).
-  ITEM_VIEW_BASIC = 1;
+  BASIC = 1;
   // Everything (`<noun> show`).
-  ITEM_VIEW_FULL = 2;
+  FULL = 2;
 }
 
 // A fragment: a piece of context a profile composes into an engine's context.
@@ -984,11 +983,6 @@ message GetFragmentRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetFragment`: the `Fragment`.
-message GetFragmentResponse {
-  Fragment fragment = 1;
-}
-
 // `fragment list [--bundle]`.
 message ListFragmentsRequest {
   // A bundle, or `projects/{project}/bundles/-` (AIP-159).
@@ -1044,6 +1038,8 @@ message CreateFragmentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1100,6 +1096,8 @@ message UpdateFragmentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1150,6 +1148,8 @@ message DeleteFragmentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0135::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1254,11 +1254,6 @@ message GetCommandRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetCommand`: the `Command`.
-message GetCommandResponse {
-  Command command = 1;
-}
-
 // `command list [--bundle]`.
 message ListCommandsRequest {
   // The parent whose Command resources to list.
@@ -1314,6 +1309,8 @@ message CreateCommandRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1370,6 +1367,8 @@ message UpdateCommandRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1420,6 +1419,8 @@ message DeleteCommandRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0135::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1545,11 +1546,6 @@ message GetPremiseIndexRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetPremiseIndex`: the `PremiseIndex`.
-message GetPremiseIndexResponse {
-  PremiseIndex premise_index = 1;
-}
-
 // (-- endregion --)
 
 // (-- region skills: ctxloom.dev/Skill --)
@@ -1622,11 +1618,6 @@ message GetSkillRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetSkill`: the `Skill`.
-message GetSkillResponse {
-  Skill skill = 1;
-}
-
 // `skill list`.
 message ListSkillsRequest {
   // The parent whose Skill resources to list.
@@ -1675,6 +1666,8 @@ message CreateSkillRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1723,6 +1716,8 @@ message DeleteSkillRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0135::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -1895,11 +1890,6 @@ message GetMcpServerRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetMcpServer`: the `McpServer`.
-message GetMcpServerResponse {
-  McpServer mcp_server = 1;
-}
-
 // `mcp server list`, and `mcp server show <short name>`.
 message ListMcpServersRequest {
   // A bundle, or `projects/{project}/bundles/-`.
@@ -1956,6 +1946,8 @@ message UpdateMcpServerRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2127,11 +2119,6 @@ message GetProfileRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetProfile`: the `Profile`.
-message GetProfileResponse {
-  Profile profile = 1;
-}
-
 // `profile list`.
 message ListProfilesRequest {
   // The parent whose Profile resources to list.
@@ -2179,6 +2166,8 @@ message CreateProfileRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2257,6 +2246,8 @@ message UpdateProfileRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2307,6 +2298,8 @@ message DeleteProfileRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0135::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2513,9 +2506,9 @@ message Agent {
     // Unset: BASIC for a List, FULL for a Get.
     VIEW_UNSPECIFIED = 0;
     // A list row (`agent list`): the binding as written.
-    VIEW_BASIC = 1;
+    BASIC = 1;
     // `agent show`: the binding and what it resolves to.
-    VIEW_FULL = 2;
+    FULL = 2;
   }
 
   // IDENTIFIER: `projects/{project}/agents/{agent}`, `users/me/agents/{agent}`.
@@ -2591,11 +2584,6 @@ message GetAgentRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetAgent`: the `Agent`.
-message GetAgentResponse {
-  Agent agent = 1;
-}
-
 // `agent list`.
 message ListAgentsRequest {
   // The parent whose Agent resources to list.
@@ -2646,6 +2634,8 @@ message CreateAgentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2704,6 +2694,8 @@ message UpdateAgentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2761,6 +2753,8 @@ message DeleteAgentRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0135::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -2857,11 +2851,11 @@ message EngineAuth {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
     // A variable it names is set (`via` names it).
-    STATE_PRESENT = 1;
+    PRESENT = 1;
     // None of its variables is set.
-    STATE_MISSING = 2;
+    MISSING = 2;
     // The source asks for no variable (`none`, `login`).
-    STATE_NOT_NEEDED = 3;
+    NOT_NEEDED = 3;
   }
 
   // The auth setting in effect.
@@ -2944,11 +2938,6 @@ message GetEngineRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetEngine`: the `Engine`.
-message GetEngineResponse {
-  Engine engine = 1;
-}
-
 // `engine list`.
 message ListEnginesRequest {
   // The parent whose Engine resources to list.
@@ -2997,9 +2986,9 @@ message Companion {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
     // It is asked for its loadout, and what it gives is used: the default.
-    STATE_ENABLED = 1;
+    ENABLED = 1;
     // It stays registered and listed, and contributes nothing.
-    STATE_DISABLED = 2;
+    DISABLED = 2;
   }
 
   // IDENTIFIER.
@@ -3267,11 +3256,6 @@ message GetLoadoutRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetLoadout`: the `Loadout`.
-message GetLoadoutResponse {
-  Loadout loadout = 1;
-}
-
 // (-- endregion --)
 
 // (-- region remotes: ctxloom.dev/Remote --)
@@ -3312,11 +3296,6 @@ message GetRemoteRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// The answer of `GetRemote`: the `Remote`.
-message GetRemoteResponse {
-  Remote remote = 1;
 }
 
 // `remote list`.
@@ -3774,11 +3753,11 @@ enum ChangeKind {
   // Unset (proto3's zero value).
   CHANGE_KIND_UNSPECIFIED = 0;
   // Present at the new pin only.
-  CHANGE_KIND_ADDED = 1;
+  ADDED = 1;
   // Present at the old pin only.
-  CHANGE_KIND_REMOVED = 2;
+  REMOVED = 2;
   // Present at both, and different.
-  CHANGE_KIND_MODIFIED = 3;
+  MODIFIED = 3;
 }
 
 // What a hook or MCP server executes or dials; env and header values are
@@ -3835,11 +3814,11 @@ message PinChange {
     COMPATIBILITY_UNSPECIFIED = 0;
     // Across a compatibility line: the major from 1.0.0, the minor of a
     // 0.y.z, the patch of a 0.0.z (Cargo's caret rule).
-    COMPATIBILITY_BREAKING = 1;
+    BREAKING = 1;
     // Up within a compatibility line.
-    COMPATIBILITY_COMPATIBLE = 2;
+    COMPATIBLE = 2;
     // Nothing says (not semver, a pre-release, a move down, no change).
-    COMPATIBILITY_UNKNOWN = 3;
+    UNKNOWN = 3;
   }
 
   // The lock identity. was: identity.
@@ -3870,13 +3849,13 @@ message PullResult {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
     // A first pin, installed.
-    STATE_INSTALLED = 1;
+    INSTALLED = 1;
     // An existing pin installed again (absent from the cache, or --force).
-    STATE_REINSTALLED = 2;
+    REINSTALLED = 2;
     // At its pin and installed: kept at its locked commit. was: skipped.
-    STATE_KEPT = 3;
+    KEPT = 3;
     // It could not be installed: `error` says why, `fix` what to do.
-    STATE_FAILED = 4;
+    FAILED = 4;
   }
 
   // The Dependency, `projects/{p}/dependencies/{id}` (OQ-15), whether or
@@ -4038,14 +4017,14 @@ message DependencyCheck {
     STATE_UNSPECIFIED = 0;
     // At the latest commit its constraint allows (`deps check <ref>` only:
     // a whole check lists no current entry).
-    STATE_CURRENT = 1;
+    CURRENT = 1;
     // A newer commit satisfies its constraint. was: an `updates` row.
-    STATE_OUTDATED = 2;
+    OUTDATED = 2;
     // Neither verified current nor found outdated. was: an `unchecked` row.
-    STATE_UNCHECKED = 3;
+    UNCHECKED = 3;
     // `deps check <ref>` of a reference the lock does not hold. was:
     // in_lockfile false.
-    STATE_NOT_PINNED = 4;
+    NOT_PINNED = 4;
   }
 
   // How a constraint selects its commit. was: selector (a word).
@@ -4053,13 +4032,13 @@ message DependencyCheck {
     // Unset (proto3's zero value).
     SELECTOR_UNSPECIFIED = 0;
     // A commit.
-    SELECTOR_SHA = 1;
+    SHA = 1;
     // A tag.
-    SELECTOR_TAG = 2;
+    TAG = 2;
     // An exact version (no ranges yet).
-    SELECTOR_VERSION = 3;
+    VERSION = 3;
     // A branch's head.
-    SELECTOR_BRANCH = 4;
+    BRANCH = 4;
   }
 
   // Why an entry was not checked. was: reason (a word).
@@ -4067,11 +4046,11 @@ message DependencyCheck {
     // Unset (proto3's zero value).
     UNCHECKED_REASON_UNSPECIFIED = 0;
     // Its constraint does not read.
-    UNCHECKED_REASON_UNPARSEABLE = 1;
+    UNPARSEABLE = 1;
     // Its constraint resolves to no commit.
-    UNCHECKED_REASON_UNRESOLVABLE = 2;
+    UNRESOLVABLE = 2;
     // Its repository's clone could not be refreshed (see refresh_failures).
-    UNCHECKED_REASON_NOT_REFRESHED = 3;
+    NOT_REFRESHED = 3;
   }
 
   // The Dependency, `projects/{p}/dependencies/{id}`; empty for NOT_PINNED.
@@ -4226,9 +4205,9 @@ message Config {
     // Unset: EFFECTIVE.
     VIEW_UNSPECIFIED = 0;
     // `config show`: the layered config in effect.
-    VIEW_EFFECTIVE = 1;
+    EFFECTIVE = 1;
     // `config show --raw`: what the layers set.
-    VIEW_SET = 2;
+    SET = 2;
   }
 
   // IDENTIFIER: `projects/{project}/config`, `users/me/config`.
@@ -4257,11 +4236,6 @@ message GetConfigRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `GetConfig`: the `Config`.
-message GetConfigResponse {
-  Config config = 1;
-}
-
 // `config set` (T29): one key per call.
 message UpdateConfigRequest {
   // The Config, `projects/{project}/config` or `users/me/config`.
@@ -4284,6 +4258,8 @@ message UpdateConfigRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0134::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95, 96, 97;
@@ -4677,19 +4653,19 @@ enum ItemKind {
   // Unset: in a search, any kind.
   ITEM_KIND_UNSPECIFIED = 0;
   // A bundle.
-  ITEM_KIND_BUNDLE = 1;
+  BUNDLE = 1;
   // A fragment.
-  ITEM_KIND_FRAGMENT = 2;
+  FRAGMENT = 2;
   // A command.
-  ITEM_KIND_COMMAND = 3;
+  COMMAND = 3;
   // A skill.
-  ITEM_KIND_SKILL = 4;
+  SKILL = 4;
   // An MCP server.
-  ITEM_KIND_MCP_SERVER = 5;
+  MCP_SERVER = 5;
   // A profile.
-  ITEM_KIND_PROFILE = 6;
+  PROFILE = 6;
   // A pin change's hook (B4, OQ-B5); a search never returns it.
-  ITEM_KIND_HOOK = 7;
+  HOOK = 7;
 }
 
 // A local hit. was: a hit's `name` (-> `resource`), `type` (-> `kind`).
@@ -5446,11 +5422,6 @@ message CheckContainerRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `CheckContainer`: the `ContainerCapability`.
-message CheckContainerResponse {
-  ContainerCapability container_capability = 1;
-}
-
 // Whether containerized agents can launch here, as the daemon's runtime says.
 message ContainerCapability {
   // The engine the report is about; `(unresolved)` when none could be.
@@ -5480,11 +5451,6 @@ message BuildContainerImageRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// One event of `BuildContainerImage`: the `ImageBuildEvent`.
-message BuildContainerImageResponse {
-  ImageBuildEvent image_build_event = 1;
-}
-
 // One thing a build said: a line the runtime printed, then the result.
 message ImageBuildEvent {
   oneof event {
@@ -5499,9 +5465,9 @@ message ImageBuilt {
   string runtime = 2;
   enum Outcome {
     OUTCOME_UNSPECIFIED = 0;
-    OUTCOME_BUILT = 1;
+    BUILT = 1;
     // The image was already on the machine; nothing was built.
-    OUTCOME_ALREADY_PRESENT = 2;
+    ALREADY_PRESENT = 2;
   }
   Outcome outcome = 3;
 }
@@ -5518,11 +5484,6 @@ message PruneContainerImagesRequest {
   // Accepted for the shape every request has; a container verb ignores it.
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// One event of `PruneContainerImages`: the `ImagePruneEvent`.
-message PruneContainerImagesResponse {
-  ImagePruneEvent image_prune_event = 1;
 }
 
 message ImagePruneEvent {
@@ -5545,7 +5506,7 @@ message ImageKept {
   enum Reason {
     REASON_UNSPECIFIED = 0;
     // The runtime refused to remove it.
-    REASON_REMOVAL_FAILED = 1;
+    REMOVAL_FAILED = 1;
   }
   Reason reason = 3;
 }

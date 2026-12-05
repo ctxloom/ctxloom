@@ -173,7 +173,7 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
 
 - **Liveness and readiness are two health services.** Liveness (`""`) is
   SERVING while the daemon's loop beats (`heartbeat.rs`); a loop that stops
-  beating turns it NOT_SERVING. Readiness (`ctxloom.v1.CtxloomService`) is NOT_SERVING
+  beating turns it NOT_SERVING. Readiness (`ctxloom.v1.Ctxloom`) is NOT_SERVING
   from bind until start-up is done (`Readiness` in `serve.rs`). A client reads
   NOT_SERVING as "wait and try again".
 - **The store probe.** `probes::Probes::computed()` lists the services the
@@ -242,7 +242,7 @@ no match is a refusal that says what would have been accepted.
   `HandleSync` included, and echoes `Agreed.packages` in the answer's own
   `ctxloom-api` header. A tonic interceptor cannot write a response header,
   which is why it is a wrapper (`Gated` and `Warned` are the others). The
-  stack is `Gated<Warned<Negotiated<CtxloomServiceServer>>>`: the bearer first, so a
+  stack is `Gated<Warned<Negotiated<CtxloomServer>>>`: the bearer first, so a
   caller that is not the user learns nothing of the API. A run's service is
   `RunGated<Warned<Negotiated<..>>>`, and the coordinator is served through
   `gated(negotiated(..))` by the `front` `ctxloom-daemon` hands the hook

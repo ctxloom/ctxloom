@@ -74,7 +74,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
   bearer and its pid, written when it serves (0600, in the 0700 daemon
   directory). Whoever holds `~/.ctxloom/daemon/daemon.lock` serves, and a
   serving daemon answers the standard gRPC health check: LIVENESS is the
-  empty service name, READINESS the `ctxloom.v1.CtxloomService` service's. A file
+  empty service name, READINESS the `ctxloom.v1.Ctxloom` service's. A file
   whose lock is free, or whose daemon does not answer, is stale. With none
   serving, the client starts
   `ctxloom daemon supervise` detached, in a session of its own (the supervisor
@@ -370,7 +370,7 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       When I run "ctxloom daemon status --format json"
       Then the command succeeds
       And the output reports "daemons[0].runs[0].harp" as "brisk-copper-moth"
-      And the output reports "daemons[0].runs[0].kind" as "KIND_CHILD"
+      And the output reports "daemons[0].runs[0].kind" as "CHILD"
       And the output reports "daemons[0].idle_limit_seconds" as "600"
 
     Scenario: Stopping a daemon that hosts nothing ends it, and the next command starts another

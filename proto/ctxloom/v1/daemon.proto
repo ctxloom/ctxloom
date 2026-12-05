@@ -1,7 +1,7 @@
 syntax = "proto3";
 
 // DRAFT for the owner's review (ruling 132, design-by-test), compiled by
-// daemon-proto (its messages, each refusal's status, and the `CtxloomService`
+// daemon-proto (its messages, each refusal's status, and the `Ctxloom`
 // service's stubs). Served so far (slice 2 steps 5, 6): GetDaemon, StopDaemon,
 // ResolveProject, GetProject, GetSession, ListSessions, SearchSessions, and
 // in a `purge` build DeleteSession and SweepSessions; slice 3 adds
@@ -16,7 +16,7 @@ syntax = "proto3";
 // 146, 147). It MIRRORS THE COMMAND LINE (T22): the CLI's nouns are AIP
 // resources (AIP-121, 122) and its verbs their standard methods (AIP-131
 // Get, 132 List, 133 Create, 134 Update, 135 Delete) or custom methods
-// (AIP-136). It is ONE service, `CtxloomService`, below.
+// (AIP-136). It is ONE service, `Ctxloom`, below.
 //
 // DOMAIN WRITES ARE NOT HERE (T16, S1 amended), EXCEPT FOUR (owner ruling
 // 2026-11-30, the console's actions): `SendMessage`, `CloseSession`,
@@ -112,8 +112,8 @@ syntax = "proto3";
 // client and longrunning protos are vendored into
 // `proto/third_party/google/` at one pinned commit, each checked against
 // its SHA-256 (`SHA256SUMS`, `scripts/vendor-googleapis.sh`, Apache-2.0),
-// and buf's STANDARD ruleset lints these drafts (`just lint-proto`). Each
-// resource carries its
+// and api-linter, a pinned release checked by SHA-256, lints these drafts
+// (`just lint-api`, `proto/api-linter.yaml`). Each resource carries its
 // `google.api.resource`, and its fields their `google.api.field_behavior`
 // where the drafts settle it (step 10 U1). Every element has a comment of
 // its own, and every field a request reaches its `field_behavior`, as the
@@ -143,6 +143,7 @@ package ctxloom.v1;
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
+import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 import "io/angzarr/v1/options.proto";
 import "ctxloom/v1/launch.proto";
@@ -151,12 +152,12 @@ import "ctxloom/v1/needs.proto";
 
 // The user's daemon: ONE service, mirroring the command line (T22), its nouns
 // resources and its verbs their methods.
-service CtxloomService {
+service Ctxloom {
   // (-- region daemon: `daemon` (a singleton, AIP-156). With none serving, the
   // client answers `daemon status|stop` itself (S14). --)
   // `daemon status`: the daemon, what it hosts and its idle time; never its
   // bearer.
-  rpc GetDaemon(GetDaemonRequest) returns (GetDaemonResponse) {
+  rpc GetDaemon(GetDaemonRequest) returns (Daemon) {
     option (google.api.method_signature) = "name";
   }
   // `daemon stop`: refused `DaemonHosting` while it hosts live runs, unless
@@ -172,14 +173,14 @@ service CtxloomService {
   // daemon already hosts), and exits once it hosts nothing. An ask left
   // waiting when the daemon goes is ended by its alarm under the next
   // daemon (D11).
-  rpc StopDaemon(StopDaemonRequest) returns (StopDaemonResponse);
+  rpc StopDaemon(StopDaemonRequest) returns (Daemon);
   // (-- endregion --)
 
   // (-- region projects: `projects/{project}` (the project's harp) --)
   // The project of a directory (S6): names only, never routing (T14).
-  rpc ResolveProject(ResolveProjectRequest) returns (ResolveProjectResponse);
+  rpc ResolveProject(ResolveProjectRequest) returns (Project);
   // A project by its resource name, from the daemon's warm index.
-  rpc GetProject(GetProjectRequest) returns (GetProjectResponse) {
+  rpc GetProject(GetProjectRequest) returns (Project) {
     option (google.api.method_signature) = "name";
   }
   // `init` (API Q7): the preview's need asks `output.dir`; the apply returns
@@ -188,13 +189,13 @@ service CtxloomService {
   rpc InitProject(InitProjectRequest) returns (InitProjectResponse);
   // `context assemble`: the context a run would get (T30: each distilled
   // form's digest checked at this use).
-  rpc AssembleContext(AssembleContextRequest) returns (AssembleContextResponse);
+  rpc AssembleContext(AssembleContextRequest) returns (AssembledContext);
   // (-- endregion --)
 
   // (-- region sessions: `projects/{project}/sessions/{session}` (both harps);
   // `projects/-/sessions` lists every project's (`--all`, AIP-159) --)
   // `session show <harp>`: one session, with its pending messages.
-  rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
+  rpc GetSession(GetSessionRequest) returns (Session) {
     option (google.api.method_signature) = "name";
   }
   // `session list`: a project's sessions (`projects/-`: every project's),
@@ -204,7 +205,7 @@ service CtxloomService {
   }
   // `session list <query>`: the sessions whose harp or title holds every
   // word, case-insensitively.
-  rpc SearchSessions(SearchSessionsRequest) returns (SearchSessionsResponse);
+  rpc SearchSessions(SearchSessionsRequest) returns (ListSessionsResponse);
   // `session remove`: its worktrees classified, the whole refused (with its
   // plan) if one is unsafe, else the worktrees removed, then the destroy.
   // Served only in a `purge` build (M5).
@@ -248,7 +249,7 @@ service CtxloomService {
   }
   // `session transcript show`; `transcript list` is `ListSessions` with
   // `has_transcript`.
-  rpc GetTranscript(GetTranscriptRequest) returns (GetTranscriptResponse) {
+  rpc GetTranscript(GetTranscriptRequest) returns (Transcript) {
     option (google.api.method_signature) = "name";
   }
   // The terminal wake (owner ruling 2026-11-18): a session's ctxloom MCP
@@ -257,12 +258,16 @@ service CtxloomService {
   // the session can be woken (`Session.wakeable`). A signal is sent when
   // the watch opens, on each change, and again unchanged every few seconds
   // (so a watcher gone is noticed).
-  rpc WatchSession(WatchSessionRequest) returns (stream WatchSessionResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
+  rpc WatchSession(WatchSessionRequest) returns (stream SessionSignal);
   // DRAFT (`ctxloom top`): what the daemon hosts, live, scoped to a project's
   // sessions, one session or a subtree. The first message is a snapshot; each
   // after it is a change, pushed from the daemon's projection when it folds
   // (never polled). Filtering is the daemon's; sorting the client's.
-  rpc WatchTop(WatchTopRequest) returns (stream WatchTopResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
+  rpc WatchTop(WatchTopRequest) returns (stream TopEvent);
   // `session worktrees`: a session's scratch checkouts.
   rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse) {
     option (google.api.method_signature) = "parent";
@@ -272,7 +277,7 @@ service CtxloomService {
   // child and judges its credential BEFORE it writes anything, so a refused
   // launch leaves nothing. Refused `DaemonHomeGone` once the daemon's home
   // is gone (owner, 2026-11-17).
-  rpc CreateHandOff(CreateHandOffRequest) returns (CreateHandOffResponse) {
+  rpc CreateHandOff(CreateHandOffRequest) returns (HandOff) {
     option (google.api.method_signature) = "parent,hand_off_id";
   }
   // (-- endregion --)
@@ -282,15 +287,17 @@ service CtxloomService {
   // run (then `WatchRun`); `run` creates a TERMINAL run, whose `Run` holds
   // the `Launch` the frontend starts. Refused `DaemonHomeGone` once the
   // daemon's home is gone (owner, 2026-11-17).
-  rpc CreateRun(CreateRunRequest) returns (CreateRunResponse) {
+  rpc CreateRun(CreateRunRequest) returns (Run) {
     option (google.api.method_signature) = "parent";
   }
   // A run the daemon hosts (or keeps, ended), by its name.
-  rpc GetRun(GetRunRequest) returns (GetRunResponse) {
+  rpc GetRun(GetRunRequest) returns (Run) {
     option (google.api.method_signature) = "name";
   }
   // A one-shot's notices, reply and end.
-  rpc WatchRun(WatchRunRequest) returns (stream WatchRunResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
+  rpc WatchRun(WatchRunRequest) returns (stream RunEvent);
   // (-- endregion --)
 
   // (-- region approvals: `projects/{project}/approvals/{approval}`, the
@@ -299,11 +306,11 @@ service CtxloomService {
   // request, and the daemon fills root, run, engine, timeout, the harp and
   // the options, then records `approvals.RecordApprovalAsked`. Idempotent on
   // (session, engine_request_id): a retry answers the same approval.
-  rpc CreateApproval(CreateApprovalRequest) returns (CreateApprovalResponse) {
+  rpc CreateApproval(CreateApprovalRequest) returns (Approval) {
     option (google.api.method_signature) = "parent";
   }
   // An approval by its name.
-  rpc GetApproval(GetApprovalRequest) returns (GetApprovalResponse) {
+  rpc GetApproval(GetApprovalRequest) returns (Approval) {
     option (google.api.method_signature) = "name";
   }
   // `session asks`: the asks under a project's root sessions, oldest
@@ -315,7 +322,7 @@ service CtxloomService {
   // is settled (answered, expired or withdrawn). The caller's deadline is
   // the approval's `expire_time` plus a margin, never `within`'s read
   // deadline.
-  rpc WaitApproval(WaitApprovalRequest) returns (WaitApprovalResponse);
+  rpc WaitApproval(WaitApprovalRequest) returns (Approval);
   // `session answer`, `top`'s digits: an ask answered with one of
   // its options. A settled ask, or an option it does not offer, is refused by
   // the approvals domain. Additive proto extension, owner ruling 2026-11-30.
@@ -327,7 +334,7 @@ service CtxloomService {
   // (-- region trusts: `projects/{project}/trust` (a singleton sub-resource,
   // AIP-156; D2, S58) --)
   // The preview of `trust`: what it allows, and the etag `GrantTrust` names.
-  rpc GetTrust(GetTrustRequest) returns (GetTrustResponse) {
+  rpc GetTrust(GetTrustRequest) returns (Trust) {
     option (google.api.method_signature) = "name";
   }
   // The projects the user trusts now (no parent): a revoked trust is not
@@ -343,7 +350,7 @@ service CtxloomService {
   // Bundle patterns (origin is in the name, OQ-4) --)
   // `bundle show` (FULL) and `bundle show <bundle>#<path>` of a path no item
   // kind serves (CONTENT).
-  rpc GetBundle(GetBundleRequest) returns (GetBundleResponse) {
+  rpc GetBundle(GetBundleRequest) returns (Bundle) {
     option (google.api.method_signature) = "name";
   }
   // `bundle list`.
@@ -379,7 +386,7 @@ service CtxloomService {
   // (-- region fragments and commands: a Bundle + `/fragments/{fragment}`,
   // `/commands/{command}` --)
   // `fragment show`.
-  rpc GetFragment(GetFragmentRequest) returns (GetFragmentResponse) {
+  rpc GetFragment(GetFragmentRequest) returns (Fragment) {
     option (google.api.method_signature) = "name";
   }
   // `fragment list`.
@@ -401,11 +408,11 @@ service CtxloomService {
   // digest (T30); `clear` removes it.
   rpc DistillFragment(DistillFragmentRequest) returns (DistillFragmentResponse);
   // `fragment premises`: `projects/{project}/premiseIndex` (a singleton).
-  rpc GetPremiseIndex(GetPremiseIndexRequest) returns (GetPremiseIndexResponse) {
+  rpc GetPremiseIndex(GetPremiseIndexRequest) returns (PremiseIndex) {
     option (google.api.method_signature) = "name";
   }
   // `command show`.
-  rpc GetCommand(GetCommandRequest) returns (GetCommandResponse) {
+  rpc GetCommand(GetCommandRequest) returns (Command) {
     option (google.api.method_signature) = "name";
   }
   // `command list`.
@@ -429,7 +436,7 @@ service CtxloomService {
 
   // (-- region skills: a Bundle + `/skills/{skill}` --)
   // `skill show`.
-  rpc GetSkill(GetSkillRequest) returns (GetSkillResponse) {
+  rpc GetSkill(GetSkillRequest) returns (Skill) {
     option (google.api.method_signature) = "name";
   }
   // `skill list`.
@@ -450,7 +457,7 @@ service CtxloomService {
 
   // (-- region MCP servers: a Bundle + `/mcpServers/{mcp_server}` --)
   // `mcp server show <ref>`.
-  rpc GetMcpServer(GetMcpServerRequest) returns (GetMcpServerResponse) {
+  rpc GetMcpServer(GetMcpServerRequest) returns (McpServer) {
     option (google.api.method_signature) = "name";
   }
   // `mcp server list`, and `mcp server show <short name>`.
@@ -465,7 +472,7 @@ service CtxloomService {
 
   // (-- region profiles: a Bundle + `/profiles/{profile}` --)
   // `profile show`.
-  rpc GetProfile(GetProfileRequest) returns (GetProfileResponse) {
+  rpc GetProfile(GetProfileRequest) returns (Profile) {
     option (google.api.method_signature) = "name";
   }
   // `profile list`.
@@ -490,7 +497,7 @@ service CtxloomService {
 
   // (-- region agents: `projects/{project}/agents/{agent}`, `users/me/agents/{agent}` --)
   // `agent show`: the binding and what it resolves to.
-  rpc GetAgent(GetAgentRequest) returns (GetAgentResponse) {
+  rpc GetAgent(GetAgentRequest) returns (Agent) {
     option (google.api.method_signature) = "name";
   }
   // `agent list`.
@@ -515,7 +522,7 @@ service CtxloomService {
   // (-- region engines: `projects/{project}/engines/{engine}` (read-only) --)
   // `engine show`: one engine's settings and what each of its agents
   // resolves to.
-  rpc GetEngine(GetEngineRequest) returns (GetEngineResponse) {
+  rpc GetEngine(GetEngineRequest) returns (Engine) {
     option (google.api.method_signature) = "name";
   }
   // `engine list`.
@@ -546,14 +553,14 @@ service CtxloomService {
   rpc DisableCompanion(DisableCompanionRequest) returns (DisableCompanionResponse);
   // `loadout`: ctxloom's own loadout, what it contributes to a session as
   // its own companion (owner ruling 2026-11-17, step 10a U2).
-  rpc GetLoadout(GetLoadoutRequest) returns (GetLoadoutResponse) {
+  rpc GetLoadout(GetLoadoutRequest) returns (Loadout) {
     option (google.api.method_signature) = "name";
   }
   // (-- endregion --)
 
   // (-- region remotes: `projects/{project}/remotes/{remote}` --)
   // One remote's registration.
-  rpc GetRemote(GetRemoteRequest) returns (GetRemoteResponse) {
+  rpc GetRemote(GetRemoteRequest) returns (Remote) {
     option (google.api.method_signature) = "name";
   }
   // `remote list`.
@@ -611,7 +618,7 @@ service CtxloomService {
 
   // (-- region config: `projects/{project}/config`, `users/me/config` (singletons) --)
   // `config show [section] [--raw]`.
-  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse) {
+  rpc GetConfig(GetConfigRequest) returns (Config) {
     option (google.api.method_signature) = "name";
   }
   // `config set`: one key per call (T29).
@@ -645,10 +652,14 @@ service CtxloomService {
   // `init prompt`: `projects/{project}:getInitPrompt` (step 10c U6): the
   // setup interview as the caller's catalog holds it (owner ruling 128).
   // Additive proto extension, step 10c U6.
+  // (-- api-linter: core::0131::request-name-required=disabled
+  //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
   rpc GetInitPrompt(GetInitPromptRequest) returns (GetInitPromptResponse);
   // `init`'s token guide: `projects/{project}:getAuthStatus`: whether the
   // agents' credential is exported where the caller stands, and the engines
   // whose source is a file alone (owner ruling 64). Never a value.
+  // (-- api-linter: core::0131::request-name-required=disabled
+  //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
   rpc GetAuthStatus(GetAuthStatusRequest) returns (GetAuthStatusResponse);
   // (-- endregion --)
 
@@ -660,7 +671,9 @@ service CtxloomService {
   // of the project, or the home), from the moment of the call, as a thin
   // notice. Never content. The test build's `ctxloom test watch-library` is
   // its one client. Additive (10c).
-  rpc WatchLibrary(WatchLibraryRequest) returns (stream WatchLibraryResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a daemon-folded stream of the trees' changes, as WatchRun's. --)
+  rpc WatchLibrary(WatchLibraryRequest) returns (stream LibraryChange);
   // `projects/{project}/sessions/{session}:redeliverContext` (AIP-136; step
   // 10c U13, G6/G7, protos.md §2-§3): asked by a live session's hook at its
   // next event. When a change to what the session's loadout names is owed
@@ -669,7 +682,9 @@ service CtxloomService {
   // records it in the session's record by size and SHA-256
   // (`RecordContextRedelivered`, once per change) and answers the context the
   // hook carries; otherwise, nothing. Additive (10c).
-  rpc RedeliverContext(RedeliverContextRequest) returns (RedeliverContextResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: the hook's answer, a context or none. --)
+  rpc RedeliverContext(RedeliverContextRequest) returns (RedeliveredContext);
   // `projects/{project}/sessions/{session}:deliverHookContext` (AIP-136;
   // 10c, the lean hook RPC, owner budget 2026-11-18: under 20 ms added per
   // hook at p95): a live session's hook asks ONCE for everything it
@@ -680,7 +695,9 @@ service CtxloomService {
   // is owed (as `RedeliverContext`), within what the messages left, joined
   // by `setup_application::compose_context` under the hook's one budget.
   // Additive (10c).
-  rpc DeliverHookContext(DeliverHookContextRequest) returns (DeliverHookContextResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: the hook's answer, a context or none. --)
+  rpc DeliverHookContext(DeliverHookContextRequest) returns (HookContext);
   // (-- region message-delivery-ack --)
   // `projects/{project}/sessions/{session}:acknowledgeHookDelivery`
   // (AIP-136; message delivery, owner 2026-11-19: AT-LEAST-ONCE, never
@@ -690,7 +707,9 @@ service CtxloomService {
   // Idempotent per message id: an id already delivered is a no-op. A hook
   // that dies before this call leaves the messages pending, offered again.
   // Additive.
-  rpc AcknowledgeHookDelivery(AcknowledgeHookDeliveryRequest) returns (AcknowledgeHookDeliveryResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: the hook's ack, the ids it recorded. --)
+  rpc AcknowledgeHookDelivery(AcknowledgeHookDeliveryRequest) returns (HookDeliveryAcknowledged);
   // (-- endregion message-delivery-ack --)
 
   // The rest of the CLI, drafted with the milestone that ports each, by
@@ -706,20 +725,28 @@ service CtxloomService {
   // launcher uses, never the caller's own HOME and its own image storage.
   // `projects/{project}:checkContainer`: whether containerized agents can
   // launch here, by the runtime a build and a launch use. Diagnostic only.
-  rpc CheckContainer(CheckContainerRequest) returns (CheckContainerResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a diagnosis of the machine, its capability. --)
+  rpc CheckContainer(CheckContainerRequest) returns (ContainerCapability);
   // `projects/{project}:buildContainerImage` (a custom method that streams):
   // the runtime's output as it finishes each of its commands, then the
   // image built or found present. Not idempotent as a call, so a client
   // does not resend a started build.
-  rpc BuildContainerImage(BuildContainerImageRequest) returns (stream BuildContainerImageResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a stream of a build's output and its result. --)
+  rpc BuildContainerImage(BuildContainerImageRequest) returns (stream ImageBuildEvent);
   // `projects/{project}:pruneContainerImages` (streams): each superseded
   // image removed, or, without `apply`, each that would be.
-  rpc PruneContainerImages(PruneContainerImagesRequest) returns (stream PruneContainerImagesResponse);
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a stream of each image's fate. --)
+  rpc PruneContainerImages(PruneContainerImagesRequest) returns (stream ImagePruneEvent);
   // `projects/{project}:scaffoldDevcontainer`: `.devcontainer/` written from
   // ctxloom's default base; refused when the project has one.
   rpc ScaffoldDevcontainer(ScaffoldDevcontainerRequest) returns (ScaffoldDevcontainerResponse);
   // `projects/{project}:listContainerTooling`: the registered companions'
   // agent-image tooling declarations and the instructions that apply them.
+  // (-- api-linter: core::0132::response-message-name=disabled
+  //     aip.dev/not-precedent: the declarations the companions made. --)
   rpc ListContainerTooling(ListContainerToolingRequest) returns (ListContainerToolingResponse);
   // (-- endregion containers --)
 }
@@ -743,11 +770,6 @@ message GetDaemonRequest {
   reserved "env";
 }
 
-// The answer of `GetDaemon`: the `Daemon`.
-message GetDaemonResponse {
-  Daemon daemon = 1;
-}
-
 // A run the daemon hosts.
 message HostedRun {
   // What kind of run it is.
@@ -755,11 +777,11 @@ message HostedRun {
     // Unset (proto3's zero value).
     KIND_UNSPECIFIED = 0;
     // An interactive session, its TUI on the user's terminal.
-    KIND_TERMINAL = 1;
+    TERMINAL = 1;
     // A one-shot (`run --one-shot`), hosted as the engine's turn command.
-    KIND_ONE_SHOT = 2;
+    ONE_SHOT = 2;
     // A long-lived child session, hosted by the daemon.
-    KIND_CHILD = 3;
+    CHILD = 3;
   }
 
   // `projects/{project}/sessions/{session}`.
@@ -847,8 +869,8 @@ message Daemon {
   // What `grpc.health.v1` answers.
   enum Health {
     HEALTH_UNSPECIFIED = 0;
-    HEALTH_SERVING = 1;
-    HEALTH_NOT_SERVING = 2;
+    SERVING = 1;
+    NOT_SERVING = 2;
   }
 
   // The stage of the daemon's life.
@@ -927,11 +949,6 @@ message StopDaemonRequest {
   reserved "env";
 }
 
-// The answer of `StopDaemon`: the `Daemon`.
-message StopDaemonResponse {
-  Daemon daemon = 1;
-}
-
 // (-- endregion --)
 
 // (-- region projects --)
@@ -970,11 +987,6 @@ message ResolveProjectRequest {
   string root_commit = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// The answer of `ResolveProject`: the `Project`.
-message ResolveProjectResponse {
-  Project project = 1;
-}
-
 // A project: a directory tree ctxloom works in, registered once and named by
 // its harp.
 message Project {
@@ -1001,11 +1013,6 @@ message Project {
 message GetProjectRequest {
   // The Project to read, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Project"];
-}
-
-// The answer of `GetProject`: the `Project`.
-message GetProjectResponse {
-  Project project = 1;
 }
 
 // `init`: the preview asks `output.dir`; the apply writes the project's
@@ -1204,24 +1211,19 @@ message AssembleContextRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `AssembleContext`: the `AssembledContext`.
-message AssembleContextResponse {
-  AssembledContext assembled_context = 1;
-}
-
 // One fragment as the assembly used it.
 message AssembledFragment {
   // `projects/{project}/bundles/{bundle}/fragments/{fragment}`.
   string fragment = 1;
   // The form a fragment was used in (AIP-126: nested in its one owner, its
-  // values prefixed with the enum's name).
+  // values unprefixed).
   enum Form {
     // Unset (proto3's zero value); never answered.
     FORM_UNSPECIFIED = 0;
     // Its original content.
-    FORM_ORIGINAL = 1;
+    ORIGINAL = 1;
     // Its distilled form (its digest matched).
-    FORM_DISTILLED = 2;
+    DISTILLED = 2;
   }
   // The form it was used in.
   Form form = 2;
@@ -1289,12 +1291,12 @@ message Session {
     // Not said: the session is not live, or no timeline told.
     ACTIVITY_UNSPECIFIED = 0;
     // A turn is in flight: a prompt with no turn end (or run exit) after it.
-    ACTIVITY_WORKING = 1;
+    WORKING = 1;
     // Live, with no turn in flight.
-    ACTIVITY_IDLE = 2;
+    IDLE = 2;
     // A turn is in flight and a tool call it began has not ended: the agent
     // waits on the tool (a command, a sub-agent, a fetch).
-    ACTIVITY_WAITING_ON_TOOL = 3;
+    WAITING_ON_TOOL = 3;
   }
 
   // A session's state: its lock's verdict, never its end stamp.
@@ -1302,11 +1304,11 @@ message Session {
     // Unset; in a request's filter, any state.
     STATE_UNSPECIFIED = 0;
     // Its lock is held: a run of it is live.
-    STATE_LIVE = 1;
+    LIVE = 1;
     // Its lock proves it ended.
-    STATE_ENDED = 2;
+    ENDED = 2;
     // Its lock proves neither.
-    STATE_UNKNOWN = 3;
+    UNKNOWN = 3;
   }
 
   // `projects/{project}/sessions/{session}`.
@@ -1412,11 +1414,11 @@ message SessionOutbox {
   enum Phase {
     PHASE_UNSPECIFIED = 0;
     // Records remain held after a flush settled (passed over, or the bound).
-    PHASE_QUEUED = 1;
+    QUEUED = 1;
     // A flush began delivering a held batch and has not settled.
-    PHASE_DRAINING = 2;
+    DRAINING = 2;
     // A flush settled with nothing held.
-    PHASE_CLEAR = 3;
+    CLEAR = 3;
   }
   Phase phase = 1;
   // DRAINING: the records the flush took. Otherwise: the records still held.
@@ -1480,11 +1482,6 @@ message GetSessionRequest {
   // Also fill what the session's last cut turn's engine said, in full
   // (`last_interruption.output`). A person's request: an agent's never is.
   bool detail = 3;
-}
-
-// The answer of `GetSession`: the `Session`.
-message GetSessionResponse {
-  Session session = 1;
 }
 
 // `session list [--all] [--state]`, and `session transcript list`
@@ -1551,14 +1548,6 @@ message SearchSessionsRequest {
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94;
   reserved "env";
-}
-
-// The sessions `SearchSessions` found, most recently started first.
-message SearchSessionsResponse {
-  // The Session resources found.
-  repeated Session sessions = 1;
-  // The token of the next page (AIP-158); empty on the last.
-  string next_page_token = 80;
 }
 
 // `key export [--project P] <file>`.
@@ -1727,6 +1716,8 @@ message DeleteSessionRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0135::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // Moved into `caller` (owner, 2026-11-18).
   reserved 94, 95;
@@ -1744,9 +1735,9 @@ message RemovalFile {
     // Unset (proto3's zero value); never answered.
     CLASS_UNSPECIFIED = 0;
     // The machine-written conversation (`transcripts/`, `native/`).
-    CLASS_MACHINE = 1;
+    MACHINE = 1;
     // Anything else: a person wrote it, and it goes with the session.
-    CLASS_AUTHORED = 2;
+    AUTHORED = 2;
   }
 
   // Its absolute path.
@@ -1914,11 +1905,6 @@ message GetTranscriptRequest {
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Transcript"];
 }
 
-// The answer of `GetTranscript`: the `Transcript`.
-message GetTranscriptResponse {
-  Transcript transcript = 1;
-}
-
 // `ctxloom test watch-library`: watch a project's library trees, or the
 // home's (10c, G7).
 // 10c (U13): a live session's hook asks for the context it is owed.
@@ -1939,11 +1925,6 @@ message RedeliverContextRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// The answer of `RedeliverContext`: the `RedeliveredContext`.
-message RedeliverContextResponse {
-  RedeliveredContext redelivered_context = 1;
 }
 
 // 10c (the lean hook RPC): a live session's hook asks for all it carries.
@@ -1968,11 +1949,6 @@ message DeliverHookContextRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
-}
-
-// The answer of `DeliverHookContext`: the `HookContext`.
-message DeliverHookContextResponse {
-  HookContext hook_context = 1;
 }
 
 // 10c (the lean hook RPC): what the hook carries to its engine.
@@ -2007,11 +1983,6 @@ message AcknowledgeHookDeliveryRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `AcknowledgeHookDelivery`: the `HookDeliveryAcknowledged`.
-message AcknowledgeHookDeliveryResponse {
-  HookDeliveryAcknowledged hook_delivery_acknowledged = 1;
-}
-
 message HookDeliveryAcknowledged {
   // The ids this call recorded delivered (those still pending; an id
   // already acknowledged is not among them).
@@ -2039,11 +2010,6 @@ message WatchLibraryRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// One event of `WatchLibrary`: the `LibraryChange`.
-message WatchLibraryResponse {
-  LibraryChange library_change = 1;
-}
-
 // One recorded change of a library tree, as a thin notice: the paths and
 // how, never their content (10c, G7; G4 superseded).
 message LibraryChange {
@@ -2052,9 +2018,9 @@ message LibraryChange {
     // Not set.
     CAUSE_UNSPECIFIED = 0;
     // Made outside ctxloom (an editor, a commit, a checkout, a pull).
-    CAUSE_EXTERNAL = 1;
+    EXTERNAL = 1;
     // A write of ctxloom's own (an applied step).
-    CAUSE_INTENDED = 2;
+    INTENDED = 2;
   }
   // `projects/{p}/checkouts/{c}/library` or `users/me/library`.
   string tree = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
@@ -2108,11 +2074,6 @@ message WatchSessionRequest {
   string name = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
-// One event of `WatchSession`: the `SessionSignal`.
-message WatchSessionResponse {
-  SessionSignal session_signal = 1;
-}
-
 // What would wake a session now (the terminal wake).
 message SessionSignal {
   // The ids of its pending messages of delivery `wake`, in the order sent.
@@ -2161,11 +2122,6 @@ message WatchTopRequest {
   bool ended = 14 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// One event of `WatchTop`: the `TopEvent`.
-message WatchTopResponse {
-  TopEvent top_event = 1;
-}
-
 // DRAFT: one line of `ctxloom top`'s stream, exactly one field set.
 message TopEvent {
   oneof event {
@@ -2198,9 +2154,9 @@ message TopSessionRemoved {
   enum Reason {
     REASON_UNSPECIFIED = 0;
     // It no longer matches the filter (it ended, say).
-    REASON_LEFT_FILTER = 1;
+    LEFT_FILTER = 1;
     // The session was destroyed.
-    REASON_DESTROYED = 2;
+    DESTROYED = 2;
   }
   string name = 1;
   Reason reason = 2;
@@ -2286,8 +2242,8 @@ message LogWords {
 message LogTool {
   enum Status {
     STATUS_UNSPECIFIED = 0;
-    STATUS_COMPLETED = 1;
-    STATUS_ERROR = 2;
+    COMPLETED = 1;
+    ERROR = 2;
   }
   string prompt_id = 1;
   string tool_use_id = 2;
@@ -2334,8 +2290,8 @@ message LogTurnFailed {
 message LogSubagent {
   enum State {
     STATE_UNSPECIFIED = 0;
-    STATE_STARTED = 1;
-    STATE_STOPPED = 2;
+    STARTED = 1;
+    STOPPED = 2;
   }
   string prompt_id = 1;
   string agent_id = 2;
@@ -2368,8 +2324,8 @@ message LogEngineSessionEnd {
 message LogElicitation {
   enum State {
     STATE_UNSPECIFIED = 0;
-    STATE_ASKED = 1;
-    STATE_ANSWERED = 2;
+    ASKED = 1;
+    ANSWERED = 2;
   }
   string mcp_server = 1;
   string mode = 2;
@@ -2401,8 +2357,8 @@ message LogInstructionsLoaded {
 message LogTask {
   enum State {
     STATE_UNSPECIFIED = 0;
-    STATE_CREATED = 1;
-    STATE_COMPLETED = 2;
+    CREATED = 1;
+    COMPLETED = 2;
   }
   string prompt_id = 1;
   string task_id = 2;
@@ -2420,8 +2376,8 @@ message LogTurnEnd {
 message LogCompaction {
   enum Phase {
     PHASE_UNSPECIFIED = 0;
-    PHASE_BEFORE = 1;
-    PHASE_AFTER = 2;
+    BEFORE = 1;
+    AFTER = 2;
   }
   string prompt_id = 1;
   Phase phase = 2;
@@ -2452,15 +2408,15 @@ message LogGap {
 message LogLifecycle {
   enum Kind {
     KIND_UNSPECIFIED = 0;
-    KIND_STARTED = 1;
-    KIND_REHOSTED = 2;
-    KIND_RESTARTED = 3;
-    KIND_RESUMED = 4;
-    KIND_EXITED = 5;
-    KIND_RESTART_OWED = 6;
-    KIND_CLOSED = 7;
-    KIND_REOPENED = 8;
-    KIND_LAUNCH_FAILED = 9;
+    STARTED = 1;
+    REHOSTED = 2;
+    RESTARTED = 3;
+    RESUMED = 4;
+    EXITED = 5;
+    RESTART_OWED = 6;
+    CLOSED = 7;
+    REOPENED = 8;
+    LAUNCH_FAILED = 9;
   }
   Kind kind = 1;
   // The run (incarnation) the entry is of; 0 where none (a close, a launch
@@ -2477,10 +2433,10 @@ message LogLifecycle {
 message LogAsk {
   enum State {
     STATE_UNSPECIFIED = 0;
-    STATE_ASKED = 1;
-    STATE_ANSWERED = 2;
-    STATE_EXPIRED = 3;
-    STATE_WITHDRAWN = 4;
+    ASKED = 1;
+    ANSWERED = 2;
+    EXPIRED = 3;
+    WITHDRAWN = 4;
   }
   State state = 1;
   // The ask's name (`ask-<adjective>-<noun>`).
@@ -2576,11 +2532,6 @@ message CreateHandOffRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
-// The answer of `CreateHandOff`: the `HandOff`.
-message CreateHandOffResponse {
-  HandOff hand_off = 1;
-}
-
 // The child's launch as the daemon has checked and planned it. NOTHING is
 // kept: the inputs the daemon read of the caller (its environment, the places
 // of its user's settings) come back for the caller to put on the owner's
@@ -2654,10 +2605,10 @@ message Run {
     // Unset: a CreateRun naming none is answered UNIMPLEMENTED.
     MODE_UNSPECIFIED = 0;
     // `run --one-shot`: hosted by the daemon, its reply streamed back.
-    MODE_ONE_SHOT = 1;
+    ONE_SHOT = 1;
     // `run`: the interactive TUI, started by the frontend from the run's
     // `launch`.
-    MODE_TERMINAL = 2;
+    TERMINAL = 2;
   }
 
   // `projects/{project}/runs/{run}`.
@@ -2778,6 +2729,8 @@ message CreateRunRequest {
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   // One answer to each need the preview asked (needs.proto); an apply that
   // leaves one unanswered is refused `NeedsUnanswered`.
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: a write's answers to the needs its preview asked are ctxloom's (S38, API Q2). --)
   repeated Answer answers = 93 [(google.api.field_behavior) = OPTIONAL];
   // The title the run's session is minted with (`run --title`; a distill's
   // and an interview's are their own): held as the session's title, so none
@@ -2785,20 +2738,10 @@ message CreateRunRequest {
   string title = 16 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// The answer of `CreateRun`: the `Run`.
-message CreateRunResponse {
-  Run run = 1;
-}
-
 // A run by its name.
 message GetRunRequest {
   // The Run to read, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Run"];
-}
-
-// The answer of `GetRun`: the `Run`.
-message GetRunResponse {
-  Run run = 1;
 }
 
 // `WatchRun`: a hosted run's events, from its first.
@@ -2811,11 +2754,6 @@ message WatchRunRequest {
   // events with the same `position`, so a client that heard part of a page
   // asks for it again. Zero, from the first. Additive.
   uint64 from_position = 2 [(google.api.field_behavior) = OPTIONAL];
-}
-
-// One event of `WatchRun`: the `RunEvent`.
-message WatchRunResponse {
-  RunEvent run_event = 1;
 }
 
 // A one-shot's end. Stopped by `RequestStop`: exit 128 plus the signal's
@@ -2982,20 +2920,10 @@ message CreateApprovalRequest {
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
 }
 
-// The answer of `CreateApproval`: the `Approval`.
-message CreateApprovalResponse {
-  Approval approval = 1;
-}
-
 // An approval by its name.
 message GetApprovalRequest {
   // The Approval to read, by its resource name.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Approval"];
-}
-
-// The answer of `GetApproval`: the `Approval`.
-message GetApprovalResponse {
-  Approval approval = 1;
 }
 
 // `session asks [--waiting]`.
@@ -3027,11 +2955,6 @@ message ListApprovalsResponse {
 message WaitApprovalRequest {
   // The Approval to wait for, `projects/{project}/approvals/{approval}`.
   string name = 1 [(google.api.field_behavior) = REQUIRED];
-}
-
-// The answer of `WaitApproval`: the `Approval`.
-message WaitApprovalResponse {
-  Approval approval = 1;
 }
 
 // (-- endregion --)
@@ -3075,11 +2998,6 @@ message Trust {
 message GetTrustRequest {
   // `projects/{project}/trust`.
   string name = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).type = "ctxloom.dev/Trust"];
-}
-
-// The answer of `GetTrust`: the `Trust`.
-message GetTrustResponse {
-  Trust trust = 1;
 }
 
 // `trust list`: the projects the user trusts now.
@@ -3290,18 +3208,18 @@ message RemovalRefusal {
     REASON_UNSPECIFIED = 0;
     // Its lock does not prove it ended (held, or none), without
     // `even_if_live`; `detail` says which.
-    REASON_NOT_PROVEN_DEAD = 1;
+    NOT_PROVEN_DEAD = 1;
     // It is marked keep.
-    REASON_KEPT = 2;
+    KEPT = 2;
     // It ended within the transcript retention; `detail` says when.
-    REASON_RETAINED = 3;
+    RETAINED = 3;
     // A scratch worktree of it is spared or skipped: a session is removed
     // whole or not at all.
-    REASON_WORKTREES_KEEP = 4;
+    WORKTREES_KEEP = 4;
     // Its lock is held where a held lock keeps its directory from being
     // moved (D18, Windows), `even_if_live` or not; `detail` is the lock's
     // path.
-    REASON_LOCK_HELD = 5;
+    LOCK_HELD = 5;
   }
 
   option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;

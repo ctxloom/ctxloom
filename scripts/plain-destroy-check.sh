@@ -12,7 +12,7 @@
 # Only a build without the dev-dependencies (`just build`) makes the binary
 # that ships.
 #
-# The API too (owner M5): the plain binary's daemon answers the `CtxloomService`
+# The API too (owner M5): the plain binary's daemon answers the `Ctxloom`
 # service's DeleteSession and SweepSessions UNIMPLEMENTED (grpc-status 12)
 # to the user bearer, while the service itself is mounted and gated first
 # (owner, after step 5: GetDaemon and DeleteSession without the bearer are
@@ -151,7 +151,7 @@ status() {
     curl -sS -k --http2 --max-time 5 -o /dev/null -D - \
         -H 'content-type: application/grpc' -H 'te: trailers' \
         ${auth[@]+"${auth[@]}"} \
-        --data-binary "@$frame" "$endpoint/ctxloom.v1.CtxloomService/$1" 2>&1 |
+        --data-binary "@$frame" "$endpoint/ctxloom.v1.Ctxloom/$1" 2>&1 |
         tr -d '\r' | sed -n 's/^grpc-status: *//Ip' | head -1 || true
 }
 for method in GetDaemon DeleteSession ReplaceSealKey; do

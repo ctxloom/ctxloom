@@ -1,5 +1,5 @@
 //! What the daemon asks of the services in its domain before it reports
-//! ready (`grpc.health.v1`'s `ctxloom.v1.CtxloomService`): the list is computed once
+//! ready (`grpc.health.v1`'s `ctxloom.v1.Ctxloom`): the list is computed once
 //! at start-up from the daemon's runtime, configuration and build, run once,
 //! and shown in `daemon status`.
 //!

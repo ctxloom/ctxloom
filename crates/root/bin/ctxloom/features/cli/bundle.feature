@@ -114,8 +114,8 @@ Feature: bundle — the container authored content lives in, and everything that
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
         | flags         | bundle count           | the version   | the fragment count   | the command count | the built-in                | the version after edit | the fragment count after edit |
-        |               | 2                      | 1.0.0         | 1                    | 1                 | ORIGIN_BUILTIN                    | 2.0.0                  | 2                             |
-        | --format json | 2                      | 1.0.0         | 1                    | 1                 | ORIGIN_BUILTIN                    | 2.0.0                  | 2                             |
+        |               | 2                      | 1.0.0         | 1                    | 1                 | BUILTIN                     | 2.0.0                  | 2                             |
+        | --format json | 2                      | 1.0.0         | 1                    | 1                 | BUILTIN                     | 2.0.0                  | 2                             |
         | --format text | Installed bundles (2): | demo (v1.0.0) | Contains: 1 fragment | 1 command         | ctxloom (v1.0.0) [built-in] | demo (v2.0.0)          | Contains: 2 fragments         |
 
     # The bare noun answers the question somebody typing it has, through the
@@ -133,8 +133,8 @@ Feature: bundle — the container authored content lives in, and everything that
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
         | flags         | bundle count           | the version   | the built-in                |
-        |               | 2                      | 1.0.0         | ORIGIN_BUILTIN                    |
-        | --format json | 2                      | 1.0.0         | ORIGIN_BUILTIN                    |
+        |               | 2                      | 1.0.0         | BUILTIN                     |
+        | --format json | 2                      | 1.0.0         | BUILTIN                     |
         | --format text | Installed bundles (2): | demo (v1.0.0) | ctxloom (v1.0.0) [built-in] |
 
   Rule: Show renders the container's structure, never an item's body
@@ -573,7 +573,7 @@ Feature: bundle — the container authored content lives in, and everything that
       And the output does not contain "ctxloom/default"
       When I run "ctxloom bundle list --format json"
       Then the command succeeds
-      And the output reports "bundles[name$=/bundles/ctxloom].origin" as "ORIGIN_BUILTIN"
+      And the output reports "bundles[name$=/bundles/ctxloom].origin" as "BUILTIN"
       When I run "ctxloom bundle remove ctxloom --yes"
       Then the command fails
       And the output contains "is built into ctxloom (ctxloom/builtin) and is read-only"

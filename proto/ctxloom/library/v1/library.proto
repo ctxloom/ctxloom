@@ -70,23 +70,23 @@ import "io/angzarr/v1/options.proto";
 enum TreeKind {
   TREE_KIND_UNSPECIFIED = 0;
   // `projects/{p}/checkouts/{c}/library`.
-  TREE_KIND_CHECKOUT = 1;
+  CHECKOUT = 1;
   // `users/me/library`.
-  TREE_KIND_HOME = 2;
+  HOME = 2;
 }
 
 // How a path changed, as git says it.
 enum ChangeStatus {
   CHANGE_STATUS_UNSPECIFIED = 0;
-  CHANGE_STATUS_ADDED = 1;
-  CHANGE_STATUS_MODIFIED = 2;
-  CHANGE_STATUS_DELETED = 3;
+  ADDED = 1;
+  MODIFIED = 2;
+  DELETED = 3;
   // A rename git reports: `diff-tree -M`'s `R`, or porcelain v2's `2 R`
   // for a staged rename. `from_path` is where it was. A move made without
   // git is a DELETED and an ADDED (L7).
-  CHANGE_STATUS_RENAMED = 4;
+  RENAMED = 4;
   // A file became a symlink or the reverse (`T`).
-  CHANGE_STATUS_TYPE_CHANGED = 5;
+  TYPE_CHANGED = 5;
 }
 
 // One path that changed. Paths are relative to the tree's root (its

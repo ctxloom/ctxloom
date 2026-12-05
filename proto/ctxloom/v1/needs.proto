@@ -189,15 +189,15 @@ message Client {
     // Unset (proto3's zero value).
     KIND_UNSPECIFIED = 0;
     // A `ctxloom` command.
-    KIND_CLI = 1;
+    CLI = 1;
     // `ctxloom mcp serve`, a session's MCP server.
-    KIND_MCP = 2;
+    MCP = 2;
     // An engine's hook (`ctxloom hook ...`).
-    KIND_HOOK = 3;
+    HOOK = 3;
     // An editor extension (a VS Code gRPC client). It offers `ctxloom.v1`
     // alone; it has no ctxloom program, so a launch it asks for runs the
     // daemon's own.
-    KIND_EDITOR = 4;
+    EDITOR = 4;
   }
   // The kind of client.
   Kind kind = 1 [(google.api.field_behavior) = REQUIRED];

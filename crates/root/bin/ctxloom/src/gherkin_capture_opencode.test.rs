@@ -427,7 +427,7 @@ fn transcript_holds(w: &mut World) {
     assert_eq!(tool["prompt_id"], PROMPT_ID);
     assert_eq!(tool["tool_use_id"], TOOL_PART);
     assert_eq!(tool["name"], "bash");
-    assert_eq!(tool["status"], "STATUS_COMPLETED");
+    assert_eq!(tool["status"], "COMPLETED");
     // The input's text is recorded, with its size and digest beside it.
     let input = tool["input"].as_str().expect("the input's text");
     assert_eq!(input.len(), 21, "{tool}");

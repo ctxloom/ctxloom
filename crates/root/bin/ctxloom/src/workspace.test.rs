@@ -685,7 +685,7 @@ fn test_nothing_but_the_m10b_kept_list_calls_hook_environment() {
     );
 }
 
-/// The `CtxloomService` RPCs whose request carries no [`daemon_proto::v1::Caller`]
+/// The `Ctxloom` RPCs whose request carries no [`daemon_proto::v1::Caller`]
 /// (owner, 2026-11-18): the reads by name (a run, a session, its transcript,
 /// an approval, a trust, the project, a worktree listing) and
 /// the daemon's own lifecycle (`GetDaemon`, `StopDaemon`, which a client of
@@ -712,7 +712,7 @@ const CALLERLESS_RPCS: &[&str] = &[
     "ListTrusts",
 ];
 
-/// Each RPC of the `CtxloomService` service, by name, and whether its request has a
+/// Each RPC of the `Ctxloom` service, by name, and whether its request has a
 /// `caller` field of type `Caller` at 98.
 fn rpcs_carrying_the_caller() -> Vec<(String, bool)> {
     let set = daemon_proto::descriptors().expect("the descriptor set decodes");
@@ -737,7 +737,7 @@ fn rpcs_carrying_the_caller() -> Vec<(String, bool)> {
     package
         .iter()
         .flat_map(|file| &file.service)
-        .filter(|service| service.name() == "CtxloomService")
+        .filter(|service| service.name() == "Ctxloom")
         .flat_map(|service| &service.method)
         .map(|method| (method.name().to_string(), carries(method.input_type())))
         .collect()

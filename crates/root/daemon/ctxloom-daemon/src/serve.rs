@@ -370,13 +370,27 @@ fn watching_health(
     bound: Duration,
 ) -> tokio::task::JoinHandle<()> {
     let health = listener.health();
-    // The heartbeat was made with `Shared`, before a start-up that may outlast
-    // `bound`: beaten here, so the watch's first look is not of a stale beat.
-    heartbeat.beat();
-    tokio::spawn(health_watch(Arc::clone(heartbeat), bound, move |status| {
+    beaten_then_watched(heartbeat, bound, move |status| {
         let health = health.clone();
         async move { health.set("", status).await }
-    }))
+    })
+}
+
+/// The heartbeat was made with `Shared`, before a start-up that may outlast
+/// `bound`: beaten here, so the watch's first look is not of a stale beat.
+// SYNC-REQUIRED: the beat precedes the watch's spawn; the other way round the
+// first report can be NOT_SERVING for a loop that has only been starting.
+fn beaten_then_watched<F, Fut>(
+    heartbeat: &Arc<heartbeat::Heartbeat>,
+    bound: Duration,
+    report: F,
+) -> tokio::task::JoinHandle<()>
+where
+    F: Fn(hook_listener::HealthStatus) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    heartbeat.beat();
+    tokio::spawn(health_watch(Arc::clone(heartbeat), bound, report))
 }
 
 /// Stopped before the listener's shutdown sets NOT_SERVING, so a late look

@@ -397,6 +397,16 @@ impl setup_cli::SetupReading for DaemonServed {
         let client = crate::daemon::library_client(&wiring, &self.version)?;
         crate::daemon::answered(client.get_init_prompt("", request))
     }
+
+    fn auth_status(
+        &self,
+        request: daemon_proto::v1::GetAuthStatusRequest,
+    ) -> Result<daemon_proto::v1::GetAuthStatusResponse, Failure> {
+        use daemon_api_client::LibraryWrites;
+        let wiring = self.wiring()?;
+        let client = crate::daemon::library_client(&wiring, &self.version)?;
+        crate::daemon::answered(client.get_auth_status("", request))
+    }
 }
 impl deps_cli::Served for DaemonServed {
     deps_cli::served_reads!(served_read);

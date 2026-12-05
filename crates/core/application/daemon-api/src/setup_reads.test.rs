@@ -74,6 +74,14 @@ impl SetupReads for Told {
                 text: dir.to_string(),
                 ..v1::GetInitPromptResponse::default()
             }),
+            SetupRead::AuthStatus => SetupAnswer::AuthStatus(v1::GetAuthStatusResponse {
+                agent_token_exported: env.iter().any(|(name, _)| name == "PATH"),
+                file_only: vec![v1::Notice {
+                    code: dir.to_string(),
+                    ..v1::Notice::default()
+                }],
+                ..v1::GetAuthStatusResponse::default()
+            }),
         })
     }
 }
@@ -137,6 +145,23 @@ async fn each_setup_read_is_answered_where_the_caller_stands() {
         .await
         .unwrap();
     assert_eq!(prompt.text, "/work/d");
+    let auth = api
+        .get_auth_status(v1::GetAuthStatusRequest {
+            project: "users/me".to_string(),
+            caller: Some(v1::Caller {
+                cwd: "/work/e".to_string(),
+                env: env(),
+                ..v1::Caller::default()
+            }),
+            ..v1::GetAuthStatusRequest::default()
+        })
+        .await
+        .unwrap();
+    assert!(
+        auth.agent_token_exported,
+        "read in the caller's environment"
+    );
+    assert_eq!(auth.file_only[0].code, "/work/e");
     let path = vec![("PATH".to_string(), "/opt/bin".to_string())];
     assert_eq!(
         *told.0.lock().unwrap(),
@@ -151,7 +176,12 @@ async fn each_setup_read_is_answered_where_the_caller_stands() {
                 "/work/c".to_string(),
                 path.clone()
             ),
-            ("InitPrompt".to_string(), "/work/d".to_string(), path),
+            (
+                "InitPrompt".to_string(),
+                "/work/d".to_string(),
+                path.clone()
+            ),
+            ("AuthStatus".to_string(), "/work/e".to_string(), path),
         ]
     );
 }

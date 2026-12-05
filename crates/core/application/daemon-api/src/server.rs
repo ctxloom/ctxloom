@@ -889,6 +889,22 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
+    /// `GetAuthStatus` (batch 12): read where the caller stands.
+    fn get_auth_status(
+        &self,
+        request: v1::GetAuthStatusRequest,
+    ) -> Answer<'_, v1::GetAuthStatusResponse> {
+        Box::pin(async move {
+            let ask = crate::setup_reads::SetupRead::AuthStatus;
+            match self.setup_read(&request, ask).await? {
+                crate::setup_reads::SetupAnswer::AuthStatus(answer) => Ok(answer),
+                other => Err(ApiError::Failed {
+                    detail: format!("the auth status answered {other:?}"),
+                }),
+            }
+        })
+    }
+
     /// `InitProject` (step 10c U6): a project's `.ctxloom` created whole.
     fn init_project(&self, request: v1::InitProjectRequest) -> Answer<'_, v1::InitProjectResponse> {
         Box::pin(Api::init_project(self, request))

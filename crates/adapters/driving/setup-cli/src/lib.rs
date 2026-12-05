@@ -23,14 +23,12 @@ mod text;
 use cli_support::Exit;
 use std::io::Write;
 
-use auth_application::Auth;
 use clap::ArgMatches;
 use cli_support::{say_notices, say_warning};
 use coded_diagnostic::Diagnostic;
 use daemon_api_contract::RemovedNothing;
 use daemon_proto::v1;
 use deps_application::Notice;
-use doctor_checks::Doctor;
 use init_application::{interview, Outcome, Prompts, Sessions, Terminal};
 use presentation::{write_json, Catalog, Format};
 use reclaim_application::{CleanReport, CleanTarget};
@@ -63,6 +61,12 @@ pub trait SetupReading {
         &self,
         request: v1::GetInitPromptRequest,
     ) -> Result<v1::GetInitPromptResponse, Failure>;
+    /// Whether the agents' credential is exported where the caller stands,
+    /// and the engines whose source is a file alone: `init`'s token guide.
+    fn auth_status(
+        &self,
+        request: v1::GetAuthStatusRequest,
+    ) -> Result<v1::GetAuthStatusResponse, Failure>;
 }
 
 /// `init` through the daemon (step 10c U6): its preview's needs and its
@@ -124,7 +128,6 @@ pub trait Pulling {
 }
 
 pub struct UseCases<'a> {
-    pub auth: &'a Auth,
     /// `clean`, the daemon's (step 10b U9).
     pub cleaning: &'a dyn Cleaning,
     /// `doctor`, its `engine-wiring` row and `init prompt`, the daemon's
@@ -132,7 +135,6 @@ pub struct UseCases<'a> {
     pub reading: &'a dyn SetupReading,
     /// The call's global flags, as each request carries them.
     pub globals: v1::Globals,
-    pub doctor: &'a Doctor,
     /// The pull `init` ends with.
     pub pulling: &'a dyn Pulling,
     /// The engines this build knows, which `init --engine` is judged against
@@ -788,7 +790,7 @@ fn init(
         .then(|| pulled(uses.pulling, no_pull))
         .filter(|pull| pull.status != PULLED || pull.installed > 0);
     say_init(&mut done, format, catalog, out, err)?;
-    say_token_guides(uses, format, catalog, err);
+    say_token_guides(uses, format, catalog, err)?;
     interviewed(uses, format, catalog, out, err)
 }
 
@@ -796,12 +798,22 @@ fn init(
 /// init guides her to it, and never blocks on it or asks for it. An engine
 /// whose source is a file alone authenticates no child (owner ruling 64):
 /// said as its children's runs are refused.
-fn say_token_guides(uses: &UseCases<'_>, format: Format, catalog: &Catalog, err: &mut dyn Write) {
-    let layers = uses.doctor.layer_texts();
-    if !uses.auth.agent_token_exported(&layers) {
+fn say_token_guides(
+    uses: &UseCases<'_>,
+    format: Format,
+    catalog: &Catalog,
+    err: &mut dyn Write,
+) -> Result<(), Failure> {
+    let status = uses.reading.auth_status(v1::GetAuthStatusRequest {
+        caller: v1::Caller::of(Some(uses.globals.clone()), None),
+        ..v1::GetAuthStatusRequest::default()
+    })?;
+    if !status.agent_token_exported {
         say_notices(&[token_guide()], PROG, format, catalog, err);
     }
-    say_notices(&uses.auth.file_only(&layers), PROG, format, catalog, err);
+    say_v1(&status.file_only, format, catalog, err);
+    say_v1(&status.notices, format, catalog, err);
+    Ok(())
 }
 
 /// On a terminal, the setup interview, and the offer to restart into the

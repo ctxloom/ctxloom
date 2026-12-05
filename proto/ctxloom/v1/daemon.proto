@@ -655,6 +655,12 @@ service Ctxloom {
   // (-- api-linter: core::0131::request-name-required=disabled
   //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
   rpc GetInitPrompt(GetInitPromptRequest) returns (GetInitPromptResponse);
+  // `init`'s token guide: `projects/{project}:getAuthStatus`: whether the
+  // agents' credential is exported where the caller stands, and the engines
+  // whose source is a file alone (owner ruling 64). Never a value.
+  // (-- api-linter: core::0131::request-name-required=disabled
+  //     aip.dev/not-precedent: a read of the caller's place, its cwd. --)
+  rpc GetAuthStatus(GetAuthStatusRequest) returns (GetAuthStatusResponse);
   // (-- endregion --)
 
   // `search`: `projects/{project}:searchLibrary` (AIP-136, stateless).

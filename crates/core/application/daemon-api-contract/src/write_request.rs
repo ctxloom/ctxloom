@@ -100,6 +100,7 @@ write_requests! {
     RunDoctorRequest.project;
     CheckManageRequest.project;
     GetInitPromptRequest.project;
+    GetAuthStatusRequest.project;
     InitProjectRequest.name, etag;
     DistillFragmentRequest.name;
     DistillCommandRequest.name;

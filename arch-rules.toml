@@ -166,6 +166,12 @@ kind = "dev"
 reason = "test-only: builds a type only the port defines; re-exporting it just for tests would add public API for nobody"
 
 [[exception]]
+from = "setup-cli"
+to = "auth-application"
+kind = "dev"
+reason = "test-only: the fake daemon answers the auth status from the real use case, as the daemon does; re-exporting it just for tests would add public API for nobody"
+
+[[exception]]
 from = "surface-cli"
 to = "surface-ports"
 kind = "dev"
@@ -256,11 +262,6 @@ reason = "holds and `parse_age`; retires: `parse_age` to the duration crate; the
 from = "session-cli"
 to = "sessions-application"
 reason = "timestamps, urgencies and classes; retires: render timestamps/urgencies/classes from the session messages"
-
-[[exception]]
-from = "setup-cli"
-to = "auth-application"
-reason = "auth rows and their catalog; retires: `GetAuthStatus` answered as messages, render from them"
 
 [[exception]]
 from = "setup-cli"

@@ -6,7 +6,7 @@
 
 use crate::compose::{build_deps, build_setup};
 use crate::sessions::{self, NOUNS as SESSION_NOUNS};
-use crate::setup::{SetupUseCases, NOUNS as SETUP_NOUNS};
+use crate::setup::NOUNS as SETUP_NOUNS;
 use crate::{LibError, LibraryCommands, Sessions, Wiring};
 use clap::Command;
 use cli_support::Exit;
@@ -150,7 +150,6 @@ struct Wired {
     deps: Rc<Deps>,
     library: LibraryCommands,
     surface: Setup,
-    setup: SetupUseCases,
 }
 impl Commands {
     /// The commands over `env`, of the binary stamped `version`.
@@ -199,11 +198,9 @@ impl Commands {
                 .with_version(&self.version);
             let surface =
                 with_hook_clients(build_setup(&wiring, deps.clone())?, &wiring, &self.version);
-            let setup = SetupUseCases::build(&wiring, &self.version)?;
             self.wired = Some(Wired {
                 deps,
                 library,
-                setup,
                 surface,
             });
         }
@@ -240,13 +237,11 @@ impl Commands {
         let cleaning = crate::library::DaemonServed::new(Arc::clone(&env), stamp.clone());
         let pulling = InitPulls(&wired.deps);
         let uses = setup_cli::UseCases {
-            auth: &wired.setup.auth,
             pulling: &pulling,
             engines: library_application::ENGINES,
             cleaning: &cleaning,
             reading: &cleaning,
             globals: library_api::reads::globals_of(&call.globals),
-            doctor: &wired.setup.doctor,
             initializing: &cleaning,
             terminal: &terminal,
             containers: &containers,

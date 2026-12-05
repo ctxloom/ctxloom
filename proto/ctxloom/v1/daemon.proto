@@ -3139,6 +3139,18 @@ message ClientRevisionUnliftable {
   uint32 floor = 2;
 }
 
+// A request that offers no packages (no `ctxloom-api` header, or one that
+// does not read): the daemon judges every call by the offer it carries and
+// cannot serve one that makes none.
+message ClientRevisionUnoffered {
+  option (io.angzarr.v1.refusal_status) = REFUSAL_STATUS_FAILED_PRECONDITION;
+
+  // The header's text as the client sent it; empty when it sent none.
+  string offered = 1;
+  // The packages this daemon accepts, one range per family.
+  repeated PackageRange accepts = 2;
+}
+
 // `StopDaemon` while it hosts live runs (S12), unless `even_if_live`: how
 // many, and their sessions' harps.
 message DaemonHosting {

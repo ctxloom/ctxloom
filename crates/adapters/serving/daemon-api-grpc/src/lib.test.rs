@@ -31,6 +31,8 @@ struct Scripted {
     admitted: Mutex<Vec<Option<v1::Caller>>>,
     /// How many assemblies ran.
     assembled: Mutex<u32>,
+    /// How many session reads ran.
+    session_reads: Mutex<u32>,
     /// The "as of" notice a read of a projection behind carries, if one is
     /// behind; each read's projections the edge named, in order.
     as_of: Option<v1::Notice>,
@@ -109,6 +111,7 @@ impl Calls for Scripted {
     }
 
     fn get_session(&self, request: v1::GetSessionRequest) -> Answer<'_, v1::Session> {
+        *self.session_reads.lock().unwrap() += 1;
         Box::pin(async move {
             Ok(v1::Session {
                 name: request.name,
@@ -703,6 +706,30 @@ async fn a_read_by_name_is_admitted_whatever_its_client() {
         .into_inner();
     assert_eq!(session.name, name);
     assert!(calls.admitted.lock().unwrap().is_empty());
+}
+
+// Every call is judged by the offer it carries, a callerless read too: one
+// that offers nothing is refused failed-precondition with the typed
+// `ClientRevisionUnoffered`, naming what the daemon accepts, echoing no
+// agreement, and its use case never runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_call_offering_nothing_is_refused_naming_what_is_accepted_and_reaches_no_use_case() {
+    let calls = Arc::new(Scripted::default());
+    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let status = client
+        .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::FailedPrecondition);
+    let details = super::RpcStatus::decode(status.details()).unwrap();
+    let refused = v1::ClientRevisionUnoffered::decode(details.details[0].value.as_slice()).unwrap();
+    assert_eq!(refused.offered, "");
+    assert_eq!(refused.accepts, daemon_api::accepts());
+    assert!(
+        status.metadata().get("ctxloom-api").is_none(),
+        "a refusal echoes no agreement"
+    );
+    assert_eq!(*calls.session_reads.lock().unwrap(), 0, "no use case ran");
 }
 
 // Step 10a U2 (owner ruling 2026-11-17): a library read answers its

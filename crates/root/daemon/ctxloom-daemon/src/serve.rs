@@ -1663,12 +1663,12 @@ async fn run<E: run_ports::Edge + 'static>(
         if handing_over {
             staying.drain_round(shared, launcher, say).await;
         }
-        // From the round that takes a plain stop (or finds its test gone),
-        // it is not ready: clients wait for its successor. A DRAIN does not
-        // flip it yet: a draining daemon stays for its frontends' last
-        // reports (owner, 2026-11-16), which a client that waits for
-        // readiness cannot deliver, so the run would be left orphaned.
-        if staying.plain && !leaving {
+        // From the round that takes a plain stop, a drain, or finds its test
+        // gone, it is not ready: clients wait for its successor (owner,
+        // 2026-12-04). A draining daemon still stays for its frontends' last
+        // reports: they keep the connections they have, and only a client
+        // that waits for readiness is held back.
+        if (staying.plain || handing_over) && !leaving {
             leaving = true;
             readiness.leaving().await;
             held_at(files, "leaving", say);

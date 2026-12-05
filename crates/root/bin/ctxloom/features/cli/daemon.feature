@@ -149,6 +149,17 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       And a ctxloom daemon serves for this home, started detached in a session of its own
       And the daemon's output goes to "~/.ctxloom/daemon/daemon.log"
 
+    Scenario: A command waits for a daemon that is slow to start, and starts no second one
+      # new: a slow start. The daemon is held after it binds and before it publishes its discovery file.
+      Given an initialized ctxloom project
+      And no ctxloom daemon is serving for this home
+      And the daemon will be held before it publishes its discovery file
+      When I run "ctxloom session list --ended --format json" without waiting for it
+      Then the daemon is held with no discovery file, and the command is still waiting
+      When the daemon is let go
+      Then the command succeeds
+      And exactly one daemon served it
+
     Scenario: Two commands started at once start one daemon between them
       # new: the single-instance lock.
       Given an initialized ctxloom project

@@ -1033,6 +1033,9 @@ async fn advertised_and_swept(
     // The services it will probe, shown while it starts: computed once.
     let probes = probes::Probes::computed();
     shared.probed(probes.pending());
+    // Under test-support, held while `test-hold-at` names `unpublished`: the
+    // listener is bound and the discovery file is not yet there.
+    held_at(files, "unpublished", say);
     if let Err(e) = files.publish(own) {
         drop(launcher);
         return Err(format!("the discovery file cannot be written: {e}"));

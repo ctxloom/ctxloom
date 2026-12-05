@@ -141,6 +141,8 @@ impl DepsPlans for std::sync::Arc<Asked> {
     ) -> Result<DepsPlanned, ApiError> {
         self.0.lock().unwrap().push(ask.clone());
         let answer = match ask {
+            DepsAsk::Hold { held: true, .. } => DepsAnswer::Held(Default::default()),
+            DepsAsk::Hold { held: false, .. } => DepsAnswer::Released(Default::default()),
             DepsAsk::Pull { .. } => DepsAnswer::Pulled(Default::default()),
             DepsAsk::Upgrade { .. } => DepsAnswer::Upgraded(Default::default()),
             DepsAsk::CreateRemote { .. } => DepsAnswer::Created(Default::default()),
@@ -210,6 +212,52 @@ fn the_caller() -> Option<v1::Caller> {
 }
 
 const PARENT: &str = "projects/calm-quiet-heron";
+
+// `deps hold <ref>` and `deps hold <ref> --undo` are daemon writes: each asks
+// the plan to set or clear the lock entry the person typed (a name or a
+// reference, as typed), and a preview (`validate_only`) writes nothing.
+#[tokio::test]
+async fn a_hold_and_its_undo_ask_the_plan_for_the_typed_reference() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let f = deps_api(&asked).await;
+    let held = f
+        .api
+        .hold_dependency(v1::HoldDependencyRequest {
+            parent: PARENT.to_string(),
+            reference: "demo".to_string(),
+            validate_only: true,
+            caller: the_caller(),
+            ..v1::HoldDependencyRequest::default()
+        })
+        .await
+        .expect("a hold is served");
+    let released = f
+        .api
+        .release_dependency(v1::ReleaseDependencyRequest {
+            parent: PARENT.to_string(),
+            reference: "demo".to_string(),
+            validate_only: true,
+            caller: the_caller(),
+            ..v1::ReleaseDependencyRequest::default()
+        })
+        .await
+        .expect("a release is served");
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [
+            DepsAsk::Hold {
+                reference: "demo".to_string(),
+                held: true
+            },
+            DepsAsk::Hold {
+                reference: "demo".to_string(),
+                held: false
+            },
+        ]
+    );
+    assert_eq!((held.etag.as_str(), released.etag.as_str()), ("", ""));
+}
 
 // A remote edit writes the fields its mask names, as given (a forge
 // cleared too), and with no mask each field the remote carries.

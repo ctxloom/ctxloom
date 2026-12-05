@@ -211,11 +211,14 @@ impl Project {
                 .any(|(key, value)| key == name && !value.is_empty())
         };
         let file_present = |path: &str| {
-            let home = self
-                .environ
-                .iter()
-                .find(|(key, _)| key == "HOME")
-                .map(|(_, value)| value.as_str());
+            // HOME, else the USERPROFILE Windows exports in its place.
+            let exported_value = |name: &str| {
+                self.environ
+                    .iter()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, value)| value.as_str())
+            };
+            let home = exported_value("HOME").or_else(|| exported_value("USERPROFILE"));
             let path = match (path.strip_prefix("~/"), home) {
                 (Some(rest), Some(home)) => format!("{home}/{rest}"),
                 _ => path.to_string(),

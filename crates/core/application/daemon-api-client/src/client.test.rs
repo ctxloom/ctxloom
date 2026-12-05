@@ -504,14 +504,15 @@ async fn a_daemon_gone_before_it_is_asked_is_a_failed_call() {
 
 // A session's call that offers a package BELOW a daemon's floor is refused,
 // typed, and the daemon is never stopped: a newer daemon is not replaced by
-// an older client's.
+// an older client's. The
+// daemon's floor sits one above the package this build offers.
 #[tokio::test]
 async fn a_revision_below_the_daemons_floor_never_stops_it() {
     let daemon = Daemon {
         accepts: vec![v1::PackageRange {
             family: "ctxloom".to_string(),
-            floor: 2,
-            current: 2,
+            floor: 3,
+            current: 3,
         }],
         ..Daemon::default()
     };

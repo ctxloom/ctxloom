@@ -188,7 +188,7 @@ reason = "rule 6: the AgentFeed port's methods take the token"
 [[exception]]
 from = "daemon-application"
 to = "agent-feed-port"
-reason = "rule 6: the daemon mints the token from the coordinator's answer to a gate's fact, and feeds the hosted child with it"
+reason = "rule 6: the daemon mints the token from the coordinator's answer to a gate's fact (and its feed module from a buffered recorded turn), and feeds the hosted child with it"
 
 [[exception]]
 from = "daemon-api"

@@ -107,66 +107,10 @@ impl daemon_api::DepsPlans for DepsWriters {
                     ..library_api::deps_wire::dependency::upgraded(&report, reference.as_deref())
                 })
             }
-            DepsAsk::Check { reference } => check(&deps, parent, reference.as_deref())?,
-            DepsAsk::Discover {
-                query,
-                source,
-                limit,
-                min_stars,
-            } => {
-                let (found, notices) = answered(deps.remote_discover(&DiscoverRequest {
-                    query: query.clone(),
-                    source: source.clone(),
-                    limit: *limit as usize,
-                    min_stars: u64::from(*min_stars),
-                }))?;
-                DepsAnswer::Discovered(v1::DiscoverRemotesResponse {
-                    notices,
-                    ..library_api::deps_wire::remote::discovered(&found)
-                })
-            }
-            DepsAsk::Push {
-                bundle,
-                remote,
-                message,
-                pr,
-                preview,
-            } => {
-                let (pushed, notices) = answered(deps.push(&PushRequest {
-                    bundle: bundle.clone(),
-                    remote: remote.clone(),
-                    message: message.clone(),
-                    pr: *pr,
-                    dry_run: *preview,
-                }))?;
-                DepsAnswer::Pushed(v1::PushBundleResponse {
-                    notices,
-                    ..library_api::deps_wire::bundle::pushed(parent, bundle, &pushed, !preview)
-                })
-            }
-            DepsAsk::Publish {
-                bundle,
-                to,
-                message,
-                preview,
-            } => match deps
-                .move_target(to)
-                .map_err(|error| daemon_api::deps_error(&error))?
-            {
-                MoveTarget::Directory => DepsAnswer::Published(None),
-                MoveTarget::Remote => {
-                    let (moved, notices) = answered(deps.publish_move(&MoveRequest {
-                        name: bundle.clone(),
-                        to: to.clone(),
-                        message: message.clone(),
-                        dry_run: *preview,
-                    }))?;
-                    DepsAnswer::Published(Some(v1::MoveBundleResponse {
-                        notices,
-                        ..library_api::deps_wire::bundle::moved(parent, &moved, !preview)
-                    }))
-                }
-            },
+            DepsAsk::Check { .. }
+            | DepsAsk::Discover { .. }
+            | DepsAsk::Push { .. }
+            | DepsAsk::Publish { .. } => called(&deps, parent, ask)?,
             DepsAsk::CreateRemote { name, url, forge } => {
                 let (created, notices) = answered(deps.remote_create(&CreateRequest {
                     name: name.clone(),
@@ -285,6 +229,89 @@ fn pull(
         ..library_api::deps_wire::dependency::pulled(parent, &pulled.report, skipped.as_ref())
     });
     Ok((answer, foreign))
+}
+
+/// The asks that write no file of the project's (a check, a search, a
+/// publication), planned over `deps`: each answers its message with what the
+/// use case said beside it.
+fn called(
+    deps: &deps_application::Deps,
+    parent: &str,
+    ask: &DepsAsk,
+) -> Result<DepsAnswer, ApiError> {
+    Ok(match ask {
+        DepsAsk::Check { reference } => check(deps, parent, reference.as_deref())?,
+        DepsAsk::Discover {
+            query,
+            source,
+            limit,
+            min_stars,
+        } => {
+            let (found, notices) = answered(deps.remote_discover(&DiscoverRequest {
+                query: query.clone(),
+                source: source.clone(),
+                limit: *limit as usize,
+                min_stars: u64::from(*min_stars),
+            }))?;
+            DepsAnswer::Discovered(v1::DiscoverRemotesResponse {
+                notices,
+                ..library_api::deps_wire::remote::discovered(&found)
+            })
+        }
+        DepsAsk::Push {
+            bundle,
+            remote,
+            message,
+            pr,
+            preview,
+        } => {
+            let (pushed, notices) = answered(deps.push(&PushRequest {
+                bundle: bundle.clone(),
+                remote: remote.clone(),
+                message: message.clone(),
+                pr: *pr,
+                dry_run: *preview,
+            }))?;
+            DepsAnswer::Pushed(v1::PushBundleResponse {
+                notices,
+                ..library_api::deps_wire::bundle::pushed(parent, bundle, &pushed, !preview)
+            })
+        }
+        DepsAsk::Publish {
+            bundle,
+            to,
+            message,
+            preview,
+        } => match deps
+            .move_target(to)
+            .map_err(|error| daemon_api::deps_error(&error))?
+        {
+            MoveTarget::Directory => DepsAnswer::Published(None),
+            MoveTarget::Remote => {
+                let (moved, notices) = answered(deps.publish_move(&MoveRequest {
+                    name: bundle.clone(),
+                    to: to.clone(),
+                    message: message.clone(),
+                    dry_run: *preview,
+                }))?;
+                DepsAnswer::Published(Some(v1::MoveBundleResponse {
+                    notices,
+                    ..library_api::deps_wire::bundle::moved(parent, &moved, !preview)
+                }))
+            }
+        },
+        DepsAsk::Hold { .. }
+        | DepsAsk::Pull { .. }
+        | DepsAsk::Upgrade { .. }
+        | DepsAsk::CreateRemote { .. }
+        | DepsAsk::EditRemote { .. }
+        | DepsAsk::RemoveRemote { .. }
+        | DepsAsk::DefaultRemote { .. } => {
+            return Err(ApiError::Failed {
+                detail: format!("{ask:?} writes a file of the project's"),
+            })
+        }
+    })
 }
 
 /// `deps check [reference]` planned over `deps`: the one reference's state,

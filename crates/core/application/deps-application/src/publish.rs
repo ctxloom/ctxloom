@@ -94,10 +94,7 @@ impl Deps {
         let size: usize = files.values().map(Vec::len).sum();
         // What the skills' sidecars declare is committed executable, on
         // every OS (owner ruling 2026-11-12).
-        let executable: BTreeSet<String> = library::write::skill::declared_executables(&files)
-            .into_iter()
-            .map(|rel| format!("{target}/{rel}"))
-            .collect();
+        let executable = declared_executables(&files, &target);
         let in_repository: BTreeMap<String, Vec<u8>> = files
             .into_iter()
             .map(|(rel, data)| (format!("{target}/{rel}"), data))
@@ -122,38 +119,29 @@ impl Deps {
             })?;
             let (fitted, overflow) = fit_title(&title);
             if request.dry_run {
-                return Ok(Pushed {
-                    status: "pr-created",
-                    path,
-                    remote: remote.name,
-                    target_path: target,
-                    title: fitted,
-                    create_pr: true,
-                    size_bytes: size as u64,
-                    commit_sha: String::new(),
-                    pr_url: String::new(),
-                });
+                ("pr-created", String::new(), String::new())
+            } else {
+                let opened = self
+                    .forge
+                    .open_pull_request(
+                        &Endpoint {
+                            api_url: forge.api(),
+                            token_vars: forge.token_vars(),
+                        },
+                        &PullRequest {
+                            owner,
+                            repo,
+                            branch: format!("ctxloom/bundle/{}", request.bundle),
+                            message,
+                            title: fitted,
+                            body: pull_request_body(&body, &overflow, &request.bundle, &target),
+                            files: in_repository,
+                            executable,
+                        },
+                    )
+                    .map_err(published)?;
+                ("pr-created", opened.commit, opened.url)
             }
-            let opened = self
-                .forge
-                .open_pull_request(
-                    &Endpoint {
-                        api_url: forge.api(),
-                        token_vars: forge.token_vars(),
-                    },
-                    &PullRequest {
-                        owner,
-                        repo,
-                        branch: format!("ctxloom/bundle/{}", request.bundle),
-                        message,
-                        title: fitted,
-                        body: pull_request_body(&body, &overflow, &request.bundle, &target),
-                        files: in_repository,
-                        executable,
-                    },
-                )
-                .map_err(published)?;
-            ("pr-created", opened.commit, opened.url)
         } else if request.dry_run {
             ("pushed", String::new(), String::new())
         } else {
@@ -254,6 +242,15 @@ impl Deps {
             known,
         }
     }
+}
+
+/// What the skills' sidecars of `files` declare executable, by their path in
+/// the repository below `target`.
+fn declared_executables(files: &BTreeMap<String, Vec<u8>>, target: &str) -> BTreeSet<String> {
+    library::write::skill::declared_executables(files)
+        .into_iter()
+        .map(|rel| format!("{target}/{rel}"))
+        .collect()
 }
 
 /// The longest a pull request's title is left (Go's `maxPRTitleRunes`).

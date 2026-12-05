@@ -524,13 +524,14 @@ message RecordTurnCompleted {
   // runner keeps no message-to-turn map).
   uint64 turn = 1;
   string native_key = 2;
-  string answer_ref = 3;
+  reserved 3;
+  reserved "answer_ref";
   int32 exit_code = 4;
   repeated string message_ids = 5;
   // The turn's ANSWER, the reply text (P3, additive): the run's stream is
   // where a caller reads it (`WatchRun`, `GetRun`) and where the distill
-  // reaction, now a policy on this fact, finds it. `answer_ref` stays for
-  // an answer kept elsewhere.
+  // reaction, now a policy on this fact, finds it. It stays on the stream:
+  // there is no by-reference form (owner ruling D21-D, 2026-12-03).
   string answer = 6;
 }
 
@@ -904,13 +905,14 @@ message TurnCompletedRecorded {
   // runner keeps no message-to-turn map).
   uint64 turn = 1;
   string native_key = 2;
-  string answer_ref = 3;
+  reserved 3;
+  reserved "answer_ref";
   int32 exit_code = 4;
   repeated string message_ids = 5;
   // The turn's ANSWER, the reply text (P3, additive): the run's stream is
   // where a caller reads it (`WatchRun`, `GetRun`) and where the distill
-  // reaction, now a policy on this fact, finds it. `answer_ref` stays for
-  // an answer kept elsewhere.
+  // reaction, now a policy on this fact, finds it. It stays on the stream:
+  // there is no by-reference form (owner ruling D21-D, 2026-12-03).
   string answer = 6;
   // What the turn said besides its answer (additive), each a notice as the
   // run's watchers are told it, so a watch tails them from the stream.

@@ -53,7 +53,6 @@ pub(super) fn turn_completed(turn: u64) -> Any {
     run_event(RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
         turn,
         native_key: String::new(),
-        answer_ref: String::new(),
         exit_code: 0,
         message_ids: vec!["m1".to_string()],
         ..Default::default()

@@ -906,8 +906,9 @@ message ReadinessProbe {
   // The service probed (`event-store`).
   string service = 1;
   Outcome outcome = 2;
-  // Why it failed, in the service's own code; empty unless FAILED.
-  string why = 3;
+  // Why it failed, as the service's own coded notice (its code and args, in
+  // the catalog of the crate that raised it); unset unless FAILED.
+  Notice why = 3;
 
   enum Outcome {
     OUTCOME_UNSPECIFIED = 0;

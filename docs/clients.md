@@ -74,7 +74,8 @@ daemon that registers no readiness service answers NOT_FOUND for it, which with
 liveness SERVING is ready: such a daemon is ready once it is bound. A readiness
 service that answers NOT_SERVING is a daemon that is alive and either warming
 or leaving: readiness is SERVING only once every probe in `Daemon.readiness`
-(a `ReadinessProbe`: `service`, `outcome` PENDING, PASSED or FAILED, `why`)
+(a `ReadinessProbe`: `service`, `outcome` PENDING, PASSED or FAILED, `why`, a coded
+`Notice` set only for FAILED)
 has passed, and it goes NOT_SERVING again the moment a drain starts. To tell
 the two apart read `Daemon.phase` on `GetDaemon`, the status RPC: `PHASE_STARTING`
 (bound and advertised, start-up not finished), `PHASE_SERVING`, `PHASE_DRAINING`

@@ -453,7 +453,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
           go: retired
         """
       When I run "ctxloom engine list"
-      Then the command exits with code 48
+      Then the command exits with code 32
       And the output contains "unknown key `legacy`"
 
   Rule: The report ends on a stated limit rather than going quiet

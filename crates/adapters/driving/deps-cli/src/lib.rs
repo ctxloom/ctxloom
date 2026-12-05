@@ -79,6 +79,8 @@ macro_rules! served_writes {
             update_remote (UpdateRemote) UpdateRemoteRequest => UpdateRemoteResponse,
             delete_remote (DeleteRemote) DeleteRemoteRequest => DeleteRemoteResponse,
             set_default_remote (SetDefaultRemote) SetDefaultRemoteRequest => SetDefaultRemoteResponse,
+            hold_dependency (HoldDependency) HoldDependencyRequest => HoldDependencyResponse,
+            release_dependency (ReleaseDependency) ReleaseDependencyRequest => ReleaseDependencyResponse,
             pull_dependencies (PullDependencies) PullDependenciesRequest => PullDependenciesResponse,
             upgrade_dependencies (UpgradeDependencies) UpgradeDependenciesRequest => UpgradeDependenciesResponse,
         }
@@ -518,7 +520,6 @@ fn dependencies(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let deps = cx.deps;
     match verb {
         "" | "list" => {
             // The daemon's read (step 10a U2), its text from the message.
@@ -587,28 +588,57 @@ fn dependencies(
                 return Ok(Exit::WOULD_CHANGE);
             }
         }
-        _ => {
-            let held = !flag(args, "undo");
-            let result = answer(cx, deps.hold(&text_arg(args, "name"), held), err)?;
-            // A local bundle is no dependency: its name is null (owner
-            // 2026-11-14).
-            respond_naming(
-                cx,
-                out,
-                &["name"],
-                |parent| {
-                    // The Dependency after the write, read from the lock.
-                    let listing = deps.list().result.unwrap_or(deps_application::DepsListing {
-                        deps: Vec::new(),
-                        count: 0,
-                    });
-                    library_api::deps_wire::dependency::held(parent, &result, &listing)
-                },
-                |out| text::hold(out, &result),
-            )?;
-        }
+        _ => hold(cx, args, out, err)?,
     }
     Ok(Exit::OK)
+}
+
+/// `deps hold <name> [--undo]`: the daemon's write (HoldDependency or
+/// ReleaseDependency), its answer rendered from the message.
+fn hold(
+    cx: &Context<'_>,
+    args: &ArgMatches,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<(), Failure> {
+    let name = text_arg(args, "name");
+    let caller = v1::Caller::of(cx.globals.clone(), None);
+    let (dependency, notices) = if flag(args, "undo") {
+        let released = cx.served.release_dependency(
+            "",
+            v1::ReleaseDependencyRequest {
+                reference: name.clone(),
+                caller,
+                ..v1::ReleaseDependencyRequest::default()
+            },
+        )?;
+        (released.dependency, released.notices)
+    } else {
+        let held = cx.served.hold_dependency(
+            "",
+            v1::HoldDependencyRequest {
+                reference: name.clone(),
+                caller,
+                ..v1::HoldDependencyRequest::default()
+            },
+        )?;
+        (held.dependency, held.notices)
+    };
+    // A local bundle is no dependency: its name is null (owner
+    // 2026-11-14), and its notice says why.
+    let printed =
+        daemon_proto::with_unresolved_names(&dependency.clone().unwrap_or_default(), &["name"])
+            .map_err(|e| {
+                AppError::File {
+                    what: "the answer".to_string(),
+                    detail: e.to_string(),
+                }
+                .into_failure()
+            })?;
+    written(cx, (out, err), &notices, &printed, |out| {
+        text::hold(out, &name, dependency.as_ref())
+    })?;
+    Ok(())
 }
 
 fn check(

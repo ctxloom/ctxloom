@@ -115,6 +115,34 @@ macro_rules! served_by_library_api {
     };
 }
 
+impl ServedBy<'_> {
+    /// A hold as the daemon plans it: the use case over the fixture's lock,
+    /// then the Dependency read from the listing that follows it.
+    fn holding(
+        &self,
+        reference: &str,
+        held: bool,
+    ) -> Result<
+        (
+            Option<daemon_proto::v1::Dependency>,
+            Vec<daemon_proto::v1::Notice>,
+        ),
+        Failure,
+    > {
+        let (result, notices) = written(self.0.hold(reference, held))?;
+        let listing = self
+            .0
+            .list()
+            .result
+            .unwrap_or(deps_application::DepsListing {
+                deps: Vec::new(),
+                count: 0,
+            });
+        let dependency = library_api::deps_wire::dependency::held(PARENT, &result, &listing);
+        Ok(((!dependency.name.is_empty()).then_some(dependency), notices))
+    }
+}
+
 impl Served for ServedBy<'_> {
     crate::served_reads!(served_by_library_api);
 
@@ -201,6 +229,32 @@ impl Served for ServedBy<'_> {
         let name = (!request.remote.is_empty()).then_some(request.remote.as_str());
         let set = written(self.0.remote_default(name))?;
         Ok(library_api::deps_wire::remote::defaulted(PARENT, &set.0).noticed(set.1))
+    }
+
+    fn hold_dependency(
+        &self,
+        _: &str,
+        request: daemon_proto::v1::HoldDependencyRequest,
+    ) -> Result<daemon_proto::v1::HoldDependencyResponse, Failure> {
+        let (dependency, notices) = self.holding(&request.reference, true)?;
+        Ok(daemon_proto::v1::HoldDependencyResponse {
+            dependency,
+            notices,
+            etag: String::new(),
+        })
+    }
+
+    fn release_dependency(
+        &self,
+        _: &str,
+        request: daemon_proto::v1::ReleaseDependencyRequest,
+    ) -> Result<daemon_proto::v1::ReleaseDependencyResponse, Failure> {
+        let (dependency, notices) = self.holding(&request.reference, false)?;
+        Ok(daemon_proto::v1::ReleaseDependencyResponse {
+            dependency,
+            notices,
+            etag: String::new(),
+        })
     }
 
     fn pull_dependencies(
@@ -290,7 +344,9 @@ noticed!(
     DeleteRemoteResponse,
     SetDefaultRemoteResponse,
     PullDependenciesResponse,
-    UpgradeDependenciesResponse
+    UpgradeDependenciesResponse,
+    HoldDependencyResponse,
+    ReleaseDependencyResponse
 );
 
 /// A resource name under [`PARENT`].
@@ -299,6 +355,18 @@ fn named(rest: &str) -> String {
 }
 
 fn go_refreshing(fx: &Fixture, refresh: &FakeRefresh, line: &[&str], how: How) -> Ran {
+    go_beside(&fx.deps, fx, refresh, line, how)
+}
+
+/// As [`go_refreshing`], with the in-process `local` use case a different
+/// one from the daemon's (`fx`'s): a verb that reaches `local` is not served.
+fn go_beside(
+    local: &deps_application::Deps,
+    fx: &Fixture,
+    refresh: &FakeRefresh,
+    line: &[&str],
+    how: How,
+) -> Ran {
     let mut argv = vec!["ctxloom"];
     argv.extend_from_slice(line);
     let matches = program()
@@ -317,7 +385,7 @@ fn go_refreshing(fx: &Fixture, refresh: &FakeRefresh, line: &[&str], how: How) -
     .expect("a catalog");
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let exit = run(
-        &fx.deps,
+        local,
         &Project,
         (&ServedBy(&fx.deps, refresh), None),
         &noun,
@@ -1427,6 +1495,32 @@ fn test_deps_upgrade_of_one_reference_moves_that_pin() {
         go(&fx, &["deps", "upgrade", "origin/typo", "--yes"], TEXT).refused(),
         ("deps-application-nothing-to-hold", 48)
     );
+}
+
+// Hold writes `lock.yaml`, which the daemon alone writes (one writer): the
+// verb is a client of `HoldDependency` and `ReleaseDependency`, and never
+// reaches the in-process use case. The in-process one here has an empty lock.
+#[test]
+fn test_hold_and_its_undo_are_served_by_the_daemon_not_run_in_process() {
+    let (daemon, _) = pulled();
+    let elsewhere = Fixture::new();
+    let refresh = FakeRefresh::default();
+    let held = go_beside(
+        &elsewhere.deps,
+        &daemon,
+        &refresh,
+        &["deps", "hold", "origin/demo"],
+        TEXT,
+    );
+    assert_eq!(held.ok().out, "Held \"origin/demo\" at its locked SHA.\n");
+    let released = go_beside(
+        &elsewhere.deps,
+        &daemon,
+        &refresh,
+        &["deps", "hold", "origin/demo", "--undo"],
+        JSON,
+    );
+    assert_eq!(released.ok().json()["held"], false);
 }
 
 #[test]

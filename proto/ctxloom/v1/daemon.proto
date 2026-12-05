@@ -586,10 +586,11 @@ service Ctxloom {
   rpc ListDependencies(ListDependenciesRequest) returns (ListDependenciesResponse) {
     option (google.api.method_signature) = "parent";
   }
-  // AIP-136: a resource-based custom method answers the resource.
-  rpc HoldDependency(HoldDependencyRequest) returns (Dependency);
+  // `deps hold <ref>`: the lock entry held, written as a retryable
+  // one-step sequence on the checkout's stream (`lock.yaml` replaced).
+  rpc HoldDependency(HoldDependencyRequest) returns (HoldDependencyResponse);
   // `deps hold --undo`: the dependency, released.
-  rpc ReleaseDependency(ReleaseDependencyRequest) returns (Dependency);
+  rpc ReleaseDependency(ReleaseDependencyRequest) returns (ReleaseDependencyResponse);
   // `deps pull` (step 10c U4, protos.md §1.2): planned where the caller
   // stands, git run in its environment, then made as ONE retryable
   // sequence on the checkout's stream: a new directory per pinned commit's

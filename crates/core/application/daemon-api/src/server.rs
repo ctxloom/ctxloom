@@ -993,6 +993,44 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
+    /// `HoldDependency`: the lock entry the person typed, held.
+    fn hold_dependency(
+        &self,
+        request: v1::HoldDependencyRequest,
+    ) -> Answer<'_, v1::HoldDependencyResponse> {
+        Box::pin(async move {
+            let ask = crate::deps_writes::DepsAsk::Hold {
+                reference: request.reference.clone(),
+                held: true,
+            };
+            match self.deps_write(&request, "deps hold", &ask).await? {
+                (crate::deps_writes::DepsAnswer::Held(answer), etag) => {
+                    Ok(v1::HoldDependencyResponse { etag, ..answer })
+                }
+                other => Err(misanswered("deps hold", &other)),
+            }
+        })
+    }
+
+    /// `ReleaseDependency`: `deps hold --undo`.
+    fn release_dependency(
+        &self,
+        request: v1::ReleaseDependencyRequest,
+    ) -> Answer<'_, v1::ReleaseDependencyResponse> {
+        Box::pin(async move {
+            let ask = crate::deps_writes::DepsAsk::Hold {
+                reference: request.reference.clone(),
+                held: false,
+            };
+            match self.deps_write(&request, "deps hold --undo", &ask).await? {
+                (crate::deps_writes::DepsAnswer::Released(answer), etag) => {
+                    Ok(v1::ReleaseDependencyResponse { etag, ..answer })
+                }
+                other => Err(misanswered("deps hold --undo", &other)),
+            }
+        })
+    }
+
     /// `UpgradeDependencies` (step 10c U4): as a pull; a preview without
     /// `--yes`.
     fn upgrade_dependencies(

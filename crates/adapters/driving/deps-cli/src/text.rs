@@ -6,8 +6,8 @@ use std::io::{self, Write};
 
 use crate::pins::{new_pins_text, pin_changes_text};
 use deps_application::{
-    Browsed, CheckReport, CheckedRef, DepsListing, Discovered, EditedRemote, HoldResult, Moved,
-    PullReport, Pushed, RemoteListing, RemoveResult, UpgradeReport,
+    Browsed, CheckReport, CheckedRef, DepsListing, Discovered, EditedRemote, Moved, PullReport,
+    Pushed, RemoteListing, RemoveResult, UpgradeReport,
 };
 use presentation::text;
 
@@ -461,16 +461,20 @@ fn nothing_moves(out: &mut dyn Write, report: &UpgradeReport) -> io::Result<()> 
     }
 }
 
-/// `deps hold` and `deps hold --undo`.
-pub fn hold(out: &mut dyn Write, held: &HoldResult) -> io::Result<()> {
-    match held.status {
-        "held" => writeln!(out, "Held {:?} at its locked SHA.", held.name),
-        "released" => writeln!(
+/// `deps hold` and `deps hold --undo`, from the Dependency the daemon
+/// answers; none (a local bundle) says nothing, its notice does.
+pub fn hold(
+    out: &mut dyn Write,
+    name: &str,
+    dependency: Option<&daemon_proto::v1::Dependency>,
+) -> io::Result<()> {
+    match dependency.map(|dependency| dependency.held) {
+        Some(Some(true)) => writeln!(out, "Held {name:?} at its locked SHA."),
+        Some(_) => writeln!(
             out,
-            "Released hold on {:?}; the next 'ctxloom deps upgrade' may advance it.",
-            held.name
+            "Released hold on {name:?}; the next 'ctxloom deps upgrade' may advance it."
         ),
-        _ => Ok(()),
+        None => Ok(()),
     }
 }
 

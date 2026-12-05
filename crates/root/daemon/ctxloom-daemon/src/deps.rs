@@ -88,6 +88,7 @@ impl daemon_api::DepsPlans for DepsWriters {
         );
         let mut foreign = Vec::new();
         let answer = match ask {
+            DepsAsk::Hold { reference, held } => hold(&deps, parent, reference, *held)?,
             DepsAsk::Pull { force, lock, yes } => {
                 let (answer, puts) = pull(&wiring, (&deps, flags, parent), (*force, *lock, *yes))?;
                 foreign = puts;
@@ -150,6 +151,39 @@ impl daemon_api::DepsPlans for DepsWriters {
         let remotes = ctxloom_compose::compose::git_remotes(&wiring, Arc::clone(&files));
         planned(answer, &store.take(), &remotes, foreign)
     }
+}
+
+/// `deps hold <reference> [--undo]` planned over `deps`: the Dependency as
+/// the lock the recording store holds now carries it, none where the name
+/// is a bundle of this project (its notice says why).
+fn hold(
+    deps: &deps_application::Deps,
+    parent: &str,
+    reference: &str,
+    held: bool,
+) -> Result<DepsAnswer, ApiError> {
+    let (result, notices) = answered(deps.hold(reference, held))?;
+    let listing = deps.list().result.unwrap_or(deps_application::DepsListing {
+        deps: Vec::new(),
+        count: 0,
+    });
+    let dependency = Some(library_api::deps_wire::dependency::held(
+        parent, &result, &listing,
+    ))
+    .filter(|dependency| !dependency.name.is_empty());
+    Ok(if held {
+        DepsAnswer::Held(v1::HoldDependencyResponse {
+            dependency,
+            notices,
+            etag: String::new(),
+        })
+    } else {
+        DepsAnswer::Released(v1::ReleaseDependencyResponse {
+            dependency,
+            notices,
+            etag: String::new(),
+        })
+    })
 }
 
 /// `deps pull` planned over `deps` in `wiring`, its project refresh over

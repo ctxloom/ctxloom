@@ -197,6 +197,8 @@ macro_rules! library_writes {
             update_remote (UpdateRemote) UpdateRemoteRequest => UpdateRemoteResponse,
             delete_remote (DeleteRemote) DeleteRemoteRequest => DeleteRemoteResponse,
             set_default_remote (SetDefaultRemote) SetDefaultRemoteRequest => SetDefaultRemoteResponse,
+            hold_dependency (HoldDependency) HoldDependencyRequest => HoldDependencyResponse,
+            release_dependency (ReleaseDependency) ReleaseDependencyRequest => ReleaseDependencyResponse,
             pull_dependencies (PullDependencies) PullDependenciesRequest => PullDependenciesResponse,
             upgrade_dependencies (UpgradeDependencies) UpgradeDependenciesRequest => UpgradeDependenciesResponse,
         }

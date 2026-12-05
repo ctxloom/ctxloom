@@ -107,6 +107,8 @@ write_requests! {
     UpdateRemoteRequest.remote.name, etag;
     DeleteRemoteRequest.name, etag;
     SetDefaultRemoteRequest.parent;
+    HoldDependencyRequest.parent;
+    ReleaseDependencyRequest.parent;
     PullDependenciesRequest.parent;
     UpgradeDependenciesRequest.parent;
     CheckContainerRequest.project;

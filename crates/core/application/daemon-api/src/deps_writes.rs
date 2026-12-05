@@ -46,6 +46,9 @@ const LOCK: &str = "lock.yaml";
 /// What a deps write is asked to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DepsAsk {
+    /// `deps hold <reference> [--undo]`: the lock entry's `held` set (`held`)
+    /// or cleared.
+    Hold { reference: String, held: bool },
     /// `deps pull [--reinstall] [--lock=false] [--materialize]`.
     Pull { force: bool, lock: bool, yes: bool },
     /// `deps upgrade [reference] [--yes]`.
@@ -75,6 +78,8 @@ pub enum DepsAsk {
 /// A deps write's answer, as the API says it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DepsAnswer {
+    Held(v1::HoldDependencyResponse),
+    Released(v1::ReleaseDependencyResponse),
     Pulled(v1::PullDependenciesResponse),
     Upgraded(v1::UpgradeDependenciesResponse),
     Created(v1::CreateRemoteResponse),
@@ -326,7 +331,12 @@ impl<E: Edge + 'static> Api<E> {
             _ => None,
         });
         let answer = saying(planned.answer.clone(), &trees);
-        let is_pull = matches!(ask, DepsAsk::Pull { .. } | DepsAsk::Upgrade { .. });
+        // A hold writes `lock.yaml` alone: a one-step sequence, as a pull
+        // that installs nothing.
+        let is_pull = matches!(
+            ask,
+            DepsAsk::Pull { .. } | DepsAsk::Upgrade { .. } | DepsAsk::Hold { .. }
+        );
         if !is_pull {
             // A remote's write: `remotes.yaml`, one library write.
             let held = observations.held(&landing.observed.tree);
@@ -362,11 +372,11 @@ impl<E: Edge + 'static> Api<E> {
         if request.validate_only() && !matches!(ask, DepsAsk::Pull { .. })
             || (nothing && pending.is_none())
         {
-            return Ok((answer, String::new()));
+            return Ok((answer, lock_etag(&planned)));
         }
         self.pull_steps(&landing, (verb, request_id), &planned, pending)
             .await?;
-        Ok((answer, String::new()))
+        Ok((answer, lock_etag(&planned)))
     }
 
     /// A pull's or an upgrade's plan made as its sequence (intended under
@@ -581,12 +591,36 @@ impl<E: Edge + 'static> Api<E> {
     }
 }
 
+/// The etag of `lock.yaml` as a hold leaves it (or would, on a preview);
+/// empty for a write that leaves the lock as it was, and for a pull, whose
+/// answer carries its own.
+fn lock_etag(planned: &DepsPlanned) -> String {
+    match (&planned.answer, &planned.lock) {
+        (DepsAnswer::Held(_) | DepsAnswer::Released(_), Some(bytes)) => Shape::Replace {
+            path: LOCK.to_string(),
+            bytes: bytes.clone(),
+            executable: false,
+            base_oid: planned.lock_base.clone(),
+        }
+        .etag(),
+        _ => String::new(),
+    }
+}
+
 /// `answer`, the trees' notices said before its own.
 fn saying(answer: DepsAnswer, trees: &library_api::Trees) -> DepsAnswer {
     let said: Vec<v1::Notice> = trees.notices.iter().map(notice_of).collect();
     let with =
         |own: &[v1::Notice]| -> Vec<v1::Notice> { said.iter().chain(own).cloned().collect() };
     match answer {
+        DepsAnswer::Held(mut a) => {
+            a.notices = with(&a.notices);
+            DepsAnswer::Held(a)
+        }
+        DepsAnswer::Released(mut a) => {
+            a.notices = with(&a.notices);
+            DepsAnswer::Released(a)
+        }
         DepsAnswer::Pulled(mut a) => {
             a.notices = with(&a.notices);
             DepsAnswer::Pulled(a)

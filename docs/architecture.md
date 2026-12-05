@@ -1,0 +1,268 @@
+# How the parts talk: architecture as built
+
+This page is for a contributor or an agent about to change one of these paths:
+how aggregates, projectors and runners exchange work, how an agent's LLM is
+guarded from replays, the client's outbox, the daemon's lifecycle, client
+admission, and typed errors. It describes the code as it stands and names
+symbols, not lines. Numbers (timeouts, caps) live in the README's "The daemon"
+section; this page links to them instead of restating them. For a client of
+the daemon's API, read `docs/clients.md`.
+
+Where a rule has a mechanical check, the check is named. A rule with no check
+says so.
+
+## 1. The message-flow rules
+
+ctxloom is hexagonal around CQRS and event sourcing on angzarr. A crate's
+directory is its role (`crates/<ring>/<role>/<crate>`): `core/domain` holds
+the aggregates (the write side), `core/read-model` the projectors (the query
+side), `core/application` the handlers and runners, `adapters/*` the ports'
+implementations and the servers, `root/*` the compositions.
+
+Six rules govern how they communicate (the numbers are the owner rulings'; code
+comments cite "rule 2" and "rule 6"):
+
+1. **Aggregates and projectors communicate only through angzarr messages.** An
+   aggregate emits events; commands and facts enter an aggregate through the
+   coordinator. No lock around a shared collection, condition variable,
+   channel sender carrying a value or boxed closure field hands work from one
+   component to another in memory.
+2. **Projectors never communicate with each other.** A projector never holds
+   another projector's handle or read model, and waits on none. Reusing
+   another read model's pure fold functions or value types is code reuse and
+   is allowed.
+3. **Projectors feed back through the coordinator.** A projector, policy or
+   runner that drives work sends commands and records facts through the
+   coordinator, keyed (a fact by its external id, a command by a minted id),
+   so a resend is a DUPLICATE. It never mutates an aggregate's state.
+4. **The daemon is the one writer.** Only the daemon opens the store or the
+   kernel. Every other process is its client: a write is sent, a read asks a
+   projection the daemon serves.
+5. **The write side never reads a projection.** An aggregate decides on its own
+   state and the evidence in the command; a domain depends on no read model.
+   Application handlers, runners and policies around it may read projections
+   and put what a decision needs into the command.
+6. **Replay never feeds an agent's LLM.** Section 2.
+
+```mermaid
+flowchart LR
+    CLI["frontend / hook / MCP server"] -->|"keyed command or fact"| Edge["daemon API + coordinator"]
+    Edge --> Agg["aggregate (core/domain)"]
+    Agg -->|"events"| Proj["projector (core/read-model)"]
+    Proj -->|"read answered by the daemon"| CLI
+    Runner["policy / runner (core/application)"] -->|"keyed command or fact"| Edge
+    Proj -.->|"a runner reads a projection"| Runner
+```
+
+A projector has no edge to another projector; that absence is the diagram.
+
+### How each rule is gate-checked
+
+| Rule | Check | What it holds |
+|---|---|---|
+| dependency direction, 5 | `just lint-arch` over `arch-rules.toml` | A role lists what it may depend on and a role not listed is refused. `core/domain` may depend on `core/domain` and `core/wire` only, so an aggregate cannot link a read model. A `core/read-model` crate never depends on the application layer. |
+| 4 | `just lint-one-writer` (`scripts/one-writer-check.sh`), clippy `disallowed-methods`, `arch-rules.toml` | Clippy refuses a kernel started or the store opened outside the daemon; the script confirms every allowed site lives in `crates/root/daemon/ctxloom-daemon` or the store adapter, or is one test's own. In `arch-rules.toml` only `root/daemon` (and the binary, `root/bin`) may depend on `adapters/store` and `adapters/kernel`; the CLI's composition, `root/lib`, may not. |
+| 1 | `just lint-handoffs` (`scripts/handoff-check.sh`) | ast-grep over `crates/core/application` and `crates/root` refuses the in-memory hand-offs listed above unless `scripts/handoff-allow.txt` names the declaration with why. An entry that covers nothing fails, so the list only shrinks. |
+| 2 | `just lint-projectors` (`scripts/projector-check.sh`) | ast-grep finds each `impl Model` and `impl ProjectorHandler` type and refuses, in the file that defines it, a name owned by another projector's crate. `scripts/projector-allow.txt` lists exceptions with why. |
+| client boundary | `just lint-client-boundary` (`scripts/client-boundary-check.sh`), `client-boundary-transitive.toml` | A frontend (`adapters/driving`) may see only the daemon API's client crates (the `client` class), the wire types and the presentation crates. Every other edge is a ledger entry in `arch-rules.toml`, each ending `retires: <unit>`; the check refuses an entry the merge-base lacks, so the ledger only shrinks. The transitive file does the same for a client-class crate that reaches a non-client crate. |
+
+Rule 3 (keyed resends) and rule 6's gating are held by types and tests, not a
+script; section 2 says how. `just lint` runs all of the above after
+`lint-arch`.
+
+## 2. Rule 6 and the `AgentFeed` port
+
+An agent's LLM context is lossy and cannot be rebuilt, and every input costs
+tokens. So an input to it (a message, a wake, hook context, a clear) is an
+at-most-once side effect: the daemon records a keyed fact for it first, through
+the coordinator, and only a first recording lets the input happen. A restart,
+a refold or a resend rebuilds state and never re-feeds.
+
+The structure that holds this is in `run_ports` (`crates/core/ports/run-ports/src/feed.rs`):
+
+- `AgentFeed` is the one trait whose methods reach an LLM (`send`, `clear`,
+  `post_wake`, `hand_context`). Each takes a `Recorded`. A medium implements
+  the inputs it takes and the rest refuse; `NoFeed` refuses all.
+- `Recorded` is the right to feed once. Its field is private, it has no
+  `Default` and no `Clone`, and it is `#[must_use]`. Two `compile_fail`
+  doctests on the type prove a caller cannot build one by struct literal or
+  by `Recorded::default()`.
+- `Recorded::answered(gate, outcome)` returns a token only for
+  `DeliveryOutcome::Applied`; a DUPLICATE gives `None`, and the caller does
+  nothing. `Recorded::applied(gate, applied)` is the same for a client's
+  answer (a bool: applied or not).
+- `Gate` names the fact an input is gated by: `ContextRedelivered`,
+  `WakeIssued`, `TurnQueued`, `ClearHanded`. `Basis` says how a token came to
+  be (`Answered(gate)` or `Folded(gate)`).
+
+How each gate's token is made:
+
+| Gate | Where the answer is taken |
+|---|---|
+| `WakeIssued` | the MCP server's wake poster (`act_on` in `mcp-server`'s `wake.rs`) records the wake through `Caller::issue_wake`, and builds a token with `Recorded::applied`; a DUPLICATE is forgotten, not posted |
+| `ContextRedelivered` | `daemon-api`'s reactions record `RecordContextRedelivered` keyed by the positions it covers, and build the token from the coordinator's `delivery` |
+| `ClearHanded` | the daemon's run loop records `RecordClearHanded` (external id `clear-handed:<session>:<clear_id>`) before it hands the clear to the child, and builds the token with `Recorded::answered`; a DUPLICATE answer returns `Taken::Done` without a clear |
+| `TurnQueued` | see "the remaining escape hatch" |
+
+**ClearHanded.** The fact is recorded before the hand. A daemon that dies
+between the record and the hand loses the clear and never hands it twice
+(`RecordClearHanded` in `sessions/v1/daemon.proto`); the board retires the
+clear on the fact.
+
+**The woken set.** `WakeIssued` carries `woken`, the ids of the pending messages
+the wake is for. `SessionState.woken` folds it (kept in the order woken, deduplicated) and
+drops an id once `MessagesDelivered` covers it. A restarted poster starts from
+that folded set, so it does not wake for the same messages again.
+
+**The remaining escape hatch.** `Recorded::folded(gate)` makes a token with no
+answer in hand. Its one use is the hosted child's turn feed in
+`daemon-application`'s `feed`, where `TurnQueued` is read from the plan's
+folded state because it is a step before the feed. What remains of rule 6
+(the agent-feed port crate, the one-shot LLM calls, the hook ack, and deleting
+`Recorded::folded`) is task `available-fancy`.
+
+## 3. The outbox
+
+A hook or command that cannot reach a daemon does not drop what it observed or
+wanted. It holds it on disk, in one place, and a later process delivers it.
+
+- **Two sinks, one spool.** `run_ports::FactSink` delivers a fact book;
+  `run_ports::CommandSink` delivers a held keyed command. Both answer a
+  `Delivery`. A session's hold is one file,
+  `<ctxloom home>/.ctxloom/held/<session root>.held` (`fact-spool`'s `Spool`),
+  whose records are `HeldEntry::Fact`, `HeldEntry::Command` or `HeldEntry::Gap`
+  in the order held. A command and a fact held for one session therefore reach
+  the daemon in the order they were held.
+- **FIFO flush.** `runs_application::Flush` takes a hold (`HeldFacts::take`
+  under a flush lock taken at once or skipped, never waited for), delivers each
+  record in held order, and settles the batch with a `Fate` per record. A command
+  on its way in flushes every session's hold under its home, within a bound,
+  when its version is not older than the daemon's (`command_flushes`).
+- **What a `Delivery` does to a record.** `Applied` and `Duplicate` settle it
+  (`Fate::Cut`; a DUPLICATE means the daemon had it by its key, so a flush
+  that crashed before settling is safe to redo). `Refused`, `Parked` and
+  `NoSuchSession` are final answers that are no record: the record is set
+  aside (`Fate::SetAside`) into the hold's set-aside part and said once on
+  stderr, never retried and never dropped silently. `Unavailable` and
+  `TimedOut` are unsettled: the flush stops there, and that record and every
+  one after it stay held.
+- **What the client sees.** `OutboxPhase` (and `SessionOutbox.Phase` on the
+  API) has three values. QUEUED is never a fact, because it begins while no
+  daemon is reachable: the client that holds the record says it. DRAINING is
+  sent live by the flusher (`RecordOutboxDraining`) before it delivers a batch
+  and is never itself held. CLEAR (or QUEUED again, when records were passed
+  over) is recorded after the batch settles (`RecordOutboxFlushed`). These are
+  facts on the session's own stream, so every surface reads one folded
+  `OutboxState`. The hook's one-time notice that an outbox cleared is itself
+  gated (`RecordOutboxNoticeSaid`, rule 6).
+
+## 4. The daemon's lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> PHASE_STARTING: bound and advertised
+    PHASE_STARTING --> PHASE_SERVING: probes passed, readiness SERVING
+    PHASE_SERVING --> PHASE_DRAINING: drain asked
+    PHASE_SERVING --> PHASE_STOPPING: plain stop or loop ended
+    PHASE_DRAINING --> PHASE_STOPPING: a plain stop is taken or the loop ends
+```
+
+`ctxloom.v1.Daemon.Phase` (`proto/ctxloom/v1/daemon.proto`) says where the
+daemon is, told from its own transitions, because `grpc.health.v1` alone cannot
+say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
+
+- **Liveness and readiness are two health services.** Liveness (`""`) is
+  SERVING while the daemon's loop beats (`heartbeat.rs`); a loop that stops
+  beating turns it NOT_SERVING. Readiness (`ctxloom.v1.Ctxloom`) is NOT_SERVING
+  from bind until start-up is done (`Readiness` in `serve.rs`). A client reads
+  NOT_SERVING as "wait and try again".
+- **The store probe.** `probes::Probes::computed()` lists the services the
+  daemon probes before it is ready; today that is `Probe::EventStore`, run
+  through the store port's own `health`. `become_ready` runs them once. All
+  passing gives phase SERVING and readiness SERVING; one failing leaves it
+  STARTING and NOT_SERVING, the failed probe named in `Daemon.readiness` and
+  the log.
+- **NOT_SERVING on a drain.** From the round that takes a plain stop or a
+  drain, `begin_leaving` flips readiness to NOT_SERVING, so a client waits for
+  the successor. The phase is DRAINING for a drain and STOPPING for a plain stop
+  or the loop's end; STOPPING wins when both hold. A draining daemon refuses new calls
+  (`ctxloom.v1.DaemonDraining`); see `docs/clients.md`.
+- **`daemon supervise`.** A client that finds no daemon starts one under this
+  hidden verb (`ctxloom-wiring`'s `daemon/supervise.rs` and `supervise_run.rs`).
+  The supervisor holds the single-instance lock and runs `daemon serve` as its
+  child, classifying how it ended (`Exited`: `Clean`, `Held`, `Crashed`). A
+  crash is restarted on a doubling backoff (`BACKOFF_FIRST` to `BACKOFF_MAX`);
+  `CRASH_CAP` crashes within `CRASH_WINDOW` end supervision as `Ended::CrashLoop`.
+  It reads the child's health and phase every `HEALTH_EVERY`; a server that does not answer, or says
+  NOT_SERVING while it should serve, is killed by pid after `GRACE` and restarted
+  as a crash, and one still `STARTING` gets `START_BOUND` before that counts. A
+  draining or stopping server is never killed for it (`Phase::Leaving`).
+  Its pids are `supervisor.pid` and `server.pid` (`SUPERVISOR_PID_FILE` in
+  `ctxloom-compose`'s `files.rs`); `daemon.log` takes its stderr. The clock, child,
+  health reader, signals and kill are handed in (`Means`), so a test forces each
+  race without waiting.
+- **The stalled-stop kill.** A plain `daemon stop` of a daemon that holds the
+  store but does not answer its health check waits `stalled::GRACE`, then kills
+  its pid without verifying what the process is (`stalled::Ended`: `Recovered`,
+  `Killed`, `Survived`). A supervisor over it is first asked to end
+  supervision, so the kill is not read as a crash.
+
+The values (backoff, cap, window, grace, start bound) are stated in README's
+["The daemon"](../README.md#the-daemon) and are the constants named above.
+
+## 5. Admission
+
+As built: the daemon admits a client by the proto packages it speaks, not by
+build. Each request's `Caller.client.speaks` lists the package of every family
+the client sends (`ctxloom.v1`, `ctxloom.sessions.v1`, ...). The daemon
+publishes `Daemon.accepts` (one `PackageRange` per family: a floor and a
+current), and also on every answer's `ctxloom-api` header. `daemon-api-contract`'s
+`admit` (`revision.rs`) admits a request when every package it speaks lies in its
+family's range, and `daemon-api`'s `admit.rs` applies it to every call that
+carries a `Caller`. A package newer than the range is refused
+`ClientRevisionNewer`; one below the floor, or a client that speaks no
+`ctxloom.v1`, `ClientRevisionUnliftable`. The wire rule and the refusals are in
+`docs/clients.md`, "The packages a client speaks and the `Caller`".
+
+A command separately reconciles build stamps before it calls: a command of
+another build than an idle daemon's replaces the daemon, and a daemon that
+hosts live runs is not replaced (the command is refused with
+`daemon-api-client-version-skew`). That stamp order is not admission. The hook
+hold's `newer` order is separate again (section 3).
+
+The owner has ruled (2026-12-05) that negotiation moves to request headers,
+Accept-style. That is not built; `Caller.client.speaks` and `Daemon.accepts` are
+what exist.
+
+## 6. Typed errors
+
+An error is a code plus args, end to end, and is turned into words only at the
+edge.
+
+- **The type.** Every error type implements `coded_diagnostic::Diagnostic`:
+  a stable crate-prefixed `code()` (written `code!("...")`) and `args()`, a
+  list of named `Arg` values (text, integer, or `Arg::Nested` for a wrapped
+  cause). `coded_diagnostic::display` is the `Display` of each; it does not
+  carry the English.
+- **Nested causes.** A wrapped cause stays a diagnostic. On the wire
+  it is flattened to the cause's code plus its args under `<name>.<arg>`
+  (`run_control::client::flat_args`; `ctxloom.v1.Cause` in `library.proto`:
+  `code` plus `args`), and rebuilt on the other side
+  (`daemon_ports::report_of_pairs`, `refusal.rs`'s `cause_report`), so the
+  cause renders from its own catalog.
+- **Across the daemon API.** A refusal is a typed message in the status details;
+  a failure the daemon can explain is an `ErrorInfo` whose `reason` is the code
+  and whose `metadata` is the args (`ApiError::Diagnosed`, and
+  `docs/clients.md`, "Refusals and failures"). The client rebuilds the
+  `Report` and renders it.
+- **At the edge.** Each crate that has messages carries a
+  `locales/en-US/messages.ftl` and an `EN_US` source, and the binary composes
+  them (`Catalog::en_us` over `ctxloom_wiring::catalog_sources()`, the daemon's
+  and its own, in `crates/root/bin/ctxloom/src/main.rs`). A message is looked up by code,
+  with the args as Fluent variables (`{ $daemon }`), and a `-fix` message may follow the
+  code's own. No code string is compared to decide behavior; branch on the
+  typed value.
+- **Test.** The binary's catalog test (`catalog.test.rs`) holds that every
+  diagnostic code is prefixed with its crate's name, has an en-US message in
+  that crate's `locales/en-US/*.ftl`, and that the message uses exactly the
+  diagnostic's args.

@@ -1266,6 +1266,7 @@ dependencies = [
  "deps-application",
  "deps-files",
  "deps-ports",
+ "distill-runs",
  "duration-text",
  "embedded-edge",
  "engine-claude",
@@ -1540,6 +1541,7 @@ dependencies = [
  "daemon-ports",
  "daemon-proto",
  "deps-application",
+ "distill-runs",
  "exit-code",
  "held-projection",
  "hex",
@@ -1984,6 +1986,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "distill-runs"
+version = "0.1.0"
+dependencies = [
+ "angzarr-build",
+ "angzarr-embedded",
+ "angzarr-embedded-macros",
+ "mutants",
+ "runs-proto",
+ "sessions",
 ]
 
 [[package]]

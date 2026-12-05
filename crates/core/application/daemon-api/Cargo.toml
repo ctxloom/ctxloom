@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 agent-feed-port.workspace = true
+distill-runs.workspace = true
 client-args.workspace = true
 daemon-api-contract.workspace = true
 coded-diagnostic.workspace = true

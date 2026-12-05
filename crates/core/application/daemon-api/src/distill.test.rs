@@ -379,3 +379,35 @@ async fn a_distills_watch_parks_on_its_stream_until_the_outcome_is_recorded() {
     assert!(matches!(end.event, Some(v1::run_event::Event::End(_))));
     assert!(watch.next_event().await.is_none(), "and nothing after it");
 }
+
+/// What the distill-run stream of `request_id` holds, in events.
+async fn distill_handed(f: &crate::server::tests::Fixture, request_id: &str) -> usize {
+    use run_ports::Edge as _;
+    let cover = angzarr_embedded::v1::Cover {
+        domain: distill_runs::DISTILL_RUN_DOMAIN.to_string(),
+        root: Some(distill_runs::distill_run_root(request_id)),
+        edition: None,
+    };
+    f.world.events(&cover, 0).await.unwrap().len()
+}
+
+// Rule 6, D28 (owner ruling 2026-12-05): the distiller's launch is recorded on
+// its request id's own stream before it is made, once, so a client's resend
+// (or a daemon that restarts) launches no second one; another request is its
+// own.
+#[tokio::test]
+async fn a_distill_is_handed_once_per_request_id() {
+    let f = crate::server::tests::fixture(Vec::new());
+    let first = f.api.hand_distill("r-1").await.unwrap();
+    assert!(
+        first.is_some(),
+        "the first recording is the right to launch"
+    );
+    assert_eq!(distill_handed(&f, "r-1").await, 1);
+    assert!(
+        f.api.hand_distill("r-1").await.unwrap().is_none(),
+        "a resend is a DUPLICATE and launches nothing"
+    );
+    assert_eq!(distill_handed(&f, "r-1").await, 1, "recorded once");
+    assert!(f.api.hand_distill("r-2").await.unwrap().is_some());
+}

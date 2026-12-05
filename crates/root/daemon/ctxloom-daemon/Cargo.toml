@@ -75,6 +75,7 @@ trust-index.workspace = true
 # checkout's view) and the model the daemon registers and keeps warm.
 library-tree.workspace = true
 user-settings.workspace = true
+distill-runs.workspace = true
 library-domain-proto.workspace = true
 library-checkout.workspace = true
 # The permission asks (step 8 U4): registered in the kernel, read by the API.

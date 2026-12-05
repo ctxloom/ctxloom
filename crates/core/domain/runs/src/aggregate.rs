@@ -623,7 +623,6 @@ impl RunAggregate {
         recorded(self.live().then_some(TurnCompletedRecorded {
             turn,
             native_key: fact.native_key,
-            answer_ref: fact.answer_ref,
             exit_code: fact.exit_code,
             message_ids: fact.message_ids,
             answer: fact.answer,

@@ -256,7 +256,6 @@ impl RunnerFact {
             RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
                 turn: 1,
                 native_key: String::new(),
-                answer_ref: String::new(),
                 exit_code: 0,
                 message_ids: Vec::new(),
                 answer: String::new(),

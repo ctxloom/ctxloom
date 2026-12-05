@@ -97,7 +97,6 @@ impl<E: Edge> Recorder<E> {
                     RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
                         turn,
                         native_key: native_id.unwrap_or_default(),
-                        answer_ref: String::new(),
                         exit_code: 0,
                         message_ids,
                         answer: String::new(),

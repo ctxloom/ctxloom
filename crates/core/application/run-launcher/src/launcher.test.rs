@@ -418,9 +418,6 @@ async fn a_childs_turn_records_neither_its_prompt_nor_its_answer_and_still_answe
             _ => None,
         });
     let completed = completed.unwrap();
-    // Ruling 87a: there is no transcript file, so the event names none.
-    // PROPOSAL: the reference is empty (the words are the session's events).
-    assert_eq!(completed.answer_ref, "");
     assert_eq!(completed.turn, 1);
 }
 

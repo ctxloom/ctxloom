@@ -63,7 +63,6 @@ fn a_turn_of_messages_is_identified_by_its_first_message() {
     let completed = RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
         turn: 4,
         native_key: String::new(),
-        answer_ref: String::new(),
         exit_code: 0,
         message_ids: ids.clone(),
         answer: String::new(),
@@ -90,7 +89,6 @@ fn turn_facts_are_identified_by_run_and_turn() {
     let completed = RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
         turn: 4,
         native_key: String::new(),
-        answer_ref: String::new(),
         exit_code: 0,
         message_ids: Vec::new(),
         answer: String::new(),

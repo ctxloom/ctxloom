@@ -27,7 +27,6 @@ fn completed(turn: u64, of: &[&str]) -> RecordTurnCompleted {
     RecordTurnCompleted {
         turn,
         native_key: String::new(),
-        answer_ref: String::new(),
         exit_code: 0,
         message_ids: ids(of),
         answer: String::new(),
@@ -490,5 +489,22 @@ fn an_engine_that_exits_unasked_fails_the_turn_with_its_exit_words() {
             if f.class == TurnFailureClass::EngineError
                 && f.detail == "the engine exited mid-turn: killed"),
         "{events:?}"
+    );
+}
+
+// D21-D: the run's stream keeps the answer TEXT and carries no `answer_ref`
+// (field 3 is reserved). A stored event written while the field existed still
+// decodes, yields its answer, and drops the old field on the way through.
+#[test]
+fn a_stored_turn_completed_with_the_retired_answer_ref_still_decodes_to_its_answer() {
+    use prost::Message as _;
+    // Field 3 (`answer_ref`, retired) = "ref"; field 6 (`answer`) = "hi".
+    let stored: &[u8] = &[0x1a, 3, b'r', b'e', b'f', 0x32, 2, b'h', b'i'];
+    let event = runs_proto::v1::TurnCompletedRecorded::decode(stored).unwrap();
+    assert_eq!(event.answer, "hi");
+    assert_eq!(
+        event.encode_to_vec(),
+        vec![0x32, 2, b'h', b'i'],
+        "the retired field 3 must not be re-encoded"
     );
 }

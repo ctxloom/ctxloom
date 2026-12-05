@@ -1427,7 +1427,7 @@ fn test_a_profile_patch_writes_its_lists_and_masked_fields_into_its_one_file() {
     let request = profile_update(&["description"], |r| {
         r.profile.as_mut().unwrap().description = "patched".to_string();
         r.add_bundles = vec!["ops".to_string()];
-        r.exclude_fragments = vec!["example".to_string()];
+        r.exclude_fragments = vec!["demo#fragments/example".to_string()];
     });
     let asked = super::update_profile::plan(&library, &plain(), &request, true)
         .result

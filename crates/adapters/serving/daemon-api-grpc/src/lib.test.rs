@@ -576,7 +576,7 @@ async fn a_failure_is_internal() {
 async fn an_rpc_not_served_is_unimplemented_to_the_user_bearer() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
     let status = client
-        .list_worktrees(with_bearer(v1::ListWorktreesRequest::default(), BEARER))
+        .export_skill(with_bearer(v1::ExportSkillRequest::default(), BEARER))
         .await
         .unwrap_err();
     assert_eq!(status.code(), Code::Unimplemented);

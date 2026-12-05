@@ -270,36 +270,22 @@ pub(crate) fn removal_of(plan: &v1::DeleteSessionResponse) -> Removal {
     }
 }
 
-/// The worktrees the daemon answered, as `session worktrees` renders them.
-#[cfg(feature = "purge")]
-pub(crate) fn report_of(report: &v1::WorktreeReport) -> isolation_application::Report {
-    use isolation_application::{Row, Verdict};
-    isolation_application::Report {
-        worktrees: report
+/// What a worktree listing says, as the report `session worktrees` renders: a
+/// listing removes nothing, so what it counts is what a reap would leave.
+pub(crate) fn listed_report(listed: &v1::ListWorktreesResponse) -> v1::WorktreeReport {
+    let counted = |verdict: &str| {
+        listed
             .worktrees
             .iter()
-            .map(|row| Row {
-                harp: row.harp.clone(),
-                worktree: row.worktree.clone(),
-                path: row.path.clone(),
-                owner_state: match row.owner_state.as_str() {
-                    "alive" => "alive",
-                    "dead" => "dead",
-                    _ => "indeterminate",
-                },
-                verdict: match row.verdict.as_str() {
-                    "reaped" => Verdict::Reaped,
-                    "reapable" => Verdict::Reapable,
-                    "spared" => Verdict::Spared,
-                    _ => Verdict::Skipped,
-                },
-                reason: row.reason.clone(),
-            })
-            .collect(),
-        reaped: report.reaped,
-        spared: report.spared,
-        skipped: report.skipped,
-        applied: report.applied.unwrap_or(false),
+            .filter(|row| row.verdict == verdict)
+            .count() as u64
+    };
+    v1::WorktreeReport {
+        worktrees: listed.worktrees.clone(),
+        reaped: 0,
+        spared: counted("spared"),
+        skipped: counted("skipped"),
+        applied: Some(false),
     }
 }
 
@@ -391,10 +377,7 @@ pub(crate) fn transcripts_text(rows: &[TranscriptRow], out: &mut dyn Write) -> i
 
 /// Go's `renderSessionWorktrees`: a table when there is anything to show, one
 /// summary line naming what happened (or would happen) after it.
-pub(crate) fn worktrees_text(
-    report: &isolation_application::Report,
-    out: &mut dyn Write,
-) -> io::Result<()> {
+pub(crate) fn worktrees_text(report: &v1::WorktreeReport, out: &mut dyn Write) -> io::Result<()> {
     if report.worktrees.is_empty() {
         return writeln!(out, "no ctxloom-owned scratch worktrees");
     }
@@ -406,8 +389,8 @@ pub(crate) fn worktrees_text(
                 r.harp.clone(),
                 r.worktree.clone(),
                 r.path.clone(),
-                r.owner_state.to_string(),
-                format!("{:?}", r.verdict).to_lowercase(),
+                r.owner_state.clone(),
+                r.verdict.clone(),
                 r.reason.clone(),
             ]
         })
@@ -427,7 +410,7 @@ pub(crate) fn worktrees_text(
             &cells
         )
     )?;
-    if report.applied {
+    if report.applied == Some(true) {
         writeln!(
             out,
             "removed {}, spared {}, skipped {}",

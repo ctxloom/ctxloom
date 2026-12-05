@@ -250,11 +250,6 @@ reason = "the run's use case, in process; retires: split run-application: the fr
 
 [[exception]]
 from = "session-cli"
-to = "isolation-application"
-reason = "worktree verdicts and rows, rendered; retires: `ListWorktrees` answering messages, render from them"
-
-[[exception]]
-from = "session-cli"
 to = "reclaim-application"
 reason = "holds and `parse_age`; retires: `parse_age` to the duration crate; the holds read (SessionHolds) moves behind a daemon RPC"
 

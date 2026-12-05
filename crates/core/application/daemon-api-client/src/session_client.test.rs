@@ -152,6 +152,18 @@ impl DaemonApi for Fake {
         })
     }
 
+    async fn list_worktrees(
+        &self,
+        r: v1::ListWorktreesRequest,
+    ) -> Result<v1::ListWorktreesResponse, Called> {
+        self.ask(&format!("worktrees {}", r.session), r.caller.clone())?;
+        self.names.lock().unwrap().push(r.parent);
+        Ok(v1::ListWorktreesResponse {
+            worktrees: vec![v1::ScratchWorktree::default()],
+            ..v1::ListWorktreesResponse::default()
+        })
+    }
+
     async fn search_sessions(
         &self,
         r: v1::SearchSessionsRequest,
@@ -383,6 +395,35 @@ async fn a_listing_resolves_its_project_first_and_sends_its_environment() {
     assert_eq!(daemons.names(), ["p-1", "projects/calm-otter"]);
     let envs = daemons.template.envs.lock().unwrap().clone();
     assert_eq!(envs, [Some(caller("/work")), None]);
+}
+
+// `session worktrees`: the project is resolved first, the listing is made under
+// the project the daemon named, and it carries the client's whole caller (the
+// environment git runs in, in the daemon) and the session asked for.
+#[tokio::test]
+async fn a_worktree_listing_is_under_the_project_with_the_clients_caller() {
+    let daemons = Fakes::new();
+    let listed = in_project(&daemons)
+        .worktrees(Some("amber-swift-owl"))
+        .await
+        .unwrap();
+    assert_eq!(listed.worktrees.len(), 1);
+    assert_eq!(
+        daemons.asked(),
+        ["1:resolve", "1:worktrees amber-swift-owl"]
+    );
+    assert_eq!(daemons.names(), ["p-1", "projects/calm-otter"]);
+    let envs = daemons.template.envs.lock().unwrap().clone();
+    assert_eq!(envs, [Some(caller("/work")), Some(caller("/work"))]);
+}
+
+// A project with no identity recorded nothing: no daemon is asked.
+#[tokio::test]
+async fn a_worktree_listing_outside_a_project_asks_nothing() {
+    let daemons = Fakes::new();
+    let listed = outside(&daemons).unnamed().worktrees(None).await.unwrap();
+    assert!(listed.worktrees.is_empty());
+    assert!(daemons.asked().is_empty());
 }
 
 // The transcript inventory is not the listing: it names the ended sessions

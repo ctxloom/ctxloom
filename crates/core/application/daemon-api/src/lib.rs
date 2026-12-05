@@ -89,6 +89,7 @@ mod top;
 mod trust;
 mod watch;
 mod watch_gap;
+mod worktrees;
 
 pub use ::runs::{LaunchFinding, RunRejection};
 pub use admit::{admit, program_of, Admission, API_REVISION};
@@ -129,6 +130,7 @@ pub use top::{Timer, TopStream};
 pub use trust::{etag_of, Trusting, Trusts};
 pub use watch::SessionTail;
 pub use watch_gap::LibraryWatchGap;
+pub use worktrees::Scratches;
 
 /// What a call can come to, and why no daemon could be called: the port's,
 /// as a driving adapter names them (it sees the application alone).

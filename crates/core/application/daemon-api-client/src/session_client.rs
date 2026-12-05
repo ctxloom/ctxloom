@@ -87,6 +87,14 @@ pub trait SessionReads {
     /// what its engine said while its last turn was cut (a person's request).
     async fn get_session(&self, harp: &str, detail: bool) -> Result<v1::Session, CallError>;
 
+    /// `session worktrees`: this project's scratch worktrees (one session's
+    /// when `session` names it), each with the verdict a reap would give it,
+    /// read where the daemon runs git in this client's environment.
+    async fn worktrees(
+        &self,
+        session: Option<&str>,
+    ) -> Result<v1::ListWorktreesResponse, CallError>;
+
     /// `session transcript show`: this project's session `harp`'s
     /// transcript, its D27 lines as delivered so far (owner, H3 follow-up:
     /// a session read reaches the daemon, so its flush runs first).
@@ -388,6 +396,25 @@ fn refused<T: daemon_proto::Refusal>(message: &T) -> Called {
 }
 
 impl<D: Daemons> SessionReads for Client<D> {
+    async fn worktrees(
+        &self,
+        session: Option<&str>,
+    ) -> Result<v1::ListWorktreesResponse, CallError> {
+        if self.nothing_recorded(false) {
+            return Ok(v1::ListWorktreesResponse::default());
+        }
+        self.on_daemon(async |api: &D::Api| {
+            let request = v1::ListWorktreesRequest {
+                parent: self.parent(api, false).await?,
+                session: session.unwrap_or_default().to_string(),
+                caller: Some(self.filled(None)),
+                ..v1::ListWorktreesRequest::default()
+            };
+            api.list_worktrees(request).await
+        })
+        .await
+    }
+
     async fn list_transcripts(&self, all: bool) -> Result<v1::ListSessionsResponse, CallError> {
         if self.nothing_recorded(all) {
             return Ok(v1::ListSessionsResponse::default());

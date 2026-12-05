@@ -7,7 +7,7 @@
 use crate::compose::{build_deps, build_setup};
 use crate::sessions::{self, NOUNS as SESSION_NOUNS};
 use crate::setup::NOUNS as SETUP_NOUNS;
-use crate::{LibError, LibraryCommands, Sessions, Wiring};
+use crate::{LibError, LibraryCommands, Wiring};
 use clap::Command;
 use cli_support::Exit;
 use ctxloom_cli::{Call, Extension, Failure};
@@ -137,8 +137,6 @@ pub struct Commands {
     /// The binary's version stamp, as `ctxloom version` says it.
     pub version: String,
     wired: Option<Wired>,
-    /// The sessions use cases, built when a command first needs them.
-    pub sessions: Option<Sessions>,
     /// The daemon's composition, handed in by the binary.
     entry: crate::daemon::DaemonEntry,
     /// The diagnostics beyond the wiring's and the command line's that
@@ -158,7 +156,6 @@ impl Commands {
             env,
             version: version.to_string(),
             wired: None,
-            sessions: None,
             entry: crate::daemon::DaemonEntry::NONE,
             #[cfg(feature = "test-support")]
             samples: Vec::new,

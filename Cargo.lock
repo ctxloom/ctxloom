@@ -5289,7 +5289,6 @@ dependencies = [
  "daemon-api-contract",
  "daemon-proto",
  "duration-text",
- "isolation-application",
  "mutants",
  "presentation",
  "ratatui",

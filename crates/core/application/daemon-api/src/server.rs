@@ -905,6 +905,14 @@ impl<E: Edge + 'static> Calls for Api<E> {
         })
     }
 
+    /// `ListWorktrees` (batch 12): a project's scratch worktrees, read.
+    fn list_worktrees(
+        &self,
+        request: v1::ListWorktreesRequest,
+    ) -> Answer<'_, v1::ListWorktreesResponse> {
+        Box::pin(Api::scratch_listing(self, request))
+    }
+
     /// `InitProject` (step 10c U6): a project's `.ctxloom` created whole.
     fn init_project(&self, request: v1::InitProjectRequest) -> Answer<'_, v1::InitProjectResponse> {
         Box::pin(Api::init_project(self, request))
@@ -1307,6 +1315,8 @@ pub struct Api<E> {
     /// The setup use cases that read (step 10c U5); none, `RunDoctor`,
     /// `CheckManage` and `GetInitPrompt` fail.
     pub(crate) setup_reads: Option<Arc<dyn crate::setup_reads::SetupReads>>,
+    /// The project's scratch worktrees (`ListWorktrees`); none, it fails.
+    pub(crate) scratches: Option<Arc<dyn crate::Scratches>>,
     /// The `container` verbs' work, run as the daemon (owner, 2026-12-03);
     /// none, they fail.
     pub(crate) containers: Option<Arc<dyn crate::containers::ContainerWork>>,
@@ -1351,6 +1361,7 @@ impl<E: Edge + 'static> Api<E> {
             deliveries: None,
             foreign: None,
             setup_reads: None,
+            scratches: None,
             containers: None,
             deps: None,
         }

@@ -13,7 +13,7 @@ use ctxloom_cli::{shaped, Call, CliError, Failure, PROG};
 use presentation::{Catalog, Format};
 
 use crate::capture::DaemonReach;
-use crate::{Commands, HoldingRecording, HookRecording, HookSink, RunIds, Sessions, Wiring};
+use crate::{Commands, HoldingRecording, HookRecording, HookSink, RunIds, Wiring};
 
 /// The nouns these commands own.
 pub const NOUNS: [&str; 2] = ["session", "hook"];
@@ -218,20 +218,6 @@ fn held_in_outbox(env: &Arc<process_env::EnvSnapshot>) -> u32 {
 }
 
 impl Commands {
-    /// The sessions use cases, built when a command first needs them: a
-    /// command that needs none (the statusline hook) works where there is no
-    /// home.
-    fn sessions(&mut self) -> Result<&mut Sessions, Box<dyn Diagnostic>> {
-        if self.sessions.is_none() {
-            let wiring = crate::Wiring::new(Arc::clone(&self.env)).map_err(|e| Box::new(e) as _)?;
-            self.sessions = Some(wiring.sessions());
-        }
-        match self.sessions.as_mut() {
-            Some(sessions) => Ok(sessions),
-            None => unreachable!("built just above"),
-        }
-    }
-
     /// `session ...`: the command run on the sessions use cases, its notices
     /// and dead letters said beside its answer.
     pub fn session(
@@ -402,8 +388,9 @@ impl Commands {
             let asking = crate::interview::StdTerminal::new(&self.env);
             destroy(&command, &client, (&holds, &asking), format, out)
         } else {
-            let worktrees = self.sessions().map_err(failed)?;
-            session_cli::run(&command, worktrees, format, out)
+            unreachable!(
+                "every session verb is the daemon's: is_read, is_asks, is_child, is_destroy"
+            )
         };
         said(ran, format, catalog, err)
     }

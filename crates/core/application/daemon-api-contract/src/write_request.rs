@@ -101,6 +101,7 @@ write_requests! {
     CheckManageRequest.project;
     GetInitPromptRequest.project;
     GetAuthStatusRequest.project;
+    ListWorktreesRequest.parent;
     InitProjectRequest.name, etag;
     DistillFragmentRequest.name;
     DistillCommandRequest.name;

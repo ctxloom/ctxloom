@@ -1667,8 +1667,13 @@ async fn queued_turns(world: &World) -> Vec<u64> {
 
 /// What the child's first run recorded fed: each record's turn and ids.
 async fn fed_records(world: &World) -> Vec<(u64, Vec<String>)> {
+    fed_records_of(world, 1).await
+}
+
+/// What the child's run of `incarnation` recorded fed.
+async fn fed_records_of(world: &World, incarnation: u32) -> Vec<(u64, Vec<String>)> {
     world
-        .run_events()
+        .events_of_run(incarnation)
         .await
         .into_iter()
         .filter_map(|event| match event {
@@ -1686,6 +1691,16 @@ fn ids(of: &[&str]) -> Vec<String> {
 /// process that queued it and died before it fed would leave it: recorded
 /// under the policy's own key, never fed.
 async fn queued_and_never_fed(world: &World, trigger: &str, message_ids: &[&str]) {
+    queued_and_never_fed_on(world, 1, trigger, message_ids).await;
+}
+
+/// [`queued_and_never_fed`] on the child's run of `incarnation`.
+async fn queued_and_never_fed_on(
+    world: &World,
+    incarnation: u32,
+    trigger: &str,
+    message_ids: &[&str],
+) {
     let queue = runs::QueueTurn {
         prompt_ref: String::new(),
         resume: true,
@@ -1696,7 +1711,7 @@ async fn queued_and_never_fed(world: &World, trigger: &str, message_ids: &[&str]
     world
         .edge
         .handle(sessions::keyed_book(
-            session_policies::run_cover(CHILD, 1),
+            session_policies::run_cover(CHILD, incarnation),
             &queue,
             &format!("send:{trigger}"),
         ))
@@ -1890,6 +1905,8 @@ async fn an_ended_runs_unfed_messages_are_delivered_to_the_next_run() {
         .handle(CHILD, message_to_child("m1", Delivery::Wake))
         .await;
     queued_and_never_fed(&world, "m1", &["m1"]).await;
+    // Recorded after the upgrade: the migration of earlier history has run.
+    mark_migrated(&world).await;
     world
         .daemon
         .start_up(&world.edge.store, world.edge.catalog())
@@ -1913,6 +1930,148 @@ async fn an_ended_runs_unfed_messages_are_delivered_to_the_next_run() {
         })
         .collect();
     assert_eq!(second, [ids(&["m1"])]);
+}
+
+/// How many times the feed-buffer migration was recorded applied.
+async fn migrations_applied(world: &World) -> usize {
+    let cover = Cover {
+        domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
+        root: Some(store_migrations::store_migration_root(
+            store_migrations::FEED_BUFFER_MIGRATION,
+        )),
+        edition: None,
+    };
+    events(&world.edge, &cover).await.len()
+}
+
+/// A store with pre-upgrade history: the child's first run queued the turn of
+/// `m1` and its daemon died before feeding it, and no daemon since has
+/// started (so no migration ran).
+async fn pre_upgrade_history() -> World {
+    let world = killed_with_a_bound_child().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    queued_and_never_fed(&world, "m1", &["m1"]).await;
+    world
+}
+
+/// The feed-buffer migration recorded applied, as an earlier start left it:
+/// what is recorded after it is no history.
+async fn mark_migrated(world: &World) {
+    let name = store_migrations::FEED_BUFFER_MIGRATION;
+    let cover = Cover {
+        domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
+        root: Some(store_migrations::store_migration_root(name)),
+        edition: None,
+    };
+    let applied = store_migrations::RecordMigrationApplied {
+        name: name.to_string(),
+    };
+    world
+        .edge
+        .handle(sessions::fact_book(
+            cover,
+            &applied,
+            &store_migrations::store_migration_key(name),
+        ))
+        .await
+        .unwrap();
+}
+
+async fn start_up(world: &mut World) {
+    world
+        .daemon
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+}
+
+// One-time migration (owner 2026-12-05): a turn recorded before the buffer
+// existed was fed, or lost, by the daemon that recorded it: the first start
+// records it fed, so the buffer does not hand it to the child, and records the
+// marker.
+#[tokio::test]
+async fn the_migration_records_a_historical_turn_fed_and_nothing_historical_is_fed() {
+    let mut world = pre_upgrade_history().await;
+    let queued = queued_turns(&world).await;
+    start_up(&mut world).await;
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    assert_eq!(migrations_applied(&world).await, 1, "the marker");
+    for _ in 0..5 {
+        world.tick().await;
+    }
+    assert!(
+        world.engine.asked.lock().unwrap().sent.is_empty(),
+        "nothing historical is fed"
+    );
+    let second: Vec<RunEvent> = world.events_of_run(2).await;
+    assert!(
+        !second.iter().any(|e| matches!(e, RunEvent::TurnQueued(_))),
+        "nothing historical is delivered to the next run"
+    );
+}
+
+// A turn recorded on a run that had already ended is as historical as any: its
+// fed record is accepted on the ended run, so its messages are not given back
+// to the next one.
+#[tokio::test]
+async fn the_migration_records_the_turn_of_an_ended_run_fed_too() {
+    let mut world = pre_upgrade_history().await;
+    let queued = queued_turns(&world).await;
+    world
+        .edge
+        .handle(sessions::fact_book(
+            session_policies::run_cover(CHILD, 1),
+            &runs::RecordRunExited {
+                code: 0,
+                signal: 0,
+                diagnosis: Default::default(),
+            },
+            "exit:history",
+        ))
+        .await
+        .unwrap();
+    start_up(&mut world).await;
+    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    assert_eq!(migrations_applied(&world).await, 1);
+}
+
+// The migration runs once: a start after it does nothing, and a turn recorded
+// after the marker and never fed (a crash) is fed, to the next incarnation,
+// as the buffer does.
+#[tokio::test]
+async fn a_second_start_migrates_nothing_and_a_crash_recovery_turn_after_the_marker_is_fed() {
+    let mut world = pre_upgrade_history().await;
+    start_up(&mut world).await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.daemon.hosting(),
+        1,
+        "the second incarnation is hosted"
+    );
+    assert!(world.engine.asked.lock().unwrap().sent.is_empty());
+    world
+        .handle(CHILD, message_to_child("m2", Delivery::Wake))
+        .await;
+    queued_and_never_fed_on(&world, 2, "m2", &["m2"]).await;
+    world.daemon = restarted(&world);
+    start_up(&mut world).await;
+    assert_eq!(migrations_applied(&world).await, 1, "recorded once");
+    assert!(
+        fed_records_of(&world, 2).await.is_empty(),
+        "the second start recorded nothing fed"
+    );
+    for _ in 0..5 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [("m2".to_string(), ChildDelivery::Wake)],
+        "the recovery turn is fed, once, and nothing historical"
+    );
 }
 
 // A message's delivery as the child takes it: one to one.

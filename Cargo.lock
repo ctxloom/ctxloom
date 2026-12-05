@@ -1698,6 +1698,7 @@ dependencies = [
  "session-policies",
  "session-timeline",
  "sessions",
+ "store-migrations",
  "tokio",
  "trust",
  "trust-index",

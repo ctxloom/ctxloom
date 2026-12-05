@@ -29,7 +29,7 @@
 //! [`Queued::Already`], which counts as fed.
 
 use agent_feed_port::{ChildMessage, Gate, MessageDelivery, Queued, Recorded, Unsent};
-use angzarr_embedded::v1::{event_page, DeliveryOutcome, EventBook};
+use angzarr_embedded::v1::{event_page, Cover, DeliveryOutcome, EventBook, Uuid};
 use angzarr_embedded::{Failure, Payload};
 use pending_messages::{PendingMessage, Unfed};
 use run_ports::Edge;
@@ -204,5 +204,68 @@ impl<E: Edge + 'static> Daemon<E> {
         }
         self.done.insert(fed_key(at, entry));
         true
+    }
+}
+
+impl<E: Edge + 'static> Daemon<E> {
+    /// The one-time migration of the turn feed's buffer (owner ruling
+    /// 2026-12-05), at the start, after the read models caught up and before
+    /// the sweep and the first plan round.
+    ///
+    /// Every turn the store recorded before the buffer existed and no fed
+    /// record names would look owed to it (and an ended run's would be given
+    /// to the child's next run), though the daemon that recorded it fed it or
+    /// lost it for good. So each entry the buffer holds, of a live run or of
+    /// an ended one, is recorded fed (`TurnFed`, keyed
+    /// `fed:<run>:<turn>:<first id>:<count>`: a rerun answers DUPLICATE), and
+    /// only then is the migration's marker recorded
+    /// (`store_migrations::FEED_BUFFER_MIGRATION`). A start that finds the
+    /// marker does nothing, so a turn recorded after it and never fed (a
+    /// crash) stays owed. The marker is read as the stream itself, through
+    /// the edge's read of a stream: present, the migration was applied; the
+    /// write side reads no projection for it.
+    pub(crate) async fn migrate_feed_buffer(&mut self) -> Result<(), String> {
+        let name = store_migrations::FEED_BUFFER_MIGRATION;
+        let cover = Cover {
+            domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
+            root: Some(store_migrations::store_migration_root(name)),
+            edition: None,
+        };
+        let marker = self
+            .edge
+            .events(&cover, 0)
+            .await
+            .map_err(|e| format!("the {name} migration's marker is unreadable: {e:?}"))?;
+        if !marker.is_empty() {
+            return Ok(());
+        }
+        let buffered = self.pending.projector().pending().buffered_runs();
+        for (run, entries) in buffered {
+            let Ok(root) = uuid::Uuid::parse_str(&run) else {
+                continue;
+            };
+            let root = Uuid::from_bytes(*root.as_bytes());
+            for entry in entries {
+                let book = turn_fed_book(&root, entry.turn, &entry.message_ids);
+                match self.edge.handle(book).await {
+                    Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => {}
+                    Err(other) => {
+                        return Err(format!("the {name} migration, {run}: {other:?}"));
+                    }
+                }
+            }
+        }
+        let applied = store_migrations::RecordMigrationApplied {
+            name: name.to_string(),
+        };
+        let key = store_migrations::store_migration_key(name);
+        match self
+            .edge
+            .handle(sessions::fact_book(cover, &applied, &key))
+            .await
+        {
+            Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => Ok(()),
+            Err(other) => Err(format!("the {name} migration's marker: {other:?}")),
+        }
     }
 }

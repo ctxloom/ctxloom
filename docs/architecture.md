@@ -160,6 +160,30 @@ recorded the turn, and the buffer feeds it). A conversation that already took a
 message id answers `Queued::Already`, which counts as fed. A draining daemon
 still feeds what is recorded and holds every delivery but its drain guidance.
 
+**A fed record states the past.** `RecordTurnFed` is accepted on an enqueued run
+whether or not it is still live. A run that ends between the feed and its record
+has its unfed entries given back (pending again, for the next run); the record
+that follows the end drops them and consumes the messages again, so the next run
+is not handed what the child already took.
+
+**The migration of the buffer** (`migrate_feed_buffer`, `daemon-application`'s
+`feed.rs`). Turns recorded before the buffer existed carry no `TurnFed`, so the
+buffer would call them owed, and an ended run's would be given to the child's
+next run. `Daemon::start_up` therefore runs the migration once, after the read
+models caught up and before the sweep and the first plan round: for every entry
+the buffer holds (of a live run or an ended one) it records a keyed `TurnFed`
+through the daemon's edge (`fed:<run>:<turn>:<first>:<count>`, so a rerun is
+DUPLICATE), and only then the migration's marker. The marker is the
+`store-migrations` aggregate (`crates/core/domain/store-migrations`): one stream
+per migration name (`feed-buffer`), a fact `RecordMigrationApplied{name}` keyed
+`migration:<name>` that records `MigrationApplied{name}` once, a second being a
+DUPLICATE. The start reads the marker as the stream itself, through the edge's
+read of a stream (present means applied), not through a projection. A start that
+finds it does nothing, so a turn recorded after it and never fed (a crash)
+stays owed and is fed, as the buffer does. A migration that died halfway runs
+again: its facts come back DUPLICATE and the marker lands. Later migrations
+reuse the aggregate under their own names.
+
 ## 3. The outbox
 
 A hook or command that cannot reach a daemon does not drop what it observed or

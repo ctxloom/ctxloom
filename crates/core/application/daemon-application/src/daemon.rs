@@ -253,7 +253,7 @@ pub struct Daemon<E: Edge> {
     place: Place,
     pub(crate) say: Box<dyn FnMut(&str) + Send>,
     pub(crate) board: CatchUp<Boards>,
-    pending: CatchUp<PendingMessages>,
+    pub(crate) pending: CatchUp<PendingMessages>,
     index: CatchUp<SessionIndexes>,
     trusts: CatchUp<trust_index::TrustIndexes>,
     approvals: CatchUp<pending_approvals::PendingApprovals>,
@@ -884,6 +884,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
+        self.migrate_feed_buffer().await?;
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
         self.record_unrun_titles().await;

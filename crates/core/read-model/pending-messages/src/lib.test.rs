@@ -597,6 +597,40 @@ fn an_ended_runs_unfed_messages_are_pending_again() {
     assert!(pending.unfed_runs().is_empty());
 }
 
+// The sweep (or a lapsed lease) fails the turns a lost host left open, naming
+// their messages: that is the run's loss, not a feed, so what was never fed
+// is still given back when the run ends.
+#[test]
+fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_fed() {
+    let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
+    let lost = |of: &[&str]| {
+        RunEvent::TurnFailedRecorded(runs::TurnFailedRecorded {
+            turn: 1,
+            class: runs::TurnFailureClass::RunnerLost,
+            detail: String::new(),
+            message_ids: ids(of),
+        })
+    };
+    let mut pending = buffered(
+        &[&m1, &m2],
+        vec![
+            queued(&["m1"]),
+            fed(1, &["m1"]),
+            queued(&["m2"]),
+            lost(&["m1"]),
+            lost(&["m2"]),
+        ],
+    );
+    assert_eq!(
+        pending.unfed(&run_text(1, 1)),
+        vec![entry(3, &[&m2], false)]
+    );
+    pending
+        .project(&on_run_events(1, 1, 6, vec![ended()]))
+        .unwrap();
+    assert_eq!(pending.pending(&session(1).1), vec![m2], "m1 was fed");
+}
+
 // An entry whose MessageSent is not folded yet (the streams are caught up in
 // no order) is withheld, and so is every entry behind it: the feed's order.
 #[test]

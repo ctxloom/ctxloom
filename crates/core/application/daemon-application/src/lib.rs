@@ -35,6 +35,7 @@
 
 mod adopt;
 mod daemon;
+mod feed;
 mod lease;
 mod one_shot;
 pub mod owed;

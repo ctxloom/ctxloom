@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use agent_feed_port::ChildMessage;
 use agent_feed_port::{Gate, Recorded};
 use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Processed, ReadStore, Store, Watch};
@@ -17,7 +16,7 @@ use crate::unlaunched::Unlaunched;
 use runs::RunMode;
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
 use session_index::SessionIndexes;
-use session_policies::{plan, Fed, RunAt, Scene, Sent, Step};
+use session_policies::{plan, RunAt, Scene, Sent, Step};
 use sessions::Delivery;
 
 use crate::one_shot::{OneShots, STOP_SIGNAL};
@@ -72,21 +71,16 @@ pub struct Folds {
     pub launches: pending_launches::PendingLaunches,
 }
 
-/// A child the daemon hosts: its run, the runner's identity, its control and
-/// the turn each message it was handed is in. Its run is held by the
-/// daemon's lease, which the daemon renews each round.
-struct Hosted {
-    at: RunAt,
+/// A child the daemon hosts: its run, the runner's identity and its control.
+/// Its run is held by the daemon's lease, which the daemon renews each round.
+pub(crate) struct Hosted {
+    pub(crate) at: RunAt,
     who: Identity,
-    control: Box<dyn ChildControl>,
+    pub(crate) control: Box<dyn ChildControl>,
     /// Its session's lock, held for its life (U6): its session reads live.
     _session_lock: Option<HeldLock>,
     /// The checkout it works in, let go WIP-safe once it exits (s4-Q11).
     checkout: Option<Placed>,
-    /// The ids of the messages of a turn's feed it took, so a feed that failed
-    /// partway resumes at the first unsent message. A cache: its conversation
-    /// drops an id it took (rule 6), whatever this holds.
-    fed: BTreeSet<String>,
 }
 
 /// A hosted child's checkout: where the launch placed it, what it wrote
@@ -269,8 +263,8 @@ pub struct Daemon<E: Edge> {
     /// positions in the store; none until [`Daemon::owing`].
     owed: Option<CatchUp<crate::owed::OwedContexts<E>>>,
     pub(crate) launches: CatchUp<PendingLaunches>,
-    hosted: BTreeMap<String, Hosted>,
-    done: BTreeSet<String>,
+    pub(crate) hosted: BTreeMap<String, Hosted>,
+    pub(crate) done: BTreeSet<String>,
     /// Steps refused this time round: tried again once the store changes.
     refused: BTreeSet<String>,
     /// The steps whose failure was said already (once, not each round).
@@ -1095,15 +1089,12 @@ impl<E: Edge + 'static> Daemon<E> {
     /// Whether `step` (a delivery) is to a run whose drain's guidance is
     /// still pending: the one delivery a draining daemon makes.
     fn guides(&self, step: &Step) -> bool {
-        let Step::Send(sent) = step else {
+        let Step::Deliver { at, .. } = step else {
             return false;
         };
-        self.guided.keys().any(|run| {
-            self.hosted.get(run).is_some_and(|hosted| {
-                let cover = session_policies::run_cover(&hosted.at.session, hosted.at.incarnation);
-                sent.book.cover.as_ref() == Some(&cover)
-            }) && self.guidance_pending(run)
-        })
+        self.guided
+            .keys()
+            .any(|run| *run == at.run() && self.guidance_pending(run))
     }
 
     /// The drain's guidance (OD-54), once, at the hand-over's first round:
@@ -1345,15 +1336,36 @@ impl<E: Edge + 'static> Daemon<E> {
             busy |= self.end_the_idle();
             busy |= self.hand_over_the_overdue().await;
         }
+        busy |= self.take_the_plan(draining).await;
+        busy
+    }
+
+    /// Take each step the plan owes, in order. Whether any took effect or was
+    /// refused.
+    async fn take_the_plan(&mut self, draining: bool) -> bool {
+        let mut busy = false;
+        // The runs whose buffered turns were not all fed this round: a turn
+        // is given none of them until the buffer is, so the child's one queue
+        // keeps the order things were recorded in.
+        let mut behind: BTreeSet<String> = BTreeSet::new();
         for (project_id, step) in self.plan() {
             // Draining, it starts no child and gives none a turn but the
             // drain's guidance: what is pending is the next daemon's to
-            // deliver.
+            // deliver. What was recorded is still fed.
             let held = step.delivers() && !self.guides(&step);
             if draining && (matches!(step, Step::Start { .. }) || held) {
                 continue;
             }
+            if let Step::Deliver { at, .. } = &step {
+                if behind.contains(&at.run()) {
+                    continue;
+                }
+            }
             let key = step.key().to_string();
+            let fed_run = match &step {
+                Step::Feed { at, .. } => Some(at.run()),
+                _ => None,
+            };
             match self.take(&project_id, step).await {
                 Taken::Done => {
                     busy = true;
@@ -1363,7 +1375,9 @@ impl<E: Edge + 'static> Daemon<E> {
                     busy = true;
                     self.refused.insert(key);
                 }
-                Taken::Again => {}
+                Taken::Again => {
+                    behind.extend(fed_run);
+                }
             }
         }
         busy
@@ -1377,13 +1391,10 @@ impl<E: Edge + 'static> Daemon<E> {
         // One projection's lock at a time (held-projection's `Lock`): what is
         // owed is copied out of the pending messages, and the sessions
         // watched out of the board, before the board is locked to plan.
-        let pending: BTreeMap<String, Vec<pending_messages::PendingMessage>> = self
-            .pending
-            .projector()
-            .pending()
-            .owed()
-            .into_iter()
-            .collect();
+        let (pending, unfed): (BTreeMap<String, Vec<pending_messages::PendingMessage>>, _) = {
+            let held = self.pending.projector().pending();
+            (held.owed().into_iter().collect(), held.unfed_runs())
+        };
         let now = self
             .dated
             .as_ref()
@@ -1401,6 +1412,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     project_id: &project,
                     board: &board,
                     pending: &pending,
+                    unfed: &unfed,
                     hosted: &hosted,
                     done: &skip,
                     now,
@@ -1496,7 +1508,13 @@ impl<E: Edge + 'static> Daemon<E> {
                 cause,
                 ..
             } => self.rehost(project_id, &at, &harp, &owner, &cause).await,
-            Step::Feed { at, messages, .. } => self.feed(&at, &messages),
+            Step::Feed { at, entries, .. } => self.feed(&at, &entries).await,
+            Step::Deliver {
+                at,
+                queue,
+                messages,
+                ..
+            } => self.deliver(&at, &queue, &messages).await,
             Step::Clear { at, clear_id, .. } => self.clear(&at, &clear_id).await,
             // Its run asked to stop (S19): its engine ended, the child left
             // open, its hand-off kept for its next run.
@@ -1572,39 +1590,6 @@ impl<E: Edge + 'static> Daemon<E> {
             if let Some(hosted) = self.hosted.get(&at.run()) {
                 let _ = hosted.control.end(END_GRACE);
             }
-        }
-        Taken::Done
-    }
-
-    /// Hand a turn to its hosted child: the first message with its own
-    /// delivery (it starts the turn, or acts on the one in flight), the rest
-    /// joined to it (a steer: they ride the turn it starts).
-    fn feed(&mut self, at: &RunAt, messages: &[Fed]) -> Taken {
-        let Some(hosted) = self.hosted.get_mut(&at.run()) else {
-            return Taken::Again;
-        };
-        for (at, message) in messages.iter().enumerate() {
-            if hosted.fed.contains(&message.message_id) {
-                continue;
-            }
-            let delivery = match at {
-                0 => child_delivery(message.delivery),
-                _ => agent_feed_port::MessageDelivery::Steer,
-            };
-            // The turn's queueing (`TurnQueued`) is what made this step due,
-            // read from the plan's folded state: no answer for it is in hand.
-            let sent = hosted.control.send(
-                Recorded::pending(),
-                ChildMessage::new(message.message_id.clone(), message.text.clone()),
-                delivery,
-            );
-            if sent.is_err() {
-                return Taken::Again;
-            }
-            hosted.fed.insert(message.message_id.clone());
-        }
-        for message in messages {
-            hosted.fed.remove(&message.message_id);
         }
         Taken::Done
     }
@@ -1954,7 +1939,6 @@ impl<E: Edge + 'static> Daemon<E> {
                 control: child.control,
                 _session_lock: locks.session,
                 checkout: locks.checkout,
-                fed: BTreeSet::new(),
             },
         );
     }

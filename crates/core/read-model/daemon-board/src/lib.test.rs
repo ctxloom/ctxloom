@@ -15,7 +15,7 @@ use sessions::{
     SessionClosed, SessionEvent, SessionMinted, SessionRef, SESSION_DOMAIN,
 };
 
-use crate::{catch_up, run_text, Board, Boards, EndedTurn, Interruption, Message, TurnFailure};
+use crate::{catch_up, run_text, Board, Boards, EndedTurn, Interruption, TurnFailure};
 
 pub(crate) const ID: &str = "0b0b0b0b-0b0b-0b0b-0b0b-0b0b0b0b0b0b";
 
@@ -398,7 +398,7 @@ fn a_clear_handed_is_retired_and_a_later_clear_is_still_owed() {
 }
 
 #[test]
-fn a_session_keeps_its_launches_messages_and_clears() {
+fn a_session_keeps_its_launches_and_clears() {
     let launched = ChildLaunched {
         child: Some(SessionRef {
             project_id: "calm-otter".to_string(),
@@ -432,15 +432,6 @@ fn a_session_keeps_its_launches_messages_and_clears() {
         .project(&book(SESSION_DOMAIN, root(), 0, events))
         .unwrap();
     assert_eq!(board.launched(ID), [launched]);
-    assert_eq!(
-        board.message(ID, "m1"),
-        Some(&Message {
-            delivery: Delivery::Wake,
-            text: "hello".to_string()
-        })
-    );
-    assert_eq!(board.message(ID, "m2"), None);
-    assert_eq!(board.message("nobody", "m1"), None);
     assert_eq!(board.clears(ID), ["c1".to_string()]);
     assert!(board.clears("nobody").is_empty());
     assert!(board.launched("nobody").is_empty());

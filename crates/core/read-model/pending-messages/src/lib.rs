@@ -12,7 +12,8 @@
 //! messages were fed (a partial feed's record drops the prefix, and the rest
 //! is fed as steers), or by the engine's own `TurnStartedRecorded` or turn end
 //! naming them (it took them: whatever the feed's record says, they are owed
-//! no more). A run that ENDS with entries unfed (a crash between the turn's
+//! no more; a turn failed by the loss of its host is no feed, the sweep and a
+//! lapsed lease record it for turns never fed too). A run that ENDS with entries unfed (a crash between the turn's
 //! record and its feed) gives its messages back as pending, for the session's
 //! next run to carry. [`Pending::unfed`] and [`Pending::unfed_runs`] are what
 //! the daemon feeds from; an entry whose `MessageSent` is not folded yet is
@@ -227,7 +228,12 @@ impl Pending {
             // not the fed record followed.
             RunEvent::TurnStartedRecorded(started) => run.fed(&started.message_ids),
             RunEvent::TurnCompletedRecorded(completed) => run.fed(&completed.message_ids),
-            RunEvent::TurnFailedRecorded(failed) => run.fed(&failed.message_ids),
+            // A turn failed by the loss of its host says nothing of a feed.
+            RunEvent::TurnFailedRecorded(failed)
+                if failed.class != runs::TurnFailureClass::RunnerLost =>
+            {
+                run.fed(&failed.message_ids);
+            }
             RunEvent::TurnInterrupted(cut) => run.fed(&cut.message_ids),
             RunEvent::RunEnded(_) => run.ended(),
             _ => {}

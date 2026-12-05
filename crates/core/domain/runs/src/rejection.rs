@@ -8,10 +8,14 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 /// the refusal for a caller with nobody else to say it (owner ruling
 /// 2026-11-21). It is a diagnostic of its own, so a command lists it beside
 /// the checks that failed: its text, and its remedy as the fix line.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct LaunchFinding {
     pub text: String,
     pub remedy: String,
+    /// The finding's typed cause (its code and flattened args); none for a
+    /// finding that was said before one was carried, whose `text` and
+    /// `remedy` are then all there is.
+    pub finding: Option<crate::RunDiagnostic>,
 }
 
 impl fmt::Display for LaunchFinding {
@@ -24,6 +28,9 @@ impl std::error::Error for LaunchFinding {}
 
 impl Diagnostic for LaunchFinding {
     fn code(&self) -> &str {
+        if let Some(cause) = &self.finding {
+            return &cause.code;
+        }
         // Two codes, so a finding with no remedy has no `-fix` line to print.
         match self.remedy.is_empty() {
             true => code!("fatal-finding-said"),
@@ -32,6 +39,14 @@ impl Diagnostic for LaunchFinding {
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
+        if let Some(cause) = &self.finding {
+            let pairs: Vec<(&str, &str)> = cause
+                .args
+                .iter()
+                .map(|arg| (arg.name.as_str(), arg.text.as_str()))
+                .collect();
+            return args_of(&pairs);
+        }
         match self.remedy.is_empty() {
             true => vec![("text", self.text.as_str().into())],
             false => vec![
@@ -42,7 +57,69 @@ impl Diagnostic for LaunchFinding {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// A cause that rode as its code and flattened args, read back as a
+/// diagnostic so a wrapped cause renders from its own catalog message.
+#[derive(Debug)]
+struct Flat {
+    code: String,
+    pairs: Vec<(String, String)>,
+}
+
+impl fmt::Display for Flat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl Diagnostic for Flat {
+    fn code(&self) -> &str {
+        &self.code
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        let pairs: Vec<(&str, &str)> = self
+            .pairs
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()))
+            .collect();
+        args_of(&pairs)
+    }
+}
+
+/// The args that `pairs` (a cause's flattened args: a wrapped cause's under
+/// `<name>.<arg>`) name at the top: a name others extend is the cause it
+/// wrapped, an integer's canonical digits a number, anything else text.
+fn args_of<'a>(pairs: &[(&'a str, &str)]) -> Vec<(&'a str, Arg)> {
+    let mut out = Vec::new();
+    for (at, (name, value)) in pairs.iter().enumerate() {
+        if name.contains('.') {
+            continue;
+        }
+        let prefix = format!("{name}.");
+        let inner: Vec<(String, String)> = pairs[at + 1..]
+            .iter()
+            .filter_map(|(n, v)| {
+                n.strip_prefix(prefix.as_str())
+                    .map(|rest| (rest.to_string(), (*v).to_string()))
+            })
+            .collect();
+        let arg = if inner.is_empty() {
+            match value.parse::<i64>() {
+                Ok(n) if n.to_string() == *value => Arg::Int(n),
+                _ => Arg::Str((*value).to_string()),
+            }
+        } else {
+            Arg::Nested(Box::new(Flat {
+                code: (*value).to_string(),
+                pairs: inner,
+            }))
+        };
+        out.push((*name, arg));
+    }
+    out
+}
+
+#[derive(Clone, PartialEq, Debug)]
 pub enum RunRejection {
     /// An enqueue on a stream that already holds a run.
     AlreadyEnqueued,
@@ -201,10 +278,16 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LaunchFinding {
             text: "failed to load bundle \"hub/demo\"".to_string(),
             remedy: "run `ctxloom deps pull`".to_string(),
+            finding: Default::default(),
         }),
         Box::new(LaunchFinding {
             text: "a finding with no remedy".to_string(),
             remedy: String::new(),
+            finding: Default::default(),
         }),
     ]
 }
+
+#[cfg(test)]
+#[path = "rejection.test.rs"]
+mod tests;

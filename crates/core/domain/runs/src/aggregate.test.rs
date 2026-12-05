@@ -1251,10 +1251,12 @@ fn the_fatal_findings_a_command_carries_are_the_refusals() {
             crate::FatalFinding {
                 text: "failed to load bundle \"hub/demo\"".to_string(),
                 remedy: "run `ctxloom deps pull`".to_string(),
+                finding: Default::default(),
             },
             crate::FatalFinding {
                 text: "second".to_string(),
                 remedy: String::new(),
+                finding: Default::default(),
             },
         ],
         ..one_shot()
@@ -1268,10 +1270,12 @@ fn the_fatal_findings_a_command_carries_are_the_refusals() {
             crate::LaunchFinding {
                 text: "failed to load bundle \"hub/demo\"".to_string(),
                 remedy: "run `ctxloom deps pull`".to_string(),
+                finding: Default::default(),
             },
             crate::LaunchFinding {
                 text: "second".to_string(),
                 remedy: String::new(),
+                finding: Default::default(),
             },
         ]
     );
@@ -1286,6 +1290,7 @@ fn the_pre_launch_refusal_holds_the_findings() {
         fatal: vec![crate::FatalFinding {
             text: "t".to_string(),
             remedy: "r".to_string(),
+            finding: Default::default(),
         }],
         ..one_shot()
     };

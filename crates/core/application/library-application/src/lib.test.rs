@@ -644,6 +644,11 @@ fn test_fatal_findings_are_fatal_unless_degraded() {
     let strict = ok(library.dry_run(&plain(), &broken));
     assert_eq!(strict.fatal.len(), 1);
     assert_eq!(strict.fatal[0].kind, "bundle");
+    let cause = strict.fatal[0].cause.as_ref().expect("its typed cause");
+    assert!(
+        coded_diagnostic::Diagnostic::code(cause).starts_with("library-"),
+        "{cause:?}"
+    );
     assert!(strict.plan.findings[0].fatal);
     let degraded = client_args::Flags {
         degraded: true,

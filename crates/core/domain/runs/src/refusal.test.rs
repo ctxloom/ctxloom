@@ -282,10 +282,12 @@ fn the_findings_of_an_aggregate_cross_the_wire_both_ways() {
             crate::LaunchFinding {
                 text: "a".to_string(),
                 remedy: "fix a".to_string(),
+                finding: Default::default(),
             },
             crate::LaunchFinding {
                 text: "b".to_string(),
                 remedy: String::new(),
+                finding: Default::default(),
             },
         ],
     };

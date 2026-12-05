@@ -97,7 +97,7 @@ pub use runs::EN_US as RUNS_EN_US;
 /// A warning that an engine in use authenticates no child: its source is a
 /// file alone. Said as the refusal a child's run of it meets
 /// (`runs-file-only-credential`), so the words and the fix are one.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct FileOnly(runs::RunRejection);
 
 impl FileOnly {

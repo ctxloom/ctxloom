@@ -2585,6 +2585,10 @@ message Finding {
   string remedy = 3;
   // It aborts the launch (exit 49).
   bool fatal = 4;
+  // The finding as the library's typed cause: its code and args, from which
+  // a reader renders it. `text` and `remedy` are read only where this is
+  // unset.
+  Notice finding = 5;
 }
 
 // A run: its plan, and once created its session and (TERMINAL) its launch.

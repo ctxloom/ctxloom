@@ -647,6 +647,10 @@ pub fn finding(found: &library_application::FindingRow) -> v1::Finding {
         text: found.text.clone(),
         remedy: found.remedy.clone(),
         fatal: found.fatal,
+        finding: found
+            .cause
+            .as_ref()
+            .map(|cause| crate::deps_wire::api::notice_of(cause)),
     }
 }
 

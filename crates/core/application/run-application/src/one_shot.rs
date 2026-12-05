@@ -25,7 +25,7 @@ use angzarr_embedded::v1::{Cover, Uuid};
 use angzarr_embedded::{Catalog, CommandBookExt, Failure, Payload, Processed, ReadStore, Store};
 use client_args::Flags;
 use client_args::RunRequest;
-use library_application::{AppError as PlanError, Notice, Outcome, Previewed};
+use library_application::{AppError as PlanError, FindingRow, Notice, Outcome, Previewed};
 use ports::{Names, Project, ProjectIdentity};
 use run_launcher::{Launched, Launcher, Order, Outcome as Turn};
 use run_ports::{Edge, LoginLinks, RunnerLauncher, SessionRecords};
@@ -605,7 +605,7 @@ where
             Ok(enqueued) => enqueued,
             Err(error) => {
                 if matches!(error, RunError::Refused(_)) {
-                    notices.extend(findings_beside_refusal(&previewed));
+                    notices.extend(findings_beside_refusal(&previewed.fatal));
                 }
                 if resume.is_some() {
                     self.incarnation_ended(&placed.session, incarnation, LAUNCH_FAILED)
@@ -1513,10 +1513,13 @@ struct Placed {
 /// The plan's fatal findings, beside a refusal of other checks, are said as
 /// warnings (the preview leaves them to the refusal that lists them, which
 /// this one does not).
-fn findings_beside_refusal(previewed: &Previewed) -> impl Iterator<Item = Notice> + '_ {
-    previewed.fatal.iter().map(|f| Notice::Finding {
-        text: f.text.clone(),
-        remedy: f.remedy.clone(),
+fn findings_beside_refusal(fatal: &[FindingRow]) -> impl Iterator<Item = Notice> + '_ {
+    fatal.iter().map(|f| match &f.cause {
+        Some(cause) => Notice::Engine(Box::new(cause.clone())),
+        None => Notice::Finding {
+            text: f.text.clone(),
+            remedy: f.remedy.clone(),
+        },
     })
 }
 

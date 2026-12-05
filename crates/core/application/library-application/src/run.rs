@@ -491,12 +491,7 @@ impl Project {
         let rows: Vec<FindingRow> = findings
             .iter()
             .filter(|f| f.class == Class::Fail)
-            .map(|f| FindingRow {
-                kind: f.kind.clone(),
-                text: f.text.clone(),
-                remedy: f.remedy.clone(),
-                fatal: !degraded,
-            })
+            .map(|f| FindingRow::of(f, !degraded))
             .collect();
         let fatal = rows.iter().filter(|r| r.fatal).cloned().collect();
         let surfaces = self.surfaces_of(request, &selection, &package);

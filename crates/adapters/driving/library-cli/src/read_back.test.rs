@@ -415,3 +415,39 @@ fn a_viewed_bundle_is_distilled_only_when_the_message_says_so() {
     assert!(!view(Some(false)));
     assert!(!view(None));
 }
+
+// A plan's findings read back with their typed cause where the message
+// carries one, so the text is rendered from the catalog; a message with none
+// leaves it unset, and the English is all there is.
+#[test]
+fn a_plans_findings_read_back_with_their_typed_cause() {
+    let found = |finding| v1::Finding {
+        kind: "bundle".to_string(),
+        text: "T".to_string(),
+        remedy: "R".to_string(),
+        fatal: true,
+        finding,
+    };
+    let run = v1::Run {
+        findings: vec![
+            found(Some(v1::Notice {
+                code: "library-bundle-unloaded".to_string(),
+                args: vec![v1::NeedArg {
+                    name: "bundle".to_string(),
+                    value: "hub/demo".to_string(),
+                }],
+                text: String::new(),
+            })),
+            found(None),
+        ],
+        ..v1::Run::default()
+    };
+    let rows = findings(&run);
+    let cause = rows[0].cause.as_ref().expect("the cause is read back");
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(cause),
+        "library-bundle-unloaded"
+    );
+    assert_eq!(rows[0].text, "T");
+    assert!(rows[1].cause.is_none());
+}

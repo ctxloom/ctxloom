@@ -137,7 +137,17 @@ fn launch_refused(aggregate: LaunchRefusals) -> RunRejection {
         fatal_findings,
         findings: findings
             .into_iter()
-            .map(|FatalFinding { text, remedy }| LaunchFinding { text, remedy })
+            .map(
+                |FatalFinding {
+                     text,
+                     remedy,
+                     finding,
+                 }| LaunchFinding {
+                    text,
+                    remedy,
+                    finding,
+                },
+            )
             .collect(),
     }
 }

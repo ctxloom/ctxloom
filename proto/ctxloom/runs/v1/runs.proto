@@ -380,6 +380,10 @@ message McpSpec {
 message FatalFinding {
   string text = 1;
   string remedy = 2;
+  // The finding as the library's typed cause: its catalog code and flattened
+  // args, from which a reader renders it. `text` and `remedy` are its en-US
+  // words, read only where this is unset.
+  optional RunDiagnostic finding = 3;
 }
 
 // What a run was launched with (owner ruling 2026-11-17): the MCP servers'

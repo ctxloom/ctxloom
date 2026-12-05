@@ -5,11 +5,12 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
+use coded_diagnostic::Report;
 use ctxloom_compose::daemon::Health;
 
 use super::{
-    backoff, classify, run, Ended, Exited, Means, Phase, Seen, Server, BACKOFF_FIRST, BACKOFF_MAX,
-    CRASH_CAP, CRASH_WINDOW, GRACE, HEALTH_EVERY, START_BOUND,
+    backoff, classify, run, Ended, Exited, Means, Misread, Phase, Seen, Server, BACKOFF_FIRST,
+    BACKOFF_MAX, CRASH_CAP, CRASH_WINDOW, GRACE, HEALTH_EVERY, START_BOUND,
 };
 
 fn secs(n: u64) -> Duration {
@@ -77,6 +78,8 @@ struct World {
     kill_fails: Cell<bool>,
     /// A server that does not stop when asked.
     deaf: Cell<bool>,
+    /// The home config's misreading, while it does not read.
+    misread: RefCell<Option<Misread>>,
 }
 
 struct Fake<'a> {
@@ -118,6 +121,7 @@ impl World {
             terminated: RefCell::new(Vec::new()),
             kill_fails: Cell::new(false),
             deaf: Cell::new(false),
+            misread: RefCell::new(None),
         }
     }
 
@@ -179,7 +183,12 @@ impl World {
         let replaced = || self.replaced.get();
         let record = |pid: Option<u32>| self.recorded.borrow_mut().push(pid);
         let say = |line: &str| self.said.borrow_mut().push(line.to_string());
+        let configured = || match self.misread.borrow().clone() {
+            Some(misread) => Err(misread),
+            None => Ok(()),
+        };
         run(&Means {
+            configured: &configured,
             spawn: &spawn,
             look: &look,
             wait: &wait,
@@ -192,6 +201,18 @@ impl World {
             say: &say,
         })
     }
+}
+
+// Owner ruling D26 (2026-12-05): a home config that does not read ends
+// supervision before any server starts, naming why; nothing is waited on.
+#[test]
+fn a_home_config_that_does_not_read_ends_supervision_before_any_server_starts() {
+    let world = World::new(vec![serving(secs(5), Exited::Clean)]);
+    let misread = Misread(Report::new("library-application-config-unparsable"));
+    *world.misread.borrow_mut() = Some(misread.clone());
+    assert_eq!(world.run(), Ended::Misconfigured(misread));
+    assert_eq!(world.spawns(), 0, "no server was started");
+    assert_eq!(world.clock.get(), Duration::ZERO, "nothing was waited on");
 }
 
 // The exit codes: 0 ends supervision, the lock held by another ends it, and

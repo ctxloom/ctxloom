@@ -134,7 +134,9 @@ pub(crate) fn supervise(
     let record = |server: Option<u32>| {
         let _ = files.record_server(server);
     };
+    let configured = || Ok(());
     let ended = supervise::run(&Means {
+        configured: &configured,
         spawn: &spawn,
         look: &look,
         wait: time.wait,
@@ -250,6 +252,9 @@ pub(crate) fn command(
         Err(Unsupervised::Held { lock }) => Err(held(lock)),
         Ok(Ended::CrashLoop(why)) => Err(daemon::failed(LibError::NoRuntime {
             detail: format!("the daemon crashed too often, supervision stopped: {why}"),
+        })),
+        Ok(Ended::Misconfigured(_)) => Err(daemon::failed(LibError::NoRuntime {
+            detail: "the home config does not read".to_string(),
         })),
         Err(Unsupervised::Failed(detail)) => Err(daemon::failed(LibError::NoRuntime { detail })),
     }

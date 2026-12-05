@@ -18,6 +18,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use coded_diagnostic::Report;
 use ctxloom_compose::daemon::{spawn_waits_on, Health};
 
 use super::stalled;
@@ -97,8 +98,14 @@ pub(crate) trait Server {
     fn exited(&mut self) -> Option<Exited>;
 }
 
+/// Why the home config does not read: its diagnostic, captured.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Misread(pub Report);
+
 /// How the supervisor starts, looks at, waits on and ends its server.
 pub(crate) struct Means<'a> {
+    /// Whether the home config reads: asked before every spawn.
+    pub configured: &'a dyn Fn() -> Result<(), Misread>,
     /// Start the server.
     pub spawn: &'a dyn Fn() -> Result<Box<dyn Server + 'a>, String>,
     /// Read the health and phase of the server with this pid.
@@ -134,6 +141,8 @@ pub(crate) enum Ended {
     Replaced,
     /// Too many crashes too fast: why.
     CrashLoop(String),
+    /// The home config does not read: no server was started.
+    Misconfigured(Misread),
 }
 
 /// Supervise until supervision ends.

@@ -437,6 +437,12 @@ pub trait HeldFacts: Send + Sync {
     /// line shows while no daemon serves. 0 when there is no hold.
     fn count(&self, session: &Uuid) -> Result<u64, HoldError>;
 
+    /// Whether `session`'s hold keeps a command whose key begins with
+    /// `prefix`, read as [`HeldFacts::count`] is (no lock, nothing changed):
+    /// what a hook asks to know whether something it printed is still waiting
+    /// for a daemon (owner ruling 2026-12-05, R4).
+    fn holds_command(&self, session: &Uuid, prefix: &str) -> Result<bool, HoldError>;
+
     /// Whether `session` holds nothing, judged under its append lock.
     fn is_empty(&self, session: &Uuid) -> Result<bool, HoldError>;
 

@@ -683,7 +683,7 @@ impl<D: Daemons> Caller<D> {
 
     /// `command` as a book on `target`'s stream, keyed `key`: what a write
     /// sends the coordinator, and what a held one keeps.
-    fn keyed<M: angzarr_embedded::markup::DomainMessage>(
+    pub(crate) fn keyed<M: angzarr_embedded::markup::DomainMessage>(
         target: &SessionName,
         command: &M,
         key: &str,
@@ -763,7 +763,7 @@ impl<D: Daemons> Caller<D> {
     /// be held (this caller has no outbox, the hold is at its bound or
     /// cannot be written), so nothing is ever answered queued that is not on
     /// disk.
-    fn queue(&self, key: &str, what: &str, body: run_ports::HeldBody) -> Option<Queued> {
+    pub(crate) fn queue(&self, key: &str, what: &str, body: run_ports::HeldBody) -> Option<Queued> {
         let outbox = self.outbox.as_ref()?;
         let me = self.me.as_ref()?;
         let command = run_ports::HeldCommand {
@@ -1484,7 +1484,7 @@ impl<D: Daemons> ChildWrites for Caller<D> {
 /// Whether `error` is that no daemon could be reached (none started, or the
 /// one reached went away mid-call): the one failure a session's keyed write
 /// is held for, never a refusal.
-fn unreached(error: &CallError) -> bool {
+pub(crate) fn unreached(error: &CallError) -> bool {
     matches!(
         error,
         CallError::Unreached(_) | CallError::Call(Called::Unreachable { .. })

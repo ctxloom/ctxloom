@@ -27,6 +27,7 @@ mod approvals;
 pub mod backoff;
 mod caller;
 mod caller_wake;
+pub use caller_wake::Printed;
 mod client;
 mod keys;
 mod session_client;

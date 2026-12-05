@@ -635,10 +635,10 @@ impl<'a> Reach<'a> {
     }
 
     /// This reach as a session's call makes it (OD-3,
-    /// [`daemon_api_client::reconcile_session`]): an idle daemon of an older
-    /// version stopped and replaced by this binary's, a NEWER daemon used as
-    /// it is (it admits this older session's MCP server), any other daemon
-    /// of another stamp a typed mismatch, and nothing a daemon hosts ended.
+    /// [`daemon_api_client::reconcile_session`]): a daemon that accepts what
+    /// this binary speaks used as it is, whatever its stamp; an idle one that
+    /// cannot serve a newer revision stopped and replaced by this binary's;
+    /// any other a typed mismatch; and nothing a daemon hosts ended.
     pub fn never_stopping(self) -> Reach<'a> {
         Reach {
             never_stops: true,
@@ -699,10 +699,17 @@ impl Daemons for Reach<'_> {
         if let Some(found) = serving_here(self.wiring, &files).map_err(declined)? {
             // Its answers' warnings heard (OD-55).
             let api = self.client(&found);
-            // OD-3: a session's call stops an idle older daemon, is served
-            // by a newer one, and is refused by any other of another stamp.
+            // OD-3: a session's call is served by a daemon that accepts what
+            // it speaks, stops an idle one that cannot, and is refused by
+            // any other.
             let reconciled = if self.never_stops {
-                daemon_api_client::reconcile_session(&api, &self.stamp, &found.stamp).await
+                daemon_api_client::reconcile_session(
+                    &api,
+                    &self.stamp,
+                    &found.stamp,
+                    &daemon_api_contract::speaks(),
+                )
+                .await
             } else {
                 daemon_api_client::reconcile(&api, &self.stamp, &found.stamp).await
             };
@@ -757,8 +764,8 @@ pub fn env_vars(env: &EnvSnapshot) -> daemon_proto::v1::EnvVars {
 /// Which client this process is to the daemon (owner, 2026-11-18): `kind`,
 /// the running binary's file name and directory (what a launch it asks for
 /// runs for its hooks and leads its engine's `PATH` with), and its version
-/// stamp (`stamp`, a test's own under test-support), which the daemon
-/// admits only when it is its own.
+/// stamp (`stamp`, a test's own under test-support), which the daemon never
+/// admits by (the packages it `speaks` are what the daemon admits).
 pub fn calling_client(
     env: &EnvSnapshot,
     kind: daemon_proto::v1::client::Kind,
@@ -770,7 +777,7 @@ pub fn calling_client(
         program: program.name.clone(),
         program_dir: program.dir.clone(),
         version: own_stamp(env, stamp).to_string(),
-        api_revision: 0,
+        speaks: daemon_api_contract::speaks(),
     }
 }
 

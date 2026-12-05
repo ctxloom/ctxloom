@@ -20,6 +20,8 @@ struct Daemon {
     /// How `GetDaemon` is answered: none, the daemon as it is.
     get: Option<Called>,
     stop: Option<Called>,
+    /// What `GetDaemon` says the daemon accepts.
+    accepts: Vec<v1::PackageRange>,
     asked: Mutex<Vec<&'static str>>,
     gets: Mutex<Vec<v1::GetDaemonRequest>>,
     stops: Mutex<Vec<v1::StopDaemonRequest>>,
@@ -37,6 +39,7 @@ impl Daemon {
                 })
                 .collect(),
             name: "daemon".to_string(),
+            accepts: self.accepts.clone(),
             ..v1::Daemon::default()
         }
     }
@@ -367,25 +370,68 @@ fn busy(own: &str, daemon: &str) -> SkewError {
     }
 }
 
+/// A daemon that accepts what this build speaks.
+fn accepting() -> Daemon {
+    Daemon {
+        accepts: daemon_api_contract::accepts(),
+        ..Daemon::default()
+    }
+}
+
+/// What a client of a newer revision than any daemon here accepts speaks.
+fn speaks_newer() -> Vec<String> {
+    let mut speaks = daemon_api_contract::speaks();
+    speaks.retain(|package| package != "ctxloom.sessions.v1");
+    speaks.push("ctxloom.sessions.v2".to_string());
+    speaks
+}
+
 // The same stamp: the daemon is used, and asked nothing.
 #[tokio::test]
 async fn a_sessions_call_uses_a_daemon_of_its_own_stamp() {
     let daemon = Daemon::default();
     assert_eq!(
-        reconcile_session(&daemon, NEW, NEW).await,
+        reconcile_session(&daemon, NEW, NEW, &speaks_newer()).await,
         Ok(Reconciled::Same)
     );
     assert!(daemon.asked.lock().unwrap().is_empty());
 }
 
-// OD-3: a session's call of a NEWER version, meeting an idle older daemon,
+// Owner rulings 2026-12-04 (O3, O4): a session's call is permitted by a
+// daemon whose `accepts` admit the packages it speaks, whatever either stamp:
+// older, newer, two builds of one tree, or none of versionator's shape. It is
+// asked once (`GetDaemon`), never stopped.
+#[tokio::test]
+async fn a_sessions_call_is_permitted_by_a_daemon_that_accepts_what_it_speaks() {
+    for (own, daemon_stamp) in [
+        (OLD, NEW),
+        (NEW, OLD),
+        ("v0.2.0-aaaaaaa", "v0.2.0-bbbbbbb"),
+        ("not a stamp", OLD),
+        (NEW, "not a stamp"),
+    ] {
+        let daemon = accepting();
+        assert_eq!(
+            reconcile_session(&daemon, own, daemon_stamp, &daemon_api_contract::speaks()).await,
+            Ok(Reconciled::Permitted),
+            "{own} vs {daemon_stamp}"
+        );
+        assert_eq!(
+            *daemon.asked.lock().unwrap(),
+            ["get"],
+            "{own} vs {daemon_stamp}"
+        );
+    }
+}
+
+// A session's call that speaks a NEWER package than an idle daemon accepts
 // asks it to stop (a stop that ends nothing: never `even_if_live`, never a
 // drain), so the caller starts its own and its call goes there.
 #[tokio::test]
-async fn a_newer_sessions_call_stops_an_idle_older_daemon() {
-    let daemon = Daemon::default();
+async fn a_newer_revision_stops_an_idle_daemon_that_cannot_serve_it() {
+    let daemon = accepting();
     assert_eq!(
-        reconcile_session(&daemon, NEW, OLD).await,
+        reconcile_session(&daemon, NEW, OLD, &speaks_newer()).await,
         Ok(Reconciled::Stopped)
     );
     assert_eq!(*daemon.asked.lock().unwrap(), ["get", "stop"]);
@@ -394,15 +440,17 @@ async fn a_newer_sessions_call_stops_an_idle_older_daemon() {
     assert!(!stops[0].drain, "never a drain (OD-62)");
 }
 
-// OD-62: a session's call of a newer version, meeting an older daemon that
-// hosts runs, is refused, naming both stamps (exit 48), and asks it nothing.
+// OD-62: meeting a daemon that cannot serve it and hosts runs, it is refused,
+// naming both stamps (exit 48), and nothing is stopped.
 #[tokio::test]
-async fn a_newer_sessions_call_is_refused_by_a_busy_older_daemon() {
+async fn a_newer_revision_is_refused_by_a_busy_daemon_that_cannot_serve_it() {
     let daemon = Daemon {
         hosted: vec!["brisk-copper-moth"],
-        ..Daemon::default()
+        ..accepting()
     };
-    let refused = reconcile_session(&daemon, NEW, OLD).await.unwrap_err();
+    let refused = reconcile_session(&daemon, NEW, OLD, &speaks_newer())
+        .await
+        .unwrap_err();
     assert_eq!(refused, busy(NEW, OLD));
     assert_eq!(refused.exit(), Exit::REFUSED);
     assert!(daemon.stops.lock().unwrap().is_empty());
@@ -422,9 +470,11 @@ async fn a_run_started_between_the_look_and_the_stop_refuses_the_call() {
             })
             .unwrap(),
         }),
-        ..Daemon::default()
+        ..accepting()
     };
-    let refused = reconcile_session(&daemon, NEW, OLD).await.unwrap_err();
+    let refused = reconcile_session(&daemon, NEW, OLD, &speaks_newer())
+        .await
+        .unwrap_err();
     assert_eq!(refused, busy(NEW, OLD));
     assert_eq!(*daemon.asked.lock().unwrap(), ["get", "stop"]);
     assert!(!daemon.stops.lock().unwrap()[0].even_if_live);
@@ -441,65 +491,33 @@ async fn a_daemon_gone_before_it_is_asked_is_a_failed_call() {
     };
     let daemon = Daemon {
         get: Some(gone.clone()),
-        ..Daemon::default()
+        ..accepting()
     };
     assert_eq!(
-        reconcile_session(&daemon, NEW, OLD).await,
+        reconcile_session(&daemon, NEW, OLD, &speaks_newer()).await,
         Err(SkewError::Call(gone))
     );
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
 }
 
-// A session's call of an OLDER version meeting a NEWER daemon (an MCP server
-// that kept running across a reinstall and restart) keeps working: the
-// daemon is used as it is, never asked to stop, never asked anything.
+// A session's call that speaks a package BELOW a daemon's floor is refused,
+// typed, and the daemon is never stopped: a newer daemon is not replaced by
+// an older client's.
 #[tokio::test]
-async fn an_older_sessions_call_uses_a_newer_daemon_and_asks_it_nothing() {
-    for busy in [false, true] {
-        let daemon = Daemon {
-            hosted: if busy {
-                vec!["brisk-copper-moth"]
-            } else {
-                vec![]
-            },
-            ..Daemon::default()
-        };
-        assert_eq!(
-            reconcile_session(&daemon, OLD, NEW).await,
-            Ok(Reconciled::Permitted),
-            "busy: {busy}"
-        );
-        assert!(daemon.asked.lock().unwrap().is_empty(), "busy: {busy}");
-    }
-}
-
-// A session's call of the same version built otherwise (or of no stamp's
-// shape) is no older than the daemon: it never stops the daemon (no
-// ping-pong between two binaries) and is not permitted either, but refused,
-// typed, the daemon asked nothing.
-#[tokio::test]
-async fn a_sessions_call_not_older_than_the_daemon_asks_it_nothing() {
-    for (own, daemon_stamp) in [
-        ("v0.2.0-aaaaaaa", "v0.2.0-bbbbbbb"),
-        ("v0.2.0-aaaaaaa-20261114T101010", "v0.2.0-aaaaaaa"),
-        ("v0.2.0", "v0.2.0-aaaaaaa"),
-        ("not a stamp", OLD),
-        (NEW, "not a stamp"),
-    ] {
-        let daemon = Daemon::default();
-        let refused = reconcile_session(&daemon, own, daemon_stamp)
-            .await
-            .unwrap_err();
-        assert_eq!(
-            refused,
-            mismatch(own, daemon_stamp),
-            "{own} vs {daemon_stamp}"
-        );
-        assert!(
-            daemon.asked.lock().unwrap().is_empty(),
-            "{own} vs {daemon_stamp}"
-        );
-    }
+async fn a_revision_below_the_daemons_floor_never_stops_it() {
+    let daemon = Daemon {
+        accepts: vec![v1::PackageRange {
+            family: "ctxloom".to_string(),
+            floor: 2,
+            current: 2,
+        }],
+        ..Daemon::default()
+    };
+    let refused = reconcile_session(&daemon, OLD, NEW, &daemon_api_contract::speaks())
+        .await
+        .unwrap_err();
+    assert_eq!(refused, mismatch(OLD, NEW));
+    assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
 }
 
 // The skew rule's `newer` is run-ports' one function (s4-Q14, H-Q1), the

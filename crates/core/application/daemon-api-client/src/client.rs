@@ -57,15 +57,26 @@ pub async fn reconcile<A: DaemonApi>(
     if own == daemon {
         return Ok(Reconciled::Same);
     }
+    let request = daemon_proto::v1::GetDaemonRequest {
+        name: "daemon".to_string(),
+    };
+    let found = api.get_daemon(request).await.map_err(SkewError::Call)?;
+    stop_if_idle(api, own, daemon, found).await
+}
+
+/// The daemon `found` (stamp `daemon`), of another stamp than the client's
+/// `own`: stopped when it hosts nothing, else the client is refused.
+async fn stop_if_idle<A: DaemonApi>(
+    api: &A,
+    own: &str,
+    daemon: &str,
+    found: daemon_proto::v1::Daemon,
+) -> Result<Reconciled, SkewError> {
     let busy = |harps: Vec<String>| SkewError::Mismatch {
         own: own.to_string(),
         daemon: daemon.to_string(),
         harps,
     };
-    let request = daemon_proto::v1::GetDaemonRequest {
-        name: "daemon".to_string(),
-    };
-    let found = api.get_daemon(request).await.map_err(SkewError::Call)?;
     if !found.runs.is_empty() {
         return Err(busy(found.runs.into_iter().map(|run| run.harp).collect()));
     }
@@ -84,38 +95,47 @@ pub async fn reconcile<A: DaemonApi>(
 }
 
 /// OD-3 (owner, 2026-11-13, 2026-11-14: "don't stop the daemon, stop new
-/// invocations against the old daemon with an appropriate error message.
-/// old daemon should drain and shut down, to be started by the new
-/// binary"; OD-61/OD-62, 2026-11-15: no daemon is drained for its
-/// version), as a session's call (its MCP server) meets the serving daemon.
-/// It never ends what a daemon hosts. Of the same stamp, it is used. Of an
-/// OLDER version ([`newer`]) that hosts nothing, it is asked to stop (never
-/// `even_if_live`), so the caller starts its own and its call goes there.
-/// One that hosts runs (or refuses the stop for them) refuses the call
-/// ([`SkewError::Mismatch`]). Meeting a NEWER daemon (the session's MCP
-/// server outlived a reinstall and restart), it is permitted
-/// ([`Reconciled::Permitted`]): the daemon admits it and says so. Neither
-/// (the same version built otherwise: two binaries never stop each other's
-/// daemon in turn) refuses it.
+/// invocations against the old daemon with an appropriate error message";
+/// OD-61/OD-62, 2026-11-15: no daemon is drained for its version), as a
+/// session's call (its MCP server) meets the serving daemon. It never ends
+/// what a daemon hosts. Of the same stamp, it is used. Otherwise the daemon
+/// is asked what it `accepts` (owner rulings 2026-12-04, O3/O4): one that
+/// admits the packages the call `speaks` serves it, whatever either stamp
+/// ([`Reconciled::Permitted`]). One that cannot, because the call speaks a
+/// NEWER package than it serves, is asked to stop if it hosts nothing (never
+/// `even_if_live`), so the caller starts its own and its call goes there; one
+/// that hosts runs (or refuses the stop for them) refuses the call
+/// ([`SkewError::Mismatch`]). A call below the daemon's floor is refused
+/// whatever the daemon hosts: a newer daemon is never replaced by an older
+/// client's.
 pub async fn reconcile_session<A: DaemonApi>(
     api: &A,
     own: &str,
     daemon: &str,
+    speaks: &[String],
 ) -> Result<Reconciled, SkewError> {
     if own == daemon {
         return Ok(Reconciled::Same);
     }
-    if newer(daemon, own) {
+    let request = daemon_proto::v1::GetDaemonRequest {
+        name: "daemon".to_string(),
+    };
+    let found = api.get_daemon(request).await.map_err(SkewError::Call)?;
+    let Err(refused) = daemon_api_contract::admit(&found.accepts, speaks) else {
         return Ok(Reconciled::Permitted);
-    }
-    if !newer(own, daemon) {
+    };
+    if refused
+        .refusal
+        .to_msg::<daemon_proto::v1::ClientRevisionNewer>()
+        .is_err()
+    {
         return Err(SkewError::Mismatch {
             own: own.to_string(),
             daemon: daemon.to_string(),
             harps: Vec::new(),
         });
     }
-    reconcile(api, own, daemon).await
+    stop_if_idle(api, own, daemon, found).await
 }
 
 impl fmt::Display for SkewError {

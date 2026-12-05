@@ -12,10 +12,10 @@ daemon-api-contract-daemon-hosting-fix = wait for them to end, or end them with 
 # OD-62 (2026-11-15): DRAFT wording, the owner's to approve (the successor
 # version is gone).
 daemon-api-contract-draining = the serving daemon, ctxloom { $daemon }, is shutting down and takes no new call; it still hosts: { $harps }
-daemon-api-contract-client-version = the serving daemon is ctxloom { $daemon }, and this { $kind } client is ctxloom { $client }: one ctxloom version serves at a time
-daemon-api-contract-client-version-fix = stop the serving daemon, and the next command starts this version's: ctxloom daemon stop
-daemon-api-contract-client-api-revision = the serving daemon speaks API revision { $daemon }, and this editor client speaks revision { $client }
-daemon-api-contract-client-api-revision-fix = update the editor extension (or the ctxloom daemon) so both speak the same API revision
+daemon-api-contract-client-revision-newer = this client speaks { $package }, newer than the serving daemon's newest of its family ({ $current })
+daemon-api-contract-client-revision-newer-fix = start a daemon of this client's revision (a newer ctxloom install), or use a client of this daemon's; what the client holds is kept until one serves
+daemon-api-contract-client-revision-unliftable = this client speaks { $package }, below the serving daemon's oldest accepted version of its family ({ $floor })
+daemon-api-contract-client-revision-unliftable-fix = upgrade the client (restart the session's MCP server or the frontend) so it speaks this daemon's revision
 daemon-api-contract-draining-fix = run the command again once it has exited (the next daemon resumes each child it handed over); to stop what it hosts now: ctxloom daemon stop now
 # Owner ruling 2026-11-17: DRAFT wording, the owner's to approve.
 daemon-api-contract-home-gone = the daemon's home { $home } is gone, so it creates nothing there and is exiting

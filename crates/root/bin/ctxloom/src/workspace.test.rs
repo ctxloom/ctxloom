@@ -297,6 +297,46 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+/// The daemon's `accepts` is a table in `daemon-api-contract`, floor and
+/// current of each family: it must name every family under `proto/ctxloom/`
+/// and the newest `vN` each holds as its current, so a new package cannot be
+/// added without the table (and so `speaks` and `accepts`) following.
+#[test]
+fn test_the_accepted_families_are_the_proto_directories_with_their_newest_version() {
+    let proto = super::repo_root().join("proto/ctxloom");
+    let mut on_disk = Vec::new();
+    for family in files::children(&proto) {
+        let name = family.file_name().unwrap().to_string_lossy().into_owned();
+        // `ctxloom/v1` is the daemon API's own package: a version directory
+        // at the root.
+        if let Some(version) = name.strip_prefix('v') {
+            on_disk.push(("ctxloom".to_string(), version.parse::<u32>().unwrap()));
+            continue;
+        }
+        let newest = files::children(&family)
+            .iter()
+            .map(|version| {
+                let version = version.file_name().unwrap().to_string_lossy().into_owned();
+                version.strip_prefix('v').unwrap().parse::<u32>().unwrap()
+            })
+            .max()
+            .unwrap();
+        on_disk.push((format!("ctxloom.{name}"), newest));
+    }
+    on_disk.sort();
+    let mut accepted: Vec<(String, u32)> = daemon_api_contract::accepts()
+        .into_iter()
+        .map(|range| (range.family, range.current))
+        .collect();
+    accepted.sort();
+    assert!(
+        !on_disk.is_empty(),
+        "scanned nothing under {}",
+        proto.display()
+    );
+    assert_eq!(accepted, on_disk);
+}
+
 /// Exclusions, stated: `target/` and `.git/` (build output and VCS state)
 /// and files that are not UTF-8 (SQLite fixtures). Nothing else: the `crates`
 /// and `proto` trees, every file in them, this one included.

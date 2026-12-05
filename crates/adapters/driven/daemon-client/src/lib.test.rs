@@ -1166,24 +1166,38 @@ fn the_warnings_in_metadata_are_its_notices_in_order() {
     );
 }
 
-// An answer's metadata names the daemon's release and API revision
-// (`ctxloom-version`, `ctxloom-api`); one that names neither, or names an
-// API revision that is not a number, says so as `None`.
+// An answer's metadata names the daemon's release and the packages it
+// accepts (`ctxloom-version`, `ctxloom-api`); one that names neither, or names
+// packages that do not read, says so as `None`.
 #[test]
-fn the_release_and_api_revision_in_metadata_are_read_back() {
+fn the_release_and_accepted_packages_in_metadata_are_read_back() {
     let mut metadata = tonic::metadata::MetadataMap::new();
     assert_eq!(super::served_by(&metadata), super::ServedBy::default());
     metadata.insert("ctxloom-version", "v1.2.3-abc".parse().unwrap());
-    metadata.insert("ctxloom-api", "7".parse().unwrap());
+    metadata.insert(
+        "ctxloom-api",
+        "ctxloom=1-2,ctxloom.sessions=1-1".parse().unwrap(),
+    );
     assert_eq!(
         super::served_by(&metadata),
         super::ServedBy {
             version: Some("v1.2.3-abc".to_string()),
-            api: Some(7),
+            accepts: Some(vec![
+                v1::PackageRange {
+                    family: "ctxloom".to_string(),
+                    floor: 1,
+                    current: 2,
+                },
+                v1::PackageRange {
+                    family: "ctxloom.sessions".to_string(),
+                    floor: 1,
+                    current: 1,
+                },
+            ]),
         }
     );
     metadata.insert("ctxloom-api", "seven".parse().unwrap());
-    assert_eq!(super::served_by(&metadata).api, None);
+    assert_eq!(super::served_by(&metadata).accepts, None);
 }
 
 // One root for infrastructure errors (owner, 2026-11-14): each error the

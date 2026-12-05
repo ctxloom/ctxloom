@@ -533,46 +533,17 @@ fn the_session_actions_refusals_read_back_as_the_apis() {
 // A client version mismatch names both stamps (`unknown` for a client that
 // named none) and the client's kind in a person's word.
 #[test]
-fn a_client_version_mismatch_names_both_stamps_and_the_kind() {
-    use v1::client::Kind;
-    for (kind, word) in [
-        (Kind::Cli, "cli"),
-        (Kind::Mcp, "mcp"),
-        (Kind::Hook, "hook"),
-        (Kind::Editor, "editor"),
-        (Kind::Unspecified, "unnamed"),
-    ] {
-        let wire = Any::from_msg(&v1::ClientVersionMismatch {
-            client_version: "v1.0.0".to_string(),
-            daemon_version: "v2.0.0".to_string(),
-            kind: kind as i32,
-        })
-        .unwrap();
-        assert_eq!(
-            rejection_of(&wire),
-            Some(Rejection::Api(ApiRejection::ClientVersion {
-                client: "v1.0.0".to_string(),
-                daemon: "v2.0.0".to_string(),
-                kind: word.to_string(),
-            }))
-        );
-    }
-}
-
-#[test]
-fn a_client_version_mismatch_without_a_client_stamp_says_unknown() {
-    let wire = Any::from_msg(&v1::ClientVersionMismatch {
-        client_version: String::new(),
-        daemon_version: "v2.0.0".to_string(),
-        kind: v1::client::Kind::Cli as i32,
+fn a_client_revision_newer_names_the_package_and_the_daemons_current() {
+    let wire = Any::from_msg(&v1::ClientRevisionNewer {
+        package: "ctxloom.sessions.v2".to_string(),
+        current: 1,
     })
     .unwrap();
     assert_eq!(
         rejection_of(&wire),
-        Some(Rejection::Api(ApiRejection::ClientVersion {
-            client: "unknown".to_string(),
-            daemon: "v2.0.0".to_string(),
-            kind: "cli".to_string(),
+        Some(Rejection::Api(ApiRejection::ClientRevisionNewer {
+            package: "ctxloom.sessions.v2".to_string(),
+            current: 1,
         }))
     );
 }
@@ -610,16 +581,16 @@ fn the_daemons_state_refusals_read_back_with_their_fields() {
             harps: vec!["a".to_string()],
         }))
     );
-    let revision = Any::from_msg(&v1::ClientApiRevisionMismatch {
-        client_revision: 3,
-        daemon_revision: 5,
+    let revision = Any::from_msg(&v1::ClientRevisionUnliftable {
+        package: "ctxloom.runs.v1".to_string(),
+        floor: 2,
     })
     .unwrap();
     assert_eq!(
         rejection_of(&revision),
-        Some(Rejection::Api(ApiRejection::ClientApiRevision {
-            client: 3,
-            daemon: 5,
+        Some(Rejection::Api(ApiRejection::ClientRevisionUnliftable {
+            package: "ctxloom.runs.v1".to_string(),
+            floor: 2,
         }))
     );
     let gone = Any::from_msg(&v1::DaemonHomeGone {

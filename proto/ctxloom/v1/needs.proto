@@ -186,7 +186,7 @@ message Caller {
 message Client {
   // The kind of client.
   enum Kind {
-    // Unset (proto3's zero value); refused as a version not the daemon's.
+    // Unset (proto3's zero value).
     KIND_UNSPECIFIED = 0;
     // A `ctxloom` command.
     CLI = 1;
@@ -194,9 +194,9 @@ message Client {
     MCP = 2;
     // An engine's hook (`ctxloom hook ...`).
     HOOK = 3;
-    // An editor extension (a VS Code gRPC client). Admitted on its
-    // `api_revision`, not the build stamp; it has no ctxloom program, so a
-    // launch it asks for runs the daemon's own.
+    // An editor extension (a VS Code gRPC client). It speaks `ctxloom.v1`
+    // alone; it has no ctxloom program, so a launch it asks for runs the
+    // daemon's own.
     EDITOR = 4;
   }
   // The kind of client.
@@ -209,12 +209,17 @@ message Client {
   // with it, so the bare `program` is this binary. Taken as sent: the client
   // is the same user as the daemon (ruling 37's trust boundary).
   string program_dir = 3 [(google.api.field_behavior) = OPTIONAL];
-  // Its full versionator stamp (M3). The daemon refuses a client whose stamp
-  // is not its own (`ClientVersionMismatch`), whatever its kind.
+  // Its full versionator stamp. Said in reports and used by the CLI's
+  // hand-over to a newer binary; it never decides admission.
   string version = 4 [(google.api.field_behavior) = REQUIRED];
-  // The API revision the client speaks (`Daemon.api_revision`). An EDITOR is
-  // admitted when it equals the daemon's, whatever its `version`
-  // (`ClientApiRevisionMismatch` otherwise); the other kinds are admitted on
-  // `version` and may leave it 0. Additive.
-  uint32 api_revision = 5 [(google.api.field_behavior) = OPTIONAL];
+  // The API revision field of an earlier shape, a number the daemon admitted
+  // an editor on: replaced by `speaks`.
+  reserved 5;
+  reserved "api_revision";
+  // The package of every family the client sends (`ctxloom.v1`,
+  // `ctxloom.sessions.v1`, ...), the same for every kind of client but an
+  // EDITOR, whose set is `ctxloom.v1` alone. The daemon admits the client
+  // when every package lies in its family's `Daemon.accepts` range
+  // (`ClientRevisionNewer`, `ClientRevisionUnliftable` otherwise).
+  repeated string speaks = 6 [(google.api.field_behavior) = OPTIONAL];
 }

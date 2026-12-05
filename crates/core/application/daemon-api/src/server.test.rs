@@ -676,8 +676,8 @@ async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
     assert_eq!(daemon.rounds, 17);
     // A hosting that names no frontends says none.
     assert!(daemon.frontends.is_empty());
-    // A client learns the API revision an editor is admitted on.
-    assert_eq!(daemon.api_revision, crate::API_REVISION);
+    // A client learns the packages the daemon admits.
+    assert_eq!(daemon.accepts, daemon_api_contract::accepts());
     // The edge names the same release on every answer.
     assert_eq!(Calls::version(&f.api), daemon.version);
 }

@@ -210,7 +210,7 @@ pub fn warn(headers: &mut http::HeaderMap, warnings: &[v1::Notice]) {
     headers.extend(metadata.into_headers());
 }
 
-/// `version` (the build stamp) and the API revision added to `headers`
+/// `version` (the build stamp) and the packages the daemon accepts added to `headers`
 /// as [`daemon_proto::VERSION_METADATA`] and [`daemon_proto::API_METADATA`].
 /// A stamp that is empty, or not a legal header value, names none.
 pub fn name_release(headers: &mut http::HeaderMap, version: &str) {
@@ -221,7 +221,8 @@ pub fn name_release(headers: &mut http::HeaderMap, version: &str) {
     }
     headers.insert(
         daemon_proto::API_METADATA,
-        http::HeaderValue::from(daemon_api::API_REVISION),
+        http::HeaderValue::from_str(&daemon_proto::accepts_text(&daemon_api::accepts()))
+            .expect("package ranges are header text"),
     );
 }
 
@@ -549,10 +550,9 @@ impl Served {
 
     /// Answer `request` (admitted already, by [`Gated`]) with `call`'s use
     /// case, run on the blocking pool (M10). A request that carries a
-    /// `Caller` is first admitted by its client's version
-    /// ([`Calls::admit`]): one of another version is refused, and its use
-    /// case never runs, except a session's MCP server of an older version,
-    /// which is served.
+    /// `Caller` is first admitted by the revision its client speaks
+    /// ([`Calls::admit`]): one the daemon does not accept is refused, and its
+    /// use case never runs.
     async fn answer<T, R, F, Fut>(
         &self,
         request: Request<T>,

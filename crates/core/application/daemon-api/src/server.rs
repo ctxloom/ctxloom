@@ -391,10 +391,9 @@ pub trait Calls: Send + Sync {
 
     /// Whether a request whose caller is `caller` is served (owner,
     /// 2026-11-18): the edge asks it of every request that carries a
-    /// `Caller`, before its use case. The daemon admits a client of its own
-    /// version, or a session's MCP server of an older one, which it says in
-    /// its log ([`crate::admit`]); an edge with no version of its own admits
-    /// every one.
+    /// `Caller`, before its use case. The daemon admits a client by the
+    /// revision it speaks ([`crate::admit`]) and says each lift in its log;
+    /// an edge with no revision of its own admits every one.
     fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
         let _ = caller;
         Ok(())
@@ -510,9 +509,8 @@ impl<E: Edge + 'static> Calls for Api<E> {
     }
 
     fn admit(&self, caller: Option<&v1::Caller>) -> Result<(), ApiError> {
-        let own = &self.parts.about.version;
-        let admitted = crate::admit(own, caller)?;
-        if let (Some(said), Some(log)) = (admitted.said(own), &self.log) {
+        let admitted = crate::admit(&daemon_api_contract::accepts(), caller)?;
+        if let (Some(said), Some(log)) = (admitted.said(), &self.log) {
             log.say(&said);
         }
         Ok(())
@@ -1644,7 +1642,7 @@ impl<E: Edge + 'static> Api<E> {
             rounds: self.parts.hosting.rounds(),
             health: v1::daemon::Health::Unspecified as i32,
             frontends: self.parts.hosting.frontends(),
-            api_revision: crate::API_REVISION,
+            accepts: daemon_api_contract::accepts(),
             phase: self.parts.hosting.phase() as i32,
             readiness: self.parts.hosting.readiness(),
         }

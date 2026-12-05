@@ -2,8 +2,8 @@
 # The close-out of a slice landing on an integration branch that carries a red
 # spec on purpose (owner ruling 165): `just closeout-ratchet <base>`. The
 # gates of `just closeout` (build, lint, lint-deps, test, lint-os,
-# mutants-batch), each as usual, but for one thing: the feature runner (its
-# tests of one feature file each, `tests::gherkin_features::features::*`) may fail, so long
+# proto-breaking, mutants-batch), each as usual, but for one thing: the
+# feature runner (its tests of one feature file each, `tests::gherkin_features::features::*`) may fail, so long
 # as the scenarios red on the slice are a SUBSET of those red on the base.
 # A slice may turn red green; it may never add a red scenario or break a
 # green one (scripts/ratchet-judge.sh).
@@ -69,8 +69,8 @@
 # failed, a scenario turned red or the base's list could not be made; 2 on a
 # usage error.
 #
-# Environment: RATCHET_GATES (space-separated recipe names, default the six
-# above), RATCHET_BASE_LIST (the base's list, instead of `ratchet-base`),
+# Environment: RATCHET_GATES (space-separated recipe names, default the
+# gates above), RATCHET_BASE_LIST (the base's list, instead of `ratchet-base`),
 # RATCHET_RECONFIRM_CACHE (the re-confirmation cache's path) and
 # RATCHET_RECONFIRM (a command given `<base> <ids> <out>`, instead of
 # `ratchet-base.sh --reconfirm`): the self-test's seams; the mutants-batch
@@ -91,7 +91,7 @@ fi
 base=$1
 base_sha=$(git -C "$top" rev-parse --verify --quiet "$base^{commit}") || { echo "FAIL $name: $base is not a commit" >&2; exit 2; }
 fork=$(git -C "$top" merge-base "$base_sha" HEAD) || { echo "FAIL $name: $base and HEAD have no merge-base" >&2; exit 2; }
-read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-os mutants-batch}"
+read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-os proto-breaking mutants-batch}"
 gates=()
 for gate in "${listed[@]}"; do
     [ -z "$mutation" ] && [ "$gate" = mutants-batch ] && continue
@@ -226,6 +226,11 @@ for gate in "${gates[@]}"; do
             if [ "$rc" -eq 0 ] || [ -e "$slice_list" ]; then
                 judge_ratchet || failed+=(ratchet)
             fi
+            ;;
+        proto-breaking)
+            # What the slice changed, not what the base moved on to: judged
+            # against the fork point, as mutation is.
+            just --justfile "$top/justfile" proto-breaking "$fork" 2>&1 || failed+=(proto-breaking)
             ;;
         mutants-batch)
             judged=()

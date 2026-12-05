@@ -31,6 +31,20 @@ pre-push:
   commands:
     pins-reachable:
       run: if [ -e .dev ]; then just dev::pins-reachable; fi
+    proto-breaking:
+      # A push to the default branch must not break the protos the remote
+      # holds (`just push-proto-breaking`). git's pushed refs are on stdin,
+      # and `files` is what stops lefthook skipping a push that changes none
+      # (gates/lefthook.yml's `tests` says why).
+      use_stdin: true
+      files: echo justfile
+      run: just push-proto-breaking {1} {files}
+
+# A merge into the default branch must not break the protos it held.
+post-merge:
+  commands:
+    proto-breaking:
+      run: just merge-proto-breaking {1}
 
 # A merge commit is a landing step: the landing gate tests it.
 pre-merge-commit:

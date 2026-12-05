@@ -16,6 +16,7 @@ syntax = "proto3";
 // `fact-spool` is its codec and its keeper.
 package ctxloom.v1;
 
+import "google/protobuf/any.proto";
 import "google/protobuf/timestamp.proto";
 
 // One record of a hold: a fact kept, or where one could not be.
@@ -71,4 +72,31 @@ message HeldGap {
 
   // Why: "bound" (the session's or the home's), or "disk".
   string why = 4;
+}
+
+// A keyed command a session process sent while no daemon that accepts it
+// served, kept to deliver later (the daemon-outage design, 6.3). Never
+// logged; its Rust wrapper's Debug withholds the payload. A held request
+// carries no `Caller.env`: it is cleared before it is written to a file.
+message HeldCommand {
+  // The writer's full versionator stamp: said in reports, deciding nothing.
+  string stamp = 1;
+
+  // `CTXLOOM_SESSION`'s resource name, `projects/{p}/sessions/{harp}`.
+  string session = 2;
+
+  // The command's idempotency key: a redelivery is a DUPLICATE.
+  string key = 3;
+
+  // The writer's clock when it held the command: an age to report.
+  google.protobuf.Timestamp held_at = 4;
+
+  oneof command {
+    // An angzarr `CommandBook`, prost-encoded, as `HeldFact.book`.
+    bytes book = 5;
+    // A daemon-API write request, as the client built it
+    // (`ctxloom.v1.SendMessageRequest`, ...). The type URL's package names
+    // the revision it was written in.
+    google.protobuf.Any request = 6;
+  }
 }

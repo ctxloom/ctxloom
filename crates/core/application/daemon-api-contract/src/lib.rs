@@ -23,8 +23,8 @@ mod revision;
 mod write_request;
 
 pub use refusal::{
-    app_error, deps_error, library_refusal, rejection_of, setup_error, ApiError, ApiRefusal,
-    ApiRejection, Rejection, RemovalRejection,
+    app_error, deps_error, library_refusal, notice_report, rejection_of, setup_error, ApiError,
+    ApiRefusal, ApiRejection, Rejection, RemovalRejection,
 };
 pub use removed_nothing::RemovedNothing;
 pub use revision::{accepts, admit, speaks};

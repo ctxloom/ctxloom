@@ -857,7 +857,12 @@ where
                 Ok(()) => Ok(enqueued),
                 Err(error) => {
                     let _ = runs_application::Facts::new(self.core.edge())
-                        .launch_failed(&enqueued.run, false, &error.to_string())
+                        .launch_failed_as(
+                            &enqueued.run,
+                            false,
+                            &error.to_string(),
+                            runs_application::diagnosis_of_cause(&error),
+                        )
                         .await;
                     return Err(RunError::NotStarted {
                         detail: error.to_string(),

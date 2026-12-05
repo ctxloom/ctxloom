@@ -1560,6 +1560,37 @@ fn a_daemon_a_client_starts_is_detached_and_given_none_of_its_homes() {
     let _ = world.run(&["daemon", "stop"]);
 }
 
+// Owner, 2026-12-04: a daemon a client starts is NOT TIED to it ("it may
+// persist after the llm is exited/closed"). The client that started it has
+// exited (its `run` returned, so no pipe of its own is held open by the
+// daemon), and the daemon leads its own process group and session and still
+// serves. Linux alone: procfs is how it is seen.
+#[test]
+fn a_daemon_a_client_starts_serves_on_after_that_client_has_exited() {
+    if !files::runs_scripts() || !files::exists("/proc/self/stat") {
+        return;
+    }
+    let world = World::new();
+    repository(&world, "first");
+    let ran = world.run(&["daemon", "resolve"]);
+    assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+    let bytes = files::read_bytes(
+        world
+            .project
+            .home()
+            .join(".ctxloom/daemon/daemon.discovery"),
+    )
+    .unwrap();
+    let pid = run_ports::Discovery::decode(&bytes).unwrap().pid;
+    let stat = files::read(format!("/proc/{pid}/stat")).expect("the daemon's procfs");
+    let after = &stat[stat.rfind(')').unwrap() + 2..];
+    let mut fields = after.split(' ').skip(2);
+    let group: u32 = fields.next().unwrap().parse().unwrap();
+    assert_eq!(group, pid, "it leads a process group of its own");
+    assert!(world.serving(), "it serves after its starter exited");
+    let _ = world.run(&["daemon", "stop"]);
+}
+
 // One session-setup path (owner, 2026-11-12): a hosted child's session home
 // is set up by the same code as a CLI run's: her git identity in the project
 // is its `.gitconfig`, claude's own state is seeded (`.claude.json`, ruling

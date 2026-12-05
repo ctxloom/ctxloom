@@ -44,7 +44,6 @@ pub fn serve(
     };
     let session = session.to_string_lossy().into_owned();
     let wiring = Wiring::new(Arc::clone(env)).map_err(|e| Failure::new(e, Exit::FAILED))?;
-    let locks = crate::daemon::launch_locks(&wiring);
     let backoff = crate::daemon::Reach::new(&wiring, stamp).backoff();
     // `child_launch`'s `project`: relative to the session's own project
     // root, `CTXLOOM_ROOT` (step 8 Q-C), never the engine's working
@@ -65,12 +64,10 @@ pub fn serve(
         crate::daemon::caller_of(env, daemon_proto::v1::client::Kind::Mcp, stamp),
         Box::new(crate::daemon::request_id),
     )
-    // `child_launch` names a child that names none, and holds its launch
-    // lock while it is made (slice 4 U3).
+    // `child_launch` names a child that names none (slice 4 U3).
     .map(|caller| {
         caller
             .naming(Box::new(crate::session_name))
-            .holding(locks)
             .resolving(resolver)
             // Keyed writes that find no daemon wait in the session's hold.
             .outboxed(outbox)

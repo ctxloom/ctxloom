@@ -107,7 +107,7 @@ pub use sealing::{
     KeyInfo, KeySet, KeysSeen, ProjectEvidence, ProjectFacts, ProjectSecrets, Sealer, Sealing,
     SealingError,
 };
-pub use session_hold::{HeldLock, LockError, NamedLocks};
+pub use session_hold::{HeldLock, LockError};
 pub use settings::{
     AuthSetting, CredentialPolicy, EngineSettings, SessionHome, APPROVAL_TIMEOUT_DEFAULT,
 };

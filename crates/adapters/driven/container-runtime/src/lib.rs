@@ -7,7 +7,6 @@
 //! The search directories are the caller's, so a test (or a hermetic lane)
 //! can hide the machine's runtimes by giving none.
 
-mod bind;
 mod exec;
 mod images;
 mod markers;
@@ -16,9 +15,6 @@ mod releases;
 mod runtimes;
 mod spec;
 
-pub use bind::{
-    bind_for, check_plan, BindRefusal, ContainerRuntime, PlatformFacts, Probe, Runtime,
-};
 pub use images::{HostImages, ImageFailure, ImageLayers};
 pub use markers::{markers_from, Machine, Real};
 pub use probe::ProbeSite;
@@ -38,12 +34,15 @@ pub const EN_US: (&str, &str) = (
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
-    let mut samples = bind::diagnostic_samples();
-    samples.extend(spec::diagnostic_samples());
+    let mut samples = spec::diagnostic_samples();
     samples.extend(spec::agent_diagnostic_samples());
     samples.extend(images::diagnostic_samples());
     samples
 }
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod lib_tests;
 
 #[cfg(test)]
 #[path = "markers.test.rs"]

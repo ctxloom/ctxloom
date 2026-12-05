@@ -337,7 +337,6 @@ fn two_turns_of_one_runner_are_one_run_enqueued_and_one_run_ended() {
         RecordTurnCompleted {
             turn: 1,
             native_key: "k".to_string(),
-            answer_ref: String::new(),
             exit_code: 0,
             message_ids: Vec::new(),
             ..Default::default()
@@ -356,7 +355,6 @@ fn two_turns_of_one_runner_are_one_run_enqueued_and_one_run_ended() {
         RecordTurnCompleted {
             turn: 3,
             native_key: "k".to_string(),
-            answer_ref: String::new(),
             exit_code: 0,
             message_ids: Vec::new(),
             ..Default::default()
@@ -391,7 +389,6 @@ fn a_completed_turn_frees_the_gate() {
         RecordTurnCompleted {
             turn: 1,
             native_key: String::new(),
-            answer_ref: String::new(),
             exit_code: 0,
             message_ids: Vec::new(),
             ..Default::default()
@@ -732,7 +729,6 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
                 RecordTurnCompleted {
                     turn: 1,
                     native_key: String::new(),
-                    answer_ref: String::new(),
                     exit_code: 0,
                     message_ids: Vec::new(),
                     ..Default::default()

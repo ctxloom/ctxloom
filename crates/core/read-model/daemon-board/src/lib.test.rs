@@ -109,7 +109,6 @@ fn run_events() -> Vec<Any> {
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
             turn: 1,
             native_key: String::new(),
-            answer_ref: String::new(),
             exit_code: 0,
             message_ids: vec!["m1".to_string()],
             ..Default::default()
@@ -570,7 +569,6 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
             turn: 5,
             native_key: String::new(),
-            answer_ref: String::new(),
             exit_code: 0,
             message_ids: vec!["m3".to_string()],
             ..Default::default()

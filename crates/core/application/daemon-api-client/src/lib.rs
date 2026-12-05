@@ -35,8 +35,8 @@ pub use ::runs::{LaunchFinding, RunRejection};
 pub use approvals::{ask_of, settled_of, AnswerTarget, Answered, ApprovalAnswers};
 pub use backoff::Backoff;
 pub use caller::{
-    delivery_of, launch_lock_name, AgentDescriptions, Caller, ChildWrites, Launch, Outbox,
-    ProjectResolver, Queued, Written, DELEGATION_LIMIT, HELD_QUEUED,
+    delivery_of, AgentDescriptions, Caller, ChildWrites, Launch, Outbox, ProjectResolver, Queued,
+    Written, DELEGATION_LIMIT, HELD_QUEUED,
 };
 pub use client::{
     newer, reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError,

@@ -144,30 +144,6 @@ fn the_log_is_in_the_daemons_directory() {
     assert!(files.log_path().ends_with(".ctxloom/daemon/daemon.log"));
 }
 
-const CHILD: &str = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
-
-#[test]
-fn two_launches_of_one_child_cannot_both_hold_its_launch_lock() {
-    use run_ports::NamedLocks;
-    let (root, home) = home();
-    let files = files(&root, &home);
-    let held = files
-        .launch_locks()
-        .hold_named(&daemon_api_client::launch_lock_name(CHILD))
-        .unwrap();
-    assert!(matches!(
-        files
-            .launch_locks()
-            .hold_named(&daemon_api_client::launch_lock_name(CHILD)),
-        Err(run_ports::LockError::Held(_))
-    ));
-    drop(held);
-    assert!(files
-        .launch_locks()
-        .hold_named(&daemon_api_client::launch_lock_name(CHILD))
-        .is_ok());
-}
-
 #[test]
 fn the_instance_lock_is_where_the_override_says_and_the_discovery_beside_it() {
     let (root, home) = home();

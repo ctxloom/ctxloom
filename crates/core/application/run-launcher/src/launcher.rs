@@ -28,7 +28,7 @@
 //! so a turn whose hooks never reach the listener has no conversation in its
 //! transcript, though its reply is still the launch's answer. The terminal
 //! session's opening prompt is its hooks' to record too, like every other of
-//! its prompts. The events carry no file reference (`answer_ref` is empty).
+//! its prompts.
 //!
 //! The run's own lock (rulings 86, 92), which its enqueuer holds through the
 //! run lock table, is let go once `RecordRunnerStarted` is recorded (or the launch
@@ -514,7 +514,6 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                         turn: TURN,
                         native_key: native_id.clone().unwrap_or_default(),
                         // No file holds the answer (ruling 87a).
-                        answer_ref: String::new(),
                         exit_code: code,
                         message_ids: Vec::new(),
                         answer: answer.clone(),

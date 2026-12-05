@@ -19,8 +19,8 @@ use isolation_ports::{
 use isolation_axes::Runtime;
 
 use super::{
-    diagnostic_samples, ContainerError, Containers, ImageSettings, BASE, CLAUDE_CODE_LAYER,
-    DEVCONTAINER_JSON, EN_US, OPENCODE_LAYER, TOOLING_INSTRUCTIONS,
+    diagnostic_samples, ContainerError, Containers, ImageSettings, PruneOutcome, PruneStep, BASE,
+    CLAUDE_CODE_LAYER, DEVCONTAINER_JSON, EN_US, OPENCODE_LAYER, TOOLING_INSTRUCTIONS,
 };
 
 struct Machine {
@@ -348,7 +348,7 @@ fn build_of_an_unknown_backend_is_refused_before_any_daemon_is_touched() {
 fn prune_of_an_unknown_runtime_is_refused_naming_the_known_ones() {
     let files = Files::default();
     let error = containers(no_machine(), engines(), &files)
-        .prune(Some("rkt"), false, None)
+        .prune(Some("rkt"), false, None, &mut |_| {})
         .unwrap_err();
     assert!(matches!(
         &error,
@@ -365,7 +365,7 @@ fn prune_with_no_runtime_is_refused() {
     let files = Files::default();
     for yes in [false, true] {
         let error = containers(no_machine(), engines(), &files)
-            .prune(None, yes, None)
+            .prune(None, yes, None, &mut |_| {})
             .unwrap_err();
         assert!(matches!(error, ContainerError::NoPruneRuntime));
         assert_eq!(error.exit(), Exit::REFUSED);
@@ -456,22 +456,54 @@ fn tooling_with_nothing_declared_has_no_declarations() {
     assert!(!report.instructions.is_empty());
 }
 
-// Nothing enforces a container runtime yet, so the guidance says what is
-// true: such an agent runs on the host, unsandboxed. It claims no refusal.
+// strung-faucet (the check-message half): a container demand IS enforced. A
+// child demanding a container starts through the daemon with no host
+// fallback, so with no runtime the guidance says the agent is refused rather
+// than started on the host (what `isolation-axes-no-runtime` says), never that
+// runtimes are "not enforced yet" or that the agent "runs on the host".
 #[test]
-fn the_guidance_says_container_runtimes_are_not_enforced_and_the_agent_runs_on_the_host() {
+fn the_guidance_says_a_container_demand_is_refused_not_run_on_the_host() {
     let files = Files::default();
     let report = containers(no_machine(), engines(), &files)
         .check(None)
         .unwrap();
     let said = report.guidance.join(" ");
-    assert!(said.contains("not enforced yet"), "{said}");
-    assert!(said.contains("runs on the host, unsandboxed"), "{said}");
-    for false_claim in ["exit 49", "exit 21", "is refused", "never run on the host"] {
-        assert!(!said.contains(false_claim), "{false_claim}: {said}");
+    assert!(
+        said.contains("refused rather than started on the host"),
+        "{said}"
+    );
+    for stale in ["not enforced yet", "runs on the host", "currently runs"] {
+        assert!(!said.contains(stale), "{stale}: {said}");
     }
     for word in Runtime::CONTAINER_WORDS {
         assert!(said.contains(word), "{said}");
+    }
+}
+
+// The same when a runtime is installed and its daemon does not answer.
+#[test]
+fn the_guidance_for_an_unanswering_runtime_says_the_demand_is_refused() {
+    let files = Files::default();
+    let silent = Machine {
+        markers: Vec::new(),
+        runtimes: vec![RuntimeFacts {
+            name: "beta".to_string(),
+            reachable: false,
+        }],
+        rootless: None,
+    };
+    let report = containers(silent, engines(), &files).check(None).unwrap();
+    let said = report.guidance.join(" ");
+    assert!(
+        said.contains("beta is installed but its daemon did not answer"),
+        "{said}"
+    );
+    assert!(
+        said.contains("refused rather than started on the host"),
+        "{said}"
+    );
+    for stale in ["not enforced yet", "runs on the host"] {
+        assert!(!said.contains(stale), "{stale}: {said}");
     }
 }
 
@@ -570,7 +602,7 @@ fn prune_plans_the_superseded_images_and_removes_them_only_when_told() {
         ..FakeImages::default()
     };
     let plan = with_images(beta(), engines(), &files, &images, ImageSettings::default())
-        .prune(None, false, Some("72h"))
+        .prune(None, false, Some("72h"), &mut |_| {})
         .unwrap();
     assert!(plan.dry_run);
     assert_eq!(plan.images, ["old-a", "old-b"]);
@@ -578,7 +610,7 @@ fn prune_plans_the_superseded_images_and_removes_them_only_when_told() {
     assert_eq!(*images.asked_age.borrow(), [Some("72h".to_string())]);
 
     let done = with_images(beta(), engines(), &files, &images, ImageSettings::default())
-        .prune(None, true, None)
+        .prune(None, true, None, &mut |_| {})
         .unwrap();
     assert!(!done.dry_run);
     assert_eq!(done.images, ["old-a", "old-b"]);
@@ -596,10 +628,61 @@ fn prune_names_an_image_it_could_not_remove_and_removes_the_rest() {
         ..FakeImages::default()
     };
     let done = with_images(beta(), engines(), &files, &images, ImageSettings::default())
-        .prune(None, true, None)
+        .prune(None, true, None, &mut |_| {})
         .unwrap();
     assert_eq!(done.failed, ["old-a"]);
     assert_eq!(*images.removed.borrow(), ["old-b"]);
+}
+
+// untimed-buckwheat: each image's fate is told as it is known, so the first
+// removal is heard before the second image is touched (it was mapped from the
+// finished report, after every removal).
+#[test]
+fn prune_tells_each_removal_before_the_next_image_is_touched() {
+    let files = Files::default();
+    let images = FakeImages {
+        listed: vec!["old-a".to_string(), "old-b".to_string()],
+        ..FakeImages::default()
+    };
+    // Each step with how many removals the runtime had done when it was told.
+    let mut told: Vec<(PruneStep, usize)> = Vec::new();
+    with_images(beta(), engines(), &files, &images, ImageSettings::default())
+        .prune(None, true, None, &mut |step| {
+            told.push((step.clone(), images.removed.borrow().len()));
+        })
+        .unwrap();
+    let step = |image: &str, outcome| PruneStep {
+        runtime: "beta".to_string(),
+        image: image.to_string(),
+        outcome,
+    };
+    assert_eq!(
+        told,
+        [
+            (step("old-a", PruneOutcome::Removed), 1),
+            (step("old-b", PruneOutcome::Removed), 2),
+        ]
+    );
+}
+
+// A refused removal is told as kept, a plan as would-remove.
+#[test]
+fn prune_tells_a_refused_removal_as_kept_and_a_plan_as_would_remove() {
+    let files = Files::default();
+    let images = FakeImages {
+        listed: vec!["old-a".to_string(), "old-b".to_string()],
+        refuse_removing: vec!["old-a".to_string()],
+        ..FakeImages::default()
+    };
+    let outcomes = |yes: bool| {
+        let mut told = Vec::new();
+        with_images(beta(), engines(), &files, &images, ImageSettings::default())
+            .prune(None, yes, None, &mut |step| told.push(step.outcome))
+            .unwrap();
+        told
+    };
+    assert_eq!(outcomes(false), [PruneOutcome::WouldRemove; 2]);
+    assert_eq!(outcomes(true), [PruneOutcome::Kept, PruneOutcome::Removed]);
 }
 
 // With no engine to build for there is nothing to build: a refusal.

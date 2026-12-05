@@ -113,7 +113,7 @@ pub fn service_limited(
 }
 
 /// A gRPC service `inner` whose every answer carries the daemon's release
-/// and API revision ([`name_release`]) and its standing
+/// and the packages it accepts ([`name_release`]) and its standing
 /// warnings (owner ruling OD-55) as response metadata
 /// ([`daemon_proto::WARNING_METADATA`], one prost-encoded `Notice` per
 /// value), a refusal's or failure's status too: a command learns them from

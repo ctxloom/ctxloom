@@ -10,8 +10,10 @@
 //!   each reaching a daemon, resolving its project and sending its
 //!   environment, retried once on a new daemon (S8), which is reached by the
 //!   one wait of [`Backoff`];
-//! - [`reconcile`]: the client's version-skew rule (M3) over the
-//!   `daemon-ports` API;
+//! - [`reconcile`]: a command's stamp reconcile (M3) over the `daemon-ports`
+//!   API: an idle daemon of another stamp is stopped, one that hosts runs
+//!   refuses the command; [`reconcile_session`] is a session's, which goes by
+//!   the daemon's `accepts` (revision admission is `admit`'s);
 //! - [`Caller`]: a SESSION as the daemon's client (slice 3, ctxloom's MCP
 //!   server's), or the USER's child verbs (slice 4 U3), the user's trust
 //!   ([`TrustWrites`]) and approvals ([`ApprovalAnswers`]);

@@ -17,8 +17,10 @@
 //!   kernel's rejection, as it refused);
 //! - [`rejection_of`]: a typed refusal a client was answered with, as the
 //!   diagnostic a person is told;
-//! - [`reconcile`]: the client's version-skew rule (M3) over the
-//!   `daemon-ports` API;
+//! - [`reconcile`]: a command's stamp reconcile (M3) over the `daemon-ports`
+//!   API: an idle daemon of another stamp is stopped, one that hosts runs
+//!   refuses the command; `reconcile_session` is a session's, which goes by
+//!   the daemon's `accepts` (revision admission is `admit`'s);
 //! - [`Client`]: a command as the daemon's client (slice 2 step 6):
 //!   `daemon status|stop` and the session reads ([`SessionReads`]), each
 //!   reaching a daemon, resolving its project and sending its environment,

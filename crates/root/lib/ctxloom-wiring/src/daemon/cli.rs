@@ -556,7 +556,7 @@ impl Render for Ensured {
     }
 }
 
-/// The daemon made to serve as any client's reach does (version skew
+/// The daemon made to serve as any client's reach does (the stamp
 /// reconciled, one spawned detached when none is live), with the files it
 /// advertises in and what they say; the failure is why none serves.
 fn started(
@@ -595,8 +595,8 @@ fn started(
     Ok((files, found))
 }
 
-/// `ensure`: the daemon made to serve as any client's reach does (version
-/// skew reconciled, one spawned detached when none is live), then what the
+/// `ensure`: the daemon made to serve as any client's reach does (the stamp
+/// reconciled, one spawned detached when none is live), then what the
 /// discovery file says.
 fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensured, Failure> {
     let (files, found) = started(wiring, env, stamp)?;

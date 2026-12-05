@@ -1,7 +1,8 @@
 //! A versionator stamp's VERSION, as semver orders it: the one "newer"
-//! (s4-Q14, H-Q1) that the daemon's skew rule (`daemon_api::reconcile_session`
-//! re-exports it) and the hook's hold ([`up_to_date`](crate::up_to_date))
-//! both judge by, so no fact is held by one side and refused by the other.
+//! (s4-Q14, H-Q1) that the hook's hold ([`up_to_date`](crate::up_to_date)) and a
+//! command's flush (`runs_application::command_flushes`) judge by, so no
+//! fact is held by one side and refused by the other. Admission is not by
+//! stamp: it is `daemon_api::admit`'s, by the packages a client speaks.
 
 /// Whether stamp `own` names a newer VERSION than stamp `daemon`: semver
 /// precedence of the `MAJOR.MINOR.PATCH[-pre]` each stamp

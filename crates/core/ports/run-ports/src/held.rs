@@ -60,7 +60,7 @@ pub const APPEND_WAIT: Duration = Duration::from_secs(1);
 
 /// Whether a daemon of stamp `daemon` is up to date for a fact held by a
 /// hook of stamp `fact` (H-Q1 (b)): its VERSION is not older by semver
-/// ([`newer`], the skew rule's own). Two builds of one version are up to
+/// ([`newer`]). Two builds of one version are up to
 /// date for each other; a stamp not of the shape is never newer, so it
 /// holds nothing back.
 pub fn up_to_date(daemon: &str, fact: &str) -> bool {

@@ -1,25 +1,30 @@
-//! The client's version-skew rule (M3, owner 2026-11-12): a client whose
-//! full versionator stamp is not the serving daemon's asks the daemon
-//! (`GetDaemon`) whether it hosts live runs. None: it stops that daemon
-//! (`StopDaemon`) and starts its own. Some: it is refused
-//! (`daemon-api-client-version-skew`, naming both versions and what it hosts), a
-//! decline whose fix is `ctxloom daemon stop`, whatever the two versions
-//! (owner, OD-61/OD-62: one ctxloom version runs at a time; nothing hands a
-//! daemon's work to another version's).
+//! The command-side stamp reconcile (M3, owner 2026-11-12), beside the
+//! daemon's admission by revision (`daemon_api::admit`, `Client.speaks` against
+//! `Daemon.accepts`, floor = current), which this does not replace.
+//!
+//! [`reconcile`] is a command's: a client whose full versionator stamp is not
+//! the serving daemon's asks the daemon (`GetDaemon`) whether it hosts live
+//! runs. None: it stops that daemon (`StopDaemon`) and starts its own. Some:
+//! it is refused (`daemon-api-client-version-skew`, naming both stamps and what
+//! it hosts), a decline whose fix is `ctxloom daemon stop`, whichever stamp is
+//! newer (owner, OD-61/OD-62: nothing hands a daemon's work to another
+//! build's). [`reconcile_session`] is a session's MCP server's: it never ends
+//! what a daemon hosts, and it goes by `Daemon.accepts`, not by the stamp.
 
 use std::fmt;
 
 use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_ports::{Called, DaemonApi};
 use exit_code::{Exit, ExitClass};
-/// The one semver "newer" (run-ports'), which the hook's hold judges by
-/// too (s4-Q14, H-Q1): re-exported where the skew rule always named it.
+/// The one semver "newer" (run-ports'), which the hook's hold
+/// (`run_ports::up_to_date`) and a command's flush (`command_flushes`) judge
+/// by. Neither [`reconcile`] nor [`reconcile_session`] compares versions.
 pub use run_ports::newer;
 
 /// What the client does with the daemon it found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reconciled {
-    /// The same stamp: it uses the daemon.
+    /// The same stamp: it uses the daemon without asking it anything.
     Same,
     /// A session's call of an older version than the daemon's: it uses the
     /// daemon as it is, which admits it (and says so) and is never asked
@@ -47,8 +52,10 @@ pub enum SkewError {
     },
 }
 
-/// Reconcile the client's stamp `own` with the serving daemon's, `daemon`,
-/// through `api` (that daemon's).
+/// A command's reconcile of its stamp `own` with the serving daemon's,
+/// `daemon`, through `api` (that daemon's): any other stamp stops a daemon that
+/// hosts nothing ([`Reconciled::Stopped`]) and is refused by one that hosts
+/// runs ([`SkewError::Mismatch`]).
 pub async fn reconcile<A: DaemonApi>(
     api: &A,
     own: &str,

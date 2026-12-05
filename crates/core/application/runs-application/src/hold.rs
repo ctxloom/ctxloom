@@ -399,7 +399,7 @@ fn is_renewal(book: &CommandBook) -> bool {
 
 /// Whether a ctxloom command of stamp `own` delivers holds to a daemon of
 /// stamp `daemon` on its way in (s4-Q14, H3): when its version is not older
-/// than the daemon's ([`run_ports::newer`], the skew rule's own).
+/// than the daemon's ([`run_ports::newer`], the order the hook's hold uses too).
 pub fn command_flushes(own: &str, daemon: &str) -> bool {
     !run_ports::newer(daemon, own)
 }

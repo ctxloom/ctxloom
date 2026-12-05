@@ -35,6 +35,13 @@ const ENGINE: &str = "claude-code";
 struct Asked {
     sent: Vec<(String, ChildDelivery)>,
     clears: usize,
+    /// Every clear it was handed, the refused ones too.
+    clear_attempts: usize,
+    /// Its engine refuses a clear, as one whose conversation is gone does.
+    clear_refused: bool,
+    /// The id of a message its engine refuses to take, as one that fails
+    /// partway through a turn's feed does.
+    send_refused: Option<String>,
     ends: usize,
 }
 
@@ -47,12 +54,21 @@ impl run_ports::AgentFeed for Control {
         message: ChildMessage,
         delivery: ChildDelivery,
     ) -> Result<Queued, ChildError> {
-        self.0.lock().unwrap().sent.push((message.id, delivery));
+        let mut asked = self.0.lock().unwrap();
+        if asked.send_refused.as_deref() == Some(message.id.as_str()) {
+            return Err(ChildError::Closed);
+        }
+        asked.sent.push((message.id, delivery));
         Ok(Queued::Written)
     }
 
     fn clear(&self, _: run_ports::Recorded) -> Result<Queued, ChildError> {
-        self.0.lock().unwrap().clears += 1;
+        let mut asked = self.0.lock().unwrap();
+        asked.clear_attempts += 1;
+        if asked.clear_refused {
+            return Err(ChildError::Closed);
+        }
+        asked.clears += 1;
         Ok(Queued::Written)
     }
 }
@@ -1572,6 +1588,42 @@ async fn a_queued_turn_is_fed_its_first_message_then_the_rest_joined() {
     );
 }
 
+// Rule 6, R2 (owner rulings 2026-12-04): a feed that fails on the second of
+// three messages resumes at the second on the next round; the first, which
+// the child took, is not sent to its LLM again. The failed send is forced
+// (the engine refuses `m2` for three rounds), never timed.
+#[tokio::test]
+async fn a_partial_feed_resumes_from_the_first_unsent_message() {
+    let mut world = World::hosting().await;
+    let send = |id: &str, delivery| sessions::SendMessage {
+        message_id: id.to_string(),
+        delivery,
+        text: format!("text of {id}"),
+        requester: None,
+        in_reply_to: None,
+        record_unwakeable: false,
+    };
+    world.engine.asked.lock().unwrap().send_refused = Some("m2".to_string());
+    world.handle(CHILD, send("m1", Delivery::Wake)).await;
+    world.handle(CHILD, send("m2", Delivery::Steer)).await;
+    world.handle(CHILD, send("m3", Delivery::Steer)).await;
+    for _ in 0..4 {
+        world.tick().await;
+    }
+    world.engine.asked.lock().unwrap().send_refused = None;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().sent,
+        [
+            ("m1".to_string(), ChildDelivery::Wake),
+            ("m2".to_string(), ChildDelivery::Steer),
+            ("m3".to_string(), ChildDelivery::Steer),
+        ]
+    );
+}
+
 // A message's delivery as the child takes it: one to one.
 #[test]
 fn a_messages_delivery_is_the_childs_one_to_one() {
@@ -2438,6 +2490,93 @@ async fn a_killed_daemons_child_is_rehosted_resuming_its_own_conversation() {
         "its own conversation"
     );
     assert_eq!(world.daemon.hosting(), 1);
+}
+
+/// A clear asked of `CHILD`, as its owner's `child_clear` asks it.
+async fn ask_clear(world: &World, clear_id: &str) {
+    world
+        .handle(
+            CHILD,
+            sessions::ClearChild {
+                clear_id: clear_id.to_string(),
+                requester: None,
+            },
+        )
+        .await;
+}
+
+// Rule 6, R1 (owner rulings 2026-12-04, Q-R2, Q-R5): a clear its child's
+// last incarnation took is not handed again when the daemon restarts and
+// rehosts the child resuming its conversation; the clear is gone from the
+// context it cleared, and a second one would clear what the task put there.
+#[tokio::test]
+async fn a_rehosted_child_is_not_cleared_again_for_a_clear_its_last_incarnation_took() {
+    let mut world = World::hosting().await;
+    world.say(ChildObservation::Started {
+        native_id: "n1".to_string(),
+    });
+    world.tick().await;
+    ask_clear(&world, "c1").await;
+    for _ in 0..2 {
+        world.tick().await;
+    }
+    assert_eq!(world.engine.asked.lock().unwrap().clears, 1, "handed once");
+    world.daemon = restarted(&world);
+    world
+        .daemon
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        world.tick().await;
+    }
+    assert_eq!(world.engine.started.lock().unwrap().len(), 2, "rehosted");
+    assert_eq!(
+        world.engine.asked.lock().unwrap().clears,
+        1,
+        "the rehosted child is not cleared again"
+    );
+}
+
+// Rule 6, R1: a clear whose `ClearHanded` the coordinator answers DUPLICATE
+// (it was handed, in a life the board has not folded the record of yet) is
+// given no token, so no clear reaches the engine. Forced: the record is made
+// before the request, so the board owes the clear that the stream says was
+// handed.
+#[tokio::test]
+async fn a_clear_already_handed_gives_no_token_and_reaches_no_engine() {
+    let mut world = World::hosting().await;
+    let fact = sessions::RecordClearHanded {
+        clear_id: "c1".to_string(),
+    };
+    let book = sessions::fact_book(
+        session_cover(CHILD),
+        &fact,
+        &sessions::clear_handed_key(CHILD, "c1"),
+    );
+    world.edge.handle(book).await.unwrap();
+    ask_clear(&world, "c1").await;
+    for _ in 0..3 {
+        world.tick().await;
+    }
+    assert_eq!(
+        world.engine.asked.lock().unwrap().clear_attempts,
+        0,
+        "no clear reached the engine"
+    );
+}
+
+// Rule 6, R1: the clear is recorded BEFORE it is handed, so one the engine
+// refuses is lost, never handed again by a later round.
+#[tokio::test]
+async fn a_clear_the_engine_refused_is_not_handed_again() {
+    let mut world = World::hosting().await;
+    world.engine.asked.lock().unwrap().clear_refused = true;
+    ask_clear(&world, "c1").await;
+    for _ in 0..4 {
+        world.tick().await;
+    }
+    assert_eq!(world.engine.asked.lock().unwrap().clear_attempts, 1);
 }
 
 // S47: a child re-hosted 60 times in the hour before its loss is not

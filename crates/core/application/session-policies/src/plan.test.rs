@@ -531,7 +531,8 @@ fn a_clear_is_handed_to_the_hosted_child() {
         steps[0],
         Step::Clear {
             key: format!("clear-child:{CHILD}:c1"),
-            at: child_run()
+            at: child_run(),
+            clear_id: "c1".to_string(),
         }
     );
 }

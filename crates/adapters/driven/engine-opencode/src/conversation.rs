@@ -31,7 +31,7 @@
 //! id) is its answer. Nothing else of `session/update` is kept: a child's
 //! words are its plugin's to record (owner ruling 58).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use run_ports::{
     ChildError, ChildMessage, ChildObservation, FailureClass, MessageDelivery, Queued, TurnOutcome,
@@ -163,6 +163,9 @@ pub(crate) struct Conversation {
     /// Why the opening or a clear failed: the exit's detail.
     failure: Option<String>,
     closed: bool,
+    /// The ids of every message it took, so one sent again (a partial feed
+    /// resent) is dropped, never fed to the LLM twice.
+    taken: BTreeSet<String>,
 }
 
 impl Conversation {
@@ -178,6 +181,7 @@ impl Conversation {
             reply: String::new(),
             failure: None,
             closed: false,
+            taken: BTreeSet::new(),
         };
         (conversation, vec![Act::Initialize])
     }
@@ -189,6 +193,23 @@ impl Conversation {
         delivery: MessageDelivery,
     ) -> Result<(Queued, Vec<Act>), ChildError> {
         self.open()?;
+        if self.taken.contains(&message.id) {
+            return Ok((Queued::Already, Vec::new()));
+        }
+        let id = message.id.clone();
+        let sent = self.deliver(message, delivery);
+        if sent.is_ok() {
+            self.taken.insert(id);
+        }
+        sent
+    }
+
+    /// Take `message`, new to this conversation, with `delivery`.
+    fn deliver(
+        &mut self,
+        message: ChildMessage,
+        delivery: MessageDelivery,
+    ) -> Result<(Queued, Vec<Act>), ChildError> {
         let first = delivery != MessageDelivery::Wake;
         let item = Item::Turn { message, first };
         match delivery {

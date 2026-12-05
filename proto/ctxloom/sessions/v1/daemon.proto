@@ -384,6 +384,27 @@ message ClearRequested {
   string clear_id = 1;
 }
 
+// The daemon is about to hand a clear to its hosted child's engine (rule 6:
+// replay never feeds an LLM). Recorded BEFORE the hand, so a daemon that dies
+// between the record and the hand loses the clear, never hands it twice; a
+// DUPLICATE answer means it was handed, and nothing is handed. The board
+// retires the clear on it. external_id `clear-handed:<session>:<clear_id>`.
+message RecordClearHanded {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.ClearHanded"]
+  };
+
+  // The `ClearRequested.clear_id` it hands.
+  string clear_id = 1;
+}
+
+message ClearHanded {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  string clear_id = 1;
+}
+
 message ChildLaunched {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 

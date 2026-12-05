@@ -11,6 +11,8 @@
 //! migrate).
 
 pub mod drain;
+mod home_config;
+pub use home_config::{config_unreadable, home_config};
 pub mod files;
 pub mod flush;
 pub mod heard;

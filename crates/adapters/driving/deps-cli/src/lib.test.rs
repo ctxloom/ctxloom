@@ -1195,11 +1195,10 @@ fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     assert_eq!(json.refused(), ("deps-application-pull-failed", 32));
     let failed = &json.json()["results"][0];
     assert_eq!(failed["state"], "FAILED", "{failed}");
-    assert!(failed["error"].as_str().is_some_and(|e| !e.is_empty()));
-    assert_eq!(
-        failed["fix"],
-        "check network/auth and retry (ctxloom deps pull), or drop the reference from its profile"
-    );
+    // The failure is its code and args, not words: the catalog says it where
+    // it is read.
+    assert_eq!(failed["error"]["code"], "deps-application-not-a-bundle");
+    assert!(failed.get("fix").is_none(), "{failed}");
     let ran = go(&fx, &["deps", "pull"], TEXT);
     assert_eq!(ran.refused(), ("deps-application-pull-failed", 32));
     assert!(ran.out.contains("  Failed: 1\n"), "{}", ran.out);

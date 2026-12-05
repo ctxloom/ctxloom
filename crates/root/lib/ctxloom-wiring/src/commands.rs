@@ -51,7 +51,7 @@ fn piped_prompt() -> Option<String> {
 struct InitPulls<'a>(&'a Rc<Deps>);
 
 impl setup_cli::Pulling for InitPulls<'_> {
-    fn pull(&self) -> Result<u64, String> {
+    fn pull(&self) -> Result<u64, coded_diagnostic::Report> {
         use setup_application::Puller as _;
         crate::compose::DepsPuller(Rc::clone(self.0)).pull()
     }

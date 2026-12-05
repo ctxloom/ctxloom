@@ -6,6 +6,8 @@ use deps_ports::{Endpoint, Forge};
 
 use super::GitHub;
 
+presentation::english_for!(&[crate::EN_US.1]);
+
 fn live() -> bool {
     process().utf8("CTXLOOM_LIVE_GITHUB") == Some("1")
 }
@@ -64,5 +66,5 @@ fn test_live_a_pull_request_without_a_token_is_refused_before_any_request() {
     let refused = github
         .open_pull_request(&public(), &request)
         .expect_err("no token");
-    assert!(refused.contains("GH_TOKEN"), "{refused}");
+    assert!(refused.english().contains("GH_TOKEN"), "{refused}");
 }

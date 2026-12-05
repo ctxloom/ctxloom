@@ -187,3 +187,29 @@ fn a_synced_projection_is_the_named_projectors() {
     assert_eq!(session.map(|s| s.name), Some("mine".to_string()));
     assert_eq!(synced.projection::<v1::Session>("absent"), None);
 }
+
+// D18-B+E: a failure the daemon said in a diagnostic carries a wrapped
+// cause as its code (the arg `<name>`) and its args (`<name>.<arg>`); it
+// reads back as that cause, so the catalog renders it from its own message
+// and not as a code in the outer one.
+#[test]
+fn a_diagnosed_failure_reads_back_its_wrapped_cause_with_its_args() {
+    let called = Called::Diagnosed {
+        code: "deps-application-publish".to_string(),
+        args: vec![
+            ("cause".to_string(), "forge-github-no-token".to_string()),
+            ("cause.vars".to_string(), "GH_TOKEN".to_string()),
+            ("remote".to_string(), "hub".to_string()),
+        ],
+    };
+    let said = coded_diagnostic::Report::of(&called);
+    let expected = coded_diagnostic::Report::new("deps-application-publish")
+        .arg(
+            "cause",
+            coded_diagnostic::Arg::nested(
+                &coded_diagnostic::Report::new("forge-github-no-token").arg("vars", "GH_TOKEN"),
+            ),
+        )
+        .arg("remote", "hub");
+    assert_eq!(said, expected);
+}

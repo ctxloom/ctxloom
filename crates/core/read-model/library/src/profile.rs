@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use angzarr_yaml::Value;
 
 use crate::error::ProfileError;
-use crate::findings::Finding;
+use crate::findings::{Finding, Found};
 use crate::model::Hook;
 use crate::refs;
 use crate::yamlx::{self, key_line};
@@ -604,13 +604,9 @@ pub fn canonical_key(ask: &str) -> Result<String, ProfileError> {
     Ok(format!("ctxloom+local:project{PROFILE_SELECTOR}{ask}"))
 }
 
-/// The remedy for a parent only this project can hold and does not.
-fn missing_local_parent_fix(
-    source: &dyn ProfileSource,
-    name: &str,
-    parent: &str,
-    key: &str,
-) -> String {
+/// The one profile of another bundle that `key` is the leaf of, if there is
+/// exactly one: the profile a missing local parent probably meant.
+fn similar_profile(source: &dyn ProfileSource, key: &str) -> Option<String> {
     let leaf = key.rsplit(PROFILE_SELECTOR).next().unwrap_or(key);
     let suffix = format!("{PROFILE_SELECTOR}{leaf}");
     let matches: Vec<String> = source
@@ -618,13 +614,10 @@ fn missing_local_parent_fix(
         .into_iter()
         .filter(|k| k.ends_with(&suffix))
         .collect();
-    let listing = match matches.as_slice() {
-        [one] => format!("did you mean {one}? Another bundle's profile is named by its full ref"),
-        _ => "`ctxloom profile list` names every profile you can use".to_string(),
-    };
-    format!(
-        "{listing}; otherwise create the profile {parent}, or correct or remove that parent in profile {name}"
-    )
+    match matches.as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    }
 }
 
 /// Resolve the profile asked for as `ask`, with its parents. A parent that
@@ -729,20 +722,32 @@ impl Resolution<'_> {
         let finding = match failure {
             LoadError::LocalNotFound { .. } => Finding::fail(
                 "ref",
-                format!("profile \"{name}\": parent {parent} does not exist; skipping"),
-                missing_local_parent_fix(self.source, name, parent, key),
+                &match similar_profile(self.source, key) {
+                    Some(suggestion) => Found::ParentMissingSuggest {
+                        profile: name.to_string(),
+                        parent: parent.to_string(),
+                        suggestion,
+                    },
+                    None => Found::ParentMissing {
+                        profile: name.to_string(),
+                        parent: parent.to_string(),
+                    },
+                },
             ),
             LoadError::NotFound { .. } => Finding::fail(
                 "ref",
-                format!(
-                    "profile \"{name}\": parent {parent} not installed; skipping (run `ctxloom deps pull` to install)"
-                ),
-                "ctxloom deps pull",
+                &Found::ParentNotInstalled {
+                    profile: name.to_string(),
+                    parent: parent.to_string(),
+                },
             ),
             LoadError::Unreadable { detail, .. } => Finding::fail(
                 "ref",
-                format!("profile \"{name}\": parent {parent} failed to load ({detail}); skipping"),
-                "fix or remove the parent profile file",
+                &Found::ParentUnreadable {
+                    profile: name.to_string(),
+                    parent: parent.to_string(),
+                    detail: detail.to_string(),
+                },
             ),
         };
         if !self.findings.contains(&finding) {

@@ -1,5 +1,6 @@
 //! `remote list|create|edit|remove|default|show` and `remote discover`.
 
+use coded_diagnostic::Report;
 use deps::address::canonical_ref;
 use deps::registry::{Edit, Remote};
 
@@ -76,18 +77,13 @@ impl Deps {
             .add(&request.name, &url, &request.forge)
             .map_err(AppError::cause)?;
         self.save_registry(&registry)?;
-        let warning = match ByAddress(self.remotes.as_ref()).ensure(&remote.url) {
-            Ok(()) => String::new(),
-            Err(detail) => {
-                notices.push(Notice::remote_not_fetched(&remote.name, &detail));
-                format!("{}: clone failed: {detail}", remote.name)
-            }
-        };
+        if let Err(cause) = ByAddress(self.remotes.as_ref()).ensure(&remote.url) {
+            notices.push(Notice::remote_not_fetched(&remote.name, &cause));
+        }
         Ok(Created {
             status: "added",
             name: remote.name,
             url: remote.url,
-            warning,
         })
     }
 
@@ -97,10 +93,10 @@ impl Deps {
         if !deps::address::is_local_path(raw.trim()) {
             return Ok(raw.to_string());
         }
-        self.remotes.local_repository(raw.trim()).map_err(|detail| {
-            AppError::cause(deps::DepsError::NoRepository {
+        self.remotes.local_repository(raw.trim()).map_err(|cause| {
+            AppError::cause(deps::DepsError::NoRepositoryHere {
                 url: raw.to_string(),
-                detail,
+                cause,
             })
         })
     }
@@ -189,11 +185,13 @@ impl Deps {
     fn show(&self, name: &str) -> Result<Browsed, AppError> {
         let remote = self.registry()?.get(name).ok_or_else(|| AppError::Browse {
             remote: name.to_string(),
-            detail: format!("remote not found: {name}"),
+            cause: Report::of(&deps::DepsError::RemoteNotFound {
+                name: name.to_string(),
+            }),
         })?;
-        let browse = |detail: String| AppError::Browse {
+        let browse = |cause: Report| AppError::Browse {
             remote: name.to_string(),
-            detail,
+            cause,
         };
         ByAddress(self.remotes.as_ref())
             .ensure(&remote.url)

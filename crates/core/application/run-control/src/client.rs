@@ -181,45 +181,7 @@ pub fn report_of(code: &str, args: &[v1::NeedArg]) -> Report {
         .iter()
         .map(|arg| (arg.name.as_str(), arg.value.as_str()))
         .collect();
-    rebuilt(code, &pairs)
-}
-
-fn rebuilt(code: &str, pairs: &[(&str, &str)]) -> Report {
-    let mut report = Report::new(code.to_string());
-    for (index, (name, value)) in pairs.iter().enumerate() {
-        if name.contains('.') {
-            continue;
-        }
-        let prefix = format!("{name}.");
-        let inner: Vec<(&str, &str)> = pairs[index + 1..]
-            .iter()
-            .filter_map(|(n, v)| n.strip_prefix(prefix.as_str()).map(|rest| (rest, *v)))
-            .collect();
-        report = match inner.is_empty() {
-            true => report.arg(name.to_string(), integer_or_text(value)),
-            false => report.arg(
-                name.to_string(),
-                Arg::Nested(Box::new(rebuilt(value, &inner))),
-            ),
-        };
-    }
-    report
-}
-
-/// `value` as an arg: an integer where it is one's canonical digits, else
-/// its text.
-fn integer_or_text(value: &str) -> Arg {
-    if let Ok(n) = value.parse::<i64>() {
-        if n.to_string() == value {
-            return Arg::Int(n);
-        }
-    }
-    if let Ok(n) = value.parse::<u64>() {
-        if n.to_string() == value {
-            return Arg::Uint(n);
-        }
-    }
-    Arg::Str(value.to_string())
+    daemon_ports::report_of_pairs(code, &pairs)
 }
 
 /// The exit a hosted run's `exit` says, by its block (rust-support's
@@ -420,17 +382,19 @@ async fn request_stop<A: DaemonApi>(api: &A, run: &str, signal: &str) -> Option<
     let cover = match run_cover(run) {
         Ok(cover) => cover,
         Err(invalid) => {
-            return Some(Notice::text(format!(
-                "the stop ({signal}) was not sent: {invalid}; the run goes on under the daemon until its turn ends"
-            )))
+            return Some(Notice::StopNotSent {
+                signal: signal.to_string(),
+                cause: coded_diagnostic::Report::of(&invalid),
+            })
         }
     };
     let book = sessions::keyed_book(cover, &command, &format!("stop:{run}"));
     match api.handle(book).await {
         Ok(_) => None,
-        Err(called) => Some(Notice::text(format!(
-            "the stop ({signal}) could not be delivered to the daemon ({called}); the run goes on under the daemon until its turn ends"
-        ))),
+        Err(called) => Some(Notice::StopNotDelivered {
+            signal: signal.to_string(),
+            cause: coded_diagnostic::Report::of(&called),
+        }),
     }
 }
 

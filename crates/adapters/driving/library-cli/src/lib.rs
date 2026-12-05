@@ -340,7 +340,7 @@ pub(crate) fn served<M: Serialize>(
     out: &mut dyn Write,
     err: &mut dyn Write,
     explicit_json: bool,
-    text: impl FnOnce(&M, &mut dyn Write, &mut Vec<String>) -> io::Result<()>,
+    text: impl FnOnce(&M, &mut dyn Write, &mut Vec<Notice>) -> io::Result<()>,
 ) -> Result<Exit, Failure> {
     let (message, notices) = read?;
     let said: Vec<Notice> = library_api::reads::said_all(&notices);
@@ -352,7 +352,7 @@ pub(crate) fn served<M: Serialize>(
     } else {
         text(&message, out, &mut notes).map_err(output_failure)?;
     }
-    let said: Vec<Notice> = notes.into_iter().map(Notice::text).collect();
+    let said: Vec<Notice> = notes;
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     Ok(Exit::OK)
 }
@@ -579,7 +579,7 @@ pub(crate) fn answer<T>(
     outcome: library_application::Outcome<T>,
     out: &mut dyn Write,
     err: &mut dyn Write,
-    write: impl FnOnce(T, &mut dyn Write, &mut Vec<String>) -> io::Result<Exit>,
+    write: impl FnOnce(T, &mut dyn Write, &mut Vec<Notice>) -> io::Result<Exit>,
 ) -> Result<Exit, Failure> {
     say_notices(
         &Notice::collapse_stale(outcome.notices),
@@ -591,7 +591,7 @@ pub(crate) fn answer<T>(
     let value = outcome.result.map_err(failed)?;
     let mut inert = Vec::new();
     let code = write(value, out, &mut inert).map_err(output_failure)?;
-    let said: Vec<Notice> = inert.into_iter().map(Notice::text).collect();
+    let said: Vec<Notice> = inert;
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     Ok(code)
 }

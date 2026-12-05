@@ -46,7 +46,10 @@ impl Library {
             ..
         }) = &outcome.result
         {
-            let said = Notice::text(format!("{key}: {advice}"));
+            let said = Notice::ConfigAdvice {
+                key: key.clone(),
+                advice: advice.clone(),
+            };
             outcome.notices.push(said);
         }
         outcome

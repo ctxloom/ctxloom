@@ -1,7 +1,7 @@
 //! `bundle`: list and show, and its writes (B1), each json answer its
 //! AIP resource or method response (OD-40, design §5.1).
 
-use library_application::BundleView;
+use library_application::{BundleView, Notice};
 
 use crate::catalog;
 use crate::prelude::*;
@@ -79,7 +79,7 @@ fn viewed_by_the_daemon(
         .split_once('#')
         .and_then(|(_, path)| path.split_once('/'))
         .map_or("", |(kind, _)| kind);
-    let render = |view: BundleView, out: &mut dyn Write, notes: &mut Vec<String>| {
+    let render = |view: BundleView, out: &mut dyn Write, notes: &mut Vec<Notice>| {
         let mut said = text::Notes(Vec::new());
         let written = text::bundle_view(out, &mut said, &view, &ask);
         notes.extend(said.0);

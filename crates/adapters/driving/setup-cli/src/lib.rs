@@ -28,7 +28,6 @@ use cli_support::{say_notices, say_warning};
 use coded_diagnostic::Diagnostic;
 use daemon_api_contract::RemovedNothing;
 use daemon_proto::v1;
-use deps_application::Notice;
 use init_application::{interview, Outcome, Prompts, Sessions, Terminal};
 use presentation::{write_json, Catalog, Format};
 use reclaim_application::{CleanReport, CleanTarget};
@@ -124,7 +123,7 @@ pub trait ContainerReach {
 /// The dependency pull `init` ends with (unless `--no-pull`).
 pub trait Pulling {
     /// The number of dependencies installed, or why the pull failed.
-    fn pull(&self) -> Result<u64, String>;
+    fn pull(&self) -> Result<u64, coded_diagnostic::Report>;
 }
 
 pub struct UseCases<'a> {
@@ -588,12 +587,13 @@ fn say_registered(
             writeln!(out, "Added remote \"{}\": {}", remote.remote_id, remote.url)
                 .map_err(output)?;
         } else {
-            let why = Notice::text(format!(
-                "failed to add remote \"{}\" ({}): {}",
-                remote.remote_id,
-                remote.url,
-                remote.error.as_ref().map_or("", |e| e.text.as_str())
-            ));
+            let why = CliFault::RemoteNotAdded {
+                remote: remote.remote_id.clone(),
+                url: remote.url.clone(),
+                cause: library_api::deps_wire::api::report_of(
+                    &remote.error.clone().unwrap_or_default(),
+                ),
+            };
             say_warning(&why, PROG, Format::Text, catalog, err);
         }
     }
@@ -620,12 +620,13 @@ fn say_setup(
             ),
             ("default-agent", "created") => writeln!(out, "Default agent: {}", made.name),
             _ => {
-                let why = Notice::text(format!(
-                    "failed to create {} \"{}\": {}",
-                    made.kind,
-                    made.name,
-                    made.error.as_ref().map_or("", |e| e.text.as_str())
-                ));
+                let why = CliFault::NotCreated {
+                    kind: made.kind.clone(),
+                    name: made.name.clone(),
+                    cause: library_api::deps_wire::api::report_of(
+                        &made.error.clone().unwrap_or_default(),
+                    ),
+                };
                 say_warning(&why, PROG, Format::Text, catalog, err);
                 Ok(())
             }
@@ -680,7 +681,7 @@ fn say_init(
     }
     say_created(done, out)?;
     if let Some(pull) = &done.pull {
-        text::pull(pull, out).map_err(output)?;
+        text::pull(pull, catalog, out).map_err(output)?;
     }
     say_registered(done, catalog, out, err)?;
     say_setup(done, out, err, catalog)?;
@@ -855,17 +856,21 @@ const PULLED: &str = "pulled";
 /// The pull, run unless `no_pull`; a failed one is said and the init stands.
 /// A pull that installed nothing is said by neither the text nor the json.
 fn pulled(pulling: &dyn Pulling, no_pull: bool) -> v1::InitPull {
-    let said = |status: &str, installed: u64, error: String| v1::InitPull {
+    let said = |status: &str, installed: u64, error: Option<v1::Notice>| v1::InitPull {
         status: status.to_string(),
         installed,
         error,
     };
     if no_pull {
-        return said("skipped", 0, String::new());
+        return said("skipped", 0, None);
     }
     match pulling.pull() {
-        Ok(installed) => said(PULLED, installed, String::new()),
-        Err(error) => said("failed", 0, error),
+        Ok(installed) => said(PULLED, installed, None),
+        Err(error) => said(
+            "failed",
+            0,
+            Some(library_api::deps_wire::api::notice_of(&error)),
+        ),
     }
 }
 

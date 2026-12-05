@@ -1,5 +1,6 @@
 //! `bundle push` and `bundle move` over the fakes.
 
+use coded_diagnostic::Diagnostic;
 use deps_ports::Endpoint;
 use exit_code::{Exit, ExitClass};
 
@@ -119,9 +120,9 @@ fn test_a_push_that_cannot_go_is_refused_naming_why() {
     ));
     fx.remotes.set_unreachable(URL, true);
     match refuses(push("authored", "team")) {
-        AppError::Publish { remote, detail } => {
+        AppError::Publish { remote, cause } => {
             assert_eq!(remote, "team");
-            assert!(detail.contains("could not read"));
+            assert!(cause.to_string().contains("could not read"));
         }
         other => panic!("{other:?}"),
     }
@@ -424,9 +425,10 @@ fn test_push_with_pr_to_an_address_with_no_owner_and_repository_is_refused() {
         .result
         .expect_err("refused")
     {
-        AppError::Publish { remote, detail } => {
+        AppError::Publish { remote, cause } => {
             assert_eq!(remote, "team");
-            assert!(detail.contains("owner") && detail.contains(URL), "{detail}");
+            assert_eq!(cause.code(), "deps-no-owner-repository");
+            assert!(cause.to_string().contains(URL), "{cause}");
         }
         other => panic!("{other:?}"),
     }
@@ -444,9 +446,12 @@ fn test_a_forge_that_fails_is_a_publish_that_failed_naming_why() {
         .result
         .expect_err("failed")
     {
-        AppError::Publish { remote, detail } => {
+        AppError::Publish { remote, cause } => {
             assert_eq!(remote, "hub");
-            assert_eq!(detail, "create blob for x: HTTP 401: Bad credentials");
+            assert_eq!(
+                cause.to_string(),
+                "forge-github-transport detail=\"create blob for x: HTTP 401: Bad credentials\""
+            );
         }
         other => panic!("{other:?}"),
     }

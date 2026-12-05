@@ -69,9 +69,7 @@ pub(crate) fn write(
                 |_| Exit::OK,
             )?;
             if let Some(agent) = undefined {
-                let note = Notice::text(format!(
-                    "agent \"{agent}\" is not defined yet; define it with `ctxloom agent create {agent}`"
-                ));
+                let note = Notice::AgentNotDefinedYet { agent };
                 say_notices(&[note], crate::PROG, cx.format, cx.catalog, err);
             }
             code

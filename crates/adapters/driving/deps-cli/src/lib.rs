@@ -228,8 +228,7 @@ fn emit<T: Serialize>(
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> Result<(), Failure> {
     cli_support::emit_or(format, out, value, text, |e| {
-        AppError::File {
-            what: "the answer".to_string(),
+        AppError::Output {
             detail: e.to_string(),
         }
         .into_failure()
@@ -492,7 +491,7 @@ fn dependencies(
                 .as_ref()
                 .map(library_api::deps_wire::refresh::from_message);
             written(cx, (out, err), &notices, &answered, |out| {
-                text::pull(out, &report)?;
+                text::pull(out, &report, cx.catalog)?;
                 skipped.as_ref().map_or(Ok(()), |skipped| {
                     refresh::text(out, skipped, "ctxloom deps pull --materialize")
                 })
@@ -571,8 +570,7 @@ fn hold(
     let printed =
         daemon_proto::with_unresolved_names(&dependency.clone().unwrap_or_default(), &["name"])
             .map_err(|e| {
-                AppError::File {
-                    what: "the answer".to_string(),
+                AppError::Output {
                     detail: e.to_string(),
                 }
                 .into_failure()
@@ -663,8 +661,7 @@ fn bundle(
     // which this one cannot give: null (owner 2026-11-14).
     let printed =
         daemon_proto::with_unresolved_names(&answered, &["bundle.name"]).map_err(|e| {
-            AppError::File {
-                what: "the answer".to_string(),
+            AppError::Output {
                 detail: e.to_string(),
             }
             .into_failure()

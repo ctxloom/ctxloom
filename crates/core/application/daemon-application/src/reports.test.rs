@@ -14,7 +14,9 @@ fn answered(text: &str) -> Done<Answer> {
             engine: "claude-code".to_string(),
             answer: text.to_string(),
         }),
-        notices: vec![library_application::Notice::text("noticed")],
+        notices: vec![library_application::Notice::AgentNotDefinedYet {
+            agent: "noticed".to_string(),
+        }],
     }
 }
 

@@ -3,6 +3,9 @@
 //! and how it failed, its last turn's class or a start that failed, in a
 //! notice's words. Pure: the board's run fold in, the resource's fields out.
 
+use std::fmt;
+
+use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_board::RunFold;
 use daemon_proto::v1;
 use runs::TurnFailureClass;
@@ -15,19 +18,86 @@ pub(crate) fn grant_of(run: &RunFold) -> Option<v1::SessionGrant> {
     })
 }
 
-/// A notice: its code, its args and its en-US text (the crate's catalog
-/// holds the same text under the code).
-fn notice(code: &str, args: &[(&str, &str)], text: String) -> v1::Notice {
+/// How a session's latest run failed, as the notice says it: each a code of
+/// the crate's catalog and its args, never words.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Failed {
+    /// A start of a child's engine that failed; why.
+    LaunchChild { detail: String },
+    /// A start of the session's engine that failed; why.
+    Launch { detail: String },
+    /// A turn that ran into its engine's rate limit.
+    RateLimited { harp: String },
+    /// A turn whose credential the engine refused.
+    CredentialRefused,
+    /// A turn the engine failed.
+    EngineError,
+    /// A turn that was interrupted.
+    Interrupted,
+    /// A turn whose host was lost.
+    RunnerLost,
+}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl Diagnostic for Failed {
+    fn code(&self) -> &str {
+        match self {
+            Failed::LaunchChild { .. } => code!("run-launch-failed-child"),
+            Failed::Launch { .. } => code!("run-launch-failed"),
+            Failed::RateLimited { .. } => code!("turn-rate-limited"),
+            Failed::CredentialRefused => code!("turn-credential-refused"),
+            Failed::EngineError => code!("turn-engine-error"),
+            Failed::Interrupted => code!("turn-interrupted"),
+            Failed::RunnerLost => code!("turn-runner-lost"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            Failed::LaunchChild { detail } | Failed::Launch { detail } => {
+                vec![("detail", detail.as_str().into())]
+            }
+            Failed::RateLimited { harp } => vec![("harp", harp.as_str().into())],
+            Failed::CredentialRefused
+            | Failed::EngineError
+            | Failed::Interrupted
+            | Failed::RunnerLost => Vec::new(),
+        }
+    }
+}
+
+/// One value of every failure here, for the crate's catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
+    vec![
+        Box::new(Failed::LaunchChild {
+            detail: "claude: program not found".to_string(),
+        }),
+        Box::new(Failed::Launch {
+            detail: "claude: program not found".to_string(),
+        }),
+        Box::new(Failed::RateLimited {
+            harp: "brisk-copper-moth".to_string(),
+        }),
+        Box::new(Failed::CredentialRefused),
+        Box::new(Failed::EngineError),
+        Box::new(Failed::Interrupted),
+        Box::new(Failed::RunnerLost),
+    ]
+}
+
+/// `said` as the API says a notice: its code, its flattened args and its
+/// display (the code and args; the catalog says the words where it is read).
+fn notice(said: &Failed) -> v1::Notice {
     v1::Notice {
-        code: code.to_string(),
-        args: args
-            .iter()
-            .map(|(name, value)| v1::NeedArg {
-                name: (*name).to_string(),
-                value: (*value).to_string(),
-            })
-            .collect(),
-        text,
+        code: said.code().to_string(),
+        args: run_control::client::flat_args(said),
+        text: said.to_string(),
     }
 }
 
@@ -36,57 +106,38 @@ fn notice(code: &str, args: &[(&str, &str)], text: String) -> v1::Notice {
 /// neither did.
 pub(crate) fn failure_of(harp: &str, child: bool, run: &RunFold) -> Option<v1::SessionFailure> {
     if run.state.ended == Some(runs::EndCause::LaunchFailed) {
-        let detail = run.end_detail.as_str();
+        let detail = run.end_detail.clone();
         let said = match child {
-            true => notice(
-                "daemon-api-run-launch-failed-child",
-                &[("detail", detail)],
-                format!("could not start the child's engine: {detail}"),
-            ),
-            false => notice(
-                "daemon-api-run-launch-failed",
-                &[("detail", detail)],
-                format!("could not start the session's engine: {detail}"),
-            ),
+            true => Failed::LaunchChild {
+                detail: detail.clone(),
+            },
+            false => Failed::Launch {
+                detail: detail.clone(),
+            },
         };
         return Some(v1::SessionFailure {
             kind: "launch-failed".to_string(),
-            detail: detail.to_string(),
-            notice: Some(said),
+            detail,
+            notice: Some(notice(&said)),
         });
     }
     let failed = run.last_failure.as_ref()?;
-    let (kind, text) = match failed.class {
+    let (kind, said) = match failed.class {
         TurnFailureClass::RateLimited => (
             "rate-limited",
-            format!(
-                "its last turn ran into its engine's rate limit, and nothing tries it again: once the limit has reset, resume it with `ctxloom session send --session {harp} wake <text>`"
-            ),
+            Failed::RateLimited {
+                harp: harp.to_string(),
+            },
         ),
-        TurnFailureClass::CredentialRefused => (
-            "credential-refused",
-            "its engine refused its credential on its last turn".to_string(),
-        ),
-        TurnFailureClass::EngineError => {
-            ("engine-error", "its engine failed its last turn".to_string())
-        }
-        TurnFailureClass::Interrupted => {
-            ("interrupted", "its last turn was interrupted".to_string())
-        }
-        TurnFailureClass::RunnerLost => (
-            "runner-lost",
-            "its host was lost while its last turn was in flight".to_string(),
-        ),
-    };
-    let named = [("harp", harp)];
-    let args: &[(&str, &str)] = match failed.class {
-        TurnFailureClass::RateLimited => &named,
-        _ => &[],
+        TurnFailureClass::CredentialRefused => ("credential-refused", Failed::CredentialRefused),
+        TurnFailureClass::EngineError => ("engine-error", Failed::EngineError),
+        TurnFailureClass::Interrupted => ("interrupted", Failed::Interrupted),
+        TurnFailureClass::RunnerLost => ("runner-lost", Failed::RunnerLost),
     };
     Some(v1::SessionFailure {
         kind: kind.to_string(),
         detail: failed.detail.clone(),
-        notice: Some(notice(&format!("daemon-api-turn-{kind}"), args, text)),
+        notice: Some(notice(&said)),
     })
 }
 

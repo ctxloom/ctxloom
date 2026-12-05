@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::compose::{engines, DepsPuller, SetupRefresh};
+use coded_diagnostic::Diagnostic;
 use deps_application::{ProjectRefresh, Refresh};
 use setup_application::Puller;
 
@@ -310,7 +311,9 @@ fn test_the_pull_answers_how_many_it_installed() {
 fn test_a_pull_that_could_not_install_is_an_error_not_a_count() {
     let (files, puller) = unpulled();
     files.fail_installs(true);
-    assert_eq!(puller.pull(), Err("1 could not be installed".to_string()));
+    let said = puller.pull().unwrap_err();
+    assert_eq!(said.code(), "deps-application-pull-failed", "{said}");
+    assert!(said.to_string().contains("count=1"), "{said}");
 }
 
 #[test]
@@ -323,5 +326,5 @@ fn test_a_pull_that_is_refused_answers_the_refusal_code() {
     );
     let puller = DepsPuller(Rc::new(fx.deps));
     let said = puller.pull().unwrap_err();
-    assert!(said.contains("not-registered"), "{said}");
+    assert_eq!(said.code(), "deps-application-not-registered", "{said}");
 }

@@ -9,7 +9,11 @@ use deps_application::{
     Browsed, CheckReport, CheckedRef, DepsListing, Discovered, EditedRemote, Moved, PullReport,
     Pushed, RemoteListing, RemoveResult, UpgradeReport,
 };
-use presentation::text;
+use presentation::{text, Catalog};
+
+/// What a failed install asks of a person.
+const INSTALL_FIX: &str =
+    "check network/auth and retry (ctxloom deps pull), or drop the reference from its profile";
 
 /// A value for a terminal: control characters shown as escapes.
 pub fn field(value: &str) -> String {
@@ -164,19 +168,19 @@ pub fn deps_list(out: &mut dyn Write, listing: &DepsListing) -> io::Result<()> {
 }
 
 /// `deps pull`.
-pub fn pull(out: &mut dyn Write, report: &PullReport) -> io::Result<()> {
+pub fn pull(out: &mut dyn Write, report: &PullReport, catalog: &Catalog) -> io::Result<()> {
     if report.total == 0 {
         writeln!(out, "No remote dependencies to pull.")?;
     } else {
-        pull_summary(out, report)?;
+        pull_summary(out, report, catalog)?;
     }
     if let Some(reconcile) = &report.reconcile {
-        reconciled(out, reconcile)?;
+        reconciled(out, reconcile, catalog)?;
     }
     Ok(())
 }
 
-fn pull_summary(out: &mut dyn Write, report: &PullReport) -> io::Result<()> {
+fn pull_summary(out: &mut dyn Write, report: &PullReport, catalog: &Catalog) -> io::Result<()> {
     writeln!(out, "\nDependencies ({}):", report.total)?;
     if report.installed > 0 {
         writeln!(out, "  Installed: {}", report.installed)?;
@@ -217,9 +221,9 @@ fn pull_summary(out: &mut dyn Write, report: &PullReport) -> io::Result<()> {
                 out,
                 "    - {}: {}",
                 field(&item.reference),
-                field(&item.error)
+                field(&catalog.message(&item.error))
             )?;
-            writeln!(out, "      fix: {}", field(&item.fix))?;
+            writeln!(out, "      fix: {INSTALL_FIX}")?;
         }
     }
     if report.incomplete {
@@ -264,7 +268,11 @@ fn constraint_changes(out: &mut dyn Write, report: &PullReport) -> io::Result<()
 
 /// What the reconcile did, and what it could not do: both halves are
 /// load-bearing, and neither substitutes for the other.
-fn reconciled(out: &mut dyn Write, plan: &deps_application::ReconcileView) -> io::Result<()> {
+fn reconciled(
+    out: &mut dyn Write,
+    plan: &deps_application::ReconcileView,
+    catalog: &Catalog,
+) -> io::Result<()> {
     if !plan.gone.is_empty() {
         writeln!(
             out,
@@ -288,7 +296,7 @@ fn reconciled(out: &mut dyn Write, plan: &deps_application::ReconcileView) -> io
         writeln!(
             out,
             "\n{place} could not be reached, so its dependencies were left exactly as they are ({}).",
-            field(&unchecked.reason)
+            field(&catalog.message(&unchecked.reason))
         )?;
         for reference in &unchecked.refs {
             writeln!(out, "  - kept: {}", field(reference))?;

@@ -410,9 +410,7 @@ impl Project {
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
-            self.notices.push(Notice::text(format!(
-                "the project's .env has lines it could not read (line {lines}); they were skipped"
-            )));
+            self.notices.push(Notice::DotenvLinesSkipped { lines });
         }
         let read = parsed
             .entries

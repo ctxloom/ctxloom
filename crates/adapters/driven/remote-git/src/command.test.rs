@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use coded_diagnostic::Diagnostic;
+
 use super::{Failed, Git, DEFAULT_TIMEOUT};
 use crate::auth::Credential;
 use crate::fixtures::{env, fs, root, runs_scripts};
@@ -31,7 +33,10 @@ fn a_git_that_outlives_its_limit_is_killed_reaped_and_named() {
     let why = git
         .run(Some(dir.root()), &["fetch", "--prune"], None)
         .unwrap_err();
-    assert_eq!(why, "git fetch: did not finish within 20ms and was killed");
+    assert_eq!(
+        why.to_string(),
+        "remote-git-timed-out label=fetch limit=20ms"
+    );
 }
 
 #[test]
@@ -52,7 +57,7 @@ fn a_timeout_is_told_apart_from_a_failure() {
     let git = Git::new(dir.root().join("git"), Duration::from_secs(30), env());
     assert!(matches!(
         git.attempt(Some(dir.root()), &["status"], None, &none),
-        Err(Failed::Said(why)) if why == "git status: no"
+        Err(Failed::Said(why)) if why.to_string() == "remote-git-said label=status said=no"
     ));
 }
 
@@ -76,7 +81,7 @@ fn a_missing_git_is_named_as_one() {
     let dir = root();
     let git = Git::new(dir.root().join("no-such-git"), DEFAULT_TIMEOUT, env());
     let why = git.run(Some(dir.root()), &["status"], None).unwrap_err();
-    assert!(why.starts_with("the git binary was not found"), "{why}");
+    assert_eq!(why.code(), "remote-git-git-missing", "{why}");
 }
 
 #[test]
@@ -90,8 +95,11 @@ fn a_git_that_cannot_be_started_for_another_reason_is_not_called_missing() {
     let dir = root();
     let git = Git::new(dir.root(), DEFAULT_TIMEOUT, env());
     let why = git.run(Some(dir.root()), &["status"], None).unwrap_err();
-    assert!(why.starts_with("git status: "), "{why}");
-    assert!(!why.contains("not found"), "{why}");
+    assert!(
+        why.to_string()
+            .starts_with("remote-git-spawn label=status "),
+        "{why}"
+    );
 }
 
 #[test]
@@ -104,7 +112,11 @@ fn a_silent_failure_is_named_by_its_status_and_a_spoken_one_has_its_secret_blott
     );
     let git = Git::new(dir.root().join("git"), Duration::from_secs(30), env());
     let silent = git.run(Some(dir.root()), &["quiet"], None).unwrap_err();
-    assert!(silent.starts_with("git quiet: "), "{silent}");
+    let silent = silent.to_string();
+    assert!(
+        silent.starts_with("remote-git-exited label=quiet status="),
+        "{silent}"
+    );
     assert!(silent.contains('2'), "the status: {silent}");
     let credential = crate::auth::Auth::new(
         std::sync::Arc::new(|_| Some("s3cret".to_string())),
@@ -114,5 +126,8 @@ fn a_silent_failure_is_named_by_its_status_and_a_spoken_one_has_its_secret_blott
     let spoken = git
         .run_with(Some(dir.root()), &["speak"], None, &credential)
         .unwrap_err();
-    assert_eq!(spoken, "git speak: bad AUTHORIZATION: basic ***");
+    assert_eq!(
+        spoken.to_string(),
+        "remote-git-said label=speak said=\"bad AUTHORIZATION: basic ***\""
+    );
 }

@@ -264,14 +264,19 @@ fn codes(notices: &[Notice]) -> Vec<String> {
 fn test_collapse_stale_turns_every_stale_distilled_notice_into_one_count() {
     let said = Notice::collapse_stale(vec![
         stale("demo#fragments/a"),
-        Notice::text("something else"),
+        Notice::AgentNotDefinedYet {
+            agent: "something else".to_string(),
+        },
         stale("demo#fragments/b"),
         stale("demo#fragments/c"),
     ]);
     assert_eq!(
         codes(&said),
         [
-            Notice::text("").code(),
+            Notice::AgentNotDefinedYet {
+                agent: "".to_string(),
+            }
+            .code(),
             "library-application-stale-distilled-count"
         ]
     );
@@ -281,10 +286,26 @@ fn test_collapse_stale_turns_every_stale_distilled_notice_into_one_count() {
 
 #[test]
 fn test_collapse_stale_leaves_notices_with_none_stale_as_they_were() {
-    let said = Notice::collapse_stale(vec![Notice::text("one"), Notice::text("two")]);
+    let said = Notice::collapse_stale(vec![
+        Notice::AgentNotDefinedYet {
+            agent: "one".to_string(),
+        },
+        Notice::AgentNotDefinedYet {
+            agent: "two".to_string(),
+        },
+    ]);
     assert_eq!(
         codes(&said),
-        [Notice::text("").code(), Notice::text("").code()]
+        [
+            Notice::AgentNotDefinedYet {
+                agent: "".to_string(),
+            }
+            .code(),
+            Notice::AgentNotDefinedYet {
+                agent: "".to_string(),
+            }
+            .code()
+        ]
     );
     assert!(Notice::collapse_stale(Vec::new()).is_empty());
 }

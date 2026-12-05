@@ -17,8 +17,13 @@ runs.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+presentation = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 serde_json.workspace = true
+
+[features]
+# `diagnostic_samples`, for the binary's catalog test.
+test-support = []
 
 [lints]
 workspace = true

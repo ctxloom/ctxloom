@@ -84,9 +84,10 @@ impl Project {
         hits.truncate(LOCAL_LIMIT);
         let hidden = total - hits.len();
         if hidden > 0 {
-            self.notices.push(Notice::text(format!(
-                "{hidden} more local match(es) hidden by the {LOCAL_LIMIT}-result cap — narrow with --type or --tag to see the rest"
-            )));
+            self.notices.push(Notice::LocalMatchesHidden {
+                hidden: hidden as u64,
+                limit: LOCAL_LIMIT as u64,
+            });
         }
         Ok(SearchResults {
             query: request.query.clone(),
@@ -109,7 +110,7 @@ impl Project {
                     found
                         .warnings
                         .into_iter()
-                        .map(|w| Notice::text(format!("remote search: {w}"))),
+                        .map(|cause| Notice::RemoteSearchWarning { cause }),
                 );
                 found
                     .hits
@@ -126,10 +127,9 @@ impl Project {
                     .collect()
             }
             Err(cause) => {
-                self.notices.push(Notice::text(format!(
-                    "remote search error: {}",
-                    cause.code()
-                )));
+                self.notices.push(Notice::RemoteSearchFailed {
+                    cause: coded_diagnostic::Report::of(cause.as_ref()),
+                });
                 Vec::new()
             }
         }

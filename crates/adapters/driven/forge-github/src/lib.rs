@@ -9,6 +9,7 @@
 //! error message or Debug output.
 
 mod encode;
+mod error;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "stub.test.rs"]
 pub mod stub;
@@ -22,6 +23,10 @@ use deps_ports::{Endpoint, Forge, ForgeRepo, Opened, PullRequest, Why};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use serde_json::{json, Value};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use error::diagnostic_samples;
+pub use error::{ForgeError, EN_US};
 
 /// What the environment answers to a variable's name.
 type Env = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -61,7 +66,7 @@ impl GitHub {
                 continue;
             };
             let mut header = HeaderValue::from_str(&format!("Bearer {token}"))
-                .map_err(|_| format!("the token in {var} is not a valid header value"))?;
+                .map_err(|_| ForgeError::TokenNotHeader { var: var.clone() })?;
             header.set_sensitive(true);
             return Ok(Some(header));
         }
@@ -89,7 +94,7 @@ impl GitHub {
         Ok(Session {
             client: client
                 .build()
-                .map_err(|e| format!("cannot make an HTTP client: {}", chain(&e)))?,
+                .map_err(|e| ForgeError::HttpClient { detail: chain(&e) })?,
             base: endpoint.api_url.trim_end_matches('/').to_string(),
             auth,
         })
@@ -136,7 +141,9 @@ impl Session {
             Some(auth) => request.header(AUTHORIZATION, auth.clone()),
             None => request,
         };
-        let response = request.send().map_err(|e| chain(&e))?;
+        let response = request
+            .send()
+            .map_err(|e| ForgeError::Transport { detail: chain(&e) })?;
         let status = response.status();
         let text = response.text().unwrap_or_default();
         if !status.is_success() {
@@ -145,11 +152,17 @@ impl Session {
                 .and_then(|body| body["message"].as_str().map(str::to_string))
                 .filter(|message| !message.is_empty());
             return Err(match said {
-                Some(message) => format!("HTTP {}: {message}", status.as_u16()),
-                None => format!("HTTP {}", status.as_u16()),
-            });
+                Some(message) => ForgeError::HttpSaid {
+                    status: status.as_u16(),
+                    message,
+                },
+                None => ForgeError::Http {
+                    status: status.as_u16(),
+                },
+            }
+            .into());
         }
-        serde_json::from_str(&text).map_err(|_| "the answer is not JSON".to_string())
+        serde_json::from_str(&text).map_err(|_| ForgeError::NotJson.into())
     }
 }
 
@@ -166,14 +179,17 @@ fn chain(error: &dyn std::error::Error) -> String {
 }
 
 /// The string at `value` of `path`, or why there is none.
-fn string_at(value: &Value, path: &[&str], what: &str) -> Result<String, Why> {
+fn string_at(value: &Value, path: &[&str]) -> Result<String, Why> {
     let mut at = value;
     for key in path {
         at = &at[*key];
     }
-    at.as_str()
-        .map(str::to_string)
-        .ok_or_else(|| format!("the answer has no {what}"))
+    at.as_str().map(str::to_string).ok_or_else(|| {
+        ForgeError::NoField {
+            path: path.join("."),
+        }
+        .into()
+    })
 }
 
 /// Whether `name` is something GitHub names an owner or a repository: letters,
@@ -197,7 +213,6 @@ fn commit_files(
     base_tree: &str,
     request: &PullRequest,
 ) -> Result<String, Why> {
-    let step = |what: String| move |why: Why| format!("{what}: {why}");
     // Base64, so that any bytes arrive as they are: the tree's own content
     // field must be UTF-8 and mangles what is not.
     let mut entries = Vec::new();
@@ -207,14 +222,17 @@ fn commit_files(
                 &format!("{repo_path}/git/blobs"),
                 &json!({"content": encode::base64(data), "encoding": "base64"}),
             )
-            .map_err(step(format!("create blob for {path}")))?;
+            .map_err(|cause| ForgeError::CreateBlob {
+                path: path.clone(),
+                cause,
+            })?;
         entries.push(json!({
             "path": path,
             // What the sidecars declare is executable (owner ruling
             // 2026-11-12).
             "mode": if request.executable.contains(path) { "100755" } else { "100644" },
             "type": "blob",
-            "sha": string_at(&blob, &["sha"], "blob")?,
+            "sha": string_at(&blob, &["sha"])?,
         }));
     }
     let tree = session
@@ -222,20 +240,19 @@ fn commit_files(
             &format!("{repo_path}/git/trees"),
             &json!({"base_tree": base_tree, "tree": entries}),
         )
-        .map_err(step("create tree".to_string()))?;
+        .map_err(|cause| ForgeError::CreateTree { cause })?;
     string_at(
         &session
             .post(
                 &format!("{repo_path}/git/commits"),
                 &json!({
                     "message": request.message,
-                    "tree": string_at(&tree, &["sha"], "tree")?,
+                    "tree": string_at(&tree, &["sha"])?,
                     "parents": [base_sha],
                 }),
             )
-            .map_err(step("create commit".to_string()))?,
+            .map_err(|cause| ForgeError::CreateCommit { cause })?,
         &["sha"],
-        "commit",
     )
 }
 
@@ -246,7 +263,7 @@ impl Forge for GitHub {
         query: &str,
         limit: usize,
     ) -> Result<Vec<ForgeRepo>, Why> {
-        let failed = |why: Why| format!("search failed: {why}");
+        let failed = |cause: Why| -> Why { ForgeError::SearchFailed { cause }.into() };
         let session = self
             .session(endpoint, self.bearer(&endpoint.token_vars).map_err(failed)?)
             .map_err(failed)?;
@@ -266,9 +283,14 @@ impl Forge for GitHub {
                 ],
             )
             .map_err(failed)?;
-        let items = answer["items"]
-            .as_array()
-            .ok_or_else(|| failed("the answer has no items".to_string()))?;
+        let items = answer["items"].as_array().ok_or_else(|| {
+            failed(
+                ForgeError::NoField {
+                    path: "items".to_string(),
+                }
+                .into(),
+            )
+        })?;
         Ok(items
             .iter()
             .filter_map(|item| {
@@ -290,42 +312,46 @@ impl Forge for GitHub {
     fn open_pull_request(&self, endpoint: &Endpoint, request: &PullRequest) -> Result<Opened, Why> {
         let (owner, repo) = (&request.owner, &request.repo);
         if !is_name(owner) || !is_name(repo) {
-            return Err(format!(
-                "{owner}/{repo} is not an owner and repository GitHub names"
-            ));
+            return Err(ForgeError::NotAName {
+                owner: owner.clone(),
+                repo: repo.clone(),
+            }
+            .into());
         }
         if request.files.is_empty() {
-            return Err(format!(
-                "refusing to publish an empty file set to {owner}/{repo}: nothing would be written"
-            ));
+            return Err(ForgeError::EmptyFileSet {
+                owner: owner.clone(),
+                repo: repo.clone(),
+            }
+            .into());
         }
         if let Some((path, _)) = request.files.iter().find(|(_, data)| data.is_empty()) {
-            return Err(format!(
-                "refusing to publish empty content to {owner}/{repo}/{path}: a 0-byte write would replace the remote file with nothing"
-            ));
+            return Err(ForgeError::EmptyContent {
+                place: format!("{owner}/{repo}/{path}"),
+            }
+            .into());
         }
         let Some(auth) = self.bearer(&endpoint.token_vars)? else {
             return Err(match endpoint.token_vars.as_slice() {
-                [] => {
-                    "no GitHub token: give the forge a token_env naming the variable that holds one"
-                        .to_string()
-                }
-                vars => format!(
-                    "no GitHub token: set {} to open a pull request",
-                    vars.join(" or ")
-                ),
-            });
+                [] => ForgeError::NoTokenVar,
+                vars => ForgeError::NoToken {
+                    vars: vars.join(" or "),
+                },
+            }
+            .into());
         };
         let session = self.session(endpoint, Some(auth))?;
-        let step = |what: String| move |why: Why| format!("{what}: {why}");
         let repo_path = format!("/repos/{owner}/{repo}");
 
         let base = string_at(
             &session
                 .get(&repo_path, &[])
-                .map_err(step(format!("get repository {owner}/{repo}")))?,
+                .map_err(|cause| ForgeError::GetRepository {
+                    owner: owner.clone(),
+                    repo: repo.clone(),
+                    cause,
+                })?,
             &["default_branch"],
-            "default branch",
         )?;
         let base_sha = string_at(
             &session
@@ -333,16 +359,20 @@ impl Forge for GitHub {
                     &format!("{repo_path}/git/ref/heads/{}", encode::path(&base)),
                     &[],
                 )
-                .map_err(step(format!("resolve branch {base}")))?,
+                .map_err(|cause| ForgeError::ResolveBranch {
+                    branch: base.clone(),
+                    cause,
+                })?,
             &["object", "sha"],
-            "commit",
         )?;
         let base_tree = string_at(
             &session
                 .get(&format!("{repo_path}/git/commits/{base_sha}"), &[])
-                .map_err(step(format!("read base commit {base_sha}")))?,
+                .map_err(|cause| ForgeError::ReadBaseCommit {
+                    sha: base_sha.clone(),
+                    cause,
+                })?,
             &["tree", "sha"],
-            "tree",
         )?;
 
         let commit = commit_files(&session, &repo_path, &base_sha, &base_tree, request)?;
@@ -355,7 +385,7 @@ impl Forge for GitHub {
                 &format!("{repo_path}/git/refs"),
                 &json!({"ref": format!("refs/heads/{branch}"), "sha": commit}),
             )
-            .map_err(step("create branch".to_string()))?;
+            .map_err(|cause| ForgeError::CreateBranch { cause })?;
         let pull = session
             .post(
                 &format!("{repo_path}/pulls"),
@@ -366,9 +396,9 @@ impl Forge for GitHub {
                     "base": base,
                 }),
             )
-            .map_err(step("failed to create pull request".to_string()))?;
+            .map_err(|cause| ForgeError::CreatePullRequest { cause })?;
         Ok(Opened {
-            url: string_at(&pull, &["html_url"], "page")?,
+            url: string_at(&pull, &["html_url"])?,
             commit,
             branch,
         })

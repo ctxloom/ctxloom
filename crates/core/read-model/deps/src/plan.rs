@@ -13,7 +13,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use coded_diagnostic::Report;
+
 use crate::constraint::Kind;
+use crate::error::DepsError;
 use crate::lock::{Entry, Lock};
 use crate::reference::RemoteRef;
 
@@ -107,14 +110,11 @@ impl Closure {
     }
 }
 
-/// The conflicts as one message, a commit shortened to seven characters.
-pub fn conflict_text(conflicts: &[Conflict]) -> String {
-    if conflicts.is_empty() {
-        return String::new();
-    }
-    let mut text = String::from(
-        "dependency hash conflict \u{2014} the same item is referenced at differing commits:",
-    );
+/// The conflicts, one line each (a newline, then the item and its commits,
+/// each shortened to seven characters): data, said under the catalog's own
+/// header.
+pub fn conflict_items(conflicts: &[Conflict]) -> String {
+    let mut text = String::new();
     for conflict in conflicts {
         let shown: Vec<&str> = conflict
             .hashes
@@ -287,7 +287,7 @@ pub enum Probe {
     Gone,
     /// The lookup failed: a fact about the attempt, which says nothing about
     /// what exists.
-    Failed(String),
+    Failed(Report),
 }
 
 /// A repository whose state could not be established, and what that cost.
@@ -295,7 +295,7 @@ pub enum Probe {
 pub struct Unchecked {
     pub url: String,
     pub refs: Vec<String>,
-    pub reason: String,
+    pub reason: Report,
 }
 
 /// What a reconcile decided.
@@ -314,7 +314,7 @@ pub struct Reconcile {
 /// path, never a listing.
 pub fn reconcile(
     installed: &[String],
-    reach: &mut dyn FnMut(&str) -> Result<(), String>,
+    reach: &mut dyn FnMut(&str) -> Result<(), Report>,
     content: &mut dyn FnMut(&str) -> Probe,
 ) -> Reconcile {
     let mut by_repository: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -335,8 +335,7 @@ pub fn reconcile(
         plan.unreachable.push(Unchecked {
             url: String::new(),
             refs: unparseable,
-            reason: "the reference could not be parsed, so no repository could be checked for it"
-                .to_string(),
+            reason: Report::of(&DepsError::ReferenceUnparsed),
         });
     }
     for (url, refs) in by_repository {

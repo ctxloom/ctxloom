@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::catalog::{Catalog, ItemRead};
-use crate::findings::Finding;
+use crate::findings::{Finding, Found};
 use crate::mustache;
 use crate::premise;
 use crate::profile::ResolvedProfile;
@@ -266,7 +266,10 @@ fn expand_bundle_refs(
 fn unresolved(findings: &mut Vec<Finding>, reference: &str, why: &str) {
     let finding = Finding::warn(
         "bundle",
-        format!("skipping unresolved bundle \"{reference}\": {why}"),
+        &Found::BundleUnresolved {
+            reference: reference.to_string(),
+            why: why.to_string(),
+        },
     )
     .about(reference);
     if !findings.contains(&finding) {
@@ -511,7 +514,10 @@ pub fn assemble(catalog: &Catalog, selection: &Selection, options: &Options) -> 
         let body = mustache::substitute(content.trim(), &selection.variables, &mut |msg| {
             findings.push(Finding::warn(
                 "fragment",
-                format!("{msg} (fragment \"{}\")", ask.name),
+                &Found::TemplateSaid {
+                    message: msg,
+                    fragment: ask.name.clone(),
+                },
             ));
         });
         package.findings.extend(findings);
@@ -536,10 +542,11 @@ pub fn assemble(catalog: &Catalog, selection: &Selection, options: &Options) -> 
             if kept != ask.name {
                 package.findings.push(Finding::warn(
                     "fragment",
-                    format!(
-                        "\"{kept}\" and \"{}\" both name the item {identity} and carry identical content, so it was assembled once, from the first: both references are valid, and nothing was lost",
-                        ask.name
-                    ),
+                    &Found::DuplicateItem {
+                        kept: kept.to_string(),
+                        reference: ask.name.clone(),
+                        identity: identity.to_string(),
+                    },
                 ));
             }
             continue;
@@ -586,14 +593,19 @@ fn load_failure(ask: &FragmentAsk, message: &str) -> Finding {
     if ask.version.is_empty() {
         Finding::fail(
             "ref",
-            format!("fragment {} failed to load ({message}); skipping", ask.name),
-            "fix the fragment ref in the referencing profile, or install its bundle (ctxloom deps pull)",
+            &Found::FragmentNotLoaded {
+                name: ask.name.clone(),
+                message: message.to_string(),
+            },
         )
     } else {
         Finding::fail(
             "ref",
-            format!("withholding {}@{}: {message}", ask.name, ask.version),
-            "fix the pinned version in the referencing profile, or ctxloom deps pull",
+            &Found::PinWithheld {
+                name: ask.name.clone(),
+                version: ask.version.clone(),
+                message: message.to_string(),
+            },
         )
     }
 }

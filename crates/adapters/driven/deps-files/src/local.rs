@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use deps_ports::Why;
 use file_system::Kind;
 
+use crate::error::FilesError;
 use crate::ProjectFiles;
 
 /// Where bundles are below an app dir.
@@ -27,7 +28,10 @@ fn climbs(name: &str) -> bool {
 /// climbs out of the bundles directory.
 fn tree_of(files: &ProjectFiles, name: &str) -> Result<PathBuf, Why> {
     if climbs(name) {
-        return Err(format!("{name:?} is not the name of a bundle"));
+        return Err(FilesError::NotBundleName {
+            name: name.to_string(),
+        }
+        .into());
     }
     Ok(crate::below(&crate::below(&files.app_dir, BUNDLES), name))
 }
@@ -50,7 +54,11 @@ fn collect(
     dir: &Path,
     out: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<(), Why> {
-    for entry in files.fs.read_dir(dir).map_err(|e| e.to_string())? {
+    for entry in files
+        .fs
+        .read_dir(dir)
+        .map_err(|e| FilesError::read_dir(dir, e))?
+    {
         let path = dir.join(&entry.name);
         match files.kind_of(&path) {
             Some(Kind::Dir) => collect(files, top, &path, out)?,
@@ -62,7 +70,13 @@ fn collect(
                     .map(|c| c.as_os_str().to_string_lossy().into_owned())
                     .collect::<Vec<_>>()
                     .join("/");
-                out.insert(relative, files.fs.read(&path).map_err(|e| e.to_string())?);
+                out.insert(
+                    relative,
+                    files
+                        .fs
+                        .read(&path)
+                        .map_err(|e| FilesError::read(&path, e))?,
+                );
             }
             _ => {}
         }

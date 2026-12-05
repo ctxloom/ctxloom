@@ -503,12 +503,10 @@ impl<E: Edge + 'static> Api<E> {
             })
             .await
             .map_err(|failure| {
-                let stranded = deps_application::AppError::File {
-                    what: format!(
-                        "{bundle}: the bundle was written to {} but its source could not be removed, so it now exists in both places",
-                        published.path
-                    ),
-                    detail: format!("{failure:?}"),
+                let stranded = deps_application::AppError::MoveStranded {
+                    bundle: bundle.clone(),
+                    path: published.path.clone(),
+                    cause: coded_diagnostic::Report::of(&failure),
                 };
                 crate::deps_error(&stranded)
             })?;

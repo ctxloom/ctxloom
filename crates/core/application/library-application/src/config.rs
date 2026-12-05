@@ -316,9 +316,10 @@ fn drop_engineless_agents(value: &mut Value, path: &str, notices: &mut Vec<Notic
         });
         if !binds {
             agents.retain(|(n, _)| *n != name);
-            notices.push(Notice::text(format!(
-                "agents.{name} in {path} declares neither an engine nor profiles, so nothing could resolve an engine for it — an agent bound to nothing is not an agent; the entry is ignored"
-            )));
+            notices.push(Notice::AgentUnbound {
+                agent: name.to_string(),
+                path: path.to_string(),
+            });
         }
     }
     if agents.is_empty() {
@@ -341,9 +342,7 @@ fn override_with(
 ) -> Result<Value, AppError> {
     let (found, problems) = overrides::read(environ, &flags.config_set);
     for problem in problems {
-        notices.push(Notice::text(format!(
-            "config override resolution: {problem}"
-        )));
+        notices.push(Notice::ConfigOverrideProblem { problem });
     }
     if found.env.is_empty() && found.flags.is_empty() {
         return Ok(merged);
@@ -388,10 +387,14 @@ fn override_with(
 /// The problems and warnings of applying overrides, said.
 fn say_applied(applied: &overrides::Applied, notices: &mut Vec<Notice>) {
     for error in &applied.errors {
-        notices.push(Notice::text(format!("config override resolution: {error}")));
+        notices.push(Notice::ConfigOverrideProblem {
+            problem: error.clone(),
+        });
     }
     for warning in &applied.warnings {
-        notices.push(Notice::text(warning.clone()));
+        notices.push(Notice::ConfigOverrideWarning {
+            warning: warning.clone(),
+        });
     }
 }
 

@@ -154,6 +154,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(as_of::samples());
     all.extend(run_scope::samples());
     all.extend(watch_gap::samples());
+    all.extend(shown::samples());
     all
 }
 

@@ -98,14 +98,17 @@ fn test_an_unreachable_remote_leaves_its_entries_unchecked() {
     );
     assert_eq!(report.refresh_failures.len(), 1);
     assert_eq!(report.refresh_failures[0].url, URL);
-    assert!(report.refresh_failures[0].error.contains("could not read"));
+    assert!(report.refresh_failures[0]
+        .error
+        .to_string()
+        .contains("could not read"));
     assert_eq!(report.unchecked.len(), 1);
     let row = &report.unchecked[0];
     assert_eq!(
         (row.reference.as_str(), row.url.as_str(), row.reason),
         (demo_ref().as_str(), URL, "not_refreshed")
     );
-    assert!(row.error.contains("could not read"));
+    assert!(row.error.to_string().contains("could not read"));
 }
 
 #[test]
@@ -122,7 +125,11 @@ fn test_an_entry_whose_constraint_cannot_be_resolved_is_unchecked_with_the_reaso
         (row.reason, row.constraint.as_str()),
         ("unresolvable", "no-such-branch")
     );
-    assert!(row.error.contains("no-such-branch"), "{}", row.error);
+    assert!(
+        row.error.to_string().contains("no-such-branch"),
+        "{}",
+        row.error
+    );
 }
 
 #[test]
@@ -135,7 +142,7 @@ fn test_a_range_that_cannot_be_matched_is_unchecked_not_current() {
     let report = ok(fx.deps.check());
     assert!(report.updates.is_empty());
     assert_eq!(report.unchecked[0].reason, "unresolvable");
-    assert!(report.unchecked[0].error.contains("^1.0"));
+    assert!(report.unchecked[0].error.to_string().contains("^1.0"));
 }
 
 #[test]
@@ -169,9 +176,10 @@ fn test_a_repository_no_remote_is_registered_for_is_not_fetched() {
     fx.profile("dev", &[&demo_ref(), &stranger]);
     let report = ok(fx.deps.check());
     assert_eq!(report.refresh_failures.len(), 1);
-    assert!(report.refresh_failures[0]
-        .error
-        .contains("remote not registered"));
+    assert_eq!(
+        report.refresh_failures[0].error.code(),
+        "deps-application-not-registered"
+    );
     assert!(!fx
         .remotes
         .calls()
@@ -269,9 +277,9 @@ fn test_a_reference_that_cannot_be_checked_is_refused_not_answered_from_a_stale_
         .result
         .expect_err("unreachable")
     {
-        AppError::CloneNotRefreshed { url, detail } => {
+        AppError::CloneNotRefreshed { url, cause } => {
             assert_eq!(url, URL);
-            assert!(detail.contains("could not read"));
+            assert!(cause.to_string().contains("could not read"));
         }
         other => panic!("{other:?}"),
     }

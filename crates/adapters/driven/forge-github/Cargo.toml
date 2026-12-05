@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 base64.workspace = true
+coded-diagnostic.workspace = true
 deps-ports.workspace = true
 percent-encoding = "2"
 reqwest.workspace = true
@@ -17,6 +18,7 @@ rustls-native-certs.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+presentation = { workspace = true, features = ["test-support"] }
 rcgen.workspace = true
 process-env.workspace = true
 

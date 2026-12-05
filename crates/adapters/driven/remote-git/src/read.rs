@@ -7,6 +7,7 @@ use std::path::Path;
 use deps_ports::{RepoTree, Why};
 
 use crate::command::Git;
+use crate::error::GitError;
 use crate::BUNDLES;
 
 pub(crate) fn tags(git: &Git, dir: &Path) -> Result<Vec<String>, Why> {
@@ -34,14 +35,20 @@ pub(crate) fn resolve_ref(git: &Git, dir: &Path, name: &str) -> Result<String, W
             }
         }
     }
-    Err(format!("unknown revision {name}"))
+    Err(GitError::UnknownRevision {
+        name: name.to_string(),
+    }
+    .into())
 }
 
 pub(crate) fn resolve_tag(git: &Git, dir: &Path, name: &str) -> Result<String, Why> {
     let wanted = format!("refs/tags/{name}^{{commit}}");
     match git.text(dir, &["rev-parse", "--verify", "--quiet", &wanted]) {
         Ok(sha) if !sha.is_empty() => Ok(sha),
-        _ => Err(format!("unknown tag {name}")),
+        _ => Err(GitError::UnknownTag {
+            name: name.to_string(),
+        }
+        .into()),
     }
 }
 
@@ -65,7 +72,7 @@ pub(crate) fn default_branch(git: &Git, dir: &Path) -> Result<String, Why> {
             return Ok(candidate.to_string());
         }
     }
-    Err("cannot determine the repository's default branch".to_string())
+    Err(GitError::NoDefaultBranch.into())
 }
 
 /// The commit at the tip of the default branch.
@@ -139,7 +146,11 @@ pub(crate) fn bundle_tree(git: &Git, dir: &Path, sha: &str, bundle: &str) -> Res
     let wanted = format!("{sha}^{{tree}}:{BUNDLES}/{bundle}");
     match git.text(dir, &["rev-parse", "--verify", "--quiet", &wanted]) {
         Ok(tree) if !tree.is_empty() => Ok(tree),
-        Ok(_) => Err(format!("no tree {BUNDLES}/{bundle} at {sha}")),
+        Ok(_) => Err(GitError::NoTree {
+            path: format!("{BUNDLES}/{bundle}"),
+            sha: sha.to_string(),
+        }
+        .into()),
         Err(why) => Err(why),
     }
 }
@@ -159,17 +170,23 @@ fn blobs(git: &Git, dir: &Path, objects: &[&str]) -> Result<Vec<Vec<u8>>, Why> {
             .iter()
             .position(|b| *b == b'\n')
             .map(|i| at + i)
-            .ok_or_else(|| format!("git cat-file: no answer for {object}"))?;
+            .ok_or_else(|| GitError::CatNoAnswer {
+                object: (*object).to_string(),
+            })?;
         let header = String::from_utf8_lossy(&out[at..end]).into_owned();
         let size = match header.split(' ').collect::<Vec<_>>().as_slice() {
             [_, "blob", size] => size.parse::<usize>().ok(),
             _ => None,
         }
-        .ok_or_else(|| format!("git cat-file: {header}"))?;
+        .ok_or_else(|| GitError::CatHeader {
+            header: header.clone(),
+        })?;
         let start = end + 1;
         contents.push(
             out.get(start..start + size)
-                .ok_or_else(|| format!("git cat-file: {object} is cut short"))?
+                .ok_or_else(|| GitError::CatCutShort {
+                    object: (*object).to_string(),
+                })?
                 .to_vec(),
         );
         at = start + size + 1;

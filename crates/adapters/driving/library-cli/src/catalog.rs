@@ -44,7 +44,7 @@ pub(crate) fn answer<T, M: Serialize>(
     err: &mut dyn Write,
     explicit_json: bool,
     message: impl FnOnce(&str, &T) -> M,
-    text: impl FnOnce(&T, &mut dyn Write, &mut Vec<String>) -> io::Result<()>,
+    text: impl FnOnce(&T, &mut dyn Write, &mut Vec<Notice>) -> io::Result<()>,
     exit: impl FnOnce(&T) -> Exit,
 ) -> Result<Exit, Failure> {
     say_notices(
@@ -63,7 +63,7 @@ pub(crate) fn answer<T, M: Serialize>(
     } else {
         text(&value, out, &mut notes).map_err(output_failure)?;
     }
-    let said: Vec<Notice> = notes.into_iter().map(Notice::text).collect();
+    let said: Vec<Notice> = notes;
     say_notices(&said, PROG, cx.format, cx.catalog, err);
     Ok(exit(&value))
 }

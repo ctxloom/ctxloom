@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use coded_diagnostic::Report;
 use ctxloom_ports::{Change, ContentRepo, Failure, TreeFiles};
 use deps_ports::{
     BundleSlot, DepsFiles, Endpoint, Forge, ForgeRepo, Opened, PullRequest, Remotes, RepoTree,
@@ -12,6 +13,18 @@ use deps_ports::{
 };
 
 use crate::Deps;
+
+/// A failure as the git adapter says it (`remote-git-said`), for the fakes.
+fn said(label: &str, said: impl Into<String>) -> Why {
+    Report::new("remote-git-said")
+        .arg("label", label)
+        .arg("said", said.into())
+}
+
+/// A failure as the forge adapter says it (`forge-github-transport`).
+fn forge_said(detail: &str) -> Why {
+    Report::new("forge-github-transport").arg("detail", detail)
+}
 
 /// Where bundles are in a repository.
 pub const BUNDLES: &str = deps_ports::BUNDLES_IN_REPOSITORY;
@@ -178,7 +191,7 @@ impl FakeRemotes {
         let repos = self.repos();
         match repos.get(url) {
             Some(repo) if repo.cloned => read(repo),
-            _ => Err(format!("{url} is not cloned yet")),
+            _ => Err(Report::new("remote-git-not-cloned").arg("url", url)),
         }
     }
 }
@@ -188,7 +201,7 @@ impl Remotes for FakeRemotes {
         if path.starts_with("/repos/") {
             Ok(format!("file://{path}"))
         } else {
-            Err(format!("{path:?} holds no git repository"))
+            Err(Report::new("remote-git-no-repository").arg("path", path))
         }
     }
 
@@ -199,12 +212,15 @@ impl Remotes for FakeRemotes {
             .expect("the calls")
             .push(format!("ensure {url}"));
         let mut repos = self.repos();
-        let repo = repos
-            .get_mut(url)
-            .ok_or_else(|| format!("'{url}' does not appear to be a git repository"))?;
+        let repo = repos.get_mut(url).ok_or_else(|| {
+            said(
+                "clone",
+                format!("'{url}' does not appear to be a git repository"),
+            )
+        })?;
         if !repo.cloned {
             if repo.unreachable {
-                return Err(format!("could not read from {url}"));
+                return Err(said("clone", format!("could not read from {url}")));
             }
             repo.fetch();
         }
@@ -218,11 +234,14 @@ impl Remotes for FakeRemotes {
             .expect("the calls")
             .push(format!("refresh {url}"));
         let mut repos = self.repos();
-        let repo = repos
-            .get_mut(url)
-            .ok_or_else(|| format!("'{url}' does not appear to be a git repository"))?;
+        let repo = repos.get_mut(url).ok_or_else(|| {
+            said(
+                "clone",
+                format!("'{url}' does not appear to be a git repository"),
+            )
+        })?;
         if repo.unreachable {
-            return Err(format!("could not read from {url}"));
+            return Err(said("clone", format!("could not read from {url}")));
         }
         repo.fetch();
         Ok(())
@@ -241,7 +260,7 @@ impl Remotes for FakeRemotes {
                 .or_else(|| repo.seen_tags.get(name))
                 .cloned()
                 .or_else(|| repo.tree_at(name).map(|c| c.sha.clone()))
-                .ok_or_else(|| format!("unknown revision {name}"))
+                .ok_or_else(|| Report::new("remote-git-unknown-revision").arg("name", name))
         })
     }
 
@@ -251,7 +270,7 @@ impl Remotes for FakeRemotes {
             repo.seen_tags
                 .get(name)
                 .cloned()
-                .ok_or_else(|| format!("unknown tag {name}"))
+                .ok_or_else(|| Report::new("remote-git-unknown-tag").arg("name", name))
         })
     }
 
@@ -270,7 +289,7 @@ impl Remotes for FakeRemotes {
         self.cloned(url, |repo| {
             let commit = repo
                 .tree_at(sha)
-                .ok_or_else(|| format!("bad object {sha}"))?;
+                .ok_or_else(|| said("cat-file", format!("bad object {sha}")))?;
             let prefix = format!("{BUNDLES}/{bundle}/");
             let tree: RepoTree = commit
                 .files
@@ -291,12 +310,14 @@ impl Remotes for FakeRemotes {
         self.cloned(url, |repo| {
             let commit = repo
                 .tree_at(sha)
-                .ok_or_else(|| format!("bad object {sha}"))?;
+                .ok_or_else(|| said("cat-file", format!("bad object {sha}")))?;
             let prefix = format!("{BUNDLES}/{bundle}/");
             if commit.files.keys().any(|path| path.starts_with(&prefix)) {
                 Ok(format!("tree:{sha}:{bundle}"))
             } else {
-                Err(format!("no tree {prefix} at {sha}"))
+                Err(Report::new("remote-git-no-tree")
+                    .arg("path", prefix.trim_end_matches('/'))
+                    .arg("sha", sha))
             }
         })
     }
@@ -304,7 +325,9 @@ impl Remotes for FakeRemotes {
     fn list_bundles(&self, repo: &Repository) -> Result<Vec<String>, Why> {
         let url = repo.url.as_str();
         self.cloned(url, |repo| {
-            let tip = repo.tip().ok_or("no default branch")?;
+            let tip = repo
+                .tip()
+                .ok_or_else(|| Report::new("remote-git-no-default-branch"))?;
             let prefix = format!("{BUNDLES}/");
             let mut names: Vec<String> = tip
                 .files
@@ -324,7 +347,9 @@ impl Remotes for FakeRemotes {
             .expect("the calls")
             .push(format!("has_bundle {url} {bundle}"));
         self.cloned(url, |repo| {
-            let tip = repo.tip().ok_or("no default branch")?;
+            let tip = repo
+                .tip()
+                .ok_or_else(|| Report::new("remote-git-no-default-branch"))?;
             Ok(tip
                 .files
                 .contains_key(&format!("{BUNDLES}/{bundle}/bundle.yaml")))
@@ -345,9 +370,11 @@ impl Remotes for FakeRemotes {
             .push(executable.clone());
         {
             let repos = self.repos();
-            let repo = repos.get(url).ok_or("no such repository")?;
+            let repo = repos
+                .get(url)
+                .ok_or_else(|| said("clone", "no such repository"))?;
             if repo.unreachable {
-                return Err(format!("could not read from {url}"));
+                return Err(said("clone", format!("could not read from {url}")));
             }
         }
         let pairs: Vec<(String, String)> = files
@@ -525,7 +552,9 @@ impl DepsFiles for FakeFiles {
         let identity = &slot.identity;
         let mut state = self.state();
         if state.fail_install {
-            return Err("disk full".to_string());
+            return Err(Report::new("deps-files-write")
+                .arg("path", "/p/.ctxloom/cache")
+                .arg("detail", "disk full"));
         }
         state.installed.retain(|(i, _), _| i != identity);
         let key = (identity.to_string(), sha.to_string());
@@ -692,8 +721,8 @@ pub struct FakeForge {
 #[derive(Default)]
 struct ForgeState {
     repos: Vec<ForgeRepo>,
-    search_error: Option<String>,
-    pull_request_error: Option<String>,
+    search_error: Option<Why>,
+    pull_request_error: Option<Why>,
     searches: Vec<(Endpoint, String, usize)>,
     opened: Vec<(Endpoint, PullRequest)>,
 }
@@ -710,12 +739,12 @@ impl FakeForge {
 
     /// Make every search fail with `why`.
     pub fn fail_search(&self, why: &str) {
-        self.state().search_error = Some(why.to_string());
+        self.state().search_error = Some(forge_said(why));
     }
 
     /// Make every pull request fail with `why`.
     pub fn fail_pull_requests(&self, why: &str) {
-        self.state().pull_request_error = Some(why.to_string());
+        self.state().pull_request_error = Some(forge_said(why));
     }
 
     /// Every search asked: endpoint, query, limit.

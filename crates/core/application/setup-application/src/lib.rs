@@ -62,7 +62,7 @@ pub struct Done<T> {
 pub trait Puller {
     /// Pull the dependencies the project's profiles reference; how many were
     /// newly installed.
-    fn pull(&self) -> Result<u64, String>;
+    fn pull(&self) -> Result<u64, coded_diagnostic::Report>;
 }
 
 /// The setup use cases over their ports.

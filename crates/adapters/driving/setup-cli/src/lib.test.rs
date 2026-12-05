@@ -559,7 +559,7 @@ struct Pulls {
 }
 
 impl super::Pulling for Pulls {
-    fn pull(&self) -> Result<u64, String> {
+    fn pull(&self) -> Result<u64, coded_diagnostic::Report> {
         *self.calls.lock().unwrap() += 1;
         Ok(self.installs)
     }
@@ -2106,7 +2106,17 @@ fn the_registered_companions_and_remotes_are_said_and_the_failures_warned() {
                 remote_id: "personal-2".to_string(),
                 url: "https://example.com/b.git".to_string(),
                 error: Some(v1::Notice {
-                    text: "already registered".to_string(),
+                    code: "setup-cli-unknown-engine".to_string(),
+                    args: vec![
+                        v1::NeedArg {
+                            name: "engine".to_string(),
+                            value: "bogus".to_string(),
+                        },
+                        v1::NeedArg {
+                            name: "known".to_string(),
+                            value: "mock".to_string(),
+                        },
+                    ],
                     ..v1::Notice::default()
                 }),
                 ..v1::InitRemoteResult::default()
@@ -2135,7 +2145,7 @@ fn the_registered_companions_and_remotes_are_said_and_the_failures_warned() {
     );
     assert!(
         err.contains(
-            "failed to add remote \"personal-2\" (https://example.com/b.git): already registered"
+            "failed to add remote \"personal-2\" (https://example.com/b.git): unknown engine \"bogus\"; ctxloom knows: mock"
         ),
         "{err}"
     );

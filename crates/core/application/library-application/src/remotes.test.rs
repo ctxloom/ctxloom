@@ -43,7 +43,7 @@ impl RemoteLibrary for Remotes {
     fn search(&self, _query: &str) -> Result<RemoteSearch, Failure> {
         self.search
             .clone()
-            .map_err(|text| Box::new(Notice::text(text)) as Failure)
+            .map_err(|text| Box::new(Notice::AgentNotDefinedYet { agent: text }) as Failure)
     }
 }
 
@@ -173,7 +173,9 @@ fn test_a_remote_search_reports_what_the_remotes_publish() {
         installed: Vec::new(),
         search: Ok(RemoteSearch {
             hits: vec![hit()],
-            warnings: vec!["gone: fetch failed".to_string()],
+            warnings: vec![coded_diagnostic::Report::new("remote-git-said")
+                .arg("label", "fetch")
+                .arg("said", "gone")],
         }),
     });
     let request = SearchRequest {
@@ -191,7 +193,7 @@ fn test_a_remote_search_reports_what_the_remotes_publish() {
     assert!(
         out.notices
             .iter()
-            .any(|n| matches!(n, Notice::Finding { text, .. } if text == "remote search: gone: fetch failed")),
+            .any(|n| matches!(n, Notice::RemoteSearchWarning { cause } if cause.to_string() == "remote-git-said label=fetch said=gone")),
         "{:?}",
         out.notices
     );
@@ -215,7 +217,7 @@ fn test_a_remote_search_that_failed_says_so_and_goes_on() {
     assert!(
         out.notices
             .iter()
-            .any(|n| matches!(n, Notice::Finding { text, .. } if text.starts_with("remote search error: "))),
+            .any(|n| matches!(n, Notice::RemoteSearchFailed { .. })),
         "{:?}",
         out.notices
     );

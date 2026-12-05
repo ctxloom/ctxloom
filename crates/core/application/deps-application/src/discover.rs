@@ -55,10 +55,8 @@ impl Deps {
             .search_repositories(&endpoint, &request.query, limit)
         {
             Ok(found) => found,
-            Err(why) => {
-                return Err(AppError::DiscoverFailed {
-                    why: format!("github: {why}"),
-                });
+            Err(cause) => {
+                return Err(AppError::DiscoverFailed { cause });
             }
         };
         let repositories: Vec<DiscoveredRepo> = found

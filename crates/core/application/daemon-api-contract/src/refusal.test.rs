@@ -474,9 +474,24 @@ fn a_deps_decline_rides_as_its_cause_and_a_failure_keeps_its_words() {
         refused.refusal.type_url
     );
     let failed = super::deps_error(&deps_application::AppError::DiscoverFailed {
-        why: "github: HTTP 403".to_string(),
+        cause: coded_diagnostic::Report::new("forge-github-http").arg("status", 403u64),
     });
-    assert!(matches!(failed, ApiError::Diagnosed { .. }), "{failed:?}");
+    // The failure's own cause rides as its code and args, flattened, so the
+    // catalog says it where it is read.
+    let ApiError::Diagnosed { code, args } = &failed else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(code, "deps-application-discover-failed");
+    assert!(
+        args.iter()
+            .any(|arg| arg.name == "cause" && arg.value == "forge-github-http"),
+        "{args:?}"
+    );
+    assert!(
+        args.iter()
+            .any(|arg| arg.name == "cause.status" && arg.value == "403"),
+        "{args:?}"
+    );
 }
 
 // Step 10c U10: a setup use case's error is the call's, never in band: a

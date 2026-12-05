@@ -7,6 +7,7 @@ use deps_ports::{BundleSlot, RepoTree, Why};
 use file_system::Perms;
 use os::Mode;
 
+use crate::error::FilesError;
 use crate::ProjectFiles;
 
 /// The file at the root of an installed tree naming the identity it is the
@@ -57,29 +58,30 @@ pub(crate) fn install(
     files
         .fs
         .create_dir_all(&base, Mode::from_bits(0o755))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| FilesError::make(&base, e))?;
     // The old trees are found before the staging directory exists, so it is
     // never among them.
     let old_trees = installed_trees(files, &base);
     let staging = files
         .fs
         .make_temp_dir(&base, ".install-")
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| FilesError::make(&base, e))?;
     let written = write_tree(files, &staging, &slot.identity, tree, executable);
     if let Err(why) = written {
         let _ = files.fs.remove_dir_all(&staging);
         return Err(why);
     }
     for old in old_trees {
+        let gone = base.join(old);
         files
             .fs
-            .remove_dir_all(&base.join(old))
-            .map_err(|e| e.to_string())?;
+            .remove_dir_all(&gone)
+            .map_err(|e| FilesError::remove(&gone, e))?;
     }
     files
         .fs
         .rename(&staging, &base.join(sha))
-        .map_err(|e| e.to_string())
+        .map_err(|e| FilesError::rename(&staging, &base.join(sha), e).into())
 }
 
 fn write_tree(
@@ -95,7 +97,7 @@ fn write_tree(
             files
                 .fs
                 .create_dir_all(parent, Mode::from_bits(0o755))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| FilesError::make(parent, e))?;
         }
         // A convenience for running them, never read back as the truth.
         let mode = if executable.contains(path) {
@@ -106,7 +108,7 @@ fn write_tree(
         files
             .fs
             .write_atomic(&at, data, Perms::Exact(Mode::from_bits(mode)))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| FilesError::write(&at, e))?;
     }
     files
         .fs
@@ -115,7 +117,7 @@ fn write_tree(
             identity.as_bytes(),
             Perms::Exact(Mode::from_bits(0o644)),
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| FilesError::write(&dir.join(IDENTITY_MARKER), e).into())
 }
 
 /// The trees installed in `base`: its subdirectories holding the identity
@@ -161,7 +163,7 @@ pub(crate) fn files_below(files: &ProjectFiles, rel: &str) -> Result<Vec<(String
     } else if files.kind_of(&top) == Some(file_system::Kind::File) {
         tree.insert(
             String::new(),
-            files.fs.read(&top).map_err(|e| e.to_string())?,
+            files.fs.read(&top).map_err(|e| FilesError::read(&top, e))?,
         );
     }
     Ok(tree
@@ -180,7 +182,11 @@ fn collect(
     tree: &mut RepoTree,
     with_marker: bool,
 ) -> Result<(), Why> {
-    for entry in files.fs.read_dir(dir).map_err(|e| e.to_string())? {
+    for entry in files
+        .fs
+        .read_dir(dir)
+        .map_err(|e| FilesError::read_dir(dir, e))?
+    {
         let path = dir.join(&entry.name);
         match files.kind_of(&path) {
             Some(file_system::Kind::Dir) => collect(files, top, &path, tree, with_marker)?,
@@ -196,7 +202,13 @@ fn collect(
                     continue;
                 }
                 // No mode is read back (owner ruling 2026-11-12).
-                tree.insert(relative, files.fs.read(&path).map_err(|e| e.to_string())?);
+                tree.insert(
+                    relative,
+                    files
+                        .fs
+                        .read(&path)
+                        .map_err(|e| FilesError::read(&path, e))?,
+                );
             }
             _ => {}
         }
@@ -221,7 +233,10 @@ pub(crate) fn prune(files: &ProjectFiles, keep: &[(String, String)]) -> Result<V
         if keep.iter().any(|(i, s)| *i == identity && *s == sha) {
             continue;
         }
-        files.fs.remove_dir_all(&dir).map_err(|e| e.to_string())?;
+        files
+            .fs
+            .remove_dir_all(&dir)
+            .map_err(|e| FilesError::remove(&dir, e))?;
         if !keep.iter().any(|(i, _)| *i == identity) && !gone.contains(&identity) {
             gone.push(identity);
         }

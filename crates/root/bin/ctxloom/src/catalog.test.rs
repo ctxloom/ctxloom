@@ -197,6 +197,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
     // binary's own (an unusable version stamp).
     let composed = [
         "angzarr-ports",
+        "auth-application",
         "cache-files",
         "config-files",
         "container-application",
@@ -214,10 +215,12 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "daemon-ports",
         "deps",
         "deps-application",
+        "deps-files",
         "duration-text",
         "editor-process",
         "engine-claude",
         "engine-opencode",
+        "forge-github",
         "held-projection",
         "hook-cli",
         "hook-listener",
@@ -233,6 +236,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "mcp-server",
         "project-dir",
         "reclaim-application",
+        "remote-git",
         "run-application",
         "run-cli",
         "run-control",

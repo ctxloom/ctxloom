@@ -46,6 +46,14 @@ pub enum DepsError {
     UnknownForge { label: String },
     /// An address that names no repository.
     NoRepository { url: String, detail: String },
+    /// A local path that holds no repository: why, as the repository's own
+    /// adapter says it.
+    NoRepositoryHere { url: String, cause: Report },
+    /// A remote address that names no owner and repository, for a forge's API.
+    NoOwnerRepository { url: String },
+    /// A reference that does not parse, so no repository could be checked
+    /// for it.
+    ReferenceUnparsed,
     /// A remote of that name is registered.
     RemoteExists { name: String },
     /// No remote of that name.
@@ -84,6 +92,9 @@ impl Diagnostic for DepsError {
             DepsError::ForgeType { .. } => code!("forge-type"),
             DepsError::UnknownForge { .. } => code!("unknown-forge"),
             DepsError::NoRepository { .. } => code!("no-repository"),
+            DepsError::NoRepositoryHere { .. } => code!("no-repository-here"),
+            DepsError::ReferenceUnparsed => code!("reference-unparsed"),
+            DepsError::NoOwnerRepository { .. } => code!("no-owner-repository"),
             DepsError::RemoteExists { .. } => code!("remote-exists"),
             DepsError::RemoteNotFound { .. } => code!("remote-not-found"),
             DepsError::SameRepository { .. } => code!("same-repository"),
@@ -138,6 +149,11 @@ impl Diagnostic for DepsError {
                 ("url", url.as_str().into()),
                 ("detail", detail.as_str().into()),
             ],
+            DepsError::NoRepositoryHere { url, cause } => {
+                vec![("url", url.as_str().into()), ("cause", Arg::nested(cause))]
+            }
+            DepsError::ReferenceUnparsed => Vec::new(),
+            DepsError::NoOwnerRepository { url } => vec![("url", url.as_str().into())],
             DepsError::RemoteExists { name } | DepsError::RemoteNotFound { name } => {
                 vec![("name", name.as_str().into())]
             }
@@ -163,6 +179,38 @@ impl Diagnostic for DepsError {
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     let path = "/p/.ctxloom/lock.yaml".to_string();
     vec![
+        Box::new(crate::constraint::ResolveError::Commit {
+            name: "abc1234".to_string(),
+            cause: Report::of(&DepsError::EmptyName),
+        }),
+        Box::new(crate::constraint::ResolveError::DefaultBranch {
+            cause: Report::of(&DepsError::EmptyName),
+        }),
+        Box::new(crate::constraint::ResolveError::Branch {
+            name: "main".to_string(),
+            cause: Report::of(&DepsError::EmptyName),
+        }),
+        Box::new(crate::constraint::ResolveError::Tag {
+            name: "v1.0.0".to_string(),
+            cause: Report::of(&DepsError::EmptyName),
+        }),
+        Box::new(crate::constraint::ResolveError::TagListing {
+            name: "release".to_string(),
+            cause: Report::of(&DepsError::EmptyName),
+        }),
+        Box::new(crate::constraint::ResolveError::ListTags {
+            cause: Report::of(&DepsError::EmptyName),
+        }),
+        Box::new(crate::constraint::ResolveError::MatchedTag {
+            tag: "v1.2.0".to_string(),
+            cause: Report::of(&DepsError::EmptyName),
+        }),
+        Box::new(crate::constraint::ResolveError::Range {
+            expr: "nightly".to_string(),
+        }),
+        Box::new(crate::constraint::ResolveError::NoTag {
+            expr: "9.9.9".to_string(),
+        }),
         Box::new(DepsError::Unreadable {
             path: path.clone(),
             cause: Report::of(&DepsError::EmptyName),
@@ -194,6 +242,14 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(DepsError::NoRepository {
             url: "bundles".to_string(),
             detail: "a bare word".to_string(),
+        }),
+        Box::new(DepsError::NoRepositoryHere {
+            url: "/srv/not-a-repo".to_string(),
+            cause: Report::of(&DepsError::EmptyName),
+        }),
+        Box::new(DepsError::ReferenceUnparsed),
+        Box::new(DepsError::NoOwnerRepository {
+            url: "file:///srv/r.git".to_string(),
         }),
         Box::new(DepsError::RemoteExists {
             name: "origin".to_string(),

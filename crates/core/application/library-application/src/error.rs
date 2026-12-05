@@ -555,6 +555,65 @@ pub enum Notice {
     /// The project's `.env` is read only once the project is trusted, and a
     /// template of this launch would have read it.
     UntrustedDotenv,
+    /// A skill a bundle ships that does not load: left out; why (the
+    /// loader's own words).
+    SkillWithheld { name: String, why: String },
+    /// Lines of the project's `.env` that could not be read: skipped (their
+    /// line numbers).
+    DotenvLinesSkipped { lines: String },
+    /// An `agents.<name>` entry that binds neither an engine nor a profile:
+    /// ignored.
+    AgentUnbound { agent: String, path: String },
+    /// A config override that could not be resolved (the resolver's words).
+    ConfigOverrideProblem { problem: String },
+    /// A config override that matches no known key (the resolver's words).
+    ConfigOverrideWarning { warning: String },
+    /// What to know before relying on a home-only key just set (the key's
+    /// own advice).
+    ConfigAdvice { key: String, advice: String },
+    /// Local matches of a search hidden by its cap.
+    LocalMatchesHidden { hidden: u64, limit: u64 },
+    /// A remote that could not be searched: the search goes on.
+    RemoteSearchWarning { cause: coded_diagnostic::Report },
+    /// A search of the remotes that failed as a whole.
+    RemoteSearchFailed { cause: coded_diagnostic::Report },
+    /// Missing dependencies installed at the start of a run.
+    DependenciesInstalled { count: u64 },
+    /// Missing dependencies that could not be installed at the start of a
+    /// run: it goes on with what is installed.
+    DependenciesNotInstalled { cause: coded_diagnostic::Report },
+    /// No signal can be heard by a one-shot: a signal ends ctxloom without
+    /// asking the daemon to stop the engine.
+    SignalsDeaf { cause: String },
+    /// No signal can be heard by a session: a signal ends ctxloom without
+    /// stopping the engine.
+    SignalsDeafSession { cause: String },
+    /// A session whose engine was stopped by `ctxloom daemon stop`.
+    StoppedByDaemon,
+    /// A publisher-authored body shown with control characters escaped.
+    BodyEscaped { reference: String, count: u64 },
+    /// A publisher-authored body shown with runs of blank lines collapsed.
+    BodyCollapsed { reference: String, count: u64 },
+    /// A publisher-authored body shown cut to its limit.
+    BodyTruncated {
+        reference: String,
+        shown: u64,
+        from: u64,
+    },
+    /// A distilled form shown that no longer matches its source.
+    DistilledStale { kind: String, reference: String },
+    /// `agent default` set to an agent nobody defined yet.
+    AgentNotDefinedYet { agent: String },
+    /// A stop that was not sent to the daemon; why.
+    StopNotSent {
+        signal: String,
+        cause: coded_diagnostic::Report,
+    },
+    /// A stop that could not be delivered to the daemon; why.
+    StopNotDelivered {
+        signal: String,
+        cause: coded_diagnostic::Report,
+    },
 }
 
 impl Notice {
@@ -563,14 +622,6 @@ impl Notice {
         Notice::Finding {
             text: finding.text.clone(),
             remedy: finding.remedy.clone(),
-        }
-    }
-
-    /// A warning in plain words.
-    pub fn text(text: impl Into<String>) -> Notice {
-        Notice::Finding {
-            text: text.into(),
-            remedy: String::new(),
         }
     }
 
@@ -639,6 +690,27 @@ impl Diagnostic for Notice {
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
             Notice::UntrustedDotenv => code!("notice-untrusted-dotenv"),
+            Notice::SkillWithheld { .. } => code!("notice-skill-withheld"),
+            Notice::DotenvLinesSkipped { .. } => code!("notice-dotenv-lines-skipped"),
+            Notice::AgentUnbound { .. } => code!("notice-agent-unbound"),
+            Notice::ConfigOverrideProblem { .. } => code!("notice-config-override-problem"),
+            Notice::ConfigOverrideWarning { .. } => code!("notice-config-override-warning"),
+            Notice::ConfigAdvice { .. } => code!("notice-config-advice"),
+            Notice::LocalMatchesHidden { .. } => code!("notice-local-matches-hidden"),
+            Notice::RemoteSearchWarning { .. } => code!("notice-remote-search-warning"),
+            Notice::RemoteSearchFailed { .. } => code!("notice-remote-search-failed"),
+            Notice::DependenciesInstalled { .. } => code!("notice-dependencies-installed"),
+            Notice::DependenciesNotInstalled { .. } => code!("notice-dependencies-not-installed"),
+            Notice::SignalsDeaf { .. } => code!("notice-signals-deaf"),
+            Notice::SignalsDeafSession { .. } => code!("notice-signals-deaf-session"),
+            Notice::StoppedByDaemon => code!("notice-stopped-by-daemon"),
+            Notice::AgentNotDefinedYet { .. } => code!("notice-agent-not-defined-yet"),
+            Notice::BodyEscaped { .. } => code!("notice-body-escaped"),
+            Notice::BodyCollapsed { .. } => code!("notice-body-collapsed"),
+            Notice::BodyTruncated { .. } => code!("notice-body-truncated"),
+            Notice::DistilledStale { .. } => code!("notice-distilled-stale"),
+            Notice::StopNotSent { .. } => code!("notice-stop-not-sent"),
+            Notice::StopNotDelivered { .. } => code!("notice-stop-not-delivered"),
             Notice::RuntimeOverride { change, .. } => match change {
                 library::config::engines::Change::Weakens => code!("notice-runtime-weakens"),
                 library::config::engines::Change::Strengthens => {
@@ -764,7 +836,64 @@ impl Diagnostic for Notice {
                 ("reference", reference.as_str().into()),
             ],
             Notice::EnvNotPassed { variable } => vec![("variable", variable.as_str().into())],
-            Notice::UntrustedDotenv => Vec::new(),
+            Notice::UntrustedDotenv | Notice::StoppedByDaemon => Vec::new(),
+            Notice::SkillWithheld { name, why } => {
+                vec![("name", name.as_str().into()), ("why", why.as_str().into())]
+            }
+            Notice::DotenvLinesSkipped { lines } => vec![("lines", lines.as_str().into())],
+            Notice::AgentUnbound { agent, path } => vec![
+                ("agent", agent.as_str().into()),
+                ("path", path.as_str().into()),
+            ],
+            Notice::ConfigOverrideProblem { problem } => {
+                vec![("problem", problem.as_str().into())]
+            }
+            Notice::ConfigOverrideWarning { warning } => {
+                vec![("warning", warning.as_str().into())]
+            }
+            Notice::ConfigAdvice { key, advice } => vec![
+                ("key", key.as_str().into()),
+                ("advice", advice.as_str().into()),
+            ],
+            Notice::LocalMatchesHidden { hidden, limit } => {
+                vec![("hidden", (*hidden).into()), ("limit", (*limit).into())]
+            }
+            Notice::RemoteSearchWarning { cause }
+            | Notice::RemoteSearchFailed { cause }
+            | Notice::DependenciesNotInstalled { cause } => {
+                vec![("cause", Arg::nested(cause))]
+            }
+            Notice::DependenciesInstalled { count } => vec![("count", (*count).into())],
+            Notice::SignalsDeaf { cause } | Notice::SignalsDeafSession { cause } => {
+                vec![("cause", cause.as_str().into())]
+            }
+            Notice::AgentNotDefinedYet { agent } => vec![("agent", agent.as_str().into())],
+            Notice::BodyEscaped { reference, count }
+            | Notice::BodyCollapsed { reference, count } => {
+                vec![
+                    ("reference", reference.as_str().into()),
+                    ("count", (*count).into()),
+                ]
+            }
+            Notice::BodyTruncated {
+                reference,
+                shown,
+                from,
+            } => vec![
+                ("reference", reference.as_str().into()),
+                ("shown", (*shown).into()),
+                ("from", (*from).into()),
+            ],
+            Notice::DistilledStale { kind, reference } => vec![
+                ("kind", kind.as_str().into()),
+                ("reference", reference.as_str().into()),
+            ],
+            Notice::StopNotSent { signal, cause } | Notice::StopNotDelivered { signal, cause } => {
+                vec![
+                    ("signal", signal.as_str().into()),
+                    ("cause", Arg::nested(cause)),
+                ]
+            }
         }
     }
 }
@@ -1027,6 +1156,72 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             reference: s("demo#fragments/rules"),
         }),
         Box::new(Notice::StaleDistilledCount { count: s("3") }),
+        Box::new(Notice::SkillWithheld {
+            name: s("review"),
+            why: s("SKILL.md is required"),
+        }),
+        Box::new(Notice::DotenvLinesSkipped { lines: s("2, 5") }),
+        Box::new(Notice::AgentUnbound {
+            agent: s("dev"),
+            path: s("/p/.ctxloom/config.yaml"),
+        }),
+        Box::new(Notice::ConfigOverrideProblem {
+            problem: s("--config-set \"x\": expected <path>=<value>"),
+        }),
+        Box::new(Notice::ConfigOverrideWarning {
+            warning: s("override a.b matches no known key"),
+        }),
+        Box::new(Notice::ConfigAdvice {
+            key: s("trust.home"),
+            advice: s("set it in your home config"),
+        }),
+        Box::new(Notice::LocalMatchesHidden {
+            hidden: 3,
+            limit: 20,
+        }),
+        Box::new(Notice::RemoteSearchWarning {
+            cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
+        }),
+        Box::new(Notice::RemoteSearchFailed {
+            cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
+        }),
+        Box::new(Notice::DependenciesInstalled { count: 2 }),
+        Box::new(Notice::DependenciesNotInstalled {
+            cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
+        }),
+        Box::new(Notice::SignalsDeaf {
+            cause: s("no signals here"),
+        }),
+        Box::new(Notice::SignalsDeafSession {
+            cause: s("no signals here"),
+        }),
+        Box::new(Notice::StoppedByDaemon),
+        Box::new(Notice::AgentNotDefinedYet { agent: s("dev") }),
+        Box::new(Notice::BodyEscaped {
+            reference: s("demo#fragments/a"),
+            count: 2,
+        }),
+        Box::new(Notice::BodyCollapsed {
+            reference: s("demo#fragments/a"),
+            count: 3,
+        }),
+        Box::new(Notice::BodyTruncated {
+            reference: s("demo#fragments/a"),
+            shown: 262_144,
+            from: 300_000,
+        }),
+        Box::new(Notice::DistilledStale {
+            kind: s("fragment"),
+            reference: s("demo#fragments/a"),
+        }),
+        Box::new(Notice::StopNotSent {
+            signal: s("SIGINT"),
+            cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
+        }),
+        Box::new(Notice::StopNotDelivered {
+            signal: s("SIGINT"),
+            cause: coded_diagnostic::Report::of(&Notice::UntrustedDotenv),
+        }),
         Box::new(runtime_override(library::config::engines::Change::Weakens)),
         Box::new(runtime_override(
             library::config::engines::Change::Strengthens,

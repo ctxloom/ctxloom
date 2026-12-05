@@ -459,6 +459,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
     all.extend(catalog_samples());
     all.extend(config_samples());
     all.extend(crate::write::archive::diagnostic_samples());
+    all.extend(crate::findings::diagnostic_samples());
     all
 }
 

@@ -1,4 +1,11 @@
+use coded_diagnostic::Diagnostic;
+
 use super::*;
+
+/// What a repository that cannot be read says, for `url`.
+fn unreadable(url: &str) -> Report {
+    Report::new("test-unreadable").arg("url", url)
+}
 
 const A: &str = "ctxloom+git://h/r//bundles/a";
 const B: &str = "ctxloom+git://h/r//bundles/b";
@@ -88,8 +95,8 @@ fn test_what_could_not_be_read_is_remembered_once_and_sorted() {
 // depgraph.go ConflictError
 #[test]
 fn test_conflicts_are_one_message_with_short_commits() {
-    assert_eq!(conflict_text(&[]), "");
-    let text = conflict_text(&[
+    assert_eq!(conflict_items(&[]), "");
+    let text = conflict_items(&[
         Conflict {
             item: A.to_string(),
             hashes: vec![H1.to_string(), H2.to_string()],
@@ -101,9 +108,7 @@ fn test_conflicts_are_one_message_with_short_commits() {
     ]);
     assert_eq!(
         text,
-        format!(
-            "dependency hash conflict \u{2014} the same item is referenced at differing commits:\n  {A} @ {{1111111, 2222222}}\n  {B} @ {{abc, 2222222}}"
-        )
+        format!("\n  {A} @ {{1111111, 2222222}}\n  {B} @ {{abc, 2222222}}")
     );
 }
 
@@ -358,7 +363,7 @@ fn reconciled(
         &mut |url| {
             reached.push(url.to_string());
             if unreachable.contains(&url) {
-                Err(format!("cannot read {url}"))
+                Err(unreadable(url))
             } else {
                 Ok(())
             }
@@ -368,7 +373,7 @@ fn reconciled(
             if gone.contains(&reference) {
                 Probe::Gone
             } else if failing.contains(&reference) {
-                Probe::Failed("rate limited".to_string())
+                Probe::Failed(unreadable("rate limited"))
             } else {
                 Probe::Present
             }
@@ -399,7 +404,7 @@ fn test_a_repository_that_cannot_be_read_loses_nothing_and_is_never_asked_about_
         vec![Unchecked {
             url: "https://h/r".to_string(),
             refs: vec![A.to_string(), B.to_string()],
-            reason: "cannot read https://h/r".to_string(),
+            reason: unreadable("https://h/r"),
         }]
     );
     assert_eq!(
@@ -419,7 +424,7 @@ fn test_a_failed_lookup_in_a_readable_repository_proves_nothing() {
         vec![Unchecked {
             url: "https://h/r".to_string(),
             refs: vec![A.to_string()],
-            reason: "rate limited".to_string(),
+            reason: unreadable("rate limited"),
         }]
     );
 }
@@ -432,10 +437,7 @@ fn test_an_installed_reference_that_does_not_parse_is_reported_never_removed() {
     assert_eq!(got.unreachable.len(), 1);
     assert_eq!(got.unreachable[0].url, "");
     assert_eq!(got.unreachable[0].refs, vec!["ctxloom+local:x", "garbage"]);
-    assert_eq!(
-        got.unreachable[0].reason,
-        "the reference could not be parsed, so no repository could be checked for it"
-    );
+    assert_eq!(got.unreachable[0].reason.code(), "deps-reference-unparsed");
 }
 
 #[test]

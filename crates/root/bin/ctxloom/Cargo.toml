@@ -31,7 +31,11 @@ file-lock.workspace = true
 library.workspace = true
 library-application.workspace = true
 deps.workspace = true
+auth-application.workspace = true
 deps-application.workspace = true
+deps-files.workspace = true
+forge-github.workspace = true
+remote-git.workspace = true
 reclaim-application.workspace = true
 setup-cli.workspace = true
 hook-cli.workspace = true
@@ -80,7 +84,11 @@ test-support = [
     "reclaim-application/test-support",
     "setup-cli/test-support",
     "deps/test-support",
+    "auth-application/test-support",
     "deps-application/test-support",
+    "deps-files/test-support",
+    "forge-github/test-support",
+    "remote-git/test-support",
     "content-fs/test-support",
     "config-files/test-support",
     "editor-process/test-support",

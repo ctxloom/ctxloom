@@ -2,6 +2,11 @@ use std::collections::BTreeMap;
 
 use super::*;
 
+/// What a repository that cannot answer says.
+fn unreachable() -> Report {
+    Report::new("test-unreachable").arg("detail", "timed out")
+}
+
 /// A repository: its tags and branches, by name to commit.
 struct Repo {
     tags: BTreeMap<&'static str, &'static str>,
@@ -52,28 +57,28 @@ const SHAS: [&str; 6] = [
 ];
 
 impl RepoVersions for Repo {
-    fn tags(&self) -> Result<Vec<String>, String> {
+    fn tags(&self) -> Result<Vec<String>, Report> {
         if self.broken {
-            return Err("tags: unreachable".to_string());
+            return Err(unreachable());
         }
         Ok(self.tags.keys().map(|t| t.to_string()).collect())
     }
 
-    fn resolve_ref(&self, name: &str) -> Result<String, String> {
+    fn resolve_ref(&self, name: &str) -> Result<String, Report> {
         if let Some(sha) = self.branches.get(name) {
             return Ok(sha.to_string());
         }
         self.resolve_tag(name)
     }
 
-    fn resolve_tag(&self, name: &str) -> Result<String, String> {
+    fn resolve_tag(&self, name: &str) -> Result<String, Report> {
         self.tags
             .get(name)
             .map(|s| s.to_string())
-            .ok_or_else(|| format!("unknown revision {name}"))
+            .ok_or_else(|| Report::new("test-unknown-revision").arg("name", name))
     }
 
-    fn default_branch(&self) -> Result<String, String> {
+    fn default_branch(&self) -> Result<String, Report> {
         Ok(self.default.to_string())
     }
 }
@@ -180,16 +185,16 @@ fn test_a_commit_selector_is_resolved_verbatim_through_the_repository() {
 struct PassThrough;
 
 impl RepoVersions for PassThrough {
-    fn tags(&self) -> Result<Vec<String>, String> {
+    fn tags(&self) -> Result<Vec<String>, Report> {
         Ok(Vec::new())
     }
-    fn resolve_ref(&self, name: &str) -> Result<String, String> {
+    fn resolve_ref(&self, name: &str) -> Result<String, Report> {
         Ok(name.to_string())
     }
-    fn resolve_tag(&self, name: &str) -> Result<String, String> {
+    fn resolve_tag(&self, name: &str) -> Result<String, Report> {
         Ok(name.to_string())
     }
-    fn default_branch(&self) -> Result<String, String> {
+    fn default_branch(&self) -> Result<String, Report> {
         Ok("main".to_string())
     }
 }
@@ -223,7 +228,7 @@ fn test_a_failed_tag_listing_is_not_read_as_not_a_tag() {
     repo.broken = true;
     let refused = resolve("release", &repo).expect_err("the listing failed");
     assert!(
-        matches!(refused, ResolveError::Repository { .. }),
+        matches!(refused, ResolveError::TagListing { .. }),
         "{refused:?}"
     );
 }
@@ -343,34 +348,39 @@ fn test_a_forced_version_that_is_not_a_range_is_refused_with_the_expression() {
             panic!("{expr}: {refused:?}");
         };
         assert_eq!(shown, expr.strip_prefix("version:").expect("a prefix"));
-        assert!(refused.to_string().contains("version"), "{refused}");
+        assert_eq!(refused.code(), "deps-not-a-range", "{expr}");
     }
 }
 
+// The repository's own diagnostic is the resolution's cause: its code and
+// args reach the error, so the catalog renders it from its own message.
 #[test]
-fn test_every_resolve_error_says_what_it_is() {
-    for (error, text) in [
-        (
-            ResolveError::Repository {
-                what: "list tags".to_string(),
-                cause: "unreachable".to_string(),
-            },
-            "list tags: unreachable",
-        ),
-        (
-            ResolveError::NoTag {
-                expr: "9.9.9".to_string(),
-            },
-            "no tag satisfies version constraint \"9.9.9\"",
-        ),
-    ] {
-        assert_eq!(error.to_string(), text);
-    }
-    let range = ResolveError::Range {
-        expr: "nightly".to_string(),
-    }
-    .to_string();
-    assert_eq!(range, "\"nightly\" is not a version or a version range");
+fn test_a_repository_failure_carries_its_cause_s_code_and_args() {
+    let mut repo = Repo::new();
+    repo.broken = true;
+    let refused = resolve("release", &repo).expect_err("the listing failed");
+    assert_eq!(
+        refused.to_string(),
+        "deps-resolve-tag-listing name=release cause=test-unreachable cause.detail=\"timed out\""
+    );
+}
+
+#[test]
+fn test_every_resolve_error_is_its_code_and_args() {
+    assert_eq!(
+        ResolveError::NoTag {
+            expr: "9.9.9".to_string(),
+        }
+        .to_string(),
+        "deps-no-tag expr=9.9.9"
+    );
+    assert_eq!(
+        ResolveError::Range {
+            expr: "nightly".to_string(),
+        }
+        .to_string(),
+        "deps-not-a-range expr=nightly"
+    );
 }
 
 // A version short of its minor or patch is a range, as Cargo reads it (plan

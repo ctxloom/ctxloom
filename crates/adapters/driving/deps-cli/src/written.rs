@@ -13,6 +13,12 @@ use deps_application::{
 
 /// An item's kind as its view's word (`mcp`, as the pin disclosure says
 /// it).
+/// A wire notice back as the diagnostic it was (an absent one reads as the
+/// empty notice, as proto3 decodes it).
+fn report_of(notice: Option<&v1::Notice>) -> coded_diagnostic::Report {
+    library_api::deps_wire::api::report_of(&notice.cloned().unwrap_or_default())
+}
+
 fn kind_word(kind: i32) -> &'static str {
     match v1::ItemKind::try_from(kind) {
         Ok(v1::ItemKind::Bundle) => "bundle",
@@ -106,7 +112,6 @@ pub(crate) fn pulled(answered: &v1::PullDependenciesResponse) -> PullReport {
             reference: row.reference.clone(),
             kind,
             status,
-            error: String::new(),
         };
         match State::try_from(row.state) {
             Ok(State::Installed) => {
@@ -121,8 +126,7 @@ pub(crate) fn pulled(answered: &v1::PullDependenciesResponse) -> PullReport {
                 reference: row.reference.clone(),
                 kind,
                 status: "failed",
-                error: row.error.clone(),
-                fix: row.fix.clone(),
+                error: report_of(row.error.as_ref()),
             }),
             _ => skipped.push(item("skipped")),
         }
@@ -165,7 +169,7 @@ pub(crate) fn pulled(answered: &v1::PullDependenciesResponse) -> PullReport {
                 .iter()
                 .map(|u| UncheckedRemote {
                     url: u.url.clone(),
-                    reason: u.reason.clone(),
+                    reason: report_of(u.reason.as_ref()),
                     refs: u.references.clone(),
                 })
                 .collect(),
@@ -247,7 +251,7 @@ fn refresh_failures(failures: &[v1::RefreshFailure]) -> Vec<RefreshFailure> {
         .iter()
         .map(|failure| RefreshFailure {
             url: failure.url.clone(),
-            error: failure.error.clone(),
+            error: report_of(failure.error.as_ref()),
         })
         .collect()
 }
@@ -293,7 +297,7 @@ pub(crate) fn checked(answered: &v1::CheckDependenciesResponse) -> CheckReport {
                     Ok(UncheckedReason::NotRefreshed) => "not_refreshed",
                     _ => "",
                 },
-                error: check.error.clone(),
+                error: report_of(check.error.as_ref()),
             })
             .collect(),
         refresh_failures: refresh_failures(&answered.refresh_failures),

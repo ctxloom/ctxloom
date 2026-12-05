@@ -62,7 +62,9 @@ fn a_session_the_run_refuses_is_a_launch_failure_with_its_exit() {
             engine: "claude-code".to_string(),
             code: Some(3),
         }),
-        notices: vec![library_application::Notice::text("noticed")],
+        notices: vec![library_application::Notice::AgentNotDefinedYet {
+            agent: "noticed".to_string(),
+        }],
     })
     .unwrap_or_else(|_| panic!("ended"));
     assert_eq!(ended.code, Some(3));

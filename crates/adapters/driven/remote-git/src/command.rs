@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use deps_ports::Why;
+
+use crate::error::GitError;
 use git_cli::{Invocation, Runner};
 use process_env::EnvSnapshot;
 use run_within::RunError;
@@ -99,24 +101,40 @@ impl Git {
         };
         match self.runner.run(&invocation) {
             Ok(ran) => Ok(ran.stdout),
-            Err(git_cli::Failure::Spawn(RunError::NotFound { .. })) => Err(Failed::Said(
-                "the git binary was not found on PATH (it is required to reach a remote)"
-                    .to_string(),
-            )),
-            Err(git_cli::Failure::Spawn(other)) => {
-                Err(Failed::Said(format!("git {label}: {}", other.io())))
+            Err(git_cli::Failure::Spawn(RunError::NotFound { .. })) => {
+                Err(Failed::Said(GitError::GitMissing.why()))
             }
-            Err(git_cli::Failure::TimedOut(timeout)) => Err(Failed::TimedOut(format!(
-                "git {label}: did not finish within {} and was killed",
-                duration_text::format_exact(timeout)
-            ))),
+            Err(git_cli::Failure::Spawn(other)) => Err(Failed::Said(
+                GitError::Spawn {
+                    label: label.to_string(),
+                    detail: other.io().to_string(),
+                }
+                .why(),
+            )),
+            Err(git_cli::Failure::TimedOut(timeout)) => Err(Failed::TimedOut(
+                GitError::TimedOut {
+                    label: label.to_string(),
+                    limit: duration_text::format_exact(timeout),
+                }
+                .why(),
+            )),
             Err(git_cli::Failure::Exited { status, stderr, .. }) => {
                 let said = credential.redact(String::from_utf8_lossy(&stderr).trim());
-                Err(Failed::Said(if said.is_empty() {
-                    format!("git {label}: {status}")
-                } else {
-                    format!("git {label}: {said}")
-                }))
+                let label = label.to_string();
+                Err(Failed::Said(
+                    if said.is_empty() {
+                        GitError::Exited {
+                            label,
+                            status: status.to_string(),
+                        }
+                    } else {
+                        GitError::Said {
+                            label,
+                            said: said.to_string(),
+                        }
+                    }
+                    .why(),
+                ))
             }
         }
     }

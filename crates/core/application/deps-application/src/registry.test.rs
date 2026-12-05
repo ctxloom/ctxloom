@@ -5,7 +5,7 @@ use deps::registry::Edit;
 
 use crate::fakes::Fixture;
 use crate::views::RemoveResult;
-use crate::{AppError, CreateRequest, Outcome};
+use crate::{AppError, CreateRequest, Notice, Outcome};
 
 const URL: &str = "file:///srv/origin.git";
 
@@ -30,12 +30,14 @@ fn create(name: &str, url: &str) -> CreateRequest {
 fn test_creating_a_remote_registers_it_and_clones_it() {
     let fx = Fixture::new();
     fx.remotes.serve(URL);
-    let created = ok(fx.deps.remote_create(&create("origin", URL)));
+    let outcome = fx.deps.remote_create(&create("origin", URL));
+    let outcome_notices = outcome.notices.clone();
+    let created = ok(outcome);
     assert_eq!(
         (created.status, created.name.as_str(), created.url.as_str()),
         ("added", "origin", URL)
     );
-    assert_eq!(created.warning, "");
+    assert!(outcome_notices.is_empty());
     assert_eq!(fx.remotes.calls(), vec![format!("ensure {URL}")]);
     assert_eq!(
         fx.files.registry_text().as_deref(),
@@ -55,12 +57,11 @@ fn test_a_clone_that_fails_leaves_the_remote_registered_with_a_warning() {
         .remote_create(&create("gone", "file:///nonexistent/x.git"));
     let notices = outcome.notices.clone();
     let created = ok(outcome);
+    assert_eq!(created.name, "gone");
     assert!(
-        created.warning.starts_with("gone: clone failed: "),
-        "{}",
-        created.warning
+        matches!(&notices[..], [Notice::RemoteNotFetched { remote, .. }] if remote == "gone"),
+        "{notices:?}"
     );
-    assert_eq!(notices.len(), 1);
     assert!(fx.files.registry_text().expect("written").contains("gone:"));
 }
 
@@ -81,7 +82,7 @@ fn test_a_clone_that_fails_says_so_in_a_coded_notice() {
         .into_iter()
         .map(|(n, _)| n.to_string())
         .collect();
-    assert_eq!(args, ["remote", "detail"]);
+    assert_eq!(args, ["remote", "cause"]);
 }
 
 #[test]
@@ -130,7 +131,7 @@ fn test_a_path_is_registered_as_the_file_url_of_the_repository_there() {
     let refused = err(fx
         .deps
         .remote_create(&create("nowhere", "/elsewhere/x.git")));
-    assert_eq!(refused.code(), "deps-no-repository");
+    assert_eq!(refused.code(), "deps-no-repository-here");
     assert!(fx
         .files
         .registry_text()
@@ -300,19 +301,21 @@ fn test_a_remote_that_cannot_be_browsed_is_not_an_empty_one() {
     let fx = Fixture::new();
     let missing = err(fx.deps.remote_show("nope"));
     match missing {
-        AppError::Browse { remote, detail } => {
+        AppError::Browse { remote, cause } => {
             assert_eq!(remote, "nope");
-            assert_eq!(detail, "remote not found: nope");
+            assert_eq!(cause.to_string(), "deps-remote-not-found name=nope");
         }
         other => panic!("{other:?}"),
     }
     fx.register("origin", URL);
     match err(fx.deps.remote_show("origin")) {
-        AppError::Browse { remote, detail } => {
+        AppError::Browse { remote, cause } => {
             assert_eq!(remote, "origin");
             assert!(
-                detail.contains("does not appear to be a git repository"),
-                "{detail}"
+                cause
+                    .to_string()
+                    .contains("does not appear to be a git repository"),
+                "{cause}"
             );
         }
         other => panic!("{other:?}"),

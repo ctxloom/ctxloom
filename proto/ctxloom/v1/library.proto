@@ -3867,10 +3867,12 @@ message PullResult {
   ItemKind kind = 3;
   // What the pull did with it.
   State state = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // FAILED only: why, and what to do.
-  string error = 5;
-  // FAILED only: what to do.
-  string fix = 6;
+  // FAILED only: why, as the failure's code and args (its remedy is its
+  // code's `-fix` message), rendered from the catalog where it is said.
+  Notice error = 5;
+  // 6 was `fix`, the English remedy of every failed install.
+  reserved 6;
+  reserved "fix";
 }
 
 // A pin kept although the manifest now asks for another constraint (only
@@ -3891,8 +3893,8 @@ message ConstraintChange {
 message UnreachableRemote {
   // The repository's URL.
   string url = 1;
-  // Why its state could not be established.
-  string reason = 2;
+  // Why its state could not be established, as its code and args.
+  Notice reason = 2;
   // was: refs.
   repeated string references = 3;
 }
@@ -4074,16 +4076,16 @@ message DependencyCheck {
   string url = 10;
   // UNCHECKED: why it was not checked.
   UncheckedReason reason = 11;
-  // UNCHECKED: the error that stopped the check.
-  string error = 12;
+  // UNCHECKED: the error that stopped the check, as its code and args.
+  Notice error = 12;
 }
 
 // A clone that could not be refreshed before a check.
 message RefreshFailure {
   // The repository's URL.
   string url = 1;
-  // Why its clone could not be refreshed.
-  string error = 2;
+  // Why its clone could not be refreshed, as its code and args.
+  Notice error = 2;
 }
 
 // `deps check` and `deps check <ref>` (AIP-136, collection `:check`; one

@@ -21,7 +21,9 @@ fn refresh(wrote: &[&str], released: &[&str], refused: &[&str]) -> Refresh {
                 .map(|kind| RefusedKind {
                     kind: kind.to_string(),
                     cause: Box::new(AppError::RefreshAborted {
-                        detail: "not json".to_string(),
+                        cause: coded_diagnostic::Report::of(&AppError::Output {
+                            detail: "not json".to_string(),
+                        }),
                     }),
                 })
                 .collect(),
@@ -42,7 +44,7 @@ fn test_the_message_carries_the_reason_and_fix_of_a_refused_kind() {
     assert_eq!(engine.refused_kinds[0].kind, "settings");
     assert_eq!(
         engine.refused_kinds[0].reason,
-        "aborting project refresh: not json"
+        "aborting project refresh: cannot write the answer: not json"
     );
     assert!(engine.refused_kinds[0]
         .fix

@@ -22,7 +22,9 @@ fn refresh(wrote: &[&str], released: &[&str], refused: &[&str]) -> Refresh {
                 .map(|kind| RefusedKind {
                     kind: kind.to_string(),
                     cause: Box::new(AppError::RefreshAborted {
-                        detail: "not json".to_string(),
+                        cause: coded_diagnostic::Report::of(&AppError::Output {
+                            detail: "not json".to_string(),
+                        }),
                     }),
                 })
                 .collect(),
@@ -52,7 +54,7 @@ fn test_a_refused_kind_is_named_with_its_reason_and_fix_and_has_no_apply_line() 
     assert_eq!(
         said,
         "  Project refresh skipped: without --materialize nothing was written into /p.\n    \
-         claude-code: hooks refused: aborting project refresh: not json\n      \
+         claude-code: hooks refused: aborting project refresh: cannot write the answer: not json\n      \
          fix: the pull itself landed and wrote nothing into the project; fix what is named, then run `ctxloom deps pull --materialize` again\n"
     );
 }

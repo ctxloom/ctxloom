@@ -154,7 +154,10 @@ fn a_reports_external_id_is_its_books() {
 
 #[test]
 fn a_frontend_says_why_it_stopped() {
-    assert!(StopCause::Asked.said().contains("ctxloom daemon stop"));
+    assert!(matches!(
+        StopCause::Asked.notice(),
+        library_application::Notice::StoppedByDaemon
+    ));
 }
 
 fn waiting_ask(name: &str) -> v1::Approval {

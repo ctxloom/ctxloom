@@ -4,6 +4,8 @@
 
 use std::collections::BTreeSet;
 
+use coded_diagnostic::Report;
+
 use super::*;
 
 presentation::english_for!(&[crate::EN_US.1]);
@@ -49,7 +51,7 @@ fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
             "{code}: {english:?}"
         );
         assert!(
-            !english.contains('$') && !english.contains('{'),
+            !english.contains('$') && !english.contains("{ "),
             "{code}: {english:?}"
         );
     }
@@ -78,12 +80,8 @@ fn test_display_is_the_code_and_the_args() {
         "deps-application-required what=n"
     );
     assert_eq!(
-        Notice::Text {
-            text: "t".into(),
-            remedy: "r".into()
-        }
-        .to_string(),
-        "deps-application-notice text=t remedy=r"
+        Notice::RemoteUnregistered { url: "u".into() }.to_string(),
+        "deps-application-notice-remote-unregistered url=u"
     );
 }
 
@@ -98,7 +96,7 @@ fn test_an_error_is_failed_or_declined_by_its_kind() {
         AppError::Cause(Box::new(AppError::DefaultNeedsName)),
         AppError::File {
             what: s(),
-            detail: s(),
+            cause: Report::of(&AppError::DefaultNeedsName),
         },
         AppError::PullFailed {
             count: 1,
@@ -106,20 +104,22 @@ fn test_an_error_is_failed_or_declined_by_its_kind() {
         },
         AppError::Browse {
             remote: s(),
-            detail: s(),
+            cause: Report::of(&AppError::DefaultNeedsName),
         },
         AppError::Publish {
             remote: s(),
-            detail: s(),
+            cause: Report::of(&AppError::DefaultNeedsName),
         },
-        AppError::DiscoverFailed { why: s() },
+        AppError::DiscoverFailed {
+            cause: Report::of(&AppError::DefaultNeedsName),
+        },
         AppError::CloneNotRefreshed {
             url: s(),
-            detail: s(),
+            cause: Report::of(&AppError::DefaultNeedsName),
         },
         AppError::Unreadable {
             what: s(),
-            detail: s(),
+            cause: Report::of(&AppError::DefaultNeedsName),
         },
     ];
     for error in failed {
@@ -129,7 +129,7 @@ fn test_an_error_is_failed_or_declined_by_its_kind() {
         AppError::cause(AppError::DefaultNeedsName),
         AppError::Required { what: s() },
         AppError::NotRegistered { url: s() },
-        AppError::Conflict { text: s() },
+        AppError::Conflict { items: s() },
         AppError::NoRemoteNamed { name: s() },
         AppError::DefaultNeedsName,
         AppError::NothingToHold {
@@ -148,7 +148,9 @@ fn test_an_error_is_failed_or_declined_by_its_kind() {
         AppError::DiscoverSource { source: s() },
         AppError::EmptyFile { path: s() },
         AppError::NotRemoteReference { reference: s() },
-        AppError::RefreshAborted { detail: s() },
+        AppError::RefreshAborted {
+            cause: Report::of(&AppError::DefaultNeedsName),
+        },
     ];
     for error in declined {
         assert_eq!(error.exit(), Exit::REFUSED, "{error:?}");

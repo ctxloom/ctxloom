@@ -15,6 +15,13 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-as-of",
             "daemon-api-outside-run-scope",
             "daemon-api-library-watch-gap",
+            "daemon-api-run-launch-failed-child",
+            "daemon-api-run-launch-failed",
+            "daemon-api-turn-rate-limited",
+            "daemon-api-turn-credential-refused",
+            "daemon-api-turn-engine-error",
+            "daemon-api-turn-interrupted",
+            "daemon-api-turn-runner-lost",
         ]
     );
 }

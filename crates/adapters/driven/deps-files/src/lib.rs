@@ -11,6 +11,7 @@
 //!   made (step 10c U4: the daemon plans a pull where the caller stands,
 //!   then makes what it recorded as a sequence of its own).
 
+mod error;
 mod installed;
 mod local;
 mod recording;
@@ -23,6 +24,9 @@ use deps_ports::{BundleSlot, DepsFiles, RepoTree, Why};
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
 
+#[cfg(any(test, feature = "test-support"))]
+pub use error::diagnostic_samples;
+pub use error::{FilesError, EN_US};
 pub use installed::IDENTITY_MARKER;
 pub use recording::{Install, Recorded, RecordingDepsFiles};
 
@@ -79,17 +83,17 @@ impl ProjectFiles {
         match self.fs.read_to_string(path) {
             Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(FilesError::read(path, e).into()),
         }
     }
 
     fn write_text(&self, path: &Path, text: &str) -> Result<(), Why> {
         self.fs
             .create_dir_all(&self.app_dir, Mode::from_bits(0o755))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| FilesError::make(&self.app_dir, e))?;
         self.fs
             .write_atomic(path, text.as_bytes(), Perms::Exact(Mode::from_bits(0o644)))
-            .map_err(|e| e.to_string())
+            .map_err(|e| FilesError::write(path, e).into())
     }
 
     fn registry_file(&self) -> PathBuf {

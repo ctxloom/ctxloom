@@ -29,7 +29,9 @@ impl OneShotHost for Scripted {
         if self.refuse {
             told.done(Done {
                 result: Err(RunError::Refused(runs::RunRejection::NoPrompt)),
-                notices: vec![library_application::Notice::text("before")],
+                notices: vec![library_application::Notice::AgentNotDefinedYet {
+                    agent: "before".to_string(),
+                }],
             });
         } else {
             told.placed(&Placement {

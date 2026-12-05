@@ -80,3 +80,32 @@ fn test_the_mcp_catalog_sources_hold_every_library_and_run_catalog_whole() {
         );
     }
 }
+
+// D18-B+E: a dependency failure carries its typed cause end to end, so the
+// one catalog says every layer of it: the use case's notice, the resolver's
+// step, and the git adapter's own words, each from its own message.
+#[test]
+fn test_a_resolver_failure_is_said_through_every_layer_of_the_catalog() {
+    let git = remote_git::GitError::UnknownRevision {
+        name: "no-such-branch".to_string(),
+    };
+    let step = deps::constraint::ResolveError::Branch {
+        name: "no-such-branch".to_string(),
+        cause: coded_diagnostic::Report::of(&git),
+    };
+    let notice = deps_application::Notice::ResolveSkipped {
+        identity: "ctxloom+git://h/r//bundles/a".to_string(),
+        constraint: "no-such-branch".to_string(),
+        cause: coded_diagnostic::Report::of(&step),
+    };
+    let said = cli().message(&notice);
+    assert_eq!(
+        said,
+        "could not resolve ctxloom+git://h/r//bundles/a@no-such-branch; skipping: cannot resolve branch \"no-such-branch\": unknown revision no-such-branch"
+    );
+    // As it crosses the daemon's API: the same code and args, rebuilt.
+    let wire = library_api::deps_wire::api::notice_of(&notice);
+    assert_eq!(wire.code, notice.code());
+    let back = library_api::deps_wire::api::report_of(&wire);
+    assert_eq!(cli().message(&back), said);
+}

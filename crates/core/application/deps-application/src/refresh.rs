@@ -8,7 +8,7 @@
 //! port ([`ProjectRefresh`]), so that this crate does not depend on the
 //! surfaces it is delivered through: the program's composition wires one.
 
-use coded_diagnostic::Diagnostic;
+use coded_diagnostic::{Diagnostic, Report};
 
 use crate::views::PullReport;
 use crate::{AppError, Deps, Notice, Outcome};
@@ -100,13 +100,13 @@ impl Deps {
                 Err(cause) if yes => (
                     None,
                     Some(AppError::RefreshAborted {
-                        detail: cause.to_string(),
+                        cause: Report::of(cause.as_ref()),
                     }),
                 ),
                 Err(cause) => {
-                    notices.push(Notice::text(format!(
-                        "could not preview the project refresh: {cause}"
-                    )));
+                    notices.push(Notice::RefreshPreviewFailed {
+                        cause: Report::of(cause.as_ref()),
+                    });
                     (None, None)
                 }
             }

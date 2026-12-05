@@ -419,7 +419,9 @@ fn test_what_a_session_says_after_its_exit_is_recorded_on_its_run() {
     told.done(&Done::<()> {
         result: Ok(()),
         notices: vec![
-            Notice::text("said before the terminal started"),
+            Notice::AgentNotDefinedYet {
+                agent: "said before the terminal started".to_string(),
+            },
             Notice::CheckoutLeft {
                 path: "/work/wt".to_string(),
                 branch: "ctxloom/h/a".to_string(),

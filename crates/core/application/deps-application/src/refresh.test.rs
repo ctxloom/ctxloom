@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use coded_diagnostic::Diagnostic;
 
 use crate::fakes::Fixture;
-use crate::{AppError, ProjectRefresh, Refresh, RefreshEngine, RefusedKind};
+use crate::{AppError, Notice, ProjectRefresh, Refresh, RefreshEngine, RefusedKind};
 
 const URL: &str = "file:///srv/origin.git";
 
@@ -155,7 +155,7 @@ fn test_a_preview_that_cannot_be_made_is_a_notice() {
     assert!(outcome
         .notices
         .iter()
-        .any(|n| format!("{n:?}").contains("could not preview the project refresh")));
+        .any(|n| matches!(n, Notice::RefreshPreviewFailed { .. })));
     let pulled = outcome.result.unwrap();
     assert!(pulled.skipped.is_none() && pulled.failure.is_none());
 }

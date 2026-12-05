@@ -22,6 +22,7 @@
 
 mod auth;
 mod command;
+mod error;
 mod publish;
 mod read;
 
@@ -33,6 +34,9 @@ use auth::{Auth, Credential};
 pub use auth::{Env, TokenVars};
 pub use command::{Git, DEFAULT_TIMEOUT};
 use deps_ports::{Remotes, RepoTree, Repository, Why};
+#[cfg(any(test, feature = "test-support"))]
+pub use error::diagnostic_samples;
+pub use error::{GitError, EN_US};
 use file_system::Fs;
 use process_env::EnvSnapshot;
 
@@ -115,7 +119,10 @@ impl GitRemotes {
         if self.is_clone(&dir) {
             Ok(dir)
         } else {
-            Err(format!("{} is not cloned yet", repo.url))
+            Err(GitError::NotCloned {
+                url: repo.url.clone(),
+            }
+            .into())
         }
     }
 
@@ -128,20 +135,24 @@ impl GitRemotes {
             .components()
             .any(|c| matches!(c, Component::ParentDir | Component::CurDir));
         if climbs || dir == self.cache || !dir.starts_with(&self.cache) {
-            return Err(format!(
-                "refusing to clone into {}: it is not a place of the cache",
-                dir.display()
-            ));
+            return Err(GitError::OutsideCache {
+                dir: dir.display().to_string(),
+            }
+            .into());
         }
         if self.fs.exists(dir).unwrap_or(false) {
-            self.fs
-                .remove_dir_all(dir)
-                .map_err(|e| format!("cannot clear {}: {e}", dir.display()))?;
+            self.fs.remove_dir_all(dir).map_err(|e| GitError::Clear {
+                path: dir.display().to_string(),
+                detail: e.to_string(),
+            })?;
         }
         if let Some(parent) = dir.parent() {
             self.fs
                 .create_dir_all(parent, os::Mode::from_bits(0o755))
-                .map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
+                .map_err(|e| GitError::Make {
+                    path: parent.display().to_string(),
+                    detail: e.to_string(),
+                })?;
         }
         self.forget_manifests(dir);
         let target = dir.to_string_lossy();
@@ -172,14 +183,15 @@ impl Remotes for GitRemotes {
             .map_err(|failed| match failed {
                 // A git that hung says nothing about the directory.
                 command::Failed::TimedOut(why) => why,
-                command::Failed::Said(_) => {
-                    format!("{path:?} holds no git repository: name one, or write its file:// URL")
+                command::Failed::Said(_) => GitError::NoRepository {
+                    path: path.to_string(),
                 }
+                .into(),
             })?;
-        let absolute = self
-            .fs
-            .canonicalize(dir)
-            .map_err(|e| format!("cannot resolve {path:?}: {e}"))?;
+        let absolute = self.fs.canonicalize(dir).map_err(|e| GitError::Resolve {
+            path: path.to_string(),
+            detail: e.to_string(),
+        })?;
         Ok(file_url(self.fs.os().flavor(), &absolute))
     }
 

@@ -2155,9 +2155,14 @@ impl<E: Edge + 'static> Daemon<E> {
             .child
             .ok_or_else(|| format!("{harp}: no child was planned"))?;
         let launcher = self.launcher_of(&at.session)?;
-        let started = starts
-            .start(&spec, &made.launch, launcher)
-            .map_err(|e| e.to_string())?;
+        let started = starts.start(&spec, &made.launch, launcher).map_err(|e| {
+            // The cause keeps its code and args: the run's end records
+            // them, so the catalog says it where it is read.
+            Box::new(NotSpawned {
+                detail: e.to_string(),
+                diagnosis: runs_application::diagnosis_of_cause(&e),
+            })
+        })?;
         Ok((started, (engine.transcripts)(&spec), made.placed))
     }
 

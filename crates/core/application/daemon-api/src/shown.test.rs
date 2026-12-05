@@ -88,6 +88,11 @@ fn a_run_that_never_started_is_launch_failed_in_its_launchers_words() {
     let mut fold = run();
     fold.state.ended = Some(EndCause::LaunchFailed);
     fold.end_detail = "claude: program not found".to_string();
+    fold.end_code = "run-ports-child-not-started".to_string();
+    fold.end_args = vec![
+        ("program".to_string(), "/x/claude".to_string()),
+        ("ext_err_txt".to_string(), "No such file".to_string()),
+    ];
     fold.last_failure = Some(TurnFailure {
         class: TurnFailureClass::EngineError,
         detail: String::new(),
@@ -99,7 +104,7 @@ fn a_run_that_never_started_is_launch_failed_in_its_launchers_words() {
     assert_eq!(notice.code, "daemon-api-run-launch-failed-child");
     assert_eq!(
         notice.text,
-        "daemon-api-run-launch-failed-child detail=\"claude: program not found\""
+        "daemon-api-run-launch-failed-child cause=run-ports-child-not-started cause.program=/x/claude cause.ext_err_txt=\"No such file\""
     );
     let primary = failure_of("amber-quiet-heron", false, &fold).expect("a failure");
     assert_eq!(

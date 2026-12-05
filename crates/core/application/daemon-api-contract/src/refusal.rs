@@ -981,3 +981,9 @@ pub fn deps_error(error: &deps_application::AppError) -> ApiError {
         _ => ApiError::diagnosed(error),
     }
 }
+
+/// A notice of the API as the diagnostic it was: its own code and args,
+/// a wrapped cause rebuilt nested, for the catalog to render.
+pub fn notice_report(notice: &v1::Notice) -> Report {
+    run_control::client::report_of(&notice.code, &notice.args)
+}

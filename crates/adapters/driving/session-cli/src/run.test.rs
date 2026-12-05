@@ -198,11 +198,20 @@ fn daemon_ports_like_unreachable() -> daemon_api_client::Called {
     }
 }
 
+/// The words a failure notice of these tests is said in.
+fn catalog() -> presentation::Catalog {
+    presentation::Catalog::en_us(&[(
+        "daemon-api",
+        "daemon-api-turn-rate-limited = its last turn ran into its rate limit\n",
+    )])
+    .expect("a catalog")
+}
+
 fn read_go(reads: &Reads, format: Format, words: &[&str]) -> Ran {
     let session = parsed(words);
     assert!(crate::is_read(&session), "{words:?} is a read");
     let mut out = Vec::new();
-    let result = crate::read(&session, reads, format, &mut out);
+    let result = crate::read(&session, reads, (format, &catalog()), &mut out);
     Ran {
         out: String::from_utf8(out).unwrap(),
         result,
@@ -1702,7 +1711,8 @@ impl std::io::Write for Broken {
 fn an_answer_that_cannot_be_written_fails_the_command() {
     let reads = Reads::default();
     let session = parsed(&["list"]);
-    let failure = crate::read(&session, &reads, Format::Json, &mut Broken).unwrap_err();
+    let failure =
+        crate::read(&session, &reads, (Format::Json, &catalog()), &mut Broken).unwrap_err();
     assert_eq!(failure.failure.cause.code(), "session-cli-output");
     assert_eq!(failure.failure.exit, Exit::FAILED);
 }

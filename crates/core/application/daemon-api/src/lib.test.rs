@@ -17,6 +17,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-library-watch-gap",
             "daemon-api-run-launch-failed-child",
             "daemon-api-run-launch-failed",
+            "daemon-api-run-launch-unrecorded",
             "daemon-api-turn-rate-limited",
             "daemon-api-turn-credential-refused",
             "daemon-api-turn-engine-error",

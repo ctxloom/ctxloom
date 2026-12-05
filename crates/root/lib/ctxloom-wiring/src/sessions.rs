@@ -362,7 +362,7 @@ impl Commands {
         let ran = if session_cli::is_read(&command) {
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
             let client = crate::daemon::client(&wiring, &self.version);
-            session_cli::read(&command, &client, format, out)
+            session_cli::read(&command, &client, (format, catalog), out)
         } else if session_cli::is_asks(&command) {
             // The asks are the daemon's (step 8 U4).
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;

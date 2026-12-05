@@ -80,6 +80,10 @@ pub struct RunFold {
     /// The words its end was recorded with (a launch that failed); empty
     /// before it ended.
     pub end_detail: String,
+    /// The diagnostic its end was recorded with: its code (empty for a run
+    /// recorded before it) and its args, flattened.
+    pub end_code: String,
+    pub end_args: Vec<(String, String)>,
 }
 
 impl RunFold {
@@ -243,6 +247,8 @@ impl Board {
 
     /// Fold `book`, one stream's events after the last folded of it. A
     /// tombstone closes the stream: it leaves the board.
+    // One arm per event of the board's streams: its length is their count.
+    #[allow(clippy::too_many_lines)]
     pub fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
         let domain = book.cover.as_ref().map_or("", |c| c.domain.as_str());
         let root = root_text(book);
@@ -327,7 +333,15 @@ impl Board {
                                 }),
                             });
                         }
-                        RunEvent::RunEnded(ended) => run.end_detail = ended.detail.clone(),
+                        RunEvent::RunEnded(ended) => {
+                            run.end_detail = ended.detail.clone();
+                            run.end_code = ended.code.clone();
+                            run.end_args = ended
+                                .args
+                                .iter()
+                                .map(|a| (a.name.clone(), a.text.clone()))
+                                .collect();
+                        }
                         _ => {}
                     }
                     runs::apply(

@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{code, Arg, Diagnostic, Report};
 use daemon_board::RunFold;
 use daemon_proto::v1;
 use runs::TurnFailureClass;
@@ -22,10 +22,14 @@ pub(crate) fn grant_of(run: &RunFold) -> Option<v1::SessionGrant> {
 /// the crate's catalog and its args, never words.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Failed {
-    /// A start of a child's engine that failed; why.
-    LaunchChild { detail: String },
+    /// A start of a child's engine that failed; why, as the run's end
+    /// recorded its diagnostic.
+    LaunchChild { cause: Report },
     /// A start of the session's engine that failed; why.
-    Launch { detail: String },
+    Launch { cause: Report },
+    /// A start that failed in a run recorded before its end carried a
+    /// diagnostic: the words it was recorded with.
+    LaunchUnrecorded { detail: String },
     /// A turn that ran into its engine's rate limit.
     RateLimited { harp: String },
     /// A turn whose credential the engine refused.
@@ -49,6 +53,7 @@ impl Diagnostic for Failed {
         match self {
             Failed::LaunchChild { .. } => code!("run-launch-failed-child"),
             Failed::Launch { .. } => code!("run-launch-failed"),
+            Failed::LaunchUnrecorded { .. } => code!("run-launch-unrecorded"),
             Failed::RateLimited { .. } => code!("turn-rate-limited"),
             Failed::CredentialRefused => code!("turn-credential-refused"),
             Failed::EngineError => code!("turn-engine-error"),
@@ -59,9 +64,10 @@ impl Diagnostic for Failed {
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            Failed::LaunchChild { detail } | Failed::Launch { detail } => {
-                vec![("detail", detail.as_str().into())]
+            Failed::LaunchChild { cause } | Failed::Launch { cause } => {
+                vec![("cause", Arg::nested(cause))]
             }
+            Failed::LaunchUnrecorded { detail } => vec![("detail", detail.as_str().into())],
             Failed::RateLimited { harp } => vec![("harp", harp.as_str().into())],
             Failed::CredentialRefused
             | Failed::EngineError
@@ -76,9 +82,12 @@ impl Diagnostic for Failed {
 pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(Failed::LaunchChild {
-            detail: "claude: program not found".to_string(),
+            cause: Report::new("run-ports-child-not-started").arg("program", "claude"),
         }),
         Box::new(Failed::Launch {
+            cause: Report::new("run-ports-child-not-started").arg("program", "claude"),
+        }),
+        Box::new(Failed::LaunchUnrecorded {
             detail: "claude: program not found".to_string(),
         }),
         Box::new(Failed::RateLimited {
@@ -107,13 +116,21 @@ fn notice(said: &Failed) -> v1::Notice {
 pub(crate) fn failure_of(harp: &str, child: bool, run: &RunFold) -> Option<v1::SessionFailure> {
     if run.state.ended == Some(runs::EndCause::LaunchFailed) {
         let detail = run.end_detail.clone();
-        let said = match child {
-            true => Failed::LaunchChild {
+        let said = if run.end_code.is_empty() {
+            Failed::LaunchUnrecorded {
                 detail: detail.clone(),
-            },
-            false => Failed::Launch {
-                detail: detail.clone(),
-            },
+            }
+        } else {
+            let pairs: Vec<(&str, &str)> = run
+                .end_args
+                .iter()
+                .map(|(n, v)| (n.as_str(), v.as_str()))
+                .collect();
+            let cause = daemon_ports::report_of_pairs(&run.end_code, &pairs);
+            match child {
+                true => Failed::LaunchChild { cause },
+                false => Failed::Launch { cause },
+            }
         };
         return Some(v1::SessionFailure {
             kind: "launch-failed".to_string(),

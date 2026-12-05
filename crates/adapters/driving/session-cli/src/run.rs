@@ -10,10 +10,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use daemon_api_client::{CallError, ChildWrites, Launch, SessionReads, Written};
 #[cfg(feature = "purge")]
 use daemon_api_client::{Removed, SessionRemovals};
+use daemon_api_contract::notice_report;
 #[cfg(feature = "purge")]
 use daemon_api_contract::RemovedNothing;
 use daemon_proto::v1;
-use presentation::{write_json, Format};
+use presentation::{write_json, Catalog, Format};
 #[cfg(feature = "purge")]
 use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
 #[cfg(feature = "purge")]
@@ -369,7 +370,7 @@ fn delivery(word: DeliveryWord) -> Delivery {
 pub fn read<R: SessionReads>(
     session: &Session,
     reads: &R,
-    format: Format,
+    (format, catalog): (Format, &Catalog),
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     // Time and I/O: the daemon is called over the network.
@@ -385,10 +386,19 @@ pub fn read<R: SessionReads>(
         match &session.verb {
             Some(SessionVerb::List(args)) => list(reads, args, format, out).await,
             Some(SessionVerb::Show(args)) => {
-                let shown = reads
+                let mut shown = reads
                     .get_session(&args.harp, args.verbose)
                     .await
                     .map_err(call_failure)?;
+                // The failure's notice is its code and args on the wire; its
+                // words are the catalog's, said here at the edge.
+                if let Some(notice) = shown
+                    .last_failure
+                    .as_mut()
+                    .and_then(|failure| failure.notice.as_mut())
+                {
+                    notice.text = catalog.message(&notice_report(notice));
+                }
                 wrote(match format {
                     Format::Text => session_text(&shown, out),
                     _ => write_json(out, &shown),

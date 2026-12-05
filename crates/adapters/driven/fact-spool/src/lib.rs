@@ -34,8 +34,9 @@
 //! start clean. A settle's records the flusher sets aside (`Fate::SetAside`:
 //! ones it can never deliver, s4-Q14 H3) go there too, their frames as
 //! they were, one part a settle. A hold in a format this ctxloom does not know is never
-//! touched. No record is fsync'd: the hold's durability is the store's, a
-//! process's crash and not the machine's.
+//! touched. Every append is synced (`Fs::sync_file`) before it is answered, so a
+//! kept record survives the machine's crash, not only the process's; a settle
+//! and a creation go through `write_atomic`, which syncs too.
 //!
 //! Modes: the `held` directory is made and tightened 0700, a hold created
 //! 0600 and tightened 0600, at every use, before any lock is taken, as the
@@ -55,8 +56,9 @@ use file_lock::{LockError, Locked};
 use file_system::{Fs, Open, Perms};
 use os::Mode;
 use run_ports::{
-    Batch, Bound, Fate, GapWhy, Held, HeldEntry, HeldFact, HeldFacts, HeldGap, HoldError,
-    HoldSummary, Settle, Settled, APPEND_WAIT, GAP_SLACK, HELD_DIR, HOME_BOUND, SESSION_BOUND,
+    Batch, Bound, Fate, GapWhy, Held, HeldCommand, HeldEntry, HeldFact, HeldFacts, HeldGap,
+    HoldError, HoldSummary, Settle, Settled, APPEND_WAIT, GAP_SLACK, HELD_DIR, HOME_BOUND,
+    SESSION_BOUND,
 };
 use uuid::Uuid;
 
@@ -261,6 +263,21 @@ impl Spool {
         if scan.tail == Tail::Corrupt {
             self.set_aside(session, &bytes[scan.valid_end..])?;
         }
+        if scan.legacy {
+            // An older format is made the current one before anything is
+            // appended behind it: a reader of the older format would take a
+            // newer record for corruption and set the rest aside. Each
+            // record is framed anew, as the current format carries it.
+            let frames: Vec<u8> = scan
+                .entries
+                .iter()
+                .flat_map(|(entry, _)| frame::frame(entry))
+                .collect();
+            bytes = [&MAGIC[..], &frames].concat();
+            self.write(&path, &bytes)?;
+            let scan = self.scan(&path, &bytes)?;
+            return Ok(Some((bytes, scan)));
+        }
         if scan.tail != Tail::Clean {
             // The magic, then the whole frames: a valid prefix past the
             // magic starts with it, and one that tore before its magic was
@@ -320,6 +337,24 @@ impl Spool {
         }
     }
 
+    /// The bound a record of `framed` bytes would pass if appended to
+    /// `session`'s hold of `held` bytes; none when it fits.
+    fn past_bound(
+        &self,
+        session: &Uuid,
+        held: usize,
+        framed: usize,
+    ) -> Result<Option<Bound>, HoldError> {
+        let size = held.max(MAGIC.len()) as u64 + framed as u64;
+        Ok(if size > self.session_bound {
+            Some(Bound::Session(self.session_bound))
+        } else if self.others_bytes(session)? + size > self.home_bound {
+            Some(Bound::Home(self.home_bound))
+        } else {
+            None
+        })
+    }
+
     /// `framed` added to the end of `path`, which holds `held` bytes
     /// (none: it is made, its magic first).
     fn append(&self, path: &Path, held: usize, framed: &[u8]) -> Result<(), HoldError> {
@@ -332,7 +367,11 @@ impl Spool {
             .fs
             .open(path, Open::Append(Mode::PRIVATE_FILE))
             .map_err(|e| io_error(path, &e))?;
-        file.write_all(framed).map_err(|e| io_error(path, &e))
+        file.write_all(framed).map_err(|e| io_error(path, &e))?;
+        // A held record is answered "kept" only once it is on the disk (O8).
+        self.fs
+            .sync_file(&file, path)
+            .map_err(|e| io_error(path, &e))
     }
 }
 
@@ -343,15 +382,7 @@ impl HeldFacts for Spool {
         let path = self.hold_path(session);
         let held = self.repaired(session)?.map_or(0, |(bytes, _)| bytes.len());
         let framed = frame::frame(&HeldEntry::Fact(fact.clone()));
-        let size = held.max(MAGIC.len()) as u64 + framed.len() as u64;
-        let bound = if size > self.session_bound {
-            Some(Bound::Session(self.session_bound))
-        } else if self.others_bytes(session)? + size > self.home_bound {
-            Some(Bound::Home(self.home_bound))
-        } else {
-            None
-        };
-        let Some(bound) = bound else {
+        let Some(bound) = self.past_bound(session, held, framed.len())? else {
             self.append(&path, held, &framed)?;
             return Ok(Held::Kept);
         };
@@ -367,6 +398,41 @@ impl HeldFacts for Spool {
         }
         self.reap_unheld(session, &append, None)?;
         Ok(Held::Full { bound, gap: room })
+    }
+
+    fn hold_command(&self, session: &Uuid, command: HeldCommand) -> Result<Held, HoldError> {
+        self.private_dir()?;
+        let append = self.append_lock(session)?;
+        let path = self.hold_path(session);
+        let held = self.repaired(session)?.map_or(0, |(bytes, _)| bytes.len());
+        let framed = frame::frame(&HeldEntry::Command(command));
+        let Some(bound) = self.past_bound(session, held, framed.len())? else {
+            self.append(&path, held, &framed)?;
+            return Ok(Held::Kept);
+        };
+        // A command is never dropped for a gap: it is refused, whole, and
+        // nothing is written.
+        self.reap_unheld(session, &append, None)?;
+        Ok(Held::Full { bound, gap: false })
+    }
+
+    fn count(&self, session: &Uuid) -> Result<u64, HoldError> {
+        // Read as it is: no lock, no repair and no mode tightened, so the
+        // asker (a status line, which may be of another user's process
+        // view) changes nothing and waits for nothing. A torn tail in the
+        // middle of an append is the valid prefix.
+        let path = self.hold_path(session);
+        let bytes = match self.fs.read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(io_error(&path, &e)),
+        };
+        let scan = self.scan(&path, &bytes)?;
+        Ok(scan
+            .entries
+            .iter()
+            .filter(|(entry, _)| !matches!(entry, HeldEntry::Gap(_)))
+            .count() as u64)
     }
 
     fn is_empty(&self, session: &Uuid) -> Result<bool, HoldError> {
@@ -412,6 +478,7 @@ impl HeldFacts for Spool {
                             entries: Vec::new(),
                             valid_end: 0,
                             tail: Tail::Clean,
+                            legacy: false,
                         },
                     )
                 }
@@ -460,6 +527,7 @@ impl HeldFacts for Spool {
             session: None,
             facts: 0,
             gaps: 0,
+            commands: 0,
             bytes: 0,
             stamps: Vec::new(),
             oldest: None,
@@ -508,6 +576,7 @@ impl HeldFacts for Spool {
                         }
                     }
                     HeldEntry::Gap(_) => summary.gaps += 1,
+                    HeldEntry::Command(_) => summary.commands += 1,
                 }
             }
             summary.stamps.sort();

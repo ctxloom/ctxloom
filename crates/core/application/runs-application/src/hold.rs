@@ -611,6 +611,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
             if name.is_none() {
                 *name = batch.entries().iter().find_map(|entry| match entry {
                     HeldEntry::Fact(fact) => Some(fact.session.clone()),
+                    HeldEntry::Command(command) => Some(command.session.clone()),
                     HeldEntry::Gap(_) => None,
                 });
             }
@@ -621,7 +622,7 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
                 .collect();
             let deliverable: Vec<&Pending> = pending
                 .iter()
-                .filter(|p| up_to_date(daemon, &p.stamp))
+                .filter(|p| !p.command && up_to_date(daemon, &p.stamp))
                 .collect();
             if !deliverable.is_empty() {
                 if let Some(left) = self.say_draining(session, sink, &deliverable) {
@@ -636,7 +637,9 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Flush<'a, H, C> {
             let mut removed = false;
             let mut stopped = None;
             for (i, entry) in pending.iter().enumerate() {
-                if !up_to_date(daemon, &entry.stamp) {
+                // A held command is not a fact: no fact sink delivers it, so
+                // it stays in its place, between the facts around it.
+                if entry.command || !up_to_date(daemon, &entry.stamp) {
                     continue;
                 }
                 let external_id = entry.external_id.clone();
@@ -703,6 +706,8 @@ struct Pending {
     held_at: Option<Timestamp>,
     /// None: a record that is no fact of the session's stream.
     book: Option<CommandBook>,
+    /// A keyed command, which a fact flush passes over.
+    command: bool,
 }
 
 impl Pending {
@@ -713,6 +718,14 @@ impl Pending {
                 external_id: fact.external_id.clone(),
                 held_at: fact.held_at,
                 book: own_book(fact, session),
+                command: false,
+            },
+            HeldEntry::Command(command) => Pending {
+                stamp: command.stamp.clone(),
+                external_id: command.key.clone(),
+                held_at: command.held_at,
+                book: None,
+                command: true,
             },
             // A fact the hold dropped: recorded in its place, on the hold's
             // own stream (H3).
@@ -723,6 +736,7 @@ impl Pending {
                     external_id: observation.external_id(session),
                     held_at: gap.held_at,
                     book: Some(observation.book(session)),
+                    command: false,
                 }
             }
         }

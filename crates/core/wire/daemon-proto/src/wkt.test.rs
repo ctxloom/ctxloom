@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::google::protobuf::{value::Kind, FieldMask, ListValue, Struct, Timestamp, Value};
+use crate::google::protobuf::{value::Kind, Any, FieldMask, ListValue, Struct, Timestamp, Value};
 
 fn json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).expect("serializes")
@@ -161,4 +161,45 @@ fn test_a_timestamp_outside_the_proto3_range_does_not_serialize() {
     );
     assert!(!refused(253_402_300_799, 999_999_999), "the last instant");
     assert!(!refused(-62_135_596_800, 0), "the first instant");
+}
+
+#[test]
+fn test_an_any_round_trips_its_type_url_and_bytes_through_json() {
+    let any = Any {
+        type_url: "type.googleapis.com/ctxloom.v1.SendMessageRequest".to_string(),
+        value: vec![0, 1, 2, 250, 255],
+    };
+    let text = json(&any);
+    let read: Any = serde_json::from_str(&text).expect("reads");
+    assert_eq!(read, any, "{text}");
+}
+
+#[test]
+fn test_an_any_is_an_object_of_its_type_url_and_its_bytes_in_base64() {
+    let any = Any {
+        type_url: "type.googleapis.com/a.B".to_string(),
+        value: vec![1, 2, 3],
+    };
+    assert_eq!(
+        json(&any),
+        r#"{"@type":"type.googleapis.com/a.B","value":"AQID"}"#
+    );
+}
+
+#[test]
+fn test_an_any_with_no_bytes_leaves_value_out_and_reads_back_empty() {
+    let any = Any {
+        type_url: "type.googleapis.com/a.B".to_string(),
+        value: Vec::new(),
+    };
+    assert_eq!(json(&any), r#"{"@type":"type.googleapis.com/a.B"}"#);
+    let read: Any = serde_json::from_str(&json(&any)).expect("reads");
+    assert_eq!(read, any);
+}
+
+#[test]
+fn test_an_any_without_a_type_url_or_with_bad_base64_is_refused() {
+    assert!(serde_json::from_str::<Any>(r#"{"value":"AQID"}"#).is_err());
+    assert!(serde_json::from_str::<Any>(r#"{"@type":"t","value":"!!"}"#).is_err());
+    assert!(serde_json::from_str::<Any>(r#""text""#).is_err());
 }

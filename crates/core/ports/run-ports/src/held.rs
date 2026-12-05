@@ -131,6 +131,94 @@ impl fmt::Debug for HeldFact {
     }
 }
 
+/// What a held command is: the bytes of a coordinator command, or a
+/// daemon-API write's request, as the writer built it.
+#[derive(Clone, PartialEq)]
+pub enum HeldBody {
+    /// An angzarr `CommandBook`, prost-encoded (as [`HeldFact::book`]).
+    Book(Vec<u8>),
+    /// A daemon-API write's request, as an `Any` is: its type URL names the
+    /// package (and so the revision) it was written in, `value` is its
+    /// prost bytes.
+    Request { type_url: String, value: Vec<u8> },
+}
+
+/// A keyed command kept for later (the outbox's second kind of record,
+/// beside the facts): the writer's stamp, its session, the command's
+/// idempotency key (a redelivery is a DUPLICATE) and its payload. Its
+/// `Debug` shows the key, the stamp and the payload's size, never the
+/// payload.
+#[derive(Clone, PartialEq)]
+pub struct HeldCommand {
+    /// The holding process's full versionator stamp.
+    pub stamp: String,
+    /// `CTXLOOM_SESSION`'s resource name.
+    pub session: String,
+    /// The command's idempotency key.
+    pub key: String,
+    /// The writer's clock when it held the command (an age; orders nothing).
+    pub held_at: Option<Timestamp>,
+    /// The command itself.
+    pub body: HeldBody,
+}
+
+impl HeldCommand {
+    /// `book`, encoded, held by a process of `stamp` for `session` under
+    /// `key`.
+    pub fn of_book(
+        stamp: impl Into<String>,
+        session: impl Into<String>,
+        key: impl Into<String>,
+        book: &CommandBook,
+        held_at: Option<Timestamp>,
+    ) -> HeldCommand {
+        HeldCommand {
+            stamp: stamp.into(),
+            session: session.into(),
+            key: key.into(),
+            held_at,
+            body: HeldBody::Book(book.encode_to_vec()),
+        }
+    }
+
+    /// A daemon-API write's request (`type_url`, its bytes `value`) held
+    /// by a process of `stamp` for `session` under `key`.
+    pub fn of_request(
+        stamp: impl Into<String>,
+        session: impl Into<String>,
+        key: impl Into<String>,
+        type_url: impl Into<String>,
+        value: Vec<u8>,
+        held_at: Option<Timestamp>,
+    ) -> HeldCommand {
+        HeldCommand {
+            stamp: stamp.into(),
+            session: session.into(),
+            key: key.into(),
+            held_at,
+            body: HeldBody::Request {
+                type_url: type_url.into(),
+                value,
+            },
+        }
+    }
+}
+
+impl fmt::Debug for HeldCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (shape, bytes) = match &self.body {
+            HeldBody::Book(book) => ("book", book.len()),
+            HeldBody::Request { value, .. } => ("request", value.len()),
+        };
+        f.debug_struct("HeldCommand")
+            .field("stamp", &self.stamp)
+            .field("key", &self.key)
+            .field("body", &shape)
+            .field("body_bytes", &bytes)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Why a fact could not be held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GapWhy {
@@ -174,6 +262,7 @@ pub struct HeldGap {
 pub enum HeldEntry {
     Fact(HeldFact),
     Gap(HeldGap),
+    Command(HeldCommand),
 }
 
 /// The bound a fact was dropped at.
@@ -286,6 +375,8 @@ pub struct HoldSummary {
     pub session: Option<String>,
     pub facts: u64,
     pub gaps: u64,
+    /// The keyed commands it holds.
+    pub commands: u64,
     /// The hold's size on disk.
     pub bytes: u64,
     /// The distinct stamps its facts were held by, sorted.
@@ -305,6 +396,18 @@ pub struct HoldSummary {
 pub trait HeldFacts: Send + Sync {
     /// Append `fact` to `session`'s hold, within the bounds.
     fn hold(&self, session: &Uuid, fact: HeldFact) -> Result<Held, HoldError>;
+
+    /// Append `command` to `session`'s hold, behind everything it keeps,
+    /// within the same bounds. A command is NEVER dropped: past a bound it
+    /// is refused ([`Held::Full`] with no gap) and nothing is written, so
+    /// its caller can say so at once.
+    fn hold_command(&self, session: &Uuid, command: HeldCommand) -> Result<Held, HoldError>;
+
+    /// How many records `session`'s hold keeps that await delivery (its
+    /// facts and its commands; a gap is a hole, not a record to deliver),
+    /// read without taking a lock or changing the hold: the count a status
+    /// line shows while no daemon serves. 0 when there is no hold.
+    fn count(&self, session: &Uuid) -> Result<u64, HoldError>;
 
     /// Whether `session` holds nothing, judged under its append lock.
     fn is_empty(&self, session: &Uuid) -> Result<bool, HoldError>;

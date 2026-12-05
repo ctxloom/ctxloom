@@ -3,6 +3,7 @@
 //! test's own: no property crate is in the lock).
 
 use super::*;
+use run_ports::{HeldBody, HeldCommand};
 
 /// A small deterministic generator (xorshift64*).
 pub(crate) struct Gen(u64);
@@ -97,7 +98,7 @@ fn a_frame_is_its_length_its_crc_and_its_payload() {
     assert_eq!(len, framed.len() - HEADER);
     assert_eq!(crc, crc32fast::hash(&framed[HEADER..]));
     assert_eq!(&MAGIC[..7], b"CTXHELD");
-    assert_eq!(MAGIC[7], 1, "the format");
+    assert_eq!(MAGIC[7], 2, "the format");
 }
 
 #[test]
@@ -117,7 +118,7 @@ fn an_empty_hold_is_its_magic_or_nothing() {
 #[test]
 fn a_file_that_is_no_hold_or_of_another_format_is_unreadable() {
     let mut future = MAGIC.to_vec();
-    future[7] = 2;
+    future[7] = 3;
     for bytes in [&b"{\"json\": 1}"[..], &future[..], &b"XYZ"[..]] {
         assert_eq!(scan(bytes, 1 << 20).unwrap_err(), Unreadable);
     }
@@ -243,7 +244,85 @@ fn held_at_is_the_records_own() {
         match &mut entry {
             HeldEntry::Fact(f) => f.held_at = at,
             HeldEntry::Gap(g) => g.held_at = at,
+            HeldEntry::Command(c) => c.held_at = at,
         }
         assert_eq!(held_at(&entry), at);
     }
+}
+
+// ---- the outbox: commands ----
+
+fn request_command() -> HeldEntry {
+    HeldEntry::Command(HeldCommand::of_request(
+        "v0.2.0-abcdef0",
+        "projects/p/sessions/brisk-copper-moth",
+        "msg:one",
+        "type.googleapis.com/ctxloom.v1.SendMessageRequest",
+        vec![9, 8, 7],
+        Some(Timestamp {
+            seconds: 5,
+            nanos: 6,
+        }),
+    ))
+}
+
+fn book_command() -> HeldEntry {
+    HeldEntry::Command(HeldCommand {
+        stamp: "v0.2.0-abcdef0".to_string(),
+        session: "projects/p/sessions/brisk-copper-moth".to_string(),
+        key: "clear:c1".to_string(),
+        held_at: None,
+        body: HeldBody::Book(vec![1, 2, 3, 4]),
+    })
+}
+
+// A command is a record beside the facts: framed, read back whole, in the
+// order held, whichever shape it has (a coordinator book or a request).
+#[test]
+fn a_held_command_reads_back_whole_in_the_order_held_among_facts() {
+    let mut gen = Gen::new(3);
+    let held = vec![gen.entry(), request_command(), gen.entry(), book_command()];
+    let scan = read(&file_of(&held));
+    assert_eq!(entries(&scan), held);
+    assert_eq!(scan.tail, Tail::Clean);
+}
+
+// O5, the project rule `stored-data-upcasters`: a file written before
+// commands existed (CTXHELD\x01, facts and gaps alone, here a frozen
+// fixture of its bytes) is still read, as revision 0 through a tidemark
+// step, never refused and never left unread.
+#[test]
+fn a_ctxheld_v1_file_is_read_as_revision_zero() {
+    let frozen = include_bytes!("../fixtures/held-v1.held");
+    assert_eq!(&frozen[..8], b"CTXHELD\x01", "the fixture is a v1 file");
+    let scan = scan(frozen, 1 << 20).expect("a v1 file is read, not refused");
+    assert_eq!(scan.tail, Tail::Clean);
+    assert_eq!(scan.valid_end, frozen.len());
+    let got = entries(&scan);
+    assert_eq!(got.len(), 2);
+    let HeldEntry::Fact(fact) = &got[0] else {
+        panic!("a fact first: {:?}", got[0]);
+    };
+    assert_eq!(fact.external_id, "hook:prompt:old-1");
+    assert_eq!(fact.book, vec![1, 2, 3]);
+    assert_eq!(fact.incarnation, 0);
+    let HeldEntry::Gap(gap) = &got[1] else {
+        panic!("a gap second: {:?}", got[1]);
+    };
+    assert_eq!(
+        (gap.external_id.as_str(), gap.why.as_str()),
+        ("hook:prompt:old-2", "bound")
+    );
+}
+
+// An older reader meeting a v2 file leaves it alone; one past the current
+// is not a hold this build reads, and neither is revision 0 of the magic.
+#[test]
+fn a_format_past_the_current_or_before_the_first_is_not_a_hold_this_build_reads() {
+    let mut future = MAGIC.to_vec();
+    future[7] = 3;
+    assert!(scan(&future, 1 << 20).is_err());
+    let mut unknown = MAGIC.to_vec();
+    unknown[7] = 0;
+    assert!(scan(&unknown, 1 << 20).is_err());
 }

@@ -50,10 +50,12 @@ pub fn acknowledge(outcome: &Outcome, service: &dyn HookService) -> bool {
 
 /// The statusline command's answer with `asks` permission asks waiting in
 /// the session's project (the caller asked a daemon already serving, within
-/// its own bound; 0 when it could not): rendering only, nothing recorded.
-pub fn statusline(input: &str, harp: &str, asks: u32) -> Outcome {
+/// its own bound; 0 when it could not) and `held` records in the session's
+/// own outbox (the caller counted them on disk): rendering only, nothing
+/// recorded.
+pub fn statusline(input: &str, harp: &str, asks: u32, held: u32) -> Outcome {
     Outcome {
-        stdout: hud(input, harp, asks),
+        stdout: hud(input, harp, asks, held),
         ..Outcome::default()
     }
 }

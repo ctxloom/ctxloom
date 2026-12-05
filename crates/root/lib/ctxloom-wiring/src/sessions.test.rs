@@ -249,6 +249,59 @@ fn test_the_hud_hook_shows_the_harp_the_environment_names() {
     assert!(out.contains("jolly-mute-magma"), "{out}");
 }
 
+// The statusline counts the records the session's outbox holds from the
+// local spool itself, so the count shows with no daemon serving (the hud
+// test world has none).
+#[test]
+fn test_the_hud_hook_counts_the_records_the_sessions_outbox_holds() {
+    use run_ports::{HeldFact, HeldFacts};
+    let mut world = World::new("hud-held");
+    world.set("CTXLOOM_SESSION", NAMED);
+    let wiring = world.wiring();
+    let spool = fact_spool::Spool::at_home(wiring.fs(), wiring.home());
+    let root =
+        uuid::Uuid::from_bytes(*sessions::SessionName::parse(NAMED).unwrap().id().as_bytes());
+    for id in ["a", "b"] {
+        spool
+            .hold(
+                &root,
+                HeldFact {
+                    stamp: "v0.2.0-abcdef0".to_string(),
+                    session: NAMED.to_string(),
+                    external_id: id.to_string(),
+                    book: vec![1],
+                    held_at: None,
+                    incarnation: 0,
+                },
+            )
+            .unwrap();
+    }
+    let (_, out, _) = run_with(
+        &mut world.commands(),
+        r#"{"model":{"display_name":"M"}}"#,
+        &["hook", "claude-code", "execute", "statusline"],
+    )
+    .ok()
+    .unwrap();
+    assert!(out.contains("2 held"), "{out}");
+}
+
+// With no outbox (no home to read, no hold), the statusline says nothing of
+// one and still answers.
+#[test]
+fn test_the_hud_hook_says_nothing_of_an_outbox_that_holds_nothing() {
+    let mut world = World::new("hud-held-none");
+    world.set("CTXLOOM_SESSION", NAMED);
+    let (_, out, _) = run_with(
+        &mut world.commands(),
+        r#"{"model":{"display_name":"M"}}"#,
+        &["hook", "claude-code", "execute", "statusline"],
+    )
+    .ok()
+    .unwrap();
+    assert!(!out.contains("held"), "{out}");
+}
+
 // Hook capture: a hook that observes something it cannot deliver (no
 // daemon serves, and none could be started) answers the engine exactly as
 // before, exits 0, holds what it observed (s4-Q14, H-Q2) and says so on

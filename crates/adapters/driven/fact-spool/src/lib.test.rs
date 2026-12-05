@@ -8,9 +8,11 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
 
-use file_system::{Fs, Open, Rooted};
+use file_system::{Call, Fs, Open, Recording, Rooted};
 use os::Mode;
-use run_ports::{Bound, Fate, Held, HeldEntry, HeldFact, HeldFacts, HoldError, Settled};
+use run_ports::{
+    Bound, Fate, Held, HeldBody, HeldCommand, HeldEntry, HeldFact, HeldFacts, HoldError, Settled,
+};
 use uuid::Uuid;
 
 use super::frame::{self, Tail, MAGIC};
@@ -47,6 +49,7 @@ fn ids(entries: &[HeldEntry]) -> Vec<String> {
         .map(|entry| match entry {
             HeldEntry::Fact(fact) => fact.external_id.clone(),
             HeldEntry::Gap(gap) => format!("gap:{}:{}", gap.external_id, gap.why),
+            HeldEntry::Command(command) => format!("cmd:{}", command.key),
         })
         .collect()
 }
@@ -474,7 +477,7 @@ fn a_hold_of_another_format_is_never_touched() {
     let s = root(1);
     fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
     let mut future = MAGIC.to_vec();
-    future[7] = 2;
+    future[7] = 3;
     future.extend_from_slice(b"whatever a later ctxloom writes");
     append_raw(&fs, &spool.hold_path(&s), &future);
     let refused = |e: HoldError| assert!(matches!(e, HoldError::Format { .. }), "{e:?}");
@@ -1208,4 +1211,242 @@ fn a_lock_granted_on_an_unlinked_file_is_taken_again() {
         "the lock was taken anew, on a file made at the path"
     );
     assert_eq!(held(&spool, &s), ["a", "b"]);
+}
+
+/// O8: a held fact is durable before `hold` answers. After the append to an
+/// existing hold, the file's handle is synced under the hold's own path (the
+/// first append goes through `write_atomic`, which syncs by itself).
+#[test]
+fn an_append_to_an_existing_hold_is_synced_before_it_is_answered() {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let recording = Arc::new(Recording::over(rooted));
+    let spool = Spool::at_home(recording.clone(), &home());
+    let s = root(1);
+    assert_eq!(spool.hold(&s, fact("a")).unwrap(), Held::Kept);
+    let before = recording.calls().len();
+    assert_eq!(spool.hold(&s, fact("b")).unwrap(), Held::Kept);
+    let path = spool.hold_path(&s);
+    let calls = recording.calls()[before..].to_vec();
+    let created = calls.iter().position(|c| *c == Call::Create(path.clone()));
+    let synced = calls
+        .iter()
+        .position(|c| *c == Call::SyncFile(path.clone()));
+    assert!(
+        matches!((created, synced), (Some(c), Some(s)) if c < s),
+        "a sync of the hold follows its append: {calls:?}"
+    );
+}
+
+/// A gap is appended like a fact, so it is synced like one.
+#[test]
+fn a_gap_appended_past_the_bound_is_synced_before_it_is_answered() {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let recording = Arc::new(Recording::over(rooted));
+    let spool = Spool::at_home(recording.clone(), &home());
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    let size = frame::frame(&HeldEntry::Fact(fact("a"))).len() as u64 + MAGIC.len() as u64;
+    let bounded = spool.bounded(size + 10, u64::MAX);
+    let before = recording.calls().len();
+    let answer = bounded.hold(&s, fact("b")).unwrap();
+    assert!(
+        matches!(answer, Held::Full { gap: true, .. }),
+        "the gap fits the slack: {answer:?}"
+    );
+    let path = bounded.hold_path(&s);
+    assert!(
+        recording.calls()[before..].contains(&Call::SyncFile(path)),
+        "the gap's append is synced"
+    );
+}
+
+fn command(key: &str) -> HeldCommand {
+    HeldCommand {
+        stamp: "v0.2.0-abcdef0".to_string(),
+        session: "projects/p/sessions/brisk-copper-moth".to_string(),
+        key: key.to_string(),
+        held_at: None,
+        body: HeldBody::Request {
+            type_url: "type.googleapis.com/ctxloom.v1.SendMessageRequest".to_string(),
+            value: key.as_bytes().to_vec(),
+        },
+    }
+}
+
+// Commands and facts share one hold and one order: what was sent first is
+// delivered first, whichever kind it is.
+#[test]
+fn a_command_is_held_among_the_facts_in_the_order_held() {
+    let (_fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    assert_eq!(spool.hold_command(&s, command("m1")).unwrap(), Held::Kept);
+    spool.hold(&s, fact("b")).unwrap();
+    assert_eq!(held(&spool, &s), ["a", "cmd:m1", "b"]);
+}
+
+// A command is never dropped for a gap: past the bound it is refused, as
+// full with no gap, and NOTHING is written, so its caller can say so at once.
+#[test]
+fn a_command_past_the_bound_is_refused_and_nothing_is_written() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    let size = fs.metadata(&spool.hold_path(&s)).unwrap().len;
+    let bounded = spool.bounded(size + 8, u64::MAX);
+    let answer = bounded.hold_command(&s, command("m1")).unwrap();
+    assert!(
+        matches!(answer, Held::Full { gap: false, .. }),
+        "refused, no gap: {answer:?}"
+    );
+    assert_eq!(fs.metadata(&bounded.hold_path(&s)).unwrap().len, size);
+    assert_eq!(held(&bounded, &s), ["a"]);
+}
+
+#[test]
+fn a_survey_counts_the_commands_a_hold_holds() {
+    let (_fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    spool.hold_command(&s, command("m1")).unwrap();
+    spool.hold_command(&s, command("m2")).unwrap();
+    let summary = spool.survey().unwrap();
+    assert_eq!((summary[0].facts, summary[0].commands), (1, 2));
+}
+
+// A command is appended like a fact, so it is synced like one (O8).
+#[test]
+fn a_command_appended_to_an_existing_hold_is_synced_before_it_is_answered() {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let recording = Arc::new(Recording::over(rooted));
+    let spool = Spool::at_home(recording.clone(), &home());
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    let before = recording.calls().len();
+    spool.hold_command(&s, command("m1")).unwrap();
+    assert!(
+        recording.calls()[before..].contains(&Call::SyncFile(spool.hold_path(&s))),
+        "the command's append is synced"
+    );
+}
+
+const V1_FILE: &[u8] = include_bytes!("../fixtures/held-v1.held");
+
+fn put_v1_hold(fs: &Rooted, spool: &Spool, session: &Uuid) {
+    fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
+    append_raw(fs, &spool.hold_path(session), V1_FILE);
+}
+
+fn magic_of(fs: &Rooted, spool: &Spool, session: &Uuid) -> Vec<u8> {
+    fs.read(&spool.hold_path(session)).unwrap()[..8].to_vec()
+}
+
+// O5: a CTXHELD\x01 file (a frozen fixture) is taken through the revision-0
+// step, in order, and what its settle leaves is written \x02.
+#[test]
+fn a_ctxheld_v1_file_reads_as_revision_zero_and_is_rewritten_v2_at_settle() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    put_v1_hold(&fs, &spool, &s);
+    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x01", "a v1 file");
+    let batch = spool.take(&s).unwrap().expect("no other taker");
+    assert_eq!(
+        ids(batch.entries()),
+        ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound"]
+    );
+    assert_eq!(batch.settle(|_| true).unwrap(), Settled::Cut { kept: 2 });
+    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x02", "rewritten v2");
+    assert_eq!(
+        held(&spool, &s),
+        ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound"],
+        "nothing lost in the rewrite"
+    );
+}
+
+// A reader that knows only \x01 would take a command frame for a record of
+// no kind and set the rest aside as corruption, so a command is never
+// appended behind a \x01 magic: the file is made \x02 first.
+#[test]
+fn a_command_appended_to_a_ctxheld_v1_file_makes_it_v2() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    put_v1_hold(&fs, &spool, &s);
+    assert_eq!(spool.hold_command(&s, command("m1")).unwrap(), Held::Kept);
+    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x02");
+    assert_eq!(
+        held(&spool, &s),
+        ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound", "cmd:m1"]
+    );
+}
+
+#[test]
+fn a_fact_appended_to_a_ctxheld_v1_file_keeps_the_order_and_makes_it_v2() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    put_v1_hold(&fs, &spool, &s);
+    spool.hold(&s, fact("new")).unwrap();
+    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x02");
+    assert_eq!(
+        held(&spool, &s),
+        ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound", "new"]
+    );
+}
+
+// A hold that is only read (emptiness, a survey) is not rewritten.
+#[test]
+fn reading_a_ctxheld_v1_file_without_writing_leaves_it_as_it_was() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    put_v1_hold(&fs, &spool, &s);
+    assert!(!spool.is_empty(&s).unwrap());
+    assert_eq!(spool.survey().unwrap()[0].facts, 1);
+    assert_eq!(fs.read(&spool.hold_path(&s)).unwrap(), V1_FILE);
+}
+
+// The count a status line shows: the facts and commands a hold keeps, none
+// for a gap (a hole), none for no hold, and the hold is not touched or
+// locked by the asking.
+#[test]
+fn a_count_is_the_facts_and_commands_held_and_changes_nothing() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    assert_eq!(spool.count(&s).unwrap(), 0, "no hold");
+    spool.hold(&s, fact("a")).unwrap();
+    spool.hold_command(&s, command("m1")).unwrap();
+    let bounded = spool.clone().bounded(1, u64::MAX);
+    assert!(matches!(
+        bounded.hold(&s, fact("dropped")).unwrap(),
+        Held::Full { .. }
+    ));
+    let before = fs.read(&spool.hold_path(&s)).unwrap();
+    assert_eq!(spool.count(&s).unwrap(), 2, "one fact and one command");
+    assert_eq!(fs.read(&spool.hold_path(&s)).unwrap(), before);
+    assert_eq!(spool.count(&root(2)).unwrap(), 0, "another session's hold");
+}
+
+// A hold another process is flushing (its flush lock) or appending to is
+// still counted: the status line never waits.
+#[test]
+fn a_count_waits_for_no_lock() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    spool.hold(&s, fact("a")).unwrap();
+    let _flushing = spool.take(&s).unwrap().expect("no other taker");
+    let _ = &fs;
+    assert_eq!(spool.count(&s).unwrap(), 1);
+}
+
+// A hold of a format this ctxloom does not know is an error, never zero.
+#[test]
+fn a_count_of_a_hold_of_another_format_is_a_format_error() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
+    let mut future = MAGIC.to_vec();
+    future[7] = 3;
+    append_raw(&fs, &spool.hold_path(&s), &future);
+    assert!(matches!(
+        spool.count(&s).unwrap_err(),
+        HoldError::Format { .. }
+    ));
 }

@@ -2579,3 +2579,45 @@ fn a_session_that_owns_itself_is_shown_once_as_a_root() {
     let rows = row_names(vec![named(a, a, 10)]);
     assert_eq!(rows, vec![(0, a.to_string())]);
 }
+
+fn outboxed(phase: v1::session_outbox::Phase, entries: u32) -> Screen {
+    let mut screen = Screen::new("p", None);
+    screen.apply(v1::TopEvent {
+        event: Some(v1::top_event::Event::Snapshot(v1::TopSnapshot {
+            sessions: vec![v1::Session {
+                outbox: Some(v1::SessionOutbox {
+                    phase: phase as i32,
+                    entries,
+                    oldest: None,
+                }),
+                ..session("brisk-copper-moth", "", "", 100)
+            }],
+            approvals: Vec::new(),
+        })),
+    });
+    screen
+}
+
+// A session whose records wait in its outbox says so on its row, with how
+// many wait, while the daemon is up and the session lives.
+#[test]
+fn test_a_row_says_how_many_records_its_queued_outbox_holds() {
+    let screen = outboxed(v1::session_outbox::Phase::Queued, 3);
+    let row = &screen.frame().rows[0];
+    assert!(row.contains("queued 3"), "{row}");
+}
+
+#[test]
+fn test_a_row_says_how_many_records_its_draining_outbox_took() {
+    let screen = outboxed(v1::session_outbox::Phase::Draining, 2);
+    let row = &screen.frame().rows[0];
+    assert!(row.contains("draining 2"), "{row}");
+}
+
+// A clear outbox is the usual state of a session: its row says nothing of it.
+#[test]
+fn test_a_row_says_nothing_of_a_clear_outbox() {
+    let screen = outboxed(v1::session_outbox::Phase::Clear, 0);
+    let row = &screen.frame().rows[0];
+    assert!(!row.contains("clear") && !row.contains("queued"), "{row}");
+}

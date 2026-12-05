@@ -184,3 +184,28 @@ fn test_the_service_declares_no_rpc_that_was_deleted_unserved() {
         .collect();
     assert!(still.is_empty(), "these RPCs are still declared: {still:?}");
 }
+
+// The held command is the one ctxloom message that carries an `Any`: its
+// proto3 JSON (which pbjson generates over the hand `Any` mapping) must read
+// back what it wrote, and its protobuf encoding must too.
+#[test]
+fn test_a_held_command_with_a_request_any_round_trips_through_json_and_the_wire() {
+    use prost::Message;
+    let command = v1::HeldCommand {
+        stamp: "v0.2.0-abcdef0".to_string(),
+        session: "projects/p/sessions/brisk-copper-moth".to_string(),
+        key: "msg:one".to_string(),
+        held_at: None,
+        command: Some(v1::held_command::Command::Request(
+            crate::google::protobuf::Any {
+                type_url: "type.googleapis.com/ctxloom.v1.SendMessageRequest".to_string(),
+                value: vec![9, 8, 7],
+            },
+        )),
+    };
+    let text = serde_json::to_string(&command).expect("serializes");
+    let read: v1::HeldCommand = serde_json::from_str(&text).expect("reads");
+    assert_eq!(read, command, "{text}");
+    let wire = v1::HeldCommand::decode(command.encode_to_vec().as_slice()).expect("decodes");
+    assert_eq!(wire, command);
+}

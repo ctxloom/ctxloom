@@ -446,6 +446,21 @@ fn state_shown(session: &v1::Session) -> String {
     }
 }
 
+/// What a row says of its session's outbox, after its state and age (a DRAFT
+/// wording for the owner): the records waiting (`queued 3`) or being
+/// delivered (`draining 3`). A clear outbox is the usual state of a session,
+/// and a session that never held a record has none: both say nothing.
+fn outbox_shown(session: &v1::Session) -> Option<String> {
+    use v1::session_outbox::Phase;
+    let outbox = session.outbox.as_ref()?;
+    let word = match Phase::try_from(outbox.phase) {
+        Ok(Phase::Queued) => "queued",
+        Ok(Phase::Draining) => "draining",
+        _ => return None,
+    };
+    Some(format!("{word} {}", outbox.entries))
+}
+
 impl Screen {
     /// A screen of `scope` (a words for the header), sorted by `sort`, none
     /// meaning the owner tree.
@@ -1143,9 +1158,13 @@ impl Screen {
     /// display's.
     fn state_cell(&self, session: &v1::Session) -> String {
         let (state, _, age) = self.state_parts(session);
-        match age {
+        let cell = match age {
             Some(age) => format!("{state} {age}"),
             None => state,
+        };
+        match outbox_shown(session) {
+            Some(outbox) => format!("{cell} {outbox}"),
+            None => cell,
         }
     }
 

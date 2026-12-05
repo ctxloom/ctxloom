@@ -1027,3 +1027,56 @@ async fn the_top_view_says_titling_is_off_where_the_config_names_no_titling_agen
     assert_eq!(failure_in(WITHOUT_TITLER).await, TITLING_OFF);
     assert_eq!(failure_in(WITH_TITLER).await, "");
 }
+
+fn outbox_in(phase: sessions::OutboxPhase, entries: u32) -> sessions::OutboxState {
+    sessions::OutboxState {
+        phase,
+        entries,
+        oldest: Some(angzarr_embedded::Timestamp {
+            seconds: 120,
+            nanos: 0,
+        }),
+        at: angzarr_embedded::Timestamp {
+            seconds: 300,
+            nanos: 0,
+        },
+        flushed_key: String::new(),
+        delivered: 0,
+        duplicate: 0,
+        set_aside: 0,
+        said_key: String::new(),
+    }
+}
+
+fn with_outbox(outbox: Option<&sessions::OutboxState>) -> Option<v1::SessionOutbox> {
+    let mut session = session_at(v1::session::State::Live, 100, None);
+    super::apply_outbox(&mut session, outbox);
+    session.outbox
+}
+
+// A queued outbox is said on the row with how many records it holds and how
+// old the oldest is.
+#[test]
+fn test_a_queued_outbox_is_said_with_its_count_and_its_oldest() {
+    let said = with_outbox(Some(&outbox_in(sessions::OutboxPhase::Queued, 3)))
+        .expect("an outbox fact is said");
+    assert_eq!(said.phase, v1::session_outbox::Phase::Queued as i32);
+    assert_eq!(said.entries, 3);
+    assert_eq!(said.oldest, stamped(120));
+}
+
+#[test]
+fn test_a_draining_and_a_clear_outbox_are_said_as_they_are() {
+    let draining = with_outbox(Some(&outbox_in(sessions::OutboxPhase::Draining, 2))).unwrap();
+    assert_eq!(draining.phase, v1::session_outbox::Phase::Draining as i32);
+    assert_eq!(draining.entries, 2);
+    let clear = with_outbox(Some(&outbox_in(sessions::OutboxPhase::Clear, 0))).unwrap();
+    assert_eq!(clear.phase, v1::session_outbox::Phase::Clear as i32);
+}
+
+// No outbox fact, no outbox on the row: a session that never held a record
+// says nothing.
+#[test]
+fn test_a_session_with_no_outbox_fact_says_no_outbox() {
+    assert_eq!(with_outbox(None), None);
+}

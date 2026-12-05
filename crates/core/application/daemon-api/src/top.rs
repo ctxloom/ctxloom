@@ -182,10 +182,9 @@ impl Scene {
                 .iter()
                 .filter(|record| scoped.contains(&record.id))
                 .map(|record| {
-                    (
-                        record.id.clone(),
-                        state_resource(self.states.as_ref(), &index, record).0,
-                    )
+                    let mut session = state_resource(self.states.as_ref(), &index, record).0;
+                    apply_outbox(&mut session, record.outbox.as_ref());
+                    (record.id.clone(), session)
                 })
                 .collect();
             (resources, known)
@@ -402,6 +401,22 @@ fn apply_activity(
         None => state_change_time(latest, session),
     };
     session.activity_tool = waiting.map(|(tool, _)| tool);
+}
+
+/// Where the session's outbox stands, said beside its row: the folded state
+/// the index kept, as the wire says it; none when no outbox fact was recorded.
+fn apply_outbox(session: &mut v1::Session, outbox: Option<&sessions::OutboxState>) {
+    use sessions::OutboxPhase;
+    use v1::session_outbox::Phase;
+    session.outbox = outbox.map(|outbox| v1::SessionOutbox {
+        phase: match outbox.phase {
+            OutboxPhase::Queued => Phase::Queued,
+            OutboxPhase::Draining => Phase::Draining,
+            OutboxPhase::Clear => Phase::Clear,
+        } as i32,
+        entries: outbox.entries,
+        oldest: outbox.oldest.map(Into::into),
+    });
 }
 
 /// When `session` was last active: the timeline's newest entry, else, for a session the timeline holds none of, its end time

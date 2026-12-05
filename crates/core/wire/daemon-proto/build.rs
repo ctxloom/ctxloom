@@ -82,6 +82,7 @@ const IMPORTED: &[&str] = &[
 /// The well-known types the package's messages use, compiled into this
 /// crate (`google::protobuf`) so that they can carry proto3 JSON.
 const WELL_KNOWN: &[&str] = &[
+    "google/protobuf/any.proto",
     "google/protobuf/field_mask.proto",
     "google/protobuf/struct.proto",
     "google/protobuf/timestamp.proto",

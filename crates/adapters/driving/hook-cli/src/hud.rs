@@ -2,6 +2,12 @@
 //! JSON on stdin, one formatted line out. Rendering only, and it records
 //! nothing: the context-occupancy sample Go also wrote here is out of the
 //! port (D5, 2026-11-02). Go: `hook_hud.go` (release/0.7).
+//!
+//! The counts it shows are read by its caller, never by this crate: the
+//! waiting asks from a daemon already serving, and the records the session's
+//! outbox holds from the local spool on disk (read-only, no daemon, so the
+//! count shows while the daemon is down; owner ruling 2026-12-04). The
+//! caller builds no application and starts no daemon for either.
 
 use serde::Deserialize;
 
@@ -96,11 +102,19 @@ pub fn asks_waiting(asks: u32) -> Option<String> {
     (asks > 0).then(|| format!("{YELLOW}\u{26a0} {asks} {noun} waiting: ctxloom top{RESET}"))
 }
 
+/// What the statusline says of `held` records (facts and commands) a session
+/// process kept in the session's outbox because no daemon took them (a DRAFT
+/// for the owner): nothing when none are held. The count is read from the
+/// local outbox, so it shows while the daemon is down.
+pub fn held_waiting(held: u32) -> Option<String> {
+    (held > 0).then(|| format!("{YELLOW}\u{29d6} {held} held, sent when the daemon serves{RESET}"))
+}
+
 /// The statusline for `payload`: the model, the context bar, the cost, the
-/// session's `harp`, the worktree, then the `asks`
-/// waiting; `ctxloom` when there is nothing to show, so a sparse payload
+/// session's `harp`, the worktree, then the `asks` waiting and the `held`
+/// outbox records; `ctxloom` when there is nothing to show, so a sparse payload
 /// never formats to zero bytes.
-pub fn render(payload: &StatusPayload, harp: &str, asks: u32) -> String {
+pub fn render(payload: &StatusPayload, harp: &str, asks: u32, held: u32) -> String {
     let mut parts: Vec<String> = Vec::new();
     let model = payload.model_name();
     if !model.is_empty() {
@@ -128,6 +142,7 @@ pub fn render(payload: &StatusPayload, harp: &str, asks: u32) -> String {
         parts.push(format!("{DIM}\u{2387} {branch}{RESET}"));
     }
     parts.extend(asks_waiting(asks));
+    parts.extend(held_waiting(held));
     if parts.is_empty() {
         return "ctxloom".to_string();
     }
@@ -137,10 +152,14 @@ pub fn render(payload: &StatusPayload, harp: &str, asks: u32) -> String {
 /// The hook: `input` is whatever was read from stdin. A payload that is not
 /// the statusline JSON still gets the `ctxloom` sentinel, never an error: the
 /// statusline must not break the engine's screen.
-pub fn hud(input: &str, harp: &str, asks: u32) -> String {
+pub fn hud(input: &str, harp: &str, asks: u32, held: u32) -> String {
     match serde_json::from_str::<StatusPayload>(input) {
-        Ok(payload) => render(&payload, harp, asks),
-        Err(_) => asks_waiting(asks).unwrap_or_else(|| "ctxloom".to_string()),
+        Ok(payload) => render(&payload, harp, asks, held),
+        Err(_) => [asks_waiting(asks), held_waiting(held)]
+            .into_iter()
+            .flatten()
+            .reduce(|said, more| format!("{said} \u{2502} {more}"))
+            .unwrap_or_else(|| "ctxloom".to_string()),
     }
 }
 

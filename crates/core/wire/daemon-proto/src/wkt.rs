@@ -3,11 +3,13 @@
 //! in UTC, `Z` and a fraction of 0, 3, 6 or 9 digits; a `Struct` is the object
 //! itself, its keys in order (the map is a `BTreeMap`); a `Value` is the
 //! JSON value it holds, a whole number without a fraction; a `FieldMask` is
-//! its paths in lowerCamelCase, joined by commas.
+//! its paths in lowerCamelCase, joined by commas; an `Any` is its type URL and
+//! its bytes in base64 (a stable round-trip, with no registry of types).
 
 use std::collections::BTreeMap;
 use std::fmt;
 
+use pbjson::private::base64::{prelude::BASE64_STANDARD as BASE64, Engine};
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -15,7 +17,7 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 use crate::google::protobuf::{
-    value::Kind, FieldMask, ListValue, NullValue, Struct, Timestamp, Value,
+    value::Kind, Any, FieldMask, ListValue, NullValue, Struct, Timestamp, Value,
 };
 
 impl From<prost_types::Timestamp> for Timestamp {
@@ -42,6 +44,9 @@ pub(crate) mod errmsg {
         "a google.protobuf.Timestamp is from 0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z";
     pub const TIMESTAMP_NANOS_BEYOND_RANGE: &str =
         "a google.protobuf.Timestamp's nanos are from 0 to 999999999";
+    pub const ANY_WITHOUT_TYPE: &str = "a google.protobuf.Any has an \"@type\"";
+    pub const ANY_UNKNOWN_FIELD: &str =
+        "a google.protobuf.Any here is its \"@type\" and \"value\" alone, not";
 }
 
 /// The first second proto3 allows in a `Timestamp`: 0001-01-01T00:00:00Z.
@@ -146,6 +151,67 @@ impl<'de> Deserialize<'de> for FieldMask {
                 .map(snake)
                 .collect(),
         })
+    }
+}
+
+/// The key an `Any`'s type URL is written under, as proto3 JSON names it.
+const ANY_TYPE: &str = "@type";
+/// The key an `Any`'s bytes are written under: base64, standard alphabet.
+const ANY_VALUE: &str = "value";
+
+/// An `Any` is the object `{"@type": <url>, "value": <base64>}`, `value`
+/// left out when empty. proto3 JSON inlines the packed message's own fields,
+/// which needs a registry of types to resolve; this mapping is the stable
+/// round-trip of the type URL and the bytes, and reads only what it wrote.
+impl Serialize for Any {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry(ANY_TYPE, &self.type_url)?;
+        if !self.value.is_empty() {
+            map.serialize_entry(ANY_VALUE, &BASE64.encode(&self.value))?;
+        }
+        map.end()
+    }
+}
+
+struct AnyVisitor;
+
+impl<'de> Visitor<'de> for AnyVisitor {
+    type Value = Any;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an object with an \"@type\" and a base64 \"value\"")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Any, A::Error> {
+        let mut type_url = None;
+        let mut value = Vec::new();
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                ANY_TYPE => type_url = Some(map.next_value::<String>()?),
+                ANY_VALUE => {
+                    value = BASE64
+                        .decode(map.next_value::<String>()?)
+                        .map_err(de::Error::custom)?;
+                }
+                other => {
+                    return Err(de::Error::custom(format!(
+                        "{}: {other}",
+                        errmsg::ANY_UNKNOWN_FIELD
+                    )))
+                }
+            }
+        }
+        Ok(Any {
+            type_url: type_url.ok_or_else(|| de::Error::custom(errmsg::ANY_WITHOUT_TYPE))?,
+            value,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for Any {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Any, D::Error> {
+        deserializer.deserialize_map(AnyVisitor)
     }
 }
 

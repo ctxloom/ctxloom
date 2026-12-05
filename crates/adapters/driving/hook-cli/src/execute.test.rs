@@ -49,7 +49,7 @@ impl HookService for Service {
 
 #[test]
 fn the_statusline_is_rendered_here_and_records_nothing() {
-    let out = statusline(HUD_PAYLOAD, "brisk-copper-moth", 0);
+    let out = statusline(HUD_PAYLOAD, "brisk-copper-moth", 0, 0);
     assert!(
         out.stdout.contains("Opus 5") && out.stdout.contains("42%"),
         "{}",
@@ -61,7 +61,7 @@ fn the_statusline_is_rendered_here_and_records_nothing() {
 
 #[test]
 fn a_statusline_that_does_not_parse_is_the_sentinel_never_an_error() {
-    assert_eq!(statusline("not json", "", 0).stdout, "ctxloom");
+    assert_eq!(statusline("not json", "", 0, 0).stdout, "ctxloom");
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn a_failed_write_sends_no_ack() {
 
 #[test]
 fn the_statusline_entry_says_the_waiting_asks_and_records_nothing() {
-    let out = statusline(HUD_PAYLOAD, "brisk-copper-moth", 2);
+    let out = statusline(HUD_PAYLOAD, "brisk-copper-moth", 2, 0);
     assert!(out.stdout.contains("Opus 5"), "{}", out.stdout);
     assert!(
         out.stdout.contains("2 asks waiting: ctxloom top"),

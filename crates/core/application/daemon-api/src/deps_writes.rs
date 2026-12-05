@@ -429,7 +429,17 @@ impl<E: Edge + 'static> Api<E> {
             detail: "this daemon plans no dependency call".to_string(),
         })?;
         let (site, trees) = self.write_site(request).await?;
-        let planned = plans.plan((&site.at, &site.env), &site.flags, &site.parent, ask)?;
+        // The plan is synchronous and a forge's client owns a runtime of its
+        // own: it runs on the blocking pool, off the task that serves the
+        // call, where dropping a runtime is allowed.
+        let (plans, ask) = (std::sync::Arc::clone(plans), ask.clone());
+        let planned = tokio::task::spawn_blocking(move || {
+            plans.plan((&site.at, &site.env), &site.flags, &site.parent, &ask)
+        })
+        .await
+        .map_err(|joined| ApiError::Failed {
+            detail: format!("the dependency plan did not finish: {joined}"),
+        })??;
         Ok(saying(planned.answer, &trees))
     }
 

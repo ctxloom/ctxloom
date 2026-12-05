@@ -512,6 +512,60 @@ async fn a_check_asks_the_plan_for_the_closure_or_the_reference_and_says_its_not
     assert!(codes(&whole.notices).contains(&"planned-check"));
 }
 
+/// A plan that builds and drops a tokio runtime, as a blocking HTTP client
+/// (the forge's) does: a runtime dropped where blocking is not allowed
+/// panics.
+struct OwnsRuntime;
+
+impl DepsPlans for OwnsRuntime {
+    fn plan(
+        &self,
+        _: (&str, &[(String, String)]),
+        _: &client_args::Flags,
+        _: &str,
+        _: &DepsAsk,
+    ) -> Result<DepsPlanned, ApiError> {
+        let own = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        drop(own);
+        Ok(DepsPlanned {
+            answer: DepsAnswer::Checked(Default::default()),
+            registry: None,
+            registry_base: String::new(),
+            lock: None,
+            lock_base: String::new(),
+            installs: Vec::new(),
+            removed: Vec::new(),
+            foreign: Vec::new(),
+        })
+    }
+}
+
+// A deps call's plan is synchronous and may own a runtime of its own (the
+// forge's blocking client does), so it never runs on the task that serves the
+// call, where dropping one panics: the gRPC layer runs the call under
+// `Handle::block_on` on a blocking thread, as here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_that_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
+    use crate::Calls;
+    let asked = std::sync::Arc::new(Asked::default());
+    let mut f = deps_api(&asked).await;
+    f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api)
+        .writing_deps(std::sync::Arc::new(OwnsRuntime));
+    let handle = tokio::runtime::Handle::current();
+    let answered = tokio::task::spawn_blocking(move || {
+        handle.block_on(f.api.check_dependencies(v1::CheckDependenciesRequest {
+            parent: PARENT.to_string(),
+            caller: the_caller(),
+            ..v1::CheckDependenciesRequest::default()
+        }))
+    })
+    .await
+    .expect("the call did not panic");
+    answered.expect("a check is served");
+}
+
 // `remote discover` is a daemon call: the words, the forge and the bounds the
 // person gave reach the plan as given, the page size standing for `--limit`
 // (30 where none is given), and the plan's notices ride in the response.

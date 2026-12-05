@@ -8,7 +8,7 @@
 
 #[allow(dead_code)]
 mod generated {
-    include!(concat!(env!("OUT_DIR"), "/ctxloom.migrations.v1.domain.rs"));
+    include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
 }
 mod aggregate;
 mod name;

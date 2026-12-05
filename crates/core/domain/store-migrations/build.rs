@@ -3,8 +3,8 @@
 
 fn main() -> Result<(), angzarr_build::BuildError> {
     angzarr_build::markup_domain(
-        &["ctxloom/migrations/v1/migrations.proto"],
+        &["ctxloom/runs/v1/store_migrations.proto"],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
-        &[("ctxloom.migrations.v1", "::migrations_proto::v1")],
+        &[("ctxloom.runs.v1", "::runs_proto::v1")],
     )
 }

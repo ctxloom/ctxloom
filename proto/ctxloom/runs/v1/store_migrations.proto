@@ -7,9 +7,10 @@ syntax = "proto3";
 // own keyed facts, so a half-finished migration runs again and its facts come
 // back DUPLICATE, and a finished one is found by its stream being present.
 //
-// Compiled by `core/wire/migrations-proto`; the aggregate is
-// `core/domain/store-migrations`.
-package ctxloom.migrations.v1;
+// Compiled by `core/wire/runs-proto` (the daemon's own streams share the runs
+// family, as distill_runs.proto does, so no package is added to the API's
+// accepted families); the aggregate is `core/domain/store-migrations`.
+package ctxloom.runs.v1;
 
 import "io/angzarr/v1/options.proto";
 
@@ -27,15 +28,15 @@ message StoreMigrationState {
 // one is a DUPLICATE.
 message RecordMigrationApplied {
   option (io.angzarr.v1.fact) = {
-    component: "ctxloom.migrations.v1.StoreMigrationState"
-    emits: ["ctxloom.migrations.v1.MigrationApplied"]
+    component: "ctxloom.runs.v1.StoreMigrationState"
+    emits: ["ctxloom.runs.v1.MigrationApplied"]
   };
 
   string name = 1;
 }
 
 message MigrationApplied {
-  option (io.angzarr.v1.event) = {component: "ctxloom.migrations.v1.StoreMigrationState"};
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.StoreMigrationState"};
 
   string name = 1;
 }

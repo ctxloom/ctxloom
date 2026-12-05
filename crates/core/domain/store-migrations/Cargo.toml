@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 angzarr-embedded.workspace = true
 angzarr-embedded-macros.workspace = true
-migrations-proto.workspace = true
+runs-proto.workspace = true
 # The stream's root is the UUIDv5 of its name, as every ctxloom root is.
 sessions.workspace = true
 
@@ -25,6 +25,6 @@ mutants.workspace = true
 workspace = true
 
 [package.metadata.cargo-machete]
-# The generated domain layer (include!d from OUT_DIR) names ::migrations_proto::v1,
+# The generated domain layer (include!d from OUT_DIR) names ::runs_proto::v1,
 # build.rs's extern path; machete does not read generated code.
-ignored = ["migrations-proto"]
+ignored = ["runs-proto"]

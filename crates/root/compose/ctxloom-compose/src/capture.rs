@@ -404,12 +404,17 @@ impl HookClock for Deadline {
     }
 
     fn now(&self) -> Option<daemon_proto::google::protobuf::Timestamp> {
-        let since = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-        Some(daemon_proto::google::protobuf::Timestamp {
-            seconds: i64::try_from(since.as_secs()).ok()?,
-            nanos: i32::try_from(since.subsec_nanos()).ok()?,
-        })
+        held_at()
     }
+}
+
+/// The time now, as a held record's `held_at` (an age; it orders nothing).
+pub fn held_at() -> Option<daemon_proto::google::protobuf::Timestamp> {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+    Some(daemon_proto::google::protobuf::Timestamp {
+        seconds: i64::try_from(since.as_secs()).ok()?,
+        nanos: i32::try_from(since.subsec_nanos()).ok()?,
+    })
 }
 
 /// A hook's recording when its environment names no endpoint (S16, s4-Q14

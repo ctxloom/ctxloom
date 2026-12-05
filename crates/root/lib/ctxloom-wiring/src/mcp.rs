@@ -123,6 +123,7 @@ fn outbox(wiring: &Wiring, stamp: &str) -> daemon_api_client::Outbox {
     daemon_api_client::Outbox::new(
         Arc::new(fact_spool::Spool::at_home(wiring.fs(), wiring.home())),
         stamp,
+        ctxloom_compose::capture::held_at,
     )
 }
 

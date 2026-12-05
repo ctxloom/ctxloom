@@ -153,15 +153,22 @@ pub struct Queued {
 pub struct Outbox {
     held: Arc<dyn run_ports::HeldFacts>,
     stamp: String,
+    /// The time now, a held command's `held_at` (an age; it orders nothing).
+    now: fn() -> Option<daemon_proto::google::protobuf::Timestamp>,
 }
 
 impl Outbox {
     /// The outbox over `held`, for a process of the versionator stamp
-    /// `stamp`.
-    pub fn new(held: Arc<dyn run_ports::HeldFacts>, stamp: impl Into<String>) -> Outbox {
+    /// `stamp`, its clock `now`.
+    pub fn new(
+        held: Arc<dyn run_ports::HeldFacts>,
+        stamp: impl Into<String>,
+        now: fn() -> Option<daemon_proto::google::protobuf::Timestamp>,
+    ) -> Outbox {
         Outbox {
             held,
             stamp: stamp.into(),
+            now,
         }
     }
 }
@@ -794,17 +801,11 @@ impl<D: Daemons> Caller<D> {
     fn queue(&self, key: &str, what: &str, body: run_ports::HeldBody) -> Option<Queued> {
         let outbox = self.outbox.as_ref()?;
         let me = self.me.as_ref()?;
-        let since = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?;
         let command = run_ports::HeldCommand {
             stamp: outbox.stamp.clone(),
             session: me.to_string(),
             key: key.to_string(),
-            held_at: Some(daemon_proto::google::protobuf::Timestamp {
-                seconds: i64::try_from(since.as_secs()).ok()?,
-                nanos: i32::try_from(since.subsec_nanos()).ok()?,
-            }),
+            held_at: (outbox.now)(),
             body,
         };
         match outbox.held.hold_command(&me.id(), command) {

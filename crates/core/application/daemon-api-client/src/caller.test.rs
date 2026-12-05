@@ -2224,7 +2224,9 @@ fn session_caller(
     )
     .unwrap();
     match spool {
-        Some(spool) => caller.outboxed(crate::Outbox::new(spool.clone(), "v0.2.0-aaaaaaa")),
+        Some(spool) => {
+            caller.outboxed(crate::Outbox::new(spool.clone(), "v0.2.0-aaaaaaa", || None))
+        }
         None => caller,
     }
 }

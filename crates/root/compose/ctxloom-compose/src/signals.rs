@@ -7,7 +7,7 @@
 //! killed after its grace (`host-launcher`). The run then ends as any run whose engine exited does
 //! (its end facts recorded, its listener stopped, its locks released), and the
 //! command exits with the signal's status (128 plus its number), said as
-//! [`RunError::Stopped`].
+//! [`RunControlError::Stopped`].
 //!
 //! Which signals stop a run depends on who holds the terminal. A one-shot's
 //! turns run in a process group of their own, which no terminal signal
@@ -20,7 +20,7 @@ use std::sync::{Arc, OnceLock};
 
 use host_launcher::Stop;
 use os::{Signal, Signals};
-use run_application::RunError;
+use run_control::RunControlError;
 
 /// Every signal a run hears, so none ends ctxloom by its default.
 pub const HEARD: [Signal; 3] = Signal::ALL;
@@ -44,9 +44,9 @@ impl Heard {
 
     /// Make the run's result what the signal that stopped it says; leave it
     /// as it is when none did.
-    pub fn overrule<T>(&self, result: &mut Result<T, RunError>) {
+    pub fn overrule<T>(&self, result: &mut Result<T, RunControlError>) {
         if let Some(signal) = self.signal() {
-            *result = Err(RunError::Stopped {
+            *result = Err(RunControlError::Stopped {
                 signal: signal.name().to_string(),
                 status: signal.exit_status(),
             });
@@ -148,7 +148,7 @@ impl CommandStops {
     }
 
     /// The first stop's name, once one is heard (at once if it was).
-    pub fn heard(&self) -> run_application::client::Heard<'static> {
+    pub fn heard(&self) -> run_control::client::Heard<'static> {
         let (first, told) = (Arc::clone(&self.first), Arc::clone(&self.told));
         Box::pin(async move {
             loop {

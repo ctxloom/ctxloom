@@ -12,7 +12,7 @@ use coded_diagnostic::{Arg, Diagnostic, Report};
 use daemon_ports::Any;
 use daemon_proto::v1;
 use library_application::AppError;
-use run_application::client::{flat_args, report_of};
+use run_control::client::{flat_args, report_of};
 
 use crate::refusal::ApiRefusal;
 

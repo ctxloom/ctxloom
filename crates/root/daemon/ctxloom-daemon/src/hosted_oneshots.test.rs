@@ -79,8 +79,8 @@ fn every_runs_launcher_parks_its_turns() {
     runtime.block_on(core.close()).unwrap();
 }
 
-fn titler() -> run_application::OneShot {
-    run_application::OneShot {
+fn titler() -> run_control::OneShot {
+    run_control::OneShot {
         titling: Some(runs::TitlePurpose {
             session: "0a0a0a0a-0a0a-0a0a-0a0a-0a0a0a0a0a0a".to_string(),
             project_id: "calm-otter".to_string(),
@@ -88,11 +88,11 @@ fn titler() -> run_application::OneShot {
             attempt: 2,
             inputs: "agent=small".to_string(),
         }),
-        ..run_application::OneShot::default()
+        ..run_control::OneShot::default()
     }
 }
 
-fn ended(error: run_application::RunError) -> run_application::Done<run_application::Answer> {
+fn ended(error: run_application::RunError) -> run_application::Done<run_control::Answer> {
     run_application::Done {
         result: Err(error),
         notices: Vec::new(),
@@ -104,7 +104,8 @@ fn ended(error: run_application::RunError) -> run_application::Done<run_applicat
 // or an answered titler, records none.
 #[test]
 fn a_failed_titler_records_the_failure_its_error_codes() {
-    use run_application::{Answer, Done, OneShot, RunError};
+    use run_application::{Done, RunError};
+    use run_control::{Answer, OneShot};
 
     let failed = ended(RunError::EmptyAnswer);
     let fact = super::title_failure(&titler(), &failed).expect("a failed titler records");

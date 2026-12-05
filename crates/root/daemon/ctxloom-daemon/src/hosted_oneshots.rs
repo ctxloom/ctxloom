@@ -16,7 +16,8 @@ use embedded_edge::EmbeddedEdge;
 use harp_names::HarpNames;
 use library_application::{Library, OUTPUT_DIR_DEFAULT};
 use ports::Project;
-use run_application::{Answer, Core, Done, RunError};
+use run_application::{Core, Done, RunError};
+use run_control::Answer;
 use run_ports::Edge;
 
 use crate::{CoreStores, InProcessCore, Wiring};
@@ -334,10 +335,7 @@ fn failure_kind(error: &run_application::RunError) -> Option<sessions::TitleFail
         | RunError::NotStarted { .. }
         | RunError::Turn { .. }
         | RunError::EmptyAnswer
-        | RunError::NotEnded { .. }
-        | RunError::Hosted(_)
-        | RunError::Unreached(_)
-        | RunError::Called(_) => Some(Retryable),
+        | RunError::NotEnded { .. } => Some(Retryable),
     }
 }
 
@@ -346,7 +344,7 @@ fn failure_kind(error: &run_application::RunError) -> Option<sessions::TitleFail
 /// error (never a secret), its kind by the error's variant. None for a run
 /// that is no titler's, or answered, or ended by the daemon.
 fn title_failure(
-    request: &run_application::OneShot,
+    request: &run_control::OneShot,
     done: &Done<Answer>,
 ) -> Option<session_policies::KeyedFact<sessions::RecordTitleFailed>> {
     let purpose = request.titling.as_ref()?;
@@ -365,7 +363,7 @@ fn title_failure(
 /// the session stays owed and is hosted again.
 async fn record_title_failure(
     edge: &Arc<EmbeddedEdge<CoreStores<SqliteStore>>>,
-    request: &run_application::OneShot,
+    request: &run_control::OneShot,
     done: &Done<Answer>,
 ) {
     if let Some(failed) = title_failure(request, done) {

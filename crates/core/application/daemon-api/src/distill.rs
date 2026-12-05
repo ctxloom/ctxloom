@@ -35,7 +35,7 @@ use coded_diagnostic::Report;
 use daemon_proto::v1;
 use exit_code::{Exit, ExitClass};
 use library_application::{DistillAsk, ItemDistilled, ItemKind};
-use run_application::{HostedEnd, RunError};
+use run_control::{HostedEnd, RunControlError};
 use run_ports::Edge;
 
 use crate::server::Api;
@@ -170,8 +170,8 @@ impl Asked {
 }
 
 /// A run's end in `report`, exiting `exit`.
-fn hosted(report: Report, exit: Exit) -> RunError {
-    RunError::Hosted(Box::new(HostedEnd {
+fn hosted(report: Report, exit: Exit) -> RunControlError {
+    RunControlError::Hosted(Box::new(HostedEnd {
         report,
         exit,
         refusals: Vec::new(),
@@ -180,7 +180,7 @@ fn hosted(report: Report, exit: Exit) -> RunError {
 
 /// The end of a run whose write was not made for `error`: a refusal said
 /// in its own diagnostic, a decline; anything else a failure.
-pub(crate) fn unwritten(error: &ApiError) -> RunError {
+pub(crate) fn unwritten(error: &ApiError) -> RunControlError {
     match error {
         ApiError::Refused(refused) => hosted(
             daemon_api_contract::rejection_of(&refused.refusal)
@@ -203,7 +203,7 @@ pub(crate) struct Distilling {
 /// A run that came to no answer is a distill that failed, its cause the
 /// run's end: `end` said as the distill of `reference` failing.
 pub(crate) fn failed_end(reference: &str, end: v1::RunEnd) -> v1::RunEnd {
-    let Some(cause) = run_application::client::error_of(&end) else {
+    let Some(cause) = run_control::client::error_of(&end) else {
         return end;
     };
     let failed = hosted(
@@ -213,7 +213,7 @@ pub(crate) fn failed_end(reference: &str, end: v1::RunEnd) -> v1::RunEnd {
         }),
         cause.exit(),
     );
-    run_application::client::end_of(&failed)
+    run_control::client::end_of(&failed)
 }
 
 impl<E: Edge + 'static> Api<E> {
@@ -335,7 +335,7 @@ impl<E: Edge + 'static> Api<E> {
         });
         let run = crate::runs::run_created(&run_request, one_shots.create(host));
         if let Some(end) = run.end.as_ref() {
-            let error = run_application::client::error_of(end);
+            let error = run_control::client::error_of(end);
             return Err(error.map_or_else(
                 || ApiError::Failed {
                     detail: "the distill's run ended before it was placed".to_string(),
@@ -396,7 +396,7 @@ impl<E: Edge + 'static> Api<E> {
         let (end, notices) = match wrote {
             Ok(notices) => (Vec::new(), notices),
             Err(error) => {
-                let end = run_application::client::end_of(&unwritten(&error));
+                let end = run_control::client::end_of(&unwritten(&error));
                 (prost::Message::encode_to_vec(&end), Vec::new())
             }
         };

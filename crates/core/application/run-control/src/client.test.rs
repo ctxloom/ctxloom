@@ -14,8 +14,18 @@ use daemon_proto::v1;
 use exit_code::{Exit, ExitClass};
 
 use super::*;
-use crate::one_shot::OneShot;
+use crate::request::OneShot;
 use daemon_proto::Carries as _;
+
+/// What the daemon says a run ended in: its diagnostic, its exit, and the
+/// refusals of an aggregate refusal.
+fn hosted(report: Report, exit: Exit, refusals: Vec<Report>) -> RunControlError {
+    RunControlError::Hosted(Box::new(HostedEnd {
+        report,
+        exit,
+        refusals,
+    }))
+}
 
 const RUN: &str = "projects/calm-otter/runs/0195f0a4-7b1e-7000-8000-000000000001";
 const SESSION: &str = "projects/calm-otter/sessions/amber-quiet-heron";
@@ -155,17 +165,22 @@ fn test_an_end_names_the_exit_by_its_block() {
 
 #[test]
 fn test_an_error_crosses_as_its_code_args_exit_and_refusals() {
-    let error = RunError::Refused(runs::RunRejection::LaunchRefused {
-        refusals: vec![
-            runs::RunRejection::NoPrompt,
-            runs::RunRejection::UnknownEngine {
+    // What the daemon says of a run refused for two reasons, one of them fatal.
+    let error = hosted(
+        Report::of(&runs::RunRejection::LaunchRefused {
+            refusals: Vec::new(),
+            fatal_findings: 1,
+            findings: Vec::new(),
+        }),
+        Exit::FATAL_FINDINGS,
+        vec![
+            Report::of(&runs::RunRejection::NoPrompt),
+            Report::of(&runs::RunRejection::UnknownEngine {
                 name: "bogus".to_string(),
                 known: "claude-code".to_string(),
-            },
+            }),
         ],
-        fatal_findings: 1,
-        findings: Vec::new(),
-    });
+    );
     let end = end_of(&error);
     assert_eq!(end.exit, 49);
     assert_eq!(end.code, error.code());
@@ -451,7 +466,11 @@ async fn test_a_hosted_one_shot_answers_its_reply_under_its_session() {
 
 #[tokio::test]
 async fn test_a_run_that_ended_before_it_was_hosted_says_its_notices_and_its_end() {
-    let refused = RunError::Refused(runs::RunRejection::NoPrompt);
+    let refused = hosted(
+        Report::of(&runs::RunRejection::NoPrompt),
+        Exit::REFUSED,
+        Vec::new(),
+    );
     let fake = Fake::new(
         Ok(v1::Run {
             name: "projects/calm-otter/runs/-".to_string(),
@@ -474,10 +493,11 @@ async fn test_a_run_that_ended_before_it_was_hosted_says_its_notices_and_its_end
 
 #[tokio::test]
 async fn test_a_hosted_run_that_failed_ends_the_command_as_it_failed() {
-    let failed = RunError::Turn {
-        class: run_ports::FailureClass::EngineError,
-        detail: "boom".to_string(),
-    };
+    let failed = hosted(
+        Report::new("run-application-engine-failed").arg("detail", "boom"),
+        Exit::FAILED,
+        Vec::new(),
+    );
     let fake = Fake::new(Ok(placed()), vec![end(end_of(&failed))]);
     let error = one_shot(&fake, &asked(), never())
         .await
@@ -495,12 +515,12 @@ async fn test_an_answered_end_with_no_reply_is_an_empty_answer() {
         .await
         .result
         .expect_err("no reply");
-    assert_eq!(error.code(), RunError::EmptyAnswer.code());
+    assert_eq!(error.code(), RunControlError::EmptyAnswer.code());
 }
 
 #[tokio::test]
 async fn test_a_signal_during_the_turn_asks_the_daemon_to_stop_the_run_once() {
-    let stopped = RunError::Stopped {
+    let stopped = RunControlError::Stopped {
         signal: "SIGINT".to_string(),
         status: 130,
     };
@@ -510,7 +530,7 @@ async fn test_a_signal_during_the_turn_asks_the_daemon_to_stop_the_run_once() {
     fake.held = true;
     let done = one_shot(&fake, &asked(), now("SIGINT")).await;
     let error = done.result.expect_err("stopped");
-    assert_eq!(error.code(), "run-application-stopped");
+    assert_eq!(error.code(), "run-control-stopped");
     assert_eq!(error.exit(), Exit::signal(2));
     assert_eq!(error.exit().code(false), 130);
     let stops = fake.stops.lock().unwrap().clone();
@@ -614,14 +634,14 @@ async fn test_a_create_the_daemon_refused_ends_the_command_refused() {
 
 #[test]
 fn test_no_daemon_ends_the_command_as_the_reach_says() {
-    let error = RunError::Unreached(daemon_ports::Unreached::NotStarted {
+    let error = RunControlError::Unreached(daemon_ports::Unreached::NotStarted {
         log: "~/l".to_string(),
     });
     assert_eq!(error.code(), "daemon-ports-not-started");
     assert_eq!(error.exit(), Exit::FAILED);
-    let declined = RunError::Unreached(daemon_ports::Unreached::Declined(Arc::new(Report::new(
-        "x-y",
-    ))));
+    let declined = RunControlError::Unreached(daemon_ports::Unreached::Declined(Arc::new(
+        Report::new("x-y"),
+    )));
     assert_eq!(declined.exit(), Exit::REFUSED);
     assert_eq!(declined.code(), "x-y");
 }

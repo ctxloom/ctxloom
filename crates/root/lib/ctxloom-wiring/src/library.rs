@@ -173,7 +173,7 @@ impl library_cli::Served for DaemonServed {
             notices: done
                 .notices
                 .iter()
-                .map(run_application::client::notice_of)
+                .map(run_control::client::notice_of)
                 .collect(),
             ended: done.result.map(|_| ()).map_err(|error| {
                 let exit = cli_support::ExitClass::exit(&error);

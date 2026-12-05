@@ -209,7 +209,7 @@ fn test_a_companion_whose_program_is_missing_is_reported_missing_with_its_progra
     let declined = ApiError::Refused(ApiRefusal::of(&v1::LibraryDeclined {
         cause: Some(v1::Cause {
             code: refusal.code().to_string(),
-            args: run_application::client::flat_args(&refusal),
+            args: run_control::client::flat_args(&refusal),
         }),
     }));
     let mut result = v1::InitCompanionResult::default();

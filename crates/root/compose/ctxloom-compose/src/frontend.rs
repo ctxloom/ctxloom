@@ -44,8 +44,8 @@ use daemon_ports::{Called, DaemonApi, Daemons, RunEvents};
 use daemon_proto::v1;
 use host_launcher::HostLauncher;
 use library_application::Notice;
-use run_application::frontend::{Frontend, Prepared, Report, Reported, Reports, Terminal};
-use run_application::{client, Done, Ended, OneShot, RunError};
+use run_control::frontend::{Frontend, Prepared, Report, Reported, Reports, Terminal};
+use run_control::{client, Done, Ended, OneShot, RunControlError};
 use run_ports::{BoxFuture, Launch, LaunchFailure, Limits, Running};
 
 use crate::daemon::Reach;
@@ -85,7 +85,7 @@ pub fn client_terminal(
     flags: &Flags,
     request: &OneShot,
 ) -> Done<Ended> {
-    let refused = |error: RunError| Done {
+    let refused = |error: RunControlError| Done {
         result: Err(error),
         notices: Vec::new(),
     };
@@ -96,7 +96,7 @@ pub fn client_terminal(
     let runtime = match run_runtime() {
         Ok(runtime) => runtime,
         Err(e) => {
-            return refused(RunError::NotStarted {
+            return refused(RunControlError::NotStarted {
                 detail: e.to_string(),
             })
         }
@@ -190,7 +190,7 @@ async fn terminal(
     asked: &client::Asked,
     (stop, stopped): (&host_launcher::Stop, &Mutex<Option<StopCause>>),
 ) -> Done<Ended> {
-    let refused = |error: RunError, notices: Vec<Notice>| Done {
+    let refused = |error: RunControlError, notices: Vec<Notice>| Done {
         result: Err(error),
         notices,
     };
@@ -199,7 +199,7 @@ async fn terminal(
     let reach = Reach::new(wiring, stamp);
     let api = match reach.reach().await {
         Ok(api) => api,
-        Err(unreached) => return refused(RunError::Unreached(unreached), Vec::new()),
+        Err(unreached) => return refused(RunControlError::Unreached(unreached), Vec::new()),
     };
     let mut create = client::create_request(asked);
     create.mode = v1::run::Mode::Terminal as i32;
@@ -209,11 +209,11 @@ async fn terminal(
     create.holder.clone_from(&holder);
     let run = match api.create_run(create).await {
         Ok(run) => run,
-        Err(called) => return refused(RunError::Called(Box::new(called)), Vec::new()),
+        Err(called) => return refused(RunControlError::Called(Box::new(called)), Vec::new()),
     };
     let mut notices: Vec<Notice> = run.notices.iter().map(client::noticed).collect();
     if let Some(end) = &run.end {
-        let error = client::error_of(end).unwrap_or(RunError::NotStarted {
+        let error = client::error_of(end).unwrap_or(RunControlError::NotStarted {
             detail: "the daemon ended the session before its launch".to_string(),
         });
         return refused(error, notices);
@@ -224,7 +224,7 @@ async fn terminal(
         .and_then(daemon_api_client::launch::from_wire)
     else {
         return refused(
-            RunError::NotStarted {
+            RunControlError::NotStarted {
                 detail: "the daemon answered no launch".to_string(),
             },
             notices,

@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use daemon_proto::v1;
-use run_application::{Answer, Done, Placement, RunError};
+use run_application::{Done, Placement, RunError};
+use run_control::Answer;
 
 use super::*;
 

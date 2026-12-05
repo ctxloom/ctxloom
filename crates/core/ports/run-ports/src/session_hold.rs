@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-pub use session_ports::LockError;
+pub use session_ports::{Held as SessionHeld, LockError, SessionLock};
 
 /// A lock held: let go when dropped.
 pub struct HeldLock {

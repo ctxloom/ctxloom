@@ -12,12 +12,11 @@ client-args.workspace = true
 exit-code.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
-# The one-shot's client (U4): the daemon's API as a port, its messages.
-daemon-ports.workspace = true
 daemon-proto.workspace = true
 library.workspace = true
 library-application.workspace = true
 ports.workspace = true
+run-control.workspace = true
 run-launcher.workspace = true
 isolation-ports.workspace = true
 run-ports.workspace = true
@@ -25,8 +24,6 @@ runs.workspace = true
 runs-application.workspace = true
 session-ports.workspace = true
 sessions.workspace = true
-# A one-shot's reply, contained like a delivered message (ruling 2026-11-20).
-setup-application.workspace = true
 surface-ports.workspace = true
 uuid.workspace = true
 serde_json.workspace = true

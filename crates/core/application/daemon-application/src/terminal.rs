@@ -249,7 +249,7 @@ impl Terminals {
             Heard::Prepared(placed) => match self.host.launch_of(&placed.run) {
                 Some(launch) => Created::Prepared(placed, Box::new(launch)),
                 None => Created::Ended(vec![v1::RunEvent {
-                    event: Some(v1::run_event::Event::End(run_application::client::end_of(
+                    event: Some(v1::run_event::Event::End(run_control::client::end_of(
                         &run_application::RunError::NotStarted {
                             detail: "the session's launch was not on its run's stream".to_string(),
                         },
@@ -336,7 +336,7 @@ impl RunnerLauncher for Frontended {
             engine: launch.engine.clone(),
             notices: run_application::launch_notices(&launch.ignored, &launch.left_out)
                 .iter()
-                .map(run_application::client::notice_of)
+                .map(run_control::client::notice_of)
                 .collect(),
         };
         let at = launch.at.clone();

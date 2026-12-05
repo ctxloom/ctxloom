@@ -66,7 +66,7 @@ Feature: run — assembling a project's context and handing it to an engine
   reaches the engine itself, and ctxloom lets it pass. Either way the run's
   end is recorded as for any engine that exited, and the command exits with
   128 plus the signal's number (129, 130, 143), the error
-  `run-application-stopped` naming the signal. j001000 proves the one-shot's
+  `run-control-stopped` naming the signal. j001000 proves the one-shot's
   SIGTERM end to end.
 
   EVERY OTHER SCENARIO HERE DRIVES THE MOCK ENGINE, never a real one. That is not a

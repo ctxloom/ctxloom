@@ -40,19 +40,23 @@ fn a_closed_input_is_a_no_though_a_bare_enter_is_a_yes() {
 // and what it noticed.
 #[test]
 fn a_session_the_run_refuses_is_a_launch_failure_with_its_exit() {
-    let refused = run_application::Done::<run_application::Ended> {
-        result: Err(run_application::RunError::Resume(
-            sessions::SessionRejection::SessionRunning {
-                harp: "amber-quiet-heron".to_string(),
+    let refused = run_control::Done::<run_control::Ended> {
+        result: Err(run_control::RunControlError::Hosted(Box::new(
+            run_control::HostedEnd {
+                report: coded_diagnostic::Report::of(&sessions::SessionRejection::SessionRunning {
+                    harp: "amber-quiet-heron".to_string(),
+                }),
+                exit: Exit::REFUSED,
+                refusals: Vec::new(),
             },
-        )),
+        ))),
         notices: Vec::new(),
     };
     let failure = super::ended_of(refused).expect_err("refused");
     assert_eq!(failure.exit, Exit::REFUSED);
     assert_eq!(failure.cause.code(), "sessions-session-running");
-    let ended = super::ended_of(run_application::Done {
-        result: Ok(run_application::Ended {
+    let ended = super::ended_of(run_control::Done {
+        result: Ok(run_control::Ended {
             harp: "h".to_string(),
             session: "s".to_string(),
             engine: "claude-code".to_string(),

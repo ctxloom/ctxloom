@@ -4,9 +4,10 @@
 
 use clap::{Arg, ArgAction, Command};
 use client_args::Flags;
+use coded_diagnostic::{Diagnostic, Report};
 use library_application::{AppError, Notice};
 use presentation::{Catalog, Format};
-use run_application::{Answer, Done, Ended, OneShot, RunError, RunService};
+use run_control::{Answer, Done, Ended, HostedEnd, OneShot, RunControlError, RunService};
 use runs::RunRejection;
 
 use super::{is_one_shot, run, session, with_one_shot, Call, Exit};
@@ -41,9 +42,9 @@ fn library_run() -> Command {
 }
 
 struct Double {
-    ended: Option<Result<Ended, RunError>>,
+    ended: Option<Result<Ended, RunControlError>>,
     asked: Vec<(Flags, OneShot)>,
-    reply: Option<Result<Answer, RunError>>,
+    reply: Option<Result<Answer, RunControlError>>,
 }
 
 impl Double {
@@ -60,7 +61,7 @@ impl Double {
         }
     }
 
-    fn failing(error: RunError) -> Double {
+    fn failing(error: RunControlError) -> Double {
         Double {
             ended: None,
             asked: Vec::new(),
@@ -299,9 +300,19 @@ fn no_context_reaches_the_request() {
     assert!(session.asked[0].1.run.no_context);
 }
 
+/// What the daemon says a run ended in: `cause` as the diagnostic, the exit
+/// it ends the command with, and an aggregate refusal's refusals.
+fn hosted(cause: &dyn Diagnostic, exit: Exit, refusals: Vec<Report>) -> RunControlError {
+    RunControlError::Hosted(Box::new(HostedEnd {
+        report: Report::of(cause),
+        exit,
+        refusals,
+    }))
+}
+
 #[test]
 fn a_refusal_ends_the_command_with_its_code_and_exit_and_writes_no_reply() {
-    let mut service = Double::failing(RunError::Refused(RunRejection::NoPrompt));
+    let mut service = Double::failing(hosted(&RunRejection::NoPrompt, Exit::REFUSED, Vec::new()));
     let ran = go(&["--one-shot"], Some(Format::Text), None, &mut service);
     assert_eq!(ran.exit, Err(("runs-no-prompt".to_string(), 48)));
     assert_eq!(ran.out, "");
@@ -314,17 +325,26 @@ fn a_refusal_ends_the_command_with_its_code_and_exit_and_writes_no_reply() {
 #[test]
 fn an_aggregate_refusal_hands_on_each_refusal_in_check_order() {
     for (fatal_findings, exit) in [(0, 48), (2, 49)] {
-        let mut service = Double::failing(RunError::Refused(RunRejection::LaunchRefused {
-            refusals: vec![
-                RunRejection::NoPrompt,
-                RunRejection::NoCredential {
-                    engine: "claude-code".to_string(),
-                    variables: "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
-                },
-            ],
-            fatal_findings,
-            findings: Vec::new(),
-        }));
+        let refusals = [
+            RunRejection::NoPrompt,
+            RunRejection::NoCredential {
+                engine: "claude-code".to_string(),
+                variables: "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
+            },
+        ];
+        let mut service = Double::failing(hosted(
+            &RunRejection::LaunchRefused {
+                refusals: refusals.to_vec(),
+                fatal_findings,
+                findings: Vec::new(),
+            },
+            if fatal_findings > 0 {
+                Exit::FATAL_FINDINGS
+            } else {
+                Exit::REFUSED
+            },
+            refusals.iter().map(|refusal| Report::of(refusal)).collect(),
+        ));
         let ran = go(&["--one-shot"], Some(Format::Json), None, &mut service);
         assert_eq!(ran.exit, Err(("runs-launch-refused".to_string(), exit)));
         assert_eq!(ran.refusals, ["runs-no-prompt", "runs-no-credential"]);
@@ -333,9 +353,13 @@ fn an_aggregate_refusal_hands_on_each_refusal_in_check_order() {
 
 #[test]
 fn a_plan_the_library_refused_keeps_its_exit() {
-    let mut service = Double::failing(RunError::Plan(Box::new(AppError::AgentExclusive {
-        other: "profile".to_string(),
-    })));
+    let mut service = Double::failing(hosted(
+        &AppError::AgentExclusive {
+            other: "profile".to_string(),
+        },
+        Exit::REFUSED,
+        Vec::new(),
+    ));
     let ran = go(
         &["--one-shot", "hi"],
         Some(Format::Text),
@@ -417,7 +441,7 @@ fn ended(code: Option<i32>) -> Ended {
 
 #[test]
 fn a_session_asks_with_the_line_prints_nothing_and_exits_as_the_engine_did() {
-    let mut double = Double::failing(RunError::EmptyAnswer);
+    let mut double = Double::failing(RunControlError::EmptyAnswer);
     double.ended = Some(Ok(ended(Some(3))));
     let (exit, out, err) = go_session(&["--profile", "dev", "hello", "there"], &mut double);
     // The engine's 3 is not one of ctxloom's codes (rulings 152, 153): failed.
@@ -431,7 +455,7 @@ fn a_session_asks_with_the_line_prints_nothing_and_exits_as_the_engine_did() {
 
 #[test]
 fn a_session_ended_by_a_signal_unreported_exits_failed() {
-    let mut double = Double::failing(RunError::EmptyAnswer);
+    let mut double = Double::failing(RunControlError::EmptyAnswer);
     double.ended = Some(Ok(ended(None)));
     assert_eq!(go_session(&[], &mut double).0, Ok(32));
 }
@@ -451,7 +475,7 @@ fn a_sessions_engine_status_is_said_in_ctxlooms_classes() {
         (256, 32),
         (-1, 32),
     ] {
-        let mut double = Double::failing(RunError::EmptyAnswer);
+        let mut double = Double::failing(RunControlError::EmptyAnswer);
         double.ended = Some(Ok(ended(Some(status))));
         assert_eq!(go_session(&[], &mut double).0, Ok(exit), "{status}");
     }
@@ -459,13 +483,13 @@ fn a_sessions_engine_status_is_said_in_ctxlooms_classes() {
 
 #[test]
 fn a_session_that_could_not_start_fails_with_the_errors_exit() {
-    let mut double = Double::failing(RunError::EmptyAnswer);
-    double.ended = Some(Err(RunError::NotStarted {
+    let mut double = Double::failing(RunControlError::EmptyAnswer);
+    double.ended = Some(Err(RunControlError::NotStarted {
         detail: "no claude".to_string(),
     }));
     assert_eq!(
         go_session(&[], &mut double).0,
-        Err(("run-application-not-started".to_string(), 32))
+        Err(("run-control-not-started".to_string(), 32))
     );
 }
 

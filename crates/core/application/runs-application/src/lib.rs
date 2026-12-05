@@ -38,7 +38,7 @@ mod user_gate;
 pub use capture::{
     delivery_budget, no_such_session, observe, Attempt, Capture, Observation, Report,
 };
-pub use diagnostic::{diagnosis_of_cause, flat_args, run_diagnostic};
+pub use diagnostic::{diagnosis_of_cause, run_diagnostic};
 pub use enqueue::{CredentialEvidence, EnqueueError, EnqueueRequest, Enqueued, Enqueuer, Evidence};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;

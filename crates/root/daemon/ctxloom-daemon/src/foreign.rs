@@ -24,7 +24,7 @@ pub(crate) struct ForeignWriters {
 pub(crate) fn notice_of(cause: &dyn coded_diagnostic::Diagnostic) -> v1::Notice {
     v1::Notice {
         code: cause.code().to_string(),
-        args: run_application::client::flat_args(cause),
+        args: run_control::client::flat_args(cause),
         text: cause.to_string(),
     }
 }
@@ -82,7 +82,7 @@ impl daemon_api::ForeignPlans for ForeignWriters {
                     notices: done
                         .notices
                         .iter()
-                        .map(run_application::client::notice_of)
+                        .map(run_control::client::notice_of)
                         .collect(),
                     ..wire::materialized(&done.value, &notice_of)
                 })

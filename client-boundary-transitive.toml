@@ -74,11 +74,6 @@ reason = "the shared contract names a daemon-side crate for a type it carries; r
 
 [[entry]]
 from = "daemon-api-contract"
-to = "run-application"
-reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
-
-[[entry]]
-from = "daemon-api-contract"
 to = "runs"
 reason = "the shared contract names a daemon-side crate for a type it carries; retires: the contract names only wire types (its daemon-side types move down to wire or up to the daemon)"
 
@@ -106,6 +101,21 @@ reason = "the editor round trip names a port of the shared ports crate; retires:
 from = "engine-claude"
 to = "ctxloom-ports"
 reason = "the engine hook codec names a port of the shared ports crate; retires: the port it implements moves to a client-class crate"
+
+[[entry]]
+from = "run-control"
+to = "library-application"
+reason = "the notice a command says is `library_application::Notice`, carried by `Done` and made by the frontend's reports; retires: the read-back halves move to client crates (row unloved-cardigan): the notice a client says is its own client crate's"
+
+[[entry]]
+from = "run-control"
+to = "runs"
+reason = "the stop a run is sent is `runs::RequestStop`, and `OneShot` carries the run's distill and titling purposes; retires: every aggregate command goes through angzarr's handle as a packed wire message (row unaired-enjoyer), and a run's purposes move to the daemon's side of the request"
+
+[[entry]]
+from = "run-control"
+to = "sessions"
+reason = "the stop's book is `sessions::keyed_book` over the run's cover, and an answer names its session by `SessionName`; retires: every aggregate command goes through angzarr's handle as a packed wire message (row unaired-enjoyer)"
 
 [[entry]]
 from = "run-ports"

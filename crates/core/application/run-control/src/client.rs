@@ -33,12 +33,12 @@ use client_args::Flags;
 use coded_diagnostic::{Arg, Diagnostic, Report};
 use daemon_ports::{Called, DaemonApi};
 use daemon_proto::v1;
-use exit_code::{Exit, ExitClass};
+use exit_code::Exit;
 use library_application::Notice;
 use sessions::SessionName;
 
-use crate::error::{HostedEnd, RunError};
-use crate::one_shot::{Answer, Done, OneShot};
+use crate::error::{EndedBy, HostedEnd, RunControlError};
+use crate::request::{Answer, Done, OneShot};
 
 /// A one-shot, as the daemon is asked to host it.
 #[derive(Clone, Debug, Default)]
@@ -144,7 +144,34 @@ pub fn asked_of(request: &v1::CreateRunRequest) -> (OneShot, Flags) {
     (one_shot, flags)
 }
 
-pub use runs_application::flat_args;
+/// `d`'s args as the wire carries them: each in order, an integer as its
+/// digits, a wrapped cause as its code under the arg's name and each of
+/// its own args under `<name>.<arg>` (angzarr's flattening, decision 14.37).
+pub fn flat_args(d: &dyn Diagnostic) -> Vec<v1::NeedArg> {
+    let mut flat = Vec::new();
+    flatten(d, "", &mut flat);
+    flat
+}
+
+fn flatten(d: &dyn Diagnostic, prefix: &str, flat: &mut Vec<v1::NeedArg>) {
+    for (name, arg) in d.args() {
+        let name = format!("{prefix}{name}");
+        let value = match arg {
+            Arg::Int(n) => n.to_string(),
+            Arg::Uint(n) => n.to_string(),
+            Arg::Str(text) => text,
+            Arg::Nested(cause) => {
+                flat.push(v1::NeedArg {
+                    name: name.clone(),
+                    value: cause.code().to_string(),
+                });
+                flatten(cause.as_ref(), &format!("{name}."), flat);
+                continue;
+            }
+        };
+        flat.push(v1::NeedArg { name, value });
+    }
+}
 
 /// The diagnostic `code` with the flattened `args` ([`flat_args`]), rebuilt:
 /// an arg that reads back as an integer is one, and an arg whose name
@@ -212,7 +239,7 @@ pub fn exit_of(code: i32) -> Exit {
 /// The wire's end of a run that ended in `error`: its exit, its code and
 /// args, its display (code and args, never English, decision 14.37) and its
 /// refusals.
-pub fn end_of(error: &RunError) -> v1::RunEnd {
+pub fn end_of<E: EndedBy>(error: &E) -> v1::RunEnd {
     v1::RunEnd {
         exit: i32::from(error.exit().code(true)),
         code: error.code().to_string(),
@@ -232,35 +259,6 @@ pub fn end_of(error: &RunError) -> v1::RunEnd {
     }
 }
 
-/// How a run ended, as its end records it for its watchers (the diagnostic's
-/// code, args and refusals, the exit its command ends with, the notices it
-/// said): none for a run that answered. What the run's watch tells back is
-/// [`v1::RunEnd`], its text left to the watcher's own catalog.
-pub fn diagnosis_of<'a>(
-    error: Option<&RunError>,
-    notices: impl IntoIterator<Item = &'a Notice>,
-) -> runs::RunDiagnosis {
-    let mut diagnosis = runs::RunDiagnosis {
-        notices: notices
-            .into_iter()
-            .map(|notice| runs_application::run_diagnostic(notice))
-            .collect(),
-        ..runs::RunDiagnosis::default()
-    };
-    if let Some(error) = error {
-        diagnosis.exit_status = i32::from(error.exit().code(true));
-        let cause = runs_application::run_diagnostic(error);
-        diagnosis.code = cause.code;
-        diagnosis.args = cause.args;
-        diagnosis.refusals = error
-            .refusals()
-            .iter()
-            .map(|refusal| runs_application::run_diagnostic(refusal.as_ref()))
-            .collect();
-    }
-    diagnosis
-}
-
 /// The end of a run that answered.
 pub fn answered() -> v1::RunEnd {
     v1::RunEnd::default()
@@ -268,11 +266,11 @@ pub fn answered() -> v1::RunEnd {
 
 /// The run's error an end says, none for a run that answered (exit 0, no
 /// code).
-pub fn error_of(end: &v1::RunEnd) -> Option<RunError> {
+pub fn error_of(end: &v1::RunEnd) -> Option<RunControlError> {
     if end.code.is_empty() && end.exit == 0 {
         return None;
     }
-    Some(RunError::Hosted(Box::new(HostedEnd {
+    Some(RunControlError::Hosted(Box::new(HostedEnd {
         report: report_of(&end.code, &end.args),
         exit: exit_of(end.exit),
         refusals: end
@@ -456,7 +454,7 @@ pub async fn one_shot<A: DaemonApi>(api: &A, asked: &Asked, heard: Heard<'_>) ->
     };
     match created {
         Err(called) => {
-            let mut result = Err(RunError::Called(Box::new(called)));
+            let mut result = Err(RunControlError::Called(Box::new(called)));
             if let Some(signal) = &signal {
                 overrule(&mut result, signal);
             }
@@ -494,7 +492,7 @@ pub async fn followed<A: DaemonApi>(
         Err(error) => Err(error),
         Ok(()) => match error_of(&followed.end.clone().unwrap_or_default()) {
             Some(error) => Err(error),
-            None => reply_of(Some(run), &followed).ok_or(RunError::EmptyAnswer),
+            None => reply_of(Some(run), &followed).ok_or(RunControlError::EmptyAnswer),
         },
     };
     if let Some(signal) = &signal {
@@ -514,7 +512,7 @@ async fn follow<A: DaemonApi>(
     heard: &mut Heard<'_>,
     signal: &mut Option<String>,
     followed: &mut Followed,
-) -> Result<(), RunError> {
+) -> Result<(), RunControlError> {
     if let Some(name) = signal.clone() {
         followed
             .notices
@@ -526,7 +524,7 @@ async fn follow<A: DaemonApi>(
             ..Default::default()
         })
         .await
-        .map_err(|called| RunError::Called(Box::new(called)))?;
+        .map_err(|called| RunControlError::Called(Box::new(called)))?;
     loop {
         let event = {
             let mut next: Pin<Box<dyn Future<Output = _> + Send + '_>> = events.next();
@@ -545,11 +543,11 @@ async fn follow<A: DaemonApi>(
         };
         match event {
             None => {
-                return Err(RunError::Called(Box::new(Called::Unreachable {
+                return Err(RunControlError::Called(Box::new(Called::Unreachable {
                     detail: "the run's stream ended before the run did".to_string(),
                 })))
             }
-            Some(Err(called)) => return Err(RunError::Called(Box::new(called))),
+            Some(Err(called)) => return Err(RunControlError::Called(Box::new(called))),
             Some(Ok(event)) => {
                 if followed.take(event) {
                     return Ok(());
@@ -585,8 +583,8 @@ fn reply_of(run: Option<&v1::Run>, followed: &Followed) -> Option<Answer> {
 
 /// Make the run's result what the signal `signal` says: stopped, with the
 /// status a shell gives a process that signal ended.
-fn overrule<T>(result: &mut Result<T, RunError>, signal: &str) {
-    *result = Err(RunError::Stopped {
+fn overrule<T>(result: &mut Result<T, RunControlError>, signal: &str) {
+    *result = Err(RunControlError::Stopped {
         signal: signal.to_string(),
         status: status_of(signal),
     });

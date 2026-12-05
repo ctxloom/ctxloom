@@ -13,7 +13,7 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
-run-application.workspace = true
+run-control.workspace = true
 serde.workspace = true
 
 [features]

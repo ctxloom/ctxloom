@@ -150,12 +150,7 @@ impl<E: Edge + 'static> Api<E> {
             detail: "the library was not read".to_string(),
         })?;
         let mut said = site.said;
-        said.extend(
-            outcome
-                .notices
-                .iter()
-                .map(run_application::client::notice_of),
-        );
+        said.extend(outcome.notices.iter().map(run_control::client::notice_of));
         let answer = outcome.result.map_err(|error| read_error(&error))?;
         Ok(daemon_ports::Read {
             answer,
@@ -186,7 +181,7 @@ impl<E: Edge + 'static> Api<E> {
         let mut said = site.said;
         said.extend(outcome.notices.iter().map(|notice| v1::Notice {
             code: coded_diagnostic::Diagnostic::code(notice).to_string(),
-            args: run_application::client::flat_args(notice),
+            args: run_control::client::flat_args(notice),
             text: notice.to_string(),
         }));
         let answer = outcome
@@ -318,7 +313,7 @@ impl<E: Edge + 'static> Api<E> {
                     libraries.root(request.caller_cwd(), &pairs(request.caller_env()))
                 })
                 .is_some();
-        let (asked, _) = run_application::client::asked_of(&request);
+        let (asked, _) = run_control::client::asked_of(&request);
         let read = self
             .library_read(&request, |library, flags, _| {
                 library.dry_run(flags, &asked.run)

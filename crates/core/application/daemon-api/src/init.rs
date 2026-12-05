@@ -186,7 +186,7 @@ pub(crate) fn error_notice(error: &ApiError) -> v1::Notice {
     let report = error_report(error);
     v1::Notice {
         code: report.code().to_string(),
-        args: run_application::client::flat_args(&report),
+        args: run_control::client::flat_args(&report),
         text: report.to_string(),
     }
 }
@@ -316,7 +316,7 @@ impl<E: Edge + 'static> Api<E> {
                 .outcome
                 .notices
                 .iter()
-                .map(run_application::client::notice_of)
+                .map(run_control::client::notice_of)
                 .collect();
             let initialized = planned
                 .outcome

@@ -6,6 +6,8 @@ use runs_application::AppError as CoreError;
 
 use runs::RunRejection;
 
+use run_control::EndedBy as _;
+
 use crate::{diagnostic_samples, RunError, EN_US};
 
 #[test]
@@ -108,7 +110,7 @@ fn an_id_that_is_no_uuid_is_a_typed_error_in_the_parses_own_code() {
     assert!(matches!(&error.args()[0].1, Arg::Str(id) if id == "not a uuid"));
 }
 
-// A run a signal stopped (ruling 114) exits as a shell reports a process that
+// A run a stop was asked of (ruling 114) ends as a shell reports a process that
 // signal ended, and says which signal it was.
 #[test]
 fn a_run_stopped_by_a_signal_exits_with_its_status_and_names_it() {

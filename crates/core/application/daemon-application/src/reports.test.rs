@@ -1,7 +1,8 @@
 //! What a run's end says to its watchers, as the stream records it.
 
 use daemon_proto::v1;
-use run_application::{Answer, Done, Ended, RunError};
+use run_application::{Done, RunError};
+use run_control::{Answer, Ended};
 
 use super::events_of;
 

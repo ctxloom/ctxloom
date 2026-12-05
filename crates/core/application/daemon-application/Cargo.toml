@@ -23,6 +23,7 @@ library-application.workspace = true
 pending-launches.workspace = true
 pending-messages.workspace = true
 run-application.workspace = true
+run-control.workspace = true
 run-launcher.workspace = true
 run-ports.workspace = true
 runs.workspace = true

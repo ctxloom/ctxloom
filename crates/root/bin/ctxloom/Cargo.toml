@@ -36,6 +36,7 @@ reclaim-application.workspace = true
 setup-cli.workspace = true
 hook-cli.workspace = true
 run-application.workspace = true
+run-control.workspace = true
 run-launcher.workspace = true
 run-cli.workspace = true
 ctxloom-compose.workspace = true
@@ -103,6 +104,7 @@ test-support = [
     "scheduler/test-support",
     "scheduler-loop/test-support",
     "run-application/test-support",
+    "run-control/test-support",
     "run-launcher/test-support",
     "run-cli/test-support",
     "ctxloom-compose/test-support",

@@ -11,7 +11,7 @@ use angzarr_proto_transport_distributed::v1::{
     CommandResult, CommandSyncResult, HandleSyncRequest,
 };
 use daemon_ports::{Called, DaemonApi};
-use daemon_proto::service::ctxloom_server::{Ctxloom, CtxloomServer};
+use daemon_proto::service::ctxloom_service_server::{CtxloomService, CtxloomServiceServer};
 use daemon_proto::{v1, Packages};
 use hook_tls::{Minter, SystemClock};
 use prost::{Message, Name};
@@ -76,6 +76,10 @@ fn warned(metadata: &mut tonic::metadata::MetadataMap, why: &str) {
     metadata.append_bin(key, tonic::metadata::MetadataValue::from_bytes(&[0xff]));
 }
 
+/// The `GetDaemon` name the fake answers with a response that carries no
+/// daemon.
+const EMPTY_ANSWER: &str = "empty";
+
 /// A daemon that answers the bearer it was made with, and refuses a stop.
 struct Fake {
     bearer: String,
@@ -101,19 +105,25 @@ impl Fake {
 }
 
 #[tonic::async_trait]
-impl Ctxloom for Fake {
+impl CtxloomService for Fake {
     async fn get_daemon(
         &self,
         request: Request<v1::GetDaemonRequest>,
-    ) -> Result<Response<v1::Daemon>, Status> {
+    ) -> Result<Response<v1::GetDaemonResponse>, Status> {
         self.admit(&request)?;
         let endpoint = offered(&request);
-        let mut response = Response::new(v1::Daemon {
-            name: request.into_inner().name,
-            pid: 99,
-            endpoint,
-            ..v1::Daemon::default()
-        });
+        if request.get_ref().name == EMPTY_ANSWER {
+            return Ok(Response::new(v1::GetDaemonResponse::default()));
+        }
+        let mut response = Response::new(
+            v1::Daemon {
+                name: request.into_inner().name,
+                pid: 99,
+                endpoint,
+                ..v1::Daemon::default()
+            }
+            .into(),
+        );
         warned(response.metadata_mut(), "answered");
         Ok(response)
     }
@@ -121,27 +131,33 @@ impl Ctxloom for Fake {
     async fn get_trust(
         &self,
         request: Request<v1::GetTrustRequest>,
-    ) -> Result<Response<v1::Trust>, Status> {
+    ) -> Result<Response<v1::GetTrustResponse>, Status> {
         self.admit(&request)?;
         let etag = offered(&request);
-        Ok(Response::new(v1::Trust {
-            name: request.into_inner().name,
-            trusted: true,
-            etag,
-            ..v1::Trust::default()
-        }))
+        Ok(Response::new(
+            v1::Trust {
+                name: request.into_inner().name,
+                trusted: true,
+                etag,
+                ..v1::Trust::default()
+            }
+            .into(),
+        ))
     }
 
     async fn create_approval(
         &self,
         request: Request<v1::CreateApprovalRequest>,
-    ) -> Result<Response<v1::Approval>, Status> {
+    ) -> Result<Response<v1::CreateApprovalResponse>, Status> {
         self.admit(&request)?;
         let asked = request.into_inner();
-        Ok(Response::new(v1::Approval {
-            name: format!("{}/{}", asked.parent, asked.tool_name),
-            ..v1::Approval::default()
-        }))
+        Ok(Response::new(
+            v1::Approval {
+                name: format!("{}/{}", asked.parent, asked.tool_name),
+                ..v1::Approval::default()
+            }
+            .into(),
+        ))
     }
 
     async fn list_approvals(
@@ -177,57 +193,72 @@ impl Ctxloom for Fake {
     async fn wait_approval(
         &self,
         request: Request<v1::WaitApprovalRequest>,
-    ) -> Result<Response<v1::Approval>, Status> {
+    ) -> Result<Response<v1::WaitApprovalResponse>, Status> {
         self.admit(&request)?;
-        Ok(Response::new(v1::Approval {
-            name: request.into_inner().name,
-            ..v1::Approval::default()
-        }))
+        Ok(Response::new(
+            v1::Approval {
+                name: request.into_inner().name,
+                ..v1::Approval::default()
+            }
+            .into(),
+        ))
     }
 
     async fn redeliver_context(
         &self,
         request: Request<v1::RedeliverContextRequest>,
-    ) -> Result<Response<v1::RedeliveredContext>, Status> {
+    ) -> Result<Response<v1::RedeliverContextResponse>, Status> {
         self.admit(&request)?;
-        Ok(Response::new(v1::RedeliveredContext {
-            context: request.into_inner().carried_by,
-            ..v1::RedeliveredContext::default()
-        }))
+        Ok(Response::new(
+            v1::RedeliveredContext {
+                context: request.into_inner().carried_by,
+                ..v1::RedeliveredContext::default()
+            }
+            .into(),
+        ))
     }
 
     async fn deliver_hook_context(
         &self,
         request: Request<v1::DeliverHookContextRequest>,
-    ) -> Result<Response<v1::HookContext>, Status> {
+    ) -> Result<Response<v1::DeliverHookContextResponse>, Status> {
         self.admit(&request)?;
-        Ok(Response::new(v1::HookContext {
-            context: request.into_inner().carried_by,
-            ..v1::HookContext::default()
-        }))
+        Ok(Response::new(
+            v1::HookContext {
+                context: request.into_inner().carried_by,
+                ..v1::HookContext::default()
+            }
+            .into(),
+        ))
     }
 
     async fn acknowledge_hook_delivery(
         &self,
         request: Request<v1::AcknowledgeHookDeliveryRequest>,
-    ) -> Result<Response<v1::HookDeliveryAcknowledged>, Status> {
+    ) -> Result<Response<v1::AcknowledgeHookDeliveryResponse>, Status> {
         self.admit(&request)?;
-        Ok(Response::new(v1::HookDeliveryAcknowledged {
-            delivered: request.into_inner().message_ids,
-        }))
+        Ok(Response::new(
+            v1::HookDeliveryAcknowledged {
+                delivered: request.into_inner().message_ids,
+            }
+            .into(),
+        ))
     }
 
     async fn create_hand_off(
         &self,
         request: Request<v1::CreateHandOffRequest>,
-    ) -> Result<Response<v1::HandOff>, Status> {
+    ) -> Result<Response<v1::CreateHandOffResponse>, Status> {
         self.admit(&request)?;
         let asked = request.into_inner();
-        Ok(Response::new(v1::HandOff {
-            name: asked.hand_off_id,
-            engine: asked.owner,
-            ..v1::HandOff::default()
-        }))
+        Ok(Response::new(
+            v1::HandOff {
+                name: asked.hand_off_id,
+                engine: asked.owner,
+                ..v1::HandOff::default()
+            }
+            .into(),
+        ))
     }
 
     async fn list_trusts(
@@ -275,7 +306,7 @@ impl Ctxloom for Fake {
     async fn stop_daemon(
         &self,
         request: Request<v1::StopDaemonRequest>,
-    ) -> Result<Response<v1::Daemon>, Status> {
+    ) -> Result<Response<v1::StopDaemonResponse>, Status> {
         self.admit(&request)?;
         let refusal = prost_types::Any::from_msg(&v1::DaemonHosting {
             runs: 1,
@@ -300,12 +331,15 @@ impl Ctxloom for Fake {
     async fn get_session(
         &self,
         request: Request<v1::GetSessionRequest>,
-    ) -> Result<Response<v1::Session>, Status> {
+    ) -> Result<Response<v1::GetSessionResponse>, Status> {
         self.admit(&request)?;
-        let mut response = Response::new(v1::Session {
-            name: request.into_inner().name,
-            ..v1::Session::default()
-        });
+        let mut response = Response::new(
+            v1::Session {
+                name: request.into_inner().name,
+                ..v1::Session::default()
+            }
+            .into(),
+        );
         response.metadata_mut().append_bin(
             daemon_proto::NOTICE_METADATA,
             tonic::metadata::MetadataValue::from_bytes(&as_of_notice().encode_to_vec()),
@@ -316,17 +350,20 @@ impl Ctxloom for Fake {
     async fn resolve_project(
         &self,
         request: Request<v1::ResolveProjectRequest>,
-    ) -> Result<Response<v1::Project>, Status> {
+    ) -> Result<Response<v1::ResolveProjectResponse>, Status> {
         self.admit(&request)?;
-        Ok(Response::new(v1::Project {
-            name: "projects/calm-quiet-heron".to_string(),
-            root: request
-                .into_inner()
-                .caller
-                .map(|caller| caller.cwd)
-                .unwrap_or_default(),
-            ..v1::Project::default()
-        }))
+        Ok(Response::new(
+            v1::Project {
+                name: "projects/calm-quiet-heron".to_string(),
+                root: request
+                    .into_inner()
+                    .caller
+                    .map(|caller| caller.cwd)
+                    .unwrap_or_default(),
+                ..v1::Project::default()
+            }
+            .into(),
+        ))
     }
 
     /// One session under the parent asked, with the page token asked.
@@ -349,23 +386,26 @@ impl Ctxloom for Fake {
     async fn search_sessions(
         &self,
         request: Request<v1::SearchSessionsRequest>,
-    ) -> Result<Response<v1::ListSessionsResponse>, Status> {
+    ) -> Result<Response<v1::SearchSessionsResponse>, Status> {
         self.admit(&request)?;
         let request = request.into_inner();
-        Ok(Response::new(v1::ListSessionsResponse {
-            sessions: vec![v1::Session {
-                name: format!("{}/sessions/{}", request.parent, request.words.join("-")),
-                ..v1::Session::default()
-            }],
-            ..v1::ListSessionsResponse::default()
-        }))
+        Ok(Response::new(
+            v1::ListSessionsResponse {
+                sessions: vec![v1::Session {
+                    name: format!("{}/sessions/{}", request.parent, request.words.join("-")),
+                    ..v1::Session::default()
+                }],
+                ..v1::ListSessionsResponse::default()
+            }
+            .into(),
+        ))
     }
 
     /// A daemon that goes mid-call: its connection is dropped unanswered.
     async fn get_project(
         &self,
         request: Request<v1::GetProjectRequest>,
-    ) -> Result<Response<v1::Project>, Status> {
+    ) -> Result<Response<v1::GetProjectResponse>, Status> {
         self.admit(&request)?;
         panic!("the daemon is gone mid-call");
     }
@@ -387,23 +427,29 @@ impl Ctxloom for Fake {
     async fn create_run(
         &self,
         request: Request<v1::CreateRunRequest>,
-    ) -> Result<Response<v1::Run>, Status> {
+    ) -> Result<Response<v1::CreateRunResponse>, Status> {
         self.admit(&request)?;
-        Ok(Response::new(v1::Run {
-            name: format!("{}/runs/r1", request.into_inner().parent),
-            ..v1::Run::default()
-        }))
+        Ok(Response::new(
+            v1::Run {
+                name: format!("{}/runs/r1", request.into_inner().parent),
+                ..v1::Run::default()
+            }
+            .into(),
+        ))
     }
 
     async fn get_run(
         &self,
         request: Request<v1::GetRunRequest>,
-    ) -> Result<Response<v1::Run>, Status> {
+    ) -> Result<Response<v1::GetRunResponse>, Status> {
         self.admit(&request)?;
-        Ok(Response::new(v1::Run {
-            name: request.into_inner().name,
-            ..v1::Run::default()
-        }))
+        Ok(Response::new(
+            v1::Run {
+                name: request.into_inner().name,
+                ..v1::Run::default()
+            }
+            .into(),
+        ))
     }
 
     /// Two events, then (for a run named `broken`) the daemon's status
@@ -411,14 +457,14 @@ impl Ctxloom for Fake {
     async fn watch_run(
         &self,
         request: Request<v1::WatchRunRequest>,
-    ) -> Result<Response<tonic::codegen::BoxStream<v1::RunEvent>>, Status> {
+    ) -> Result<Response<tonic::codegen::BoxStream<v1::WatchRunResponse>>, Status> {
         self.admit(&request)?;
         let broken = request.into_inner().name == "broken";
         let event = |event| {
-            Ok(v1::RunEvent {
+            Ok(v1::WatchRunResponse::from(v1::RunEvent {
                 event: Some(event),
                 ..Default::default()
-            })
+            }))
         };
         let mut events = vec![
             event(v1::run_event::Event::Reply("HELLO".to_string())),
@@ -435,14 +481,14 @@ impl Ctxloom for Fake {
     async fn watch_library(
         &self,
         request: Request<v1::WatchLibraryRequest>,
-    ) -> Result<Response<tonic::codegen::BoxStream<v1::LibraryChange>>, Status> {
+    ) -> Result<Response<tonic::codegen::BoxStream<v1::WatchLibraryResponse>>, Status> {
         self.admit(&request)?;
         let parent = request.into_inner().parent;
-        let mut changes = vec![Ok(v1::LibraryChange {
+        let mut changes = vec![Ok(v1::WatchLibraryResponse::from(v1::LibraryChange {
             tree: format!("{parent}/library"),
             sequence: 7,
             ..v1::LibraryChange::default()
-        })];
+        }))];
         if parent == "users/me" {
             changes.push(Err(Status::internal("the watch broke")));
         }
@@ -453,14 +499,14 @@ impl Ctxloom for Fake {
     async fn watch_session(
         &self,
         request: Request<v1::WatchSessionRequest>,
-    ) -> Result<Response<tonic::codegen::BoxStream<v1::SessionSignal>>, Status> {
+    ) -> Result<Response<tonic::codegen::BoxStream<v1::WatchSessionResponse>>, Status> {
         self.admit(&request)?;
         let signal = |wakes: &[&str]| {
-            Ok(v1::SessionSignal {
+            Ok(v1::WatchSessionResponse::from(v1::SessionSignal {
                 wakes: wakes.iter().map(ToString::to_string).collect(),
                 outstanding_wake: String::new(),
                 woken: Vec::new(),
-            })
+            }))
         };
         let signals = vec![signal(&[]), signal(&["m1"])];
         Ok(Response::new(Box::pin(tokio_stream::iter(signals))))
@@ -482,32 +528,38 @@ impl Ctxloom for Fake {
     async fn get_transcript(
         &self,
         request: Request<v1::GetTranscriptRequest>,
-    ) -> Result<Response<v1::Transcript>, Status> {
+    ) -> Result<Response<v1::GetTranscriptResponse>, Status> {
         self.admit(&request)?;
         let name = request.into_inner().name;
-        Ok(Response::new(v1::Transcript {
-            entries: vec![v1::LogEntry {
-                entry: Some(v1::log_entry::Entry::Prompt(v1::LogPrompt {
-                    prompt_id: "p".to_string(),
-                    text: format!("of {name}"),
-                })),
-                ..v1::LogEntry::default()
-            }],
-            name,
-        }))
+        Ok(Response::new(
+            v1::Transcript {
+                entries: vec![v1::LogEntry {
+                    entry: Some(v1::log_entry::Entry::Prompt(v1::LogPrompt {
+                        prompt_id: "p".to_string(),
+                        text: format!("of {name}"),
+                    })),
+                    ..v1::LogEntry::default()
+                }],
+                name,
+            }
+            .into(),
+        ))
     }
 
     /// The context of the agent asked.
     async fn assemble_context(
         &self,
         request: Request<v1::AssembleContextRequest>,
-    ) -> Result<Response<v1::AssembledContext>, Status> {
+    ) -> Result<Response<v1::AssembleContextResponse>, Status> {
         self.admit(&request)?;
-        Ok(Response::new(v1::AssembledContext {
-            context: format!("context of {}", request.into_inner().agent),
-            tokens: 7,
-            ..v1::AssembledContext::default()
-        }))
+        Ok(Response::new(
+            v1::AssembledContext {
+                context: format!("context of {}", request.into_inner().agent),
+                tokens: 7,
+                ..v1::AssembledContext::default()
+            }
+            .into(),
+        ))
     }
 
     /// One agent, the read's notice beside it (step 10a U2).
@@ -632,7 +684,7 @@ async fn serve(certificate: &HookCertificate, bearer: &Token) -> Discovery {
     let server = Server::builder()
         .tls_config(ServerTlsConfig::new().identity(identity))
         .unwrap()
-        .add_service(CtxloomServer::new(Fake {
+        .add_service(CtxloomServiceServer::new(Fake {
             bearer: bearer.to_text(),
         }))
         .add_service(CommandHandlerCoordinatorServiceServer::new(Coordinator {
@@ -651,6 +703,29 @@ async fn serve(certificate: &HookCertificate, bearer: &Token) -> Discovery {
 }
 
 const WITHIN: Duration = Duration::from_secs(5);
+
+// A response message that holds none of the resource its method answers with
+// is the daemon's fault, said as a failure naming the method, never an empty
+// resource.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_response_without_its_resource_is_a_failure_naming_the_method() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN, offer());
+    let called = client
+        .get_daemon(v1::GetDaemonRequest {
+            name: EMPTY_ANSWER.to_string(),
+            ..v1::GetDaemonRequest::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        called,
+        Called::Failed {
+            code: tonic::Code::Internal as i32,
+            detail: "GetDaemon: GetDaemonResponse answered without its message".to_string(),
+        }
+    );
+}
 
 // Every call carries the client's offer as `ctxloom-api` (the daemon judges
 // each by it); a lifecycle call (GetDaemon, StopDaemon) offers the daemon
@@ -728,7 +803,7 @@ async fn another_bearer_and_an_unserved_method_are_said() {
             .get_approval(v1::GetApprovalRequest::default())
             .await,
         Err(Called::Unimplemented {
-            method: "/ctxloom.v1.Ctxloom/GetApproval".to_string()
+            method: "/ctxloom.v1.CtxloomService/GetApproval".to_string()
         })
     );
     assert_eq!(
@@ -736,7 +811,7 @@ async fn another_bearer_and_an_unserved_method_are_said() {
             .send_message(v1::SendMessageRequest::default())
             .await,
         Err(Called::Unimplemented {
-            method: "/ctxloom.v1.Ctxloom/SendMessage".to_string()
+            method: "/ctxloom.v1.CtxloomService/SendMessage".to_string()
         })
     );
 }

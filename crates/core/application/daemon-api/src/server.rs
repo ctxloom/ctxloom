@@ -1,4 +1,4 @@
-//! The use cases the daemon's `Ctxloom` service serves (slice 2 step 5).
+//! The use cases the daemon's `CtxloomService` service serves (slice 2 step 5).
 //! Each answers the service's own message, read from the warm session
 //! index the daemon's kernel keeps (S32): nothing replays the store per
 //! call. `ResolveProject` writes through the core's edge (its `projects`

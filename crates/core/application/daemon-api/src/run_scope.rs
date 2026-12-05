@@ -1,5 +1,5 @@
 //! What a container run's own bearer may ask of the daemon (design 8.1): a
-//! CONST table of the RPCs of the `Ctxloom` service a run may call, deny by
+//! CONST table of the RPCs of the `CtxloomService` service a run may call, deny by
 //! default. Every RPC not named here, a destroy, a stop, a seal-key verb, a
 //! list across sessions, answers `daemon-api-outside-run-scope`
 //! (permission-denied status) to a run's bearer.
@@ -14,10 +14,10 @@ use std::fmt;
 use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_proto::v1;
 
-/// The path every RPC of the `Ctxloom` service has as a prefix.
-const SERVICE_PATH: &str = "/ctxloom.v1.Ctxloom/";
+/// The path every RPC of the `CtxloomService` service has as a prefix.
+const SERVICE_PATH: &str = "/ctxloom.v1.CtxloomService/";
 
-/// The RPCs a run may call, by their name in `ctxloom.v1.Ctxloom`.
+/// The RPCs a run may call, by their name in `ctxloom.v1.CtxloomService`.
 pub const RUN_SCOPED: &[&str] = &[
     "GetDaemon",
     "GetSession",
@@ -38,7 +38,7 @@ pub const RUN_SCOPED: &[&str] = &[
 ];
 
 /// Whether a run's bearer may call the RPC `rpc` (its name, or its full
-/// gRPC path `/ctxloom.v1.Ctxloom/<name>`).
+/// gRPC path `/ctxloom.v1.CtxloomService/<name>`).
 pub fn run_scoped(rpc: &str) -> bool {
     let name = match rpc.strip_prefix(SERVICE_PATH) {
         Some(name) => name,

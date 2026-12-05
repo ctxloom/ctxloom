@@ -69,11 +69,11 @@ message Launch {
     // crosses the wire.
     STDIO_UNSPECIFIED = 0;
     // The user's terminal (TERMINAL, EDITOR).
-    INHERIT = 1;
+    STDIO_INHERIT = 1;
     // claude's stream-json lines (D15).
-    STREAM_JSON = 2;
+    STDIO_STREAM_JSON = 2;
     // opencode's ACP over JSON-RPC lines (D21, D23).
-    ACP = 3;
+    STDIO_ACP = 3;
   }
 
   // Which consumer starts it, and how.
@@ -83,19 +83,19 @@ message Launch {
     // The interactive TUI: started by the frontend on the user's terminal,
     // inherited stdio, in the frontend's process group (a Ctrl-C reaches it),
     // no deadline. The frontend waits for it (owner, S3: spawn and wait).
-    TERMINAL = 1;
+    KIND_TERMINAL = 1;
     // A long-lived child (D15, D23), hosted by the daemon: piped stdio in the
     // engine's own protocol (claude's stream-json, opencode's ACP), its own
     // process group, no deadline. Ended by its close (T6).
-    CHILD = 2;
+    KIND_CHILD = 2;
     // A one-shot (T7): hosted by the daemon as the engine's TURN command
     // (`claude -p`, `opencode run`; owner ruling s4-Q8), its prompt on its
     // stdin (which this message does not carry: a one-shot's launch never
     // leaves the daemon), its reply streamed back to the CLI that asked.
-    ONE_SHOT = 3;
+    KIND_ONE_SHOT = 3;
     // `$EDITOR` on a file, for a command's editor round trip, started by the
     // frontend on the user's terminal as a TERMINAL launch is (owner, S9).
-    EDITOR = 4;
+    KIND_EDITOR = 4;
   }
 
   // Which run it starts.

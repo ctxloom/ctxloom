@@ -59,6 +59,9 @@ impl std::fmt::Debug for v1::EnvVar {
     }
 }
 
+mod answers;
+pub use answers::Unanswered;
+
 mod names;
 pub use names::with_unresolved_names;
 
@@ -69,7 +72,7 @@ pub use packages::{Packages, Unreadable, API_FAMILY};
 pub use ctxloom::v1;
 
 /// The response metadata key the daemon's standing warnings ride on (owner
-/// ruling OD-55): every answer of its `Ctxloom` service, a refusal's status
+/// ruling OD-55): every answer of its `CtxloomService` service, a refusal's status
 /// too, carries one value per warning, each a prost-encoded [`v1::Notice`]
 /// (its code and args, so the client renders it from its own catalog). A
 /// `-bin` key: gRPC's binary metadata, base64 on the wire, the key repeated
@@ -77,7 +80,7 @@ pub use ctxloom::v1;
 pub const WARNING_METADATA: &str = "ctxloom-warning-bin";
 
 /// The response metadata key naming the binary's release: every answer of
-/// the daemon's `Ctxloom` service, a refusal's status too, carries the
+/// the daemon's `CtxloomService` service, a refusal's status too, carries the
 /// daemon's build stamp (the version its `GetDaemon` reports) under it, as
 /// text. Sent to the user bearer alone, like [`WARNING_METADATA`].
 pub const VERSION_METADATA: &str = "ctxloom-version";
@@ -355,6 +358,9 @@ pub fn descriptors() -> Result<prost_types::FileDescriptorSet, prost::DecodeErro
     prost::Message::decode(&include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"))[..])
 }
 
+// Each request message's response message, generated from the protos.
+include!(concat!(env!("OUT_DIR"), "/rpcs.rs"));
+
 // The refusals' declared statuses, generated from the protos.
 include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 
@@ -363,7 +369,7 @@ include!(concat!(env!("OUT_DIR"), "/refusals.rs"));
 #[cfg(any(feature = "server", feature = "client"))]
 mod angzarr_v1 {}
 
-/// The `Ctxloom` service's tonic stubs (`server`: its trait and router;
+/// The `CtxloomService` service's tonic stubs (`server`: its trait and router;
 /// `client`: its client), over the messages of [`v1`].
 #[cfg(any(feature = "server", feature = "client"))]
 pub mod service {

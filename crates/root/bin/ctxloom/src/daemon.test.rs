@@ -1326,7 +1326,7 @@ fn repository(world: &World, message: &str) -> String {
     git(dir, &["rev-list", "--max-parents=0", "HEAD"])
 }
 
-// Slice 2 step 5: the daemon serves the `Ctxloom` service beside its
+// Slice 2 step 5: the daemon serves the `CtxloomService` service beside its
 // coordinator, on the one listener, to the user bearer alone: GetDaemon says
 // its pid, endpoint and full stamp; another bearer is a bare UNAUTHENTICATED.
 #[test]
@@ -1852,9 +1852,9 @@ fn a_daemon_whose_start_up_catch_up_fails_serves_and_says_so_until_one_succeeds(
     assert!(log.contains("the store is made to fail"), "{log}");
     // OD-55: said from the answers the command already had, never asked
     // for: the daemon served its calls and no `GetDaemon` among them.
-    assert!(log.contains("served /ctxloom.v1.Ctxloom/"), "{log}");
+    assert!(log.contains("served /ctxloom.v1.CtxloomService/"), "{log}");
     assert!(
-        !log.contains("served /ctxloom.v1.Ctxloom/GetDaemon"),
+        !log.contains("served /ctxloom.v1.CtxloomService/GetDaemon"),
         "the command asked GetDaemon:\n{log}"
     );
     assert_eq!(
@@ -2624,7 +2624,7 @@ fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
 //
 // The daemon advertises itself when it is bound, not when its read models
 // have replayed (a slow start otherwise reads as "could not be started"),
-// and says through the readiness health service (`ctxloom.v1.Ctxloom`) when
+// and says through the readiness health service (`ctxloom.v1.CtxloomService`) when
 // to wait: NOT_SERVING while warming and again once it starts to leave.
 
 /// What a client's probe reads of the daemon the discovery file names:

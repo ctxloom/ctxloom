@@ -11,7 +11,7 @@
 //!   `google.rpc.Code` number), as the generated `Refusal::REFUSAL_STATUS`
 //!   of `refusals.rs`: the one way Rust names it, as a domain's generated
 //!   layer does;
-//! - the `Ctxloom` service's tonic stubs (`server` and `client` features,
+//! - the `CtxloomService` service's tonic stubs (`server` and `client` features,
 //!   tonic's codegen only, its prost codec), the messages extern-pathed onto
 //!   the first pass's, so nothing is generated twice; default stubs, so an
 //!   RPC the server does not implement answers UNIMPLEMENTED;
@@ -61,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
     std::fs::write(out.join("refusals.rs"), refusals(&set)?)?;
     std::fs::write(out.join("carries.rs"), carries(&set)?)?;
+    std::fs::write(out.join("rpcs.rs"), rpcs(&set)?)?;
     json(&out, &set)?;
     let server = std::env::var_os("CARGO_FEATURE_SERVER").is_some();
     let client = std::env::var_os("CARGO_FEATURE_CLIENT").is_some();
@@ -183,6 +184,40 @@ fn carries(set: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
                  fn caller_field(&mut self) -> Option<&mut Option<crate::v1::Caller>> {{\n        None\n    }}\n}}\n"
             ));
         }
+    }
+    Ok(source)
+}
+
+/// `Rpc` for the request message of every method of `PACKAGE`'s services:
+/// its response message, as the service sends it (a streaming method's, each
+/// message of the stream). One request message is one method's, which the
+/// protos' lint (`lint-proto`, `RPC_REQUEST_RESPONSE_UNIQUE`) holds. `rpcs.rs`.
+fn rpcs(set: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
+    use prost::Message;
+    let fds = prost_types::FileDescriptorSet::decode(set)?;
+    let prefix = format!(".{PACKAGE}.");
+    let mut found = Vec::new();
+    for file in fds.file.iter().filter(|file| file.package() == PACKAGE) {
+        for method in file.service.iter().flat_map(|service| &service.method) {
+            let (Some(input), Some(output)) = (
+                method.input_type().strip_prefix(&prefix),
+                method.output_type().strip_prefix(&prefix),
+            ) else {
+                continue;
+            };
+            found.push((input.to_string(), output.to_string()));
+        }
+    }
+    found.sort();
+    let mut source = String::from(
+        "/// A request message of the daemon's API: the response message its method\n\
+         /// answers with.\n\
+         pub trait Rpc {\n    type Response;\n}\n",
+    );
+    for (input, output) in found {
+        source.push_str(&format!(
+            "\nimpl Rpc for crate::v1::{input} {{\n    type Response = crate::v1::{output};\n}}\n"
+        ));
     }
     Ok(source)
 }

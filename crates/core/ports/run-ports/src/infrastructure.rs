@@ -14,7 +14,7 @@
 //!   credential refused, nobody there). Its status is named in Rust, HERE,
 //!   and nowhere else: both listeners answer through [`Infrastructure`]
 //!   (the hook listener's command half, `runs-application`'s
-//!   `EdgeCommands`; the daemon's `Ctxloom` service, `daemon-api-grpc`) and
+//!   `EdgeCommands`; the daemon's `CtxloomService` service, `daemon-api-grpc`) and
 //!   both clients read an answer back through [`Infrastructure::read`]
 //!   (`hook-sink-grpc`, `daemon-client`). The workspace test that greps the
 //!   sources for a status spelled in Rust allows this file alone.

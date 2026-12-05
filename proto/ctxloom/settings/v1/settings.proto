@@ -30,11 +30,11 @@ message UserSettingsState {
 enum SettingsKind {
   SETTINGS_KIND_UNSPECIFIED = 0;
   // `$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`.
-  CLAUDE_SETTINGS = 1;
+  SETTINGS_KIND_CLAUDE_SETTINGS = 1;
   // `$XDG_CONFIG_HOME/opencode/opencode.json`, else `~/.config/opencode/`.
-  OPENCODE_CONFIG = 2;
+  SETTINGS_KIND_OPENCODE_CONFIG = 2;
   // `$XDG_STATE_HOME/opencode/model.json`, else `~/.local/state/opencode/`.
-  OPENCODE_MODEL = 3;
+  SETTINGS_KIND_OPENCODE_MODEL = 3;
 }
 
 // What the daemon's scanner read of one settings file. Keyed

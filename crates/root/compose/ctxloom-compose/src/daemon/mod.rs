@@ -1230,7 +1230,7 @@ fn health_within(found: &run_ports::Discovery, within: Duration) -> Health {
         &found.endpoint,
         &found.cert,
         within,
-        daemon_proto::service::ctxloom_server::SERVICE_NAME,
+        daemon_proto::service::ctxloom_service_server::SERVICE_NAME,
     )
 }
 

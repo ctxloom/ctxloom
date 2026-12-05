@@ -1,5 +1,5 @@
 //! The daemon's API as its clients reach it (owner M7, slice 2 step 5): the
-//! `Ctxloom` service's methods (`proto/ctxloom/v1/daemon.proto`) as a
+//! `CtxloomService` service's methods (`proto/ctxloom/v1/daemon.proto`) as a
 //! port of the application layer, so a command calls its application,
 //! which calls this, and never a transport. `daemon-client` implements it
 //! over tonic (the pinned certificate and the user bearer the discovery
@@ -32,7 +32,7 @@ pub use prost_types::Any;
 /// daemon ends when the first would have, never a whole span later.
 pub type Until = daemon_proto::google::protobuf::Timestamp;
 
-/// The daemon's `Ctxloom` service, as a client calls it. Each method is
+/// The daemon's `CtxloomService` service, as a client calls it. Each method is
 /// one RPC; the ones not served yet are not here.
 pub trait DaemonApi: Send + Sync {
     /// `GetDaemon`: the daemon (a singleton), what it hosts and its idle time.
@@ -562,7 +562,7 @@ impl Synced {
 /// A method the daemon does not serve, as a call is answered.
 fn unserved(method: &str) -> Called {
     Called::Unimplemented {
-        method: format!("/ctxloom.v1.Ctxloom/{method}"),
+        method: format!("/ctxloom.v1.CtxloomService/{method}"),
     }
 }
 
@@ -804,7 +804,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(Called::Unauthenticated),
         Box::new(Called::Unimplemented {
-            method: "/ctxloom.v1.Ctxloom/DeleteSession".to_string(),
+            method: "/ctxloom.v1.CtxloomService/DeleteSession".to_string(),
         }),
         Box::new(Called::Unreachable {
             detail: "connection refused".to_string(),

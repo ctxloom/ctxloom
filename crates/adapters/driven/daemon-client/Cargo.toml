@@ -1,7 +1,7 @@
 [package]
 name = "daemon-client"
 version = "0.1.0"
-description = "daemon-ports' DaemonApi over gRPC (M7): the Ctxloom service's client, over TLS pinning the certificate the discovery file names as its sole root, presenting the user bearer it names"
+description = "daemon-ports' DaemonApi over gRPC (M7): the CtxloomService service's client, over TLS pinning the certificate the discovery file names as its sole root, presenting the user bearer it names"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

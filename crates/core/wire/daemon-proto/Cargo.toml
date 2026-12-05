@@ -1,7 +1,7 @@
 [package]
 name = "daemon-proto"
 version = "0.1.0"
-description = "Wire types of the daemon's API and resources, generated from proto/ctxloom/v1 (the resource messages the read models project, S32), each refusal's declared status, and the Ctxloom service's tonic stubs (features server, client)"
+description = "Wire types of the daemon's API and resources, generated from proto/ctxloom/v1 (the resource messages the read models project, S32), each refusal's declared status, and the CtxloomService service's tonic stubs (features server, client)"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -43,9 +43,9 @@ pbjson-build.workspace = true
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 
 [features]
-# The `Ctxloom` service's server trait and router (the daemon's API edge).
+# The `CtxloomService` service's server trait and router (the daemon's API edge).
 server = ["dep:tonic", "dep:tonic-prost"]
-# The `Ctxloom` service's client (daemon-client).
+# The `CtxloomService` service's client (daemon-client).
 client = ["dep:tonic", "dep:tonic-prost"]
 
 [lints]

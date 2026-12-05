@@ -5,7 +5,7 @@ syntax = "proto3";
 // Every library verb's `--format json` is the proto3 JSON of its API
 // message, generated (OQ-21), converted from library-application's views at
 // the CLI's edge (design §6: views unchanged; at T13 the same mapping moves
-// into the daemon). The `Ctxloom` service's methods over these messages are
+// into the daemon). The `CtxloomService` service's methods over these messages are
 // in daemon.proto; this file holds the messages alone (S1 amended: one
 // service, one package, AIP-215).
 //
@@ -270,11 +270,11 @@ message Bundle {
     // Unset: BASIC for a List, FULL for a Get.
     VIEW_UNSPECIFIED = 0;
     // `bundle list`.
-    BASIC = 1;
+    VIEW_BASIC = 1;
     // `bundle show`.
-    FULL = 2;
+    VIEW_FULL = 2;
     // `bundle show <bundle>#<path>` of a path no item kind serves.
-    CONTENT = 3;
+    VIEW_CONTENT = 3;
   }
 
   // Where a bundle comes from.
@@ -282,15 +282,15 @@ message Bundle {
     // Unset (proto3's zero value); never answered.
     ORIGIN_UNSPECIFIED = 0;
     // The project's own (`.ctxloom/content/bundles/...`).
-    PROJECT = 1;
+    ORIGIN_PROJECT = 1;
     // ctxloom's built-in bundle (`ctxloom/builtin`, ruling 127).
-    BUILTIN = 2;
+    ORIGIN_BUILTIN = 2;
     // An installed remote bundle.
-    REMOTE = 3;
+    ORIGIN_REMOTE = 3;
     // A companion's loadout.
-    COMPANION = 4;
+    ORIGIN_COMPANION = 4;
     // users/me's own bundles, if any exist (OQ-3).
-    HOME = 5;
+    ORIGIN_HOME = 5;
   }
 
   // IDENTIFIER: one of the four Bundle patterns.
@@ -405,6 +405,11 @@ message GetBundleRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetBundle`: the `Bundle`.
+message GetBundleResponse {
+  Bundle bundle = 1;
 }
 
 // `bundle list`.
@@ -818,9 +823,9 @@ message PushBundleResponse {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
     // One commit on the remote's default branch.
-    COMMITTED = 1;
+    STATE_COMMITTED = 1;
     // A branch `ctxloom/bundle/<bundle>` and a pull request on the forge.
-    PULL_REQUEST_OPENED = 2;
+    STATE_PULL_REQUEST_OPENED = 2;
   }
 
   // OUTPUT_ONLY: the Bundle pushed, `projects/{p}/bundles/{b}` (as
@@ -869,11 +874,11 @@ enum DistilledState {
   // Unset (proto3's zero value); never answered.
   DISTILLED_STATE_UNSPECIFIED = 0;
   // No distilled form.
-  NONE = 1;
+  DISTILLED_STATE_NONE = 1;
   // Its recorded source digest matches the `.md` now.
-  FRESH = 2;
+  DISTILLED_STATE_FRESH = 2;
   // It does not, or records none (T30).
-  STALE = 3;
+  DISTILLED_STATE_STALE = 3;
 }
 
 // How much of an item to answer (AIP-157), shared by fragments, commands,
@@ -882,9 +887,9 @@ enum ItemView {
   // Unset: BASIC for a List, FULL for a Get.
   ITEM_VIEW_UNSPECIFIED = 0;
   // A list row (`<noun> list`).
-  BASIC = 1;
+  ITEM_VIEW_BASIC = 1;
   // Everything (`<noun> show`).
-  FULL = 2;
+  ITEM_VIEW_FULL = 2;
 }
 
 // A fragment: a piece of context a profile composes into an engine's context.
@@ -981,6 +986,11 @@ message GetFragmentRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetFragment`: the `Fragment`.
+message GetFragmentResponse {
+  Fragment fragment = 1;
 }
 
 // `fragment list [--bundle]`.
@@ -1252,6 +1262,11 @@ message GetCommandRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetCommand`: the `Command`.
+message GetCommandResponse {
+  Command command = 1;
 }
 
 // `command list [--bundle]`.
@@ -1546,6 +1561,11 @@ message GetPremiseIndexRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
+// The answer of `GetPremiseIndex`: the `PremiseIndex`.
+message GetPremiseIndexResponse {
+  PremiseIndex premise_index = 1;
+}
+
 // (-- endregion --)
 
 // (-- region skills: ctxloom.dev/Skill --)
@@ -1616,6 +1636,11 @@ message GetSkillRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetSkill`: the `Skill`.
+message GetSkillResponse {
+  Skill skill = 1;
 }
 
 // `skill list`.
@@ -1890,6 +1915,11 @@ message GetMcpServerRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
+// The answer of `GetMcpServer`: the `McpServer`.
+message GetMcpServerResponse {
+  McpServer mcp_server = 1;
+}
+
 // `mcp server list`, and `mcp server show <short name>`.
 message ListMcpServersRequest {
   // A bundle, or `projects/{project}/bundles/-`.
@@ -2117,6 +2147,11 @@ message GetProfileRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetProfile`: the `Profile`.
+message GetProfileResponse {
+  Profile profile = 1;
 }
 
 // `profile list`.
@@ -2506,9 +2541,9 @@ message Agent {
     // Unset: BASIC for a List, FULL for a Get.
     VIEW_UNSPECIFIED = 0;
     // A list row (`agent list`): the binding as written.
-    BASIC = 1;
+    VIEW_BASIC = 1;
     // `agent show`: the binding and what it resolves to.
-    FULL = 2;
+    VIEW_FULL = 2;
   }
 
   // IDENTIFIER: `projects/{project}/agents/{agent}`, `users/me/agents/{agent}`.
@@ -2582,6 +2617,11 @@ message GetAgentRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetAgent`: the `Agent`.
+message GetAgentResponse {
+  Agent agent = 1;
 }
 
 // `agent list`.
@@ -2851,11 +2891,11 @@ message EngineAuth {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
     // A variable it names is set (`via` names it).
-    PRESENT = 1;
+    STATE_PRESENT = 1;
     // None of its variables is set.
-    MISSING = 2;
+    STATE_MISSING = 2;
     // The source asks for no variable (`none`, `login`).
-    NOT_NEEDED = 3;
+    STATE_NOT_NEEDED = 3;
   }
 
   // The auth setting in effect.
@@ -2938,6 +2978,11 @@ message GetEngineRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
+// The answer of `GetEngine`: the `Engine`.
+message GetEngineResponse {
+  Engine engine = 1;
+}
+
 // `engine list`.
 message ListEnginesRequest {
   // The parent whose Engine resources to list.
@@ -2986,9 +3031,9 @@ message Companion {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
     // It is asked for its loadout, and what it gives is used: the default.
-    ENABLED = 1;
+    STATE_ENABLED = 1;
     // It stays registered and listed, and contributes nothing.
-    DISABLED = 2;
+    STATE_DISABLED = 2;
   }
 
   // IDENTIFIER.
@@ -3256,6 +3301,11 @@ message GetLoadoutRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
+// The answer of `GetLoadout`: the `Loadout`.
+message GetLoadoutResponse {
+  Loadout loadout = 1;
+}
+
 // (-- endregion --)
 
 // (-- region remotes: ctxloom.dev/Remote --)
@@ -3296,6 +3346,11 @@ message GetRemoteRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetRemote`: the `Remote`.
+message GetRemoteResponse {
+  Remote remote = 1;
 }
 
 // `remote list`.
@@ -3753,11 +3808,11 @@ enum ChangeKind {
   // Unset (proto3's zero value).
   CHANGE_KIND_UNSPECIFIED = 0;
   // Present at the new pin only.
-  ADDED = 1;
+  CHANGE_KIND_ADDED = 1;
   // Present at the old pin only.
-  REMOVED = 2;
+  CHANGE_KIND_REMOVED = 2;
   // Present at both, and different.
-  MODIFIED = 3;
+  CHANGE_KIND_MODIFIED = 3;
 }
 
 // What a hook or MCP server executes or dials; env and header values are
@@ -3814,11 +3869,11 @@ message PinChange {
     COMPATIBILITY_UNSPECIFIED = 0;
     // Across a compatibility line: the major from 1.0.0, the minor of a
     // 0.y.z, the patch of a 0.0.z (Cargo's caret rule).
-    BREAKING = 1;
+    COMPATIBILITY_BREAKING = 1;
     // Up within a compatibility line.
-    COMPATIBLE = 2;
+    COMPATIBILITY_COMPATIBLE = 2;
     // Nothing says (not semver, a pre-release, a move down, no change).
-    UNKNOWN = 3;
+    COMPATIBILITY_UNKNOWN = 3;
   }
 
   // The lock identity. was: identity.
@@ -3849,13 +3904,13 @@ message PullResult {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
     // A first pin, installed.
-    INSTALLED = 1;
+    STATE_INSTALLED = 1;
     // An existing pin installed again (absent from the cache, or --force).
-    REINSTALLED = 2;
+    STATE_REINSTALLED = 2;
     // At its pin and installed: kept at its locked commit. was: skipped.
-    KEPT = 3;
+    STATE_KEPT = 3;
     // It could not be installed: `error` says why, `fix` what to do.
-    FAILED = 4;
+    STATE_FAILED = 4;
   }
 
   // The Dependency, `projects/{p}/dependencies/{id}` (OQ-15), whether or
@@ -4017,14 +4072,14 @@ message DependencyCheck {
     STATE_UNSPECIFIED = 0;
     // At the latest commit its constraint allows (`deps check <ref>` only:
     // a whole check lists no current entry).
-    CURRENT = 1;
+    STATE_CURRENT = 1;
     // A newer commit satisfies its constraint. was: an `updates` row.
-    OUTDATED = 2;
+    STATE_OUTDATED = 2;
     // Neither verified current nor found outdated. was: an `unchecked` row.
-    UNCHECKED = 3;
+    STATE_UNCHECKED = 3;
     // `deps check <ref>` of a reference the lock does not hold. was:
     // in_lockfile false.
-    NOT_PINNED = 4;
+    STATE_NOT_PINNED = 4;
   }
 
   // How a constraint selects its commit. was: selector (a word).
@@ -4032,13 +4087,13 @@ message DependencyCheck {
     // Unset (proto3's zero value).
     SELECTOR_UNSPECIFIED = 0;
     // A commit.
-    SHA = 1;
+    SELECTOR_SHA = 1;
     // A tag.
-    TAG = 2;
+    SELECTOR_TAG = 2;
     // An exact version (no ranges yet).
-    VERSION = 3;
+    SELECTOR_VERSION = 3;
     // A branch's head.
-    BRANCH = 4;
+    SELECTOR_BRANCH = 4;
   }
 
   // Why an entry was not checked. was: reason (a word).
@@ -4046,11 +4101,11 @@ message DependencyCheck {
     // Unset (proto3's zero value).
     UNCHECKED_REASON_UNSPECIFIED = 0;
     // Its constraint does not read.
-    UNPARSEABLE = 1;
+    UNCHECKED_REASON_UNPARSEABLE = 1;
     // Its constraint resolves to no commit.
-    UNRESOLVABLE = 2;
+    UNCHECKED_REASON_UNRESOLVABLE = 2;
     // Its repository's clone could not be refreshed (see refresh_failures).
-    NOT_REFRESHED = 3;
+    UNCHECKED_REASON_NOT_REFRESHED = 3;
   }
 
   // The Dependency, `projects/{p}/dependencies/{id}`; empty for NOT_PINNED.
@@ -4205,9 +4260,9 @@ message Config {
     // Unset: EFFECTIVE.
     VIEW_UNSPECIFIED = 0;
     // `config show`: the layered config in effect.
-    EFFECTIVE = 1;
+    VIEW_EFFECTIVE = 1;
     // `config show --raw`: what the layers set.
-    SET = 2;
+    VIEW_SET = 2;
   }
 
   // IDENTIFIER: `projects/{project}/config`, `users/me/config`.
@@ -4234,6 +4289,11 @@ message GetConfigRequest {
   // The client's working context (needs.proto), as every request made on a
   // user's behalf carries it (owner, 2026-11-18).
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The answer of `GetConfig`: the `Config`.
+message GetConfigResponse {
+  Config config = 1;
 }
 
 // `config set` (T29): one key per call.
@@ -4653,19 +4713,19 @@ enum ItemKind {
   // Unset: in a search, any kind.
   ITEM_KIND_UNSPECIFIED = 0;
   // A bundle.
-  BUNDLE = 1;
+  ITEM_KIND_BUNDLE = 1;
   // A fragment.
-  FRAGMENT = 2;
+  ITEM_KIND_FRAGMENT = 2;
   // A command.
-  COMMAND = 3;
+  ITEM_KIND_COMMAND = 3;
   // A skill.
-  SKILL = 4;
+  ITEM_KIND_SKILL = 4;
   // An MCP server.
-  MCP_SERVER = 5;
+  ITEM_KIND_MCP_SERVER = 5;
   // A profile.
-  PROFILE = 6;
+  ITEM_KIND_PROFILE = 6;
   // A pin change's hook (B4, OQ-B5); a search never returns it.
-  HOOK = 7;
+  ITEM_KIND_HOOK = 7;
 }
 
 // A local hit. was: a hit's `name` (-> `resource`), `type` (-> `kind`).
@@ -5422,6 +5482,11 @@ message CheckContainerRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
+// The answer of `CheckContainer`: the `ContainerCapability`.
+message CheckContainerResponse {
+  ContainerCapability container_capability = 1;
+}
+
 // Whether containerized agents can launch here, as the daemon's runtime says.
 message ContainerCapability {
   // The engine the report is about; `(unresolved)` when none could be.
@@ -5451,6 +5516,11 @@ message BuildContainerImageRequest {
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
 }
 
+// One event of `BuildContainerImage`: the `ImageBuildEvent`.
+message BuildContainerImageResponse {
+  ImageBuildEvent image_build_event = 1;
+}
+
 // One thing a build said: a line the runtime printed, then the result.
 message ImageBuildEvent {
   oneof event {
@@ -5465,9 +5535,9 @@ message ImageBuilt {
   string runtime = 2;
   enum Outcome {
     OUTCOME_UNSPECIFIED = 0;
-    BUILT = 1;
+    OUTCOME_BUILT = 1;
     // The image was already on the machine; nothing was built.
-    ALREADY_PRESENT = 2;
+    OUTCOME_ALREADY_PRESENT = 2;
   }
   Outcome outcome = 3;
 }
@@ -5484,6 +5554,11 @@ message PruneContainerImagesRequest {
   // Accepted for the shape every request has; a container verb ignores it.
   bool validate_only = 92 [(google.api.field_behavior) = OPTIONAL];
   Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One event of `PruneContainerImages`: the `ImagePruneEvent`.
+message PruneContainerImagesResponse {
+  ImagePruneEvent image_prune_event = 1;
 }
 
 message ImagePruneEvent {
@@ -5506,7 +5581,7 @@ message ImageKept {
   enum Reason {
     REASON_UNSPECIFIED = 0;
     // The runtime refused to remove it.
-    REMOVAL_FAILED = 1;
+    REASON_REMOVAL_FAILED = 1;
   }
   Reason reason = 3;
 }

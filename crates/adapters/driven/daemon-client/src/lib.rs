@@ -1,5 +1,5 @@
 //! daemon-ports' [`DaemonApi`] over gRPC (owner M7, slice 2 step 5): the
-//! `Ctxloom` service's client, built from what the discovery file names
+//! `CtxloomService` service's client, built from what the discovery file names
 //! (T12, S5). Every call goes over TLS pinning the daemon's certificate as
 //! its SOLE root (no system roots, no plaintext), presents the user bearer,
 //! and is bounded by a deadline. A status is read back as [`Called`]: a
@@ -18,7 +18,7 @@ use angzarr_embedded::v1::{CommandBook, DeliveryOutcome};
 use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
 use angzarr_proto_transport_distributed::v1::HandleSyncRequest;
 use daemon_ports::{Called, DaemonApi, LibraryChanges, RunEvents, SessionSignals, Synced};
-use daemon_proto::service::ctxloom_client::CtxloomClient;
+use daemon_proto::service::ctxloom_service_client::CtxloomServiceClient;
 use daemon_proto::{v1, Packages};
 use prost::{Message, Name};
 use run_ports::{
@@ -27,10 +27,10 @@ use run_ports::{
 };
 use tonic::metadata::MetadataMap;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
-use tonic::{Request, Status};
+use tonic::{Code, Request, Status};
 
 /// The service's own path, for a method a status names.
-const SERVICE: &str = "/ctxloom.v1.Ctxloom/";
+const SERVICE: &str = "/ctxloom.v1.CtxloomService/";
 
 /// The daemon a discovery file names, as a client calls it.
 #[derive(Clone)]
@@ -137,8 +137,8 @@ impl DaemonClient {
     /// A client to the daemon, over a fresh channel (connected within
     /// `within`; each call is bounded by its own deadline, so a call past
     /// it is unreachable, never a cancelled status).
-    async fn client(&self) -> Result<CtxloomClient<Channel>, Called> {
-        Ok(CtxloomClient::new(self.channel().await?))
+    async fn client(&self) -> Result<CtxloomServiceClient<Channel>, Called> {
+        Ok(CtxloomServiceClient::new(self.channel().await?))
     }
 
     /// The coordinator's client, over a fresh channel.
@@ -166,7 +166,7 @@ impl DaemonClient {
         Ok(channel)
     }
 
-    /// `message`, a request of the `Ctxloom` service, its caller filled
+    /// `message`, a request of the `CtxloomService` service, its caller filled
     /// with this client's ([`DaemonClient::filling`]), with the user bearer
     /// and this client's offer.
     fn asked<T: daemon_proto::Carries>(&self, message: T) -> Result<Request<T>, Called> {
@@ -592,6 +592,20 @@ fn remaining(until: daemon_ports::Until) -> Duration {
         .unwrap_or(Duration::ZERO)
 }
 
+/// What a response message carries as the caller asks for it: the resource of
+/// a response that holds one (`daemon_proto::Unanswered` when it came empty),
+/// the message itself otherwise.
+fn answer<W, T>(method: &str, wire: W) -> Result<T, Called>
+where
+    T: TryFrom<W>,
+    T::Error: std::fmt::Display,
+{
+    T::try_from(wire).map_err(|unanswered| Called::Failed {
+        code: Code::Internal as i32,
+        detail: format!("{method}: {unanswered}"),
+    })
+}
+
 /// One call: `$method` of the client with `$message`, its status read back,
 /// within the client's deadline for a read (or `$within`).
 macro_rules! call {
@@ -618,7 +632,7 @@ macro_rules! call {
             Ok(Ok(response)) => {
                 $self.heard(response.metadata());
                 $self.heard_notices(response.metadata());
-                Ok(response.into_inner())
+                answer($name, response.into_inner())
             }
             Ok(Err(status)) => {
                 $self.heard(status.metadata());
@@ -788,7 +802,8 @@ impl DaemonApi for DaemonClient {
     async fn watch_run(&self, request: v1::WatchRunRequest) -> Result<Box<dyn RunEvents>, Called> {
         // The stream is answered within the read's deadline; its events
         // come as the run goes, unbounded (a turn has its own deadline).
-        let streaming = call!(self, watch_run, "WatchRun", request)?;
+        let streaming: tonic::codec::Streaming<v1::WatchRunResponse> =
+            call!(self, watch_run, "WatchRun", request)?;
         Ok(Box::new(Watching(streaming)))
     }
 
@@ -824,7 +839,8 @@ impl DaemonApi for DaemonClient {
     ) -> Result<Box<dyn LibraryChanges>, Called> {
         // Answered within the read's deadline; its changes come as the
         // library's trees are changed, unbounded.
-        let streaming = call!(self, watch_library, "WatchLibrary", request)?;
+        let streaming: tonic::codec::Streaming<v1::WatchLibraryResponse> =
+            call!(self, watch_library, "WatchLibrary", request)?;
         Ok(Box::new(WatchingLibrary(streaming)))
     }
 
@@ -834,7 +850,8 @@ impl DaemonApi for DaemonClient {
     ) -> Result<Box<dyn SessionSignals>, Called> {
         // The stream is answered within the read's deadline; its signals
         // come for as long as the watch is held, unbounded.
-        let streaming = call!(self, watch_session, "WatchSession", request)?;
+        let streaming: tonic::codec::Streaming<v1::WatchSessionResponse> =
+            call!(self, watch_session, "WatchSession", request)?;
         Ok(Box::new(Signals(streaming)))
     }
 
@@ -844,7 +861,8 @@ impl DaemonApi for DaemonClient {
     ) -> Result<Box<dyn daemon_ports::TopEvents>, Called> {
         // Answered within the read's deadline; its events come for as long
         // as the watch is held, unbounded.
-        let streaming = call!(self, watch_top, "WatchTop", request)?;
+        let streaming: tonic::codec::Streaming<v1::WatchTopResponse> =
+            call!(self, watch_top, "WatchTop", request)?;
         Ok(Box::new(TopWatching(streaming)))
     }
 
@@ -977,10 +995,12 @@ impl DaemonApi for DaemonClient {
     ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImageBuildEvent>>, Called> {
         // Answered once the build has begun; its output comes as it goes,
         // under no deadline of ours (an image build has its own).
-        let streaming = call!(self, build_container_image, "BuildContainerImage", request)?;
+        let streaming: tonic::codec::Streaming<v1::BuildContainerImageResponse> =
+            call!(self, build_container_image, "BuildContainerImage", request)?;
         Ok(Box::new(Streaming {
             inner: streaming,
             rpc: "BuildContainerImage",
+            carried: std::marker::PhantomData,
         }))
     }
 
@@ -988,7 +1008,7 @@ impl DaemonApi for DaemonClient {
         &self,
         request: v1::PruneContainerImagesRequest,
     ) -> Result<Box<dyn daemon_ports::EventStream<v1::ImagePruneEvent>>, Called> {
-        let streaming = call!(
+        let streaming: tonic::codec::Streaming<v1::PruneContainerImagesResponse> = call!(
             self,
             prune_container_images,
             "PruneContainerImages",
@@ -997,22 +1017,29 @@ impl DaemonApi for DaemonClient {
         Ok(Box::new(Streaming {
             inner: streaming,
             rpc: "PruneContainerImages",
+            carried: std::marker::PhantomData,
         }))
     }
 }
 
 /// A server stream of `T` as the client reads it: a status that ends it
 /// early (the daemon gone) is what it came to.
-struct Streaming<T> {
-    inner: tonic::codec::Streaming<T>,
+struct Streaming<W, T> {
+    inner: tonic::codec::Streaming<W>,
     rpc: &'static str,
+    carried: std::marker::PhantomData<fn() -> T>,
 }
 
-impl<T: Send + prost::Message + Default + 'static> daemon_ports::EventStream<T> for Streaming<T> {
+impl<W, T> daemon_ports::EventStream<T> for Streaming<W, T>
+where
+    W: Send + prost::Message + Default + 'static,
+    T: TryFrom<W> + Send + 'static,
+    T::Error: std::fmt::Display,
+{
     fn next(&mut self) -> daemon_ports::NextOf<'_, T> {
         Box::pin(async move {
             match self.inner.message().await {
-                Ok(Some(event)) => Some(Ok(event)),
+                Ok(Some(event)) => Some(answer(self.rpc, event)),
                 Ok(None) => None,
                 Err(status) => Some(Err(came_to(self.rpc, &status))),
             }
@@ -1031,7 +1058,7 @@ macro_rules! library_write_calls {
                 match tokio::time::timeout(within, client.$method(request)).await {
                     Ok(Ok(response)) => {
                         self.heard(response.metadata());
-                        Ok(response.into_inner())
+                        answer(stringify!($rpc), response.into_inner())
                     }
                     Ok(Err(status)) => {
                         self.heard(status.metadata());
@@ -1063,7 +1090,7 @@ macro_rules! library_read_calls {
                         self.heard(response.metadata());
                         let notices = notices_in(response.metadata());
                         Ok(daemon_ports::Read {
-                            answer: response.into_inner(),
+                            answer: answer(stringify!($rpc), response.into_inner())?,
                             notices,
                         })
                     }
@@ -1083,13 +1110,13 @@ use library_read_calls;
 
 /// A run's events as `WatchRun` streams them: a status that ends the
 /// stream early (the daemon gone) is what it came to.
-struct Watching(tonic::codec::Streaming<v1::RunEvent>);
+struct Watching(tonic::codec::Streaming<v1::WatchRunResponse>);
 
 impl RunEvents for Watching {
     fn next(&mut self) -> daemon_ports::NextEvent<'_> {
         Box::pin(async move {
             match self.0.message().await {
-                Ok(Some(event)) => Some(Ok(event)),
+                Ok(Some(wire)) => Some(answer("WatchRun", wire)),
                 Ok(None) => None,
                 Err(status) => Some(Err(came_to("WatchRun", &status))),
             }
@@ -1099,13 +1126,13 @@ impl RunEvents for Watching {
 
 /// A library's changes as `WatchLibrary` streams them: a status that ends
 /// the stream early (the daemon gone) is what it came to.
-struct WatchingLibrary(tonic::codec::Streaming<v1::LibraryChange>);
+struct WatchingLibrary(tonic::codec::Streaming<v1::WatchLibraryResponse>);
 
 impl LibraryChanges for WatchingLibrary {
     fn next(&mut self) -> daemon_ports::NextChange<'_> {
         Box::pin(async move {
             match self.0.message().await {
-                Ok(Some(change)) => Some(Ok(change)),
+                Ok(Some(wire)) => Some(answer("WatchLibrary", wire)),
                 Ok(None) => None,
                 Err(status) => Some(Err(came_to("WatchLibrary", &status))),
             }
@@ -1115,13 +1142,13 @@ impl LibraryChanges for WatchingLibrary {
 
 /// A watched session's signals as `WatchSession` streams them: a status
 /// that ends the stream (the daemon gone) is what it came to.
-struct Signals(tonic::codec::Streaming<v1::SessionSignal>);
+struct Signals(tonic::codec::Streaming<v1::WatchSessionResponse>);
 
 impl SessionSignals for Signals {
     fn next(&mut self) -> daemon_ports::NextSignal<'_> {
         Box::pin(async move {
             match self.0.message().await {
-                Ok(Some(signal)) => Some(Ok(signal)),
+                Ok(Some(wire)) => Some(answer("WatchSession", wire)),
                 Ok(None) => None,
                 Err(status) => Some(Err(came_to("WatchSession", &status))),
             }
@@ -1131,13 +1158,13 @@ impl SessionSignals for Signals {
 
 /// A `ctxloom top` watch's events as `WatchTop` streams them: a status that
 /// ends the stream (the daemon gone) is what it came to.
-struct TopWatching(tonic::codec::Streaming<v1::TopEvent>);
+struct TopWatching(tonic::codec::Streaming<v1::WatchTopResponse>);
 
 impl daemon_ports::TopEvents for TopWatching {
     fn next(&mut self) -> daemon_ports::NextTopEvent<'_> {
         Box::pin(async move {
             match self.0.message().await {
-                Ok(Some(event)) => Some(Ok(event)),
+                Ok(Some(wire)) => Some(answer("WatchTop", wire)),
                 Ok(None) => None,
                 Err(status) => Some(Err(came_to("WatchTop", &status))),
             }

@@ -46,7 +46,7 @@ fn test_a_fact_with_presence_prints_false_and_a_default_is_left_out() {
         serde_json::json!({
             "bundle": {
                 "name": "projects/calm-otter/bundles/demo",
-                "origin": "PROJECT",
+                "origin": "ORIGIN_PROJECT",
                 "fragment_count": 2,
             },
             "applied": false,
@@ -173,7 +173,7 @@ fn test_the_service_declares_no_rpc_that_was_deleted_unserved() {
         .iter()
         .filter(|file| file.package() == "ctxloom.v1")
         .flat_map(|file| &file.service)
-        .filter(|service| service.name() == "Ctxloom")
+        .filter(|service| service.name() == "CtxloomService")
         .flat_map(|service| &service.method)
         .map(|method| method.name().to_string())
         .collect();

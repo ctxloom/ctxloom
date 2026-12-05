@@ -164,7 +164,7 @@ impl HookListener {
     /// `front` (what stands in front of the generated service: the daemon's
     /// judges every request's offer there, as it does its own service's),
     /// and serving `beside` too on the same listener (the user daemon's
-    /// `Ctxloom` service, slice 2 step 5): one socket, one certificate, its
+    /// `CtxloomService` service, slice 2 step 5): one socket, one certificate, its
     /// own admission.
     pub async fn serve_tcp_beside<E, G, F, W, S>(
         edge: Arc<E>,

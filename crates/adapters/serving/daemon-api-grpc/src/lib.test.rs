@@ -7,7 +7,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use daemon_api::{Answer, ApiError, ApiRefusal, Calls, Infrastructure};
-use daemon_proto::service::ctxloom_client::CtxloomClient;
+use daemon_proto::service::ctxloom_service_client::CtxloomServiceClient;
 use daemon_proto::v1;
 use prost::Message;
 use runs_application::UserGate;
@@ -419,10 +419,10 @@ const WATCH_BOUND: usize = 16;
 /// theirs, so a stream that never ends fails its test at once instead of
 /// growing a `Vec` until the machine has no memory left (a mutant did that
 /// twice on 2026-11-15, to about 70 GB).
-async fn watched(stream: &mut tonic::Streaming<v1::RunEvent>) -> Vec<v1::RunEvent> {
+async fn watched(stream: &mut tonic::Streaming<v1::WatchRunResponse>) -> Vec<v1::RunEvent> {
     let mut events = Vec::new();
     while let Some(event) = stream.message().await.unwrap() {
-        events.push(event);
+        events.push(v1::RunEvent::try_from(event).unwrap());
         assert!(
             events.len() < WATCH_BOUND,
             "the watch never ended: {events:?}"
@@ -514,9 +514,9 @@ fn echoed(metadata: &tonic::metadata::MetadataMap) -> Option<String> {
 // The user bearer admits; the call is answered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_user_bearer_is_answered() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let name = "projects/calm-otter/sessions/amber-swift-owl".to_string();
-    let session = client
+    let session: v1::Session = client
         .get_session(with_bearer(
             v1::GetSessionRequest {
                 name: name.clone(),
@@ -526,7 +526,9 @@ async fn the_user_bearer_is_answered() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(session.name, name);
 }
 
@@ -534,7 +536,7 @@ async fn the_user_bearer_is_answered() {
 // same for each, naming no reason of its own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn anything_but_the_user_bearer_is_a_bare_unauthenticated() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let other = "22222222222222222222222222222222222222222222222222222222222222bb"; // gitleaks:allow
     let mut answers = Vec::new();
     for request in [
@@ -552,7 +554,7 @@ async fn anything_but_the_user_bearer_is_a_bare_unauthenticated() {
 // in google.rpc.Status.details.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_refusal_carries_its_typed_message_in_the_details() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let status = client
         .stop_daemon(with_bearer(v1::StopDaemonRequest::default(), BEARER))
         .await
@@ -570,7 +572,7 @@ async fn a_refusal_carries_its_typed_message_in_the_details() {
 // A failure is INTERNAL.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_failure_is_internal() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let status = client
         .resolve_project(with_bearer(v1::ResolveProjectRequest::default(), BEARER))
         .await
@@ -588,7 +590,7 @@ async fn a_failure_is_internal() {
 // probes that build's daemon).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_rpc_not_served_is_unimplemented_to_the_user_bearer() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let status = client
         .export_skill(with_bearer(v1::ExportSkillRequest::default(), BEARER))
         .await
@@ -605,8 +607,8 @@ async fn an_rpc_not_served_is_unimplemented_to_the_user_bearer() {
 // case's answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_transcript_and_the_assembly_are_served() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
-    let transcript = client
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
+    let transcript: v1::Transcript = client
         .get_transcript(with_bearer(
             v1::GetTranscriptRequest {
                 name: "projects/calm-otter/sessions/amber-swift-owl/transcript".to_string(),
@@ -615,12 +617,14 @@ async fn the_transcript_and_the_assembly_are_served() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(
         transcript.name,
         "projects/calm-otter/sessions/amber-swift-owl/transcript"
     );
-    let assembled = client
+    let assembled: v1::AssembledContext = client
         .assemble_context(with_bearer(
             v1::AssembleContextRequest {
                 fragments: vec!["a".to_string(), "b".to_string()],
@@ -630,7 +634,9 @@ async fn the_transcript_and_the_assembly_are_served() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(assembled.context, "a,b");
 }
 
@@ -642,7 +648,7 @@ async fn the_transcript_and_the_assembly_are_served() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_offer_of_another_revision_is_refused_before_its_use_case() {
     let calls = Arc::new(Scripted::default());
-    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::clone(&calls)).await);
     let assemble = |offer: &str| {
         with_offer(
             v1::AssembleContextRequest {
@@ -672,7 +678,13 @@ async fn an_offer_of_another_revision_is_refused_before_its_use_case() {
             }),
             ..v1::Caller::default()
         });
-        let answered = client.assemble_context(request).await.unwrap().into_inner();
+        let answered: v1::AssembledContext = client
+            .assemble_context(request)
+            .await
+            .unwrap()
+            .into_inner()
+            .try_into()
+            .unwrap();
         assert_eq!(answered.context, "a");
     }
     assert_eq!(*calls.assembled.lock().unwrap(), 3);
@@ -682,7 +694,7 @@ async fn an_offer_of_another_revision_is_refused_before_its_use_case() {
 // is refused with what the daemon accepts, whatever the call.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_offer_that_does_not_read_or_omits_the_api_is_refused() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let status = client
         .get_session(with_offer(
             v1::GetSessionRequest::default(),
@@ -715,7 +727,7 @@ async fn an_offer_that_does_not_read_or_omits_the_api_is_refused() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_answer_echoes_the_packages_agreed_in_the_daemons_order() {
     let calls = Arc::new(Scripted::default());
-    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::clone(&calls)).await);
     let answered = client
         .get_session(with_offer(
             v1::GetSessionRequest::default(),
@@ -753,7 +765,7 @@ async fn the_answer_echoes_the_packages_agreed_in_the_daemons_order() {
 // (`NOTICE_METADATA`), in order, apart from the standing warnings.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_library_read_s_notices_ride_its_metadata() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let response = client
         .list_agents(with_bearer(
             v1::ListAgentsRequest {
@@ -791,7 +803,7 @@ async fn a_library_read_s_notices_ride_its_metadata() {
 // API serves.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_rpc_not_served_is_a_bare_unauthenticated_without_the_user_bearer() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let other = "22222222222222222222222222222222222222222222222222222222222222bb"; // gitleaks:allow
     let served = client
         .get_daemon(Request::new(v1::GetDaemonRequest::default()))
@@ -828,14 +840,14 @@ async fn a_blocked_use_case_holds_no_async_worker() {
         ..Scripted::default()
     });
     let channel = serve(calls).await;
-    let mut blocked = CtxloomClient::new(channel.clone());
+    let mut blocked = CtxloomServiceClient::new(channel.clone());
     let waiting = tokio::spawn(async move {
         blocked
             .get_daemon(with_bearer(v1::GetDaemonRequest::default(), BEARER))
             .await
     });
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let mut other = CtxloomClient::new(channel);
+    let mut other = CtxloomServiceClient::new(channel);
     let answered = tokio::time::timeout(
         Duration::from_secs(5),
         other.get_session(with_bearer(v1::GetSessionRequest::default(), BEARER)),
@@ -844,14 +856,24 @@ async fn a_blocked_use_case_holds_no_async_worker() {
     .expect("answered while the other use case blocks");
     assert!(answered.is_ok());
     release.send(()).unwrap();
-    assert_eq!(waiting.await.unwrap().unwrap().into_inner().pid, 7);
+    assert_eq!(
+        waiting
+            .await
+            .unwrap()
+            .unwrap()
+            .into_inner()
+            .daemon
+            .unwrap()
+            .pid,
+        7
+    );
 }
 
 // M5: a `purge` build serves DeleteSession and SweepSessions; a
 // refused removal is its typed refusal, its plan inside, in the details.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_destroy_build_serves_delete_and_sweep() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let plan = client
         .delete_session(with_bearer(
             v1::DeleteSessionRequest {
@@ -884,8 +906,8 @@ async fn a_destroy_build_serves_delete_and_sweep() {
 // The reads are answered with what their use cases answered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_reads_answer_their_use_cases() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
-    let project = client
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
+    let project: v1::Project = client
         .get_project(with_bearer(
             v1::GetProjectRequest {
                 name: "projects/calm-otter".to_string(),
@@ -894,7 +916,9 @@ async fn the_reads_answer_their_use_cases() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(project.name, "projects/calm-otter");
     let names = |listed: v1::ListSessionsResponse| {
         listed
@@ -927,7 +951,10 @@ async fn the_reads_answer_their_use_cases() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(names(found), ["projects/calm-otter/sessions/lock-file"]);
+    assert_eq!(
+        names(found.into()),
+        ["projects/calm-otter/sessions/lock-file"]
+    );
 }
 
 /// A service ready only when it says so.
@@ -1001,8 +1028,8 @@ fn the_warned_and_told_wrappers_are_ready_when_their_service_is() {
 // gives, in order, then ends.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_runs_are_served_and_a_watch_streams_every_event() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
-    let run = client
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
+    let run: v1::Run = client
         .create_run(with_bearer(
             v1::CreateRunRequest {
                 parent: "projects/calm-otter".to_string(),
@@ -1013,7 +1040,9 @@ async fn the_runs_are_served_and_a_watch_streams_every_event() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(run.name, "projects/calm-otter/runs/r1");
     let terminal = client
         .create_run(with_bearer(
@@ -1026,7 +1055,7 @@ async fn the_runs_are_served_and_a_watch_streams_every_event() {
         .await
         .unwrap_err();
     assert_eq!(terminal.code(), Code::Unimplemented);
-    let got = client
+    let got: v1::Run = client
         .get_run(with_bearer(
             v1::GetRunRequest {
                 name: run.name.clone(),
@@ -1035,7 +1064,9 @@ async fn the_runs_are_served_and_a_watch_streams_every_event() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(got.name, run.name);
     let mut stream = client
         .watch_run(with_bearer(
@@ -1060,7 +1091,7 @@ async fn the_runs_are_served_and_a_watch_streams_every_event() {
 // UNAUTHENTICATED, never a stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_watch_without_the_user_bearer_is_unauthenticated() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let status = client
         .watch_run(Request::new(v1::WatchRunRequest::default()))
         .await
@@ -1100,7 +1131,7 @@ fn session_watch() -> Request<v1::WatchSessionRequest> {
 // gives its place back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back() {
-    let mut client = CtxloomClient::new(serve_limited(Arc::default(), 2).await);
+    let mut client = CtxloomServiceClient::new(serve_limited(Arc::default(), 2).await);
     let first = client.watch_session(session_watch()).await.unwrap();
     let _second = client.watch_session(session_watch()).await.unwrap();
     let refused = client.watch_session(session_watch()).await.unwrap_err();
@@ -1130,7 +1161,7 @@ async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back(
 // Calls that are not watches are never counted against the cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_call_that_is_no_watch_is_answered_while_the_watches_are_full() {
-    let mut client = CtxloomClient::new(serve_limited(Arc::default(), 1).await);
+    let mut client = CtxloomServiceClient::new(serve_limited(Arc::default(), 1).await);
     let _held = client.watch_session(session_watch()).await.unwrap();
     client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
@@ -1144,7 +1175,7 @@ async fn a_call_that_is_no_watch_is_answered_while_the_watches_are_full() {
 // a task: the stream stays open, and its end is the client's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_session_watch_streams_its_signals_behind_the_bearer() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let request = || v1::WatchSessionRequest {
         name: "projects/calm-otter/sessions/amber-swift-owl".to_string(),
     };
@@ -1155,7 +1186,10 @@ async fn a_session_watch_streams_its_signals_behind_the_bearer() {
         .into_inner();
     for _ in 0..3 {
         let signal = stream.message().await.unwrap().expect("a signal");
-        assert_eq!(signal, v1::SessionSignal::default());
+        assert_eq!(
+            signal,
+            v1::WatchSessionResponse::from(v1::SessionSignal::default())
+        );
     }
     let status = client
         .watch_session(Request::new(request()))
@@ -1168,8 +1202,8 @@ async fn a_session_watch_streams_its_signals_behind_the_bearer() {
 // use case's answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_hand_offs_are_served() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
-    let created = client
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
+    let created: v1::HandOff = client
         .create_hand_off(with_bearer(
             v1::CreateHandOffRequest {
                 parent: "projects/calm-otter".to_string(),
@@ -1180,7 +1214,9 @@ async fn the_hand_offs_are_served() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(created.name, "projects/calm-otter/handOffs/c1");
 }
 
@@ -1218,7 +1254,7 @@ fn warnings_in(metadata: &tonic::metadata::MetadataMap) -> Vec<v1::Notice> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn every_answer_carries_the_standing_warnings() {
     let codes = ["daemon-api-start-up-incomplete", "daemon-api-handing-over"];
-    let mut client = CtxloomClient::new(serve(warning(&codes)).await);
+    let mut client = CtxloomServiceClient::new(serve(warning(&codes)).await);
     let said = |notices: Vec<v1::Notice>| -> Vec<(String, String)> {
         notices
             .into_iter()
@@ -1262,7 +1298,7 @@ async fn every_answer_carries_the_release_and_the_agreed_packages() {
         version: Some("v1.2.3-abc".to_string()),
         ..Scripted::default()
     });
-    let mut client = CtxloomClient::new(serve(calls).await);
+    let mut client = CtxloomServiceClient::new(serve(calls).await);
     let named = |metadata: &tonic::metadata::MetadataMap| -> (Option<String>, Option<String>) {
         let version = metadata
             .get("ctxloom-version")
@@ -1302,7 +1338,7 @@ async fn a_caller_that_is_not_the_user_is_told_no_version() {
         version: Some("v1.2.3-abc".to_string()),
         ..Scripted::default()
     });
-    let mut client = CtxloomClient::new(serve(calls).await);
+    let mut client = CtxloomServiceClient::new(serve(calls).await);
     let status = client
         .get_session(Request::new(v1::GetSessionRequest::default()))
         .await
@@ -1316,7 +1352,7 @@ async fn a_caller_that_is_not_the_user_is_told_no_version() {
 // the user is told none of them (the gate answers first).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn no_warning_or_no_user_bearer_carries_none() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let answered = client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
         .await
@@ -1325,7 +1361,8 @@ async fn no_warning_or_no_user_bearer_carries_none() {
         .metadata()
         .get_bin(daemon_proto::WARNING_METADATA)
         .is_none());
-    let mut client = CtxloomClient::new(serve(warning(&["daemon-api-start-up-incomplete"])).await);
+    let mut client =
+        CtxloomServiceClient::new(serve(warning(&["daemon-api-start-up-incomplete"])).await);
     let status = client
         .get_session(Request::new(v1::GetSessionRequest::default()))
         .await
@@ -1357,12 +1394,14 @@ async fn a_told_service_tells_each_requests_path() {
         .connect()
         .await
         .unwrap();
-    let mut client = CtxloomClient::new(channel);
-    let daemon = client
+    let mut client = CtxloomServiceClient::new(channel);
+    let daemon: v1::Daemon = client
         .get_daemon(with_bearer(v1::GetDaemonRequest::default(), BEARER))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(daemon.pid, 7);
     client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
@@ -1371,8 +1410,8 @@ async fn a_told_service_tells_each_requests_path() {
     assert_eq!(
         *told.lock().unwrap(),
         [
-            "/ctxloom.v1.Ctxloom/GetDaemon",
-            "/ctxloom.v1.Ctxloom/GetSession"
+            "/ctxloom.v1.CtxloomService/GetDaemon",
+            "/ctxloom.v1.CtxloomService/GetSession"
         ]
     );
 }
@@ -1400,7 +1439,7 @@ fn an_error_that_is_no_refusal_is_answered_through_the_infrastructure_root() {
 // The console's four actions are served, each its use case's answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_console_actions_are_served() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let sent = client
         .send_message(with_bearer(
             v1::SendMessageRequest {
@@ -1462,8 +1501,8 @@ async fn the_console_actions_are_served() {
 // answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_trust_and_approvals_rpcs_are_served() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
-    let trust = client
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
+    let trust: v1::Trust = client
         .get_trust(with_bearer(
             v1::GetTrustRequest {
                 name: "projects/calm-otter/trust".to_string(),
@@ -1472,7 +1511,9 @@ async fn the_trust_and_approvals_rpcs_are_served() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(trust.name, "projects/calm-otter/trust");
     let trusts = client
         .list_trusts(with_bearer(v1::ListTrustsRequest::default(), BEARER))
@@ -1480,7 +1521,7 @@ async fn the_trust_and_approvals_rpcs_are_served() {
         .unwrap()
         .into_inner();
     assert_eq!(trusts.trusts.len(), 1, "{trusts:?}");
-    let created = client
+    let created: v1::Approval = client
         .create_approval(with_bearer(
             v1::CreateApprovalRequest {
                 engine_request_id: "toolu_1".to_string(),
@@ -1490,9 +1531,11 @@ async fn the_trust_and_approvals_rpcs_are_served() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(created.name, "created/toolu_1");
-    let got = client
+    let got: v1::Approval = client
         .get_approval(with_bearer(
             v1::GetApprovalRequest {
                 name: "ask-tidy-wren".to_string(),
@@ -1501,7 +1544,9 @@ async fn the_trust_and_approvals_rpcs_are_served() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(got.name, "got/ask-tidy-wren");
     let listed = client
         .list_approvals(with_bearer(
@@ -1515,7 +1560,7 @@ async fn the_trust_and_approvals_rpcs_are_served() {
         .unwrap()
         .into_inner();
     assert_eq!(listed.approvals[0].name, "listed/amber-quiet-heron");
-    let waited = client
+    let waited: v1::Approval = client
         .wait_approval(with_bearer(
             v1::WaitApprovalRequest {
                 name: "ask-tidy-wren".to_string(),
@@ -1524,7 +1569,9 @@ async fn the_trust_and_approvals_rpcs_are_served() {
         ))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(waited.name, "waited/ask-tidy-wren");
 }
 
@@ -1567,7 +1614,7 @@ async fn a_read_of_a_projection_behind_carries_its_as_of_notice() {
         as_of: Some(notice.clone()),
         ..Scripted::default()
     });
-    let mut client = CtxloomClient::new(serve(Arc::clone(&behind)).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::clone(&behind)).await);
     let answered = client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
         .await
@@ -1591,7 +1638,7 @@ async fn a_read_of_a_projection_behind_carries_its_as_of_notice() {
         ]
     );
     let caught_up = Arc::new(Scripted::default());
-    let mut client = CtxloomClient::new(serve(caught_up).await);
+    let mut client = CtxloomServiceClient::new(serve(caught_up).await);
     let answered = client
         .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
         .await
@@ -1659,12 +1706,14 @@ async fn serve_run(calls: Arc<Scripted>) -> Channel {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_runs_own_bearer_is_answered_on_a_listed_rpc() {
-    let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
-    let daemon = client
+    let mut client = CtxloomServiceClient::new(serve_run(Arc::default()).await);
+    let daemon: v1::Daemon = client
         .get_daemon(with_bearer(v1::GetDaemonRequest::default(), &run_bearer()))
         .await
         .unwrap()
-        .into_inner();
+        .into_inner()
+        .try_into()
+        .unwrap();
     assert_eq!(daemon.pid, 7);
 }
 
@@ -1672,7 +1721,7 @@ async fn a_runs_own_bearer_is_answered_on_a_listed_rpc() {
 // the same bare UNAUTHENTICATED as any other credential.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_user_bearer_and_no_bearer_are_unauthenticated_on_a_runs_listener() {
-    let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve_run(Arc::default()).await);
     for request in [
         with_bearer(v1::GetDaemonRequest::default(), BEARER),
         Request::new(v1::GetDaemonRequest::default()),
@@ -1687,7 +1736,7 @@ async fn the_user_bearer_and_no_bearer_are_unauthenticated_on_a_runs_listener() 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_runs_bearer_is_denied_an_rpc_off_the_table() {
     let calls = Arc::new(Scripted::default());
-    let mut client = CtxloomClient::new(serve_run(Arc::clone(&calls)).await);
+    let mut client = CtxloomServiceClient::new(serve_run(Arc::clone(&calls)).await);
     let status = client
         .stop_daemon(with_bearer(v1::StopDaemonRequest::default(), &run_bearer()))
         .await
@@ -1698,7 +1747,7 @@ async fn a_runs_bearer_is_denied_an_rpc_off_the_table() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_seal_key_rpcs_are_denied_to_a_runs_bearer() {
-    let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve_run(Arc::default()).await);
     let bearer = run_bearer();
     let statuses = [
         client
@@ -1725,7 +1774,7 @@ async fn the_seal_key_rpcs_are_denied_to_a_runs_bearer() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_runs_requester_and_owner_are_the_credentials_not_the_requests() {
     let calls = Arc::new(Scripted::default());
-    let mut client = CtxloomClient::new(serve_run(Arc::clone(&calls)).await);
+    let mut client = CtxloomServiceClient::new(serve_run(Arc::clone(&calls)).await);
     let bearer = run_bearer();
     let forged = "projects/calm-otter/sessions/someone-else".to_string();
     client
@@ -1765,7 +1814,7 @@ async fn a_runs_requester_and_owner_are_the_credentials_not_the_requests() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_users_listener_leaves_the_requester_as_sent() {
     let calls = Arc::new(Scripted::default());
-    let mut client = CtxloomClient::new(serve(Arc::clone(&calls)).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::clone(&calls)).await);
     client
         .send_message(with_bearer(
             v1::SendMessageRequest {
@@ -1783,7 +1832,7 @@ async fn the_users_listener_leaves_the_requester_as_sent() {
 // stream as its last status, with nothing after it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_container_build_streams_its_output_and_a_failure_ends_it() {
-    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let mut client = CtxloomServiceClient::new(serve(Arc::default()).await);
     let mut stream = client
         .build_container_image(with_bearer(
             v1::BuildContainerImageRequest::default(),
@@ -1794,7 +1843,7 @@ async fn a_container_build_streams_its_output_and_a_failure_ends_it() {
         .into_inner();
     let first = stream.message().await.unwrap().expect("an event");
     assert_eq!(
-        first.event,
+        first.image_build_event.unwrap().event,
         Some(v1::image_build_event::Event::OutputLine(
             "STEP 1".to_string()
         ))

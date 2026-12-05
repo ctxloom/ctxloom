@@ -1581,6 +1581,33 @@ async fn delivered(client: DaemonClient, command: HeldCommand) -> Delivery {
         .unwrap()
 }
 
+// A held command is delivered under the offer it was written under, not the
+// flusher's: a flush by another process presents what the writer did. One
+// that recorded none (a hold written before offers were) is delivered under
+// the flusher's own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_command_is_delivered_under_the_offer_it_was_held_under() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let flusher = DaemonClient::new(&found, WITHIN, Packages::of(["ctxloom.v1"]));
+    assert_eq!(
+        delivered(flusher.clone(), held_book("offered").offering(offer())).await,
+        Delivery::Applied,
+        "the writer's offer is the one presented"
+    );
+    assert!(
+        matches!(
+            delivered(flusher, held_book("offered")).await,
+            Delivery::Refused { .. }
+        ),
+        "with none recorded the flusher's own is presented, which this daemon's coordinator does not take"
+    );
+    let writer = DaemonClient::new(&found, WITHIN, offer());
+    assert_eq!(
+        delivered(writer, held_book("offered")).await,
+        Delivery::Applied
+    );
+}
+
 // A held book goes through the coordinator the daemon serves, keyed as it
 // was held: the daemon applying it is `Applied`, and its answer DUPLICATE is
 // `Duplicate` (settled, not an error).

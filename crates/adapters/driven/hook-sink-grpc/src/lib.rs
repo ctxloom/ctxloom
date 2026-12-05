@@ -116,14 +116,18 @@ impl GrpcSink {
         }
     }
 
-    async fn call(&self, book: CommandBook) -> Result<CommandResult, Failed> {
+    async fn call(
+        &self,
+        book: CommandBook,
+        offer: Option<&Packages>,
+    ) -> Result<CommandResult, Failed> {
         let channel = connect(&self.endpoint, &self.cert).await?;
         let mut request = Request::new(book);
         let mut value = MetadataValue::try_from(format!("Bearer {}", self.bearer.expose()))
             .map_err(|_| Failed::Transport("the bearer is not valid header text".to_string()))?;
         value.set_sensitive(true);
         request.metadata_mut().insert("authorization", value);
-        let offered = MetadataValue::try_from(self.offer.text())
+        let offered = MetadataValue::try_from(offer.unwrap_or(&self.offer).text())
             .map_err(|_| Failed::Transport("the offer is not valid header text".to_string()))?;
         request
             .metadata_mut()
@@ -142,7 +146,7 @@ impl GrpcSink {
         }
     }
 
-    fn block_on(&self, book: CommandBook, within: Duration) -> Delivery {
+    fn block_on(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery {
         let runtime = match tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .enable_io()
@@ -156,7 +160,7 @@ impl GrpcSink {
             }
         };
         runtime.block_on(async {
-            match tokio::time::timeout(within, self.call(book)).await {
+            match tokio::time::timeout(within, self.call(book, offer)).await {
                 Err(_) => Delivery::TimedOut,
                 Ok(Ok(result)) => delivery_of_result(&result),
                 Ok(Err(Failed::Status(status))) => self.delivery_of_status(&status),
@@ -203,17 +207,20 @@ impl fmt::Debug for GrpcSink {
 }
 
 impl FactSink for GrpcSink {
-    fn deliver(&self, book: CommandBook, within: Duration) -> Delivery {
+    fn deliver(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery {
         // A thread of its own: this may be called from inside another
         // runtime's thread, which cannot block on one.
-        std::thread::scope(
-            |scope| match scope.spawn(move || self.block_on(book, within)).join() {
+        std::thread::scope(|scope| {
+            match scope
+                .spawn(move || self.block_on(book, offer, within))
+                .join()
+            {
                 Ok(delivery) => delivery,
                 Err(_) => Delivery::Unavailable {
                     detail: "the delivery panicked".to_string(),
                 },
-            },
-        )
+            }
+        })
     }
 }
 

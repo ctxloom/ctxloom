@@ -142,21 +142,26 @@ pub struct Queued {
 pub struct Outbox {
     held: Arc<dyn run_ports::HeldFacts>,
     stamp: String,
+    /// The `ctxloom-api` offer a held command is written under, which its
+    /// flush presents.
+    offer: daemon_proto::Packages,
     /// The time now, a held command's `held_at` (an age; it orders nothing).
     now: fn() -> Option<daemon_proto::google::protobuf::Timestamp>,
 }
 
 impl Outbox {
     /// The outbox over `held`, for a process of the versionator stamp
-    /// `stamp`, its clock `now`.
+    /// `stamp` offering `offer`, its clock `now`.
     pub fn new(
         held: Arc<dyn run_ports::HeldFacts>,
         stamp: impl Into<String>,
+        offer: daemon_proto::Packages,
         now: fn() -> Option<daemon_proto::google::protobuf::Timestamp>,
     ) -> Outbox {
         Outbox {
             held,
             stamp: stamp.into(),
+            offer,
             now,
         }
     }
@@ -762,6 +767,7 @@ impl<D: Daemons> Caller<D> {
         let outbox = self.outbox.as_ref()?;
         let me = self.me.as_ref()?;
         let command = run_ports::HeldCommand {
+            offer: Some(outbox.offer.clone()),
             stamp: outbox.stamp.clone(),
             session: me.to_string(),
             key: key.to_string(),

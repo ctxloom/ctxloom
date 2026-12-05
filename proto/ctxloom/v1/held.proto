@@ -11,12 +11,13 @@ syntax = "proto3";
 // (`CTXLOOM_DATA_DIR` first, then `HOME`): a 0600 file in the 0700 `held`
 // directory (on Windows no mode is set: the profile directory's inherited
 // ACL, M8), as sensitive as the store, since a fact carries a prompt's text
-// and a tool call's whole input. The file is the magic `CTXHELD\x02` (its
+// and a tool call's whole input. The file is the magic `CTXHELD\x03` (its
 // last byte the format) and then records, each a little-endian u32 length,
 // a little-endian u32 CRC-32 of the payload, and the payload: one
 // `HeldRecord` in protobuf's binary encoding. A `CTXHELD\x01` file (facts and
-// gaps alone, revision 0) is read through a tidemark step and rewritten
-// `\x02` the next time its keeper writes it. `daemon-proto` compiles it;
+// gaps alone, revision 0) and a `CTXHELD\x02` file (no recorded offers,
+// revision 1) are read through tidemark steps and rewritten `\x03` the next
+// time their keeper writes them. `daemon-proto` compiles it;
 // `fact-spool` is its codec and its keeper.
 package ctxloom.v1;
 
@@ -63,6 +64,13 @@ message HeldFact {
   // it is, the book's root `runs::run_root(session, incarnation)`. 0: a
   // fact of the session's own stream.
   uint32 incarnation = 6;
+
+  // The `ctxloom-api` offer the hook held the fact under (`Packages`, as the
+  // header's text): the packages its writer sends. A flush offers it, so a
+  // later flush by another process presents what the writer did. Empty: none
+  // was recorded (a hold written before it was), and the flusher's own offer
+  // stands.
+  string offer = 7;
 }
 
 // A fact the hold could not keep (past its bound): where the record has a
@@ -106,4 +114,8 @@ message HeldCommand {
     // the revision it was written in.
     google.protobuf.Any request = 6;
   }
+
+  // The `ctxloom-api` offer the process held the command under, as
+  // `HeldFact.offer`.
+  string offer = 7;
 }

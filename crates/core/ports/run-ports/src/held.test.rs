@@ -67,6 +67,7 @@ fn a_held_fact_keeps_its_books_exact_bytes() {
 #[test]
 fn a_held_facts_debug_never_shows_its_book() {
     let fact = HeldFact {
+        offer: None,
         stamp: "v0.1.0-aaaaaaa".to_string(),
         session: "projects/p/sessions/h".to_string(),
         external_id: "hook:prompt:s:p".to_string(),

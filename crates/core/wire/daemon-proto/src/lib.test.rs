@@ -192,6 +192,7 @@ fn test_the_service_declares_no_rpc_that_was_deleted_unserved() {
 fn test_a_held_command_with_a_request_any_round_trips_through_json_and_the_wire() {
     use prost::Message;
     let command = v1::HeldCommand {
+        offer: String::new(),
         stamp: "v0.2.0-abcdef0".to_string(),
         session: "projects/p/sessions/brisk-copper-moth".to_string(),
         key: "msg:one".to_string(),

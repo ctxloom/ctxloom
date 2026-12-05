@@ -60,7 +60,12 @@ impl<E: Edge + 'static> EdgeSink<E> {
 }
 
 impl<E: Edge + 'static> FactSink for EdgeSink<E> {
-    fn deliver(&self, book: angzarr_embedded::v1::CommandBook, within: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        _: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
         // A runtime of its own, on a thread of its own: this may be called
         // from inside another runtime's thread, which cannot block on one.
         let edge = &self.edge;
@@ -134,7 +139,12 @@ fn delivery_of(served: Result<angzarr_embedded::Answered, Unserved>) -> Delivery
 pub struct Unreachable;
 
 impl FactSink for Unreachable {
-    fn deliver(&self, _: angzarr_embedded::v1::CommandBook, _: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        _: angzarr_embedded::v1::CommandBook,
+        _: Option<&daemon_proto::Packages>,
+        _: Duration,
+    ) -> Delivery {
         Delivery::Unavailable {
             detail: "the listener is not running".to_string(),
         }
@@ -212,8 +222,13 @@ pub fn daemon_sink(discovery: run_ports::Discovery, offer: Packages) -> DaemonSi
 }
 
 impl FactSink for DaemonSink {
-    fn deliver(&self, book: angzarr_embedded::v1::CommandBook, within: Duration) -> Delivery {
-        self.facts.deliver(book, within)
+    fn deliver(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        offer: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
+        self.facts.deliver(book, offer, within)
     }
 }
 
@@ -238,13 +253,18 @@ fn refusal_text(error: &CertError) -> String {
 }
 
 impl FactSink for HookSink {
-    fn deliver(&self, book: angzarr_embedded::v1::CommandBook, within: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        book: angzarr_embedded::v1::CommandBook,
+        offer: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
         match self {
-            HookSink::Listener(sink) => sink.deliver(book, within),
+            HookSink::Listener(sink) => sink.deliver(book, offer, within),
             HookSink::Refused(error) => Delivery::Unavailable {
                 detail: refusal_text(error),
             },
-            HookSink::Unreachable(sink) => sink.deliver(book, within),
+            HookSink::Unreachable(sink) => sink.deliver(book, offer, within),
         }
     }
 }
@@ -434,19 +454,22 @@ pub struct HoldingRecording<R: HookReach, H: HeldFacts, I: SessionIds> {
     own: String,
     /// `CTXLOOM_SESSION`'s resource name.
     session: String,
+    /// The `ctxloom-api` offer the facts it holds are written under.
+    offer: Packages,
     /// When the hook started: its bound runs from here.
     started: Instant,
 }
 
 impl<R: HookReach, H: HeldFacts, I: SessionIds> HoldingRecording<R, H, I> {
     /// The recording of a hook of stamp `own` for the session named
-    /// `session`, started at `started`.
+    /// `session`, writing under `offer`, started at `started`.
     pub fn new(
         reach: R,
         held: H,
         ids: I,
         own: impl Into<String>,
         session: impl Into<String>,
+        offer: Packages,
         started: Instant,
     ) -> HoldingRecording<R, H, I> {
         HoldingRecording {
@@ -455,6 +478,7 @@ impl<R: HookReach, H: HeldFacts, I: SessionIds> HoldingRecording<R, H, I> {
             ids,
             own: own.into(),
             session: session.into(),
+            offer,
             started,
         }
     }
@@ -486,7 +510,8 @@ impl<R: HookReach, H: HeldFacts, I: SessionIds> Recording for HoldingRecording<R
         };
         let clock = Deadline(self.started + hook_bound(native));
         let reached = self.reach.reach(spawn_wait(&clock));
-        let holding = Holding::new(&self.held, &clock, &self.own, &self.session);
+        let holding =
+            Holding::new(&self.held, &clock, &self.own, &self.session).offering(self.offer.clone());
         let report = match &reached {
             Some((stamp, sink)) => holding.record(
                 &session,

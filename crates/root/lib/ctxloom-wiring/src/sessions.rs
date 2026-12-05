@@ -463,6 +463,7 @@ impl Commands {
                         self.env
                             .utf8(run_ports::SESSION_VARIABLE)
                             .unwrap_or_default(),
+                        ctxloom_compose::daemon::own_offer(&self.env),
                         started,
                     ))
                 }

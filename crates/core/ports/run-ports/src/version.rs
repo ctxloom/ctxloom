@@ -2,7 +2,7 @@
 //! (s4-Q14, H-Q1) that the hook's hold ([`up_to_date`](crate::up_to_date)) and a
 //! command's flush (`runs_application::command_flushes`) judge by, so no
 //! fact is held by one side and refused by the other. Admission is not by
-//! stamp: it is `daemon_api::admit`'s, by the packages a client speaks.
+//! stamp: it is `daemon_api_contract::negotiate`'s, by the packages a call offers.
 
 /// Whether stamp `own` names a newer VERSION than stamp `daemon`: semver
 /// precedence of the `MAJOR.MINOR.PATCH[-pre]` each stamp

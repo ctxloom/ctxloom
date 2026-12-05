@@ -169,12 +169,17 @@ impl Racing {
 }
 
 impl FactSink for Racing {
-    fn deliver(&self, book: CommandBook, within: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        book: CommandBook,
+        offer: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
         let during = self.during.lock().unwrap().take();
         if let Some(during) = during {
             during();
         }
-        self.sink.deliver(book, within)
+        self.sink.deliver(book, offer, within)
     }
 }
 
@@ -278,7 +283,12 @@ fn an_older_command_delivers_nothing() {
     hold(&held, ONE, &prompt("p1"));
     struct Never;
     impl FactSink for Never {
-        fn deliver(&self, _: CommandBook, _: Duration) -> Delivery {
+        fn deliver(
+            &self,
+            _: CommandBook,
+            _: Option<&daemon_proto::Packages>,
+            _: Duration,
+        ) -> Delivery {
             panic!("nothing is delivered")
         }
     }
@@ -305,7 +315,12 @@ fn a_spent_bound_delivers_nothing() {
     hold(&held, ONE, &prompt("p1"));
     struct Never;
     impl FactSink for Never {
-        fn deliver(&self, _: CommandBook, _: Duration) -> Delivery {
+        fn deliver(
+            &self,
+            _: CommandBook,
+            _: Option<&daemon_proto::Packages>,
+            _: Duration,
+        ) -> Delivery {
             panic!("nothing is delivered")
         }
     }
@@ -338,7 +353,7 @@ impl runs_application::HookClock for Spent {
 struct Costing(Arc<Mutex<Duration>>, Duration);
 
 impl FactSink for Costing {
-    fn deliver(&self, _: CommandBook, _: Duration) -> Delivery {
+    fn deliver(&self, _: CommandBook, _: Option<&daemon_proto::Packages>, _: Duration) -> Delivery {
         let mut left = self.0.lock().unwrap();
         *left = left.saturating_sub(self.1);
         Delivery::Applied
@@ -462,7 +477,7 @@ fn with_no_daemon_serving_nothing_is_flushed() {
 struct Answering(Delivery);
 
 impl FactSink for Answering {
-    fn deliver(&self, _: CommandBook, _: Duration) -> Delivery {
+    fn deliver(&self, _: CommandBook, _: Option<&daemon_proto::Packages>, _: Duration) -> Delivery {
         self.0.clone()
     }
 }
@@ -603,7 +618,12 @@ fn a_flush_says_queued_when_records_remain_and_draining_when_the_daemon_stopped(
     // The daemon answers the draining and the first record, then not.
     struct Dying(Mutex<u32>);
     impl FactSink for Dying {
-        fn deliver(&self, _: CommandBook, _: Duration) -> Delivery {
+        fn deliver(
+            &self,
+            _: CommandBook,
+            _: Option<&daemon_proto::Packages>,
+            _: Duration,
+        ) -> Delivery {
             let mut calls = self.0.lock().unwrap();
             *calls += 1;
             if *calls <= 2 {

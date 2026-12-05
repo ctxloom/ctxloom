@@ -34,6 +34,7 @@ fn root(n: u128) -> Uuid {
 
 fn fact(id: &str) -> HeldFact {
     HeldFact {
+        offer: None,
         stamp: "v0.2.0-abcdef0".to_string(),
         session: "projects/p/sessions/brisk-copper-moth".to_string(),
         external_id: id.to_string(),
@@ -477,7 +478,7 @@ fn a_hold_of_another_format_is_never_touched() {
     let s = root(1);
     fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
     let mut future = MAGIC.to_vec();
-    future[7] = 3;
+    future[7] = 4;
     future.extend_from_slice(b"whatever a later ctxloom writes");
     append_raw(&fs, &spool.hold_path(&s), &future);
     let refused = |e: HoldError| assert!(matches!(e, HoldError::Format { .. }), "{e:?}");
@@ -1262,6 +1263,7 @@ fn a_gap_appended_past_the_bound_is_synced_before_it_is_answered() {
 
 fn command(key: &str) -> HeldCommand {
     HeldCommand {
+        offer: None,
         stamp: "v0.2.0-abcdef0".to_string(),
         session: "projects/p/sessions/brisk-copper-moth".to_string(),
         key: key.to_string(),
@@ -1342,9 +1344,9 @@ fn magic_of(fs: &Rooted, spool: &Spool, session: &Uuid) -> Vec<u8> {
 }
 
 // O5: a CTXHELD\x01 file (a frozen fixture) is taken through the revision-0
-// step, in order, and what its settle leaves is written \x02.
+// step, in order, and what its settle leaves is written \x03.
 #[test]
-fn a_ctxheld_v1_file_reads_as_revision_zero_and_is_rewritten_v2_at_settle() {
+fn a_ctxheld_v1_file_reads_as_revision_zero_and_is_rewritten_current_at_settle() {
     let (fs, spool) = spool();
     let s = root(1);
     put_v1_hold(&fs, &spool, &s);
@@ -1355,7 +1357,11 @@ fn a_ctxheld_v1_file_reads_as_revision_zero_and_is_rewritten_v2_at_settle() {
         ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound"]
     );
     assert_eq!(batch.settle(|_| true).unwrap(), Settled::Cut { kept: 2 });
-    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x02", "rewritten v2");
+    assert_eq!(
+        magic_of(&fs, &spool, &s),
+        b"CTXHELD\x03",
+        "rewritten to the current format"
+    );
     assert_eq!(
         held(&spool, &s),
         ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound"],
@@ -1365,14 +1371,14 @@ fn a_ctxheld_v1_file_reads_as_revision_zero_and_is_rewritten_v2_at_settle() {
 
 // A reader that knows only \x01 would take a command frame for a record of
 // no kind and set the rest aside as corruption, so a command is never
-// appended behind a \x01 magic: the file is made \x02 first.
+// appended behind a \x01 magic: the file is made \x03 first.
 #[test]
-fn a_command_appended_to_a_ctxheld_v1_file_makes_it_v2() {
+fn a_command_appended_to_a_ctxheld_v1_file_makes_it_current() {
     let (fs, spool) = spool();
     let s = root(1);
     put_v1_hold(&fs, &spool, &s);
     assert_eq!(spool.hold_command(&s, command("m1")).unwrap(), Held::Kept);
-    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x02");
+    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x03");
     assert_eq!(
         held(&spool, &s),
         ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound", "cmd:m1"]
@@ -1380,12 +1386,12 @@ fn a_command_appended_to_a_ctxheld_v1_file_makes_it_v2() {
 }
 
 #[test]
-fn a_fact_appended_to_a_ctxheld_v1_file_keeps_the_order_and_makes_it_v2() {
+fn a_fact_appended_to_a_ctxheld_v1_file_keeps_the_order_and_makes_it_current() {
     let (fs, spool) = spool();
     let s = root(1);
     put_v1_hold(&fs, &spool, &s);
     spool.hold(&s, fact("new")).unwrap();
-    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x02");
+    assert_eq!(magic_of(&fs, &spool, &s), b"CTXHELD\x03");
     assert_eq!(
         held(&spool, &s),
         ["hook:prompt:old-1", "gap:hook:prompt:old-2:bound", "new"]
@@ -1443,7 +1449,7 @@ fn a_count_of_a_hold_of_another_format_is_a_format_error() {
     let s = root(1);
     fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
     let mut future = MAGIC.to_vec();
-    future[7] = 3;
+    future[7] = 4;
     append_raw(&fs, &spool.hold_path(&s), &future);
     assert!(matches!(
         spool.count(&s).unwrap_err(),

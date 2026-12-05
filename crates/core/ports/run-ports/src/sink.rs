@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 use angzarr_embedded::v1::CommandBook;
+use daemon_proto::Packages;
 
 use crate::held::HeldCommand;
 
@@ -51,8 +52,11 @@ impl Delivery {
 
 /// Where a hook process sends the facts it observed.
 pub trait FactSink {
-    /// Deliver `book` (a fact), waiting at most `within` for the answer.
-    fn deliver(&self, book: CommandBook, within: Duration) -> Delivery;
+    /// Deliver `book` (a fact), waiting at most `within` for the answer,
+    /// presenting `offer`, the `ctxloom-api` packages a held fact was
+    /// written under; none presents the sink's own (a fact delivered live,
+    /// or held before offers were recorded).
+    fn deliver(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery;
 }
 
 /// Where a process sends the keyed commands it held (the outbox's second

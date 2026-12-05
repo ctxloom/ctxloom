@@ -35,6 +35,7 @@ use std::time::Duration;
 use angzarr_embedded::v1::CommandBook;
 use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_proto::google::protobuf::Timestamp;
+use daemon_proto::Packages;
 use prost::Message;
 use uuid::Uuid;
 
@@ -85,6 +86,10 @@ pub struct HeldFact {
     /// A fact on the session's RUN stream (a frontend's report): the
     /// incarnation whose run it is; 0, a fact of the session's own stream.
     pub incarnation: u32,
+    /// The `ctxloom-api` offer the hook held the fact under, which a flush
+    /// presents with it; none was recorded (a hold written before offers
+    /// were), and the flusher's own offer stands.
+    pub offer: Option<Packages>,
 }
 
 impl HeldFact {
@@ -103,7 +108,15 @@ impl HeldFact {
             book: book.encode_to_vec(),
             held_at,
             incarnation: 0,
+            offer: None,
         }
+    }
+
+    /// The fact, held under `offer`: the packages its writer sends.
+    #[must_use]
+    pub fn offering(mut self, offer: Packages) -> HeldFact {
+        self.offer = Some(offer);
+        self
     }
 
     /// The fact, as one on the run stream of the session's `incarnation`
@@ -126,6 +139,7 @@ impl fmt::Debug for HeldFact {
             .field("stamp", &self.stamp)
             .field("external_id", &self.external_id)
             .field("incarnation", &self.incarnation)
+            .field("offer", &self.offer)
             .field("book_bytes", &self.book.len())
             .finish_non_exhaustive()
     }
@@ -160,6 +174,10 @@ pub struct HeldCommand {
     pub held_at: Option<Timestamp>,
     /// The command itself.
     pub body: HeldBody,
+    /// The `ctxloom-api` offer the process held the command under, which a
+    /// flush presents with it; none was recorded, and the flusher's own
+    /// offer stands.
+    pub offer: Option<Packages>,
 }
 
 impl HeldCommand {
@@ -178,7 +196,15 @@ impl HeldCommand {
             key: key.into(),
             held_at,
             body: HeldBody::Book(book.encode_to_vec()),
+            offer: None,
         }
+    }
+
+    /// The command, held under `offer`: the packages its writer sends.
+    #[must_use]
+    pub fn offering(mut self, offer: Packages) -> HeldCommand {
+        self.offer = Some(offer);
+        self
     }
 
     /// A daemon-API write's request (`type_url`, its bytes `value`) held
@@ -200,6 +226,7 @@ impl HeldCommand {
                 type_url: type_url.into(),
                 value,
             },
+            offer: None,
         }
     }
 }
@@ -214,6 +241,7 @@ impl fmt::Debug for HeldCommand {
             .field("stamp", &self.stamp)
             .field("key", &self.key)
             .field("body", &shape)
+            .field("offer", &self.offer)
             .field("body_bytes", &bytes)
             .finish_non_exhaustive()
     }

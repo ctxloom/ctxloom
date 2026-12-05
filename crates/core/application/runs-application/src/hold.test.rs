@@ -310,6 +310,8 @@ struct Sink<'c> {
     answers: RefCell<VecDeque<Delivery>>,
     delivered: RefCell<Vec<String>>,
     within: RefCell<Vec<Duration>>,
+    /// The offer each fact delivered presented, in order.
+    offers: RefCell<Vec<Option<daemon_proto::Packages>>>,
     during: RefCell<Option<Box<dyn FnOnce() + 'c>>>,
     /// Every external id delivered, the outbox signal's included, in order.
     order: RefCell<Vec<String>>,
@@ -335,6 +337,7 @@ impl<'c> Sink<'c> {
             answers: RefCell::new(VecDeque::new()),
             delivered: RefCell::new(Vec::new()),
             within: RefCell::new(Vec::new()),
+            offers: RefCell::new(Vec::new()),
             during: RefCell::new(None),
             order: RefCell::new(Vec::new()),
             signals: RefCell::new(Vec::new()),
@@ -399,7 +402,12 @@ fn external_id(book: &CommandBook) -> String {
 }
 
 impl FactSink for Sink<'_> {
-    fn deliver(&self, book: CommandBook, within: Duration) -> Delivery {
+    fn deliver(
+        &self,
+        book: CommandBook,
+        offer: Option<&daemon_proto::Packages>,
+        within: Duration,
+    ) -> Delivery {
         self.order.borrow_mut().push(external_id(&book));
         if is_signal(&book) {
             self.signals.borrow_mut().push(book);
@@ -410,6 +418,7 @@ impl FactSink for Sink<'_> {
                 .unwrap_or(Delivery::Applied);
         }
         self.delivered.borrow_mut().push(external_id(&book));
+        self.offers.borrow_mut().push(offer.cloned());
         self.books.borrow_mut().push(book.clone());
         self.within.borrow_mut().push(within);
         if let Some(during) = self.during.borrow_mut().take() {
@@ -958,6 +967,57 @@ fn an_event_of_no_observation_touches_no_hold() {
 }
 
 // ------------------------------------------------- H3: the client's flush
+
+// A flush presents each held fact under the offer it was written under, not
+// the flusher's: one recorded none (a hold written before offers were) is
+// presented under none, which the sink reads as its own. A fact delivered live
+// presents none.
+#[test]
+fn a_flush_presents_each_fact_under_the_offer_it_was_held_under() {
+    let written = daemon_proto::Packages::of(["ctxloom.v1", "ctxloom.sessions.v1"]);
+    let HeldEntry::Fact(with) = held_of(&prompt("p1"), OWN) else {
+        unreachable!()
+    };
+    let memory = Memory::holding(vec![
+        HeldEntry::Fact(with.offering(written.clone())),
+        held_of(&prompt("p2"), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new();
+    let done = Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(done.left, Left::Nothing);
+    let offers = sink.offers.borrow().clone();
+    let first = ids_of(&prompt("p1")).len();
+    let second = ids_of(&prompt("p2")).len();
+    let mut expected = vec![Some(written); first];
+    expected.extend(vec![None; second]);
+    assert_eq!(offers, expected);
+}
+
+// A hold writes each fact recording the offer it was written under.
+#[test]
+fn a_fact_is_held_recording_the_offer_it_was_written_under() {
+    let memory = Memory::default();
+    let clock = long();
+    let written = daemon_proto::Packages::of(["ctxloom.v1"]);
+    Holding::new(&memory, &clock, OWN, NAME)
+        .offering(written.clone())
+        .record::<Sink>(
+            &session(),
+            &pieces(1),
+            Serving::Unreached {
+                why: "no daemon".to_string(),
+            },
+        );
+    let kept = memory.entries();
+    assert!(!kept.is_empty(), "the fact was held");
+    for entry in kept {
+        let HeldEntry::Fact(fact) = entry else {
+            panic!("a fact")
+        };
+        assert_eq!(fact.offer.as_ref(), Some(&written));
+    }
+}
 
 // A gap record is delivered as the gap fact, in its place in the order, on
 // the hold's own stream: which fact was dropped, why, when (the dropping

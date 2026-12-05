@@ -403,7 +403,7 @@ fn renewed(env: &Arc<process_env::EnvSnapshot>, book: CommandBook) -> Reported {
     };
     let sink = crate::capture::daemon_sink(found, crate::daemon::own_offer(env));
     use run_ports::FactSink as _;
-    Reported::Delivered(sink.deliver(book, REPORT_BOUND))
+    Reported::Delivered(sink.deliver(book, None, REPORT_BOUND))
 }
 
 /// One report's attempt, over the session's hold.
@@ -435,7 +435,8 @@ impl<H: run_ports::HeldFacts> ReportAt<'_, H> {
             }
         };
         let session = Uuid::from_bytes(*root.as_bytes());
-        let holding = runs_application::Holding::new(self.held, &clock, self.own, self.session);
+        let holding = runs_application::Holding::new(self.held, &clock, self.own, self.session)
+            .offering(crate::daemon::own_offer(self.env));
         let report = match &found {
             Some(found) => {
                 let sink =

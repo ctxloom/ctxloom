@@ -192,6 +192,18 @@ impl DaemonClient {
         self.request(message, offer)
     }
 
+    /// This client, offering what `command` was held under: its own offer
+    /// where the command recorded none.
+    fn as_written(&self, command: &HeldCommand) -> DaemonClient {
+        match &command.offer {
+            Some(offer) => DaemonClient {
+                offer: offer.clone(),
+                ..self.clone()
+            },
+            None => self.clone(),
+        }
+    }
+
     /// `message`, a request of the coordinator (it carries no caller), with
     /// the user bearer and this client's offer.
     fn coordinated<T>(&self, message: T) -> Result<Request<T>, Called> {
@@ -236,8 +248,11 @@ impl CommandSink for DaemonClient {
                         }
                     }
                 };
+                // Under the offer the command was held under (this client's
+                // own where it recorded none).
+                let client = self.as_written(command);
                 runtime.block_on(async {
-                    match tokio::time::timeout(within, self.held(command)).await {
+                    match tokio::time::timeout(within, client.held(command)).await {
                         Ok(delivery) => delivery,
                         Err(_) => Delivery::TimedOut,
                     }

@@ -43,6 +43,7 @@ impl Gen {
             })
         } else {
             HeldEntry::Fact(HeldFact {
+                offer: None,
                 stamp: format!("v0.{}.0-abcdef0", self.below(9)),
                 session: "projects/p/sessions/brisk-copper-moth".to_string(),
                 external_id: format!("hook:prompt:s:{}", self.next()),
@@ -98,7 +99,7 @@ fn a_frame_is_its_length_its_crc_and_its_payload() {
     assert_eq!(len, framed.len() - HEADER);
     assert_eq!(crc, crc32fast::hash(&framed[HEADER..]));
     assert_eq!(&MAGIC[..7], b"CTXHELD");
-    assert_eq!(MAGIC[7], 2, "the format");
+    assert_eq!(MAGIC[7], 3, "the format");
 }
 
 #[test]
@@ -118,7 +119,7 @@ fn an_empty_hold_is_its_magic_or_nothing() {
 #[test]
 fn a_file_that_is_no_hold_or_of_another_format_is_unreadable() {
     let mut future = MAGIC.to_vec();
-    future[7] = 3;
+    future[7] = 4;
     for bytes in [&b"{\"json\": 1}"[..], &future[..], &b"XYZ"[..]] {
         assert_eq!(scan(bytes, 1 << 20).unwrap_err(), Unreadable);
     }
@@ -268,6 +269,7 @@ fn request_command() -> HeldEntry {
 
 fn book_command() -> HeldEntry {
     HeldEntry::Command(HeldCommand {
+        offer: None,
         stamp: "v0.2.0-abcdef0".to_string(),
         session: "projects/p/sessions/brisk-copper-moth".to_string(),
         key: "clear:c1".to_string(),
@@ -315,12 +317,79 @@ fn a_ctxheld_v1_file_is_read_as_revision_zero() {
     );
 }
 
+// A hold records the offer each fact and command was written under (the
+// `ctxloom-api` packages its writer sends), so a flush by another process
+// presents what the writer did; an entry with none recorded reads back none.
+#[test]
+fn a_hold_keeps_the_offer_each_fact_and_command_was_written_under() {
+    let offer = daemon_proto::Packages::of(["ctxloom.v1", "ctxloom.sessions.v1"]);
+    let mut gen = Gen::new(5);
+    let HeldEntry::Fact(plain) = fact_entry(&mut gen) else {
+        panic!("a fact")
+    };
+    let held = vec![
+        HeldEntry::Fact(plain.clone().offering(offer.clone())),
+        HeldEntry::Fact(plain),
+        match request_command() {
+            HeldEntry::Command(command) => HeldEntry::Command(command.offering(offer.clone())),
+            other => other,
+        },
+        book_command(),
+    ];
+    let scan = read(&file_of(&held));
+    assert_eq!(entries(&scan), held);
+    assert_eq!(scan.tail, Tail::Clean);
+    assert!(!scan.legacy);
+}
+
+fn fact_entry(gen: &mut Gen) -> HeldEntry {
+    loop {
+        if let entry @ HeldEntry::Fact(_) = gen.entry() {
+            return entry;
+        }
+    }
+}
+
+// O5, the project rule `stored-data-upcasters`: a file written before offers
+// were recorded (CTXHELD\x02, here a frozen fixture of its bytes: a fact, a
+// gap and two commands) is still read, as revision 1 through a tidemark step;
+// each entry reads as holding no offer, so the flusher's own stands.
+#[test]
+fn a_ctxheld_v2_file_is_read_as_holding_no_offer() {
+    let frozen = include_bytes!("../fixtures/held-v2.held");
+    assert_eq!(&frozen[..8], b"CTXHELD\x02", "the fixture is a v2 file");
+    let scan = scan(frozen, 1 << 20).expect("a v2 file is read, not refused");
+    assert_eq!(scan.tail, Tail::Clean);
+    assert_eq!(scan.valid_end, frozen.len());
+    assert!(scan.legacy, "its next writer rewrites it");
+    let got = entries(&scan);
+    assert_eq!(got.len(), 4);
+    let HeldEntry::Fact(fact) = &got[0] else {
+        panic!("a fact first: {:?}", got[0]);
+    };
+    assert_eq!(fact.external_id, "hook:prompt:old-v2-1");
+    assert_eq!((fact.incarnation, fact.offer.as_ref()), (1, None));
+    assert!(matches!(got[1], HeldEntry::Gap(_)));
+    let HeldEntry::Command(book) = &got[2] else {
+        panic!("a command third: {:?}", got[2]);
+    };
+    assert_eq!(
+        (book.key.as_str(), book.offer.as_ref()),
+        ("clear:old-v2-1", None)
+    );
+    let HeldEntry::Command(request) = &got[3] else {
+        panic!("a command fourth: {:?}", got[3]);
+    };
+    assert!(matches!(request.body, HeldBody::Request { .. }));
+    assert_eq!(request.offer, None);
+}
+
 // An older reader meeting a v2 file leaves it alone; one past the current
 // is not a hold this build reads, and neither is revision 0 of the magic.
 #[test]
 fn a_format_past_the_current_or_before_the_first_is_not_a_hold_this_build_reads() {
     let mut future = MAGIC.to_vec();
-    future[7] = 3;
+    future[7] = 4;
     assert!(scan(&future, 1 << 20).is_err());
     let mut unknown = MAGIC.to_vec();
     unknown[7] = 0;

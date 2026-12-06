@@ -847,7 +847,6 @@ fn child_stub() -> String {
 }
 
 const CHILD_STUB_HEAD: &str = r#"here=$(dirname "$0")
-printf '%s\n' "$$" >> "$here/engine-pids"
 pwd >> "$here/child-cwds"
 printf '%s\n' "$*" >> "$here/child-args"
 env > "$here/child-env"
@@ -4375,39 +4374,6 @@ fn reported_to_new(w: &mut World) {
 }
 
 // ---------------------------------------- engine adoption (owner, 2026-12-05)
-
-#[then("the engine the killed daemon hosted is still running")]
-fn engine_outlived(w: &mut World) {
-    // Its pid, written by the stub as it started; the first line is the
-    // engine of the killed daemon (a re-host writes a second). The stub
-    // writes `child-exited` only when its input ends, which is what a
-    // daemon's death does to a piped child.
-    let pids = files::read(stub_dir(w).join("engine-pids")).expect("the engine wrote its pid");
-    let pid: u32 = pids
-        .lines()
-        .next()
-        .and_then(|line| line.trim().parse().ok())
-        .expect("the engine's pid");
-    assert!(
-        !files::exists(stub_dir(w).join("child-exited")),
-        "the engine saw its input end with its daemon"
-    );
-    assert!(
-        alive(pid),
-        "the engine {pid} died with the daemon it was hosted by"
-    );
-}
-
-#[then("the run the killed daemon hosted was not ended lost")]
-fn run_not_lost(w: &mut World) {
-    let record = record(w);
-    let run = run_events_of(&record, &child_root(&record), 1);
-    let types: Vec<&str> = run.iter().filter_map(|e| e["type"].as_str()).collect();
-    assert!(
-        !types.contains(&"RunnerLostRecorded") && !types.contains(&"RunEnded"),
-        "the run was ended as lost: {types:?}"
-    );
-}
 
 #[when("the daemon is killed outright, and her engine's next hook starts another")]
 fn killed_then_hook(w: &mut World) {

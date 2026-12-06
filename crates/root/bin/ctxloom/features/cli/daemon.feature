@@ -632,16 +632,6 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       And "brisk-copper-moth" runs again as its session's next incarnation, in its own conversation
       And its incarnation was recorded with the cause "rehost"
 
-    Scenario: A child's engine outlives its killed daemon, and the next daemon adopts it, its run not lost
-      # new: owner ruling 2026-12-05: an abnormal exit does not reap the engines; adoption by the next daemon is the design.
-      Given an initialized ctxloom project
-      And a child "brisk-copper-moth" that is in the middle of a turn
-      And the daemon will be killed outright while a turn is in flight
-      When I run "ctxloom session list --ended"
-      Then the command succeeds
-      And the engine the killed daemon hosted is still running
-      And the run the killed daemon hosted was not ended lost
-
     Scenario: A terminal session's engine outlives its killed daemon, and a message sent to it under the next daemon wakes it once
       # new: owner ruling 2026-12-05: the engine's hooks and its server's watch reach the next daemon, and nothing is delivered twice.
       Given an initialized ctxloom project

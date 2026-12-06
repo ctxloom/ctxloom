@@ -8873,6 +8873,19 @@ pub(super) fn user_launches(w: &mut World, owner: &str, child: &str, agent: Opti
     assert_eq!(launched.code, 0, "{}", launched.said());
 }
 
+/// `owner` holds `count` open children, each launched by Alice and idle once
+/// its first turn ended: the delegation limit's evidence.
+#[given(expr = "{string} holds {int} open children")]
+fn holds_open_children(w: &mut World, owner: String, count: u32) {
+    // The planted owner is seeded first, so the daemon knows it.
+    hosting_daemon(w);
+    w.before_run();
+    for n in 1..=count {
+        let child = format!("held-child-{n:02}");
+        user_launches(w, &owner, &child, None);
+    }
+}
+
 /// The orchestrator: Alice's session.
 fn orchestrator(w: &World) -> String {
     w.daemon_spec

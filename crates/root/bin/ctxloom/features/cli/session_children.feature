@@ -142,6 +142,20 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       When its orchestrator launches a child "brisk-copper-moth"
       Then the child "brisk-copper-moth" was given ANTHROPIC_API_KEY, and not CLAUDE_CODE_OAUTH_TOKEN
 
+  Rule: A launch past the delegation limit is refused with the real counts
+
+    Scenario: A launch from an owner holding its limit of open children is refused, saying how many it holds and what the limit is
+      # new: the refusal crosses the coordinator with its fields; it once read "0 open children, and its limit is 0".
+      Given an initialized ctxloom project
+      And Alice has exported her assistant's token
+      And a session "amber-quiet-heron" that is still running
+      And "amber-quiet-heron" holds 16 open children
+      When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name one-too-many "review"'
+      Then the command exits with code 48
+      And the refusal is "sessions-delegation-limit"
+      And the output contains "this session holds 16 open children, and its limit is 16"
+      And no hand-off file was left behind
+
   Rule: A child in another project is whole there
 
     Scenario: A child in another project keeps its outputs in that project's output folder

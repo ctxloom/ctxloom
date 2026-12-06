@@ -886,7 +886,7 @@ fn go_with_companions(
             stale_surfaces: world.stale_surfaces.lock().unwrap().clone(),
         },
         pulling: &pulls,
-        engines: &["claude-code", "mock"],
+        engines: &["claude-code".to_string(), "mock".to_string()],
         globals: daemon_proto::v1::Globals::default(),
         initializing: &initializing,
         terminal: person,

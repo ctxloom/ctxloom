@@ -44,6 +44,7 @@ impl SweepSettings {
             self.files.as_ref(),
             &self.environ,
             &Flags::default(),
+            &crate::library_build::declared_engines(),
             &mut Vec::new(),
         )
         .map_err(|e| Box::new(e) as Failure)?;

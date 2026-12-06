@@ -103,25 +103,30 @@ pub fn build_over(wiring: &Wiring, remotes: Rc<dyn RemoteLibrary>) -> Result<Lib
         scaffold: Arc::new(ScaffoldFs::new(Arc::clone(&fs), &around.cwd)),
         editor: Arc::new(ProcessEditor::new(Arc::clone(&fs), &around.temp_root)),
     };
-    let library = Library::new(Arc::new(content), Arc::new(files), environ)
-        .with_write_ports(ports)
-        // The one companion probe (OD-8): it holds no environment or
-        // directory; each call names its site (D1), the caller's environment
-        // and the project's root, else the working directory here.
-        .with_companions(Arc::new(ProcessProbe::standard(
-            Arc::clone(&fs),
-            wiring.env().flavor(),
-        )))
-        .with_probe_cwd(around.cwd.display().to_string())
-        // The engines a plan is shown to, for what they say of it (owner ruling
-        // 168): the real ones, as the run drives them.
-        .with_engines(advising_engines())
-        // What each engine cannot carry, in its own word (its surface half): the
-        // capability-loss report and the swap preview read it.
-        .with_hook_losses(hook_losses())
-        // A read the daemon answers says a diagnostic (an agent's resolution
-        // error) in the program's words (step 10a U2).
-        .with_words(words());
+    let library = Library::new(
+        Arc::new(content),
+        Arc::new(files),
+        environ,
+        declared_engines(),
+    )
+    .with_write_ports(ports)
+    // The one companion probe (OD-8): it holds no environment or
+    // directory; each call names its site (D1), the caller's environment
+    // and the project's root, else the working directory here.
+    .with_companions(Arc::new(ProcessProbe::standard(
+        Arc::clone(&fs),
+        wiring.env().flavor(),
+    )))
+    .with_probe_cwd(around.cwd.display().to_string())
+    // The engines a plan is shown to, for what they say of it (owner ruling
+    // 168): the real ones, as the run drives them.
+    .with_engines(advising_engines())
+    // What each engine cannot carry, in its own word (its surface half): the
+    // capability-loss report and the swap preview read it.
+    .with_hook_losses(hook_losses())
+    // A read the daemon answers says a diagnostic (an agent's resolution
+    // error) in the program's words (step 10a U2).
+    .with_words(words());
     // ctxloom's default content, built in (owner rulings 110, 111).
     let library = if builtins_withheld(wiring.env()) {
         library
@@ -139,6 +144,27 @@ pub fn advising_engines() -> Vec<Arc<dyn run_ports::Engine>> {
         Arc::new(engine_claude::Claude::calling(program)),
         Arc::new(engine_opencode::Opencode::calling(program)),
     ]
+}
+
+/// What the composed engines declare for the config: each engine's name and
+/// the credential types its adapter offers. An engine with no run-side adapter
+/// (the test engines, under `test-support`) offers `none`.
+pub fn declared_engines() -> run_ports::Declared {
+    let advising = advising_engines();
+    let engines = crate::compose::engines()
+        .names()
+        .into_iter()
+        .map(|name| {
+            advising
+                .iter()
+                .find(|engine| engine.name() == name)
+                .map_or_else(
+                    || run_ports::DeclaredEngine::new(&name, &["none"]),
+                    |engine| engine.declared(),
+                )
+        })
+        .collect();
+    run_ports::Declared { engines }
 }
 
 /// Each composed engine's hook events it has no native form for, with why

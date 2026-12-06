@@ -162,6 +162,16 @@ impl Auth {
         Auth { env, declared }
     }
 
+    /// What the engine adapters declare.
+    pub fn declared(&self) -> &Declared {
+        &self.declared
+    }
+
+    /// The engines the agents of `layers` are bound to, each once, in agent-name order.
+    pub fn engines_in_use(&self, layers: &[String]) -> Vec<String> {
+        engines::engines_in_use(&self.config(layers))
+    }
+
     fn config(&self, layers: &[String]) -> Evaluated {
         evaluated::from_texts(layers, &self.declared)
     }

@@ -94,8 +94,9 @@ fn test_the_engines_composed_in_are_claude_first_then_opencode_then_the_mocks() 
 // (ruling 58).
 #[test]
 fn test_every_engine_the_build_names_is_registered() {
-    let mut named: Vec<String> = library_application::ENGINES
-        .iter()
+    let mut named: Vec<String> = ctxloom_compose::library_build::declared_engines()
+        .names()
+        .into_iter()
         .map(ToString::to_string)
         .collect();
     let mut registered = engines().names();

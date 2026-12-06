@@ -125,7 +125,7 @@ pub struct UseCases<'a> {
     pub pulling: &'a dyn Pulling,
     /// The engines this build knows, which `init --engine` is judged against
     /// before any daemon is asked.
-    pub engines: &'a [&'a str],
+    pub engines: &'a [String],
     /// `init`, the daemon's (step 10c U6).
     pub initializing: &'a dyn Initializing,
     /// Whether a person is there, and her answer.
@@ -748,7 +748,7 @@ fn init(
         .cloned()
         .unwrap_or_default();
     let engine = sub.get_one::<String>("engine").cloned().unwrap_or_default();
-    if !engine.is_empty() && !uses.engines.contains(&engine.as_str()) {
+    if !engine.is_empty() && !uses.engines.contains(&engine) {
         return Err(failure(
             CliFault::UnknownEngine {
                 engine,

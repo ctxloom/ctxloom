@@ -320,6 +320,7 @@ impl Doctor {
             self.config.as_ref(),
             &[],
             &client_args::Flags::default(),
+            self.auth.declared(),
             &mut Vec::new(),
         ) {
             Ok(_) | Err(library_application::AppError::ConfigUnparsable { .. }) => return None,

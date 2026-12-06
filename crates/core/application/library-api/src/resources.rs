@@ -168,24 +168,24 @@ pub fn settings(settings: &AgentSettings) -> v1::AgentSettings {
         |value: &Option<String>, source: &str| text(value.as_deref().unwrap_or_default(), source);
     let runtime = &settings.runtime;
     v1::AgentSettings {
-        model: optional(&settings.model.value, settings.model.source),
-        effort: optional(&settings.effort.value, settings.effort.source),
+        model: optional(&settings.model.value, &settings.model.source),
+        effort: optional(&settings.effort.value, &settings.effort.source),
         permissions: Some(v1::SourcedDocument {
             value: settings.permissions.value.as_ref().map(document),
-            source: settings.permissions.source.to_string(),
+            source: settings.permissions.source.clone(),
         }),
         runtime: Some(v1::RuntimeSetting {
             value: runtime.value.clone(),
-            source: runtime.source.to_string(),
+            source: runtime.source.clone(),
             overrides: runtime.overrides.clone().unwrap_or_default(),
-            overrides_source: runtime.overrides_source.unwrap_or_default().to_string(),
+            overrides_source: runtime.overrides_source.clone().unwrap_or_default(),
             change: runtime.change.unwrap_or_default().to_string(),
         }),
         env: Some(env_setting(&settings.env)),
-        session_home: text(&settings.session_home.value, settings.session_home.source),
+        session_home: text(&settings.session_home.value, &settings.session_home.source),
         approval_timeout: text(
             &settings.approval_timeout.value,
-            settings.approval_timeout.source,
+            &settings.approval_timeout.source,
         ),
     }
 }
@@ -259,13 +259,13 @@ pub fn engines(parent: &str, rows: &[EngineRow]) -> v1::ListEnginesResponse {
 pub fn engine(parent: &str, row: &EngineRow) -> v1::Engine {
     v1::Engine {
         name: engine_name(parent, &row.name),
-        command: text(&row.command.value, row.command.source),
-        session_home: text(&row.session_home.value, row.session_home.source),
-        runtime: text(&row.runtime.value, row.runtime.source),
+        command: text(&row.command.value, &row.command.source),
+        session_home: text(&row.session_home.value, &row.session_home.source),
+        runtime: text(&row.runtime.value, &row.runtime.source),
         env: Some(env_setting(&row.env)),
         auth: Some(engine_auth(&row.auth)),
         agents: row.agents.iter().map(engine_agent).collect(),
-        approval_timeout: text(&row.approval_timeout.value, row.approval_timeout.source),
+        approval_timeout: text(&row.approval_timeout.value, &row.approval_timeout.source),
     }
 }
 
@@ -274,46 +274,25 @@ pub fn engine(parent: &str, row: &EngineRow) -> v1::Engine {
 fn env_setting(env: &library_application::EnvSetting) -> v1::EnvSetting {
     v1::EnvSetting {
         value: env.value.clone(),
-        source: env.source.to_string(),
+        source: env.source.clone(),
         keys: env
             .keys
             .iter()
             .map(|key| v1::EnvKey {
                 variable: key.name.clone(),
-                source: key.source.to_string(),
+                source: key.source.clone(),
                 from: key.from.clone(),
             })
             .collect(),
     }
 }
 
-/// The auth source: its word, or its variables and file; its state the
-/// enum's value.
+/// The auth setting: the credential type in force, the blocks the layers
+/// hold, the layer that said the type; its state the enum's value.
 pub fn engine_auth(setting: &AuthSetting) -> v1::EngineAuth {
-    let value = match &setting.value {
-        serde_json::Value::String(word) => v1::AuthValue {
-            word: word.clone(),
-            ..v1::AuthValue::default()
-        },
-        serde_json::Value::Object(source) => v1::AuthValue {
-            word: String::new(),
-            env: source
-                .get("env")
-                .and_then(serde_json::Value::as_array)
-                .map(|names| {
-                    names
-                        .iter()
-                        .filter_map(|n| n.as_str().map(String::from))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            file: source
-                .get("file")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-        },
-        _ => v1::AuthValue::default(),
+    let blocks = match document(&setting.blocks).kind {
+        Some(Kind::StructValue(blocks)) => Some(blocks),
+        _ => None,
     };
     let state = match setting.state {
         "present" => v1::engine_auth::State::Present,
@@ -322,10 +301,10 @@ pub fn engine_auth(setting: &AuthSetting) -> v1::EngineAuth {
         _ => v1::engine_auth::State::Unspecified,
     };
     v1::EngineAuth {
-        value: Some(value),
-        source: setting.source.to_string(),
+        r#use: setting.selected.clone(),
+        blocks,
+        source: setting.source.clone(),
         state: state as i32,
-        via: setting.via.clone().unwrap_or_default(),
     }
 }
 

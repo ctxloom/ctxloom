@@ -802,7 +802,7 @@ fn runtime_text(runtime: &RuntimeSetting) -> String {
         "{} ({}; replaces {} {replaced}: {how})",
         runtime.value,
         runtime.source,
-        runtime.overrides_source.unwrap_or("lower layer")
+        runtime.overrides_source.as_deref().unwrap_or("lower layer")
     )
 }
 
@@ -841,7 +841,7 @@ fn env_line(env: &EnvSetting) -> String {
             "env",
             &SourcedValue {
                 value: env.value.clone(),
-                source: env.source,
+                source: env.source.clone(),
             },
         );
     }
@@ -865,12 +865,16 @@ fn engine_lines(out: &mut dyn Write, row: &EngineRow) -> io::Result<()> {
         "  {}",
         sourced_line("approval_timeout", &row.approval_timeout)
     )?;
-    let via = row
-        .auth
-        .via
-        .as_ref()
-        .map_or_else(String::new, |via| format!(" via {via}"));
-    writeln!(out, "  auth: {}{via} ({})", row.auth.state, row.auth.source)
+    let kind = if row.auth.selected.is_empty() {
+        String::new()
+    } else {
+        format!(" use {}", row.auth.selected)
+    };
+    writeln!(
+        out,
+        "  auth: {}{kind} ({})",
+        row.auth.state, row.auth.source
+    )
 }
 
 /// `engine list`.
@@ -1126,13 +1130,8 @@ fn dry_run_settings(
 ) -> io::Result<()> {
     // An agent's model, effort and permissions are in its block for the
     // engine; its runtime and env are on the agent itself.
-    let place = |source: &str, in_block: bool| match source {
-        "agent" if in_block => format!("agents.{agent}.engines.{engine}"),
-        "agent" => format!("agents.{agent}"),
-        "engine" => format!("engines.{engine}"),
-        "project" => "runtime".to_string(),
-        other => other.to_string(),
-    };
+    let _ = (agent, engine);
+    let place = |source: &str, _in_block: bool| source.to_string();
     writeln!(out, "\n=== Settings ===")?;
     let row = |out: &mut dyn Write, key: &str, value: &str, at: String| {
         writeln!(out, "  {key:<11}  {value}  ({at})")
@@ -1142,7 +1141,7 @@ fn dry_run_settings(
             .value
             .as_deref()
             .unwrap_or("engine default, no flag passed");
-        row(out, key, value, place(setting.source, true))?;
+        row(out, key, value, place(&setting.source, true))?;
     }
     // The engine's own document, as written, and said to be passed on
     // unchecked (owner rulings 135, 137, 139).
@@ -1155,7 +1154,7 @@ fn dry_run_settings(
         out,
         "permissions",
         permissions,
-        place(s.permissions.source, true),
+        place(&s.permissions.source, true),
     )?;
     if s.permissions.value.is_some() {
         writeln!(
@@ -1165,10 +1164,13 @@ fn dry_run_settings(
             library_application::passed_verbatim(engine)
         )?;
     }
-    let mut at = place(s.runtime.source, false);
+    let mut at = place(&s.runtime.source, false);
     if let (Some(replaced), Some(change)) = (&s.runtime.overrides, s.runtime.change) {
         let how = change_words(change);
-        let from = place(s.runtime.overrides_source.unwrap_or("default"), false);
+        let from = place(
+            s.runtime.overrides_source.as_deref().unwrap_or("default"),
+            false,
+        );
         at = format!("{at}; replaces {from} {replaced}: {how}");
     }
     row(out, "runtime", &s.runtime.value, at)?;
@@ -1178,17 +1180,17 @@ fn dry_run_settings(
         out,
         "session_home",
         &s.session_home.value,
-        place(s.session_home.source, false),
+        place(&s.session_home.source, false),
     )?;
     // How long an ask waits, the engine block's alone (OD-41, D16).
     row(
         out,
         "approval_timeout",
         &s.approval_timeout.value,
-        place(s.approval_timeout.source, false),
+        place(&s.approval_timeout.source, false),
     )?;
     if s.env.keys.is_empty() {
-        return row(out, "env", "none", place(s.env.source, false));
+        return row(out, "env", "none", place(&s.env.source, false));
     }
     let each: Vec<String> = s
         .env
@@ -1199,7 +1201,7 @@ fn dry_run_settings(
                 "{} (from {})  ({})",
                 key.name,
                 key.from,
-                place(key.source, false)
+                place(&key.source, false)
             )
         })
         .collect();

@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use coded_diagnostic::Report;
 use deps_ports::{BundleSlot, DepsFiles, RepoTree, Why};
-use file_system::{Fs, Kind};
+use file_system::{Fs, Kind, Perms};
 use os::Mode;
 use tidemark::Registry;
 use tidemark_files::{Layout, Loader, Value};
@@ -133,6 +133,12 @@ impl ProjectFiles {
             .exists(path)
             .map_err(|e| FilesError::read(path, e))?
         {
+            if self.holds_no_document(path)? {
+                return self
+                    .fs
+                    .write_atomic(path, text.as_bytes(), Perms::Exact(Mode::PRIVATE_FILE))
+                    .map_err(|e| FilesError::write(path, e).into());
+            }
             let mut opened =
                 tidemark_files::load(&*self.fs, path, &layout, &versions).map_err(refused)?;
             opened.object = object;
@@ -144,6 +150,16 @@ impl ProjectFiles {
                 .map(drop)
                 .map_err(refused)
         }
+    }
+
+    /// Whether the file at `path` holds nothing but blank lines and comments:
+    /// the read model reads that as no document, so a write over it is a
+    /// first write (the file is replaced whole, as a made one is).
+    fn holds_no_document(&self, path: &Path) -> Result<bool, Why> {
+        let text = self.read_text(path)?.unwrap_or_default();
+        Ok(text
+            .lines()
+            .all(|line| matches!(line.trim_start().chars().next(), None | Some('#'))))
     }
 
     fn registry_file(&self) -> PathBuf {

@@ -239,6 +239,33 @@ fn test_a_write_over_a_lock_of_version_four_is_refused_and_leaves_it() {
     assert_eq!(files.read_lock(), Ok(Some(newer.to_string())));
 }
 
+// The read model reads a file holding no document as an empty lock, so a
+// write over one is a first write, not a refusal.
+#[test]
+fn test_a_write_over_an_empty_lock_file_makes_it_stamped_three() {
+    for empty in ["", "\n", "# nothing yet\n"] {
+        let (files, fs) = files();
+        put(&fs, "/proj/.ctxloom/lock.yaml", empty);
+        files
+            .write_lock("schema_version: 3\nbundles: {}\n")
+            .expect("writes");
+        assert_eq!(
+            files.read_lock(),
+            Ok(Some("schema_version: 3\nbundles: {}\n".to_string())),
+            "over {empty:?}"
+        );
+    }
+}
+
+// What is written is a lock: a document that is no mapping is refused, and
+// nothing is made.
+#[test]
+fn test_a_lock_text_that_is_no_mapping_is_refused_and_makes_nothing() {
+    let (files, _) = files();
+    assert!(files.write_lock("pinned\n").is_err());
+    assert_eq!(files.read_lock(), Ok(None));
+}
+
 #[test]
 fn test_the_lock_is_a_file_of_its_own() {
     let (files, _) = files();

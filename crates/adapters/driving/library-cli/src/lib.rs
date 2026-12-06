@@ -35,7 +35,7 @@ mod prelude {
     pub(crate) use crate::{
         output_failure, refused, served, text, text_arg, verb, Context, Failure, IntoFailure, PROG,
     };
-    pub(crate) use daemon_proto::v1;
+    pub(crate) use daemon_proto::{v1, v2};
 }
 
 use cli_support::{Exit, ExitClass};
@@ -45,9 +45,9 @@ use clap::ArgMatches;
 use cli_support::one;
 use client_args::Flags;
 use coded_diagnostic::Diagnostic;
-use ctxloom_presentation::Speaker;
+use ctxloom_presentation::{as_v2, Speaker};
 use daemon_proto::v1;
-use daemon_proto::SchemaName;
+use daemon_proto::{Lifted, Lifts, SchemaName};
 use library_application::{AppError, ItemKind, Library, Notice};
 use presentation::Format;
 use serde::Serialize;
@@ -56,11 +56,6 @@ pub use commands::nouns;
 
 /// The program's name, for the warnings.
 pub(crate) const PROG: &str = "ctxloom";
-
-ctxloom_presentation::schema!(
-    /// `run --dry-run`'s value: the run it plans, its unresolved name null.
-    RunDoc = "ctxloom.v1.Run"
-);
 
 ctxloom_presentation::schema!(
     /// `loadout --format json`'s value: the loadout's YAML document, as text.
@@ -368,21 +363,27 @@ impl Context<'_> {
 /// asked for by name, a verb that answers in text otherwise), or its text,
 /// rendered from the message alone, with the notes the text adds said
 /// after it.
-pub(crate) fn served<M: SchemaName + Serialize>(
+pub(crate) fn served<V>(
     cx: &Context<'_>,
-    read: Result<(M, Vec<v1::Notice>), Failure>,
+    read: Result<(V::V1, Vec<v1::Notice>), Failure>,
     out: &mut dyn Write,
     err: &mut dyn Write,
     explicit_json: bool,
-    text: impl FnOnce(&M, &mut dyn Write, &mut Vec<Notice>) -> io::Result<()>,
-) -> Result<Exit, Failure> {
+    text: impl FnOnce(&V::V1, &mut dyn Write, &mut Vec<Notice>) -> io::Result<()>,
+) -> Result<Exit, Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
     let (message, notices) = read?;
     let speaker = cx.answering(explicit_json);
     let said: Vec<Notice> = library_api::reads::said_all(&notices);
     speaker.notices(&said, err);
     let mut notes = Vec::new();
     speaker
-        .answer(out, &message, |out| text(&message, out, &mut notes))
+        .answer(out, &as_v2::<V>(&message).map_err(lift_failure)?, |out| {
+            text(&message, out, &mut notes)
+        })
         .map_err(output_failure)?;
     let said: Vec<Notice> = notes;
     speaker.notices(&said, err);
@@ -393,20 +394,26 @@ pub(crate) fn served<M: SchemaName + Serialize>(
 /// response, said; then why it was not answered, or its message as json
 /// (without the notices, which were said), or its text, rendered from the
 /// message alone; its exit `exit`'s.
-pub(crate) fn answer_written<M: SchemaName + Serialize>(
+pub(crate) fn answer_written<V>(
     cx: &Context<'_>,
-    written: Result<M, Failure>,
-    notices: impl FnOnce(&mut M) -> Vec<v1::Notice>,
+    written: Result<V::V1, Failure>,
+    notices: impl FnOnce(&mut V::V1) -> Vec<v1::Notice>,
     out: &mut dyn Write,
     err: &mut dyn Write,
-    text: impl FnOnce(&M, &mut dyn Write) -> io::Result<()>,
-    exit: impl FnOnce(&M) -> Exit,
-) -> Result<Exit, Failure> {
+    text: impl FnOnce(&V::V1, &mut dyn Write) -> io::Result<()>,
+    exit: impl FnOnce(&V::V1) -> Exit,
+) -> Result<Exit, Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
     let mut message = written?;
     let said: Vec<Notice> = library_api::reads::said_all(&notices(&mut message));
     cx.speaker.notices(&said, err);
     cx.speaker
-        .answer(out, &message, |out| text(&message, out))
+        .answer(out, &as_v2::<V>(&message).map_err(lift_failure)?, |out| {
+            text(&message, out)
+        })
         .map_err(output_failure)?;
     Ok(exit(&message))
 }
@@ -632,6 +639,12 @@ pub(crate) fn answer<T>(
     Ok(code)
 }
 
+/// A served message that could not be lifted to `ctxloom.v2`: the answer
+/// could not be written.
+pub(crate) fn lift_failure(error: Lifted) -> Failure {
+    Failure::new(OutputFailure(error.to_string()), Exit::FAILED)
+}
+
 pub(crate) fn output_failure(error: io::Error) -> Failure {
     Failure::new(OutputFailure(error.to_string()), Exit::FAILED)
 }
@@ -663,3 +676,7 @@ pub(crate) fn text_arg(matches: &ArgMatches, name: &str) -> String {
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "v2_message.test.rs"]
+mod v2_message;

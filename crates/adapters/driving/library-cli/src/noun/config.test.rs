@@ -10,20 +10,20 @@ mod read {
     // before, under `document`.
     #[test]
     fn test_config_show_prints_the_effective_configuration_a_section_or_the_raw_layers() {
-        let all = json_of(&["config", "show"]);
+        let all = json_under(&["config", "show"], "config");
         assert_eq!(all["name"], "projects/calm-otter/config");
         assert_eq!(all["document"]["default_agent"], "dev");
         assert_eq!(all["document"]["agents"]["dev"]["engine"], "claude-code");
         assert_eq!(all["document"]["schema_version"], 10);
-        assert_eq!(json_of(&["config"]), all);
+        assert_eq!(json_under(&["config"], "config"), all);
         assert_eq!(
-            json_of(&["config", "show", "companions"]),
+            json_under(&["config", "show", "companions"], "config"),
             serde_json::json!({
                 "name": "projects/calm-otter/config",
                 "document": {"acme": {}},
             })
         );
-        let raw = json_of(&["config", "show", "--raw"]);
+        let raw = json_under(&["config", "show", "--raw"], "config");
         assert_eq!(
             raw["document"]["companions"],
             serde_json::json!({"acme": {}})
@@ -35,9 +35,9 @@ mod read {
             JSON,
             &["schema_version: 9\nsync:\n  on_run: none\n"],
         );
-        assert_eq!(set.json()["document"]["on_run"], "none");
+        assert_eq!(set.json_under("config")["document"]["on_run"], "none");
         let home = go_named(&["config", "show", "agents"], JSON, &Home);
-        assert_eq!(home.json()["name"], "users/me/config");
+        assert_eq!(home.json_under("config")["name"], "users/me/config");
         assert!(text_of(&["config", "show", "companions"]).starts_with("acme: {}"));
         assert!(text_of(&["config"]).contains("default_agent: dev\n"));
         assert_eq!(

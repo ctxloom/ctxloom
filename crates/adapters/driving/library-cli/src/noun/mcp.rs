@@ -36,7 +36,7 @@ pub(crate) fn read(
         None => String::new(),
     };
     let read = cx.served.list_mcp_servers(&under, request);
-    served(cx, read, out, err, false, |listed, out, _| {
+    served::<v2::ListMcpServersResponse>(cx, read, out, err, false, |listed, out, _| {
         if name == "show" {
             text::mcp_show(out, &crate::read_back::mcp_show(listed))
         } else {
@@ -136,7 +136,7 @@ fn set_served(
         ..v1::UpdateMcpServerRequest::default()
     };
     let under = library_api::names::reference_target(reference).map_err(refused)?;
-    crate::answer_written(
+    crate::answer_written::<v2::UpdateMcpServerResponse>(
         cx,
         cx.served.update_mcp_server(&under, request),
         |m| std::mem::take(&mut m.notices),
@@ -193,7 +193,7 @@ fn edit_served(
     } else {
         Format::Text
     });
-    crate::answer_written(
+    crate::answer_written::<v2::UpdateMcpServerResponse>(
         &cx,
         edited,
         |m| std::mem::take(&mut m.notices),

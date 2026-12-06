@@ -11,8 +11,9 @@
 use std::io::{self, Write};
 
 use cli_support::Exit;
+use ctxloom_presentation::as_v2;
 use daemon_proto::v1;
-use daemon_proto::SchemaName;
+use daemon_proto::{Lifts, SchemaName};
 use library_application::{Notice, Outcome};
 use serde::Serialize;
 
@@ -38,16 +39,20 @@ pub(crate) use library_api::resources::shown_distilled;
 /// verb that answered in text only answering in text unless json is asked
 /// for by name. The exit is `exit`'s.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn answer<T, M: SchemaName + Serialize>(
+pub(crate) fn answer<T, V>(
     cx: &Context<'_>,
     outcome: Outcome<T>,
     out: &mut dyn Write,
     err: &mut dyn Write,
     explicit_json: bool,
-    message: impl FnOnce(&str, &T) -> M,
+    message: impl FnOnce(&str, &T) -> V::V1,
     text: impl FnOnce(&T, &mut dyn Write, &mut Vec<Notice>) -> io::Result<()>,
     exit: impl FnOnce(&T) -> Exit,
-) -> Result<Exit, Failure> {
+) -> Result<Exit, Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
     let speaker = cx.answering(explicit_json);
     speaker.notices(&Notice::collapse_stale(outcome.notices), err);
     let value = outcome.result.map_err(failed)?;
@@ -56,7 +61,11 @@ pub(crate) fn answer<T, M: SchemaName + Serialize>(
     if json {
         let parent = cx.names.parent()?;
         speaker
-            .answer(out, &message(&parent, &value), |_| Ok(()))
+            .answer(
+                out,
+                &as_v2::<V>(&message(&parent, &value)).map_err(crate::lift_failure)?,
+                |_| Ok(()),
+            )
             .map_err(output_failure)?;
     } else {
         text(&value, out, &mut notes).map_err(output_failure)?;

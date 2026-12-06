@@ -61,7 +61,6 @@ Every envelope `type` the code declares, and the file that declares it.
 | `ctxloom.cli.v1.DaemonEnsured` | `crates/root/lib/ctxloom-wiring/src/daemon/cli.rs` |
 | `ctxloom.cli.v1.DaemonList` | `crates/root/lib/ctxloom-wiring/src/daemon/cli.rs` |
 | `ctxloom.cli.v1.DaemonResolved` | `crates/root/lib/ctxloom-wiring/src/daemon/cli.rs` |
-| `ctxloom.cli.v1.DistillResponse` | `crates/adapters/driving/library-cli/src/noun/item.rs` |
 | `ctxloom.cli.v1.DoctorReport` | `crates/adapters/driving/setup-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Help` | `crates/adapters/driving/ctxloom-cli/src/run.rs` |
 | `ctxloom.cli.v1.HooksList` | `crates/adapters/driving/surface-cli/src/lib.rs` |
@@ -71,7 +70,6 @@ Every envelope `type` the code declares, and the file that declares it.
 | `ctxloom.cli.v1.OneShotReply` | `crates/adapters/driving/run-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Statusline` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Version` | `crates/adapters/driving/ctxloom-cli/src/run.rs` |
-| `ctxloom.v1.Run` | `crates/adapters/driving/library-cli/src/lib.rs` |
 
 ## How a verb answers
 

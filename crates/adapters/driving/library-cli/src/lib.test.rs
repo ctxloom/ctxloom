@@ -437,6 +437,11 @@ impl Ran {
     pub(crate) fn json(&self) -> serde_json::Value {
         self.document()["value"].clone()
     }
+
+    /// The document's value's `field`: the resource a `Get...Response` holds.
+    pub(crate) fn json_under(&self, field: &str) -> serde_json::Value {
+        self.json()[field].clone()
+    }
 }
 
 /// How an invocation is made.
@@ -825,6 +830,12 @@ pub(crate) const BARE: &[&str] = &[AGENTS];
 
 /// A success's json: ok, or a dry run's would-launch (ruling 153), which its
 /// own test holds to its code.
+/// The `field` of the value `line` prints: the resource its `Get...Response`
+/// holds.
+pub(crate) fn json_under(line: &[&str], field: &str) -> serde_json::Value {
+    json_of(line)[field].clone()
+}
+
 pub(crate) fn json_of(line: &[&str]) -> serde_json::Value {
     let ran = go(line, JSON, BARE);
     assert!(ran.code() < 32, "{line:?}: a success");
@@ -899,7 +910,7 @@ fn test_a_body_rendered_inert_is_noted_and_json_is_raw() {
         "ctxloom: warning: demo#fragments/ctl is publisher-authored and was rendered inert for this terminal (1 control character(s) escaped); use --format json for the raw bytes\n"
     );
     let json = go(&["bundle", "show", "demo#fragments/ctl"], JSON, BARE);
-    assert_eq!(json.json()["body"], "a\u{7}b\n");
+    assert_eq!(json.json_under("fragment")["body"], "a\u{7}b\n");
     assert!(json.err.is_empty());
 }
 

@@ -42,8 +42,11 @@ mod read {
             JSON,
             &[ENGINE_HOME, ENGINE_PROJECT],
         );
-        assert_eq!(show.json()["name"], "projects/calm-otter/engines/opencode");
-        assert_eq!(show.json()["session_home"]["value"], "host");
+        assert_eq!(
+            show.json()["engine"]["name"],
+            "projects/calm-otter/engines/opencode"
+        );
+        assert_eq!(show.json()["engine"]["session_home"]["value"], "host");
     }
 
     // OD-40 (design §5.6): `engine show`'s json is the `Engine` message's proto3
@@ -57,7 +60,7 @@ mod read {
             JSON,
             &[ENGINE_HOME, ENGINE_PROJECT],
         );
-        let engine = show.json();
+        let engine = show.json()["engine"].clone();
         assert_eq!(engine["name"], "projects/calm-otter/engines/claude-code");
         assert_eq!(
             engine["command"],
@@ -65,7 +68,7 @@ mod read {
         );
         assert_eq!(
             engine["auth"],
-            serde_json::json!({"value": {"word": "none"}, "source": "engine", "state": "NOT_NEEDED"})
+            serde_json::json!({"value": {"word": "none"}, "source": "engine", "state": "STATE_NOT_NEEDED"})
         );
         // OD-41: how long an ask waits, as written, with its layer.
         assert_eq!(
@@ -101,7 +104,7 @@ mod read {
     #[test]
     fn test_engine_names_are_rooted_where_the_names_say_and_no_daemon_answers_none() {
         let home = go_named(&["engine", "show", "opencode"], JSON, &Home);
-        assert_eq!(home.json()["name"], "users/me/engines/opencode");
+        assert_eq!(home.json()["engine"]["name"], "users/me/engines/opencode");
         let text = go_named(&["engine", "list"], TEXT, &Unreachable);
         assert_eq!(text.exit, Err("daemon-api-unreached:32".to_string()));
         let json = go_named(&["engine", "list"], JSON, &Unreachable);

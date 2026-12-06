@@ -15,7 +15,7 @@ pub(crate) fn read(
         ..v1::ListCompanionsRequest::default()
     };
     let read = cx.served.list_companions("", request);
-    served(cx, read, out, err, false, |listed, out, _| {
+    served::<v2::ListCompanionsResponse>(cx, read, out, err, false, |listed, out, _| {
         text::companion_list(out, &crate::read_back::companions(listed))
     })
 }
@@ -37,7 +37,7 @@ pub(crate) fn write(
                 caller: v1::Caller::of(cx.globals(), None),
                 ..v1::CreateCompanionRequest::default()
             };
-            crate::answer_written(
+            crate::answer_written::<v2::CreateCompanionResponse>(
                 cx,
                 cx.served.create_companion("", request),
                 |m| std::mem::take(&mut m.notices),
@@ -79,7 +79,7 @@ pub(crate) fn write(
                     caller: v1::Caller::of(cx.globals(), None),
                     ..v1::EnableCompanionRequest::default()
                 };
-                crate::answer_written(
+                crate::answer_written::<v2::EnableCompanionResponse>(
                     cx,
                     cx.served.enable_companion(&under, request),
                     |m| std::mem::take(&mut m.notices),
@@ -93,7 +93,7 @@ pub(crate) fn write(
                     caller: v1::Caller::of(cx.globals(), None),
                     ..v1::DisableCompanionRequest::default()
                 };
-                crate::answer_written(
+                crate::answer_written::<v2::DisableCompanionResponse>(
                     cx,
                     cx.served.disable_companion(&under, request),
                     |m| std::mem::take(&mut m.notices),
@@ -106,7 +106,7 @@ pub(crate) fn write(
         }
         "remove" => {
             let under = library_api::names::named_target("companions", &name).map_err(refused)?;
-            crate::write::removal_served(
+            crate::write::removal_served::<v2::DeleteCompanionResponse>(
                 cx,
                 flag(sub, "yes"),
                 |validate_only, answers, etag| {

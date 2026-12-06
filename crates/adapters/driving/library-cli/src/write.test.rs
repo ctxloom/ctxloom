@@ -97,6 +97,14 @@ pub(crate) fn text(library: &Library, line: &[&str]) -> String {
 pub(crate) fn json(library: &Library, line: &[&str]) -> serde_json::Value {
     let ran = run_on(library, line, JSON);
     assert!(ran.code() < 32, "{line:?}: a success: {}", ran.err);
+    let named = ran.document()["type"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(
+        named.starts_with("ctxloom.v2."),
+        "{line:?}: a served message of ctxloom.v2, not {named}"
+    );
     ran.json()
 }
 

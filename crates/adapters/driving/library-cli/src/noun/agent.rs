@@ -20,7 +20,7 @@ pub(crate) fn read(
         let under =
             library_api::names::named_target("agents", &text_arg(sub, "name")).map_err(refused)?;
         let read = cx.served.get_agent(&under, request);
-        return served(cx, read, out, err, false, |agent, out, _| {
+        return served::<v2::GetAgentResponse>(cx, read, out, err, false, |agent, out, _| {
             text::agent_show(out, &crate::read_back::agent_show(agent))
         });
     }
@@ -29,7 +29,7 @@ pub(crate) fn read(
         ..v1::ListAgentsRequest::default()
     };
     let read = cx.served.list_agents("", request);
-    served(cx, read, out, err, false, |listed, out, _| {
+    served::<v2::ListAgentsResponse>(cx, read, out, err, false, |listed, out, _| {
         text::agent_list(out, &crate::read_back::agent_rows(listed))
     })
 }
@@ -59,7 +59,7 @@ pub(crate) fn write(
                 .ok()
                 .filter(|m| !m.defined)
                 .map(|m| m.agent.clone());
-            let code = crate::answer_written(
+            let code = crate::answer_written::<v2::SetDefaultAgentResponse>(
                 cx,
                 answered,
                 |m| std::mem::take(&mut m.notices),
@@ -89,7 +89,7 @@ pub(crate) fn write(
         }
         "remove" => {
             let under = library_api::names::named_target("agents", &name).map_err(refused)?;
-            crate::write::removal_served(
+            crate::write::removal_served::<v2::DeleteAgentResponse>(
                 cx,
                 flag(sub, "yes"),
                 |validate_only, answers, etag| {
@@ -171,7 +171,7 @@ fn created(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::CreateAgentRequest::default()
     };
-    crate::answer_written(
+    crate::answer_written::<v2::CreateAgentResponse>(
         cx,
         cx.served.create_agent("", request),
         |m| std::mem::take(&mut m.notices),
@@ -241,7 +241,7 @@ fn edited(
             }
         }
     }
-    crate::answer_written(
+    crate::answer_written::<v2::UpdateAgentResponse>(
         cx,
         written,
         |m| std::mem::take(&mut m.notices),

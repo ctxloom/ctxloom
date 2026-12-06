@@ -18,7 +18,7 @@ pub(crate) fn read(
         ..v1::AssembleContextRequest::default()
     };
     let read = cx.served.assemble_context(request).map(at_rest);
-    served(cx, read, out, err, false, |assembled, out, _| {
+    served::<v2::AssembleContextResponse>(cx, read, out, err, false, |assembled, out, _| {
         writeln!(out, "{}", assembled.context)
     })
 }
@@ -50,13 +50,14 @@ pub(crate) fn refresh(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::AssembleContextRequest::default()
     };
-    let read = cx
-        .served
-        .assemble_context(request)
-        .map(|assembled| (Refreshed {}, assembled.notices));
-    served(cx, read, out, err, false, |_, out, _| {
-        writeln!(out, "{REFRESHED}")
-    })
+    let notices = cx.served.assemble_context(request)?.notices;
+    let said: Vec<library_application::Notice> = library_api::reads::said_all(&notices);
+    let speaker = cx.answering(false);
+    speaker.notices(&said, err);
+    speaker
+        .answer(out, &Refreshed {}, |out| writeln!(out, "{REFRESHED}"))
+        .map_err(output_failure)?;
+    Ok(Exit::OK)
 }
 
 /// An assembly as `context assemble` shows it: its premise index rendered

@@ -21,7 +21,7 @@ mod read {
             })
         );
         assert_eq!(json_of(&["agent"]), agents);
-        let show = json_of(&["agent", "show", "dev"]);
+        let show = json_under(&["agent", "show", "dev"], "agent");
         assert_eq!(show["name"], "projects/calm-otter/agents/dev");
         assert_eq!(show["engine"], "projects/calm-otter/engines/claude-code");
         assert_eq!(show["default"], true);
@@ -47,7 +47,7 @@ mod read {
             &[ENGINE_HOME, ENGINE_PROJECT],
         );
         assert_eq!(show.code(), 16, "{}", show.err);
-        let agent = show.json();
+        let agent = show.json_under("agent");
         assert_eq!(agent["name"], "projects/calm-otter/agents/dev");
         assert_eq!(
             agent["engines"],
@@ -112,12 +112,12 @@ mod read {
         };
         assert_eq!(row("/own")["session_home"], "session");
         assert!(row("/kept").get("session_home").is_none());
-        let own = go(&["agent", "show", "own"], JSON, &layers).json();
+        let own = go(&["agent", "show", "own"], JSON, &layers).json_under("agent");
         assert_eq!(
             own["resolved"]["session_home"],
             serde_json::json!({"value": "session", "source": "agent"})
         );
-        let kept = go(&["agent", "show", "kept"], JSON, &layers).json();
+        let kept = go(&["agent", "show", "kept"], JSON, &layers).json_under("agent");
         assert_eq!(
             kept["resolved"]["session_home"],
             serde_json::json!({"value": "host", "source": "engine"})
@@ -133,8 +133,11 @@ mod read {
     #[test]
     fn test_agent_names_are_rooted_where_the_names_say() {
         let home = go_named(&["agent", "show", "dev"], JSON, &Home);
-        assert_eq!(home.json()["name"], "users/me/agents/dev");
-        assert_eq!(home.json()["engine"], "users/me/engines/claude-code");
+        assert_eq!(home.json()["agent"]["name"], "users/me/agents/dev");
+        assert_eq!(
+            home.json()["agent"]["engine"],
+            "users/me/engines/claude-code"
+        );
     }
 
     // Design §2 (AIP-122): an agent's references are resource names, the

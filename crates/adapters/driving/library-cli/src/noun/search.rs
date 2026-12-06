@@ -26,7 +26,7 @@ pub(crate) fn read(
         ..v1::SearchLibraryRequest::default()
     };
     let read = cx.served.search_library("", request);
-    served(cx, read, out, err, false, |found, out, _| {
+    served::<v2::SearchLibraryResponse>(cx, read, out, err, false, |found, out, _| {
         text::search(out, &crate::read_back::search(found))
     })
 }

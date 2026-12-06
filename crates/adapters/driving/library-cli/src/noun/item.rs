@@ -39,13 +39,20 @@ pub(crate) fn read(
                     ..v1::GetCommandRequest::default()
                 };
                 let read = cx.served.get_command(&under, request);
-                return served(cx, read, out, err, true, |c, out, notes| {
-                    text(
-                        show(&c.reference, &c.body, c.body_is_distilled, c.distilled),
-                        out,
-                        notes,
-                    )
-                });
+                return served::<v2::GetCommandResponse>(
+                    cx,
+                    read,
+                    out,
+                    err,
+                    true,
+                    |c, out, notes| {
+                        text(
+                            show(&c.reference, &c.body, c.body_is_distilled, c.distilled),
+                            out,
+                            notes,
+                        )
+                    },
+                );
             }
             let request = v1::GetFragmentRequest {
                 prefer_distilled,
@@ -53,7 +60,7 @@ pub(crate) fn read(
                 ..v1::GetFragmentRequest::default()
             };
             let read = cx.served.get_fragment(&under, request);
-            served(cx, read, out, err, true, |f, out, notes| {
+            served::<v2::GetFragmentResponse>(cx, read, out, err, true, |f, out, notes| {
                 text(
                     show(&f.reference, &f.body, f.body_is_distilled, f.distilled),
                     out,
@@ -67,7 +74,7 @@ pub(crate) fn read(
                 ..v1::GetPremiseIndexRequest::default()
             };
             let read = cx.served.get_premise_index("/premiseIndex", request);
-            served(cx, read, out, err, false, |index, out, _| {
+            served::<v2::GetPremiseIndexResponse>(cx, read, out, err, false, |index, out, _| {
                 text::premises(out, &read_back::premises(index))
             })
         }
@@ -117,7 +124,7 @@ fn listed_by_the_daemon(
                 .map_or(0, |(listed, _)| listed.commands.len())
         };
         let read = cx.served.list_commands(&under(bundle)?, request());
-        return served(cx, read, out, err, false, |listed, out, _| {
+        return served::<v2::ListCommandsResponse>(cx, read, out, err, false, |listed, out, _| {
             let items = listed
                 .commands
                 .iter()
@@ -136,7 +143,7 @@ fn listed_by_the_daemon(
             .map_or(0, |(listed, _)| listed.fragments.len())
     };
     let read = cx.served.list_fragments(&under(bundle)?, request());
-    served(cx, read, out, err, false, |listed, out, _| {
+    served::<v2::ListFragmentsResponse>(cx, read, out, err, false, |listed, out, _| {
         let items = listed
             .fragments
             .iter()
@@ -323,7 +330,7 @@ fn create_served(
             )?;
         }
         let made = cx.served.create_command(&under, ask(false, answers));
-        return crate::answer_written(
+        return crate::answer_written::<v2::CreateCommandResponse>(
             cx,
             made,
             |m| std::mem::take(&mut m.notices),
@@ -359,7 +366,7 @@ fn create_served(
         )?;
     }
     let made = cx.served.create_fragment(&under, ask(false, answers));
-    crate::answer_written(
+    crate::answer_written::<v2::CreateFragmentResponse>(
         cx,
         made,
         |m| std::mem::take(&mut m.notices),
@@ -448,7 +455,7 @@ fn edit_served(
             etag = preview.etag;
         }
         let edited = cx.served.update_command(&under, ask(false, answers, etag));
-        crate::answer_written(
+        crate::answer_written::<v2::UpdateCommandResponse>(
             cx,
             edited,
             |m| std::mem::take(&mut m.notices),
@@ -492,7 +499,7 @@ fn edit_served(
             etag = preview.etag;
         }
         let edited = cx.served.update_fragment(&under, ask(false, answers, etag));
-        crate::answer_written(
+        crate::answer_written::<v2::UpdateFragmentResponse>(
             cx,
             edited,
             |m| std::mem::take(&mut m.notices),
@@ -526,7 +533,7 @@ fn remove_served(
         writeln!(out, "Removed {word} \"{item}\" from bundle \"{bundle}\"")
     };
     if kind == ItemKind::Command {
-        return crate::write::removal_served(
+        return crate::write::removal_served::<v2::DeleteCommandResponse>(
             cx,
             yes,
             |validate_only, answers, etag| {
@@ -547,7 +554,7 @@ fn remove_served(
             },
         );
     }
-    crate::write::removal_served(
+    crate::write::removal_served::<v2::DeleteFragmentResponse>(
         cx,
         yes,
         |validate_only, answers, etag| {
@@ -587,13 +594,64 @@ fn distill(
         say(cx, &said, err);
         failure
     });
-    crate::answer_written(
+    match distilled {
+        Ok(Either::Fragment(done)) => distill_answer::<v2::DistillFragmentResponse>(
+            cx,
+            (Ok(done), fragment_distilled, |m| {
+                std::mem::take(&mut m.notices)
+            }),
+            out,
+            err,
+        ),
+        Ok(Either::Command(done)) => distill_answer::<v2::DistillCommandResponse>(
+            cx,
+            (Ok(done), command_distilled, |m| {
+                std::mem::take(&mut m.notices)
+            }),
+            out,
+            err,
+        ),
+        Err(failure) if kind == ItemKind::Command => distill_answer::<v2::DistillCommandResponse>(
+            cx,
+            (Err(failure), command_distilled, |m| {
+                std::mem::take(&mut m.notices)
+            }),
+            out,
+            err,
+        ),
+        Err(failure) => distill_answer::<v2::DistillFragmentResponse>(
+            cx,
+            (Err(failure), fragment_distilled, |m| {
+                std::mem::take(&mut m.notices)
+            }),
+            out,
+            err,
+        ),
+    }
+}
+
+/// One distill's answer: the served message as json, or what it came to.
+fn distill_answer<V>(
+    cx: &Context<'_>,
+    (answered, item, notices): (
+        Result<V::V1, Failure>,
+        fn(&V::V1) -> ItemDistilled,
+        fn(&mut V::V1) -> Vec<v1::Notice>,
+    ),
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Exit, Failure>
+where
+    V: daemon_proto::Lifts + daemon_proto::SchemaName + serde::Serialize,
+    V::V1: Clone,
+{
+    crate::answer_written::<V>(
         cx,
-        distilled,
-        |m| std::mem::take(m.notices_mut()),
+        answered,
+        notices,
         out,
         err,
-        |m, out| distilled_text(&m.item(), out),
+        |m, out| distilled_text(&item(m), out),
         |_| Exit::OK,
     )
 }
@@ -627,36 +685,49 @@ impl DistillAnswer {
 
     /// What it came to, as the text says it.
     pub(crate) fn item(&self) -> ItemDistilled {
-        let (kind, name, path, detail) = match self {
-            Either::Fragment(f) => (
-                "fragment",
-                f.fragment.as_ref().map_or("", |f| f.name.as_str()),
-                &f.path,
-                &f.detail,
-            ),
-            Either::Command(c) => (
-                "command",
-                c.command.as_ref().map_or("", |c| c.name.as_str()),
-                &c.path,
-                &c.detail,
-            ),
-        };
-        let (bundle, name) = bundle_and_item(name);
-        ItemDistilled {
-            status: detail
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "distilled".to_string()),
-            kind: kind.to_string(),
-            bundle,
-            name,
-            path: path.clone(),
+        match self {
+            Either::Fragment(f) => fragment_distilled(f),
+            Either::Command(c) => command_distilled(c),
         }
     }
 
     /// Whether nothing was distilled for its being marked `no_distill`.
     pub(crate) fn no_distill(&self) -> bool {
         self.item().status == "no_distill"
+    }
+}
+
+/// What a fragment's distill came to, as the text says it.
+fn fragment_distilled(done: &v1::DistillFragmentResponse) -> ItemDistilled {
+    distilled_item(
+        "fragment",
+        done.fragment.as_ref().map_or("", |f| f.name.as_str()),
+        &done.path,
+        &done.detail,
+    )
+}
+
+/// What a command's distill came to, as the text says it.
+fn command_distilled(done: &v1::DistillCommandResponse) -> ItemDistilled {
+    distilled_item(
+        "command",
+        done.command.as_ref().map_or("", |c| c.name.as_str()),
+        &done.path,
+        &done.detail,
+    )
+}
+
+fn distilled_item(kind: &str, name: &str, path: &str, detail: &[String]) -> ItemDistilled {
+    let (bundle, name) = bundle_and_item(name);
+    ItemDistilled {
+        status: detail
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "distilled".to_string()),
+        kind: kind.to_string(),
+        bundle,
+        name,
+        path: path.to_string(),
     }
 }
 
@@ -733,17 +804,9 @@ pub(crate) fn distilled_text(done: &ItemDistilled, out: &mut dyn Write) -> std::
 }
 
 /// A fragment's message or a command's, as the kind is.
-#[derive(serde::Serialize)]
-#[serde(untagged)]
 pub(crate) enum Either<F, C> {
     Fragment(F),
     Command(C),
-}
-
-/// The fragment's response or the command's: one schema, the kind of the
-/// item says which message it holds.
-impl<F, C> daemon_proto::SchemaName for Either<F, C> {
-    const FULL_NAME: &'static str = "ctxloom.cli.v1.DistillResponse";
 }
 
 /// Whether `kind` (the use case's word or its directory) is a command's.

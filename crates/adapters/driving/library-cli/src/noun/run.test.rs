@@ -15,36 +15,42 @@ mod read {
     // run.feature: `run --dry-run` previews; without it this build refuses.
     #[test]
     fn test_a_dry_run_carries_its_arguments_into_the_plan() {
-        let plan = json_of(&["run", "--dry-run", "hello", "big", "world"]);
+        let plan = json_under(&["run", "--dry-run", "hello", "big", "world"], "run");
         assert_eq!(plan["prompt"], "hello big world");
         assert_eq!(
             plan["profiles"],
             serde_json::json!(["projects/calm-otter/bundles/project/profiles/dev"])
         );
         assert_eq!(
-            json_of(&["run", "--dry-run", "--command", "review"])["prompt"],
+            json_under(&["run", "--dry-run", "--command", "review"], "run")["prompt"],
             "REVIEW-BODY\n"
         );
-        let agent = json_of(&[
+        let agent = json_under(
+            &[
+                "run",
+                "--dry-run",
+                "--workspace",
+                "worktree",
+                "--agent",
+                "dev",
+            ],
             "run",
-            "--dry-run",
-            "--workspace",
-            "worktree",
-            "--agent",
-            "dev",
-        ]);
+        );
         assert_eq!(
             (agent["agent"].as_str(), agent["workspace"].as_str()),
             (Some("projects/calm-otter/agents/dev"), Some("worktree"))
         );
-        let only = json_of(&[
+        let only = json_under(
+            &[
+                "run",
+                "--dry-run",
+                "--fragment",
+                "demo#fragments/golang",
+                "-t",
+                "go",
+            ],
             "run",
-            "--dry-run",
-            "--fragment",
-            "demo#fragments/golang",
-            "-t",
-            "go",
-        ]);
+        );
         assert_eq!(
             only["fragments"],
             serde_json::json!(["ctxloom+local:demo#fragments/golang"])
@@ -86,7 +92,7 @@ mod read {
         );
         let json = go(&["run", "--dry-run", "--agent", "own", "hi"], JSON, &layers);
         assert_eq!(
-            json.json()["settings"]["session_home"],
+            json.json_under("run")["settings"]["session_home"],
             serde_json::json!({"value": "host", "source": "agent"})
         );
     }
@@ -95,7 +101,7 @@ mod read {
     // none of the default agent's profile; beside a profile it is refused.
     #[test]
     fn test_a_dry_run_with_no_context_holds_none_of_the_profile() {
-        let plan = json_of(&["run", "--dry-run", "--no-context", "hello"]);
+        let plan = json_under(&["run", "--dry-run", "--no-context", "hello"], "run");
         assert_eq!(plan["prompt"], "hello");
         assert!(plan.get("profiles").is_none(), "{plan}");
         assert!(plan.get("context").is_none(), "{plan}");
@@ -119,7 +125,7 @@ mod read {
         // The plan is the value and the failure its error, in ONE document.
         let document = ran.document();
         assert_eq!(
-            document["value"]["findings"][0]["fatal"], true,
+            document["value"]["run"]["findings"][0]["fatal"], true,
             "{document}"
         );
         assert_eq!(
@@ -133,7 +139,7 @@ mod read {
         let past = go(&["run", "--dry-run", "-p", "broken"], degraded, BARE);
         assert_eq!(past.code(), 17, "past its findings it would launch");
         // OD-40: proto3 JSON leaves a finding's false `fatal` out (OQ-7).
-        let finding = &past.json()["findings"][0];
+        let finding = &past.json_under("run")["findings"][0];
         assert!(finding.get("kind").is_some(), "{finding}");
         assert!(finding.get("fatal").is_none(), "{finding}");
     }
@@ -154,7 +160,7 @@ mod read {
             &[ENGINE_HOME, ENGINE_PROJECT],
         );
         assert_eq!(plan.code(), 17, "{}", plan.err);
-        let run = plan.json();
+        let run = plan.json_under("run");
         assert_eq!(run["name"], "projects/calm-otter/runs/-", "{run}");
         assert_eq!(run["agent"], "projects/calm-otter/agents/dev");
         assert_eq!(run["engine"], "projects/calm-otter/engines/claude-code");
@@ -202,17 +208,18 @@ mod read {
             &["schema_version: 9\n"],
         );
         assert_eq!(bare.code(), 17, "{}", bare.err);
-        let run = bare.json();
+        let run = bare.json_under("run");
         assert!(run.get("settings").is_none(), "{run}");
         assert!(run.get("profiles").is_none(), "{run}");
     }
 
-    // Owner rulings 2026-11-14: a dry run never mints a project id, so in a
-    // project nothing has named its `Run.name` is unresolved and prints as
-    // null, never left out, and its references keep their configured text
-    // (ruling: "its references print as configured text"; OQ-16).
+    // Owner ruling 2026-11-14: a dry run never mints a project id, so in a
+    // project nothing has named its `Run.name` is unresolved, an empty
+    // string the proto3 JSON leaves out, and its references keep their
+    // configured text (ruling: "its references print as configured text";
+    // OQ-16).
     #[test]
-    fn test_an_unnamed_projects_dry_run_prints_a_null_name_and_configured_references() {
+    fn test_an_unnamed_projects_dry_run_leaves_its_name_out_and_prints_configured_references() {
         let plan = go_in(
             &["run", "--dry-run", "--agent", "dev", "hello"],
             JSON,
@@ -220,9 +227,8 @@ mod read {
             &Unnamed,
         );
         assert_eq!(plan.code(), 17, "{}", plan.err);
-        let run = plan.json();
-        let name = run.as_object().and_then(|run| run.get("name"));
-        assert_eq!(name, Some(&serde_json::Value::Null), "{run}");
+        let run = plan.json_under("run");
+        assert!(run.get("name").is_none(), "{run}");
         assert_eq!(run["agent"], "dev");
         assert_eq!(run["engine"], "claude-code");
         assert_eq!(run["profiles"], serde_json::json!(["dev"]));
@@ -262,7 +268,7 @@ mod unset {
     fn test_a_dry_run_asking_no_agent_names_no_agent() {
         let plan = go(&["run", "--dry-run", "hello"], JSON, BARE);
         assert_eq!(plan.code(), 17, "{}", plan.err);
-        let run = plan.json();
+        let run = plan.json_under("run");
         assert_eq!(run["name"], "projects/calm-otter/runs/-", "{run}");
         assert!(run.get("agent").is_none(), "{run}");
     }

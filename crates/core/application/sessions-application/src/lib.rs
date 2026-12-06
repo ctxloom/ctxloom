@@ -37,7 +37,7 @@ pub use session_index::{
 pub use sessions::{delivery_word, Delivery};
 /// A record's owner link and the children it holds (D26), for a renderer.
 pub use sessions::{Child, SessionRef};
-pub use types::{Class, FilePlan, PlanItem, Removal, RemoveRequest, TranscriptRow, REMOVE_VERB};
+pub use types::{Class, FilePlan, PlanItem, Removal, RemoveRequest, REMOVE_VERB};
 
 /// A store's failure, as the use cases fail with it.
 pub(crate) fn failed(error: angzarr_embedded::StoreError) -> AppError {

@@ -516,7 +516,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When I start "ctxloom top --format json --log brisk-copper-moth" and read its output as it streams
       Then its first line has "snapshot" set
       And the next line reports "log.session" containing "/sessions/brisk-copper-moth"
-      And that line reports "log.entry.lifecycle.kind" as "STARTED"
+      And that line reports "log.entry.lifecycle.kind" as "KIND_STARTED"
       And a later line reports "log.entry.prompt.text" as "review the migration"
       And that line has no "log.entry.harp", "log.entry.engine" or "log.entry.session_id"
       When "brisk-copper-moth" says "the migration is reversible"
@@ -530,13 +530,13 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And I start "ctxloom top --format json --log brisk-copper-moth" and read its output as it streams
       When "brisk-copper-moth" is given the prompt "build it"
-      Then within 10 seconds a line reports "session_changed.session.activity" as "WORKING"
+      Then within 10 seconds a line reports "session_changed.session.activity" as "ACTIVITY_WORKING"
       And the change time of "brisk-copper-moth" in that line is the time of the log line holding "build it"
       When "brisk-copper-moth" says "all built"
-      Then within 10 seconds a line reports "session_changed.session.activity" as "WORKING"
+      Then within 10 seconds a line reports "session_changed.session.activity" as "ACTIVITY_WORKING"
       And the change time of "brisk-copper-moth" in that line is the time of the log line holding "all built"
       When the turn of "brisk-copper-moth" ends
-      Then within 10 seconds a line reports "session_changed.session.activity" as "IDLE"
+      Then within 10 seconds a line reports "session_changed.session.activity" as "ACTIVITY_IDLE"
 
     Scenario Outline: The daemon's events for a session are in its log
       # new: DRAFT; the events the owner named: started, exited, re-hosted, an ask arriving or settling.
@@ -548,10 +548,10 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
 
       Examples:
         | cause                                                                  | path                       | value    |
-        | "brisk-copper-moth"'s run ends                                         | log.entry.lifecycle.kind   | EXITED   |
-        | the daemon is stopped and the next daemon re-hosts "brisk-copper-moth" | log.entry.lifecycle.kind   | REHOSTED |
-        | the engine of "brisk-copper-moth" asks to run "Bash" with "make test"  | log.entry.ask.state        | ASKED    |
-        | the ask is answered "allow-once"                                       | log.entry.ask.state        | ANSWERED |
+        | "brisk-copper-moth"'s run ends                                         | log.entry.lifecycle.kind   | KIND_EXITED   |
+        | the daemon is stopped and the next daemon re-hosts "brisk-copper-moth" | log.entry.lifecycle.kind   | KIND_REHOSTED |
+        | the engine of "brisk-copper-moth" asks to run "Bash" with "make test"  | log.entry.ask.state        | STATE_ASKED    |
+        | the ask is answered "allow-once"                                       | log.entry.ask.state        | STATE_ANSWERED |
 
     Scenario: Entries are in the order they happened, whichever kind they are
       # new: DRAFT; one timeline, not two lists.

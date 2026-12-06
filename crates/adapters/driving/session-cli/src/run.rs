@@ -175,108 +175,7 @@ pub fn child<W: ChildWrites>(
                 ext_err_txt: e.to_string(),
             })
         })?;
-    let (written, line) = runtime.block_on(async {
-        match &session.verb {
-            Some(SessionVerb::Launch(args)) => {
-                let launch = Launch {
-                    owner: Some(args.owner.clone()),
-                    harp: args.name.clone(),
-                    engine: args.engine.clone().unwrap_or_default(),
-                    agent: args.agent.clone().unwrap_or_default(),
-                    task: args.task.clone().unwrap_or_default(),
-                    project: args.project.clone(),
-                    title: args.title.clone(),
-                    runtime: args.runtime.clone(),
-                    workspace: args.workspace.clone(),
-                };
-                let written = writes.launch(&launch).await.map_err(call_failure)?;
-                let said = match written.applied {
-                    true => format!("launched, a child of {}", args.owner),
-                    false => format!("already launched, a child of {}", args.owner),
-                };
-                Ok::<_, Failure>(said_of(written, &said))
-            }
-            Some(SessionVerb::Send(args)) => {
-                let written = writes
-                    .send_as(
-                        &args.harp,
-                        delivery(args.delivery),
-                        &args.text,
-                        args.id.as_deref(),
-                    )
-                    .await
-                    .map_err(call_failure)?;
-                let said = recorded(&written);
-                Ok(said_of(written, &said))
-            }
-            Some(SessionVerb::Clear(args)) => {
-                let written = writes.clear(&args.harp).await.map_err(call_failure)?;
-                let said = recorded(&written);
-                Ok(said_of(written, &said))
-            }
-            Some(SessionVerb::Close(args)) => {
-                let written = writes.close(&args.harp).await.map_err(call_failure)?;
-                let said = match written.applied {
-                    true => "closed".to_string(),
-                    false => "already closed".to_string(),
-                };
-                Ok(said_of(written, &said))
-            }
-            Some(SessionVerb::Stop(args)) => {
-                let written = writes.stop(&args.harp).await.map_err(call_failure)?;
-                let said = match written.applied {
-                    true => "its run asked to stop".to_string(),
-                    false => "no run of it to stop".to_string(),
-                };
-                Ok(said_of(written, &said))
-            }
-            Some(SessionVerb::Restart(args)) => {
-                let written = writes
-                    .restart(&args.harp, &args.note)
-                    .await
-                    .map_err(call_failure)?;
-                let said = match written.applied {
-                    true => "a restart asked: its engine is restarted, resuming its conversation, once its turn ends".to_string(),
-                    false => "a restart is asked already".to_string(),
-                };
-                Ok(said_of(written, &said))
-            }
-            // `keep`, `title` and the retitle (ONE WRITER: commands sent to
-            // the daemon as the user, each under an id minted for the call);
-            // each says the harp it was given, a full name as its harp.
-            Some(SessionVerb::Keep(args)) => {
-                let kept = !args.undo;
-                let harp = harp_of(&args.harp);
-                let written = writes.keep(&args.harp, kept).await.map_err(call_failure)?;
-                let line = if kept {
-                    format!("{harp} is marked keep: its transcript is kept at any age")
-                } else {
-                    format!("{harp} is no longer marked keep: its transcript is reclaimable once session_transcript_retention has passed since it ended")
-                };
-                Ok((written, line))
-            }
-            Some(SessionVerb::Title(args)) => {
-                let harp = harp_of(&args.harp);
-                match &args.text {
-                    Some(title) => {
-                        let written = writes
-                            .title(&args.harp, title)
-                            .await
-                            .map_err(call_failure)?;
-                        Ok((written, format!("{harp}: titled {title:?}")))
-                    }
-                    None => {
-                        let written = writes.retitle(&args.harp).await.map_err(call_failure)?;
-                        let line = format!(
-                            "{harp}: retitle requested; the titler's answer replaces its title"
-                        );
-                        Ok((written, line))
-                    }
-                }
-            }
-            _ => unreachable!("only a child verb: session_cli::is_child"),
-        }
-    })?;
+    let (written, line) = runtime.block_on(child_verb(session, writes))?;
     // A json answer is the session alone: a close that changed nothing is
     // said beside it, as the text says it on its line.
     if speaker.structured() && is_close(session) && !written.applied {
@@ -287,6 +186,114 @@ pub fn child<W: ChildWrites>(
         writeln!(out, "{line}")
     })?;
     Ok(Done::default())
+}
+
+/// Run `session`'s child verb on `writes`: what the daemon answered, and the
+/// line that says what was done.
+async fn child_verb<W: ChildWrites>(
+    session: &Session,
+    writes: &W,
+) -> Result<(Written, String), Failure> {
+    match &session.verb {
+        Some(SessionVerb::Launch(args)) => {
+            let launch = Launch {
+                owner: Some(args.owner.clone()),
+                harp: args.name.clone(),
+                engine: args.engine.clone().unwrap_or_default(),
+                agent: args.agent.clone().unwrap_or_default(),
+                task: args.task.clone().unwrap_or_default(),
+                project: args.project.clone(),
+                title: args.title.clone(),
+                runtime: args.runtime.clone(),
+                workspace: args.workspace.clone(),
+            };
+            let written = writes.launch(&launch).await.map_err(call_failure)?;
+            let said = match written.applied {
+                true => format!("launched, a child of {}", args.owner),
+                false => format!("already launched, a child of {}", args.owner),
+            };
+            Ok(said_of(written, &said))
+        }
+        Some(SessionVerb::Send(args)) => {
+            let written = writes
+                .send_as(
+                    &args.harp,
+                    delivery(args.delivery),
+                    &args.text,
+                    args.id.as_deref(),
+                )
+                .await
+                .map_err(call_failure)?;
+            let said = recorded(&written);
+            Ok(said_of(written, &said))
+        }
+        Some(SessionVerb::Clear(args)) => {
+            let written = writes.clear(&args.harp).await.map_err(call_failure)?;
+            let said = recorded(&written);
+            Ok(said_of(written, &said))
+        }
+        Some(SessionVerb::Close(args)) => {
+            let written = writes.close(&args.harp).await.map_err(call_failure)?;
+            let said = match written.applied {
+                true => "closed".to_string(),
+                false => "already closed".to_string(),
+            };
+            Ok(said_of(written, &said))
+        }
+        Some(SessionVerb::Stop(args)) => {
+            let written = writes.stop(&args.harp).await.map_err(call_failure)?;
+            let said = match written.applied {
+                true => "its run asked to stop".to_string(),
+                false => "no run of it to stop".to_string(),
+            };
+            Ok(said_of(written, &said))
+        }
+        Some(SessionVerb::Restart(args)) => {
+            let written = writes
+                .restart(&args.harp, &args.note)
+                .await
+                .map_err(call_failure)?;
+            let said = match written.applied {
+                    true => "a restart asked: its engine is restarted, resuming its conversation, once its turn ends".to_string(),
+                    false => "a restart is asked already".to_string(),
+                };
+            Ok(said_of(written, &said))
+        }
+        // `keep`, `title` and the retitle (ONE WRITER: commands sent to
+        // the daemon as the user, each under an id minted for the call);
+        // each says the harp it was given, a full name as its harp.
+        Some(SessionVerb::Keep(args)) => {
+            let kept = !args.undo;
+            let harp = harp_of(&args.harp);
+            let written = writes.keep(&args.harp, kept).await.map_err(call_failure)?;
+            let line = if kept {
+                format!("{harp} is marked keep: its transcript is kept at any age")
+            } else {
+                format!("{harp} is no longer marked keep: its transcript is reclaimable once session_transcript_retention has passed since it ended")
+            };
+            Ok((written, line))
+        }
+        Some(SessionVerb::Title(args)) => {
+            let harp = harp_of(&args.harp);
+            match &args.text {
+                Some(title) => {
+                    let written = writes
+                        .title(&args.harp, title)
+                        .await
+                        .map_err(call_failure)?;
+                    Ok((written, format!("{harp}: titled {title:?}")))
+                }
+                None => {
+                    let written = writes.retitle(&args.harp).await.map_err(call_failure)?;
+                    let line = format!(
+                        "{harp}: retitle requested; the titler's answer replaces its title"
+                    );
+                    Ok((written, line))
+                }
+            }
+        }
+        _ => unreachable!("only a child verb: session_cli::is_child"),
+    }
 }
 
 /// A write and the line that says it: the session's harp, then `said`.

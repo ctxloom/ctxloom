@@ -827,17 +827,16 @@ fn rename_sets_the_title_and_says_so() {
 #[test]
 fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
     const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
-    for format in [Format::Text] {
-        let writes = Writes::default();
-        let short = child_go(&writes, format, &["keep", "amber-swift-owl"]);
-        let full = child_go(&writes, format, &["keep", FULL]);
-        assert!(short.result.is_ok() && full.result.is_ok());
-        assert_eq!(short.out, full.out);
-        let short = child_go(&writes, format, &["title", "amber-swift-owl", "a title"]);
-        let full = child_go(&writes, format, &["title", FULL, "a title"]);
-        assert!(short.result.is_ok() && full.result.is_ok());
-        assert_eq!(short.out, full.out);
-    }
+    let format = Format::Text;
+    let writes = Writes::default();
+    let short = child_go(&writes, format, &["keep", "amber-swift-owl"]);
+    let full = child_go(&writes, format, &["keep", FULL]);
+    assert!(short.result.is_ok() && full.result.is_ok());
+    assert_eq!(short.out, full.out);
+    let short = child_go(&writes, format, &["title", "amber-swift-owl", "a title"]);
+    let full = child_go(&writes, format, &["title", FULL, "a title"]);
+    assert!(short.result.is_ok() && full.result.is_ok());
+    assert_eq!(short.out, full.out);
 }
 
 // A full name `session list` prints is a name `retitle` takes back, and it
@@ -845,13 +844,11 @@ fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
 #[test]
 fn retitle_answers_a_full_name_as_it_answers_its_harp() {
     const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
-    for format in [Format::Text] {
-        let writes = Writes::default();
-        let short = child_go(&writes, format, &["title", "amber-swift-owl"]);
-        let full = child_go(&writes, format, &["title", FULL]);
-        assert!(short.result.is_ok() && full.result.is_ok());
-        assert_eq!(short.out, full.out);
-    }
+    let writes = Writes::default();
+    let short = child_go(&writes, Format::Text, &["title", "amber-swift-owl"]);
+    let full = child_go(&writes, Format::Text, &["title", FULL]);
+    assert!(short.result.is_ok() && full.result.is_ok());
+    assert_eq!(short.out, full.out);
 }
 
 // `session title <harp>` is the shared client's `retitle`, nothing more.

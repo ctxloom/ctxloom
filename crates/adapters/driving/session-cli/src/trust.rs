@@ -23,7 +23,7 @@ use daemon_api_client::{TrustWrites, Trusted};
 use daemon_proto::{v1, v2};
 
 use crate::error::CliFault;
-use crate::run::{answer, call_failure, fault, wrote, Done, Failure};
+use crate::run::{answer, call_failure, fault, Done, Failure};
 use crate::text::Text;
 
 /// The verbs this adds to the `project` noun, which the program's wiring

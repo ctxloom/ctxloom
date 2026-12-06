@@ -38,12 +38,12 @@ fn test_show_renders_the_whole_configuration_document() {
         ran.succeeds().contains("claude-code");
         if is_text(flags) {
             ran.contains("agents:")
-                .contains("engine: claude-code")
+                .contains("use: claude-code")
                 .contains("default_agent: default");
         } else {
             let doc = ran.json()["config"].clone();
             assert_eq!(
-                reports_as(&doc, "document.agents.default.engine"),
+                reports_as(&doc, "document.agents.default.engine.use"),
                 "claude-code"
             );
             assert_eq!(reports_as(&doc, "document.default_agent"), "default");
@@ -65,7 +65,7 @@ fn test_bare_config_shows_the_document_instead_of_printing_help() {
         } else {
             let doc = ran.json()["config"].clone();
             assert_eq!(
-                reports_as(&doc, "document.agents.default.engine"),
+                reports_as(&doc, "document.agents.default.engine.use"),
                 "claude-code"
             );
             assert_eq!(reports_as(&doc, "document.default_agent"), "default");
@@ -110,12 +110,14 @@ fn test_the_agents_section_carries_the_engine_bindings_and_nothing_above_it() {
             .lacks("editor:")
             .lacks("agents:");
         if is_text(flags) {
-            ran.contains("engine: claude-code")
-                .contains("runtime: host");
+            ran.contains("use: claude-code").contains("use: host");
         } else {
             let doc = ran.json()["config"].clone();
-            assert_eq!(reports_as(&doc, "document.default.engine"), "claude-code");
-            assert_eq!(reports_as(&doc, "document.default.runtime"), "host");
+            assert_eq!(
+                reports_as(&doc, "document.default.engine.use"),
+                "claude-code"
+            );
+            assert_eq!(reports_as(&doc, "document.default.runtime.use"), "host");
         }
     }
 }
@@ -272,7 +274,7 @@ fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
     let ran = project.run(&["config", "show", "--format", "json"]);
     ran.succeeds().lacks("essence_max_chars");
     let doc = ran.json()["config"].clone();
-    assert_eq!(reports_as(&doc, "document.schema_version"), "10");
+    assert_eq!(reports_as(&doc, "document.schema_version"), "11");
     assert_eq!(reports_as(&doc, "document.config.content_form"), "original");
     // The file is not touched: persisting an upgrade is --write-upgrades'.
     let kept = files::read(project.dir().join(".ctxloom/config.yaml")).unwrap();
@@ -300,7 +302,7 @@ fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
 fn test_a_config_of_another_generation_is_refused() {
     for (config, said) in [
         (
-            "schema_version: 11\neditor:\n  command: vim\n",
+            "schema_version: 12\neditor:\n  command: vim\n",
             "schema_version 11: written by a newer format than this binary reads",
         ),
         (
@@ -347,7 +349,7 @@ fn test_layers_merge_home_under_project() {
     assert!(contains_value(&doc, "document.editor.args", "-h"), "{doc}");
     assert_eq!(reports_as(&doc, "document.workspace"), "worktree");
     assert_eq!(
-        reports_as(&doc, "document.agents.proj.engine"),
+        reports_as(&doc, "document.agents.proj.engine.use"),
         "claude-code"
     );
     assert!(
@@ -374,7 +376,7 @@ fn test_layers_merge_home_under_project() {
 #[test]
 fn test_overrides_beat_the_files_and_the_flag_beats_the_variable() {
     let project = Project::initialized();
-    let env = [("CTXLOOM_CONFIG_EDITOR_COMMAND", "nano")];
+    let env = [("CTXLOOM_CONFIG__EDITOR__COMMAND", "nano")];
     let from_env = project.run_with(&env, &["config", "show", "editor", "--format", "json"]);
     assert_eq!(
         reports_as(

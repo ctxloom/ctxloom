@@ -10,12 +10,18 @@
 //! registry, `generations`, nothing is written back). Every value is its text: the reader keeps no types, and the
 //! [`schema`] says what each key holds.
 
+pub mod declared;
 pub mod engines;
+pub mod evaluated;
+#[cfg(test)]
+mod fixture;
 mod generations;
 pub mod isolation;
 pub mod layer;
 pub mod overrides;
+pub mod read;
 pub mod schema;
+pub mod show;
 pub mod typed;
 
 /// The generation this build reads and writes.

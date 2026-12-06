@@ -48,6 +48,9 @@ tidemark-files = { git = "https://github.com/benjaminabbitt/rust-support", rev =
 tidemark-yaml = { git = "https://github.com/benjaminabbitt/rust-support", rev = "46edd2d51cb55ca9f19a85c62e85046dd77dceaf" }
 # tidemark-prost: the same registry over protobuf bytes; the stored session events' versions.
 tidemark-prost = { git = "https://github.com/benjaminabbitt/rust-support", rev = "46edd2d51cb55ca9f19a85c62e85046dd77dceaf" }
+# ply (rust-support): layered configuration as one object graph, per key at every depth, each leaf knowing its layer; the config read's merge.
+ply = { git = "https://github.com/benjaminabbitt/rust-support", rev = "46edd2d51cb55ca9f19a85c62e85046dd77dceaf" }
+ply-macros = { git = "https://github.com/benjaminabbitt/rust-support", rev = "46edd2d51cb55ca9f19a85c62e85046dd77dceaf" }
 # angzarr-yaml, the one reader for every config and Go-written file (owner
 # ruling, 2026-10-31): versioned documents migrated on read, strict decode.
 angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "2a6104ac247fb6a75321ec9df580a5a9cbd2faf8" }

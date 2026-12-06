@@ -413,6 +413,24 @@ pub enum ConfigError {
         path: String,
         reason: String,
     },
+    /// A stamp past the generation this build reads.
+    TooNew { found: u64, current: u64 },
+    /// A stamp before the oldest generation this build migrates (an
+    /// unstamped file with keys is 0).
+    TooOld { found: u64, oldest: u64 },
+    /// An old `auth: { env: [NAMES] }` that does not say which credential type
+    /// it meant (a subscription token or an API key): refused at load, never
+    /// guessed. `path` is the block (`engines.claude-code.auth`), `names` the
+    /// variables it listed, comma-joined.
+    AuthAmbiguous { path: String, names: String },
+    /// A `use:` that names a variant its owner (an engine adapter) does not
+    /// declare: `path` is the `use` key, `found` what it said, `known` the
+    /// declared names, comma-joined.
+    UnknownVariant {
+        path: String,
+        found: String,
+        known: String,
+    },
 }
 
 impl fmt::Display for ConfigError {
@@ -432,6 +450,10 @@ impl Diagnostic for ConfigError {
             ConfigError::HomeOnlyKeyInProjectLayer { .. } => {
                 code!("config-home-only-key-in-project-layer")
             }
+            ConfigError::TooNew { .. } => code!("config-too-new"),
+            ConfigError::TooOld { .. } => code!("config-too-old"),
+            ConfigError::AuthAmbiguous { .. } => code!("config-auth-ambiguous"),
+            ConfigError::UnknownVariant { .. } => code!("config-unknown-variant"),
         }
     }
 
@@ -444,6 +466,24 @@ impl Diagnostic for ConfigError {
                 ("key", key.as_str().into()),
                 ("path", path.as_str().into()),
                 ("reason", reason.as_str().into()),
+            ],
+            ConfigError::TooNew { found, current } => {
+                vec![
+                    ("found", Arg::from(*found)),
+                    ("current", Arg::from(*current)),
+                ]
+            }
+            ConfigError::TooOld { found, oldest } => {
+                vec![("found", Arg::from(*found)), ("oldest", Arg::from(*oldest))]
+            }
+            ConfigError::AuthAmbiguous { path, names } => vec![
+                ("path", path.as_str().into()),
+                ("names", names.as_str().into()),
+            ],
+            ConfigError::UnknownVariant { path, found, known } => vec![
+                ("path", path.as_str().into()),
+                ("found", found.as_str().into()),
+                ("known", known.as_str().into()),
             ],
         }
     }
@@ -642,6 +682,23 @@ fn config_samples() -> Vec<Box<dyn Diagnostic>> {
             key: "isolation.projects".to_string(),
             path: "/work/app/.ctxloom/config.yaml".to_string(),
             reason: "it decides what a container can see".to_string(),
+        }),
+        Box::new(ConfigError::TooNew {
+            found: 99,
+            current: 11,
+        }),
+        Box::new(ConfigError::TooOld {
+            found: 0,
+            oldest: 7,
+        }),
+        Box::new(ConfigError::AuthAmbiguous {
+            path: "engines.claude-code.auth".to_string(),
+            names: "ANTHROPIC_API_KEY".to_string(),
+        }),
+        Box::new(ConfigError::UnknownVariant {
+            path: "engines.acme.auth.use".to_string(),
+            found: "nope".to_string(),
+            known: "login, none, subscription".to_string(),
         }),
     ]
 }

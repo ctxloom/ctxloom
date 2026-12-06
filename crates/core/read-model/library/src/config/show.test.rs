@@ -1,0 +1,66 @@
+//! The data `config show`, `agent show` and `engine show` render: the
+//! evaluated value with each leaf's layer. The formatting is not tested here.
+
+use super::*;
+use crate::config::fixture::{evaluated, HOME, PROJECT};
+
+fn leaf<'a>(leaves: &'a [ShownLeaf], path: &str) -> &'a ShownLeaf {
+    leaves
+        .iter()
+        .find(|l| l.path == path)
+        .unwrap_or_else(|| panic!("no leaf {path} in {leaves:?}"))
+}
+
+#[test]
+fn test_agent_show_prints_each_evaluated_leaf_with_its_layer() {
+    let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
+    let leaves = agent_leaves(&config, "batch");
+    let key = leaf(&leaves, "auth.api-key.env.ANTHROPIC_API_KEY");
+    assert_eq!(key.value, "${file:/run/secrets/team-key}");
+    assert_eq!(key.layer, "project");
+    let url = leaf(&leaves, "auth.api-key.env.ANTHROPIC_BASE_URL");
+    assert_eq!(url.layer, "home");
+    // the engine's value the agent did not override still shows, from the engine's layer
+    assert_eq!(leaf(&leaves, "env.DISABLE_TELEMETRY").layer, "home");
+    assert_eq!(leaf(&leaves, "env.SHARED").value, "from-agent");
+}
+
+#[test]
+fn test_engine_show_prints_the_engine_block_with_layers() {
+    let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
+    let leaves = engine_leaves(&config, "claude-code");
+    assert_eq!(leaf(&leaves, "auth.use").value, "subscription");
+    assert_eq!(leaf(&leaves, "auth.use").layer, "home");
+    // the project's agent override is not the engine's own value
+    assert_eq!(
+        leaf(&leaves, "auth.api-key.env.ANTHROPIC_API_KEY").value,
+        "${env:WORK_ANTHROPIC_KEY}"
+    );
+}
+
+#[test]
+fn test_config_show_of_a_path_prints_that_subtree_and_the_whole_prints_everything() {
+    let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
+    let one = config_leaves(&config, Some("agents.batch.auth.use")).unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].value, "api-key");
+    assert_eq!(one[0].layer, "home");
+    let all = config_leaves(&config, None).unwrap();
+    assert!(all.iter().any(|l| l.path == "engines.claude-code.auth.use"));
+    assert!(all.iter().any(|l| l.layer == "project"));
+}
+
+#[test]
+fn test_config_show_reads_a_virtual_node_through_the_same_path_grammar() {
+    let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
+    let used = config_leaves(&config, Some("agents.batch.#engine.auth.#used.env")).unwrap();
+    assert!(used
+        .iter()
+        .any(|l| l.path == "ANTHROPIC_API_KEY" && l.layer == "project"));
+}
+
+#[test]
+fn test_config_show_refuses_text_that_is_no_path() {
+    let config = evaluated(&[("home", HOME)]);
+    assert!(config_leaves(&config, Some("a..b")).is_err());
+}

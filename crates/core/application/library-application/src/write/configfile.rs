@@ -4,7 +4,7 @@
 
 use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
-use library::config::layer;
+use library::config::read;
 use library::config::schema;
 use library::write::section;
 
@@ -52,6 +52,10 @@ impl Project {
             }
             .into()
         };
+        // A file of an older generation is brought to this one before it is
+        // edited, so an edit in the new shapes never lands in an old file.
+        let original = text;
+        let text = section::upgraded(&original).map_err(|e| corrupt(&e))?;
         let current = section::section(&text, key).map_err(|e| corrupt(&e))?;
         let base = section::stamped(&text).map_err(|e| corrupt(&e))?;
         let next = match edit(current)? {
@@ -59,15 +63,13 @@ impl Project {
             None => section::remove_section(&base, key),
         }
         .map_err(|e| corrupt(&e))?;
-        // A file of an older generation that holds an `env` is brought to
-        // this one as it is written (its shape changed at generation 10).
-        let next = section::upgraded(&next).map_err(|e| corrupt(&e))?;
-        if next == text {
+        if next == original {
             return Ok(path);
         }
-        let read = layer::read(&next).map_err(|e| corrupt(&e))?;
-        let violations: Vec<String> = schema::validate(&read.value)
-            .iter()
+        let read = read::read(&next).map_err(|e| corrupt(&e))?;
+        let violations: Vec<String> = read
+            .into_iter()
+            .flat_map(|layer| schema::validate(&layer.tree))
             .map(|v| format!("\n  - [config] {}", v.text(&path)))
             .collect();
         if !violations.is_empty() {

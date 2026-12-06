@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use coded_diagnostic::Diagnostic;
-use library::config::engines::{self, AuthError, Effective, EngineError};
+use library::config::engines::{self, Effective, EngineError};
 use library::model::McpServer;
 use library::premise::Surface;
 use library::profile::ResolvedProfile;
@@ -16,9 +16,6 @@ use crate::views::{
     RequirementSource, ResolvedAgent,
 };
 use client_args::Flags;
-
-/// The engines this build knows by name.
-pub const ENGINES: &[&str] = library::config::schema::ENGINES;
 
 /// Commands the container image stages itself (and so are not required of
 /// the host).
@@ -264,7 +261,7 @@ impl Project {
     /// runtime, env and the engine block's shared settings, each with the
     /// layer that said it.
     pub(crate) fn effective_of(&self, agent: &Agent) -> Result<Effective, AppError> {
-        engines::effective(&self.config.value, &agent.name).map_err(engine_error)
+        engines::effective(&self.config.evaluated, &agent.name).map_err(engine_error)
     }
 
     fn agent_show(
@@ -415,17 +412,11 @@ pub(crate) fn engine_error(error: EngineError) -> AppError {
             engine,
             known: known.join(", "),
         },
-        EngineError::Auth { engine, why } => AppError::EngineAuth {
-            engine,
-            why: match why {
-                AuthError::Shape => "must be none, login, token, or a mapping of env and/or file",
-                AuthError::UnknownKey { .. } => "takes only env and file",
-                AuthError::Empty => "needs env (variable names) or file",
-                AuthError::NotAName { .. } => "env holds an entry that is not a variable name",
-                AuthError::EmptyFile => "file must not be empty",
-            }
-            .to_string(),
+        EngineError::Setting { path, reason } => AppError::EngineAuth {
+            engine: path,
+            why: reason,
         },
+        EngineError::Config(error) => AppError::cause(error),
     }
 }
 

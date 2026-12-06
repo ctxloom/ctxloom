@@ -28,3 +28,18 @@ fn test_scalars_become_their_text_and_nulls_and_collections_keep_their_shape() {
         ])
     );
 }
+
+#[test]
+fn test_the_text_tree_comes_back_with_every_scalar_a_string() {
+    let text = Text::Map(vec![
+        ("a".to_string(), Text::Scalar("1".to_string())),
+        ("b".to_string(), Text::Seq(vec![Text::Null])),
+    ]);
+    assert_eq!(
+        from_angzarr(&text),
+        Value::Map(vec![
+            ("a".to_string(), Value::Str("1".to_string())),
+            ("b".to_string(), Value::Seq(vec![Value::Null])),
+        ])
+    );
+}

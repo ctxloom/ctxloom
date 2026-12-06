@@ -21,6 +21,22 @@ pub fn to_angzarr(value: &Value) -> Text {
     }
 }
 
+/// `value` as the typed tree, every scalar its text: what an in-memory edit of
+/// a config section (text-only) is laid in the graph as.
+pub fn from_angzarr(value: &Text) -> Value {
+    match value {
+        Text::Null => Value::Null,
+        Text::Scalar(text) => Value::Str(text.clone()),
+        Text::Seq(items) => Value::Seq(items.iter().map(from_angzarr).collect()),
+        Text::Map(entries) => Value::Map(
+            entries
+                .iter()
+                .map(|(key, value)| (key.clone(), from_angzarr(value)))
+                .collect(),
+        ),
+    }
+}
+
 #[cfg(test)]
 #[path = "convert.test.rs"]
 mod tests;

@@ -6,8 +6,10 @@
 
 use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
-use library::config::{overrides, schema};
+use library::config::intake::BySchema;
+use library::config::{convert, schema};
 use library::ConfigError;
+use ply::intake::Coerce;
 
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
@@ -95,8 +97,9 @@ impl Project {
                 reason: entry.reason.to_string(),
             }));
         }
-        let coerced = overrides::coerce(value);
-        schema::validate_at(&path, &coerced).map_err(breaks)?;
+        let typed = BySchema.coerce(&path, value);
+        schema::validate_at(&path, &typed).map_err(breaks)?;
+        let coerced = convert::to_angzarr(&typed);
         let scope = if home || self.no_project() {
             Scope::Home
         } else {

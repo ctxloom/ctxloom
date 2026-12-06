@@ -770,6 +770,7 @@ impl Setup<'_> {
                 .iter()
                 .map(|(n, v)| ((*n).to_string(), (*v).to_string()))
                 .collect(),
+            declared(),
         )
         .with_write_ports(WritePorts {
             user: mem.clone(),
@@ -799,3 +800,27 @@ pub fn plain() -> Flags {
 pub const ENVELOPE: (&str, &str) = ("bundle.yaml", "schema_version: 4\nversion: 1.0.0\n");
 
 pub const CONFIG: &str = "schema_version: 9\n";
+
+/// What the engine adapters declare, for a test that has none to ask: the
+/// shipped engines and the mocks the acceptance tests drive.
+pub fn declared() -> library::config::declared::Declared {
+    use library::config::declared::{Declared, DeclaredEngine};
+    let real = |name: &str| match name {
+        "claude-code" => DeclaredEngine::new(name, &["subscription", "api-key", "login", "none"]),
+        "opencode" => DeclaredEngine::new(name, &["provider-keys", "login", "none"]),
+        other => DeclaredEngine::new(other, &["none"]),
+    };
+    Declared {
+        engines: [
+            "claude-code",
+            "mock",
+            "mock-launch",
+            "mock-lossy",
+            "mock-noskills",
+            "opencode",
+        ]
+        .into_iter()
+        .map(real)
+        .collect(),
+    }
+}

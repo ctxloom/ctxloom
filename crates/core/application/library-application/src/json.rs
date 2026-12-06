@@ -44,6 +44,12 @@ pub fn document(value: &Value) -> serde_json::Value {
     convert(value)
 }
 
+/// A value of the evaluated configuration (tidemark's tree) as JSON, as
+/// [`document`] reads one.
+pub fn tree(value: &tidemark_files::Value) -> serde_json::Value {
+    convert(&library::config::convert::to_angzarr(value))
+}
+
 /// A value of the configuration as JSON TEXT on one line, every mapping's keys
 /// in the order they were written (owner rulings 135, 137: what an engine is
 /// handed is a verbatim copy, and an engine may read its rules in order). A

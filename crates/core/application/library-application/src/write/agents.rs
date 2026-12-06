@@ -18,7 +18,7 @@ use crate::write::views::{
 };
 use crate::write::WriteError;
 use client_args::Flags;
-use library::config::engines::{self as config_engines, Override, Source};
+use library::config::engines::{self as config_engines, Override};
 
 impl Library {
     /// `agent create <name> ...` (`must_exist` false) and `agent edit <name>
@@ -225,7 +225,7 @@ impl Project {
         if label.is_empty() {
             return None;
         }
-        engines::known(&label).then_some(label)
+        engines::known(self.config.evaluated.declared(), &label).then_some(label)
     }
 
     /// The axes of a request, judged before anything is written. An engine's
@@ -240,11 +240,11 @@ impl Project {
         held: &Value,
     ) -> Result<(), AppError> {
         if let Some(engine) = request.engine.as_deref().filter(|l| !l.is_empty()) {
-            if !engines::known(engine) {
+            if !engines::known(self.config.evaluated.declared(), engine) {
                 return Err(WriteError::UnknownEngine {
                     name: name.to_string(),
                     engine: engine.to_string(),
-                    valid: crate::engine_noun::listed().join(", "),
+                    valid: crate::engine_noun::listed(self.config.evaluated.declared()).join(", "),
                 }
                 .into());
             }
@@ -441,7 +441,11 @@ impl Project {
         let Some(agent) = self.config.agent(name) else {
             return Ok(None);
         };
-        let Some(to) = request.engine.as_deref().filter(|e| engines::known(e)) else {
+        let Some(to) = request
+            .engine
+            .as_deref()
+            .filter(|e| engines::known(self.config.evaluated.declared(), e))
+        else {
             return Ok(None);
         };
         let from = crate::losses::engine_or_default(&agent.engine);
@@ -494,22 +498,26 @@ impl Project {
     /// What the runtime an entry names replaces, said where it is written: an
     /// override is exact and never silent.
     fn runtime_notice(&self, name: &str, entry: &Value) -> Option<Notice> {
-        let mut config = self.config.value.clone();
-        let agents = config.entry("agents");
-        if !matches!(agents, Value::Map(_)) {
-            *agents = Value::Map(Vec::new());
-        }
-        *agents.entry(name) = entry.clone();
-        let effective = config_engines::effective(&config, name).ok()?;
-        let Override::Replaced { replaced, change } = effective.runtime_override else {
+        let tree = tidemark_files::Value::Map(vec![(
+            "agents".to_string(),
+            tidemark_files::Value::Map(vec![(
+                name.to_string(),
+                library::config::convert::from_angzarr(entry),
+            )]),
+        )]);
+        let written = self.config.evaluated.with_layer("agent write", tree).ok()?;
+        let effective = config_engines::effective(&written, name).ok()?;
+        let Override::Replaced {
+            replaced,
+            replaced_key,
+            change,
+        } = effective.runtime_override
+        else {
             return None;
         };
         Some(Notice::RuntimeOverride {
             runtime: effective.runtime.value,
-            replaced_key: match replaced.source {
-                Source::Engine => format!("engines.{}.runtime", effective.engine.value),
-                _ => "runtime".to_string(),
-            },
+            replaced_key,
             replaced: replaced.value,
             change,
         })

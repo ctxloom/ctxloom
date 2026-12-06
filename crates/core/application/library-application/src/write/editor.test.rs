@@ -1,12 +1,27 @@
 use angzarr_yaml::Value;
 use ctxloom_ports::{EditorCommand, Source};
+use tidemark_files::Loader as _;
 
 use super::*;
 use crate::config::Config;
 
 fn config(text: &str) -> Config {
     let value = angzarr_yaml::parse(text).unwrap();
+    let tree = tidemark_yaml::Yaml::default()
+        .read(&mut text.as_bytes())
+        .unwrap()
+        .tree()
+        .clone();
+    let layer = library::config::evaluated::NamedLayer {
+        name: "home".to_string(),
+        tree,
+    };
     Config {
+        evaluated: library::config::evaluated::Evaluated::new(
+            vec![layer],
+            &crate::fakes::declared(),
+        )
+        .unwrap(),
         raw: value.clone(),
         value,
         source: Source::Project,

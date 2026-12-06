@@ -225,8 +225,7 @@ library-application-write-flag-pair = { $flag }: expected NAME=value, got "{ $go
 library-application-notice-skill-withheld = skill "{ $name }" withheld: { $why }
 library-application-notice-dotenv-lines-skipped = the project's .env has lines it could not read (line { $lines }); they were skipped
 library-application-notice-agent-unbound = agents.{ $agent } in { $path } declares neither an engine nor profiles, so nothing could resolve an engine for it — an agent bound to nothing is not an agent; the entry is ignored
-library-application-notice-config-override-problem = config override resolution: { $problem }
-library-application-notice-config-override-warning = { $warning }
+library-application-notice-config-override-problem = config override: { $cause }
 library-application-notice-config-advice = { $key }: { $advice }
 library-application-notice-local-matches-hidden = { $hidden } more local match(es) hidden by the { $limit }-result cap — narrow with --type or --tag to see the rest
 library-application-notice-remote-search-warning = remote search: { $cause }

@@ -3,13 +3,29 @@
 use angzarr_yaml::{parse, Value};
 use ctxloom_ports::Source;
 
+use library::config::evaluated::{Evaluated, NamedLayer};
 use library::config::schema::Violation;
+use tidemark_files::Loader as _;
 
 use super::{reduced_when_unreadable, stamp, Config};
+
+fn evaluated(text: &str) -> Evaluated {
+    let tree = tidemark_yaml::Yaml::default()
+        .read(&mut text.as_bytes())
+        .expect("a document")
+        .tree()
+        .clone();
+    let layer = NamedLayer {
+        name: "home".to_string(),
+        tree,
+    };
+    Evaluated::new(vec![layer], &crate::fakes::declared()).expect("a config")
+}
 
 fn config(text: &str) -> Config {
     let value = parse(text).expect("a document");
     Config {
+        evaluated: evaluated(text),
         raw: value.clone(),
         value,
         source: Source::Project,
@@ -48,7 +64,7 @@ fn test_an_infrastructure_function_with_no_key_is_off() {
 // child launch say it is for; none written is empty.
 #[test]
 fn test_an_agent_row_carries_the_description_its_binding_says() {
-    let c = config("agents:\n  dev:\n    description: Implements Rust changes\n  plain:\n    engine: claude-code\n");
+    let c = config("agents:\n  dev:\n    description: Implements Rust changes\n  plain:\n    engine: { use: claude-code }\n");
     assert_eq!(
         c.agent("dev").unwrap().row().description,
         "Implements Rust changes"
@@ -150,21 +166,23 @@ fn test_the_output_directory_is_ctxloom_unless_the_config_names_one() {
 // with the rest.
 #[test]
 fn test_an_unreadable_shape_reduces_the_config_to_nothing() {
-    let sound = parse("editor:\n  command: vim\n").unwrap();
-    let unsound = parse("companions: acme\n").unwrap();
+    let declared = crate::fakes::declared();
+    let tree = |e: &Evaluated| e.tree().unwrap();
+    let sound = evaluated("editor:\n  command: vim\n");
     assert_eq!(
-        reduced_when_unreadable(sound.clone(), false),
-        sound,
+        tree(&reduced_when_unreadable(sound.clone(), false, &declared).unwrap()),
+        tree(&sound),
         "a sound config is kept"
     );
     assert_eq!(
-        reduced_when_unreadable(sound, true),
-        Value::Map(Vec::new()),
+        tree(&reduced_when_unreadable(sound, true, &declared).unwrap()),
+        tidemark_files::Value::Map(Vec::new()),
         "a layer's shape failure reduces it"
     );
+    let unsound = evaluated("companions: acme\n");
     assert_eq!(
-        reduced_when_unreadable(unsound, false),
-        Value::Map(Vec::new()),
+        tree(&reduced_when_unreadable(unsound, false, &declared).unwrap()),
+        tidemark_files::Value::Map(Vec::new()),
         "a merged shape failure reduces it"
     );
 }
@@ -176,13 +194,13 @@ fn test_the_loaded_document_is_stamped_with_the_current_generation() {
     stamp(&mut map);
     assert_eq!(
         map.get("schema_version").and_then(Value::as_str),
-        Some("10")
+        Some("11")
     );
     let mut nothing = Value::Null;
     stamp(&mut nothing);
     assert_eq!(
         nothing.get("schema_version").and_then(Value::as_str),
-        Some("10")
+        Some("11")
     );
     assert!(matches!(nothing, Value::Map(_)));
 }
@@ -217,15 +235,21 @@ mod loading {
             .collect();
         let mut notices = Vec::new();
         let files: &dyn ConfigFiles = mem.as_ref();
-        let config = load(files, &environ, flags, &mut notices).expect("loaded");
+        let config = load(
+            files,
+            &environ,
+            flags,
+            &crate::fakes::declared(),
+            &mut notices,
+        )
+        .expect("loaded");
         let said = notices
             .into_iter()
             .map(|n| match n {
                 Notice::Finding { text, remedy } => format!("{text} | {remedy}"),
-                Notice::ConfigOverrideProblem { problem } => {
-                    format!("config override resolution: {problem} | ")
+                Notice::ConfigOverrideProblem { cause } => {
+                    format!("config override: {cause} | ")
                 }
-                Notice::ConfigOverrideWarning { warning } => format!("{warning} | "),
                 other => panic!("unexpected {other:?}"),
             })
             .collect();
@@ -247,7 +271,14 @@ mod loading {
         }
         .fixture();
         let files: &dyn ConfigFiles = mem.as_ref();
-        load(files, &[], flags, &mut Vec::new()).expect("loaded")
+        load(
+            files,
+            &[],
+            flags,
+            &crate::fakes::declared(),
+            &mut Vec::new(),
+        )
+        .expect("loaded")
     }
 
     const SECRET_ENV: &str = "schema_version: 10\nengines:\n  opencode:\n    env:\n      OPENCODE_API_KEY: sk-ant-oat01-Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6\n"; // gitleaks:allow
@@ -262,8 +293,14 @@ mod loading {
         }
         .fixture();
         let files: &dyn ConfigFiles = mem.as_ref();
-        let refused = load(files, &[], &Flags::default(), &mut Vec::new())
-            .expect_err("a project's secret literal is refused");
+        let refused = load(
+            files,
+            &[],
+            &Flags::default(),
+            &crate::fakes::declared(),
+            &mut Vec::new(),
+        )
+        .expect_err("a project's secret literal is refused");
         let said = format!("{refused:?}");
         assert!(
             said.contains("engines.opencode.env.OPENCODE_API_KEY"),
@@ -278,7 +315,14 @@ mod loading {
         .fixture();
         let files: &dyn ConfigFiles = mem.as_ref();
         let mut notices = Vec::new();
-        load(files, &[], &Flags::default(), &mut notices).expect("the home's is a warning");
+        load(
+            files,
+            &[],
+            &Flags::default(),
+            &crate::fakes::declared(),
+            &mut notices,
+        )
+        .expect("the home's is a warning");
         assert!(
             notices.iter().any(|n| matches!(n, Notice::EnvSecretLiteral { path, .. } if path == "engines.opencode.env.OPENCODE_API_KEY")),
             "{notices:?}"
@@ -347,13 +391,9 @@ mod loading {
             &[],
             &flags_with(&["=blank", "editor.command=nano", "bare"]),
         );
-        assert_eq!(
-            said,
-            [
-                "config override resolution: --config-set \"=blank\": empty path before \"=\" | ",
-                "config override resolution: --config-set \"bare\": expected <path>=<value> | ",
-            ]
-        );
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].contains("ply-empty-override-path"), "{said:?}");
+        assert!(said[1].contains("ply-not-an-override"), "{said:?}");
         assert_eq!(
             value
                 .get("editor")
@@ -363,7 +403,7 @@ mod loading {
         );
     }
 
-    const WITH_AGENTS: &str = "schema_version: 10\nagents:\n  small:\n    engine: opencode\n";
+    const WITH_AGENTS: &str = "schema_version: 10\nagents:\n  small:\n    engine: opencode\n"; // an old shape, upcast on read
 
     #[test]
     fn test_an_infrastructure_function_naming_an_undeclared_agent_is_refused_with_a_code() {
@@ -374,7 +414,14 @@ mod loading {
         }
         .fixture();
         let files: &dyn ConfigFiles = mem.as_ref();
-        let error = load(files, &[], &Flags::default(), &mut Vec::new()).expect_err("refused");
+        let error = load(
+            files,
+            &[],
+            &Flags::default(),
+            &crate::fakes::declared(),
+            &mut Vec::new(),
+        )
+        .expect_err("refused");
         assert_eq!(
             error.code(),
             "library-application-infrastructure-agent-unknown"
@@ -425,7 +472,14 @@ mod loading {
         }
         .fixture();
         let files: &dyn ConfigFiles = mem.as_ref();
-        let error = load(files, &[], flags, &mut Vec::new()).expect_err("refused");
+        let error = load(
+            files,
+            &[],
+            flags,
+            &crate::fakes::declared(),
+            &mut Vec::new(),
+        )
+        .expect_err("refused");
         let violations = match &error {
             crate::error::AppError::ConfigUnknownKey { violations }
             | crate::error::AppError::ConfigBreaksSchema { violations } => violations.clone(),
@@ -468,7 +522,14 @@ mod loading {
         let files: &dyn ConfigFiles = mem.as_ref();
         for set in ["sync.on_run=true", "nosuch=1"] {
             let mut notices = Vec::new();
-            assert!(load(files, &[], &flags_with(&[set]), &mut notices).is_err());
+            assert!(load(
+                files,
+                &[],
+                &flags_with(&[set]),
+                &crate::fakes::declared(),
+                &mut notices
+            )
+            .is_err());
             assert!(notices.is_empty(), "{set}: {notices:?}");
         }
     }
@@ -498,7 +559,14 @@ mod loading {
         }
         .fixture();
         let files: &dyn ConfigFiles = mem.as_ref();
-        let error = load(files, &[], &Flags::default(), &mut Vec::new()).expect_err("refused");
+        let error = load(
+            files,
+            &[],
+            &Flags::default(),
+            &crate::fakes::declared(),
+            &mut Vec::new(),
+        )
+        .expect_err("refused");
         assert_eq!(
             error.code(),
             "library-config-home-only-key-in-project-layer"
@@ -520,12 +588,15 @@ mod loading {
 
     #[test]
     fn a_project_layer_may_still_say_its_image_base() {
+        // the old `isolation.base` is read as the container variants' `base`
         let project = "schema_version: 10\nisolation:\n  base: ctxloom\n";
         let (value, _) = loaded(&[STAMPED, project], &[], &Flags::default());
         assert_eq!(
             value
-                .get("isolation")
-                .and_then(|i| i.get("base"))
+                .get("runtime")
+                .and_then(|r| r.get("container-rootless"))
+                .and_then(|r| r.get("base"))
+                .and_then(|b| b.get("use"))
                 .and_then(angzarr_yaml::Value::as_str),
             Some("ctxloom")
         );
@@ -554,35 +625,38 @@ mod loading {
         }
         .fixture();
         let files: &dyn ConfigFiles = mem.as_ref();
-        assert!(load(files, &[], &flags, &mut Vec::new()).is_ok());
+        assert!(load(
+            files,
+            &[],
+            &flags,
+            &crate::fakes::declared(),
+            &mut Vec::new()
+        )
+        .is_ok());
     }
 
     #[test]
-    fn test_an_unknown_override_warns_in_its_words_and_is_set_anyway() {
+    fn test_an_unknown_override_is_said_as_a_finding_and_is_set_anyway() {
         let (value, said) = loaded(
             &[STAMPED],
-            &[("CTXLOOM_CONFIG_NO_SUCH_KEY", "x"), ("HOME", "/h")],
+            &[("CTXLOOM_CONFIG__NO__SUCH_KEY", "x"), ("HOME", "/h")],
             &Flags::default(),
         );
-        assert_eq!(
-            said,
-            ["CTXLOOM_CONFIG_NO_SUCH_KEY does not match any known config key (resolved as NO.SUCH.KEY); setting it anyway | "]
-        );
-        assert!(value.get("NO").is_some(), "applied anyway");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("unknown key `no`"), "{said:?}");
+        assert!(value.get("no").is_some(), "applied anyway");
     }
 
     #[test]
     fn test_a_value_the_schema_refuses_is_said_and_the_config_is_not_dropped() {
         let (value, said) = loaded(
             &[STAMPED],
-            &[("CTXLOOM_CONFIG_NON_TTY_FORMAT", "yaml")],
+            &[("CTXLOOM_CONFIG__NON_TTY_FORMAT", "yaml")],
             &Flags::default(),
         );
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(
-            said[0].starts_with(
-                "config override resolution: CTXLOOM_CONFIG_NON_TTY_FORMAT: env set \"non_tty_format\""
-            ),
+            said[0].contains("`non_tty_format` breaks the schema"),
             "{said:?}"
         );
         assert_eq!(
@@ -600,8 +674,9 @@ mod loading {
         assert!(said.is_empty());
         assert_eq!(
             value,
-            angzarr_yaml::parse(STAMPED).expect("a document"),
-            "stamped as it was"
+            angzarr_yaml::parse("schema_version: 11\neditor:\n  command: vim\n")
+                .expect("a document"),
+            "upcast and stamped"
         );
     }
 
@@ -609,7 +684,7 @@ mod loading {
     fn test_the_flag_beats_the_environment_beats_the_layers() {
         let (value, _) = loaded(
             &[STAMPED],
-            &[("CTXLOOM_CONFIG_EDITOR_COMMAND", "emacs")],
+            &[("CTXLOOM_CONFIG__EDITOR__COMMAND", "emacs")],
             &Flags::default(),
         );
         let command = |v: &angzarr_yaml::Value| {
@@ -621,7 +696,7 @@ mod loading {
         assert_eq!(command(&value).as_deref(), Some("emacs"));
         let (value, _) = loaded(
             &[STAMPED],
-            &[("CTXLOOM_CONFIG_EDITOR_COMMAND", "emacs")],
+            &[("CTXLOOM_CONFIG__EDITOR__COMMAND", "emacs")],
             &flags_with(&["editor.command=nano"]),
         );
         assert_eq!(command(&value).as_deref(), Some("nano"));
@@ -668,7 +743,7 @@ fn test_companions_are_read_by_name_with_their_states() {
 fn test_each_engine_block_is_a_line_that_says_whether_it_holds_permissions() {
     let agent = super::Agent::of(
         "a",
-        &parse("engines:\n  opencode:\n    model: m\n  claude-code:\n    permissions:\n      defaultMode: plan\n")
+        &parse("engine:\n  use: claude-code\n  opencode:\n    model: m\n  claude-code:\n    permissions:\n      defaultMode: plan\n")
             .expect("a document"),
     );
     assert_eq!(
@@ -676,17 +751,20 @@ fn test_each_engine_block_is_a_line_that_says_whether_it_holds_permissions() {
         [
             crate::EngineLine {
                 engine: "claude-code".to_string(),
-                line: "engines.claude-code: {permissions: {defaultMode: plan}}".to_string(),
+                line: "engine.claude-code: {permissions: {defaultMode: plan}}".to_string(),
                 permissions: true,
             },
             crate::EngineLine {
                 engine: "opencode".to_string(),
-                line: "engines.opencode: {model: m}".to_string(),
+                line: "engine.opencode: {model: m}".to_string(),
                 permissions: false,
             },
         ]
     );
-    let bare = super::Agent::of("a", &parse("engine: claude-code\n").expect("a document"));
+    let bare = super::Agent::of(
+        "a",
+        &parse("engine:\n  use: claude-code\n").expect("a document"),
+    );
     assert!(bare.row().engine_lines.is_empty());
 }
 

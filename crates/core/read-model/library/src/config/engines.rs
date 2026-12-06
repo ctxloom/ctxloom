@@ -120,6 +120,8 @@ pub enum Override {
     /// loudly by `agent show` / `engine show`, never silent, never merged.
     Replaced {
         replaced: Sourced<String>,
+        /// The key `replaced` was said at (`engines.<e>.runtime`, `runtime`).
+        replaced_key: String,
         change: Change,
     },
 }
@@ -535,18 +537,23 @@ fn runtime_of(
         Ok(non_empty(said).map(|said| (said, at.to_string())))
     };
     let below = match read(path!("engines.{engine}.runtime.use"))? {
-        Some(found) => Some(found),
-        None => read(path!("runtime.use"))?,
+        Some((said, _)) => Some((said, path!("engines.{engine}.runtime").to_string())),
+        None => read(path!("runtime.use"))?.map(|(said, _)| (said, path!("runtime").to_string())),
     };
-    let (below_said, below_at) = below.map_or_else(
+    let (below_said, below_key) = below.map_or_else(
         || {
             (
                 Sourced::default(Runtime::HOST_WORD.to_string()),
                 String::new(),
             )
         },
-        |(said, at)| (said, at),
+        |(said, key)| (said, key),
     );
+    let below_at = if below_key.is_empty() {
+        String::new()
+    } else {
+        format!("{below_key}.use")
+    };
     let Some((own, own_at)) = read(path!("agents.{agent}.runtime.use"))? else {
         return Ok((below_said, below_at, Override::Inherited));
     };
@@ -554,6 +561,7 @@ fn runtime_of(
         None => Override::Restated,
         Some(change) => Override::Replaced {
             replaced: below_said,
+            replaced_key: below_key,
             change,
         },
     };

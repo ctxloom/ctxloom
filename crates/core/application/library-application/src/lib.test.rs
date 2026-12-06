@@ -593,7 +593,7 @@ fn test_a_dry_run_carries_the_composed_context_and_refuses_what_run_refuses() {
     assert_eq!(plan.agent, "", "no --agent was given");
     assert_eq!(plan.settings_agent, "dev");
     assert_eq!(
-        plan.settings.as_ref().map(|s| s.runtime.source),
+        plan.settings.as_ref().map(|s| s.runtime.source.as_str()),
         Some("agent")
     );
     assert!(plan.context.contains("TEST-BODY"));

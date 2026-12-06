@@ -7,6 +7,7 @@ use std::sync::Arc;
 use ctxloom_ports::{CompanionProbe, ConfigFiles, ContentRepo, ProbeSite, Source};
 use deps_ports::RemoteLibrary;
 use library::catalog::{Catalog, Entry, RemoteOrigin};
+use library::config::declared::Declared;
 use library::model::Bundle;
 use library::tree;
 use library::BundleError;
@@ -37,6 +38,8 @@ pub struct Library {
     pub(crate) content: Arc<dyn ContentRepo>,
     pub(crate) files: Arc<dyn ConfigFiles>,
     pub(crate) environ: Vec<(String, String)>,
+    /// What the engine adapters declare: the variant sets a `use:` is judged against.
+    pub(crate) declared: Declared,
     pub(crate) ports: Option<WritePorts>,
     remotes: Option<Rc<dyn RemoteLibrary>>,
     pub(crate) companions: Option<Arc<dyn CompanionProbe>>,
@@ -107,11 +110,13 @@ impl Library {
         content: Arc<dyn ContentRepo>,
         files: Arc<dyn ConfigFiles>,
         environ: Vec<(String, String)>,
+        declared: Declared,
     ) -> Library {
         Library {
             content,
             files,
             environ,
+            declared,
             ports: None,
             remotes: None,
             companions: None,
@@ -207,7 +212,14 @@ impl Library {
     /// follows reports why.
     pub fn run_settings(&self, flags: &Flags) -> Option<RunSettings> {
         let mut notices = Vec::new();
-        let config = config::load(self.files.as_ref(), &self.environ, flags, &mut notices).ok()?;
+        let config = config::load(
+            self.files.as_ref(),
+            &self.environ,
+            flags,
+            &self.declared,
+            &mut notices,
+        )
+        .ok()?;
         Some(RunSettings {
             output_dir: config.output_dir(),
             on_run: config.sync_on_run(),
@@ -220,8 +232,15 @@ impl Library {
     /// configuration cannot be read or the engine is not one.
     pub fn engine_drive(&self, flags: &Flags, engine: &str) -> Option<crate::Drive> {
         let mut notices = Vec::new();
-        let config = config::load(self.files.as_ref(), &self.environ, flags, &mut notices).ok()?;
-        library::config::engines::engine_drive(&config.value, engine).ok()
+        let config = config::load(
+            self.files.as_ref(),
+            &self.environ,
+            flags,
+            &self.declared,
+            &mut notices,
+        )
+        .ok()?;
+        library::config::engines::engine_drive(&config.evaluated, engine).ok()
     }
 
     /// The format the configuration prefers off a terminal
@@ -230,7 +249,14 @@ impl Library {
         let mut flags = flags.clone();
         flags.degraded = true;
         let mut notices = Vec::new();
-        let config = config::load(self.files.as_ref(), &self.environ, &flags, &mut notices).ok()?;
+        let config = config::load(
+            self.files.as_ref(),
+            &self.environ,
+            &flags,
+            &self.declared,
+            &mut notices,
+        )
+        .ok()?;
         let format = config.text("non_tty_format");
         (!format.is_empty()).then_some(format)
     }
@@ -261,7 +287,13 @@ impl Library {
     }
 
     fn open(&self, flags: &Flags, notices: &mut Vec<Notice>) -> Result<Project, AppError> {
-        let config = config::load(self.files.as_ref(), &self.environ, flags, notices)?;
+        let config = config::load(
+            self.files.as_ref(),
+            &self.environ,
+            flags,
+            &self.declared,
+            notices,
+        )?;
         // Without a project there is the home's configuration and nothing
         // else: the home's content is not read as a project's.
         let reads_content = config.source == Source::Project;

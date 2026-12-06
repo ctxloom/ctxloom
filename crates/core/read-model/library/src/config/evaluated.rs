@@ -162,6 +162,24 @@ impl Evaluated {
         Ok(evaluated)
     }
 
+    /// As [`Evaluated::over`], without the judge of what the adapters declare:
+    /// a `--degraded` read of a config that names an engine nobody declares.
+    ///
+    /// # Errors
+    /// [`ConfigError::Layers`] for a graph ply refuses.
+    pub fn unjudged(
+        builder: impl Fn() -> GraphBuilder + Send + Sync + 'static,
+        declared: &Declared,
+    ) -> Result<Evaluated, ConfigError> {
+        let layers: Arc<BuilderFn> = Arc::new(builder);
+        let graph = with_overlays(layers()).map_err(layers_refused)?;
+        Ok(Evaluated {
+            graph: Arc::new(graph),
+            layers,
+            declared: Arc::new(declared.clone()),
+        })
+    }
+
     /// The configuration with `agent` bound to `engine`, one layer more on
     /// top, named `layer`, that says `agents.<agent>.engine.use`: a run on
     /// another engine (`run --engine`, [`LAYER_ENGINE`]), an agent that names
@@ -186,6 +204,15 @@ impl Evaluated {
                 )]),
             )]),
         )]);
+        self.with_layer(layer, tree)
+    }
+
+    /// The configuration with one layer more on top, named `layer`: what a
+    /// config would be were `tree` written over it.
+    ///
+    /// # Errors
+    /// As [`Evaluated::over`].
+    pub fn with_layer(&self, layer: &str, tree: Value) -> Result<Evaluated, ConfigError> {
         let layers = Arc::clone(&self.layers);
         let name = layer.to_string();
         Evaluated::over(

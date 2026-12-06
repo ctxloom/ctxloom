@@ -5,12 +5,17 @@
 use angzarr_yaml::Value;
 use ctxloom_ports::{ConfigFiles, LayerText, Scope, Source};
 use library::compose::Premised;
+use library::config::convert::to_angzarr;
+use library::config::declared::Declared;
 use library::config::engines;
-use library::config::layer::{self, Note};
-use library::config::overrides;
+use library::config::evaluated::{Evaluated, LAYER_ENV, LAYER_FLAGS};
+use library::config::intake::{FileInput, Ingredients, HOME, PROJECT};
+use library::config::read;
 use library::config::schema::{self, Violation};
+use library::config::value_ops;
 use library::config::CURRENT;
 use library::ConfigError;
+use tidemark_files::Value as Tree;
 
 use client_args::Flags;
 
@@ -37,7 +42,12 @@ pub enum OnRun {
 /// The configuration, read.
 #[derive(Clone, Debug)]
 pub struct Config {
+    /// The merged document as text-only values, for the readers that take
+    /// one setting at a time.
     pub value: Value,
+    /// The layers as one graph, per key at every depth, each leaf knowing
+    /// its layer: what an agent's settings are resolved from.
+    pub evaluated: Evaluated,
     /// What the layers set, home and project merged (`config show --raw`):
     /// no override of the environment's or the flags', nothing filled in.
     pub raw: Value,
@@ -48,12 +58,19 @@ pub struct Config {
     pub held_back: Vec<String>,
 }
 
-/// Load the configuration: the layers, the environment's overrides, the
-/// flags' overrides, and the shipped registry under what they leave.
+/// One file layer read, judged and ready for the graph.
+struct Judged {
+    input: FileInput,
+}
+
+/// Load the configuration: the files read through tidemark (stamp, upcast),
+/// laid in ply's graph with the environment's overrides, the flags'
+/// overrides, and the shipped registry under what they leave.
 pub fn load(
     files: &dyn ConfigFiles,
     environ: &[(String, String)],
     flags: &Flags,
+    declared: &Declared,
     notices: &mut Vec<Notice>,
 ) -> Result<Config, AppError> {
     if let Some(root) = files.ignored_root() {
@@ -63,16 +80,19 @@ pub fn load(
     let project_path = files.project_layer_path();
     let mut violations: Vec<(Violation, String)> = Vec::new();
     let mut shape_failure = false;
-    let mut values = Vec::new();
+    let mut judged: Vec<Judged> = Vec::new();
     let mut held_back = Vec::new();
     for layer in &layers {
-        let mut value = read_layer(layer, notices)?;
+        let is_project = project_path.as_deref() == Some(layer.path.as_str());
+        let Some(mut value) = read_layer(layer, notices)? else {
+            continue;
+        };
         // A literal that looks like a secret in an `env` entry: refused in the
         // project's config (it is committed), said of the home's. Judged
         // before anything is held back, so trusting changes nothing here.
         let mut secrets = Vec::new();
         for path in schema::secret_literals(&value) {
-            if project_path.as_deref() == Some(layer.path.as_str()) {
+            if is_project {
                 secrets.push(Violation::Breaks {
                     path,
                     detail: "holds a literal that looks like a secret; keep the secret in your environment and name it with a reference such as ${env:NAME}".to_string(),
@@ -84,7 +104,7 @@ pub fn load(
                 });
             }
         }
-        if project_path.as_deref() == Some(layer.path.as_str()) && !flags.trusted {
+        if is_project && !flags.trusted {
             // A secret file a project's own entry names is never opened until
             // the project is trusted (the gate of its `.env`); the entry is
             // held back below with the rest of its `env`, and said by its own
@@ -107,7 +127,7 @@ pub fn load(
             }
         }
         let mut home_only = Vec::new();
-        if project_path.as_deref() == Some(layer.path.as_str()) {
+        if is_project {
             // Refused, never merged (under --degraded, said and dropped).
             for key in schema::take_home_only(&mut value) {
                 let reason = schema::home_only_at(&key).map_or("", |entry| entry.reason);
@@ -128,7 +148,7 @@ pub fn load(
             }
         }
         home_only.extend(secrets);
-        let found = judged(layer, &value, home_only, flags.degraded, notices);
+        let found = found_in(layer, &value, home_only, flags.degraded, notices);
         shape_failure |= found.iter().any(Violation::is_shape);
         if flags.degraded {
             drop_unknown_keys(&mut value, &found);
@@ -138,27 +158,109 @@ pub fn load(
             (v, text)
         }));
         drop_engineless_agents(&mut value, &layer.path, notices);
-        values.push(value);
+        judged.push(Judged {
+            input: FileInput {
+                role: if is_project { PROJECT } else { HOME },
+                path: layer.path.clone().into(),
+                tree: Some(value),
+            },
+        });
     }
     if !violations.is_empty() && !flags.degraded {
         return Err(refused(&violations));
     }
-    let merged = layer::merge_layers(&values);
+    let ingredients = Ingredients {
+        files: judged.into_iter().map(|j| j.input).collect(),
+        environ: environ.to_vec(),
+        config_set: flags.config_set.clone(),
+        declared: declared.clone(),
+    };
+    let files_only = Ingredients {
+        environ: Vec::new(),
+        config_set: Vec::new(),
+        ..ingredients.clone()
+    };
+    let with_env = Ingredients {
+        config_set: Vec::new(),
+        ..ingredients.clone()
+    };
+    let raw_graph = evaluate(&files_only, flags, notices)?;
     // `--raw` (GetConfig's SET): what the layers set, home and project
     // merged, before any override or stamp (owner ruling 2026-11-17).
-    let raw = merged.clone();
-    let merged = override_with(merged, environ, flags, notices)?;
-    let mut merged = reduced_when_unreadable(merged, shape_failure);
+    let raw = to_angzarr(&raw_graph.tree()?);
+    let env_graph = evaluate(&with_env, flags, notices)?;
+    let full = evaluate(&ingredients, flags, notices)?;
+    // What intake refused (a variable that names two keys, a flag with no
+    // `=`) is said, never silent; the rest is read.
+    for refusal in ingredients.intake(&mut |_, _| {}).errors {
+        notices.push(Notice::ConfigOverrideProblem {
+            cause: coded_diagnostic::Report::of(&refusal),
+        });
+    }
+    // What an override added to what the schema refuses is the override's:
+    // the environment's are said and set anyway (Go's overlay); a
+    // `--config-set` the schema refuses is refused as a layer saying it is,
+    // named `--config-set`, unless `--degraded`.
+    let before = schema::validate(&raw_graph.tree()?);
+    let from_env = schema::validate(&env_graph.tree()?);
+    for violation in from_env.iter().filter(|v| !before.contains(v)) {
+        notices.push(Notice::Finding {
+            text: violation.text(LAYER_ENV),
+            remedy: remedy_of(violation).to_string(),
+        });
+    }
+    let after = schema::validate(&full.tree()?);
+    let added: Vec<Violation> = after
+        .into_iter()
+        .filter(|violation| !from_env.contains(violation))
+        .collect();
+    if !added.is_empty() && !flags.degraded {
+        let texts: Vec<(Violation, String)> = added
+            .into_iter()
+            .map(|v| {
+                let text = v.text(LAYER_FLAGS);
+                (v, text)
+            })
+            .collect();
+        return Err(refused(&texts));
+    }
+    let evaluated = reduced_when_unreadable(full, shape_failure, declared)?;
+    let mut merged = to_angzarr(&evaluated.tree()?);
     stamp(&mut merged);
     if !shape_failure {
         check_infrastructure(&merged)?;
     }
     Ok(Config {
         value: merged,
+        evaluated,
         raw,
         source: files.source(),
         held_back,
     })
+}
+
+/// The graph of `ingredients`. A `use:` no adapter declares is refused; under
+/// `--degraded` it is said and the layers are read without that judge (the
+/// agent that names it is refused where it is resolved).
+fn evaluate(
+    ingredients: &Ingredients,
+    flags: &Flags,
+    notices: &mut Vec<Notice>,
+) -> Result<Evaluated, AppError> {
+    let make = |ingredients: Ingredients| move || ingredients.intake(&mut |_, _| {}).builder;
+    match Evaluated::over(make(ingredients.clone()), &ingredients.declared) {
+        Ok(evaluated) => Ok(evaluated),
+        Err(error @ ConfigError::UnknownVariant { .. }) if flags.degraded => {
+            notices.push(Notice::ConfigOverrideProblem {
+                cause: coded_diagnostic::Report::of(&error),
+            });
+            Ok(Evaluated::unjudged(
+                make(ingredients.clone()),
+                &ingredients.declared,
+            )?)
+        }
+        Err(other) => Err(AppError::cause(other)),
+    }
 }
 
 /// A function of ctxloom's own that runs an agent named in the config
@@ -198,48 +300,46 @@ fn check_infrastructure(merged: &Value) -> Result<(), AppError> {
     Ok(())
 }
 
-/// The path of the project's own config file, when there is a project and it
-/// is a file apart from the home's.
-pub(crate) fn read_layer(layer: &LayerText, notices: &mut Vec<Notice>) -> Result<Value, AppError> {
-    let read = layer::read(&layer.text).map_err(|e| match e {
-        ConfigError::Syntax { cause } => AppError::ConfigUnparsable {
-            path: layer.path.clone(),
-            cause: Box::new(cause),
-        },
-        other => AppError::cause(other),
-    })?;
+/// One config layer read through tidemark (stamp, upcast in memory): none
+/// for a file with no keys, which is said.
+pub(crate) fn read_layer(
+    layer: &LayerText,
+    notices: &mut Vec<Notice>,
+) -> Result<Option<Tree>, AppError> {
     let path = layer.path.clone();
-    for note in read.notes {
-        match note {
-            // D15, owner override of Go (which warned and read on): a layer
-            // of another generation is refused.
-            Note::Newer { found, current } => {
-                return Err(AppError::ConfigNewer {
-                    path,
-                    found,
-                    current,
-                })
-            }
-            Note::Older { found, oldest } => {
-                return Err(AppError::ConfigOlder {
-                    path,
-                    found,
-                    oldest,
-                })
-            }
-            Note::NotInteger => return Err(AppError::ConfigVersionUnreadable { path }),
-            Note::Keyless => notices.push(Notice::ConfigKeyless { path: path.clone() }),
+    match read::read(&layer.text) {
+        Ok(Some(read)) => Ok(Some(read.tree)),
+        Ok(None) => {
+            notices.push(Notice::ConfigKeyless { path });
+            Ok(None)
         }
+        Err(ConfigError::Syntax { cause }) => Err(AppError::ConfigUnparsable {
+            path,
+            cause: Box::new(cause),
+        }),
+        // D15, owner override of Go (which warned and read on): a layer of
+        // another generation is refused.
+        Err(ConfigError::TooNew { found, current }) => Err(AppError::ConfigNewer {
+            path,
+            found,
+            current,
+        }),
+        Err(ConfigError::TooOld { found, oldest }) => Err(AppError::ConfigOlder {
+            path,
+            found,
+            oldest,
+        }),
+        Err(ConfigError::BadStamp { .. }) => Err(AppError::ConfigVersionUnreadable { path }),
+        Err(other) => Err(AppError::cause(other)),
     }
-    Ok(read.value)
 }
 
 /// A layer's violations of the schema. Under `--degraded` the run goes on
 /// past them, so each is said as a warning; otherwise the refusal names each
 /// one, and a warning beside it would say it twice.
-fn judged(
+fn found_in(
     layer: &LayerText,
-    value: &Value,
+    value: &Tree,
     home_only: Vec<Violation>,
     degraded: bool,
     notices: &mut Vec<Notice>,
@@ -283,7 +383,7 @@ fn refused(violations: &[(Violation, String)]) -> AppError {
 }
 
 /// `--degraded`: a key the schema does not know is dropped.
-fn drop_unknown_keys(value: &mut Value, found: &[Violation]) {
+fn drop_unknown_keys(value: &mut Tree, found: &[Violation]) {
     for violation in found {
         if let Violation::UnknownKey { path, .. } = violation {
             let keys: Vec<&str> = path.split('.').collect();
@@ -292,14 +392,14 @@ fn drop_unknown_keys(value: &mut Value, found: &[Violation]) {
     }
 }
 
-fn remove_at(value: &mut Value, keys: &[&str]) {
+fn remove_at(value: &mut Tree, keys: &[&str]) {
     match keys {
         [] => {}
         [last] => {
-            value.remove(last);
+            value_ops::remove(value, last);
         }
         [first, rest @ ..] => {
-            if let Some(child) = value.get_mut(first) {
+            if let Some(child) = value_ops::entry_mut(value, first) {
                 remove_at(child, rest);
             }
         }
@@ -307,24 +407,25 @@ fn remove_at(value: &mut Value, keys: &[&str]) {
 }
 
 /// Go drops an agent that declares neither an engine nor a profile, and says so.
-fn drop_engineless_agents(value: &mut Value, path: &str, notices: &mut Vec<Notice>) {
-    let Some(Value::Map(agents)) = value.get_mut("agents") else {
+fn drop_engineless_agents(value: &mut Tree, path: &str, notices: &mut Vec<Notice>) {
+    let Some(Tree::Map(agents)) = value_ops::entry_mut(value, "agents") else {
         return;
+    };
+    let binds = |body: &Tree| {
+        body.entry("engine")
+            .and_then(|engine| engine.entry("use"))
+            .and_then(Tree::text)
+            .is_some_and(|s| !s.is_empty())
+            || matches!(body.entry("profiles"), Some(Tree::Seq(profiles)) if !profiles.is_empty())
     };
     let mut names: Vec<String> = agents.iter().map(|(name, _)| name.clone()).collect();
     names.sort();
     for name in names {
-        let body = agents.iter().find(|(n, _)| *n == name).map(|(_, v)| v);
-        let binds = body.is_some_and(|body| {
-            body.get("engine")
-                .and_then(Value::as_str)
-                .is_some_and(|s| !s.is_empty())
-                || body
-                    .get("profiles")
-                    .and_then(Value::as_seq)
-                    .is_some_and(|p| !p.is_empty())
-        });
-        if !binds {
+        let unbound = agents
+            .iter()
+            .find(|(n, _)| *n == name)
+            .is_some_and(|(_, body)| !binds(body));
+        if unbound {
             agents.retain(|(n, _)| *n != name);
             notices.push(Notice::AgentUnbound {
                 agent: name.to_string(),
@@ -333,78 +434,7 @@ fn drop_engineless_agents(value: &mut Value, path: &str, notices: &mut Vec<Notic
         }
     }
     if agents.is_empty() {
-        value.remove("agents");
-    }
-}
-
-/// What a `--config-set` is named as where a file would be.
-const CONFIG_SET: &str = "--config-set";
-
-/// The environment's and the flags' overrides laid over `merged`. A
-/// `--config-set` the schema refuses (an unknown key, a value it does not
-/// allow) is refused as a layer saying it is, named `--config-set`, unless
-/// `--degraded`; the environment's are said and set anyway (Go's overlay).
-fn override_with(
-    merged: Value,
-    environ: &[(String, String)],
-    flags: &Flags,
-    notices: &mut Vec<Notice>,
-) -> Result<Value, AppError> {
-    let (found, problems) = overrides::read(environ, &flags.config_set);
-    for problem in problems {
-        notices.push(Notice::ConfigOverrideProblem { problem });
-    }
-    if found.env.is_empty() && found.flags.is_empty() {
-        return Ok(merged);
-    }
-    let known = |path: &[String]| schema::known_path(path);
-    let validate = |path: &[String], value: &Value| schema::validate_at(path, value);
-    let env_only = overrides::Overrides {
-        env: found.env,
-        flags: Vec::new(),
-    };
-    let from_env = overrides::apply(&merged, &env_only, &known, &validate);
-    say_applied(&from_env, notices);
-    let flags_only = overrides::Overrides {
-        env: Vec::new(),
-        flags: found.flags,
-    };
-    let from_flags = overrides::apply(&from_env.value, &flags_only, &known, &validate);
-    if !flags.degraded {
-        // What the flags added to what the schema refuses is theirs.
-        let before = schema::validate(&from_env.value);
-        let added: Vec<Violation> = schema::validate(&from_flags.value)
-            .into_iter()
-            .filter(|violation| !before.contains(violation))
-            .collect();
-        if !added.is_empty() {
-            // The refusal names each one; a warning beside it would say it
-            // twice (as `judged` does not, for a layer).
-            let texts: Vec<(Violation, String)> = added
-                .into_iter()
-                .map(|v| {
-                    let text = v.text(CONFIG_SET);
-                    (v, text)
-                })
-                .collect();
-            return Err(refused(&texts));
-        }
-    }
-    say_applied(&from_flags, notices);
-    Ok(from_flags.value)
-}
-
-/// The problems and warnings of applying overrides, said.
-fn say_applied(applied: &overrides::Applied, notices: &mut Vec<Notice>) {
-    for error in &applied.errors {
-        notices.push(Notice::ConfigOverrideProblem {
-            problem: error.clone(),
-        });
-    }
-    for warning in &applied.warnings {
-        notices.push(Notice::ConfigOverrideWarning {
-            warning: warning.clone(),
-        });
+        value_ops::remove(value, "agents");
     }
 }
 
@@ -425,7 +455,7 @@ pub struct Agent {
     pub session_home: String,
     /// What the agent is for, in its own words; empty, unsaid.
     pub description: String,
-    /// The per-engine blocks (`agents.<n>.engines`, ruling 57).
+    /// The per-engine blocks (`agents.<n>.engine.<engine>`, ruling 57).
     pub engines: Value,
 }
 
@@ -566,7 +596,7 @@ impl Config {
     /// The engines the project's agents are bound to, each once; claude-code,
     /// the default, when there is no agent.
     pub fn configured_engines(&self) -> Vec<String> {
-        library::config::engines::engines_in_use(&self.value)
+        library::config::engines::engines_in_use(&self.evaluated)
     }
 
     /// The registered companions, by name, each with its state (OD-9, OD-10:
@@ -588,26 +618,36 @@ impl Config {
 }
 
 impl Agent {
-    /// The binding `name` as its mapping declares it.
+    /// The binding `name` as its mapping declares it: its `engine` is
+    /// `{ use: ENGINE, ENGINE: { model, effort, permissions } }`.
     pub fn of(name: &str, body: &Value) -> Agent {
-        let engine = text_at(body, "engine");
+        let selector = body.get("engine");
+        let engine = selector.map(|e| text_at(e, "use")).unwrap_or_default();
         let runs_on = if engine.is_empty() {
             library::config::engines::DEFAULT_ENGINE
         } else {
             engine.as_str()
         };
-        let own = body.get("engines").and_then(|blocks| blocks.get(runs_on));
+        let own = selector.and_then(|blocks| blocks.get(runs_on));
+        let blocks: Vec<(String, Value)> = match selector {
+            Some(Value::Map(entries)) => entries
+                .iter()
+                .filter(|(key, _)| key != "use")
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        };
         Agent {
             name: name.to_string(),
             model: own.map(|b| text_at(b, "model")).unwrap_or_default(),
             effort: own.map(|b| text_at(b, "effort")).unwrap_or_default(),
             engine,
             profiles: list_at(body, "profiles"),
-            runtime: text_at(body, "runtime"),
-            engines: match body.get("engines") {
-                Some(blocks @ Value::Map(_)) => blocks.clone(),
-                _ => Value::Map(Vec::new()),
-            },
+            runtime: body
+                .get("runtime")
+                .map(|r| text_at(r, "use"))
+                .unwrap_or_default(),
+            engines: Value::Map(blocks),
             driving: text_at(body, "driving"),
             env: env_variables(body),
             session_home: text_at(body, "session_home"),
@@ -629,7 +669,7 @@ impl Agent {
             .iter()
             .map(|(engine, block)| crate::EngineLine {
                 engine: engine.clone(),
-                line: format!("engines.{engine}: {}", crate::json::flow(block)),
+                line: format!("engine.{engine}: {}", crate::json::flow(block)),
                 permissions: block.get("permissions").is_some(),
             })
             .collect();
@@ -665,12 +705,18 @@ pub fn mcp_row(name: &str, server: &library::model::McpServer, source: &str) -> 
 
 /// The configuration as the model reads it fails to decode where a value
 /// holds the wrong shape: it is then the defaults alone.
-fn reduced_when_unreadable(merged: Value, shape_failure: bool) -> Value {
-    let overridden_shape = schema::validate(&merged).iter().any(Violation::is_shape);
+fn reduced_when_unreadable(
+    evaluated: Evaluated,
+    shape_failure: bool,
+    declared: &Declared,
+) -> Result<Evaluated, AppError> {
+    let overridden_shape = schema::validate(&evaluated.tree()?)
+        .iter()
+        .any(Violation::is_shape);
     if shape_failure || overridden_shape {
-        return Value::Map(Vec::new());
+        return Evaluated::new(Vec::new(), declared).map_err(AppError::cause);
     }
-    merged
+    Ok(evaluated)
 }
 
 /// The document says the generation this build writes.

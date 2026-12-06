@@ -233,6 +233,7 @@ fn test_an_agent_override_of_runtime_is_exact_and_says_what_it_replaced() {
         e.runtime_override,
         Override::Replaced {
             replaced: text("container-rootless", "home"),
+            replaced_key: "engines.claude-code.runtime".to_string(),
             change: Change::Weakens
         }
     );

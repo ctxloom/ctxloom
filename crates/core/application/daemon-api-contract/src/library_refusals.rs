@@ -589,7 +589,11 @@ pub(crate) fn read_decline(declined: &dyn Diagnostic) -> Option<ApiRefusal> {
 // A table of one arm per cause: its length is its variant count.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn every() -> Vec<AppError> {
-    let yaml = || angzarr_yaml::parse("a: [b\n").expect_err("an unterminated flow sequence");
+    let yaml = || {
+        coded_diagnostic::Report::of(
+            &angzarr_yaml::parse("a: [b\n").expect_err("an unterminated flow sequence"),
+        )
+    };
     vec![
         AppError::ConfigUnparsable {
             path: "path-x".to_string(),

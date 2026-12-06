@@ -1325,11 +1325,14 @@ fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
     // the dry run reports each value with the layer that said it
     let settings = other.settings.expect("an agent's run reports its settings");
     assert_eq!(
-        (settings.model.value.as_deref(), settings.model.source),
+        (
+            settings.model.value.as_deref(),
+            settings.model.source.as_str()
+        ),
         (Some("opencode/big-pickle"), "agent")
     );
     assert_eq!(
-        (settings.effort.value, settings.effort.source),
+        (settings.effort.value, settings.effort.source.as_str()),
         (None, "default")
     );
     assert_eq!(settings.runtime.value, "container-rootless");
@@ -1416,14 +1419,14 @@ fn drive_of(request: client_args::RunRequest) -> library::config::engines::Drive
 
 #[test]
 fn test_a_dry_run_carries_the_engine_block_and_the_agent_s_passthrough() {
-    use library::config::engines::{AuthSource, Source};
+    use library::config::engines::AuthSource;
     let dev = drive_of(client_args::RunRequest {
         agent: "dev".to_string(),
         ..client_args::RunRequest::default()
     });
     assert_eq!(dev.command, "/h/bin/claude");
     assert_eq!(dev.session_home, "host");
-    assert_eq!(dev.auth.source, Source::Engine);
+    assert!(!dev.auth.is_default());
     assert_eq!(
         dev.auth.value,
         AuthSource::Credential {

@@ -164,15 +164,14 @@ fn test_auth_state_reads_the_source_and_names_the_variable_never_its_value() {
     .unwrap();
     assert_eq!(row.auth.source, "default");
     assert_eq!(row.auth.state, "present");
-    assert_eq!(row.auth.via.as_deref(), Some("ANTHROPIC_API_KEY"));
     assert!(!format!("{row:?}").contains("sk-fixture"));
     let none = show(
-        "schema_version: 9\nengines:\n  claude-code:\n    auth: none\n",
+        "schema_version: 11\nengines:\n  claude-code:\n    auth: { use: none }\n",
         "claude-code",
     );
     assert_eq!(none.auth.state, "not-needed");
     let missing = library(
-        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [TEAM_TOKEN]\n",
+        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key: { env: { TEAM_TOKEN: \"${env:TEAM_TOKEN}\" } }\n",
         &[("CLAUDE_CODE_OAUTH_TOKEN", "sk-other")],
     )
     .engine_show(&plain(), "claude-code")
@@ -194,7 +193,6 @@ fn test_opencode_with_no_key_exported_needs_none() {
     );
     assert_eq!(keyless.auth.source, "default");
     assert_eq!(keyless.auth.state, "not-needed");
-    assert_eq!(keyless.auth.via, None);
     let keyed = library(
         "schema_version: 9
 ",
@@ -204,13 +202,13 @@ fn test_opencode_with_no_key_exported_needs_none() {
     .result
     .unwrap();
     assert_eq!(keyed.auth.state, "present");
-    assert_eq!(keyed.auth.via.as_deref(), Some("OPENAI_API_KEY"));
     let named = show(
-        "schema_version: 9
+        "schema_version: 11
 engines:
   opencode:
     auth:
-      env: [TEAM_KEY]
+      use: provider-keys
+      provider-keys: { env: { TEAM_KEY: '${env:TEAM_KEY}' } }
 ",
         "opencode",
     );
@@ -223,7 +221,7 @@ engines:
 fn test_a_login_file_under_home_is_found_beneath_home() {
     let (library, mem) = Setup {
         layers: &[
-            "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [ACME_TOKEN]\n      file: ~/.acme/c.json\n",
+            "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: login\n      login: { file: ~/.acme/c.json }\n",
             "schema_version: 9\n",
         ],
         environ: &[("PATH", "/bin"), ("HOME", "/home/u")],
@@ -243,7 +241,6 @@ fn test_a_login_file_under_home_is_found_beneath_home() {
         .unwrap()
         .auth;
     assert_eq!(present.state, "present");
-    assert_eq!(present.via.as_deref(), Some("~/.acme/c.json"));
 }
 
 // Windows exports USERPROFILE, not HOME: `~/` resolves beneath it there, and
@@ -253,7 +250,7 @@ fn test_a_login_file_under_tilde_resolves_beneath_userprofile_when_home_is_unset
     let fixture = |environ: &'static [(&'static str, &'static str)]| {
         Setup {
             layers: &[
-                "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [ACME_TOKEN]\n      file: ~/.acme/c.json\n",
+                "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: login\n      login: { file: ~/.acme/c.json }\n",
                 "schema_version: 9\n",
             ],
             environ,
@@ -281,29 +278,29 @@ fn test_a_login_file_under_tilde_resolves_beneath_userprofile_when_home_is_unset
     assert_eq!(state(&library), "missing", "HOME wins over USERPROFILE");
 }
 
-// An auth source prints as the word it was written as, or as the names it
-// reads (never a value).
+// The auth setting says the credential type in force and the blocks the
+// layers hold for it (names and templates, never a value).
 #[test]
-fn test_an_auth_source_is_shown_as_its_word_or_its_names() {
-    let value = |home: &'static str| {
-        let row = layered(home, "schema_version: 9\n")
+fn test_an_auth_setting_is_the_selected_type_and_its_blocks() {
+    let row = |home: &'static str| {
+        layered(home, "schema_version: 11\n")
             .engine_show(&plain(), "claude-code")
             .result
-            .unwrap();
-        serde_json::to_value(&row.auth.value).unwrap()
+            .unwrap()
+            .auth
     };
+    let none = row("schema_version: 11\nengines:\n  claude-code:\n    auth: { use: none }\n");
+    assert_eq!((none.selected.as_str(), none.state), ("none", "not-needed"));
+    assert_eq!(none.blocks, serde_json::json!({}));
+    let keyed = row("schema_version: 11\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key: { env: { A: \"${env:A}\" } }\n");
+    assert_eq!(keyed.selected, "api-key");
     assert_eq!(
-        value("schema_version: 9\nengines:\n  claude-code:\n    auth: none\n"),
-        serde_json::json!("none")
+        keyed.blocks,
+        serde_json::json!({"api-key": {"env": {"A": "${env:A}"}}})
     );
-    assert_eq!(
-        value("schema_version: 9\nengines:\n  claude-code:\n    auth: login\n"),
-        serde_json::json!("login")
-    );
-    assert_eq!(
-        value("schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [A]\n      file: ~/f\n"),
-        serde_json::json!({"env": ["A"], "file": "~/f"})
-    );
+    let builtin = row("schema_version: 11\n");
+    assert_eq!(builtin.selected, "");
+    assert_eq!(builtin.source, "default");
 }
 
 // Ruling 66: an agent's env is the engine's merged with its own, and each
@@ -326,7 +323,7 @@ fn test_an_agent_s_env_is_merged_and_each_name_says_its_layer() {
     let keys: Vec<(&str, &str)> = env
         .keys
         .iter()
-        .map(|k| (k.name.as_str(), k.source))
+        .map(|k| (k.name.as_str(), k.source.as_str()))
         .collect();
     assert_eq!(keys, [("HTTPS_PROXY", "engine"), ("ALPHA", "agent")]);
 }

@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn test_the_engines_this_build_knows_are_known() {
-    assert!(!known("nosuch") && known("claude-code") && known("mock-noskills"));
+    let d = crate::fakes::declared();
+    assert!(!known(&d, "nosuch") && known(&d, "claude-code") && known(&d, "mock-noskills"));
 }
 
 // engines/claude/surfaces.go and definition.go

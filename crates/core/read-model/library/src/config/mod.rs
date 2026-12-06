@@ -11,7 +11,7 @@
 //! registry, `generations`, nothing is written back). A value keeps its type
 //! (`tidemark_files::Value`); the [`schema`] says what each key holds.
 
-pub(crate) mod convert;
+pub mod convert;
 pub mod declared;
 pub mod engines;
 pub mod evaluated;
@@ -24,7 +24,7 @@ pub mod read;
 pub mod schema;
 pub mod show;
 pub mod typed;
-pub(crate) mod value_ops;
+pub mod value_ops;
 
 /// The generation this build reads and writes.
 ///

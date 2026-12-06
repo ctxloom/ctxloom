@@ -3654,12 +3654,15 @@ dependencies = [
  "isolation-axes",
  "library",
  "mutants",
+ "ply",
  "presentation",
  "run-ports",
  "serde",
  "serde_json",
  "shell-words",
  "surface-ports",
+ "tidemark-files",
+ "tidemark-yaml",
 ]
 
 [[package]]

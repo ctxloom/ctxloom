@@ -14,7 +14,6 @@ use library::model::Hook;
 use library::premise::Surface;
 use library::refs;
 
-use crate::agents::ENGINES;
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
 use client_args::Flags;
@@ -225,7 +224,11 @@ impl Library {
 
     /// The engines this build knows by name.
     pub fn engine_names(&self) -> Vec<String> {
-        ENGINES.iter().map(ToString::to_string).collect()
+        self.declared
+            .names()
+            .into_iter()
+            .map(ToString::to_string)
+            .collect()
     }
 }
 

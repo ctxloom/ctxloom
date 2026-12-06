@@ -1891,6 +1891,8 @@ dependencies = [
  "semver",
  "serde",
  "tidemark",
+ "tidemark-files",
+ "tidemark-yaml",
  "url",
 ]
 

@@ -112,12 +112,12 @@ fn test_a_generation_two_lock_loses_its_times_and_keeps_its_pins_and_holds() {
     );
 }
 
-// A version the registry will not read is refused as unreadable, and the
-// cause is tidemark's own typed error (the registry judges the version, not
-// this crate): newer than the current one; unstamped, which is version 0; and
-// older than the oldest, 2.
+// A version the registry will not read is refused with its own codes
+// (`deps-too-new`, `deps-too-old`, which a client may match), the numbers
+// tidemark's registry judged: newer than the current one; unstamped, which is
+// version 0; and older than the oldest, 2.
 #[test]
-fn test_a_lock_of_another_generation_is_refused_with_tidemarks_typed_error() {
+fn test_a_lock_of_another_generation_is_refused_with_its_codes_and_the_registrys_numbers() {
     let newer = Lock::decode(
         &format!("schema_version: 4\nbundles:\n  {KEY}:\n    sha: abc\n"),
         "lock.yaml",
@@ -125,12 +125,11 @@ fn test_a_lock_of_another_generation_is_refused_with_tidemarks_typed_error() {
     .expect_err("newer");
     assert_eq!(
         newer,
-        DepsError::Unreadable {
+        DepsError::TooNew {
             path: "lock.yaml".to_string(),
-            cause: Report::of(&MigrateError::TooNew {
-                found: 4,
-                current: 3
-            }),
+            kind: "lockfile".to_string(),
+            found: 4,
+            current: 3
         }
     );
     for (text, found) in [
@@ -143,9 +142,11 @@ fn test_a_lock_of_another_generation_is_refused_with_tidemarks_typed_error() {
     ] {
         assert_eq!(
             Lock::decode(&text, "lock.yaml").expect_err("older"),
-            DepsError::Unreadable {
+            DepsError::TooOld {
                 path: "lock.yaml".to_string(),
-                cause: Report::of(&MigrateError::TooOld { found, oldest: 2 }),
+                kind: "lockfile".to_string(),
+                found,
+                oldest: 2
             },
             "{text}"
         );
@@ -300,12 +301,11 @@ fn test_a_write_over_a_newer_lock_is_refused() {
     .expect_err("newer");
     assert_eq!(
         refused,
-        DepsError::Unreadable {
+        DepsError::TooNew {
             path: "lock.yaml".to_string(),
-            cause: Report::of(&MigrateError::TooNew {
-                found: 9,
-                current: 3
-            }),
+            kind: "lockfile".to_string(),
+            found: 9,
+            current: 3
         }
     );
 }

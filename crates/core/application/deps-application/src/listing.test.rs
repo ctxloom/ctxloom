@@ -99,14 +99,14 @@ fn test_listing_a_generation_two_lock_reads_it_as_current_and_leaves_its_bytes()
     assert_eq!(fx.files.lock_writes(), writes, "a read writes nothing");
 }
 
-// A newer lock is refused as unreadable, its cause tidemark's too-new error
-// (pinned in the read model's lock tests).
+// A newer lock is refused as too new, the code a client matches (the numbers
+// are pinned in the read model's lock tests).
 #[test]
-fn test_a_newer_lock_is_refused_by_the_listing_with_tidemarks_too_new() {
+fn test_a_newer_lock_is_refused_by_the_listing_as_too_new() {
     let (fx, _) = pulled();
     fx.files.set_lock("schema_version: 4\nbundles: {}\n");
     let refused = fx.deps.list().result.expect_err("refused");
-    assert_eq!(refused.code(), "deps-unreadable");
+    assert_eq!(refused.code(), "deps-too-new");
 }
 
 #[test]

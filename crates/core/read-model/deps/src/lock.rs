@@ -6,16 +6,18 @@
 //! A lock that cannot be read is refused and never overwritten: the pins and
 //! holds in it are not ours to replace.
 
+use std::any::Any;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
-use angzarr_yaml::versioned::{remove_key, LoadError, LoadProblem, Loader, Migrations};
 use angzarr_yaml::{from_value, Value};
 use coded_diagnostic::{Diagnostic, Report};
 use library::refs::Parts;
 use serde::Deserialize;
+use tidemark::{MigrateError, Obj, Registry, Version};
 
 use crate::constraint::Kind;
-use crate::DepsError;
+use crate::{stamp, DepsError};
 
 /// The generation this build writes and the newest it reads.
 pub const VERSION: u32 = 3;
@@ -68,10 +70,7 @@ impl Lock {
                 path: path.to_string(),
             });
         }
-        let loader = loader()?;
-        let doc = loader
-            .migrate(Some(path), parsed)
-            .map_err(|e| load_refusal(e, path))?;
+        let Generation3(doc) = stamp::migrated(registry(), text, parsed, loaded, (path, KIND))?;
         let raw: Raw = from_value(&doc).map_err(|e| unreadable(&e))?;
         raw.lock(path)
     }
@@ -117,14 +116,9 @@ pub fn guard_write(
         path: path.to_string(),
         detail: e.to_string(),
     })?;
-    if let Ok(found) = loader()?.version_of(&doc) {
-        if found > VERSION {
-            return Err(DepsError::TooNew {
-                path: path.to_string(),
-                kind: KIND.to_string(),
-                found: u64::from(found),
-                current: u64::from(VERSION),
-            });
+    if let Ok(found) = stamp::detect(text) {
+        if let Err(newer @ MigrateError::TooNew { .. }) = registry().readable(found) {
+            return Err(stamp::refusal(newer, path, KIND));
         }
     }
     let held = match doc.get("bundles") {
@@ -143,46 +137,51 @@ pub fn guard_write(
 /// What the lock's kind is called in an error.
 const KIND: &str = "lockfile";
 
-/// The loader of lockfiles: generation 2 to 3 stopped recording when the lock
-/// was written (`locked_at`) and when each bundle was fetched (`fetched_at`),
-/// which changed on every pull at unchanged pins.
-fn loader() -> Result<Loader, DepsError> {
-    Migrations::new(KIND, VERSION)
-        .step(2, |doc| {
-            remove_key(doc, "locked_at")?;
-            if let Some(Value::Map(entries)) = doc.get_mut("bundles") {
-                for (_, entry) in entries.iter_mut() {
-                    remove_key(entry, "fetched_at")?;
+/// The lock at generation 2: its document, with the times it recorded.
+struct Generation2(Value);
+
+/// The lock at the current generation: its document.
+struct Generation3(Value);
+
+/// 2 to 3: the lock stopped recording when it was written (`locked_at`) and
+/// when each bundle was fetched (`fetched_at`), which changed on every pull
+/// at unchanged pins. Nothing else moves.
+impl From<Generation2> for Generation3 {
+    fn from(Generation2(mut doc): Generation2) -> Generation3 {
+        if let Value::Map(root) = &mut doc {
+            root.retain(|(key, _)| key != "locked_at");
+        }
+        if let Some(Value::Map(entries)) = doc.get_mut("bundles") {
+            for (_, entry) in entries.iter_mut() {
+                if let Value::Map(fields) = entry {
+                    fields.retain(|(key, _)| key != "fetched_at");
                 }
             }
-            Ok(())
-        })
-        .build()
-        .map_err(|e| DepsError::Unreadable {
-            path: String::new(),
-            cause: Report::of(&e),
-        })
+        }
+        *doc.entry(stamp::STAMP_KEY) = Value::scalar(VERSION.to_string());
+        Generation3(doc)
+    }
 }
 
-/// A load that did not happen, as this crate says it.
-fn load_refusal(error: LoadError, path: &str) -> DepsError {
-    match error.problem {
-        LoadProblem::TooNew { found, current } => DepsError::TooNew {
-            path: path.to_string(),
-            kind: KIND.to_string(),
-            found: u64::from(found),
-            current: u64::from(current),
-        },
-        LoadProblem::TooOld { found, oldest } => DepsError::TooOld {
-            path: path.to_string(),
-            kind: KIND.to_string(),
-            found: u64::from(found),
-            oldest: u64::from(oldest),
-        },
-        _ => DepsError::Unreadable {
-            path: path.to_string(),
-            cause: Report::of(&error),
-        },
+/// The lock's generations: 2 (the oldest read) to [`VERSION`].
+fn registry() -> &'static Registry<Generation3> {
+    static REGISTRY: OnceLock<Registry<Generation3>> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        Registry::<Generation3>::builder(OLDEST, VERSION)
+            .forward::<Generation2, Generation3>(OLDEST)
+            .build()
+            .unwrap_or_else(|e| panic!("the lock's generations do not chain: {e:?}"))
+    })
+}
+
+/// The oldest generation this build reads.
+const OLDEST: Version = 2;
+
+/// `doc` as the generation `found` (one the registry reads).
+fn loaded(doc: Value, found: Version) -> Obj {
+    match found {
+        OLDEST => Box::new(Generation2(doc)) as Box<dyn Any>,
+        _ => Box::new(Generation3(doc)),
     }
 }
 

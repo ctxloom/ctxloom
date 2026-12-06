@@ -62,6 +62,11 @@ ctxloom_presentation::schema!(
     RunDoc = "ctxloom.v1.Run"
 );
 
+ctxloom_presentation::schema!(
+    /// `loadout --format json`'s value: the loadout's YAML document, as text.
+    LoadoutDoc = "ctxloom.cli.v1.Loadout"
+);
+
 pub use cli_support::Failure;
 
 /// One command, with the global flags the library's use cases take.

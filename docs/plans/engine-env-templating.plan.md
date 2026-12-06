@@ -43,6 +43,7 @@ A value is text with embedded references. One reference form:
     ${env:NAME}              the caller's variable NAME; else the project's .env (section 1b)
     ${dotenv:NAME}           NAME from the project's .env alone (section 1b)
     ${env:NAME:-default}     NAME, else `default` when NAME is unset or empty
+    ${file:PATH}             the whole file at PATH as one secret (section 1c)
     ${ctxloom:<value>}       a value ctxloom provides (below)
     $$                       a literal `$`
 
@@ -144,6 +145,48 @@ error at load (exit 48), so a typo is caught before a launch.
 The entry's KEY is the variable the engine receives (the name side of a
 rename). Keys must be environment variable names (`is_env_name`) and may not
 begin `CTXLOOM_` (the run's own: refused at load, exit 48, naming the path).
+
+### 1c. A secret file as a source (owner rulings 2026-12-06, task `unstopped-nanometer`)
+
+A launch made by the daemon runs in a scrubbed environment, so
+`${env:CLAUDE_CODE_OAUTH_TOKEN}` finds nothing there: the variable is only in
+the shell `ctxloom run` is typed in. `${file:PATH}` names a file the user keeps
+the secret in instead:
+
+```yaml
+engines:
+  claude-code:
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: "${file:~/.config/secrets/claude-token}"
+```
+
+- The WHOLE file is ONE secret (the Docker/Kubernetes/systemd secret-file
+  convention); one trailing line ending (`\n` or `\r\n`) is not part of it.
+  An empty file is unset. A file over 64 KiB, not UTF-8 or not a regular file
+  is an error naming the path (`config-files-secret-file-*`); a link is
+  followed on the host.
+- PATH is ABSOLUTE or begins `~/` (the user's own home, not the engine's
+  relocated one). A relative path is refused where the config is loaded
+  (`file:` takes no default either): it would mean the daemon's working
+  directory, which is nobody's.
+- The PLAN reads the file, through the files port, so the text rides the
+  launch record SEALED with the project's `.env` entries (under the key
+  `file:PATH`), and a launch made later by a daemon with no such variable
+  resolves it from the record. A file that is not there refuses the plan with
+  `library-application-secret-file-missing`, naming the path. No value is
+  ever logged, printed in a diagnostic or recorded unsealed.
+- Trust is the `.env`'s: allowed in the home config and in a TRUSTED
+  project's; an untrusted project's `env` is held back whole, its file is
+  never opened, and the run says `notice-file-source-untrusted` for each
+  entry that named one.
+- In a CONTAINER the file is bound read-only at `/run/secrets/<VARIABLE>` (the
+  secret-files mount layer, `isolation-ports`) when the entry is exactly one
+  `${file:PATH}`; the variable is then given to neither the engine CLI's
+  environment nor the create's arguments, and the engine is started through
+  the image's `sh`, which exports `VARIABLE` from the mount and `exec`s the
+  engine. (A composed value, `Bearer ${file:...}`, has no mount: it travels by
+  name like any other.) The shell reads the file with `$(cat ...)`, which drops
+  every trailing line ending, where the host path drops one.
 
 ## 2. The config shape (schema 10)
 

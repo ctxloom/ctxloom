@@ -148,6 +148,65 @@ fn mount_at<'a>(plan: &'a mut MountPlan, dst: &str) -> &'a mut PlannedMount {
 
 // ---- rendering ---------------------------------------------------------
 
+fn planned_with_secret(host: &str) -> (MountPlan, Chosen) {
+    let tree = tree("/w/p").file(host, "fake");
+    let implicit = vec![ImplicitMount {
+        host: "/w/p".to_string(),
+        access: Access::Rw,
+    }];
+    let layers = LayerMounts::ask(
+        &[&isolation_ports::SecretFilesLayer::of(vec![(
+            "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
+            host.to_string(),
+        )]) as &dyn MountLayer],
+        &LayerAt {
+            implicit: &implicit,
+        },
+        &tree,
+    )
+    .expect("layers");
+    let chosen = Chosen {
+        maps: ProjectMaps::of(vec![]),
+        layers,
+    };
+    let set = sensitive();
+    let mounts = plan(
+        &PlanInput {
+            run: RunShape::Project { project: "/w/p" },
+            chosen: &chosen,
+            private_state: &PATTERNS,
+            sensitive: &set,
+            home: HOME,
+        },
+        &tree,
+    )
+    .expect("plan");
+    (mounts, chosen)
+}
+
+#[test]
+fn a_secret_file_renders_as_a_read_only_bind_at_run_secrets_and_validates() {
+    let (plan, chosen) = planned_with_secret("/s/token");
+    for cli in [Cli::Podman, Cli::Docker] {
+        let text = argv(cli, &plan);
+        assert!(
+            text.contains(
+                "--mount type=bind,src=/s/token,dst=/run/secrets/CLAUDE_CODE_OAUTH_TOKEN,ro"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("fake"), "{text}");
+        assert_eq!(check(cli, &plan, &chosen), Ok(()), "{cli:?}");
+    }
+    // a secret mount shown anywhere but where its layer declared is refused
+    let mut moved = plan.clone();
+    mount_at(&mut moved, "/run/secrets/CLAUDE_CODE_OAUTH_TOKEN").dst = "/etc/token".to_string();
+    assert_eq!(
+        why(check(Cli::Podman, &moved, &chosen)),
+        Why::MountNotChosen
+    );
+}
+
 #[test]
 fn a_plan_renders_every_mount_ro_where_planned_and_validates_on_both_clis() {
     let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);

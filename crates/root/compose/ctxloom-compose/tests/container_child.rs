@@ -125,8 +125,10 @@ struct Child<'a> {
     /// Give the container the host's network (the model server is on this
     /// machine), a flag added after the spec is judged.
     host_network: bool,
-    /// A login file on the host, mounted read-only at the child's home.
-    login: Option<&'a str>,
+    /// A variable whose whole value is a secret file on the host
+    /// (`VARIABLE: ${file:PATH}`): the container shows it read-only at
+    /// `/run/secrets/VARIABLE` and the engine reads it from there.
+    secret_file: Option<(&'a str, &'a str)>,
     /// The answer the child must give.
     answer: &'a str,
 }
@@ -163,11 +165,6 @@ fn run_child(process: &EnvSnapshot, child: Child<'_>) -> String {
     if child.host_network {
         flags.extend(container_flags());
     }
-    if let Some(login) = child.login {
-        flags.push(format!(
-            "--volume={login}:{lane_home}/.claude/.credentials.json:ro"
-        ));
-    }
     let launcher = launcher_on(process, &home, child.image, flags);
     let mut env = path_variables(&lane_home);
     env.extend(child.env);
@@ -183,6 +180,12 @@ fn run_child(process: &EnvSnapshot, child: Child<'_>) -> String {
             cwd: Some(work),
         },
     );
+    if let Some((variable, path)) = child.secret_file {
+        launch.secret_files = vec![run_ports::SecretFile {
+            variable: variable.to_string(),
+            path: path.to_string(),
+        }];
+    }
     launch.at = LaunchAt {
         harp: "lane-kid".to_string(),
         run: std::process::id().to_string(),
@@ -244,7 +247,7 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
             ],
             env: BTreeMap::from([("OPENCODE_CONFIG_CONTENT".to_string(), provider_config())]),
             host_network: true,
-            login: None,
+            secret_file: None,
             answer: "pong",
         },
     );
@@ -252,11 +255,26 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
     assert!(said.to_lowercase().contains("pong"), "{said}");
 }
 
-/// The owner's claude login, mounted READ-ONLY at the child's home, and the
-/// haiku model: nothing of the login is copied into an image, a layer or a
-/// log, and the container's own network reaches the API.
+/// Where the claude token file is: `CTXLOOM_LANE_CLAUDE_TOKEN_FILE`, else
+/// `~/.config/secrets/claude-oauth-token` (`~` the account's home).
+fn claude_token_file(process: &EnvSnapshot) -> String {
+    process
+        .utf8("CTXLOOM_LANE_CLAUDE_TOKEN_FILE")
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            let home = process.utf8("HOME").expect("HOME names the account's home");
+            format!("{home}/.config/secrets/claude-oauth-token")
+        })
+}
+
+/// The haiku model on the owner's long-lived OAuth token, which a
+/// `CLAUDE_CODE_OAUTH_TOKEN: ${file:<path>}` mapping names: the file is bound
+/// READ-ONLY at `/run/secrets/CLAUDE_CODE_OAUTH_TOKEN` and the engine reads it
+/// from there, so nothing of it is copied into an image, a layer, an argument
+/// or a log, and the container's own network reaches the API. FAILS, never
+/// skips, when the file is absent.
 #[test]
-fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_read_only_login() {
+fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_file_source_token() {
     let Some(process) = in_lane() else { return };
     let image = process
         .utf8("CTXLOOM_LANE_CLAUDE_IMAGE")
@@ -264,12 +282,12 @@ fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_read_only_login() {
             "the container lane needs CTXLOOM_LANE_CLAUDE_IMAGE: run it as `just test-container`",
         )
         .to_string();
-    let login = process.utf8("CTXLOOM_LANE_CLAUDE_CREDENTIALS").expect(
-        "the container lane needs CTXLOOM_LANE_CLAUDE_CREDENTIALS: run it as `just test-container`",
-    );
+    let token = claude_token_file(&process);
     assert!(
-        host_fs().symlink_metadata(Path::new(login)).is_ok(),
-        "the container lane needs a claude login at {login}"
+        host_fs().metadata(Path::new(&token)).is_ok(),
+        "the container lane needs the claude token file {token}: run `claude setup-token` and \
+         save the token in that file with mode 0600 (`install -m 600 /dev/null {token}` first), \
+         or name another with CTXLOOM_LANE_CLAUDE_TOKEN_FILE"
     );
     let said = run_child(
         &process,
@@ -284,10 +302,53 @@ fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_read_only_login() {
             ],
             env: BTreeMap::new(),
             host_network: false,
-            login: Some(login),
+            secret_file: Some(("CLAUDE_CODE_OAUTH_TOKEN", &token)),
             answer: "pong",
         },
     );
     eprintln!("claude said: {said}");
     assert!(said.to_lowercase().contains("pong"), "{said}");
+}
+
+/// `${file:}` in a container, with a FAKE secret: the variable's source file is
+/// bound read-only at `/run/secrets/NAME` and the engine's environment holds
+/// what the file says. The launch carries no value for it, so the container
+/// is shown to read the mount.
+#[test]
+fn a_container_sees_the_variable_from_its_secret_file_mount() {
+    let Some(process) = in_lane() else { return };
+    let image = process
+        .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
+        .expect(
+            "the container lane needs CTXLOOM_LANE_OPENCODE_IMAGE: run it as `just test-container`",
+        )
+        .to_string();
+    let rooted = file_system::Rooted::temp().expect("a temporary root");
+    let fs = host_fs();
+    let secrets = fs
+        .canonicalize(rooted.root())
+        .expect("canonical")
+        .join("secrets");
+    fs.create_dir_all(&secrets, os::Mode::from_bits(0o755))
+        .expect("secrets dir");
+    let secret = secrets.join("token");
+    fs.write_atomic(
+        &secret,
+        b"fake-lane-secret-not-real\n",
+        file_system::Perms::Exact(os::Mode::from_bits(0o644)),
+    )
+    .expect("secret");
+    let said = run_child(
+        &process,
+        Child {
+            image,
+            program: "printenv",
+            args: vec!["FAKE_LANE_TOKEN".to_string()],
+            env: BTreeMap::new(),
+            host_network: false,
+            secret_file: Some(("FAKE_LANE_TOKEN", &secret.display().to_string())),
+            answer: "fake-lane-secret-not-real",
+        },
+    );
+    assert_eq!(said.trim(), "fake-lane-secret-not-real");
 }

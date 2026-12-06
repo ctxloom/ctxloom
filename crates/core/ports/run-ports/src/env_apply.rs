@@ -45,18 +45,21 @@ pub enum Dotenv<'a> {
     Read(&'a BTreeMap<String, String>),
 }
 
-/// The project's `.env` as a launch holds it, owned: what the plan found of
-/// it, the names its templates reference alone (an entry of the file no
-/// template names never reaches the launch, let alone an engine). A `Debug`
-/// shows names, never a value.
+/// What the plan read for a launch, owned: the project's `.env` entries its
+/// templates reference alone (an entry of the file no template names never
+/// reaches the launch, let alone an engine), and the text of each secret file
+/// a `${file:PATH}` names, under [`env_template::file_key`] (the one map the
+/// launch record seals, so a file's text is sealed as a `.env` value is). A
+/// `Debug` shows names, never a value.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub enum ProjectDotenv {
-    /// Not read, or there is none.
+    /// Nothing read: no `.env` entry, no secret file.
     #[default]
     Absent,
-    /// The project is not trusted: the file was not opened.
-    HeldBack,
-    /// The referenced entries of the file.
+    /// The project is not trusted: its `.env` was not opened. The secret
+    /// files the trusted layers name are still read, and ride here.
+    HeldBack(BTreeMap<String, String>),
+    /// The referenced entries of the file, and the secret files' text.
     Read(BTreeMap<String, String>),
 }
 
@@ -64,7 +67,10 @@ impl std::fmt::Debug for ProjectDotenv {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ProjectDotenv::Absent => f.write_str("Absent"),
-            ProjectDotenv::HeldBack => f.write_str("HeldBack"),
+            ProjectDotenv::HeldBack(entries) => f
+                .debug_tuple("HeldBack")
+                .field(&entries.keys().collect::<Vec<_>>())
+                .finish(),
             ProjectDotenv::Read(entries) => f
                 .debug_tuple("Read")
                 .field(&entries.keys().collect::<Vec<_>>())
@@ -78,7 +84,7 @@ impl ProjectDotenv {
     pub fn view(&self) -> Dotenv<'_> {
         match self {
             ProjectDotenv::Absent => Dotenv::Absent,
-            ProjectDotenv::HeldBack => Dotenv::HeldBack,
+            ProjectDotenv::HeldBack(_) => Dotenv::HeldBack,
             ProjectDotenv::Read(entries) => Dotenv::Read(entries),
         }
     }
@@ -87,7 +93,24 @@ impl ProjectDotenv {
     pub fn entries(&self) -> Option<&BTreeMap<String, String>> {
         match self {
             ProjectDotenv::Read(entries) => Some(entries),
+            ProjectDotenv::HeldBack(files) if !files.is_empty() => Some(files),
             _ => None,
+        }
+    }
+
+    /// `entries` of the file, with `files` (the secret files' text) among them.
+    pub fn of(dotenv: ProjectDotenv, files: BTreeMap<String, String>) -> ProjectDotenv {
+        match (dotenv, files.is_empty()) {
+            (dotenv, true) => dotenv,
+            (ProjectDotenv::Absent, false) => ProjectDotenv::Read(files),
+            (ProjectDotenv::HeldBack(mut held), false) => {
+                held.extend(files);
+                ProjectDotenv::HeldBack(held)
+            }
+            (ProjectDotenv::Read(mut read), false) => {
+                read.extend(files);
+                ProjectDotenv::Read(read)
+            }
         }
     }
 }

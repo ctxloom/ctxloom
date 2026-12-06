@@ -108,7 +108,7 @@ fn layer_mounts(input: &PlanInput) -> Vec<PlannedMount> {
         .map(|l| PlannedMount {
             kind: MountKind::Layer,
             src: l.host().to_string(),
-            dst: l.host().to_string(),
+            dst: l.target().to_string(),
             access: l.access(),
             origin: Origin::Layer(l.layer()),
         })

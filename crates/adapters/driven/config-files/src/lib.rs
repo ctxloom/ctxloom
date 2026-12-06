@@ -200,6 +200,8 @@ pub struct ConfigFilesFs {
     fs: Arc<dyn Fs>,
     app_dir: AppDir,
     home: PathBuf,
+    /// The user's own home, which a secret file's `~/` names.
+    user_home: Option<PathBuf>,
 }
 
 impl ConfigFilesFs {
@@ -209,6 +211,38 @@ impl ConfigFilesFs {
             fs,
             app_dir,
             home: home.to_path_buf(),
+            user_home: None,
+        }
+    }
+
+    /// The same files, `~/` in a secret file's path naming `user_home`.
+    #[must_use]
+    pub fn with_user_home(self, user_home: &Path) -> ConfigFilesFs {
+        ConfigFilesFs {
+            user_home: Some(user_home.to_path_buf()),
+            ..self
+        }
+    }
+
+    /// Where the secret file written `path` is: absolute, or `~/` under the
+    /// user's home. Nothing else: a relative path has no fixed meaning.
+    fn secret_path(&self, path: &str) -> Result<PathBuf, ConfigFileError> {
+        if let Some(rest) = path.strip_prefix("~/") {
+            return match &self.user_home {
+                Some(home) if !rest.is_empty() => Ok(home.join(rest)),
+                Some(_) => Err(ConfigFileError::SecretFileNotAbsolute {
+                    path: path.to_string(),
+                }),
+                None => Err(ConfigFileError::SecretFileNoHome {
+                    path: path.to_string(),
+                }),
+            };
+        }
+        match path.starts_with('/') || Path::new(path).is_absolute() {
+            true => Ok(PathBuf::from(path)),
+            false => Err(ConfigFileError::SecretFileNotAbsolute {
+                path: path.to_string(),
+            }),
         }
     }
 
@@ -285,6 +319,46 @@ impl ConfigFiles for ConfigFilesFs {
         dotenv_of(&*self.fs, root, read)
     }
 
+    fn secret_file(&self, path: &str) -> Result<Option<String>, Failure> {
+        let at = self
+            .secret_path(path)
+            .map_err(|e| -> Failure { Box::new(e) })?;
+        let shown = path.to_string();
+        // A link is followed (a mounted secret is one); only a regular file
+        // of at most the cap is read.
+        let meta = match self.fs.metadata(&at) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(Box::new(ConfigFileError::SecretFileRead {
+                    path: shown,
+                    detail: e.to_string(),
+                }))
+            }
+        };
+        if meta.kind != Kind::File {
+            return Err(Box::new(ConfigFileError::SecretFileRead {
+                path: shown,
+                detail: "not a regular file".to_string(),
+            }));
+        }
+        if meta.len > SECRET_FILE_MAX_BYTES {
+            return Err(Box::new(ConfigFileError::SecretFileTooLarge {
+                path: shown,
+            }));
+        }
+        match self.fs.read(&at) {
+            Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| -> Failure {
+                Box::new(ConfigFileError::SecretFileNotText { path: shown })
+            }),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Box::new(ConfigFileError::SecretFileRead {
+                path: shown,
+                detail: e.to_string(),
+            })),
+        }
+    }
+
     fn project_layer_path(&self) -> Option<String> {
         let home = self.home.join(CONFIG_FILE_NAME);
         let project = self.app_dir.path.join(CONFIG_FILE_NAME);
@@ -306,6 +380,9 @@ impl ConfigFiles for ConfigFilesFs {
         Ok(layers)
     }
 }
+
+/// A secret file read at most: a token is a line; a larger file is not one.
+const SECRET_FILE_MAX_BYTES: u64 = 64 * 1024;
 
 /// The name of the project's environment file.
 const DOTENV_NAME: &str = ".env";

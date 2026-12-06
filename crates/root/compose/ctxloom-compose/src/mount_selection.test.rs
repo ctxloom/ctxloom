@@ -48,6 +48,7 @@ fn the_private_state_list_reaches_the_mount_table_from_compose() {
             RunShape::Project { project: "/w/p" },
             ProjectMaps::empty(),
             None,
+            &[],
         )
         .expect("plan");
     for pattern in PRIVATE_STATE_PATTERNS {
@@ -79,6 +80,7 @@ fn the_mask_set_is_built_from_the_owners_constants_in_compose() {
             RunShape::Project { project: "/h" },
             ProjectMaps::empty(),
             None,
+            &[],
         )
         .expect("plan");
     let mut masked: Vec<&str> = planned.plan.masks.iter().map(|m| m.dst.as_str()).collect();
@@ -113,6 +115,7 @@ fn the_layer_list_is_built_here_so_a_gitfile_project_gets_its_common_git_dir() {
             RunShape::Project { project: "/w/lp" },
             ProjectMaps::empty(),
             None,
+            &[],
         )
         .expect("plan");
     let layer = planned
@@ -141,6 +144,7 @@ fn the_maps_given_are_the_maps_chosen() {
             RunShape::Project { project: "/w/p" },
             ProjectMaps::of(vec![map]),
             None,
+            &[],
         )
         .expect("plan");
     assert_eq!(planned.chosen.maps.iter().count(), 1);
@@ -157,12 +161,12 @@ fn check_writes_nothing_and_prepare_makes_the_leaves_and_plans_again() {
     let (tree, selection) = selection(tree, "ctxloom.db", "keys");
     let run = RunShape::Project { project: "/w/p" };
     let checked = selection
-        .check(run, ProjectMaps::empty(), None)
+        .check(run, ProjectMaps::empty(), None, &[])
         .expect("check");
     assert!(!checked.plan.ensure.is_empty());
     assert!(tree.made().is_empty(), "a dry run writes nothing");
     let prepared = selection
-        .prepare(run, ProjectMaps::empty(), None)
+        .prepare(run, ProjectMaps::empty(), None, &[])
         .expect("prepare");
     assert!(prepared.plan.ensure.is_empty());
     assert_eq!(tree.made().len(), checked.plan.ensure.len());
@@ -184,6 +188,7 @@ fn a_refusal_of_the_plan_is_returned_coded() {
             RunShape::Project { project: "/w/p" },
             ProjectMaps::of(vec![map]),
             None,
+            &[],
         )
         .expect_err("refused");
     assert_eq!(err.code(), "isolation-ports-map-source-missing");
@@ -205,6 +210,7 @@ fn a_session_home_is_mounted_alone_and_nothing_above_it() {
             RunShape::Project { project: "/w/p" },
             ProjectMaps::empty(),
             Some(Path::new(SESSION_HOME)),
+            &[],
         )
         .expect("plan");
     let homed: Vec<_> = planned
@@ -233,6 +239,7 @@ fn a_session_home_that_is_gone_refuses_the_plan() {
             RunShape::Project { project: "/w/p" },
             ProjectMaps::empty(),
             Some(Path::new(SESSION_HOME)),
+            &[],
         )
         .expect_err("refused");
     assert_eq!(err.code(), "isolation-ports-session-home-unavailable");

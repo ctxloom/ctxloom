@@ -395,7 +395,9 @@ impl Project {
         // a file was held back.
         if !self.flags.trusted {
             return match self.files.project_dotenv(false) {
-                ctxloom_ports::ProjectDotenvText::Withheld => run_ports::ProjectDotenv::HeldBack,
+                ctxloom_ports::ProjectDotenvText::Withheld => {
+                    run_ports::ProjectDotenv::HeldBack(Default::default())
+                }
                 _ => run_ports::ProjectDotenv::Absent,
             };
         }
@@ -418,6 +420,38 @@ impl Project {
             .filter(|(name, _)| wanted.contains(name))
             .collect();
         run_ports::ProjectDotenv::Read(read)
+    }
+
+    /// The text of each secret file the templates of `entries` name
+    /// (`${file:PATH}`, owner ruling 2026-12-06), by [`env_template::file_key`]:
+    /// read whole through the files port, in the plan, so a launch made later
+    /// by a daemon with a scrubbed environment resolves it from the record.
+    /// The trust gate is the config's own: an untrusted project's `env`
+    /// entries never reach `entries` (they are held back as the `.env` is),
+    /// so what is read here is the home's and a trusted project's. A file
+    /// that is not there refuses the plan, by path.
+    fn secret_files_of(
+        &mut self,
+        entries: &[env_template::Entry],
+    ) -> Result<std::collections::BTreeMap<String, String>, AppError> {
+        let mut files = std::collections::BTreeMap::new();
+        for path in entries.iter().flat_map(|e| e.template.file_paths()) {
+            let key = env_template::file_key(path);
+            if files.contains_key(&key) {
+                continue;
+            }
+            match self.files.secret_file(path).map_err(AppError::Cause)? {
+                Some(text) => {
+                    files.insert(key, text);
+                }
+                None => {
+                    return Err(AppError::cause(crate::error::SecretFileMissing {
+                        path: path.to_string(),
+                    }))
+                }
+            }
+        }
+        Ok(files)
     }
 
     /// ctxloom's own MCP server keeps its name in every session (OD-6): a
@@ -502,7 +536,10 @@ impl Project {
             .map(|a| a.name.clone())
             .unwrap_or_default();
         let untrusted = read_by_launch(&self.config.held_back, &engine, &settings_agent);
-        let dotenv = self.dotenv_of(&drive.env);
+        let dotenv = run_ports::ProjectDotenv::of(
+            self.dotenv_of(&drive.env),
+            self.secret_files_of(&drive.env)?,
+        );
         let plan = DryRun {
             agent: request.agent.clone(),
             workspace: request.workspace.clone(),

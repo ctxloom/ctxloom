@@ -5,6 +5,7 @@ use file_system::{Perms, Rooted};
 use os::Mode;
 
 use coded_diagnostic::Diagnostic;
+use ctxloom_ports::Failure;
 
 use super::*;
 
@@ -377,7 +378,12 @@ fn test_the_errors_carry_their_args_and_their_samples_are_all_of_them() {
         [
             "config-files-read",
             "config-files-not-text",
-            "config-files-write"
+            "config-files-write",
+            "config-files-secret-file-read",
+            "config-files-secret-file-not-text",
+            "config-files-secret-file-too-large",
+            "config-files-secret-file-not-absolute",
+            "config-files-secret-file-no-home"
         ]
     );
 }
@@ -1049,4 +1055,95 @@ fn test_an_untrusted_project_s_dotenv_is_said_to_be_there_and_never_opened() {
         dotenv_files(&none, "/work/proj").project_dotenv(false),
         ProjectDotenvText::Absent
     );
+}
+
+// ---- the secret files `${file:PATH}` names: read whole, never shown ----
+
+fn secrets_files(fs: &Arc<Rooted>, user_home: Option<&str>) -> ConfigFilesFs {
+    let files = files_of(fs.clone(), project_app());
+    match user_home {
+        Some(home) => files.with_user_home(Path::new(&at(home))),
+        None => files,
+    }
+}
+
+fn code_of(failure: &Failure) -> String {
+    failure.code().to_string()
+}
+
+#[test]
+fn test_a_secret_file_is_read_whole_and_untrimmed_by_its_absolute_path() {
+    let fs = rooted();
+    file(&fs, "/run/secrets/tok", "sk-fake\n");
+    let got = secrets_files(&fs, None).secret_file(&at("/run/secrets/tok"));
+    assert_eq!(got.unwrap(), Some("sk-fake\n".to_string()));
+}
+
+#[test]
+fn test_a_secret_file_under_the_users_home_reads_through_a_tilde() {
+    let fs = rooted();
+    file(&fs, "/home/u/.config/tok", "sk-fake");
+    let got = secrets_files(&fs, Some("/home/u")).secret_file("~/.config/tok");
+    assert_eq!(got.unwrap(), Some("sk-fake".to_string()));
+}
+
+#[test]
+fn test_a_tilde_with_no_user_home_is_refused_by_code_and_a_relative_path_always() {
+    let fs = rooted();
+    let files = secrets_files(&fs, None);
+    assert_eq!(
+        code_of(&files.secret_file("~/tok").unwrap_err()),
+        "config-files-secret-file-no-home"
+    );
+    assert_eq!(
+        code_of(&files.secret_file("tok").unwrap_err()),
+        "config-files-secret-file-not-absolute"
+    );
+    assert_eq!(
+        code_of(&files.secret_file("../tok").unwrap_err()),
+        "config-files-secret-file-not-absolute"
+    );
+}
+
+#[test]
+fn test_a_secret_file_that_is_not_there_is_none() {
+    let fs = rooted();
+    dir(&fs, "/run/secrets");
+    assert_eq!(
+        secrets_files(&fs, None)
+            .secret_file(&at("/run/secrets/gone"))
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn test_a_secret_file_that_cannot_be_read_names_its_path_and_never_its_bytes() {
+    let fs = rooted();
+    // a directory, a file that is not text, a file over the cap
+    dir(&fs, "/run/secrets/adir");
+    file(&fs, "/run/secrets/bin", "");
+    fs.write_atomic(
+        Path::new("/run/secrets/bin"),
+        b"hunter2\xff\xfe",
+        Perms::Exact(Mode::from_bits(0o600)),
+    )
+    .unwrap();
+    file(&fs, "/run/secrets/big", &"x".repeat(70 * 1024));
+    let files = secrets_files(&fs, None);
+    for (name, code) in [
+        ("adir", "config-files-secret-file-read"),
+        ("bin", "config-files-secret-file-not-text"),
+        ("big", "config-files-secret-file-too-large"),
+    ] {
+        let path = at(&format!("/run/secrets/{name}"));
+        let failure = files.secret_file(&path).unwrap_err();
+        assert_eq!(code_of(&failure), code, "{name}");
+        let shown = failure.to_string();
+        assert!(!shown.contains("hunter2"), "{name}: {shown}");
+        assert!(
+            failure.args().iter().any(|(k, _)| *k == "path"),
+            "{name} names its path"
+        );
+    }
 }

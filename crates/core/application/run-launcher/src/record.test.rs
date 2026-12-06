@@ -189,6 +189,32 @@ fn no_secret_of_the_order_is_in_the_spec_in_the_clear() {
     );
 }
 
+// `${file:}`: the file's text is sealed in the record as a `.env` value is,
+// and is there again, in the held-back shape too
+#[test]
+fn a_secret_files_text_is_sealed_in_the_spec_and_read_back_whole() {
+    let key = env_template::file_key("/run/secrets/tok");
+    let fake = "fake-file-secret-for-test"; // gitleaks:allow
+    for dotenv in [
+        run_ports::ProjectDotenv::Read([(key.clone(), format!("{fake}\n"))].into()),
+        run_ports::ProjectDotenv::HeldBack([(key.clone(), format!("{fake}\n"))].into()),
+    ] {
+        let mut order = order();
+        order.dotenv = dotenv;
+        let spec = spec_of(&order, recording(), &TestSealing).unwrap();
+        let wire = format!("{spec:?}");
+        assert!(!wire.contains(fake), "the text is in the spec in the clear");
+        let hex: String = fake.bytes().map(|b| format!("{b:02x}")).collect();
+        assert!(!wire.contains(&hex));
+        let names: Vec<&str> = spec.dotenv.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, [key.as_str()]);
+        assert_eq!(
+            order_of(&launch(&order, Some(spec)), &TestSealing),
+            Ok(order)
+        );
+    }
+}
+
 #[test]
 fn a_spec_records_what_the_plan_decided_beside_the_order() {
     let spec = spec_of(&order(), recording(), &TestSealing).unwrap();

@@ -128,6 +128,7 @@ fn launcher_over(inner: Arc<dyn RunnerLauncher>) -> ContainerLauncher {
     let mut tree = FakeTree::new()
         .dir("/w/p/.git/hooks")
         .dir("/w/p/.ctxloom")
+        .file(SECRET, "")
         .dir(SESSION_HOME);
     for pattern in PRIVATE_STATE_PATTERNS {
         tree = match pattern.strip_prefix('/') {
@@ -379,6 +380,88 @@ fn a_childs_host_is_asked_for_its_engine_and_its_project() {
         *asked.0.lock().unwrap(),
         [("opencode".to_string(), "/w/p".to_string())]
     );
+}
+
+const SECRET: &str = "/s/claude-token";
+const SECRET_VALUE: &str = "fake-secret-value-for-test"; // gitleaks:allow
+
+fn with_secret_file() -> Launch {
+    let mut launch = child(Some("/w/p"));
+    launch.env.insert(
+        "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
+        SECRET_VALUE.to_string(),
+    );
+    launch.secret_files = vec![run_ports::SecretFile {
+        variable: "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
+        path: SECRET.to_string(),
+    }];
+    launch
+}
+
+// `${file:}` in a container: the file is bound read-only at /run/secrets/NAME,
+// and neither the value nor even its name travels in the create's argv or in
+// the engine CLI's environment; the engine is started through a shell that
+// reads the file into the variable.
+#[test]
+fn a_file_source_is_mounted_read_only_at_run_secrets_and_its_value_is_never_given() {
+    let inner = Arc::new(Recording::default());
+    launcher(&inner).start_child(&with_secret_file()).ok();
+    let create = inner.0.lock().unwrap()[0].clone();
+    assert!(
+        create.args.contains(&format!(
+            "type=bind,src={SECRET},dst=/run/secrets/CLAUDE_CODE_OAUTH_TOKEN,ro"
+        )),
+        "{:?}",
+        create.args
+    );
+    assert!(
+        create.args.iter().all(|a| !a.contains(SECRET_VALUE)),
+        "the value is in the argv"
+    );
+    assert!(
+        create.env.values().all(|v| !v.contains(SECRET_VALUE)),
+        "the value is in the engine CLI's environment"
+    );
+    assert!(!create.env.contains_key("CLAUDE_CODE_OAUTH_TOKEN"));
+    assert!(
+        !create
+            .args
+            .windows(2)
+            .any(|w| w == ["-e", "CLAUDE_CODE_OAUTH_TOKEN"]),
+        "the variable is not given by name: the container reads the mount"
+    );
+}
+
+#[test]
+fn a_contained_engine_with_a_secret_file_is_started_through_a_shell_that_reads_it() {
+    let inner = Arc::new(Recording::default());
+    launcher(&inner).start_child(&with_secret_file()).ok();
+    let args = inner.0.lock().unwrap()[0].args.clone();
+    let at = args
+        .iter()
+        .position(|a| a == "localhost/engine:1")
+        .expect("the image");
+    assert_eq!(&args[at + 1..at + 3], ["sh", "-c"]);
+    assert!(args[at + 3].contains("/run/secrets/"), "{}", args[at + 3]);
+    assert_eq!(
+        &args[at + 4..],
+        [
+            "ctxloom-secrets",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "--",
+            "opencode",
+            "acp"
+        ]
+    );
+}
+
+#[test]
+fn a_child_with_no_secret_file_is_started_as_its_program_and_names_no_secret_mount() {
+    let inner = Arc::new(Recording::default());
+    launcher(&inner).start_child(&child(Some("/w/p"))).ok();
+    let args = inner.0.lock().unwrap()[0].args.clone();
+    assert!(args.iter().all(|a| !a.contains("/run/secrets")), "{args:?}");
+    assert!(!args.contains(&"sh".to_string()));
 }
 
 const SESSION_HOME: &str = "/h/.ctxloom/projects/calm-otter/sessions/kid/home";

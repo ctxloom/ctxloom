@@ -12,7 +12,7 @@ use config_files::CONFIG_FILE_NAME;
 use isolation_ports::{
     ensure_and_replan, plan, Chosen, Failure, GitLayer, HostTree, ImplicitMount, LayerAt,
     LayerMounts, MountLayer, MountPlan, PlanInput, PlanRefusal, ProjectMaps, Protected, RunShape,
-    SensitiveSet, SessionHomeLayer,
+    SecretFilesLayer, SensitiveSet, SessionHomeLayer,
 };
 use library::write::scaffold::PRIVATE_STATE_PATTERNS;
 use run_ports::DAEMON_DIR;
@@ -74,6 +74,7 @@ impl MountSelection {
         run: RunShape,
         maps: ProjectMaps,
         session_home: Option<&SessionHomeLayer>,
+        secrets: &SecretFilesLayer,
     ) -> Result<Planned, PlanRefusal> {
         let implicit = implicit_of(run);
         let layers: Vec<&dyn MountLayer> = self
@@ -81,6 +82,7 @@ impl MountSelection {
             .iter()
             .map(Box::as_ref)
             .chain(session_home.map(|layer| layer as &dyn MountLayer))
+            .chain(std::iter::once(secrets as &dyn MountLayer))
             .collect();
         let layers = LayerMounts::ask(
             &layers,
@@ -112,15 +114,18 @@ impl MountSelection {
     /// The plan for `run`, reading and writing nothing: a dry run, `container
     /// check` and the plan-time refusal all call this. `session_home` is the
     /// one directory of the ctxloom home a contained child's engine runs in,
-    /// when it has one.
+    /// when it has one, and `secret_files` the files of its environment's
+    /// `${file:}` entries.
     pub fn check(
         &self,
         run: RunShape,
         maps: ProjectMaps,
         session_home: Option<&Path>,
+        secret_files: &[run_ports::SecretFile],
     ) -> Result<Planned, Failure> {
         let layer = session_home.map(|dir| SessionHomeLayer::of(&dir.display().to_string()));
-        self.plan_once(run, maps, layer.as_ref()).map_err(boxed)
+        self.plan_once(run, maps, layer.as_ref(), &secrets_layer(secret_files))
+            .map_err(boxed)
     }
 
     /// What the launcher validates and mounts: the plan, the leaves it lists
@@ -131,14 +136,16 @@ impl MountSelection {
         run: RunShape,
         maps: ProjectMaps,
         session_home: Option<&Path>,
+        secret_files: &[run_ports::SecretFile],
     ) -> Result<Planned, Failure> {
         let layer = session_home.map(|dir| SessionHomeLayer::of(&dir.display().to_string()));
+        let secrets = secrets_layer(secret_files);
         let first = self
-            .plan_once(run, maps.clone(), layer.as_ref())
+            .plan_once(run, maps.clone(), layer.as_ref(), &secrets)
             .map_err(boxed)?;
         let mut again: Option<Planned> = None;
         ensure_and_replan(&*self.tree, &first.plan, &mut || {
-            let planned = self.plan_once(run, maps.clone(), layer.as_ref())?;
+            let planned = self.plan_once(run, maps.clone(), layer.as_ref(), &secrets)?;
             let plan = planned.plan.clone();
             again = Some(planned);
             Ok(plan)
@@ -146,6 +153,15 @@ impl MountSelection {
         .map_err(boxed)?;
         Ok(again.expect("the second plan was made when ensure_and_replan returned Ok"))
     }
+}
+
+fn secrets_layer(files: &[run_ports::SecretFile]) -> SecretFilesLayer {
+    SecretFilesLayer::of(
+        files
+            .iter()
+            .map(|file| (file.variable.clone(), file.path.clone()))
+            .collect(),
+    )
 }
 
 fn implicit_of(run: RunShape) -> Vec<ImplicitMount> {

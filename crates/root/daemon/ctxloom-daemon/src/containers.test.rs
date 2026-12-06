@@ -22,6 +22,7 @@ fn the_stores_file_and_the_seal_keys_directory_are_masked_by_their_owners_names(
             RunShape::Project { project: "/h" },
             ProjectMaps::empty(),
             None,
+            &[],
         )
         .expect("plan");
     let masked: Vec<&str> = planned.plan.masks.iter().map(|m| m.dst.as_str()).collect();

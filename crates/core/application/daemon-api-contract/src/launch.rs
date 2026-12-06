@@ -2,8 +2,8 @@
 //! value, as `ctxloom.v1.Launch` and back. The value is the core's
 //! (`run-ports`); only this layer sees the wire type.
 //!
-//! What the launch said (its ignored env entries, the settings it left out) and
-//! its input (a one-shot turn's prompt) are never on the wire: a launch read
+//! What the launch said (its ignored env entries, the settings it left out),
+//! the secret files a container mounts for it, and its input (a one-shot turn's prompt) are never on the wire: a launch read
 //! from it says nothing and feeds nothing. A one-shot's piped stdio has no
 //! wire value of its own (`STDIO_UNSPECIFIED`): its launch is the daemon's
 //! and never crosses.
@@ -95,6 +95,9 @@ pub fn from_wire(wire: &v1::Launch) -> Option<Launch> {
         session_lock: wire.session_lock.clone(),
         stdio,
         stop,
+        // A container's mounts are the daemon's own; a launch read from the
+        // wire is handed its secrets as its environment says.
+        secret_files: Vec::new(),
         ignored: Vec::new(),
         left_out: Vec::new(),
     })

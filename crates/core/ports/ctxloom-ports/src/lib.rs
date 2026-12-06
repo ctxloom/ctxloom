@@ -263,6 +263,17 @@ pub trait ConfigFiles {
     fn project_dotenv(&self, _read: bool) -> ProjectDotenvText {
         ProjectDotenvText::Absent
     }
+
+    /// The text of the secret file `${file:PATH}` names (owner ruling
+    /// 2026-12-06, task unstopped-nanometer), READ ONLY and whole: `path` is
+    /// absolute or `~/...` (the user's own home), and a relative one is
+    /// refused. None where there is no such file; a file that is there and
+    /// cannot be read (not text, over a cap, no access) is a failure naming
+    /// the path and never a byte of the file. The caller decides whether the
+    /// layer that named the path is trusted before it asks.
+    fn secret_file(&self, _path: &str) -> Result<Option<String>, Failure> {
+        Ok(None)
+    }
 }
 
 /// What the project's `.env` came to when it was asked for.

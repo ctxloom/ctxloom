@@ -81,6 +81,9 @@ struct State {
     refuse_apply: Option<String>,
     /// The project's `.env`, when it has one.
     dotenv: Option<String>,
+    /// The secret files there are, by path as written, and the paths asked.
+    secrets: BTreeMap<String, String>,
+    secrets_asked: Vec<String>,
 }
 
 /// The whole world of the fakes.
@@ -226,6 +229,11 @@ impl Mem {
     }
 
     /// Every mutating call so far, in order.
+    /// The secret files that were asked for, in order.
+    pub fn secrets_asked(&self) -> Vec<String> {
+        self.lock().secrets_asked.clone()
+    }
+
     pub fn log(&self) -> Vec<String> {
         self.lock().log.clone()
     }
@@ -473,6 +481,12 @@ impl ConfigFiles for Mem {
         }
     }
 
+    fn secret_file(&self, path: &str) -> Result<Option<String>, Failure> {
+        let mut state = self.lock();
+        state.secrets_asked.push(path.to_string());
+        Ok(state.secrets.get(path).cloned())
+    }
+
     fn project_layer_path(&self) -> Option<String> {
         let state = self.lock();
         let project = state.project?;
@@ -689,6 +703,8 @@ pub struct Setup<'a> {
     pub builtins: bool,
     /// The text of the project's `.env`; none, it has none.
     pub dotenv: Option<&'a str>,
+    /// The secret files there are, by path as a template writes it.
+    pub secret_files: &'a [(&'a str, &'a str)],
 }
 
 impl Setup<'_> {
@@ -717,6 +733,12 @@ impl Setup<'_> {
             opened: Vec::new(),
             refuse_apply: None,
             dotenv: self.dotenv.map(ToString::to_string),
+            secrets: self
+                .secret_files
+                .iter()
+                .map(|(p, t)| ((*p).to_string(), (*t).to_string()))
+                .collect(),
+            secrets_asked: Vec::new(),
         };
         for (name, files) in self.bundles {
             let mut tree = tree_of(files);

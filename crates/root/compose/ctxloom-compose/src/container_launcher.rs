@@ -7,7 +7,10 @@
 //! validate starts nothing.
 //!
 //! The environment's VALUES never enter an argv: the container takes each by
-//! name from the engine process's own environment.
+//! name from the engine process's own environment, except a variable whose
+//! whole value is a secret file (`${file:PATH}`): that file is bound read-only
+//! at `/run/secrets/<NAME>` and the container reads it, so the value is in
+//! neither the argv nor the engine CLI's environment.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -137,12 +140,14 @@ impl ContainerLauncher {
         name: &str,
     ) -> Result<ContainerSpec, LaunchFailure> {
         let session_home = self.session_home_of(launch)?;
+        let (program, args) = started_as(launch);
         let planned = self
             .selection
             .prepare(
                 RunShape::Project { project },
                 ProjectMaps::of(Vec::new()),
                 session_home,
+                &launch.secret_files,
             )
             .map_err(|e| refused(e.to_string()))?;
         let spec = ContainerSpec::agent(AgentSpec {
@@ -156,8 +161,8 @@ impl ContainerLauncher {
             home: self.home.clone(),
             image: host.image.clone(),
             workdir: project.to_string(),
-            program: in_image(&launch.program),
-            args: launch.args.clone(),
+            program,
+            args,
             env: by_name(launch).map(|(name, _)| name.clone()).collect(),
             literal_env: literal(launch)
                 .map(|(name, value)| (name.clone(), value.clone()))
@@ -209,6 +214,31 @@ impl ContainerLauncher {
     }
 }
 
+/// What a variable whose whole value is a secret file is read from inside the
+/// container: `/run/secrets/<NAME>`, where the secret-files layer binds it.
+const SECRETS_SCRIPT: &str = "while [ \"$1\" != -- ]; do v=$(cat \"/run/secrets/$1\") || exit 1; export \"$1=$v\"; shift; done; shift; exec \"$@\"";
+
+/// The program and arguments the container starts. With no secret file, the
+/// engine's own, found on the image's `PATH` ([`in_image`]). With some, a
+/// shell that reads each into its variable from its mount and then execs the
+/// engine: the value is in the engine's environment inside the container and
+/// in no argument, no environment of the engine CLI, no image layer. The
+/// shell is the image's own (`sh`, which a Debian-family base has).
+fn started_as(launch: &Launch) -> (String, Vec<String>) {
+    let program = in_image(&launch.program);
+    if launch.secret_files.is_empty() {
+        return (program, launch.args.clone());
+    }
+    let mut args: Vec<String> = ["-c", SECRETS_SCRIPT, "ctxloom-secrets"]
+        .map(String::from)
+        .into();
+    args.extend(launch.secret_files.iter().map(|f| f.variable.clone()));
+    args.push("--".to_string());
+    args.push(program);
+    args.extend(launch.args.iter().cloned());
+    ("sh".to_string(), args)
+}
+
 /// The child's path variables: each reaches the container as a literal, and
 /// the engine CLI never sees them, since its own `HOME` and `XDG_*` find its
 /// image storage.
@@ -226,10 +256,13 @@ fn literal(launch: &Launch) -> impl Iterator<Item = (&String, &String)> {
 const HOST_ONLY_ENV: [&str; 1] = ["PATH"];
 
 /// The rest of the child's environment, which travels by name in the engine
-/// CLI's environment and never in an argument.
+/// CLI's environment and never in an argument: all but the variables a
+/// secret file feeds, which the container reads from their mounts.
 fn by_name(launch: &Launch) -> impl Iterator<Item = (&String, &String)> {
     launch.env.iter().filter(|(name, _)| {
-        !LITERAL_ENV.contains(&name.as_str()) && !HOST_ONLY_ENV.contains(&name.as_str())
+        !LITERAL_ENV.contains(&name.as_str())
+            && !HOST_ONLY_ENV.contains(&name.as_str())
+            && !launch.secret_files.iter().any(|f| f.variable == **name)
     })
 }
 

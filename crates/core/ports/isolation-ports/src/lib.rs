@@ -39,7 +39,7 @@ pub use images::{
 };
 pub use layers::{
     git_dirs, GitDirs, GitLayer, ImplicitMount, LayerAt, LayerMount, LayerMounts, LayerName,
-    LayerRefusal, MountLayer, SessionHomeLayer,
+    LayerRefusal, MountLayer, SecretFilesLayer, SessionHomeLayer,
 };
 pub use maps::plan;
 pub use plan_types::{

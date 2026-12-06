@@ -209,6 +209,32 @@ impl fmt::Display for AppError {
 
 impl std::error::Error for AppError {}
 
+/// A `${file:PATH}` in the config names a secret file that is not there: an
+/// error of the plan's own (carried as an [`AppError::Cause`]), by path and
+/// never a byte of any file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretFileMissing {
+    pub path: String,
+}
+
+impl fmt::Display for SecretFileMissing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for SecretFileMissing {}
+
+impl Diagnostic for SecretFileMissing {
+    fn code(&self) -> &str {
+        code!("secret-file-missing")
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        vec![("path", self.path.as_str().into())]
+    }
+}
+
 impl Diagnostic for AppError {
     fn code(&self) -> &str {
         match self {
@@ -545,6 +571,12 @@ pub enum Notice {
     /// home config's: a project's is refused). By path and file, never the
     /// value.
     EnvSecretLiteral { path: String, file: String },
+    /// An `env` entry of the project's own config reads a secret file
+    /// (`${file:PATH}`) and the user has not trusted the project: the entry
+    /// is held back with the rest of the project's `env` and the file is
+    /// never opened. By entry path and config file, never the file's path
+    /// or contents.
+    FileSourceUntrusted { path: String, file: String },
     /// An `env` entry's reference is unset, so the entry is left out and the
     /// engine's `variable` removed (owner ruling 2026-11-27, fail closed).
     /// `reference` is the name that is unset, never a value.
@@ -687,6 +719,7 @@ impl Diagnostic for Notice {
             Notice::StaleDistilledCount { .. } => code!("stale-distilled-count"),
             Notice::SessionEnded { .. } => code!("notice-session-ended"),
             Notice::EnvSecretLiteral { .. } => code!("notice-env-secret-literal"),
+            Notice::FileSourceUntrusted { .. } => code!("notice-file-source-untrusted"),
             Notice::EnvUnset { .. } => code!("notice-env-unset"),
             Notice::EnvNotPassed { .. } => code!("notice-env-not-passed"),
             Notice::UntrustedDotenv => code!("notice-untrusted-dotenv"),
@@ -824,6 +857,10 @@ impl Diagnostic for Notice {
             ],
             Notice::StaleDistilledCount { count } => vec![("count", count.as_str().into())],
             Notice::SessionEnded { harp } => vec![("harp", harp.as_str().into())],
+            Notice::FileSourceUntrusted { path, file } => vec![
+                ("path", path.as_str().into()),
+                ("file", file.as_str().into()),
+            ],
             Notice::EnvSecretLiteral { path, file } => vec![
                 ("path", path.as_str().into()),
                 ("file", file.as_str().into()),
@@ -947,6 +984,9 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(AppError::InfrastructureAgentUnknown {
             function: s("titling"),
             agent: s("ghost"),
+        }),
+        Box::new(SecretFileMissing {
+            path: s("/run/secrets/token"),
         }),
         Box::new(AppError::InfrastructureOff {
             function: s("distilling"),
@@ -1138,6 +1178,10 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(Notice::SessionEnded {
             harp: s("amber-quiet-heron"),
+        }),
+        Box::new(Notice::FileSourceUntrusted {
+            path: s("engines.claude-code.env.CLAUDE_CODE_OAUTH_TOKEN"),
+            file: s("/p/.ctxloom/config.yaml"),
         }),
         Box::new(Notice::EnvSecretLiteral {
             path: s("engines.opencode.env.OPENCODE_API_KEY"),

@@ -7,6 +7,8 @@
 //! ${env:NAME}            the caller's variable NAME, else the project's .env
 //! ${dotenv:NAME}         NAME from the project's .env alone
 //! ${env:NAME:-default}   NAME, else `default` when NAME is unset or empty
+//! ${file:PATH}           the whole file at PATH as one secret, one trailing
+//!                        newline trimmed; PATH is absolute or `~/...`
 //! ${ctxloom:<value>}     a value ctxloom provides (see [`Ctx`])
 //! $$                     a literal `$`
 //! ```
@@ -73,6 +75,8 @@ pub enum Source {
     Env,
     /// The project's `.env` alone.
     Dotenv,
+    /// A secret file, read whole by the plan (see [`file_key`]).
+    File,
     /// A value ctxloom provides.
     Ctxloom(Ctx),
 }
@@ -98,6 +102,7 @@ impl fmt::Debug for Part {
             Part::Ref { source, name, .. } => match source {
                 Source::Env => write!(f, "${{env:{name}}}"),
                 Source::Dotenv => write!(f, "${{dotenv:{name}}}"),
+                Source::File => write!(f, "${{file:{name}}}"),
                 Source::Ctxloom(_) => write!(f, "${{ctxloom:{name}}}"),
             },
         }
@@ -112,7 +117,7 @@ pub enum TemplateError {
     Unclosed,
     /// A reference with no `namespace:` (`${NAME}`).
     NoNamespace,
-    /// A namespace other than `env`, `dotenv` or `ctxloom`.
+    /// A namespace other than `env`, `dotenv`, `file` or `ctxloom`.
     UnknownNamespace(String),
     /// A `ctxloom:` value that is not one of [`Ctx::ALL`].
     UnknownCtxloom(String),
@@ -120,6 +125,10 @@ pub enum TemplateError {
     BadName(String),
     /// A `ctxloom:` value with a default (it is always known or refused).
     CtxloomDefault(String),
+    /// A `file:` path that is neither absolute nor under `~/`.
+    FileNotAbsolute(String),
+    /// A `file:` reference with a default (a secret file is read or refused).
+    FileDefault(String),
 }
 
 impl fmt::Display for TemplateError {
@@ -131,7 +140,7 @@ impl fmt::Display for TemplateError {
             }
             TemplateError::UnknownNamespace(ns) => write!(
                 f,
-                "`{ns}` is not a source of a template: use env, dotenv or ctxloom"
+                "`{ns}` is not a source of a template: use env, dotenv, file or ctxloom"
             ),
             TemplateError::UnknownCtxloom(name) => write!(
                 f,
@@ -144,6 +153,11 @@ impl fmt::Display for TemplateError {
             TemplateError::CtxloomDefault(name) => {
                 write!(f, "`ctxloom:{name}` takes no default")
             }
+            TemplateError::FileNotAbsolute(path) => write!(
+                f,
+                "`file:{path}` is not an absolute path or one under `~/`: a relative path has no fixed meaning in a daemon"
+            ),
+            TemplateError::FileDefault(path) => write!(f, "`file:{path}` takes no default"),
         }
     }
 }
@@ -165,8 +179,18 @@ pub trait Lookup {
     fn env(&self, name: &str) -> Option<String>;
     /// The project's `.env` entry, when the project is trusted and the file read.
     fn dotenv(&self, name: &str) -> Option<String>;
+    /// The text of the secret file at `path` (as the template wrote it), when
+    /// the plan read it. The file's own bytes: [`Template::resolve`] trims.
+    fn file(&self, path: &str) -> Option<String>;
     /// A value ctxloom provides.
     fn ctxloom(&self, value: Ctx) -> Option<String>;
+}
+
+/// The key under which a plan holds the text of the secret file a template
+/// wrote as `path`, among the entries it read for a launch (a variable name
+/// never holds a `:`, so no `.env` entry collides).
+pub fn file_key(path: &str) -> String {
+    format!("file:{path}")
 }
 
 /// A reference that resolved to nothing: what the run says by name.
@@ -300,6 +324,38 @@ impl Template {
         names
     }
 
+    /// The secret files the template reads, as written, in order, once each.
+    pub fn file_paths(&self) -> Vec<&str> {
+        let mut paths: Vec<&str> = Vec::new();
+        for part in &self.parts {
+            if let Part::Ref {
+                source: Source::File,
+                name,
+                ..
+            } = part
+            {
+                if !paths.contains(&name.as_str()) {
+                    paths.push(name);
+                }
+            }
+        }
+        paths
+    }
+
+    /// The path of a template that is one `${file:PATH}` and nothing else: its
+    /// whole value is a secret file, which a container can show where it
+    /// reads it. None for a composed template or any other source.
+    pub fn sole_file(&self) -> Option<&str> {
+        match self.parts.as_slice() {
+            [Part::Ref {
+                source: Source::File,
+                name,
+                ..
+            }] => Some(name),
+            _ => None,
+        }
+    }
+
     /// Whether the template reads the project's `.env`: a `dotenv:` reference,
     /// or an `env:` one the real environment may not satisfy.
     pub fn reads_dotenv(&self) -> bool {
@@ -324,6 +380,7 @@ impl Template {
                 let (ns, shown) = match source {
                     Source::Env => ("env", name.as_str()),
                     Source::Dotenv => ("dotenv", name.as_str()),
+                    Source::File => ("file", name.as_str()),
                     Source::Ctxloom(_) => ("ctxloom", name.as_str()),
                 };
                 let entry = (ns, shown.to_string());
@@ -372,6 +429,9 @@ impl Template {
                             non_empty(world.env(name)).or_else(|| non_empty(world.dotenv(name)))
                         }
                         Source::Dotenv => non_empty(world.dotenv(name)),
+                        // The whole file is one secret; the one newline a
+                        // secret-file convention ends it with is not part of it.
+                        Source::File => non_empty(world.file(name).map(|text| trimmed(&text))),
                         Source::Ctxloom(ctx) => non_empty(world.ctxloom(*ctx)),
                     };
                     match held.or_else(|| default.clone()) {
@@ -381,6 +441,7 @@ impl Template {
                                 namespace: match source {
                                     Source::Env => "env",
                                     Source::Dotenv => "dotenv",
+                                    Source::File => "file",
                                     Source::Ctxloom(_) => "ctxloom",
                                 },
                                 name: name.clone(),
@@ -392,6 +453,12 @@ impl Template {
         }
         Ok(out)
     }
+}
+
+/// `text` less the one line ending that ends it.
+fn trimmed(text: &str) -> String {
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    text.strip_suffix('\r').unwrap_or(text).to_string()
 }
 
 fn non_empty(value: Option<String>) -> Option<String> {
@@ -420,6 +487,19 @@ fn reference(inner: &str) -> Result<Part, TemplateError> {
                 default,
             })
         }
+        "file" => {
+            if default.is_some() {
+                return Err(TemplateError::FileDefault(name.to_string()));
+            }
+            if !is_secret_path(name) {
+                return Err(TemplateError::FileNotAbsolute(name.to_string()));
+            }
+            Ok(Part::Ref {
+                source: Source::File,
+                name: name.to_string(),
+                default: None,
+            })
+        }
         "ctxloom" => {
             let ctx =
                 Ctx::of(name).ok_or_else(|| TemplateError::UnknownCtxloom(name.to_string()))?;
@@ -434,6 +514,15 @@ fn reference(inner: &str) -> Result<Part, TemplateError> {
         }
         other => Err(TemplateError::UnknownNamespace(other.to_string())),
     }
+}
+
+/// Whether `path` is one a template may name: absolute, or under the user's
+/// home as `~/...`. A relative path means the process's directory, and a
+/// daemon's is nobody's (nothing here resolves it).
+fn is_secret_path(path: &str) -> bool {
+    path.strip_prefix('/')
+        .or_else(|| path.strip_prefix("~/"))
+        .is_some_and(|rest| !rest.is_empty())
 }
 
 /// A data directory a template can name: each program's own, moved by that
@@ -463,7 +552,8 @@ impl DataDir {
 pub struct World<'a> {
     /// The caller's environment, as the launch holds it.
     pub caller: &'a BTreeMap<String, String>,
-    /// The project's `.env`; none when it was not read.
+    /// What the plan read for the launch: the project's `.env` entries by
+    /// name and the secret files' text by [`file_key`]; none when nothing was.
     pub dotenv: Option<&'a BTreeMap<String, String>>,
     /// The user's real home.
     pub user_home: Option<&'a str>,
@@ -498,6 +588,12 @@ impl Lookup for World<'_> {
 
     fn dotenv(&self, name: &str) -> Option<String> {
         self.dotenv.and_then(|file| file.get(name)).cloned()
+    }
+
+    fn file(&self, path: &str) -> Option<String> {
+        self.dotenv
+            .and_then(|read| read.get(&file_key(path)))
+            .cloned()
     }
 
     fn ctxloom(&self, value: Ctx) -> Option<String> {

@@ -14,8 +14,8 @@
 //!   `credentials` row says whether each engine's is exported, by variable
 //!   name and never its value.
 //! - `init [--engine E] [--no-pull] [--dry-run]` is the one setup verb; and
-//!   `init prompt` prints text whatever the format: the prompt is the body
-//!   an engine is handed.
+//!   `init prompt` prints text unless `--format json` asks for the envelope: the
+//!   prompt is the body an engine is handed.
 
 mod commands;
 mod text;
@@ -363,6 +363,10 @@ fn engine_wiring(
 }
 
 schema!(
+    /// `init prompt`'s value under json: the interview's prompt, as text.
+    InitPromptDoc = "ctxloom.cli.v1.InitPrompt"
+);
+schema!(
     /// `project clean`'s value.
     CleanDoc = "ctxloom.cli.v1.CleanReport"
 );
@@ -668,6 +672,7 @@ fn say_setup(
 fn init_prompt(
     uses: &UseCases<'_>,
     speaker: &Speaker<'_>,
+    json: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
@@ -675,7 +680,15 @@ fn init_prompt(
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::GetInitPromptRequest::default()
     })?;
-    // The prompt is the body, in words whatever the format: so are its notes.
+    // The prompt is the body under text: so are its notes in words. Under
+    // json it is the `value` of one envelope, its notes beside it.
+    if json {
+        say_v1(&read.notices, speaker, err);
+        speaker
+            .document::<InitPromptDoc, _>(out, &read.text, |_| Ok(()))
+            .map_err(output)?;
+        return Ok(Exit::OK);
+    }
     say_v1(&read.notices, &words(speaker), err);
     write!(out, "{}", read.text).map_err(output)?;
     Ok(Exit::OK)
@@ -724,7 +737,13 @@ fn init(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     if sub.subcommand_matches("prompt").is_some() {
-        return init_prompt(uses, speaker, out, err);
+        // Only a `--format json` asked for is the envelope: the prompt is the
+        // body an engine is handed, whatever format a pipe defaults to.
+        let json = matches!(
+            sub.try_get_one::<String>("format"),
+            Ok(Some(asked)) if asked == "json"
+        );
+        return init_prompt(uses, speaker, json, out, err);
     }
     // The daemon's (step 10c U6): its preview asks; at a terminal she
     // answers, off one nobody does and each question keeps its suggestion

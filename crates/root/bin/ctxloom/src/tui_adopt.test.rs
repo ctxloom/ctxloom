@@ -293,7 +293,9 @@ impl Rig {
     }
 
     fn log(&self) -> String {
-        files::read(self.home_file("daemon/daemon.log")).unwrap_or_default()
+        super::library::daemon_log_said(
+            &files::read(self.home_file("daemon/daemon.log")).unwrap_or_default(),
+        )
     }
 
     fn stop(&self) {

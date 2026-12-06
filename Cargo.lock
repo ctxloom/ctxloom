@@ -1287,6 +1287,7 @@ dependencies = [
  "ctxloom-compose",
  "ctxloom-daemon",
  "ctxloom-ports",
+ "ctxloom-presentation",
  "ctxloom-sealing",
  "ctxloom-store-sqlite",
  "daemon-api",

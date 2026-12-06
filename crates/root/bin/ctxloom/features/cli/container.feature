@@ -1,11 +1,6 @@
 # world: isolation
 # Ported from cli/container.feature (rev f36e8dfb2)
-# NOT ported: the Rule "Check reports; it never builds, changes or blocks
-#   anything" (tagged @pending, both its Scenario Outlines): it is
-#   @image-mock-agent, so it needs a live container runtime and a built mock
-#   agent image (plan 5.6: the live lane, CTXLOOM_REQUIRE_RUNTIMES, scheduled
-#   and never in hooks). The hermetic half of `doctor --check container` is the next
-#   Rule's.
+# NOT ported: nothing; no scenario remains @pending.
 #   The bare noun's heading "Available Commands:" is clap's "Commands:" here
 #   (plan 8.2: the command line is clap's, not cobra's); the step maps it.
 @doc
@@ -69,8 +64,6 @@ Feature: container — the images isolated agents run in, and the questions you 
       Then the command fails
       And the output contains "help is not a payload"
 
-  @image-mock-agent
-  @pending
   Rule: Build validates its backend before touching any daemon
 
     `container build` needs a real container runtime to actually build an

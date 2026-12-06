@@ -6,11 +6,15 @@
 //! environment, else `taskloom` on that environment's `PATH`; the run is
 //! bounded in time and the program given exactly that environment.
 //!
-//! taskloom's list is an array of task objects (`harp_id`, `title` (`text` before it was renamed), `status`,
+//! taskloom's list is the `value` of its one document: an array of task objects (`harp_id`, `title` (`text` before it was renamed), `status`,
 //! `checked`, `text_hash`, `trigger`, `origin_session`, `tags`, `created_at`,
 //! `derived_priority`, and `deferred_since` where this taskloom emits it);
-//! only the fields a `DeferredTask` holds are read, the rest ignored. A
-//! failing taskloom prints `{code, args, message}` on standard error.
+//! only the fields a `DeferredTask` holds are read, the rest ignored. The
+//! envelope stamp is checked before the value: no `tidemark` is a taskloom
+//! that predates the envelope, a newer `tidemark` or `type` major is a
+//! taskloom newer than this client. A failing taskloom prints the same
+//! document with its `error` on standard output; one that prints none
+//! ctxloom can read is reported by its standard error.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -92,10 +96,8 @@ impl TaskloomCli {
             ],
             Some(root),
         )?;
-        parse_plan(&stdout).map_err(|why| TasksError::Unparsable {
-            program: self.name(),
-            why,
-        })
+        let plan: Plan = value_of(&stdout, &self.name())?;
+        Ok(!plan.changes.is_empty())
     }
 
     /// Runs taskloom with `args` (in `dir`, where given), bounded in time:
@@ -157,26 +159,15 @@ impl Tasks for TaskloomCli {
             ],
             None,
         )?;
-        parse(&stdout).map_err(|why| TasksError::Unparsable {
-            program: self.name(),
-            why,
-        })
+        parse(&stdout, &self.name())
     }
 }
 
 /// The plan `taskloom manage doctor unbind` prints, under the envelope's
 /// `value`; only whether it has changes is read.
-fn parse_plan(stdout: &[u8]) -> Result<bool, String> {
-    #[derive(Deserialize)]
-    struct Plan {
-        changes: Vec<serde::de::IgnoredAny>,
-    }
-    #[derive(Deserialize)]
-    struct Envelope {
-        value: Plan,
-    }
-    let Envelope { value } = serde_json::from_slice(stdout).map_err(|e| e.to_string())?;
-    Ok(!value.changes.is_empty())
+#[derive(Deserialize)]
+struct Plan {
+    changes: Vec<serde::de::IgnoredAny>,
 }
 
 /// One task as taskloom prints it; fields not held here are not read.
@@ -197,15 +188,66 @@ struct TaskJson {
     deferred_since: Option<String>,
 }
 
-/// What taskloom prints under `--format json`: one document, the list under
-/// its `value`.
+/// The envelope tidemark this client reads.
+const TIDEMARK: u64 = 1;
+
+/// The `type` major this client reads: types are `taskloom.cli.v<major>.<Name>`.
+const TYPE_MAJOR: &str = "v1";
+
+/// What taskloom prints under `--format json`: one document, what was asked
+/// for under its `value`.
 #[derive(Deserialize)]
-struct Document {
-    value: Vec<TaskJson>,
+struct Document<T> {
+    value: T,
 }
 
-fn parse(stdout: &[u8]) -> Result<Vec<DeferredTask>, String> {
-    let Document { value: tasks } = serde_json::from_slice(stdout).map_err(|e| e.to_string())?;
+/// The stamp refusal of a document: the reader refuses what it does not
+/// know, before it reads the value. A document with no `tidemark` predates
+/// the envelope; a newer `tidemark`, or a `type` of another major, is newer
+/// than this client.
+fn check_stamp(document: &serde_json::Value, program: &str) -> Result<(), TasksError> {
+    let Some(mark) = document.get("tidemark") else {
+        return Err(TasksError::TaskloomPredatesEnvelope {
+            program: program.to_string(),
+        });
+    };
+    let newer = |found: String| TasksError::TaskloomNewer {
+        program: program.to_string(),
+        found,
+    };
+    if mark.as_u64() != Some(TIDEMARK) {
+        return Err(newer(format!("tidemark {mark}")));
+    }
+    if let Some(kind) = document.get("type").and_then(serde_json::Value::as_str) {
+        let major = kind.split('.').nth(2);
+        if major != Some(TYPE_MAJOR) {
+            return Err(newer(kind.to_string()));
+        }
+    }
+    Ok(())
+}
+
+/// The one reader of taskloom's document, for every verb: the stamp is
+/// checked first ([`check_stamp`]), then the `value` is read as a `T`.
+fn value_of<T: serde::de::DeserializeOwned>(stdout: &[u8], program: &str) -> Result<T, TasksError> {
+    let unparsable = |why: String| TasksError::Unparsable {
+        program: program.to_string(),
+        why,
+    };
+    let document: serde_json::Value =
+        serde_json::from_slice(stdout).map_err(|e| unparsable(e.to_string()))?;
+    check_stamp(&document, program)?;
+    let Document { value } =
+        serde_json::from_value(document).map_err(|e| unparsable(e.to_string()))?;
+    Ok(value)
+}
+
+fn parse(stdout: &[u8], program: &str) -> Result<Vec<DeferredTask>, TasksError> {
+    let unparsable = |why: String| TasksError::Unparsable {
+        program: program.to_string(),
+        why,
+    };
+    let tasks: Vec<TaskJson> = value_of(stdout, program)?;
     tasks
         .into_iter()
         .map(|task| {
@@ -229,7 +271,8 @@ fn parse(stdout: &[u8]) -> Result<Vec<DeferredTask>, String> {
                 deferred_since,
             })
         })
-        .collect()
+        .collect::<Result<_, String>>()
+        .map_err(unparsable)
 }
 
 /// An RFC 3339 time as the time since the Unix epoch.

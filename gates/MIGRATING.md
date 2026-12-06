@@ -222,7 +222,7 @@ recipe `build-plain`, which CI runs. No hook is added or removed.
 ## A passed tree is not tested again (2026-11-28)
 
 A repository copying it takes `gates/tree-stamp.sh` (record and check of a
-passed tree id, in the git directory), the stamp check at the top of
+passed tree id, in the git common directory, shared by every worktree), the stamp check at the top of
 `test-commit` and in `push-check`'s loop in `gates/gates.just` (before
 `_require-nextest`), and a recording at the end of its landing gate
 (ctxloom's `scripts/closeout-ratchet.sh`: after a pass whose `test` gate ran

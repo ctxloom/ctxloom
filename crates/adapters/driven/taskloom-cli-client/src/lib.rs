@@ -6,11 +6,13 @@
 //! environment, else `taskloom` on that environment's `PATH`; the run is
 //! bounded in time and the program given exactly that environment.
 //!
-//! taskloom's list is an array of task objects (`harp_id`, `title` (`text` before it was renamed), `status`,
+//! taskloom's list is the `value` of its one document: an array of task objects (`harp_id`, `title` (`text` before it was renamed), `status`,
 //! `checked`, `text_hash`, `trigger`, `origin_session`, `tags`, `created_at`,
 //! `derived_priority`, and `deferred_since` where this taskloom emits it);
 //! only the fields a `DeferredTask` holds are read, the rest ignored. A
-//! failing taskloom prints `{code, args, message}` on standard error.
+//! failing taskloom prints the same document with its `error` on standard
+//! output; one that prints none ctxloom can read is reported by its standard
+//! error.
 
 use std::ffi::OsString;
 use std::sync::Arc;

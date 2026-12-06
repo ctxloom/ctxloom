@@ -8,8 +8,8 @@
 //! ```
 //!
 //! A client of the daemon's `WatchTop`. With `--format json` (the default
-//! off a terminal) it prints each message of the watch as one JSON line, the
-//! first a snapshot, until it is stopped. It never starts a daemon: while
+//! off a terminal) it prints each message of the watch as one envelope a
+//! line, its `value` the event, the first a snapshot, until it is stopped. It never starts a daemon: while
 //! none serves it says `waiting` once and waits, and a daemon lost under the
 //! stream puts it back to waiting; the next daemon's snapshot is the truth.
 //! Filtering and scope are the daemon's; the snapshot's order is this

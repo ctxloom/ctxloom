@@ -1,3 +1,5 @@
+use tidemark::MigrateError;
+
 use super::*;
 
 const KEY: &str = "ctxloom+git://example.test/repo//bundles/kit";
@@ -110,10 +112,12 @@ fn test_a_generation_two_lock_loses_its_times_and_keeps_its_pins_and_holds() {
     );
 }
 
-// lockfile_schemaver_test.go: newer is refused naming both numbers; keyless
-// and `version:` are not the generation (unstamped is 0); older than 2 too.
+// A version the registry will not read is refused as unreadable, and the
+// cause is tidemark's own typed error (the registry judges the version, not
+// this crate): newer than the current one; unstamped, which is version 0; and
+// older than the oldest, 2.
 #[test]
-fn test_a_lock_of_another_generation_is_refused_naming_it() {
+fn test_a_lock_of_another_generation_is_refused_with_tidemarks_typed_error() {
     let newer = Lock::decode(
         &format!("schema_version: 4\nbundles:\n  {KEY}:\n    sha: abc\n"),
         "lock.yaml",
@@ -121,24 +125,95 @@ fn test_a_lock_of_another_generation_is_refused_naming_it() {
     .expect_err("newer");
     assert_eq!(
         newer,
-        DepsError::TooNew {
+        DepsError::Unreadable {
             path: "lock.yaml".to_string(),
-            kind: "lockfile".to_string(),
-            found: 4,
-            current: 3
+            cause: Report::of(&MigrateError::TooNew {
+                found: 4,
+                current: 3
+            }),
         }
     );
-    for text in [
-        format!("bundles:\n  {KEY}:\n    sha: abc\n"),
-        format!("version: 3\nbundles:\n  {KEY}:\n    sha: abc\n"),
-        format!("schema_version: 1\nbundles:\n  {KEY}:\n    sha: abc\n"),
+    for (text, found) in [
+        (format!("bundles:\n  {KEY}:\n    sha: abc\n"), 0),
+        (format!("version: 3\nbundles:\n  {KEY}:\n    sha: abc\n"), 0),
+        (
+            format!("schema_version: 1\nbundles:\n  {KEY}:\n    sha: abc\n"),
+            1,
+        ),
     ] {
-        let older = Lock::decode(&text, "lock.yaml").expect_err("older");
-        assert!(
-            matches!(&older, DepsError::TooOld { found, oldest: 2, kind, .. } if *found <= 1 && kind == "lockfile"),
-            "{text}: {older:?}"
+        assert_eq!(
+            Lock::decode(&text, "lock.yaml").expect_err("older"),
+            DepsError::Unreadable {
+                path: "lock.yaml".to_string(),
+                cause: Report::of(&MigrateError::TooOld { found, oldest: 2 }),
+            },
+            "{text}"
         );
     }
+}
+
+// What is not a version at all is tidemark's to say too: a stamp that is no
+// non-negative integer, and a document whose root is no mapping.
+#[test]
+fn test_a_stamp_that_is_no_version_and_a_root_that_is_no_mapping_are_tidemarks_errors() {
+    for (text, cause) in [
+        (
+            "schema_version: abc\nbundles: {}\n",
+            MigrateError::BadVersion {
+                key: "schema_version".to_string(),
+                found: "abc".to_string(),
+            },
+        ),
+        (
+            "schema_version: [3]\nbundles: {}\n",
+            MigrateError::BadVersion {
+                key: "schema_version".to_string(),
+                found: "list".to_string(),
+            },
+        ),
+        ("- sha\n- url\n", MigrateError::RootNotAMapping),
+    ] {
+        assert_eq!(
+            Lock::decode(text, "lock.yaml").expect_err(text),
+            DepsError::Unreadable {
+                path: "lock.yaml".to_string(),
+                cause: Report::of(&cause),
+            },
+            "{text}"
+        );
+    }
+}
+
+// The 2 to 3 step removes the two keys, wherever they sit, and keeps every
+// other field of every entry: it is a read, so the text it was given is not
+// touched (decode takes it by reference and nothing writes).
+#[test]
+fn test_the_two_to_three_step_removes_locked_at_and_fetched_at_from_every_entry() {
+    let other = "ctxloom+git://example.test/repo//bundles/tools";
+    let v2 = format!(
+        "schema_version: 2\nlocked_at: 2026-10-01T12:00:00Z\nbundles:\n  {KEY}:\n    sha: {SHA}\n    url: https://example.test/repo\n    fetched_at: 2026-09-30T08:00:00Z\n    kind: tag\n    version: v1.0.0\n  {other}:\n    sha: {SHA}\n    fetched_at: 2026-09-30T08:00:00Z\n    url: https://example.test/repo\n    held: true\n"
+    );
+    let lock = Lock::decode(&v2, "lock.yaml").expect("migrates");
+    assert_eq!(
+        lock.entries[KEY],
+        Entry {
+            kind: Some(Kind::Tag),
+            version: "v1.0.0".to_string(),
+            ..entry()
+        }
+    );
+    assert_eq!(
+        lock.entries[other],
+        Entry {
+            held: true,
+            ..entry()
+        }
+    );
+    // Read as 3: written, it is the current generation with neither key.
+    let written = lock.encode();
+    assert!(written.starts_with("schema_version: 3\n"), "{written}");
+    assert!(!written.contains("locked_at"), "{written}");
+    assert!(!written.contains("fetched_at"), "{written}");
 }
 
 // lockfile_test.go: Load_DocumentlessFileIsRefusedAsEmpty. A file with no
@@ -223,16 +298,15 @@ fn test_a_write_over_a_newer_lock_is_refused() {
         "lock.yaml",
     )
     .expect_err("newer");
-    assert!(
-        matches!(
-            refused,
-            DepsError::TooNew {
+    assert_eq!(
+        refused,
+        DepsError::Unreadable {
+            path: "lock.yaml".to_string(),
+            cause: Report::of(&MigrateError::TooNew {
                 found: 9,
-                current: 3,
-                ..
-            }
-        ),
-        "{refused:?}"
+                current: 3
+            }),
+        }
     );
 }
 

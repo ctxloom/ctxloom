@@ -81,6 +81,34 @@ fn test_the_listing_needs_no_registry_and_no_remote() {
     assert_eq!(fx.remotes.calls().len(), before);
 }
 
+// A read migrates in memory only: a generation-2 lock is listed as the
+// current generation and its file is neither rewritten nor touched; only a
+// later write stamps it.
+#[test]
+fn test_listing_a_generation_two_lock_reads_it_as_current_and_leaves_its_bytes() {
+    let (fx, sha) = pulled();
+    let v2 = format!(
+        "schema_version: 2\nlocked_at: 2026-10-01T12:00:00Z\nbundles:\n  {}:\n    sha: {sha}\n    url: {URL}\n    fetched_at: 2026-09-30T08:00:00Z\n    held: true\n",
+        demo_ref()
+    );
+    fx.files.set_lock(&v2);
+    let writes = fx.files.lock_writes();
+    let rows = ok(fx.deps.list()).deps;
+    assert_eq!((rows[0].sha.as_str(), rows[0].held), (sha.as_str(), true));
+    assert_eq!(fx.files.lock_text().as_deref(), Some(v2.as_str()));
+    assert_eq!(fx.files.lock_writes(), writes, "a read writes nothing");
+}
+
+// A newer lock is refused as unreadable, its cause tidemark's too-new error
+// (pinned in the read model's lock tests).
+#[test]
+fn test_a_newer_lock_is_refused_by_the_listing_with_tidemarks_too_new() {
+    let (fx, _) = pulled();
+    fx.files.set_lock("schema_version: 4\nbundles: {}\n");
+    let refused = fx.deps.list().result.expect_err("refused");
+    assert_eq!(refused.code(), "deps-unreadable");
+}
+
 #[test]
 fn test_a_corrupt_lock_is_refused_by_the_listing() {
     let (fx, _) = pulled();

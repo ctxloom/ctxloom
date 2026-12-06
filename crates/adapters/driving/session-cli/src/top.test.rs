@@ -329,6 +329,40 @@ fn a_daemon_lost_under_the_stream_puts_it_back_to_waiting_and_the_next_snapshot_
     assert_eq!(kinds, ["snapshot", "waiting", "snapshot"], "{said:?}");
 }
 
+// Nothing again is not said twice; a snapshot that has sessions but no
+// approvals, or approvals but no sessions, is not nothing.
+#[test]
+fn only_a_snapshot_of_neither_sessions_nor_approvals_is_nothing_said_once() {
+    let said = |events: Vec<v1::TopEvent>| {
+        let source = Source {
+            absent: RefCell::new(0),
+            feeds: RefCell::new(VecDeque::from([events.into_iter().map(Ok).collect()])),
+            waits: RefCell::new(0),
+        };
+        let mut out = Vec::new();
+        top(
+            &args(&["top"]),
+            &source,
+            &NoAnswers,
+            &crate::streaming_speaker(Format::Json),
+            (true, TopTerminal::Real, Look::default()),
+            &mut out,
+        )
+        .unwrap();
+        lines(&out).len()
+    };
+    assert_eq!(said(vec![snapshot(vec![]), snapshot(vec![])]), 1);
+    let one = || snapshot(vec![session("a-b-c", "", "claude-code", 1)]);
+    assert_eq!(said(vec![one(), one()]), 2);
+    let approving = v1::TopEvent {
+        event: Some(v1::top_event::Event::Snapshot(v1::TopSnapshot {
+            sessions: Vec::new(),
+            approvals: vec![Default::default()],
+        })),
+    };
+    assert_eq!(said(vec![approving.clone(), approving]), 2);
+}
+
 #[test]
 fn a_watch_that_ends_ends_the_command() {
     let source = Source {
@@ -468,6 +502,47 @@ struct Counting {
 /// A watch that never speaks and, by default, is never opened again.
 struct Mute(std::rc::Rc<RefCell<usize>>);
 
+/// A watch that never speaks and asks to be opened again once idle.
+struct Restless(std::rc::Rc<RefCell<usize>>);
+
+impl TopFeed for Restless {
+    fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
+        None
+    }
+
+    fn within(&mut self, _: std::time::Duration) -> crate::Within {
+        *self.0.borrow_mut() += 1;
+        crate::Within::Idle
+    }
+
+    fn reopened_when_idle(&self) -> bool {
+        true
+    }
+}
+
+/// A source whose every watch asks to be opened again once idle.
+struct Reopening(Counting);
+
+impl TopSource for Reopening {
+    fn open(
+        &self,
+        _all: bool,
+        _make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
+    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+        *self.0.opens.borrow_mut() += 1;
+        Ok(Some(Box::new(Restless(std::rc::Rc::clone(&self.0.ticks)))))
+    }
+
+    fn wait(&self) {}
+    fn backoff(&self) -> daemon_api_client::Backoff {
+        self.0.backoff()
+    }
+
+    fn stopped(&self) -> Option<Failure> {
+        self.0.stopped()
+    }
+}
+
 impl TopFeed for Mute {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         None
@@ -522,6 +597,27 @@ fn a_watch_that_does_not_ask_to_be_reopened_is_never_opened_again_when_idle() {
     )
     .unwrap_err();
     assert_eq!(*source.opens.borrow(), 1);
+}
+
+// A watch that asks for it is opened again once it has been idle
+// REOPEN_AFTER_TICKS ticks, and again after each such silence.
+#[test]
+fn a_watch_that_asks_to_be_reopened_is_opened_again_after_each_silence() {
+    let source = Reopening(Counting {
+        opens: RefCell::new(0),
+        ticks: std::rc::Rc::default(),
+        after: REOPEN_AFTER_TICKS * 3,
+    });
+    top(
+        &args(&["top"]),
+        &source,
+        &NoAnswers,
+        &crate::streaming_speaker(Format::Json),
+        (true, TopTerminal::Real, Look::default()),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert_eq!(*source.0.opens.borrow(), 3);
 }
 
 #[test]

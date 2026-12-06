@@ -1883,6 +1883,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "declared-engines"
+version = "0.1.0"
+dependencies = [
+ "mutants",
+]
+
+[[package]]
 name = "deps"
 version = "0.1.0"
 dependencies = [
@@ -3584,6 +3591,7 @@ dependencies = [
  "angzarr-yaml",
  "coded-diagnostic",
  "crc32fast",
+ "declared-engines",
  "duration-text",
  "env-template",
  "flate2",
@@ -3592,6 +3600,7 @@ dependencies = [
  "percent-encoding",
  "ply",
  "presentation",
+ "process-env",
  "secret-mask",
  "serde",
  "sha2 0.10.9",
@@ -5005,6 +5014,7 @@ dependencies = [
  "base64 0.22.1",
  "coded-diagnostic",
  "daemon-proto",
+ "declared-engines",
  "env-template",
  "hex",
  "mutants",

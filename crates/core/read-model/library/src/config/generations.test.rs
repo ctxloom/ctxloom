@@ -1,16 +1,16 @@
 //! The generations' steps, each pinned on its own: the registry's steps are
-//! the spec of what an older layer becomes.
+//! the spec of what an older layer becomes. Every test writes the OLD shape.
 
 use super::*;
+use crate::config::fixture::tree;
+use tidemark_files::DocPath;
 
-fn parse(text: &str) -> Value {
-    angzarr_yaml::parse(text).unwrap_or_else(|e| panic!("{e}"))
+fn at<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
+    v.get(&DocPath::parse(path).unwrap())
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    v.get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_else(|| panic!("no {key} in {v:?}"))
+fn said(v: &Value, path: &str) -> Option<String> {
+    at(v, path).and_then(Value::text)
 }
 
 #[test]
@@ -31,25 +31,39 @@ fn test_a_generation_outside_the_range_is_not_readable() {
 
 #[test]
 fn test_a_current_layer_is_returned_as_written_with_its_stamp_untouched() {
-    let v = parse("schema_version:  10 \ncompanions: [acme]\n");
+    let v = tree("schema_version: 11\ncompanions: [acme]\n");
     assert_eq!(migrate(v.clone(), CURRENT), v);
 }
 
 #[test]
 fn test_each_step_stamps_the_generation_it_reaches() {
-    let v = parse("schema_version: 7\n");
-    assert_eq!(text(&migrate(v, 7), "schema_version"), "10");
-    let v = parse("schema_version: 9\n");
-    assert_eq!(text(&migrate(v, 9), "schema_version"), "10");
+    let v = tree("schema_version: 7\n");
+    assert_eq!(
+        said(&migrate(v, 7), "schema_version").as_deref(),
+        Some("11")
+    );
+    let v = tree("schema_version: 10\n");
+    assert_eq!(
+        said(&migrate(v, 10), "schema_version").as_deref(),
+        Some("11")
+    );
 }
 
 #[test]
 fn test_the_steps_run_from_the_generation_found_and_no_earlier() {
     // 7 to 8 is the only step that drops the key: a generation 8 file keeps it.
     let doc = "schema_version: 8\nconfig:\n  essence_max_chars: 1\n";
-    assert!(migrate(parse(doc), 8).get("config").is_some());
+    assert!(at(&migrate(tree(doc), 8), "config").is_some());
     let doc = "schema_version: 7\nconfig:\n  essence_max_chars: 1\n";
-    assert!(migrate(parse(doc), 7).get("config").is_none());
+    assert!(at(&migrate(tree(doc), 7), "config").is_none());
+}
+
+#[test]
+fn test_generation_7_keeps_a_config_section_the_key_did_not_fill() {
+    let doc = "schema_version: 7\nconfig:\n  essence_max_chars: 1\n  premised: always\n";
+    let v = migrate(tree(doc), 7);
+    assert_eq!(said(&v, "config.premised").as_deref(), Some("always"));
+    assert!(at(&v, "config.essence_max_chars").is_none());
 }
 
 // 8 to 9 belongs to generation 8 alone: a generation 9 file that still holds a
@@ -57,44 +71,60 @@ fn test_the_steps_run_from_the_generation_found_and_no_earlier() {
 // chain quietly repairs.
 #[test]
 fn test_a_generation_9_name_list_is_left_for_the_strict_decode() {
-    let v = migrate(parse("schema_version: 9\ncompanions: [acme]\n"), 9);
-    assert!(v.get("companions").and_then(Value::as_seq).is_some());
+    let v = migrate(tree("schema_version: 9\ncompanions: [acme]\n"), 9);
+    assert!(matches!(at(&v, "companions"), Some(Value::Seq(_))));
+}
+
+#[test]
+fn test_a_generation_8_name_list_registers_each_name() {
+    let v = migrate(tree("schema_version: 8\ncompanions: [acme, beta]\n"), 8);
+    assert!(matches!(at(&v, "companions.acme"), Some(Value::Map(_))));
+    assert!(matches!(at(&v, "companions.beta"), Some(Value::Map(_))));
+    let none = migrate(tree("schema_version: 8\ncompanions: []\n"), 8);
+    assert!(at(&none, "companions").is_none());
+    let null = migrate(tree("schema_version: 8\ncompanions:\n"), 8);
+    assert!(at(&null, "companions").is_none());
 }
 
 #[test]
 fn test_a_malformed_value_is_left_for_the_strict_decode() {
     let v = migrate(
-        parse("schema_version: 9\nengines:\n  e:\n    env: [a, {b: c}]\n"),
+        tree("schema_version: 9\nengines:\n  e:\n    env: [a, {b: c}]\n"),
         9,
     );
-    assert!(v
-        .get("engines")
-        .and_then(|e| e.get("e"))
-        .and_then(|e| e.get("env"))
-        .and_then(Value::as_seq)
-        .is_some());
+    assert!(matches!(at(&v, "engines.e.env"), Some(Value::Seq(_))));
 }
 
 #[test]
 fn test_every_step_has_a_forward_form_and_the_chain_is_whole() {
     let m = registry()
-        .migrate_from(Generation7(parse("schema_version: 7\n")), 7)
+        .migrate_from(Generation7(tree("schema_version: 7\n")), 7)
         .unwrap();
-    assert_eq!(m.applied, [7, 8, 9]);
-    assert_eq!((m.from, m.to), (7, 10));
+    assert_eq!(m.applied, [7, 8, 9, 10]);
+    assert_eq!((m.from, m.to), (7, 11));
+}
+
+#[test]
+fn test_a_name_list_env_is_a_pass_through_mapping_and_other_lists_stay() {
+    let v = migrate(
+        tree("schema_version: 9\nengines:\n  e:\n    env: [HTTPS_PROXY]\nagents:\n  a:\n    env: [X]\n"),
+        9,
+    );
+    assert_eq!(
+        said(&v, "engines.e.env.HTTPS_PROXY").as_deref(),
+        Some("${env:HTTPS_PROXY}")
+    );
+    assert_eq!(said(&v, "agents.a.env.X").as_deref(), Some("${env:X}"));
 }
 
 fn infrastructure(v: &Value, function: &str) -> Option<String> {
-    v.get("infrastructure")
-        .and_then(|i| i.get(function))
-        .and_then(Value::as_str)
-        .map(str::to_string)
+    said(v, &format!("infrastructure.{function}"))
 }
 
 #[test]
 fn test_a_declared_distiller_becomes_both_infrastructure_functions() {
     let v = migrate(
-        parse("schema_version: 9\nagents:\n  distiller:\n    engine: opencode\n"),
+        tree("schema_version: 9\nagents:\n  distiller:\n    engine: opencode\n"),
         9,
     );
     assert_eq!(infrastructure(&v, "titling").as_deref(), Some("distiller"));
@@ -107,21 +137,178 @@ fn test_a_declared_distiller_becomes_both_infrastructure_functions() {
 #[test]
 fn test_no_distiller_leaves_every_infrastructure_function_off() {
     let v = migrate(
-        parse("schema_version: 9\nagents:\n  dev:\n    engine: opencode\n"),
+        tree("schema_version: 9\nagents:\n  dev:\n    engine: opencode\n"),
         9,
     );
-    assert!(v.get("infrastructure").is_none());
-    let v = migrate(parse("schema_version: 9\n"), 9);
-    assert!(v.get("infrastructure").is_none());
+    assert!(at(&v, "infrastructure").is_none());
+    let v = migrate(tree("schema_version: 9\n"), 9);
+    assert!(at(&v, "infrastructure").is_none());
 }
 
 #[test]
 fn test_a_migration_keeps_an_infrastructure_map_already_written() {
     let doc = "schema_version: 9\ninfrastructure:\n  titling: mine\nagents:\n  distiller: {}\n";
-    let v = migrate(parse(doc), 9);
+    let v = migrate(tree(doc), 9);
     assert_eq!(infrastructure(&v, "titling").as_deref(), Some("mine"));
     assert_eq!(
         infrastructure(&v, "distilling").as_deref(),
         Some("distiller")
     );
+}
+
+// ---- generation 10 to 11: the OLD shapes, each lifted to `use:` ----
+
+#[test]
+fn test_an_old_auth_word_or_file_becomes_a_use_mapping() {
+    let doc = "schema_version: 10\nengines:\n  claude-code:\n    auth: none\n  opencode:\n    auth:\n      file: /home/u/.local/auth.json\n";
+    let v = migrate(tree(doc), 10);
+    assert_eq!(
+        said(&v, "engines.claude-code.auth.use").as_deref(),
+        Some("none")
+    );
+    assert_eq!(
+        said(&v, "engines.opencode.auth.use").as_deref(),
+        Some("login")
+    );
+    assert_eq!(
+        said(&v, "engines.opencode.auth.login.file").as_deref(),
+        Some("/home/u/.local/auth.json")
+    );
+}
+
+#[test]
+fn test_the_frozen_token_table_names_each_engine_s_default_and_no_other_engine() {
+    let doc = "schema_version: 10\nengines:\n  claude-code:\n    auth: token\n  opencode:\n    auth: token\n  acme:\n    auth: token\n";
+    let v = migrate(tree(doc), 10);
+    assert_eq!(
+        said(&v, "engines.claude-code.auth.use").as_deref(),
+        Some("subscription")
+    );
+    assert_eq!(
+        said(&v, "engines.opencode.auth.use").as_deref(),
+        Some("provider-keys")
+    );
+    // an engine the table never held keeps the word, for the declared-variant judge to refuse
+    assert_eq!(said(&v, "engines.acme.auth").as_deref(), Some("token"));
+}
+
+#[test]
+fn test_an_ambiguous_old_auth_is_named_with_its_variables() {
+    let one = tree(
+        "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      env: [A_KEY, B_KEY]\n",
+    );
+    assert_eq!(
+        refuse_ambiguous_auth(&one),
+        Err(ConfigError::AuthAmbiguous {
+            path: "engines.claude-code.auth".to_string(),
+            names: "A_KEY, B_KEY".to_string(),
+        })
+    );
+    let both = tree(
+        "schema_version: 10\nengines:\n  opencode:\n    auth:\n      env: [K]\n      file: /f\n",
+    );
+    assert!(matches!(
+        refuse_ambiguous_auth(&both),
+        Err(ConfigError::AuthAmbiguous { .. })
+    ));
+}
+
+#[test]
+fn test_a_clear_or_new_auth_is_not_ambiguous() {
+    let clear = tree("schema_version: 10\nengines:\n  claude-code:\n    auth: login\n  opencode:\n    auth: { file: /f }\n");
+    assert_eq!(refuse_ambiguous_auth(&clear), Ok(()));
+    let new = tree("schema_version: 11\nengines:\n  claude-code:\n    auth: { use: api-key, api-key: { env: { K: x } } }\n");
+    assert_eq!(refuse_ambiguous_auth(&new), Ok(()));
+    assert_eq!(refuse_ambiguous_auth(&tree("schema_version: 10\n")), Ok(()));
+}
+
+#[test]
+fn test_an_agent_s_engine_word_and_blocks_become_one_engine_mapping() {
+    let doc = "schema_version: 10\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n      opencode:\n        model: big\n  bare:\n    profiles: [p]\n  blank:\n    engine: ''\n    profiles: [p]\n";
+    let v = migrate(tree(doc), 10);
+    assert_eq!(
+        said(&v, "agents.dev.engine.use").as_deref(),
+        Some("claude-code")
+    );
+    assert_eq!(
+        said(&v, "agents.dev.engine.claude-code.model").as_deref(),
+        Some("haiku")
+    );
+    assert_eq!(
+        said(&v, "agents.dev.engine.opencode.model").as_deref(),
+        Some("big")
+    );
+    assert!(at(&v, "agents.dev.engines").is_none());
+    assert!(at(&v, "agents.bare.engine").is_none());
+    assert!(at(&v, "agents.blank.engine").is_none());
+}
+
+#[test]
+fn test_a_runtime_word_becomes_a_use_mapping_at_every_level() {
+    let doc = "schema_version: 10\nruntime: host\nengines:\n  claude-code:\n    runtime: container-rootless\nagents:\n  d:\n    runtime: container-rootful\n";
+    let v = migrate(tree(doc), 10);
+    assert_eq!(said(&v, "runtime.use").as_deref(), Some("host"));
+    assert_eq!(
+        said(&v, "engines.claude-code.runtime.use").as_deref(),
+        Some("container-rootless")
+    );
+    assert_eq!(
+        said(&v, "agents.d.runtime.use").as_deref(),
+        Some("container-rootful")
+    );
+}
+
+// owner ruling 4: nothing of `isolation.base` is lost
+#[test]
+fn test_isolation_base_moves_into_both_container_variants() {
+    let doc =
+        "schema_version: 10\nruntime: host\nisolation:\n  base: ctxloom\n  wsl_distro: Ubuntu\n";
+    let v = migrate(tree(doc), 10);
+    for variant in ["container-rootless", "container-rootful"] {
+        assert_eq!(
+            said(&v, &format!("runtime.{variant}.base.use")).as_deref(),
+            Some("ctxloom")
+        );
+    }
+    assert_eq!(said(&v, "runtime.use").as_deref(), Some("host"));
+    assert!(at(&v, "isolation.base").is_none());
+    assert_eq!(said(&v, "isolation.wsl_distro").as_deref(), Some("Ubuntu"));
+}
+
+#[test]
+fn test_a_free_text_base_is_an_image_ref_and_devcontainer_is_a_word() {
+    let image = migrate(
+        tree("schema_version: 10\nisolation:\n  base: registry.example/agent:7\n"),
+        10,
+    );
+    assert_eq!(
+        said(&image, "runtime.container-rootless.base.use").as_deref(),
+        Some("image")
+    );
+    assert_eq!(
+        said(&image, "runtime.container-rootless.base.image.ref").as_deref(),
+        Some("registry.example/agent:7")
+    );
+    assert!(
+        at(&image, "isolation").is_none(),
+        "an isolation the base alone filled leaves with it"
+    );
+    assert!(at(&image, "runtime.use").is_none());
+    let dev = migrate(
+        tree("schema_version: 10\nisolation:\n  base: devcontainer\n"),
+        10,
+    );
+    assert_eq!(
+        said(&dev, "runtime.container-rootful.base.use").as_deref(),
+        Some("devcontainer")
+    );
+}
+
+#[test]
+fn test_every_other_key_survives_the_step_with_its_type() {
+    let doc = "schema_version: 10\nnote: kept\nui:\n  list_window: 12\nagents:\n  d:\n    custom: { deep: [1, 2.5, true] }\n";
+    let v = migrate(tree(doc), 10);
+    assert_eq!(at(&v, "ui.list_window"), Some(&Value::Int(12)));
+    assert!(matches!(at(&v, "agents.d.custom.deep"), Some(Value::Seq(items)) if items.len() == 3));
+    assert_eq!(said(&v, "note").as_deref(), Some("kept"));
 }

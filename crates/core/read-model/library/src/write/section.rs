@@ -123,12 +123,18 @@ pub(crate) fn after_marker(text: &str) -> (&str, &str) {
 /// the text past its marker.
 fn read(existing: &str) -> Result<(String, Value, Document), ConfigError> {
     let (marker, rest) = after_marker(existing);
-    let root = angzarr_yaml::parse(rest).map_err(|cause| ConfigError::Syntax { cause })?;
+    let root = angzarr_yaml::parse(rest).map_err(|cause| syntax(&cause))?;
     if !matches!(root, Value::Null | Value::Map(_)) {
         return Err(ConfigError::NotAMapping);
     }
-    let doc = Document::parse(rest).map_err(|cause| ConfigError::Syntax { cause })?;
+    let doc = Document::parse(rest).map_err(|cause| syntax(&cause))?;
     Ok((marker.to_string(), root, doc))
+}
+
+fn syntax(cause: &angzarr_yaml::Error) -> ConfigError {
+    ConfigError::Syntax {
+        cause: coded_diagnostic::Report::of(cause),
+    }
 }
 
 fn unwritable(error: &EditError) -> ConfigError {
@@ -163,26 +169,17 @@ pub fn stamped(existing: &str) -> Result<String, ConfigError> {
     )
 }
 
-/// Whether a block of `engines` or `agents` of `root` holds an `env`.
-fn holds_env(root: &Value) -> bool {
-    ["engines", "agents"].iter().any(|section| {
-        root.get(section)
-            .and_then(Value::as_map)
-            .is_some_and(|blocks| blocks.iter().any(|(_, block)| block.get("env").is_some()))
-    })
-}
-
-/// `existing` brought to the generation this build writes, where it must be:
-/// a file of an older generation that holds an `env` (whose shape changed at
-/// generation 10) and has just been written, so that a write never leaves a
+/// `existing` brought to the generation this build writes: a file of an older
+/// generation that has just been written, so that a write never leaves a
 /// stamp that lies about what is under it. The whole file is migrated as a
-/// read migrates it ([`crate::config::layer::read`]), each top-level key that
+/// read migrates it ([`crate::config::read::read`]), each top-level key that
 /// differs replaced (so only those keys' own lines change; the comments
 /// elsewhere stay) and the stamp set. A file of the current generation, one
 /// no migration reaches (older than [`crate::config::OLDEST`], newer than
-/// [`crate::config::CURRENT`], or unreadable) and one with no `env` are
-/// returned as they are: this is the explicit write-back of a migration, made
-/// only where a writer is already rewriting the file (owner, 2026-11-27).
+/// [`crate::config::CURRENT`], or unreadable) and one the migration leaves as
+/// it is are returned as they are: this is the explicit write-back of a
+/// migration, made only where a writer is already rewriting the file (owner,
+/// 2026-11-27).
 pub fn upgraded(existing: &str) -> Result<String, ConfigError> {
     let (_, root, _) = read(existing)?;
     let generation = match root.get("schema_version") {
@@ -191,10 +188,13 @@ pub fn upgraded(existing: &str) -> Result<String, ConfigError> {
     };
     let reachable =
         generation.is_some_and(|g| (crate::config::OLDEST..crate::config::CURRENT).contains(&g));
-    if !reachable || !holds_env(&root) {
+    if !reachable {
         return Ok(existing.to_string());
     }
-    let migrated = crate::config::layer::read(existing)?.value;
+    let Some(layer) = crate::config::read::read(existing)? else {
+        return Ok(existing.to_string());
+    };
+    let migrated = crate::config::convert::to_angzarr(&layer.tree);
     let Value::Map(entries) = &migrated else {
         return Ok(existing.to_string());
     };

@@ -96,9 +96,9 @@ pub fn initial_sections(engine: &str) -> Value {
             map(vec![(
                 SEED_NAME,
                 map(vec![
-                    ("engine", text(engine)),
+                    ("engine", map(vec![("use", text(engine))])),
                     ("profiles", Value::Seq(vec![text(SEED_NAME)])),
-                    ("runtime", text("host")),
+                    ("runtime", map(vec![("use", text("host"))])),
                 ]),
             )]),
         ),

@@ -38,7 +38,9 @@ tidemark-files.workspace = true
 serde.workspace = true
 tidemark-yaml.workspace = true
 ply.workspace = true
+process-env.workspace = true
 # The engine environment's templates (`engines.<e>.env`): parsed here, resolved by the launch.
+declared-engines.workspace = true
 env-template.workspace = true
 # A random-looking literal in an `env` entry is a secret pasted where a reference belongs.
 secret-mask.workspace = true

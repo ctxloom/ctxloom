@@ -399,8 +399,9 @@ impl Diagnostic for CatalogError {
 /// A config that cannot be read at all.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ConfigError {
-    /// The text is not YAML the reader takes.
-    Syntax { cause: angzarr_yaml::Error },
+    /// The text is not YAML the reader takes: `cause` is the reader's own
+    /// diagnostic (the tidemark form's, or the editor's).
+    Syntax { cause: coded_diagnostic::Report },
     /// The root is not a mapping.
     NotAMapping,
     /// An edit in place that the editor could not make.
@@ -413,6 +414,12 @@ pub enum ConfigError {
         path: String,
         reason: String,
     },
+    /// A `schema_version` that is no non-negative integer: `found` is what
+    /// it holds, as text or as its kind.
+    BadStamp { found: String },
+    /// The layers cannot be made into one graph, or read whole: `cause` is
+    /// ply's own diagnostic.
+    Layers { cause: coded_diagnostic::Report },
     /// A stamp past the generation this build reads.
     TooNew { found: u64, current: u64 },
     /// A stamp before the oldest generation this build migrates (an
@@ -450,6 +457,8 @@ impl Diagnostic for ConfigError {
             ConfigError::HomeOnlyKeyInProjectLayer { .. } => {
                 code!("config-home-only-key-in-project-layer")
             }
+            ConfigError::Layers { .. } => code!("config-layers"),
+            ConfigError::BadStamp { .. } => code!("config-bad-stamp"),
             ConfigError::TooNew { .. } => code!("config-too-new"),
             ConfigError::TooOld { .. } => code!("config-too-old"),
             ConfigError::AuthAmbiguous { .. } => code!("config-auth-ambiguous"),
@@ -467,6 +476,8 @@ impl Diagnostic for ConfigError {
                 ("path", path.as_str().into()),
                 ("reason", reason.as_str().into()),
             ],
+            ConfigError::Layers { cause } => vec![("cause", Arg::Nested(Box::new(cause.clone())))],
+            ConfigError::BadStamp { found } => vec![("found", found.as_str().into())],
             ConfigError::TooNew { found, current } => {
                 vec![
                     ("found", Arg::from(*found)),
@@ -672,9 +683,17 @@ fn catalog_samples() -> Vec<Box<dyn Diagnostic>> {
 fn config_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(ConfigError::Syntax {
-            cause: sample_yaml_error(),
+            cause: coded_diagnostic::Report::of(&sample_yaml_error()),
         }),
         Box::new(ConfigError::NotAMapping),
+        Box::new(ConfigError::Layers {
+            cause: coded_diagnostic::Report::of(&ply::PlyError::DuplicateOverlay {
+                overlay: "engine".to_string(),
+            }),
+        }),
+        Box::new(ConfigError::BadStamp {
+            found: "eleven".to_string(),
+        }),
         Box::new(ConfigError::Unwritable {
             detail: "NotFound".to_string(),
         }),

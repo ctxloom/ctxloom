@@ -9,7 +9,7 @@ use super::declared::{Declared, DeclaredEngine};
 use super::evaluated::{Evaluated, NamedLayer};
 
 /// The document of `text`, already at the current generation.
-pub(super) fn tree(text: &str) -> Value {
+pub(crate) fn tree(text: &str) -> Value {
     Yaml::default()
         .read(&mut text.as_bytes())
         .unwrap_or_else(|e| panic!("{e}"))
@@ -17,7 +17,7 @@ pub(super) fn tree(text: &str) -> Value {
         .clone()
 }
 
-pub(super) fn layer(name: &str, text: &str) -> NamedLayer {
+pub(crate) fn layer(name: &str, text: &str) -> NamedLayer {
     NamedLayer {
         name: name.to_string(),
         tree: tree(text),
@@ -26,7 +26,7 @@ pub(super) fn layer(name: &str, text: &str) -> NamedLayer {
 
 /// What claude-code's and opencode's adapters declare, and one more engine to
 /// show the set is open.
-pub(super) fn declared() -> Declared {
+pub(crate) fn declared() -> Declared {
     let engine = |name: &str, types: &[&str]| DeclaredEngine {
         name: name.to_string(),
         auth_types: types.iter().map(ToString::to_string).collect(),
@@ -40,7 +40,7 @@ pub(super) fn declared() -> Declared {
     }
 }
 
-pub(super) fn evaluated(layers: &[(&str, &str)]) -> Evaluated {
+pub(crate) fn evaluated(layers: &[(&str, &str)]) -> Evaluated {
     Evaluated::new(
         layers.iter().map(|(n, t)| layer(n, t)).collect(),
         &declared(),
@@ -50,7 +50,7 @@ pub(super) fn evaluated(layers: &[(&str, &str)]) -> Evaluated {
 
 /// The design's own example: the user's engine block with three credential
 /// types, an agent that bills by api key.
-pub(super) const HOME: &str = r#"
+pub(crate) const HOME: &str = r#"
 schema_version: 11
 engines:
   claude-code:
@@ -72,7 +72,7 @@ agents:
     engine: { use: claude-code }
 "#;
 
-pub(super) const PROJECT: &str = r#"
+pub(crate) const PROJECT: &str = r#"
 schema_version: 11
 agents:
   batch:

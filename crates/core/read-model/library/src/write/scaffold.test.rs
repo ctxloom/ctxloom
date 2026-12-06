@@ -48,20 +48,24 @@ fn test_the_scaffold_binds_the_default_agent_to_its_engine() {
     ] {
         assert_eq!(
             initial_config(engine),
-            format!("agents:\n  default:\n    engine: {engine}\n    profiles:\n      - default\n    runtime: host\ndefault_agent: default\nschema_version: 10\n")
+            format!("agents:\n  default:\n    engine:\n      use: {engine}\n    profiles:\n      - default\n    runtime:\n      use: host\ndefault_agent: default\nschema_version: 11\n")
         );
     }
 }
 
 #[test]
 fn test_what_it_scaffolds_is_a_config_this_build_reads() {
-    for engine in crate::config::schema::ENGINES {
+    for engine in ["claude-code", "opencode", "mock"] {
         let doc = angzarr_yaml::parse(&initial_config(engine)).unwrap();
         assert_eq!(initial_sections(engine), doc);
-        assert!(crate::config::schema::validate(&doc).is_empty(), "{engine}");
+        let tree = crate::config::fixture::tree(&initial_config(engine));
+        assert!(
+            crate::config::schema::validate(&tree).is_empty(),
+            "{engine}"
+        );
         assert_eq!(
             doc.get("schema_version").and_then(Value::as_str),
-            Some("10")
+            Some("11")
         );
     }
 }
@@ -85,9 +89,9 @@ fn test_init_answers_ride_in_the_scaffolded_config() {
     );
     assert_eq!(
         both,
-        "agents:\n  default:\n    engine: opencode\n    profiles:\n      - default\n    runtime: host\nconfig:\n  premised: always\ndefault_agent: default\noutput:\n  dir: out/\nschema_version: 10\n"
+        "agents:\n  default:\n    engine:\n      use: opencode\n    profiles:\n      - default\n    runtime:\n      use: host\nconfig:\n  premised: always\ndefault_agent: default\noutput:\n  dir: out/\nschema_version: 11\n"
     );
-    let doc = angzarr_yaml::parse(&both).unwrap();
+    let doc = crate::config::fixture::tree(&both);
     let violations = crate::config::schema::validate(&doc);
     assert!(violations.is_empty(), "{violations:?}");
     let dir_only = initial_config_with(

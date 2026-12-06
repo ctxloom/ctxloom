@@ -41,7 +41,7 @@ fn test_show_renders_the_whole_configuration_document() {
                 .contains("engine: claude-code")
                 .contains("default_agent: default");
         } else {
-            let doc = ran.json();
+            let doc = ran.json()["config"].clone();
             assert_eq!(
                 reports_as(&doc, "document.agents.default.engine"),
                 "claude-code"
@@ -63,7 +63,7 @@ fn test_bare_config_shows_the_document_instead_of_printing_help() {
         if is_text(flags) {
             ran.contains("agents:").contains("default_agent:");
         } else {
-            let doc = ran.json();
+            let doc = ran.json()["config"].clone();
             assert_eq!(
                 reports_as(&doc, "document.agents.default.engine"),
                 "claude-code"
@@ -82,10 +82,13 @@ fn test_the_machine_readable_rendering_carries_the_document_not_an_empty_object(
     let ran = project.run(&["--format", "json", "config", "show"]);
     ran.succeeds().contains("claude-code");
     // OD-40: the `Config` singleton, its document under `document`.
-    assert!(ran.json()["document"]
+    assert!(ran.json()["config"]["document"]
         .as_object()
         .is_some_and(|o| !o.is_empty()));
-    let name = ran.json()["name"].as_str().unwrap_or_default().to_string();
+    let name = ran.json()["config"]["name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     assert!(
         name.starts_with("projects/") && name.ends_with("/config"),
         "{}",
@@ -110,7 +113,7 @@ fn test_the_agents_section_carries_the_engine_bindings_and_nothing_above_it() {
             ran.contains("engine: claude-code")
                 .contains("runtime: host");
         } else {
-            let doc = ran.json();
+            let doc = ran.json()["config"].clone();
             assert_eq!(reports_as(&doc, "document.default.engine"), "claude-code");
             assert_eq!(reports_as(&doc, "document.default.runtime"), "host");
         }
@@ -210,7 +213,8 @@ fn test_the_retired_config_booleans_are_refused_and_their_words_read() {
     let doc = project
         .run(&["config", "show", "--format", "json"])
         .succeeds()
-        .json();
+        .json()["config"]
+        .clone();
     assert_eq!(reports_as(&doc, "document.config.content_form"), "original");
     assert_eq!(reports_as(&doc, "document.config.statusline"), "none");
     assert_eq!(reports_as(&doc, "document.sync.on_run"), "none");
@@ -267,7 +271,7 @@ fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
     );
     let ran = project.run(&["config", "show", "--format", "json"]);
     ran.succeeds().lacks("essence_max_chars");
-    let doc = ran.json();
+    let doc = ran.json()["config"].clone();
     assert_eq!(reports_as(&doc, "document.schema_version"), "10");
     assert_eq!(reports_as(&doc, "document.config.content_form"), "original");
     // The file is not touched: persisting an upgrade is --write-upgrades'.
@@ -281,7 +285,7 @@ fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
     let emptied = project.run(&["config", "show", "--format", "json"]);
     emptied.succeeds();
     assert!(
-        emptied.json()["document"].get("config").is_none(),
+        emptied.json()["config"]["document"].get("config").is_none(),
         "{}",
         emptied.stdout
     );
@@ -334,7 +338,8 @@ fn test_layers_merge_home_under_project() {
     let doc = project
         .run(&["config", "show", "--format", "json"])
         .succeeds()
-        .json();
+        .json()["config"]
+        .clone();
     assert_eq!(
         reports_as(&doc, "document.editor.command"),
         "project-editor"
@@ -372,7 +377,10 @@ fn test_overrides_beat_the_files_and_the_flag_beats_the_variable() {
     let env = [("CTXLOOM_CONFIG_EDITOR_COMMAND", "nano")];
     let from_env = project.run_with(&env, &["config", "show", "editor", "--format", "json"]);
     assert_eq!(
-        reports_as(&from_env.succeeds().json(), "document.command"),
+        reports_as(
+            &from_env.succeeds().json()["config"].clone(),
+            "document.command"
+        ),
         "nano"
     );
     let both = project.run_with(
@@ -388,7 +396,10 @@ fn test_overrides_beat_the_files_and_the_flag_beats_the_variable() {
         ],
     );
     assert_eq!(
-        reports_as(&both.succeeds().json(), "document.command"),
+        reports_as(
+            &both.succeeds().json()["config"].clone(),
+            "document.command"
+        ),
         "vim"
     );
     // An entry with no "=" is warned about and the rest is read.
@@ -420,7 +431,7 @@ fn test_without_a_project_the_home_config_is_the_whole_configuration() {
         &["config", "show", "editor", "--format", "json"],
     );
     assert_eq!(
-        reports_as(&ran.succeeds().json(), "document.command"),
+        reports_as(&ran.succeeds().json()["config"].clone(), "document.command"),
         "nano"
     );
     assert!(
@@ -495,7 +506,7 @@ fn test_outside_a_project_a_json_read_is_named_under_the_home_and_writes_nothing
     project.write_home(".ctxloom/config.yaml", "schema_version: 9\n");
     let ran = project.run_in(project.dir(), &["config", "show", "--format", "json"]);
     assert_eq!(
-        reports_as(&ran.succeeds().json(), "name"),
+        reports_as(&ran.succeeds().json()["config"].clone(), "name"),
         "users/me/config"
     );
     assert!(project.tree("").is_empty(), "{:?}", project.tree("").keys());
@@ -504,7 +515,7 @@ fn test_outside_a_project_a_json_read_is_named_under_the_home_and_writes_nothing
 /// The project's name (`projects/<harp>`) as a json read from `dir` gives it.
 fn named_from(project: &Project, dir: &std::path::Path) -> String {
     let ran = project.run_in(dir, &["config", "show", "--format", "json"]);
-    let name = reports_as(&ran.succeeds().json(), "name");
+    let name = reports_as(&ran.succeeds().json()["config"].clone(), "name");
     name.strip_suffix("/config")
         .unwrap_or_else(|| panic!("{name} is no config's name"))
         .to_string()
@@ -542,7 +553,7 @@ fn test_a_first_json_read_from_a_subdirectory_names_the_roots_project() {
     let before = project.tree("");
     let ran = project.run_in(&sub, &["config", "show", "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
-    let name = reports_as(&ran.json(), "name");
+    let name = reports_as(&ran.json()["config"].clone(), "name");
     assert!(name.starts_with("projects/"), "{name}");
     assert!(
         !files::exists(sub.join(".ctxloom")),
@@ -557,5 +568,8 @@ fn test_a_first_json_read_from_a_subdirectory_names_the_roots_project() {
     assert!(after.remove(".ctxloom/state/checkout").is_some());
     assert_eq!(after, before, "the read wrote more than the root's id");
     let from_root = project.run_in(project.dir(), &["config", "show", "--format", "json"]);
-    assert_eq!(reports_as(&from_root.json(), "name"), name);
+    assert_eq!(
+        reports_as(&from_root.json()["config"].clone(), "name"),
+        name
+    );
 }

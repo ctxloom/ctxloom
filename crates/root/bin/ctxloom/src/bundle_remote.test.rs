@@ -51,7 +51,7 @@ fn test_one_query_answers_from_both_sources_and_each_flag_narrows_it_to_one() {
                     &doc,
                     "local[resource$=/bundles/notes/fragments/demo-local-note].kind"
                 ),
-                "FRAGMENT"
+                "ITEM_KIND_FRAGMENT"
             );
             let doc = local.json();
             assert_eq!(reports_as(&doc, "count"), "1");
@@ -60,11 +60,14 @@ fn test_one_query_answers_from_both_sources_and_each_flag_narrows_it_to_one() {
                     &doc,
                     "local[resource$=/bundles/notes/fragments/demo-local-note].kind"
                 ),
-                "FRAGMENT"
+                "ITEM_KIND_FRAGMENT"
             );
             let doc = remote.json();
             assert_eq!(reports_as(&doc, "count"), "1");
-            assert_eq!(reports_as(&doc, "remote[item=demo].kind"), "BUNDLE");
+            assert_eq!(
+                reports_as(&doc, "remote[item=demo].kind"),
+                "ITEM_KIND_BUNDLE"
+            );
         }
     }
 }
@@ -86,7 +89,10 @@ fn test_narrowing_to_bundles_searches_upstream_alone() {
         } else {
             let doc = narrowed.json();
             assert_eq!(reports_as(&doc, "count"), "1");
-            assert_eq!(reports_as(&doc, "remote[item=demo].kind"), "BUNDLE");
+            assert_eq!(
+                reports_as(&doc, "remote[item=demo].kind"),
+                "ITEM_KIND_BUNDLE"
+            );
         }
     }
 }

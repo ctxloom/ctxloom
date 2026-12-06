@@ -409,7 +409,10 @@ fn test_disable_and_enable_write_the_state_word_in_the_home() {
     .contains("Companion 'acme' is disabled");
     assert!(home_companions(&project).contains("  acme:\n    state: disabled\n"));
     let listed = run(&project, &bin, &["companion", "list", "--format", "json"]);
-    assert_eq!(reports_as(&listed.json(), "companions.0.state"), "DISABLED");
+    assert_eq!(
+        reports_as(&listed.json(), "companions.0.state"),
+        "STATE_DISABLED"
+    );
     run(
         &project,
         &bin,

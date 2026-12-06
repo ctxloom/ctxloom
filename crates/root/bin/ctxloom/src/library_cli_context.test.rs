@@ -32,7 +32,7 @@ fn test_context_assemble_holds_a_premised_fragment_back_unless_it_is_named() {
     project.profile("dev", "demo");
     let by_profile = project.run(&["context", "assemble", "-p", "dev", "--format", "json"]);
     by_profile.succeeds();
-    let doc = by_profile.json();
+    let doc = by_profile.json()["assembled_context"].clone();
     // OD-40 (design §5.9): `AssembledContext`, its profiles named.
     assert_eq!(
         doc["profiles"],
@@ -54,7 +54,7 @@ fn test_context_assemble_holds_a_premised_fragment_back_unless_it_is_named() {
         "json",
     ]);
     named.succeeds();
-    assert!(named.json()["context"]
+    assert!(named.json()["assembled_context"]["context"]
         .as_str()
         .unwrap()
         .contains("GO-RULES-BODY"));
@@ -73,7 +73,7 @@ fn test_context_assemble_on_demand_ends_with_the_index_of_what_it_held_back() {
         .concat();
         let ran = project.run(&args);
         ran.succeeds();
-        held_back_and_indexed(ran.json()["context"].as_str().unwrap());
+        held_back_and_indexed(ran.json()["assembled_context"]["context"].as_str().unwrap());
     }
 }
 
@@ -85,7 +85,10 @@ fn test_each_name_in_the_index_is_one_fragment_show_shows() {
     let project = demo_with_a_premise();
     let ran = project.run(&["context", "assemble", "-p", "dev", "--format", "json"]);
     ran.succeeds();
-    let context = ran.json()["context"].as_str().unwrap().to_string();
+    let context = ran.json()["assembled_context"]["context"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         context.contains("`ctxloom bundle fragment show <name>`"),
         "{context}"
@@ -117,7 +120,7 @@ fn test_context_assemble_with_premised_always_loads_every_fragment_and_no_index(
         "json",
     ]);
     ran.succeeds();
-    loaded_and_unindexed(ran.json()["context"].as_str().unwrap());
+    loaded_and_unindexed(ran.json()["assembled_context"]["context"].as_str().unwrap());
 }
 
 #[test]
@@ -151,7 +154,7 @@ fn test_context_assemble_reports_a_missing_ask_and_refuses_one_that_loads_nothin
         "json",
     ]);
     partly.succeeds();
-    let doc = partly.json();
+    let doc = partly.json()["assembled_context"].clone();
     assert_eq!(
         doc["missing_fragments"],
         serde_json::json!(["ctxloom+local:demo#fragments/nope"])

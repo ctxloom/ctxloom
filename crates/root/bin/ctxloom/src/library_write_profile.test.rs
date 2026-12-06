@@ -338,9 +338,8 @@ fn test_a_parent_profiles_content_is_inherited_and_detaching_the_parent_takes_it
             // A reference is its short form (owner ruling 2026-11-17).
             shown.contains("- project#profiles/base\n");
         } else {
-            assert!(
-                reports_as(&shown.json(), "parents.0").ends_with("/bundles/project/profiles/base")
-            );
+            assert!(reports_as(&shown.json()["profile"], "parents.0")
+                .ends_with("/bundles/project/profiles/base"));
         }
         let inherited = assembled(&project, "dev");
         assert!(
@@ -592,7 +591,10 @@ fn test_the_description_can_be_set_by_flag_instead() {
         if is_text(flags) {
             ran.contains("updated-desc");
         } else {
-            assert_eq!(reports_as(&ran.json(), "description"), "updated-desc");
+            assert_eq!(
+                reports_as(&ran.json()["profile"], "description"),
+                "updated-desc"
+            );
         }
     }
 }
@@ -728,7 +730,7 @@ fn test_export_remove_and_re_import_a_profile() {
         } else {
             assert!(reports_as(&listed.json(), "profiles.0.name")
                 .ends_with("/bundles/project/profiles/dev"));
-            assert!(reports_as(&shown.json(), "bundles.0").ends_with("/bundles/demo"));
+            assert!(reports_as(&shown.json()["profile"], "bundles.0").ends_with("/bundles/demo"));
         }
         assert_eq!(
             project.read("pexport/dev.yaml"),

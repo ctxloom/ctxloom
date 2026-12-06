@@ -39,7 +39,7 @@ fn test_bundle_listing_summarizes_each_bundle_by_version_and_content() {
             );
             assert_eq!(
                 reports_as(&doc, "bundles[name$=/bundles/demo].origin"),
-                "PROJECT"
+                "ORIGIN_PROJECT"
             );
         }
     }
@@ -84,7 +84,7 @@ fn test_showing_a_bundle_names_every_section_it_carries() {
                 .contains("Example prompt");
         } else {
             // The `Bundle` (FULL), each child a summary naming it (OQ-14).
-            let doc = ran.json();
+            let doc = ran.json()["bundle"].clone();
             assert!(reports_as(&doc, "name").ends_with("/bundles/demo"), "{doc}");
             assert_eq!(reports_as(&doc, "description"), "acceptance fixture bundle");
             assert_eq!(entries(&doc, "fragments"), 2);

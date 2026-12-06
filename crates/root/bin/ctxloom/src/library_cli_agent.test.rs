@@ -110,7 +110,7 @@ fn test_showing_one_binding_reports_what_was_declared_and_what_it_resolves_to() 
                 .contains("Resolved engine:")
                 .contains("Composed fragments:");
         } else {
-            let doc = ran.json();
+            let doc = ran.json()["agent"].clone();
             // OD-40: the `Agent` resource; its definition is the resource.
             assert!(reports_as(&doc, "name").ends_with("/agents/developer"));
             assert!(reports_as(&doc, "engine").ends_with("/engines/claude-code"));

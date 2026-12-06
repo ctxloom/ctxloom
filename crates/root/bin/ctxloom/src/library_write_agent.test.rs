@@ -208,7 +208,7 @@ fn test_create_refuses_an_existing_name_and_leaves_the_live_binding_untouched() 
         let shown = with_flags(&project, &["agent", "show", "developer"], flags);
         shown.succeeds();
         if !is_text(flags) {
-            let doc = shown.json();
+            let doc = shown.json()["agent"].clone();
             assert!(names_ending(
                 &doc,
                 "profiles",
@@ -572,7 +572,8 @@ fn test_an_agent_takes_its_session_home_and_no_engine_home() {
     let shown = project
         .run(&["agent", "show", "isolated", "--format", "json"])
         .succeeds()
-        .json();
+        .json()["agent"]
+        .clone();
     assert_eq!(shown["session_home"], "session", "{shown}");
 }
 

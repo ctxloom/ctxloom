@@ -125,7 +125,7 @@ fn test_alice_authors_a_skill_package_and_its_listing_and_show_reflect_the_real_
         "json",
     ]);
     shown.succeeds();
-    let files = shown.json()["files"].clone();
+    let files = shown.json()["skill"]["files"].clone();
     let paths: Vec<&str> = files
         .as_array()
         .expect("files")

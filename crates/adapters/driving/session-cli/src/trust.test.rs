@@ -148,7 +148,7 @@ fn off_a_terminal_trust_previews_and_changes_nothing_but_would() {
     assert_eq!(fake.calls(), ["get"]);
     assert!(who.asked.borrow().is_empty());
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
-    let json = json["value"].clone();
+    let json = json["value"]["trust"].clone();
     assert_eq!(json["name"], NAME);
     assert_eq!(json["settings"][0]["path"], "engines.claude-code.command");
 }
@@ -170,7 +170,7 @@ fn a_preview_carries_the_previewed_note_and_its_apply_command() {
     )
     .unwrap();
     let document: serde_json::Value = serde_json::from_slice(&out).unwrap();
-    assert_eq!(document["type"], "ctxloom.v1.Trust");
+    assert_eq!(document["type"], "ctxloom.v2.GetTrustResponse");
     assert_eq!(document["notes"][0]["code"], "ctxloom-previewed");
     assert_eq!(document["notes"][0]["severity_text"], "INFO");
     assert_eq!(
@@ -281,4 +281,28 @@ fn project_list_lists_the_trusted_projects() {
 fn a_flag_with_list_is_refused_by_the_line() {
     let matches = verb("list").try_get_matches_from(["list", "--yes"]);
     assert!(matches.is_err());
+}
+
+// Each verb's json is the `ctxloom.v2` message the daemon served, whole.
+#[test]
+fn the_preview_the_apply_and_the_listing_print_the_served_v2_messages() {
+    let fake = Fake::new(false);
+    let (_, out) = ran(&[], &fake, &person(false, false), Format::Json);
+    crate::assert_prints_served::<daemon_proto::v2::GetTrustResponse>(&out, &fake.trust(false));
+    let (_, out) = ran(&["--yes"], &fake, &person(false, false), Format::Json);
+    crate::assert_prints_served::<daemon_proto::v2::GetTrustResponse>(&out, &fake.trust(true));
+    let mut out = Vec::new();
+    trusted(&fake, &crate::speaker(Format::Json), &mut out).unwrap();
+    crate::assert_prints_served::<daemon_proto::v2::ListTrustsResponse>(
+        &String::from_utf8(out).unwrap(),
+        &v1::ListTrustsResponse {
+            trusts: vec![v1::Trust {
+                name: NAME.to_string(),
+                trusted: true,
+                actor: "alice".to_string(),
+                ..v1::Trust::default()
+            }],
+            ..v1::ListTrustsResponse::default()
+        },
+    );
 }

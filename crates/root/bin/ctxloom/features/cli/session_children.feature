@@ -60,7 +60,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And a session "amber-quiet-heron" that is still running
       When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --format json "review the change"'
       Then the command succeeds
-      And the output reports "name" containing "/sessions/brisk-copper-moth"
+      And the output reports "session.name" containing "/sessions/brisk-copper-moth"
       And the child "brisk-copper-moth" of "amber-quiet-heron" ran its first turn on "review the change"
       And no hand-off file is kept for "brisk-copper-moth"
 
@@ -76,10 +76,10 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And the child "brisk-copper-moth" of "amber-quiet-heron" ran its first turn on "review the change", in the root of "api"
       When I run "ctxloom session show brisk-copper-moth --format json" in the project "api"
       Then the command succeeds
-      And the output reports "name" containing "/sessions/brisk-copper-moth"
+      And the output reports "session.name" containing "/sessions/brisk-copper-moth"
       When I run "ctxloom session show amber-quiet-heron --format json"
       Then the command succeeds
-      And the output reports "children[0]" containing "/sessions/brisk-copper-moth"
+      And the output reports "session.children[0]" containing "/sessions/brisk-copper-moth"
 
     Scenario: A launch with --project naming no ctxloom project is refused, and leaves nothing
       # new: a child in another project (step 8: the cross-repository surface).
@@ -167,7 +167,7 @@ Feature: session launch, send, clear and close — a child of a session, run by 
       And I run "ctxloom project trust --yes" in the project "api"
       When I run 'ctxloom session launch amber-quiet-heron --runtime host --workspace none --name brisk-copper-moth --project ../api "review the change"'
       And I run "ctxloom session show brisk-copper-moth --format json" in the project "api"
-      Then the output reports "output_dir" as "notes/brisk-copper-moth" in the project "api"
+      Then the output reports "session.output_dir" as "notes/brisk-copper-moth" in the project "api"
 
     Scenario: Each turn a child in another project ends is told to its owner
       # new: step 8 U2b.

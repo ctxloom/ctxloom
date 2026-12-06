@@ -74,14 +74,3 @@ impl Removal {
             .collect()
     }
 }
-
-/// One session's transcript, captured or not: absence is a row, not an
-/// omission.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct TranscriptRow {
-    pub harp: String,
-    /// Whether the session's events hold any line of a transcript.
-    pub captured: bool,
-    /// Its transcript's size, as `session transcript show` prints it.
-    pub bytes: u64,
-}

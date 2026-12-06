@@ -51,7 +51,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   editor's plugin to follow. `--format text` off a terminal is refused: a
   full screen needs a terminal.
 
-  THE STREAM'S MESSAGE is `ctxloom.v1.TopEvent` (DRAFT), exactly ONE of its
+  THE STREAM'S MESSAGE is `ctxloom.v2.WatchTopResponse`'s `top_event` (DRAFT), exactly ONE of its
   fields set per line, printed as the message's generated proto3 JSON (proto
   field names, a default left out, an enum by its name, a Timestamp RFC 3339):
 
@@ -62,7 +62,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
                       that matches, and every ask waiting under them
     session_changed   a session now matching, whole (new, or any field changed)
     session_removed   a session no longer in view: `name`, `reason`
-                      (`LEFT_FILTER`, `DESTROYED`)
+                      (`REASON_LEFT_FILTER`, `REASON_DESTROYED`)
     approval_asked    an ask now waiting: the `Approval`, with its options
     approval_settled  an ask no longer waiting: the `Approval` with its
                       `state` (`answered`, `expired`, `withdrawn`) and `option`
@@ -84,7 +84,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   up), a client filtering would be sent every session and ask of every
   project, and with the daemon deciding, a session that stops matching or
   starts matching is one well-defined event (`session_removed` with
-  `LEFT_FILTER`, `session_changed`) rather than every client re-deriving it.
+  `REASON_LEFT_FILTER`, `session_changed`) rather than every client re-deriving it.
   The screen's filter keys narrow the rows the watch already gave it (the
   watch's own filters are the command line's, fixed for its life). SORTING is the client's: the stream is a set of
   changes keyed by name, whose order is a matter of presentation. `--sort`
@@ -157,7 +157,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer" with profile "review", whose loadout loaded the bundle "team-rules"
       When I start "ctxloom top --format json" and read its output as it streams
       Then its first line has "snapshot" set, and no other field
-      And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].state" as "LIVE"
+      And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].state" as "STATE_LIVE"
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].owner" containing "/sessions/amber-quiet-heron"
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].agent" as "reviewer"
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].profiles[0]" as "review"
@@ -188,7 +188,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       When I start "ctxloom top --format json" and read its output as it streams
-      Then every line read is an envelope of "ctxloom.v1.TopEvent"
+      Then every line read is an envelope of "ctxloom.v2.WatchTopResponse"
 
     Scenario: Off a terminal the format is json without being asked
       # new: the default format rule of the vocabulary (§4, `--format`); DRAFT.
@@ -204,7 +204,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I start "ctxloom top --format json" and read its output as it streams
       When a child "quiet-silver-fern" of "amber-quiet-heron" is launched
       Then within 10 seconds a line has "session_changed.session.name" containing "/sessions/quiet-silver-fern"
-      And that line reports "session_changed.session.state" as "LIVE"
+      And that line reports "session_changed.session.state" as "STATE_LIVE"
 
     Scenario: A session that ends leaves a live view, and stays in a view that asked for ended ones
       # new: state changes against the default and an explicit --state; DRAFT.
@@ -214,9 +214,9 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I start "ctxloom top --format json --state live --state ended" and read its output as it streams, calling it "the wide one"
       When "brisk-copper-moth"'s run ends
       Then within 10 seconds a line has "session_removed.name" containing "/sessions/brisk-copper-moth"
-      And that line reports "session_removed.reason" as "LEFT_FILTER"
+      And that line reports "session_removed.reason" as "REASON_LEFT_FILTER"
       And within 10 seconds a line of "the wide one" has "session_changed.session.name" containing "/sessions/brisk-copper-moth"
-      And that line reports "session_changed.session.state" as "ENDED"
+      And that line reports "session_changed.session.state" as "STATE_ENDED"
 
     @purge
     Scenario: A destroyed session is removed from every view, with the reason
@@ -226,7 +226,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I start "ctxloom top --format json --state ended" and read its output as it streams
       When I run "ctxloom session remove --session calm-dusty-wren --yes"
       Then within 10 seconds a line has "session_removed.name" containing "/sessions/calm-dusty-wren"
-      And that line reports "session_removed.reason" as "DESTROYED"
+      And that line reports "session_removed.reason" as "REASON_DESTROYED"
 
   Rule: A watch is scoped: the whole list, one session, or a session's subtree, all one API
 
@@ -319,7 +319,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And an ended session "calm-dusty-wren" that nothing keeps
       And I start "ctxloom top calm-dusty-wren --format json --state ended" and read its output as it streams
       When I run "ctxloom session remove --session calm-dusty-wren --yes"
-      Then within 10 seconds a line has "session_removed.reason" as "DESTROYED"
+      Then within 10 seconds a line has "session_removed.reason" as "REASON_DESTROYED"
       And the stream then ends and the command exits with code 0
 
     @purge
@@ -329,7 +329,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And an ended session "calm-dusty-wren" that nothing keeps
       And I start "ctxloom top calm-dusty-wren --tree --format json --state ended" and read its output as it streams
       When I run "ctxloom session remove --session calm-dusty-wren --yes"
-      Then within 10 seconds a line has "session_removed.reason" as "DESTROYED"
+      Then within 10 seconds a line has "session_removed.reason" as "REASON_DESTROYED"
       And the stream then ends and the command exits with code 0
 
   Rule: Filtering is the daemon's, so the snapshot and the changes agree on what is in view
@@ -516,7 +516,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When I start "ctxloom top --format json --log brisk-copper-moth" and read its output as it streams
       Then its first line has "snapshot" set
       And the next line reports "log.session" containing "/sessions/brisk-copper-moth"
-      And that line reports "log.entry.lifecycle.kind" as "STARTED"
+      And that line reports "log.entry.lifecycle.kind" as "KIND_STARTED"
       And a later line reports "log.entry.prompt.text" as "review the migration"
       And that line has no "log.entry.harp", "log.entry.engine" or "log.entry.session_id"
       When "brisk-copper-moth" says "the migration is reversible"
@@ -530,13 +530,13 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And I start "ctxloom top --format json --log brisk-copper-moth" and read its output as it streams
       When "brisk-copper-moth" is given the prompt "build it"
-      Then within 10 seconds a line reports "session_changed.session.activity" as "WORKING"
+      Then within 10 seconds a line reports "session_changed.session.activity" as "ACTIVITY_WORKING"
       And the change time of "brisk-copper-moth" in that line is the time of the log line holding "build it"
       When "brisk-copper-moth" says "all built"
-      Then within 10 seconds a line reports "session_changed.session.activity" as "WORKING"
+      Then within 10 seconds a line reports "session_changed.session.activity" as "ACTIVITY_WORKING"
       And the change time of "brisk-copper-moth" in that line is the time of the log line holding "all built"
       When the turn of "brisk-copper-moth" ends
-      Then within 10 seconds a line reports "session_changed.session.activity" as "IDLE"
+      Then within 10 seconds a line reports "session_changed.session.activity" as "ACTIVITY_IDLE"
 
     Scenario Outline: The daemon's events for a session are in its log
       # new: DRAFT; the events the owner named: started, exited, re-hosted, an ask arriving or settling.
@@ -548,10 +548,10 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
 
       Examples:
         | cause                                                                  | path                       | value    |
-        | "brisk-copper-moth"'s run ends                                         | log.entry.lifecycle.kind   | EXITED   |
-        | the daemon is stopped and the next daemon re-hosts "brisk-copper-moth" | log.entry.lifecycle.kind   | REHOSTED |
-        | the engine of "brisk-copper-moth" asks to run "Bash" with "make test"  | log.entry.ask.state        | ASKED    |
-        | the ask is answered "allow-once"                                       | log.entry.ask.state        | ANSWERED |
+        | "brisk-copper-moth"'s run ends                                         | log.entry.lifecycle.kind   | KIND_EXITED   |
+        | the daemon is stopped and the next daemon re-hosts "brisk-copper-moth" | log.entry.lifecycle.kind   | KIND_REHOSTED |
+        | the engine of "brisk-copper-moth" asks to run "Bash" with "make test"  | log.entry.ask.state        | STATE_ASKED    |
+        | the ask is answered "allow-once"                                       | log.entry.ask.state        | STATE_ANSWERED |
 
     Scenario: Entries are in the order they happened, whichever kind they are
       # new: DRAFT; one timeline, not two lists.
@@ -664,7 +664,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When a ctxloom daemon starts serving for this home, hosting a child "brisk-copper-moth" of "amber-quiet-heron"
       Then within 10 seconds a line has "snapshot" set
       # The daemon may snapshot before the child registers: then the session is a change.
-      And within 10 seconds a line reports the session "brisk-copper-moth" as "LIVE", in a snapshot or a change
+      And within 10 seconds a line reports the session "brisk-copper-moth" as "STATE_LIVE", in a snapshot or a change
 
     Scenario: On the screen, waiting is an empty inbox and a status line, then the inbox
       # new: DRAFT texts.

@@ -135,7 +135,7 @@ fn session_has_no_mcp(w: &mut World) {
     assert_eq!(shown.code, 0, "{}", shown.said());
     // The grant record (ruling 2026-11-20) names the servers the run was
     // given, `ctxloom`'s among them: what was permitted, not an endpoint.
-    let mut record: serde_json::Value = shown.json();
+    let mut record: serde_json::Value = shown.json()["session"].clone();
     record.as_object_mut().unwrap().remove("grant");
     let text = record.to_string().to_lowercase();
     assert!(

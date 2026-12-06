@@ -88,7 +88,10 @@ fn test_a_session_starts_hook_has_the_daemon_bind_its_session() {
     crate::tests::await_known_by(|a| env.run(a), HARP);
     let named = env.run(&["session", "show", HARP, "--format", "json"]);
     ok(&named, "show");
-    let named = named.json()["name"].as_str().expect("a name").to_string();
+    let named = named.json()["session"]["name"]
+        .as_str()
+        .expect("a name")
+        .to_string();
     let transcript = env.home().join("native.jsonl");
     let payload = serde_json::json!({
         "session_id": "vendor-session-42",

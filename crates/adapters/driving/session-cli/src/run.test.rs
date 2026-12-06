@@ -255,7 +255,7 @@ fn a_listing_in_json_is_the_daemons_answer() {
         json!({"sessions": [{
             "name": "projects/calm-otter/sessions/amber-swift-owl",
             "uid": "01010101-0101-0101-0101-010101010101",
-            "state": "ENDED",
+            "state": "STATE_ENDED",
             "engine": "claude-code",
             "summary": "Seeded prompt for amber-swift-owl.",
             "start_time": "2026-07-17T12:00:00Z",
@@ -539,8 +539,9 @@ fn show_in_json_is_the_session() {
         ..Reads::default()
     };
     let doc = json_of(&read_go(&reads, Format::Json, &["show", "amber-swift-owl"]));
+    let doc = doc["session"].clone();
     assert_eq!(doc["name"], "projects/calm-otter/sessions/amber-swift-owl");
-    assert_eq!(doc["state"], "ENDED");
+    assert_eq!(doc["state"], "STATE_ENDED");
     assert_eq!(doc["title"], "the auth refactor");
     assert!(doc.get("end_time").is_none(), "{doc}");
 }
@@ -762,8 +763,8 @@ fn keep_and_undo_say_where_the_mark_stands() {
     let writes = Writes::default();
     let ran = child_go(&writes, Format::Json, &["keep", "amber-swift-owl"]);
     assert_eq!(
-        json_of(&ran),
-        json!({"harp": "amber-swift-owl", "kept": true})
+        json_of(&ran)["session"]["name"],
+        "projects/calm-otter/sessions/amber-swift-owl"
     );
     let ran = child_go(&writes, Format::Text, &["keep", "amber-swift-owl"]);
     assert_eq!(
@@ -802,8 +803,8 @@ fn rename_sets_the_title_and_says_so() {
         &["title", "amber-swift-owl", "the auth refactor"],
     );
     assert_eq!(
-        json_of(&ran),
-        json!({"harp": "amber-swift-owl", "title": "the auth refactor", "changed": true})
+        json_of(&ran)["session"]["name"],
+        "projects/calm-otter/sessions/amber-swift-owl"
     );
     let ran = child_go(
         &writes,
@@ -821,22 +822,21 @@ fn rename_sets_the_title_and_says_so() {
 }
 
 // A name `session list` prints is a name `keep` and `rename` take back
-// (AIP-122): the writer resolves it as it resolves a harp, and the answer
-// says the session's harp either way, so the two forms answer alike.
+// (AIP-122): the writer resolves it as it resolves a harp, and the text says
+// the session's harp either way, so the two forms answer alike.
 #[test]
 fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
     const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
-    for format in [Format::Json, Format::Text] {
-        let writes = Writes::default();
-        let short = child_go(&writes, format, &["keep", "amber-swift-owl"]);
-        let full = child_go(&writes, format, &["keep", FULL]);
-        assert!(short.result.is_ok() && full.result.is_ok());
-        assert_eq!(short.out, full.out);
-        let short = child_go(&writes, format, &["title", "amber-swift-owl", "a title"]);
-        let full = child_go(&writes, format, &["title", FULL, "a title"]);
-        assert!(short.result.is_ok() && full.result.is_ok());
-        assert_eq!(short.out, full.out);
-    }
+    let format = Format::Text;
+    let writes = Writes::default();
+    let short = child_go(&writes, format, &["keep", "amber-swift-owl"]);
+    let full = child_go(&writes, format, &["keep", FULL]);
+    assert!(short.result.is_ok() && full.result.is_ok());
+    assert_eq!(short.out, full.out);
+    let short = child_go(&writes, format, &["title", "amber-swift-owl", "a title"]);
+    let full = child_go(&writes, format, &["title", FULL, "a title"]);
+    assert!(short.result.is_ok() && full.result.is_ok());
+    assert_eq!(short.out, full.out);
 }
 
 // A full name `session list` prints is a name `retitle` takes back, and it
@@ -844,13 +844,11 @@ fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
 #[test]
 fn retitle_answers_a_full_name_as_it_answers_its_harp() {
     const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
-    for format in [Format::Json, Format::Text] {
-        let writes = Writes::default();
-        let short = child_go(&writes, format, &["title", "amber-swift-owl"]);
-        let full = child_go(&writes, format, &["title", FULL]);
-        assert!(short.result.is_ok() && full.result.is_ok());
-        assert_eq!(short.out, full.out);
-    }
+    let writes = Writes::default();
+    let short = child_go(&writes, Format::Text, &["title", "amber-swift-owl"]);
+    let full = child_go(&writes, Format::Text, &["title", FULL]);
+    assert!(short.result.is_ok() && full.result.is_ok());
+    assert_eq!(short.out, full.out);
 }
 
 // `session title <harp>` is the shared client's `retitle`, nothing more.
@@ -864,8 +862,8 @@ fn retitle_asks_the_shared_client_and_says_so() {
     );
     let ran = child_go(&writes, Format::Json, &["title", "amber-swift-owl"]);
     assert_eq!(
-        json_of(&ran),
-        json!({"harp": "amber-swift-owl", "requested": true})
+        json_of(&ran)["session"]["name"],
+        "projects/calm-otter/sessions/amber-swift-owl"
     );
     assert_eq!(
         *writes.asked.lock().unwrap(),
@@ -1121,7 +1119,7 @@ fn a_no_or_no_terminal_applies_nothing() {
         );
         assert_eq!(daemon.asked.borrow().len(), questions, "{terminal:?}");
         assert!(daemon.applies.borrow().is_empty(), "{terminal:?}");
-        assert!(json_of(&ran).get("applied").is_none());
+        assert_eq!(json_of(&ran)["applied"], false);
         assert!(ran.result.unwrap().would_change, "{terminal:?}");
     }
 }
@@ -1152,13 +1150,14 @@ fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
     );
     let doc = json_of(&ran);
     assert_eq!(doc["harp"], "amber-swift-owl");
-    // A plan is a preview: its note says so, and no `applied: false` does.
-    assert!(doc.get("applied").is_none(), "no marker beside the note");
+    // A plan is a preview: its note says so, and the message is printed whole,
+    // its `applied: false` too.
+    assert_eq!(doc["applied"], false);
     assert_eq!(doc.get("events_destroyed"), None);
     assert_eq!(doc["files"][0]["rel"], "native/history.jsonl");
-    assert_eq!(doc["files"][0]["class"], "MACHINE");
+    assert_eq!(doc["files"][0]["class"], "CLASS_MACHINE");
     assert_eq!(doc["files"][0]["bytes"], "9");
-    assert_eq!(doc["files"][1]["class"], "AUTHORED");
+    assert_eq!(doc["files"][1]["class"], "CLASS_AUTHORED");
     assert_eq!(doc["authored"], json!(["notes.md"]));
     let notices = without_authored(&ran.notes);
     assert_eq!(notices.len(), 1);
@@ -1168,7 +1167,6 @@ fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
         command.contains("ctxloom session remove --session amber-swift-owl --yes"),
         "{command}"
     );
-    assert!(doc.get("applied").is_none(), "no marker beside the note");
     assert_eq!(
         *daemon.deletes.borrow(),
         [("amber-swift-owl".to_string(), false, false)]
@@ -1539,13 +1537,12 @@ fn the_transcript_listing_names_every_session_captured_or_not() {
         Format::Json,
         &["transcript", "list", "--all"],
     ));
-    assert_eq!(
-        doc,
-        json!({"transcripts": [
-            {"harp": "amber-swift-owl", "captured": true, "bytes": 9},
-            {"harp": "brisk-copper-moth", "captured": false, "bytes": 0},
-        ]})
-    );
+    let sessions = doc["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions[0]["transcript_captured"], true);
+    assert_eq!(sessions[0]["transcript_bytes"], "9");
+    // A session with none says nothing of one: proto3 JSON leaves a default out.
+    assert_eq!(sessions[1].get("transcript_captured"), None);
     assert_eq!(*reads.asked.borrow(), ["transcripts true"]);
 }
 
@@ -1570,13 +1567,13 @@ fn the_transcript_table_says_false_for_an_uncaptured_one() {
 fn the_bare_transcript_lists_and_names_the_harp_it_is_given() {
     let reads = listed_with_transcripts();
     let all = json_of(&read_go(&reads, Format::Json, &["transcript"]));
-    assert_eq!(all["transcripts"].as_array().unwrap().len(), 2);
+    assert_eq!(all["sessions"].as_array().unwrap().len(), 2);
     let one = json_of(&read_go(
         &reads,
         Format::Json,
         &["transcript", "list", "--session", "amber-swift-owl"],
     ));
-    assert_eq!(one["transcripts"].as_array().unwrap().len(), 1);
+    assert_eq!(one["sessions"].as_array().unwrap().len(), 1);
     let unknown = read_go(
         &reads,
         Format::Json,
@@ -1644,7 +1641,7 @@ fn transcript_show_prints_each_entry_as_its_proto3_json() {
         .lines()
         .map(|l| {
             let document: Value = serde_json::from_str(l).unwrap();
-            assert_eq!(document["type"], "ctxloom.v1.LogEntry", "{document}");
+            assert_eq!(document["type"], "ctxloom.v2.LogEntry", "{document}");
             document["value"].clone()
         })
         .collect();
@@ -2576,7 +2573,7 @@ fn a_launch_in_json_is_the_childs_session() {
     );
     assert!(ran.result.is_ok());
     assert_eq!(
-        json_of(&ran)["name"],
+        json_of(&ran)["session"]["name"],
         "projects/calm-otter/sessions/brisk-copper-moth"
     );
 }
@@ -2919,10 +2916,191 @@ fn a_successful_send_close_and_stop_in_json_print_the_session() {
         assert!(ran.result.is_ok(), "{words:?}");
         let doc = json_of(&ran);
         assert!(
-            doc["name"]
+            doc["session"]["name"]
                 .as_str()
                 .is_some_and(|n| n.contains("/sessions/")),
             "{words:?}: {doc}"
         );
+    }
+}
+
+// ------------------------------------------------- the served ctxloom.v2 message
+
+use daemon_proto::v2;
+
+/// The one document `ran` printed is the `ctxloom.v2` message `V` of `served`.
+fn prints_served<V>(ran: &Ran, served: &V::V1)
+where
+    V: daemon_proto::Lifts + daemon_proto::SchemaName + serde::Serialize,
+    V::V1: Clone,
+{
+    crate::assert_prints_served::<V>(&ran.out, served);
+}
+
+#[test]
+fn a_listing_and_a_search_print_the_served_list_sessions_response() {
+    let reads = Reads {
+        sessions: vec![session("amber-swift-owl", v1::session::State::Ended)],
+        ..Reads::default()
+    };
+    let served = v1::ListSessionsResponse {
+        sessions: reads.sessions.clone(),
+        ..v1::ListSessionsResponse::default()
+    };
+    for words in [&["list"][..], &[]] {
+        let ran = read_go(&reads, Format::Json, words);
+        assert!(ran.result.is_ok(), "{words:?}");
+        prints_served::<v2::ListSessionsResponse>(&ran, &served);
+    }
+    // A search is answered as a listing: the client's one message for both.
+    let ran = read_go(&reads, Format::Json, &["list", "lockfile"]);
+    prints_served::<v2::ListSessionsResponse>(&ran, &served);
+}
+
+#[test]
+fn show_prints_the_served_session() {
+    let mut s = session("amber-swift-owl", v1::session::State::Live);
+    s.title = "the auth refactor".to_string();
+    let reads = Reads {
+        sessions: vec![s.clone()],
+        ..Reads::default()
+    };
+    let ran = read_go(&reads, Format::Json, &["show", "amber-swift-owl"]);
+    prints_served::<v2::GetSessionResponse>(&ran, &s);
+}
+
+#[test]
+fn worktrees_print_the_served_list_worktrees_response() {
+    let reads = Reads {
+        worktrees: vec![checkout("amber-quiet-heron", "clean", "reapable", "")],
+        ..Reads::default()
+    };
+    let served = v1::ListWorktreesResponse {
+        worktrees: reads.worktrees.clone(),
+        ..v1::ListWorktreesResponse::default()
+    };
+    let ran = read_go(&reads, Format::Json, &["worktrees", "list"]);
+    prints_served::<v2::ListWorktreesResponse>(&ran, &served);
+}
+
+#[test]
+fn the_transcript_listing_prints_the_served_list_sessions_response() {
+    let reads = listed_with_transcripts();
+    let served = v1::ListSessionsResponse {
+        sessions: reads.sessions.clone(),
+        ..v1::ListSessionsResponse::default()
+    };
+    let ran = read_go(&reads, Format::Json, &["transcript", "list", "--all"]);
+    prints_served::<v2::ListSessionsResponse>(&ran, &served);
+    // Restricted to one session, the message holds that session alone.
+    let ran = read_go(
+        &reads,
+        Format::Json,
+        &["transcript", "list", "--session", "amber-swift-owl"],
+    );
+    let one = v1::ListSessionsResponse {
+        sessions: vec![reads.sessions[0].clone()],
+        ..v1::ListSessionsResponse::default()
+    };
+    prints_served::<v2::ListSessionsResponse>(&ran, &one);
+}
+
+#[test]
+fn transcript_show_prints_each_served_log_entry_as_a_document() {
+    let entries = vec![prompt("p1", "What now?"), words("m", 0, "This.")];
+    let fake = Fake {
+        transcript: entries.clone(),
+    };
+    let ran = shown(
+        &fake,
+        Format::Json,
+        &["transcript", "show", "amber-swift-owl"],
+    );
+    let lines: Vec<&str> = ran.out.lines().collect();
+    assert_eq!(lines.len(), entries.len());
+    // The entries as the served transcript's `ctxloom.v2` form has them.
+    let transcript = <v2::GetTranscriptResponse as daemon_proto::Lifts>::from_v1(v1::Transcript {
+        entries,
+        ..v1::Transcript::default()
+    })
+    .expect("lifts to ctxloom.v2")
+    .transcript
+    .expect("the transcript")
+    .entries;
+    for (line, entry) in lines.into_iter().zip(&transcript) {
+        let document: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(document["type"], "ctxloom.v2.LogEntry", "{line}");
+        assert_eq!(document["value"], serde_json::to_value(entry).unwrap());
+    }
+}
+
+#[test]
+fn a_removal_prints_the_served_delete_session_response_whole() {
+    for applied in [false, true] {
+        let served = plan(applied);
+        let words: &[&str] = match applied {
+            true => &["remove", "--session", "amber-swift-owl", "--yes"],
+            false => &["remove", "--session", "amber-swift-owl"],
+        };
+        let ran = destroy_go(&done_with(served.clone()), Format::Json, words);
+        prints_served::<v2::DeleteSessionResponse>(&ran, &served);
+    }
+}
+
+#[test]
+fn a_refused_removal_prints_the_served_plan_beside_its_failure() {
+    let ran = destroy_go(
+        &refused_with(Refusal::Retained {
+            harp: "amber-swift-owl".to_string(),
+            detail: "it ended an hour ago".to_string(),
+        }),
+        Format::Json,
+        &["remove", "--session", "amber-swift-owl"],
+    );
+    assert!(ran.result.is_err());
+    prints_served::<v2::DeleteSessionResponse>(&ran, &plan(false));
+}
+
+#[test]
+fn a_sweep_prints_the_served_sweep_sessions_response() {
+    let daemon = swept(
+        vec![row("plan-one", "purge", "planned", "", "")],
+        v1::SweepCounts {
+            planned: 1,
+            ..v1::SweepCounts::default()
+        },
+    );
+    let ran = destroy_go(&daemon, Format::Json, &["remove", "--older-than", "1d"]);
+    prints_served::<v2::SweepSessionsResponse>(&ran, daemon.swept.as_ref().unwrap());
+}
+
+#[test]
+fn every_child_verb_prints_the_targets_served_session() {
+    let writes = Writes::default();
+    let served = session("brisk-copper-moth", v1::session::State::Live);
+    for words in [
+        &[
+            "launch",
+            "amber-quiet-heron",
+            "--name",
+            "brisk-copper-moth",
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+        ][..],
+        &["send", "--session", "brisk-copper-moth", "wake", "x"],
+        &["clear", "brisk-copper-moth"],
+        &["close", "brisk-copper-moth"],
+        &["stop", "brisk-copper-moth"],
+        &["restart", "brisk-copper-moth"],
+        &["keep", "brisk-copper-moth"],
+        &["keep", "brisk-copper-moth", "--undo"],
+        &["title", "brisk-copper-moth", "a title"],
+        &["title", "brisk-copper-moth"],
+    ] {
+        let ran = child_go(&writes, Format::Json, words);
+        assert!(ran.result.is_ok(), "{words:?}");
+        prints_served::<v2::GetSessionResponse>(&ran, &served);
     }
 }

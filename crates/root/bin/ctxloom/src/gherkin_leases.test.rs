@@ -296,7 +296,7 @@ fn watch_closed_by_start(w: &mut World) {
 fn wakeable(w: &World, harp: &str) -> bool {
     let ran = run_now(w, &["session", "show", harp, "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
-    ran.json()["wakeable"] == true
+    ran.json()["session"]["wakeable"] == true
 }
 
 #[then(expr = "{string} is wakeable")]

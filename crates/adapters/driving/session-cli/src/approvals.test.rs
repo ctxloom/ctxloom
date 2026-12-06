@@ -313,7 +313,10 @@ fn a_successful_answer_in_json_is_the_approval() {
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
     let json = json["value"].clone();
     assert!(
-        json["name"].as_str().unwrap().contains("approvals/"),
+        json["approval"]["name"]
+            .as_str()
+            .unwrap()
+            .contains("approvals/"),
         "{out}"
     );
 }
@@ -384,4 +387,29 @@ fn a_harp_shaped_word_in_the_ask_slot_is_still_an_ask() {
         Format::Text,
     );
     assert_eq!(fake.calls.borrow()[0], "approval ask brisk-copper-moth");
+}
+
+// Each verb's json is the `ctxloom.v2` message the daemon served, whole.
+#[test]
+fn the_listing_and_the_answer_print_the_served_v2_messages() {
+    let fake = fake(waiting(ALWAYS));
+    let (done, out) = ran(&[], &fake, Format::Json);
+    assert!(done.is_ok(), "{done:?}");
+    crate::assert_prints_served::<daemon_proto::v2::ListApprovalsResponse>(
+        &out,
+        &v1::ListApprovalsResponse {
+            approvals: vec![fake.approval.clone()],
+            ..v1::ListApprovalsResponse::default()
+        },
+    );
+    let (done, out) = ran(
+        &["answer", "--session", "brisk-copper-moth", "deny"],
+        &fake,
+        Format::Json,
+    );
+    assert!(done.is_ok(), "{done:?}");
+    let mut settled = fake.approval.clone();
+    settled.state = "answered".to_string();
+    settled.option = "deny".to_string();
+    crate::assert_prints_served::<daemon_proto::v2::GetApprovalResponse>(&out, &settled);
 }

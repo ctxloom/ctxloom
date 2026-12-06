@@ -1,38 +1,45 @@
-//! The daemon's answers read back into the use cases' types, as the text
-//! renderers print them.
+//! The daemon's answers as the text renderers print them.
 
 use daemon_proto::v1;
-use sessions_application::Class;
 
-use super::{listed_report, removal_of};
+use super::{removal_text, worktrees_text};
 
-// A file the daemon calls machine-written stays machine-written; any other
-// class is a person's.
+// A file the daemon calls machine-written is said machine; any other class is
+// a person's.
 #[test]
-fn a_removal_keeps_each_files_class() {
+fn a_removal_says_each_files_class() {
     let file = |rel: &str, class: v1::removal_file::Class| v1::RemovalFile {
         path: format!("/h/{rel}"),
         rel: rel.to_string(),
         class: class as i32,
         bytes: 1,
     };
-    let removal = removal_of(&v1::DeleteSessionResponse {
-        harp: "amber-swift-owl".to_string(),
-        files: vec![
-            file("native/history.jsonl", v1::removal_file::Class::Machine),
-            file("notes.md", v1::removal_file::Class::Authored),
-        ],
-        ..v1::DeleteSessionResponse::default()
-    });
-    let classes: Vec<Class> = removal.files.destroy.iter().map(|f| f.class).collect();
-    assert_eq!(classes, [Class::Machine, Class::Authored]);
+    let mut out = Vec::new();
+    removal_text(
+        &v1::DeleteSessionResponse {
+            harp: "amber-swift-owl".to_string(),
+            files: vec![
+                file("native/history.jsonl", v1::removal_file::Class::Machine),
+                file("notes.md", v1::removal_file::Class::Authored),
+            ],
+            ..v1::DeleteSessionResponse::default()
+        },
+        &mut out,
+    )
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    let classes: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .filter(|word| ["machine", "authored"].contains(word))
+        .collect();
+    assert_eq!(classes, ["machine", "authored"], "{text}");
 }
 
-// A listing removes nothing: its report is the rows as the daemon said them,
-// with what a reap would leave (spared, skipped) counted from their verdicts,
-// and never applied.
+// A listing removes nothing: it says the rows as the daemon said them, with
+// what a reap would leave (spared, skipped) counted from their verdicts.
 #[test]
-fn a_worktree_listing_is_reported_unapplied_with_its_counts() {
+fn a_worktree_listing_counts_what_a_reap_would_leave() {
     let row = |verdict: &str| v1::ScratchWorktree {
         harp: "amber-swift-owl".to_string(),
         worktree: "ctxloom-wt-x".to_string(),
@@ -41,19 +48,23 @@ fn a_worktree_listing_is_reported_unapplied_with_its_counts() {
         verdict: verdict.to_string(),
         reason: String::new(),
     };
-    let report = listed_report(&v1::ListWorktreesResponse {
-        worktrees: vec![
+    let mut out = Vec::new();
+    worktrees_text(
+        &[
             row("reapable"),
             row("spared"),
             row("spared"),
             row("skipped"),
         ],
-        ..v1::ListWorktreesResponse::default()
-    });
-    assert_eq!(report.worktrees.len(), 4);
-    assert_eq!(
-        (report.reaped, report.spared, report.skipped, report.applied),
-        (0, 2, 1, Some(false))
+        &mut out,
+    )
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.ends_with(
+            "4 worktree(s) reviewed; 2 spared, 1 skipped (read-only - nothing was removed)\n"
+        ),
+        "{text}"
     );
 }
 

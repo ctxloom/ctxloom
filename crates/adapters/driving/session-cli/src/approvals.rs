@@ -16,10 +16,10 @@ use std::io::Write;
 
 use ctxloom_presentation::Speaker;
 use daemon_api_client::ApprovalAnswers;
-use daemon_proto::v1;
+use daemon_proto::{v1, v2};
 
 use crate::error::CliFault;
-use crate::run::{call_failure, fault, wrote, Done, Failure};
+use crate::run::{answer, call_failure, fault, Done, Failure};
 use crate::text::Text;
 use crate::{AnswerArgs, AsksArgs, Session, SessionVerb};
 
@@ -70,7 +70,7 @@ async fn listed<A: ApprovalAnswers>(
         .list_approvals(command.harp.as_deref())
         .await
         .map_err(call_failure)?;
-    wrote(speaker.answer(out, &listed, |out| listing_text(&listed, out)))?;
+    answer::<v2::ListApprovalsResponse>(speaker, out, &listed, |out| listing_text(&listed, out))?;
     Ok(Done::default())
 }
 
@@ -90,7 +90,7 @@ async fn answered<A: ApprovalAnswers>(
         .answer(&approval, args.option(), message)
         .await
         .map_err(call_failure)?;
-    wrote(speaker.answer(out, &answered.approval, |out| {
+    answer::<v2::GetApprovalResponse>(speaker, out, &answered.approval, |out| {
         writeln!(
             out,
             "{}",
@@ -100,7 +100,7 @@ async fn answered<A: ApprovalAnswers>(
             }
             .said()
         )
-    }))?;
+    })?;
     Ok(Done::default())
 }
 

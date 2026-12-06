@@ -306,7 +306,7 @@ fn session_shown(w: &World, harp: &str) -> serde_json::Value {
         .project
         .run_with(&env, &["session", "show", harp, "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
-    ran.json()
+    ran.json()["session"].clone()
 }
 
 #[then("the reply names the same session")]
@@ -800,7 +800,7 @@ fn outputs_kept_in(w: &mut World, rel: String) {
         .project
         .run_with(&env, &["session", "show", &harp, "--format", "json"]);
     assert_eq!(shown.code, 0, "{}", shown.said());
-    let doc = shown.json();
+    let doc = shown.json()["session"].clone();
     let want = w.common.project.dir().join(&rel).join(&harp);
     assert_eq!(
         doc["output_dir"].as_str().map(files::path_key),
@@ -830,8 +830,8 @@ fn says_when_it_ended(w: &mut World) {
         .project
         .run_with(&env, &["session", "show", &harp, "--format", "json"]);
     assert_eq!(shown.code, 0, "{}", shown.said());
-    let doc = shown.json();
-    assert_eq!(doc["state"].as_str(), Some("ENDED"), "{doc}");
+    let doc = shown.json()["session"].clone();
+    assert_eq!(doc["state"].as_str(), Some("STATE_ENDED"), "{doc}");
     let ended = doc["end_time"].as_str().expect("show says when it ended");
     let started = doc["start_time"]
         .as_str()

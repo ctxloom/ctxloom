@@ -268,8 +268,11 @@ fn lines(out: &[u8]) -> Vec<serde_json::Value> {
         .map(|line| {
             let document: serde_json::Value =
                 serde_json::from_str(line).expect("each line is one JSON object");
-            assert_eq!(document["type"], "ctxloom.v1.TopEvent", "{document}");
-            document["value"].clone()
+            assert_eq!(
+                document["type"], "ctxloom.v2.WatchTopResponse",
+                "{document}"
+            );
+            document["value"]["top_event"].clone()
         })
         .collect()
 }
@@ -615,5 +618,35 @@ fn test_the_scripted_terminal_seam_is_compiled_only_for_tests() {
                 "{file}: `{item}` is the scripted terminal's and must sit behind the test-support gate"
             );
         }
+    }
+}
+
+// Each line is the served event as a `ctxloom.v2` message.
+#[test]
+fn each_line_is_the_served_event_as_a_v2_message() {
+    let events = [
+        snapshot(vec![session("a-b-c", "", "claude-code", 1)]),
+        super::waiting(),
+    ];
+    let source = Source {
+        absent: RefCell::new(0),
+        feeds: RefCell::new(VecDeque::from([events.iter().cloned().map(Ok).collect()])),
+        waits: RefCell::new(0),
+    };
+    let mut out = Vec::new();
+    top(
+        &args(&["top"]),
+        &source,
+        &NoAnswers,
+        &crate::streaming_speaker(Format::Json),
+        (true, TopTerminal::Real, Look::default()),
+        &mut out,
+    )
+    .unwrap();
+    let out = String::from_utf8(out).unwrap();
+    let printed: Vec<&str> = out.lines().collect();
+    assert!(printed.len() >= events.len(), "{out}");
+    for (line, event) in printed.into_iter().zip(&events) {
+        crate::assert_prints_served::<daemon_proto::v2::WatchTopResponse>(line, event);
     }
 }

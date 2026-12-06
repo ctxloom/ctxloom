@@ -662,7 +662,7 @@ pub(super) fn hold_owner_live(w: &mut World, owner: &str) {
     w.daemon_spec.run = Some(assistant);
     w.daemon_spec.release = Some(release);
     until(w, "her session's lock held", DAEMON_WAIT, |w| {
-        listed_state(w, owner).filter(|s| s == "LIVE")
+        listed_state(w, owner).filter(|s| s == "STATE_LIVE")
     });
 }
 
@@ -1016,7 +1016,7 @@ fn turn_on(w: &World, text: &str) -> (String, String) {
 fn shown(w: &World, harp: &str) -> Value {
     let ran = run_now(w, &["session", "show", harp, "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
-    ran.json()
+    ran.json()["session"].clone()
 }
 
 /// The daemon's hand-off directory of the scenario's home.
@@ -1942,7 +1942,7 @@ fn alices_session_with_child(w: &mut World, owner: String, child: String) {
     w.daemon_spec.run = Some(assistant);
     w.daemon_spec.release = Some(release);
     until(w, "her session's lock held", DAEMON_WAIT, |w| {
-        listed_state(w, &owner).filter(|s| s == "LIVE")
+        listed_state(w, &owner).filter(|s| s == "STATE_LIVE")
     });
     // Its child, in the middle of a turn.
     w.common.set_env("ANTHROPIC_API_KEY", "a-key".to_string()); // gitleaks:allow
@@ -3314,7 +3314,7 @@ fn exited_sigint(w: &mut World) {
 fn listed_child(w: &mut World, child: String, owner: String) {
     let shown_child = until(w, "the child minted", DAEMON_WAIT, |w| {
         let ran = run_now(w, &["session", "show", &child, "--format", "json"]);
-        (ran.code == 0).then(|| ran.json())
+        (ran.code == 0).then(|| ran.json()["session"].clone())
     });
     assert_eq!(
         shown_child["owner"],
@@ -3403,7 +3403,7 @@ fn new_daemon(w: &mut World) {
 
 #[then(regex = r#"^"([^"]+)" is listed as live, and its assistant never stopped$"#)]
 fn still_live(w: &mut World, harp: String) {
-    assert_eq!(listed_state(w, &harp).as_deref(), Some("LIVE"));
+    assert_eq!(listed_state(w, &harp).as_deref(), Some("STATE_LIVE"));
     let assistant = w.daemon_spec.run.as_mut().expect("her assistant");
     assert!(
         matches!(assistant.try_wait(), Ok(None)),
@@ -4170,7 +4170,7 @@ fn child_first_turn(w: &mut World, child: String, owner: String, text: String) {
     turn_on(w, &text);
     let shown_child = until(w, "the child minted", DAEMON_WAIT, |w| {
         let ran = run_now(w, &["session", "show", &child, "--format", "json"]);
-        (ran.code == 0).then(|| ran.json())
+        (ran.code == 0).then(|| ran.json()["session"].clone())
     });
     assert_eq!(
         shown_child["owner"],
@@ -5457,7 +5457,7 @@ pub(super) fn await_known(w: &World, at: Option<&std::path::Path>, harp: &str) {
 fn shown_beside(w: &World, name: &str, harp: &str) -> Value {
     let ran = run_in_beside(w, name, &["session", "show", harp, "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
-    ran.json()
+    ran.json()["session"].clone()
 }
 
 // Step 8 U2b: the owner's child launched into the trusted project `name`
@@ -5523,7 +5523,7 @@ fn child_of_idle_beside(w: &mut World, child: String, owner: String, name: Strin
     assert_eq!(named.code, 0, "{}", named.said());
     let full = format!("{}/sessions/{child}", named.stdout.trim());
     assert_eq!(
-        launched.json()["name"],
+        launched.json()["session"]["name"],
         Value::String(full.clone()),
         "the launch answered its full name"
     );
@@ -5969,7 +5969,7 @@ fn tool_answered_in_project(w: &mut World, project: String) {
         &beside(w, &project),
         &["project", "trust", "--format", "json"],
     );
-    let trust = previewed.json()["name"]
+    let trust = previewed.json()["trust"]["name"]
         .as_str()
         .unwrap_or_else(|| panic!("a trust's name: {}", previewed.said()))
         .to_string();
@@ -6007,7 +6007,7 @@ fn first_turn_in_project(
     let dir = beside(w, &project);
     let shown_child = until(w, "the child minted", DAEMON_WAIT, |w| {
         let ran = run_in_dir(w, &dir, &["session", "show", &child, "--format", "json"]);
-        (ran.code == 0).then(|| ran.json())
+        (ran.code == 0).then(|| ran.json()["session"].clone())
     });
     assert_eq!(
         shown_child["owner"],
@@ -9571,7 +9571,7 @@ fn session_sent_a_wake(w: &mut World, harp: String, id: String, text: String) {
 #[then(expr = "the session {string} is shown ended")]
 fn session_shown_ended(w: &mut World, harp: String) {
     until(w, &format!("{harp} shown ended"), DAEMON_WAIT, |w| {
-        (shown(w, &harp)["state"] == "ENDED").then_some(())
+        (shown(w, &harp)["state"] == "STATE_ENDED").then_some(())
     });
 }
 

@@ -64,7 +64,10 @@ impl Home {
     fn name_of(&self, harp: &str) -> String {
         let shown = self.run(&["session", "show", harp, "--format", "json"]);
         assert_eq!(shown.code, 0, "{}", shown.said());
-        shown.json()["name"].as_str().expect("a name").to_string()
+        shown.json()["session"]["name"]
+            .as_str()
+            .expect("a name")
+            .to_string()
     }
 
     /// Seed `harp` with `flags`; it must succeed.
@@ -163,7 +166,7 @@ fn harps(rows: &[Value]) -> Vec<String> {
 /// A state word as proto3 JSON names the API's enum (`Session.State`,
 /// AIP-216: its values unprefixed).
 fn state(word: &str) -> String {
-    word.to_uppercase()
+    format!("STATE_{}", word.to_uppercase())
 }
 
 // ------------------------------------------------------ "Reading the record"
@@ -712,7 +715,7 @@ fn test_transcript_show_prints_the_whole_transcript_for_a_pipe() {
     for line in ran.stdout.lines() {
         let document: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
         // Each line is an envelope whose value is one entry.
-        assert_eq!(document["type"], "ctxloom.v1.LogEntry", "{line}");
+        assert_eq!(document["type"], "ctxloom.v2.LogEntry", "{line}");
         let value = document["value"].clone();
         assert!(value.is_object(), "{line}");
         // A typed log entry: its arm and no name of the session or its engine.
@@ -754,7 +757,8 @@ fn test_a_rename_sets_the_title_and_moves_nothing() {
     assert_eq!(ran.code, 0, "{}", ran.said());
     let shown = home
         .run(&["session", "show", HARP, "--format", "json"])
-        .json();
+        .json()["session"]
+        .clone();
     assert!(
         shown["name"]
             .as_str()
@@ -814,7 +818,10 @@ fn test_executing_session_start_binds_the_session_and_emits_the_marker() {
             .contains(r#"<ctxloom name="brisk-copper-moth" kind="harp" />"#)
     );
     let shown = home.run(&["session", "show", "brisk-copper-moth", "--format", "json"]);
-    assert_eq!(shown.json()["native_session"], "vendor-session-42");
+    assert_eq!(
+        shown.json()["session"]["native_session"],
+        "vendor-session-42"
+    );
     // /clear fires SessionStart again with a new session: the binding rotates.
     let second = r#"{"session_id":"vendor-session-43","transcript_path":"/tmp/vendor/second.jsonl","hook_event_name":"SessionStart"}"#;
     let again = home.env.run_hook(
@@ -825,7 +832,8 @@ fn test_executing_session_start_binds_the_session_and_emits_the_marker() {
     assert_eq!(again.code, 0, "{}", again.said());
     let shown = home
         .run(&["session", "show", "brisk-copper-moth", "--format", "json"])
-        .json();
+        .json()["session"]
+        .clone();
     assert_eq!(shown["native_session"], "vendor-session-43");
     assert_eq!(shown["rotations"].as_array().unwrap().len(), 1);
 }
@@ -851,7 +859,8 @@ fn test_a_second_bind_with_a_new_session_rotates_the_binding() {
     assert_eq!(bind(second).code, 0);
     let shown = home
         .run(&["session", "show", "brisk-copper-moth", "--format", "json"])
-        .json();
+        .json()["session"]
+        .clone();
     assert_eq!(shown["native_session"], "vendor-session-43");
     assert_eq!(shown["rotations"].as_array().unwrap().len(), 1);
     assert_eq!(shown["rotations"][0]["native_id"], "vendor-session-42");

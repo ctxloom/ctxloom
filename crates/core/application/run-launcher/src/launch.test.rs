@@ -460,6 +460,57 @@ fn a_file_source_resolves_from_the_plans_text_with_no_environment_variable_prese
     }));
 }
 
+// A variable whose whole value is a secret file is named on the launch, with
+// the file's host path (`~/` the user's home), for a container to mount; a
+// composed value, a file the plan did not read and a name the run owns are not
+#[test]
+fn a_whole_file_source_is_named_on_the_launch_for_a_container_to_mount() {
+    let engine = ScriptedEngine::answering("", None);
+    let finder = Finder::finding("/found/fake");
+    let mut asked = request(LaunchKind::OneShot);
+    asked.user_home = Some("/home/u".to_string());
+    asked.settings.env = vec![
+        entry("A_TOKEN", "${file:/run/secrets/a}"),
+        entry("B_TOKEN", "${file:~/.config/b}"),
+        entry("C_HEADER", "Bearer ${file:/run/secrets/c}"),
+        entry("D_TOKEN", "${file:/run/secrets/unread}"),
+    ];
+    asked.dotenv = run_ports::ProjectDotenv::Read(BTreeMap::from([
+        (env_template::file_key("/run/secrets/a"), "a\n".to_string()),
+        (env_template::file_key("~/.config/b"), "b\n".to_string()),
+        (env_template::file_key("/run/secrets/c"), "c\n".to_string()),
+    ]));
+    let made = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut MemoryRecords::default(),
+        None,
+        &asked,
+        "linux",
+    )
+    .unwrap()
+    .launch;
+    assert_eq!(
+        made.secret_files,
+        [
+            run_ports::SecretFile {
+                variable: "A_TOKEN".to_string(),
+                path: "/run/secrets/a".to_string()
+            },
+            run_ports::SecretFile {
+                variable: "B_TOKEN".to_string(),
+                path: "/home/u/.config/b".to_string()
+            },
+        ]
+    );
+    // the host path still gets the value as it always did
+    assert_eq!(made.env.get("A_TOKEN").map(String::as_str), Some("a"));
+    assert_eq!(
+        made.env.get("C_HEADER").map(String::as_str),
+        Some("Bearer c")
+    );
+}
+
 // 4. The program found is the launch's; one found nowhere is checked no
 // further (it would be a batch file with a line break, and too long).
 #[test]

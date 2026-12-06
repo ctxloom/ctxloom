@@ -342,6 +342,20 @@ impl Template {
         paths
     }
 
+    /// The path of a template that is one `${file:PATH}` and nothing else: its
+    /// whole value is a secret file, which a container can show where it
+    /// reads it. None for a composed template or any other source.
+    pub fn sole_file(&self) -> Option<&str> {
+        match self.parts.as_slice() {
+            [Part::Ref {
+                source: Source::File,
+                name,
+                ..
+            }] => Some(name),
+            _ => None,
+        }
+    }
+
     /// Whether the template reads the project's `.env`: a `dotenv:` reference,
     /// or an `env:` one the real environment may not satisfy.
     pub fn reads_dotenv(&self) -> bool {

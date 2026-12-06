@@ -84,7 +84,9 @@ pub use host::{
     WINDOWS_PROFILE_VARIABLES, WINDOWS_STARTUP_VARIABLES,
 };
 pub use infrastructure::{Code, Infrastructure, DEAD_LETTERED, DIAGNOSED};
-pub use launch::{Launch, LaunchAt, LaunchKind, Stdio, StopPolicy, STOP_GRACE, STOP_SIGNAL};
+pub use launch::{
+    Launch, LaunchAt, LaunchKind, SecretFile, Stdio, StopPolicy, STOP_GRACE, STOP_SIGNAL,
+};
 pub use launcher::{
     Exit, LaunchEvent, LaunchFailure, Limits, Parks, RunnerLauncher, Running, TurnCommand,
     TurnLaunch, TurnOutput,

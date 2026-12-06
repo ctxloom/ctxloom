@@ -382,3 +382,19 @@ fn test_a_templates_debug_names_the_file_never_its_contents() {
     let t = Template::parse("${file:/s/t}").unwrap();
     assert_eq!(format!("{t:?}"), "Template([${file:/s/t}])");
 }
+
+#[test]
+fn test_only_a_template_that_is_one_file_reference_names_a_sole_file() {
+    let sole = |text: &str| {
+        Template::parse(text)
+            .unwrap()
+            .sole_file()
+            .map(ToString::to_string)
+    };
+    assert_eq!(sole("${file:/s/t}"), Some("/s/t".to_string()));
+    assert_eq!(sole("${file:~/t}"), Some("~/t".to_string()));
+    assert_eq!(sole("Bearer ${file:/s/t}"), None);
+    assert_eq!(sole("${file:/s/t}${file:/s/u}"), None);
+    assert_eq!(sole("${env:T}"), None);
+    assert_eq!(sole("literal"), None);
+}

@@ -531,6 +531,9 @@ pub(crate) mod mcp_serve;
 #[path = "deps.test.rs"]
 mod deps;
 
+#[path = "envelope_documents.test.rs"]
+mod envelope_documents;
+
 #[path = "errors.test.rs"]
 mod errors;
 

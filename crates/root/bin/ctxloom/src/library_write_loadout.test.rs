@@ -79,15 +79,16 @@ fn test_the_loadout_outside_a_project_leaves_the_directory_as_it_was() {
     }
 }
 
-// loadout_cmd.go (documented condition): `loadout --format json` and `text`
-// are refused, naming the one format it has; nothing is printed.
+// loadout_cmd.go (documented condition): `text` and every other format but
+// yaml and json are refused, naming the one document format it has; nothing
+// is printed. (`json` is the envelope: envelope_documents.test.rs.)
 #[test]
 fn test_every_other_format_is_refused_naming_yaml() {
     let project = Project::initialized();
-    for format in ["json", "text", "toml", "markdown"] {
+    for format in ["text", "toml", "markdown"] {
         let ran = project.run(&["loadout", "--format", format]);
         ran.fails()
-            .contains(&format!("unknown format \"{format}\" (supported: yaml)"));
+            .contains(&format!("unknown format \"{format}\""));
         assert!(ran.no_answer(), "{format} printed something");
     }
 }

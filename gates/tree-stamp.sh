@@ -30,7 +30,9 @@ tree=${3:-}
 usage() { echo "usage: tree-stamp.sh record <repo> <tree> <source> <red> <gate>... | check <repo> <tree>" >&2; exit 2; }
 [ -n "$repo" ] && [ -n "$tree" ] || usage
 [[ $tree =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || { echo "note tree-stamp: $tree is no tree id" >&2; exit 1; }
-gitdir=$(git -C "$repo" rev-parse --absolute-git-dir 2>/dev/null) || { echo "note tree-stamp: $repo is no git checkout" >&2; exit 1; }
+# The repository's common git dir, shared by every worktree: land-ratchet
+# records in the worktree it runs in, and the push checks from another.
+gitdir=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "note tree-stamp: $repo is no git checkout" >&2; exit 1; }
 dir=$gitdir/ctxloom-passed-trees
 file=$dir/$tree
 

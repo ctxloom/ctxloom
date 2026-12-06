@@ -16,6 +16,9 @@ struct Ran {
     exit: Result<u8, (String, u8)>,
     out: String,
     err: String,
+    /// What the daemon served, as the `ctxloom.v2` messages' proto3 JSON,
+    /// each by the name of its message, in the order they were served.
+    served: Vec<(&'static str, serde_json::Value)>,
 }
 
 impl Ran {
@@ -46,6 +49,89 @@ impl Ran {
     /// The document's value.
     fn json(&self) -> serde_json::Value {
         self.document()["value"].clone()
+    }
+
+    /// The document says the last message the daemon served, as served: its
+    /// `type` names the `ctxloom.v2` message and its `value` is that
+    /// message's proto3 JSON, whole.
+    fn prints_the_served(&self, message: &str) -> &Ran {
+        let (served, expected) = self.served.last().expect("the daemon served something");
+        assert_eq!(*served, message, "the last message served");
+        let document = self.document();
+        assert_eq!(
+            document["type"],
+            format!("ctxloom.v2.{message}"),
+            "{}",
+            self.out
+        );
+        assert_eq!(document["value"], *expected, "{}", self.out);
+        self
+    }
+}
+
+/// [`ServedBy`], recording each message it served as `ctxloom.v2`'s proto3
+/// JSON: what the document's value must equal.
+struct Recording<'a> {
+    inner: ServedBy<'a>,
+    served: std::cell::RefCell<Vec<(&'static str, serde_json::Value)>>,
+}
+
+impl Recording<'_> {
+    fn record<V: daemon_proto::Lifts + serde::Serialize>(&self, name: &'static str, first: &V::V1)
+    where
+        V::V1: Clone,
+    {
+        let lifted = V::from_v1(first.clone()).expect("lifts to ctxloom.v2");
+        self.served
+            .borrow_mut()
+            .push((name, serde_json::to_value(&lifted).expect("serializes")));
+    }
+}
+
+macro_rules! recording_reads {
+    ($($method:ident ($rpc:ident) $request:ident . $target:ident => $response:ident),* $(,)?) => {
+        $(
+            fn $method(
+                &self,
+                under: &str,
+                request: daemon_proto::v1::$request,
+            ) -> Result<(daemon_proto::v1::$response, Vec<daemon_proto::v1::Notice>), Failure> {
+                let answered = self.inner.$method(under, request)?;
+                self.record::<daemon_proto::v2::$response>(stringify!($response), &answered.0);
+                Ok(answered)
+            }
+        )*
+    };
+}
+
+macro_rules! recording_writes {
+    ($($method:ident ($rpc:ident) $request:ident => $response:ident),* $(,)?) => {
+        $(
+            fn $method(
+                &self,
+                under: &str,
+                request: daemon_proto::v1::$request,
+            ) -> Result<daemon_proto::v1::$response, Failure> {
+                let answered = self.inner.$method(under, request)?;
+                self.record::<daemon_proto::v2::$response>(stringify!($response), &answered);
+                Ok(answered)
+            }
+        )*
+    };
+}
+
+impl Served for Recording<'_> {
+    crate::served_reads!(recording_reads);
+    crate::served_writes!(recording_writes);
+
+    fn move_bundle(
+        &self,
+        under: &str,
+        request: daemon_proto::v1::MoveBundleRequest,
+    ) -> Result<daemon_proto::v1::MoveBundleResponse, Failure> {
+        let answered = self.inner.move_bundle(under, request)?;
+        self.record::<daemon_proto::v2::MoveBundleResponse>("MoveBundleResponse", &answered);
+        Ok(answered)
     }
 }
 
@@ -453,14 +539,11 @@ fn go_refreshing(fx: &Fixture, refresh: &FakeRefresh, line: &[&str], how: How) -
     .expect("a catalog");
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let speaker = Speaker::new(call.format(), &catalog);
-    let exit = run(
-        (&ServedBy(&fx.deps, refresh), None),
-        &noun,
-        &call,
-        &speaker,
-        &mut out,
-        &mut err,
-    );
+    let served = Recording {
+        inner: ServedBy(&fx.deps, refresh),
+        served: std::cell::RefCell::default(),
+    };
+    let exit = run((&served, None), &noun, &call, &speaker, &mut out, &mut err);
     speaker.close(&mut out).expect("closed");
     let exit = exit
         .map(|exit| exit.code(true))
@@ -469,6 +552,7 @@ fn go_refreshing(fx: &Fixture, refresh: &FakeRefresh, line: &[&str], how: How) -
         exit,
         out: String::from_utf8(out).expect("utf-8"),
         err: String::from_utf8(err).expect("utf-8"),
+        served: served.served.into_inner(),
     }
 }
 
@@ -532,13 +616,17 @@ fn test_remote_create_says_what_was_added_and_warns_of_a_clone_that_failed() {
         JSON,
     );
     json.ok();
-    // OD-40: `CreateRemoteResponse`; the clone that failed is a notice alone.
+    // OD-40: `CreateRemoteResponse`; the clone that failed is a notice, in
+    // the message and said beside it.
+    let value = json.json();
     assert_eq!(
-        json.json(),
-        serde_json::json!({
-            "remote": {"name": named("remotes/gone"), "url": "file:///nonexistent/x.git"},
-            "applied": true,
-        })
+        value["remote"],
+        serde_json::json!({"name": named("remotes/gone"), "url": "file:///nonexistent/x.git"})
+    );
+    assert_eq!(value["applied"], true);
+    assert_eq!(
+        value["notices"][0]["code"],
+        "deps-application-notice-remote-not-fetched"
     );
     assert_eq!(json.err, "", "nothing on the error stream under json");
     let said = &json.document()["notes"][0];
@@ -659,6 +747,7 @@ fn test_remote_remove_previews_and_then_removes() {
         go(&fx, &["remote", "rm", "origin"], JSON).json(),
         serde_json::json!({
             "remote": {"name": named("remotes/origin")},
+            "applied": false,
             "detail": ["remote \"origin\""],
             "apply_command": "ctxloom remote remove origin --yes",
         })
@@ -762,7 +851,7 @@ fn test_remote_show_lists_what_is_published_and_what_is_not() {
             "url": URL,
             "items": [{
                 "item": "demo",
-                "kind": "BUNDLE",
+                "kind": "ITEM_KIND_BUNDLE",
                 "path": "demo",
                 "pull_reference": demo_ref(),
             }],
@@ -1053,27 +1142,30 @@ fn test_deps_pull_json_is_each_result_by_its_state_and_the_first_pins() {
             "results": [{
                 "dependency": dependency,
                 "reference": demo_ref(),
-                "kind": "BUNDLE",
-                "state": "INSTALLED",
+                "kind": "ITEM_KIND_BUNDLE",
+                "state": "STATE_INSTALLED",
             }],
             "changes": [{
                 "reference": demo_ref(),
                 "url": URL,
                 "new_commit": sha,
-                "items": [{"kind": "FRAGMENT", "item": "demo-frag", "change": "ADDED"}],
+                "items": [{"kind": "ITEM_KIND_FRAGMENT", "item": "demo-frag", "change": "CHANGE_KIND_ADDED"}],
                 "files": [
-                    {"path": "bundle.yaml", "change": "ADDED"},
-                    {"path": "fragments/demo-frag.md", "change": "ADDED"},
+                    {"path": "bundle.yaml", "change": "CHANGE_KIND_ADDED"},
+                    {"path": "fragments/demo-frag.md", "change": "CHANGE_KIND_ADDED"},
                 ],
             }],
             "reconciliation": {},
         })
     );
     let again = go(&fx, &["deps", "pull"], JSON).json();
-    assert_eq!(again["results"][0]["state"], "KEPT", "{again}");
+    assert_eq!(again["results"][0]["state"], "STATE_KEPT", "{again}");
     assert!(again.get("changes").is_none(), "{again}");
     let forced = go(&fx, &["deps", "pull", "--reinstall"], JSON).json();
-    assert_eq!(forced["results"][0]["state"], "REINSTALLED", "{forced}");
+    assert_eq!(
+        forced["results"][0]["state"], "STATE_REINSTALLED",
+        "{forced}"
+    );
     for gone in [
         "status",
         "message",
@@ -1220,7 +1312,7 @@ fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     let json = go(&fx, &["deps", "pull"], JSON);
     assert_eq!(json.refused(), ("deps-application-pull-failed", 32));
     let failed = &json.json()["results"][0];
-    assert_eq!(failed["state"], "FAILED", "{failed}");
+    assert_eq!(failed["state"], "STATE_FAILED", "{failed}");
     // One document: the answer is its value and the failure its error.
     assert_eq!(
         json.document()["error"]["code"],
@@ -1313,19 +1405,19 @@ fn test_deps_check_in_its_five_voices() {
         named(&format!("dependencies/{}", dependency_id(&demo_ref())))
     );
     assert_eq!(row["reference"], demo_ref());
-    assert_eq!(row["kind"], "BUNDLE");
-    assert_eq!(row["state"], "OUTDATED");
+    assert_eq!(row["kind"], "ITEM_KIND_BUNDLE");
+    assert_eq!(row["state"], "STATE_OUTDATED");
     assert_eq!(row["commit"], sha);
     assert_eq!(row["latest_commit"], later);
-    assert_eq!(row["selector"], "BRANCH");
+    assert_eq!(row["selector"], "SELECTOR_BRANCH");
     for gone in ["updates", "unchecked", "entries"] {
         assert!(json.get(gone).is_none(), "{gone}: {json}");
     }
     fx.remotes.set_unreachable(URL, true);
     let json = go(&fx, &["deps", "check"], JSON).json();
     let row = &json["checks"][0];
-    assert_eq!(row["state"], "UNCHECKED", "{json}");
-    assert_eq!(row["reason"], "NOT_REFRESHED", "{json}");
+    assert_eq!(row["state"], "STATE_UNCHECKED", "{json}");
+    assert_eq!(row["reason"], "UNCHECKED_REASON_NOT_REFRESHED", "{json}");
     assert_eq!(row["url"], URL, "{json}");
     assert_eq!(json["refresh_failures"][0]["url"], URL, "{json}");
     let unreachable = go(&fx, &["deps", "check"], TEXT);
@@ -1358,8 +1450,8 @@ fn test_deps_check_describes_a_range_and_says_what_it_could_not_resolve() {
     ran.ok();
     let checked = go(&fx, &["deps", "check"], JSON).json();
     let row = &checked["checks"][0];
-    assert_eq!(row["state"], "UNCHECKED", "{checked}");
-    assert_eq!(row["reason"], "UNRESOLVABLE", "{checked}");
+    assert_eq!(row["state"], "STATE_UNCHECKED", "{checked}");
+    assert_eq!(row["reason"], "UNCHECKED_REASON_UNRESOLVABLE", "{checked}");
     assert_eq!(row["constraint"], "^1.0", "{checked}");
     assert!(
         ran.err.contains("could not resolve \"^1.0\""),
@@ -1391,8 +1483,8 @@ fn test_deps_check_of_one_reference() {
         serde_json::json!({"checks": [{
             "dependency": dependency,
             "reference": "origin/demo",
-            "kind": "BUNDLE",
-            "state": "CURRENT",
+            "kind": "ITEM_KIND_BUNDLE",
+            "state": "STATE_CURRENT",
             "commit": sha,
             "latest_commit": sha,
         }]})
@@ -1412,10 +1504,13 @@ fn test_deps_check_of_one_reference() {
         format!("{other} not found in lockfile, checking latest version...\n\nRun 'ctxloom deps upgrade' to advance it.\n")
     );
     let behind = go(&fx, &["deps", "check", &demo_ref()], JSON).json();
-    assert_eq!(behind["checks"][0]["state"], "OUTDATED", "{behind}");
+    assert_eq!(behind["checks"][0]["state"], "STATE_OUTDATED", "{behind}");
     assert_eq!(behind["checks"][0]["latest_commit"], later, "{behind}");
     let unpinned = go(&fx, &["deps", "check", &other], JSON).json();
-    assert_eq!(unpinned["checks"][0]["state"], "NOT_PINNED", "{unpinned}");
+    assert_eq!(
+        unpinned["checks"][0]["state"], "STATE_NOT_PINNED",
+        "{unpinned}"
+    );
     assert!(
         unpinned["checks"][0].get("dependency").is_none(),
         "{unpinned}"
@@ -1444,10 +1539,6 @@ fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     // command that applies it.
     let json = go(&fx, &["deps", "upgrade"], JSON);
     let json = json.would_change().json();
-    assert!(
-        json.get("applied").is_none(),
-        "no marker beside the note: {json}"
-    );
     assert_eq!(
         json["apply_command"], "ctxloom deps upgrade --yes",
         "{json}"
@@ -1456,10 +1547,13 @@ fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     assert_eq!(change["reference"], demo_ref(), "{json}");
     assert_eq!(change["old_commit"], sha, "{json}");
     assert_eq!(change["new_commit"], later, "{json}");
-    assert_eq!(change["compatibility"], "COMPATIBLE", "{json}");
+    assert_eq!(
+        change["compatibility"], "COMPATIBILITY_COMPATIBLE",
+        "{json}"
+    );
     assert_eq!(
         change["items"][0],
-        serde_json::json!({"kind": "FRAGMENT", "item": "demo-frag", "change": "MODIFIED"})
+        serde_json::json!({"kind": "ITEM_KIND_FRAGMENT", "item": "demo-frag", "change": "CHANGE_KIND_MODIFIED"})
     );
     let preview = go(&fx, &["deps", "upgrade"], TEXT);
     assert_eq!(
@@ -1489,6 +1583,7 @@ fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not
     assert_eq!(
         json.would_change().json(),
         serde_json::json!({
+            "applied": false,
             "apply_command": "ctxloom deps upgrade --yes",
             "removed_references": [other],
         })
@@ -1511,7 +1606,7 @@ fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not
     let empty = Fixture::new();
     assert_eq!(
         go(&empty, &["deps", "upgrade"], JSON).json(),
-        serde_json::json!({"nothing_declared": true})
+        serde_json::json!({"applied": false, "nothing_declared": true})
     );
     let nothing = go(&empty, &["deps", "upgrade"], TEXT);
     assert!(nothing.ok().out.starts_with("Nothing to upgrade: no dependencies are declared here, so there was nothing to check and no lockfile was written.\n  If you expected some"), "{}", nothing.out);
@@ -1595,7 +1690,7 @@ fn test_check_discover_push_and_move_render_what_the_daemon_answers() {
     );
     assert_eq!(
         go(&["deps", "check", "origin/demo"], JSON).ok().json()["checks"][0]["state"],
-        "CURRENT"
+        "STATE_CURRENT"
     );
     assert!(go(&["remote", "discover"], TEXT)
         .ok()
@@ -1633,17 +1728,17 @@ fn test_hold_and_hold_undo_say_what_they_did() {
             .out,
         "Released hold on \"origin/demo\"; the next 'ctxloom deps upgrade' may advance it.\n"
     );
-    // OD-40: HoldDependency and ReleaseDependency answer the Dependency
-    // (AIP-136), held or not.
+    // `HoldDependencyResponse` and `ReleaseDependencyResponse` hold the
+    // Dependency (AIP-136), held or not.
     let held = go(&fx, &["deps", "hold", "origin/demo"], JSON).json();
-    assert_eq!(held["reference"], demo_ref());
+    assert_eq!(held["dependency"]["reference"], demo_ref());
     assert_eq!(
-        held["name"],
+        held["dependency"]["name"],
         named(&format!("dependencies/{}", dependency_id(&demo_ref())))
     );
-    assert_eq!(held["held"], true);
+    assert_eq!(held["dependency"]["held"], true);
     let released = go(&fx, &["deps", "hold", "origin/demo", "--undo"], JSON).json();
-    assert_eq!(released["held"], false, "{released}");
+    assert_eq!(released["dependency"]["held"], false, "{released}");
     fx.files.author("mine", &[("bundle.yaml", "v: 1\n")]);
     let local = go(&fx, &["deps", "hold", "mine"], TEXT);
     assert_eq!(local.ok().out, "");
@@ -1651,7 +1746,12 @@ fn test_hold_and_hold_undo_say_what_they_did() {
     // A local bundle is no dependency: its name is unresolved, and prints
     // as null, never left out (owner ruling 2026-11-14).
     let local = go(&fx, &["deps", "hold", "mine"], JSON);
-    assert_eq!(local.ok().json(), serde_json::json!({"name": null}));
+    let value = local.ok().json();
+    assert!(value.get("dependency").is_none(), "{value}");
+    assert_eq!(
+        value["notices"][0]["code"],
+        "deps-application-notice-local-not-tracked"
+    );
     assert_eq!(
         go(&fx, &["deps", "hold", "typo"], TEXT).refused(),
         ("deps-application-nothing-to-hold", 48)
@@ -1691,7 +1791,7 @@ fn test_bundle_push_and_move_say_where_the_bundle_went() {
             "remote": named("remotes/team"),
             "target_path": ".ctxloom/content/bundles/v2/authored",
             "title": "Update bundle: authored",
-            "state": "COMMITTED",
+            "state": "STATE_COMMITTED",
             "size_bytes": json["size_bytes"],
             "commit": head,
         })
@@ -1708,7 +1808,7 @@ fn test_bundle_push_and_move_say_where_the_bundle_went() {
         "Created pull request: https://github.com/acme/hub/pull/7\n"
     );
     let json = go(&fx, &["bundle", "push", "authored", "hub", "--pr"], JSON).json();
-    assert_eq!(json["state"], "PULL_REQUEST_OPENED");
+    assert_eq!(json["state"], "STATE_PULL_REQUEST_OPENED");
     assert_eq!(
         json["pull_request_url"],
         "https://github.com/acme/hub/pull/7"
@@ -1761,7 +1861,7 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
         serde_json::json!({
             "bundle": {
                 "name": named("remotes/team/bundles/third"),
-                "origin": "REMOTE",
+                "origin": "ORIGIN_REMOTE",
                 "commit": fx.remotes.head("file:///srv/team.git"),
             },
             "path": ".ctxloom/content/bundles/v2/third",
@@ -1777,17 +1877,212 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
         JSON,
     )
     .json();
-    // The other project's name this project cannot give: null, never left
-    // out (owner ruling 2026-11-14).
+    // The other project's bundle this project cannot name: the message
+    // holds none, and none is printed.
     assert_eq!(
         json,
         serde_json::json!({
-            "bundle": {"name": null},
             "path": "other-project/.ctxloom/content/bundles/v2/fourth",
             "source": "/p/.ctxloom/content/bundles/v2/fourth/bundle.yaml",
             "applied": true,
         })
     );
+}
+
+// ------------------------------------------------- the envelope's value
+
+// Each verb's document is the message the daemon served, as `ctxloom.v2`
+// prints it: `type` names the message, `value` is its proto3 JSON (proto
+// field names), nothing rebuilt or left null, nothing taken out of it.
+
+#[test]
+fn test_the_remote_reads_print_the_messages_the_daemon_served() {
+    let fx = Fixture::new();
+    go(&fx, &["remote", "list"], JSON)
+        .ok()
+        .prints_the_served("ListRemotesResponse");
+    fx.register("zeta", "file:///z.git");
+    fx.register("alpha", "file:///a.git");
+    go(&fx, &["remote", "default", "zeta"], JSON).ok();
+    go(&fx, &["remote", "list"], JSON)
+        .ok()
+        .prints_the_served("ListRemotesResponse");
+    fx.origin("origin", URL);
+    go(&fx, &["remote", "show", "origin"], JSON)
+        .ok()
+        .prints_the_served("BrowseRemoteResponse");
+}
+
+#[test]
+fn test_the_remote_writes_print_the_messages_the_daemon_served() {
+    let fx = Fixture::new();
+    // The clone that failed is a notice, and the notice is in the message.
+    let created = go(
+        &fx,
+        &["remote", "create", "gone", "file:///nonexistent/x.git"],
+        JSON,
+    );
+    created.ok().prints_the_served("CreateRemoteResponse");
+    assert!(
+        created.json()["notices"][0]["code"].is_string(),
+        "{}",
+        created.out
+    );
+    go(
+        &fx,
+        &["remote", "edit", "gone", "--forge", "git", "--name", "kept"],
+        JSON,
+    )
+    .ok()
+    .prints_the_served("UpdateRemoteResponse");
+    go(&fx, &["remote", "edit", "kept", "--name", "kept"], JSON)
+        .ok()
+        .prints_the_served("UpdateRemoteResponse");
+    go(&fx, &["remote", "default", "kept"], JSON)
+        .ok()
+        .prints_the_served("SetDefaultRemoteResponse");
+    go(&fx, &["remote", "default", "--unset"], JSON)
+        .ok()
+        .prints_the_served("SetDefaultRemoteResponse");
+    go(&fx, &["remote", "remove", "kept"], JSON)
+        .would_change()
+        .prints_the_served("DeleteRemoteResponse");
+    go(&fx, &["remote", "remove", "kept", "--yes"], JSON)
+        .ok()
+        .prints_the_served("DeleteRemoteResponse");
+}
+
+#[test]
+fn test_remote_discover_prints_the_message_the_daemon_served() {
+    let fx = two_repositories();
+    go(&fx, &["remote", "discover", "--stars", "5"], JSON)
+        .ok()
+        .prints_the_served("DiscoverRemotesResponse");
+    go(&fx, &["remote", "discover", "--stars", "500"], JSON)
+        .ok()
+        .prints_the_served("DiscoverRemotesResponse");
+}
+
+#[test]
+fn test_deps_list_and_pull_print_the_messages_the_daemon_served() {
+    let fx = Fixture::new();
+    go(&fx, &["deps", "list"], JSON)
+        .ok()
+        .prints_the_served("ListDependenciesResponse");
+    go(&fx, &["deps", "pull"], JSON)
+        .ok()
+        .prints_the_served("PullDependenciesResponse");
+    let (fx, _) = pulled();
+    go(&fx, &["deps", "list"], JSON)
+        .ok()
+        .prints_the_served("ListDependenciesResponse");
+    go(&fx, &["deps", "pull"], JSON)
+        .ok()
+        .prints_the_served("PullDependenciesResponse");
+    go(&fx, &["deps", "pull", "--reinstall"], JSON)
+        .ok()
+        .prints_the_served("PullDependenciesResponse");
+}
+
+#[test]
+fn test_a_pull_that_failed_prints_the_message_the_daemon_served_beside_its_error() {
+    let fx = Fixture::new();
+    fx.remotes.serve(URL);
+    fx.remotes
+        .commit(URL, &[(&format!("{BUNDLES}/demo/note.txt"), "x")]);
+    fx.register("origin", URL);
+    fx.profile("dev", &[&demo_ref()]);
+    let ran = go(&fx, &["deps", "pull"], JSON);
+    assert_eq!(ran.refused(), ("deps-application-pull-failed", 32));
+    ran.prints_the_served("PullDependenciesResponse");
+    assert_eq!(
+        ran.document()["error"]["code"],
+        "deps-application-pull-failed"
+    );
+}
+
+#[test]
+fn test_deps_check_prints_the_message_the_daemon_served() {
+    let (fx, _) = pulled();
+    go(&fx, &["deps", "check"], JSON)
+        .ok()
+        .prints_the_served("CheckDependenciesResponse");
+    go(&fx, &["deps", "check", "origin/demo"], JSON)
+        .ok()
+        .prints_the_served("CheckDependenciesResponse");
+    fx.remotes.commit(URL, &demo("1.1.0", "two"));
+    go(&fx, &["deps", "check"], JSON)
+        .ok()
+        .prints_the_served("CheckDependenciesResponse");
+    go(&fx, &["deps", "check", &demo_ref()], JSON)
+        .ok()
+        .prints_the_served("CheckDependenciesResponse");
+    go(
+        &fx,
+        &["deps", "check", &Fixture::reference(URL, "other")],
+        JSON,
+    )
+    .ok()
+    .prints_the_served("CheckDependenciesResponse");
+}
+
+#[test]
+fn test_deps_upgrade_and_hold_print_the_messages_the_daemon_served() {
+    let (fx, _) = pulled();
+    go(&fx, &["deps", "upgrade"], JSON)
+        .ok()
+        .prints_the_served("UpgradeDependenciesResponse");
+    fx.remotes.commit(URL, &demo("1.1.0", "two"));
+    go(&fx, &["deps", "upgrade"], JSON)
+        .would_change()
+        .prints_the_served("UpgradeDependenciesResponse");
+    go(&fx, &["deps", "upgrade", "--yes"], JSON)
+        .ok()
+        .prints_the_served("UpgradeDependenciesResponse");
+    go(&fx, &["deps", "hold", "origin/demo"], JSON)
+        .ok()
+        .prints_the_served("HoldDependencyResponse");
+    go(&fx, &["deps", "hold", "origin/demo", "--undo"], JSON)
+        .ok()
+        .prints_the_served("ReleaseDependencyResponse");
+    // A local bundle is no dependency: the message holds none, and the
+    // document does not invent a null one.
+    fx.files.author("mine", &[("bundle.yaml", "v: 1\n")]);
+    let local = go(&fx, &["deps", "hold", "mine"], JSON);
+    local.ok().prints_the_served("HoldDependencyResponse");
+    assert!(local.json().get("dependency").is_none(), "{}", local.out);
+}
+
+#[test]
+fn test_the_bundle_verbs_print_the_messages_the_daemon_served() {
+    let fx = Fixture::new();
+    fx.files
+        .author("authored", &[("bundle.yaml", "description: d\n")]);
+    fx.origin("team", "file:///srv/team.git");
+    fx.register_on("hub", "https://github.com/acme/hub", "github");
+    go(&fx, &["bundle", "push", "authored", "team"], JSON)
+        .ok()
+        .prints_the_served("PushBundleResponse");
+    go(&fx, &["bundle", "push", "authored", "hub", "--pr"], JSON)
+        .ok()
+        .prints_the_served("PushBundleResponse");
+    fx.files.directory("other-project");
+    go(
+        &fx,
+        &["bundle", "move", "authored", "--to", "other-project"],
+        JSON,
+    )
+    .ok()
+    .prints_the_served("MoveBundleResponse");
+    fx.files
+        .author("second", &[("bundle.yaml", "description: d\n")]);
+    go(
+        &fx,
+        &["bundle", "move", "second", "--to", "team", "--force"],
+        JSON,
+    )
+    .ok()
+    .prints_the_served("MoveBundleResponse");
 }
 
 // ---------------------------------------------------------------- format
@@ -1856,29 +2151,28 @@ fn test_every_diagnostic_the_commands_raise_has_words() {
     }
 }
 
-fn report() -> deps_application::CheckReport {
-    deps_application::CheckReport {
-        entries: 1,
-        updates: Vec::new(),
-        unchecked: Vec::new(),
-        refresh_failures: Vec::new(),
-        skipped_empty: 0,
+fn report() -> v1::CheckDependenciesResponse {
+    v1::CheckDependenciesResponse {
+        dependency_count: 1,
+        ..v1::CheckDependenciesResponse::default()
     }
 }
 
-fn update(selector: &str, requested: &str, resolved: &str) -> deps_application::UpdateRow {
-    deps_application::UpdateRow {
+fn update(selector: i32, requested: &str, resolved: &str) -> v1::DependencyCheck {
+    v1::DependencyCheck {
         reference: "ref".to_string(),
-        kind: "bundle",
-        current_sha: "a".repeat(40),
-        latest_sha: "b".repeat(40),
-        selector: selector.to_string(),
-        requested: requested.to_string(),
-        resolved: resolved.to_string(),
+        kind: v1::ItemKind::Bundle as i32,
+        state: v1::dependency_check::State::Outdated as i32,
+        commit: "a".repeat(40),
+        latest_commit: "b".repeat(40),
+        selector,
+        constraint: requested.to_string(),
+        resolved_version: resolved.to_string(),
+        ..v1::DependencyCheck::default()
     }
 }
 
-fn check_text(report: &deps_application::CheckReport) -> String {
+fn check_text(report: &v1::CheckDependenciesResponse) -> String {
     let mut out = Vec::new();
     text::check(&mut out, report).expect("writes");
     String::from_utf8(out).expect("utf-8")
@@ -1888,7 +2182,7 @@ fn check_text(report: &deps_application::CheckReport) -> String {
 fn test_entries_with_no_commit_are_counted_only_when_there_are_some() {
     let mut r = report();
     assert_eq!(check_text(&r), "All items are up to date!\n");
-    r.skipped_empty = 2;
+    r.skipped_count = 2;
     assert_eq!(
         check_text(&r),
         "Skipped 2 entries with empty SHA (run 'ctxloom deps pull' to clean up)\n\nAll items are up to date!\n"
@@ -1897,18 +2191,20 @@ fn test_entries_with_no_commit_are_counted_only_when_there_are_some() {
 
 #[test]
 fn test_an_update_says_what_its_pin_tracks() {
+    use v1::dependency_check::Selector::{Branch, Sha, Version};
     for (selector, requested, resolved, tracks) in [
-        ("branch", "", "", "tracking branch default branch"),
-        ("branch", "dev", "", "tracking branch dev"),
-        ("version", "^1", "", "range ^1"),
-        ("version", "^1", "v1.2.0", "range ^1 \u{2192} v1.2.0"),
-        ("sha", "", "", "sha"),
+        (Branch, "", "", "tracking branch default branch"),
+        (Branch, "dev", "", "tracking branch dev"),
+        (Version, "^1", "", "range ^1"),
+        (Version, "^1", "v1.2.0", "range ^1 \u{2192} v1.2.0"),
+        (Sha, "", "", "sha"),
     ] {
         let mut r = report();
-        r.updates.push(update(selector, requested, resolved));
+        r.checks.push(update(selector as i32, requested, resolved));
         assert!(
             check_text(&r).contains(&format!("  ref  ({tracks})\n")),
-            "{selector}: {}",
+            "{}: {}",
+            selector.as_str_name(),
             check_text(&r)
         );
     }
@@ -1972,7 +2268,7 @@ fn test_a_pull_without_yes_carries_the_skipped_refresh_in_json() {
         serde_json::json!({"engine": named("engines/claude-code"), "written_kinds": ["hooks"]})
     );
     assert_eq!(json["apply_command"], "ctxloom deps pull --materialize");
-    assert_eq!(json["results"][0]["state"], "INSTALLED");
+    assert_eq!(json["results"][0]["state"], "STATE_INSTALLED");
 }
 
 // deps.feature: A pull with --materialize also refreshes the project's engine files
@@ -2009,5 +2305,5 @@ fn test_a_pull_with_yes_whose_refresh_is_refused_exits_20_after_the_pull() {
     };
     let ran = go_refreshing(&fx, &refresh, &["deps", "pull", "--materialize"], JSON);
     assert_eq!(ran.refused(), ("deps-application-refresh-aborted", 48));
-    assert_eq!(ran.json()["results"][0]["state"], "INSTALLED");
+    assert_eq!(ran.json()["results"][0]["state"], "STATE_INSTALLED");
 }

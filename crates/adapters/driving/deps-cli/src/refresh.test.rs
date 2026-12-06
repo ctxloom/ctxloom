@@ -1,40 +1,31 @@
 //! The skipped refresh as words.
 
-use deps_application::{AppError, Refresh, RefreshEngine, RefusedKind};
-use library_api::deps_wire::refresh::view;
-use presentation::Catalog;
-
 use super::*;
 
-fn catalog() -> Catalog {
-    Catalog::en_us(&[deps_application::EN_US]).expect("a catalog")
-}
-
-fn refresh(wrote: &[&str], released: &[&str], refused: &[&str]) -> Refresh {
-    Refresh {
+fn refresh(wrote: &[&str], released: &[&str], refused: &[&str]) -> v1::ProjectRefresh {
+    let words = |kinds: &[&str]| kinds.iter().map(ToString::to_string).collect();
+    v1::ProjectRefresh {
         target: "/p".to_string(),
-        engines: vec![RefreshEngine {
-            engine: "claude-code".to_string(),
-            wrote: wrote.iter().map(ToString::to_string).collect(),
-            released: released.iter().map(ToString::to_string).collect(),
-            refused: refused
+        engines: vec![v1::RefreshEngine {
+            engine: "projects/calm-otter/engines/claude-code".to_string(),
+            written_kinds: words(wrote),
+            released_kinds: words(released),
+            refused_kinds: refused
                 .iter()
-                .map(|kind| RefusedKind {
+                .map(|kind| v1::RefusedKind {
                     kind: kind.to_string(),
-                    cause: Box::new(AppError::RefreshAborted {
-                        cause: coded_diagnostic::Report::of(&AppError::Output {
-                            detail: "not json".to_string(),
-                        }),
-                    }),
+                    reason: "aborting project refresh: cannot write the answer: not json"
+                        .to_string(),
+                    fix: "the pull itself landed and wrote nothing into the project; fix what is named, then run `ctxloom deps pull --materialize` again".to_string(),
                 })
                 .collect(),
         }],
     }
 }
 
-fn said(refresh: &Refresh) -> String {
+fn said(refresh: &v1::ProjectRefresh) -> String {
     let mut out = Vec::new();
-    text(&mut out, &view(refresh, &catalog()), "rerun --yes").expect("written");
+    text(&mut out, refresh, "rerun --yes").expect("written");
     String::from_utf8(out).expect("utf-8")
 }
 

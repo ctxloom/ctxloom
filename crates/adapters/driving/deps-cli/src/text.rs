@@ -5,9 +5,11 @@
 use std::io::{self, Write};
 
 use crate::pins::{new_pins_text, pin_changes_text};
-use deps_application::{
-    Browsed, CheckReport, CheckedRef, DepsListing, Discovered, EditedRemote, Moved, PullReport,
-    Pushed, RemoteListing, RemoveResult, UpgradeReport,
+use daemon_proto::v1::{
+    self,
+    dependency_check::{Selector, State as Check, UncheckedReason},
+    pull_result::State as Pull,
+    push_bundle_response::State as Push,
 };
 use presentation::{text, Catalog};
 
@@ -34,9 +36,15 @@ fn short(sha: &str) -> &str {
     sha.get(..7).unwrap_or(sha)
 }
 
+/// The last segment of a resource name after `/<collection>/`, or the name.
+pub fn id_in<'a>(name: &'a str, collection: &str) -> &'a str {
+    name.rsplit_once(&format!("/{collection}/"))
+        .map_or(name, |(_, id)| id)
+}
+
 /// `remote list`.
-pub fn remote_list(out: &mut dyn Write, listing: &RemoteListing) -> io::Result<()> {
-    if listing.count == 0 {
+pub fn remote_list(out: &mut dyn Write, listing: &v1::ListRemotesResponse) -> io::Result<()> {
+    if listing.remotes.is_empty() {
         writeln!(out, "No remotes configured.")?;
         writeln!(
             out,
@@ -49,30 +57,48 @@ pub fn remote_list(out: &mut dyn Write, listing: &RemoteListing) -> io::Result<(
     }
     writeln!(out, "Configured remotes:")?;
     for remote in &listing.remotes {
-        let mark = if remote.name == listing.default {
+        let mark = if remote.default == Some(true) {
             " (default)"
         } else {
             ""
         };
-        writeln!(out, "  {:<15} {}{mark}", remote.name, remote.url)?;
+        writeln!(
+            out,
+            "  {:<15} {}{mark}",
+            id_in(&remote.name, "remotes"),
+            remote.url
+        )?;
     }
     Ok(())
 }
 
-/// `remote edit`.
-pub fn remote_edit(out: &mut dyn Write, edited: &EditedRemote) -> io::Result<()> {
-    if edited.changed.is_empty() {
-        return writeln!(out, "remote {:?} unchanged", edited.name);
+/// `remote edit` of `asked`: the remote as the listing showed it `before`
+/// (none: it was not listed) and as the answer names it.
+pub fn remote_edit(
+    out: &mut dyn Write,
+    asked: &str,
+    before: Option<&v1::Remote>,
+    answered: &v1::UpdateRemoteResponse,
+) -> io::Result<()> {
+    let after = answered.remote.clone().unwrap_or_default();
+    // The remote as it is named now (a rename's new name).
+    let name = match id_in(&after.name, "remotes") {
+        "" => asked,
+        named => named,
+    };
+    if answered.changes.is_empty() {
+        return writeln!(out, "remote {name:?} unchanged");
     }
     writeln!(
         out,
-        "Edited remote {:?} ({})",
-        edited.name,
-        edited.changed.join(", ")
+        "Edited remote {name:?} ({})",
+        answered.changes.join(", ")
     )?;
-    let (before, after) = (&edited.before, &edited.after);
-    if before.name != after.name {
-        writeln!(out, "  name:  {} \u{2192} {}", before.name, after.name)?;
+    // A remote not listed has nothing to differ from.
+    let before_name = if before.is_some() { asked } else { name };
+    let before = before.unwrap_or(&after);
+    if before_name != name {
+        writeln!(out, "  name:  {before_name} \u{2192} {name}")?;
     }
     if before.url != after.url {
         writeln!(out, "  url:   {} \u{2192} {}", before.url, after.url)?;
@@ -85,7 +111,7 @@ pub fn remote_edit(out: &mut dyn Write, edited: &EditedRemote) -> io::Result<()>
             forge_or_host(&after.forge)
         )?;
     }
-    if edited.default_pointer_updated {
+    if after.default == Some(true) {
         writeln!(out, "  the default remote followed the rename")?;
     }
     Ok(())
@@ -100,32 +126,36 @@ fn forge_or_host(label: &str) -> &str {
     }
 }
 
-/// `remote remove`.
-pub fn remote_remove(out: &mut dyn Write, removed: &RemoveResult) -> io::Result<()> {
-    match removed {
-        RemoveResult::Preview { target, apply, .. } => {
-            writeln!(out, "Would remove {target}.")?;
-            writeln!(out)?;
-            writeln!(out, "Nothing was removed. Re-run with --yes to apply:")?;
-            writeln!(out, "  {apply}")
-        }
-        RemoveResult::Removed { name, .. } => writeln!(out, "Removed remote '{name}'"),
+/// `remote remove` of `asked`: the preview (what would go, and the command
+/// that applies it) or the removal.
+pub fn remote_remove(
+    out: &mut dyn Write,
+    asked: &str,
+    answered: &v1::DeleteRemoteResponse,
+) -> io::Result<()> {
+    if answered.applied == Some(true) {
+        let name = answered
+            .remote
+            .as_ref()
+            .map_or(asked, |remote| id_in(&remote.name, "remotes"));
+        return writeln!(out, "Removed remote '{name}'");
     }
+    let target = answered.detail.first().map_or("", String::as_str);
+    writeln!(out, "Would remove {target}.")?;
+    writeln!(out)?;
+    writeln!(out, "Nothing was removed. Re-run with --yes to apply:")?;
+    writeln!(out, "  {}", answered.apply_command)
 }
 
 /// `remote show`.
-pub fn remote_show(out: &mut dyn Write, browsed: &Browsed) -> io::Result<()> {
-    if browsed.count == 0 {
-        return writeln!(out, "No bundles found in {}", browsed.remote);
+pub fn remote_show(out: &mut dyn Write, browsed: &v1::BrowseRemoteResponse) -> io::Result<()> {
+    let remote = id_in(&browsed.remote, "remotes");
+    if browsed.items.is_empty() {
+        return writeln!(out, "No bundles found in {remote}");
     }
-    writeln!(
-        out,
-        "Bundles in {} ({}):\n",
-        browsed.remote,
-        field(&browsed.url)
-    )?;
+    writeln!(out, "Bundles in {remote} ({}):\n", field(&browsed.url))?;
     for item in &browsed.items {
-        writeln!(out, "  {}", field(&item.pull_ref))?;
+        writeln!(out, "  {}", field(&item.pull_reference))?;
     }
     writeln!(out)?;
     writeln!(
@@ -135,8 +165,8 @@ pub fn remote_show(out: &mut dyn Write, browsed: &Browsed) -> io::Result<()> {
 }
 
 /// `deps list`.
-pub fn deps_list(out: &mut dyn Write, listing: &DepsListing) -> io::Result<()> {
-    if listing.deps.is_empty() {
+pub fn deps_list(out: &mut dyn Write, listing: &v1::ListDependenciesResponse) -> io::Result<()> {
+    if listing.dependencies.is_empty() {
         writeln!(out, "No dependencies installed.")?;
         return writeln!(
             out,
@@ -144,55 +174,110 @@ pub fn deps_list(out: &mut dyn Write, listing: &DepsListing) -> io::Result<()> {
         );
     }
     writeln!(out, "Installed dependencies:")?;
-    for dep in &listing.deps {
-        let origin = [&dep.origin, &dep.url, &dep.reference]
+    for dep in &listing.dependencies {
+        // A dependency from a registered remote by its bundle's ID and the
+        // remote's; any other by its bundle's text.
+        let (name, origin) = if dep.remote.is_empty() {
+            (dep.bundle.as_str(), "")
+        } else {
+            (id_in(&dep.bundle, "bundles"), id_in(&dep.remote, "remotes"))
+        };
+        let origin = [origin, &dep.url, &dep.reference]
             .into_iter()
             .find(|text| !text.is_empty())
-            .map_or("", String::as_str);
+            .unwrap_or("");
         let mut marks = String::new();
         if !dep.constraint.is_empty() {
             marks.push_str(&format!("  ({})", field(&dep.constraint)));
         }
-        if dep.held {
+        if dep.held == Some(true) {
             marks.push_str("  [held]");
         }
         writeln!(
             out,
             "  {:<20} {:<10} {}{marks}",
-            field(&dep.name),
-            short(&dep.sha),
+            field(name),
+            short(&dep.commit),
             field(origin)
         )?;
     }
     Ok(())
 }
 
+/// What a pull did with its references, counted from the rows.
+struct Rows<'a> {
+    total: usize,
+    installed: usize,
+    reinstalled: usize,
+    skipped: usize,
+    failed: Vec<&'a v1::PullResult>,
+}
+
+impl<'a> Rows<'a> {
+    fn of(answered: &'a v1::PullDependenciesResponse) -> Rows<'a> {
+        let mut rows = Rows {
+            total: answered.results.len(),
+            installed: 0,
+            reinstalled: 0,
+            skipped: 0,
+            failed: Vec::new(),
+        };
+        for row in &answered.results {
+            match Pull::try_from(row.state) {
+                Ok(Pull::Installed) => rows.installed += 1,
+                Ok(Pull::Reinstalled) => rows.reinstalled += 1,
+                Ok(Pull::Failed) => rows.failed.push(row),
+                _ => rows.skipped += 1,
+            }
+        }
+        rows
+    }
+}
+
+/// The references a pull could not install, as its failure names them.
+pub fn pull_failures(answered: &v1::PullDependenciesResponse) -> Vec<&str> {
+    Rows::of(answered)
+        .failed
+        .iter()
+        .map(|row| row.reference.as_str())
+        .collect()
+}
+
 /// `deps pull`.
-pub fn pull(out: &mut dyn Write, report: &PullReport, catalog: &Catalog) -> io::Result<()> {
-    if report.total == 0 {
+pub fn pull(
+    out: &mut dyn Write,
+    answered: &v1::PullDependenciesResponse,
+    catalog: &Catalog,
+) -> io::Result<()> {
+    if answered.results.is_empty() {
         writeln!(out, "No remote dependencies to pull.")?;
     } else {
-        pull_summary(out, report, catalog)?;
+        pull_summary(out, answered, catalog)?;
     }
-    if let Some(reconcile) = &report.reconcile {
+    if let Some(reconcile) = &answered.reconciliation {
         reconciled(out, reconcile, catalog)?;
     }
     Ok(())
 }
 
-fn pull_summary(out: &mut dyn Write, report: &PullReport, catalog: &Catalog) -> io::Result<()> {
-    writeln!(out, "\nDependencies ({}):", report.total)?;
-    if report.installed > 0 {
-        writeln!(out, "  Installed: {}", report.installed)?;
+fn pull_summary(
+    out: &mut dyn Write,
+    answered: &v1::PullDependenciesResponse,
+    catalog: &Catalog,
+) -> io::Result<()> {
+    let rows = Rows::of(answered);
+    writeln!(out, "\nDependencies ({}):", rows.total)?;
+    if rows.installed > 0 {
+        writeln!(out, "  Installed: {}", rows.installed)?;
     }
-    if report.reinstalled > 0 {
-        writeln!(out, "  Reinstalled at their pin: {}", report.reinstalled)?;
+    if rows.reinstalled > 0 {
+        writeln!(out, "  Reinstalled at their pin: {}", rows.reinstalled)?;
     }
-    if !report.skipped.is_empty() {
+    if rows.skipped > 0 {
         writeln!(
             out,
             "  Skipped (kept at their locked commit): {}",
-            report.skipped.len()
+            rows.skipped
         )?;
         writeln!(
             out,
@@ -200,46 +285,57 @@ fn pull_summary(out: &mut dyn Write, report: &PullReport, catalog: &Catalog) -> 
         )?;
         writeln!(out, "    Run 'ctxloom deps check' to find out.")?;
     }
-    for identity in &report.removed {
+    for identity in &answered.removed_references {
         writeln!(
             out,
             "  Removed {} from the lockfile: nothing this project composes depends on it any more.",
             field(identity)
         )?;
     }
-    for dir in &report.pruned_checkouts {
+    for dir in &answered.pruned_checkouts {
         writeln!(
             out,
             "  Pruned the checkout at {}: the lockfile no longer names its bundle.",
             field(dir)
         )?;
     }
-    if report.errors > 0 {
-        writeln!(out, "  Failed: {}", report.errors)?;
-        for item in &report.failed {
+    if !rows.failed.is_empty() {
+        writeln!(out, "  Failed: {}", rows.failed.len())?;
+        for item in &rows.failed {
             writeln!(
                 out,
                 "    - {}: {}",
                 field(&item.reference),
-                field(&catalog.message(&item.error))
+                field(&notice_words(item.error.as_ref(), catalog))
             )?;
             writeln!(out, "      fix: {INSTALL_FIX}")?;
         }
     }
-    if report.incomplete {
-        let names: Vec<String> = report.unreachable.iter().map(|n| field(n)).collect();
+    if answered.incomplete {
+        let names: Vec<String> = answered
+            .unreachable_profiles
+            .iter()
+            .map(|n| field(n))
+            .collect();
         writeln!(
             out,
             "  Lock incomplete: could not reach {}; their previous lock entries were kept.",
             names.join(", ")
         )?;
     }
-    constraint_changes(out, report)?;
-    write!(out, "{}", new_pins_text(&report.changes))
+    constraint_changes(out, &answered.constraint_changes)?;
+    write!(out, "{}", new_pins_text(&answered.changes))
+}
+
+/// A notice (an error as its code and args) in the catalog's words; an absent
+/// one reads as the empty notice, as proto3 decodes it.
+fn notice_words(notice: Option<&v1::Notice>, catalog: &Catalog) -> String {
+    let report = library_api::deps_wire::api::report_of(&notice.cloned().unwrap_or_default());
+    catalog.message(&report)
 }
 
 /// Pins kept at their commit though the manifest now asks for something else.
-fn constraint_changes(out: &mut dyn Write, report: &PullReport) -> io::Result<()> {
+fn constraint_changes(out: &mut dyn Write, changes: &[v1::ConstraintChange]) -> io::Result<()> {
     let label = |expression: &str| {
         if expression.is_empty() {
             "the default branch".to_string()
@@ -247,17 +343,17 @@ fn constraint_changes(out: &mut dyn Write, report: &PullReport) -> io::Result<()
             expression.to_string()
         }
     };
-    for change in &report.constraint_changes {
+    for change in changes {
         writeln!(
             out,
             "  {}: the manifest now asks for {}; the pin stays at {} (resolved from {}).",
-            change.identity,
+            change.reference,
             label(&change.declared),
-            short(&change.sha),
+            short(&change.commit),
             label(&change.pinned)
         )?;
     }
-    if !report.constraint_changes.is_empty() {
+    if !changes.is_empty() {
         writeln!(
             out,
             "  Only 'ctxloom deps upgrade' moves a pin: run it to see the change, then 'ctxloom deps upgrade --yes' to apply it."
@@ -268,18 +364,14 @@ fn constraint_changes(out: &mut dyn Write, report: &PullReport) -> io::Result<()
 
 /// What the reconcile did, and what it could not do: both halves are
 /// load-bearing, and neither substitutes for the other.
-fn reconciled(
-    out: &mut dyn Write,
-    plan: &deps_application::ReconcileView,
-    catalog: &Catalog,
-) -> io::Result<()> {
-    if !plan.gone.is_empty() {
+fn reconciled(out: &mut dyn Write, plan: &v1::Reconciliation, catalog: &Catalog) -> io::Result<()> {
+    if !plan.gone_references.is_empty() {
         writeln!(
             out,
             "\nRemoved {} dependency(ies) no longer published by their remote:",
-            plan.gone.len()
+            plan.gone_references.len()
         )?;
-        for reference in &plan.gone {
+        for reference in &plan.gone_references {
             writeln!(out, "  - {}", field(reference))?;
         }
         writeln!(
@@ -287,7 +379,7 @@ fn reconciled(
             "  Re-adding them upstream and pulling again restores them; nothing authored here was touched."
         )?;
     }
-    for unchecked in &plan.unreachable {
+    for unchecked in &plan.unreachable_remotes {
         let place = if unchecked.url.is_empty() {
             "an unidentifiable repository".to_string()
         } else {
@@ -296,9 +388,9 @@ fn reconciled(
         writeln!(
             out,
             "\n{place} could not be reached, so its dependencies were left exactly as they are ({}).",
-            field(&catalog.message(&unchecked.reason))
+            field(&notice_words(unchecked.reason.as_ref(), catalog))
         )?;
-        for reference in &unchecked.refs {
+        for reference in &unchecked.references {
             writeln!(out, "  - kept: {}", field(reference))?;
         }
         writeln!(
@@ -310,18 +402,25 @@ fn reconciled(
 }
 
 /// `deps check`.
-pub fn check(out: &mut dyn Write, report: &CheckReport) -> io::Result<()> {
-    if report.entries == 0 {
+pub fn check(out: &mut dyn Write, answered: &v1::CheckDependenciesResponse) -> io::Result<()> {
+    let in_state = |wanted: Check| {
+        answered
+            .checks
+            .iter()
+            .filter(move |check| check.state == wanted as i32)
+    };
+    let updates: Vec<&v1::DependencyCheck> = in_state(Check::Outdated).collect();
+    let unchecked: Vec<&v1::DependencyCheck> = in_state(Check::Unchecked).collect();
+    if answered.dependency_count == 0 {
         writeln!(out, "Nothing is installed, so there is nothing to check.")?;
         return writeln!(
             out,
             "Install this project's closure with: ctxloom deps pull"
         );
     }
-    for row in report
-        .unchecked
+    for row in unchecked
         .iter()
-        .filter(|r| r.reason == "not_refreshed")
+        .filter(|row| row.reason == UncheckedReason::NotRefreshed as i32)
     {
         writeln!(
             out,
@@ -330,31 +429,31 @@ pub fn check(out: &mut dyn Write, report: &CheckReport) -> io::Result<()> {
             field(&row.url)
         )?;
     }
-    if report.skipped_empty > 0 {
+    if answered.skipped_count > 0 {
         writeln!(
             out,
             "Skipped {} entries with empty SHA (run 'ctxloom deps pull' to clean up)\n",
-            report.skipped_empty
+            answered.skipped_count
         )?;
     }
-    if report.updates.is_empty() {
-        return if report.unchecked.is_empty() {
+    if updates.is_empty() {
+        return if unchecked.is_empty() {
             writeln!(out, "All items are up to date!")
         } else {
             writeln!(
                 out,
                 "No updates found among the entries that could be checked \u{2014} {} entry(ies) could not be checked (see warnings above).",
-                report.unchecked.len()
+                unchecked.len()
             )
         };
     }
     writeln!(
         out,
         "Found {} items with updates available:\n",
-        report.updates.len()
+        updates.len()
     )?;
     writeln!(out, "Bundles:")?;
-    for update in &report.updates {
+    for update in updates {
         writeln!(
             out,
             "  {}  ({})",
@@ -364,49 +463,56 @@ pub fn check(out: &mut dyn Write, report: &CheckReport) -> io::Result<()> {
         writeln!(
             out,
             "    Current: {} \u{2192} Latest: {}",
-            short(&update.current_sha),
-            short(&update.latest_sha)
+            short(&update.commit),
+            short(&update.latest_commit)
         )?;
     }
     writeln!(out, "\nRun 'ctxloom deps upgrade' to advance these pins.")
 }
 
 /// What an entry tracks, for the update listing.
-fn selector_label(update: &deps_application::UpdateRow) -> String {
-    match update.selector.as_str() {
-        "branch" if update.requested.is_empty() => "tracking branch default branch".to_string(),
-        "branch" => format!("tracking branch {}", field(&update.requested)),
-        "version" if update.resolved.is_empty() => format!("range {}", field(&update.requested)),
-        "version" => format!(
-            "range {} \u{2192} {}",
-            field(&update.requested),
-            field(&update.resolved)
-        ),
-        other => other.to_string(),
+fn selector_label(update: &v1::DependencyCheck) -> String {
+    let requested = &update.constraint;
+    let resolved = &update.resolved_version;
+    match Selector::try_from(update.selector) {
+        Ok(Selector::Branch) if requested.is_empty() => {
+            "tracking branch default branch".to_string()
+        }
+        Ok(Selector::Branch) => format!("tracking branch {}", field(requested)),
+        Ok(Selector::Version) if resolved.is_empty() => format!("range {}", field(requested)),
+        Ok(Selector::Version) => format!("range {} \u{2192} {}", field(requested), field(resolved)),
+        Ok(Selector::Sha) => "sha".to_string(),
+        Ok(Selector::Tag) => "tag".to_string(),
+        _ => String::new(),
     }
 }
 
 /// `deps check <reference>`.
-pub fn check_reference(out: &mut dyn Write, checked: &CheckedRef) -> io::Result<()> {
-    if checked.current_sha.is_empty() {
+pub fn check_reference(
+    out: &mut dyn Write,
+    answered: &v1::CheckDependenciesResponse,
+) -> io::Result<()> {
+    let checked = answered.checks.first().cloned().unwrap_or_default();
+    let up_to_date = checked.state == Check::Current as i32;
+    if checked.commit.is_empty() {
         writeln!(
             out,
             "{} not found in lockfile, checking latest version...",
             field(&checked.reference)
         )?;
-    } else if checked.up_to_date {
+    } else if up_to_date {
         writeln!(
             out,
             "{} is up to date (SHA: {})",
             field(&checked.reference),
-            short(&checked.latest_sha)
+            short(&checked.latest_commit)
         )?;
     } else {
         writeln!(out, "{} has update available:", field(&checked.reference))?;
-        writeln!(out, "  Current: {}", short(&checked.current_sha))?;
-        writeln!(out, "  Latest:  {}", short(&checked.latest_sha))?;
+        writeln!(out, "  Current: {}", short(&checked.commit))?;
+        writeln!(out, "  Latest:  {}", short(&checked.latest_commit))?;
     }
-    if !checked.up_to_date {
+    if !up_to_date {
         writeln!(out, "\nRun 'ctxloom deps upgrade' to advance it.")?;
     }
     Ok(())
@@ -414,13 +520,10 @@ pub fn check_reference(out: &mut dyn Write, checked: &CheckedRef) -> io::Result<
 
 /// `deps upgrade`: removals, each pin that moves with what it brings in, and
 /// what to do next.
-pub fn upgrade(out: &mut dyn Write, report: &UpgradeReport) -> io::Result<()> {
-    let verb = if report.applied {
-        "Removed"
-    } else {
-        "Would remove"
-    };
-    for identity in &report.removed {
+pub fn upgrade(out: &mut dyn Write, report: &v1::UpgradeDependenciesResponse) -> io::Result<()> {
+    let applied = report.applied == Some(true);
+    let verb = if applied { "Removed" } else { "Would remove" };
+    for identity in &report.removed_references {
         writeln!(
             out,
             "{verb} {} from the lockfile: nothing this project composes depends on it any more.",
@@ -432,9 +535,9 @@ pub fn upgrade(out: &mut dyn Write, report: &UpgradeReport) -> io::Result<()> {
         nothing_moves(out, report)?;
     }
     let moves = report.changes.len();
-    if report.applied && moves > 0 {
+    if applied && moves > 0 {
         writeln!(out, "Applied {moves} pin(s).")
-    } else if !report.applied && moves + report.removed.len() > 0 {
+    } else if !applied && moves + report.removed_references.len() > 0 {
         writeln!(
             out,
             "{moves} pin(s) would move. Re-run with --yes to apply."
@@ -445,7 +548,7 @@ pub fn upgrade(out: &mut dyn Write, report: &UpgradeReport) -> io::Result<()> {
 }
 
 /// The line for a round in which no pin moves; which depends on WHY.
-fn nothing_moves(out: &mut dyn Write, report: &UpgradeReport) -> io::Result<()> {
+fn nothing_moves(out: &mut dyn Write, report: &v1::UpgradeDependenciesResponse) -> io::Result<()> {
     if report.incomplete {
         writeln!(
             out,
@@ -487,8 +590,12 @@ pub fn hold(
 }
 
 /// `remote discover`: the repositories as a table, and how to register one.
-pub fn discovered(out: &mut dyn Write, found: &Discovered, query: &str) -> io::Result<()> {
-    if found.count == 0 {
+pub fn discovered(
+    out: &mut dyn Write,
+    found: &v1::DiscoverRemotesResponse,
+    query: &str,
+) -> io::Result<()> {
+    if found.repositories.is_empty() {
         writeln!(out, "No ctxloom repositories found.")?;
         if !query.is_empty() {
             writeln!(out, "Try a different search term or remove the filter.")?;
@@ -498,7 +605,7 @@ pub fn discovered(out: &mut dyn Write, found: &Discovered, query: &str) -> io::R
     let names: Vec<String> = found
         .repositories
         .iter()
-        .map(|repo| field(&format!("{}/{}", repo.owner, repo.name)))
+        .map(|repo| field(&format!("{}/{}", repo.owner, repo.repository)))
         .collect();
     let width = names
         .iter()
@@ -526,7 +633,7 @@ pub fn discovered(out: &mut dyn Write, found: &Discovered, query: &str) -> io::R
             at + 1,
             "GitHub",
             text::pad(name, width),
-            repo.stars,
+            repo.star_count,
             field(&ellipsize(&repo.description, DESCRIPTION_CAP))
         )?;
     }
@@ -553,27 +660,39 @@ fn ellipsize(text: &str, max: usize) -> String {
 }
 
 /// `bundle push`.
-pub fn pushed(out: &mut dyn Write, pushed: &Pushed) -> io::Result<()> {
-    if !pushed.pr_url.is_empty() {
-        return writeln!(out, "Created pull request: {}", field(&pushed.pr_url));
+pub fn pushed(out: &mut dyn Write, pushed: &v1::PushBundleResponse) -> io::Result<()> {
+    if pushed.state == Push::PullRequestOpened as i32 {
+        return writeln!(
+            out,
+            "Created pull request: {}",
+            field(&pushed.pull_request_url)
+        );
     }
-    writeln!(out, "Pushed {} to {}", pushed.target_path, pushed.remote)?;
-    writeln!(out, "Commit: {}", short(&pushed.commit_sha))
+    writeln!(
+        out,
+        "Pushed {} to {}",
+        pushed.target_path,
+        id_in(&pushed.remote, "remotes")
+    )?;
+    writeln!(out, "Commit: {}", short(&pushed.commit))
 }
 
-/// `bundle move`.
-pub fn moved(out: &mut dyn Write, moved: &Moved) -> io::Result<()> {
-    if moved.dest_kind == "remote" {
-        writeln!(
+/// `bundle move`: to a remote, the bundle there (its remote by its ID) and
+/// the commit it landed in; to a directory, where it went.
+pub fn moved(out: &mut dyn Write, moved: &v1::MoveBundleResponse) -> io::Result<()> {
+    match &moved.bundle {
+        Some(bundle) => writeln!(
             out,
             "Moved {} -> {} (remote {}, commit {})",
             moved.source,
-            moved.dest,
-            moved.remote,
-            short(&moved.commit_sha)
-        )
-    } else {
-        writeln!(out, "Moved {} -> {}", moved.source, moved.dest)
+            moved.path,
+            id_in(
+                bundle.name.split("/bundles/").next().unwrap_or_default(),
+                "remotes"
+            ),
+            short(&bundle.commit)
+        ),
+        None => writeln!(out, "Moved {} -> {}", moved.source, moved.path),
     }
 }
 

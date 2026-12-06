@@ -79,8 +79,6 @@ Every envelope `type` the code declares, and the file that declares it.
 | `ctxloom.cli.v1.TranscriptList` | `crates/adapters/driving/session-cli/src/run.rs` |
 | `ctxloom.cli.v1.Uninstall` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Version` | `crates/adapters/driving/ctxloom-cli/src/run.rs` |
-| `ctxloom.v1.Dependency` | `crates/adapters/driving/deps-cli/src/lib.rs` |
-| `ctxloom.v1.MoveBundleResponse` | `crates/adapters/driving/deps-cli/src/lib.rs` |
 | `ctxloom.v1.Run` | `crates/adapters/driving/library-cli/src/lib.rs` |
 
 ## How a verb answers

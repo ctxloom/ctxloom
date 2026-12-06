@@ -1,6 +1,6 @@
 //! The resource messages carry the names a projection's `Any` is read by.
 
-use super::{accepts_text, v1};
+use super::{accepts_text, v1, v2, SchemaName};
 use prost::Name;
 
 #[test]
@@ -234,4 +234,28 @@ fn the_accepted_ranges_are_rendered_as_family_floor_current_text() {
     ];
     assert_eq!(accepts_text(&ranges), "ctxloom=1-3,ctxloom.sessions=2-2");
     assert_eq!(accepts_text(&[]), "");
+}
+
+// The second package is a client's JSON too: its enum values print by their
+// prefixed names, an empty list is `[]`, and it names itself `ctxloom.v2`.
+#[test]
+fn test_the_second_package_prints_its_prefixed_enum_names_and_names_itself() {
+    let row = v2::PullResult {
+        reference: "r".into(),
+        state: v2::pull_result::State::Installed as i32,
+        ..v2::PullResult::default()
+    };
+    assert_eq!(json(&row)["state"], "STATE_INSTALLED");
+    assert_eq!(
+        json(&v2::ListRemotesResponse::default())["remotes"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        v2::ListRemotesResponse::FULL_NAME,
+        "ctxloom.v2.ListRemotesResponse"
+    );
+    assert_eq!(
+        v1::ListRemotesResponse::FULL_NAME,
+        "ctxloom.v1.ListRemotesResponse"
+    );
 }

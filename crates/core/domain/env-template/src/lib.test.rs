@@ -6,6 +6,7 @@ use super::*;
 struct Fake {
     env: BTreeMap<&'static str, &'static str>,
     dotenv: BTreeMap<&'static str, &'static str>,
+    files: BTreeMap<&'static str, &'static str>,
 }
 
 impl Lookup for Fake {
@@ -14,6 +15,9 @@ impl Lookup for Fake {
     }
     fn dotenv(&self, name: &str) -> Option<String> {
         self.dotenv.get(name).map(|v| v.to_string())
+    }
+    fn file(&self, path: &str) -> Option<String> {
+        self.files.get(path).map(|v| v.to_string())
     }
     fn ctxloom(&self, value: Ctx) -> Option<String> {
         (value == Ctx::UserHome).then(|| "/home/a".to_string())
@@ -274,4 +278,107 @@ fn test_each_data_directory_is_moved_by_its_own_variable_only() {
         by("/home/a/.ctxloom", "/home/a/.ctxloom"),
         "the retired variable is read by nothing"
     );
+}
+
+// ---- ${file:PATH}: the whole file is one secret ----
+
+fn with_file(path: &'static str, text: &'static str) -> Fake {
+    Fake {
+        files: BTreeMap::from([(path, text)]),
+        ..Fake::default()
+    }
+}
+
+#[test]
+fn test_a_file_reference_parses_and_names_its_path_in_from() {
+    let t = Template::parse("${file:/run/secrets/tok}").unwrap();
+    assert_eq!(t.from(), "file:/run/secrets/tok");
+    assert_eq!(t.file_paths(), vec!["/run/secrets/tok"]);
+    assert!(!t.reads_dotenv());
+    assert!(t.caller_names().is_empty());
+}
+
+#[test]
+fn test_a_file_reference_resolves_to_the_file_with_one_trailing_newline_trimmed() {
+    let w = with_file("/s/t", "tok-123\n");
+    assert_eq!(resolved("${file:/s/t}", &w).unwrap(), "tok-123");
+    let w = with_file("/s/t", "tok-123\r\n");
+    assert_eq!(resolved("${file:/s/t}", &w).unwrap(), "tok-123");
+    let w = with_file("/s/t", "tok\n\n");
+    assert_eq!(resolved("${file:/s/t}", &w).unwrap(), "tok\n");
+    let w = with_file("/s/t", "a b\nc");
+    assert_eq!(
+        resolved("${file:/s/t}", &w).unwrap(),
+        "a b\nc",
+        "the whole file is one secret"
+    );
+}
+
+#[test]
+fn test_a_file_that_was_not_read_or_holds_nothing_is_unset_naming_its_path() {
+    let none = Fake::default();
+    assert_eq!(
+        resolved("${file:/s/t}", &none).unwrap_err(),
+        Unset {
+            namespace: "file",
+            name: "/s/t".to_string()
+        }
+    );
+    let empty = with_file("/s/t", "\n");
+    assert!(resolved("${file:/s/t}", &empty).is_err());
+}
+
+#[test]
+fn test_a_file_path_is_absolute_or_the_users_home_and_never_relative() {
+    assert!(Template::parse("${file:~/secrets/tok}").is_ok());
+    assert!(Template::parse("${file:~}").is_err());
+    for relative in ["tok", "./tok", "../tok", "~other/tok"] {
+        assert_eq!(
+            Template::parse(&format!("${{file:{relative}}}")).unwrap_err(),
+            TemplateError::FileNotAbsolute(relative.to_string()),
+            "{relative}"
+        );
+    }
+    assert_eq!(
+        Template::parse("${file:}").unwrap_err(),
+        TemplateError::FileNotAbsolute(String::new())
+    );
+}
+
+#[test]
+fn test_a_file_reference_takes_no_default() {
+    assert_eq!(
+        Template::parse("${file:/s/t:-x}").unwrap_err(),
+        TemplateError::FileDefault("/s/t".to_string())
+    );
+}
+
+#[test]
+fn test_the_worlds_file_is_the_plans_entry_under_the_files_key() {
+    let caller = BTreeMap::new();
+    let dotenv = BTreeMap::from([(file_key("/s/t"), "secret\n".to_string())]);
+    let world = World {
+        caller: &caller,
+        dotenv: Some(&dotenv),
+        user_home: None,
+        project_root: None,
+        session_home: None,
+    };
+    assert_eq!(
+        Template::parse("${file:/s/t}")
+            .unwrap()
+            .resolve(&world)
+            .unwrap(),
+        "secret"
+    );
+    assert!(
+        !is_variable_name(&file_key("/s/t")),
+        "a file's key never collides with a variable"
+    );
+}
+
+#[test]
+fn test_a_templates_debug_names_the_file_never_its_contents() {
+    let t = Template::parse("${file:/s/t}").unwrap();
+    assert_eq!(format!("{t:?}"), "Template([${file:/s/t}])");
 }

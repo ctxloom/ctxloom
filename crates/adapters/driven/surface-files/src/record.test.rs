@@ -1,3 +1,5 @@
+use tidemark::MigrateError;
+
 use super::*;
 
 fn sample() -> Record {
@@ -70,13 +72,83 @@ fn test_a_record_reads_back_as_it_was_written() {
     assert_eq!(Record::decode("x", &text).unwrap(), record);
 }
 
+/// The version refusal `decode` of `text` gives: tidemark's typed error.
+fn version_refusal(text: &str) -> MigrateError {
+    match Record::decode("x", text) {
+        Err(SurfaceError::RecordVersion { file, cause }) => {
+            assert_eq!(file, "x");
+            cause
+        }
+        other => panic!("not a typed version refusal: {other:?} for {text}"),
+    }
+}
+
+// The version is tidemark's to judge (the record is version 1, no steps, no
+// older): a newer record is a typed too-new, not a mismatch of strings.
 #[test]
-fn test_a_record_of_another_schema_is_refused() {
+fn test_a_record_of_a_newer_version_is_tidemarks_too_new() {
     let text = sample().encode("/t").replace("\"1\"", "\"9\"");
-    assert!(matches!(
-        Record::decode("x", &text),
-        Err(SurfaceError::Record { .. })
-    ));
+    assert_eq!(
+        version_refusal(&text),
+        MigrateError::TooNew {
+            found: 9,
+            current: 1
+        }
+    );
+}
+
+// An unstamped record is version 0, below the oldest (1): a typed too-old.
+// So is a stamp of 0.
+#[test]
+fn test_an_unstamped_record_is_version_zero_and_tidemarks_too_old() {
+    for text in [r#"{"files":{}}"#, r#"{"schema_version":"0","files":{}}"#] {
+        assert_eq!(
+            version_refusal(text),
+            MigrateError::TooOld {
+                found: 0,
+                oldest: 1
+            },
+            "{text}"
+        );
+    }
+}
+
+// A stamp that is no version is tidemark's typed bad-version, not a mismatch.
+#[test]
+fn test_a_stamp_that_is_no_version_is_tidemarks_bad_version() {
+    for (stamp, found) in [(r#""one""#, "one"), (r#"[1]"#, "list"), (r#""""#, "")] {
+        let text = format!(r#"{{"schema_version":{stamp},"files":{{}}}}"#);
+        assert_eq!(
+            version_refusal(&text),
+            MigrateError::BadVersion {
+                key: "schema_version".to_string(),
+                found: found.to_string()
+            },
+            "{text}"
+        );
+    }
+}
+
+// Tidemark reads a version as a non-negative integer or its digits: the
+// number 1 is version 1, as the string "1" is (the record is still WRITTEN
+// as the string, the persisted bytes below).
+#[test]
+fn test_a_numeric_stamp_is_the_version_as_the_digits_are() {
+    let text = sample().encode("/t").replace("\"1\"", "1");
+    assert_eq!(Record::decode("x", &text), Ok(sample()));
+}
+
+// A version is judged before the rest: a newer record whose body this
+// ctxloom could not read is still too-new, not a shape refusal.
+#[test]
+fn test_a_newer_record_is_too_new_whatever_else_it_holds() {
+    assert_eq!(
+        version_refusal(r#"{"schema_version":"2","files":"a shape of tomorrow"}"#),
+        MigrateError::TooNew {
+            found: 2,
+            current: 1
+        }
+    );
 }
 
 #[test]
@@ -210,8 +282,6 @@ fn test_the_decoder_keeps_its_refusals() {
         )
     };
     let mut bad = vec![
-        r#"{"schema_version":1,"files":{}}"#.to_string(),
-        r#"{"files":{}}"#.to_string(),
         r#"{"schema_version":"1","files":[]}"#.to_string(),
         r#"{"schema_version":"1","files":{"f":{"original":"","written":""}}}"#.to_string(),
         r#"{"schema_version":"1","files":{"f":{"original":"0","written":"","claims":[]}}}"#.to_string(),

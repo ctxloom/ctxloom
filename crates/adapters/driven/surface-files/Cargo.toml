@@ -14,6 +14,7 @@ os.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 surface-ports.workspace = true
+tidemark.workspace = true
 
 [dev-dependencies]
 mutants.workspace = true

@@ -6167,6 +6167,7 @@ dependencies = [
  "serde",
  "serde_json",
  "surface-ports",
+ "tidemark",
 ]
 
 [[package]]
@@ -6179,6 +6180,7 @@ dependencies = [
  "secret-mask",
  "serde",
  "serde_json",
+ "tidemark",
 ]
 
 [[package]]

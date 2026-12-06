@@ -213,9 +213,16 @@ impl<E: Edge + 'static> Daemon<E> {
             let Some((project_id, harp)) = place.filter(|(_, harp)| !harp.is_empty()) else {
                 continue;
             };
-            if let Err(why) = self.homes.leave_session_lock(&project_id, &harp) {
-                (self.say)(&format!("{harp}: its session's lock not made: {why}"));
-            }
+            self.leave_lock(&project_id, &harp);
+        }
+    }
+
+    /// The lock of session `harp` in `project_id` made if missing, unheld:
+    /// what a run or launch that ended before any owner ran leaves its
+    /// session, so the probe reads it free.
+    pub(crate) fn leave_lock(&mut self, project_id: &str, harp: &str) {
+        if let Err(why) = self.homes.leave_session_lock(project_id, harp) {
+            (self.say)(&format!("{harp}: its session's lock not made: {why}"));
         }
     }
 

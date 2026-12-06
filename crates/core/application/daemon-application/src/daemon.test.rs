@@ -1372,3 +1372,54 @@ async fn the_sweep_leaves_no_lock_for_a_run_that_had_started() {
     assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
     assert!(homes.0.lock().unwrap().is_empty());
 }
+
+// A child the daemon refuses before it holds anything (its plan fails, or no
+// engine hosts it) ends its incarnation launch-failed with no lock ever made:
+// the daemon leaves the session's lock file, unheld, so it reads ended and
+// not unknown.
+#[tokio::test]
+async fn a_refused_launch_leaves_its_sessions_lock() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, CHILD, "kid", "opencode", Some(OWNER)).await;
+    let homes = LeavingHomes::default();
+    let mut ports = ports(
+        &edge,
+        vec![hosted("claude-code"), hosted("opencode")],
+        Plans::default(),
+        Box::new(|_| {}),
+    );
+    ports.homes = Box::new(homes.clone());
+    let mut daemon = Daemon::new(ports);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(
+        ended(&session_events(&edge, CHILD).await),
+        [(1, "launch-failed".to_string())]
+    );
+    assert_eq!(
+        *homes.0.lock().unwrap(),
+        [("calm-otter".to_string(), "kid".to_string())]
+    );
+}
+
+// The same for a child whose engine no registered adapter hosts.
+#[tokio::test]
+async fn a_launch_no_engine_hosts_leaves_its_sessions_lock() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, CHILD, "kid", "mock", Some(OWNER)).await;
+    let homes = LeavingHomes::default();
+    let mut ports = ports(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(|_| {}),
+    );
+    ports.homes = Box::new(homes.clone());
+    let mut daemon = Daemon::new(ports);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(
+        *homes.0.lock().unwrap(),
+        [("calm-otter".to_string(), "kid".to_string())]
+    );
+}

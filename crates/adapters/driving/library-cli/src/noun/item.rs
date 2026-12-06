@@ -597,47 +597,51 @@ fn distill(
     match distilled {
         Ok(Either::Fragment(done)) => distill_answer::<v2::DistillFragmentResponse>(
             cx,
-            (Ok(done), fragment_distilled, |m| {
-                std::mem::take(&mut m.notices)
-            }),
+            Ok(done),
+            fragment_distilled,
+            |m| std::mem::take(&mut m.notices),
             out,
             err,
         ),
         Ok(Either::Command(done)) => distill_answer::<v2::DistillCommandResponse>(
             cx,
-            (Ok(done), command_distilled, |m| {
-                std::mem::take(&mut m.notices)
-            }),
+            Ok(done),
+            command_distilled,
+            |m| std::mem::take(&mut m.notices),
             out,
             err,
         ),
         Err(failure) if kind == ItemKind::Command => distill_answer::<v2::DistillCommandResponse>(
             cx,
-            (Err(failure), command_distilled, |m| {
-                std::mem::take(&mut m.notices)
-            }),
+            Err(failure),
+            command_distilled,
+            |m| std::mem::take(&mut m.notices),
             out,
             err,
         ),
         Err(failure) => distill_answer::<v2::DistillFragmentResponse>(
             cx,
-            (Err(failure), fragment_distilled, |m| {
-                std::mem::take(&mut m.notices)
-            }),
+            Err(failure),
+            fragment_distilled,
+            |m| std::mem::take(&mut m.notices),
             out,
             err,
         ),
     }
 }
 
+/// What a distill's message came to, as the text says it.
+type ItemOf<M> = fn(&M) -> ItemDistilled;
+
+/// The notices a distill's message holds, taken out to be said.
+type NoticesOf<M> = fn(&mut M) -> Vec<v1::Notice>;
+
 /// One distill's answer: the served message as json, or what it came to.
 fn distill_answer<V>(
     cx: &Context<'_>,
-    (answered, item, notices): (
-        Result<V::V1, Failure>,
-        fn(&V::V1) -> ItemDistilled,
-        fn(&mut V::V1) -> Vec<v1::Notice>,
-    ),
+    answered: Result<V::V1, Failure>,
+    item: ItemOf<V::V1>,
+    notices: NoticesOf<V::V1>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure>

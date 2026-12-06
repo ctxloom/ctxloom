@@ -162,3 +162,17 @@ fn test_an_edit_with_no_config_is_refused_before_any_editor() {
     assert!(err(library.config_edited()).contains("ConfigMissing"));
     assert!(mem.edits().is_empty());
 }
+
+// the fake records each path the editor was opened on, in order
+#[test]
+fn test_the_fake_editor_records_the_paths_it_was_opened_on() {
+    use ctxloom_ports::{Editor, EditorCommand};
+    let (_library, mem) = Setup::default().fixture();
+    let command = EditorCommand {
+        program: "ed".to_string(),
+        args: vec![],
+    };
+    mem.open(&command, "/a").unwrap();
+    mem.open(&command, "/b").unwrap();
+    assert_eq!(mem.opened(), ["/a".to_string(), "/b".to_string()]);
+}

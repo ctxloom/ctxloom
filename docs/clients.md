@@ -418,6 +418,8 @@ and the `caller`.
 
 ## Output contract
 
+The whole contract, with the catalogue of types, is [cli-output.md](cli-output.md); this is its summary.
+
 Under `--format json` (the default when stdout is not a terminal) every
 invocation prints ONE document on stdout and nothing on stderr but progress
 prose (the waiting word of section 1, for one):

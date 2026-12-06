@@ -200,7 +200,7 @@ fn test_an_unknown_config_key_is_refused_and_degraded_drops_it_with_a_warning() 
 #[test]
 fn test_a_config_of_another_generation_is_refused() {
     for layer in [
-        "schema_version: 11\neditor:\n  command: vim\n",
+        "schema_version: 12\neditor:\n  command: vim\n",
         "schema_version: 6\neditor:\n  command: vim\n",
         "editor:\n  command: vim\n",
         "schema_version: abc\n",
@@ -305,7 +305,7 @@ fn test_the_infrastructure_agent_is_the_one_named_for_the_function() {
 fn test_overrides_beat_the_files_and_a_malformed_flag_is_a_notice() {
     let layers = ["schema_version: 9\neditor:\n  command: vim\n"];
     let library = Setup {
-        environ: &[("CTXLOOM_CONFIG_EDITOR_COMMAND", "nano")],
+        environ: &[("CTXLOOM_CONFIG__EDITOR__COMMAND", "nano")],
         ..setup(&layers)
     }
     .library();
@@ -594,7 +594,7 @@ fn test_a_dry_run_carries_the_composed_context_and_refuses_what_run_refuses() {
     assert_eq!(plan.settings_agent, "dev");
     assert_eq!(
         plan.settings.as_ref().map(|s| s.runtime.source.as_str()),
-        Some("agent")
+        Some("/p/.ctxloom/layer-0.yaml")
     );
     assert!(plan.context.contains("TEST-BODY"));
     assert!(

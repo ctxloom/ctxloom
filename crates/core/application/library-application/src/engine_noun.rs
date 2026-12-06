@@ -63,6 +63,9 @@ pub struct AgentSettings {
     /// Whose home the engine runs on (`session` | `host`): the agent's own,
     /// else its engine block's, else `session` (owner ruling of 2026-11-13).
     pub session_home: SourcedValue<String>,
+    /// Whether the agent's own binding said the session home.
+    #[serde(skip)]
+    pub session_home_by_agent: bool,
     /// How long an ask of the engine waits for an answer, as written (a
     /// span, or `now`): the engine block's, else `5m` (OD-41, D16).
     pub approval_timeout: SourcedValue<String>,
@@ -318,6 +321,7 @@ pub(crate) fn settings_of(effective: &Effective) -> AgentSettings {
         runtime,
         env: env_setting(effective),
         session_home: sourced(&effective.session_home),
+        session_home_by_agent: effective.session_home_by_agent,
         approval_timeout: sourced(&effective.approval_timeout),
     }
 }

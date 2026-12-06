@@ -483,7 +483,7 @@ fn test_the_output_directory_is_written_to_the_projects_config() {
         "{config}"
     );
     assert!(
-        config.contains("schema_version: 9"),
+        config.contains("schema_version: 11"),
         "the rest is kept: {config}"
     );
     assert_eq!(

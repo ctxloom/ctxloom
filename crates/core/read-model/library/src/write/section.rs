@@ -12,8 +12,13 @@ use angzarr_yaml::Value;
 
 use crate::ConfigError;
 
-/// `value` with the keys of every mapping in it sorted (by bytes); lists keep
-/// their order.
+/// Keys by bytes, a selector's `use` first (`{ use: KEY, KEY: {..} }`).
+fn by_key(a: &(String, Value), b: &(String, Value)) -> std::cmp::Ordering {
+    (a.0 != "use", &a.0).cmp(&(b.0 != "use", &b.0))
+}
+
+/// `value` with the keys of every mapping in it sorted (by bytes, `use`
+/// first); lists keep their order.
 pub fn sorted(value: &Value) -> Value {
     match value {
         Value::Map(entries) => {
@@ -21,7 +26,7 @@ pub fn sorted(value: &Value) -> Value {
                 .iter()
                 .map(|(key, inner)| (key.clone(), sorted(inner)))
                 .collect();
-            out.sort_by(|a, b| a.0.cmp(&b.0));
+            out.sort_by(by_key);
             Value::Map(out)
         }
         Value::Seq(items) => Value::Seq(items.iter().map(sorted).collect()),
@@ -30,7 +35,7 @@ pub fn sorted(value: &Value) -> Value {
 }
 
 /// The section `key` with its mappings sorted, except an agent's engine
-/// permissions documents (`agents.<n>.engines.<e>.permissions`), which are the
+/// permissions documents (`agents.<n>.engine.<e>.permissions`), which are the
 /// engine's own and are kept exactly as written, their order included (owner
 /// rulings 135, 137: a verbatim copy; an engine may read its rules in order,
 /// as opencode's last matching rule wins).
@@ -58,12 +63,15 @@ fn sorted_binding(binding: &Value) -> Value {
         .iter()
         .map(|(key, inner)| {
             let inner = match (key.as_str(), inner) {
-                ("engines", Value::Map(blocks)) => {
+                ("engine", Value::Map(blocks)) => {
                     let mut blocks: Vec<(String, Value)> = blocks
                         .iter()
-                        .map(|(engine, block)| (engine.clone(), sorted_block(block)))
+                        .map(|(engine, block)| match block {
+                            Value::Map(_) => (engine.clone(), sorted_block(block)),
+                            other => (engine.clone(), other.clone()),
+                        })
                         .collect();
-                    blocks.sort_by(|a, b| a.0.cmp(&b.0));
+                    blocks.sort_by(by_key);
                     Value::Map(blocks)
                 }
                 _ => sorted(inner),
@@ -71,7 +79,7 @@ fn sorted_binding(binding: &Value) -> Value {
             (key.clone(), inner)
         })
         .collect();
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.sort_by(by_key);
     Value::Map(out)
 }
 

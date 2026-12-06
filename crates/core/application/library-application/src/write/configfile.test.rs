@@ -35,7 +35,7 @@ fn update(
 // config_save.go saveLocked
 #[test]
 fn test_a_section_is_replaced_whole_sorted_and_the_rest_of_the_file_is_kept() {
-    let layer = "# mine\nschema_version: 9\nsync:\n  on_run: none # kept\nagents:\n  b:\n    profiles: [x]\n";
+    let layer = "# mine\nschema_version: 11\nsync:\n  on_run: none # kept\nagents:\n  b:\n    profiles: [x]\n";
     let (out, mem) = update(&[layer], Scope::Project, "agents", |current| {
         let mut agents = current.expect("the held section");
         *agents.entry("a") = map(&[("profiles", Value::Seq(vec![scalar("y")]))]);
@@ -44,7 +44,7 @@ fn test_a_section_is_replaced_whole_sorted_and_the_rest_of_the_file_is_kept() {
     assert_eq!(out.unwrap(), "/p/.ctxloom/config.yaml");
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "# mine\nschema_version: 9\nsync:\n  on_run: none # kept\nagents:\n  a:\n    profiles:\n      - y\n  b:\n    profiles:\n      - x\n"
+        "# mine\nschema_version: 11\nsync:\n  on_run: none # kept\nagents:\n  a:\n    profiles:\n      - y\n  b:\n    profiles:\n      - x\n"
     );
 }
 
@@ -60,7 +60,7 @@ fn test_the_edit_sees_none_where_the_section_is_not_there() {
     out.unwrap();
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "schema_version: 9\ncompanions:\n  acme:\n    state: disabled\n"
+        "schema_version: 11\ncompanions:\n  acme:\n    state: disabled\n"
     );
 }
 
@@ -75,7 +75,7 @@ fn test_a_file_that_is_not_there_is_made_with_the_generation_stamp() {
     assert_eq!(out.unwrap(), "/h/.ctxloom/config.yaml");
     assert_eq!(
         mem.config(Scope::Home).unwrap(),
-        "schema_version: 10\ncompanions:\n  acme:\n    state: disabled\n"
+        "schema_version: 11\ncompanions:\n  acme:\n    state: disabled\n"
     );
     assert_eq!(mem.config(Scope::Project), None);
 }
@@ -83,19 +83,19 @@ fn test_a_file_that_is_not_there_is_made_with_the_generation_stamp() {
 #[test]
 fn test_a_section_taken_out_is_taken_out_of_the_file() {
     let (out, mem) = update(
-        &["schema_version: 9\ncompanions:\n  acme:\n    state: disabled\n"],
+        &["schema_version: 11\ncompanions:\n  acme:\n    state: disabled\n"],
         Scope::Project,
         "companions",
         |_| Ok(None),
     );
     out.unwrap();
-    assert_eq!(mem.config(Scope::Project).unwrap(), "schema_version: 9\n");
+    assert_eq!(mem.config(Scope::Project).unwrap(), "schema_version: 11\n");
 }
 
 #[test]
 fn test_a_change_that_changes_nothing_writes_nothing() {
     let (out, mem) = update(
-        &["schema_version: 9\ncompanions:\n  acme:\n    state: disabled\n"],
+        &["schema_version: 11\ncompanions:\n  acme:\n    state: disabled\n"],
         Scope::Project,
         "companions",
         Ok,

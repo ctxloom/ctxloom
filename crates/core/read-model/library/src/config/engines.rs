@@ -280,6 +280,9 @@ pub struct Effective {
     pub env_entries: Vec<Entry>,
     pub command: Sourced<String>,
     pub session_home: Sourced<String>,
+    /// Whether the agent's own binding says the session home (else its
+    /// engine block, or nobody does).
+    pub session_home_by_agent: bool,
     pub auth: Sourced<AuthSource>,
     /// The credential type in force (`auth.use`), when a layer selects one.
     pub auth_use: Option<Sourced<String>>,
@@ -396,6 +399,9 @@ fn resolve(config: &Evaluated, agent: &str, on: Option<&str>) -> Result<Effectiv
         command: setting("command")?.unwrap_or_else(|| Sourced::default(default_command(&name))),
         session_home: setting("session_home")?
             .unwrap_or_else(|| Sourced::default(SESSION_HOME_DEFAULT.to_string())),
+        session_home_by_agent: cfg
+            .optional(&path!("agents.{agent}.session_home"))?
+            .is_some(),
         auth,
         auth_use,
         approval_timeout,
@@ -712,7 +718,7 @@ fn default_command(engine: &str) -> String {
 /// U1). Nothing else is touched.
 pub fn strip_project_only(layer: &mut Value) -> Vec<(String, String)> {
     let mut removed = Vec::new();
-    for section in ["engines", "agents"] {
+    for section in ["agents", "engines"] {
         let Some(Value::Map(blocks)) = entry_mut(layer, section) else {
             continue;
         };

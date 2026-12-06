@@ -84,24 +84,37 @@ fn put(map: &mut Value, key: &str, value: Option<Value>) {
     }
 }
 
-/// `key` of the agent's block for `engine` (`engines.<engine>.<key>`, owner
+fn is_empty(value: &Value) -> bool {
+    matches!(value, Value::Map(m) if m.is_empty())
+}
+
+/// `key` of the agent's block for `engine` (`engine.<engine>.<key>`, owner
 /// ruling 57) set to `value`, or taken out where `value` is none; a block left
-/// empty is taken out, and so is an `engines` left empty.
+/// empty is taken out, and so is an `engine` left empty.
 fn put_in_block(entry: &mut Value, engine: &str, key: &str, value: Option<Value>) {
-    let mut blocks = match entry.get("engines") {
+    let mut selector = match entry.get("engine") {
         Some(map @ Value::Map(_)) => map.clone(),
         _ => Value::Map(Vec::new()),
     };
-    let mut block = match blocks.get(engine) {
+    let mut block = match selector.get(engine) {
         Some(map @ Value::Map(_)) => map.clone(),
         _ => Value::Map(Vec::new()),
     };
     put(&mut block, key, value);
-    let empty = |v: &Value| matches!(v, Value::Map(m) if m.is_empty());
-    let keep = (!empty(&block)).then_some(block);
-    put(&mut blocks, engine, keep);
-    let keep = (!empty(&blocks)).then_some(blocks);
-    put(entry, "engines", keep);
+    put(&mut selector, engine, (!is_empty(&block)).then_some(block));
+    put(entry, "engine", (!is_empty(&selector)).then_some(selector));
+}
+
+/// The `use` of the setting `key` (`engine`, `runtime`) of the mapping set to
+/// `value`, or taken out where `value` is none; the setting is taken out when
+/// it is left empty (a selector's other blocks stay).
+fn put_use(map: &mut Value, key: &str, value: Option<&str>) {
+    let mut setting = match map.get(key) {
+        Some(held @ Value::Map(_)) => held.clone(),
+        _ => Value::Map(Vec::new()),
+    };
+    put(&mut setting, "use", value.map(text));
+    put(map, key, (!is_empty(&setting)).then_some(setting));
 }
 
 /// The config layer an agent write goes to: the project's, unless it is
@@ -210,6 +223,7 @@ impl Project {
             None => {
                 let own = held
                     .get("engine")
+                    .and_then(|engine| engine.get("use"))
                     .and_then(Value::as_str)
                     .unwrap_or_default();
                 if own.is_empty() {
@@ -550,7 +564,7 @@ impl Project {
         let (engine, defaulted) = self.block_of(name, request);
         (settings && defaulted).then(|| Notice::DefaultEngineBlock {
             agent: name.to_string(),
-            block: format!("engines.{engine}"),
+            block: format!("engine.{engine}"),
         })
     }
 
@@ -565,7 +579,11 @@ impl Project {
             entry = Value::Map(Vec::new());
         }
         if let Some(engine) = &request.engine {
-            put(&mut entry, "engine", some_text(engine));
+            put_use(
+                &mut entry,
+                "engine",
+                Some(engine.as_str()).filter(|e| !e.is_empty()),
+            );
         }
         let (runs_on, _) = self.block_of(name, request);
         if let Some(model) = &request.model {
@@ -589,7 +607,11 @@ impl Project {
             );
         }
         if let Some(runtime) = &request.runtime {
-            put(&mut entry, "runtime", some_text(runtime));
+            put_use(
+                &mut entry,
+                "runtime",
+                Some(runtime.as_str()).filter(|r| !r.is_empty()),
+            );
         }
         if let Some(home) = &request.session_home {
             put(&mut entry, "session_home", some_text(home));

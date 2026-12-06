@@ -799,7 +799,7 @@ pub fn plain() -> Flags {
 /// A bundle envelope with a version, for a tree.
 pub const ENVELOPE: (&str, &str) = ("bundle.yaml", "schema_version: 4\nversion: 1.0.0\n");
 
-pub const CONFIG: &str = "schema_version: 9\n";
+pub const CONFIG: &str = "schema_version: 11\n";
 
 /// What the engine adapters declare, for a test that has none to ask: the
 /// shipped engines and the mocks the acceptance tests drive.

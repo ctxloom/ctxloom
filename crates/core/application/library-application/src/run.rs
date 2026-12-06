@@ -782,7 +782,7 @@ fn host_notice(
         return None;
     }
     let place = match (agent, settings) {
-        (Some(agent), Some(settings)) if settings.session_home.source == "agent" => {
+        (Some(agent), Some(settings)) if settings.session_home_by_agent => {
             format!("agents.{}", agent.name)
         }
         _ => format!("engines.{engine}"),

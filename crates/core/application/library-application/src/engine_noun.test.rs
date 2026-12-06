@@ -71,9 +71,9 @@ fn test_each_shared_setting_carries_the_layer_that_said_it() {
     .result
     .unwrap();
     assert_eq!(row.command.value, "/opt/claude/bin/claude");
-    assert_eq!(row.command.source, "engine");
+    assert_eq!(row.command.source, "layer-0.yaml");
     assert_eq!(row.session_home.source, "default");
-    assert_eq!(row.runtime.source, "project");
+    assert_eq!(row.runtime.source, "layer-1.yaml");
     assert_eq!(row.env.value, ["HTTPS_PROXY"]);
 }
 
@@ -87,7 +87,7 @@ fn test_an_agent_s_settings_are_listed_with_sources_and_a_weaker_runtime_says_so
     let agent = |name: &str| row.agents.iter().find(|a| a.name == name).unwrap();
     let loose = &agent("loose").settings;
     assert_eq!(loose.model.value.as_deref(), Some("haiku"));
-    assert_eq!(loose.model.source, "agent");
+    assert_eq!(loose.model.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(loose.runtime.value, "host");
     assert_eq!(
         loose.runtime.overrides.as_deref(),
@@ -97,7 +97,7 @@ fn test_an_agent_s_settings_are_listed_with_sources_and_a_weaker_runtime_says_so
     assert_eq!(agent("other").settings.runtime.change, Some("weakens"));
     let kept = &agent("kept").settings;
     assert_eq!(kept.runtime.value, "container-rootless");
-    assert_eq!(kept.runtime.source, "engine");
+    assert_eq!(kept.runtime.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(kept.model.value, None);
     assert_eq!(kept.model.source, "default");
     assert_eq!(
@@ -118,7 +118,7 @@ fn test_an_engine_lists_the_agents_with_a_block_for_it_with_that_blocks_values()
     assert_eq!(names, ["dev"]);
     let dev = &row.agents[0].settings;
     assert_eq!(dev.model.value.as_deref(), Some("opencode/big-pickle"));
-    assert_eq!(dev.model.source, "agent");
+    assert_eq!(dev.model.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(dev.effort.value, None);
     assert_eq!(dev.effort.source, "default");
     // Owner rulings 135, 137: the engine's own document, as written.
@@ -126,7 +126,7 @@ fn test_an_engine_lists_the_agents_with_a_block_for_it_with_that_blocks_values()
         dev.permissions.value,
         Some(serde_json::json!({"edit": "deny", "bash": {"*": "ask"}}))
     );
-    assert_eq!(dev.permissions.source, "agent");
+    assert_eq!(dev.permissions.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(dev.permissions.line, "{bash: {*: ask}, edit: deny}");
     let row = show(config, "claude-code");
     let dev = row.agents.iter().find(|a| a.name == "dev").unwrap();
@@ -177,7 +177,7 @@ fn test_auth_state_reads_the_source_and_names_the_variable_never_its_value() {
     .engine_show(&plain(), "claude-code")
     .result
     .unwrap();
-    assert_eq!(missing.auth.source, "engine");
+    assert_eq!(missing.auth.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(missing.auth.state, "missing");
 }
 
@@ -319,13 +319,19 @@ fn test_an_agent_s_env_is_merged_and_each_name_says_its_layer() {
         .settings
         .env;
     assert_eq!(env.value, ["HTTPS_PROXY", "ALPHA"]);
-    assert_eq!(env.source, "agent");
+    assert_eq!(env.source, "/p/.ctxloom/layer-0.yaml");
     let keys: Vec<(&str, &str)> = env
         .keys
         .iter()
         .map(|k| (k.name.as_str(), k.source.as_str()))
         .collect();
-    assert_eq!(keys, [("HTTPS_PROXY", "engine"), ("ALPHA", "agent")]);
+    assert_eq!(
+        keys,
+        [
+            ("HTTPS_PROXY", "/p/.ctxloom/layer-0.yaml"),
+            ("ALPHA", "/p/.ctxloom/layer-0.yaml")
+        ]
+    );
 }
 
 // Owner ruling of 2026-11-13: each agent of an engine carries its
@@ -342,9 +348,9 @@ fn test_an_engine_s_agents_carry_their_session_home_and_its_source() {
     .unwrap();
     let agent = |name: &str| &row.agents.iter().find(|a| a.name == name).unwrap().settings;
     assert_eq!(agent("own").session_home.value, "session");
-    assert_eq!(agent("own").session_home.source, "agent");
+    assert_eq!(agent("own").session_home.source, "layer-0.yaml");
     assert_eq!(agent("kept").session_home.value, "host");
-    assert_eq!(agent("kept").session_home.source, "engine");
+    assert_eq!(agent("kept").session_home.source, "layer-0.yaml");
     assert_eq!(row.session_home.value, "host");
 }
 
@@ -360,7 +366,7 @@ fn test_an_engines_approval_timeout_is_shown_with_its_layer() {
         "claude-code",
     );
     assert_eq!(row.approval_timeout.value, "now");
-    assert_eq!(row.approval_timeout.source, "engine");
+    assert_eq!(row.approval_timeout.source, "/p/.ctxloom/layer-0.yaml");
     let dev = &row
         .agents
         .iter()
@@ -368,5 +374,5 @@ fn test_an_engines_approval_timeout_is_shown_with_its_layer() {
         .unwrap()
         .settings;
     assert_eq!(dev.approval_timeout.value, "now");
-    assert_eq!(dev.approval_timeout.source, "engine");
+    assert_eq!(dev.approval_timeout.source, "/p/.ctxloom/layer-0.yaml");
 }

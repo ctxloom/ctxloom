@@ -5,7 +5,6 @@ use std::io::{self, Write};
 use daemon_proto::v1;
 
 use doctor_checks::{Report, Status};
-use reclaim_application::CleanReport;
 
 const UNITS: [&str; 6] = ["KB", "MB", "GB", "TB", "PB", "EB"];
 
@@ -31,8 +30,8 @@ pub(crate) fn human(bytes: u64) -> String {
 }
 
 /// Go's cache plan: what would go (or went), and what rebuilds each.
-pub(crate) fn clean(report: &CleanReport, out: &mut dyn Write) -> io::Result<()> {
-    if report.targets.iter().all(|t| !t.present) {
+pub(crate) fn clean(report: &v1::CleanResponse, out: &mut dyn Write) -> io::Result<()> {
+    if report.items.iter().all(|t| !t.present) {
         return writeln!(
             out,
             "Nothing to clean: this project's cache is already absent."
@@ -48,7 +47,7 @@ pub(crate) fn clean(report: &CleanReport, out: &mut dyn Write) -> io::Result<()>
         "ctxloom {verb} {} of regenerable cache:\n",
         human(report.bytes)
     )?;
-    for t in report.targets.iter().filter(|t| t.present) {
+    for t in report.items.iter().filter(|t| t.present) {
         writeln!(
             out,
             "  {:<42} {:>10}   rebuild: {}",

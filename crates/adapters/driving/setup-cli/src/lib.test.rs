@@ -50,6 +50,22 @@ struct World {
     /// What the daemon answers `GetAuthStatus`, when it is not what the
     /// launch's own environment and config say.
     auth_answer: Mutex<Option<daemon_proto::v1::GetAuthStatusResponse>>,
+    /// What the daemon served, as the `ctxloom.v2` messages' proto3 JSON,
+    /// each by the name of its message, in the order they were served.
+    served: Mutex<Vec<(&'static str, serde_json::Value)>>,
+}
+
+impl World {
+    fn record<V: daemon_proto::Lifts + serde::Serialize>(&self, name: &'static str, first: &V::V1)
+    where
+        V::V1: Clone,
+    {
+        let lifted = V::from_v1(first.clone()).expect("lifts to ctxloom.v2");
+        self.served
+            .lock()
+            .unwrap()
+            .push((name, serde_json::to_value(&lifted).expect("serializes")));
+    }
 }
 
 /// Her terminal: there or not, and what she answers.
@@ -219,6 +235,28 @@ impl super::Initializing for InitIn<'_> {
         &self,
         request: daemon_proto::v1::InitProjectRequest,
     ) -> Result<daemon_proto::v1::InitProjectResponse, Failure> {
+        let answered = self.answer_init(request)?;
+        self.world
+            .record::<daemon_proto::v2::InitProjectResponse>("InitProjectResponse", &answered);
+        Ok(answered)
+    }
+
+    fn bind_project(&self, project_id: &str) -> Result<Option<Report>, Failure> {
+        self.bound.lock().unwrap().push(project_id.to_string());
+        Ok(self
+            .world
+            .taskloom_absent
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .then(|| Report::new("tasks-ports-not-found").arg("program", "taskloom")))
+    }
+}
+
+impl InitIn<'_> {
+    /// What the daemon answers `request`, before it is recorded.
+    fn answer_init(
+        &self,
+        request: daemon_proto::v1::InitProjectRequest,
+    ) -> Result<daemon_proto::v1::InitProjectResponse, Failure> {
         use daemon_proto::v1;
         self.requests.lock().unwrap().push(request.clone());
         use init_application::needs;
@@ -297,15 +335,6 @@ impl super::Initializing for InitIn<'_> {
                 ..v1::InitProjectResponse::default()
             },
         ))
-    }
-
-    fn bind_project(&self, project_id: &str) -> Result<Option<Report>, Failure> {
-        self.bound.lock().unwrap().push(project_id.to_string());
-        Ok(self
-            .world
-            .taskloom_absent
-            .load(std::sync::atomic::Ordering::SeqCst)
-            .then(|| Report::new("tasks-ports-not-found").arg("program", "taskloom")))
     }
 }
 
@@ -547,6 +576,33 @@ impl GitIdentity for Git {
 }
 
 impl Run {
+    /// The one document the command printed.
+    fn document(&self) -> serde_json::Value {
+        serde_json::from_str(&self.out).unwrap_or_else(|e| panic!("{e}: {}", self.out))
+    }
+
+    /// The document says the last message the daemon served, as served: its
+    /// `type` names the `ctxloom.v2` message and its `value` is that
+    /// message's proto3 JSON, but for the `set_by_client` fields the client
+    /// itself fills.
+    fn prints_the_served(&self, message: &str, set_by_client: &[&str]) {
+        let served = self.world.served.lock().unwrap();
+        let (name, expected) = served.last().expect("the daemon served something");
+        assert_eq!(*name, message, "the last message served");
+        let document = self.document();
+        assert_eq!(
+            document["type"],
+            format!("ctxloom.v2.{message}"),
+            "{}",
+            self.out
+        );
+        let mut value = document["value"].clone();
+        for field in set_by_client {
+            value.as_object_mut().unwrap().remove(*field);
+        }
+        assert_eq!(value, *expected, "{}", self.out);
+    }
+
     /// What the command answered: its words under text, the `value` of its
     /// one document under json.
     fn answer(&self, format: Format) -> String {
@@ -642,7 +698,7 @@ fn go_with(
 }
 
 /// `clean` as the daemon makes it, in process over the test's world.
-struct CleaningIn(Cleaner);
+struct CleaningIn(Cleaner, Arc<World>);
 
 /// The setup reads answered in process, as the daemon answers them where
 /// the caller stands (step 10c U5, U6).
@@ -760,7 +816,7 @@ impl super::Cleaning for CleaningIn {
             .0
             .clean(!request.validate_only)
             .map_err(|e| Failure::new(e, Exit::FAILED))?;
-        Ok(daemon_proto::v1::CleanResponse {
+        let answered = daemon_proto::v1::CleanResponse {
             applied: report.applied,
             items: report
                 .targets
@@ -776,7 +832,10 @@ impl super::Cleaning for CleaningIn {
                 .collect(),
             bytes: report.bytes,
             ..daemon_proto::v1::CleanResponse::default()
-        })
+        };
+        self.1
+            .record::<daemon_proto::v2::CleanResponse>("CleanResponse", &answered);
+        Ok(answered)
     }
 }
 
@@ -818,7 +877,7 @@ fn go_with_companions(
         requests: Mutex::default(),
     };
     let uses = UseCases {
-        cleaning: &CleaningIn(cleaner),
+        cleaning: &CleaningIn(cleaner, world.clone()),
         reading: &ReadingIn {
             doctor: &doctor,
             auth: &auth,
@@ -936,6 +995,18 @@ fn clean_in_json_writes_the_report_and_the_previewed_note_in_the_one_document() 
         r.out
     );
     assert_eq!(r.err, "", "nothing on the error stream under json");
+}
+
+/// The json answer of `clean` is the message the daemon served, whole, as
+/// `ctxloom.v2`'s proto3 JSON, its `type` naming it.
+#[test]
+fn clean_in_json_prints_the_served_message() {
+    let previewed = go(&["project", "clean"], Format::Json, cached);
+    previewed.prints_the_served("CleanResponse", &[]);
+    let applied = go(&["project", "clean", "--yes"], Format::Json, cached);
+    applied.prints_the_served("CleanResponse", &[]);
+    let nothing = go(&["project", "clean"], Format::Json, |_, _| {});
+    nothing.prints_the_served("CleanResponse", &[]);
 }
 
 #[test]
@@ -1441,6 +1512,20 @@ fn init_dry_run_in_json_is_the_preview_the_daemon_answered() {
     assert_eq!(plan["app_dir"], "/work/.ctxloom");
     // A false is left out of the json, as everywhere.
     assert!(plan.get("existed").is_none(), "{plan}");
+}
+
+/// The json answer of `init` is the message the daemon served, its `type`
+/// naming `ctxloom.v2`'s; only the fields the message says the client sets
+/// (the pull it makes, the note of repositories it did not ask for) are the
+/// client's.
+#[test]
+fn init_in_json_prints_the_served_message() {
+    let preview = go(&["init", "--dry-run"], Format::Json, a_fresh_project);
+    preview.prints_the_served("InitProjectResponse", &[]);
+    let first = go(&["init"], Format::Json, fresh_with_origins);
+    first.prints_the_served("InitProjectResponse", &["additional_remotes_note"]);
+    let rerun = go(&["init"], Format::Json, two_installs);
+    rerun.prints_the_served("InitProjectResponse", &["pull", "additional_remotes_note"]);
 }
 
 // init.feature: a re-run of init ends with the dependency pull a first init

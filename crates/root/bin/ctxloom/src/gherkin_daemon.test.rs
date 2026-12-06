@@ -5523,7 +5523,7 @@ fn child_of_idle_beside(w: &mut World, child: String, owner: String, name: Strin
     assert_eq!(named.code, 0, "{}", named.said());
     let full = format!("{}/sessions/{child}", named.stdout.trim());
     assert_eq!(
-        launched.json()["name"],
+        launched.json()["session"]["name"],
         Value::String(full.clone()),
         "the launch answered its full name"
     );
@@ -5969,7 +5969,7 @@ fn tool_answered_in_project(w: &mut World, project: String) {
         &beside(w, &project),
         &["project", "trust", "--format", "json"],
     );
-    let trust = previewed.json()["name"]
+    let trust = previewed.json()["trust"]["name"]
         .as_str()
         .unwrap_or_else(|| panic!("a trust's name: {}", previewed.said()))
         .to_string();

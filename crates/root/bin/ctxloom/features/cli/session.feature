@@ -76,7 +76,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
     # branch's shared empty-collection step rather than a new spelling.
     # The daemon's listing shape (owner, 2026-11-13: rewritten from the
     # rows with `harp` that it answered before the merge): its proto3 JSON,
-    # `{sessions: [{name, uid, state: LIVE|ENDED|UNKNOWN}]}`, `{}` when empty.
+    # `{sessions: [{name, uid, state: STATE_LIVE|STATE_ENDED|STATE_UNKNOWN}]}`, `{"sessions": []}` when empty.
     Scenario Outline: A fresh project has recorded nothing
       Given an initialized ctxloom project
       When I run "ctxloom <flags> session list"
@@ -94,7 +94,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
     # recorded transcript: the listing, the search and `show` all carry it.
     # The daemon's listing shape (owner, 2026-11-13: rewritten from the
     # rows with `harp` that it answered before the merge): its proto3 JSON,
-    # `{sessions: [{name, uid, state: LIVE|ENDED|UNKNOWN}]}`, `{}` when empty.
+    # `{sessions: [{name, uid, state: STATE_LIVE|STATE_ENDED|STATE_UNKNOWN}]}`, `{"sessions": []}` when empty.
     Scenario: Showing a session prints its record, titled by its first prompt
       Given an initialized ctxloom project
       And a recorded session "amber-swift-owl"
@@ -126,7 +126,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
     # live session's end is blank rather than a stamp from its previous run.
     # The daemon's listing shape (owner, 2026-11-13: rewritten from the
     # rows with `harp` that it answered before the merge): its proto3 JSON,
-    # `{sessions: [{name, uid, state: LIVE|ENDED|UNKNOWN}]}`, `{}` when empty.
+    # `{sessions: [{name, uid, state: STATE_LIVE|STATE_ENDED|STATE_UNKNOWN}]}`, `{"sessions": []}` when empty.
     Scenario: The listing takes each session's state from its lock, not its end stamp
       Given an initialized ctxloom project
       And a session "amber-swift-owl" with a transcript that is running again
@@ -144,7 +144,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
 
     # The daemon's listing shape (owner, 2026-11-13: rewritten from the
     # rows with `harp` that it answered before the merge): its proto3 JSON,
-    # `{sessions: [{name, uid, state: LIVE|ENDED|UNKNOWN}]}`, `{}` when empty.
+    # `{sessions: [{name, uid, state: STATE_LIVE|STATE_ENDED|STATE_UNKNOWN}]}`, `{"sessions": []}` when empty.
     Scenario Outline: --state keeps only the sessions in that state
       Given an initialized ctxloom project
       And a session "amber-swift-owl" with a transcript that is running again
@@ -158,11 +158,11 @@ Feature: session — the record of what your assistant did, and the tools to pru
 
       Examples: both forms of the listing filter the same way
         | leaf           | state   | shown   | kept              | dropped1          | dropped2          |
-        | list           | live    | LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
-        | list           | ended   | ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
-        | list           | unknown | UNKNOWN | calm-dusty-wren   | amber-swift-owl   | brisk-copper-moth |
-        | list seeded    | live    | LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
-        | list seeded    | ended   | ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
+        | list           | live    | STATE_LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
+        | list           | ended   | STATE_ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
+        | list           | unknown | STATE_UNKNOWN | calm-dusty-wren   | amber-swift-owl   | brisk-copper-moth |
+        | list seeded    | live    | STATE_LIVE    | amber-swift-owl   | brisk-copper-moth | calm-dusty-wren   |
+        | list seeded    | ended   | STATE_ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
 
     # One rule across `session list` (with or without words), the MCP `session_list`
     # and `ctxloom top` (cli/top.feature): a session whose lock proves it
@@ -216,7 +216,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
 
     # The daemon's listing shape (owner, 2026-11-13: rewritten from the
     # rows with `harp` that it answered before the merge): its proto3 JSON,
-    # `{sessions: [{name, uid, state: LIVE|ENDED|UNKNOWN}]}`, `{}` when empty.
+    # `{sessions: [{name, uid, state: STATE_LIVE|STATE_ENDED|STATE_UNKNOWN}]}`, `{"sessions": []}` when empty.
     @json-default
     Scenario: A rename sets the title, and the harp, its directory and its output folder stay
       # new: S55, a harp is permanent; replaces "--name renames the harp and moves its output folder".
@@ -265,8 +265,8 @@ Feature: session — the record of what your assistant did, and the tools to pru
       And a recorded session "amber-swift-owl" for backend "claude-code"
       When I run "ctxloom session transcript list"
       Then the command succeeds
-      And the output contains "amber-swift-owl"
-      And the output contains "false"
+      And the output reports "sessions[0].name" containing "/sessions/amber-swift-owl"
+      And the output reports no "sessions[0].transcript_captured"
 
     Scenario: The harp is a positional, and an unknown one fails
       Given an initialized ctxloom project

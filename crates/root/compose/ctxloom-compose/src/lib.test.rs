@@ -681,7 +681,7 @@ fn test_the_libraries_environment_is_the_whole_process_environment_at_the_time_o
 #[test]
 fn test_a_config_override_in_the_environment_reaches_the_library() {
     let mut env = Env::new("library-override");
-    env.set("CTXLOOM_CONFIG_NON_TTY_FORMAT", "text");
+    env.set("CTXLOOM_CONFIG__NON_TTY_FORMAT", "text");
     let library = wired_library().ok().unwrap();
     assert_eq!(
         library
@@ -689,7 +689,7 @@ fn test_a_config_override_in_the_environment_reaches_the_library() {
             .as_deref(),
         Some("text")
     );
-    env.unset("CTXLOOM_CONFIG_NON_TTY_FORMAT");
+    env.unset("CTXLOOM_CONFIG__NON_TTY_FORMAT");
     let library = wired_library().ok().unwrap();
     assert_eq!(
         library.preferred_format(&client_args::Flags::default()),
@@ -708,7 +708,7 @@ fn test_a_variable_that_is_not_utf_8_does_not_stop_the_library_being_wired() {
     let mut env = Env::new("library-bytes");
     env.set("A0_NOT_UTF8", os::not_unicode(""));
     env.set("CTXLOOM_DEGRADED", "1");
-    env.set("CTXLOOM_CONFIG_NON_TTY_FORMAT", "text");
+    env.set("CTXLOOM_CONFIG__NON_TTY_FORMAT", "text");
     let library = wired_library().expect("wired, though one variable is bytes");
     assert!(library.degraded_by_environment(), "the others are read");
     assert_eq!(

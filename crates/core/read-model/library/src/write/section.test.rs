@@ -113,7 +113,7 @@ fn test_an_agents_section_keeps_each_engine_permissions_document_in_its_order() 
     assert_eq!(sorted_section("companions", &other), sorted(&other));
     let text = set_section("schema_version: 9\n", "agents", &agents).expect("written");
     assert!(
-        text.contains("            permissions:\n              z: deny\n              \"*\": ask\n              a:\n                y: 1\n                b: 2\n        runtime:\n          use: host\n"),
+        text.contains("        permissions:\n          z: deny\n          \"*\": ask\n          a:\n            y: 1\n            b: 2\n    runtime:\n      use: host\n"),
         "{text}"
     );
 }

@@ -43,13 +43,13 @@ fn test_a_blank_or_comments_only_file_is_no_layer() {
 #[test]
 fn test_a_stamp_past_the_current_generation_is_refused_as_too_new() {
     let e = read("schema_version: 99\nx: 1\n").unwrap_err();
-    assert_eq!(e.code(), "config-too-new");
+    assert_eq!(e.code(), coded_diagnostic::code!("config-too-new"));
 }
 
 #[test]
 fn test_an_unstamped_file_with_keys_is_version_zero_and_too_old() {
     let e = read("engines: {}\n").unwrap_err();
-    assert_eq!(e.code(), "config-too-old");
+    assert_eq!(e.code(), coded_diagnostic::code!("config-too-old"));
 }
 
 // the clear old auth forms (design 9, Q4)
@@ -106,7 +106,11 @@ fn test_an_old_auth_env_list_is_refused_as_ambiguous_with_fix_text() {
             "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      env: {names}\n"
         );
         let e = read(&text).unwrap_err();
-        assert_eq!(e.code(), "config-auth-ambiguous", "{names}");
+        assert_eq!(
+            e.code(),
+            coded_diagnostic::code!("config-auth-ambiguous"),
+            "{names}"
+        );
         assert!(
             matches!(&e, ConfigError::AuthAmbiguous { path, .. } if path == "engines.claude-code.auth"),
             "{e:?}"

@@ -27,7 +27,7 @@ fn test_an_undeclared_engine_block_is_refused_with_a_code() {
     let e = refused("schema_version: 11\nengines:\n  zzz: { command: z }\n");
     assert_eq!(
         coded_diagnostic::Diagnostic::code(&e),
-        "config-unknown-variant"
+        coded_diagnostic::code!("config-unknown-variant")
     );
     assert!(
         matches!(&e, ConfigError::UnknownVariant { path, found, .. }

@@ -169,7 +169,7 @@ fn test_the_environment_and_flag_layers_are_named_origins_above_the_files() {
     let layers = override_layers(
         &base,
         &[(
-            "CTXLOOM_CONFIG_ENGINES_CLAUDE-CODE_AUTH_USE".to_string(),
+            "CTXLOOM_CONFIG__ENGINES__CLAUDE-CODE__AUTH__USE".to_string(),
             "subscription".to_string(),
         )],
         &["engines.claude-code.auth.use=api-key".to_string()],

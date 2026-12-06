@@ -292,3 +292,22 @@ fn a_spec_with_no_workspace_axis_launches_in_the_project() {
     let read = order_of(&launch, &TestSealing).unwrap();
     assert_eq!(read.workspace.axis, Axis::None);
 }
+
+// A git identity with only its name, or only its email, is still an identity;
+// one with neither is none.
+#[test]
+fn a_git_user_with_either_half_reads_back_and_one_with_neither_is_none() {
+    for (name, email) in [("Alice", ""), ("", "alice@example.com"), ("", "")] {
+        let mut order = order();
+        order.git_user = (!name.is_empty() || !email.is_empty()).then(|| GitUser {
+            name: name.to_string(),
+            email: email.to_string(),
+        });
+        let spec = spec_of(&order, recording(), &TestSealing).unwrap();
+        assert_eq!(
+            order_of(&launch(&order, Some(spec)), &TestSealing),
+            Ok(order),
+            "{name:?} {email:?}"
+        );
+    }
+}

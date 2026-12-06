@@ -354,6 +354,11 @@ fn test_a_file_reference_takes_no_default() {
 }
 
 #[test]
+fn test_a_files_key_is_the_path_after_the_file_prefix() {
+    assert_eq!(file_key("/s/t"), "file:/s/t");
+}
+
+#[test]
 fn test_the_worlds_file_is_the_plans_entry_under_the_files_key() {
     let caller = BTreeMap::new();
     let dotenv = BTreeMap::from([(file_key("/s/t"), "secret\n".to_string())]);

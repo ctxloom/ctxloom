@@ -584,3 +584,74 @@ fn a_session_directory_style_overlay_under_a_non_identity_map_derives_from_that_
     let (plan, chosen) = planned(&t, "/w/p", vec![moved]);
     assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
 }
+
+// An overlay the plan has no use for, because its protected path is not
+// there, is no refusal: only a mount AT that image is.
+#[test]
+fn a_protected_path_that_is_absent_and_shown_by_no_mount_is_no_refusal() {
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let edited = without(&plan, "/w/p/.ctxloom/state");
+    let mut protected = Protected::of_plan(&plan, HOME);
+    protected.overlays.retain(|h| h != "/w/p/.ctxloom/state");
+    protected.absent.push("/w/p/.ctxloom/state".to_string());
+    assert_eq!(
+        agent(Cli::Podman, &edited).validate(&chosen, &protected),
+        Ok(())
+    );
+}
+
+// A map saying `masked` gets its mask however its host and target line up:
+// without the mask the ctxloom home shows through it.
+#[test]
+fn a_masked_map_over_the_home_is_refused_when_its_mask_is_missing() {
+    let t = tree("/h/work/p");
+    let (mut plan, chosen) = planned(
+        &t,
+        "/h/work/p",
+        vec![map("/h", Access::Rw, HomeView::Masked)],
+    );
+    let mut protected = Protected::of_plan(&plan, HOME);
+    plan.masks.retain(|m| !m.dst.ends_with("/keys"));
+    protected.masks = plan.masks.clone();
+    let found = agent(Cli::Podman, &plan)
+        .validate(&chosen, &protected)
+        .expect_err("refused");
+    assert_eq!(
+        (found.why, found.token.as_str()),
+        (Why::MaskMissing, "/h/.ctxloom/keys")
+    );
+}
+
+// The project mount alone is protective under a writable map: each ancestor
+// must be a mount too, however many anchors the plan already lists above it.
+#[test]
+fn a_project_under_a_rw_map_is_protective_and_needs_its_ancestors_anchored() {
+    let bare = FakeTree::new().dir("/r/a/b/p/.git/hooks");
+    let (plan, chosen) = planned(
+        &bare,
+        "/r/a/b/p",
+        vec![map("/r", Access::Rw, HomeView::Masked)],
+    );
+    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
+    let edited = without(&plan, "/r/a/b");
+    let found = agent(Cli::Podman, &edited)
+        .validate(&chosen, &Protected::of_plan(&plan, HOME))
+        .expect_err("refused");
+    assert_eq!(
+        (found.why, found.token.as_str()),
+        (Why::AnchorMissing, "/r/a/b")
+    );
+}
+
+// A project mount whose nearest enclosing mount is no user map is not
+// protective: nothing under it needs anchoring.
+#[test]
+fn a_checkout_under_a_project_and_no_map_needs_no_anchor() {
+    let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let mut nested = mount_at(&mut plan, "/w/p").clone();
+    nested.kind = Kind::Checkout;
+    nested.src = "/w/p/sub/co".to_string();
+    nested.dst = "/w/p/sub/co".to_string();
+    plan.mounts.push(nested);
+    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
+}

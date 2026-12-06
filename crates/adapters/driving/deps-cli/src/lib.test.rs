@@ -1325,8 +1325,11 @@ fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     let ran = go(&fx, &["deps", "pull"], TEXT);
     assert_eq!(ran.refused(), ("deps-application-pull-failed", 32));
     assert!(ran.out.contains("  Failed: 1\n"), "{}", ran.out);
+    // A failed row says why, in the catalog's words for its code.
     assert!(
-        ran.out.contains(&format!("    - {}: ", demo_ref())),
+        ran.out.contains(&format!("    - {}: ", demo_ref()))
+            && ran.out.contains(": it is not a bundle\n")
+            && ran.out.contains(" has no bundle.yaml at "),
         "{}",
         ran.out
     );

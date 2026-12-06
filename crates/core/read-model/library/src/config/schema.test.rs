@@ -959,3 +959,19 @@ fn test_a_bare_tilde_host_is_null_and_refused_while_a_quoted_one_stands() {
     assert_eq!(texts(&doc("'~'")), Vec::<String>::new());
     assert!(!texts(&doc("~")).is_empty());
 }
+
+// a map's host is a path in any host's form: Windows drive paths with either
+// slash and UNC paths stand; a drive with no path, or a relative path, is
+// refused
+#[test]
+fn test_a_map_host_is_a_path_in_any_hosts_form() {
+    let doc = |host: &str| {
+        format!("isolation:\n  projects:\n    p:\n      maps:\n        - host: '{host}'\n")
+    };
+    for ok in ["/x", "~/x", "C:\\x", "C:/x", "\\\\server\\share"] {
+        assert_eq!(texts(&doc(ok)), Vec::<String>::new(), "{ok}");
+    }
+    for bad in ["C:", "relative/x", "1:\\x"] {
+        assert!(!texts(&doc(bad)).is_empty(), "{bad}");
+    }
+}

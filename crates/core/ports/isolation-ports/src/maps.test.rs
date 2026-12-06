@@ -596,6 +596,22 @@ fn a_non_identity_map_target_equal_to_an_anchor_destination_is_refused() {
     assert_eq!(err.code(), "isolation-ports-map-target-reserved");
 }
 
+// A non-identity target may not lie under a reserved destination nor contain
+// one: equal is only the nearest way to meet it.
+#[test]
+fn a_non_identity_map_target_under_or_over_a_reserved_destination_is_refused() {
+    for target in ["/w/p/inside", "/w"] {
+        let tree = project_tree(FakeTree::new(), "/w/p").dir("/a");
+        let maps = vec![map("/a", Some(target), Access::Ro, HomeView::Masked)];
+        let err = plan_in(&tree, RunShape::Project { project: "/w/p" }, maps).unwrap_err();
+        assert_eq!(
+            err.code(),
+            "isolation-ports-map-target-reserved",
+            "{target}"
+        );
+    }
+}
+
 #[test]
 fn a_map_source_inside_a_protected_path_is_refused() {
     let tree = project_tree(FakeTree::new(), "/w/p").dir("/w/p/.ctxloom/cache/repos");

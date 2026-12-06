@@ -831,6 +831,29 @@ async fn a_round_renews_the_leases_the_fold_holds_and_walks_no_store() {
     assert_eq!(renewals(&edge).await, 1, "renewed from the fold");
 }
 
+// Each renewal is its own fact: a second cadence renews again, and is not
+// taken for the first renewal's retry.
+#[tokio::test]
+async fn each_cadence_renews_the_lease_again() {
+    let edge = Arc::new(TestEdge::new());
+    a_run(&edge, false).await;
+    take_lease(&edge, CHILD, HOLDER).await;
+    let folds = Folds::default();
+    let clock = Passing::default();
+    let mut daemon = Daemon::new(Ports {
+        folds: folds.clone(),
+        ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    })
+    .clocked(Arc::new(clock.clone()));
+    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    for round in 1..=2 {
+        *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS);
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+        assert_eq!(renewals(&edge).await, round, "renewed once per cadence");
+    }
+}
+
 // M9: one whose lease lapsed is ended by the scheduler's alarm, its incarnation
 // ended once the daemon follows it up, and keeps nobody busy.
 #[tokio::test]

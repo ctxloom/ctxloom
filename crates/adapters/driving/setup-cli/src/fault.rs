@@ -36,6 +36,9 @@ pub enum CliFault {
         url: String,
         cause: Report,
     },
+    /// A warning, not a failure: init bound the project, but taskloom was
+    /// not there to release the root's stale binding, which stays.
+    StaleBindingNotReleased { cause: Report },
     /// A notice, not a failure: a profile or agent the setup could not
     /// create, and why.
     NotCreated {
@@ -67,6 +70,7 @@ impl Diagnostic for CliFault {
             CliFault::DoctorFound { .. } => code!("doctor-found"),
             CliFault::RemoteNotAdded { .. } => code!("remote-not-added"),
             CliFault::NotCreated { .. } => code!("not-created"),
+            CliFault::StaleBindingNotReleased { .. } => code!("stale-binding-not-released"),
         }
     }
 
@@ -109,6 +113,14 @@ impl Diagnostic for CliFault {
                 ("name", name.as_str().into()),
                 ("cause", Arg::nested(cause)),
             ],
+            CliFault::StaleBindingNotReleased { cause } => vec![("cause", Arg::nested(cause))],
+        }
+    }
+
+    fn severity(&self) -> coded_diagnostic::Severity {
+        match self {
+            CliFault::StaleBindingNotReleased { .. } => coded_diagnostic::Severity::Warn,
+            _ => coded_diagnostic::Severity::Error,
         }
     }
 }
@@ -157,6 +169,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(CliFault::NotCreated {
             kind: "agent".to_string(),
             name: "dev".to_string(),
+            cause: Report::of(&CliFault::TokenNotExported),
+        }),
+        Box::new(CliFault::StaleBindingNotReleased {
             cause: Report::of(&CliFault::TokenNotExported),
         }),
     ]

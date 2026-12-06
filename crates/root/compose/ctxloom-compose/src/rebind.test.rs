@@ -60,10 +60,11 @@ fn test_a_stale_binding_taskloom_took_out_is_said_and_taskloom_is_asked_exactly(
     if !runs_scripts() {
         return;
     }
+    let work = root();
     let (dir, taskloom) = stub(&answered(TOOK_ONE, 0));
-    let taken = unbind_stale(&taskloom, Path::new("/work/a"), NEW).unwrap();
+    let taken = unbind_stale(&taskloom, work.root(), NEW).unwrap();
     assert!(taken, "taskloom's plan under `value` had a change");
-    let args = std::fs::read_to_string(dir.root().join("args")).unwrap();
+    let args = fs().read_to_string(&dir.root().join("args")).unwrap();
     assert_eq!(
         args,
         "manage\ndoctor\nunbind\nnew-project-id\n--yes\n--format\njson\n"
@@ -75,11 +76,12 @@ fn test_nothing_taskloom_took_out_is_nothing_taken() {
     if !runs_scripts() {
         return;
     }
+    let work = root();
     let (dir, taskloom) = stub(&answered(TOOK_NONE, 0));
-    let taken = unbind_stale(&taskloom, Path::new("/work/z"), NEW).unwrap();
+    let taken = unbind_stale(&taskloom, work.root(), NEW).unwrap();
     assert!(!taken);
     // It was asked all the same: whether a binding is stale is taskloom's.
-    assert!(dir.root().join("args").exists());
+    assert!(fs().exists(&dir.root().join("args")).unwrap());
 }
 
 #[test]
@@ -87,15 +89,18 @@ fn test_ctxloom_no_longer_writes_the_registry_index_or_its_lock() {
     if !runs_scripts() {
         return;
     }
+    let work = root();
     let (home, index) = home_with_index();
     // Taskloom (this stub) reports a binding taken and touches no file: any
     // change to the index, or a lock file beside it, was ctxloom's.
     let (_dir, taskloom) = stub(&answered(TOOK_ONE, 0));
-    let taken = unbind_stale(&taskloom, Path::new("/work/a"), NEW).unwrap();
+    let taken = unbind_stale(&taskloom, work.root(), NEW).unwrap();
     assert!(taken, "taskloom's answer is what is read");
-    assert_eq!(std::fs::read_to_string(&index).unwrap(), INDEX);
+    assert_eq!(fs().read_to_string(&index).unwrap(), INDEX);
     assert!(
-        !home.root().join("projects/index.yaml.lock").exists(),
+        !fs()
+            .exists(&home.root().join("projects/index.yaml.lock"))
+            .unwrap(),
         "ctxloom takes no lock on taskloom's index"
     );
 }
@@ -105,10 +110,11 @@ fn test_a_refusal_by_taskloom_is_ctxlooms_coded_refusal_with_taskloom_s_error_as
     if !runs_scripts() {
         return;
     }
+    let work = root();
     let (_dir, taskloom) = stub(
         "cat <<'EOF'\n{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":null,\"notes\":[],\"error\":{\"code\":\"project-registry-index-too-new\",\"message\":\"newer\",\"ext\":{\"args\":{}}}}\nEOF\nexit 48\n",
     );
-    let asked = unbind_stale(&taskloom, Path::new("/work/a"), NEW);
+    let asked = unbind_stale(&taskloom, work.root(), NEW);
     assert!(asked.is_err(), "a refused unbind is not Ok: {asked:?}");
     let refused = asked.unwrap_err();
     let want = TasksError::Refused {
@@ -117,4 +123,51 @@ fn test_a_refusal_by_taskloom_is_ctxlooms_coded_refusal_with_taskloom_s_error_as
         cause: Report::new("project-registry-index-too-new"),
     };
     assert_eq!(refused.code(), want.code());
+}
+
+/// A client whose taskloom is not there.
+fn absent() -> TaskloomCli {
+    let env = EnvSnapshot::of([
+        ("TASKLOOM_BIN", "/nonexistent/taskloom"),
+        ("PATH", "/usr/bin:/bin"),
+    ]);
+    TaskloomCli::new(Arc::new(env), NEW)
+}
+
+#[test]
+fn test_taskloom_absent_is_a_warning_cause_and_no_refusal() {
+    let work = root();
+    let released = release_stale(&absent(), work.root(), NEW).unwrap();
+    let cause = released.expect("the stale binding was not released, and that is said");
+    assert_eq!(
+        cause.code(),
+        TasksError::NotFound {
+            program: String::new()
+        }
+        .code()
+    );
+}
+
+#[test]
+fn test_taskloom_present_releases_without_a_warning() {
+    if !runs_scripts() {
+        return;
+    }
+    let work = root();
+    let (_dir, taskloom) = stub(&answered(TOOK_ONE, 0));
+    assert!(release_stale(&taskloom, work.root(), NEW)
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn test_a_taskloom_refusal_is_still_a_failure_not_a_warning() {
+    if !runs_scripts() {
+        return;
+    }
+    let work = root();
+    let (_dir, taskloom) = stub(
+        "cat <<'EOF'\n{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":null,\"notes\":[],\"error\":{\"code\":\"project-registry-index-too-new\",\"message\":\"newer\",\"ext\":{\"args\":{}}}}\nEOF\nexit 48\n",
+    );
+    assert!(release_stale(&taskloom, work.root(), NEW).is_err());
 }

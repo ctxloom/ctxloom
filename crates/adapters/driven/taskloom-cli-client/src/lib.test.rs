@@ -648,8 +648,8 @@ fn unbind_runs_in_the_root_it_is_given() {
     let root = Rooted::temp().unwrap();
     cli.unbind(root.root(), "new-id").unwrap();
     let ran_in = recorded(&dir, "cwd");
-    let want = std::fs::canonicalize(root.root()).unwrap();
-    assert_eq!(ran_in.trim_end(), want.to_str().unwrap());
+    // `Rooted::root` is canonical already: its links are resolved.
+    assert_eq!(ran_in.trim_end(), root.root().to_str().unwrap());
 }
 
 #[test]
@@ -683,10 +683,7 @@ fn unbind_reads_the_plan_only_under_value() {
     }
     // `changes` beside `value`, not in it, is not the plan.
     let (_dir, cli) = stub(&format!(
-        "#!/bin/sh\ncat <<'EOF'\n{}\nEOF\n",
-        format!(
-            r#"{{"tidemark":1,"source":"taskloom","type":"taskloom.cli.v1.ProjectPlan","changes":{ONE_UNREGISTERED},"value":{{"changes":[],"unresolved":[],"previous":null}},"notes":[],"error":null}}"#
-        )
+        "#!/bin/sh\ncat <<'EOF'\n{{\"tidemark\":1,\"source\":\"taskloom\",\"type\":\"taskloom.cli.v1.ProjectPlan\",\"changes\":{ONE_UNREGISTERED},\"value\":{{\"changes\":[],\"unresolved\":[],\"previous\":null}},\"notes\":[],\"error\":null}}\nEOF\n"
     ));
     let root = Rooted::temp().unwrap();
     assert_eq!(cli.unbind(root.root(), "new-id"), Ok(false));

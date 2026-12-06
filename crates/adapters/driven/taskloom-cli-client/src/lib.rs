@@ -85,18 +85,27 @@ impl TaskloomCli {
     /// `taskloom manage doctor unbind <keep> --yes --format json` in `root`
     /// and reading the plan it prints under the envelope's `value`: whether
     /// any binding was taken out.
-    pub fn unbind(&self, _root: &Path, _keep: &str) -> Result<bool, TasksError> {
-        Ok(false)
+    pub fn unbind(&self, root: &Path, keep: &str) -> Result<bool, TasksError> {
+        let stdout = self.run(
+            &[
+                "manage", "doctor", "unbind", keep, "--yes", "--format", "json",
+            ],
+            Some(root),
+        )?;
+        parse_plan(&stdout).map_err(|why| TasksError::Unparsable {
+            program: self.name(),
+            why,
+        })
     }
-}
 
-impl Tasks for TaskloomCli {
-    fn deferred(&self) -> Result<Vec<DeferredTask>, TasksError> {
+    /// Runs taskloom with `args` (in `dir`, where given), bounded in time:
+    /// its standard output where it succeeded.
+    fn run(&self, args: &[&str], dir: Option<&Path>) -> Result<Vec<u8>, TasksError> {
         let program = self.name();
-        let spec = Spec::new(&self.program)
-            .args(["tasks", "list", "--status", "Deferred", "--format", "json"])
-            .args(["--project", &self.project])
-            .envs(self.env.vars());
+        let mut spec = Spec::new(&self.program).args(args).envs(self.env.vars());
+        if let Some(dir) = dir {
+            spec = spec.current_dir(dir);
+        }
         let within = Within::new(self.timeout).drain_grace(self.drain_grace);
         let output = match run_within(&spec, &within) {
             Ok(output) => output,
@@ -114,24 +123,60 @@ impl Tasks for TaskloomCli {
                 timeout: duration_text::format_exact(self.timeout),
             });
         };
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if !status.success() {
-            let exit = status.to_string();
-            return Err(match failure_of(&output.stdout) {
-                Some(cause) => TasksError::Refused {
-                    program,
-                    exit,
-                    cause,
-                },
-                None => TasksError::Failed {
-                    program,
-                    exit,
-                    stderr: stderr.trim().to_string(),
-                },
-            });
+        if status.success() {
+            return Ok(output.stdout);
         }
-        parse(&output.stdout).map_err(|why| TasksError::Unparsable { program, why })
+        let exit = status.to_string();
+        Err(match failure_of(&output.stdout) {
+            Some(cause) => TasksError::Refused {
+                program,
+                exit,
+                cause,
+            },
+            None => TasksError::Failed {
+                program,
+                exit,
+                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            },
+        })
     }
+}
+
+impl Tasks for TaskloomCli {
+    fn deferred(&self) -> Result<Vec<DeferredTask>, TasksError> {
+        let stdout = self.run(
+            &[
+                "tasks",
+                "list",
+                "--status",
+                "Deferred",
+                "--format",
+                "json",
+                "--project",
+                &self.project,
+            ],
+            None,
+        )?;
+        parse(&stdout).map_err(|why| TasksError::Unparsable {
+            program: self.name(),
+            why,
+        })
+    }
+}
+
+/// The plan `taskloom manage doctor unbind` prints, under the envelope's
+/// `value`; only whether it has changes is read.
+fn parse_plan(stdout: &[u8]) -> Result<bool, String> {
+    #[derive(Deserialize)]
+    struct Plan {
+        changes: Vec<serde::de::IgnoredAny>,
+    }
+    #[derive(Deserialize)]
+    struct Envelope {
+        value: Plan,
+    }
+    let Envelope { value } = serde_json::from_slice(stdout).map_err(|e| e.to_string())?;
+    Ok(!value.changes.is_empty())
 }
 
 /// One task as taskloom prints it; fields not held here are not read.

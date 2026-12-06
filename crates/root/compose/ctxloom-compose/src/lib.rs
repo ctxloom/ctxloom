@@ -202,6 +202,14 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
     sources
 }
 
+/// A project bound at its root by [`Wiring::bind_project`].
+pub struct Bound {
+    pub project: ports::Project,
+    /// Why the root's stale binding was not released, where taskloom was
+    /// absent to release it; the bind happened all the same.
+    pub unreleased: Option<coded_diagnostic::Report>,
+}
+
 /// The process's home and filesystem, and the environment it was read from.
 pub struct Wiring {
     fs: Arc<dyn Fs>,
@@ -469,24 +477,32 @@ impl Wiring {
     /// A root the home's index binds to ANOTHER project (a repository deleted
     /// and made again at its place: its `.ctxloom` is gone, so nothing else
     /// names the old project) is re-bound to `project_id`: the old binding
-    /// is taken out first (owner ruling 2026-11-19, `rebind`).
-    pub fn bind_project(&self, project_id: &str) -> Result<ports::Project, LibError> {
+    /// is taken out first (owner ruling 2026-11-19, `rebind`), by taskloom;
+    /// where taskloom is absent the bind still happens and the binding it
+    /// could not release is [`Bound::unreleased`].
+    pub fn bind_project(&self, project_id: &str) -> Result<Bound, LibError> {
         use ports::ProjectIdentity as _;
+        let mut unreleased = None;
         if !project_id.is_empty() {
             let identity = registry(Arc::clone(&self.fs), self.environment(), HarpNames);
             let root = identity
                 .identity_root()
                 .map_err(|e| LibError::Project(coded_diagnostic::Report::of(&e)))?;
             let taskloom = taskloom_cli_client::TaskloomCli::new(Arc::clone(&self.env), project_id);
-            rebind::unbind_stale(&taskloom, &root, project_id).map_err(LibError::Project)?;
+            unreleased =
+                rebind::release_stale(&taskloom, &root, project_id).map_err(LibError::Project)?;
         }
-        registry(
+        let project = registry(
             Arc::clone(&self.fs),
             self.environment(),
             Minted(project_id.to_string()),
         )
         .for_write(None)
-        .map_err(LibError::Project)
+        .map_err(LibError::Project)?;
+        Ok(Bound {
+            project,
+            unreleased,
+        })
     }
 
     pub fn mint_project(&self) -> Result<ports::Project, LibError> {

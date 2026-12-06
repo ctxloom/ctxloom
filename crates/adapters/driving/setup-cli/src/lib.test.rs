@@ -39,6 +39,8 @@ struct World {
     exported: Mutex<Vec<String>>,
     /// The project has no `.ctxloom` yet.
     fresh: std::sync::atomic::AtomicBool,
+    /// taskloom was absent, so the bind could not release a stale binding.
+    taskloom_absent: std::sync::atomic::AtomicBool,
     /// The config layers' texts, lowest first.
     config: Mutex<Vec<String>>,
     /// The delivered kinds the engines' files no longer show.
@@ -297,9 +299,13 @@ impl super::Initializing for InitIn<'_> {
         ))
     }
 
-    fn bind_project(&self, project_id: &str) -> Result<(), Failure> {
+    fn bind_project(&self, project_id: &str) -> Result<Option<Report>, Failure> {
         self.bound.lock().unwrap().push(project_id.to_string());
-        Ok(())
+        Ok(self
+            .world
+            .taskloom_absent
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .then(|| Report::new("tasks-ports-not-found").arg("program", "taskloom")))
     }
 }
 
@@ -1505,6 +1511,33 @@ fn a_first_init_binds_the_project_the_daemon_named_and_a_re_run_binds_it_as_foun
     assert_eq!(first.bound, ["calm-otter"]);
     let again = go(&["init"], Format::Text, token);
     assert_eq!(again.bound, [""]);
+}
+
+// Owner ruling 2026-12-06: with taskloom absent, init still binds, and its
+// answer says (a warning) that the stale taskloom binding was not released.
+#[test]
+fn init_binds_and_warns_when_taskloom_was_absent_to_release_the_stale_binding() {
+    let r = go(&["init"], Format::Text, |world, _| {
+        world.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
+        world
+            .taskloom_absent
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    assert_eq!(r.exit.unwrap(), Exit::OK, "{}", r.err);
+    assert_eq!(r.bound, ["calm-otter"], "the bind still happened");
+    assert!(
+        r.err.contains("stale taskloom binding was not released"),
+        "{}",
+        r.err
+    );
+}
+
+#[test]
+fn init_says_nothing_of_a_binding_when_taskloom_released_it() {
+    let r = go(&["init"], Format::Text, |world, _| {
+        world.fresh.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    assert!(!r.err.contains("not released"), "{}", r.err);
 }
 
 // init.feature: the personal remote is "personal"; the next are numbered.

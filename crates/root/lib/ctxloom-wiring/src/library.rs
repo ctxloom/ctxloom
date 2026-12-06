@@ -363,16 +363,16 @@ impl setup_cli::Initializing for DaemonServed {
         crate::daemon::answered(client.init_project("", request))
     }
 
-    fn bind_project(&self, project_id: &str) -> Result<(), Failure> {
+    fn bind_project(&self, project_id: &str) -> Result<Option<coded_diagnostic::Report>, Failure> {
         let wiring = self.wiring()?;
         let bound = if project_id.is_empty() {
-            wiring.mint_project()
+            wiring.mint_project().map(|_| None)
         } else {
-            wiring.bind_project(project_id)
+            wiring
+                .bind_project(project_id)
+                .map(|bound| bound.unreleased)
         };
-        bound
-            .map(|_| ())
-            .map_err(|e| Failure::new(e, cli_support::Exit::FAILED))
+        bound.map_err(|e| Failure::new(e, cli_support::Exit::FAILED))
     }
 }
 /// `doctor`, its `engine-wiring` row and `init prompt` through the daemon

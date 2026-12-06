@@ -106,6 +106,15 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       When the engine of "amber-quiet-heron" calls "child_launch" for "brisk-copper-moth" with task "review the change"
       Then the tool failed with "mcp-server-agent-required", naming "dev"
 
+    Scenario: child_launch past the delegation limit is refused as a refusal, saying the real counts
+      # new: the same refusal as the CLI's, through the tool.
+      Given an initialized ctxloom project
+      And Alice has exported her assistant's token
+      And a session "amber-quiet-heron" that is still running
+      And "amber-quiet-heron" holds 16 open children
+      When the engine of "amber-quiet-heron" calls "child_launch" for "one-too-many" with agent "dev", project "." and task "review"
+      Then the tool failed with "sessions-delegation-limit", naming "this session holds 16 open children, and its limit is 16"
+
     Scenario: A tool whose daemon is killed under it is retried once on a new daemon
       # new: the retry is the server's too.
       Given an initialized ctxloom project

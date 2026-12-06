@@ -306,6 +306,32 @@ fn test_files_are_read_below_the_target_only() {
     assert!(SurfaceStore::read(&f.store, &f.target, "../a").is_err());
 }
 
+// A read of a record of a newer version is refused as that, typed, and the
+// file keeps its bytes.
+#[test]
+fn test_a_newer_record_is_refused_typed_and_left_as_it_is() {
+    let f = Fixture::new();
+    f.deliver("e", Kind::Context, &[section("C.md", "t")]);
+    let path = f.store.record_path(&f.target);
+    let newer =
+        f.fs.read_to_string(&path)
+            .unwrap()
+            .replace("\"1\"", "\"2\"");
+    f.fs.write_atomic(&path, newer.as_bytes(), Perms::Exact(Mode::FILE))
+        .unwrap();
+    assert!(matches!(
+        f.store.claimed(&f.target, "e"),
+        Err(SurfaceError::RecordVersion {
+            cause: tidemark::MigrateError::TooNew {
+                found: 2,
+                current: 1
+            },
+            ..
+        })
+    ));
+    assert_eq!(f.fs.read_to_string(&path).unwrap(), newer);
+}
+
 #[test]
 fn test_a_corrupt_record_is_an_error_not_a_blank_slate() {
     let f = Fixture::new();

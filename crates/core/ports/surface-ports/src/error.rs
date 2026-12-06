@@ -3,7 +3,8 @@
 
 use std::fmt;
 
-use coded_diagnostic::{code, Arg, Diagnostic};
+use coded_diagnostic::{code, Arg, Diagnostic, Report};
+use tidemark::MigrateError;
 
 /// This crate's en-US messages (`locales/en-US/messages.ftl`, ids under the
 /// crate's name).
@@ -22,6 +23,10 @@ pub enum SurfaceError {
     Io { file: String, detail: String },
     /// The ownership record could not be read.
     Record { file: String, detail: String },
+    /// The ownership record is a version this ctxloom does not read: tidemark's
+    /// typed refusal, `TooNew`, `TooOld` (unstamped is 0) or a stamp that is no
+    /// version.
+    RecordVersion { file: String, cause: MigrateError },
     /// A request an engine cannot carry out.
     Unsupported { engine: String, what: String },
     /// A hook payload the engine's codec could not read.
@@ -42,6 +47,7 @@ impl Diagnostic for SurfaceError {
             SurfaceError::Refused { .. } => code!("refused"),
             SurfaceError::Io { .. } => code!("io"),
             SurfaceError::Record { .. } => code!("record"),
+            SurfaceError::RecordVersion { .. } => code!("record-version"),
             SurfaceError::Unsupported { .. } => code!("unsupported"),
             SurfaceError::Payload { .. } => code!("payload"),
         }
@@ -56,6 +62,10 @@ impl Diagnostic for SurfaceError {
             SurfaceError::Io { file, detail } | SurfaceError::Record { file, detail } => vec![
                 ("file", file.as_str().into()),
                 ("detail", detail.as_str().into()),
+            ],
+            SurfaceError::RecordVersion { file, cause } => vec![
+                ("file", file.as_str().into()),
+                ("cause", Arg::nested(&Report::of(cause))),
             ],
             SurfaceError::Unsupported { engine, what } => vec![
                 ("engine", engine.as_str().into()),
@@ -84,6 +94,13 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SurfaceError::Record {
             file: "records/x.claims.yaml".into(),
             detail: "not a record".into(),
+        }),
+        Box::new(SurfaceError::RecordVersion {
+            file: "records/x.claims.json".into(),
+            cause: MigrateError::TooNew {
+                found: 2,
+                current: 1,
+            },
         }),
         Box::new(SurfaceError::Unsupported {
             engine: "claude-code".into(),

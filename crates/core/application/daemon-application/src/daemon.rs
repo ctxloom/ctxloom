@@ -239,7 +239,7 @@ pub struct Daemon<E: Edge> {
     engines: Vec<HostedEngine>,
     plans: Box<dyn ChildPlans>,
     sealing: Arc<dyn run_ports::Sealing>,
-    homes: Box<dyn ChildHomes>,
+    pub(crate) homes: Box<dyn ChildHomes>,
     ears: Box<dyn Ears>,
     /// This daemon as a lease holder (`daemon:<pid>`), the id of this start
     /// (what its grace is keyed by) and how long its leases last.

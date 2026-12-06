@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use coded_diagnostic::Report;
 use deps_ports::{BundleSlot, DepsFiles, RepoTree, Why};
-use file_system::{Fs, Kind, Perms};
+use file_system::{Fs, Kind};
 use os::Mode;
 use tidemark::Registry;
 use tidemark_files::{Layout, Loader, Value};

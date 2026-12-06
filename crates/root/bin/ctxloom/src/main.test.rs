@@ -534,6 +534,9 @@ mod deps;
 #[path = "envelope_documents.test.rs"]
 mod envelope_documents;
 
+#[path = "envelope_help.test.rs"]
+mod envelope_help;
+
 #[path = "errors.test.rs"]
 mod errors;
 

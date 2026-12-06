@@ -1542,8 +1542,9 @@ impl<E: Edge + 'static> Daemon<E> {
     /// A clear is handed at most once, and a record that COMMITTED is handed:
     /// a `Projection` or `Downstream` failure is the first recording (as in
     /// `deliver`), because its retry is answered DUPLICATE and would hand
-    /// nothing. Only a failure that committed nothing is retried; a rejection
-    /// is said and ends the step, with nothing handed.
+    /// nothing. Only a failure that committed nothing is retried. The session
+    /// aggregate never refuses this fact (a fact, recorded on a live session
+    /// and nothing on any other), so there is no rejection to end the step on.
     async fn clear(&mut self, at: &RunAt, clear_id: &str) -> Taken {
         if !self.hosted.contains_key(&at.run()) {
             return Taken::Again;
@@ -1568,10 +1569,6 @@ impl<E: Edge + 'static> Daemon<E> {
             Ok(answered) => answered.delivery,
             Err(Failure::Projection { .. } | Failure::Downstream { .. }) => {
                 DeliveryOutcome::Applied
-            }
-            Err(Failure::Rejected(rejected)) => {
-                (self.say)(&format!("{handed} refused: {}", rejected.report()));
-                return Taken::Done;
             }
             Err(failure) => {
                 if self.complained.insert(handed.clone()) {

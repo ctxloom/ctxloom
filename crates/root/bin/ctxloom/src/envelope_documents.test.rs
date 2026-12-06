@@ -89,7 +89,7 @@ fn test_the_init_prompt_text_form_is_still_the_raw_body() {
         let ran = project.run(args);
         ran.succeeds();
         assert!(
-            ran.stdout.contains("Step 1 — Open, orient, scan"),
+            ran.stdout.contains("Step 1 \u{2014} Open, orient, scan"),
             "{args:?}: {}",
             ran.stdout
         );

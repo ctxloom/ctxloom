@@ -140,12 +140,15 @@ fn extended(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Exit {
-    // `loadout --format` names a document format (yaml), not an output
-    // format: the command reads and judges the value itself.
-    let asked = matches
-        .get_one::<String>("format")
-        .map(String::as_str)
-        .filter(|_| noun != "loadout");
+    // `loadout --format` names a document format (yaml), or json, the
+    // envelope that carries it: the command reads and judges any other value
+    // itself, and a loadout that is not asked as json is the bare document.
+    let asked = matches.get_one::<String>("format").map(String::as_str);
+    let asked = if noun == "loadout" {
+        asked.filter(|value| *value == "json")
+    } else {
+        asked
+    };
     let explicit_format = match asked
         .map(|value| {
             value

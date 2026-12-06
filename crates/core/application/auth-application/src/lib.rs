@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use coded_diagnostic::{Arg, Diagnostic};
 pub use ctxloom_ports::ExportedVars;
-use library::config::{engines, schema};
+use library::config::declared::Declared;
+use library::config::engines;
+use library::config::evaluated::{self, Evaluated};
 use serde::Serialize;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -151,11 +153,17 @@ enum Login {
 /// The use case, over the environment it is launched in.
 pub struct Auth {
     env: Arc<dyn ExportedVars + Send + Sync>,
+    declared: Declared,
 }
 
 impl Auth {
-    pub fn new(env: Arc<dyn ExportedVars + Send + Sync>) -> Auth {
-        Auth { env }
+    /// The use case over `env`, for the engines the adapters `declared`.
+    pub fn new(env: Arc<dyn ExportedVars + Send + Sync>, declared: Declared) -> Auth {
+        Auth { env, declared }
+    }
+
+    fn config(&self, layers: &[String]) -> Evaluated {
+        evaluated::from_texts(layers, &self.declared)
     }
 
     /// Per engine whose effective `auth` (the config's `engines.<engine>.auth`,
@@ -170,11 +178,13 @@ impl Auth {
     /// no `present` (ruling 65: nothing here looks at a file). Engines in
     /// name order. `layers` are the config files' texts, lowest first.
     pub fn status(&self, layers: &[String]) -> Vec<Row> {
-        let config = engines::merged(layers);
+        let config = self.config(layers);
         needs(
             &config,
-            &schema::ENGINES
-                .iter()
+            &self
+                .declared
+                .names()
+                .into_iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>(),
         )
@@ -236,7 +246,7 @@ impl Auth {
     /// exported, by the effective `engines.<engine>.auth` of each engine the
     /// agents use (`layers` as for [`Auth::status`]). Never its value.
     pub fn agent_token_exported(&self, layers: &[String]) -> bool {
-        let config = engines::merged(layers);
+        let config = self.config(layers);
         needs(&config, &engines::engines_in_use(&config))
             .iter()
             .filter(|need| need.required && need.file.is_none())
@@ -249,7 +259,7 @@ impl Auth {
     /// (`runs-file-only-credential` and its fix). `layers` as for
     /// [`Auth::status`].
     pub fn file_only(&self, layers: &[String]) -> Vec<FileOnly> {
-        let config = engines::merged(layers);
+        let config = self.config(layers);
         needs(&config, &engines::engines_in_use(&config))
             .into_iter()
             .filter(|need| need.file.is_some())
@@ -261,7 +271,7 @@ impl Auth {
     /// (each once), whether it could authenticate a run. `login` and `none`
     /// read nothing from the environment. `layers` as for [`Auth::status`].
     pub fn needed(&self, engines: &[String], layers: &[String]) -> Vec<Verdict> {
-        let config = engines::merged(layers);
+        let config = self.config(layers);
         needs(&config, engines)
             .into_iter()
             .map(|need| {
@@ -299,7 +309,7 @@ impl Auth {
 
 /// The engines among `wanted` (each once, in name order) whose source is
 /// variables, with what it takes to satisfy each.
-fn needs(config: &angzarr_yaml::Value, wanted: &[String]) -> Vec<Need> {
+fn needs(config: &Evaluated, wanted: &[String]) -> Vec<Need> {
     let mut names: Vec<&String> = wanted.iter().collect();
     names.sort();
     names.dedup();
@@ -307,18 +317,20 @@ fn needs(config: &angzarr_yaml::Value, wanted: &[String]) -> Vec<Need> {
         .into_iter()
         .filter_map(|engine| {
             // A source the schema refuses is the loader's to report.
-            let source = engines::engine_auth(config, engine).ok()?;
+            let settings = engines::engine_settings(config, engine).ok()?;
+            let source = settings.auth;
             // A file is only the human's own primary session's credential: a
             // source with no variable has nothing to look for in the
             // environment a child is given.
+            let builtin = source.is_default();
             let engines::AuthSource::Credential { env, file } = source.value else {
                 return None;
             };
-            let builtin = source.source == engines::Source::Default;
             // The built-in source, said or spelled `token`, shares the
             // engine's own login with the primary; a configured one shares
             // only the file it names.
-            let login = if builtin || says_token(config, engine) {
+            let login = if builtin || says_default_type(config, engine, settings.auth_use.as_ref())
+            {
                 Some(Login::Engine)
             } else {
                 file.as_ref().map(|_| Login::File)
@@ -347,13 +359,20 @@ fn needs(config: &angzarr_yaml::Value, wanted: &[String]) -> Vec<Need> {
         .collect()
 }
 
-/// Whether `engine`'s block says `auth: token`, the built-in source.
-fn says_token(config: &angzarr_yaml::Value, engine: &str) -> bool {
-    config
-        .get("engines")
-        .and_then(|engines| engines.get(engine))
-        .and_then(|block| block.get("auth"))
-        .is_some_and(|auth| engines::AuthSource::parse(auth) == Ok(engines::AuthSource::Token))
+/// Whether the credential type in force is the engine's declared default (the
+/// old `auth: token`), which shares the engine's own login with the primary.
+fn says_default_type(
+    config: &Evaluated,
+    engine: &str,
+    selected: Option<&engines::Sourced<String>>,
+) -> bool {
+    selected.is_some_and(|kind| {
+        config
+            .declared()
+            .engine(engine)
+            .and_then(|declared| declared.default_auth())
+            == Some(kind.value.as_str())
+    })
 }
 
 /// What a missing variable means when the primary signs in without it: a

@@ -491,7 +491,13 @@ fn auth_of(
         }
         other => {
             let named = match cfg.value_at(&path!("agents.{agent}.#engine.auth.#used.env")) {
-                Some(Value::Map(entries)) => entries.into_iter().map(|(name, _)| name).collect(),
+                // a key that is no variable name is never echoed: the schema
+                // refuses it where the config is loaded
+                Some(Value::Map(entries)) => entries
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .filter(|name| is_env_name(name))
+                    .collect(),
                 _ => Vec::new(),
             };
             let env = if named.is_empty() {

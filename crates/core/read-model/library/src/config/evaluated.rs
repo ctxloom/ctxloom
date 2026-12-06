@@ -338,6 +338,33 @@ fn layers_refused(error: PlyError) -> ConfigError {
     }
 }
 
+/// The files' texts (lowest first) as one evaluated configuration, for a
+/// reader that has only the texts (doctor, the credential report): a layer that
+/// does not read adds nothing (the loader refuses it where it matters), and a
+/// `use:` nobody declares is the loader's to report, not judged here.
+pub fn from_texts(texts: &[String], declared: &Declared) -> Evaluated {
+    let layers: Vec<NamedLayer> = texts
+        .iter()
+        .enumerate()
+        .filter_map(|(at, text)| {
+            let layer = crate::config::read::read(text).ok().flatten()?;
+            Some(NamedLayer {
+                name: format!("layer-{at}"),
+                tree: layer.tree,
+            })
+        })
+        .collect();
+    let builder = move || {
+        layers.iter().fold(Graph::builder(), |builder, layer| {
+            builder.layer(layer.name.clone(), layer.tree.clone())
+        })
+    };
+    Evaluated::unjudged(builder.clone(), declared).unwrap_or_else(|_| {
+        // a graph ply refuses at registration cannot happen for these two overlays
+        Evaluated::unjudged(Graph::builder, declared).expect("an empty graph")
+    })
+}
+
 /// The environment's and `--config-set`'s overrides as two named layers
 /// (`env`, `--config-set`; one that sets nothing is not there), made by ply's
 /// intake against `base`, the layers below, so a name typed in another case

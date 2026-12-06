@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 coded-diagnostic.workspace = true
-angzarr-yaml.workspace = true
 ctxloom-ports.workspace = true
 library.workspace = true
 run-ports.workspace = true

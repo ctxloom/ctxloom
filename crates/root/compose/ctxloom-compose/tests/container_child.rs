@@ -122,9 +122,11 @@ struct Child<'a> {
     args: Vec<String>,
     /// Added to the child's environment after its path variables.
     env: BTreeMap<String, String>,
-    /// Added to the container after the spec is judged, given the project's
-    /// path (the container sees it at the host's own).
-    flags: Box<dyn Fn(&str) -> Vec<String> + 'a>,
+    /// Give the container the host's network (the model server is on this
+    /// machine), a flag added after the spec is judged.
+    host_network: bool,
+    /// A login file on the host, mounted read-only at the child's home.
+    login: Option<&'a str>,
     /// The answer the child must give.
     answer: &'a str,
 }
@@ -157,7 +159,16 @@ fn run_child(process: &EnvSnapshot, child: Child<'_>) -> String {
     .expect("marker");
     let work = project.display().to_string();
     let lane_home = format!("{work}/.lane-home");
-    let launcher = launcher_on(process, &home, child.image, (child.flags)(&work));
+    let mut flags = Vec::new();
+    if child.host_network {
+        flags.extend(container_flags());
+    }
+    if let Some(login) = child.login {
+        flags.push(format!(
+            "--volume={login}:{lane_home}/.claude/.credentials.json:ro"
+        ));
+    }
+    let launcher = launcher_on(process, &home, child.image, flags);
     let mut env = path_variables(&lane_home);
     env.extend(child.env);
     let mut launch = Launch::new(
@@ -232,7 +243,8 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
                 "Reply with the single word: pong".to_string(),
             ],
             env: BTreeMap::from([("OPENCODE_CONFIG_CONTENT".to_string(), provider_config())]),
-            flags: Box::new(|_| container_flags()),
+            host_network: true,
+            login: None,
             answer: "pong",
         },
     );
@@ -256,7 +268,7 @@ fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_read_only_login() {
         "the container lane needs CTXLOOM_LANE_CLAUDE_CREDENTIALS: run it as `just test-container`",
     );
     assert!(
-        Path::new(login).is_file(),
+        host_fs().symlink_metadata(Path::new(login)).is_ok(),
         "the container lane needs a claude login at {login}"
     );
     let said = run_child(
@@ -271,11 +283,8 @@ fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_read_only_login() {
                 "Reply with the single word: pong".to_string(),
             ],
             env: BTreeMap::new(),
-            flags: Box::new(|work| {
-                vec![format!(
-                    "--volume={login}:{work}/.lane-home/.claude/.credentials.json:ro"
-                )]
-            }),
+            host_network: false,
+            login: Some(login),
             answer: "pong",
         },
     );

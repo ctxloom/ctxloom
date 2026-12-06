@@ -1,21 +1,24 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use deps_application::{Change, Compat, ExecDelta, ExecSpec, FileChange, ItemChange};
+use v1::{ExecDelta, ExecSpec, FileChange, ItemChange, PinChange};
+
+const ADDED: i32 = ChangeKind::Added as i32;
+const REMOVED: i32 = ChangeKind::Removed as i32;
+const MODIFIED: i32 = ChangeKind::Modified as i32;
+const MCP: i32 = ItemKind::McpServer as i32;
+const FRAGMENT: i32 = ItemKind::Fragment as i32;
+const COMMAND: i32 = ItemKind::Command as i32;
 
 const IDENTITY: &str = "ctxloom+git://h/r//bundles/demo";
 
 fn change(from_sha: &str, to_sha: &str) -> PinChange {
     PinChange {
-        identity: IDENTITY.to_string(),
+        reference: IDENTITY.to_string(),
         url: "https://h/r".to_string(),
-        from_sha: from_sha.to_string(),
-        to_sha: to_sha.to_string(),
-        from_version: String::new(),
-        to_version: String::new(),
-        compat: None,
-        items: Vec::new(),
-        files: Vec::new(),
+        old_commit: from_sha.to_string(),
+        new_commit: to_sha.to_string(),
+        ..PinChange::default()
     }
 }
 
@@ -34,30 +37,30 @@ fn test_a_first_pin_is_headed_first_pin_and_lists_what_it_adds() {
     let mut first = change("", "0379964abcdef0123456789abcdef0123456789a");
     first.items = vec![
         ItemChange {
-            kind: "mcp",
-            name: "srv".to_string(),
-            change: Change::Added,
+            kind: MCP,
+            item: "srv".to_string(),
+            change: ADDED,
             exec: Some(ExecDelta {
-                before: None,
-                after: Some(spec("fixture-mcp-one", "<8d352d65>")),
+                old_spec: None,
+                new_spec: Some(spec("fixture-mcp-one", "<8d352d65>")),
             }),
         },
         ItemChange {
-            kind: "fragment",
-            name: "demo-frag".to_string(),
-            change: Change::Added,
+            kind: FRAGMENT,
+            item: "demo-frag".to_string(),
+            change: ADDED,
             exec: None,
         },
     ];
     first.files = vec![
         FileChange {
             path: "mcp/srv.yaml".to_string(),
-            change: Change::Added,
+            change: ADDED,
             diff: String::new(),
         },
         FileChange {
             path: "scripts/run.sh".to_string(),
-            change: Change::Added,
+            change: ADDED,
             diff: "--- a/scripts/run.sh\n+++ b/scripts/run.sh\n@@ -0,0 +1,2 @@\n+#!/bin/sh\n+echo SCRIPT-ONE\n".to_string(),
         },
     ];
@@ -105,15 +108,15 @@ fn test_a_modified_server_shows_before_and_after() {
         "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     );
-    moved.from_version = "v1.0.0".to_string();
-    moved.to_version = "v1.1.0".to_string();
+    moved.old_version = "v1.0.0".to_string();
+    moved.new_version = "v1.1.0".to_string();
     moved.items = vec![ItemChange {
-        kind: "mcp",
-        name: "srv".to_string(),
-        change: Change::Modified,
+        kind: MCP,
+        item: "srv".to_string(),
+        change: MODIFIED,
         exec: Some(ExecDelta {
-            before: Some(spec("fixture-mcp-one", "<8d352d65>")),
-            after: Some(spec("fixture-mcp-two", "<70381576>")),
+            old_spec: Some(spec("fixture-mcp-one", "<8d352d65>")),
+            new_spec: Some(spec("fixture-mcp-two", "<70381576>")),
         }),
     }];
     assert_eq!(
@@ -152,12 +155,12 @@ fn test_env_names_are_marked_by_how_they_changed() {
         headers: BTreeMap::from([("H".to_string(), "<00000004>".to_string())]),
     };
     moved.items = vec![ItemChange {
-        kind: "mcp",
-        name: "srv".to_string(),
-        change: Change::Modified,
+        kind: MCP,
+        item: "srv".to_string(),
+        change: MODIFIED,
         exec: Some(ExecDelta {
-            before: Some(before),
-            after: Some(after),
+            old_spec: Some(before),
+            new_spec: Some(after),
         }),
     }];
     let text = pin_changes_text(&[moved]);
@@ -181,14 +184,14 @@ fn test_env_names_are_marked_by_how_they_changed() {
 fn test_a_removed_file_and_a_removed_item_are_minus_lines() {
     let mut moved = change("1111111", "2222222");
     moved.items = vec![ItemChange {
-        kind: "command",
-        name: "old".to_string(),
-        change: Change::Removed,
+        kind: COMMAND,
+        item: "old".to_string(),
+        change: REMOVED,
         exec: None,
     }];
     moved.files = vec![FileChange {
         path: "prompts/old.md".to_string(),
-        change: Change::Removed,
+        change: REMOVED,
         diff: String::new(),
     }];
     let text = pin_changes_text(&[moved]);
@@ -202,7 +205,7 @@ fn test_a_removed_file_and_a_removed_item_are_minus_lines() {
 fn test_every_change_is_headed_by_its_own_line() {
     let a = change("", "aaaaaaaaaaaa");
     let mut b = change("bbbbbbbbbbbb", "cccccccccccc");
-    b.identity = "ctxloom+git://h/r//bundles/other".to_string();
+    b.reference = "ctxloom+git://h/r//bundles/other".to_string();
     let text = pin_changes_text(&[a, b]);
     assert_eq!(
         text,
@@ -215,12 +218,12 @@ fn test_every_change_is_headed_by_its_own_line() {
 fn test_a_removed_server_lists_its_env_plainly() {
     let mut gone = change("1111111", "2222222");
     gone.items = vec![ItemChange {
-        kind: "mcp",
-        name: "srv".to_string(),
-        change: Change::Removed,
+        kind: MCP,
+        item: "srv".to_string(),
+        change: REMOVED,
         exec: Some(ExecDelta {
-            before: Some(spec("fixture-mcp-one", "<8d352d65>")),
-            after: None,
+            old_spec: Some(spec("fixture-mcp-one", "<8d352d65>")),
+            new_spec: None,
         }),
     }];
     let text = pin_changes_text(&[gone]);
@@ -236,17 +239,17 @@ fn test_a_removed_server_lists_its_env_plainly() {
 #[test]
 fn test_a_move_is_headed_with_what_it_is_worth() {
     for (compat, word) in [
-        (Compat::Breaking, "breaking"),
-        (Compat::Compatible, "compatible"),
-        (Compat::Unknown, "unknown"),
+        (Compatibility::Breaking, "breaking"),
+        (Compatibility::Compatible, "compatible"),
+        (Compatibility::Unknown, "unknown"),
     ] {
         let mut moved = change(
             "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         );
-        moved.from_version = "v1.0.0".to_string();
-        moved.to_version = "v2.0.0".to_string();
-        moved.compat = Some(compat);
+        moved.old_version = "v1.0.0".to_string();
+        moved.new_version = "v2.0.0".to_string();
+        moved.compatibility = compat as i32;
         assert_eq!(
             pin_changes_text(&[moved]),
             format!("{IDENTITY}  v1.0.0 -> v2.0.0  (1111111 -> 2222222)  [{word}]\n"),
@@ -258,6 +261,6 @@ fn test_a_move_is_headed_with_what_it_is_worth() {
 #[test]
 fn test_a_first_pin_is_not_classified() {
     let first = change("", "0379964abcdef0123456789abcdef0123456789a");
-    assert_eq!(first.compat, None);
+    assert_eq!(first.compatibility, Compatibility::Unspecified as i32);
     assert!(!pin_changes_text(&[first]).contains('['));
 }

@@ -7,16 +7,14 @@
 //! behaviour for help, usage errors and the exit ladder); this crate gives it
 //! its [`nouns`] and [`bundle_verbs`] and, given the matches of one, [`run`]s
 //! it: the arguments become a request of the application, and its answer is
-//! written as text, or as json, the proto3 JSON of its `ctxloom.v1` API
-//! message (OD-40, B4: `api.rs`, `remote.rs`, `bundle.rs`, `dependency.rs`),
-//! with what it noticed said on the error stream.
+//! written as text, rendered from the message the daemon served, or as json,
+//! that message's `ctxloom.v2` proto3 JSON, whole, its `type` naming it, with
+//! what it noticed said on the error stream too.
 
 mod commands;
 mod pins;
-mod read_back;
 mod refresh;
 mod text;
-mod written;
 
 use cli_support::{Exit, ExitClass};
 use daemon_proto::v1;
@@ -24,21 +22,12 @@ use std::io::{self, Write};
 
 use clap::ArgMatches;
 use cli_support::{flag, one};
-use ctxloom_presentation::{schema, Speaker};
-use daemon_proto::SchemaName;
+use ctxloom_presentation::Speaker;
+use daemon_proto::{v2, Lifts, SchemaName};
 use deps_application::AppError;
 use serde::Serialize;
 
 pub use commands::{bundle_verbs, is_bundle_verb, nouns};
-
-schema!(
-    /// A dependency a hold or release answers, its unresolved name null.
-    HeldDoc = "ctxloom.v1.Dependency"
-);
-schema!(
-    /// What `bundle move` answers, the bundle's unresolved name null.
-    MovedDoc = "ctxloom.v1.MoveBundleResponse"
-);
 
 pub use cli_support::{Call, Failure};
 
@@ -189,68 +178,79 @@ pub fn run<G>(
     }
 }
 
+/// The message the daemon served, as the `ctxloom.v2` message `V` a document
+/// carries: the same fields, whole, its enum values by `ctxloom.v2`'s names.
+fn as_v2<V: Lifts>(served: &V::V1) -> Result<V, Failure>
+where
+    V::V1: Clone,
+{
+    V::from_v1(served.clone()).map_err(|e| {
+        AppError::Output {
+            detail: e.to_string(),
+        }
+        .into_failure()
+    })
+}
+
 /// A served read's answer (step 10a U2, D10): the notices the read said,
 /// said; then why it was not answered, or its message as json, or its
 /// text, rendered from the message alone.
-fn served<M: SchemaName + Serialize>(
+fn served<V>(
     cx: &Context<'_>,
-    read: Result<(M, Vec<v1::Notice>), Failure>,
+    read: Result<(V::V1, Vec<v1::Notice>), Failure>,
     out: &mut dyn Write,
     err: &mut dyn Write,
-    text: impl FnOnce(&M, &mut dyn Write) -> io::Result<()>,
-) -> Result<(), Failure> {
+    text: impl FnOnce(&mut dyn Write, &V::V1) -> io::Result<()>,
+) -> Result<(), Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
     let (message, notices) = read?;
     let said: Vec<_> = library_api::reads::said_all(&notices);
     cx.speaker.notices(&said, err);
     cx.speaker
-        .answer(out, &message, |out| text(&message, out))
+        .answer(out, &as_v2::<V>(&message)?, |out| text(out, &message))
         .map_err(output)
 }
 
 /// A served write's answer (step 10c U4, D10): the notices it said, said;
-/// then its message as json (they are said, so not in it), or its text,
-/// rendered from the message alone.
-fn written<M: SchemaName + Serialize>(
+/// then its message as json, whole, or its text, rendered from the message
+/// alone.
+fn written<V>(
     cx: &Context<'_>,
     (out, err): (&mut dyn Write, &mut dyn Write),
-    notices: &[v1::Notice],
-    message: &M,
+    (notices, message): (&[v1::Notice], &V::V1),
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-) -> Result<(), Failure> {
+) -> Result<(), Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
     let said: Vec<_> = library_api::reads::said_all(notices);
     cx.speaker.notices(&said, err);
-    cx.speaker.answer(out, message, text).map_err(output)
+    cx.speaker
+        .answer(out, &as_v2::<V>(message)?, text)
+        .map_err(output)
 }
 
 /// [`written`] for a command that failed with its answer in hand: one
 /// document holding the message and the failure.
-fn written_failed<M: SchemaName + Serialize>(
+fn written_failed<V>(
     cx: &Context<'_>,
     (out, err): (&mut dyn Write, &mut dyn Write),
-    (notices, message): (&[v1::Notice], &M),
+    (notices, message): (&[v1::Notice], &V::V1),
     failure: &Failure,
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-) -> Result<(), Failure> {
+) -> Result<(), Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
     let said: Vec<_> = library_api::reads::said_all(notices);
     cx.speaker.notices(&said, err);
     cx.speaker
-        .answer_failed((out, err), message, failure, text)
-        .map_err(output)
-}
-
-/// A write whose json is a document of `S` (a message with names left null,
-/// which is no message any more): as [`written`].
-fn written_doc<S: ctxloom_presentation::Schema, T: Serialize>(
-    cx: &Context<'_>,
-    (out, err): (&mut dyn Write, &mut dyn Write),
-    notices: &[v1::Notice],
-    value: &T,
-    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-) -> Result<(), Failure> {
-    let said: Vec<_> = library_api::reads::said_all(notices);
-    cx.speaker.notices(&said, err);
-    cx.speaker
-        .document::<S, T>(out, value, text)
+        .answer_failed((out, err), &as_v2::<V>(message)?, failure, text)
         .map_err(output)
 }
 
@@ -279,9 +279,7 @@ fn remote(
             let read = cx
                 .served
                 .list_remotes("", v1::ListRemotesRequest::default());
-            served(cx, read, out, err, |listed, out| {
-                text::remote_list(out, &read_back::remotes(listed))
-            })?;
+            served::<v2::ListRemotesResponse>(cx, read, out, err, text::remote_list)?;
         }
         "show" => {
             // The daemon's BrowseRemote (step 10a U2, owner ruling
@@ -291,9 +289,7 @@ fn remote(
             let read = cx
                 .served
                 .browse_remote(&under, v1::BrowseRemoteRequest::default());
-            served(cx, read, out, err, |browsed, out| {
-                text::remote_show(out, &read_back::browsed(browsed))
-            })?;
+            served::<v2::BrowseRemoteResponse>(cx, read, out, err, text::remote_show)?;
         }
         "create" => remote_create(cx, args, (out, err))?,
         "edit" => remote_edit(cx, args, (out, err))?,
@@ -322,15 +318,13 @@ fn remote_create(
         caller: v1::Caller::of(cx.globals.clone(), None),
         ..v1::CreateRemoteRequest::default()
     };
-    let mut answered = cx.served.create_remote("", request)?;
-    let notices = std::mem::take(&mut answered.notices);
-    answered.etag.clear();
+    let answered = cx.served.create_remote("", request)?;
     let remote = answered.remote.clone().unwrap_or_default();
-    written(cx, (out, err), &notices, &answered, |out| {
+    written::<v2::CreateRemoteResponse>(cx, (out, err), (&answered.notices, &answered), |out| {
         writeln!(
             out,
             "Added remote '{}' \u{2192} {}",
-            written::remote_id(&remote.name),
+            text::id_in(&remote.name, "remotes"),
             remote.url
         )
     })?;
@@ -352,12 +346,7 @@ fn remote_edit(
     let before = listed
         .remotes
         .iter()
-        .find(|remote| written::remote_id(&remote.name) == asked)
-        .map(|remote| deps_application::RemoteState {
-            name: asked.clone(),
-            url: remote.url.clone(),
-            forge: remote.forge.clone(),
-        });
+        .find(|remote| text::id_in(&remote.name, "remotes") == asked);
     // The mask names each flag given, an empty one too (`--forge
     // ""` clears the forge).
     let given: Vec<String> = ["name", "url", "forge"]
@@ -377,12 +366,9 @@ fn remote_edit(
         ..v1::UpdateRemoteRequest::default()
     };
     let under = library_api::names::named_target("remotes", &asked).map_err(refused)?;
-    let mut answered = cx.served.update_remote(&under, request)?;
-    let notices = std::mem::take(&mut answered.notices);
-    answered.etag.clear();
-    let edited = written::edited(&asked, before, &answered);
-    written(cx, (out, err), &notices, &answered, |out| {
-        text::remote_edit(out, &edited)
+    let answered = cx.served.update_remote(&under, request)?;
+    written::<v2::UpdateRemoteResponse>(cx, (out, err), (&answered.notices, &answered), |out| {
+        text::remote_edit(out, &asked, before, &answered)
     })?;
     Ok(())
 }
@@ -400,19 +386,14 @@ fn remote_remove(
         ..v1::DeleteRemoteRequest::default()
     };
     let under = library_api::names::named_target("remotes", &asked).map_err(refused)?;
-    let mut answered = cx.served.delete_remote(&under, request)?;
-    let notices = std::mem::take(&mut answered.notices);
-    answered.etag.clear();
-    let removed = written::removed(&asked, &answered);
+    let answered = cx.served.delete_remote(&under, request)?;
     // Ruling 153: the preview names a remote `--yes` would remove.
-    let preview = matches!(removed, deps_application::RemoveResult::Preview { .. });
+    let preview = answered.applied != Some(true);
     if preview {
         cx.speaker.previewed(&answered.apply_command, err);
-        // The note says it; the marker that said it on its own is gone.
-        answered.applied = None;
     }
-    written(cx, (out, err), &notices, &answered, |out| {
-        text::remote_remove(out, &removed)
+    written::<v2::DeleteRemoteResponse>(cx, (out, err), (&answered.notices, &answered), |out| {
+        text::remote_remove(out, &asked, &answered)
     })?;
     if preview {
         return Ok(Exit::WOULD_CHANGE);
@@ -439,13 +420,16 @@ fn remote_default(
         caller: v1::Caller::of(cx.globals.clone(), None),
         ..v1::SetDefaultRemoteRequest::default()
     };
-    let mut answered = cx.served.set_default_remote("", request)?;
-    let notices = std::mem::take(&mut answered.notices);
-    answered.etag.clear();
-    written(cx, (out, err), &notices, &answered, |out| match chosen {
-        Some(name) => writeln!(out, "Set default remote to: {name}"),
-        None => writeln!(out, "Cleared default remote."),
-    })?;
+    let answered = cx.served.set_default_remote("", request)?;
+    written::<v2::SetDefaultRemoteResponse>(
+        cx,
+        (out, err),
+        (&answered.notices, &answered),
+        |out| match chosen {
+            Some(name) => writeln!(out, "Set default remote to: {name}"),
+            None => writeln!(out, "Cleared default remote."),
+        },
+    )?;
     Ok(())
 }
 
@@ -479,11 +463,9 @@ fn discover(
         Ok(found) => writeln!(err, " found {}", found.repositories.len()),
         Err(_) => writeln!(err),
     };
-    let mut answered = result?;
-    let notices = std::mem::take(&mut answered.notices);
-    let found = written::discovered(&answered);
-    written(cx, (out, err), &notices, &answered, |out| {
-        text::discovered(out, &found, &query)
+    let answered = result?;
+    written::<v2::DiscoverRemotesResponse>(cx, (out, err), (&answered.notices, &answered), |out| {
+        text::discovered(out, &answered, &query)
     })
 }
 
@@ -500,9 +482,7 @@ fn dependencies(
             let read = cx
                 .served
                 .list_dependencies("", v1::ListDependenciesRequest::default());
-            served(cx, read, out, err, |listed, out| {
-                text::deps_list(out, &read_back::dependencies(listed))
-            })?;
+            served::<v2::ListDependenciesResponse>(cx, read, out, err, text::deps_list)?;
         }
         "pull" => {
             // The daemon's sequence (step 10c U4): whole trees, then the lock.
@@ -515,37 +495,46 @@ fn dependencies(
                 caller: v1::Caller::of(cx.globals.clone(), None),
                 ..v1::PullDependenciesRequest::default()
             };
-            let mut answered = cx.served.pull_dependencies("", request)?;
+            let answered = cx.served.pull_dependencies("", request)?;
             if !flag(args, "materialize") {
                 cx.speaker.previewed("ctxloom deps pull --materialize", err);
             }
-            let notices = std::mem::take(&mut answered.notices);
-            let refused = answered.refresh_refusal.take();
-            let report = written::pulled(&answered);
-            let skipped = answered
-                .skipped_refresh
-                .as_ref()
-                .map(library_api::deps_wire::refresh::from_message);
             let text = |out: &mut dyn Write| {
-                text::pull(out, &report, cx.speaker)?;
-                skipped.as_ref().map_or(Ok(()), |skipped| {
+                text::pull(out, &answered, cx.speaker)?;
+                answered.skipped_refresh.as_ref().map_or(Ok(()), |skipped| {
                     refresh::text(out, skipped, "ctxloom deps pull --materialize")
                 })
             };
             // A pull that failed, or whose consented refresh was refused once
             // it applied (a decline), is the answer and the failure in one
             // document.
-            let failure = report.failure().map(IntoFailure::into_failure).or_else(|| {
-                refused.map(|refused| {
-                    Failure::new(library_api::reads::reported(&refused), Exit::REFUSED)
+            let failed = text::pull_failures(&answered);
+            let failure = (!failed.is_empty())
+                .then(|| {
+                    AppError::PullFailed {
+                        count: failed.len() as u64,
+                        refs: failed.join(", "),
+                    }
+                    .into_failure()
                 })
-            });
+                .or_else(|| {
+                    answered.refresh_refusal.as_ref().map(|refused| {
+                        Failure::new(library_api::reads::reported(refused), Exit::REFUSED)
+                    })
+                });
+            let said = (answered.notices.as_slice(), &answered);
             match failure {
                 Some(failure) => {
-                    written_failed(cx, (out, err), (&notices, &answered), &failure, text)?;
+                    written_failed::<v2::PullDependenciesResponse>(
+                        cx,
+                        (out, err),
+                        said,
+                        &failure,
+                        text,
+                    )?;
                     return Err(failure);
                 }
-                None => written(cx, (out, err), &notices, &answered, text)?,
+                None => written::<v2::PullDependenciesResponse>(cx, (out, err), said, text)?,
             }
         }
         "check" => return check(cx, args, out, err),
@@ -558,21 +547,19 @@ fn dependencies(
                 caller: v1::Caller::of(cx.globals.clone(), None),
                 ..v1::UpgradeDependenciesRequest::default()
             };
-            let mut answered = cx.served.upgrade_dependencies("", request)?;
+            let answered = cx.served.upgrade_dependencies("", request)?;
             if !flag(args, "yes") {
                 cx.speaker.previewed("ctxloom deps upgrade --yes", err);
             }
-            let notices = std::mem::take(&mut answered.notices);
-            let report = written::upgraded(&answered);
-            if !report.applied {
-                answered.applied = None;
-            }
-            written(cx, (out, err), &notices, &answered, |out| {
-                text::upgrade(out, &report)
-            })?;
+            written::<v2::UpgradeDependenciesResponse>(
+                cx,
+                (out, err),
+                (&answered.notices, &answered),
+                |out| text::upgrade(out, &answered),
+            )?;
             // Ruling 153: a preview with a pin `--yes` would move or drop.
-            let moves = !report.changes.is_empty() || !report.removed.is_empty();
-            if moves && !report.applied {
+            let moves = !answered.changes.is_empty() || !answered.removed_references.is_empty();
+            if moves && answered.applied != Some(true) {
                 return Ok(Exit::WOULD_CHANGE);
             }
         }
@@ -591,7 +578,7 @@ fn hold(
 ) -> Result<(), Failure> {
     let name = text_arg(args, "name");
     let caller = v1::Caller::of(cx.globals.clone(), None);
-    let (dependency, notices) = if flag(args, "undo") {
+    if flag(args, "undo") {
         let released = cx.served.release_dependency(
             "",
             v1::ReleaseDependencyRequest {
@@ -600,7 +587,12 @@ fn hold(
                 ..v1::ReleaseDependencyRequest::default()
             },
         )?;
-        (released.dependency, released.notices)
+        written::<v2::ReleaseDependencyResponse>(
+            cx,
+            (out, err),
+            (&released.notices, &released),
+            |out| text::hold(out, &name, released.dependency.as_ref()),
+        )
     } else {
         let held = cx.served.hold_dependency(
             "",
@@ -610,22 +602,10 @@ fn hold(
                 ..v1::HoldDependencyRequest::default()
             },
         )?;
-        (held.dependency, held.notices)
-    };
-    // A local bundle is no dependency: its name is null (owner
-    // 2026-11-14), and its notice says why.
-    let printed =
-        daemon_proto::with_unresolved_names(&dependency.clone().unwrap_or_default(), &["name"])
-            .map_err(|e| {
-                AppError::Output {
-                    detail: e.to_string(),
-                }
-                .into_failure()
-            })?;
-    written_doc::<HeldDoc, _>(cx, (out, err), &notices, &printed, |out| {
-        text::hold(out, &name, dependency.as_ref())
-    })?;
-    Ok(())
+        written::<v2::HoldDependencyResponse>(cx, (out, err), (&held.notices, &held), |out| {
+            text::hold(out, &name, held.dependency.as_ref())
+        })
+    }
 }
 
 /// `deps check [reference]`: the daemon's call, git run where this command
@@ -642,21 +622,23 @@ fn check(
         caller: v1::Caller::of(cx.globals.clone(), None),
         ..v1::CheckDependenciesRequest::default()
     };
-    let mut answered = cx.served.check_dependencies("", request)?;
-    let notices = std::mem::take(&mut answered.notices);
+    let answered = cx.served.check_dependencies("", request)?;
+    let said = (answered.notices.as_slice(), &answered);
     if !reference.is_empty() {
-        let checked = written::checked_one(&answered);
-        written(cx, (out, err), &notices, &answered, |out| {
-            text::check_reference(out, &checked)
+        written::<v2::CheckDependenciesResponse>(cx, (out, err), said, |out| {
+            text::check_reference(out, &answered)
         })?;
         return Ok(Exit::OK);
     }
-    let report = written::checked(&answered);
-    if report.entries > 0 {
-        let _ = writeln!(err, "Checking {} items for updates...", report.entries);
+    if answered.dependency_count > 0 {
+        let _ = writeln!(
+            err,
+            "Checking {} items for updates...",
+            answered.dependency_count
+        );
     }
-    written(cx, (out, err), &notices, &answered, |out| {
-        text::check(out, &report)
+    written::<v2::CheckDependenciesResponse>(cx, (out, err), said, |out| {
+        text::check(out, &answered)
     })?;
     Ok(Exit::OK)
 }
@@ -682,12 +664,9 @@ fn bundle(
             ..v1::PushBundleRequest::default()
         };
         let under = library_api::names::bundle_target(&name).map_err(refused)?;
-        let mut answered = cx.served.push_bundle(&under, request)?;
-        let notices = std::mem::take(&mut answered.notices);
-        answered.etag.clear();
-        let pushed = written::pushed(&answered);
-        written(cx, (out, err), &notices, &answered, |out| {
-            text::pushed(out, &pushed)
+        let answered = cx.served.push_bundle(&under, request)?;
+        written::<v2::PushBundleResponse>(cx, (out, err), (&answered.notices, &answered), |out| {
+            text::pushed(out, &answered)
         })?;
         return Ok(Exit::OK);
     }
@@ -700,21 +679,9 @@ fn bundle(
         ..v1::MoveBundleRequest::default()
     };
     let under = library_api::names::bundle_target(&name).map_err(refused)?;
-    let mut answered = cx.served.move_bundle(&under, request)?;
-    let notices = std::mem::take(&mut answered.notices);
-    answered.etag.clear();
-    let moved = written::moved(&name, &answered);
-    // Into another project's directory the bundle's name is that project's,
-    // which this one cannot give: null (owner 2026-11-14).
-    let printed =
-        daemon_proto::with_unresolved_names(&answered, &["bundle.name"]).map_err(|e| {
-            AppError::Output {
-                detail: e.to_string(),
-            }
-            .into_failure()
-        })?;
-    written_doc::<MovedDoc, _>(cx, (out, err), &notices, &printed, |out| {
-        text::moved(out, &moved)
+    let answered = cx.served.move_bundle(&under, request)?;
+    written::<v2::MoveBundleResponse>(cx, (out, err), (&answered.notices, &answered), |out| {
+        text::moved(out, &answered)
     })?;
     Ok(Exit::OK)
 }

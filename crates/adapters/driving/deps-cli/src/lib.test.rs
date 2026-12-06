@@ -2136,29 +2136,28 @@ fn test_every_diagnostic_the_commands_raise_has_words() {
     }
 }
 
-fn report() -> deps_application::CheckReport {
-    deps_application::CheckReport {
-        entries: 1,
-        updates: Vec::new(),
-        unchecked: Vec::new(),
-        refresh_failures: Vec::new(),
-        skipped_empty: 0,
+fn report() -> v1::CheckDependenciesResponse {
+    v1::CheckDependenciesResponse {
+        dependency_count: 1,
+        ..v1::CheckDependenciesResponse::default()
     }
 }
 
-fn update(selector: &str, requested: &str, resolved: &str) -> deps_application::UpdateRow {
-    deps_application::UpdateRow {
+fn update(selector: i32, requested: &str, resolved: &str) -> v1::DependencyCheck {
+    v1::DependencyCheck {
         reference: "ref".to_string(),
-        kind: "bundle",
-        current_sha: "a".repeat(40),
-        latest_sha: "b".repeat(40),
-        selector: selector.to_string(),
-        requested: requested.to_string(),
-        resolved: resolved.to_string(),
+        kind: v1::ItemKind::Bundle as i32,
+        state: v1::dependency_check::State::Outdated as i32,
+        commit: "a".repeat(40),
+        latest_commit: "b".repeat(40),
+        selector,
+        constraint: requested.to_string(),
+        resolved_version: resolved.to_string(),
+        ..v1::DependencyCheck::default()
     }
 }
 
-fn check_text(report: &deps_application::CheckReport) -> String {
+fn check_text(report: &v1::CheckDependenciesResponse) -> String {
     let mut out = Vec::new();
     text::check(&mut out, report).expect("writes");
     String::from_utf8(out).expect("utf-8")
@@ -2168,7 +2167,7 @@ fn check_text(report: &deps_application::CheckReport) -> String {
 fn test_entries_with_no_commit_are_counted_only_when_there_are_some() {
     let mut r = report();
     assert_eq!(check_text(&r), "All items are up to date!\n");
-    r.skipped_empty = 2;
+    r.skipped_count = 2;
     assert_eq!(
         check_text(&r),
         "Skipped 2 entries with empty SHA (run 'ctxloom deps pull' to clean up)\n\nAll items are up to date!\n"
@@ -2177,18 +2176,20 @@ fn test_entries_with_no_commit_are_counted_only_when_there_are_some() {
 
 #[test]
 fn test_an_update_says_what_its_pin_tracks() {
+    use v1::dependency_check::Selector::{Branch, Sha, Version};
     for (selector, requested, resolved, tracks) in [
-        ("branch", "", "", "tracking branch default branch"),
-        ("branch", "dev", "", "tracking branch dev"),
-        ("version", "^1", "", "range ^1"),
-        ("version", "^1", "v1.2.0", "range ^1 \u{2192} v1.2.0"),
-        ("sha", "", "", "sha"),
+        (Branch, "", "", "tracking branch default branch"),
+        (Branch, "dev", "", "tracking branch dev"),
+        (Version, "^1", "", "range ^1"),
+        (Version, "^1", "v1.2.0", "range ^1 \u{2192} v1.2.0"),
+        (Sha, "", "", "sha"),
     ] {
         let mut r = report();
-        r.updates.push(update(selector, requested, resolved));
+        r.checks.push(update(selector as i32, requested, resolved));
         assert!(
             check_text(&r).contains(&format!("  ref  ({tracks})\n")),
-            "{selector}: {}",
+            "{}: {}",
+            selector.as_str_name(),
             check_text(&r)
         );
     }

@@ -36,6 +36,31 @@ fn assert_envelope(value: &Value, what: &str) {
     );
 }
 
+/// A refusal under json is the one document on stdout, its `error` the
+/// refusal's line, and nothing on stderr.
+#[test]
+fn test_a_refusal_under_json_is_the_error_of_the_one_document_on_stdout() {
+    let ran = run(&["--format", "json", "test", "refuse"]);
+    assert_eq!(ran.code, 48, "{}", ran.said());
+    assert_eq!(ran.stderr, "", "nothing on stderr under json");
+    let document = ran.document();
+    assert!(document["value"].is_null(), "{}", ran.said());
+    assert_eq!(document["notes"], serde_json::json!([]), "{}", ran.said());
+    assert!(
+        document["error"]["code"]
+            .as_str()
+            .is_some_and(|c| !c.is_empty()),
+        "{}",
+        ran.said()
+    );
+    assert_eq!(
+        document["error"]["severity_text"],
+        "ERROR",
+        "{}",
+        ran.said()
+    );
+}
+
 #[test]
 fn test_a_refusal_under_json_is_an_envelope_on_stderr() {
     let ran = run(&["--format", "json", "test", "refuse"]);

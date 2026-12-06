@@ -183,6 +183,13 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And each line has exactly one of "snapshot", "session_changed", "session_removed", "approval_asked", "approval_settled", "log", "waiting" set
       And no line read holds an escape character, whatever colour the terminal has
 
+    Scenario: Each line is an envelope, whose value is the message
+      # new: every invocation's output is the one envelope shape; a stream's line is one.
+      Given an initialized ctxloom project
+      And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
+      When I start "ctxloom top --format json" and read its output as it streams
+      Then every line read is an envelope of "ctxloom.v1.TopEvent"
+
     Scenario: Off a terminal the format is json without being asked
       # new: the default format rule of the vocabulary (§4, `--format`); DRAFT.
       Given an initialized ctxloom project

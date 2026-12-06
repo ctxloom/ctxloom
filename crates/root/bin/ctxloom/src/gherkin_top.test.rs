@@ -40,6 +40,8 @@ pub(super) struct State {
     stream: Option<Stream>,
     /// Every line read so far, parsed, oldest first.
     read: Vec<Value>,
+    /// Every line read so far as it was printed: the envelope, oldest first.
+    documents: Vec<Value>,
     /// The line the last "a line has" step found.
     that: Option<Value>,
     /// What the line found by the last "a line has" step, and each "that
@@ -267,6 +269,7 @@ fn next_line(w: &mut World, within: Duration) -> Option<Value> {
     let line = stream.lines.recv_timeout(within).ok()?;
     let parsed: Value = serde_json::from_str(&line)
         .unwrap_or_else(|e| panic!("a line that is no JSON object ({e}): {line:?}"));
+    w.top.documents.push(parsed.clone());
     w.top.read.push(parsed.clone());
     Some(parsed)
 }
@@ -649,6 +652,28 @@ fn every_line_is_an_object(w: &mut World) {
     read_what_comes(w, 4);
     assert!(!w.top.read.is_empty(), "no line was read");
     assert!(w.top.read.iter().all(Value::is_object), "{:?}", w.top.read);
+}
+
+#[then(expr = "every line read is an envelope of {string}")]
+fn every_line_is_an_envelope(w: &mut World, type_name: String) {
+    read_what_comes(w, 4);
+    assert!(!w.top.documents.is_empty(), "no line was read");
+    for line in &w.top.documents {
+        let keys: Vec<&str> = line
+            .as_object()
+            .unwrap_or_else(|| panic!("not an object: {line}"))
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            ["tidemark", "source", "type", "value", "notes", "error"],
+            "{line}"
+        );
+        assert_eq!(line["type"], type_name, "{line}");
+        assert_eq!(line["notes"], serde_json::json!([]), "{line}");
+        assert!(line["error"].is_null(), "{line}");
+    }
 }
 
 #[then("no line read holds an escape character, whatever colour the terminal has")]

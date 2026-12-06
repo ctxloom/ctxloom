@@ -173,9 +173,21 @@ Feature: trust — the user's verdict on a project's own settings
       Then the command exits with code 17
       And the output reports "settings[0].path" as "engines.claude-code.command"
       And the output reports "name" as the project's harp under "projects/", then "/trust"
+      And the document reports "type" as "ctxloom.v1.Trust"
+      And the document reports "notes[0].code" as "ctxloom-previewed"
+      And the document reports "notes[0].severity_text" as "INFO"
+      And the document reports "notes[0].ext.args.apply_command" as "ctxloom project trust --yes"
       When I run "ctxloom project list --format json"
       Then the command succeeds
       And the output reports "trusts" having "0" entries
+
+    Scenario: With nothing trusted, the list is an empty list, not an absent one
+      # new: a list verb prints `[]`; an empty `trusts` is the verdict "nothing is trusted".
+      Given an initialized ctxloom project
+      When I run "ctxloom project list --format json"
+      Then the command succeeds
+      And the document reports "type" as "ctxloom.v1.ListTrustsResponse"
+      And the document holds an empty list at "value.trusts"
 
     Scenario: Trust with --yes is recorded with the user and the time, and listed
       # new: trust is the user's act.

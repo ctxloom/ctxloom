@@ -247,6 +247,28 @@ impl Common {
         }
     }
 
+    /// `the document reports "<path>" as "<value>"`: the whole envelope on
+    /// stdout holds `value` at `path`.
+    pub(crate) fn document_reports(&self, path: &str, value: &str) {
+        let ran = self.ran();
+        let doc = ran.document();
+        if let Err(why) = holds(&doc, path, value) {
+            panic!("{why}: {}", ran.said());
+        }
+    }
+
+    /// `the document holds an empty list at "<path>"`.
+    pub(crate) fn document_holds_empty_list(&self, path: &str) {
+        let ran = self.ran();
+        match super::library::at(&ran.document(), path) {
+            Some(Value::Array(a)) => assert!(a.is_empty(), "{path}: {a:?}"),
+            other => panic!(
+                "{path} should be an empty list, not {other:?}: {}",
+                ran.said()
+            ),
+        }
+    }
+
     /// `the output reports no "<path>"`: the json holds nothing at `path`.
     pub(crate) fn output_reports_no(&self, path: &str) {
         let ran = self.ran();
@@ -653,6 +675,20 @@ macro_rules! common_steps {
             #[then(expr = "the output reports {string} as {string}")]
             fn output_reports(w: &mut World, path: String, value: String) {
                 w.common().output_reports(&path, &value);
+            }
+
+            /// `the document reports "<path>" as "<value>"`: a path of the whole
+            /// envelope on stdout (`notes[0].code`, `type`), not of its `value`.
+            #[then(expr = "the document reports {string} as {string}")]
+            fn document_reports(w: &mut World, path: String, value: String) {
+                w.common().document_reports(&path, &value);
+            }
+
+            /// `the document holds an empty list at "<path>"`: the envelope's
+            /// `path` is `[]`, present and empty.
+            #[then(expr = "the document holds an empty list at {string}")]
+            fn document_holds_empty_list(w: &mut World, path: String) {
+                w.common().document_holds_empty_list(&path);
             }
 
             #[then(expr = "the output reports no {string}")]

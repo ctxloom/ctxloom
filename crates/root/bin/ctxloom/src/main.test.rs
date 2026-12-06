@@ -285,6 +285,11 @@ impl Ran {
         parse_one(&self.stdout)
     }
 
+    /// stdout as the one document an invocation prints: its envelope.
+    pub(crate) fn document(&self) -> Value {
+        parse_one(&self.stdout)
+    }
+
     /// The JSON documents on stderr, in order. Under `--format json` stderr
     /// is a sequence of them: warnings and notices first, the refusal's
     /// envelope last. Text

@@ -62,7 +62,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
                       that matches, and every ask waiting under them
     session_changed   a session now matching, whole (new, or any field changed)
     session_removed   a session no longer in view: `name`, `reason`
-                      (`LEFT_FILTER`, `DESTROYED`)
+                      (`REASON_LEFT_FILTER`, `REASON_DESTROYED`)
     approval_asked    an ask now waiting: the `Approval`, with its options
     approval_settled  an ask no longer waiting: the `Approval` with its
                       `state` (`answered`, `expired`, `withdrawn`) and `option`
@@ -84,7 +84,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   up), a client filtering would be sent every session and ask of every
   project, and with the daemon deciding, a session that stops matching or
   starts matching is one well-defined event (`session_removed` with
-  `LEFT_FILTER`, `session_changed`) rather than every client re-deriving it.
+  `REASON_LEFT_FILTER`, `session_changed`) rather than every client re-deriving it.
   The screen's filter keys narrow the rows the watch already gave it (the
   watch's own filters are the command line's, fixed for its life). SORTING is the client's: the stream is a set of
   changes keyed by name, whose order is a matter of presentation. `--sort`
@@ -214,7 +214,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I start "ctxloom top --format json --state live --state ended" and read its output as it streams, calling it "the wide one"
       When "brisk-copper-moth"'s run ends
       Then within 10 seconds a line has "session_removed.name" containing "/sessions/brisk-copper-moth"
-      And that line reports "session_removed.reason" as "LEFT_FILTER"
+      And that line reports "session_removed.reason" as "REASON_LEFT_FILTER"
       And within 10 seconds a line of "the wide one" has "session_changed.session.name" containing "/sessions/brisk-copper-moth"
       And that line reports "session_changed.session.state" as "STATE_ENDED"
 
@@ -226,7 +226,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I start "ctxloom top --format json --state ended" and read its output as it streams
       When I run "ctxloom session remove --session calm-dusty-wren --yes"
       Then within 10 seconds a line has "session_removed.name" containing "/sessions/calm-dusty-wren"
-      And that line reports "session_removed.reason" as "DESTROYED"
+      And that line reports "session_removed.reason" as "REASON_DESTROYED"
 
   Rule: A watch is scoped: the whole list, one session, or a session's subtree, all one API
 
@@ -319,7 +319,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And an ended session "calm-dusty-wren" that nothing keeps
       And I start "ctxloom top calm-dusty-wren --format json --state ended" and read its output as it streams
       When I run "ctxloom session remove --session calm-dusty-wren --yes"
-      Then within 10 seconds a line has "session_removed.reason" as "DESTROYED"
+      Then within 10 seconds a line has "session_removed.reason" as "REASON_DESTROYED"
       And the stream then ends and the command exits with code 0
 
     @purge
@@ -329,7 +329,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And an ended session "calm-dusty-wren" that nothing keeps
       And I start "ctxloom top calm-dusty-wren --tree --format json --state ended" and read its output as it streams
       When I run "ctxloom session remove --session calm-dusty-wren --yes"
-      Then within 10 seconds a line has "session_removed.reason" as "DESTROYED"
+      Then within 10 seconds a line has "session_removed.reason" as "REASON_DESTROYED"
       And the stream then ends and the command exits with code 0
 
   Rule: Filtering is the daemon's, so the snapshot and the changes agree on what is in view

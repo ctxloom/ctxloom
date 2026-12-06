@@ -847,6 +847,7 @@ fn child_stub() -> String {
 }
 
 const CHILD_STUB_HEAD: &str = r#"here=$(dirname "$0")
+printf '%s\n' "$$" >> "$here/engine-pids"
 pwd >> "$here/child-cwds"
 printf '%s\n' "$*" >> "$here/child-args"
 env > "$here/child-env"
@@ -4371,6 +4372,90 @@ fn reported_to_new(w: &mut World) {
         !events.iter().any(|e| e == "RunnerLostRecorded"),
         "the run was not swept as lost: {events:?}"
     );
+}
+
+// ---------------------------------------- engine adoption (owner, 2026-12-05)
+
+#[then("the engine the killed daemon hosted is still running")]
+fn engine_outlived(w: &mut World) {
+    // Its pid, written by the stub as it started; the first line is the
+    // engine of the killed daemon (a re-host writes a second). The stub
+    // writes `child-exited` only when its input ends, which is what a
+    // daemon's death does to a piped child.
+    let pids = files::read(stub_dir(w).join("engine-pids")).expect("the engine wrote its pid");
+    let pid: u32 = pids
+        .lines()
+        .next()
+        .and_then(|line| line.trim().parse().ok())
+        .expect("the engine's pid");
+    assert!(
+        !files::exists(stub_dir(w).join("child-exited")),
+        "the engine saw its input end with its daemon"
+    );
+    assert!(
+        alive(pid),
+        "the engine {pid} died with the daemon it was hosted by"
+    );
+}
+
+#[then("the run the killed daemon hosted was not ended lost")]
+fn run_not_lost(w: &mut World) {
+    let record = record(w);
+    let run = run_events_of(&record, &child_root(&record), 1);
+    let types: Vec<&str> = run.iter().filter_map(|e| e["type"].as_str()).collect();
+    assert!(
+        !types.contains(&"RunnerLostRecorded") && !types.contains(&"RunEnded"),
+        "the run was ended as lost: {types:?}"
+    );
+}
+
+#[when("the daemon is killed outright, and her engine's next hook starts another")]
+fn killed_then_hook(w: &mut World) {
+    kill_daemon(w);
+    let me = session_name(w, "amber-quiet-heron");
+    let (ran, _) = hook_run(w, "UserPromptSubmit", USER_PROMPT_SUBMIT, Some(&me));
+    assert_eq!(ran.code, 0, "{}", ran.said());
+}
+
+#[then(
+    regex = r#"^"([^"]+)" is watched again by the next daemon, and its run was not ended lost$"#
+)]
+fn watched_again(w: &mut World, harp: String) {
+    // Hold point: the server's watch reaches the next daemon on its backoff.
+    until(w, "her session watched again", DAEMON_WAIT, |w| {
+        (shown(w, &harp)["wakeable"] == true).then_some(())
+    });
+    let record = record(w);
+    let root = session_root(&record, &harp).expect("her session is recorded");
+    let run = run_events_of(&record, &root, 1);
+    let types: Vec<&str> = run.iter().filter_map(|e| e["type"].as_str()).collect();
+    assert!(
+        !types.contains(&"RunnerLostRecorded") && !types.contains(&"RunEnded"),
+        "her run was ended: {types:?}"
+    );
+}
+
+#[when(regex = r#"^"([^"]+)" is sent the wake "([^"]+)"$"#)]
+fn sent_a_wake(w: &mut World, harp: String, text: String) {
+    let sent = run_now(w, &["session", "send", "--session", &harp, "wake", &text]);
+    assert_eq!(sent.code, 0, "{}", sent.said());
+}
+
+#[then("the wake was posted on her engine's socket once, and the message is recorded once")]
+fn wake_once(w: &mut World) {
+    let (_, posted) = w.daemon_spec.wake_socket.as_ref().expect("her socket");
+    let text = files::read(posted).expect("what was posted");
+    let users = text
+        .lines()
+        .filter(|l| l.contains("\"type\":\"user\""))
+        .count();
+    assert_eq!(users, 1, "{text}");
+    let events = session_events(w, "amber-quiet-heron");
+    let sent = events
+        .iter()
+        .filter(|e| e["type"] == "MessageSent" && e["text"] == "adopted-token-7f3a")
+        .count();
+    assert_eq!(sent, 1, "{events:?}");
 }
 
 // ---------------------------------------- the owner's rulings S8 to S20

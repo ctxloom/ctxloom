@@ -105,7 +105,7 @@ impl Tasks for TaskloomCli {
         let stderr = String::from_utf8_lossy(&output.stderr);
         if !status.success() {
             let exit = status.to_string();
-            return Err(match envelope(&stderr) {
+            return Err(match failure_of(&output.stdout) {
                 Some(cause) => TasksError::Refused {
                     program,
                     exit,
@@ -140,8 +140,15 @@ struct TaskJson {
     deferred_since: Option<String>,
 }
 
+/// What taskloom prints under `--format json`: one document, the list under
+/// its `value`.
+#[derive(Deserialize)]
+struct Document {
+    value: Vec<TaskJson>,
+}
+
 fn parse(stdout: &[u8]) -> Result<Vec<DeferredTask>, String> {
-    let tasks: Vec<TaskJson> = serde_json::from_slice(stdout).map_err(|e| e.to_string())?;
+    let Document { value: tasks } = serde_json::from_slice(stdout).map_err(|e| e.to_string())?;
     tasks
         .into_iter()
         .map(|task| {
@@ -175,36 +182,39 @@ fn since_epoch(at: &str) -> Result<Duration, String> {
         .map_err(|_| "before the Unix epoch".to_string())
 }
 
-/// taskloom's error envelope in `stderr`, as a diagnostic: its code and args
-/// (a value that is not text as its JSON) and its own message. taskloom may
-/// say other things before it (`taskloom: project x`), so the envelope is the
-/// whole of standard error, or what follows the first line that opens one.
-fn envelope(stderr: &str) -> Option<Report> {
+/// taskloom's failure, the `error` of the one document it printed on
+/// standard output, as a diagnostic: its code and args (a value that is not
+/// text as its JSON) and its own message.
+fn failure_of(stdout: &[u8]) -> Option<Report> {
     #[derive(Deserialize)]
-    struct Envelope {
-        code: String,
-        #[serde(default)]
+    struct Ext {
         // Sorted by name, whatever serde_json's map keeps (its
         // `preserve_order`, which agent-client-protocol turns on, would keep
-        // the envelope's own order).
+        // the document's own order).
+        #[serde(default)]
         args: std::collections::BTreeMap<String, serde_json::Value>,
+    }
+    #[derive(Deserialize)]
+    struct Line {
+        code: String,
         #[serde(default)]
         message: String,
+        ext: Ext,
     }
-    // The whole of it, else from each line that opens an object (the parse
-    // ignores the line break before it).
-    let envelope: Envelope = std::iter::once(stderr)
-        .chain(stderr.match_indices("\n{").map(|(at, _)| &stderr[at..]))
-        .find_map(|candidate| serde_json::from_str(candidate).ok())?;
-    let mut report = Report::new(envelope.code);
-    for (name, value) in envelope.args {
+    #[derive(Deserialize)]
+    struct Failed {
+        error: Option<Line>,
+    }
+    let line = serde_json::from_slice::<Failed>(stdout).ok()?.error?;
+    let mut report = Report::new(line.code);
+    for (name, value) in line.ext.args {
         let text = match value {
             serde_json::Value::String(text) => text,
             other => other.to_string(),
         };
         report = report.arg(name, text);
     }
-    Some(report.arg("message", envelope.message))
+    Some(report.arg("message", line.message))
 }
 
 #[cfg(test)]

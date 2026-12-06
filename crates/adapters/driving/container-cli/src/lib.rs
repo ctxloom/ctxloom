@@ -21,7 +21,8 @@ use cli_support::Exit;
 use daemon_proto::v1;
 use std::io::Write;
 
-use presentation::{write_json, Format};
+use ctxloom_presentation::Speaker;
+use presentation::Format;
 
 pub use commands::nouns;
 #[cfg(any(test, feature = "test-support"))]
@@ -74,23 +75,18 @@ pub trait Served {
     ) -> Result<v1::ListContainerToolingResponse, Failure>;
 }
 
-/// A streamed event as one line of its proto3 JSON.
-fn event_line<T: serde::Serialize>(out: &mut dyn Write, event: &T) -> std::io::Result<()> {
-    let line = serde_json::to_string(event).map_err(std::io::Error::other)?;
-    writeln!(out, "{line}")
-}
-
 fn named(m: &clap::ArgMatches, id: &str) -> String {
     m.get_one::<String>(id).cloned().unwrap_or_default()
 }
 
-/// Run `container` (given the matches of the whole line).
+/// Run `container` (given the matches of the whole line); `build` and
+/// `prune` stream, so their `speaker` is a streaming one.
 pub fn run<G>(
     served: &dyn Served,
     call: &Call<'_, G>,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let format = call.explicit_format.unwrap_or(call.default_format);
     let sub = call
         .matches
         .subcommand_matches("container")
@@ -98,7 +94,6 @@ pub fn run<G>(
     match sub.subcommand() {
         None => return bare(call, out),
         Some(("build", m)) => {
-            let json = format != Format::Text;
             served.build(
                 v1::BuildContainerImageRequest {
                     backend: named(m, "engine"),
@@ -106,17 +101,13 @@ pub fn run<G>(
                     ..v1::BuildContainerImageRequest::default()
                 },
                 &mut |event| {
-                    if json {
-                        event_line(out, &event)
-                    } else {
-                        text::build_event(&event, out)
-                    }
-                    .map_err(output)
+                    speaker
+                        .answer(out, &event, |out| text::build_event(&event, out))
+                        .map_err(output)
                 },
             )?;
         }
         Some(("prune", m)) => {
-            let json = format != Format::Text;
             let apply = m.get_flag("yes");
             let mut seen = Prune::default();
             served.prune(
@@ -128,15 +119,12 @@ pub fn run<G>(
                 },
                 &mut |event| {
                     seen.take(&event);
-                    if json {
-                        event_line(out, &event)
-                    } else {
-                        text::prune_event(&event, out)
-                    }
-                    .map_err(output)
+                    speaker
+                        .answer(out, &event, |out| text::prune_event(&event, out))
+                        .map_err(output)
                 },
             )?;
-            if !json {
+            if !speaker.structured() {
                 text::prune_end(&seen, apply, out).map_err(output)?;
             }
             if seen.kept > 0 {
@@ -145,20 +133,16 @@ pub fn run<G>(
         }
         Some(("scaffold", _)) => {
             let report = served.scaffold(v1::ScaffoldDevcontainerRequest::default())?;
-            match format {
-                Format::Text => text::scaffold(&report, out),
-                _ => write_json(out, &report),
-            }
-            .map_err(output)?;
+            speaker
+                .answer(out, &report, |out| text::scaffold(&report, out))
+                .map_err(output)?;
         }
         // `tooling` and `tooling list` are one command: the bare form lists.
         Some(("tooling", _)) => {
             let report = served.tooling(v1::ListContainerToolingRequest::default())?;
-            match format {
-                Format::Text => text::tooling(&report, out),
-                _ => write_json(out, &report),
-            }
-            .map_err(output)?;
+            speaker
+                .answer(out, &report, |out| text::tooling(&report, out))
+                .map_err(output)?;
         }
         Some((other, _)) => unreachable!("clap parsed {other}, which container has not"),
     }

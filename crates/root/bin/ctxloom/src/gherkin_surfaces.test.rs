@@ -442,7 +442,7 @@ fn directory_bundle(w: &mut World, name: String) {
 fn skill_listed(w: &mut World, skill: String, bundle: String) {
     let ran = w.common.ran();
     let name = format!("{bundle}/{skill}");
-    let Ok(doc) = serde_json::from_str::<serde_json::Value>(&ran.stdout) else {
+    let Some(doc) = ran.value() else {
         ran.contains(&format!("- {name}"));
         return;
     };

@@ -125,12 +125,9 @@ fn main() -> ExitCode {
     let version = match unstamped::checked(STAMP) {
         Ok(version) => version,
         Err(refused) => {
-            let _ = Failure::new(refused, Exit::FAILED).say(
-                ctxloom_cli::PROG,
-                Format::Text,
-                &catalog,
-                &mut io::stderr(),
-            );
+            // Before any command line is read: words on the error stream.
+            let speaker = ctxloom_presentation::Speaker::new(Format::Text, &catalog);
+            speaker.failed(&Failure::new(refused, Exit::FAILED), &mut io::stderr());
             return ExitCode::from(Exit::FAILED.code(false));
         }
     };

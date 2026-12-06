@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use cli_support::Exit;
 use coded_diagnostic::Diagnostic as _;
+use ctxloom_presentation::Speaker;
 use daemon_api_client::{CallError, KeyWrites};
 use daemon_proto::v1;
 use presentation::Format;
@@ -86,8 +87,10 @@ fn go(
         .subcommand(clap::Command::new("project").subcommands(commands::project_verbs()))
         .get_matches_from(std::iter::once("ctxloom").chain(args.iter().copied()));
     let call = Call::new(&matches, format, Format::Json);
+    let catalog = presentation::Catalog::en_us(&[crate::EN_US]).unwrap();
+    let speaker = Speaker::new(call.format(), &catalog);
     let mut out = Vec::new();
-    let result = run(fake, &call, cwd, &mut out);
+    let result = run(fake, &call, &speaker, cwd, &mut out);
     (result, String::from_utf8(out).unwrap())
 }
 
@@ -174,7 +177,9 @@ fn json_answers_are_the_api_messages_and_hold_the_key_id_only() {
         Ok(here()),
     );
     assert_eq!(result.unwrap(), Exit::OK);
-    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(document["type"], "ctxloom.v1.ExportSealKeyResponse");
+    let doc = &document["value"];
     assert_eq!(doc["key_id"], "k-1234abcd");
     assert_eq!(doc.as_object().unwrap().len(), 1, "{out}");
 }

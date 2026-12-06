@@ -24,12 +24,11 @@ use cli_support::Exit;
 use std::io::Write;
 
 use clap::ArgMatches;
-use cli_support::{say_notices, say_warning};
 use coded_diagnostic::Diagnostic;
-use daemon_api_contract::RemovedNothing;
+use ctxloom_presentation::{schema, Speaker};
 use daemon_proto::v1;
 use init_application::{interview, Outcome, Prompts, Sessions, Terminal};
-use presentation::{write_json, Catalog, Format};
+use presentation::Format;
 use reclaim_application::{CleanReport, CleanTarget};
 
 pub use commands::{nouns, project_verbs};
@@ -177,33 +176,37 @@ pub fn run<G>(
     uses: &UseCases<'_>,
     path: &[&str],
     call: &Call<'_, G>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let format = call.explicit_format.unwrap_or(call.default_format);
     let sub = path
         .iter()
         .try_fold(call.matches, |at, name| at.subcommand_matches(name))
         .unwrap_or_else(|| unreachable!("the line named {path:?}"));
     match path.last().copied().unwrap_or_default() {
-        "clean" => clean(uses, sub, format, catalog, out, err),
-        "doctor" => doctor(uses, sub, format, catalog, out, err),
-        _ => init(uses, sub, format, catalog, out, err),
+        "clean" => clean(uses, sub, speaker, out, err),
+        "doctor" => doctor(uses, sub, speaker, out, err),
+        _ => init(uses, sub, speaker, out, err),
     }
 }
 
 /// The daemon's notices, said as the use case's own were.
-fn say_v1(notices: &[v1::Notice], format: Format, catalog: &Catalog, err: &mut dyn Write) {
+fn say_v1(notices: &[v1::Notice], speaker: &Speaker<'_>, err: &mut dyn Write) {
     let said: Vec<_> = library_api::reads::said_all(notices);
-    say_notices(&said, PROG, format, catalog, err);
+    speaker.notices(&said, err);
+}
+
+/// `speaker`'s catalog speaking plain words: for what is said to a person
+/// at a terminal, which is no part of an answer's document.
+fn words<'c>(speaker: &Speaker<'c>) -> Speaker<'c> {
+    Speaker::new(Format::Text, speaker.catalog())
 }
 
 fn clean(
     uses: &UseCases<'_>,
     sub: &ArgMatches,
-    format: Format,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
@@ -213,23 +216,15 @@ fn clean(
         ..v1::CleanRequest::default()
     })?;
     let said: Vec<_> = library_api::reads::said_all(&answered.notices);
-    say_notices(&said, PROG, format, catalog, err);
+    speaker.notices(&said, err);
     let report = report_of(&answered);
-    match format {
-        Format::Text => text::clean(&report, out),
-        _ => write_json(out, &report),
-    }
-    .map_err(output)?;
     if !yes {
-        say_warning(
-            &RemovedNothing {
-                command: "ctxloom project clean --yes".to_string(),
-            },
-            PROG,
-            format,
-            catalog,
-            err,
-        );
+        speaker.previewed("ctxloom project clean --yes", err);
+    }
+    speaker
+        .document::<CleanDoc, _>(out, &report, |out| text::clean(&report, out))
+        .map_err(output)?;
+    if !yes {
         // Ruling 153: a preview with a target present that `--yes` would
         // remove.
         if report.targets.iter().any(|target| target.present) {
@@ -242,8 +237,7 @@ fn clean(
 fn doctor(
     uses: &UseCases<'_>,
     sub: &ArgMatches,
-    format: Format,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
@@ -263,7 +257,7 @@ fn doctor(
             caller: v1::Caller::of(Some(uses.globals.clone()), None),
             ..v1::RunDoctorRequest::default()
         })?;
-        say_v1(&answered.notices, format, catalog, err);
+        say_v1(&answered.notices, speaker, err);
         report = setup_api::wire::report(&answered.checks);
     }
     if !deps {
@@ -288,7 +282,7 @@ fn doctor(
             beside.push(doctor_checks::container_unprobed());
         }
         if wants("engine-wiring") {
-            beside.push(engine_wiring(uses, format, catalog, err)?);
+            beside.push(engine_wiring(uses, speaker, err)?);
         }
         // Before the stated limit that ends the report, where it is there.
         let at = match report.checks.last() {
@@ -300,29 +294,49 @@ fn doctor(
     if let Some(name) = only {
         report.checks.retain(|check| check.check == name);
     }
-    match format {
-        Format::Text => text::doctor(&report, out),
-        _ => write_json(out, &report),
-    }
-    .map_err(output)?;
+    let text = |out: &mut dyn Write| text::doctor(&report, out);
     // A failing row ends the run with run's own status for a fatal finding,
     // after the whole report is written; under `--strict` a warning does too.
-    Ok(exit_of(&report, sub.get_flag("strict")))
+    // The report and the failure are one document.
+    let exit = exit_of(&report, sub.get_flag("strict"));
+    if exit == Exit::OK {
+        speaker
+            .document::<DoctorDoc, _>(out, &report, text)
+            .map_err(output)?;
+        return Ok(exit);
+    }
+    let count = |status| {
+        report
+            .checks
+            .iter()
+            .filter(|check| check.status == status)
+            .count()
+    };
+    let failure = Failure::new(
+        CliFault::DoctorFound {
+            failed: count(doctor_checks::Status::Fail),
+            warned: count(doctor_checks::Status::Warn),
+        },
+        exit,
+    );
+    speaker
+        .document_failed::<DoctorDoc, _>((out, err), &report, &failure, text)
+        .map_err(output)?;
+    Ok(exit)
 }
 
 /// The `engine-wiring` row: what ctxloom has wired into each engine's own
 /// files, read where the caller stands.
 fn engine_wiring(
     uses: &UseCases<'_>,
-    format: Format,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     err: &mut dyn Write,
 ) -> Result<doctor_checks::Check, Failure> {
     let answered = uses.reading.engine_wiring(v1::CheckManageRequest {
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::CheckManageRequest::default()
     })?;
-    say_v1(&answered.notices, format, catalog, err);
+    say_v1(&answered.notices, speaker, err);
     let engines: Vec<doctor_checks::EngineWiring> = answered
         .backends
         .iter()
@@ -344,6 +358,15 @@ fn engine_wiring(
         .collect();
     Ok(doctor_checks::engine_wiring(&engines, &stale))
 }
+
+schema!(
+    /// `project clean`'s value.
+    CleanDoc = "ctxloom.cli.v1.CleanReport"
+);
+schema!(
+    /// `doctor`'s value.
+    DoctorDoc = "ctxloom.cli.v1.DoctorReport"
+);
 
 /// The word a delivery whose file no longer shows it is answered with.
 const STALE: &str = "stale";
@@ -386,7 +409,7 @@ fn personal_name(index: usize) -> String {
 /// first), a `Confirm` with her yes or no.
 fn answered(
     uses: &UseCases<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     err: &mut dyn Write,
     needs: &[v1::Need],
 ) -> Vec<v1::Answer> {
@@ -398,7 +421,7 @@ fn answered(
         .filter_map(|need| {
             let given = match need.kind.as_ref()? {
                 Kind::Choose(choose) if need.id == init_application::RUNTIME_ID => Given::Chosen(
-                    chosen(terminal, &runtime_choose(uses, catalog, err, choose)),
+                    chosen(terminal, &runtime_choose(uses, speaker, err, choose)),
                 ),
                 Kind::Ask(ask) => Given::Text(
                     terminal
@@ -425,7 +448,7 @@ fn answered(
 /// question says host is not isolated.
 fn runtime_choose(
     uses: &UseCases<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     err: &mut dyn Write,
     offered: &v1::Choose,
 ) -> v1::Choose {
@@ -439,21 +462,15 @@ fn runtime_choose(
                 format!("{} or {last}", rest.join(", "))
             };
             v1::Choose {
-                text: catalog.message(&CliFault::RuntimeQuestion { choices }),
+                text: speaker.message(&CliFault::RuntimeQuestion { choices }),
                 choices: offered.choices.clone(),
                 ..v1::Choose::default()
             }
         }
         Some(reason) => {
-            say_warning(
-                &CliFault::RuntimeContainersAbsent { reason },
-                PROG,
-                Format::Text,
-                catalog,
-                err,
-            );
+            words(speaker).notice(&CliFault::RuntimeContainersAbsent { reason }, err);
             v1::Choose {
-                text: catalog.message(&CliFault::RuntimeQuestionHostOnly),
+                text: speaker.message(&CliFault::RuntimeQuestionHostOnly),
                 choices: vec![first],
                 ..v1::Choose::default()
             }
@@ -559,7 +576,7 @@ fn remotes_for_first_init(sub: &ArgMatches, terminal: &dyn Terminal) -> Remotes 
 /// remote added, each one that would not register (a warning); init goes on.
 fn say_registered(
     done: &v1::InitProjectResponse,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
@@ -582,7 +599,7 @@ fn say_registered(
         .map_err(output)?;
     }
     for remote in &done.remotes {
-        say_v1(&remote.notices, Format::Text, catalog, err);
+        say_v1(&remote.notices, &words(speaker), err);
         if remote.registered {
             writeln!(out, "Added remote \"{}\": {}", remote.remote_id, remote.url)
                 .map_err(output)?;
@@ -594,7 +611,7 @@ fn say_registered(
                     &remote.error.clone().unwrap_or_default(),
                 ),
             };
-            say_warning(&why, PROG, Format::Text, catalog, err);
+            words(speaker).notice(&why, err);
         }
     }
     Ok(())
@@ -607,7 +624,7 @@ fn say_setup(
     done: &v1::InitProjectResponse,
     out: &mut dyn Write,
     err: &mut dyn Write,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
 ) -> Result<(), Failure> {
     for made in &done.setup {
         match (made.kind.as_str(), made.outcome.as_str()) {
@@ -627,7 +644,7 @@ fn say_setup(
                         &made.error.clone().unwrap_or_default(),
                     ),
                 };
-                say_warning(&why, PROG, Format::Text, catalog, err);
+                words(speaker).notice(&why, err);
                 Ok(())
             }
         }
@@ -647,8 +664,7 @@ fn say_setup(
 /// prompt names `ctxloom project trust`.
 fn init_prompt(
     uses: &UseCases<'_>,
-    format: Format,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
@@ -656,7 +672,8 @@ fn init_prompt(
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::GetInitPromptRequest::default()
     })?;
-    say_v1(&read.notices, format, catalog, err);
+    // The prompt is the body, in words whatever the format: so are its notes.
+    say_v1(&read.notices, &words(speaker), err);
     write!(out, "{}", read.text).map_err(output)?;
     Ok(Exit::OK)
 }
@@ -664,27 +681,32 @@ fn init_prompt(
 /// What the apply answered, said: one json message, or the text lines.
 fn say_init(
     done: &mut v1::InitProjectResponse,
-    format: Format,
-    catalog: &Catalog,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
+    speaker: &Speaker<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
+    failure: Option<&Failure>,
 ) -> Result<(), Failure> {
-    if format == Format::Json {
+    if speaker.structured() {
         // ONE message (ruling 146): what the apply answered, its notices
         // (and each remote's) said, so not in it.
         for remote in &mut done.remotes {
-            say_v1(&std::mem::take(&mut remote.notices), format, catalog, err);
+            say_v1(&std::mem::take(&mut remote.notices), speaker, err);
         }
         done.notices.clear();
         done.etag.clear();
-        return write_json(out, &*done).map_err(output);
+        return match failure {
+            // The interview was refused: the answer and the refusal are one
+            // document.
+            Some(failure) => speaker.answer_failed((out, err), &*done, failure, |_| Ok(())),
+            None => speaker.answer(out, &*done, |_| Ok(())),
+        }
+        .map_err(output);
     }
     say_created(done, out)?;
     if let Some(pull) = &done.pull {
-        text::pull(pull, catalog, out).map_err(output)?;
+        text::pull(pull, speaker, out).map_err(output)?;
     }
-    say_registered(done, catalog, out, err)?;
-    say_setup(done, out, err, catalog)?;
+    say_registered(done, speaker, out, err)?;
+    say_setup(done, out, err, speaker)?;
     if !done.additional_remotes_note.is_empty() {
         writeln!(out, "{}", done.additional_remotes_note).map_err(output)?;
     }
@@ -694,13 +716,12 @@ fn say_init(
 fn init(
     uses: &UseCases<'_>,
     sub: &ArgMatches,
-    format: Format,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     if sub.subcommand_matches("prompt").is_some() {
-        return init_prompt(uses, format, catalog, out, err);
+        return init_prompt(uses, speaker, out, err);
     }
     // The daemon's (step 10c U6): its preview asks; at a terminal she
     // answers, off one nobody does and each question keeps its suggestion
@@ -746,15 +767,16 @@ fn init(
     let no_pull = sub.get_flag("no-pull");
     if sub.get_flag("dry-run") {
         // Only the preview was asked: what the apply would do, written.
-        match format {
-            Format::Text => text::plan(&preview, &engine, no_pull, out),
-            _ => write_json(out, &preview),
-        }
-        .map_err(output)?;
+        speaker.previewed("ctxloom init", err);
+        speaker
+            .answer(out, &preview, |out| {
+                text::plan(&preview, &engine, no_pull, out)
+            })
+            .map_err(output)?;
         return Ok(Exit::OK);
     }
     let answers = if at_terminal {
-        answered(uses, catalog, err, &preview.needs)
+        answered(uses, speaker, err, &preview.needs)
     } else {
         Vec::new()
     };
@@ -779,7 +801,7 @@ fn init(
         caller: v1::Caller::of(Some(uses.globals.clone()), None),
         ..v1::InitProjectRequest::default()
     })?;
-    say_v1(&done.notices, format, catalog, err);
+    say_v1(&done.notices, speaker, err);
     uses.initializing.bind_project(&done.project_id)?;
     if !remotes.asked {
         done.additional_remotes_note = init_application::NO_ADDITIONAL_REMOTES_ASKED.to_string();
@@ -790,9 +812,18 @@ fn init(
         .existed
         .then(|| pulled(uses.pulling, no_pull))
         .filter(|pull| pull.status != PULLED || pull.installed > 0);
-    say_init(&mut done, format, catalog, out, err)?;
-    say_token_guides(uses, format, catalog, err)?;
-    interviewed(uses, format, catalog, out, err)
+    // The guides are notes of the answer, so they are said before it is.
+    say_token_guides(uses, speaker, err)?;
+    if speaker.structured() {
+        // The interview (at a terminal) is run before the document is written,
+        // so that a refusal to launch it rides the document.
+        let launched = interview(uses.terminal, uses.sessions, uses.prompts)
+            .map_err(|launch| Failure::boxed(launch.cause, launch.exit));
+        say_init(&mut done, speaker, (out, err), launched.as_ref().err())?;
+        return settled(launched?, speaker, out, err);
+    }
+    say_init(&mut done, speaker, (out, err), None)?;
+    interviewed(uses, speaker, out, err)
 }
 
 /// Delegated agents authenticate with a token the human mints and exports;
@@ -801,8 +832,7 @@ fn init(
 /// said as its children's runs are refused.
 fn say_token_guides(
     uses: &UseCases<'_>,
-    format: Format,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     err: &mut dyn Write,
 ) -> Result<(), Failure> {
     let status = uses.reading.auth_status(v1::GetAuthStatusRequest {
@@ -810,10 +840,10 @@ fn say_token_guides(
         ..v1::GetAuthStatusRequest::default()
     })?;
     if !status.agent_token_exported {
-        say_notices(&[token_guide()], PROG, format, catalog, err);
+        speaker.notices(&[token_guide()], err);
     }
-    say_v1(&status.file_only, format, catalog, err);
-    say_v1(&status.notices, format, catalog, err);
+    say_v1(&status.file_only, speaker, err);
+    say_v1(&status.notices, speaker, err);
     Ok(())
 }
 
@@ -821,20 +851,29 @@ fn say_token_guides(
 /// session it configured. Off one, nothing is launched and nothing asked.
 fn interviewed(
     uses: &UseCases<'_>,
-    format: Format,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let interviewed = interview(uses.terminal, uses.sessions, uses.prompts)
         .map_err(|launch| Failure::boxed(launch.cause, launch.exit))?;
+    settled(interviewed, speaker, out, err)
+}
+
+/// What the interview came to, said, and the exit it ends the command with.
+fn settled(
+    interviewed: init_application::Interviewed,
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Exit, Failure> {
     for notice in &interviewed.notices {
-        say_warning(notice.as_ref(), PROG, Format::Text, catalog, err);
+        words(speaker).notice(notice.as_ref(), err);
     }
     Ok(match interviewed.outcome {
         Outcome::NotATerminal => Exit::OK,
         Outcome::Declined => {
-            if format == Format::Text {
+            if speaker.format() == Format::Text {
                 writeln!(
                     out,
                     "Start your configured session when you are ready: {}",

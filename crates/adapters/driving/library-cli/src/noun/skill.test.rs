@@ -17,7 +17,7 @@ mod read {
         assert_eq!(json_of(&["bundle", "skill"]), list);
         assert_eq!(
             json_of(&["bundle", "skill", "list", "--bundle", "project"]),
-            serde_json::json!({})
+            serde_json::json!({"skills": []})
         );
         let show = json_of(&["bundle", "skill", "show", "demo#skills/reviewer"]);
         assert_eq!(show["body"], "SKILL-BODY\n");
@@ -173,9 +173,7 @@ mod mapping {
     const PARENT: &str = "projects/p";
 
     fn json_of<M: serde::Serialize>(message: &M) -> serde_json::Value {
-        let mut out = Vec::new();
-        crate::api::print(&mut out, message).unwrap();
-        serde_json::from_slice(&out).unwrap()
+        serde_json::to_value(message).unwrap()
     }
 
     #[test]

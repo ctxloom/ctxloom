@@ -88,7 +88,7 @@ fn test_every_other_format_is_refused_naming_yaml() {
         let ran = project.run(&["loadout", "--format", format]);
         ran.fails()
             .contains(&format!("unknown format \"{format}\" (supported: yaml)"));
-        assert_eq!(ran.stdout, "", "{format} printed something");
+        assert!(ran.no_answer(), "{format} printed something");
     }
 }
 

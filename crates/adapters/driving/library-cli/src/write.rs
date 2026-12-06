@@ -8,7 +8,6 @@ use std::io::{self, Write};
 
 use clap::ArgMatches;
 use library_application::{AppError, Outcome, Preview, WriteError};
-use presentation::Format;
 
 use daemon_proto::v1;
 
@@ -58,7 +57,7 @@ pub(crate) fn given_map(
 
 /// A verb that answers in text only: json asked for by name is refused.
 pub(crate) fn text_only(cx: &Context<'_>, command: &str) -> Result<(), Failure> {
-    if cx.explicit && cx.format == Format::Json {
+    if cx.explicit && cx.format().structured() {
         return Err(AppError::UnsupportedFormat {
             command: command.to_string(),
             format: "json".to_string(),
@@ -97,7 +96,7 @@ pub(crate) fn preview_text(out: &mut dyn Write, preview: &Preview) -> io::Result
 
 /// A served removal's response (step 10b U3), as the CLI confirms and
 /// renders it.
-pub(crate) trait RemovalResponse: serde::Serialize {
+pub(crate) trait RemovalResponse: serde::Serialize + daemon_proto::SchemaName {
     fn detail(&self) -> &[String];
     fn apply_command(&self) -> &str;
     fn needs(&self) -> &[v1::Need];
@@ -185,11 +184,18 @@ pub(crate) fn removal_served<M: RemovalResponse>(
             if let Ok(mut again) = again {
                 let notices = again.notices();
                 let said: Vec<library_application::Notice> = library_api::reads::said_all(&notices);
-                cli_support::say_notices(&said, crate::PROG, cx.format, cx.catalog, err);
+                cx.speaker.notices(&said, err);
                 if let Some((_, confirm)) = confirm_need(again.needs()) {
                     removal_preview_text(&again, confirm, out).map_err(crate::output_failure)?;
                 }
             }
+        }
+    }
+    // An answer that still asks to be confirmed is a preview: the note says
+    // so, and the command applies it.
+    if let Ok(preview) = &answered {
+        if confirm_need(preview.needs()).is_some() {
+            cx.speaker.previewed(preview.apply_command(), err);
         }
     }
     crate::answer_written(

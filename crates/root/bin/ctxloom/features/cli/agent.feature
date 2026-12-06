@@ -607,7 +607,7 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       Then the command succeeds
       And the output contains "opencode will choose its own model for agent bare"
       And the output contains "agents.bare.engines.opencode.model"
-      And the output contains "fix: ctxloom agent edit bare --engine opencode --model <provider/model>"
+      And the output contains "note: ctxloom agent edit bare --engine opencode --model <provider/model>"
       When I run "ctxloom run --dry-run --agent bare hello --format json"
       Then the command succeeds
       And the output contains "opencode will choose its own model for agent bare"

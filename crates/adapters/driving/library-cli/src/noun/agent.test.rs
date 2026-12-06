@@ -90,7 +90,7 @@ mod read {
             })
         );
         let none = go(&["agent", "list"], JSON, &["schema_version: 9\n"]);
-        assert_eq!(none.out, "{}\n");
+        assert_eq!(none.json(), serde_json::json!({"agents": []}));
     }
 
     // Owner ruling of 2026-11-13 (superseding 44(b) for this key): an agent's
@@ -439,9 +439,7 @@ mod mapping {
     const PARENT: &str = "projects/p";
 
     fn json_of<M: serde::Serialize>(message: &M) -> serde_json::Value {
-        let mut out = Vec::new();
-        crate::api::print(&mut out, message).unwrap();
-        serde_json::from_slice(&out).unwrap()
+        serde_json::to_value(message).unwrap()
     }
 
     fn row() -> AgentRow {

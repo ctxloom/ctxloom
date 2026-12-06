@@ -198,7 +198,7 @@ fn test_the_retired_config_booleans_are_refused_and_their_words_read() {
         let refused = project.run(&["config", "show", "--format", "json"]);
         assert_eq!(refused.code, 48, "{key}: {}", refused.said());
         assert!(
-            refused.stderr.contains(&format!("`{key}`")),
+            refused.said_words().contains(&format!("`{key}`")),
             "{key}: {}",
             refused.said()
         );
@@ -238,13 +238,9 @@ fn test_a_config_set_the_schema_refuses_is_refused_as_the_file_is() {
     ] {
         let ran = project.run(&["--config-set", set, "config", "show", "--format", "json"]);
         assert_eq!(ran.code, 48, "{set}: {}", ran.said());
-        assert!(
-            ran.stdout.is_empty(),
-            "{set}: no answer is given: {}",
-            ran.stdout
-        );
-        assert!(ran.stderr.contains(code), "{set}: {}", ran.said());
-        assert!(ran.stderr.contains(key), "{set}: {}", ran.said());
+        assert!(ran.no_answer(), "{set}: no answer is given: {}", ran.stdout);
+        assert!(ran.output().contains(code), "{set}: {}", ran.said());
+        assert!(ran.output().contains(key), "{set}: {}", ran.said());
         project
             .run(&[
                 "--degraded",
@@ -321,10 +317,10 @@ fn test_a_config_of_another_generation_is_refused() {
         let ran = project.run(&["config", "show", "editor", "--format", "json"]);
         assert_eq!(ran.code, 48, "{config:?}: {}", ran.said());
         ran.contains(said);
-        assert!(ran.stdout.is_empty(), "no answer is given: {}", ran.stdout);
+        assert!(ran.no_answer(), "no answer is given: {}", ran.stdout);
         project
             .run(&["config", "show", "--format", "text"])
-            .contains("  fix: ");
+            .contains("  note: ");
     }
 }
 

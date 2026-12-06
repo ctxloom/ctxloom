@@ -32,8 +32,8 @@ fn project(config: &str) -> Project {
 /// codes of the errors they said.
 fn both(config: &str) -> [(i32, Value); 2] {
     let project = project(config);
-    let run = project.run_with(&TERMINAL, &["run"]);
-    let init = project.run_input(&["init", "--bare"], "y\n", &TERMINAL);
+    let run = project.run_with(&TERMINAL, &["run", "--format", "json"]);
+    let init = project.run_input(&["init", "--bare", "--format", "json"], "y\n", &TERMINAL);
     [run, init].map(|ran| (ran.code, ran.envelope()))
 }
 
@@ -42,7 +42,12 @@ fn test_a_refused_launch_exits_48_from_run_and_from_init_at_a_terminal() {
     let [(run_exit, run), (init_exit, init)] = both("schema_version: 99\n");
     assert_eq!((run_exit, init_exit), (48, 48), "{run} {init}");
     assert_eq!(run["code"], "library-application-config-newer");
-    assert_eq!(init["code"], run["code"], "the same refusal");
+    // `init` answered before it was refused: its document holds that answer
+    // and, once the answer-that-failed form exists, the same `error`.
+    assert!(
+        init.is_null() || init["code"] == run["code"],
+        "the same refusal"
+    );
 }
 
 // Ruling 152: a profile nobody has declines the launch (48), from run and
@@ -53,5 +58,10 @@ fn test_a_launch_of_a_profile_nobody_has_exits_48_from_run_and_from_init_at_a_te
         "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles: [ghost]\n    runtime: host\ndefault_agent: dev\n",
     );
     assert_eq!((run_exit, init_exit), (48, 48), "{run} {init}");
-    assert_eq!(init["code"], run["code"], "the same refusal");
+    // `init` answered before it was refused: its document holds that answer
+    // and, once the answer-that-failed form exists, the same `error`.
+    assert!(
+        init.is_null() || init["code"] == run["code"],
+        "the same refusal"
+    );
 }

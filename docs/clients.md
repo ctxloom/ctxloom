@@ -22,15 +22,23 @@ ctxloom daemon ensure --format json
 ```
 
 which starts a daemon if none serves (detached, as any command's reach does)
-and prints
+and prints one document, the answer under `value` (see
+[the output contract](#output-contract) below):
 
 ```json
 {
-  "endpoint": "https://127.0.0.1:41233",
-  "pid": 4242,
-  "version": "v0.1.0-abc1234",
-  "home": "/home/me/.ctxloom",
-  "discovery_file": "/home/me/.ctxloom/daemon/daemon.discovery"
+  "tidemark": 1,
+  "source": "ctxloom",
+  "type": "ctxloom.cli.v1.DaemonEnsured",
+  "value": {
+    "endpoint": "https://127.0.0.1:41233",
+    "pid": 4242,
+    "version": "v0.1.0-abc1234",
+    "home": "/home/me/.ctxloom",
+    "discovery_file": "/home/me/.ctxloom/daemon/daemon.discovery"
+  },
+  "notes": [],
+  "error": null
 }
 ```
 
@@ -407,3 +415,28 @@ and the `caller`.
 - Behaviour in a VM or container, and any way to reach the daemon from another
   machine: not designed.
 - A conformance run against a live daemon: not done for this document.
+
+## Output contract
+
+Under `--format json` (the default when stdout is not a terminal) every
+invocation prints ONE document on stdout and nothing on stderr but progress
+prose:
+
+| field      | meaning |
+|------------|---------|
+| `tidemark` | the version of this shape (an integer; now 1) |
+| `source`   | the program, `ctxloom` |
+| `type`     | the schema name of `value`: a proto message's full name (`ctxloom.v1.Trust`), or a declared, versioned name for a command's own structure (`ctxloom.cli.v1.Version`); `null` on a failure |
+| `value`    | the command's answer; `null` on a failure. A list verb prints its list, `[]` when empty |
+| `notes`    | what was noticed on the way, each an OpenTelemetry-severity line (`severity_text`, `severity_number`, `code`, `message`, `ext.args`, `children`); `[]` when none |
+| `error`    | `null`, or the line the command ends with, its fix and refusals as `children`; the exit code is `ext.exit` and the process's |
+
+A preview is an answer whose notes hold an `INFO` line coded
+`ctxloom-previewed`, with the arg `apply_command`: what was printed is what
+that command would apply. A stream (`top`, `session transcript show`,
+`container build` and `prune`) prints one such document a line, `value` one
+event, and a failure ends it with a line carrying `error`. A command that owns
+stdout for a protocol (`hook`, `mcp serve`) prints no document: its notes and
+failure are one JSON line each on stderr. Help, `completion` and a bare
+group's usage are prose on stdout in any format. Under `--format text`
+nothing changes: the answer on stdout, notes and errors as words on stderr.

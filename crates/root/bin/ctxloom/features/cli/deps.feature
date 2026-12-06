@@ -296,7 +296,7 @@ Feature: deps — the installed dependency closure, and everything that moves it
       Then the command succeeds
       And the output contains "Project refresh skipped"
       And the output contains "hooks refused"
-      And the output contains "fix: "
+      And the output contains "note: "
 
     Scenario: A pull with --materialize also refreshes the project's engine files
       # new: owner ruling 2026-11-12, the hooks ride the launch, so the refresh gives back the copy an earlier materialize wrote.

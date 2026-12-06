@@ -129,8 +129,8 @@ fn test_a_remote_can_be_made_the_default() {
 #[test]
 fn test_bare_remote_remove_reports_and_destroys_nothing() {
     let rows: [(&[&str], &str); 3] = [
-        (&[], "false"),
-        (&["--format", "json"], "false"),
+        (&[], "ctxloom-previewed"),
+        (&["--format", "json"], "ctxloom-previewed"),
         (&["--format", "text"], "Nothing was removed"),
     ];
     for (flags, reports) in rows {
@@ -144,7 +144,9 @@ fn test_bare_remote_remove_reports_and_destroys_nothing() {
                 .contains("ctxloom remote remove origin --yes");
         } else {
             let doc = ran.json();
-            assert_eq!(reports_as(&doc, "applied"), reports);
+            // The preview is a note, and no `applied: false` says it again.
+            assert_eq!(ran.document()["notes"][0]["code"], reports);
+            assert!(doc.get("applied").is_none(), "{doc}");
             // OD-40: `DeleteRemoteResponse`'s preview names its apply command.
             assert_eq!(
                 reports_as(&doc, "apply_command"),

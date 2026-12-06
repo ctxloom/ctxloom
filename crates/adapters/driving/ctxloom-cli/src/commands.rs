@@ -18,7 +18,10 @@ pub struct Cli {
 /// The flags every command takes.
 #[derive(Args, Debug)]
 pub struct Globals {
-    /// The output format: json or text (json when stdout is not a terminal)
+    /// The output format: json or text (json when stdout is not a terminal).
+    /// Under json an invocation prints ONE document on stdout, `{tidemark,
+    /// source, type, value, notes, error}`: the answer as `value`, what was
+    /// noticed as `notes`, a failure as `error`; nothing else goes to stderr
     #[arg(long, global = true, value_name = "FORMAT", overrides_with = "format")]
     pub format: Option<String>,
     /// Degrade instead of failing: downgrade fatal startup findings (broken

@@ -250,7 +250,8 @@ pub(super) fn read_transcript(w: &World, harp: &str) -> Vec<Value> {
         // The daemon's read (owner, H3 follow-up): a session with none is
         // refused `daemon-api-contract-transcript-empty`.
         assert!(
-            ran.stderr.contains("daemon-api-contract-transcript-empty"),
+            ran.output()
+                .contains("daemon-api-contract-transcript-empty"),
             "the transcript could not be read: {}",
             ran.said()
         );
@@ -259,7 +260,11 @@ pub(super) fn read_transcript(w: &World, harp: &str) -> Vec<Value> {
     ran.stdout
         .lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{l:?}: {e}")))
+        .map(|l| {
+            // One document a line: the entry is its value.
+            let document: Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("{l:?}: {e}"));
+            document["value"].clone()
+        })
         .collect()
 }
 
@@ -655,7 +660,11 @@ fn readable_while_running(w: &mut World) {
     let lines: Vec<Value> = live
         .lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{l:?}: {e}")))
+        .map(|l| {
+            // One document a line: the entry is its value.
+            let document: Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("{l:?}: {e}"));
+            document["value"].clone()
+        })
         .collect();
     assert_eq!(
         lines,
@@ -725,7 +734,7 @@ fn late_answered(w: &mut World) {
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.stdout.trim(), "{}", "the engine is answered as usual");
     for warning in ["hook-cli-not-recorded", "hook-cli-held"] {
-        assert!(!ran.stderr.contains(warning), "{}", ran.said());
+        assert!(!ran.output().contains(warning), "{}", ran.said());
     }
 }
 
@@ -909,7 +918,7 @@ fn clear_kept_in_lineage(w: &mut World) {
     let harp = w.harp();
     let shown = w.run_now(&["session", "show", &harp, "--format", "json"]);
     assert_eq!(shown.code, 0, "{}", shown.said());
-    let shown: Value = serde_json::from_str(&shown.stdout).expect("json");
+    let shown: Value = shown.json();
     assert_eq!(shown["native_session"], AFTER_CLEAR, "{shown}");
     let lineage: Vec<&str> = shown["rotations"]
         .as_array()
@@ -938,7 +947,7 @@ echo "$harp" > "$here/watched-harp"
 ctxloom session list --ended --format json > "$here/live-list" 2> "$here/live-list.err"
 ctxloom session title "$harp" "titled while live" --format json > "$here/live-rename" 2>&1
 echo "$?" > "$here/live-rename.code"
-ctxloom session remove --session "$harp" --yes --format json > "$here/live-remove" 2>&1
+ctxloom session remove --session "$harp" --yes --format text > "$here/live-remove" 2>&1
 echo "$?" > "$here/live-remove.code"
 "#;
 
@@ -1060,7 +1069,7 @@ fn still_under_its_harp(w: &mut World) {
     );
     let shown = w.run_now(&["session", "show", &harp, "--format", "json"]);
     assert_eq!(shown.code, 0, "{}", shown.said());
-    let doc: Value = serde_json::from_str(&shown.stdout).expect("json");
+    let doc: Value = shown.json();
     assert_eq!(doc["title"], "titled while live", "{}", shown.stdout);
     assert_eq!(
         doc["state"], "ENDED",
@@ -1165,5 +1174,9 @@ fn assistant_stopped(w: &mut World) {
 fn exited_as_signalled(w: &mut World) {
     let ran = w.ran();
     assert_eq!(ran.code, 143, "{}", ran.said());
-    assert!(ran.stderr.contains("stopped by SIGTERM"), "{}", ran.said());
+    assert!(
+        ran.output().contains("stopped by SIGTERM"),
+        "{}",
+        ran.said()
+    );
 }

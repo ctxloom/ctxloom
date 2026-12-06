@@ -72,8 +72,7 @@ impl World {
     /// The assembled context the last command printed as json.
     fn assembled_context(&self) -> String {
         let ran = self.common.ran();
-        let doc: Value = serde_json::from_str(&ran.stdout)
-            .unwrap_or_else(|e| panic!("not json ({e}): {}", ran.said()));
+        let doc: Value = ran.json();
         doc["context"].as_str().unwrap_or_default().to_string()
     }
 }
@@ -315,8 +314,7 @@ fn says_stale(w: &mut World, line: String) {
     w.common.run_lines(&format!("{line} --format json"), "");
     let ran = w.common.ran();
     assert_eq!(ran.code, 0, "{}", ran.said());
-    let doc: Value = serde_json::from_str(&ran.stdout)
-        .unwrap_or_else(|e| panic!("not json ({e}): {}", ran.said()));
+    let doc: Value = ran.json();
     assert_eq!(doc["distilled"], "STALE", "{doc}");
 }
 

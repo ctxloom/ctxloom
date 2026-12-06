@@ -26,7 +26,7 @@ mod? dev '.dev'
 # equal to Cargo.toml's by `_arch-lint-ready`'s check) and installed once per
 # commit under CARGO_HOME (which every engine launch gives its children as the
 # user's own, while their HOME is a per-session one), shared by every worktree.
-arch_lint_rev := "5eac122961061c9ceb5f498b2812d24254a1647e"
+arch_lint_rev := "46edd2d51cb55ca9f19a85c62e85046dd77dceaf"
 arch_lint_root := env_var_or_default("CARGO_HOME", env_var("HOME") / ".cargo") / "ctxloom-arch-lint" / arch_lint_rev
 arch_lint := arch_lint_root / "bin/arch-lint"
 
@@ -472,7 +472,7 @@ release-package os out="dist" name="" profile="release" flavour="plain":
     bin=$(just --justfile {{TOP}}/justfile release-binary '{{profile}}' '{{flavour}}')
     name='{{name}}'
     if [ -z "$name" ]; then
-        stamp=$("$bin" version --format json | jq -r .version | tr -d '\r')
+        stamp=$("$bin" version --format json | jq -r .value.version | tr -d '\r')
         prefix=ctxloom; [ '{{flavour}}' = plain ] || prefix="ctxloom-{{flavour}}"
         name="$prefix-$stamp-{{os}}-$(uname -m)"
     fi

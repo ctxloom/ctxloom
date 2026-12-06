@@ -70,7 +70,7 @@ pub(crate) fn write(
             )?;
             if let Some(agent) = undefined {
                 let note = Notice::AgentNotDefinedYet { agent };
-                say_notices(&[note], crate::PROG, cx.format, cx.catalog, err);
+                cx.speaker.notices(&[note], err);
             }
             code
         }

@@ -39,6 +39,8 @@ status=$(ctxloom daemon status --format json) || {
     echo "FAIL install: \`ctxloom daemon status\` failed (said above); the installed binary is not replaced" >&2
     exit 1
 }
+# The answer is one document, its `value` the daemons: the first `"pid"` of it
+# is the serving daemon's.
 pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' <<< "$status" | head -n 1)
 # The supervisor (`daemon supervise`) holds `daemon.lock` for as long as it
 # supervises, and records its pid beside it. It outlives its server by a

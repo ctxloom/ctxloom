@@ -377,7 +377,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
       When I run "ctxloom session stop amber-swift-owl --format text"
       Then the command exits with code 48
       And the output contains "amber-swift-owl is a terminal session run by its own ctxloom process"
-      And the output contains "fix: end the session and resume it with `ctxloom run --session amber-swift-owl`"
+      And the output contains "note: end the session and resume it with `ctxloom run --session amber-swift-owl`"
 
   @pending
   Rule: Pending (not built): the answer to a send

@@ -56,8 +56,12 @@ fn stub(body: &str) -> (Rooted, TaskloomCli) {
     (dir, cli)
 }
 
-fn prints(json: &str) -> String {
-    format!("#!/bin/sh\ncat <<'EOF'\n{json}\nEOF\n")
+/// A taskloom that answers `value`, in the one document it prints under json.
+fn prints(value: &str) -> String {
+    let document = format!(
+        r#"{{"tidemark":1,"source":"taskloom","type":"taskloom.cli.v1.Tasks","value":{value},"notes":[],"error":null}}"#
+    );
+    format!("#!/bin/sh\ncat <<'EOF'\n{document}\nEOF\n")
 }
 
 fn read(dir: &Rooted, name: &str) -> String {
@@ -180,7 +184,7 @@ fn taskloom_is_asked_for_the_deferred_tasks_of_the_project_as_json() {
         return;
     }
     let (dir, cli) = stub(
-        "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > \"$(dirname \"$0\")/args\"\necho '[]'\n",
+        "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > \"$(dirname \"$0\")/args\"\necho '{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":[],\"notes\":[],\"error\":null}'\n",
     );
     cli.deferred().unwrap();
     assert_eq!(
@@ -197,7 +201,7 @@ fn taskloom_runs_in_exactly_the_injected_environment() {
     let dir = Rooted::temp().unwrap();
     let real = program(
         &dir,
-        b"#!/bin/sh\nenv | sort > \"$(dirname \"$0\")/seen\"\necho '[]'\n",
+        b"#!/bin/sh\nenv | sort > \"$(dirname \"$0\")/seen\"\necho '{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":[],\"notes\":[],\"error\":null}'\n",
     );
     let shown = real.to_str().unwrap();
     let cli = TaskloomCli::new(
@@ -284,7 +288,7 @@ fn a_failing_taskloom_with_its_envelope_is_passed_through_as_the_cause() {
         return;
     }
     let (_dir, cli) = stub(
-        "#!/bin/sh\ncat >&2 <<'EOF'\n{\n  \"code\": \"tag-rules-tag-rules\",\n  \"args\": {\"findings\": \"not-permitted area:cli\", \"count\": 2},\n  \"message\": \"the store's tag rules refuse this write\"\n}\nEOF\nexit 2\n",
+        "#!/bin/sh\ncat <<'EOF'\n{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":null,\"notes\":[],\"error\":{\"code\":\"tag-rules-tag-rules\",\"message\":\"the store's tag rules refuse this write\",\"ext\":{\"args\":{\"findings\":\"not-permitted area:cli\",\"count\":2}}}}\nEOF\nexit 2\n",
     );
     let Err(TasksError::Refused {
         program,
@@ -311,7 +315,7 @@ fn an_envelope_after_other_words_on_standard_error_is_still_the_cause() {
         return;
     }
     let (_dir, cli) = stub(
-        "#!/bin/sh\necho 'taskloom: project p1' >&2\necho '{\"code\":\"x-y\",\"args\":{},\"message\":\"m\"}' >&2\nexit 1\n",
+        "#!/bin/sh\necho 'taskloom: project p1' >&2\necho '{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":null,\"notes\":[],\"error\":{\"code\":\"x-y\",\"message\":\"m\",\"ext\":{\"args\":{}}}}'\nexit 1\n",
     );
     let Err(TasksError::Refused { cause, .. }) = cli.deferred() else {
         panic!("should be refused");
@@ -345,10 +349,10 @@ fn a_failure_is_judged_by_the_exit_not_by_what_is_printed() {
     if !runs_scripts() {
         return;
     }
-    let (_dir, cli) = stub("#!/bin/sh\necho '[]'\nexit 1\n");
+    let (_dir, cli) = stub("#!/bin/sh\necho '{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":[],\"notes\":[],\"error\":null}'\nexit 1\n");
     assert!(matches!(cli.deferred(), Err(TasksError::Failed { .. })));
     // And a success that also says something on standard error is a success.
-    let (_dir, cli) = stub("#!/bin/sh\necho 'taskloom: project p1' >&2\necho '[]'\n");
+    let (_dir, cli) = stub("#!/bin/sh\necho 'taskloom: project p1' >&2\necho '{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":[],\"notes\":[],\"error\":null}'\n");
     assert_eq!(cli.deferred().unwrap(), vec![]);
 }
 
@@ -397,7 +401,7 @@ fn output_larger_than_a_pipe_does_not_stall_taskloom() {
     // About 400 KiB of tasks: far past a pipe's buffer.
     let one = r#"{"harp_id":"a-b","text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}"#;
     let (_dir, cli) = stub(&format!(
-        "#!/bin/sh\necho '['\ni=0\nwhile [ $i -lt 3000 ]; do echo '{one},'; i=$((i+1)); done\necho '{one}]'\n"
+        "#!/bin/sh\necho '{{\"value\":['\ni=0\nwhile [ $i -lt 3000 ]; do echo '{one},'; i=$((i+1)); done\necho '{one}]}}'\n"
     ));
     assert_eq!(cli.deferred().unwrap().len(), 3001);
 }
@@ -573,7 +577,7 @@ fn a_helper_that_outlives_taskloom_does_not_hold_the_caller() {
     if !runs_scripts() {
         return;
     }
-    let (dir, cli) = stub(&format!("#!/bin/sh\n{HELD}echo '[]'\n"));
+    let (dir, cli) = stub(&format!("#!/bin/sh\n{HELD}echo '{{\"tidemark\":1,\"source\":\"taskloom\",\"type\":null,\"value\":[],\"notes\":[],\"error\":null}}'\n"));
     let release = Release(&dir);
     let cli = cli.with_drain_grace(Duration::from_millis(50));
     let started = std::time::Instant::now();

@@ -7,9 +7,9 @@
 use cli_support::Exit;
 use client_args::Flags;
 use ctxloom_cli::{Call, Failure};
+use ctxloom_presentation::Speaker;
 use daemon_api_client::ContainerCalls;
 use daemon_proto::v1;
-use presentation::Catalog;
 use process_env::EnvSnapshot;
 use std::sync::Arc;
 
@@ -149,12 +149,13 @@ pub fn container(
     env: &Arc<EnvSnapshot>,
     version: &str,
     call: &Call<'_>,
-    _catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn std::io::Write,
 ) -> Result<Exit, Failure> {
     container_cli::run(
         &ContainerServed::new(env, version, &call.globals),
         call,
+        speaker,
         out,
     )
 }

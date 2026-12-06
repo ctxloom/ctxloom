@@ -151,7 +151,8 @@ pub(crate) fn loadout(
     };
     let (loadout, notices) = cx.served.own_loadout(request)?;
     let said: Vec<library_application::Notice> = library_api::reads::said_all(&notices);
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
+    // The loadout is a document of its own, in words whatever the format.
+    cx.words.notices(&said, err);
     let document = library_application::loadout::document(&crate::read_back::loadout(&loadout));
     out.write_all(document.as_bytes())
         .map_err(crate::output_failure)?;

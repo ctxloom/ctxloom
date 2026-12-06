@@ -380,6 +380,15 @@ impl v1::Caller {
 // Each message's `Carries`, generated from the protos.
 include!(concat!(env!("OUT_DIR"), "/carries.rs"));
 
+/// A message that names its schema: its full proto name, what an answer's
+/// document gives as its `type`.
+pub trait SchemaName {
+    const FULL_NAME: &'static str;
+}
+
+// Each top-level message's `SchemaName`, generated from the protos.
+include!(concat!(env!("OUT_DIR"), "/schema_names.rs"));
+
 /// The package's descriptor set, as the build compiled it: what a test reads
 /// the service's methods and their messages from.
 pub fn descriptors() -> Result<prost_types::FileDescriptorSet, prost::DecodeError> {

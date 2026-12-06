@@ -10,12 +10,13 @@
 
 use std::io::{self, Write};
 
-use cli_support::{say_notices, Exit};
+use cli_support::Exit;
 use daemon_proto::v1;
+use daemon_proto::SchemaName;
 use library_application::{Notice, Outcome};
 use serde::Serialize;
 
-use crate::{failed, output_failure, Context, Failure, PROG};
+use crate::{failed, output_failure, Context, Failure};
 
 pub(crate) use library_api::names::{profile_ref, reference_name};
 
@@ -37,7 +38,7 @@ pub(crate) use library_api::resources::shown_distilled;
 /// verb that answered in text only answering in text unless json is asked
 /// for by name. The exit is `exit`'s.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn answer<T, M: Serialize>(
+pub(crate) fn answer<T, M: SchemaName + Serialize>(
     cx: &Context<'_>,
     outcome: Outcome<T>,
     out: &mut dyn Write,
@@ -47,24 +48,21 @@ pub(crate) fn answer<T, M: Serialize>(
     text: impl FnOnce(&T, &mut dyn Write, &mut Vec<Notice>) -> io::Result<()>,
     exit: impl FnOnce(&T) -> Exit,
 ) -> Result<Exit, Failure> {
-    say_notices(
-        &Notice::collapse_stale(outcome.notices),
-        PROG,
-        cx.format,
-        cx.catalog,
-        err,
-    );
+    let speaker = cx.answering(explicit_json);
+    speaker.notices(&Notice::collapse_stale(outcome.notices), err);
     let value = outcome.result.map_err(failed)?;
-    let json = cx.format == presentation::Format::Json && (cx.explicit || !explicit_json);
+    let json = speaker.format().structured();
     let mut notes = Vec::new();
     if json {
         let parent = cx.names.parent()?;
-        crate::api::print(out, &message(&parent, &value)).map_err(output_failure)?;
+        speaker
+            .answer(out, &message(&parent, &value), |_| Ok(()))
+            .map_err(output_failure)?;
     } else {
         text(&value, out, &mut notes).map_err(output_failure)?;
     }
     let said: Vec<Notice> = notes;
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
+    speaker.notices(&said, err);
     Ok(exit(&value))
 }
 

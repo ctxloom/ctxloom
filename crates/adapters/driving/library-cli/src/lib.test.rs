@@ -4,6 +4,7 @@
 //! Gherkin feature it holds the adapter to.
 
 use clap::Command;
+use ctxloom_presentation::Speaker;
 use library_application::fakes::{Setup, ENVELOPE};
 use presentation::{Catalog, Format};
 
@@ -427,8 +428,14 @@ impl Ran {
         }
     }
 
-    pub(crate) fn json(&self) -> serde_json::Value {
+    /// The one document the command printed.
+    pub(crate) fn document(&self) -> serde_json::Value {
         serde_json::from_str(&self.out).unwrap_or_else(|e| panic!("{e}: {}", self.out))
+    }
+
+    /// The document's value.
+    pub(crate) fn json(&self) -> serde_json::Value {
+        self.document()["value"].clone()
     }
 }
 
@@ -782,18 +789,26 @@ pub(crate) fn go_served(
         library: &library,
         names,
     };
+    let speaker = Speaker::new(call.format(), &catalog);
     let exit = run(
         &library,
         names,
         served.unwrap_or(&by_library),
         &noun,
         &call,
-        &catalog,
+        &speaker,
         &mut out,
         &mut err,
-    )
-    .map(|exit| exit.code(true))
-    .map_err(|f| format!("{}:{}", f.cause.code(), f.exit.code(true)));
+    );
+    // What the command line does when a command ends: its failure is said,
+    // and the document that holds it is written.
+    if let Err(failure) = &exit {
+        speaker.failed(failure, &mut err);
+    }
+    speaker.close(&mut out).unwrap();
+    let exit = exit
+        .map(|exit| exit.code(true))
+        .map_err(|f| format!("{}:{}", f.cause.code(), f.exit.code(true)));
     Ran {
         exit,
         out: String::from_utf8(out).unwrap(),
@@ -829,21 +844,22 @@ fn test_notices_are_said_as_a_json_line_or_as_words_with_their_fix() {
     let ghost = ["schema_version: 9\nagents:\n  ghost: {}\n  real:\n    engine: claude-code\n"];
     let json = go(&["agent", "list"], JSON, &ghost);
     assert_eq!(json.code(), 16);
-    let line: serde_json::Value = serde_json::from_str(json.err.trim_end()).unwrap();
-    assert_eq!(line["prog"], "ctxloom");
-    // The line names the notice's own code (rust-support d7e783a).
+    assert_eq!(json.err, "", "nothing on the error stream under json");
+    // The notice is a note of the one document, at WARN.
+    let line = json.document()["notes"][0].clone();
+    assert_eq!(line["source"], "ctxloom");
+    assert_eq!(line["severity_text"], "WARN");
     assert!(
         line["code"].as_str().is_some_and(|code| !code.is_empty()),
         "{line}"
     );
-    assert!(line["warning"]
+    assert!(line["message"]
         .as_str()
         .unwrap()
         .starts_with("agents.ghost in /p/.ctxloom/layer-0.yaml declares neither"));
-    assert!(line.get("remedy").is_none());
     let text = go(&["agent", "list"], TEXT, &ghost);
     assert!(text.err.starts_with("ctxloom: warning: agents.ghost in "));
-    assert!(!text.err.contains("fix:"));
+    assert!(!text.err.contains("note:"));
     let broken = go(
         &["run", "--dry-run", "-p", "broken"],
         How {
@@ -857,7 +873,7 @@ fn test_notices_are_said_as_a_json_line_or_as_words_with_their_fix() {
         .starts_with("ctxloom: warning: failed to load bundle \"does-not-exist\""));
     assert!(broken
         .err
-        .contains("\n  fix: run `ctxloom deps pull` or fix the bundle ref, or pass --degraded\n"));
+        .contains("\n  note: run `ctxloom deps pull` or fix the bundle ref, or pass --degraded\n"));
     let by_json = go(
         &["run", "--dry-run", "-p", "broken"],
         How {
@@ -866,7 +882,10 @@ fn test_notices_are_said_as_a_json_line_or_as_words_with_their_fix() {
         },
         BARE,
     );
-    assert!(by_json.err.contains("\"remedy\":\"run `ctxloom deps pull`"));
+    assert!(by_json
+        .document()
+        .to_string()
+        .contains("run `ctxloom deps pull`"));
 }
 
 // inert_render.go: a body altered for the terminal is said so on the error
@@ -934,8 +953,9 @@ fn test_running_a_noun_the_line_does_not_name_is_refused() {
         library: &library,
         names: &Project,
     };
+    let speaker = Speaker::new(call.format(), &catalog);
     let wrong = run(
-        &library, &Project, &served, "bundle", &call, &catalog, &mut out, &mut err,
+        &library, &Project, &served, "bundle", &call, &speaker, &mut out, &mut err,
     )
     .unwrap_err();
     assert_eq!(wrong.cause.code(), "library-application-search-nothing");
@@ -983,7 +1003,7 @@ fn test_an_answer_that_cannot_be_written_fails_with_its_cause() {
         },
         "companion",
         &call,
-        &catalog,
+        &Speaker::new(call.format(), &catalog),
         &mut Broken,
         &mut Vec::new(),
     )

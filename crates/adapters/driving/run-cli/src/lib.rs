@@ -11,10 +11,11 @@ use cli_support::{Exit, ExitClass};
 use std::io::{self, Write};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use cli_support::{flag, many, one, say_notices};
+use cli_support::{flag, many, one};
 use client_args::Flags;
 use client_args::RunRequest;
-use presentation::{Catalog, Format};
+use ctxloom_presentation::{schema, Speaker};
+use presentation::Format;
 use run_control::{Answer, EndedBy, Notice, OneShot, RunControlError, RunService};
 use serde::Serialize;
 
@@ -31,9 +32,6 @@ fn failed(error: RunControlError) -> Failure {
 
 /// One command, with the global flags the library's use cases take.
 pub type Call<'a> = cli_support::Call<'a, Flags>;
-
-/// The program's name, for the warnings.
-const PROG: &str = "ctxloom";
 
 /// `run` with the flags of a one-shot added.
 pub fn with_one_shot(run: Command) -> Command {
@@ -68,6 +66,11 @@ pub fn is_one_shot(run: &ArgMatches) -> bool {
     flag(run, "one-shot")
 }
 
+schema!(
+    /// What a one-shot answers as json.
+    ReplyDoc = "ctxloom.cli.v1.OneShotReply"
+);
+
 /// What a one-shot answers as json.
 #[derive(Serialize)]
 struct Reply<'a> {
@@ -84,27 +87,20 @@ pub fn run<S: RunService>(
     service: &mut S,
     run: &ArgMatches,
     call: &Call<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     piped: &mut dyn FnMut() -> Option<String>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let format = call.format();
     let mut prompt = prompt_of(run);
     if prompt.trim().is_empty() && one(run, "command").unwrap_or_default().is_empty() {
         prompt = piped().unwrap_or_default();
     }
     let request = request_of(run, prompt);
     let done = service.one_shot(&call.globals, &request);
-    say_notices(
-        &Notice::collapse_stale(done.notices),
-        PROG,
-        format,
-        catalog,
-        err,
-    );
+    speaker.notices(&Notice::collapse_stale(done.notices), err);
     let answer = done.result.map_err(failed)?;
-    write_answer(format, call.stdout_is_terminal, &answer, out).map_err(|e| {
+    write_answer(speaker, call.stdout_is_terminal, &answer, out).map_err(|e| {
         Failure::new(
             OutputFailure {
                 ext_err_txt: e.to_string(),
@@ -152,25 +148,22 @@ pub fn session<S: RunService>(
     service: &mut S,
     run: &ArgMatches,
     call: &Call<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     _out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let request = request_of(run, prompt_of(run));
     let done = service.interactive(&call.globals, &request);
-    say_notices(
-        &Notice::collapse_stale(done.notices),
-        PROG,
-        call.format(),
-        catalog,
-        err,
-    );
+    // The engine owns the terminal and prints no document: what the plan
+    // noticed is words on the error stream, whatever format was asked.
+    let words = Speaker::new(Format::Text, speaker.catalog());
+    words.notices(&Notice::collapse_stale(done.notices), err);
     let ended = done.result.map_err(failed)?;
     Ok(Exit::from_child_status(ended.code, None))
 }
 
 fn write_answer(
-    format: Format,
+    speaker: &Speaker<'_>,
     terminal: bool,
     answer: &Answer,
     out: &mut dyn Write,
@@ -181,7 +174,7 @@ fn write_answer(
         engine: &answer.engine,
         answer: &answer.answer,
     };
-    cli_support::emit(format, out, &reply, |out| {
+    speaker.document::<ReplyDoc, _>(out, &reply, |out| {
         let reply = answer.answer.trim_end();
         // Text where no human reads it (a primary's Bash tool) holds another
         // model's words: contained, like a hook-delivered message (owner

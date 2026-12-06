@@ -1784,14 +1784,23 @@ fn say_waiting(phase: Phase) {
 /// The note of a wait written to `err` in `format`, through the diagnostics
 /// path every other warning takes.
 fn write_waiting(phase: Phase, format: presentation::Format, err: &mut dyn std::io::Write) {
+    // Under a structured format the note is one of the document the command
+    // prints as it ends, with the notes the daemon's answers carried
+    // ([`heard`]).
+    if format.structured() {
+        heard::hear(vec![daemon_proto::v1::Notice {
+            code: Waiting { phase }.code().to_string(),
+            args: vec![daemon_proto::v1::NeedArg {
+                name: "phase".to_string(),
+                value: phase.key().to_string(),
+            }],
+            text: String::new(),
+        }]);
+        return;
+    }
     if let Ok(catalog) = presentation::Catalog::en_us(&[crate::error::EN_US]) {
-        cli_support::say_warning(
-            &Waiting { phase },
-            surface_ports::CALLBACK_PROGRAM,
-            format,
-            &catalog,
-            err,
-        );
+        let voice = cli_support::Voice::new(surface_ports::CALLBACK_PROGRAM, format, &catalog);
+        let _ = voice.say(cli_support::Said::Notice(&Waiting { phase }), err);
     }
 }
 

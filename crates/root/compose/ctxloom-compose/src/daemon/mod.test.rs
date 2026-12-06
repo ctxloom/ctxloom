@@ -1117,27 +1117,23 @@ fn the_waiting_note_is_text_under_text() {
     );
 }
 
+// Under a structured format the note is not words on the error stream: it is
+// kept for the document the command prints as it ends, with the notes the
+// daemon's answers carried.
 #[test]
-fn the_waiting_note_is_a_json_document_under_json() {
+fn the_waiting_note_is_a_note_of_the_document_under_json() {
     let mut out = Vec::new();
     super::write_waiting(Phase::Warming, presentation::Format::Json, &mut out);
-    let said = String::from_utf8(out).unwrap();
-    let documents: Vec<serde_json::Value> = serde_json::Deserializer::from_str(&said)
-        .into_iter()
-        .collect::<Result<_, _>>()
-        .unwrap_or_else(|why| panic!("json documents ({why}): {said}"));
-    assert_eq!(documents.len(), 1, "{said}");
+    assert!(out.is_empty(), "nothing on the error stream");
+    let heard = super::heard::take_heard();
+    assert_eq!(heard.len(), 1);
     assert_eq!(
-        documents[0]["code"], "ctxloom-compose-daemon-waiting",
-        "{said}"
+        coded_diagnostic::Diagnostic::code(&heard[0]),
+        "ctxloom-compose-daemon-waiting"
     );
-    assert_eq!(documents[0]["args"]["phase"], "warming", "{said}");
-    assert!(
-        documents[0]["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("waiting for the ctxloom daemon to warm up")),
-        "{said}"
-    );
+    let args = coded_diagnostic::Diagnostic::args(&heard[0]);
+    assert_eq!(args.len(), 1);
+    assert_eq!(args[0].0, "phase");
 }
 
 #[test]

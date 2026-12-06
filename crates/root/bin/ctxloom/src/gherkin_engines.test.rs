@@ -672,7 +672,7 @@ fn teammate_checks(w: &mut World, step: &Step) {
 fn each_names_loss(w: &mut World) {
     let said = &w.engines.said;
     assert_eq!(said.len(), 2, "the agent and the doctor both answered");
-    let agent = crate::tests::parse_one(&said[0].stdout);
+    let agent = said[0].json();
     assert_eq!(said[0].code, 0, "{}", said[0].said());
     let lost = agent["not_carried"].as_array().cloned().unwrap_or_default();
     assert!(
@@ -682,7 +682,7 @@ fn each_names_loss(w: &mut World) {
         "`agent show` names no session-end hook opencode cannot carry: {}",
         said[0].said()
     );
-    let doctor = crate::tests::parse_one(&said[1].stdout);
+    let doctor = said[1].json();
     let checks = doctor["checks"].as_array().cloned().unwrap_or_default();
     assert!(
         checks.iter().any(|c| {

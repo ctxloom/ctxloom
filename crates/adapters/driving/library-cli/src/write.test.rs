@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use ctxloom_presentation::Speaker;
 use library_application::fakes::{Mem, Setup, CONFIG, ENVELOPE};
 use library_application::Library;
 
@@ -57,6 +58,7 @@ pub(crate) fn run_on(library: &Library, line: &[&str], how: How) -> Ran {
     };
     let catalog = Catalog::en_us(&[library_application::EN_US]).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
+    let speaker = Speaker::new(call.format(), &catalog);
     let exit = run(
         library,
         &crate::tests::Project,
@@ -66,12 +68,17 @@ pub(crate) fn run_on(library: &Library, line: &[&str], how: How) -> Ran {
         },
         &noun,
         &call,
-        &catalog,
+        &speaker,
         &mut out,
         &mut err,
-    )
-    .map(|exit| exit.code(true))
-    .map_err(|f| format!("{}:{}", f.cause.code(), f.exit.code(true)));
+    );
+    if let Err(failure) = &exit {
+        speaker.failed(failure, &mut err);
+    }
+    speaker.close(&mut out).unwrap();
+    let exit = exit
+        .map(|exit| exit.code(true))
+        .map_err(|f| format!("{}:{}", f.cause.code(), f.exit.code(true)));
     Ran {
         exit,
         out: String::from_utf8(out).unwrap(),

@@ -328,3 +328,41 @@ fn test_a_pull_that_is_refused_answers_the_refusal_code() {
     let said = puller.pull().unwrap_err();
     assert_eq!(said.code(), "deps-application-not-registered", "{said}");
 }
+
+// The daemon's own processes have no standard output: their stderr is their
+// log, so a death says why there (a spawned daemon that loses the lock says
+// `instance-held` in it). Their failure is never a document on stdout.
+#[test]
+fn test_the_daemons_own_verbs_say_their_failure_on_the_error_stream() {
+    let commands = Commands::new(
+        Arc::new(crate::fixtures::host_snapshot()),
+        crate::fixtures::VERSION,
+    );
+    let program = Command::new("ctxloom")
+        .subcommand_required(true)
+        .subcommands(commands.nouns());
+    let answering = |line: &[&str]| {
+        let matches = program
+            .clone()
+            .try_get_matches_from(std::iter::once("ctxloom").chain(line.iter().copied()))
+            .unwrap();
+        let call = Call::with_globals(
+            &matches,
+            Some(Format::Json),
+            Format::Json,
+            client_args::Flags::default(),
+        );
+        commands.answering(&call)
+    };
+    for line in [&["daemon", "serve"][..], &["daemon", "supervise"]] {
+        assert_eq!(
+            answering(line),
+            ctxloom_presentation::Answering::Protocol,
+            "{line:?}"
+        );
+    }
+    assert_eq!(
+        answering(&["daemon", "status"]),
+        ctxloom_presentation::Answering::Document
+    );
+}

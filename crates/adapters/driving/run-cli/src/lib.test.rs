@@ -5,6 +5,7 @@
 use clap::{Arg, ArgAction, Command};
 use client_args::Flags;
 use coded_diagnostic::{Diagnostic, Report};
+use ctxloom_presentation::Speaker;
 use library_application::{AppError, Notice};
 use presentation::{Catalog, Format};
 use run_control::{Answer, Done, Ended, HostedEnd, OneShot, RunControlError, RunService};
@@ -131,16 +132,18 @@ fn go_on(
     };
     let catalog = Catalog::en_us(&[library_application::EN_US, crate::EN_US]).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
+    let speaker = Speaker::new(call.format(), &catalog);
     let mut stdin = || piped.map(String::from);
     let ran = run(
         service,
         run_matches,
         &call,
-        &catalog,
+        &speaker,
         &mut stdin,
         &mut out,
         &mut err,
     );
+    speaker.close(&mut out).unwrap();
     let refusals = ran.as_ref().err().map_or_else(Vec::new, |f| {
         f.refusals.iter().map(|r| r.code().to_string()).collect()
     });
@@ -202,7 +205,19 @@ fn the_reply_as_json_names_the_session_that_made_it() {
         None,
         &mut service,
     );
-    let reply: serde_json::Value = serde_json::from_str(&ran.out).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(document["type"], "ctxloom.cli.v1.OneShotReply");
+    // What the plan noticed is a note of the document, not words beside it.
+    assert_eq!(
+        document["notes"][0]["code"],
+        "library-application-notice-agent-not-defined-yet"
+    );
+    assert!(
+        ran.err.is_empty(),
+        "nothing on stderr under json: {}",
+        ran.err
+    );
+    let reply = document["value"].clone();
     assert_eq!(
         reply,
         serde_json::json!({
@@ -417,11 +432,12 @@ fn go_session(line: &[&str], service: &mut Double) -> (Result<u8, (String, u8)>,
     };
     let catalog = Catalog::en_us(&[library_application::EN_US, crate::EN_US]).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
+    let speaker = Speaker::new(call.format(), &catalog);
     let exit = session(
         service,
         matches.subcommand_matches("run").unwrap(),
         &call,
-        &catalog,
+        &speaker,
         &mut out,
         &mut err,
     )
@@ -526,11 +542,12 @@ fn a_reply_that_cannot_be_written_is_that_failure() {
     };
     let catalog = Catalog::en_us(&[library_application::EN_US, crate::EN_US]).unwrap();
     let mut err = Vec::new();
+    let speaker = Speaker::new(call.format(), &catalog);
     let failure = run(
         &mut Double::answering("A"),
         matches.subcommand_matches("run").unwrap(),
         &call,
-        &catalog,
+        &speaker,
         &mut || None,
         &mut Broken,
         &mut err,
@@ -612,6 +629,6 @@ fn text_at_a_terminal_is_the_bare_reply() {
 fn json_is_never_wrapped_off_a_terminal() {
     let mut service = Double::answering("a<b");
     let ran = go(&["--one-shot", "q"], Some(Format::Json), None, &mut service);
-    let reply: serde_json::Value = serde_json::from_str(&ran.out).unwrap();
-    assert_eq!(reply["answer"], "a<b");
+    let document: serde_json::Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(document["value"]["answer"], "a<b");
 }

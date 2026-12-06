@@ -7,10 +7,10 @@ use std::io::Write;
 use std::sync::Arc;
 
 use clap::{ArgMatches, Command, FromArgMatches};
-use cli_support::say_warning;
 use coded_diagnostic::Diagnostic;
-use ctxloom_cli::{shaped, Call, CliError, Failure, PROG};
-use presentation::{Catalog, Format};
+use ctxloom_cli::{shaped, Call, CliError, Failure};
+use ctxloom_presentation::Speaker;
+use presentation::Catalog;
 
 use crate::capture::DaemonReach;
 use crate::{Commands, HoldingRecording, HookRecording, HookSink, RunIds, Wiring};
@@ -223,11 +223,11 @@ impl Commands {
     pub fn session(
         &mut self,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
-        self.session_on_use_cases(call, catalog, out, err)
+        self.session_on_use_cases(call, speaker, out, err)
     }
 
     /// `project trust ...` (step 8 U1): the user's verdict on this project's own
@@ -235,35 +235,32 @@ impl Commands {
     pub fn trust(
         &mut self,
         project: &ArgMatches,
-        call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
         let command = session_cli::Trust::from_arg_matches(project)
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
-        let format = call.format();
         let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
         let caller = crate::daemon::child_caller(&wiring, &self.version)?;
         let asking = crate::interview::StdTerminal::new(&self.env);
         let user = user_login(&self.env);
-        let ran = session_cli::trust(&command, &caller, &user, &asking, format, out);
-        said(ran, format, catalog, err)
+        let ran = session_cli::trust(&command, &caller, &user, &asking, speaker, (out, err));
+        said(ran)
     }
 
     /// `project list`: the projects the user trusts now, through her daemon.
     pub fn trusted(
         &mut self,
-        call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
-        let format = call.format();
         let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
         let caller = crate::daemon::child_caller(&wiring, &self.version)?;
-        let ran = session_cli::trusted(&caller, format, out);
-        said(ran, format, catalog, err)
+        let ran = session_cli::trusted(&caller, speaker, out);
+        let _ = err;
+        said(ran)
     }
 
     /// How `top` draws: the caller's environment decides colour and glyphs;
@@ -288,13 +285,13 @@ impl Commands {
     pub fn top(
         &mut self,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
         let command = session_cli::Top::from_arg_matches(matches_of(call, TOP_NOUN))
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
-        let format = call.format();
+        let format = speaker.format();
         let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
         let terminal = crate::interview::StdTerminal::new(&self.env);
         let source = crate::top::DaemonTop::new(&wiring, &self.version).map_err(failed)?;
@@ -308,33 +305,25 @@ impl Commands {
             })?;
         let make = || {
             crate::daemon::approvals_caller(&wiring, &self.version)
-                .map_err(|failure| catalog.message(&*failure.cause))
+                .map_err(|failure| speaker.message(&*failure.cause))
         };
         let answering = TopAnswering {
             answers: std::cell::OnceCell::new(),
             make: &make,
-            catalog,
+            catalog: speaker,
             runtime,
         };
-        // A screen asked for where none can be drawn is refused in the
-        // envelope a program reads, whatever format was asked: the format
+        // A screen asked for where none can be drawn is refused: the format
         // that was asked for is what could not be served.
         let on_terminal = session_cli::Asking::is_terminal(&terminal);
         if let Err(refusal) = session_cli::needs_terminal(format, on_terminal) {
-            cli_support::say_failure(PROG, Format::Json, catalog, &refusal, &[], err).map_err(
-                |e| {
-                    failed(Box::new(CliError::Output {
-                        detail: e.to_string(),
-                    }))
-                },
-            )?;
-            return Ok(Exit::REFUSED);
+            return Err(Failure::new(refusal, Exit::REFUSED));
         }
         let ran = session_cli::top(
             &command,
             &source,
             &answering,
-            format,
+            speaker,
             (
                 session_cli::Asking::is_terminal(&terminal),
                 crate::interview::top_terminal(&self.env),
@@ -342,7 +331,8 @@ impl Commands {
             ),
             out,
         );
-        said(ran, format, catalog, err)
+        let _ = err;
+        said(ran)
     }
 
     /// `session ...` on the sessions use cases, which [`Commands::session`]
@@ -350,30 +340,29 @@ impl Commands {
     fn session_on_use_cases(
         &mut self,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
         let command = session_cli::Session::from_arg_matches(matches_of(call, "session"))
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
-        let format = call.format();
         // The reads and the destroy are the daemon's (slice 2 step 6): this
         // process opens no store for them.
         let ran = if session_cli::is_read(&command) {
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
             let client = crate::daemon::client(&wiring, &self.version);
-            session_cli::read(&command, &client, (format, catalog), out)
+            session_cli::read(&command, &client, speaker, out)
         } else if session_cli::is_asks(&command) {
             // The asks are the daemon's (step 8 U4).
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
             let caller = crate::daemon::approvals_caller(&wiring, &self.version)?;
-            session_cli::asks(&command, &caller, format, out)
+            session_cli::asks(&command, &caller, speaker, out)
         } else if session_cli::is_child(&command) {
             // The child verbs are the user's writes through the daemon's
             // coordinator (slice 4 U3): this process opens no store for them.
             let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
             let caller = crate::daemon::child_caller(&wiring, &self.version)?;
-            session_cli::child(&command, &caller, format, out)
+            session_cli::child(&command, &caller, speaker, (out, err))
         } else if session_cli::is_destroy(&command) {
             // The destroy is the daemon's (owner, 2026-11-12): this process
             // opens no store for it.
@@ -386,13 +375,13 @@ impl Commands {
             // At her terminal the removal's confirmation is asked there
             // (step 10c U11).
             let asking = crate::interview::StdTerminal::new(&self.env);
-            destroy(&command, &client, (&holds, &asking), format, out)
+            destroy(&command, &client, (&holds, &asking), speaker, (out, err))
         } else {
             unreachable!(
                 "every session verb is the daemon's: is_read, is_asks, is_child, is_destroy"
             )
         };
-        said(ran, format, catalog, err)
+        said(ran)
     }
 
     /// `hook ...`: an engine's callback. Stdout is the engine's input and
@@ -402,7 +391,7 @@ impl Commands {
         &mut self,
         input: &str,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
@@ -410,7 +399,6 @@ impl Commands {
         let started = std::time::Instant::now();
         let hook = hook_cli::Hook::from_arg_matches(matches_of(call, "hook"))
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
-        let format: Format = call.format();
         // The session the hooks run in, by its resource name (s3-Q3).
         let harp = crate::capture::harp_of(self.env.utf8(run_ports::SESSION_VARIABLE));
         let hook_cli::HookVerb::Execute { hook_name } = &hook.verb;
@@ -473,7 +461,7 @@ impl Commands {
         }
         .map_err(declined)?;
         for warning in &outcome.warnings {
-            say_warning(warning, PROG, format, catalog, err);
+            speaker.notice(warning, err);
         }
         // Print, FLUSH, and only then acknowledge what was offered
         // (`hook_cli::deliver`): a hook that dies before the ack leaves its
@@ -495,35 +483,17 @@ impl Commands {
     }
 }
 
-/// What a `session` or `trust` command came to, said: its dead letters and
-/// notices on `err`, and its exit (a preview that would change something,
-/// 17 under `--detailed-exitcode`).
-fn said(
-    ran: Result<session_cli::Done, session_cli::Failure>,
-    format: Format,
-    catalog: &Catalog,
-    err: &mut dyn Write,
-) -> Result<Exit, Failure> {
+/// What a `session` or `trust` command came to: its exit (a preview that
+/// would change something, 17 under `--detailed-exitcode`), or why it failed,
+/// with the refusals it holds.
+fn said(ran: Result<session_cli::Done, session_cli::Failure>) -> Result<Exit, Failure> {
     match ran {
-        Ok(done) => {
-            for line in &done.lines {
-                let _ = writeln!(err, "{PROG}: {line}");
-            }
-            for notice in &done.notices {
-                say_warning(&**notice, PROG, format, catalog, err);
-            }
-            Ok(if done.would_change {
-                Exit::WOULD_CHANGE
-            } else {
-                Exit::OK
-            })
-        }
-        Err(failure) => {
-            for line in &failure.lines {
-                let _ = writeln!(err, "{PROG}: {line}");
-            }
-            Err(Failure::boxed(failure.failure.cause, failure.failure.exit))
-        }
+        Ok(done) => Ok(if done.would_change {
+            Exit::WOULD_CHANGE
+        } else {
+            Exit::OK
+        }),
+        Err(failure) => Err(failure.failure),
     }
 }
 
@@ -537,10 +507,10 @@ fn destroy<R: daemon_api_client::SessionRemovals>(
         &dyn reclaim_application::SessionHolds,
         &dyn session_cli::Asking,
     ),
-    format: Format,
-    out: &mut dyn Write,
+    speaker: &Speaker<'_>,
+    streams: (&mut dyn Write, &mut dyn Write),
 ) -> Result<session_cli::Done, session_cli::Failure> {
-    session_cli::destroy(command, client, holds, asking, format, out)
+    session_cli::destroy(command, client, holds, asking, speaker, streams)
 }
 
 /// A plain build has no destroying verb, so nothing is a destroy.
@@ -552,8 +522,8 @@ fn destroy<R>(
         &dyn reclaim_application::SessionHolds,
         &dyn session_cli::Asking,
     ),
-    _: Format,
-    _: &mut dyn Write,
+    _: &Speaker<'_>,
+    _: (&mut dyn Write, &mut dyn Write),
 ) -> Result<session_cli::Done, session_cli::Failure> {
     unreachable!("a plain build has no destroying verb")
 }

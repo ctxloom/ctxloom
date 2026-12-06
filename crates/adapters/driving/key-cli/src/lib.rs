@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 
 use cli_support::{Exit, ExitClass};
 use coded_diagnostic::Diagnostic;
+use ctxloom_presentation::Speaker;
 use daemon_api_client::{CallError, KeyWrites};
-use presentation::{write_json, Format};
 
 pub use commands::project_verbs;
 #[cfg(any(test, feature = "test-support"))]
@@ -70,10 +70,10 @@ fn absolute(file: &str, cwd: &Path) -> PathBuf {
 pub fn run<W: KeyWrites, G>(
     writes: &W,
     call: &Call<'_, G>,
+    speaker: &Speaker<'_>,
     cwd: Result<&Path, &std::io::Error>,
     out: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let format = call.explicit_format.unwrap_or(call.default_format);
     let sub = call
         .matches
         .subcommand_matches("project")
@@ -121,32 +121,28 @@ pub fn run<W: KeyWrites, G>(
             let answer = runtime
                 .block_on(writes.export_key(None, &file))
                 .map_err(called)?;
-            match format {
-                Format::Text => text::exported(shown, &file, &answer, out),
-                _ => write_json(out, &answer),
-            }
-            .map_err(output)?;
+            speaker
+                .answer(out, &answer, |out| {
+                    text::exported(shown, &file, &answer, out)
+                })
+                .map_err(output)?;
         }
         ("import", false) => {
             let answer = runtime
                 .block_on(writes.import_key(None, &file))
                 .map_err(called)?;
-            match format {
-                Format::Text => text::imported(shown, &answer, out),
-                _ => write_json(out, &answer),
-            }
-            .map_err(output)?;
+            speaker
+                .answer(out, &answer, |out| text::imported(shown, &answer, out))
+                .map_err(output)?;
         }
         #[cfg(feature = "purge")]
         ("import", true) => {
             let answer = runtime
                 .block_on(writes.replace_key(None, &file))
                 .map_err(called)?;
-            match format {
-                Format::Text => text::replaced(shown, &answer, out),
-                _ => write_json(out, &answer),
-            }
-            .map_err(output)?;
+            speaker
+                .answer(out, &answer, |out| text::replaced(shown, &answer, out))
+                .map_err(output)?;
         }
         (other, _) => unreachable!("clap parsed {other}, which key has not"),
     }

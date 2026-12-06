@@ -18,6 +18,7 @@
 use std::io::Write;
 
 use clap::{Args, Command};
+use ctxloom_presentation::Speaker;
 use daemon_proto::v1;
 use presentation::Format;
 use sessions_application::{State, STATES};
@@ -398,14 +399,13 @@ fn waiting() -> v1::TopEvent {
     }
 }
 
-/// One message as one line.
-fn emit(event: &v1::TopEvent, out: &mut dyn Write) -> Result<(), Failure> {
-    let line = serde_json::to_string(event).map_err(|e| {
-        fault(CliFault::Output {
-            ext_err_txt: e.to_string(),
-        })
-    })?;
-    wrote(writeln!(out, "{line}").and_then(|()| out.flush()))
+/// One message as one line: an envelope whose value it is.
+fn emit(event: &v1::TopEvent, speaker: &Speaker<'_>, out: &mut dyn Write) -> Result<(), Failure> {
+    wrote(
+        speaker
+            .answer(out, event, |_| Ok(()))
+            .and_then(|()| out.flush()),
+    )
 }
 
 /// Whether a screen can be drawn where `top` is run: `--format text` is a
@@ -418,7 +418,11 @@ pub fn needs_terminal(format: Format, terminal: bool) -> Result<(), CliFault> {
 }
 
 /// A snapshot said as what it holds, each session changed and each ask asked.
-fn said_as_changes(snapshot: v1::TopSnapshot, out: &mut dyn Write) -> Result<(), Failure> {
+fn said_as_changes(
+    snapshot: v1::TopSnapshot,
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
+) -> Result<(), Failure> {
     for session in snapshot.sessions {
         emit(
             &v1::TopEvent {
@@ -428,6 +432,7 @@ fn said_as_changes(snapshot: v1::TopSnapshot, out: &mut dyn Write) -> Result<(),
                     },
                 )),
             },
+            speaker,
             out,
         )?;
     }
@@ -438,6 +443,7 @@ fn said_as_changes(snapshot: v1::TopSnapshot, out: &mut dyn Write) -> Result<(),
                     approval: Some(approval),
                 })),
             },
+            speaker,
             out,
         )?;
     }
@@ -453,10 +459,11 @@ pub fn top(
     command: &Top,
     source: &dyn TopSource,
     answers: &dyn crate::screen_run::TopAnswers,
-    format: Format,
+    speaker: &Speaker<'_>,
     (at_terminal, terminal, look): (bool, TopTerminal, crate::tui::Look),
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
+    let format = speaker.format();
     if format == Format::Text {
         needs_terminal(format, at_terminal).map_err(fault)?;
         command.usage()?;
@@ -480,7 +487,7 @@ pub fn top(
         }
         let Some(mut feed) = source.open(command.every(), &make)? else {
             if !said_waiting {
-                emit(&waiting(), out)?;
+                emit(&waiting(), speaker, out)?;
                 said_waiting = true;
             }
             source.wait();
@@ -509,15 +516,15 @@ pub fn top(
                         }
                         said_nothing = empty;
                         if std::mem::take(&mut reopened) && !empty {
-                            said_as_changes(std::mem::take(snapshot), out)?;
+                            said_as_changes(std::mem::take(snapshot), speaker, out)?;
                             continue;
                         }
                     }
-                    emit(&event, out)?;
+                    emit(&event, speaker, out)?;
                 }
                 // The daemon is gone: waiting again, said once.
                 Within::Broke(_) => {
-                    emit(&waiting(), out)?;
+                    emit(&waiting(), speaker, out)?;
                     said_waiting = true;
                     break;
                 }

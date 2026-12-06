@@ -280,15 +280,20 @@ impl Ran {
         }
     }
 
-    /// stdout as one JSON document.
-    pub(crate) fn json(&self) -> Value {
+    /// stdout as the one document an invocation prints: its envelope.
+    pub(crate) fn document(&self) -> Value {
         parse_one(&self.stdout)
     }
 
-    /// The JSON documents on stderr, in order. Under `--format json` stderr
-    /// is a sequence of them: warnings and notices first, the refusal's
-    /// envelope last. Text
-    /// on stderr (`--format text`) holds none.
+    /// The `value` of the one document on stdout: what the command answered.
+    pub(crate) fn json(&self) -> Value {
+        self.document()["value"].clone()
+    }
+
+    /// The JSON entries on stderr, in order. Under `--format json` a command
+    /// that owns stdout for a protocol (a hook, the MCP server) says its notes
+    /// and its refusal here, a line each; any other says them in its document.
+    /// Text on stderr (`--format text`) holds none.
     pub(crate) fn documents(&self) -> Vec<Value> {
         serde_json::Deserializer::from_str(&self.stderr)
             .into_iter::<Value>()
@@ -296,11 +301,64 @@ impl Ran {
             .collect()
     }
 
-    /// The refusal's envelope: the last JSON document on stderr.
+    /// Whether the command gave no answer: nothing on stdout, or a document
+    /// with no value (a failure's).
+    pub(crate) fn no_answer(&self) -> bool {
+        self.stdout.is_empty()
+            || serde_json::from_str::<Value>(&self.stdout)
+                .is_ok_and(|document| document["value"].is_null())
+    }
+
+    /// The `value` of the one document on stdout, where there is one: none
+    /// for words (a text answer, a help page) and none for a failure's, which
+    /// has an `error` and no value. The one place the JSON steps read an
+    /// answer from.
+    pub(crate) fn value(&self) -> Option<Value> {
+        let document = serde_json::from_str::<Value>(&self.stdout).ok()?;
+        match document["error"].is_null() {
+            true => Some(document["value"].clone()),
+            false => None,
+        }
+    }
+
+    /// The refusal: the `error` of the one document on stdout, or, for a
+    /// command that owns stdout for a protocol, the last entry on stderr.
     pub(crate) fn envelope(&self) -> Value {
+        if let Ok(document) = serde_json::from_str::<Value>(&self.stdout) {
+            if !document["error"].is_null() {
+                return document["error"].clone();
+            }
+        }
         self.documents()
             .pop()
-            .unwrap_or_else(|| panic!("a JSON envelope on stderr: {}", self.said()))
+            .unwrap_or_else(|| panic!("a refusal as `error` on stdout: {}", self.said()))
+    }
+
+    /// The words of the notes and the refusal the command said, wherever it
+    /// said them: its document, or its stderr's entries.
+    pub(crate) fn said_words(&self) -> String {
+        fn words(line: &Value, out: &mut String) {
+            if let Some(message) = line["message"].as_str() {
+                out.push_str(message);
+                out.push('\n');
+            }
+            for child in line["children"].as_array().into_iter().flatten() {
+                words(child, out);
+            }
+        }
+        let mut said = String::new();
+        if let Ok(document) = serde_json::from_str::<Value>(&self.stdout) {
+            for note in document["notes"].as_array().into_iter().flatten() {
+                words(note, &mut said);
+            }
+            if !document["error"].is_null() {
+                words(&document["error"], &mut said);
+            }
+        }
+        for entry in self.documents() {
+            words(&entry, &mut said);
+        }
+        said
     }
 
     /// A description of the run, for an assertion message.

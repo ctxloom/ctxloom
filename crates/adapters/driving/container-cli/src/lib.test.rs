@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 
 use cli_support::Exit;
+use ctxloom_presentation::Speaker;
 use daemon_proto::v1;
 use presentation::Format;
 
@@ -138,8 +139,10 @@ fn go(uses: &Fake, args: &[&str], explicit: Option<Format>) -> (Result<Exit, Fai
         .subcommands(commands::nouns())
         .get_matches_from(std::iter::once("ctxloom").chain(args.iter().copied()));
     let call = Call::new(&matches, explicit, Format::Json);
+    let catalog = presentation::Catalog::en_us(&[crate::EN_US]).unwrap();
+    let speaker = Speaker::streaming(call.format(), &catalog);
     let mut out = Vec::new();
-    let result = run(uses, &call, &mut out);
+    let result = run(uses, &call, &speaker, &mut out);
     (result, String::from_utf8(out).unwrap())
 }
 
@@ -257,7 +260,8 @@ fn prune_in_json_is_one_event_a_line() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(lines.len(), 2, "{out}");
-    assert_eq!(lines[0]["removed"]["image"], "old-a");
+    assert_eq!(lines[0]["type"], "ctxloom.v1.ImagePruneEvent");
+    assert_eq!(lines[0]["value"]["removed"]["image"], "old-a");
 }
 
 // "With no container runtime on this machine, prune exits 3": the daemon's
@@ -321,8 +325,8 @@ fn a_build_in_json_is_one_event_a_line_and_asks_what_was_typed() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(lines[0]["output_line"], "STEP 1/2");
-    assert_eq!(lines[1]["built"]["image"], "img:1");
+    assert_eq!(lines[0]["value"]["output_line"], "STEP 1/2");
+    assert_eq!(lines[1]["value"]["built"]["image"], "img:1");
     assert_eq!(*uses.asked.borrow(), vec!["build podman".to_string()]);
 }
 
@@ -347,8 +351,11 @@ fn tooling_in_json_carries_the_instructions_and_the_declarations() {
     let (result, out) = go(&uses, &["container", "tooling", "list"], Some(Format::Json));
     assert_eq!(result.unwrap(), Exit::OK);
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(doc["instructions"], "INSTRUCTIONS FOR THE LLM");
-    assert_eq!(doc["declarations"][0]["content"], "TOOLING-DECL-TOOLED");
+    assert_eq!(doc["value"]["instructions"], "INSTRUCTIONS FOR THE LLM");
+    assert_eq!(
+        doc["value"]["declarations"][0]["content"],
+        "TOOLING-DECL-TOOLED"
+    );
 }
 
 // "Bare container tooling lists the declarations" (text).
@@ -390,8 +397,9 @@ fn tooling_with_nothing_declared_says_so() {
     );
     assert_eq!(result.unwrap(), Exit::OK);
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert!(
-        doc.get("declarations").is_none(),
-        "an empty list is left out: {doc}"
+    assert_eq!(
+        doc["value"]["declarations"],
+        serde_json::json!([]),
+        "an empty list is written: {doc}"
     );
 }

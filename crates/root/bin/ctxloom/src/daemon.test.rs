@@ -614,7 +614,7 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
     // (ruling 152).
     assert_eq!(refused.code, 48, "{}", refused.said());
     assert!(
-        refused.stderr.contains("sessions-session-closed"),
+        refused.output().contains("sessions-session-closed"),
         "{}",
         refused.said()
     );
@@ -653,7 +653,7 @@ fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
     ]);
     assert_eq!(refused.code, 48, "{}\n{}", refused.said(), world.log());
     assert!(
-        refused.stderr.contains("runs-no-credential"),
+        refused.output().contains("runs-no-credential"),
         "{}",
         refused.said()
     );
@@ -1140,7 +1140,7 @@ fn a_client_on_another_ctxloom_home_is_refused_naming_both_and_starts_no_daemon(
         assert_eq!(ran.code, 48, "{verb}: {}", ran.said());
         // The envelope is JSON: a Windows path in it has its backslashes
         // doubled.
-        let said = ran.stderr.replace("\\\\", "\\");
+        let said = ran.stdout.replace("\\\\", "\\");
         assert!(
             said.contains(&home) && said.contains(other_text),
             "{verb} names both homes: {}",
@@ -1789,10 +1789,14 @@ fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
     let refused = world.run(&["session", "show", CHILD, "--format", "json"]);
     assert_eq!(refused.code, 48, "{}\n{}", refused.said(), world.log());
     for part in ["daemon-api-client-version-skew", OLDER_STAMP, CHILD] {
-        assert!(refused.stderr.contains(part), "{part}: {}", refused.said());
+        assert!(
+            refused.output().contains(part),
+            "{part}: {}",
+            refused.said()
+        );
     }
     assert!(
-        refused.stderr.contains("ctxloom daemon stop"),
+        refused.output().contains("ctxloom daemon stop"),
         "its fix: {}",
         refused.said()
     );
@@ -1838,12 +1842,12 @@ fn a_daemon_whose_start_up_catch_up_fails_serves_and_says_so_until_one_succeeds(
         listed.said()
     );
     assert!(
-        listed.stderr.contains("the store is made to fail"),
+        listed.output().contains("the store is made to fail"),
         "{}",
         listed.said()
     );
     assert!(
-        listed.stderr.contains("may be missing events"),
+        listed.output().contains("may be missing events"),
         "{}",
         listed.said()
     );
@@ -1900,7 +1904,7 @@ fn a_daemon_whose_start_up_catch_up_fails_serves_and_says_so_until_one_succeeds(
     let again = world.run(&["session", "list", "--ended", "--format", "text"]);
     assert_eq!(again.code, 0, "{}", again.said());
     assert!(
-        !again.stderr.contains("start-up catch-up failed"),
+        !again.output().contains("start-up catch-up failed"),
         "{}",
         again.said()
     );
@@ -1955,7 +1959,11 @@ fn drain_asked(world: &World) {
     let drained = world.run(&["daemon", "stop", "--drain", "--format", "json"]);
     assert_eq!(drained.code, 0, "{}\n{}", drained.said(), world.log());
     for part in ["daemon-api-handing-over", CHILD] {
-        assert!(drained.stderr.contains(part), "{part}: {}", drained.said());
+        assert!(
+            drained.output().contains(part),
+            "{part}: {}",
+            drained.said()
+        );
     }
 }
 
@@ -2119,7 +2127,11 @@ fn a_one_shot_still_running_after_the_period_is_stopped() {
     assert_eq!(drained.code, 0, "{}\n{}", drained.said(), world.log());
     let ran = super::Ran::of(one_shot.wait_with_output().expect("the one-shot ends"));
     assert_eq!(ran.code, 143, "{}\n{}", ran.said(), world.log());
-    assert!(ran.stderr.contains("stopped by SIGTERM"), "{}", ran.said());
+    assert!(
+        ran.output().contains("stopped by SIGTERM"),
+        "{}",
+        ran.said()
+    );
     assert_eq!(
         exited_within(&mut daemon.0, Duration::from_secs(30)),
         Some(0),
@@ -2238,7 +2250,7 @@ fn a_sigterm_drains_the_daemon_and_a_changed_timeout_is_the_drains() {
     let refused = world.run(&["session", "list", "--ended", "--format", "json"]);
     assert_eq!(refused.code, 48, "{}", refused.said());
     assert!(
-        refused.stderr.contains("daemon-api-contract-draining"),
+        refused.output().contains("daemon-api-contract-draining"),
         "{}",
         refused.said()
     );
@@ -2599,7 +2611,7 @@ fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
     crate::tests::feed(hook.stdin.take().unwrap(), r#"{"prompt":"go on"}"#);
     let ran = super::Ran::of(hook.wait_with_output().unwrap());
     assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
-    let context = ran.json()["hookSpecificOutput"]["additionalContext"]
+    let context = super::parse_one(&ran.stdout)["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap_or_default()
         .to_string();
@@ -2902,9 +2914,9 @@ fn a_daemon_stop_duration_that_is_no_span_is_refused() {
     assert_eq!(refused.code, 48, "{}", refused.said());
     assert!(
         refused
-            .stderr
+            .output()
             .contains("ctxloom-wiring-daemon-bad-duration")
-            && refused.stderr.contains("soon"),
+            && refused.output().contains("soon"),
         "{}",
         refused.said()
     );
@@ -2981,8 +2993,8 @@ fn a_daemon_drain_names_a_stalled_daemon_and_does_not_kill_it() {
     let stop = world.run(&["daemon", "stop", "--drain"]);
     assert_ne!(stop.code, 0, "{}\n{}", stop.said(), world.log());
     assert!(
-        stop.stderr.contains("ctxloom-wiring-daemon-stalled")
-            && stop.stderr.contains(&daemon.0.id().to_string()),
+        stop.output().contains("ctxloom-wiring-daemon-stalled")
+            && stop.output().contains(&daemon.0.id().to_string()),
         "{}",
         stop.said()
     );

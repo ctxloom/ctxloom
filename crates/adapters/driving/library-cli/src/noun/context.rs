@@ -27,6 +27,14 @@ pub(crate) fn read(
 /// step 10c U13 rework).
 pub(crate) const REFRESHED: &str = "the library was observed afresh: what changed is recorded";
 
+/// What `context refresh` answers: that it was done, with nothing to show.
+#[derive(serde::Serialize)]
+struct Refreshed {}
+
+impl daemon_proto::SchemaName for Refreshed {
+    const FULL_NAME: &'static str = "ctxloom.cli.v1.ContextRefreshed";
+}
+
 /// `context refresh` (step 10c U13 rework, owner 2026-11-18): the
 /// daemon's `AssembleContext` asked to refresh, so it forgets what it has
 /// seen of the trees and observes them now; what differs is recorded as any
@@ -45,7 +53,7 @@ pub(crate) fn refresh(
     let read = cx
         .served
         .assemble_context(request)
-        .map(|assembled| ((), assembled.notices));
+        .map(|assembled| (Refreshed {}, assembled.notices));
     served(cx, read, out, err, false, |_, out, _| {
         writeln!(out, "{REFRESHED}")
     })

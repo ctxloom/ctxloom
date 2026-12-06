@@ -7,8 +7,6 @@
 //! a scenario starts by running one, the project is put in place directly
 //! (`Project::bundle` and the rest of `library.test.rs`).
 
-pub(super) use serde_json::Value;
-
 pub(super) use super::library::{
     contains_value, entries, names_ending, reports_as, Project, MINIMAL_CONFIG,
 };

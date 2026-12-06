@@ -306,7 +306,7 @@ fn session_shown(w: &World, harp: &str) -> serde_json::Value {
         .project
         .run_with(&env, &["session", "show", harp, "--format", "json"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
-    serde_json::from_str(&ran.stdout).unwrap_or_else(|e| panic!("{e}: {}", ran.stdout))
+    ran.json()
 }
 
 #[then("the reply names the same session")]
@@ -529,8 +529,7 @@ fn an_assistant(w: &mut World) {
     assert_ne!(w.launch_record(), "", "no assistant was launched");
 }
 
-/// The error's json envelope: the last json document on the error stream
-/// (the warnings a run said before it, one json line each, come first).
+/// The refusal's line: the `error` of the one document on standard output.
 pub(super) fn envelope_of(w: &World) -> serde_json::Value {
     w.ran().envelope()
 }
@@ -547,11 +546,11 @@ fn refusal_is(w: &mut World, code: String) {
 #[then(expr = "the refusals are {string}")]
 fn refusals_are(w: &mut World, codes: String) {
     let envelope = envelope_of(w);
-    let listed: Vec<&str> = envelope["refusals"]
+    let listed: Vec<&str> = envelope["children"]
         .as_array()
-        .unwrap_or_else(|| panic!("a refusals list: {}", w.ran().said()))
+        .unwrap_or_else(|| panic!("the refusal's children: {}", w.ran().said()))
         .iter()
-        .map(|r| r["code"].as_str().expect("a code"))
+        .filter_map(|r| r["code"].as_str())
         .collect();
     let wanted: Vec<&str> = codes.split(", ").collect();
     assert_eq!(listed, wanted, "{}", w.ran().said());
@@ -562,16 +561,25 @@ fn refusals_are(w: &mut World, codes: String) {
 #[then("each refusal carries its own message and fix")]
 fn each_refusal_whole(w: &mut World) {
     let envelope = envelope_of(w);
-    for refusal in envelope["refusals"].as_array().expect("a refusals list") {
+    let refusals: Vec<&serde_json::Value> = envelope["children"]
+        .as_array()
+        .expect("the refusal's children")
+        .iter()
+        .filter(|child| child["code"].is_string())
+        .collect();
+    assert!(!refusals.is_empty(), "{envelope}");
+    for refusal in refusals {
         assert!(
             refusal["message"].as_str().is_some_and(|m| !m.is_empty()),
             "{refusal}"
         );
+        // Its fix is its own child, where its catalog has one.
         assert!(
-            refusal["fix"].as_str().is_some_and(|f| !f.is_empty()),
+            refusal["children"][0]["message"]
+                .as_str()
+                .is_some_and(|f| !f.is_empty()),
             "{refusal}"
         );
-        assert!(refusal["args"].is_object(), "{refusal}");
     }
 }
 
@@ -579,14 +587,22 @@ fn each_refusal_whole(w: &mut World) {
 #[then("the refusal holds no list of refusals")]
 fn refusal_holds_no_list(w: &mut World) {
     let envelope = envelope_of(w);
-    assert!(envelope.get("refusals").is_none(), "{}", w.ran().said());
+    assert!(
+        envelope["children"]
+            .as_array()
+            .is_some_and(|children| children.iter().all(|c| c["code"].is_null())),
+        "{}",
+        w.ran().said()
+    );
 }
 
 /// The json envelope carries the remedy as `fix` (owner ruling).
 #[then(expr = "the refusal's fix says {string}")]
 fn refusal_fix_says(w: &mut World, text: String) {
     let envelope = envelope_of(w);
-    let fix = envelope["fix"].as_str().expect("a fix in the envelope");
+    let fix = envelope["children"][0]["message"]
+        .as_str()
+        .expect("a fix among the error's children");
     assert!(fix.contains(&text), "{fix:?} does not say {text:?}");
 }
 
@@ -784,7 +800,7 @@ fn outputs_kept_in(w: &mut World, rel: String) {
         .project
         .run_with(&env, &["session", "show", &harp, "--format", "json"]);
     assert_eq!(shown.code, 0, "{}", shown.said());
-    let doc = super::super::parse_one(&shown.stdout);
+    let doc = shown.json();
     let want = w.common.project.dir().join(&rel).join(&harp);
     assert_eq!(
         doc["output_dir"].as_str().map(files::path_key),
@@ -814,7 +830,7 @@ fn says_when_it_ended(w: &mut World) {
         .project
         .run_with(&env, &["session", "show", &harp, "--format", "json"]);
     assert_eq!(shown.code, 0, "{}", shown.said());
-    let doc = super::super::parse_one(&shown.stdout);
+    let doc = shown.json();
     assert_eq!(doc["state"].as_str(), Some("ENDED"), "{doc}");
     let ended = doc["end_time"].as_str().expect("show says when it ended");
     let started = doc["start_time"]
@@ -829,7 +845,7 @@ fn says_when_it_ended(w: &mut World) {
         .project
         .run_with(&env, &["session", "list", "--ended", "--format", "json"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
-    let rows = super::super::parse_one(&listed.stdout);
+    let rows = listed.json();
     let name = format!("/sessions/{harp}");
     let row = rows["sessions"]
         .as_array()

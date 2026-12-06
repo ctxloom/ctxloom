@@ -14,3 +14,5 @@ setup-cli-runtime-question-host-only = Run agents on the host? Host is not isola
 setup-cli-runtime-containers-absent = containers are not offered: { $reason }
 setup-cli-runtime-container-unavailable = { $runtime } was asked for, but this machine fails the container check: { $reason }
 setup-cli-runtime-container-unavailable-fix = run `ctxloom doctor --check container` for the diagnosis, or pass --runtime host
+setup-cli-doctor-found = the report holds problems: { $failed } failed, { $warned } warned
+setup-cli-doctor-found-fix = read the rows marked [fail] and [warn] above, and mend what each says

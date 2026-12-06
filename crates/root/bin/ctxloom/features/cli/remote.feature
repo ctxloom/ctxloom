@@ -112,7 +112,7 @@ Feature: remote — registering the sources content comes from, and browsing the
       And I run "ctxloom remote create origin file:///tmp/acceptance-remote.git --forge git"
       When I run "ctxloom remote remove origin <flags>"
       Then the command succeeds
-      And the output reports "applied" as "<reports nothing removed>"
+      And the document reports "notes[0].code" as "<reports nothing removed>"
       And the output reports "apply_command" as "<names the apply command>"
       When I run "ctxloom remote list"
       Then the output contains "origin"
@@ -120,8 +120,8 @@ Feature: remote — registering the sources content comes from, and browsing the
     @json-default
     Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
       | flags         | reports nothing removed | names the apply command |
-      |               | false                   | ctxloom remote remove origin --yes |
-      | --format json | false                   | ctxloom remote remove origin --yes |
+      |               | ctxloom-previewed       | ctxloom remote remove origin --yes |
+      | --format json | ctxloom-previewed       | ctxloom remote remove origin --yes |
       | --format text | Nothing was removed     | ctxloom remote remove origin --yes |
 
 

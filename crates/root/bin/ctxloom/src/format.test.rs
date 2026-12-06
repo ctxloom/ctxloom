@@ -43,7 +43,7 @@ fn test_text_is_for_people_not_json() {
 fn test_an_empty_list_is_brackets_in_json_and_none_in_text() {
     let json = sample("json", true);
     assert_eq!(json.code, 0, "{}", json.said());
-    assert_eq!(json.stdout.trim_end(), "[]");
+    assert_eq!(json.json(), json!([]));
     let text = sample("text", true);
     assert_eq!(text.code, 0, "{}", text.said());
     assert_eq!(text.stdout.trim_end(), "(none)");
@@ -55,7 +55,7 @@ fn test_off_a_terminal_the_format_is_json() {
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert_eq!(ran.json().as_array().map(Vec::len), Some(2));
     let empty = run(&["test", "sample", "--empty"]);
-    assert_eq!(empty.stdout.trim_end(), "[]", "{}", empty.said());
+    assert_eq!(empty.json(), json!([]), "{}", empty.said());
 }
 
 #[test]
@@ -71,15 +71,17 @@ fn test_the_dropped_formats_are_refused_like_any_unknown_one() {
         ] {
             let ran = run(&args);
             assert_eq!(ran.code, 48, "{args:?}: {}", ran.said());
-            assert_eq!(ran.stdout, "", "{args:?}");
+            // The refusal is the document's `error`; nothing is on stderr.
+            assert_eq!(ran.stderr, "", "{args:?}");
+            assert!(ran.document()["value"].is_null(), "{args:?}");
             for remedy in [format, "json", "text"] {
-                assert!(ran.stderr.contains(remedy), "{args:?}: {}", ran.said());
+                assert!(ran.stdout.contains(remedy), "{args:?}: {}", ran.said());
             }
         }
         let ran = run(&["--format", format, "test", "sample"]);
         assert_eq!(
-            ran.stderr.replace(format, "FORMAT"),
-            reference.stderr.replace("xml", "FORMAT"),
+            ran.stdout.replace(format, "FORMAT"),
+            reference.stdout.replace("xml", "FORMAT"),
             "{format} is refused as xml is"
         );
     }
@@ -89,5 +91,6 @@ fn test_the_dropped_formats_are_refused_like_any_unknown_one() {
 fn test_the_equals_spelling_is_refused_the_same() {
     let ran = run(&["--format=yaml", "test", "sample"]);
     assert_eq!(ran.code, 48, "{}", ran.said());
-    assert_eq!(ran.stdout, "");
+    assert_eq!(ran.stderr, "");
+    assert!(ran.document()["value"].is_null());
 }

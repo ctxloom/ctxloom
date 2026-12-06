@@ -65,7 +65,10 @@ fn the_sample_list_is_two_rows_or_none_in_json_and_in_text() {
     let world = World::new("test-sample");
     let json = |line: &[&str]| run_line(&mut world.commands(), line);
     // Whatever the layout, the document is these rows.
-    let compact = |text: String| text.split_whitespace().collect::<String>();
+    let compact = |text: String| {
+        let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+        document["value"].to_string()
+    };
     let (code, out, err) = json(&["test", "sample"]);
     assert_eq!((code, err.as_str()), (16, ""));
     assert_eq!(
@@ -112,7 +115,7 @@ fn an_answer_that_cannot_be_written_is_a_failure_with_exit_10() {
             crate::daemon::DaemonEntry::NONE.store_tests.hook(),
         ),
         &call,
-        &catalog,
+        &ctxloom_presentation::Speaker::new(call.format(), &catalog),
         &mut Broken,
     )
     .unwrap_err();
@@ -134,7 +137,9 @@ fn diagnostics_are_the_envelopes_of_the_lines_wiring_and_the_roots_samples() {
     let mut commands = world.commands().with_diagnostic_samples(extra);
     let (code, out, _) = run_line(&mut commands, &["test", "diagnostics"]);
     assert_eq!(code, 16);
-    assert!(out.starts_with('[') && out.ends_with("]\n"), "{out}");
+    let document: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(document["value"].is_array(), "{out}");
+    assert_eq!(document["type"], "ctxloom.cli.v1.TestDiagnostics");
     for code in [
         "ctxloom-cli-usage",
         "ctxloom-compose-seed",

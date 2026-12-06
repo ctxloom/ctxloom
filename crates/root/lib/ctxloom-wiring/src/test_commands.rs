@@ -12,7 +12,8 @@ use std::io::Write;
 use clap::{Command, FromArgMatches, Subcommand};
 use coded_diagnostic::Diagnostic;
 use ctxloom_cli::{shaped, Call, CliError, Failure};
-use presentation::{render, write_json, Catalog, Render};
+use ctxloom_presentation::{schema, Speaker};
+use presentation::Render;
 use serde::Serialize;
 
 use ctxloom_compose::{LibError, SeedArgs, StoreTest, StoreVerb, TestError, Wiring};
@@ -190,17 +191,52 @@ fn output(written: std::io::Result<()>) -> Result<(), Failure> {
     })
 }
 
+/// The store test `verb` names.
+fn store_verb(verb: TestVerb) -> StoreVerb {
+    match verb {
+        TestVerb::SessionName { harp } => StoreVerb::SessionName { harp },
+        TestVerb::SessionEvents { harp, run } => StoreVerb::SessionEvents { harp, run },
+        TestVerb::LibraryEvents { home } => StoreVerb::LibraryEvents { home },
+        TestVerb::Record => StoreVerb::Record,
+        TestVerb::SeedRehosts { harp, count } => StoreVerb::SeedRehosts { harp, count },
+        TestVerb::OpenStore { project } => StoreVerb::OpenStore { project },
+        _ => unreachable!("a store test"),
+    }
+}
+
+/// `test sample`'s rows, as its answer.
+fn answer_sample(speaker: &Speaker<'_>, out: &mut dyn Write, empty: bool) -> Result<(), Failure> {
+    let view = Sample(sample(empty));
+    let json = view.json();
+    let written = speaker.document::<SampleSchema, _>(out, &json, |out| view.text(out));
+    output(written)
+}
+
 /// `verb` run where the home is, by the daemon's composition.
 fn stored(
     wiring: impl FnOnce() -> Result<Wiring, LibError>,
     store_tests: StoreTest,
     version: &str,
     verb: StoreVerb,
-    out: &mut dyn Write,
+    (speaker, out): (&Speaker<'_>, &mut dyn Write),
 ) -> Result<(), Failure> {
     let wiring = wiring().map_err(failed)?;
-    store_tests(&wiring, version, verb, out)
+    // The store test prints its own words or json; a json answer is the value
+    // of the one document, as any command's.
+    let mut printed = Vec::new();
+    store_tests(&wiring, version, verb, &mut printed)?;
+    match serde_json::from_slice::<serde_json::Value>(&printed) {
+        Ok(value) if speaker.structured() => {
+            output(speaker.document::<StoreSchema, _>(out, &value, |out| out.write_all(&printed)))
+        }
+        _ => output(out.write_all(&printed)),
+    }
 }
+
+schema!(
+    /// What a store test (`test record`, `test library-events` ...) printed.
+    StoreSchema = "ctxloom.cli.v1.TestStore"
+);
 
 /// Run the `test` noun's verb.
 pub fn run(
@@ -208,7 +244,7 @@ pub fn run(
     version: &str,
     (samples, store_tests): (Samples, StoreTest),
     call: &Call<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let matches = call
@@ -217,7 +253,6 @@ pub fn run(
         .unwrap_or_else(|| unreachable!("the line named {NOUN}"));
     let verb = TestVerb::from_arg_matches(matches)
         .unwrap_or_else(|_| unreachable!("the command line parsed {NOUN}"));
-    let format = call.format();
     match verb {
         TestVerb::Refuse => Err(Failure::new(
             TestError::Refused {
@@ -229,8 +264,8 @@ pub fn run(
             TestError::Findings { count: 1 },
             Exit::FATAL_FINDINGS,
         )),
-        TestVerb::Sample { empty } => output(render(out, format, &Sample(sample(empty)))),
-        TestVerb::Diagnostics => output(diagnostics(samples, catalog, out)),
+        TestVerb::Sample { empty } => answer_sample(speaker, out, empty),
+        TestVerb::Diagnostics => output(diagnostics(samples, speaker, out)),
         TestVerb::SessionId => output(writeln!(out, "{}", crate::session_name())),
         TestVerb::RunId {
             session,
@@ -263,48 +298,24 @@ pub fn run(
             let parent = crate::daemon::library_parent(&wiring, version, crate::Minting::AtRoot)?;
             output(writeln!(out, "{parent}"))
         }
-        TestVerb::SessionName { harp } => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::SessionName { harp },
-            out,
-        ),
-        TestVerb::SessionEvents { harp, run } => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::SessionEvents { harp, run },
-            out,
-        ),
-        TestVerb::LibraryEvents { home } => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::LibraryEvents { home },
-            out,
-        ),
         TestVerb::WatchLibrary { home, count } => watched(wiring, version, out, |w, v, o| {
             crate::daemon::watch::watch_library(w, v, home, count, o)
         }),
         TestVerb::WatchRun { run, from } => watched(wiring, version, out, |w, v, o| {
             crate::daemon::watch::watch_run(w, v, &run, from, o)
         }),
-        TestVerb::Record => stored(wiring, store_tests, version, StoreVerb::Record, out),
-        TestVerb::SeedRehosts { harp, count } => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::SeedRehosts { harp, count },
-            out,
-        ),
         TestVerb::HoldLock(args) => hold_lock(&Hold::from(args), out),
-        TestVerb::OpenStore { project } => stored(
+        store @ (TestVerb::SessionName { .. }
+        | TestVerb::SessionEvents { .. }
+        | TestVerb::LibraryEvents { .. }
+        | TestVerb::Record
+        | TestVerb::SeedRehosts { .. }
+        | TestVerb::OpenStore { .. }) => stored(
             wiring,
             store_tests,
             version,
-            StoreVerb::OpenStore { project },
-            out,
+            store_verb(store),
+            (speaker, out),
         ),
     }
     .map(|()| Exit::OK)
@@ -398,16 +409,36 @@ fn sample(empty: bool) -> Vec<Row> {
     ]
 }
 
-/// Every diagnostic's envelope, as one json array.
-fn diagnostics(samples: Samples, catalog: &Catalog, out: &mut dyn Write) -> std::io::Result<()> {
+schema!(
+    /// `test sample`'s value.
+    SampleSchema = "ctxloom.cli.v1.TestSample"
+);
+schema!(
+    /// `test diagnostics`' value: each diagnostic as its line.
+    DiagnosticsSchema = "ctxloom.cli.v1.TestDiagnostics"
+);
+
+/// Every diagnostic as its line, in one json array.
+fn diagnostics(
+    samples: Samples,
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
     let mut all = ctxloom_cli::diagnostic_samples();
     all.extend(crate::diagnostic_samples());
     all.extend(engine_claude::diagnostic_samples());
     all.extend(engine_opencode::diagnostic_samples());
     all.extend(crate::test_error::diagnostic_samples());
     all.extend(samples());
-    let envelopes: Vec<_> = all.iter().map(|d| catalog.envelope(&**d)).collect();
-    write_json(out, &envelopes)
+    let lines: Vec<_> = all
+        .iter()
+        .map(|d| speaker.line(cli_support::Said::Error(&**d)))
+        .collect();
+    speaker.document::<DiagnosticsSchema, _>(out, &lines, |out| {
+        lines
+            .iter()
+            .try_for_each(|line| writeln!(out, "{}: {}", line.code, line.message))
+    })
 }
 
 #[cfg(test)]

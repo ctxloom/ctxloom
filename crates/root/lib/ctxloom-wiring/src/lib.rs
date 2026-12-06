@@ -37,9 +37,45 @@ pub use ctxloom_compose::{store_verb, test_error};
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut all = ctxloom_compose::diagnostic_samples();
     all.extend(daemon::stop_error::samples());
+    all.push(Box::new(RootOverridden {
+        ctxloom_root: "/work/a".to_string(),
+        cwd_repository: "/work/b".to_string(),
+    }));
     all
 }
 pub use commands::{Commands, Hooks};
+
+/// The working directory is in another repository than `CTXLOOM_ROOT`'s: it
+/// resolves from itself (owner ruling 2026-11-29), and the answer says so,
+/// naming both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootOverridden {
+    pub ctxloom_root: String,
+    pub cwd_repository: String,
+}
+
+impl std::fmt::Display for RootOverridden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl coded_diagnostic::Diagnostic for RootOverridden {
+    fn code(&self) -> &str {
+        coded_diagnostic::code!("root-overridden")
+    }
+
+    fn args(&self) -> Vec<(&str, coded_diagnostic::Arg)> {
+        vec![
+            ("ctxloom_root", self.ctxloom_root.as_str().into()),
+            ("cwd_repository", self.cwd_repository.as_str().into()),
+        ]
+    }
+
+    fn severity(&self) -> coded_diagnostic::Severity {
+        coded_diagnostic::Severity::Warn
+    }
+}
 #[cfg(feature = "test-support")]
 pub use ctxloom_compose::{SeedArgs, StoreTest, StoreVerb, TestError};
 pub use library::LibraryCommands;
@@ -64,6 +100,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         key_cli::EN_US,
         run_cli::EN_US,
         ctxloom_cli::EN_US,
+        ctxloom_presentation::EN_US,
         session_cli::EN_US,
         hook_cli::EN_US,
         setup_cli::EN_US,

@@ -94,11 +94,12 @@ fn hold(env: &Env, name: &str, count: usize) -> PathBuf {
 
 /// The warning a json run said on stderr with `code`, if any.
 fn warned(ran: &Ran, code: &str) -> Option<Value> {
-    // Each envelope is a pretty-printed document of its own.
-    serde_json::Deserializer::from_str(&ran.stderr)
-        .into_iter::<Value>()
-        .map_while(Result::ok)
-        .find(|doc| doc["code"] == code)
+    // A warning is a note of the one document on stdout.
+    ran.document()["notes"]
+        .as_array()?
+        .iter()
+        .find(|note| note["code"] == code)
+        .cloned()
 }
 
 /// Doctor's held-facts row.

@@ -9,6 +9,7 @@ use std::io::Write;
 
 use super::*;
 use clap::{Arg, Command};
+use ctxloom_presentation::Speaker;
 use presentation::Format;
 
 /// What the fake extension is told to answer.
@@ -27,7 +28,7 @@ impl Extension for Fake {
         &mut self,
         noun: &str,
         call: &Call<'_>,
-        _catalog: &Catalog,
+        _speaker: &Speaker<'_>,
         out: &mut dyn Write,
         _err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
@@ -106,9 +107,10 @@ fn go(line: &[&str]) -> Ran {
 fn test_every_spelling_of_version_agrees() {
     let json = go(&["version", "--format", "json"]);
     assert_eq!(json.code, 0);
+    let document: serde_json::Value = serde_json::from_str(&json.out).unwrap();
     assert_eq!(
-        json.out,
-        "{\n  \"name\": \"ctxloom\",\n  \"version\": \"1.2.3\",\n  \"lock_protocol\": 4\n}\n"
+        document["value"],
+        serde_json::json!({"name": "ctxloom", "version": "1.2.3", "lock_protocol": 4})
     );
     assert_eq!(go(&["version", "--format", "text"]).out, "1.2.3\n");
     assert_eq!(go_in(true, Ok(Exit::OK), &["version"]).out, "1.2.3\n");
@@ -153,18 +155,20 @@ fn test_the_help_names_ctxloom_whatever_the_program_file_is_called() {
 fn test_a_usage_error_is_refused_with_its_envelope_or_words() {
     let json = go(&["--bogus", "--format", "json"]);
     assert_eq!(json.code, 48);
-    assert!(json.out.is_empty());
-    let envelope: serde_json::Value = serde_json::from_str(&json.err).unwrap();
-    assert_eq!(envelope["code"], "ctxloom-cli-usage");
-    assert!(envelope["message"].as_str().unwrap().contains("--bogus"));
+    assert!(json.err.is_empty(), "nothing on stderr under json");
+    let document: serde_json::Value = serde_json::from_str(&json.out).unwrap();
+    let error = &document["error"];
+    assert_eq!(error["code"], "ctxloom-cli-usage");
+    assert!(error["message"].as_str().unwrap().contains("--bogus"));
     let text = go(&["--bogus", "--format", "text"]);
     assert_eq!(text.code, 48);
+    assert!(text.out.is_empty());
     assert!(text
         .err
         .starts_with("ctxloom: error: unexpected argument '--bogus'"));
     assert!(text
         .err
-        .ends_with("\n  fix: run ctxloom -h, or the command with -h, for its usage\n"));
+        .ends_with("\n  note: run ctxloom -h, or the command with -h, for its usage\n"));
 }
 
 #[test]
@@ -173,21 +177,22 @@ fn test_an_unknown_verb_says_did_you_mean_and_lists_the_verbs() {
     assert_eq!(ran.code, 48);
     assert!(ran
         .err
-        .starts_with("ctxloom: unknown command versoin for ctxloom: Did you mean one of "));
+        .starts_with("ctxloom: error: unknown command versoin for ctxloom: Did you mean one of "));
     // the verbs: an extension's noun and `version`
     for verb in ["demo", "version"] {
         assert!(ran.err.contains(verb), "{verb} is listed: {}", ran.err);
     }
     assert!(ran
         .err
-        .ends_with("  fix: run ctxloom -h for its commands\n"));
+        .ends_with("  note: run ctxloom -h for its commands\n"));
     let nested = go(&["demo", "lisst", "--format", "json"]);
     assert_eq!(nested.code, 48);
-    let envelope: serde_json::Value = serde_json::from_str(&nested.err).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&nested.out).unwrap();
+    let envelope = &document["error"];
     assert_eq!(envelope["code"], "ctxloom-cli-unknown-verb");
-    assert_eq!(envelope["args"]["command"], "ctxloom demo");
-    assert_eq!(envelope["args"]["verb"], "lisst");
-    assert!(envelope["args"]["choices"]
+    assert_eq!(envelope["ext"]["args"]["command"], "ctxloom demo");
+    assert_eq!(envelope["ext"]["args"]["verb"], "lisst");
+    assert!(envelope["ext"]["args"]["choices"]
         .as_str()
         .unwrap()
         .contains("list"));
@@ -198,16 +203,15 @@ fn test_an_unknown_verb_says_did_you_mean_and_lists_the_verbs() {
 fn test_a_format_that_is_neither_json_nor_text_is_refused() {
     let ran = go(&["version", "--format", "yaml"]);
     assert_eq!(ran.code, 48);
-    assert!(ran.out.is_empty());
     let envelope = go_in(true, Ok(Exit::OK), &["version", "--format=yaml"]);
     assert!(envelope
         .err
-        .starts_with("ctxloom: the format yaml is not one of text or json\n"));
+        .starts_with("ctxloom: error: the format yaml is not one of text or json\n"));
     let json = go(&["version", "--format", "yaml", "--format", "json"]);
     assert_eq!(json.code, 0);
     let shown = go(&["demo", "--format", "yaml"]);
     assert_eq!(shown.code, 48);
-    assert!(shown.out.is_empty());
+    assert!(!shown.out.contains("explicit"), "the extension never ran");
 }
 
 // What an extension is handed: its noun, the format asked for and the
@@ -247,13 +251,17 @@ fn test_an_extensions_exit_code_and_failure_pass_through() {
     assert_eq!(go_in(false, Ok(Exit::signal(15)), &["demo"]).code, 143);
     let failed = go_in(false, Err(Exit::FAILED), &["demo"]);
     assert_eq!(failed.code, 32);
-    let envelope: serde_json::Value = serde_json::from_str(&failed.err).unwrap();
+    // The fake extension printed its own line first; the document follows.
+    let (_, printed) = failed.out.split_once('\n').unwrap();
+    let document: serde_json::Value = serde_json::from_str(printed).unwrap();
+    let envelope = &document["error"];
     assert_eq!(envelope["code"], "ctxloom-cli-unknown-format");
-    assert_eq!(envelope["args"]["value"], "odd");
+    assert_eq!(envelope["ext"]["args"]["value"], "odd");
+    assert_eq!(envelope["ext"]["exit"], 32);
     let refused = go_in(false, Err(Exit::REFUSED), &["demo", "--format", "text"]);
     assert_eq!(refused.code, 48);
     assert!(refused.err.starts_with(
-        "ctxloom: the format odd is not one of text or json\n  fix: use --format json"
+        "ctxloom: error: the format odd is not one of text or json\n  note: use --format json"
     ));
     assert_eq!(go_in(true, Err(Exit::FATAL_FINDINGS), &["demo"]).code, 49);
 }
@@ -345,9 +353,10 @@ fn test_an_unwritable_answer_is_a_failure() {
         &mut err,
     );
     assert_eq!(code, 32);
-    let envelope: serde_json::Value = serde_json::from_slice(&err).unwrap();
-    assert_eq!(envelope["code"], "ctxloom-cli-output");
-    assert_eq!(envelope["args"]["ext_err_txt"], "closed");
+    // The document could not be written to a closed stdout; the failure that
+    // follows is the one that could not be printed there either, and the
+    // error stream says nothing under json.
+    assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
 }
 
 // The seam with nothing behind it adds nothing and answers success.
@@ -358,7 +367,8 @@ fn test_no_extension_adds_no_nouns_and_answers_success() {
     let matches = Command::new("x").get_matches_from(["x"]);
     let call = Call::with_globals(&matches, None, Format::Json, client_args::Flags::default());
     let catalog = Catalog::en_us(&[crate::EN_US]).unwrap();
-    let ran = none.run("x", &call, &catalog, &mut Vec::new(), &mut Vec::new());
+    let speaker = Speaker::new(call.format(), &catalog);
+    let ran = none.run("x", &call, &speaker, &mut Vec::new(), &mut Vec::new());
     assert!(matches!(ran, Ok(Exit::OK)));
     assert_eq!(call.format(), Format::Json);
     let asked = Call {
@@ -450,7 +460,7 @@ impl Extension for Shaped {
         &mut self,
         noun: &str,
         call: &Call<'_>,
-        _catalog: &Catalog,
+        _speaker: &Speaker<'_>,
         out: &mut dyn Write,
         _err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
@@ -523,78 +533,103 @@ fn test_a_bare_group_is_the_same_with_or_without_a_global_flag() {
     }
 }
 
-/// `error` reported under `format`: its exit code and what was said.
-fn reported(error: &CliError, format: Format) -> (Exit, String) {
+/// `error` reported under `format`: its exit code, what was printed on
+/// stdout and what was said on stderr.
+fn reported(error: CliError, format: Format) -> (Exit, String, String) {
     let catalog = Catalog::en_us(&[crate::EN_US]).unwrap();
-    let mut err = Vec::new();
-    let code = crate::run::report(error, format, &catalog, &mut err);
-    (code, String::from_utf8(err).unwrap())
+    let speaker = Speaker::new(format, &catalog);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = crate::run::report(error, &speaker, &mut out, &mut err);
+    (
+        code,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
 }
 
-// Owner ruling: the json envelope carries the remedy. An error whose catalog
-// has the `<code>-fix` id gains a `fix`, the text of the `  fix:` line.
+/// The `error` of the one document `out` holds.
+fn error_of(out: &str) -> serde_json::Value {
+    let document: serde_json::Value = serde_json::from_str(out).unwrap();
+    assert!(document["value"].is_null(), "{out}");
+    assert_eq!(document["notes"], serde_json::json!([]), "{out}");
+    document["error"].clone()
+}
+
+// Owner ruling: a failure is the document's `error`, its remedy a child of it
+// at INFO, the text of the `note:` line under text.
 #[test]
-fn test_a_json_error_with_a_fix_id_carries_the_fix() {
+fn test_a_json_error_with_a_fix_id_carries_the_fix_as_a_child() {
     let error = CliError::Usage {
         detail: "bad".to_string(),
     };
-    let (_, json) = reported(&error, Format::Json);
-    let envelope: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let (_, out, err) = reported(
+        CliError::Usage {
+            detail: "bad".to_string(),
+        },
+        Format::Json,
+    );
+    assert!(err.is_empty(), "nothing on stderr under json: {err}");
+    let envelope = error_of(&out);
+    let fix = &envelope["children"][0];
     assert_eq!(
-        envelope["fix"],
+        fix["message"],
         "run ctxloom -h, or the command with -h, for its usage"
     );
-    let keys: Vec<&str> = envelope
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(keys.len(), 4, "{json}");
-    let (_, text) = reported(&error, Format::Text);
+    assert_eq!(fix["severity_text"], "INFO");
+    let (_, out, text) = reported(error, Format::Text);
+    assert!(out.is_empty(), "no document under text: {out}");
     assert!(
-        text.ends_with(&format!("  fix: {}\n", envelope["fix"].as_str().unwrap())),
+        text.ends_with(&format!("  note: {}\n", fix["message"].as_str().unwrap())),
         "{text}"
     );
 }
 
-// The fix's args are the error's: the unknown verb's remedy names its command.
+// The fix's words are rendered with the error's args: the unknown verb's
+// remedy names its command.
 #[test]
 fn test_the_fix_in_json_is_rendered_with_the_errors_args() {
-    let error = CliError::UnknownVerb {
-        verb: "frob".to_string(),
-        command: "ctxloom".to_string(),
-        choices: "a, b".to_string(),
-    };
-    let (_, json) = reported(&error, Format::Json);
-    let envelope: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(envelope["fix"], "run ctxloom -h for its commands");
+    let (_, out, _) = reported(
+        CliError::UnknownVerb {
+            verb: "frob".to_string(),
+            command: "ctxloom".to_string(),
+            choices: "a, b".to_string(),
+        },
+        Format::Json,
+    );
+    assert_eq!(
+        error_of(&out)["children"][0]["message"],
+        "run ctxloom -h for its commands"
+    );
 }
 
-// No `<code>-fix` id: the key is omitted, not null.
+// No `<code>-fix` id: no children at all.
 #[test]
-fn test_a_json_error_without_a_fix_id_omits_the_key() {
-    let error = CliError::Output {
-        detail: "disk".to_string(),
-    };
-    let (code, json) = reported(&error, Format::Json);
+fn test_a_json_error_without_a_fix_id_has_no_children() {
+    let (code, out, _) = reported(
+        CliError::Output {
+            detail: "disk".to_string(),
+        },
+        Format::Json,
+    );
     assert_eq!(code, Exit::FAILED);
-    let envelope: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert!(envelope.get("fix").is_none(), "{json}");
-    assert!(envelope["code"] == "ctxloom-cli-output", "{json}");
+    let envelope = error_of(&out);
+    assert_eq!(envelope["children"], serde_json::json!([]), "{out}");
+    assert_eq!(envelope["code"], "ctxloom-cli-output", "{out}");
+    assert_eq!(envelope["ext"]["exit"], 32, "{out}");
 }
 
-// The envelope's key order stays code, args, message, then the fix.
+// An error is an ERROR in OpenTelemetry's severity, 17.
 #[test]
-fn test_the_envelope_keeps_its_order_and_the_fix_comes_last() {
-    let (_, json) = reported(
-        &CliError::Format {
+fn test_an_error_is_at_the_error_severity() {
+    let (_, out, _) = reported(
+        CliError::Format {
             value: "x".to_string(),
         },
         Format::Json,
     );
-    let at = |key: &str| json.find(&format!("\"{key}\"")).unwrap();
-    assert!(at("code") < at("args") && at("args") < at("message") && at("message") < at("fix"));
+    let envelope = error_of(&out);
+    assert_eq!(envelope["severity_text"], "ERROR");
+    assert_eq!(envelope["severity_number"], 17);
 }
 
 /// An aggregate refusal as an extension reports one: a summary and the
@@ -619,62 +654,57 @@ fn aggregate() -> CliError {
     CliError::Extension(failure)
 }
 
-// Owner ruling 73b: ONE json envelope, the summary's, whose `refusals` holds
-// each refusal as its own single envelope would be ({code, args, message,
-// fix?}), in order; the list is this crate's, after the envelope's own keys.
+// Owner ruling 73b: ONE error, the summary's, whose children hold each
+// refusal, in order.
 #[test]
-fn test_an_aggregate_refusal_is_one_json_envelope_listing_each_refusal_in_order() {
-    let (code, json) = reported(&aggregate(), Format::Json);
+fn test_an_aggregate_refusal_is_one_error_whose_children_are_the_refusals_in_order() {
+    let (code, out, _) = reported(aggregate(), Format::Json);
     assert_eq!(code, Exit::REFUSED);
-    let envelope: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let envelope = error_of(&out);
     assert_eq!(envelope["code"], "ctxloom-cli-output");
-    assert!(envelope.get("fix").is_none(), "{json}");
-    let refusals = envelope["refusals"].as_array().expect("a refusals list");
-    let codes: Vec<&str> = refusals
+    let codes: Vec<&str> = envelope["children"]
+        .as_array()
+        .unwrap()
         .iter()
-        .map(|r| r["code"].as_str().unwrap())
+        .filter_map(|child| child["code"].as_str())
         .collect();
     assert_eq!(codes, ["ctxloom-cli-usage", "ctxloom-cli-unknown-verb"]);
-    assert_eq!(refusals[0]["message"], "first");
-    assert_eq!(
-        refusals[0]["fix"],
-        "run ctxloom -h, or the command with -h, for its usage"
-    );
-    assert_eq!(refusals[1]["args"]["verb"], "frob");
-    assert_eq!(refusals[1]["fix"], "run ctxloom -h for its commands");
-    let at = |key: &str| json.find(&format!("\"{key}\"")).unwrap();
-    assert!(at("message") < at("refusals"), "{json}");
+    let messages: Vec<&str> = envelope["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|child| child["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(messages[0], "first");
 }
 
-// Owner ruling 73b: in text, the summary line, then each refusal's own
-// `ctxloom:` line and `  fix:` line, in order.
+// Owner ruling 73b: in text, the summary line, then each refusal under it,
+// with its remedy, in order.
 #[test]
 fn test_an_aggregate_refusal_in_text_says_the_summary_then_each_refusal() {
-    let (code, text) = reported(&aggregate(), Format::Text);
+    let (code, _, text) = reported(aggregate(), Format::Text);
     assert_eq!(code, Exit::REFUSED);
     assert_eq!(
         text,
-        "ctxloom: cannot write the output: two checks failed\n\
-         ctxloom: first\n\
-         \x20 fix: run ctxloom -h, or the command with -h, for its usage\n\
-         ctxloom: unknown command frob for ctxloom: Did you mean one of a, b?\n\
-         \x20 fix: run ctxloom -h for its commands\n"
+        "ctxloom: error: cannot write the output: two checks failed\n\
+         \x20 error: first\n\
+         \x20   note: run ctxloom -h, or the command with -h, for its usage\n\
+         \x20 error: unknown command frob for ctxloom: Did you mean one of a, b?\n\
+         \x20   note: run ctxloom -h for its commands\n"
     );
 }
 
-// An error that holds no refusals is reported exactly as before: no
-// `refusals` key at all.
+// What a command prints is one document, its notes beside the value.
 #[test]
-fn test_an_error_with_no_refusals_has_no_refusals_key() {
-    let (_, json) = reported(
-        &CliError::Extension(Failure::new(
-            CliError::Output {
-                detail: "d".to_string(),
-            },
-            Exit::FAILED,
-        )),
-        Format::Json,
-    );
-    let envelope: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert!(envelope.get("refusals").is_none(), "{json}");
+fn test_the_version_is_the_value_of_one_document() {
+    let ran = go(&["version", "--format", "json"]);
+    assert_eq!(ran.code, 0);
+    assert!(ran.err.is_empty());
+    let document: serde_json::Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(document["tidemark"], 1);
+    assert_eq!(document["source"], "ctxloom");
+    assert_eq!(document["type"], "ctxloom.cli.v1.Version");
+    assert_eq!(document["value"]["version"], "1.2.3");
+    assert_eq!(document["notes"], serde_json::json!([]));
+    assert!(document["error"].is_null());
 }

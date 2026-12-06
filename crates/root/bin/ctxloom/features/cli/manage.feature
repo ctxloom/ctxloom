@@ -461,7 +461,7 @@ Feature: project — wiring ctxloom into a project, and taking it back out
         """
       When Alice materializes over a statusline ctxloom cannot parse:
         """
-        ctxloom project materialize --yes
+        ctxloom project materialize --yes --format text
         """
       Then the command fails
       And the output contains "refusing to write settings.json"

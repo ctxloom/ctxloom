@@ -12,11 +12,11 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
+ctxloom-presentation.workspace = true
 daemon-proto.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 presentation = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 

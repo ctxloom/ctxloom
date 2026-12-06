@@ -77,6 +77,6 @@ fn test_v_is_no_flag() {
     for flag in ["-v", "--verbose"] {
         let ran = env.run(&[flag, "version", "--format", "json"]);
         assert_eq!(ran.code, 48, "{flag}: {}", ran.said());
-        assert_eq!(ran.stdout, "", "{flag}");
+        assert_eq!(ran.stderr, "", "{flag}");
     }
 }

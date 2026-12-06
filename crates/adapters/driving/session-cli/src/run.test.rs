@@ -38,6 +38,8 @@ fn parsed(words: &[&str]) -> Session {
 
 struct Ran {
     out: String,
+    /// Every note said, under any format.
+    notes: Vec<presentation::line::Line>,
     result: Result<crate::Done, crate::Failure>,
 }
 
@@ -50,7 +52,17 @@ fn json_of(ran: &Ran) -> Value {
             .err()
             .map(|f| f.failure.cause.code().to_string())
     );
-    serde_json::from_str(&ran.out).unwrap_or_else(|e| panic!("{e}: {:?}", ran.out))
+    let document: Value =
+        serde_json::from_str(&ran.out).unwrap_or_else(|e| panic!("{e}: {:?}", ran.out));
+    document["value"].clone()
+}
+
+/// The value of the one document `ran` printed, for a command that failed
+/// after printing it.
+fn json_of_failed(ran: &Ran) -> Value {
+    let document: Value =
+        serde_json::from_str(&ran.out).unwrap_or_else(|e| panic!("{e}: {:?}", ran.out));
+    document["value"].clone()
 }
 
 // -------------------------------------------------- list, search, show
@@ -198,22 +210,20 @@ fn daemon_ports_like_unreachable() -> daemon_api_client::Called {
     }
 }
 
-/// The words a failure notice of these tests is said in.
-fn catalog() -> presentation::Catalog {
-    presentation::Catalog::en_us(&[(
-        "daemon-api",
-        "daemon-api-turn-rate-limited = its last turn ran into its rate limit\n",
-    )])
-    .expect("a catalog")
-}
-
 fn read_go(reads: &Reads, format: Format, words: &[&str]) -> Ran {
     let session = parsed(words);
     assert!(crate::is_read(&session), "{words:?} is a read");
     let mut out = Vec::new();
-    let result = crate::read(&session, reads, (format, &catalog()), &mut out);
+    // A transcript is a stream: one document a line.
+    let speaker = if words.starts_with(&["transcript", "show"]) {
+        crate::streaming_speaker(format)
+    } else {
+        crate::speaker(format)
+    };
+    let result = crate::read(&session, reads, &speaker, &mut out);
     Ran {
         out: String::from_utf8(out).unwrap(),
+        notes: speaker.said(),
         result,
     }
 }
@@ -316,7 +326,7 @@ fn a_set_title_is_the_rows_summary() {
 fn an_empty_listing_is_an_empty_message_or_the_placeholder() {
     let reads = Reads::default();
     let ran = read_go(&reads, Format::Json, &["list"]);
-    assert_eq!(json_of(&ran), json!({}));
+    assert_eq!(json_of(&ran), json!({"sessions": []}));
     let ran = read_go(&reads, Format::Text, &["list"]);
     assert_eq!(ran.out, "(no sessions)\n");
 }
@@ -462,7 +472,7 @@ fn a_search_that_matches_nothing_says_so() {
     assert!(ran.result.is_ok());
     assert_eq!(ran.out.trim(), "(no sessions)");
     let ran = read_go(&reads, Format::Json, &["list", "nothing"]);
-    assert_eq!(ran.out.trim(), "{}");
+    assert_eq!(json_of(&ran), json!({"sessions": []}));
 }
 
 // Go: renderSessionShow.
@@ -752,7 +762,7 @@ fn keep_and_undo_say_where_the_mark_stands() {
     let writes = Writes::default();
     let ran = child_go(&writes, Format::Json, &["keep", "amber-swift-owl"]);
     assert_eq!(
-        serde_json::from_str::<Value>(&ran.out).unwrap(),
+        json_of(&ran),
         json!({"harp": "amber-swift-owl", "kept": true})
     );
     let ran = child_go(&writes, Format::Text, &["keep", "amber-swift-owl"]);
@@ -792,7 +802,7 @@ fn rename_sets_the_title_and_says_so() {
         &["title", "amber-swift-owl", "the auth refactor"],
     );
     assert_eq!(
-        serde_json::from_str::<Value>(&ran.out).unwrap(),
+        json_of(&ran),
         json!({"harp": "amber-swift-owl", "title": "the auth refactor", "changed": true})
     );
     let ran = child_go(
@@ -854,7 +864,7 @@ fn retitle_asks_the_shared_client_and_says_so() {
     );
     let ran = child_go(&writes, Format::Json, &["title", "amber-swift-owl"]);
     assert_eq!(
-        serde_json::from_str::<Value>(&ran.out).unwrap(),
+        json_of(&ran),
         json!({"harp": "amber-swift-owl", "requested": true})
     );
     assert_eq!(
@@ -986,10 +996,19 @@ impl daemon_api_client::SessionRemovals for Daemon {
 fn destroy_go(daemon: &Daemon, format: Format, words: &[&str]) -> Ran {
     let session = parsed(words);
     assert!(crate::is_destroy(&session), "{words:?}");
-    let mut out = Vec::new();
-    let result = crate::destroy(&session, daemon, daemon, daemon, format, &mut out);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let speaker = crate::speaker(format);
+    let result = crate::destroy(
+        &session,
+        daemon,
+        daemon,
+        daemon,
+        &speaker,
+        (&mut out, &mut err),
+    );
     Ran {
         out: String::from_utf8(out).unwrap(),
+        notes: speaker.said(),
         result,
     }
 }
@@ -1087,10 +1106,7 @@ fn at_a_terminal_a_yes_applies_the_preview_with_its_tag_and_her_answer() {
     assert_eq!(json_of(&ran)["applied"], true);
     let done = ran.result.unwrap();
     assert!(!done.would_change);
-    assert!(done
-        .notices
-        .iter()
-        .all(|n| n.code() != "daemon-api-contract-removed-nothing"));
+    assert!(ran.notes.iter().all(|n| n.code != "ctxloom-previewed"));
 }
 
 // Her no, or no terminal at all, applies nothing: the preview stands.
@@ -1105,7 +1121,7 @@ fn a_no_or_no_terminal_applies_nothing() {
         );
         assert_eq!(daemon.asked.borrow().len(), questions, "{terminal:?}");
         assert!(daemon.applies.borrow().is_empty(), "{terminal:?}");
-        assert_eq!(json_of(&ran)["applied"], false);
+        assert!(json_of(&ran).get("applied").is_none());
         assert!(ran.result.unwrap().would_change, "{terminal:?}");
     }
 }
@@ -1136,22 +1152,23 @@ fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
     );
     let doc = json_of(&ran);
     assert_eq!(doc["harp"], "amber-swift-owl");
-    // OQ-7: `applied` has presence, so a plan says `false`, never leaves it out.
-    assert_eq!(doc["applied"], false, "a plan prints applied false");
+    // A plan is a preview: its note says so, and no `applied: false` does.
+    assert!(doc.get("applied").is_none(), "no marker beside the note");
     assert_eq!(doc.get("events_destroyed"), None);
     assert_eq!(doc["files"][0]["rel"], "native/history.jsonl");
     assert_eq!(doc["files"][0]["class"], "MACHINE");
     assert_eq!(doc["files"][0]["bytes"], "9");
     assert_eq!(doc["files"][1]["class"], "AUTHORED");
     assert_eq!(doc["authored"], json!(["notes.md"]));
-    let notices = without_authored(ran.result.unwrap());
+    let notices = without_authored(&ran.notes);
     assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].code(), "daemon-api-contract-removed-nothing");
-    let command = format!("{:?}", notices[0].args());
+    assert_eq!(notices[0].code, "ctxloom-previewed");
+    let command = format!("{:?}", notices[0].ext);
     assert!(
         command.contains("ctxloom session remove --session amber-swift-owl --yes"),
         "{command}"
     );
+    assert!(doc.get("applied").is_none(), "no marker beside the note");
     assert_eq!(
         *daemon.deletes.borrow(),
         [("amber-swift-owl".to_string(), false, false)]
@@ -1200,25 +1217,25 @@ fn an_applied_removal_says_destroyed_and_adds_no_notice() {
     ));
     let done = ran.result.unwrap();
     assert!(!done.would_change);
-    assert!(without_authored(done).is_empty());
+    assert!(without_authored(&ran.notes).is_empty());
     assert!(daemon.deletes.borrow()[0].1);
 }
 
 /// A command's notices but the authored-files warning (owner ruling 104),
 /// which the removal tests below hold on their own.
-fn without_authored(done: crate::Done) -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
-    done.notices
-        .into_iter()
-        .filter(|n| n.code() != "sessions-application-destroys-authored")
+fn without_authored(notes: &[presentation::line::Line]) -> Vec<&presentation::line::Line> {
+    notes
+        .iter()
+        .filter(|n| n.code != "sessions-application-destroys-authored")
         .collect()
 }
 
 /// The warning a removal's notices hold, if any: the authored files it names.
-fn authored_warning(done: &crate::Done) -> Option<String> {
-    done.notices
+fn authored_warning(notes: &[presentation::line::Line]) -> Option<String> {
+    notes
         .iter()
-        .find(|n| n.code() == "sessions-application-destroys-authored")
-        .map(|n| format!("{:?}", n.args()))
+        .find(|n| n.code == "sessions-application-destroys-authored")
+        .map(|n| format!("{:?}", n.ext))
 }
 
 // Owner ruling 104: a removal that destroys files a person wrote warns first,
@@ -1238,8 +1255,9 @@ fn a_removal_that_destroys_authored_files_warns_naming_them() {
         ][..],
     ] {
         let daemon = done_with(plan(words.contains(&"--yes")));
-        let done = destroy_go(&daemon, Format::Text, words).result.unwrap();
-        let warned = authored_warning(&done).unwrap_or_else(|| panic!("{words:?}: no warning"));
+        let ran = destroy_go(&daemon, Format::Text, words);
+        let warned =
+            authored_warning(&ran.notes).unwrap_or_else(|| panic!("{words:?}: no warning"));
         assert!(warned.contains("notes.md"), "{words:?}: {warned}");
         assert!(
             !warned.contains("native/history.jsonl"),
@@ -1254,14 +1272,12 @@ fn a_removal_that_destroys_authored_files_warns_naming_them() {
 fn a_removal_of_machine_files_alone_or_a_refused_one_does_not_warn() {
     let mut machine = plan(true);
     machine.authored.clear();
-    let done = destroy_go(
+    let ran = destroy_go(
         &done_with(machine),
         Format::Text,
         &["remove", "--session", "amber-swift-owl", "--yes"],
-    )
-    .result
-    .unwrap();
-    assert_eq!(authored_warning(&done), None);
+    );
+    assert_eq!(authored_warning(&ran.notes), None);
     let failed = destroy_go(
         &refused_with(Refusal::Kept {
             harp: "amber-swift-owl".to_string(),
@@ -1271,7 +1287,7 @@ fn a_removal_of_machine_files_alone_or_a_refused_one_does_not_warn() {
     )
     .result
     .unwrap_err();
-    assert!(!format!("{:?}", failed.lines).contains("notes.md"));
+    assert!(!format!("{failed:?}").contains("notes.md"));
 }
 
 const NAME: &str = "projects/calm-otter/sessions/amber-swift-owl";
@@ -1286,11 +1302,11 @@ fn holding(mut daemon: Daemon, name: &str, facts: u64, set_aside: u32) -> Daemon
 }
 
 /// The held-facts warning a command's notices hold, if any: its args.
-fn held_warning(done: &crate::Done) -> Option<String> {
-    done.notices
+fn held_warning(notes: &[presentation::line::Line]) -> Option<String> {
+    notes
         .iter()
-        .find(|n| n.code() == "sessions-application-destroys-held")
-        .map(|n| format!("{:?}", n.args()))
+        .find(|n| n.code == "sessions-application-destroys-held")
+        .map(|n| format!("{:?}", n.ext))
 }
 
 // s4-Q14, H-Q8 (a): a removal's plan warns of the session's held facts,
@@ -1302,17 +1318,15 @@ fn a_removal_report_warns_of_the_sessions_held_facts_and_keeps_them() {
         &daemon,
         Format::Text,
         &["remove", "--session", "amber-swift-owl"],
-    )
-    .result
-    .unwrap();
-    let warned = held_warning(&done).expect("the held facts' warning");
+    );
+    let warned = held_warning(&done.notes).expect("the held facts' warning");
     assert!(warned.contains("amber-swift-owl"), "{warned}");
     assert!(warned.contains("facts") && warned.contains('3'), "{warned}");
     assert!(
         daemon.discarded.borrow().is_empty(),
         "a plan discards nothing"
     );
-    assert!(done.would_change);
+    assert!(done.result.unwrap().would_change);
 }
 
 // H-Q8 (a): an applied removal warns, then discards the hold (its
@@ -1324,10 +1338,8 @@ fn an_applied_removal_warns_of_its_held_facts_and_discards_them() {
         &daemon,
         Format::Json,
         &["remove", "--session", "amber-swift-owl", "--yes"],
-    )
-    .result
-    .unwrap();
-    let warned = held_warning(&done).expect("the held facts' warning");
+    );
+    let warned = held_warning(&done.notes).expect("the held facts' warning");
     assert!(
         warned.contains("set_aside") && warned.contains('1'),
         "{warned}"
@@ -1348,10 +1360,8 @@ fn a_removal_of_a_session_that_holds_nothing_does_not_warn_of_held_facts() {
         &daemon,
         Format::Text,
         &["remove", "--session", "amber-swift-owl", "--yes"],
-    )
-    .result
-    .unwrap();
-    assert_eq!(held_warning(&done), None);
+    );
+    assert_eq!(held_warning(&done.notes), None);
     assert!(daemon.discarded.borrow().is_empty());
 }
 
@@ -1406,8 +1416,8 @@ fn even_if_live_reaches_the_daemon_and_the_applying_command_repeats_it() {
         &["remove", "--session", "amber-swift-owl", "--even-if-live"],
     );
     assert!(daemon.deletes.borrow()[0].2);
-    let notices = without_authored(ran.result.unwrap());
-    let command = format!("{:?}", notices[0].args());
+    let notices = without_authored(&ran.notes);
+    let command = format!("{:?}", notices[0].ext);
     assert!(command.contains("--yes --even-if-live"), "{command}");
 }
 
@@ -1424,10 +1434,16 @@ fn a_refusal_prints_the_plan_then_fails_refused() {
         Format::Json,
         &["remove", "--session", "amber-swift-owl", "--yes"],
     );
-    let doc: Value = serde_json::from_str(&ran.out).unwrap();
+    let doc = json_of_failed(&ran);
     assert_eq!(
         doc["files"][1]["rel"], "notes.md",
         "the plan is still printed"
+    );
+    // The refusal is the same document's error.
+    let document: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(
+        document["error"]["code"], "sessions-application-refused-retained",
+        "{document}"
     );
     let failure = ran.result.unwrap_err();
     assert_eq!(failure.failure.exit, Exit::REFUSED);
@@ -1626,7 +1642,11 @@ fn transcript_show_prints_each_entry_as_its_proto3_json() {
     let lines: Vec<Value> = ran
         .out
         .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+        .map(|l| {
+            let document: Value = serde_json::from_str(l).unwrap();
+            assert_eq!(document["type"], "ctxloom.v1.LogEntry", "{document}");
+            document["value"].clone()
+        })
         .collect();
     assert_eq!(lines.len(), 2, "{}", ran.out);
     assert_eq!(
@@ -1712,7 +1732,7 @@ fn an_answer_that_cannot_be_written_fails_the_command() {
     let reads = Reads::default();
     let session = parsed(&["list"]);
     let failure =
-        crate::read(&session, &reads, (Format::Json, &catalog()), &mut Broken).unwrap_err();
+        crate::read(&session, &reads, &crate::speaker(Format::Json), &mut Broken).unwrap_err();
     assert_eq!(failure.failure.cause.code(), "session-cli-output");
     assert_eq!(failure.failure.exit, Exit::FAILED);
 }
@@ -1835,20 +1855,11 @@ fn a_refused_listing_is_the_daemons_refusal() {
 
 // ----------------------------------------------------------------------- sweep
 
-fn notice_command(done: &crate::Done) -> String {
-    let notices: Vec<_> = done
-        .notices
-        .iter()
-        .filter(|n| n.code() != "sessions-application-destroys-authored")
-        .collect();
+fn notice_command(notes: &[presentation::line::Line]) -> String {
+    let notices = without_authored(notes);
     assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].code(), "daemon-api-contract-removed-nothing");
-    notices[0]
-        .args()
-        .into_iter()
-        .find(|(n, _)| *n == "command")
-        .map(|(_, a)| format!("{a:?}"))
-        .unwrap()
+    assert_eq!(notices[0].code, "ctxloom-previewed");
+    format!("{:?}", notices[0].ext)
 }
 
 fn row(harp: &str, action: &str, verdict: &str, reason: &str, command: &str) -> v1::SweepRow {
@@ -1914,7 +1925,7 @@ fn a_sweep_reports_each_sessions_fate_with_its_reason_and_command_and_removes_no
         .contains("0 done, 1 planned, 0 held, 0 left, 1 skipped, 0 failed."));
     let done = ran.result.unwrap();
     assert!(done.would_change);
-    let command = notice_command(&done);
+    let command = notice_command(&ran.notes);
     assert!(
         command.contains("ctxloom session remove --older-than 1d --yes"),
         "{command}"
@@ -1935,7 +1946,7 @@ fn a_sweep_without_a_purge_age_says_purges_are_held() {
     assert!(ran.out.contains("not set (purges are held)"), "{}", ran.out);
     let done = ran.result.unwrap();
     assert!(!done.would_change);
-    let command = notice_command(&done);
+    let command = notice_command(&ran.notes);
     assert!(
         command.contains("ctxloom session remove --all --yes"),
         "{command}"
@@ -1971,10 +1982,8 @@ fn a_sweep_warns_of_the_authored_files_each_destroy_takes() {
     let mut planned = row("plan-one", "purge", "planned", "", "");
     planned.authored = vec!["notes.md".to_string()];
     let daemon = swept(vec![planned], v1::SweepCounts::default());
-    let done = destroy_go(&daemon, Format::Text, &["remove"])
-        .result
-        .unwrap();
-    let warned = authored_warning(&done).expect("the warning");
+    let ran = destroy_go(&daemon, Format::Text, &["remove"]);
+    let warned = authored_warning(&ran.notes).expect("the warning");
     assert!(warned.contains("notes.md"), "{warned}");
 }
 
@@ -2009,14 +2018,12 @@ fn a_sweep_report_warns_of_each_planned_destroys_held_facts() {
         ];
     }
     let daemon = holding(daemon, "projects/calm-otter/sessions/plan-two", 4, 0);
-    let done = destroy_go(&daemon, Format::Text, &["remove"])
-        .result
-        .unwrap();
-    let warnings: Vec<String> = done
-        .notices
+    let ran = destroy_go(&daemon, Format::Text, &["remove"]);
+    let warnings: Vec<String> = ran
+        .notes
         .iter()
-        .filter(|n| n.code() == "sessions-application-destroys-held")
-        .map(|n| format!("{:?}", n.args()))
+        .filter(|n| n.code == "sessions-application-destroys-held")
+        .map(|n| format!("{:?}", n.ext))
         .collect();
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("plan-two"), "{warnings:?}");
@@ -2063,7 +2070,7 @@ fn a_sweep_with_yes_acts_and_leaves_no_notice() {
     );
     let ran = destroy_go(&daemon, Format::Text, &["remove", "--yes"]);
     assert!(ran.out.contains("1 done"), "{}", ran.out);
-    assert!(without_authored(ran.result.unwrap()).is_empty());
+    assert!(without_authored(&ran.notes).is_empty());
     assert_eq!(*daemon.sweeps.borrow(), [(false, None, true)]);
 }
 
@@ -2127,7 +2134,7 @@ fn remove_older_than_sweeps_this_project_by_that_age_and_names_the_apply() {
     );
     let done = ran.result.unwrap();
     assert!(done.would_change);
-    let command = notice_command(&done);
+    let command = notice_command(&ran.notes);
     assert!(
         command.contains("ctxloom session remove --older-than 90d --yes"),
         "{command}"
@@ -2153,9 +2160,9 @@ fn remove_older_than_with_yes_applies_the_sweep() {
         Format::Text,
         &["remove", "--older-than", "90d", "--yes"],
     );
-    let done = ran.result.unwrap();
+    let done = ran.result.unwrap_or_else(|_| unreachable!("it ran"));
     assert!(!done.would_change);
-    assert!(without_authored(done).is_empty());
+    assert!(without_authored(&ran.notes).is_empty());
     assert_eq!(
         *daemon.sweeps.borrow(),
         [(false, Some("90d".to_string()), true)]
@@ -2489,10 +2496,12 @@ impl daemon_api_client::ChildWrites for Writes {
 fn child_go(writes: &Writes, format: Format, words: &[&str]) -> Ran {
     let command = parsed(words);
     assert!(crate::is_child(&command), "{words:?} is a child verb");
-    let mut out = Vec::new();
-    let result = crate::child(&command, writes, format, &mut out);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let speaker = crate::speaker(format);
+    let result = crate::child(&command, writes, &speaker, (&mut out, &mut err));
     Ran {
         out: String::from_utf8(out).unwrap(),
+        notes: speaker.said(),
         result,
     }
 }
@@ -2640,19 +2649,18 @@ fn a_clear_and_a_close_say_what_they_did_and_a_second_close_says_so() {
     };
     let ran = child_go(&again, Format::Text, &["close", "brisk-copper-moth"]);
     assert_eq!(ran.out, "brisk-copper-moth: already closed\n");
-    assert!(ran.result.unwrap().notices.is_empty(), "said on its line");
+    assert!(ran.notes.is_empty(), "said on its line");
     let ran = child_go(&again, Format::Json, &["close", "brisk-copper-moth"]);
-    let notices = ran.result.unwrap().notices;
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].code(), "session-cli-already-closed");
+    assert_eq!(ran.notes.len(), 1);
+    assert_eq!(ran.notes[0].code, "session-cli-already-closed");
     let ran = child_go(&writes, Format::Json, &["close", "brisk-copper-moth"]);
-    assert!(ran.result.unwrap().notices.is_empty(), "closed now");
+    assert!(ran.notes.is_empty(), "closed now");
     let ran = child_go(
         &again,
         Format::Json,
         &["send", "--session", "brisk-copper-moth", "wake", "x"],
     );
-    assert!(ran.result.unwrap().notices.is_empty(), "no close");
+    assert!(ran.notes.is_empty(), "no close");
 }
 
 #[test]
@@ -2734,7 +2742,13 @@ fn a_refused_child_verb_fails_as_its_refusal_says() {
         "one more thing",
     ]);
     let mut out = Vec::new();
-    let failed = crate::child(&command, &Refusing, Format::Text, &mut out).unwrap_err();
+    let failed = crate::child(
+        &command,
+        &Refusing,
+        &crate::speaker(Format::Text),
+        (&mut out, &mut Vec::new()),
+    )
+    .unwrap_err();
     assert_eq!(failed.failure.exit, Exit::REFUSED);
     assert_eq!(
         failed.failure.cause.code(),
@@ -2903,8 +2917,7 @@ fn a_successful_send_close_and_stop_in_json_print_the_session() {
     ] {
         let ran = child_go(&writes, Format::Json, words);
         assert!(ran.result.is_ok(), "{words:?}");
-        let doc: Value = serde_json::from_str(&ran.out)
-            .unwrap_or_else(|e| panic!("{words:?}: not json ({e}): {}", ran.out));
+        let doc = json_of(&ran);
         assert!(
             doc["name"]
                 .as_str()

@@ -15,23 +15,16 @@ fn mcp() -> Catalog {
 }
 
 // A coded diagnostic of the shared composition, raised at either edge, reads
-// as the same sentence: the report-only removal notice, whose message names a
-// command, is rendered by both.
+// as the same sentence: a refusal to answer an ask that is not waiting, whose
+// message names the session, is rendered by both.
 #[test]
 fn test_one_coded_diagnostic_renders_identically_through_the_cli_and_the_mcp_edge() {
-    let nothing = daemon_api_contract::RemovedNothing {
-        command: "ctxloom session remove amber-swift-owl --yes".to_string(),
+    let nothing = daemon_api_contract::ApiRejection::ApprovalNoneWaiting {
+        harp: "amber-swift-owl".to_string(),
     };
     let (cli, mcp) = (cli().message(&nothing), mcp().message(&nothing));
     assert_eq!(cli, mcp);
-    assert!(
-        cli.starts_with("removed nothing: this was a report, not a removal."),
-        "{cli}"
-    );
-    assert!(
-        cli.contains("ctxloom session remove amber-swift-owl --yes"),
-        "{cli}"
-    );
+    assert!(cli.contains("amber-swift-owl has no ask waiting"), "{cli}");
 }
 
 // A tool call that fails on the library or on a run must not be said as its

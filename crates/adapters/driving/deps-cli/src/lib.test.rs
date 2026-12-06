@@ -3,6 +3,7 @@
 //! ports, the answer as bytes.
 
 use clap::Command;
+use ctxloom_presentation::Speaker;
 use deps_application::dependency_id;
 use deps_application::fakes::{demo, FakeRefresh, Fixture, BUNDLES};
 use presentation::{Catalog, Format};
@@ -37,8 +38,14 @@ impl Ran {
         }
     }
 
-    fn json(&self) -> serde_json::Value {
+    /// The one document the command printed.
+    fn document(&self) -> serde_json::Value {
         serde_json::from_str(&self.out).unwrap_or_else(|e| panic!("{e}: {}", self.out))
+    }
+
+    /// The document's value.
+    fn json(&self) -> serde_json::Value {
+        self.document()["value"].clone()
     }
 }
 
@@ -427,25 +434,37 @@ fn go_refreshing(fx: &Fixture, refresh: &FakeRefresh, line: &[&str], how: How) -
     let noun = matches.subcommand_name().expect("a noun").to_string();
     let call = Call {
         stdout_is_terminal: how.terminal,
-        ..Call::new(&matches, how.explicit, Format::Json)
+        ..Call::new(
+            &matches,
+            how.explicit,
+            if how.terminal {
+                Format::Text
+            } else {
+                Format::Json
+            },
+        )
     };
     let catalog = Catalog::en_us(&[
         deps_application::EN_US,
         deps_application::DEPS_EN_US,
         angzarr_yaml::EN_US,
+        ctxloom_presentation::EN_US,
     ])
     .expect("a catalog");
     let (mut out, mut err) = (Vec::new(), Vec::new());
+    let speaker = Speaker::new(call.format(), &catalog);
     let exit = run(
         (&ServedBy(&fx.deps, refresh), None),
         &noun,
         &call,
-        &catalog,
+        &speaker,
         &mut out,
         &mut err,
-    )
-    .map(|exit| exit.code(true))
-    .map_err(|f| (f.cause.code().to_string(), f.exit.code(true)));
+    );
+    speaker.close(&mut out).expect("closed");
+    let exit = exit
+        .map(|exit| exit.code(true))
+        .map_err(|f| (f.cause.code().to_string(), f.exit.code(true)));
     Ran {
         exit,
         out: String::from_utf8(out).expect("utf-8"),
@@ -470,9 +489,9 @@ fn pulled() -> (Fixture, String) {
 #[test]
 fn test_remote_list_json_and_text_and_the_bare_noun() {
     let fx = Fixture::new();
-    // OD-40: `ListRemotesResponse`; an empty registry is `{}`.
+    // OD-40: `ListRemotesResponse`; an empty registry is an empty list.
     let empty = go(&fx, &["remote", "list"], JSON);
-    assert_eq!(empty.json(), serde_json::json!({}));
+    assert_eq!(empty.json(), serde_json::json!({"remotes": []}));
     assert_eq!(
         go(&fx, &["remote"], TEXT).ok().out,
         "No remotes configured.\nUse 'ctxloom remote create <name> <url>' to add a remote.\nUse 'ctxloom remote discover' to find public repositories.\n"
@@ -521,9 +540,11 @@ fn test_remote_create_says_what_was_added_and_warns_of_a_clone_that_failed() {
             "applied": true,
         })
     );
-    let said: serde_json::Value = serde_json::from_str(json.err.trim_end()).expect("a json line");
-    assert_eq!(said["prog"], "ctxloom");
-    assert!(said["warning"]
+    assert_eq!(json.err, "", "nothing on the error stream under json");
+    let said = &json.document()["notes"][0];
+    assert_eq!(said["source"], "ctxloom");
+    assert_eq!(said["severity_text"], "WARN");
+    assert!(said["message"]
         .as_str()
         .expect("words")
         .starts_with("gone: clone failed: "));
@@ -638,7 +659,6 @@ fn test_remote_remove_previews_and_then_removes() {
         go(&fx, &["remote", "rm", "origin"], JSON).json(),
         serde_json::json!({
             "remote": {"name": named("remotes/origin")},
-            "applied": false,
             "detail": ["remote \"origin\""],
             "apply_command": "ctxloom remote remove origin --yes",
         })
@@ -927,8 +947,11 @@ fn test_a_remote_discover_that_failed_closes_the_progress_line_and_warns_why() {
 #[test]
 fn test_deps_list_in_both_formats_and_the_bare_noun() {
     let fx = Fixture::new();
-    // OD-40: `ListDependenciesResponse`; nothing installed is `{}`.
-    assert_eq!(go(&fx, &["deps"], JSON).json(), serde_json::json!({}));
+    // OD-40: `ListDependenciesResponse`; nothing installed is an empty list.
+    assert_eq!(
+        go(&fx, &["deps"], JSON).json(),
+        serde_json::json!({"dependencies": []})
+    );
     assert_eq!(
         go(&fx, &["deps", "list"], TEXT).ok().out,
         "No dependencies installed.\nA profile that names a remote bundle gets one; run 'ctxloom deps pull' to install it.\n"
@@ -983,7 +1006,10 @@ fn test_deps_pull_text_says_what_it_installed_kept_and_removed() {
     fx.profile("dev", &[&demo_ref()]);
     let first = go(&fx, &["deps", "pull"], TEXT);
     first.ok();
-    assert_eq!(first.err, "Pulling dependencies...\n");
+    assert_eq!(
+        first.err,
+        "Pulling dependencies...\nctxloom: note: nothing was changed: this is a preview. To apply exactly this: ctxloom deps pull --materialize\n"
+    );
     let want = format!(
         "\nDependencies (1):\n  Installed: 1\nNew pins, with everything each one brings in:\n{} first pin -> unversioned  (new -> {})\n  + fragment demo-frag\n  + file bundle.yaml\n  + file fragments/demo-frag.md\n",
         format_args!("{} ", demo_ref()).to_string().trim_end(),
@@ -1195,6 +1221,11 @@ fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     assert_eq!(json.refused(), ("deps-application-pull-failed", 32));
     let failed = &json.json()["results"][0];
     assert_eq!(failed["state"], "FAILED", "{failed}");
+    // One document: the answer is its value and the failure its error.
+    assert_eq!(
+        json.document()["error"]["code"],
+        "deps-application-pull-failed"
+    );
     // The failure is its code and args, not words: the catalog says it where
     // it is read.
     assert_eq!(failed["error"]["code"], "deps-application-not-a-bundle");
@@ -1341,14 +1372,9 @@ fn test_deps_check_describes_a_range_and_says_what_it_could_not_resolve() {
         ran.err
     );
     let json = go(&fx, &["deps", "check"], JSON);
-    let said: Vec<serde_json::Value> = json
-        .err
-        .lines()
-        .filter(|l| l.starts_with('{'))
-        .map(|l| serde_json::from_str(l).expect("json"))
-        .collect();
+    let said: Vec<serde_json::Value> = json.document()["notes"].as_array().unwrap().clone();
     assert!(
-        said.iter().any(|w| w["warning"]
+        said.iter().any(|w| w["message"]
             .as_str()
             .is_some_and(|t| t.contains("could not resolve"))),
         "{said:?}"
@@ -1408,7 +1434,7 @@ fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     assert_eq!(current.ok().out, "Everything is up to date.\n");
     assert_eq!(
         current.err,
-        "Resolving latest commits for pinned dependencies...\n"
+        "Resolving latest commits for pinned dependencies...\nctxloom: note: nothing was changed: this is a preview. To apply exactly this: ctxloom deps upgrade --yes\n"
     );
     // OD-40: `UpgradeDependenciesResponse`; nothing to move applied nothing.
     let json = go(&fx, &["deps", "upgrade", "-y"], JSON).json();
@@ -1418,7 +1444,10 @@ fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     // command that applies it.
     let json = go(&fx, &["deps", "upgrade"], JSON);
     let json = json.would_change().json();
-    assert_eq!(json["applied"], false, "{json}");
+    assert!(
+        json.get("applied").is_none(),
+        "no marker beside the note: {json}"
+    );
     assert_eq!(
         json["apply_command"], "ctxloom deps upgrade --yes",
         "{json}"
@@ -1460,7 +1489,6 @@ fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not
     assert_eq!(
         json.would_change().json(),
         serde_json::json!({
-            "applied": false,
             "apply_command": "ctxloom deps upgrade --yes",
             "removed_references": [other],
         })
@@ -1483,7 +1511,7 @@ fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not
     let empty = Fixture::new();
     assert_eq!(
         go(&empty, &["deps", "upgrade"], JSON).json(),
-        serde_json::json!({"applied": false, "nothing_declared": true})
+        serde_json::json!({"nothing_declared": true})
     );
     let nothing = go(&empty, &["deps", "upgrade"], TEXT);
     assert!(nothing.ok().out.starts_with("Nothing to upgrade: no dependencies are declared here, so there was nothing to check and no lockfile was written.\n  If you expected some"), "{}", nothing.out);
@@ -1812,6 +1840,7 @@ fn test_every_diagnostic_the_commands_raise_has_words() {
         deps_application::EN_US,
         deps_application::DEPS_EN_US,
         angzarr_yaml::EN_US,
+        ctxloom_presentation::EN_US,
     ])
     .expect("a catalog");
     for sample in deps_application::diagnostic_samples()

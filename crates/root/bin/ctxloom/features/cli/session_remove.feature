@@ -56,7 +56,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
       Given a finished session "amber-swift-owl" with a transcript
       When I run "ctxloom session remove --session amber-swift-owl"
       Then the command succeeds
-      And the output contains "removed nothing"
+      And the output contains "this is a preview"
       And the output contains "ctxloom session remove --session amber-swift-owl --yes"
       When I run "ctxloom session list --ended --all"
       Then the output contains "amber-swift-owl"
@@ -96,7 +96,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
     Scenario: A session the lock cannot prove finished is refused, and the escape is named
       # new: the built refusal; `--even-if-live` is the one override (owner ruling 104).
       Given a finished session "amber-swift-owl" with a transcript but no session lock
-      When I run "ctxloom session remove --session amber-swift-owl --yes"
+      When I run "ctxloom session remove --session amber-swift-owl --yes --format text"
       Then the command exits with code 48
       And the output contains "cannot be proven dead"
       And the output contains "ctxloom session remove --session amber-swift-owl --yes --even-if-live"
@@ -114,7 +114,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
     Scenario: A session running again is refused
       # new: the index says ended; the lock says running, and the lock wins.
       Given a session "amber-swift-owl" with a transcript that is running again
-      When I run "ctxloom session remove --session amber-swift-owl --yes"
+      When I run "ctxloom session remove --session amber-swift-owl --yes --format text"
       Then the command exits with code 48
       And the output contains "owner is alive"
       And the output contains "--even-if-live"
@@ -130,7 +130,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
     Scenario: A session within its retention is refused
       # new: the built retention refusal.
       Given a session "brisk-copper-moth" with a transcript that finished an hour ago
-      When I run "ctxloom session remove --session brisk-copper-moth --yes"
+      When I run "ctxloom session remove --session brisk-copper-moth --yes --format text"
       Then the command exits with code 48
       And the output contains "retention"
       When I run "ctxloom session list --ended --all"
@@ -139,7 +139,7 @@ Feature: session remove — the one destroyer, and a removed session is gone
     Scenario: A kept session is refused at any age, and --undo releases it
       # new: keep and its release, then the removal.
       Given a finished session "amber-swift-owl" marked keep
-      When I run "ctxloom session remove --session amber-swift-owl --yes"
+      When I run "ctxloom session remove --session amber-swift-owl --yes --format text"
       Then the command exits with code 48
       And the output contains "ctxloom session keep amber-swift-owl --undo"
       When I run "ctxloom session keep amber-swift-owl --undo"

@@ -89,14 +89,16 @@ pub(crate) fn session_home(common: &Common) -> PathBuf {
     )
 }
 
-/// The codes of the json documents the run said on its error stream.
+/// The codes of the notes the run said: those of its document, or, for a
+/// command that owns stdout for a protocol, its error stream's entries.
 pub(crate) fn said_codes(ran: &Ran) -> Vec<String> {
-    serde_json::Deserializer::from_str(&ran.stderr)
-        .into_iter::<serde_json::Value>()
-        .map(|doc| {
-            let doc = doc.unwrap_or_else(|e| panic!("{e}: {}", ran.said()));
-            doc["code"].as_str().unwrap_or_default().to_string()
-        })
+    let notes = serde_json::from_str::<serde_json::Value>(&ran.stdout)
+        .ok()
+        .and_then(|document| document["notes"].as_array().cloned())
+        .unwrap_or_else(|| ran.documents());
+    notes
+        .iter()
+        .map(|note| note["code"].as_str().unwrap_or_default().to_string())
         .collect()
 }
 

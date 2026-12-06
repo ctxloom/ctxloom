@@ -12,6 +12,7 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
+ctxloom-presentation.workspace = true
 daemon-api-client.workspace = true
 daemon-proto.workspace = true
 # The runtime a command blocks on: the daemon is called over the network.

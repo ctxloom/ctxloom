@@ -5,9 +5,8 @@
 //! has none, and whether it becomes a setting is the owner's).
 //!
 //! Runs only when `CTXLOOM_LANE=container`; then the image
-//! (`CTXLOOM_LANE_OPENCODE_IMAGE`, default
-//! `localhost/ctxloom-lane-opencode:1`: debian with the opencode binary
-//! copied in) and ollama on `localhost:11434` must be there, or it FAILS.
+//! (`CTXLOOM_LANE_OPENCODE_IMAGE`, the opencode image `just lane-images`
+//! builds) and ollama on `localhost:11434` must be there, or it FAILS.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -24,7 +23,6 @@ use host_launcher::{HostLauncher, Stop};
 use process_env::EnvSnapshot;
 use run_ports::{Launch, LaunchAt, LaunchKind, RunnerLauncher, Stdio, TurnCommand};
 
-const DEFAULT_IMAGE: &str = "localhost/ctxloom-lane-opencode:1";
 const MODEL: &str = "ollama/qwen3.5:9b-16k-nothink";
 const OLLAMA: &str = "http://localhost:11434/v1";
 
@@ -67,7 +65,12 @@ fn provider_config() -> String {
 }
 
 /// The launcher on this machine's rootless podman, over `home`.
-fn launcher_on(process: &EnvSnapshot, home: &Path, image: String) -> ContainerLauncher {
+fn launcher_on(
+    process: &EnvSnapshot,
+    home: &Path,
+    image: String,
+    flags: Vec<String>,
+) -> ContainerLauncher {
     ContainerLauncher::new(
         Arc::new(HostLauncher::stopped_by(Stop::new())),
         MountSelection::new(
@@ -108,20 +111,30 @@ fn launcher_on(process: &EnvSnapshot, home: &Path, image: String) -> ContainerLa
         },
         home,
     )
-    .with_unvalidated_flags(container_flags())
+    .with_unvalidated_flags(flags)
 }
 
-#[test]
-fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
-    let process = EnvSnapshot::from_process();
-    if process.utf8("CTXLOOM_LANE") != Some("container") {
-        eprintln!("SKIP: CTXLOOM_LANE is not container");
-        return;
-    }
-    let image = process
-        .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
-        .unwrap_or(DEFAULT_IMAGE)
-        .to_string();
+/// What one child is asked to do in the container.
+struct Child<'a> {
+    image: String,
+    /// The engine CLI, as the image names it.
+    program: &'a str,
+    args: Vec<String>,
+    /// Added to the child's environment after its path variables.
+    env: BTreeMap<String, String>,
+    /// Give the container the host's network (the model server is on this
+    /// machine), a flag added after the spec is judged.
+    host_network: bool,
+    /// A login file on the host, mounted read-only at the child's home.
+    login: Option<&'a str>,
+    /// The answer the child must give.
+    answer: &'a str,
+}
+
+/// Runs `child` in a rootless container on a throwaway project and returns
+/// what it said, once it has said its answer; fails when it never does, or
+/// when its container is left behind.
+fn run_child(process: &EnvSnapshot, child: Child<'_>) -> String {
     let rooted = file_system::Rooted::temp().expect("a temporary root");
     let fs = host_fs();
     let base = fs.canonicalize(rooted.root()).expect("canonical");
@@ -146,24 +159,26 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
     .expect("marker");
     let work = project.display().to_string();
     let lane_home = format!("{work}/.lane-home");
-    let launcher = launcher_on(&process, &home, image);
+    let mut flags = Vec::new();
+    if child.host_network {
+        flags.extend(container_flags());
+    }
+    if let Some(login) = child.login {
+        flags.push(format!(
+            "--volume={login}:{lane_home}/.claude/.credentials.json:ro"
+        ));
+    }
+    let launcher = launcher_on(process, &home, child.image, flags);
+    let mut env = path_variables(&lane_home);
+    env.extend(child.env);
     let mut launch = Launch::new(
         LaunchKind::Child,
-        "opencode",
+        child.program,
         Stdio::Acp,
         TurnCommand {
-            program: "/host/bin/opencode".to_string(),
-            args: vec![
-                "run".to_string(),
-                "--model".to_string(),
-                MODEL.to_string(),
-                "Reply with the single word: pong".to_string(),
-            ],
-            env: {
-                let mut env = path_variables(&lane_home);
-                env.insert("OPENCODE_CONFIG_CONTENT".to_string(), provider_config());
-                env
-            },
+            program: format!("/host/bin/{}", child.program),
+            args: child.args,
+            env,
             stdin: Vec::new(),
             cwd: Some(work),
         },
@@ -177,11 +192,11 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
     let started = launcher.start_child(&launch);
     let mut piped = started.unwrap_or_else(|e| panic!("the container did not start: {}", e.detail));
     drop(piped.stdin);
-    // opencode answers, then lingers at its exit with no `--print-logs`: the
-    // answer is read as it arrives, and the container removed after it.
+    // The engine answers, then may linger at its exit: the answer is read as
+    // it arrives, and the container removed after it.
     let mut said = String::new();
     let mut chunk = [0_u8; 4096];
-    while !said.to_lowercase().contains("pong") {
+    while !said.to_lowercase().contains(child.answer) {
         match piped.stdout.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => said.push_str(&String::from_utf8_lossy(&chunk[..n])),
@@ -195,7 +210,84 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
         .status()
         .expect("podman");
     assert!(!left.success(), "{name} was left behind");
+    said
+}
+
+fn in_lane() -> Option<EnvSnapshot> {
+    let process = EnvSnapshot::from_process();
+    if process.utf8("CTXLOOM_LANE") != Some("container") {
+        eprintln!("SKIP: CTXLOOM_LANE is not container");
+        return None;
+    }
+    Some(process)
+}
+
+#[test]
+fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
+    let Some(process) = in_lane() else { return };
+    let image = process
+        .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
+        .expect(
+            "the container lane needs CTXLOOM_LANE_OPENCODE_IMAGE: run it as `just test-container`",
+        )
+        .to_string();
+    let said = run_child(
+        &process,
+        Child {
+            image,
+            program: "opencode",
+            args: vec![
+                "run".to_string(),
+                "--model".to_string(),
+                MODEL.to_string(),
+                "Reply with the single word: pong".to_string(),
+            ],
+            env: BTreeMap::from([("OPENCODE_CONFIG_CONTENT".to_string(), provider_config())]),
+            host_network: true,
+            login: None,
+            answer: "pong",
+        },
+    );
     eprintln!("opencode said: {said}");
-    let err = String::new();
-    assert!(said.to_lowercase().contains("pong"), "{said}\n{err}");
+    assert!(said.to_lowercase().contains("pong"), "{said}");
+}
+
+/// The owner's claude login, mounted READ-ONLY at the child's home, and the
+/// haiku model: nothing of the login is copied into an image, a layer or a
+/// log, and the container's own network reaches the API.
+#[test]
+fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_read_only_login() {
+    let Some(process) = in_lane() else { return };
+    let image = process
+        .utf8("CTXLOOM_LANE_CLAUDE_IMAGE")
+        .expect(
+            "the container lane needs CTXLOOM_LANE_CLAUDE_IMAGE: run it as `just test-container`",
+        )
+        .to_string();
+    let login = process.utf8("CTXLOOM_LANE_CLAUDE_CREDENTIALS").expect(
+        "the container lane needs CTXLOOM_LANE_CLAUDE_CREDENTIALS: run it as `just test-container`",
+    );
+    assert!(
+        host_fs().symlink_metadata(Path::new(login)).is_ok(),
+        "the container lane needs a claude login at {login}"
+    );
+    let said = run_child(
+        &process,
+        Child {
+            image,
+            program: "claude",
+            args: vec![
+                "-p".to_string(),
+                "--model".to_string(),
+                "haiku".to_string(),
+                "Reply with the single word: pong".to_string(),
+            ],
+            env: BTreeMap::new(),
+            host_network: false,
+            login: Some(login),
+            answer: "pong",
+        },
+    );
+    eprintln!("claude said: {said}");
+    assert!(said.to_lowercase().contains("pong"), "{said}");
 }

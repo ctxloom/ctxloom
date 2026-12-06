@@ -24,7 +24,7 @@ what is about remotes and scratch checkouts, not the library.)
 The daemon remembers what it has seen of your library. `context refresh`
 makes it forget that and read the library again now; use it after editing
 files behind its back. In text it prints `the library was observed afresh:
-what changed is recorded`; in json it prints `null`. It takes no argument.
+what changed is recorded`; in json its `value` is `null`. It takes no argument.
 
 ### Removing a bundle: the preview
 
@@ -45,7 +45,7 @@ The json carries them as `dependents`. `--yes` applies it.
 One daemon per user serves every command. `ctxloom daemon stop` asks it to
 exit and says so, in text `stopped the ctxloom daemon (pid 1234), ctxloom
 <version>`, or `no ctxloom daemon was serving: nothing to stop` when none
-was; in json the daemon it stopped (`name`, `pid`, `endpoint`,
+was; in json the `value` is the daemon it stopped (`name`, `pid`, `endpoint`,
 `start_time`, `version`, `idle_limit_seconds`), or `{}`. Both exit 0. A
 daemon that hosts live runs refuses unless you pass `--even-if-live`, which
 ends them first; `--drain` hands them to the next daemon.
@@ -103,7 +103,8 @@ the child's health and lifecycle phase every 2 seconds.
 It writes `supervisor.pid` and `server.pid` beside the lock in the daemon's
 directory (`daemon/` under ctxloom's data directory); the server's pid is
 recorded while it runs and cleared when it is gone, and a supervisor clears
-only pids it wrote. `daemon.log` takes the supervisor's stderr.
+only pids it wrote. `daemon.log` takes the supervisor's stderr, and a ctxloom daemon verb's
+notes and failure there are one envelope line each, whatever `--format` says; every line of `daemon.log` is an envelope.
 
 A plain `ctxloom daemon stop` of a daemon that holds the store but does not
 answer its health check waits 10 seconds in case it answers again, then

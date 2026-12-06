@@ -5,8 +5,8 @@
 #   tree-stamp.sh record <repo> <tree> <source> <red> <gate>...
 #   tree-stamp.sh check  <repo> <tree>
 #
-# A stamp is a file named by the git TREE id, in <repo>'s own git directory
-# (`<git dir>/ctxloom-passed-trees/<tree>`), written only by `record` and
+# A stamp is a file named by the git TREE id, in <repo>'s common git directory,
+# shared by every worktree (`<git common dir>/ctxloom-passed-trees/<tree>`), written only by `record` and
 # read only by `check`. Nothing reads an environment variable or a flag: the
 # one way to a stamp is to pass the gate that records it, and no gate fails
 # open: a stamp that is missing, unreadable, of another tree, older than

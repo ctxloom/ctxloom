@@ -10,14 +10,14 @@ pub enum TasksError {
     NotFound { program: String },
     /// The program exists but could not be started (not executable, say).
     Unrunnable { program: String, why: String },
-    /// taskloom ran and refused, and said why in its own error envelope
-    /// (`{code, args, message}`), kept as the cause.
+    /// taskloom ran and refused, and said why in the `error` of its own
+    /// document, kept as the cause.
     Refused {
         program: String,
         exit: String,
         cause: Report,
     },
-    /// taskloom ran and failed without an envelope ctxloom can read: its
+    /// taskloom ran and failed without an `error` ctxloom can read: its
     /// standard error, as it wrote it.
     Failed {
         program: String,
@@ -26,6 +26,12 @@ pub enum TasksError {
     },
     /// taskloom succeeded but its output is not the JSON a list is.
     Unparsable { program: String, why: String },
+    /// taskloom's document carries no `tidemark`: it predates the CLI
+    /// envelope.
+    TaskloomPredatesEnvelope { program: String },
+    /// taskloom's document is stamped newer than this ctxloom reads (a newer
+    /// `tidemark`, or a `type` of an unknown major): `found` names it.
+    TaskloomNewer { program: String, found: String },
     /// taskloom did not finish within its limit; it was killed and reaped.
     TimedOut { program: String, timeout: String },
 }
@@ -44,13 +50,21 @@ impl Diagnostic for TasksError {
             TasksError::Refused { .. } => code!("refused"),
             TasksError::Failed { .. } => code!("failed"),
             TasksError::Unparsable { .. } => code!("unparsable"),
+            TasksError::TaskloomPredatesEnvelope { .. } => code!("taskloom-predates-envelope"),
+            TasksError::TaskloomNewer { .. } => code!("taskloom-newer"),
             TasksError::TimedOut { .. } => code!("timed-out"),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            TasksError::NotFound { program } => vec![("program", program.as_str().into())],
+            TasksError::NotFound { program } | TasksError::TaskloomPredatesEnvelope { program } => {
+                vec![("program", program.as_str().into())]
+            }
+            TasksError::TaskloomNewer { program, found } => vec![
+                ("program", program.as_str().into()),
+                ("found", found.as_str().into()),
+            ],
             TasksError::Unrunnable { program, why } | TasksError::Unparsable { program, why } => {
                 vec![
                     ("program", program.as_str().into()),
@@ -113,6 +127,13 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(TasksError::Unparsable {
             program: "taskloom".to_string(),
             why: "expected value at line 1 column 1".to_string(),
+        }),
+        Box::new(TasksError::TaskloomPredatesEnvelope {
+            program: "taskloom".to_string(),
+        }),
+        Box::new(TasksError::TaskloomNewer {
+            program: "taskloom".to_string(),
+            found: "tidemark 2".to_string(),
         }),
         Box::new(TasksError::TimedOut {
             program: "taskloom".to_string(),

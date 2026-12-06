@@ -181,7 +181,7 @@ impl From<Generation10> for Generation11 {
         lift_engines(&mut value);
         lift_agents(&mut value);
         lift_runtime(&mut value, "runtime");
-        lift_isolation_base(&mut value);
+        lift_image_base(&mut value);
         Generation11(stamped(value, 11))
     }
 }
@@ -315,7 +315,7 @@ fn image_base(word: &str) -> Value {
     }
 }
 
-fn lift_isolation_base(value: &mut Value) {
+fn lift_image_base(value: &mut Value) {
     let Some(isolation) = entry_mut(value, "isolation") else {
         return;
     };

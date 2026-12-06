@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # No tracked file outside .plan/ names a flat `isolation_*` config key. The one
-# isolation setting is `isolation.base`, under the `isolation` section; the five
+# image setting is `base` under a container variant of `runtime` (it was `isolation.base` before config generation 11); the five
 # unread flat keys were deleted before it. A prompt, asset, Fluent message,
 # feature or fixture that tells a user to set a flat key sends them to a key
 # the loader refuses as unknown.
@@ -19,7 +19,7 @@ hits=$(git ls-files -z -- . ':!:.plan' ':!:scripts/flat-isolation-key-check.sh' 
   | xargs -0 -r grep -nE -- "$pattern" 2>/dev/null || true)
 if [ -n "$hits" ]; then
   echo "$hits" >&2
-  echo "FAIL lint-flat-isolation-key: a flat isolation key is named; the setting is isolation.base" >&2
+  echo "FAIL lint-flat-isolation-key: a flat isolation key is named; the image setting is base under a container variant of runtime" >&2
   exit 1
 fi
 echo "ok   lint-flat-isolation-key (workspace)"

@@ -8,11 +8,26 @@ pub(crate) fn listed(declared: &Declared) -> Vec<String> {
     let mut names: Vec<String> = declared
         .names()
         .into_iter()
-        .filter(|engine| cfg!(feature = "test-support") || !engine.starts_with("mock-"))
+        .filter(|engine| shown(engine))
         .map(ToString::to_string)
         .collect();
     names.sort();
     names
+}
+
+/// Whether a person is told of `engine`: every one, but a test engine
+/// (`mock-*`) in a build without `test-support`.
+#[cfg(not(feature = "test-support"))]
+fn shown(engine: &str) -> bool {
+    !engine.starts_with("mock-")
+}
+
+/// Under `test-support` every declared engine is shown, the test engines too.
+#[cfg(feature = "test-support")]
+// Compiled only under `test-support`, which this crate's own tests do not turn on.
+#[cfg_attr(test, mutants::skip)]
+fn shown(_engine: &str) -> bool {
+    true
 }
 
 use library::config::declared::Declared;

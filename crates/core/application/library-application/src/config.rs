@@ -77,95 +77,16 @@ pub fn load(
         notices.push(Notice::RootIgnored { root });
     }
     let layers = files.layers().map_err(AppError::Cause)?;
-    let project_path = files.project_layer_path();
-    let mut violations: Vec<(Violation, String)> = Vec::new();
-    let mut shape_failure = false;
+    let mut found = Found::default();
     let mut judged: Vec<Judged> = Vec::new();
-    let mut held_back = Vec::new();
     for layer in &layers {
-        let is_project = project_path.as_deref() == Some(layer.path.as_str());
-        let Some(mut value) = read_layer(layer, notices)? else {
-            continue;
-        };
-        // A literal that looks like a secret in an `env` entry: refused in the
-        // project's config (it is committed), said of the home's. Judged
-        // before anything is held back, so trusting changes nothing here.
-        let mut secrets = Vec::new();
-        for path in schema::secret_literals(&value) {
-            if is_project {
-                secrets.push(Violation::Breaks {
-                    path,
-                    detail: "holds a literal that looks like a secret; keep the secret in your environment and name it with a reference such as ${env:NAME}".to_string(),
-                });
-            } else {
-                notices.push(Notice::EnvSecretLiteral {
-                    path,
-                    file: layer.path.clone(),
-                });
-            }
-        }
-        if is_project && !flags.trusted {
-            // A secret file a project's own entry names is never opened until
-            // the project is trusted (the gate of its `.env`); the entry is
-            // held back below with the rest of its `env`, and said by its own
-            // code here.
-            for path in schema::file_sources(&value) {
-                notices.push(Notice::FileSourceUntrusted {
-                    path,
-                    file: layer.path.clone(),
-                });
-            }
-            // Step 10a U7 (D7): held back until the user trusts the
-            // project, and said by its typed notice.
-            for (key, _) in engines::strip_project_only(&mut value) {
-                held_back.push(key.clone());
-                notices.push(Notice::UntrustedSetting {
-                    path: key,
-                    file: layer.path.clone(),
-                    home_file: files.layer_path(Scope::Home),
-                });
-            }
-        }
-        let mut home_only = Vec::new();
-        if is_project {
-            // Refused, never merged (under --degraded, said and dropped).
-            for key in schema::take_home_only(&mut value) {
-                let reason = schema::home_only_at(&key).map_or("", |entry| entry.reason);
-                if !flags.degraded {
-                    return Err(AppError::cause(ConfigError::HomeOnlyKeyInProjectLayer {
-                        key,
-                        path: layer.path.clone(),
-                        reason: reason.to_string(),
-                    }));
-                }
-                home_only.push(Violation::Breaks {
-                    path: key,
-                    detail: format!(
-                        "a project's config cannot set it ({}): {reason}",
-                        files.layer_path(Scope::Home)
-                    ),
-                });
-            }
-        }
-        home_only.extend(secrets);
-        let found = found_in(layer, &value, home_only, flags.degraded, notices);
-        shape_failure |= found.iter().any(Violation::is_shape);
-        if flags.degraded {
-            drop_unknown_keys(&mut value, &found);
-        }
-        violations.extend(found.into_iter().map(|v| {
-            let text = v.text(&layer.path);
-            (v, text)
-        }));
-        drop_engineless_agents(&mut value, &layer.path, notices);
-        judged.push(Judged {
-            input: FileInput {
-                role: if is_project { PROJECT } else { HOME },
-                path: layer.path.clone().into(),
-                tree: Some(value),
-            },
-        });
+        judged.extend(judge_layer(files, layer, flags, &mut found, notices)?);
     }
+    let Found {
+        violations,
+        shape_failure,
+        held_back,
+    } = found;
     if !violations.is_empty() && !flags.degraded {
         return Err(refused(&violations));
     }
@@ -237,6 +158,108 @@ pub fn load(
         source: files.source(),
         held_back,
     })
+}
+
+/// What judging the layers found: the violations, whether any is of shape,
+/// and what an untrusted project holds back.
+#[derive(Default)]
+struct Found {
+    violations: Vec<(Violation, String)>,
+    shape_failure: bool,
+    held_back: Vec<String>,
+}
+
+/// One layer read, judged against the schema and the trust rules, and made
+/// ready for the graph; none for a file with no keys.
+fn judge_layer(
+    files: &dyn ConfigFiles,
+    layer: &LayerText,
+    flags: &Flags,
+    found_all: &mut Found,
+    notices: &mut Vec<Notice>,
+) -> Result<Option<Judged>, AppError> {
+    let is_project = files.project_layer_path().as_deref() == Some(layer.path.as_str());
+    let Some(mut value) = read_layer(layer, notices)? else {
+        return Ok(None);
+    };
+    // A literal that looks like a secret in an `env` entry: refused in the
+    // project's config (it is committed), said of the home's. Judged
+    // before anything is held back, so trusting changes nothing here.
+    let mut secrets = Vec::new();
+    for path in schema::secret_literals(&value) {
+        if is_project {
+            secrets.push(Violation::Breaks {
+                path,
+                detail: "holds a literal that looks like a secret; keep the secret in your environment and name it with a reference such as ${env:NAME}".to_string(),
+            });
+        } else {
+            notices.push(Notice::EnvSecretLiteral {
+                path,
+                file: layer.path.clone(),
+            });
+        }
+    }
+    if is_project && !flags.trusted {
+        // A secret file a project's own entry names is never opened until
+        // the project is trusted (the gate of its `.env`); the entry is
+        // held back below with the rest of its `env`, and said by its own
+        // code here.
+        for path in schema::file_sources(&value) {
+            notices.push(Notice::FileSourceUntrusted {
+                path,
+                file: layer.path.clone(),
+            });
+        }
+        // Step 10a U7 (D7): held back until the user trusts the
+        // project, and said by its typed notice.
+        for (key, _) in engines::strip_project_only(&mut value) {
+            found_all.held_back.push(key.clone());
+            notices.push(Notice::UntrustedSetting {
+                path: key,
+                file: layer.path.clone(),
+                home_file: files.layer_path(Scope::Home),
+            });
+        }
+    }
+    let mut home_only = Vec::new();
+    if is_project {
+        // Refused, never merged (under --degraded, said and dropped).
+        for key in schema::take_home_only(&mut value) {
+            let reason = schema::home_only_at(&key).map_or("", |entry| entry.reason);
+            if !flags.degraded {
+                return Err(AppError::cause(ConfigError::HomeOnlyKeyInProjectLayer {
+                    key,
+                    path: layer.path.clone(),
+                    reason: reason.to_string(),
+                }));
+            }
+            home_only.push(Violation::Breaks {
+                path: key,
+                detail: format!(
+                    "a project's config cannot set it ({}): {reason}",
+                    files.layer_path(Scope::Home)
+                ),
+            });
+        }
+    }
+    home_only.extend(secrets);
+    let found = found_in(layer, &value, home_only, flags.degraded, notices);
+    found_all.shape_failure |= found.iter().any(Violation::is_shape);
+    if flags.degraded {
+        drop_unknown_keys(&mut value, &found);
+    }
+    found_all.violations.extend(found.into_iter().map(|v| {
+        let text = v.text(&layer.path);
+        (v, text)
+    }));
+    drop_engineless_agents(&mut value, &layer.path, notices);
+    Ok(Some(Judged {
+        input: FileInput {
+            role: if is_project { PROJECT } else { HOME },
+            path: layer.path.clone().into(),
+            tree: Some(value),
+        },
+    }))
 }
 
 /// The graph of `ingredients`. A `use:` no adapter declares is refused; under

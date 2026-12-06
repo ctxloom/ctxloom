@@ -260,7 +260,7 @@ fn test_a_runtime_word_becomes_a_use_mapping_at_every_level() {
 
 // owner ruling 4: nothing of `isolation.base` is lost
 #[test]
-fn test_isolation_base_moves_into_both_container_variants() {
+fn test_the_old_image_base_moves_into_both_container_variants() {
     let doc =
         "schema_version: 10\nruntime: host\nisolation:\n  base: ctxloom\n  wsl_distro: Ubuntu\n";
     let v = migrate(tree(doc), 10);

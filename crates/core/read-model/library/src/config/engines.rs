@@ -514,13 +514,13 @@ fn auth_of(
     Ok(Sourced::of(source, &kind.layer))
 }
 
+/// The names, the layer of each and the entries of a launch's environment.
+type EnvOf = (Sourced<Vec<String>>, Vec<Sourced<String>>, Vec<Entry>);
+
 /// A launch's environment: the composed `#env`, each entry with the layer
 /// that said it. An entry whose template does not parse is left out: the
 /// schema refuses it where the config is loaded.
-fn env_of(
-    cfg: &Evaluated,
-    agent: &str,
-) -> Result<(Sourced<Vec<String>>, Vec<Sourced<String>>, Vec<Entry>), EngineError> {
+fn env_of(cfg: &Evaluated, agent: &str) -> Result<EnvOf, EngineError> {
     let mut keys = Vec::new();
     let mut entries = Vec::new();
     let mut highest: Option<Origin> = None;
@@ -552,15 +552,12 @@ fn runtime_of(
         Some((said, _)) => Some((said, path!("engines.{engine}.runtime").to_string())),
         None => read(path!("runtime.use"))?.map(|(said, _)| (said, path!("runtime").to_string())),
     };
-    let (below_said, below_key) = below.map_or_else(
-        || {
-            (
-                Sourced::default(Runtime::HOST_WORD.to_string()),
-                String::new(),
-            )
-        },
-        |(said, key)| (said, key),
-    );
+    let (below_said, below_key) = below.unwrap_or_else(|| {
+        (
+            Sourced::default(Runtime::HOST_WORD.to_string()),
+            String::new(),
+        )
+    });
     let below_at = if below_key.is_empty() {
         String::new()
     } else {

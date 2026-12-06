@@ -130,8 +130,9 @@ fn json(out: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         .preserve_proto_field_names()
         .btree_map(["."])
         .out_dir(&dir)
-        .build(&[format!(".{PACKAGE}")])?;
-    lists_always_written(&dir, &filtered)?;
+        .build(&[format!(".{PACKAGE}"), format!(".{NEXT}")])?;
+    lists_always_written(&dir, &filtered, PACKAGE)?;
+    lists_always_written(&dir, &filtered, NEXT)?;
     Ok(())
 }
 
@@ -144,7 +145,11 @@ fn json(out: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
 /// message's guard of a repeated field, `if !self.<field>.is_empty()`,
 /// becomes `if true`: the message is named in the `serialize_struct` call
 /// beside it, which the descriptors map to its repeated fields.
-fn lists_always_written(dir: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+fn lists_always_written(
+    dir: &Path,
+    set: &[u8],
+    package: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     use prost::Message;
     use prost_types::field_descriptor_proto::{Label, Type};
     use std::collections::BTreeMap;
@@ -176,14 +181,14 @@ fn lists_always_written(dir: &Path, set: &[u8]) -> Result<(), Box<dyn std::error
 
     let fds = prost_types::FileDescriptorSet::decode(set)?;
     let mut lists = BTreeMap::new();
-    for file in fds.file.iter().filter(|file| file.package() == PACKAGE) {
+    for file in fds.file.iter().filter(|file| file.package() == package) {
         for message in file.message_type.iter().filter(|message| {
             message.name().starts_with("List") && message.name().ends_with("Response")
         }) {
-            collect(PACKAGE, message, &mut lists);
+            collect(package, message, &mut lists);
         }
     }
-    let path = dir.join(format!("{PACKAGE}.serde.rs"));
+    let path = dir.join(format!("{package}.serde.rs"));
     let source = std::fs::read_to_string(&path)?;
     const IMPL: &str = "impl serde::Serialize for ";
     let mut written = String::with_capacity(source.len());
@@ -235,24 +240,26 @@ fn services(
     Ok(())
 }
 
-/// `SchemaName` for every top-level message of `PACKAGE`: its full proto
-/// name (`ctxloom.v1.Trust`), what a command's document names its value by.
-/// `schema_names.rs`.
+/// `SchemaName` for every top-level message of `PACKAGE` and of `NEXT`: its
+/// full proto name (`ctxloom.v1.Trust`, `ctxloom.v2.Trust`), what a command's
+/// document names its value by. `schema_names.rs`.
 fn schema_names(set: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
     use prost::Message;
     let fds = prost_types::FileDescriptorSet::decode(set)?;
-    let mut names: Vec<String> = fds
-        .file
-        .iter()
-        .filter(|file| file.package() == PACKAGE)
-        .flat_map(|file| file.message_type.iter().map(|m| m.name().to_string()))
-        .collect();
-    names.sort();
     let mut source = String::new();
-    for name in names {
-        source.push_str(&format!(
-            "\nimpl SchemaName for crate::v1::{name} {{\n    const FULL_NAME: &'static str = \"{PACKAGE}.{name}\";\n}}\n"
-        ));
+    for (package, module) in [(PACKAGE, "v1"), (NEXT, "v2")] {
+        let mut names: Vec<String> = fds
+            .file
+            .iter()
+            .filter(|file| file.package() == package)
+            .flat_map(|file| file.message_type.iter().map(|m| m.name().to_string()))
+            .collect();
+        names.sort();
+        for name in names {
+            source.push_str(&format!(
+                "\nimpl SchemaName for crate::{module}::{name} {{\n    const FULL_NAME: &'static str = \"{package}.{name}\";\n}}\n"
+            ));
+        }
     }
     Ok(source)
 }

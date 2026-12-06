@@ -401,7 +401,7 @@ fn output_larger_than_a_pipe_does_not_stall_taskloom() {
     // About 400 KiB of tasks: far past a pipe's buffer.
     let one = r#"{"harp_id":"a-b","text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}"#;
     let (_dir, cli) = stub(&format!(
-        "#!/bin/sh\necho '{{\"value\":['\ni=0\nwhile [ $i -lt 3000 ]; do echo '{one},'; i=$((i+1)); done\necho '{one}]}}'\n"
+        "#!/bin/sh\necho '{{\"tidemark\":1,\"source\":\"taskloom\",\"type\":\"taskloom.cli.v1.Tasks\",\"notes\":[],\"error\":null,\"value\":['\ni=0\nwhile [ $i -lt 3000 ]; do echo '{one},'; i=$((i+1)); done\necho '{one}]}}'\n"
     ));
     assert_eq!(cli.deferred().unwrap().len(), 3001);
 }
@@ -593,4 +593,67 @@ fn a_helper_that_outlives_taskloom_does_not_hold_the_caller() {
         gone_within(pid.trim(), GONE_BOUND, run_within::process_gone),
         "the helper {pid} outlived the test"
     );
+}
+
+/// A taskloom that prints `document` verbatim and succeeds.
+fn prints_raw(document: &str) -> String {
+    format!("#!/bin/sh\ncat <<'EOF'\n{document}\nEOF\n")
+}
+
+/// The code of the error `deferred` gave, or a panic saying what it gave
+/// instead.
+fn coded(cli: &TaskloomCli) -> String {
+    match cli.deferred() {
+        Err(error) => error.code().to_string(),
+        Ok(tasks) => panic!("expected an error, read {tasks:?}"),
+    }
+}
+
+#[test]
+fn a_pre_envelope_document_is_a_coded_predates_error_not_a_parse_error() {
+    if !runs_scripts() {
+        return;
+    }
+    // What a taskloom from before the envelope printed: the bare array.
+    let (_dir, cli) = stub(&prints_raw(r#"[{"harp_id":"a-b","text":"t"}]"#));
+    assert_eq!(coded(&cli), "tasks-ports-taskloom-predates-envelope");
+    // An object that is not an envelope (no tidemark) is the same.
+    let (_dir, cli) = stub(&prints_raw(r#"{"value":[],"error":null}"#));
+    assert_eq!(coded(&cli), "tasks-ports-taskloom-predates-envelope");
+}
+
+#[test]
+fn a_newer_tidemark_is_a_coded_newer_error_not_a_parse_error() {
+    if !runs_scripts() {
+        return;
+    }
+    // A shape this ctxloom has never seen: `value` is not even a list.
+    let (_dir, cli) = stub(&prints_raw(
+        r#"{"tidemark":2,"source":"taskloom","type":"taskloom.cli.v1.Tasks","value":{"rows":[]},"notes":[],"error":null}"#,
+    ));
+    assert_eq!(coded(&cli), "tasks-ports-taskloom-newer");
+}
+
+#[test]
+fn an_unknown_type_major_is_a_coded_newer_error_not_a_parse_error() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, cli) = stub(&prints_raw(
+        r#"{"tidemark":1,"source":"taskloom","type":"taskloom.cli.v2.Tasks","value":{"rows":[]},"notes":[],"error":null}"#,
+    ));
+    assert_eq!(coded(&cli), "tasks-ports-taskloom-newer");
+}
+
+#[test]
+fn the_stamp_is_checked_before_the_value_is_read() {
+    if !runs_scripts() {
+        return;
+    }
+    // A newer taskloom whose list rows ctxloom could parse still is refused:
+    // the stamp, not the parse, decides.
+    let (_dir, cli) = stub(&prints_raw(
+        r#"{"tidemark":2,"source":"taskloom","type":"taskloom.cli.v1.Tasks","value":[],"notes":[],"error":null}"#,
+    ));
+    assert_eq!(coded(&cli), "tasks-ports-taskloom-newer");
 }

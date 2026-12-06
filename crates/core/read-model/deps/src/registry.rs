@@ -72,6 +72,19 @@ pub struct ForgeEntry {
     pub token_env: String,
 }
 
+/// `text`, the document of the file `path` at any generation this build
+/// reads, carried to the current one and returned as the tree every other
+/// read goes through (a forge is `{ base_url, use: KIND, KIND: {..} }`:
+/// generation 1's `type` is its `use`, and the `api_url` and `token_env` only
+/// a github forge has move into its `github` block).
+///
+/// # Errors
+/// [`DepsError`] as [`Registry::decode`] refuses.
+pub fn upcast(text: &str, path: &str) -> Result<tidemark_files::Value, DepsError> {
+    let _ = (text, path);
+    todo!("remotes.yaml generation 2 upcaster")
+}
+
 /// The registry: the document as read, so what is not ctxloom's survives.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Registry {
@@ -498,3 +511,7 @@ fn check(doc: &Value, path: &str) -> Result<(), DepsError> {
 #[cfg(test)]
 #[path = "registry.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "registry.forges.test.rs"]
+mod forges_tests;

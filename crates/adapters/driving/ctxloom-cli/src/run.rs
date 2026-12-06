@@ -216,8 +216,8 @@ struct Version<'a> {
     lock_protocol: u32,
 }
 
-/// `version`: json is Go's `{name, version, lock_protocol}`; text the bare
-/// version.
+/// `version`: the json `value` is `{name, version, lock_protocol}`; text the
+/// bare version.
 fn version(context: &Context, speaker: &Speaker<'_>, out: &mut dyn Write) -> Result<(), CliError> {
     speaker
         .document::<VersionDoc, _>(

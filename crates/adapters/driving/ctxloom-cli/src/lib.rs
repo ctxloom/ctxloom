@@ -5,9 +5,15 @@
 //!   verb is an error that says "Did you mean" and lists the verbs there are.
 //! - `--format` is `json` or `text` (presentation's [`Format`]),
 //!   json off a terminal; any other value is refused, whatever it once was.
-//! - Under json an error is the envelope `{code, args, message}` on stderr;
-//!   under text it is `ctxloom: <message>`, then `  fix: <remedy>` where its
-//!   catalog has one. Stdout holds answers only.
+//! - Under json an invocation prints ONE document on stdout, `{tidemark,
+//!   source, type, value, notes, error}`: a failure is its `error` (with no
+//!   `value`, unless the answer is itself the failure, as a doctor's is), and
+//!   what was noticed is its `notes`. Under text the answer is on stdout and
+//!   notes and errors are words on stderr: `ctxloom: <message>`, then
+//!   `  fix: <remedy>` where its catalog has one. A command that owns stdout
+//!   for a protocol (`hook`, `mcp serve`) or whose stderr is a log
+//!   (`daemon serve`, `daemon supervise`) prints its notes and failure as one
+//!   JSON line each on stderr.
 //! - Exit codes (rulings 149, 152, 153): 0 ok, 1 would change (only under
 //!   `--detailed-exitcode`), 10 failed, 20 refused, 21 fatal findings, 128+n
 //!   a signal.

@@ -10,14 +10,14 @@ pub enum TasksError {
     NotFound { program: String },
     /// The program exists but could not be started (not executable, say).
     Unrunnable { program: String, why: String },
-    /// taskloom ran and refused, and said why in its own error envelope
-    /// (`{code, args, message}`), kept as the cause.
+    /// taskloom ran and refused, and said why in the `error` of its own
+    /// document, kept as the cause.
     Refused {
         program: String,
         exit: String,
         cause: Report,
     },
-    /// taskloom ran and failed without an envelope ctxloom can read: its
+    /// taskloom ran and failed without an `error` ctxloom can read: its
     /// standard error, as it wrote it.
     Failed {
         program: String,

@@ -59,7 +59,7 @@ daemon ensure` names the exact path. It is one
 
 | field | name | meaning |
 |---|---|---|
-| 1 | `format` | 1; any other value: treat the daemon as absent |
+| 1 | `format` | 1. A newer value is a newer daemon's file: a ctxloom client refuses it (`ctxloom-compose-daemon-newer`) and starts none; unstamped (0) or older, treat the daemon as absent |
 | 2 | `pid` | the daemon's process id; not a liveness proof |
 | 3 | `endpoint` | `https://127.0.0.1:<port>`, TLS only |
 | 4 | `certificate` | the daemon's public certificate, DER |
@@ -70,7 +70,7 @@ daemon ensure` names the exact path. It is one
 
 A new certificate and bearer are minted at every daemon start, so re-read the
 file when a call is refused or the connection fails. A file that is missing,
-unreadable, or of another format means no daemon; run `ctxloom daemon ensure`.
+unreadable, or older than a format you read means no daemon; run `ctxloom daemon ensure`.
 Never log, copy elsewhere or display the bearer.
 
 **Liveness** is the standard `grpc.health.v1.Health/Check` (service name `""`)
@@ -420,7 +420,7 @@ and the `caller`.
 
 Under `--format json` (the default when stdout is not a terminal) every
 invocation prints ONE document on stdout and nothing on stderr but progress
-prose:
+prose (the waiting word of section 1, for one):
 
 | field      | meaning |
 |------------|---------|
@@ -436,7 +436,11 @@ A preview is an answer whose notes hold an `INFO` line coded
 that command would apply. A stream (`top`, `session transcript show`,
 `container build` and `prune`) prints one such document a line, `value` one
 event, and a failure ends it with a line carrying `error`. A command that owns
-stdout for a protocol (`hook`, `mcp serve`) prints no document: its notes and
-failure are one JSON line each on stderr. Help, `completion` and a bare
+stdout for a protocol (`hook`, `mcp serve`), or whose stderr is a log
+(`daemon serve`, `daemon supervise`: a spawned daemon's stdout is discarded
+and its stderr is `daemon.log`), prints no document: its notes and failure
+are one JSON line each on stderr, in any format. An answer that is also a
+failure (a doctor's findings) is ONE document carrying both `value` and
+`error`. Help, `completion` and a bare
 group's usage are prose on stdout in any format. Under `--format text`
 nothing changes: the answer on stdout, notes and errors as words on stderr.

@@ -121,7 +121,10 @@ How each gate's token is made:
 **ClearHanded.** The fact is recorded before the hand. A daemon that dies
 between the record and the hand loses the clear and never hands it twice
 (`RecordClearHanded` in `sessions/v1/daemon.proto`); the board retires the
-clear on the fact.
+clear on the fact. A record that COMMITTED is handed: `Daemon::clear` treats a
+`Projection` or `Downstream` failure after the commit as the first recording,
+because its retry is answered DUPLICATE and would hand nothing; only a failure
+that committed nothing is retried.
 
 **The woken set.** `WakeIssued` carries `woken`, the ids of the pending messages
 the wake is for. `SessionState.woken` folds it (kept in the order woken, deduplicated) and
@@ -273,7 +276,7 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   as a crash, and one still `STARTING` gets `START_BOUND` before that counts. A
   draining or stopping server is never killed for it (`Phase::Leaving`).
   Its pids are `supervisor.pid` and `server.pid` (`SUPERVISOR_PID_FILE` in
-  `ctxloom-compose`'s `files.rs`); `daemon.log` takes its stderr. The clock, child,
+  `ctxloom-compose`'s `files.rs`); `daemon.log` takes its stderr (its notes and failure as one JSON line each). The clock, child,
   health reader, signals and kill are handed in (`Means`), so a test forces each
   race without waiting.
 - **The stalled-stop kill.** A plain `daemon stop` of a daemon that holds the

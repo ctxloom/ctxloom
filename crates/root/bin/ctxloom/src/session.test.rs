@@ -35,7 +35,7 @@ const HARP: &str = "amber-swift-owl";
 
 /// Everything a run said, as one text: stdout then stderr.
 fn said(ran: &Ran) -> String {
-    format!("{}{}", ran.stdout, ran.stderr)
+    format!("{}{}{}", ran.stdout, ran.stderr, ran.said_words())
 }
 
 /// A home with sessions seeded in it.
@@ -208,7 +208,7 @@ fn test_a_fresh_project_has_recorded_nothing() {
         let ran = home.run(&args);
         assert_eq!(ran.code, 0, "{flags:?}: {}", ran.said());
         if json {
-            assert_eq!(ran.json(), serde_json::json!({}), "{flags:?}");
+            assert_eq!(ran.json(), serde_json::json!({"sessions": []}), "{flags:?}");
         } else {
             assert_eq!(ran.stdout, "(no sessions)\n", "{flags:?}");
         }
@@ -426,7 +426,7 @@ fn test_a_query_that_matches_nothing_says_so() {
         "--format",
         "json",
     ]);
-    assert_eq!(json.json(), serde_json::json!({}));
+    assert_eq!(json.json(), serde_json::json!({"sessions": []}));
 }
 
 // ------------------------------------------------------------------- keep
@@ -444,7 +444,17 @@ fn test_keep_marks_the_listing_and_undo_releases_it() {
     assert_eq!(kept.code, 0, "{}", kept.said());
     let listed = rows(&home.run(&["session", "list", "--ended", "--all", "--format", "json"]));
     assert_eq!(row(&listed, HARP)["kept"], true);
-    let removal = home.run(&["session", "remove", "--session", HARP, "--yes"]);
+    // A refused removal prints its plan; its refusal is in words until the
+    // answer-that-failed document can hold both under json.
+    let removal = home.run(&[
+        "session",
+        "remove",
+        "--session",
+        HARP,
+        "--yes",
+        "--format",
+        "text",
+    ]);
     assert_ne!(removal.code, 0, "{}", removal.said());
     assert!(
         said(&removal).contains("ctxloom session keep amber-swift-owl --undo"),
@@ -481,7 +491,7 @@ fn test_remove_reports_before_it_removes() {
     let ran = home.run(&["session", "remove", "--session", HARP]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     let all = said(&ran);
-    assert!(all.contains("removed nothing"), "{all}");
+    assert!(all.contains("ctxloom-previewed"), "{all}");
     assert!(
         all.contains("ctxloom session remove --session amber-swift-owl --yes"),
         "{all}"
@@ -596,6 +606,8 @@ fn test_remove_within_the_retention_is_refused() {
         "--session",
         "brisk-copper-moth",
         "--yes",
+        "--format",
+        "text",
     ]);
     assert_ne!(ran.code, 0, "{}", ran.said());
     assert!(said(&ran).contains("retention"), "{}", ran.said());
@@ -622,7 +634,15 @@ fn test_remove_of_a_session_the_lock_cannot_prove_dead_is_refused_and_the_escape
             "native/history.jsonl",
         ],
     );
-    let ran = home.run(&["session", "remove", "--session", HARP, "--yes"]);
+    let ran = home.run(&[
+        "session",
+        "remove",
+        "--session",
+        HARP,
+        "--yes",
+        "--format",
+        "text",
+    ]);
     assert_ne!(ran.code, 0, "{}", ran.said());
     assert!(
         said(&ran).contains("cannot be proven dead"),
@@ -690,7 +710,10 @@ fn test_transcript_show_prints_the_whole_transcript_for_a_pipe() {
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert!(!ran.stdout.is_empty());
     for line in ran.stdout.lines() {
-        let value: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+        let document: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+        // Each line is an envelope whose value is one entry.
+        assert_eq!(document["type"], "ctxloom.v1.LogEntry", "{line}");
+        let value = document["value"].clone();
         assert!(value.is_object(), "{line}");
         // A typed log entry: its arm and no name of the session or its engine.
         assert!(value.get("prompt").is_some(), "{line}");
@@ -712,8 +735,8 @@ fn test_transcript_show_of_a_session_with_no_transcript_fails() {
     home.seed(HARP, &[]);
     let ran = home.run(&["session", "transcript", "show", HARP]);
     assert_ne!(ran.code, 0, "{}", ran.said());
-    assert_eq!(
-        ran.stdout, "",
+    assert!(
+        ran.no_answer(),
         "nothing but the transcript is written to stdout"
     );
 }
@@ -784,10 +807,12 @@ fn test_executing_session_start_binds_the_session_and_emits_the_marker() {
         &vars,
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
-    assert!(ran.json()["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap()
-        .contains(r#"<ctxloom name="brisk-copper-moth" kind="harp" />"#));
+    assert!(
+        super::parse_one(&ran.stdout)["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains(r#"<ctxloom name="brisk-copper-moth" kind="harp" />"#)
+    );
     let shown = home.run(&["session", "show", "brisk-copper-moth", "--format", "json"]);
     assert_eq!(shown.json()["native_session"], "vendor-session-42");
     // /clear fires SessionStart again with a new session: the binding rotates.
@@ -846,8 +871,10 @@ fn test_binding_a_harp_nobody_recorded_still_emits_the_marker_and_exits_0() {
         )],
     );
     assert_eq!(ran.code, 0, "{}", ran.said());
-    assert!(ran.json()["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap()
-        .contains("no-such-harp"));
+    assert!(
+        super::parse_one(&ran.stdout)["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("no-such-harp")
+    );
 }

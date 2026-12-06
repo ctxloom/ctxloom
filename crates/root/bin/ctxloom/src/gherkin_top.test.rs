@@ -270,8 +270,10 @@ fn next_line(w: &mut World, within: Duration) -> Option<Value> {
     let parsed: Value = serde_json::from_str(&line)
         .unwrap_or_else(|e| panic!("a line that is no JSON object ({e}): {line:?}"));
     w.top.documents.push(parsed.clone());
-    w.top.read.push(parsed.clone());
-    Some(parsed)
+    // One document a line: the event is its value.
+    let event = parsed["value"].clone();
+    w.top.read.push(event.clone());
+    Some(event)
 }
 
 /// The first line, read if it has not been.
@@ -1320,8 +1322,10 @@ fn next_named(w: &mut World, name: &str, within: Duration) -> Option<Value> {
     let line = stream.lines.recv_timeout(within).ok()?;
     let parsed: Value = serde_json::from_str(&line)
         .unwrap_or_else(|e| panic!("a line that is no JSON object ({e}): {line:?}"));
-    read.push(parsed.clone());
-    Some(parsed)
+    // One document a line: the event is its value.
+    let event = parsed["value"].clone();
+    read.push(event.clone());
+    Some(event)
 }
 
 #[then(expr = "within {int} seconds a line of {string} has {string} containing {string}")]

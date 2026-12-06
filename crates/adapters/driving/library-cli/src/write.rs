@@ -191,6 +191,13 @@ pub(crate) fn removal_served<M: RemovalResponse>(
             }
         }
     }
+    // An answer that still asks to be confirmed is a preview: the note says
+    // so, and the command applies it.
+    if let Ok(preview) = &answered {
+        if confirm_need(preview.needs()).is_some() {
+            cx.speaker.previewed(preview.apply_command(), err);
+        }
+    }
     crate::answer_written(
         cx,
         answered,

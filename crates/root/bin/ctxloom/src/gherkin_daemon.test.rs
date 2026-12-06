@@ -1560,7 +1560,7 @@ fn exited_stopped(w: &World, code: i32, signal: &str) {
     let ran = w.ran();
     assert_eq!(ran.code, code, "{}", ran.said());
     assert!(
-        ran.stderr.contains(&format!("stopped by {signal}")),
+        ran.output().contains(&format!("stopped by {signal}")),
         "{}",
         ran.said()
     );
@@ -3801,7 +3801,11 @@ fn transcript_lines(w: &World, harp: &str) -> Vec<Value> {
     ran.stdout
         .lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{l:?}: {e}")))
+        .map(|l| {
+            // One document a line: the entry is its value.
+            let document: Value = serde_json::from_str(l).unwrap_or_else(|e| panic!("{l:?}: {e}"));
+            document["value"].clone()
+        })
         .collect()
 }
 
@@ -4676,7 +4680,7 @@ fn asked_at_terminal(w: &mut World) {
     assert_eq!(ran.code, 0, "{}", ran.said());
     let question = format!("{} [y/N] ", removal_question("amber-swift-owl"));
     assert!(
-        ran.stderr.contains(&question),
+        ran.output().contains(&question),
         "asked {question:?}: {}",
         ran.said()
     );
@@ -6095,7 +6099,7 @@ fn refused_stale(w: &mut World) {
     let ran = w.common.ran();
     assert_eq!(ran.code, 48, "{}", ran.said());
     assert!(
-        ran.stderr.contains("library-tree-plan-stale") || ran.stderr.contains("look again"),
+        ran.output().contains("library-tree-plan-stale") || ran.output().contains("look again"),
         "refused as stale: {}",
         ran.said()
     );
@@ -6835,7 +6839,7 @@ fn preview_only(w: &mut World) {
             let code = refused["code"].as_str().unwrap_or_default();
             assert!(code.ends_with("not-found"), "{}", ran.said());
         }
-        _ => assert!(ran.json().get("applied").is_none(), "{}", ran.said()),
+        _ => assert_eq!(ran.json()["applied"], false, "{}", ran.said()),
     }
     assert!(still_held(w, "amber-swift-owl"), "the session is kept");
     assert!(
@@ -7013,7 +7017,7 @@ fn rehosted_resuming(w: &World) {
 fn warns_naming(w: &mut World, code: String, harp: String) {
     let ran = w.common.ran();
     for part in [code.as_str(), harp.as_str()] {
-        assert!(ran.stderr.contains(part), "{part}: {}", ran.said());
+        assert!(ran.output().contains(part), "{part}: {}", ran.said());
     }
 }
 
@@ -7115,7 +7119,7 @@ fn status_warns_no_more(w: &mut World) {
 fn listed_says_nothing_of_the_start_up(w: &mut World) {
     let listed = run_now(w, &["session", "list", "--ended"]);
     assert_eq!(listed.code, 0, "{}", listed.said());
-    assert!(!listed.stderr.contains("start-up"), "{}", listed.said());
+    assert!(!listed.output().contains("start-up"), "{}", listed.said());
 }
 
 // --------------------------------------- `ctxloom daemon stop` (OD-62, OD-63)
@@ -7231,13 +7235,13 @@ fn exits_naming(w: &mut World, line: String, code: i32, name: String) {
         .collect();
     let ran = run_now(w, &words);
     assert_eq!(ran.code, code, "{}", ran.said());
-    assert!(ran.stderr.contains(&name), "{name}: {}", ran.said());
+    assert!(ran.output().contains(&name), "{name}: {}", ran.said());
 }
 
 #[then(expr = "the error names {string}")]
 fn error_names(w: &mut World, name: String) {
     let ran = w.common.ran();
-    assert!(ran.stderr.contains(&name), "{name}: {}", ran.said());
+    assert!(ran.output().contains(&name), "{name}: {}", ran.said());
 }
 
 #[given("a ctxloom daemon is serving for this home whose loop is stalled")]
@@ -7299,7 +7303,11 @@ fn error_names_the_pid(w: &mut World) {
         .expect("the scenario started a daemon")
         .id();
     let ran = w.common.ran();
-    assert!(ran.stderr.contains(&format!("pid {pid}")), "{}", ran.said());
+    assert!(
+        ran.output().contains(&format!("pid {pid}")),
+        "{}",
+        ran.said()
+    );
 }
 
 #[given(expr = "an interactive session {string} is running in a terminal")]
@@ -7323,7 +7331,7 @@ fn session_ran(w: &mut World) -> crate::tests::Ran {
 fn human_told(w: &mut World, text: String) {
     let session = session_ran(w);
     assert!(
-        session.stderr.contains(&format!("ctxloom: {text}")),
+        session.output().contains(&format!("ctxloom: {text}")),
         "its terminal showed it: {}",
         session.said()
     );
@@ -7340,7 +7348,7 @@ fn engine_stopped_and_recorded(w: &mut World) {
     let session = session_ran(w);
     assert!(
         session
-            .stderr
+            .output()
             .contains("asked to stop by `ctxloom daemon stop`: the session's engine was stopped"),
         "{}",
         session.said()
@@ -7565,7 +7573,7 @@ fn succeeds_held(w: &mut World) {
     let ran = w.ran();
     assert_eq!(ran.code, 0, "{}", ran.said());
     assert!(
-        ran.stderr
+        ran.output()
             .contains("held the session's start for the next daemon: "),
         "{}\nthe daemon's log:\n{}",
         ran.said(),
@@ -8447,7 +8455,7 @@ fn engine_exits(w: &mut World, code: i32) {
 fn exit_held(w: &mut World) {
     let ran = session_ran(w);
     assert!(
-        ran.stderr
+        ran.output()
             .contains("held the session's exit for the next daemon"),
         "{}",
         ran.said()
@@ -9602,7 +9610,7 @@ fn no_daemon_serving(w: &mut World) {
 fn terminal_shown_no_line(w: &mut World) {
     let session = session_ran(w);
     assert!(
-        !session.stderr.contains("session answer") && !session.stderr.contains("asks to run"),
+        !session.output().contains("session answer") && !session.output().contains("asks to run"),
         "{}",
         session.said()
     );

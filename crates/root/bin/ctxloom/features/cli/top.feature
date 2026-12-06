@@ -1234,11 +1234,11 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the daemon is still serving
 
     Scenario: --format text off a terminal is refused, naming json
-      # new: DRAFT code `session-cli-top-needs-terminal`; its fix names `--format json`.
+      # new: DRAFT code `session-cli-top-needs-terminal`; its fix names `--format json`, said in words under `--format text`.
       Given an initialized ctxloom project
       When I run "ctxloom top --format text" with its output not a terminal
       Then the command exits with code 48
-      And the refusal is "session-cli-top-needs-terminal"
+      And the output contains "draws a full screen"
       And the output contains "--format json"
 
   Rule: One test of the real binary under a pseudo-terminal

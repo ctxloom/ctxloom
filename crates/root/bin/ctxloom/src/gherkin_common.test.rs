@@ -251,7 +251,11 @@ impl Common {
     /// stdout holds `value` at `path`.
     pub(crate) fn document_reports(&self, path: &str, value: &str) {
         let ran = self.ran();
-        let doc = ran.document();
+        // Words, where the answer was asked for as words.
+        let Ok(doc) = serde_json::from_str::<Value>(&ran.stdout) else {
+            ran.contains(value);
+            return;
+        };
         if let Err(why) = holds(&doc, path, value) {
             panic!("{why}: {}", ran.said());
         }

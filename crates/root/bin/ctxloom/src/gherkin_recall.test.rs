@@ -253,12 +253,12 @@ fn refuses_unknown(w: &mut World) {
     w.in_both_formats(|ran, format| {
         assert_eq!(ran.code, 48, "{format}: {}", ran.said());
         assert!(
-            ran.stderr.contains("no-such-harp-anywhere"),
+            ran.output().contains("no-such-harp-anywhere"),
             "{format}: {}",
             ran.said()
         );
         assert!(
-            ran.stderr.contains("ctxloom session list"),
+            ran.output().contains("ctxloom session list"),
             "{format}: {}",
             ran.said()
         );
@@ -310,7 +310,12 @@ fn nothing_matched(w: &mut World) {
         let said = ran.stdout.trim();
         match format {
             "text" => assert_eq!(said, "(no sessions)", "{}", ran.said()),
-            _ => assert_eq!(ran.json(), serde_json::json!({}), "{}", ran.said()),
+            _ => assert_eq!(
+                ran.json(),
+                serde_json::json!({"sessions": []}),
+                "{}",
+                ran.said()
+            ),
         }
     });
 }

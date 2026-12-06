@@ -301,6 +301,14 @@ impl Ran {
             .collect()
     }
 
+    /// Whether the command gave no answer: nothing on stdout, or a document
+    /// with no value (a failure's).
+    pub(crate) fn no_answer(&self) -> bool {
+        self.stdout.is_empty()
+            || serde_json::from_str::<Value>(&self.stdout)
+                .is_ok_and(|document| document["value"].is_null())
+    }
+
     /// The `value` of the one document on stdout, where there is one: none
     /// for words (a text answer, a help page) and none for a failure's, which
     /// has an `error` and no value. The one place the JSON steps read an
@@ -324,6 +332,15 @@ impl Ran {
         self.documents()
             .pop()
             .unwrap_or_else(|| panic!("a refusal as `error` on stdout: {}", self.said()))
+    }
+
+    /// [`Ran::envelope`], or null where the command answered and then failed:
+    /// its document holds the answer alone until a failure can ride beside it.
+    pub(crate) fn envelope_or_null(&self) -> Value {
+        match self.value() {
+            Some(_) if self.code != 0 => Value::Null,
+            _ => self.envelope(),
+        }
     }
 
     /// The words of the notes and the refusal the command said, wherever it

@@ -248,7 +248,12 @@ fn test_a_fresh_projects_json_read_mints_at_the_root_and_names_it() {
         &["session", "list", "--ended", "--format", "json"],
     );
     assert_eq!(listed.code, 0, "{}", listed.said());
-    assert_eq!(listed.json(), serde_json::json!({}), "{}", listed.said());
+    assert_eq!(
+        listed.json(),
+        serde_json::json!({"sessions": []}),
+        "{}",
+        listed.said()
+    );
     assert_eq!(
         project.tree(""),
         before,

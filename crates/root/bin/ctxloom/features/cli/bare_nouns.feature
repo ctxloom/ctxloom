@@ -41,13 +41,13 @@ Feature: a bare noun — it lists, or prints its usage, the same with or without
       And the output does not contain "Usage:"
       And the output contains "<lists>"
 
-      # An empty list says so in its own words: `{}` is proto3 JSON's empty
-      # message, and each text list names what it lacks.
+      # An empty list says so in its own words: `[]` is the list a list
+      # response always writes, and each text list names what it lacks.
       Examples:
         | line                         | lists                  |
-        | session --format json        | {}                     |
+        | session --format json        | "sessions": []         |
         | session --format text        | (no sessions)          |
-        | project --format json        | {}                     |
+        | project --format json        | "trusts": []           |
         | project --format text        | No project is trusted. |
-        | remote --format json         | {}                     |
+        | remote --format json         | "remotes": []          |
         | profile --format text        | No profiles defined.   |

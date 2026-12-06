@@ -80,6 +80,9 @@ impl<M: Serialize> Serialize for Message<'_, M> {
     }
 }
 
+/// Notes a command has not said yet, taken as the document is written.
+type Pending = Box<dyn Fn() -> Vec<Box<dyn Diagnostic>> + Send + Sync>;
+
 /// How an invocation answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Answering {
@@ -106,6 +109,10 @@ pub struct Speaker<'c> {
     format: Format,
     entries: bool,
     stream: bool,
+    /// What a command learns only as it ends (the daemon's standing warnings
+    /// its answers carried), asked for as the document is written so that
+    /// it is in it.
+    pending: std::sync::Mutex<Option<Pending>>,
     /// Whether the document's answer has been written: a failure that follows
     /// it cannot be a second document.
     answered: std::sync::atomic::AtomicBool,
@@ -123,6 +130,7 @@ impl<'c> Speaker<'c> {
             format,
             entries: false,
             stream: false,
+            pending: std::sync::Mutex::new(None),
             answered: std::sync::atomic::AtomicBool::new(false),
             #[cfg(any(test, feature = "test-support"))]
             said: std::sync::Mutex::default(),
@@ -215,10 +223,39 @@ impl<'c> Speaker<'c> {
         if answered && self.structured() && !self.stream {
             return;
         }
+        self.drain_pending();
         self.say(Said::Failure(failure), err);
     }
 
+    /// Have `taken` asked for, as the document is written, the notes the
+    /// command has not said yet: under json they are then in it, not after
+    /// it. Under text they are the command's to say as it ends.
+    pub fn pending_with(
+        &self,
+        taken: impl Fn() -> Vec<Box<dyn Diagnostic>> + Send + Sync + 'static,
+    ) {
+        *self
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(taken));
+    }
+
+    /// Say what is pending, as notes of the document.
+    fn drain_pending(&self) {
+        if !self.structured() {
+            return;
+        }
+        let pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for note in pending.iter().flat_map(|taken| taken()) {
+            self.say(Said::Notice(&*note), &mut io::sink());
+        }
+    }
+
     fn answer_written(&self) {
+        self.drain_pending();
         self.answered
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }

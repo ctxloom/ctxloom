@@ -197,11 +197,26 @@ fn stored(
     store_tests: StoreTest,
     version: &str,
     verb: StoreVerb,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let wiring = wiring().map_err(failed)?;
-    store_tests(&wiring, version, verb, out)
+    // The store test prints its own words or json; a json answer is the value
+    // of the one document, as any command's.
+    let mut printed = Vec::new();
+    store_tests(&wiring, version, verb, &mut printed)?;
+    match serde_json::from_slice::<serde_json::Value>(&printed) {
+        Ok(value) if speaker.structured() => {
+            output(speaker.document::<StoreSchema, _>(out, &value, |out| out.write_all(&printed)))
+        }
+        _ => output(out.write_all(&printed)),
+    }
 }
+
+schema!(
+    /// What a store test (`test record`, `test library-events` ...) printed.
+    StoreSchema = "ctxloom.cli.v1.TestStore"
+);
 
 /// Run the `test` noun's verb.
 pub fn run(
@@ -273,6 +288,7 @@ pub fn run(
             store_tests,
             version,
             StoreVerb::SessionName { harp },
+            speaker,
             out,
         ),
         TestVerb::SessionEvents { harp, run } => stored(
@@ -280,6 +296,7 @@ pub fn run(
             store_tests,
             version,
             StoreVerb::SessionEvents { harp, run },
+            speaker,
             out,
         ),
         TestVerb::LibraryEvents { home } => stored(
@@ -287,6 +304,7 @@ pub fn run(
             store_tests,
             version,
             StoreVerb::LibraryEvents { home },
+            speaker,
             out,
         ),
         TestVerb::WatchLibrary { home, count } => watched(wiring, version, out, |w, v, o| {
@@ -295,12 +313,20 @@ pub fn run(
         TestVerb::WatchRun { run, from } => watched(wiring, version, out, |w, v, o| {
             crate::daemon::watch::watch_run(w, v, &run, from, o)
         }),
-        TestVerb::Record => stored(wiring, store_tests, version, StoreVerb::Record, out),
+        TestVerb::Record => stored(
+            wiring,
+            store_tests,
+            version,
+            StoreVerb::Record,
+            speaker,
+            out,
+        ),
         TestVerb::SeedRehosts { harp, count } => stored(
             wiring,
             store_tests,
             version,
             StoreVerb::SeedRehosts { harp, count },
+            speaker,
             out,
         ),
         TestVerb::HoldLock(args) => hold_lock(&Hold::from(args), out),
@@ -309,6 +335,7 @@ pub fn run(
             store_tests,
             version,
             StoreVerb::OpenStore { project },
+            speaker,
             out,
         ),
     }

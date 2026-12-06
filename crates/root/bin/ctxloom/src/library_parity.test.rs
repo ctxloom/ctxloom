@@ -542,6 +542,25 @@ fn without_sections(text: &str, names: &[&str]) -> String {
     out.join("\n")
 }
 
+/// What Go printed for what `stdout` is: the `value` of the one document a
+/// json answer is, pretty printed; nothing where the document holds an
+/// `error`; the words of a text answer as they are.
+fn answer_of(stdout: &str) -> String {
+    let Ok(document) = serde_json::from_str::<Value>(stdout) else {
+        return stdout.to_string();
+    };
+    if document.get("tidemark").is_none() {
+        return stdout.to_string();
+    }
+    if !document["error"].is_null() {
+        return String::new();
+    }
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(&document["value"]).expect("a value")
+    )
+}
+
 /// Why `row`'s run differs from Go's, if it does.
 fn mismatch(row: &Row, project: &Project) -> Option<String> {
     let args: Vec<&str> = row.args.iter().map(String::as_str).collect();
@@ -551,6 +570,9 @@ fn mismatch(row: &Row, project: &Project) -> Option<String> {
         .map(|(n, v)| (n.as_str(), v.as_str()))
         .collect();
     let ran = project.run_with(&env, &args);
+    // Go printed the answer alone and nothing for a refusal: here the answer is
+    // the document's `value`, a refusal its `error`.
+    let stdout = answer_of(&ran.stdout);
 
     let go_exit: i32 = golden(&row.id, "exit")
         .trim()
@@ -559,7 +581,7 @@ fn mismatch(row: &Row, project: &Project) -> Option<String> {
     if OWNER_REFUSALS.contains(&row.id.as_str()) || REFUSED_FIXTURES.contains(&row.fixture.as_str())
     {
         // owner override of Go, D15, 2026-11-03
-        return (ran.code != 48 || !ran.stdout.trim().is_empty())
+        return (ran.code != 48 || !stdout.trim().is_empty())
             .then(|| format!("want a refusal (exit 48, no answer): {}", ran.said()));
     }
     let refusal =
@@ -585,7 +607,7 @@ fn mismatch(row: &Row, project: &Project) -> Option<String> {
     if !is_dry_run(&row.id) && carries_retired_llm(&want) {
         return None;
     }
-    let got = project.normalized(&ran.stdout);
+    let got = project.normalized(&stdout);
     if want.trim().is_empty() {
         return (!got.trim().is_empty()).then(|| format!("stdout should be empty: {got:?}"));
     }

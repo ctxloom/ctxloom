@@ -384,7 +384,8 @@ fn bob_warned(w: &mut World, told: String) {
     let words = "its program reprise is not on PATH here, so the guidance it brings";
     if told == "is warned" {
         assert!(
-            said.contains(code) && said.contains(words) && said.contains("is left out"),
+            // An interactive run says its notices in words, without their code.
+            said.contains(words) && said.contains("is left out"),
             "Bob was not warned: {said}"
         );
         assert!(said.contains("reprise"), "{said}");

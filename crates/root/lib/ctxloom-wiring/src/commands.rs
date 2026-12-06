@@ -355,6 +355,19 @@ impl Extension for Commands {
         }
         // The note of a wait for the daemon follows the command's format.
         crate::daemon::note_in(speaker.format());
+        // What the flush on the way in set aside and what the daemon's answers
+        // warned of are heard as the command goes, and are notes of its
+        // document: asked for as the document is written.
+        speaker.pending_with(|| {
+            let mut notes: Vec<Box<dyn coded_diagnostic::Diagnostic>> = Vec::new();
+            for set_aside in crate::daemon::flush::take_said() {
+                notes.push(Box::new(set_aside));
+            }
+            for heard in crate::daemon::heard::take_heard() {
+                notes.push(Box::new(heard));
+            }
+            notes
+        });
         let ran = self.run_noun(noun, call, speaker, out, err);
         // What the flush on the way in set aside (s4-Q14, H3), said once
         // a session as the command ends.

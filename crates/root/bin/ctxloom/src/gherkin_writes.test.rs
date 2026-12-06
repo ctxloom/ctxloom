@@ -725,7 +725,7 @@ pub(super) fn change_whole(w: &mut World) {
     let listed = run_now(w, &[], &["bundle", "list", "--format", "json"]);
     assert_eq!(listed.code, 0, "every bundle reads: {}", listed.said());
     assert!(
-        !listed.stdout.contains("unreadable") && !listed.stderr.contains("unreadable"),
+        !listed.stdout.contains("unreadable") && !listed.output().contains("unreadable"),
         "a bundle no longer reads: {}",
         listed.said()
     );

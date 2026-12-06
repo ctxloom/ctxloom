@@ -406,7 +406,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
         """
       Then the command succeeds
       And opencode's environment did not hold "OPENCODE_API_KEY"
-      And the output contains "library-application-notice-untrusted-dotenv"
+      And the output contains "the project's .env is held back until you trust this project"
       And the output contains "ctxloom project trust"
       And the output does not contain "dotenv-key-not-real"
 

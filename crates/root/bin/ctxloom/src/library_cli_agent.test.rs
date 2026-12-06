@@ -20,7 +20,7 @@ fn test_a_project_with_no_bindings_says_so_and_where_to_define_one() {
         } else {
             // OD-40: the empty `ListAgentsResponse` (proto3 JSON leaves the
             // empty list out).
-            assert_eq!(ran.json(), Value::Object(serde_json::Map::new()));
+            assert_eq!(ran.json(), serde_json::json!({"agents": []}));
         }
     }
 }

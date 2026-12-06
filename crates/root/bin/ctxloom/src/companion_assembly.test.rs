@@ -222,7 +222,7 @@ fn a_companion_that_hangs_costs_its_limit_and_a_warning_never_the_command() {
     let _ = stub.misbehaving(Misbehaving::Hangs);
     let ran = assembled(&project, &[], &[]);
     ran.succeeds().contains("loadout probe failed");
-    assert!(ran.stderr.contains("acme"), "{}", ran.stderr);
+    assert!(ran.said_words().contains("acme"), "{}", ran.stderr);
     let context = ran.json()["context"].as_str().unwrap().to_string();
     assert!(
         context.contains(OWN) && !context.contains(MARKER),
@@ -267,9 +267,9 @@ fn a_loadout_with_a_key_ctxloom_does_not_know_is_used_and_the_key_said() {
         "{context}"
     );
     for key in ["frobnicate", "toling"] {
-        assert!(ran.stderr.contains(key), "{}", ran.stderr);
+        assert!(ran.said_words().contains(key), "{}", ran.stderr);
     }
-    assert!(!ran.stderr.contains("unparseable"), "{}", ran.stderr);
+    assert!(!ran.said_words().contains("unparseable"), "{}", ran.stderr);
 }
 
 #[test]

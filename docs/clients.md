@@ -439,7 +439,7 @@ event, and a failure ends it with a line carrying `error`. A command that owns
 stdout for a protocol (`hook`, `mcp serve`), or whose stderr is a log
 (`daemon serve`, `daemon supervise`: a spawned daemon's stdout is discarded
 and its stderr is `daemon.log`), prints no document: its notes and failure
-are one JSON line each on stderr, in any format. An answer that is also a
+are one envelope line each on stderr, in any format; every line of `daemon.log` is an envelope. An answer that is also a
 failure (a doctor's findings) is ONE document carrying both `value` and
 `error`. Help, `completion` and a bare
 group's usage are prose on stdout in any format. Under `--format text`

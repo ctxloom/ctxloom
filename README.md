@@ -104,7 +104,7 @@ It writes `supervisor.pid` and `server.pid` beside the lock in the daemon's
 directory (`daemon/` under ctxloom's data directory); the server's pid is
 recorded while it runs and cleared when it is gone, and a supervisor clears
 only pids it wrote. `daemon.log` takes the supervisor's stderr, and a ctxloom daemon verb's
-notes and failure there are one JSON line each, whatever `--format` says.
+notes and failure there are one envelope line each, whatever `--format` says; every line of `daemon.log` is an envelope.
 
 A plain `ctxloom daemon stop` of a daemon that holds the store but does not
 answer its health check waits 10 seconds in case it answers again, then

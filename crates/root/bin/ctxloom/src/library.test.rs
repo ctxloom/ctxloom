@@ -66,6 +66,30 @@ pub(crate) fn fixtures() -> PathBuf {
 }
 
 /// A project directory and a home directory, both temporary.
+/// What a daemon log says, one line of words per envelope line, `<at>
+/// <message>` (a failure line says its error's message): the log is a stream
+/// of envelopes, and a test that looks for the daemon's words reads them
+/// here, never as the file's own text. A line that is not an envelope is kept
+/// as it is, so a test that expects none is shown it.
+pub(crate) fn daemon_log_said(raw: &str) -> String {
+    raw.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| match serde_json::from_str::<Value>(line) {
+            Ok(document) if document["value"]["message"].is_string() => format!(
+                "{} {}",
+                document["value"]["at"],
+                document["value"]["message"].as_str().unwrap_or_default()
+            ),
+            Ok(document) if document["error"]["message"].is_string() => format!(
+                "error {}",
+                document["error"]["message"].as_str().unwrap_or_default()
+            ),
+            _ => line.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub(crate) struct Project {
     _root: file_system::Rooted,
     project: PathBuf,

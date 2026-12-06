@@ -1217,16 +1217,16 @@ fn log_in_order(w: &mut World, seconds: u64, text: String, event: String) {
     let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
         let logs = log_lines(w);
-        // A typed entry (`ctxloom.v1.LogEntry`): the words of the transcript
+        // A typed entry (`ctxloom.v2.LogEntry`): the words of the transcript
         // are its `prompt` or `words` arm, what the daemon did its `lifecycle`.
         let said = logs.iter().position(|l| {
             let entry = &l["entry"];
             (entry.get("words").is_some() || entry.get("prompt").is_some())
                 && entry.to_string().contains(&text)
         });
-        let ended = logs
-            .iter()
-            .position(|l| l["entry"]["lifecycle"]["kind"] == event.to_uppercase().as_str());
+        let ended = logs.iter().position(|l| {
+            l["entry"]["lifecycle"]["kind"] == format!("KIND_{}", event.to_uppercase()).as_str()
+        });
         if let (Some(said), Some(ended)) = (said, ended) {
             assert!(said < ended, "the entries came out of order: {logs:#?}");
             return;

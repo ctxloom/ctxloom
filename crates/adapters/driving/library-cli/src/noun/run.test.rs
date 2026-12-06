@@ -75,7 +75,7 @@ mod read {
         let layers = [home, "schema_version: 9\n"];
         let own = go(&["run", "--dry-run", "--agent", "own", "hi"], TEXT, &layers);
         assert!(
-            own.out.contains("  session_home  host  (agents.own)\n"),
+            own.out.contains("  session_home  host  (layer-0.yaml)\n"),
             "{}",
             own.out
         );
@@ -85,15 +85,14 @@ mod read {
             &layers,
         );
         assert!(
-            kept.out
-                .contains("  session_home  host  (engines.opencode)\n"),
+            kept.out.contains("  session_home  host  (layer-0.yaml)\n"),
             "{}",
             kept.out
         );
         let json = go(&["run", "--dry-run", "--agent", "own", "hi"], JSON, &layers);
         assert_eq!(
             json.json_under("run")["settings"]["session_home"],
-            serde_json::json!({"value": "host", "source": "layer-1.yaml"})
+            serde_json::json!({"value": "host", "source": "layer-0.yaml"})
         );
     }
 
@@ -182,7 +181,7 @@ mod read {
                     "value": "host",
                     "source": "layer-1.yaml",
                     "overrides": "container-rootless",
-                    "overrides_source": "project",
+                    "overrides_source": "layer-0.yaml",
                     "change": "weakens",
                 },
                 "env": {

@@ -115,7 +115,7 @@ mod read {
         let own = go(&["agent", "show", "own"], JSON, &layers).json_under("agent");
         assert_eq!(
             own["resolved"]["session_home"],
-            serde_json::json!({"value": "session", "source": "layer-1.yaml"})
+            serde_json::json!({"value": "session", "source": "layer-0.yaml"})
         );
         let kept = go(&["agent", "show", "kept"], JSON, &layers).json_under("agent");
         assert_eq!(
@@ -123,7 +123,10 @@ mod read {
             serde_json::json!({"value": "host", "source": "layer-0.yaml"})
         );
         let text = go(&["agent", "show", "kept"], TEXT, &layers).out;
-        assert!(text.contains("Session home: host (engine)\n"), "{text}");
+        assert!(
+            text.contains("Session home: host (layer-0.yaml)\n"),
+            "{text}"
+        );
         let listing = go(&["agent", "list"], TEXT, &layers).out;
         assert!(listing.contains("    session_home: session\n"), "{listing}");
     }

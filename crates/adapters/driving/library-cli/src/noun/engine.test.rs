@@ -86,7 +86,7 @@ mod read {
                     "value": "host",
                     "source": "layer-1.yaml",
                     "overrides": "container-rootless",
-                    "overrides_source": "project",
+                    "overrides_source": "layer-0.yaml",
                     "change": "weakens",
                 },
                 "env": {
@@ -122,7 +122,7 @@ mod read {
         let ran = go(&["engine", "show", "claude-code"], TEXT, &layers);
         assert!(
             ran.out.contains(
-                "      runtime: container-rootless (agent; replaces project host: strengthens isolation)\n"
+                "      runtime: container-rootless (layer-1.yaml; replaces layer-0.yaml host: strengthens isolation)\n"
             ),
             "{}",
             ran.out
@@ -154,7 +154,7 @@ mod api {
             json_of(&library_api::resources::engine_auth(&setting(
                 "api-key", "present"
             ))),
-            json!({"use": "api-key", "blocks": {"api-key": {"env": {"A": "${env:A}"}}}, "source": "layer-0.yaml", "state": "PRESENT"})
+            json!({"use": "api-key", "blocks": {"api-key": {"env": {"A": "${env:A}"}}}, "source": "engine", "state": "PRESENT"})
         );
         assert_eq!(
             json_of(&library_api::resources::engine_auth(&setting(

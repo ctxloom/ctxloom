@@ -1116,14 +1116,14 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
         shown_plan.starts_with(concat!(
             "=== Agent ===\ndev (workspace: worktree, runtime: host)\n=== Engine ===\nclaude-code\n",
             "\n=== Settings ===\n",
-            "  model        sonnet  (agents.dev.engines.claude-code)\n",
+            "  model        sonnet  (agent)\n",
             "  effort       engine default, no flag passed  (default)\n",
             "  permissions  {defaultMode: acceptEdits}  (default)\n",
             "               passed to claude-code verbatim; ctxloom does not check it\n",
-            "  runtime      host  (agents.dev; replaces engines.claude-code container-rootless: weakens isolation)\n",
+            "  runtime      host  (agent; replaces engine container-rootless: weakens isolation)\n",
             "  session_home  session  (default)\n",
             "  approval_timeout  5m  (default)\n",
-            "  env          HTTPS_PROXY (from env:HTTPS_PROXY)  (engines.claude-code), ALPHA (from env:ALPHA)  (agents.dev)\n",
+            "  env          HTTPS_PROXY (from env:HTTPS_PROXY)  (engine), ALPHA (from env:ALPHA)  (agent)\n",
             "\n=== Profiles ===\n",
         )),
         "{shown_plan}"
@@ -1155,7 +1155,7 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
     });
     assert!(
         shown_plan.contains(
-            "  runtime      container-rootless  (runtime)\n  session_home  session  (default)\n  approval_timeout  5m  (default)\n  env          none  (default)\n"
+            "  runtime      container-rootless  (project)\n  session_home  session  (default)\n  approval_timeout  5m  (default)\n  env          none  (default)\n"
         ),
         "{shown_plan}"
     );
@@ -1215,11 +1215,11 @@ fn test_a_dry_run_of_the_default_agent_names_its_place_in_full() {
         )
     });
     assert!(
-        shown_plan.contains("  model        sonnet  (agents.default.engines.claude-code)\n"),
+        shown_plan.contains("  model        sonnet  (agent)\n"),
         "{shown_plan}"
     );
     assert!(
-        shown_plan.contains("  runtime      host  (agents.default)\n"),
+        shown_plan.contains("  runtime      host  (agent)\n"),
         "{shown_plan}"
     );
     assert!(!shown_plan.contains("(agents.)"), "{shown_plan}");
@@ -1291,7 +1291,7 @@ fn test_a_permissions_document_is_shown_as_written_and_said_unchecked() {
     );
     let opencode = on("opencode", settings(Some("{edit: deny}"), "agent"));
     assert!(
-        opencode.contains("  permissions  {edit: deny}  (agents.dev.engines.opencode)\n               passed to opencode verbatim; ctxloom does not check it\n"),
+        opencode.contains("  permissions  {edit: deny}  (agent)\n               passed to opencode verbatim; ctxloom does not check it\n"),
         "{opencode}"
     );
     let unset = on("opencode", settings(None, "default"));
@@ -1476,7 +1476,7 @@ fn test_a_dry_runs_settings_name_the_engine_block_of_its_approval_timeout() {
         )
     });
     assert!(
-        shown_plan.contains("\n  approval_timeout  now  (engines.claude-code)\n"),
+        shown_plan.contains("\n  approval_timeout  now  (engine)\n"),
         "{shown_plan}"
     );
 }

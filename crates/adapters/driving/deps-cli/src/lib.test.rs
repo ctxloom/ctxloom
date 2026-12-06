@@ -616,13 +616,17 @@ fn test_remote_create_says_what_was_added_and_warns_of_a_clone_that_failed() {
         JSON,
     );
     json.ok();
-    // OD-40: `CreateRemoteResponse`; the clone that failed is a notice alone.
+    // OD-40: `CreateRemoteResponse`; the clone that failed is a notice, in
+    // the message and said beside it.
+    let value = json.json();
     assert_eq!(
-        json.json(),
-        serde_json::json!({
-            "remote": {"name": named("remotes/gone"), "url": "file:///nonexistent/x.git"},
-            "applied": true,
-        })
+        value["remote"],
+        serde_json::json!({"name": named("remotes/gone"), "url": "file:///nonexistent/x.git"})
+    );
+    assert_eq!(value["applied"], true);
+    assert_eq!(
+        value["notices"][0]["code"],
+        "deps-application-notice-remote-not-fetched"
     );
     assert_eq!(json.err, "", "nothing on the error stream under json");
     let said = &json.document()["notes"][0];
@@ -743,6 +747,7 @@ fn test_remote_remove_previews_and_then_removes() {
         go(&fx, &["remote", "rm", "origin"], JSON).json(),
         serde_json::json!({
             "remote": {"name": named("remotes/origin")},
+            "applied": false,
             "detail": ["remote \"origin\""],
             "apply_command": "ctxloom remote remove origin --yes",
         })
@@ -846,7 +851,7 @@ fn test_remote_show_lists_what_is_published_and_what_is_not() {
             "url": URL,
             "items": [{
                 "item": "demo",
-                "kind": "BUNDLE",
+                "kind": "ITEM_KIND_BUNDLE",
                 "path": "demo",
                 "pull_reference": demo_ref(),
             }],
@@ -1137,27 +1142,30 @@ fn test_deps_pull_json_is_each_result_by_its_state_and_the_first_pins() {
             "results": [{
                 "dependency": dependency,
                 "reference": demo_ref(),
-                "kind": "BUNDLE",
-                "state": "INSTALLED",
+                "kind": "ITEM_KIND_BUNDLE",
+                "state": "STATE_INSTALLED",
             }],
             "changes": [{
                 "reference": demo_ref(),
                 "url": URL,
                 "new_commit": sha,
-                "items": [{"kind": "FRAGMENT", "item": "demo-frag", "change": "ADDED"}],
+                "items": [{"kind": "ITEM_KIND_FRAGMENT", "item": "demo-frag", "change": "CHANGE_KIND_ADDED"}],
                 "files": [
-                    {"path": "bundle.yaml", "change": "ADDED"},
-                    {"path": "fragments/demo-frag.md", "change": "ADDED"},
+                    {"path": "bundle.yaml", "change": "CHANGE_KIND_ADDED"},
+                    {"path": "fragments/demo-frag.md", "change": "CHANGE_KIND_ADDED"},
                 ],
             }],
             "reconciliation": {},
         })
     );
     let again = go(&fx, &["deps", "pull"], JSON).json();
-    assert_eq!(again["results"][0]["state"], "KEPT", "{again}");
+    assert_eq!(again["results"][0]["state"], "STATE_KEPT", "{again}");
     assert!(again.get("changes").is_none(), "{again}");
     let forced = go(&fx, &["deps", "pull", "--reinstall"], JSON).json();
-    assert_eq!(forced["results"][0]["state"], "REINSTALLED", "{forced}");
+    assert_eq!(
+        forced["results"][0]["state"], "STATE_REINSTALLED",
+        "{forced}"
+    );
     for gone in [
         "status",
         "message",
@@ -1304,7 +1312,7 @@ fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     let json = go(&fx, &["deps", "pull"], JSON);
     assert_eq!(json.refused(), ("deps-application-pull-failed", 32));
     let failed = &json.json()["results"][0];
-    assert_eq!(failed["state"], "FAILED", "{failed}");
+    assert_eq!(failed["state"], "STATE_FAILED", "{failed}");
     // One document: the answer is its value and the failure its error.
     assert_eq!(
         json.document()["error"]["code"],
@@ -1397,19 +1405,19 @@ fn test_deps_check_in_its_five_voices() {
         named(&format!("dependencies/{}", dependency_id(&demo_ref())))
     );
     assert_eq!(row["reference"], demo_ref());
-    assert_eq!(row["kind"], "BUNDLE");
-    assert_eq!(row["state"], "OUTDATED");
+    assert_eq!(row["kind"], "ITEM_KIND_BUNDLE");
+    assert_eq!(row["state"], "STATE_OUTDATED");
     assert_eq!(row["commit"], sha);
     assert_eq!(row["latest_commit"], later);
-    assert_eq!(row["selector"], "BRANCH");
+    assert_eq!(row["selector"], "SELECTOR_BRANCH");
     for gone in ["updates", "unchecked", "entries"] {
         assert!(json.get(gone).is_none(), "{gone}: {json}");
     }
     fx.remotes.set_unreachable(URL, true);
     let json = go(&fx, &["deps", "check"], JSON).json();
     let row = &json["checks"][0];
-    assert_eq!(row["state"], "UNCHECKED", "{json}");
-    assert_eq!(row["reason"], "NOT_REFRESHED", "{json}");
+    assert_eq!(row["state"], "STATE_UNCHECKED", "{json}");
+    assert_eq!(row["reason"], "UNCHECKED_REASON_NOT_REFRESHED", "{json}");
     assert_eq!(row["url"], URL, "{json}");
     assert_eq!(json["refresh_failures"][0]["url"], URL, "{json}");
     let unreachable = go(&fx, &["deps", "check"], TEXT);
@@ -1442,8 +1450,8 @@ fn test_deps_check_describes_a_range_and_says_what_it_could_not_resolve() {
     ran.ok();
     let checked = go(&fx, &["deps", "check"], JSON).json();
     let row = &checked["checks"][0];
-    assert_eq!(row["state"], "UNCHECKED", "{checked}");
-    assert_eq!(row["reason"], "UNRESOLVABLE", "{checked}");
+    assert_eq!(row["state"], "STATE_UNCHECKED", "{checked}");
+    assert_eq!(row["reason"], "UNCHECKED_REASON_UNRESOLVABLE", "{checked}");
     assert_eq!(row["constraint"], "^1.0", "{checked}");
     assert!(
         ran.err.contains("could not resolve \"^1.0\""),
@@ -1475,8 +1483,8 @@ fn test_deps_check_of_one_reference() {
         serde_json::json!({"checks": [{
             "dependency": dependency,
             "reference": "origin/demo",
-            "kind": "BUNDLE",
-            "state": "CURRENT",
+            "kind": "ITEM_KIND_BUNDLE",
+            "state": "STATE_CURRENT",
             "commit": sha,
             "latest_commit": sha,
         }]})
@@ -1496,10 +1504,13 @@ fn test_deps_check_of_one_reference() {
         format!("{other} not found in lockfile, checking latest version...\n\nRun 'ctxloom deps upgrade' to advance it.\n")
     );
     let behind = go(&fx, &["deps", "check", &demo_ref()], JSON).json();
-    assert_eq!(behind["checks"][0]["state"], "OUTDATED", "{behind}");
+    assert_eq!(behind["checks"][0]["state"], "STATE_OUTDATED", "{behind}");
     assert_eq!(behind["checks"][0]["latest_commit"], later, "{behind}");
     let unpinned = go(&fx, &["deps", "check", &other], JSON).json();
-    assert_eq!(unpinned["checks"][0]["state"], "NOT_PINNED", "{unpinned}");
+    assert_eq!(
+        unpinned["checks"][0]["state"], "STATE_NOT_PINNED",
+        "{unpinned}"
+    );
     assert!(
         unpinned["checks"][0].get("dependency").is_none(),
         "{unpinned}"
@@ -1528,10 +1539,6 @@ fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     // command that applies it.
     let json = go(&fx, &["deps", "upgrade"], JSON);
     let json = json.would_change().json();
-    assert!(
-        json.get("applied").is_none(),
-        "no marker beside the note: {json}"
-    );
     assert_eq!(
         json["apply_command"], "ctxloom deps upgrade --yes",
         "{json}"
@@ -1540,10 +1547,13 @@ fn test_deps_upgrade_previews_applies_and_says_when_there_is_nothing() {
     assert_eq!(change["reference"], demo_ref(), "{json}");
     assert_eq!(change["old_commit"], sha, "{json}");
     assert_eq!(change["new_commit"], later, "{json}");
-    assert_eq!(change["compatibility"], "COMPATIBLE", "{json}");
+    assert_eq!(
+        change["compatibility"], "COMPATIBILITY_COMPATIBLE",
+        "{json}"
+    );
     assert_eq!(
         change["items"][0],
-        serde_json::json!({"kind": "FRAGMENT", "item": "demo-frag", "change": "MODIFIED"})
+        serde_json::json!({"kind": "ITEM_KIND_FRAGMENT", "item": "demo-frag", "change": "CHANGE_KIND_MODIFIED"})
     );
     let preview = go(&fx, &["deps", "upgrade"], TEXT);
     assert_eq!(
@@ -1573,6 +1583,7 @@ fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not
     assert_eq!(
         json.would_change().json(),
         serde_json::json!({
+            "applied": false,
             "apply_command": "ctxloom deps upgrade --yes",
             "removed_references": [other],
         })
@@ -1595,7 +1606,7 @@ fn test_deps_upgrade_names_what_it_drops_what_it_could_not_reach_and_what_is_not
     let empty = Fixture::new();
     assert_eq!(
         go(&empty, &["deps", "upgrade"], JSON).json(),
-        serde_json::json!({"nothing_declared": true})
+        serde_json::json!({"applied": false, "nothing_declared": true})
     );
     let nothing = go(&empty, &["deps", "upgrade"], TEXT);
     assert!(nothing.ok().out.starts_with("Nothing to upgrade: no dependencies are declared here, so there was nothing to check and no lockfile was written.\n  If you expected some"), "{}", nothing.out);
@@ -1679,7 +1690,7 @@ fn test_check_discover_push_and_move_render_what_the_daemon_answers() {
     );
     assert_eq!(
         go(&["deps", "check", "origin/demo"], JSON).ok().json()["checks"][0]["state"],
-        "CURRENT"
+        "STATE_CURRENT"
     );
     assert!(go(&["remote", "discover"], TEXT)
         .ok()
@@ -1717,17 +1728,17 @@ fn test_hold_and_hold_undo_say_what_they_did() {
             .out,
         "Released hold on \"origin/demo\"; the next 'ctxloom deps upgrade' may advance it.\n"
     );
-    // OD-40: HoldDependency and ReleaseDependency answer the Dependency
-    // (AIP-136), held or not.
+    // `HoldDependencyResponse` and `ReleaseDependencyResponse` hold the
+    // Dependency (AIP-136), held or not.
     let held = go(&fx, &["deps", "hold", "origin/demo"], JSON).json();
-    assert_eq!(held["reference"], demo_ref());
+    assert_eq!(held["dependency"]["reference"], demo_ref());
     assert_eq!(
-        held["name"],
+        held["dependency"]["name"],
         named(&format!("dependencies/{}", dependency_id(&demo_ref())))
     );
-    assert_eq!(held["held"], true);
+    assert_eq!(held["dependency"]["held"], true);
     let released = go(&fx, &["deps", "hold", "origin/demo", "--undo"], JSON).json();
-    assert_eq!(released["held"], false, "{released}");
+    assert_eq!(released["dependency"]["held"], false, "{released}");
     fx.files.author("mine", &[("bundle.yaml", "v: 1\n")]);
     let local = go(&fx, &["deps", "hold", "mine"], TEXT);
     assert_eq!(local.ok().out, "");
@@ -1735,7 +1746,12 @@ fn test_hold_and_hold_undo_say_what_they_did() {
     // A local bundle is no dependency: its name is unresolved, and prints
     // as null, never left out (owner ruling 2026-11-14).
     let local = go(&fx, &["deps", "hold", "mine"], JSON);
-    assert_eq!(local.ok().json(), serde_json::json!({"name": null}));
+    let value = local.ok().json();
+    assert!(value.get("dependency").is_none(), "{value}");
+    assert_eq!(
+        value["notices"][0]["code"],
+        "deps-application-notice-local-not-tracked"
+    );
     assert_eq!(
         go(&fx, &["deps", "hold", "typo"], TEXT).refused(),
         ("deps-application-nothing-to-hold", 48)
@@ -1775,7 +1791,7 @@ fn test_bundle_push_and_move_say_where_the_bundle_went() {
             "remote": named("remotes/team"),
             "target_path": ".ctxloom/content/bundles/v2/authored",
             "title": "Update bundle: authored",
-            "state": "COMMITTED",
+            "state": "STATE_COMMITTED",
             "size_bytes": json["size_bytes"],
             "commit": head,
         })
@@ -1792,7 +1808,7 @@ fn test_bundle_push_and_move_say_where_the_bundle_went() {
         "Created pull request: https://github.com/acme/hub/pull/7\n"
     );
     let json = go(&fx, &["bundle", "push", "authored", "hub", "--pr"], JSON).json();
-    assert_eq!(json["state"], "PULL_REQUEST_OPENED");
+    assert_eq!(json["state"], "STATE_PULL_REQUEST_OPENED");
     assert_eq!(
         json["pull_request_url"],
         "https://github.com/acme/hub/pull/7"
@@ -1845,7 +1861,7 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
         serde_json::json!({
             "bundle": {
                 "name": named("remotes/team/bundles/third"),
-                "origin": "REMOTE",
+                "origin": "ORIGIN_REMOTE",
                 "commit": fx.remotes.head("file:///srv/team.git"),
             },
             "path": ".ctxloom/content/bundles/v2/third",
@@ -1861,12 +1877,11 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
         JSON,
     )
     .json();
-    // The other project's name this project cannot give: null, never left
-    // out (owner ruling 2026-11-14).
+    // The other project's bundle this project cannot name: the message
+    // holds none, and none is printed.
     assert_eq!(
         json,
         serde_json::json!({
-            "bundle": {"name": null},
             "path": "other-project/.ctxloom/content/bundles/v2/fourth",
             "source": "/p/.ctxloom/content/bundles/v2/fourth/bundle.yaml",
             "applied": true,
@@ -2253,7 +2268,7 @@ fn test_a_pull_without_yes_carries_the_skipped_refresh_in_json() {
         serde_json::json!({"engine": named("engines/claude-code"), "written_kinds": ["hooks"]})
     );
     assert_eq!(json["apply_command"], "ctxloom deps pull --materialize");
-    assert_eq!(json["results"][0]["state"], "INSTALLED");
+    assert_eq!(json["results"][0]["state"], "STATE_INSTALLED");
 }
 
 // deps.feature: A pull with --materialize also refreshes the project's engine files
@@ -2290,5 +2305,5 @@ fn test_a_pull_with_yes_whose_refresh_is_refused_exits_20_after_the_pull() {
     };
     let ran = go_refreshing(&fx, &refresh, &["deps", "pull", "--materialize"], JSON);
     assert_eq!(ran.refused(), ("deps-application-refresh-aborted", 48));
-    assert_eq!(ran.json()["results"][0]["state"], "INSTALLED");
+    assert_eq!(ran.json()["results"][0]["state"], "STATE_INSTALLED");
 }

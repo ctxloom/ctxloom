@@ -165,6 +165,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .reap(lost)
             .await
             .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
+        self.leave_locks_of(&reaped.swept);
         for run in &reaped.skipped {
             (self.say)(&format!(
                 "{}: its holder is gone; the run {} ended, its follow-up skipped: {}",
@@ -194,6 +195,35 @@ impl<E: Edge + 'static> Daemon<E> {
             self.say_released(&run.session, &run.container, &run.released);
         }
         Ok(reaped)
+    }
+
+    /// Make the lock of each of `swept` that never started, if it has none:
+    /// its owner never ran, so none made one, and a session with no lock
+    /// reads unknown for good (an end stamp settles nothing; the lock does).
+    /// The file is made unheld, so the probe reads it free and the session
+    /// ended. One a live owner holds, or already made, is left as it is.
+    fn leave_locks_of(&mut self, swept: &[run_launcher::Swept]) {
+        for run in swept.iter().filter(|run| !run.started) {
+            let place = {
+                let board = self.board.projector().board();
+                board
+                    .session(&run.session)
+                    .map(|s| (s.project_id.clone(), s.harp.clone()))
+            };
+            let Some((project_id, harp)) = place.filter(|(_, harp)| !harp.is_empty()) else {
+                continue;
+            };
+            self.leave_lock(&project_id, &harp);
+        }
+    }
+
+    /// The lock of session `harp` in `project_id` made if missing, unheld:
+    /// what a run or launch that ended before any owner ran leaves its
+    /// session, so the probe reads it free.
+    pub(crate) fn leave_lock(&mut self, project_id: &str, harp: &str) {
+        if let Err(why) = self.homes.leave_session_lock(project_id, harp) {
+            (self.say)(&format!("{harp}: its session's lock not made: {why}"));
+        }
     }
 
     /// Say what the release of an ended run's containers and checkout came to.

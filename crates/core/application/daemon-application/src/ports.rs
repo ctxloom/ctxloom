@@ -200,6 +200,13 @@ pub trait ChildHomes: Send + Sync {
     /// takes it for lost while its host holds it. Why not, when it cannot
     /// be had (another holds it: the session runs elsewhere).
     fn hold_session(&self, project_id: &str, harp: &str) -> Result<HeldLock, String>;
+
+    /// Make sure the lock file of session `harp` in `project_id` exists,
+    /// unheld (taken by none, truncated never, one a live owner holds left
+    /// held): for a run ended before anything ran, whose session no owner
+    /// ever gave a lock, so it reads ended and not unknown. Why not, when
+    /// it cannot be made.
+    fn leave_session_lock(&self, project_id: &str, harp: &str) -> Result<(), String>;
 }
 
 /// Where a hosted child works (owner s4-Q11): its agent's `workspace`, the

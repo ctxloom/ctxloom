@@ -205,3 +205,41 @@ fn the_lock_doc_comments_name_the_right_directory() {
         "a doc comment is one level too deep"
     );
 }
+
+// A session whose run ended before anything ran has no lock for its owner to
+// have made: `leave` makes the file, taking nothing, and the probe reads it
+// free, so the session reads ended and not unknown.
+#[test]
+fn a_lock_left_for_a_run_that_never_started_reads_free() {
+    let (_, mut locks) = locks();
+    assert_eq!(locks.lock_state(HARP), LockState::Unproven);
+    locks.leave(HARP).unwrap();
+    assert_eq!(locks.lock_state(HARP), LockState::Free);
+}
+
+// The race rule, forced: the frontend takes its lock first, then the sweep's
+// `leave` runs over it. The lock stays held, and what the file held stays.
+#[test]
+fn a_lock_a_live_owner_holds_is_left_held_and_whole() {
+    let (fs, mut locks) = locks();
+    let path = made(&fs, &locks, HARP);
+    let owner = fs.open(&path, Open::Read).unwrap();
+    assert!(fs.os().try_lock(&owner, LockKind::Exclusive).unwrap());
+    let before = fs.metadata(&path).unwrap().len;
+    locks.leave(HARP).unwrap();
+    assert_eq!(locks.lock_state(HARP), LockState::Held);
+    assert_eq!(fs.metadata(&path).unwrap().len, before);
+}
+
+// The other order: the sweep's `leave` made the file, then the frontend
+// takes the lock that is already there; the frontend holds it and the
+// session reads live.
+#[test]
+fn a_lock_left_is_taken_by_a_later_owner() {
+    let (_, mut locks) = locks();
+    locks.leave(HARP).unwrap();
+    let held = locks.hold(HARP).unwrap();
+    assert_eq!(locks.lock_state(HARP), LockState::Held);
+    drop(held);
+    assert_eq!(locks.lock_state(HARP), LockState::Free);
+}

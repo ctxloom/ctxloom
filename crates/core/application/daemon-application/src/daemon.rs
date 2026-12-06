@@ -239,7 +239,7 @@ pub struct Daemon<E: Edge> {
     engines: Vec<HostedEngine>,
     plans: Box<dyn ChildPlans>,
     sealing: Arc<dyn run_ports::Sealing>,
-    homes: Box<dyn ChildHomes>,
+    pub(crate) homes: Box<dyn ChildHomes>,
     ears: Box<dyn Ears>,
     /// This daemon as a lease holder (`daemon:<pid>`), the id of this start
     /// (what its grace is keyed by) and how long its leases last.
@@ -1617,6 +1617,7 @@ impl<E: Edge + 'static> Daemon<E> {
         let run = at.run();
         let Some(hosted_engine) = self.engine(engine) else {
             (self.say)(&format!("{harp}: no child engine for {engine}"));
+            self.leave_lock(project_id, harp);
             let _ = facts
                 .incarnation_ended(&at.session, at.incarnation, "launch-failed")
                 .await;
@@ -1627,7 +1628,7 @@ impl<E: Edge + 'static> Daemon<E> {
             Err(error) => {
                 let code = coded_diagnostic::Diagnostic::code(&error).to_string();
                 (self.say)(&format!("{harp}: its launch inputs do not open: {code}"));
-                self.launch_refused(project_id, &at, &code).await;
+                self.launch_refused(project_id, harp, &at, &code).await;
                 return Taken::Done;
             }
         };
@@ -1643,7 +1644,7 @@ impl<E: Edge + 'static> Daemon<E> {
             Ok(child) => child,
             Err(code) => {
                 (self.say)(&format!("{harp}: not planned: {code}"));
-                self.launch_refused(project_id, &at, &code).await;
+                self.launch_refused(project_id, harp, &at, &code).await;
                 return Taken::Done;
             }
         };
@@ -1668,7 +1669,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 let code = coded_diagnostic::Diagnostic::code(&error).to_string();
                 (self.say)(&format!("{harp}: its launch cannot be recorded: {code}"));
                 drop(session_lock);
-                self.launch_refused(project_id, &at, &code).await;
+                self.launch_refused(project_id, harp, &at, &code).await;
                 return Taken::Done;
             }
         };
@@ -1695,7 +1696,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 let code = coded_diagnostic::Diagnostic::code(&rejection).to_string();
                 (self.say)(&format!("{harp}: refused: {code}"));
                 drop(session_lock);
-                self.launch_refused(project_id, &at, &code).await;
+                self.launch_refused(project_id, harp, &at, &code).await;
                 return Taken::Done;
             }
             Err(EnqueueError::Failed(error)) => {
@@ -2103,7 +2104,8 @@ impl<E: Edge + 'static> Daemon<E> {
     /// its incarnation ended, and, for its launch (its first incarnation),
     /// its owner told the launch failed (K2's compensation), so nothing is
     /// left owed and the owner holds it no longer.
-    async fn launch_refused(&mut self, project_id: &str, at: &RunAt, code: &str) {
+    async fn launch_refused(&mut self, project_id: &str, harp: &str, at: &RunAt, code: &str) {
+        self.leave_lock(project_id, harp);
         let facts = Facts::new(Arc::clone(&self.edge));
         let _ = facts
             .incarnation_ended(&at.session, at.incarnation, "launch-failed")

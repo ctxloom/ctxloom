@@ -2632,6 +2632,13 @@ impl ChildHomes for Homes {
         let held = locks.hold(harp).map_err(|e| e.report().to_string())?;
         Ok(run_ports::HeldLock::new(path.display().to_string(), held))
     }
+
+    /// Its session's lock file made if missing, `liveness`': held by none.
+    fn leave_session_lock(&self, project_id: &str, harp: &str) -> Result<(), String> {
+        liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, project_id)
+            .leave(harp)
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// A child's project's workspaces: worktree-git's, its checkouts under

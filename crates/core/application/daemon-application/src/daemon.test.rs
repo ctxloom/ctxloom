@@ -134,6 +134,39 @@ impl ChildHomes for NoHomes {
             (),
         ))
     }
+
+    fn leave_session_lock(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Homes that say which session locks were left (project id, harp).
+#[derive(Clone, Default)]
+struct LeavingHomes(Arc<Mutex<Vec<(String, String)>>>);
+
+impl ChildHomes for LeavingHomes {
+    fn records(&self, project_id: &str) -> Box<dyn run_ports::SessionRecords> {
+        NoHomes.records(project_id)
+    }
+
+    fn hold_session(&self, project_id: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
+        NoHomes.hold_session(project_id, harp)
+    }
+
+    fn leave_session_lock(&self, project_id: &str, harp: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((project_id.to_string(), harp.to_string()));
+        Ok(())
+    }
+}
+
+/// A daemon over `edge` whose homes are `homes`.
+fn daemon_homed(edge: &Arc<TestEdge>, homes: &LeavingHomes) -> Daemon<TestEdge> {
+    let mut ports = ports(edge, Vec::new(), Plans::default(), Box::new(|_| {}));
+    ports.homes = Box::new(homes.clone());
+    Daemon::new(ports)
 }
 
 pub(crate) struct Deaf;
@@ -1293,5 +1326,100 @@ fn a_run_id_that_is_no_uuid_has_no_stream_root() {
     assert_eq!(
         root_of(id).unwrap().value,
         uuid::Uuid::parse_str(id).unwrap().as_bytes().to_vec()
+    );
+}
+
+// A run ended before anything ran (launch-orphaned) leaves its session with
+// no lock for an owner to have made: the sweep that ends it makes the lock
+// file, so the session reads ended and not unknown. The lock rule stays: the
+// end stamp settles nothing, the lock does.
+#[tokio::test]
+async fn the_sweep_leaves_a_lock_for_a_run_it_ends_launch_orphaned() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, CHILD, "kid", "claude-code", None).await;
+    runs_application::Enqueuer::new(Arc::clone(&edge))
+        .enqueue(runs_application::EnqueueRequest {
+            session: CHILD.to_string(),
+            incarnation: 1,
+            mode: runs::RunMode::Structured,
+            evidence: runs_application::Evidence::passing("claude-code"),
+            grant: None,
+            spec: None,
+        })
+        .await
+        .unwrap();
+    let homes = LeavingHomes::default();
+    let mut daemon = daemon_homed(&edge, &homes);
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert_eq!(run_ends(&edge).await, [runs::EndCause::LaunchOrphaned]);
+    assert_eq!(
+        *homes.0.lock().unwrap(),
+        [("calm-otter".to_string(), "kid".to_string())]
+    );
+}
+
+// A run that had started has an owner that made its lock (and a runner lost
+// is a lock a sweep did not find held): the sweep makes none for it.
+#[tokio::test]
+async fn the_sweep_leaves_no_lock_for_a_run_that_had_started() {
+    let edge = Arc::new(TestEdge::new());
+    a_run(&edge, true).await;
+    // Its lease is the dead daemon's, so the start ends it as lost.
+    take_lease(&edge, CHILD, KILLED).await;
+    let homes = LeavingHomes::default();
+    let mut daemon = daemon_homed(&edge, &homes);
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
+    assert!(homes.0.lock().unwrap().is_empty());
+}
+
+// A child the daemon refuses before it holds anything (its plan fails, or no
+// engine hosts it) ends its incarnation launch-failed with no lock ever made:
+// the daemon leaves the session's lock file, unheld, so it reads ended and
+// not unknown.
+#[tokio::test]
+async fn a_refused_launch_leaves_its_sessions_lock() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, CHILD, "kid", "opencode", Some(OWNER)).await;
+    let homes = LeavingHomes::default();
+    let mut ports = ports(
+        &edge,
+        vec![hosted("claude-code"), hosted("opencode")],
+        Plans::default(),
+        Box::new(|_| {}),
+    );
+    ports.homes = Box::new(homes.clone());
+    let mut daemon = Daemon::new(ports);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(
+        ended(&session_events(&edge, CHILD).await),
+        [(1, "launch-failed".to_string())]
+    );
+    assert_eq!(
+        *homes.0.lock().unwrap(),
+        [("calm-otter".to_string(), "kid".to_string())]
+    );
+}
+
+// The same for a child whose engine no registered adapter hosts.
+#[tokio::test]
+async fn a_launch_no_engine_hosts_leaves_its_sessions_lock() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    mint(&edge, CHILD, "kid", "mock", Some(OWNER)).await;
+    let homes = LeavingHomes::default();
+    let mut ports = ports(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(|_| {}),
+    );
+    ports.homes = Box::new(homes.clone());
+    let mut daemon = Daemon::new(ports);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(
+        *homes.0.lock().unwrap(),
+        [("calm-otter".to_string(), "kid".to_string())]
     );
 }

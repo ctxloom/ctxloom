@@ -540,6 +540,10 @@ impl ChildHomes for Homes {
             HeldSession(Arc::clone(&self.1), key),
         ))
     }
+
+    fn leave_session_lock(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// A child's observations, as the launcher hands them to its ears.

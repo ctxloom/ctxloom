@@ -9,7 +9,10 @@
 //! taskloom's list is an array of task objects (`harp_id`, `title` (`text` before it was renamed), `status`,
 //! `checked`, `text_hash`, `trigger`, `origin_session`, `tags`, `created_at`,
 //! `derived_priority`, and `deferred_since` where this taskloom emits it);
-//! only the fields a `DeferredTask` holds are read, the rest ignored. A
+//! only the fields a `DeferredTask` holds are read, the rest ignored. The
+//! envelope stamp is checked before the value: no `tidemark` is a taskloom
+//! that predates the envelope, a newer `tidemark` or `type` major is a
+//! taskloom newer than this client. A
 //! failing taskloom prints `{code, args, message}` on standard error.
 
 use std::ffi::OsString;
@@ -118,7 +121,7 @@ impl Tasks for TaskloomCli {
                 },
             });
         }
-        parse(&output.stdout).map_err(|why| TasksError::Unparsable { program, why })
+        parse(&output.stdout, &program)
     }
 }
 
@@ -140,6 +143,12 @@ struct TaskJson {
     deferred_since: Option<String>,
 }
 
+/// The envelope tidemark this client reads.
+const TIDEMARK: u64 = 1;
+
+/// The `type` major this client reads: types are `taskloom.cli.v<major>.<Name>`.
+const TYPE_MAJOR: &str = "v1";
+
 /// What taskloom prints under `--format json`: one document, the list under
 /// its `value`.
 #[derive(Deserialize)]
@@ -147,8 +156,42 @@ struct Document {
     value: Vec<TaskJson>,
 }
 
-fn parse(stdout: &[u8]) -> Result<Vec<DeferredTask>, String> {
-    let Document { value: tasks } = serde_json::from_slice(stdout).map_err(|e| e.to_string())?;
+/// The stamp refusal of a document: the reader refuses what it does not
+/// know, before it reads the value. A document with no `tidemark` predates
+/// the envelope; a newer `tidemark`, or a `type` of another major, is newer
+/// than this client.
+fn check_stamp(document: &serde_json::Value, program: &str) -> Result<(), TasksError> {
+    let Some(mark) = document.get("tidemark") else {
+        return Err(TasksError::TaskloomPredatesEnvelope {
+            program: program.to_string(),
+        });
+    };
+    let newer = |found: String| TasksError::TaskloomNewer {
+        program: program.to_string(),
+        found,
+    };
+    if mark.as_u64() != Some(TIDEMARK) {
+        return Err(newer(format!("tidemark {mark}")));
+    }
+    if let Some(kind) = document.get("type").and_then(serde_json::Value::as_str) {
+        let major = kind.split('.').nth(2);
+        if major != Some(TYPE_MAJOR) {
+            return Err(newer(kind.to_string()));
+        }
+    }
+    Ok(())
+}
+
+fn parse(stdout: &[u8], program: &str) -> Result<Vec<DeferredTask>, TasksError> {
+    let unparsable = |why: String| TasksError::Unparsable {
+        program: program.to_string(),
+        why,
+    };
+    let document: serde_json::Value =
+        serde_json::from_slice(stdout).map_err(|e| unparsable(e.to_string()))?;
+    check_stamp(&document, program)?;
+    let Document { value: tasks } =
+        serde_json::from_value(document).map_err(|e| unparsable(e.to_string()))?;
     tasks
         .into_iter()
         .map(|task| {
@@ -172,7 +215,8 @@ fn parse(stdout: &[u8]) -> Result<Vec<DeferredTask>, String> {
                 deferred_since,
             })
         })
-        .collect()
+        .collect::<Result<_, String>>()
+        .map_err(unparsable)
 }
 
 /// An RFC 3339 time as the time since the Unix epoch.

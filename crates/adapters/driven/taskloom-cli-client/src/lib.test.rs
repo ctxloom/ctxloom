@@ -401,7 +401,7 @@ fn output_larger_than_a_pipe_does_not_stall_taskloom() {
     // About 400 KiB of tasks: far past a pipe's buffer.
     let one = r#"{"harp_id":"a-b","text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}"#;
     let (_dir, cli) = stub(&format!(
-        "#!/bin/sh\necho '{{\"value\":['\ni=0\nwhile [ $i -lt 3000 ]; do echo '{one},'; i=$((i+1)); done\necho '{one}]}}'\n"
+        "#!/bin/sh\necho '{{\"tidemark\":1,\"source\":\"taskloom\",\"type\":\"taskloom.cli.v1.Tasks\",\"notes\":[],\"error\":null,\"value\":['\ni=0\nwhile [ $i -lt 3000 ]; do echo '{one},'; i=$((i+1)); done\necho '{one}]}}'\n"
     ));
     assert_eq!(cli.deferred().unwrap().len(), 3001);
 }

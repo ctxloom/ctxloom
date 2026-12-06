@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use coded_diagnostic::Diagnostic;
 use deps_ports::{BundleSlot, CachePath, DepsFiles, RepoTree};
-use file_system::{Fs, Rooted};
+use file_system::{Fs, Perms, Rooted};
 use os::Mode;
 
 use super::*;

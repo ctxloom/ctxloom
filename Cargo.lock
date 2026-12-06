@@ -6168,6 +6168,7 @@ dependencies = [
  "serde_json",
  "surface-ports",
  "tidemark",
+ "tidemark-files",
 ]
 
 [[package]]

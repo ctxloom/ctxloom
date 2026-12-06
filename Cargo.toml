@@ -43,6 +43,8 @@ angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "2a6104ac
 coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "46edd2d51cb55ca9f19a85c62e85046dd77dceaf" }
 # tidemark (rust-support): the migration registry for on-disk forms; the config generations.
 tidemark = { git = "https://github.com/benjaminabbitt/rust-support", rev = "46edd2d51cb55ca9f19a85c62e85046dd77dceaf" }
+# tidemark-files: a document's stamp read and written (Scheme, Layout); no format of its own. Already in the lock through taskloom.
+tidemark-files = { git = "https://github.com/benjaminabbitt/rust-support", rev = "46edd2d51cb55ca9f19a85c62e85046dd77dceaf" }
 # tidemark-prost: the same registry over protobuf bytes; the stored session events' versions.
 tidemark-prost = { git = "https://github.com/benjaminabbitt/rust-support", rev = "46edd2d51cb55ca9f19a85c62e85046dd77dceaf" }
 # angzarr-yaml, the one reader for every config and Go-written file (owner

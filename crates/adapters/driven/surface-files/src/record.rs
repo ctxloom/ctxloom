@@ -8,9 +8,12 @@
 //! `materialize --release` give the user's files back.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use surface_ports::{Claim, Json, JsonOp, Kind, SurfaceError};
+use tidemark::{MigrateError, Registry, Version, UNSTAMPED};
+use tidemark_files::{Found, Scheme};
 
 /// One claim, and whose it is.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -38,25 +41,69 @@ pub(crate) struct Record {
     pub files: BTreeMap<String, FileRecord>,
 }
 
-const SCHEMA: &str = "1";
+/// The record's version, the oldest and the only one: a record stamped
+/// otherwise is tidemark's to refuse.
+const SCHEMA: Version = 1;
+
+/// The key the stamp is under.
+const STAMP_KEY: &str = "schema_version";
+
+/// The versions this ctxloom reads: [`SCHEMA`] alone, no steps.
+fn registry() -> &'static Registry<Record> {
+    static REGISTRY: OnceLock<Registry<Record>> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        Registry::<Record>::builder(SCHEMA, SCHEMA)
+            .build()
+            .unwrap_or_else(|e| panic!("the record's versions do not chain: {e:?}"))
+    })
+}
+
+/// What a stamp holds, as tidemark's scheme reads it.
+fn found(stamp: &Json) -> Found {
+    match stamp {
+        Json::Number(digits) => match digits.parse::<i64>() {
+            Ok(n) => Found::Int(n),
+            Err(_) if digits.bytes().all(|b| b.is_ascii_digit()) => {
+                Found::Other("number-too-large")
+            }
+            Err(_) => Found::Other("float"),
+        },
+        Json::String(text) => Found::Text(text.clone()),
+        Json::Null => Found::Other("null"),
+        Json::Bool(_) => Found::Other("bool"),
+        Json::Array(_) => Found::Other("list"),
+        Json::Object(_) => Found::Other("mapping"),
+    }
+}
+
+/// The version `root` is stamped with: a number or its digits as text (the
+/// record is written as text); none is version 0.
+fn stamped(root: &Json) -> Result<Version, MigrateError> {
+    let Some(stamp) = root.get(STAMP_KEY) else {
+        return Ok(UNSTAMPED);
+    };
+    let found = found(stamp);
+    Scheme::DIGITS
+        .parse(&found)
+        .ok_or_else(|| MigrateError::BadVersion {
+            key: STAMP_KEY.to_string(),
+            found: found.describe(),
+        })
+}
 
 // The document as it is written: these shapes are the persisted format, field
 // order included (serde writes fields in declaration order, a tag first).
 
 #[derive(Serialize, Deserialize)]
 struct Doc {
+    /// Written at [`SCHEMA`], as its digits; the version is judged before
+    /// the document is read, so reading skips it.
+    #[serde(skip_deserializing)]
     schema_version: String,
     /// Written for whoever reads the file; reading ignores it.
     #[serde(skip_deserializing)]
     target: String,
     files: BTreeMap<String, FileWire>,
-}
-
-/// The document's version, read before the rest so that a version this
-/// ctxloom does not read is refused as that, whatever else it holds.
-#[derive(Deserialize)]
-struct Header {
-    schema_version: Option<Json>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -273,10 +320,18 @@ impl Record {
             file: file.to_string(),
             detail: detail.to_string(),
         };
-        let header: Header = serde_json::from_str(text).map_err(|e| bad(&e.to_string()))?;
-        if header.schema_version.as_ref().and_then(Json::as_str) != Some(SCHEMA) {
-            return Err(bad("its schema_version is not one this ctxloom reads"));
+        // The version is judged before the rest, so that a version this
+        // ctxloom does not read is refused as that, whatever else it holds.
+        let root: Json = serde_json::from_str(text).map_err(|e| bad(&e.to_string()))?;
+        if !matches!(root, Json::Object(_)) {
+            return Err(bad("it is not a mapping"));
         }
+        let refused = |cause| SurfaceError::RecordVersion {
+            file: file.to_string(),
+            cause,
+        };
+        let version = stamped(&root).map_err(refused)?;
+        registry().readable(version).map_err(refused)?;
         let doc: Doc = serde_json::from_str(text).map_err(|e| bad(&e.to_string()))?;
         let files = doc
             .files

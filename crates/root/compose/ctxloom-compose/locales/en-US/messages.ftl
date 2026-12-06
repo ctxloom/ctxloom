@@ -3,6 +3,8 @@
 
 ctxloom-compose-real-home-in-test = a test build refuses the real account's ctxloom home { $home }: a test must name a temporary home
 ctxloom-compose-real-home-in-test-fix = point CTXLOOM_DATA_DIR (or HOME) at a temporary directory
+ctxloom-compose-test-ended = the test that started this command has ended (its lifeline { $lifeline } is cut): nothing is made or started for it
+ctxloom-compose-test-ended-fix = none: a test build ends with its test
 ctxloom-compose-no-home = there is no home directory: { $variable } is not set, nor is CTXLOOM_DATA_DIR
 ctxloom-compose-bare-root = { $flag } names the project's directory: a bare { $flag } names none
 ctxloom-compose-bare-root-fix = pass --root=<dir>, or set CTXLOOM_ROOT; the account's home is a project root only when named

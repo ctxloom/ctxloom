@@ -578,6 +578,9 @@ mod library_write_profile;
 #[path = "library_write_skill.test.rs"]
 mod library_write_skill;
 
+#[path = "gone_home.test.rs"]
+mod gone_home;
+
 #[path = "no_listener.test.rs"]
 mod no_listener;
 

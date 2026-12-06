@@ -261,10 +261,12 @@ impl Wiring {
             })?;
         daemon::refuse_real_home(&env, &home)?;
         let wait = daemon::wait_of(&env)?;
-        Ok(Wiring {
+        let wiring = Wiring {
             wait,
             ..Wiring::at(env, home)
-        })
+        };
+        daemon::refuse_ended_test(&wiring.env, &*wiring.fs)?;
+        Ok(wiring)
     }
 
     /// The wiring over `env` with ctxloom's home `home`, resolved by the

@@ -5,9 +5,8 @@
 //! has none, and whether it becomes a setting is the owner's).
 //!
 //! Runs only when `CTXLOOM_LANE=container`; then the image
-//! (`CTXLOOM_LANE_OPENCODE_IMAGE`, default
-//! `localhost/ctxloom-lane-opencode:1`: debian with the opencode binary
-//! copied in) and ollama on `localhost:11434` must be there, or it FAILS.
+//! (`CTXLOOM_LANE_OPENCODE_IMAGE`, the opencode image `just lane-images`
+//! builds) and ollama on `localhost:11434` must be there, or it FAILS.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -24,7 +23,6 @@ use host_launcher::{HostLauncher, Stop};
 use process_env::EnvSnapshot;
 use run_ports::{Launch, LaunchAt, LaunchKind, RunnerLauncher, Stdio, TurnCommand};
 
-const DEFAULT_IMAGE: &str = "localhost/ctxloom-lane-opencode:1";
 const MODEL: &str = "ollama/qwen3.5:9b-16k-nothink";
 const OLLAMA: &str = "http://localhost:11434/v1";
 
@@ -120,7 +118,9 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
     }
     let image = process
         .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
-        .unwrap_or(DEFAULT_IMAGE)
+        .expect(
+            "the container lane needs CTXLOOM_LANE_OPENCODE_IMAGE: run it as `just test-container`",
+        )
         .to_string();
     let rooted = file_system::Rooted::temp().expect("a temporary root");
     let fs = host_fs();

@@ -20,8 +20,13 @@ pre-commit:
     # patch it does nothing; without cargo-local-pins installed the hook says
     # so and passes.
     repin:
-      priority: -1
+      priority: -2
       run: if command -v cargo-local-pins >/dev/null 2>&1; then env -u GIT_DIR cargo local-pins repin --stage; else echo "cargo-local-pins is not installed, pins not repinned"; fi
+    # `git commit -a` stages the working tree's lock, patched; repin finds
+    # nothing to move and leaves it, so this refuses a patched lock (exit 48).
+    lock:
+      priority: -1
+      run: if command -v cargo-local-pins >/dev/null 2>&1; then env -u GIT_DIR cargo local-pins check; fi
     # Owner ruling 2026-12-05: a commit hook stays FAST. Clippy, the purge
     # binary and the tests run once, at landing (`just land-ratchet`), and an
     # implementer runs the tests its change needs; here they ran on every

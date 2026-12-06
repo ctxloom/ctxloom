@@ -141,7 +141,12 @@ and stages the lock UNPATCHED; the post-commit, post-checkout, post-merge and
 post-rewrite hooks run `cargo local-pins --reapply`, which patches it back so
 the working tree keeps building against the local checkout. `repin` has the
 lowest priority of the pre-commit gates, so it runs first and every gate that
-reads `Cargo.toml` or `Cargo.lock` checks what is committed.
+reads `Cargo.toml` or `Cargo.lock` checks what is committed. Straight after it,
+`cargo local-pins check` refuses (exit 48) a commit that would take a patched
+lock, which `git commit -a` does when no pin had moved: `repin` has nothing to
+change then, so the lock it leaves staged is the working tree's, patched. Stage
+the lock unpatched (`cargo local-pins clear`, or commit without `-a`) and commit
+again.
 
 A project with no target set in your home config and no patch is left alone by
 every one of them. A machine without `cargo-local-pins` gets one line saying so

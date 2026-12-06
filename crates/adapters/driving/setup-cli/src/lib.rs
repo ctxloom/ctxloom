@@ -25,6 +25,7 @@ use std::io::Write;
 
 use clap::ArgMatches;
 use coded_diagnostic::Diagnostic;
+use coded_diagnostic::Report;
 use ctxloom_presentation::{schema, Speaker};
 use daemon_proto::v1;
 use init_application::{interview, Outcome, Prompts, Sessions, Terminal};
@@ -79,8 +80,10 @@ pub trait Initializing {
     /// The project at the root bound (taskloom's marker and index; owner
     /// rulings 2026-11-13 and 14: init names its project): as the daemon
     /// named it, `project_id`, for a new one; for one that was there
-    /// (`project_id` empty), the id it has, else one minted.
-    fn bind_project(&self, project_id: &str) -> Result<(), Failure>;
+    /// (`project_id` empty), the id it has, else one minted. A stale binding
+    /// of the root that taskloom was absent to release is returned, as the
+    /// cause of a warning; it is no failure.
+    fn bind_project(&self, project_id: &str) -> Result<Option<Report>, Failure>;
 }
 
 /// The report `answered` says, as `clean` has always printed it.
@@ -821,7 +824,9 @@ fn init(
         ..v1::InitProjectRequest::default()
     })?;
     say_v1(&done.notices, speaker, err);
-    uses.initializing.bind_project(&done.project_id)?;
+    if let Some(cause) = uses.initializing.bind_project(&done.project_id)? {
+        speaker.notice(&CliFault::StaleBindingNotReleased { cause }, err);
+    }
     if !remotes.asked {
         done.additional_remotes_note = init_application::NO_ADDITIONAL_REMOTES_ASKED.to_string();
     }

@@ -595,6 +595,130 @@ fn a_helper_that_outlives_taskloom_does_not_hold_the_caller() {
     );
 }
 
+// ---- unbind: ctxloom asks taskloom to take a root's stale bindings out of
+// its registry; ctxloom never edits taskloom's index.yaml itself.
+
+/// What `taskloom manage doctor unbind` prints: its envelope, the plan under
+/// `value`.
+fn plan(changes: &str, unresolved: &str) -> String {
+    prints(&format!(
+        r#"{{"changes":{changes},"unresolved":{unresolved},"previous":null}}"#
+    ))
+}
+
+const ONE_UNREGISTERED: &str = r#"[{"kind":"unregister","project_id":"old-id","path":"/work/a"}]"#;
+
+/// What the stub recorded, empty where it never ran.
+fn recorded(dir: &Rooted, name: &str) -> String {
+    dir.read_to_string(&os::fixture(&format!("/{name}")))
+        .unwrap_or_default()
+}
+
+/// A `taskloom` that writes its arguments, one a line, and its working
+/// directory beside itself, then prints `answer` (a whole script body from
+/// `#!/bin/sh` on, as `prints` gives it, minus the shebang line).
+fn recording(answer: &str) -> String {
+    let rest = answer.strip_prefix("#!/bin/sh\n").unwrap();
+    format!(
+        "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > \"$(dirname \"$0\")/args\"\npwd -P > \"$(dirname \"$0\")/cwd\"\n{rest}"
+    )
+}
+
+#[test]
+fn unbind_runs_exactly_manage_doctor_unbind_keep_yes_format_json() {
+    if !runs_scripts() {
+        return;
+    }
+    let (dir, cli) = stub(&recording(&plan(ONE_UNREGISTERED, "[]")));
+    let root = Rooted::temp().unwrap();
+    cli.unbind(root.root(), "new-id").unwrap();
+    // No `--project`: the client's own project is not part of this verb.
+    assert_eq!(
+        recorded(&dir, "args"),
+        "manage\ndoctor\nunbind\nnew-id\n--yes\n--format\njson\n"
+    );
+}
+
+#[test]
+fn unbind_runs_in_the_root_it_is_given() {
+    if !runs_scripts() {
+        return;
+    }
+    let (dir, cli) = stub(&recording(&plan("[]", "[]")));
+    let root = Rooted::temp().unwrap();
+    cli.unbind(root.root(), "new-id").unwrap();
+    let ran_in = recorded(&dir, "cwd");
+    // `Rooted::root` is canonical already: its links are resolved.
+    assert_eq!(ran_in.trim_end(), root.root().to_str().unwrap());
+}
+
+#[test]
+fn unbind_says_a_binding_was_taken_when_the_plan_under_value_has_changes() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, cli) = stub(&plan(ONE_UNREGISTERED, "[]"));
+    let root = Rooted::temp().unwrap();
+    assert_eq!(cli.unbind(root.root(), "new-id"), Ok(true));
+}
+
+#[test]
+fn unbind_says_nothing_was_taken_when_the_plan_has_no_changes() {
+    if !runs_scripts() {
+        return;
+    }
+    // Unresolved problems are not changes.
+    let (_dir, cli) = stub(&plan(
+        "[]",
+        r#"[{"code":"project-registry-orphan","project_id":"x"}]"#,
+    ));
+    let root = Rooted::temp().unwrap();
+    assert_eq!(cli.unbind(root.root(), "new-id"), Ok(false));
+}
+
+#[test]
+fn unbind_reads_the_plan_only_under_value() {
+    if !runs_scripts() {
+        return;
+    }
+    // `changes` beside `value`, not in it, is not the plan.
+    let (_dir, cli) = stub(&format!(
+        "#!/bin/sh\ncat <<'EOF'\n{{\"tidemark\":1,\"source\":\"taskloom\",\"type\":\"taskloom.cli.v1.ProjectPlan\",\"changes\":{ONE_UNREGISTERED},\"value\":{{\"changes\":[],\"unresolved\":[],\"previous\":null}},\"notes\":[],\"error\":null}}\nEOF\n"
+    ));
+    let root = Rooted::temp().unwrap();
+    assert_eq!(cli.unbind(root.root(), "new-id"), Ok(false));
+}
+
+#[test]
+fn unbind_refused_by_taskloom_is_refused_with_its_error_as_the_cause() {
+    if !runs_scripts() {
+        return;
+    }
+    // An answer that also failed carries both a value and an error.
+    let (_dir, cli) = stub(
+        "#!/bin/sh\ncat <<'EOF'\n{\"tidemark\":1,\"source\":\"taskloom\",\"type\":\"taskloom.cli.v1.ProjectPlan\",\"value\":{\"changes\":[],\"unresolved\":[],\"previous\":null},\"notes\":[],\"error\":{\"code\":\"project-registry-index-too-new\",\"message\":\"the registry's index is newer\",\"ext\":{\"args\":{\"path\":\"/h/index.yaml\"}}}}\nEOF\nexit 48\n",
+    );
+    let root = Rooted::temp().unwrap();
+    let Err(TasksError::Refused { exit, cause, .. }) = cli.unbind(root.root(), "new-id") else {
+        panic!("should be refused");
+    };
+    assert_eq!(exit, "exit status: 48");
+    assert_eq!(cause.code(), "project-registry-index-too-new");
+}
+
+#[test]
+fn unbind_output_that_is_not_an_envelope_is_unparsable() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, cli) = stub("#!/bin/sh\necho 'not json'\n");
+    let root = Rooted::temp().unwrap();
+    assert!(matches!(
+        cli.unbind(root.root(), "new-id"),
+        Err(TasksError::Unparsable { .. })
+    ));
+}
+
 /// A taskloom that prints `document` verbatim and succeeds.
 fn prints_raw(document: &str) -> String {
     format!("#!/bin/sh\ncat <<'EOF'\n{document}\nEOF\n")
@@ -656,4 +780,37 @@ fn the_stamp_is_checked_before_the_value_is_read() {
         r#"{"tidemark":2,"source":"taskloom","type":"taskloom.cli.v1.Tasks","value":[],"notes":[],"error":null}"#,
     ));
     assert_eq!(coded(&cli), "tasks-ports-taskloom-newer");
+}
+
+// `unbind` is read through the same stamp check as `deferred`: one envelope
+// reader.
+#[test]
+fn unbind_answered_by_a_taskloom_that_predates_the_envelope_is_refused_as_that() {
+    if !runs_scripts() {
+        return;
+    }
+    let (_dir, cli) = stub(&prints_raw(
+        r#"{"value":{"changes":[],"unresolved":[],"previous":null}}"#,
+    ));
+    let root = Rooted::temp().unwrap();
+    let refused = cli.unbind(root.root(), "new-id").unwrap_err();
+    assert_eq!(refused.code(), "tasks-ports-taskloom-predates-envelope");
+}
+
+#[test]
+fn unbind_answered_by_a_newer_taskloom_is_refused_as_that() {
+    if !runs_scripts() {
+        return;
+    }
+    let root = Rooted::temp().unwrap();
+    for stamp in [
+        r#""tidemark":2,"source":"taskloom","type":"taskloom.cli.v1.ProjectPlan""#,
+        r#""tidemark":1,"source":"taskloom","type":"taskloom.cli.v2.ProjectPlan""#,
+    ] {
+        let (_dir, cli) = stub(&prints_raw(&format!(
+            r#"{{{stamp},"value":{{"changes":[],"unresolved":[],"previous":null}},"notes":[],"error":null}}"#
+        )));
+        let refused = cli.unbind(root.root(), "new-id").unwrap_err();
+        assert_eq!(refused.code(), "tasks-ports-taskloom-newer", "{stamp}");
+    }
 }

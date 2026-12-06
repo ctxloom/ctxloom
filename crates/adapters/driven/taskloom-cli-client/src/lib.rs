@@ -17,6 +17,7 @@
 //! ctxloom can read is reported by its standard error.
 
 use std::ffi::OsString;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -82,13 +83,31 @@ impl TaskloomCli {
     }
 }
 
-impl Tasks for TaskloomCli {
-    fn deferred(&self) -> Result<Vec<DeferredTask>, TasksError> {
+impl TaskloomCli {
+    /// Takes out of taskloom's registry every binding of the directory
+    /// `root` that names a project other than `keep`, by running
+    /// `taskloom manage doctor unbind <keep> --yes --format json` in `root`
+    /// and reading the plan it prints under the envelope's `value`: whether
+    /// any binding was taken out.
+    pub fn unbind(&self, root: &Path, keep: &str) -> Result<bool, TasksError> {
+        let stdout = self.run(
+            &[
+                "manage", "doctor", "unbind", keep, "--yes", "--format", "json",
+            ],
+            Some(root),
+        )?;
+        let plan: Plan = value_of(&stdout, &self.name())?;
+        Ok(!plan.changes.is_empty())
+    }
+
+    /// Runs taskloom with `args` (in `dir`, where given), bounded in time:
+    /// its standard output where it succeeded.
+    fn run(&self, args: &[&str], dir: Option<&Path>) -> Result<Vec<u8>, TasksError> {
         let program = self.name();
-        let spec = Spec::new(&self.program)
-            .args(["tasks", "list", "--status", "Deferred", "--format", "json"])
-            .args(["--project", &self.project])
-            .envs(self.env.vars());
+        let mut spec = Spec::new(&self.program).args(args).envs(self.env.vars());
+        if let Some(dir) = dir {
+            spec = spec.current_dir(dir);
+        }
         let within = Within::new(self.timeout).drain_grace(self.drain_grace);
         let output = match run_within(&spec, &within) {
             Ok(output) => output,
@@ -106,24 +125,49 @@ impl Tasks for TaskloomCli {
                 timeout: duration_text::format_exact(self.timeout),
             });
         };
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if !status.success() {
-            let exit = status.to_string();
-            return Err(match failure_of(&output.stdout) {
-                Some(cause) => TasksError::Refused {
-                    program,
-                    exit,
-                    cause,
-                },
-                None => TasksError::Failed {
-                    program,
-                    exit,
-                    stderr: stderr.trim().to_string(),
-                },
-            });
+        if status.success() {
+            return Ok(output.stdout);
         }
-        parse(&output.stdout, &program)
+        let exit = status.to_string();
+        Err(match failure_of(&output.stdout) {
+            Some(cause) => TasksError::Refused {
+                program,
+                exit,
+                cause,
+            },
+            None => TasksError::Failed {
+                program,
+                exit,
+                stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            },
+        })
     }
+}
+
+impl Tasks for TaskloomCli {
+    fn deferred(&self) -> Result<Vec<DeferredTask>, TasksError> {
+        let stdout = self.run(
+            &[
+                "tasks",
+                "list",
+                "--status",
+                "Deferred",
+                "--format",
+                "json",
+                "--project",
+                &self.project,
+            ],
+            None,
+        )?;
+        parse(&stdout, &self.name())
+    }
+}
+
+/// The plan `taskloom manage doctor unbind` prints, under the envelope's
+/// `value`; only whether it has changes is read.
+#[derive(Deserialize)]
+struct Plan {
+    changes: Vec<serde::de::IgnoredAny>,
 }
 
 /// One task as taskloom prints it; fields not held here are not read.
@@ -150,11 +194,11 @@ const TIDEMARK: u64 = 1;
 /// The `type` major this client reads: types are `taskloom.cli.v<major>.<Name>`.
 const TYPE_MAJOR: &str = "v1";
 
-/// What taskloom prints under `--format json`: one document, the list under
-/// its `value`.
+/// What taskloom prints under `--format json`: one document, what was asked
+/// for under its `value`.
 #[derive(Deserialize)]
-struct Document {
-    value: Vec<TaskJson>,
+struct Document<T> {
+    value: T,
 }
 
 /// The stamp refusal of a document: the reader refuses what it does not
@@ -183,7 +227,9 @@ fn check_stamp(document: &serde_json::Value, program: &str) -> Result<(), TasksE
     Ok(())
 }
 
-fn parse(stdout: &[u8], program: &str) -> Result<Vec<DeferredTask>, TasksError> {
+/// The one reader of taskloom's document, for every verb: the stamp is
+/// checked first ([`check_stamp`]), then the `value` is read as a `T`.
+fn value_of<T: serde::de::DeserializeOwned>(stdout: &[u8], program: &str) -> Result<T, TasksError> {
     let unparsable = |why: String| TasksError::Unparsable {
         program: program.to_string(),
         why,
@@ -191,8 +237,17 @@ fn parse(stdout: &[u8], program: &str) -> Result<Vec<DeferredTask>, TasksError> 
     let document: serde_json::Value =
         serde_json::from_slice(stdout).map_err(|e| unparsable(e.to_string()))?;
     check_stamp(&document, program)?;
-    let Document { value: tasks } =
+    let Document { value } =
         serde_json::from_value(document).map_err(|e| unparsable(e.to_string()))?;
+    Ok(value)
+}
+
+fn parse(stdout: &[u8], program: &str) -> Result<Vec<DeferredTask>, TasksError> {
+    let unparsable = |why: String| TasksError::Unparsable {
+        program: program.to_string(),
+        why,
+    };
+    let tasks: Vec<TaskJson> = value_of(stdout, program)?;
     tasks
         .into_iter()
         .map(|task| {

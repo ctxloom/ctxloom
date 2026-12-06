@@ -64,7 +64,8 @@ fn the_samples_cover_every_fault_with_distinct_codes() {
             "setup-cli-runtime-container-unavailable",
             "setup-cli-doctor-found",
             "setup-cli-remote-not-added",
-            "setup-cli-not-created"
+            "setup-cli-not-created",
+            "setup-cli-stale-binding-not-released"
         ]
     );
 }

@@ -234,6 +234,87 @@ fn version(context: &Context, speaker: &Speaker<'_>, out: &mut dyn Write) -> Res
         })
 }
 
+schema!(
+    /// `--help`'s value under json: the command's shape.
+    HelpDoc = "ctxloom.cli.v1.Help"
+);
+
+/// What `--help` says of one command, read from the command itself: its
+/// path, its about text, its positionals, its flags and its subcommands.
+#[derive(Serialize)]
+struct Help {
+    path: Vec<String>,
+    about: String,
+    arguments: Vec<HelpArgument>,
+    flags: Vec<HelpFlag>,
+    subcommands: Vec<HelpSubcommand>,
+}
+
+#[derive(Serialize)]
+struct HelpArgument {
+    name: String,
+    help: String,
+}
+
+#[derive(Serialize)]
+struct HelpFlag {
+    long: String,
+    short: Option<String>,
+    help: String,
+}
+
+#[derive(Serialize)]
+struct HelpSubcommand {
+    name: String,
+    about: String,
+}
+
+/// The help of the command `args` name under `root`, introspected from clap's
+/// built `Command` (so its generated `--help` and propagated globals are
+/// there), never maintained by hand.
+fn help_of(root: &Command, args: &[OsString]) -> Help {
+    let mut root = root.clone();
+    root.build();
+    let (at, path) = locate(&root, args);
+    let text = |styled: Option<&clap::builder::StyledStr>| {
+        styled.map(ToString::to_string).unwrap_or_default()
+    };
+    Help {
+        path: path.split(' ').map(str::to_string).collect(),
+        about: text(at.get_about()),
+        arguments: at
+            .get_positionals()
+            .filter(|arg| !arg.is_hide_set())
+            .map(|arg| HelpArgument {
+                name: arg
+                    .get_value_names()
+                    .and_then(|names| names.first())
+                    .map_or_else(|| arg.get_id().to_string(), ToString::to_string),
+                help: text(arg.get_help()),
+            })
+            .collect(),
+        flags: at
+            .get_arguments()
+            .filter(|arg| !arg.is_positional() && !arg.is_hide_set())
+            .filter_map(|arg| {
+                Some(HelpFlag {
+                    long: arg.get_long()?.to_string(),
+                    short: arg.get_short().map(String::from),
+                    help: text(arg.get_help()),
+                })
+            })
+            .collect(),
+        subcommands: at
+            .get_subcommands()
+            .filter(|sub| !sub.is_hide_set())
+            .map(|sub| HelpSubcommand {
+                name: sub.get_name().to_string(),
+                about: text(sub.get_about()),
+            })
+            .collect(),
+    }
+}
+
 /// A parse that did not yield a command: help and the version flag are
 /// answers; the rest are usage errors.
 fn refused(
@@ -252,6 +333,24 @@ fn refused(
             Exit::OK
         }
         ErrorKind::DisplayHelp | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+            // Only an asked-for json is the envelope (a terminal's default
+            // is text, so a sniff as if at one is json only when asked).
+            if Format::sniff(args, "--format", true) == Format::Json {
+                let speaker = Speaker::new(Format::Json, catalog);
+                let help = help_of(command, args);
+                let written = speaker.document::<HelpDoc, _>(out, &help, |_| Ok(()));
+                return match written {
+                    Ok(()) => Exit::OK,
+                    Err(e) => report(
+                        CliError::Output {
+                            detail: e.to_string(),
+                        },
+                        &speaker,
+                        out,
+                        err,
+                    ),
+                };
+            }
             let _ = write!(out, "{}", e.render());
             Exit::OK
         }

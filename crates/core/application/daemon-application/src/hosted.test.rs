@@ -3029,6 +3029,177 @@ async fn a_clear_the_engine_refused_is_not_handed_again() {
     assert_eq!(world.engine.asked.lock().unwrap().clear_attempts, 1);
 }
 
+/// How an edge answers the one fact it is told to answer wrongly.
+#[derive(Clone, Copy)]
+enum Flaw {
+    /// Committed, then a projector failed.
+    Projection,
+    /// Committed, then a policy step down the chain failed.
+    Downstream,
+    /// Refused at the originating stream: nothing committed.
+    Kernel,
+}
+
+/// An edge over `TestEdge` that answers the fact keyed `key` with `flaw` the
+/// first time it is asked (committing it first, for the failures that follow
+/// a commit); every other book, and a repeat, goes straight through.
+struct Flawed {
+    inner: Arc<TestEdge>,
+    key: String,
+    flaw: Flaw,
+    spent: Mutex<bool>,
+}
+
+impl Flawed {
+    fn keyed(book: &CommandBook) -> Option<&str> {
+        match book.page.as_ref()?.body.as_ref()? {
+            angzarr_embedded::v1::command_page::Body::Fact(fact) => {
+                Some(fact.origin.as_ref()?.external_id.as_str())
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Edge for Flawed {
+    async fn serve(
+        &self,
+        book: CommandBook,
+        arrival: run_ports::Arrival,
+    ) -> Result<angzarr_embedded::Answered, run_ports::Unserved> {
+        self.inner.serve(book, arrival).await
+    }
+
+    async fn handle(
+        &self,
+        book: CommandBook,
+    ) -> Result<angzarr_embedded::Answered, angzarr_embedded::Failure<angzarr_embedded::Rejected>>
+    {
+        use angzarr_embedded::{Failure, KernelError, StepError};
+        let aimed = Flawed::keyed(&book) == Some(self.key.as_str());
+        if !aimed || std::mem::replace(&mut *self.spent.lock().unwrap(), true) {
+            return self.inner.handle(book).await;
+        }
+        if matches!(self.flaw, Flaw::Kernel) {
+            return Err(Failure::Kernel(KernelError::ChainTooDeep { limit: 8 }));
+        }
+        let answered = self.inner.handle(book).await?;
+        Err(match self.flaw {
+            Flaw::Projection => Failure::Projection {
+                committed: answered.events.into_iter().collect(),
+                failures: Vec::new(),
+                dead_letters: Vec::new(),
+            },
+            Flaw::Downstream => Failure::Downstream {
+                path: Vec::new(),
+                error: StepError::Kernel(KernelError::ChainTooDeep { limit: 8 }),
+                dead_letters: Vec::new(),
+            },
+            Flaw::Kernel => unreachable!("answered above"),
+        })
+    }
+
+    async fn events(
+        &self,
+        cover: &Cover,
+        from: u64,
+    ) -> Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError> {
+        self.inner.events(cover, from).await
+    }
+}
+
+/// The clears its engine took when a hosted child is cleared by a daemon
+/// whose edge answers the clear's `ClearHanded` with `flaw` the first time.
+async fn clears_through(flaw: Flaw) -> usize {
+    let mut world = World::hosting().await;
+    world.say(ChildObservation::Started {
+        native_id: "n1".to_string(),
+    });
+    world.tick().await;
+    // The daemon that hosted it is gone; the one that hosts it next reaches
+    // the record through the flawed edge.
+    world.daemon = restarted(&world);
+    let edge = Arc::new(Flawed {
+        inner: Arc::clone(&world.edge),
+        key: sessions::clear_handed_key(CHILD, "c1"),
+        flaw,
+        spent: Mutex::new(false),
+    });
+    let mut daemon = flawed_daemon(&world, edge);
+    daemon
+        .start_up(&world.edge.store, world.edge.catalog())
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        hear().await;
+        daemon
+            .tick(&world.edge.store, world.edge.catalog(), false)
+            .await;
+    }
+    ask_clear(&world, "c1").await;
+    for _ in 0..6 {
+        hear().await;
+        daemon
+            .tick(&world.edge.store, world.edge.catalog(), false)
+            .await;
+    }
+    let clears = world.engine.asked.lock().unwrap().clears;
+    clears
+}
+
+/// [`restarted`], over `edge`.
+fn flawed_daemon(world: &World, edge: Arc<Flawed>) -> Daemon<Flawed> {
+    LISTENED.with(|listened| listened.borrow_mut().clear());
+    Daemon::new(Ports {
+        edge,
+        engines: vec![HostedEngine {
+            engine: world.engine.clone(),
+            child: world.engine.clone(),
+            transcripts: Arc::new(|_| None),
+            for_launch: None,
+        }],
+        plans: Box::new(Plans),
+        sealing: Arc::new(run_ports::TestSealing),
+        homes: Box::new(world.homes.clone()),
+        ears: Box::new(Listening),
+        holder: NEXT_HOLDER.to_string(),
+        start_id: NEXT_START.to_string(),
+        lease_seconds: LEASE_SECONDS,
+        place: Place {
+            home: "/home/u/.ctxloom".to_string(),
+            program_dir: None,
+            os: "linux".to_string(),
+            user_home: None,
+        },
+        folds: Folds {
+            launches: world.edge.launches(),
+            ..Folds::default()
+        },
+        say: Box::new(|_| {}),
+    })
+}
+
+// Rule 6, R1: the clear's `ClearHanded` COMMITTED and only something after the
+// commit failed (a projector, a policy step): that is the first recording, so
+// the clear is handed, once. A retry of it is answered DUPLICATE and would
+// hand nothing, so the clear must not be left for one.
+#[tokio::test]
+async fn a_clear_whose_record_committed_before_a_projector_failed_is_handed_once() {
+    assert_eq!(clears_through(Flaw::Projection).await, 1);
+}
+
+#[tokio::test]
+async fn a_clear_whose_record_committed_before_a_policy_step_failed_is_handed_once() {
+    assert_eq!(clears_through(Flaw::Downstream).await, 1);
+}
+
+// A failure that committed nothing is retried, and the retry is the first
+// recording: handed once, by the retry.
+#[tokio::test]
+async fn a_clear_whose_record_was_not_committed_is_handed_once_by_the_retry() {
+    assert_eq!(clears_through(Flaw::Kernel).await, 1);
+}
+
 // S47: a child re-hosted 60 times in the hour before its loss is not
 // re-hosted again: it stays ended, and its owner is told it ended.
 #[tokio::test]

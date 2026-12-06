@@ -57,7 +57,7 @@ mod read {
         let resolved = &agent["resolved"];
         assert_eq!(
             resolved["model"],
-            serde_json::json!({"value": "haiku", "source": "agent"})
+            serde_json::json!({"value": "haiku", "source": "layer-1.yaml"})
         );
         assert_eq!(resolved["effort"], serde_json::json!({"source": "default"}));
         assert_eq!(
@@ -68,8 +68,8 @@ mod read {
             resolved["env"],
             serde_json::json!({
                 "value": ["HTTPS_PROXY"],
-                "source": "engine",
-                "keys": [{"variable": "HTTPS_PROXY", "source": "engine", "from": "env:HTTPS_PROXY"}],
+                "source": "layer-0.yaml",
+                "keys": [{"variable": "HTTPS_PROXY", "source": "layer-0.yaml", "from": "env:HTTPS_PROXY"}],
             })
         );
         assert_eq!(resolved["command"], "/opt/claude");
@@ -115,12 +115,12 @@ mod read {
         let own = go(&["agent", "show", "own"], JSON, &layers).json_under("agent");
         assert_eq!(
             own["resolved"]["session_home"],
-            serde_json::json!({"value": "session", "source": "agent"})
+            serde_json::json!({"value": "session", "source": "layer-1.yaml"})
         );
         let kept = go(&["agent", "show", "kept"], JSON, &layers).json_under("agent");
         assert_eq!(
             kept["resolved"]["session_home"],
-            serde_json::json!({"value": "host", "source": "engine"})
+            serde_json::json!({"value": "host", "source": "layer-0.yaml"})
         );
         let text = go(&["agent", "show", "kept"], TEXT, &layers).out;
         assert!(text.contains("Session home: host (engine)\n"), "{text}");

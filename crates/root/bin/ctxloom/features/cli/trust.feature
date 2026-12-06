@@ -186,7 +186,7 @@ Feature: trust — the user's verdict on a project's own settings
       Given an initialized ctxloom project
       When I run "ctxloom project list --format json"
       Then the command succeeds
-      And the document reports "type" as "ctxloom.v1.ListTrustsResponse"
+      And the document reports "type" as "ctxloom.v2.ListTrustsResponse"
       And the document holds an empty list at "value.trusts"
 
     Scenario: Trust with --yes is recorded with the user and the time, and listed

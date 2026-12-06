@@ -378,7 +378,7 @@ pub(crate) fn path_without_shipped_companions(first: &[PathBuf]) -> String {
     let host = crate::tests::host_var("PATH").unwrap_or_default();
     let mut paths: Vec<PathBuf> = first.to_vec();
     paths.extend(search_path(&host).into_iter().filter(|dir| {
-        !["ltk", "taskloom", "reprise"]
+        !["ltk", "taskloom", "reprise", "ctxloom-companion-local-pins"]
             .iter()
             .any(|program| program_exists(dir.join(program)))
     }));

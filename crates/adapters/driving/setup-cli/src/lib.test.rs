@@ -1,6 +1,19 @@
 //! The setup commands run on fakes of the ports they reach through the use
 //! cases: what each noun prints, on which stream, and how it exits.
 
+/// What the shipped engines' adapters declare.
+fn declared() -> auth_application::Declared {
+    auth_application::Declared {
+        engines: vec![
+            auth_application::DeclaredEngine::new(
+                "claude-code",
+                &["subscription", "api-key", "login", "none"],
+            ),
+            auth_application::DeclaredEngine::new("mock", &["none"]),
+        ],
+    }
+}
+
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -852,13 +865,13 @@ fn go_with_companions(
     let fixture = Fixture::new();
     configure(&world, &fixture);
     let cleaner = Cleaner::new(world.clone());
-    let auth = Auth::new(world.clone());
+    let auth = Auth::new(world.clone(), declared());
     let doctor = Doctor::new(
         world.clone(),
         world.clone(),
         Arc::new(Git),
         Arc::new(Git),
-        Auth::new(world.clone()),
+        Auth::new(world.clone(), declared()),
         Some("/home/u"),
         "0.1.0",
     );
@@ -1023,7 +1036,7 @@ fn doctor_prints_its_report_and_exits_zero_when_no_row_failed() {
 /// nothing can run on it.
 fn variables_alone(world: &World, _: &Fixture) {
     world.config.lock().unwrap().push(
-        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [CLAUDE_CODE_OAUTH_TOKEN]\n".to_string(),
+        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${env:CLAUDE_CODE_OAUTH_TOKEN}\"}\n".to_string(),
     );
 }
 
@@ -1368,7 +1381,7 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
     for format in [Format::Text, Format::Json] {
         let r = go(&["init"], format, |world, _| {
             world.config.lock().unwrap().push(
-                "engines:\n  claude-code:\n    auth:\n      file: ~/.claude/.credentials.json\n"
+                "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      file: ~/.claude/.credentials.json\n"
                     .to_string(),
             );
         });
@@ -1401,7 +1414,7 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
     }
     let text = go(&["init"], Format::Text, |world, _| {
         world.config.lock().unwrap().push(
-            "engines:\n  claude-code:\n    auth:\n      file: ~/.claude/.credentials.json\n"
+            "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      file: ~/.claude/.credentials.json\n"
                 .to_string(),
         );
     });

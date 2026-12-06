@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use coded_diagnostic::{Arg, Diagnostic};
 pub use ctxloom_ports::ExportedVars;
-use library::config::declared::Declared;
+pub use library::config::declared::{Declared, DeclaredEngine};
 use library::config::engines;
 use library::config::evaluated::{self, Evaluated};
 use serde::Serialize;

@@ -90,6 +90,9 @@ impl std::fmt::Debug for v1::EnvVar {
     }
 }
 
+mod names;
+pub use names::with_unresolved_names;
+
 mod packages;
 pub use packages::{Packages, Unreadable, API_FAMILY, API_FIRST};
 

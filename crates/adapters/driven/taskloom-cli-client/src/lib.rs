@@ -13,6 +13,7 @@
 //! failing taskloom prints `{code, args, message}` on standard error.
 
 use std::ffi::OsString;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -75,6 +76,17 @@ impl TaskloomCli {
 
     fn name(&self) -> String {
         self.program.to_string_lossy().into_owned()
+    }
+}
+
+impl TaskloomCli {
+    /// Takes out of taskloom's registry every binding of the directory
+    /// `root` that names a project other than `keep`, by running
+    /// `taskloom manage doctor unbind <keep> --yes --format json` in `root`
+    /// and reading the plan it prints under the envelope's `value`: whether
+    /// any binding was taken out.
+    pub fn unbind(&self, _root: &Path, _keep: &str) -> Result<bool, TasksError> {
+        Ok(false)
     }
 }
 

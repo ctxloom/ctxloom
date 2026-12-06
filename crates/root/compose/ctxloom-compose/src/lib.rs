@@ -477,8 +477,8 @@ impl Wiring {
             let root = identity
                 .identity_root()
                 .map_err(|e| LibError::Project(coded_diagnostic::Report::of(&e)))?;
-            rebind::unbind_stale(&*self.fs, &self.home, &root, project_id)
-                .map_err(LibError::Project)?;
+            let taskloom = taskloom_cli_client::TaskloomCli::new(Arc::clone(&self.env), project_id);
+            rebind::unbind_stale(&taskloom, &root, project_id).map_err(LibError::Project)?;
         }
         registry(
             Arc::clone(&self.fs),

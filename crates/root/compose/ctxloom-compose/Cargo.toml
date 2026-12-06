@@ -55,6 +55,7 @@ container-application.workspace = true
 container-runtime.workspace = true
 worktree-git.workspace = true
 tasks-ports.workspace = true
+taskloom-cli-client.workspace = true
 project-registry.workspace = true
 session-files.workspace = true
 sessions-application.workspace = true

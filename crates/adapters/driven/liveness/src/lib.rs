@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use coded_diagnostic::Report;
 use file_system::{Fs, Kind, Open};
-use os::LockKind;
+use os::{LockKind, Mode};
 use session_ports::{Held, Liveness, LockError, LockState, SessionLock};
 
 /// Liveness over the lock files of one project's sessions.
@@ -55,6 +55,23 @@ impl LockFiles {
     /// ([`session_ports::lock_path`]).
     pub fn path(&self, harp: &str) -> PathBuf {
         session_ports::lock_path(&self.home, &self.project_id, harp)
+    }
+}
+
+impl LockFiles {
+    /// Make sure `harp`'s lock file EXISTS, taking nothing: for a session
+    /// whose run ended before anything ran (so no owner ever made its lock),
+    /// where a missing lock would read unknown for good and an existing one
+    /// nothing holds reads ended. Never truncates, never holds: a lock a
+    /// live owner holds stays held.
+    pub fn leave(&self, harp: &str) -> std::io::Result<()> {
+        let path = self.path(harp);
+        if let Some(dir) = path.parent() {
+            self.fs.create_dir_all(dir, Mode::from_bits(0o755))?;
+        }
+        // `Create` is made-if-missing and never truncates; the handle is
+        // dropped at once, so nothing is held.
+        self.fs.open(&path, Open::Create(Mode::FILE)).map(drop)
     }
 }
 

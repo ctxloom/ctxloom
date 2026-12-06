@@ -18,13 +18,13 @@
 use std::io::Write;
 
 use clap::{Args, Command};
-use ctxloom_presentation::Speaker;
+use ctxloom_presentation::{as_v2, Speaker};
 use daemon_proto::{v1, v2};
 use presentation::Format;
 use sessions_application::{State, STATES};
 
 use crate::error::CliFault;
-use crate::run::{as_v2, fault, wrote, Done, Failure};
+use crate::run::{fault, lift_failure, wrote, Done, Failure};
 
 /// Where `--sort` may sort.
 const COLUMNS: [&str; 7] = [
@@ -403,7 +403,11 @@ fn waiting() -> v1::TopEvent {
 fn emit(event: &v1::TopEvent, speaker: &Speaker<'_>, out: &mut dyn Write) -> Result<(), Failure> {
     wrote(
         speaker
-            .answer(out, &as_v2::<v2::WatchTopResponse>(event)?, |_| Ok(()))
+            .answer(
+                out,
+                &as_v2::<v2::WatchTopResponse>(event).map_err(lift_failure)?,
+                |_| Ok(()),
+            )
             .and_then(|()| out.flush()),
     )
 }

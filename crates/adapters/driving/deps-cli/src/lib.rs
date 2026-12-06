@@ -22,8 +22,8 @@ use std::io::{self, Write};
 
 use clap::ArgMatches;
 use cli_support::{flag, one};
-use ctxloom_presentation::Speaker;
-use daemon_proto::{v2, Lifts, SchemaName};
+use ctxloom_presentation::{as_v2, Speaker};
+use daemon_proto::{v2, Lifted, Lifts, SchemaName};
 use deps_application::AppError;
 use serde::Serialize;
 
@@ -178,18 +178,12 @@ pub fn run<G>(
     }
 }
 
-/// The message the daemon served, as the `ctxloom.v2` message `V` a document
-/// carries: the same fields, whole, its enum values by `ctxloom.v2`'s names.
-fn as_v2<V: Lifts>(served: &V::V1) -> Result<V, Failure>
-where
-    V::V1: Clone,
-{
-    V::from_v1(served.clone()).map_err(|e| {
-        AppError::Output {
-            detail: e.to_string(),
-        }
-        .into_failure()
-    })
+/// A refusal to lift the served message: the answer could not be written.
+fn lift_failure(e: Lifted) -> Failure {
+    AppError::Output {
+        detail: e.to_string(),
+    }
+    .into_failure()
 }
 
 /// A served read's answer (step 10a U2, D10): the notices the read said,
@@ -210,7 +204,9 @@ where
     let said: Vec<_> = library_api::reads::said_all(&notices);
     cx.speaker.notices(&said, err);
     cx.speaker
-        .answer(out, &as_v2::<V>(&message)?, |out| text(out, &message))
+        .answer(out, &as_v2::<V>(&message).map_err(lift_failure)?, |out| {
+            text(out, &message)
+        })
         .map_err(output)
 }
 
@@ -230,7 +226,7 @@ where
     let said: Vec<_> = library_api::reads::said_all(notices);
     cx.speaker.notices(&said, err);
     cx.speaker
-        .answer(out, &as_v2::<V>(message)?, text)
+        .answer(out, &as_v2::<V>(message).map_err(lift_failure)?, text)
         .map_err(output)
 }
 
@@ -250,7 +246,12 @@ where
     let said: Vec<_> = library_api::reads::said_all(notices);
     cx.speaker.notices(&said, err);
     cx.speaker
-        .answer_failed((out, err), &as_v2::<V>(message)?, failure, text)
+        .answer_failed(
+            (out, err),
+            &as_v2::<V>(message).map_err(lift_failure)?,
+            failure,
+            text,
+        )
         .map_err(output)
 }
 

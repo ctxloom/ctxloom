@@ -163,3 +163,15 @@ fn test_an_answer_that_failed_under_text_is_its_words_and_the_failure_on_the_err
     assert_eq!(String::from_utf8(out).unwrap(), "two\n");
     assert!(String::from_utf8(err).unwrap().contains("refused"));
 }
+
+#[test]
+fn test_as_v2_lifts_a_served_message_without_consuming_it() {
+    let served = daemon_proto::v1::Daemon {
+        name: "daemon".into(),
+        pid: 7,
+        ..Default::default()
+    };
+    let lifted = super::as_v2::<daemon_proto::v2::GetDaemonResponse>(&served).unwrap();
+    assert_eq!(lifted.daemon.as_ref().map(|d| d.pid), Some(7));
+    assert_eq!(served.pid, 7);
+}

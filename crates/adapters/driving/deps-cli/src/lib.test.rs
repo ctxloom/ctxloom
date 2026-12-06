@@ -16,6 +16,9 @@ struct Ran {
     exit: Result<u8, (String, u8)>,
     out: String,
     err: String,
+    /// What the daemon served, as the `ctxloom.v2` messages' proto3 JSON,
+    /// each by the name of its message, in the order they were served.
+    served: Vec<(&'static str, serde_json::Value)>,
 }
 
 impl Ran {
@@ -46,6 +49,89 @@ impl Ran {
     /// The document's value.
     fn json(&self) -> serde_json::Value {
         self.document()["value"].clone()
+    }
+
+    /// The document says the last message the daemon served, as served: its
+    /// `type` names the `ctxloom.v2` message and its `value` is that
+    /// message's proto3 JSON, whole.
+    fn prints_the_served(&self, message: &str) -> &Ran {
+        let (served, expected) = self.served.last().expect("the daemon served something");
+        assert_eq!(*served, message, "the last message served");
+        let document = self.document();
+        assert_eq!(
+            document["type"],
+            format!("ctxloom.v2.{message}"),
+            "{}",
+            self.out
+        );
+        assert_eq!(document["value"], *expected, "{}", self.out);
+        self
+    }
+}
+
+/// [`ServedBy`], recording each message it served as `ctxloom.v2`'s proto3
+/// JSON: what the document's value must equal.
+struct Recording<'a> {
+    inner: ServedBy<'a>,
+    served: std::cell::RefCell<Vec<(&'static str, serde_json::Value)>>,
+}
+
+impl Recording<'_> {
+    fn record<V: daemon_proto::Lifts + serde::Serialize>(&self, name: &'static str, first: &V::V1)
+    where
+        V::V1: Clone,
+    {
+        let lifted = V::from_v1(first.clone()).expect("lifts to ctxloom.v2");
+        self.served
+            .borrow_mut()
+            .push((name, serde_json::to_value(&lifted).expect("serializes")));
+    }
+}
+
+macro_rules! recording_reads {
+    ($($method:ident ($rpc:ident) $request:ident . $target:ident => $response:ident),* $(,)?) => {
+        $(
+            fn $method(
+                &self,
+                under: &str,
+                request: daemon_proto::v1::$request,
+            ) -> Result<(daemon_proto::v1::$response, Vec<daemon_proto::v1::Notice>), Failure> {
+                let answered = self.inner.$method(under, request)?;
+                self.record::<daemon_proto::v2::$response>(stringify!($response), &answered.0);
+                Ok(answered)
+            }
+        )*
+    };
+}
+
+macro_rules! recording_writes {
+    ($($method:ident ($rpc:ident) $request:ident => $response:ident),* $(,)?) => {
+        $(
+            fn $method(
+                &self,
+                under: &str,
+                request: daemon_proto::v1::$request,
+            ) -> Result<daemon_proto::v1::$response, Failure> {
+                let answered = self.inner.$method(under, request)?;
+                self.record::<daemon_proto::v2::$response>(stringify!($response), &answered);
+                Ok(answered)
+            }
+        )*
+    };
+}
+
+impl Served for Recording<'_> {
+    crate::served_reads!(recording_reads);
+    crate::served_writes!(recording_writes);
+
+    fn move_bundle(
+        &self,
+        under: &str,
+        request: daemon_proto::v1::MoveBundleRequest,
+    ) -> Result<daemon_proto::v1::MoveBundleResponse, Failure> {
+        let answered = self.inner.move_bundle(under, request)?;
+        self.record::<daemon_proto::v2::MoveBundleResponse>("MoveBundleResponse", &answered);
+        Ok(answered)
     }
 }
 
@@ -453,14 +539,11 @@ fn go_refreshing(fx: &Fixture, refresh: &FakeRefresh, line: &[&str], how: How) -
     .expect("a catalog");
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let speaker = Speaker::new(call.format(), &catalog);
-    let exit = run(
-        (&ServedBy(&fx.deps, refresh), None),
-        &noun,
-        &call,
-        &speaker,
-        &mut out,
-        &mut err,
-    );
+    let served = Recording {
+        inner: ServedBy(&fx.deps, refresh),
+        served: std::cell::RefCell::default(),
+    };
+    let exit = run((&served, None), &noun, &call, &speaker, &mut out, &mut err);
     speaker.close(&mut out).expect("closed");
     let exit = exit
         .map(|exit| exit.code(true))
@@ -469,6 +552,7 @@ fn go_refreshing(fx: &Fixture, refresh: &FakeRefresh, line: &[&str], how: How) -
         exit,
         out: String::from_utf8(out).expect("utf-8"),
         err: String::from_utf8(err).expect("utf-8"),
+        served: served.served.into_inner(),
     }
 }
 
@@ -1788,6 +1872,202 @@ fn test_bundle_move_json_names_where_the_bundle_went() {
             "applied": true,
         })
     );
+}
+
+// ------------------------------------------------- the envelope's value
+
+// Each verb's document is the message the daemon served, as `ctxloom.v2`
+// prints it: `type` names the message, `value` is its proto3 JSON (proto
+// field names), nothing rebuilt or left null, nothing taken out of it.
+
+#[test]
+fn test_the_remote_reads_print_the_messages_the_daemon_served() {
+    let fx = Fixture::new();
+    go(&fx, &["remote", "list"], JSON)
+        .ok()
+        .prints_the_served("ListRemotesResponse");
+    fx.register("zeta", "file:///z.git");
+    fx.register("alpha", "file:///a.git");
+    go(&fx, &["remote", "default", "zeta"], JSON).ok();
+    go(&fx, &["remote", "list"], JSON)
+        .ok()
+        .prints_the_served("ListRemotesResponse");
+    fx.origin("origin", URL);
+    go(&fx, &["remote", "show", "origin"], JSON)
+        .ok()
+        .prints_the_served("BrowseRemoteResponse");
+}
+
+#[test]
+fn test_the_remote_writes_print_the_messages_the_daemon_served() {
+    let fx = Fixture::new();
+    // The clone that failed is a notice, and the notice is in the message.
+    let created = go(
+        &fx,
+        &["remote", "create", "gone", "file:///nonexistent/x.git"],
+        JSON,
+    );
+    created.ok().prints_the_served("CreateRemoteResponse");
+    assert!(
+        created.json()["notices"][0]["code"].is_string(),
+        "{}",
+        created.out
+    );
+    go(
+        &fx,
+        &["remote", "edit", "gone", "--forge", "git", "--name", "kept"],
+        JSON,
+    )
+    .ok()
+    .prints_the_served("UpdateRemoteResponse");
+    go(&fx, &["remote", "edit", "kept", "--name", "kept"], JSON)
+        .ok()
+        .prints_the_served("UpdateRemoteResponse");
+    go(&fx, &["remote", "default", "kept"], JSON)
+        .ok()
+        .prints_the_served("SetDefaultRemoteResponse");
+    go(&fx, &["remote", "default", "--unset"], JSON)
+        .ok()
+        .prints_the_served("SetDefaultRemoteResponse");
+    go(&fx, &["remote", "remove", "kept"], JSON)
+        .would_change()
+        .prints_the_served("DeleteRemoteResponse");
+    go(&fx, &["remote", "remove", "kept", "--yes"], JSON)
+        .ok()
+        .prints_the_served("DeleteRemoteResponse");
+}
+
+#[test]
+fn test_remote_discover_prints_the_message_the_daemon_served() {
+    let fx = two_repositories();
+    go(&fx, &["remote", "discover", "--stars", "5"], JSON)
+        .ok()
+        .prints_the_served("DiscoverRemotesResponse");
+    go(&fx, &["remote", "discover", "--stars", "500"], JSON)
+        .ok()
+        .prints_the_served("DiscoverRemotesResponse");
+}
+
+#[test]
+fn test_deps_list_and_pull_print_the_messages_the_daemon_served() {
+    let fx = Fixture::new();
+    go(&fx, &["deps", "list"], JSON)
+        .ok()
+        .prints_the_served("ListDependenciesResponse");
+    go(&fx, &["deps", "pull"], JSON)
+        .ok()
+        .prints_the_served("PullDependenciesResponse");
+    let (fx, _) = pulled();
+    go(&fx, &["deps", "list"], JSON)
+        .ok()
+        .prints_the_served("ListDependenciesResponse");
+    go(&fx, &["deps", "pull"], JSON)
+        .ok()
+        .prints_the_served("PullDependenciesResponse");
+    go(&fx, &["deps", "pull", "--reinstall"], JSON)
+        .ok()
+        .prints_the_served("PullDependenciesResponse");
+}
+
+#[test]
+fn test_a_pull_that_failed_prints_the_message_the_daemon_served_beside_its_error() {
+    let fx = Fixture::new();
+    fx.remotes.serve(URL);
+    fx.remotes
+        .commit(URL, &[(&format!("{BUNDLES}/demo/note.txt"), "x")]);
+    fx.register("origin", URL);
+    fx.profile("dev", &[&demo_ref()]);
+    let ran = go(&fx, &["deps", "pull"], JSON);
+    assert_eq!(ran.refused(), ("deps-application-pull-failed", 32));
+    ran.prints_the_served("PullDependenciesResponse");
+    assert_eq!(
+        ran.document()["error"]["code"],
+        "deps-application-pull-failed"
+    );
+}
+
+#[test]
+fn test_deps_check_prints_the_message_the_daemon_served() {
+    let (fx, _) = pulled();
+    go(&fx, &["deps", "check"], JSON)
+        .ok()
+        .prints_the_served("CheckDependenciesResponse");
+    go(&fx, &["deps", "check", "origin/demo"], JSON)
+        .ok()
+        .prints_the_served("CheckDependenciesResponse");
+    fx.remotes.commit(URL, &demo("1.1.0", "two"));
+    go(&fx, &["deps", "check"], JSON)
+        .ok()
+        .prints_the_served("CheckDependenciesResponse");
+    go(&fx, &["deps", "check", &demo_ref()], JSON)
+        .ok()
+        .prints_the_served("CheckDependenciesResponse");
+    go(
+        &fx,
+        &["deps", "check", &Fixture::reference(URL, "other")],
+        JSON,
+    )
+    .ok()
+    .prints_the_served("CheckDependenciesResponse");
+}
+
+#[test]
+fn test_deps_upgrade_and_hold_print_the_messages_the_daemon_served() {
+    let (fx, _) = pulled();
+    go(&fx, &["deps", "upgrade"], JSON)
+        .ok()
+        .prints_the_served("UpgradeDependenciesResponse");
+    fx.remotes.commit(URL, &demo("1.1.0", "two"));
+    go(&fx, &["deps", "upgrade"], JSON)
+        .would_change()
+        .prints_the_served("UpgradeDependenciesResponse");
+    go(&fx, &["deps", "upgrade", "--yes"], JSON)
+        .ok()
+        .prints_the_served("UpgradeDependenciesResponse");
+    go(&fx, &["deps", "hold", "origin/demo"], JSON)
+        .ok()
+        .prints_the_served("HoldDependencyResponse");
+    go(&fx, &["deps", "hold", "origin/demo", "--undo"], JSON)
+        .ok()
+        .prints_the_served("ReleaseDependencyResponse");
+    // A local bundle is no dependency: the message holds none, and the
+    // document does not invent a null one.
+    fx.files.author("mine", &[("bundle.yaml", "v: 1\n")]);
+    let local = go(&fx, &["deps", "hold", "mine"], JSON);
+    local.ok().prints_the_served("HoldDependencyResponse");
+    assert!(local.json().get("dependency").is_none(), "{}", local.out);
+}
+
+#[test]
+fn test_the_bundle_verbs_print_the_messages_the_daemon_served() {
+    let fx = Fixture::new();
+    fx.files
+        .author("authored", &[("bundle.yaml", "description: d\n")]);
+    fx.origin("team", "file:///srv/team.git");
+    fx.register_on("hub", "https://github.com/acme/hub", "github");
+    go(&fx, &["bundle", "push", "authored", "team"], JSON)
+        .ok()
+        .prints_the_served("PushBundleResponse");
+    go(&fx, &["bundle", "push", "authored", "hub", "--pr"], JSON)
+        .ok()
+        .prints_the_served("PushBundleResponse");
+    fx.files.directory("other-project");
+    go(
+        &fx,
+        &["bundle", "move", "authored", "--to", "other-project"],
+        JSON,
+    )
+    .ok()
+    .prints_the_served("MoveBundleResponse");
+    fx.files
+        .author("second", &[("bundle.yaml", "description: d\n")]);
+    go(
+        &fx,
+        &["bundle", "move", "second", "--to", "team", "--force"],
+        JSON,
+    )
+    .ok()
+    .prints_the_served("MoveBundleResponse");
 }
 
 // ---------------------------------------------------------------- format

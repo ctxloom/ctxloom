@@ -1944,6 +1944,9 @@ dependencies = [
  "file-system",
  "os",
  "presentation",
+ "tidemark",
+ "tidemark-files",
+ "tidemark-yaml",
 ]
 
 [[package]]

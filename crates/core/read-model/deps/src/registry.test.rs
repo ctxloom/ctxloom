@@ -1,3 +1,5 @@
+use tidemark::MigrateError;
+
 use super::*;
 
 const URL: &str = "file:///tmp/acceptance-remote.git";
@@ -478,6 +480,39 @@ fn test_the_remote_registered_for_a_repository_is_found_by_any_spelling() {
     );
     assert!(registry.lookup_url("https://github.com/o/other").is_none());
     assert!(registry.lookup_url("bundles").is_none());
+}
+
+// What is no version at all is tidemark's to say, as for the lock: a stamp
+// that is no non-negative integer, and a root that is no mapping, are
+// refused as unreadable with tidemark's typed error as the cause.
+#[test]
+fn test_a_stamp_that_is_no_version_and_a_root_that_is_no_mapping_are_tidemarks_errors() {
+    for (text, cause) in [
+        (
+            "schema_version: abc\nremotes: {}\n",
+            MigrateError::BadVersion {
+                key: "schema_version".to_string(),
+                found: "abc".to_string(),
+            },
+        ),
+        (
+            "schema_version: [1]\nremotes: {}\n",
+            MigrateError::BadVersion {
+                key: "schema_version".to_string(),
+                found: "list".to_string(),
+            },
+        ),
+        ("- origin\n", MigrateError::RootNotAMapping),
+    ] {
+        assert_eq!(
+            Registry::decode(text, "remotes.yaml").expect_err(text),
+            DepsError::Unreadable {
+                path: "remotes.yaml".to_string(),
+                cause: Report::of(&cause),
+            },
+            "{text}"
+        );
+    }
 }
 
 #[test]

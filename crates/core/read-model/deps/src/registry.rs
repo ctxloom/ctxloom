@@ -11,12 +11,15 @@
 //! (a `note:`, a field of a remote it does not know) is the author's, so every
 //! rewrite keeps it.
 
-use angzarr_yaml::versioned::{LoadProblem, Migrations};
+use std::any::Any;
+use std::sync::OnceLock;
+
 use angzarr_yaml::Value;
 use coded_diagnostic::Report;
+use tidemark::{Obj, Registry as Versions, Version};
 
 use crate::address::{same_repository, stored_url};
-use crate::DepsError;
+use crate::{stamp, DepsError};
 
 /// The forges that need no `forges:` entry.
 pub const BUILT_IN_FORGES: [&str; 2] = ["github", "git"];
@@ -87,47 +90,12 @@ impl Registry {
     /// 1 (unstamped is 0) is refused, as is a forge of an unknown type and a
     /// remote without a `url`.
     pub fn decode(text: &str, path: &str) -> Result<Registry, DepsError> {
-        let loader = Migrations::new(KIND, VERSION)
-            .build()
-            .map_err(|e| DepsError::Unreadable {
-                path: path.to_string(),
-                cause: Report::of(&e),
-            })?;
         let parsed = angzarr_yaml::parse(text).map_err(|e| DepsError::Unreadable {
             path: path.to_string(),
             cause: Report::of(&e),
         })?;
-        // D15: a registry that declares no generation is refused, naming 0;
-        // the loader reads an unstamped document of a kind with no steps as
-        // current.
-        if parsed.get("schema_version").is_none() {
-            return Err(DepsError::TooOld {
-                path: path.to_string(),
-                kind: KIND.to_string(),
-                found: 0,
-                oldest: u64::from(VERSION),
-            });
-        }
-        let doc = loader
-            .migrate(Some(path), parsed)
-            .map_err(|error| match error.problem {
-                LoadProblem::TooNew { found, current } => DepsError::TooNew {
-                    path: path.to_string(),
-                    kind: KIND.to_string(),
-                    found: u64::from(found),
-                    current: u64::from(current),
-                },
-                LoadProblem::TooOld { found, oldest } => DepsError::TooOld {
-                    path: path.to_string(),
-                    kind: KIND.to_string(),
-                    found: u64::from(found),
-                    oldest: u64::from(oldest),
-                },
-                _ => DepsError::Unreadable {
-                    path: path.to_string(),
-                    cause: Report::of(&error),
-                },
-            })?;
+        // No stamp is version 0, which the registry's oldest (1) refuses.
+        let Generation1(doc) = stamp::migrated(versions(), text, parsed, loaded, (path, KIND))?;
         check(&doc, path)?;
         Ok(Registry { doc })
     }
@@ -393,6 +361,25 @@ impl Registry {
 
 /// What the registry's kind is called in an error.
 const KIND: &str = "remotes";
+
+/// The registry file's document at generation 1, the only one and the
+/// current one: no step is behind it.
+struct Generation1(Value);
+
+/// The versions this build reads: [`VERSION`] alone.
+fn versions() -> &'static Versions<Generation1> {
+    static VERSIONS: OnceLock<Versions<Generation1>> = OnceLock::new();
+    VERSIONS.get_or_init(|| {
+        Versions::<Generation1>::builder(VERSION, VERSION)
+            .build()
+            .unwrap_or_else(|e| panic!("the remotes' generations do not chain: {e:?}"))
+    })
+}
+
+/// `doc` as the generation `found`, which is the one there is.
+fn loaded(doc: Value, _found: Version) -> Obj {
+    Box::new(Generation1(doc)) as Box<dyn Any>
+}
 
 fn remote_of(name: &str, entry: &Value) -> Remote {
     let text = |key: &str| {

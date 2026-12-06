@@ -35,6 +35,15 @@ schema!(
     ResolvedSchema = "ctxloom.cli.v1.DaemonResolved"
 );
 
+/// `view`, the daemons, as the answer.
+fn said_list<V: Render>(
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
+    view: &V,
+) -> Result<(), Failure> {
+    output(say::<DaemonListSchema, _>(speaker, out, view))
+}
+
 /// `view` as the answer: its json the document's value, or its text.
 fn say<S: Schema, V: Render>(
     speaker: &Speaker<'_>,
@@ -343,11 +352,7 @@ fn end_supervision(
             endpoint: String::new(),
         }));
     }
-    output(say::<DaemonListSchema, _>(
-        speaker,
-        out,
-        &Unsupervised(supervisor),
-    ))?;
+    said_list(speaker, out, &Unsupervised(supervisor))?;
     Ok(Some(Exit::OK))
 }
 
@@ -508,11 +513,7 @@ pub(crate) fn run(
             let reach = Reach::new(&wiring, stamp).observing().showing_warnings();
             let found = block_on(client_reaching(&wiring, reach).status())?.map_err(called)?;
             let found = found.or_else(|| not_serving(&files_of(&wiring)));
-            output(say::<DaemonListSchema, _>(
-                speaker,
-                out,
-                &Status::in_words(found, speaker),
-            ))?;
+            said_list(speaker, out, &Status::in_words(found, speaker))?;
             Ok(Exit::OK)
         }
         DaemonVerb::Stop {
@@ -548,18 +549,14 @@ pub(crate) fn run(
                     }
                     match ended_stalled(&files, silent.pid) {
                         stalled::Ended::Killed => {
-                            output(say::<DaemonListSchema, _>(speaker, out, &Killed(silent)))?;
+                            said_list(speaker, out, &Killed(silent))?;
                             return Ok(Exit::OK);
                         }
                         stalled::Ended::Survived => return Err(failed(stalled)),
                         // It answers again: asked to stop as any daemon.
                         stalled::Ended::Recovered => {
                             let stopped = block_on(client.stop(even_if_live))?.map_err(called)?;
-                            output(say::<DaemonListSchema, _>(
-                                speaker,
-                                out,
-                                &Stopped(stopped, how),
-                            ))?;
+                            said_list(speaker, out, &Stopped(stopped, how))?;
                             return Ok(Exit::OK);
                         }
                     }
@@ -570,11 +567,7 @@ pub(crate) fn run(
                     return Ok(exit);
                 }
             }
-            output(say::<DaemonListSchema, _>(
-                speaker,
-                out,
-                &Stopped(stopped, how),
-            ))?;
+            said_list(speaker, out, &Stopped(stopped, how))?;
             Ok(Exit::OK)
         }
         DaemonVerb::Ensure => {

@@ -191,14 +191,34 @@ fn output(written: std::io::Result<()>) -> Result<(), Failure> {
     })
 }
 
+/// The store test `verb` names.
+fn store_verb(verb: TestVerb) -> StoreVerb {
+    match verb {
+        TestVerb::SessionName { harp } => StoreVerb::SessionName { harp },
+        TestVerb::SessionEvents { harp, run } => StoreVerb::SessionEvents { harp, run },
+        TestVerb::LibraryEvents { home } => StoreVerb::LibraryEvents { home },
+        TestVerb::Record => StoreVerb::Record,
+        TestVerb::SeedRehosts { harp, count } => StoreVerb::SeedRehosts { harp, count },
+        TestVerb::OpenStore { project } => StoreVerb::OpenStore { project },
+        _ => unreachable!("a store test"),
+    }
+}
+
+/// `test sample`'s rows, as its answer.
+fn answer_sample(speaker: &Speaker<'_>, out: &mut dyn Write, empty: bool) -> Result<(), Failure> {
+    let view = Sample(sample(empty));
+    let json = view.json();
+    let written = speaker.document::<SampleSchema, _>(out, &json, |out| view.text(out));
+    output(written)
+}
+
 /// `verb` run where the home is, by the daemon's composition.
 fn stored(
     wiring: impl FnOnce() -> Result<Wiring, LibError>,
     store_tests: StoreTest,
     version: &str,
     verb: StoreVerb,
-    speaker: &Speaker<'_>,
-    out: &mut dyn Write,
+    (speaker, out): (&Speaker<'_>, &mut dyn Write),
 ) -> Result<(), Failure> {
     let wiring = wiring().map_err(failed)?;
     // The store test prints its own words or json; a json answer is the value
@@ -244,12 +264,7 @@ pub fn run(
             TestError::Findings { count: 1 },
             Exit::FATAL_FINDINGS,
         )),
-        TestVerb::Sample { empty } => {
-            let view = Sample(sample(empty));
-            let json = view.json();
-            let written = speaker.document::<SampleSchema, _>(out, &json, |out| view.text(out));
-            output(written)
-        }
+        TestVerb::Sample { empty } => answer_sample(speaker, out, empty),
         TestVerb::Diagnostics => output(diagnostics(samples, speaker, out)),
         TestVerb::SessionId => output(writeln!(out, "{}", crate::session_name())),
         TestVerb::RunId {
@@ -283,60 +298,24 @@ pub fn run(
             let parent = crate::daemon::library_parent(&wiring, version, crate::Minting::AtRoot)?;
             output(writeln!(out, "{parent}"))
         }
-        TestVerb::SessionName { harp } => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::SessionName { harp },
-            speaker,
-            out,
-        ),
-        TestVerb::SessionEvents { harp, run } => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::SessionEvents { harp, run },
-            speaker,
-            out,
-        ),
-        TestVerb::LibraryEvents { home } => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::LibraryEvents { home },
-            speaker,
-            out,
-        ),
         TestVerb::WatchLibrary { home, count } => watched(wiring, version, out, |w, v, o| {
             crate::daemon::watch::watch_library(w, v, home, count, o)
         }),
         TestVerb::WatchRun { run, from } => watched(wiring, version, out, |w, v, o| {
             crate::daemon::watch::watch_run(w, v, &run, from, o)
         }),
-        TestVerb::Record => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::Record,
-            speaker,
-            out,
-        ),
-        TestVerb::SeedRehosts { harp, count } => stored(
-            wiring,
-            store_tests,
-            version,
-            StoreVerb::SeedRehosts { harp, count },
-            speaker,
-            out,
-        ),
         TestVerb::HoldLock(args) => hold_lock(&Hold::from(args), out),
-        TestVerb::OpenStore { project } => stored(
+        store @ (TestVerb::SessionName { .. }
+        | TestVerb::SessionEvents { .. }
+        | TestVerb::LibraryEvents { .. }
+        | TestVerb::Record
+        | TestVerb::SeedRehosts { .. }
+        | TestVerb::OpenStore { .. }) => stored(
             wiring,
             store_tests,
             version,
-            StoreVerb::OpenStore { project },
-            speaker,
-            out,
+            store_verb(store),
+            (speaker, out),
         ),
     }
     .map(|()| Exit::OK)

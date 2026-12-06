@@ -7,10 +7,7 @@ use std::io::{self, Write};
 
 use daemon_proto::v1;
 use presentation::text;
-use serde::Serialize;
-use sessions_application::{stamp, TranscriptRow, NO_SUMMARY};
-#[cfg(feature = "purge")]
-use sessions_application::{Class, FilePlan, PlanItem, Removal};
+use sessions_application::{stamp, NO_SUMMARY};
 
 /// Columns by display width, two spaces between, no trailing spaces.
 pub(crate) fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
@@ -191,110 +188,24 @@ pub(crate) fn session_text(session: &v1::Session, out: &mut dyn Write) -> io::Re
     Ok(())
 }
 
-/// `session title`'s answer: the session, its title and whether it changed.
-#[derive(Serialize)]
-pub(crate) struct TitleDoc {
-    harp: String,
-    title: String,
-    changed: bool,
-}
-
-impl TitleDoc {
-    /// The answer of a title set through the daemon.
-    pub(crate) fn new(harp: &str, title: &str, changed: bool) -> TitleDoc {
-        TitleDoc {
-            harp: harp.to_string(),
-            title: title.to_string(),
-            changed,
-        }
-    }
-}
-
-/// `session title`'s answer: the session whose title was asked for again.
-#[derive(Serialize)]
-pub(crate) struct RetitleDoc {
-    harp: String,
-    requested: bool,
-}
-
-impl RetitleDoc {
-    pub(crate) fn new(harp: &str) -> RetitleDoc {
-        RetitleDoc {
-            harp: harp.to_string(),
-            requested: true,
-        }
-    }
-}
-
-/// `session keep`'s answer.
-#[derive(Serialize)]
-pub(crate) struct KeepDoc {
-    pub(crate) harp: String,
-    pub(crate) kept: bool,
-}
-
+/// A file's class as the plan names it.
 #[cfg(feature = "purge")]
-fn class(class: Class) -> &'static str {
-    match class {
-        Class::Machine => "machine",
-        Class::Authored => "authored",
-    }
-}
-
-/// The removal the daemon answered (its plan, or its destroy), as the
-/// report renders it.
-#[cfg(feature = "purge")]
-pub(crate) fn removal_of(plan: &v1::DeleteSessionResponse) -> Removal {
-    Removal {
-        harp: plan.harp.clone(),
-        applied: plan.applied.unwrap_or(false),
-        files: FilePlan {
-            destroy: plan
-                .files
-                .iter()
-                .map(|file| PlanItem {
-                    path: file.path.clone(),
-                    rel: file.rel.clone(),
-                    class: match v1::removal_file::Class::try_from(file.class) {
-                        Ok(v1::removal_file::Class::Machine) => Class::Machine,
-                        _ => Class::Authored,
-                    },
-                    bytes: file.bytes,
-                })
-                .collect(),
-            bytes_freed: plan.bytes_freed,
-        },
-        events_destroyed: plan.events_destroyed,
-        refusal: None,
-        dead_letters: Vec::new(),
-    }
-}
-
-/// What a worktree listing says, as the report `session worktrees` renders: a
-/// listing removes nothing, so what it counts is what a reap would leave.
-pub(crate) fn listed_report(listed: &v1::ListWorktreesResponse) -> v1::WorktreeReport {
-    let counted = |verdict: &str| {
-        listed
-            .worktrees
-            .iter()
-            .filter(|row| row.verdict == verdict)
-            .count() as u64
-    };
-    v1::WorktreeReport {
-        worktrees: listed.worktrees.clone(),
-        reaped: 0,
-        spared: counted("spared"),
-        skipped: counted("skipped"),
-        applied: Some(false),
+fn class(class: i32) -> &'static str {
+    match v1::removal_file::Class::try_from(class) {
+        Ok(v1::removal_file::Class::Machine) => "machine",
+        _ => "authored",
     }
 }
 
 #[cfg(feature = "purge")]
 /// A summary line, then a table of every file the destroy takes, then one
 /// line for the session itself.
-pub(crate) fn removal_text(removal: &Removal, out: &mut dyn Write) -> io::Result<()> {
-    let files = &removal.files;
-    let verb = if removal.applied {
+pub(crate) fn removal_text(
+    removal: &v1::DeleteSessionResponse,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    let applied = removal.applied == Some(true);
+    let verb = if applied {
         "destroyed"
     } else {
         "would destroy"
@@ -303,11 +214,11 @@ pub(crate) fn removal_text(removal: &Removal, out: &mut dyn Write) -> io::Result
         out,
         "session {} \u{2014} {verb} {} file(s) ({} byte(s) freed)",
         removal.harp,
-        files.destroy.len(),
-        files.bytes_freed
+        removal.files.len(),
+        removal.bytes_freed
     )?;
-    let rows: Vec<Vec<String>> = files
-        .destroy
+    let rows: Vec<Vec<String>> = removal
+        .files
         .iter()
         .map(|i| {
             vec![
@@ -322,7 +233,7 @@ pub(crate) fn removal_text(removal: &Removal, out: &mut dyn Write) -> io::Result
     } else {
         write!(out, "{}", table(&["PATH", "CLASS", "BYTES"], &rows))?;
     }
-    match removal.applied {
+    match applied {
         true => writeln!(
             out,
             "session {}: destroyed, {} event(s) of it and its runs; its name stays taken",
@@ -336,53 +247,28 @@ pub(crate) fn removal_text(removal: &Removal, out: &mut dyn Write) -> io::Result
     }
 }
 
-/// `session transcript list`'s answer.
-#[derive(Serialize)]
-pub(crate) struct TranscriptsDoc {
-    transcripts: Vec<TranscriptDoc>,
-}
-
-#[derive(Serialize)]
-struct TranscriptDoc {
-    harp: String,
-    captured: bool,
-    bytes: u64,
-}
-
-impl TranscriptsDoc {
-    pub(crate) fn of(rows: &[TranscriptRow]) -> TranscriptsDoc {
-        TranscriptsDoc {
-            transcripts: rows
-                .iter()
-                .map(|r| TranscriptDoc {
-                    harp: r.harp.clone(),
-                    captured: r.captured,
-                    bytes: r.bytes,
-                })
-                .collect(),
-        }
-    }
-}
-
-pub(crate) fn transcripts_text(rows: &[TranscriptRow], out: &mut dyn Write) -> io::Result<()> {
-    if rows.is_empty() {
+/// `session transcript list`: each session, whether its events hold a
+/// transcript, and its size.
+pub(crate) fn transcripts_text(sessions: &[&v1::Session], out: &mut dyn Write) -> io::Result<()> {
+    if sessions.is_empty() {
         return writeln!(out, "(no sessions)");
     }
-    let cells: Vec<Vec<String>> = rows
+    let cells: Vec<Vec<String>> = sessions
         .iter()
-        .map(|r| vec![r.harp.clone(), r.captured.to_string(), r.bytes.to_string()])
+        .map(|s| {
+            vec![
+                harp_of(&s.name).to_string(),
+                s.transcript_captured.to_string(),
+                s.transcript_bytes.to_string(),
+            ]
+        })
         .collect();
     write!(out, "{}", table(&["HARP", "CAPTURED", "BYTES"], &cells))
 }
 
-/// Go's `renderSessionWorktrees`: a table when there is anything to show, one
-/// summary line naming what happened (or would happen) after it.
-pub(crate) fn worktrees_text(report: &v1::WorktreeReport, out: &mut dyn Write) -> io::Result<()> {
-    if report.worktrees.is_empty() {
-        return writeln!(out, "no ctxloom-owned scratch worktrees");
-    }
-    let cells: Vec<Vec<String>> = report
-        .worktrees
+/// The table of scratch worktrees, one row each.
+fn worktree_table(rows: &[v1::ScratchWorktree]) -> String {
+    let cells: Vec<Vec<String>> = rows
         .iter()
         .map(|r| {
             vec![
@@ -395,21 +281,51 @@ pub(crate) fn worktrees_text(report: &v1::WorktreeReport, out: &mut dyn Write) -
             ]
         })
         .collect();
-    write!(
+    table(
+        &[
+            "HARP",
+            "WORKTREE",
+            "PATH",
+            "OWNER STATE",
+            "VERDICT",
+            "REASON",
+        ],
+        &cells,
+    )
+}
+
+/// What `session worktrees` says of the listing it was answered: a table, and
+/// one summary line. A listing removes nothing, so what it counts is what a
+/// reap would leave.
+pub(crate) fn worktrees_text(
+    worktrees: &[v1::ScratchWorktree],
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    if worktrees.is_empty() {
+        return writeln!(out, "no ctxloom-owned scratch worktrees");
+    }
+    let counted = |verdict: &str| worktrees.iter().filter(|r| r.verdict == verdict).count();
+    write!(out, "{}", worktree_table(worktrees))?;
+    writeln!(
         out,
-        "{}",
-        table(
-            &[
-                "HARP",
-                "WORKTREE",
-                "PATH",
-                "OWNER STATE",
-                "VERDICT",
-                "REASON"
-            ],
-            &cells
-        )
-    )?;
+        "{} worktree(s) reviewed; {} spared, {} skipped (read-only - nothing was removed)",
+        worktrees.len(),
+        counted("spared"),
+        counted("skipped")
+    )
+}
+
+/// The scratch worktrees a removal reached, as the report that answers it
+/// says them: a table, and what was removed, spared and skipped.
+#[cfg(feature = "purge")]
+pub(crate) fn removal_worktrees_text(
+    report: &v1::WorktreeReport,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    if report.worktrees.is_empty() {
+        return writeln!(out, "no ctxloom-owned scratch worktrees");
+    }
+    write!(out, "{}", worktree_table(&report.worktrees))?;
     if report.applied == Some(true) {
         writeln!(
             out,

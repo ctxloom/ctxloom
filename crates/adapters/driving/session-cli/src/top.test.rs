@@ -268,8 +268,11 @@ fn lines(out: &[u8]) -> Vec<serde_json::Value> {
         .map(|line| {
             let document: serde_json::Value =
                 serde_json::from_str(line).expect("each line is one JSON object");
-            assert_eq!(document["type"], "ctxloom.v1.TopEvent", "{document}");
-            document["value"].clone()
+            assert_eq!(
+                document["type"], "ctxloom.v2.WatchTopResponse",
+                "{document}"
+            );
+            document["value"]["top_event"].clone()
         })
         .collect()
 }

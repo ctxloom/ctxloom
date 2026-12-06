@@ -20,10 +20,10 @@ use std::io::Write;
 use clap::{Args, Command};
 use ctxloom_presentation::Speaker;
 use daemon_api_client::{TrustWrites, Trusted};
-use daemon_proto::v1;
+use daemon_proto::{v1, v2};
 
 use crate::error::CliFault;
-use crate::run::{call_failure, fault, wrote, Done, Failure};
+use crate::run::{answer, call_failure, fault, wrote, Done, Failure};
 use crate::text::Text;
 
 /// The verbs this adds to the `project` noun, which the program's wiring
@@ -114,7 +114,9 @@ pub fn trust<W: TrustWrites>(
             true => writes.revoke_trust(user).await,
         }
         .map_err(call_failure)?;
-        wrote(speaker.answer(out, &applied.trust, |out| applied_text(&applied, out)))?;
+        answer::<v2::GetTrustResponse>(speaker, out, &applied.trust, |out| {
+            applied_text(&applied, out)
+        })?;
         Ok(Done::default())
     })
 }
@@ -128,7 +130,9 @@ fn preview(
     (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> Result<(), Failure> {
     speaker.previewed(&apply_command(command), err);
-    wrote(speaker.answer(out, shown, |out| preview_text(shown, command.undo, out)))
+    answer::<v2::GetTrustResponse>(speaker, out, shown, |out| {
+        preview_text(shown, command.undo, out)
+    })
 }
 
 /// The command that applies what `command` previewed.
@@ -156,7 +160,7 @@ pub fn trusted<W: TrustWrites>(
         })?;
     runtime.block_on(async {
         let listed = writes.list_trusts().await.map_err(call_failure)?;
-        wrote(speaker.answer(out, &listed, |out| listed_text(&listed, out)))?;
+        answer::<v2::ListTrustsResponse>(speaker, out, &listed, |out| listed_text(&listed, out))?;
         Ok(Done::default())
     })
 }

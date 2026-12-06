@@ -7,48 +7,27 @@ use coded_diagnostic::Diagnostic;
 #[cfg(feature = "purge")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ctxloom_presentation::{schema, Speaker};
+use ctxloom_presentation::Speaker;
 use daemon_api_client::{CallError, ChildWrites, Launch, SessionReads, Written};
 #[cfg(feature = "purge")]
 use daemon_api_client::{Removed, SessionRemovals};
 use daemon_api_contract::notice_report;
-use daemon_proto::v1;
+use daemon_proto::{v1, v2, Lifts, SchemaName};
 #[cfg(feature = "purge")]
 use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
+use serde::Serialize;
 #[cfg(feature = "purge")]
 use sessions_application::Timestamp;
-use sessions_application::{Delivery, State, TranscriptRow, STATES};
+use sessions_application::{Delivery, State, STATES};
 #[cfg(feature = "purge")]
 use sessions_application::{DestroysAuthored, DestroysHeld, REMOVE_VERB};
 
 use crate::render::{
-    conversation_text, listing_text, session_text, transcripts_text, worktrees_text, KeepDoc,
-    RetitleDoc, TitleDoc, TranscriptsDoc,
+    conversation_text, listing_text, session_text, transcripts_text, worktrees_text,
 };
-
-schema!(
-    /// `session keep`'s value.
-    KeepSchema = "ctxloom.cli.v1.SessionKeep"
-);
-schema!(
-    /// `session title`'s value.
-    TitleSchema = "ctxloom.cli.v1.SessionTitle"
-);
-schema!(
-    /// `session title` without a text: the titler asked to retitle.
-    RetitleSchema = "ctxloom.cli.v1.SessionRetitle"
-);
-schema!(
-    /// `session transcript list`'s value.
-    TranscriptsSchema = "ctxloom.cli.v1.TranscriptList"
-);
-schema!(
-    /// `session remove --all`'s value: the sweep's report.
-    SweepSchema = "ctxloom.cli.v1.SessionSweep"
-);
 #[cfg(feature = "purge")]
 use crate::{
-    render::{removal_of, removal_text, sweep_text},
+    render::{removal_text, removal_worktrees_text, sweep_text},
     RemoveArgs,
 };
 use crate::{
@@ -180,7 +159,7 @@ pub fn is_child(session: &Session) -> bool {
 
 /// Run `session`'s child verb ([`is_child`]) on the user's `writes`,
 /// writing its answer to `out`: the target as the daemon has it after
-/// (`--format json`: its `Session`), or in text what was done.
+/// (`--format json`: its `ctxloom.v2` `GetSessionResponse`), or in text what was done.
 pub fn child<W: ChildWrites>(
     session: &Session,
     writes: &W,
@@ -196,11 +175,7 @@ pub fn child<W: ChildWrites>(
                 ext_err_txt: e.to_string(),
             })
         })?;
-    // The session's own writes answer as they always did, not as the session.
-    if let Some(done) = own_write(session, writes, &runtime, speaker, out)? {
-        return Ok(done);
-    }
-    let (written, said) = runtime.block_on(async {
+    let (written, line) = runtime.block_on(async {
         match &session.verb {
             Some(SessionVerb::Launch(args)) => {
                 let launch = Launch {
@@ -219,7 +194,7 @@ pub fn child<W: ChildWrites>(
                     true => format!("launched, a child of {}", args.owner),
                     false => format!("already launched, a child of {}", args.owner),
                 };
-                Ok::<_, Failure>((written, said))
+                Ok::<_, Failure>(said_of(written, &said))
             }
             Some(SessionVerb::Send(args)) => {
                 let written = writes
@@ -232,12 +207,12 @@ pub fn child<W: ChildWrites>(
                     .await
                     .map_err(call_failure)?;
                 let said = recorded(&written);
-                Ok((written, said))
+                Ok(said_of(written, &said))
             }
             Some(SessionVerb::Clear(args)) => {
                 let written = writes.clear(&args.harp).await.map_err(call_failure)?;
                 let said = recorded(&written);
-                Ok((written, said))
+                Ok(said_of(written, &said))
             }
             Some(SessionVerb::Close(args)) => {
                 let written = writes.close(&args.harp).await.map_err(call_failure)?;
@@ -245,7 +220,7 @@ pub fn child<W: ChildWrites>(
                     true => "closed".to_string(),
                     false => "already closed".to_string(),
                 };
-                Ok((written, said))
+                Ok(said_of(written, &said))
             }
             Some(SessionVerb::Stop(args)) => {
                 let written = writes.stop(&args.harp).await.map_err(call_failure)?;
@@ -253,7 +228,7 @@ pub fn child<W: ChildWrites>(
                     true => "its run asked to stop".to_string(),
                     false => "no run of it to stop".to_string(),
                 };
-                Ok((written, said))
+                Ok(said_of(written, &said))
             }
             Some(SessionVerb::Restart(args)) => {
                 let written = writes
@@ -264,90 +239,87 @@ pub fn child<W: ChildWrites>(
                     true => "a restart asked: its engine is restarted, resuming its conversation, once its turn ends".to_string(),
                     false => "a restart is asked already".to_string(),
                 };
-                Ok((written, said))
+                Ok(said_of(written, &said))
+            }
+            // `keep`, `title` and the retitle (ONE WRITER: commands sent to
+            // the daemon as the user, each under an id minted for the call);
+            // each says the harp it was given, a full name as its harp.
+            Some(SessionVerb::Keep(args)) => {
+                let kept = !args.undo;
+                let harp = harp_of(&args.harp);
+                let written = writes.keep(&args.harp, kept).await.map_err(call_failure)?;
+                let line = if kept {
+                    format!("{harp} is marked keep: its transcript is kept at any age")
+                } else {
+                    format!("{harp} is no longer marked keep: its transcript is reclaimable once session_transcript_retention has passed since it ended")
+                };
+                Ok((written, line))
+            }
+            Some(SessionVerb::Title(args)) => {
+                let harp = harp_of(&args.harp);
+                match &args.text {
+                    Some(title) => {
+                        let written = writes
+                            .title(&args.harp, title)
+                            .await
+                            .map_err(call_failure)?;
+                        Ok((written, format!("{harp}: titled {title:?}")))
+                    }
+                    None => {
+                        let written = writes.retitle(&args.harp).await.map_err(call_failure)?;
+                        let line = format!(
+                            "{harp}: retitle requested; the titler's answer replaces its title"
+                        );
+                        Ok((written, line))
+                    }
+                }
             }
             _ => unreachable!("only a child verb: session_cli::is_child"),
         }
     })?;
-    let harp = harp_of(&written.session.name).to_string();
     // A json answer is the session alone: a close that changed nothing is
     // said beside it, as the text says it on its line.
     if speaker.structured() && is_close(session) && !written.applied {
-        speaker.notice(&crate::error::AlreadyClosed { harp: harp.clone() }, err);
+        let harp = harp_of(&written.session.name).to_string();
+        speaker.notice(&crate::error::AlreadyClosed { harp }, err);
     }
-    wrote(speaker.answer(out, &written.session, |out| writeln!(out, "{harp}: {said}")))?;
+    answer::<v2::GetSessionResponse>(speaker, out, &written.session, |out| {
+        writeln!(out, "{line}")
+    })?;
     Ok(Done::default())
 }
 
-/// `keep` and `rename` (ONE WRITER: commands sent to the daemon as the user,
-/// each under an id minted for the call), answered as they always were
-/// rather than as the session; none for any other verb.
-fn own_write<W: ChildWrites>(
-    session: &Session,
-    writes: &W,
-    runtime: &tokio::runtime::Runtime,
+/// A write and the line that says it: the session's harp, then `said`.
+fn said_of(written: Written, said: &str) -> (Written, String) {
+    let line = format!("{}: {said}", harp_of(&written.session.name));
+    (written, line)
+}
+
+/// `served`, the message the daemon answered, as the `ctxloom.v2` message `V`
+/// it is the other form of: what a document carries.
+pub(crate) fn as_v2<V: Lifts>(served: &V::V1) -> Result<V, Failure>
+where
+    V::V1: Clone,
+{
+    V::from_v1(served.clone()).map_err(|e| {
+        fault(CliFault::Output {
+            ext_err_txt: e.to_string(),
+        })
+    })
+}
+
+/// `served` as the document of `ctxloom.v2`'s `V`, whole, or its `text`.
+pub(crate) fn answer<V>(
     speaker: &Speaker<'_>,
     out: &mut dyn Write,
-) -> Result<Option<Done>, Failure> {
-    match &session.verb {
-        Some(SessionVerb::Keep(args)) => {
-            let kept = !args.undo;
-            let harp = harp_of(&args.harp);
-            runtime
-                .block_on(writes.keep(&args.harp, kept))
-                .map_err(call_failure)?;
-            wrote(speaker.document::<KeepSchema, _>(
-                out,
-                &KeepDoc {
-                    harp: harp.to_string(),
-                    kept,
-                },
-                |out| {
-                    if kept {
-                        writeln!(
-                            out,
-                            "{} is marked keep: its transcript is kept at any age",
-                            harp
-                        )
-                    } else {
-                        writeln!(
-                            out,
-                            "{} is no longer marked keep: its transcript is reclaimable once session_transcript_retention has passed since it ended",
-                            harp
-                        )
-                    }
-                },
-            ))?;
-            Ok(Some(Done::default()))
-        }
-        Some(SessionVerb::Title(args)) => {
-            let harp = harp_of(&args.harp);
-            let Some(title) = &args.text else {
-                runtime
-                    .block_on(writes.retitle(&args.harp))
-                    .map_err(call_failure)?;
-                wrote(
-                    speaker.document::<RetitleSchema, _>(out, &RetitleDoc::new(harp), |out| {
-                        writeln!(
-                            out,
-                            "{harp}: retitle requested; the titler's answer replaces its title"
-                        )
-                    }),
-                )?;
-                return Ok(Some(Done::default()));
-            };
-            let written = runtime
-                .block_on(writes.title(&args.harp, title))
-                .map_err(call_failure)?;
-            wrote(speaker.document::<TitleSchema, _>(
-                out,
-                &TitleDoc::new(harp, title, written.applied),
-                |out| writeln!(out, "{harp}: titled {title:?}"),
-            ))?;
-            Ok(Some(Done::default()))
-        }
-        _ => Ok(None),
-    }
+    served: &V::V1,
+    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+) -> Result<(), Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
+    wrote(speaker.answer(out, &as_v2::<V>(served)?, text))
 }
 
 /// Whether `session`'s command is `close`.
@@ -412,7 +384,9 @@ pub fn read<R: SessionReads>(
                 {
                     notice.text = speaker.message(&notice_report(notice));
                 }
-                wrote(speaker.answer(out, &shown, |out| session_text(&shown, out)))?;
+                answer::<v2::GetSessionResponse>(speaker, out, &shown, |out| {
+                    session_text(&shown, out)
+                })?;
                 Ok(Done::default())
             }
             Some(SessionVerb::Worktrees(worktrees)) => {
@@ -425,14 +399,17 @@ pub fn read<R: SessionReads>(
                     .get_transcript(&args.harp)
                     .await
                     .map_err(call_failure)?;
-                // One entry's document a line (`ctxloom.v1.LogEntry`).
-                wrote(match speaker.structured() {
-                    false => conversation_text(&read.entries, out),
-                    true => read
+                // One entry's document a line (`ctxloom.v2.LogEntry`), the
+                // entries of the served transcript's `ctxloom.v2` form.
+                match speaker.structured() {
+                    false => wrote(conversation_text(&read.entries, out))?,
+                    true => as_v2::<v2::GetTranscriptResponse>(&read)?
+                        .transcript
+                        .unwrap_or_default()
                         .entries
                         .iter()
-                        .try_for_each(|entry| speaker.answer(out, entry, |_| Ok(()))),
-                })?;
+                        .try_for_each(|entry| wrote(speaker.answer(out, entry, |_| Ok(()))))?,
+                }
                 Ok(Done::default())
             }
             // `transcript list`, and the bare `transcript`: the daemon's
@@ -476,7 +453,9 @@ fn listing(
     speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
-    wrote(speaker.answer(out, listed, |out| listing_text(&listed.sessions, out)))?;
+    answer::<v2::ListSessionsResponse>(speaker, out, listed, |out| {
+        listing_text(&listed.sessions, out)
+    })?;
     Ok(Done::default())
 }
 
@@ -522,9 +501,9 @@ async fn worktree_verb<R: SessionReads>(
         Some(WorktreesVerb::List(args)) => args.harp.as_deref(),
     };
     let listed = reads.worktrees(harp).await.map_err(call_failure)?;
-    wrote(speaker.answer(out, &listed, |out| {
-        worktrees_text(&crate::render::listed_report(&listed), out)
-    }))?;
+    answer::<v2::ListWorktreesResponse>(speaker, out, &listed, |out| {
+        worktrees_text(&listed.worktrees, out)
+    })?;
     Ok(Done::default())
 }
 
@@ -591,7 +570,7 @@ async fn remove<R: SessionRemovals>(
             }
         }
     }
-    let (mut plan, why) = match removed {
+    let (plan, why) = match removed {
         Removed::Done(plan) => (plan, None),
         Removed::Refused { plan, why } => (plan, Some(why)),
     };
@@ -644,13 +623,11 @@ async fn remove<R: SessionRemovals>(
                 &format!("ctxloom {REMOVE_VERB} --session {harp} --yes{flag}"),
                 err,
             );
-            // The note says it is a preview; no marker says it again.
-            plan.applied = None;
         }
     }
     let text = |out: &mut dyn Write| {
-        removal_text(&removal_of(&plan), out).and_then(|()| match &worktrees {
-            Some(report) => worktrees_text(report, out),
+        removal_text(&plan, out).and_then(|()| match &worktrees {
+            Some(report) => removal_worktrees_text(report, out),
             None => Ok(()),
         })
     };
@@ -662,11 +639,16 @@ async fn remove<R: SessionRemovals>(
     };
     match failure {
         Some(failure) => {
-            wrote(speaker.answer_failed((out, err), &plan, &failure.failure, text))?;
+            wrote(speaker.answer_failed(
+                (out, err),
+                &as_v2::<v2::DeleteSessionResponse>(&plan)?,
+                &failure.failure,
+                text,
+            ))?;
             Err(failure)
         }
         None => {
-            wrote(speaker.answer(out, &plan, text))?;
+            answer::<v2::DeleteSessionResponse>(speaker, out, &plan, text)?;
             Ok(done)
         }
     }
@@ -775,16 +757,16 @@ async fn sweep<R: SessionRemovals>(
     });
     match failure {
         Some(failure) => {
-            wrote(speaker.document_failed::<SweepSchema, _>(
+            wrote(speaker.answer_failed(
                 (out, err),
-                &report,
+                &as_v2::<v2::SweepSessionsResponse>(&report)?,
                 &failure.failure,
                 text,
             ))?;
             Err(failure)
         }
         None => {
-            wrote(speaker.document::<SweepSchema, _>(out, &report, text))?;
+            answer::<v2::SweepSessionsResponse>(speaker, out, &report, text)?;
             Ok(done)
         }
     }
@@ -814,29 +796,25 @@ async fn transcript_list<R: SessionReads>(
     speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
-    let listed = reads.list_transcripts(all).await.map_err(call_failure)?;
-    let rows: Vec<TranscriptRow> = listed
-        .sessions
-        .iter()
-        .map(|session| TranscriptRow {
-            harp: harp_of(&session.name).to_string(),
-            captured: session.transcript_captured,
-            bytes: session.transcript_bytes,
-        })
-        .filter(|row| harp.is_none_or(|asked| row.harp == asked))
-        .collect();
-    if let (Some(asked), true) = (harp, rows.is_empty()) {
-        return Err(call_failure(CallError::Refused(
-            daemon_api_client::Rejection::Api(daemon_api_client::ApiRejection::SessionNotFound {
-                name: asked.to_string(),
-            }),
-        )));
+    let mut listed = reads.list_transcripts(all).await.map_err(call_failure)?;
+    // One session asked for must be one the daemon lists; the message then
+    // holds that session alone.
+    if let Some(asked) = harp {
+        listed
+            .sessions
+            .retain(|session| harp_of(&session.name) == asked);
+        if listed.sessions.is_empty() {
+            return Err(call_failure(CallError::Refused(
+                daemon_api_client::Rejection::Api(
+                    daemon_api_client::ApiRejection::SessionNotFound {
+                        name: asked.to_string(),
+                    },
+                ),
+            )));
+        }
     }
-    wrote(
-        speaker.document::<TranscriptsSchema, _>(out, &TranscriptsDoc::of(&rows), |out| {
-            transcripts_text(&rows, out)
-        }),
-    )?;
+    let rows: Vec<&v1::Session> = listed.sessions.iter().collect();
+    answer::<v2::ListSessionsResponse>(speaker, out, &listed, |out| transcripts_text(&rows, out))?;
     Ok(Done::default())
 }
 

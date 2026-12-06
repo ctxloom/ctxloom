@@ -313,7 +313,10 @@ fn a_successful_answer_in_json_is_the_approval() {
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
     let json = json["value"].clone();
     assert!(
-        json["name"].as_str().unwrap().contains("approvals/"),
+        json["approval"]["name"]
+            .as_str()
+            .unwrap()
+            .contains("approvals/"),
         "{out}"
     );
 }

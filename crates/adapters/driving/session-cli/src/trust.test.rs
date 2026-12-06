@@ -148,7 +148,7 @@ fn off_a_terminal_trust_previews_and_changes_nothing_but_would() {
     assert_eq!(fake.calls(), ["get"]);
     assert!(who.asked.borrow().is_empty());
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
-    let json = json["value"].clone();
+    let json = json["value"]["trust"].clone();
     assert_eq!(json["name"], NAME);
     assert_eq!(json["settings"][0]["path"], "engines.claude-code.command");
 }
@@ -170,7 +170,7 @@ fn a_preview_carries_the_previewed_note_and_its_apply_command() {
     )
     .unwrap();
     let document: serde_json::Value = serde_json::from_slice(&out).unwrap();
-    assert_eq!(document["type"], "ctxloom.v1.Trust");
+    assert_eq!(document["type"], "ctxloom.v2.GetTrustResponse");
     assert_eq!(document["notes"][0]["code"], "ctxloom-previewed");
     assert_eq!(document["notes"][0]["severity_text"], "INFO");
     assert_eq!(

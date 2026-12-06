@@ -6,11 +6,12 @@ use std::io::Write;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Command, FromArgMatches};
 use client_args::Flags;
-use presentation::{write_json, Catalog, Format};
+use ctxloom_presentation::{schema, Speaker};
+use presentation::{Catalog, Format};
 use serde::Serialize;
 
 use crate::commands::{command, Cli, Verb, PROG};
-use cli_support::{Exit, ExitClass};
+use cli_support::{Exit, Failure};
 
 use crate::error::CliError;
 use crate::extension::{Call, Extension};
@@ -87,10 +88,14 @@ fn answer(
     };
     let format = match chosen(cli.globals.format.as_deref(), context) {
         Ok(format) => format,
-        Err(e) => return report(&e, asked_format(args, context), catalog, err),
+        Err(e) => {
+            let speaker = Speaker::new(asked_format(args, context), catalog);
+            return report(e, &speaker, out, err);
+        }
     };
+    let speaker = Speaker::new(format, catalog);
     let answered = match cli.command {
-        Some(Verb::Version) => version(context, format, out),
+        Some(Verb::Version) => version(context, &speaker, out),
         Some(Verb::Completion(args)) => {
             let mut command = command.clone();
             clap_complete::generate(args.shell, &mut command, PROG, out);
@@ -100,7 +105,7 @@ fn answer(
     };
     match answered {
         Ok(()) => Exit::OK,
-        Err(e) => report(&e, format, catalog, err),
+        Err(e) => report(e, &speaker, out, err),
     }
 }
 
@@ -150,7 +155,10 @@ fn extended(
         .transpose()
     {
         Ok(format) => format,
-        Err(e) => return report(&e, asked_format(args, context), catalog, err),
+        Err(e) => {
+            let speaker = Speaker::new(asked_format(args, context), catalog);
+            return report(e, &speaker, out, err);
+        }
     };
     let call = Call {
         matches,
@@ -167,9 +175,14 @@ fn extended(
             trusted: false,
         },
     };
-    match services.extension().run(noun, &call, catalog, out, err) {
-        Ok(code) => code,
-        Err(failure) => report(&CliError::Extension(failure), call.format(), catalog, err),
+    let how = services.extension().answering(&call);
+    let speaker = Speaker::answering(how, call.format(), catalog);
+    match services.extension().run(noun, &call, &speaker, out, err) {
+        Ok(code) => {
+            let _ = speaker.close(out);
+            code
+        }
+        Err(failure) => report(CliError::Extension(failure), &speaker, out, err),
     }
 }
 
@@ -188,17 +201,13 @@ fn chosen(asked: Option<&str>, context: &Context) -> Result<Format, CliError> {
 /// The format the words ask for, since clap parsed nothing: the last
 /// `--format` that is one, else the terminal's.
 fn asked_format(args: &[OsString], context: &Context) -> Format {
-    let words: Vec<&str> = args.iter().filter_map(|a| a.to_str()).collect();
-    let asked = words.iter().enumerate().rev().find_map(|(i, word)| {
-        let value = match word.strip_prefix("--format=") {
-            Some(value) => value,
-            None if *word == "--format" => words.get(i + 1).copied()?,
-            None => return None,
-        };
-        value.parse::<Format>().ok()
-    });
-    Format::choose(false, asked, context.stdout_is_terminal)
+    Format::sniff(args, "--format", context.stdout_is_terminal)
 }
+
+schema!(
+    /// `version`'s value.
+    VersionDoc = "ctxloom.cli.v1.Version"
+);
 
 #[derive(Serialize)]
 struct Version<'a> {
@@ -209,21 +218,20 @@ struct Version<'a> {
 
 /// `version`: json is Go's `{name, version, lock_protocol}`; text the bare
 /// version.
-fn version(context: &Context, format: Format, out: &mut dyn Write) -> Result<(), CliError> {
-    let written = match format {
-        Format::Text => writeln!(out, "{}", context.version),
-        _ => write_json(
+fn version(context: &Context, speaker: &Speaker<'_>, out: &mut dyn Write) -> Result<(), CliError> {
+    speaker
+        .document::<VersionDoc, _>(
             out,
             &Version {
                 name: PROG,
                 version: &context.version,
                 lock_protocol: context.lock_protocol,
             },
-        ),
-    };
-    written.map_err(|e| CliError::Output {
-        detail: e.to_string(),
-    })
+            |out| writeln!(out, "{}", context.version),
+        )
+        .map_err(|e| CliError::Output {
+            detail: e.to_string(),
+        })
 }
 
 /// A parse that did not yield a command: help and the version flag are
@@ -249,13 +257,18 @@ fn refused(
         }
         ErrorKind::InvalidSubcommand => {
             let unknown = unknown_verb(&e, command, args);
-            report(&unknown, asked_format(args, context), catalog, err)
+            let speaker = Speaker::new(asked_format(args, context), catalog);
+            report(unknown, &speaker, out, err)
         }
         _ => {
+            // clap's account, without its own `error:` that the line adds.
+            let rendered = e.render().to_string();
+            let detail = rendered.trim_end();
             let usage = CliError::Usage {
-                detail: e.render().to_string().trim_end().to_string(),
+                detail: detail.strip_prefix("error: ").unwrap_or(detail).to_string(),
             };
-            report(&usage, asked_format(args, context), catalog, err)
+            let speaker = Speaker::new(asked_format(args, context), catalog);
+            report(usage, &speaker, out, err)
         }
     }
 }
@@ -307,22 +320,21 @@ fn locate<'a>(root: &'a Command, args: &[OsString]) -> (&'a Command, String) {
     (at, path)
 }
 
-/// Say `error` on `err` in `format`; its exit. As json, the envelope
-/// `{code, args, message}`, the remedy as `fix` where the catalog has the
-/// `<code>-fix` id (the key left out otherwise), and, for an extension's
-/// failure that holds refusals, `refusals`, each reported the same way, in
-/// order (owner rulings 73b, 73i: cli-support's `Reported`). Under text,
-/// `ctxloom: <message>` and `  fix: <remedy>`, then the same for each refusal.
+/// Say `error`, and end the command: under text on `err` as words (`ctxloom:
+/// <message>` and `  fix: <remedy>`, then the same for each refusal an
+/// extension's failure holds); under json as the `error` of the one document
+/// on `out`, its fix and refusals its children. The exit is the error's.
 pub(crate) fn report(
-    error: &CliError,
-    format: Format,
-    catalog: &Catalog,
+    error: CliError,
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Exit {
-    let refusals: &[Box<dyn coded_diagnostic::Diagnostic>] = match error {
-        CliError::Extension(failure) => &failure.refusals,
-        _ => &[],
+    let failure = match error {
+        CliError::Extension(failure) => failure,
+        other => Failure::of(other),
     };
-    let _ = cli_support::say_failure(PROG, format, catalog, error, refusals, err);
-    error.exit()
+    speaker.failed(&failure, err);
+    let _ = speaker.close(out);
+    failure.exit
 }

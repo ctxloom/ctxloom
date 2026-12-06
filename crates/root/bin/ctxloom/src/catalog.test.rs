@@ -114,7 +114,18 @@ fn diagnostics() -> Vec<Value> {
     let ran = run(&["test", "diagnostics"]);
     assert_eq!(ran.code, 0, "{}", ran.said());
     let all = ran.json();
-    let all = all.as_array().expect("an array of envelopes").clone();
+    let all: Vec<Value> = all
+        .as_array()
+        .expect("an array of lines")
+        .iter()
+        .map(|line| {
+            serde_json::json!({
+                "code": line["code"],
+                "message": line["message"],
+                "args": line["ext"]["args"],
+            })
+        })
+        .collect();
     assert!(!all.is_empty(), "the binary reports no diagnostic at all");
     all
 }

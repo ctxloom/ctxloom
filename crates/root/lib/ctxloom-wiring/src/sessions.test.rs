@@ -46,10 +46,11 @@ fn run_with(
     );
     let catalog = Catalog::en_us(&[crate::EN_US]).unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
+    let speaker = ctxloom_presentation::Speaker::new(call.format(), &catalog);
     let code = if noun == "hook" {
-        commands.hook(input, &call, &catalog, &mut out, &mut err)?
+        commands.hook(input, &call, &speaker, &mut out, &mut err)?
     } else {
-        commands.run(&noun, &call, &catalog, &mut out, &mut err)?
+        commands.run(&noun, &call, &speaker, &mut out, &mut err)?
     };
     Ok((
         code.code(true),

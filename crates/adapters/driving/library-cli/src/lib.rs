@@ -25,7 +25,7 @@ mod prelude {
     pub(crate) use std::io::{self, Write};
 
     pub(crate) use clap::ArgMatches;
-    pub(crate) use cli_support::{flag, many, say_notices, Exit};
+    pub(crate) use cli_support::{flag, many, Exit};
     pub(crate) use library_application::{AgentRow, AppError, ItemKind, SwapPreview, WriteError};
     pub(crate) use presentation::Format;
 
@@ -33,8 +33,7 @@ mod prelude {
         finish_text, given, given_list, given_map, given_pairs, nothing, text_only,
     };
     pub(crate) use crate::{
-        api, output_failure, refused, served, text, text_arg, verb, Context, Failure, IntoFailure,
-        PROG,
+        output_failure, refused, served, text, text_arg, verb, Context, Failure, IntoFailure, PROG,
     };
     pub(crate) use daemon_proto::v1;
 }
@@ -43,18 +42,25 @@ use cli_support::{Exit, ExitClass};
 use std::io::{self, Write};
 
 use clap::ArgMatches;
-use cli_support::{one, say_notices};
+use cli_support::one;
 use client_args::Flags;
 use coded_diagnostic::Diagnostic;
+use ctxloom_presentation::Speaker;
 use daemon_proto::v1;
+use daemon_proto::SchemaName;
 use library_application::{AppError, ItemKind, Library, Notice};
-use presentation::{Catalog, Format};
+use presentation::Format;
 use serde::Serialize;
 
 pub use commands::nouns;
 
 /// The program's name, for the warnings.
 pub(crate) const PROG: &str = "ctxloom";
+
+ctxloom_presentation::schema!(
+    /// `run --dry-run`'s value: the run it plans, its unresolved name null.
+    RunDoc = "ctxloom.v1.Run"
+);
 
 pub use cli_support::Failure;
 
@@ -290,9 +296,12 @@ pub(crate) struct Context<'a> {
     names: &'a dyn Names,
     served: &'a dyn Served,
     flags: Flags,
-    format: Format,
     explicit: bool,
-    catalog: &'a Catalog,
+    /// What the invocation says through: its one document under json.
+    speaker: &'a Speaker<'a>,
+    /// The same words as plain text, for a verb whose answer is text
+    /// whatever the format (it prints no document).
+    words: &'a Speaker<'a>,
 }
 
 impl Context<'_> {
@@ -313,6 +322,22 @@ impl Context<'_> {
         })
     }
 
+    /// The format this command answers in.
+    pub(crate) fn format(&self) -> Format {
+        self.speaker.format()
+    }
+
+    /// The speaker of an answer that is the invocation's document only when
+    /// json is on the line (`explicit_json`) or the format was not asked for
+    /// by name; else the answer is words, with the notes it adds.
+    pub(crate) fn answering(&self, explicit_json: bool) -> &Speaker<'_> {
+        if self.format().structured() && !self.explicit && explicit_json {
+            self.words
+        } else {
+            self.speaker
+        }
+    }
+
     /// This context answering in `format` (a verb that answers in text
     /// unless json is asked for by name).
     pub(crate) fn formatted(&self, format: Format) -> Context<'_> {
@@ -321,9 +346,13 @@ impl Context<'_> {
             names: self.names,
             served: self.served,
             flags: self.flags.clone(),
-            format,
             explicit: self.explicit,
-            catalog: self.catalog,
+            speaker: if format.structured() {
+                self.speaker
+            } else {
+                self.words
+            },
+            words: self.words,
         }
     }
 }
@@ -334,7 +363,7 @@ impl Context<'_> {
 /// asked for by name, a verb that answers in text otherwise), or its text,
 /// rendered from the message alone, with the notes the text adds said
 /// after it.
-pub(crate) fn served<M: Serialize>(
+pub(crate) fn served<M: SchemaName + Serialize>(
     cx: &Context<'_>,
     read: Result<(M, Vec<v1::Notice>), Failure>,
     out: &mut dyn Write,
@@ -343,17 +372,15 @@ pub(crate) fn served<M: Serialize>(
     text: impl FnOnce(&M, &mut dyn Write, &mut Vec<Notice>) -> io::Result<()>,
 ) -> Result<Exit, Failure> {
     let (message, notices) = read?;
+    let speaker = cx.answering(explicit_json);
     let said: Vec<Notice> = library_api::reads::said_all(&notices);
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
-    let json = cx.format == Format::Json && (cx.explicit || !explicit_json);
+    speaker.notices(&said, err);
     let mut notes = Vec::new();
-    if json {
-        api::print(out, &message).map_err(output_failure)?;
-    } else {
-        text(&message, out, &mut notes).map_err(output_failure)?;
-    }
+    speaker
+        .answer(out, &message, |out| text(&message, out, &mut notes))
+        .map_err(output_failure)?;
     let said: Vec<Notice> = notes;
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
+    speaker.notices(&said, err);
     Ok(Exit::OK)
 }
 
@@ -361,7 +388,7 @@ pub(crate) fn served<M: Serialize>(
 /// response, said; then why it was not answered, or its message as json
 /// (without the notices, which were said), or its text, rendered from the
 /// message alone; its exit `exit`'s.
-pub(crate) fn answer_written<M: Serialize>(
+pub(crate) fn answer_written<M: SchemaName + Serialize>(
     cx: &Context<'_>,
     written: Result<M, Failure>,
     notices: impl FnOnce(&mut M) -> Vec<v1::Notice>,
@@ -372,12 +399,10 @@ pub(crate) fn answer_written<M: Serialize>(
 ) -> Result<Exit, Failure> {
     let mut message = written?;
     let said: Vec<Notice> = library_api::reads::said_all(&notices(&mut message));
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
-    if cx.format == Format::Json {
-        api::print(out, &message).map_err(output_failure)?;
-    } else {
-        text(&message, out).map_err(output_failure)?;
-    }
+    cx.speaker.notices(&said, err);
+    cx.speaker
+        .answer(out, &message, |out| text(&message, out))
+        .map_err(output_failure)?;
     Ok(exit(&message))
 }
 
@@ -389,7 +414,7 @@ pub fn run(
     served: &dyn Served,
     noun: &str,
     call: &Call<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
@@ -404,14 +429,24 @@ pub fn run(
             }
         }
     });
+    // The format a config's preference may change from the one the line's
+    // speaker was made for.
+    let own;
+    let speaker = if format == speaker.format() {
+        speaker
+    } else {
+        own = Speaker::new(format, speaker.catalog());
+        &own
+    };
+    let words = Speaker::new(Format::Text, speaker.catalog());
     let cx = Context {
         library,
         names,
         served,
         flags,
-        format,
         explicit: call.explicit_format.is_some(),
-        catalog,
+        speaker,
+        words: &words,
     };
     let (_, sub) = call
         .matches
@@ -581,18 +616,14 @@ pub(crate) fn answer<T>(
     err: &mut dyn Write,
     write: impl FnOnce(T, &mut dyn Write, &mut Vec<Notice>) -> io::Result<Exit>,
 ) -> Result<Exit, Failure> {
-    say_notices(
-        &Notice::collapse_stale(outcome.notices),
-        PROG,
-        cx.format,
-        cx.catalog,
-        err,
-    );
+    // An answer in words: no document, so its notes are words too.
+    cx.words
+        .notices(&Notice::collapse_stale(outcome.notices), err);
     let value = outcome.result.map_err(failed)?;
     let mut inert = Vec::new();
     let code = write(value, out, &mut inert).map_err(output_failure)?;
     let said: Vec<Notice> = inert;
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
+    cx.words.notices(&said, err);
     Ok(code)
 }
 

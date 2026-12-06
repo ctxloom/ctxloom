@@ -288,9 +288,7 @@ mod mapping {
     const PARENT: &str = "projects/p";
 
     fn json_of<M: serde::Serialize>(message: &M) -> serde_json::Value {
-        let mut out = Vec::new();
-        crate::api::print(&mut out, message).unwrap();
-        serde_json::from_slice(&out).unwrap()
+        serde_json::to_value(message).unwrap()
     }
 
     fn strings(words: &[&str]) -> Vec<String> {

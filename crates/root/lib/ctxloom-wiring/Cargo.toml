@@ -12,6 +12,7 @@ client-args.workspace = true
 ctxloom-compose.workspace = true
 coded-diagnostic.workspace = true
 presentation.workspace = true
+ctxloom-presentation.workspace = true
 clap.workspace = true
 editor-process.workspace = true
 ctxloom-cli.workspace = true

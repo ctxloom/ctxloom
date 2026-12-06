@@ -7,14 +7,12 @@ use coded_diagnostic::Diagnostic;
 #[cfg(feature = "purge")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ctxloom_presentation::{schema, Speaker};
 use daemon_api_client::{CallError, ChildWrites, Launch, SessionReads, Written};
 #[cfg(feature = "purge")]
 use daemon_api_client::{Removed, SessionRemovals};
 use daemon_api_contract::notice_report;
-#[cfg(feature = "purge")]
-use daemon_api_contract::RemovedNothing;
 use daemon_proto::v1;
-use presentation::{write_json, Catalog, Format};
 #[cfg(feature = "purge")]
 use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
 #[cfg(feature = "purge")]
@@ -27,6 +25,27 @@ use crate::render::{
     conversation_text, listing_text, session_text, transcripts_text, worktrees_text, KeepDoc,
     RetitleDoc, TitleDoc, TranscriptsDoc,
 };
+
+schema!(
+    /// `session keep`'s value.
+    KeepSchema = "ctxloom.cli.v1.SessionKeep"
+);
+schema!(
+    /// `session title`'s value.
+    TitleSchema = "ctxloom.cli.v1.SessionTitle"
+);
+schema!(
+    /// `session title` without a text: the titler asked to retitle.
+    RetitleSchema = "ctxloom.cli.v1.SessionRetitle"
+);
+schema!(
+    /// `session transcript list`'s value.
+    TranscriptsSchema = "ctxloom.cli.v1.TranscriptList"
+);
+schema!(
+    /// `session remove --all`'s value: the sweep's report.
+    SweepSchema = "ctxloom.cli.v1.SessionSweep"
+);
 #[cfg(feature = "purge")]
 use crate::{
     render::{removal_of, removal_text, sweep_text},
@@ -37,15 +56,9 @@ use crate::{
     WorktreesVerb,
 };
 
-/// A command that completed: what it says on the diagnostic channel besides
-/// its answer.
+/// A command that completed: what its exit adds to its answer.
 #[derive(Debug, Default)]
 pub struct Done {
-    /// Notices (a report-only run ends with one), each a warning.
-    pub notices: Vec<Box<dyn Diagnostic>>,
-    /// Dead letters the kernel answered, loud lines for stderr: each almost
-    /// certainly marks a bug.
-    pub lines: Vec<String>,
     /// A preview that would change something on `--yes` (ruling 153: the
     /// command's exit is the distinguishing success 17, said only under
     /// `--detailed-exitcode`).
@@ -53,25 +66,23 @@ pub struct Done {
 }
 
 /// A command that did not complete: why and its exit code (the shared
-/// [`cli_support::Failure`]), and the dead-letter lines to say beside it.
+/// [`cli_support::Failure`]).
 #[derive(Debug)]
 pub struct Failure {
     pub failure: cli_support::Failure,
-    pub lines: Vec<String>,
 }
 
 impl Failure {
     /// `cause`, ending the command with its own class's exit.
     pub fn of(cause: impl Diagnostic + ExitClass + 'static) -> Failure {
         let exit = cause.exit();
-        Failure::new(cause, exit, Vec::new())
+        Failure::new(cause, exit)
     }
 
-    /// `cause`, ending the command with `exit`, with `lines` to say beside it.
-    pub(crate) fn new(cause: impl Diagnostic + 'static, exit: Exit, lines: Vec<String>) -> Failure {
+    /// `cause`, ending the command with `exit`.
+    pub(crate) fn new(cause: impl Diagnostic + 'static, exit: Exit) -> Failure {
         Failure {
             failure: cli_support::Failure::new(cause, exit),
-            lines,
         }
     }
 }
@@ -116,8 +127,8 @@ pub fn destroy<R: SessionRemovals>(
     removals: &R,
     holds: &dyn SessionHolds,
     asking: &dyn crate::Asking,
-    format: Format,
-    out: &mut dyn Write,
+    speaker: &Speaker<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> Result<Done, Failure> {
     // Time and I/O: the daemon is called over the network.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -131,7 +142,9 @@ pub fn destroy<R: SessionRemovals>(
     runtime.block_on(async {
         match &session.verb {
             Some(SessionVerb::Remove(args)) => match &args.harp {
-                Some(harp) => remove(removals, (holds, asking), harp, args, format, out).await,
+                Some(harp) => {
+                    remove(removals, (holds, asking), harp, args, speaker, (out, err)).await
+                }
                 // Neither a session nor an age is the configured age's.
                 None => {
                     let ask = Sweep {
@@ -139,7 +152,7 @@ pub fn destroy<R: SessionRemovals>(
                         age: args.older_than.as_deref(),
                         yes: args.yes,
                     };
-                    sweep(removals, holds, &ask, format, out).await
+                    sweep(removals, holds, &ask, speaker, (out, err)).await
                 }
             },
             _ => unreachable!("only a destroy: session_cli::is_destroy"),
@@ -171,8 +184,8 @@ pub fn is_child(session: &Session) -> bool {
 pub fn child<W: ChildWrites>(
     session: &Session,
     writes: &W,
-    format: Format,
-    out: &mut dyn Write,
+    speaker: &Speaker<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> Result<Done, Failure> {
     // Time and I/O: the daemon is called over the network.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -184,7 +197,7 @@ pub fn child<W: ChildWrites>(
             })
         })?;
     // The session's own writes answer as they always did, not as the session.
-    if let Some(done) = own_write(session, writes, &runtime, format, out)? {
+    if let Some(done) = own_write(session, writes, &runtime, speaker, out)? {
         return Ok(done);
     }
     let (written, said) = runtime.block_on(async {
@@ -257,18 +270,13 @@ pub fn child<W: ChildWrites>(
         }
     })?;
     let harp = harp_of(&written.session.name).to_string();
-    wrote(match format {
-        Format::Text => writeln!(out, "{harp}: {said}"),
-        _ => write_json(out, &written.session),
-    })?;
-    let mut done = Done::default();
     // A json answer is the session alone: a close that changed nothing is
     // said beside it, as the text says it on its line.
-    if format == Format::Json && is_close(session) && !written.applied {
-        done.notices
-            .push(Box::new(crate::error::AlreadyClosed { harp }));
+    if speaker.structured() && is_close(session) && !written.applied {
+        speaker.notice(&crate::error::AlreadyClosed { harp: harp.clone() }, err);
     }
-    Ok(done)
+    wrote(speaker.answer(out, &written.session, |out| writeln!(out, "{harp}: {said}")))?;
+    Ok(Done::default())
 }
 
 /// `keep` and `rename` (ONE WRITER: commands sent to the daemon as the user,
@@ -278,7 +286,7 @@ fn own_write<W: ChildWrites>(
     session: &Session,
     writes: &W,
     runtime: &tokio::runtime::Runtime,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Option<Done>, Failure> {
     match &session.verb {
@@ -288,25 +296,28 @@ fn own_write<W: ChildWrites>(
             runtime
                 .block_on(writes.keep(&args.harp, kept))
                 .map_err(call_failure)?;
-            wrote(match format {
-                Format::Text if kept => writeln!(
-                    out,
-                    "{} is marked keep: its transcript is kept at any age",
-                    harp
-                ),
-                Format::Text => writeln!(
-                    out,
-                    "{} is no longer marked keep: its transcript is reclaimable once session_transcript_retention has passed since it ended",
-                    harp
-                ),
-                _ => write_json(
-                    out,
-                    &KeepDoc {
-                        harp: harp.to_string(),
-                        kept,
-                    },
-                ),
-            })?;
+            wrote(speaker.document::<KeepSchema, _>(
+                out,
+                &KeepDoc {
+                    harp: harp.to_string(),
+                    kept,
+                },
+                |out| {
+                    if kept {
+                        writeln!(
+                            out,
+                            "{} is marked keep: its transcript is kept at any age",
+                            harp
+                        )
+                    } else {
+                        writeln!(
+                            out,
+                            "{} is no longer marked keep: its transcript is reclaimable once session_transcript_retention has passed since it ended",
+                            harp
+                        )
+                    }
+                },
+            ))?;
             Ok(Some(Done::default()))
         }
         Some(SessionVerb::Title(args)) => {
@@ -315,22 +326,24 @@ fn own_write<W: ChildWrites>(
                 runtime
                     .block_on(writes.retitle(&args.harp))
                     .map_err(call_failure)?;
-                wrote(match format {
-                    Format::Text => writeln!(
-                        out,
-                        "{harp}: retitle requested; the titler's answer replaces its title"
-                    ),
-                    _ => write_json(out, &RetitleDoc::new(harp)),
-                })?;
+                wrote(
+                    speaker.document::<RetitleSchema, _>(out, &RetitleDoc::new(harp), |out| {
+                        writeln!(
+                            out,
+                            "{harp}: retitle requested; the titler's answer replaces its title"
+                        )
+                    }),
+                )?;
                 return Ok(Some(Done::default()));
             };
             let written = runtime
                 .block_on(writes.title(&args.harp, title))
                 .map_err(call_failure)?;
-            wrote(match format {
-                Format::Text => writeln!(out, "{harp}: titled {title:?}"),
-                _ => write_json(out, &TitleDoc::new(harp, title, written.applied)),
-            })?;
+            wrote(speaker.document::<TitleSchema, _>(
+                out,
+                &TitleDoc::new(harp, title, written.applied),
+                |out| writeln!(out, "{harp}: titled {title:?}"),
+            ))?;
             Ok(Some(Done::default()))
         }
         _ => Ok(None),
@@ -370,7 +383,7 @@ fn delivery(word: DeliveryWord) -> Delivery {
 pub fn read<R: SessionReads>(
     session: &Session,
     reads: &R,
-    (format, catalog): (Format, &Catalog),
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     // Time and I/O: the daemon is called over the network.
@@ -384,7 +397,7 @@ pub fn read<R: SessionReads>(
         })?;
     runtime.block_on(async {
         match &session.verb {
-            Some(SessionVerb::List(args)) => list(reads, args, format, out).await,
+            Some(SessionVerb::List(args)) => list(reads, args, speaker, out).await,
             Some(SessionVerb::Show(args)) => {
                 let mut shown = reads
                     .get_session(&args.harp, args.verbose)
@@ -397,16 +410,13 @@ pub fn read<R: SessionReads>(
                     .as_mut()
                     .and_then(|failure| failure.notice.as_mut())
                 {
-                    notice.text = catalog.message(&notice_report(notice));
+                    notice.text = speaker.message(&notice_report(notice));
                 }
-                wrote(match format {
-                    Format::Text => session_text(&shown, out),
-                    _ => write_json(out, &shown),
-                })?;
+                wrote(speaker.answer(out, &shown, |out| session_text(&shown, out)))?;
                 Ok(Done::default())
             }
             Some(SessionVerb::Worktrees(worktrees)) => {
-                worktree_verb(reads, worktrees, format, out).await
+                worktree_verb(reads, worktrees, speaker, out).await
             }
             Some(SessionVerb::Transcript(Transcript {
                 verb: Some(TranscriptVerb::Show(args)),
@@ -415,13 +425,13 @@ pub fn read<R: SessionReads>(
                     .get_transcript(&args.harp)
                     .await
                     .map_err(call_failure)?;
-                wrote(match format {
-                    // One entry's proto3 JSON a line (`ctxloom.v1.LogEntry`).
-                    Format::Text => conversation_text(&read.entries, out),
-                    _ => read
+                // One entry's document a line (`ctxloom.v1.LogEntry`).
+                wrote(match speaker.structured() {
+                    false => conversation_text(&read.entries, out),
+                    true => read
                         .entries
                         .iter()
-                        .try_for_each(|entry| writeln!(out, "{}", json_line(entry))),
+                        .try_for_each(|entry| speaker.answer(out, entry, |_| Ok(()))),
                 })?;
                 Ok(Done::default())
             }
@@ -432,24 +442,19 @@ pub fn read<R: SessionReads>(
                     Some(TranscriptVerb::List(args)) => (args.all, args.harp.as_deref()),
                     _ => (false, None),
                 };
-                transcript_list(reads, all, harp, format, out).await
+                transcript_list(reads, all, harp, speaker, out).await
             }
             // The bare noun lists; any other verb is no read.
-            _ => list(reads, &ListArgs::default(), format, out).await,
+            _ => list(reads, &ListArgs::default(), speaker, out).await,
         }
     })
-}
-
-/// One log entry as one line of proto3 JSON.
-fn json_line(entry: &v1::LogEntry) -> String {
-    serde_json::to_string(entry).unwrap_or_default()
 }
 
 /// A call to the daemon that came to nothing: its diagnostic and its exit.
 pub(crate) fn call_failure(error: CallError) -> Failure {
     let exit = error.exit();
     let refusals = error.refusals();
-    let mut failure = Failure::new(error, exit, Vec::new());
+    let mut failure = Failure::new(error, exit);
     failure.failure = failure.failure.with_refusals(refusals);
     failure
 }
@@ -464,24 +469,21 @@ fn api_state(word: Option<&String>) -> Result<v1::session::State, Failure> {
     })
 }
 
-/// A listing the daemon answered, in `format`: its proto3 JSON (ruling
-/// 146), or the table.
+/// A listing the daemon answered, in the speaker's format: its proto3 JSON
+/// (ruling 146), or the table.
 fn listing(
     listed: &v1::ListSessionsResponse,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
-    wrote(match format {
-        Format::Text => listing_text(&listed.sessions, out),
-        _ => write_json(out, listed),
-    })?;
+    wrote(speaker.answer(out, listed, |out| listing_text(&listed.sessions, out)))?;
     Ok(Done::default())
 }
 
 /// A fault of the command line itself.
 pub(crate) fn fault(fault: CliFault) -> Failure {
     let exit = fault.exit();
-    Failure::new(fault, exit, Vec::new())
+    Failure::new(fault, exit)
 }
 
 /// The answer written, or why it could not be.
@@ -512,7 +514,7 @@ fn state_of(word: Option<&String>) -> Result<Option<State>, Failure> {
 async fn worktree_verb<R: SessionReads>(
     reads: &R,
     worktrees: &Worktrees,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let harp = match &worktrees.verb {
@@ -520,17 +522,16 @@ async fn worktree_verb<R: SessionReads>(
         Some(WorktreesVerb::List(args)) => args.harp.as_deref(),
     };
     let listed = reads.worktrees(harp).await.map_err(call_failure)?;
-    wrote(match format {
-        Format::Text => worktrees_text(&crate::render::listed_report(&listed), out),
-        _ => write_json(out, &listed),
-    })?;
+    wrote(speaker.answer(out, &listed, |out| {
+        worktrees_text(&crate::render::listed_report(&listed), out)
+    }))?;
     Ok(Done::default())
 }
 
 async fn list<R: SessionReads>(
     reads: &R,
     args: &ListArgs,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let state = api_state(args.state.as_ref())?;
@@ -551,7 +552,7 @@ async fn list<R: SessionReads>(
             .await
     }
     .map_err(call_failure)?;
-    listing(&listed, format, out)
+    listing(&listed, speaker, out)
 }
 
 /// `session remove`: the destroy (owner ruling 98, the purge
@@ -563,8 +564,8 @@ async fn remove<R: SessionRemovals>(
     (holds, asking): (&dyn SessionHolds, &dyn crate::Asking),
     harp: &str,
     args: &RemoveArgs,
-    format: Format,
-    out: &mut dyn Write,
+    speaker: &Speaker<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> Result<Done, Failure> {
     let mut removed = removals
         .delete_session(harp, args.yes, args.even_if_live)
@@ -590,7 +591,7 @@ async fn remove<R: SessionRemovals>(
             }
         }
     }
-    let (plan, why) = match removed {
+    let (mut plan, why) = match removed {
         Removed::Done(plan) => (plan, None),
         Removed::Refused { plan, why } => (plan, Some(why)),
     };
@@ -600,50 +601,64 @@ async fn remove<R: SessionRemovals>(
         .as_ref()
         .filter(|w| !w.worktrees.is_empty())
         .filter(|_| !matches!(why, Some(daemon_api_client::RemovalRejection::Session(_))));
-    wrote(match format {
-        Format::Text => removal_text(&removal_of(&plan), out).and_then(|()| match &worktrees {
+    let mut done = Done::default();
+    let mut held_error = None;
+    if why.is_none() {
+        // Owner ruling 104: what a person wrote goes with the session, so it
+        // is named first, a warning and never a refusal; a refused removal
+        // destroys nothing, so it warns of nothing.
+        if !plan.authored.is_empty() {
+            speaker.notice(
+                &DestroysAuthored {
+                    harp: harp.to_string(),
+                    files: plan.authored.join(", "),
+                },
+                err,
+            );
+        }
+        // s4-Q14, H-Q8 (a): what its hold keeps goes with it too, warned of
+        // the same way; an applied destroy then discards it. A hold that
+        // cannot be read or discarded fails the command after the answer is
+        // written: the removal was made.
+        match destroys_held(holds, &plan.name, plan.applied == Some(true)) {
+            Ok(Some(held)) => speaker.notice(
+                &DestroysHeld {
+                    harp: harp.to_string(),
+                    facts: held.facts,
+                    set_aside: held.set_aside,
+                },
+                err,
+            ),
+            Ok(None) => {}
+            Err(error) => held_error = Some(hold_failure(error)),
+        }
+        if !args.yes && !answered {
+            // Not refused, so `--yes` would destroy the session.
+            done.would_change = true;
+            let flag = if args.even_if_live {
+                " --even-if-live"
+            } else {
+                ""
+            };
+            speaker.previewed(
+                &format!("ctxloom {REMOVE_VERB} --session {harp} --yes{flag}"),
+                err,
+            );
+            // The note says it is a preview; no marker says it again.
+            plan.applied = None;
+        }
+    }
+    wrote(speaker.answer(out, &plan, |out| {
+        removal_text(&removal_of(&plan), out).and_then(|()| match &worktrees {
             Some(report) => worktrees_text(report, out),
             None => Ok(()),
-        }),
-        _ => write_json(out, &plan),
-    })?;
-    if let Some(why) = why {
-        return Err(Failure::new(why, Exit::REFUSED, Vec::new()));
+        })
+    }))?;
+    match (why, held_error) {
+        (Some(why), _) => Err(Failure::new(why, Exit::REFUSED)),
+        (None, Some(error)) => Err(error),
+        (None, None) => Ok(done),
     }
-    let mut done = Done::default();
-    // Owner ruling 104: what a person wrote goes with the session, so it is
-    // named first, a warning and never a refusal; a refused removal destroys
-    // nothing, so it warns of nothing.
-    if !plan.authored.is_empty() {
-        done.notices.push(Box::new(DestroysAuthored {
-            harp: harp.to_string(),
-            files: plan.authored.join(", "),
-        }));
-    }
-    // s4-Q14, H-Q8 (a): what its hold keeps goes with it too, warned of
-    // the same way; an applied destroy then discards it.
-    if let Some(held) =
-        destroys_held(holds, &plan.name, plan.applied == Some(true)).map_err(hold_failure)?
-    {
-        done.notices.push(Box::new(DestroysHeld {
-            harp: harp.to_string(),
-            facts: held.facts,
-            set_aside: held.set_aside,
-        }));
-    }
-    if !args.yes && !answered {
-        // Not refused, so `--yes` would destroy the session.
-        done.would_change = true;
-        let flag = if args.even_if_live {
-            " --even-if-live"
-        } else {
-            ""
-        };
-        done.notices.push(Box::new(RemovedNothing {
-            command: format!("ctxloom {REMOVE_VERB} --session {harp} --yes{flag}"),
-        }));
-    }
-    Ok(done)
 }
 
 /// A removal preview's Confirm need: its id and its question.
@@ -677,8 +692,8 @@ async fn sweep<R: SessionRemovals>(
     removals: &R,
     holds: &dyn SessionHolds,
     args: &Sweep<'_>,
-    format: Format,
-    out: &mut dyn Write,
+    speaker: &Speaker<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> Result<Done, Failure> {
     if let Some(age) = args.age {
         let now = SystemTime::now()
@@ -694,39 +709,40 @@ async fn sweep<R: SessionRemovals>(
         .sweep_sessions(args.all_projects, args.age.map(str::to_string), args.yes)
         .await
         .map_err(call_failure)?;
-    wrote(match format {
-        Format::Text => sweep_text(&report, out),
-        _ => write_json(out, &report),
-    })?;
     let mut done = Done::default();
     // Owner ruling 104: each destroy that takes a person's files warns of
     // them, as `session remove` does.
     for row in report.rows.iter().filter(|row| !row.authored.is_empty()) {
-        done.notices.push(Box::new(DestroysAuthored {
-            harp: row.harp.clone(),
-            files: row.authored.join(", "),
-        }));
+        speaker.notice(
+            &DestroysAuthored {
+                harp: row.harp.clone(),
+                files: row.authored.join(", "),
+            },
+            err,
+        );
     }
     // s4-Q14, H-Q8 (a): each session it destroys, or plans to, has its
     // hold warned of; each destroyed has it discarded, before a failed
     // row fails the command.
+    let mut held_error = None;
     for removal in &report.sessions {
-        if let Some(held) = destroys_held(holds, &removal.name, removal.applied == Some(true))
-            .map_err(hold_failure)?
-        {
-            done.notices.push(Box::new(DestroysHeld {
-                harp: removal.harp.clone(),
-                facts: held.facts,
-                set_aside: held.set_aside,
-            }));
+        match destroys_held(holds, &removal.name, removal.applied == Some(true)) {
+            Ok(Some(held)) => speaker.notice(
+                &DestroysHeld {
+                    harp: removal.harp.clone(),
+                    facts: held.facts,
+                    set_aside: held.set_aside,
+                },
+                err,
+            ),
+            Ok(None) => {}
+            Err(error) => {
+                held_error = Some(hold_failure(error));
+                break;
+            }
         }
     }
     let counts = report.counts.unwrap_or_default();
-    if args.yes && counts.failed > 0 {
-        return Err(fault(CliFault::SweepFailed {
-            count: counts.failed,
-        }));
-    }
     if !args.yes {
         done.would_change = counts.planned > 0;
         let age = args
@@ -734,8 +750,15 @@ async fn sweep<R: SessionRemovals>(
             .map(|age| format!(" {AGE_FLAG} {age}"))
             .unwrap_or_default();
         let all = if args.all_projects { " --all" } else { "" };
-        done.notices.push(Box::new(RemovedNothing {
-            command: format!("ctxloom {REMOVE_VERB}{all}{age} --yes"),
+        speaker.previewed(&format!("ctxloom {REMOVE_VERB}{all}{age} --yes"), err);
+    }
+    wrote(speaker.document::<SweepSchema, _>(out, &report, |out| sweep_text(&report, out)))?;
+    if let Some(error) = held_error {
+        return Err(error);
+    }
+    if args.yes && counts.failed > 0 {
+        return Err(fault(CliFault::SweepFailed {
+            count: counts.failed,
         }));
     }
     Ok(done)
@@ -745,14 +768,14 @@ async fn sweep<R: SessionRemovals>(
 /// quiet leftover.
 #[cfg(feature = "purge")]
 fn hold_failure(error: reclaim_application::HoldError) -> Failure {
-    Failure::new(error, Exit::FAILED, Vec::new())
+    Failure::new(error, Exit::FAILED)
 }
 
 /// A reclaim use case's failure: its diagnostic and exit code.
 #[cfg(feature = "purge")]
 fn reclaim_failure(error: ReclaimError) -> Failure {
     let exit = error.exit();
-    Failure::new(error, exit, Vec::new())
+    Failure::new(error, exit)
 }
 
 /// `session transcript list`: the sessions the daemon lists, each with
@@ -762,7 +785,7 @@ async fn transcript_list<R: SessionReads>(
     reads: &R,
     all: bool,
     harp: Option<&str>,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let listed = reads.list_transcripts(all).await.map_err(call_failure)?;
@@ -783,10 +806,11 @@ async fn transcript_list<R: SessionReads>(
             }),
         )));
     }
-    wrote(match format {
-        Format::Text => transcripts_text(&rows, out),
-        _ => write_json(out, &TranscriptsDoc::of(&rows)),
-    })?;
+    wrote(
+        speaker.document::<TranscriptsSchema, _>(out, &TranscriptsDoc::of(&rows), |out| {
+            transcripts_text(&rows, out)
+        }),
+    )?;
     Ok(Done::default())
 }
 

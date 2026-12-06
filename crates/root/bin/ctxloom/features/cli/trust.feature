@@ -141,7 +141,7 @@ Feature: trust — the user's verdict on a project's own settings
       Then the command succeeds
       And the output contains "Step 1 — Open, orient, scan"
       And the output does not contain "OUR-OWN-SETUP-INTERVIEW"
-      And the output contains "library-application-notice-prompt-untrusted"
+      And the output contains "you have not trusted this project"
       And the output contains "ctxloom project trust"
 
     Scenario: An untrusted project bundle named ctxloom is passed over for the built-in distill prompt

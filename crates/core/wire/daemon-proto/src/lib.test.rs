@@ -55,6 +55,12 @@ fn test_a_fact_with_presence_prints_false_and_a_default_is_left_out() {
     );
     assert_eq!(
         json(&v1::ListBundlesResponse::default()),
+        serde_json::json!({"bundles": []}),
+        "a list response writes its list, empty"
+    );
+    // Every other message leaves what is empty out.
+    assert_eq!(
+        json(&v1::DeleteBundleResponse::default()),
         serde_json::json!({})
     );
 }

@@ -18,9 +18,9 @@
 use std::io::Write;
 
 use clap::{Args, Command};
+use ctxloom_presentation::Speaker;
 use daemon_api_client::{TrustWrites, Trusted};
 use daemon_proto::v1;
-use presentation::{write_json, Format};
 
 use crate::error::CliFault;
 use crate::run::{call_failure, fault, wrote, Done, Failure};
@@ -69,8 +69,8 @@ pub fn trust<W: TrustWrites>(
     writes: &W,
     user: &str,
     asking: &dyn Asking,
-    format: Format,
-    out: &mut dyn Write,
+    speaker: &Speaker<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> Result<Done, Failure> {
     // Time and I/O: the daemon is called over the network.
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -87,19 +87,25 @@ pub fn trust<W: TrustWrites>(
         // revoke of what is.
         let would_change = shown.trusted == command.undo;
         if !command.yes {
-            wrote(match format {
-                Format::Text => preview_text(&shown, command.undo, out),
-                _ => write_json(out, &shown),
-            })?;
+            let asks = would_change && asking.is_terminal();
+            // At a terminal the person is asked before anything else is said
+            // under json: the one document is then the answer she made, or
+            // the preview she declined.
+            let held = speaker.structured() && asks;
+            if !held {
+                preview(command, &shown, speaker, (out, err))?;
+            }
             let question = match command.undo {
                 false => Text::TrustQuestion,
                 true => Text::TrustUndoQuestion,
             }
             .said();
-            if !(would_change && asking.is_terminal() && asking.confirm(&question)) {
+            if !(asks && asking.confirm(&question)) {
+                if held {
+                    preview(command, &shown, speaker, (out, err))?;
+                }
                 return Ok(Done {
                     would_change: would_change && !asking.is_terminal(),
-                    ..Done::default()
                 });
             }
         }
@@ -108,18 +114,35 @@ pub fn trust<W: TrustWrites>(
             true => writes.revoke_trust(user).await,
         }
         .map_err(call_failure)?;
-        wrote(match format {
-            Format::Text => applied_text(&applied, out),
-            _ => write_json(out, &applied.trust),
-        })?;
+        wrote(speaker.answer(out, &applied.trust, |out| applied_text(&applied, out)))?;
         Ok(Done::default())
     })
+}
+
+/// What trusting would allow: the trust as the answer, and the note that it is
+/// only a preview, with the command that applies it.
+fn preview(
+    command: &Trust,
+    shown: &v1::Trust,
+    speaker: &Speaker<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
+) -> Result<(), Failure> {
+    speaker.previewed(&apply_command(command), err);
+    wrote(speaker.answer(out, shown, |out| preview_text(shown, command.undo, out)))
+}
+
+/// The command that applies what `command` previewed.
+fn apply_command(command: &Trust) -> String {
+    match command.undo {
+        false => "ctxloom project trust --yes".to_string(),
+        true => "ctxloom project trust --undo --yes".to_string(),
+    }
 }
 
 /// `project list` on the user's `writes`: the projects trusted now.
 pub fn trusted<W: TrustWrites>(
     writes: &W,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     // Time and I/O: the daemon is called over the network.
@@ -133,10 +156,7 @@ pub fn trusted<W: TrustWrites>(
         })?;
     runtime.block_on(async {
         let listed = writes.list_trusts().await.map_err(call_failure)?;
-        wrote(match format {
-            Format::Text => listed_text(&listed, out),
-            _ => write_json(out, &listed),
-        })?;
+        wrote(speaker.answer(out, &listed, |out| listed_text(&listed, out)))?;
         Ok(Done::default())
     })
 }

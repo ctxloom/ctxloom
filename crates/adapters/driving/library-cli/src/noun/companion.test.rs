@@ -23,7 +23,7 @@ mod read {
         assert_eq!(json_of(&["companion"]), companions);
         assert!(text_of(&["companion"]).contains("found"));
         let none = go(&["companion", "list"], JSON, &["schema_version: 9\n"]);
-        assert_eq!(none.out, "{}\n");
+        assert_eq!(none.json(), serde_json::json!({"companions": []}));
     }
 }
 
@@ -155,7 +155,10 @@ mod write {
             },
         );
         assert!(ran.refused().contains("loadout-format"));
-        assert_eq!(ran.out, "");
+        // Off a terminal the format is json: the refusal is the document's
+        // `error`, and nothing of the loadout is on standard output.
+        assert!(ran.document()["value"].is_null(), "{}", ran.out);
+        assert!(!ran.out.contains(LOADOUT));
     }
 }
 

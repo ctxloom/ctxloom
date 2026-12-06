@@ -23,15 +23,22 @@ use daemon_proto::v1;
 use std::io::{self, Write};
 
 use clap::ArgMatches;
-use cli_support::{flag, one, say_notices};
+use cli_support::{flag, one};
+use ctxloom_presentation::{schema, Speaker};
+use daemon_proto::SchemaName;
 use deps_application::AppError;
-use presentation::{Catalog, Format};
 use serde::Serialize;
 
 pub use commands::{bundle_verbs, is_bundle_verb, nouns};
 
-/// The program's name, for the warnings.
-const PROG: &str = "ctxloom";
+schema!(
+    /// A dependency a hold or release answers, its unresolved name null.
+    HeldDoc = "ctxloom.v1.Dependency"
+);
+schema!(
+    /// What `bundle move` answers, the bundle's unresolved name null.
+    MovedDoc = "ctxloom.v1.MoveBundleResponse"
+);
 
 pub use cli_support::{Call, Failure};
 
@@ -145,8 +152,7 @@ struct Context<'a> {
     served: &'a dyn Served,
     /// The global flags a served write is planned under (E1).
     globals: Option<v1::Globals>,
-    format: Format,
-    catalog: &'a Catalog,
+    speaker: &'a Speaker<'a>,
 }
 
 /// Run `noun` (given the matches of the whole line); `served` is the daemon's
@@ -158,20 +164,14 @@ pub fn run<G>(
     (served, globals): (&dyn Served, Option<v1::Globals>),
     noun: &str,
     call: &Call<'_, G>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let format = call.explicit_format.unwrap_or(if call.stdout_is_terminal {
-        Format::Text
-    } else {
-        call.default_format
-    });
     let cx = Context {
         served,
         globals,
-        format,
-        catalog,
+        speaker,
     };
     let (_, sub) = call
         .matches
@@ -192,7 +192,7 @@ pub fn run<G>(
 /// A served read's answer (step 10a U2, D10): the notices the read said,
 /// said; then why it was not answered, or its message as json, or its
 /// text, rendered from the message alone.
-fn served<M: Serialize>(
+fn served<M: SchemaName + Serialize>(
     cx: &Context<'_>,
     read: Result<(M, Vec<v1::Notice>), Failure>,
     out: &mut dyn Write,
@@ -201,14 +201,16 @@ fn served<M: Serialize>(
 ) -> Result<(), Failure> {
     let (message, notices) = read?;
     let said: Vec<_> = library_api::reads::said_all(&notices);
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
-    emit(cx.format, out, &message, |out| text(&message, out))
+    cx.speaker.notices(&said, err);
+    cx.speaker
+        .answer(out, &message, |out| text(&message, out))
+        .map_err(output)
 }
 
 /// A served write's answer (step 10c U4, D10): the notices it said, said;
 /// then its message as json (they are said, so not in it), or its text,
 /// rendered from the message alone.
-fn written<M: Serialize>(
+fn written<M: SchemaName + Serialize>(
     cx: &Context<'_>,
     (out, err): (&mut dyn Write, &mut dyn Write),
     notices: &[v1::Notice],
@@ -216,23 +218,32 @@ fn written<M: Serialize>(
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> Result<(), Failure> {
     let said: Vec<_> = library_api::reads::said_all(notices);
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
-    emit(cx.format, out, message, text)
+    cx.speaker.notices(&said, err);
+    cx.speaker.answer(out, message, text).map_err(output)
 }
 
-/// Write `value` as json, or as `text` says; a write that fails is a failure.
-fn emit<T: Serialize>(
-    format: Format,
-    out: &mut dyn Write,
+/// A write whose json is a document of `S` (a message with names left null,
+/// which is no message any more): as [`written`].
+fn written_doc<S: ctxloom_presentation::Schema, T: Serialize>(
+    cx: &Context<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
+    notices: &[v1::Notice],
     value: &T,
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> Result<(), Failure> {
-    cli_support::emit_or(format, out, value, text, |e| {
-        AppError::Output {
-            detail: e.to_string(),
-        }
-        .into_failure()
-    })
+    let said: Vec<_> = library_api::reads::said_all(notices);
+    cx.speaker.notices(&said, err);
+    cx.speaker
+        .document::<S, T>(out, value, text)
+        .map_err(output)
+}
+
+/// An answer that could not be written.
+fn output(e: io::Error) -> Failure {
+    AppError::Output {
+        detail: e.to_string(),
+    }
+    .into_failure()
 }
 
 fn text_arg(matches: &ArgMatches, name: &str) -> String {
@@ -377,11 +388,17 @@ fn remote_remove(
     let notices = std::mem::take(&mut answered.notices);
     answered.etag.clear();
     let removed = written::removed(&asked, &answered);
+    // Ruling 153: the preview names a remote `--yes` would remove.
+    let preview = matches!(removed, deps_application::RemoveResult::Preview { .. });
+    if preview {
+        cx.speaker.previewed(&answered.apply_command, err);
+        // The note says it; the marker that said it on its own is gone.
+        answered.applied = None;
+    }
     written(cx, (out, err), &notices, &answered, |out| {
         text::remote_remove(out, &removed)
     })?;
-    // Ruling 153: the preview names a remote `--yes` would remove.
-    if matches!(removed, deps_application::RemoveResult::Preview { .. }) {
+    if preview {
         return Ok(Exit::WOULD_CHANGE);
     }
     Ok(Exit::OK)
@@ -483,6 +500,9 @@ fn dependencies(
                 ..v1::PullDependenciesRequest::default()
             };
             let mut answered = cx.served.pull_dependencies("", request)?;
+            if !flag(args, "materialize") {
+                cx.speaker.previewed("ctxloom deps pull --materialize", err);
+            }
             let notices = std::mem::take(&mut answered.notices);
             let refused = answered.refresh_refusal.take();
             let report = written::pulled(&answered);
@@ -491,7 +511,7 @@ fn dependencies(
                 .as_ref()
                 .map(library_api::deps_wire::refresh::from_message);
             written(cx, (out, err), &notices, &answered, |out| {
-                text::pull(out, &report, cx.catalog)?;
+                text::pull(out, &report, cx.speaker)?;
                 skipped.as_ref().map_or(Ok(()), |skipped| {
                     refresh::text(out, skipped, "ctxloom deps pull --materialize")
                 })
@@ -518,8 +538,14 @@ fn dependencies(
                 ..v1::UpgradeDependenciesRequest::default()
             };
             let mut answered = cx.served.upgrade_dependencies("", request)?;
+            if !flag(args, "yes") {
+                cx.speaker.previewed("ctxloom deps upgrade --yes", err);
+            }
             let notices = std::mem::take(&mut answered.notices);
             let report = written::upgraded(&answered);
+            if !report.applied {
+                answered.applied = None;
+            }
             written(cx, (out, err), &notices, &answered, |out| {
                 text::upgrade(out, &report)
             })?;
@@ -575,7 +601,7 @@ fn hold(
                 }
                 .into_failure()
             })?;
-    written(cx, (out, err), &notices, &printed, |out| {
+    written_doc::<HeldDoc, _>(cx, (out, err), &notices, &printed, |out| {
         text::hold(out, &name, dependency.as_ref())
     })?;
     Ok(())
@@ -666,7 +692,7 @@ fn bundle(
             }
             .into_failure()
         })?;
-    written(cx, (out, err), &notices, &printed, |out| {
+    written_doc::<MovedDoc, _>(cx, (out, err), &notices, &printed, |out| {
         text::moved(out, &moved)
     })?;
     Ok(Exit::OK)

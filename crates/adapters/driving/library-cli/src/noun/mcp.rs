@@ -187,7 +187,7 @@ fn edit_served(
     let edited = cx
         .served
         .update_mcp_server(&under, ask(false, answers, preview.etag));
-    let json_by_name = cx.explicit && cx.format == Format::Json;
+    let json_by_name = cx.explicit && cx.format().structured();
     let cx = cx.formatted(if json_by_name {
         Format::Json
     } else {

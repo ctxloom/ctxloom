@@ -244,9 +244,9 @@ fn test_execute_under_an_unknown_engine_is_refused_listing_the_known_ones() {
     assert_eq!(ran.stdout, "");
     let err = ran.envelope();
     assert_eq!(err["code"], "setup-application-unknown-hook-engine");
-    assert_eq!(err["args"]["engine"], "no-such-engine");
+    assert_eq!(err["ext"]["args"]["engine"], "no-such-engine");
     assert!(
-        err["args"]["known"]
+        err["ext"]["args"]["known"]
             .as_str()
             .unwrap()
             .contains("claude-code"),

@@ -1,0 +1,26 @@
+[package]
+name = "ctxloom-presentation"
+version = "0.1.0"
+description = "What every ctxloom command line says its answer through: the one document an invocation prints under json (value, notes, error), words on stdout and stderr under text"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cli-support.workspace = true
+coded-diagnostic.workspace = true
+daemon-proto.workspace = true
+presentation.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+presentation = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true
+
+[features]
+# `Speaker::said`: every line said, for a test of a command.
+test-support = []
+
+[lints]
+workspace = true

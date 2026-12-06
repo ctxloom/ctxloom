@@ -909,7 +909,7 @@ fn clear_kept_in_lineage(w: &mut World) {
     let harp = w.harp();
     let shown = w.run_now(&["session", "show", &harp, "--format", "json"]);
     assert_eq!(shown.code, 0, "{}", shown.said());
-    let shown: Value = serde_json::from_str(&shown.stdout).expect("json");
+    let shown: Value = shown.json();
     assert_eq!(shown["native_session"], AFTER_CLEAR, "{shown}");
     let lineage: Vec<&str> = shown["rotations"]
         .as_array()
@@ -1060,7 +1060,7 @@ fn still_under_its_harp(w: &mut World) {
     );
     let shown = w.run_now(&["session", "show", &harp, "--format", "json"]);
     assert_eq!(shown.code, 0, "{}", shown.said());
-    let doc: Value = serde_json::from_str(&shown.stdout).expect("json");
+    let doc: Value = shown.json();
     assert_eq!(doc["title"], "titled while live", "{}", shown.stdout);
     assert_eq!(
         doc["state"], "ENDED",

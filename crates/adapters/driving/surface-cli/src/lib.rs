@@ -13,10 +13,10 @@ use cli_support::{Exit, ExitClass};
 use std::io::{self, Read, Write};
 
 use clap::ArgMatches;
-use cli_support::{flag, many, one, say_notices};
+use cli_support::{flag, many, one};
 use client_args::Flags;
+use ctxloom_presentation::{schema, Schema, Speaker};
 use daemon_proto::v1;
-use presentation::{Catalog, Format};
 use serde::Serialize;
 use setup_application::{
     DiffRequest, EngineOutcome, MaterializeResult, NotCarried, Notice, Setup, SetupError,
@@ -25,8 +25,30 @@ use setup_application::{
 
 pub use commands::{nouns, project_verbs};
 
-/// The program's name, for the warnings.
-const PROG: &str = "ctxloom";
+schema!(
+    /// `project uninstall`'s value.
+    UninstallDoc = "ctxloom.cli.v1.Uninstall"
+);
+schema!(
+    /// `project hooks`'s value.
+    HooksDoc = "ctxloom.cli.v1.HooksList"
+);
+schema!(
+    /// `project statusline`'s value.
+    StatuslineDoc = "ctxloom.cli.v1.Statusline"
+);
+schema!(
+    /// `materialize`'s value.
+    MaterializeDoc = "ctxloom.cli.v1.Materialize"
+);
+schema!(
+    /// `materialize --diff`'s value.
+    MaterializeDiffDoc = "ctxloom.cli.v1.MaterializeDiff"
+);
+schema!(
+    /// `util config-write`'s value.
+    ConfigWriteDoc = "ctxloom.cli.v1.ConfigWrite"
+);
 
 /// The config key whether ctxloom manages the HUD statusline is written to.
 const STATUSLINE_KEY: &str = "config.statusline";
@@ -109,8 +131,7 @@ struct Context<'a> {
     setup: &'a Setup,
     foreign: &'a dyn Foreign,
     flags: Flags,
-    format: Format,
-    catalog: &'a Catalog,
+    speaker: &'a Speaker<'a>,
 }
 
 /// Run the command at `path` (`["project", "uninstall"]`, `["util"]`), given
@@ -120,21 +141,15 @@ pub fn run(
     foreign: &dyn Foreign,
     path: &[&str],
     call: &Call<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
-    let format = call.explicit_format.unwrap_or(if call.stdout_is_terminal {
-        Format::Text
-    } else {
-        call.default_format
-    });
     let cx = Context {
         setup,
         foreign,
         flags: call.globals.clone(),
-        format,
-        catalog,
+        speaker,
     };
     let sub = path
         .iter()
@@ -153,13 +168,13 @@ pub fn run(
     }
 }
 
-fn emit<T: Serialize>(
+fn emit<S: Schema, T: Serialize>(
     cx: &Context<'_>,
     out: &mut dyn Write,
     value: &T,
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> Result<(), Failure> {
-    cli_support::emit_or(cx.format, out, value, text, |e| {
+    cx.speaker.document::<S, T>(out, value, text).map_err(|e| {
         failed(SetupError::Request {
             detail: format!("the answer could not be written: {e}"),
         })
@@ -187,7 +202,7 @@ fn uninstall(
         errors: answered.errors,
         note: answered.note,
     };
-    emit(cx, out, &report, |w| text::uninstall(w, &report, applied))?;
+    emit::<UninstallDoc, _>(cx, out, &report, |w| text::uninstall(w, &report, applied))?;
     if let Some(first) = report.errors.first() {
         return Err(failed(SetupError::Request {
             detail: first.clone(),
@@ -211,14 +226,9 @@ fn hooks(
             &cx.flags,
         )
         .map_err(failed)?;
-    say_notices(
-        &Notice::collapse_stale(done.notices),
-        PROG,
-        cx.format,
-        cx.catalog,
-        err,
-    );
-    emit(cx, out, &done.value, |w| text::hooks(w, &done.value))?;
+    cx.speaker
+        .notices(&Notice::collapse_stale(done.notices), err);
+    emit::<HooksDoc, _>(cx, out, &done.value, |w| text::hooks(w, &done.value))?;
     Ok(Exit::OK)
 }
 
@@ -232,10 +242,15 @@ fn statusline(
 ) -> Result<Exit, Failure> {
     let undo = flag(args, "undo");
     if undo && !flag(args, "yes") {
-        let doc = StatuslinePreview {
-            status: "would-disable",
+        // The value is what `--yes` would leave; the note says it is only a
+        // preview and what applies it.
+        cx.speaker
+            .previewed("ctxloom project statusline --undo --yes", err);
+        let doc = StatuslineAnswer {
+            status: "disabled",
+            statusline: false,
         };
-        emit(cx, out, &doc, |w| {
+        emit::<StatuslineDoc, _>(cx, out, &doc, |w| {
             writeln!(
                 w,
                 "ctxloom would stop managing the HUD statusline; nothing was changed. Pass --yes to do it."
@@ -258,7 +273,7 @@ fn statusline(
         status: state,
         statusline: enabled,
     };
-    emit(cx, out, &doc, |w| {
+    emit::<StatuslineDoc, _>(cx, out, &doc, |w| {
         writeln!(w, "ctxloom HUD statusline: {state}")?;
         writeln!(
             w,
@@ -271,13 +286,7 @@ fn statusline(
 /// The daemon's notices, said as the use case's own were.
 fn say_v1(cx: &Context<'_>, notices: &[v1::Notice], err: &mut dyn Write) {
     let said: Vec<_> = library_api::reads::said_all(notices);
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
-}
-
-/// What `project statusline --undo` says without `--yes`.
-#[derive(Serialize)]
-struct StatuslinePreview {
-    status: &'static str,
+    cx.speaker.notices(&said, err);
 }
 
 #[derive(Serialize)]
@@ -307,14 +316,9 @@ fn materialize(
             flags: cx.flags.clone(),
         };
         let done = cx.setup.materialize_diff(&request).map_err(failed)?;
-        say_notices(
-            &Notice::collapse_stale(done.notices),
-            PROG,
-            cx.format,
-            cx.catalog,
-            err,
-        );
-        emit(cx, out, &done.value, |w| {
+        cx.speaker
+            .notices(&Notice::collapse_stale(done.notices), err);
+        emit::<MaterializeDiffDoc, _>(cx, out, &done.value, |w| {
             text::materialize_diff(w, &done.value)
         })?;
         return Ok(Exit::OK);
@@ -335,7 +339,7 @@ fn materialize(
     })?;
     say_v1(cx, &answered.notices, err);
     let report = materialize_report(&answered);
-    emit(cx, out, &report, |w| text::materialize(w, &report))?;
+    emit::<MaterializeDoc, _>(cx, out, &report, |w| text::materialize(w, &report))?;
     // A delivery that was refused leaves the file as it was, and the command
     // is refused (ruling 152): a script gating on the exit code must not
     // believe it landed.
@@ -367,7 +371,7 @@ fn util(
     })?;
     let file = one(args, "file").unwrap_or_default();
     let done = cx.setup.config_write(&file, &patch).map_err(failed)?;
-    emit(cx, out, &done, |w| {
+    emit::<ConfigWriteDoc, _>(cx, out, &done, |w| {
         writeln!(
             w,
             "Merged {} into {} ({})",

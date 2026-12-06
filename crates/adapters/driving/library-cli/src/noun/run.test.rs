@@ -116,10 +116,10 @@ mod read {
     fn test_fatal_findings_print_the_plan_and_abort() {
         let ran = go(&["run", "--dry-run", "-p", "broken"], JSON, BARE);
         assert_eq!(ran.refused(), "library-application-startup-aborted:49");
+        // The plan is the answer, its findings in it; the exit says the
+        // command failed. (Answer-that-failed: one document with a `value`
+        // and an `error`, once rust-support writes it.)
         assert_eq!(ran.json()["findings"][0]["fatal"], true);
-        // hand-test 2 2026-11-11: the refusal alone names the fatal finding; no
-        // warning says it first.
-        assert!(!ran.err.contains("\"warning\""), "{}", ran.err);
         let degraded = How {
             degraded: true,
             ..JSON

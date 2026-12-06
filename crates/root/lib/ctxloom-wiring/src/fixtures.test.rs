@@ -45,7 +45,14 @@ pub fn try_line(
         presentation::Catalog::en_us(&[ctxloom_compose::EN_US, crate::EN_US, ctxloom_cli::EN_US])
             .unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = commands.run(&noun, &call, &catalog, &mut out, &mut err)?;
+    let how = commands.answering(&call);
+    let speaker = ctxloom_presentation::Speaker::answering(how, call.format(), &catalog);
+    let code = commands.run(&noun, &call, &speaker, &mut out, &mut err);
+    if let Err(failure) = &code {
+        speaker.failed(failure, &mut err);
+    }
+    speaker.close(&mut out).unwrap();
+    let code = code?;
     Ok((
         code.code(true),
         String::from_utf8(out).unwrap(),

@@ -13,6 +13,7 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
+ctxloom-presentation.workspace = true
 # The API messages a converted noun prints (OD-40), their generated JSON.
 daemon-proto.workspace = true
 library-application.workspace = true

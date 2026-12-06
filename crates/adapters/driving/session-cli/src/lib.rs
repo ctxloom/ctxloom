@@ -412,6 +412,43 @@ pub struct WorktreesListArgs {
     pub harp: Option<String>,
 }
 
+/// A speaker in `format` for a test, over a catalog that lives as long as the
+/// test process; `stream`, one that writes a document a line.
+#[cfg(test)]
+pub(crate) fn speaker(format: presentation::Format) -> ctxloom_presentation::Speaker<'static> {
+    speaker_of(format, false)
+}
+
+#[cfg(test)]
+pub(crate) fn streaming_speaker(
+    format: presentation::Format,
+) -> ctxloom_presentation::Speaker<'static> {
+    speaker_of(format, true)
+}
+
+#[cfg(test)]
+fn speaker_of(
+    format: presentation::Format,
+    stream: bool,
+) -> ctxloom_presentation::Speaker<'static> {
+    let catalog = presentation::Catalog::en_us(&[
+        EN_US,
+        ctxloom_presentation::EN_US,
+        daemon_api_contract::EN_US,
+        sessions_application::EN_US,
+        (
+            "daemon-api",
+            "daemon-api-turn-rate-limited = its last turn ran into its rate limit\n",
+        ),
+    ])
+    .expect("a catalog");
+    let catalog = Box::leak(Box::new(catalog));
+    match stream {
+        false => ctxloom_presentation::Speaker::new(format, catalog),
+        true => ctxloom_presentation::Speaker::streaming(format, catalog),
+    }
+}
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

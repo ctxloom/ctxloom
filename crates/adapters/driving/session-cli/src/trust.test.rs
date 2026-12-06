@@ -124,7 +124,14 @@ fn parsed(args: &[&str]) -> Trust {
 
 fn ran(args: &[&str], fake: &Fake, who: &Person, format: Format) -> (Result<bool, String>, String) {
     let mut out = Vec::new();
-    let done = trust(&parsed(args), fake, "alice", who, format, &mut out);
+    let done = trust(
+        &parsed(args),
+        fake,
+        "alice",
+        who,
+        &crate::speaker(format),
+        (&mut out, &mut Vec::new()),
+    );
     let out = String::from_utf8(out).unwrap();
     let done = done
         .map(|d| d.would_change)
@@ -141,8 +148,35 @@ fn off_a_terminal_trust_previews_and_changes_nothing_but_would() {
     assert_eq!(fake.calls(), ["get"]);
     assert!(who.asked.borrow().is_empty());
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let json = json["value"].clone();
     assert_eq!(json["name"], NAME);
     assert_eq!(json["settings"][0]["path"], "engines.claude-code.command");
+}
+
+// A preview is the trust, as its answer, with the note that it is only a
+// preview and the command that applies it; no field of the trust says so.
+#[test]
+fn a_preview_carries_the_previewed_note_and_its_apply_command() {
+    let fake = Fake::new(false);
+    let speaker = crate::speaker(Format::Json);
+    let mut out = Vec::new();
+    trust(
+        &parsed(&[]),
+        &fake,
+        "alice",
+        &person(false, false),
+        &speaker,
+        (&mut out, &mut Vec::new()),
+    )
+    .unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(document["type"], "ctxloom.v1.Trust");
+    assert_eq!(document["notes"][0]["code"], "ctxloom-previewed");
+    assert_eq!(document["notes"][0]["severity_text"], "INFO");
+    assert_eq!(
+        document["notes"][0]["ext"]["args"]["apply_command"],
+        "ctxloom project trust --yes"
+    );
 }
 
 #[test]
@@ -230,12 +264,13 @@ fn the_text_preview_says_what_trusting_allows_and_how_to_give_it() {
 fn project_list_lists_the_trusted_projects() {
     let fake = Fake::new(true);
     let mut out = Vec::new();
-    trusted(&fake, Format::Json, &mut out).unwrap();
+    trusted(&fake, &crate::speaker(Format::Json), &mut out).unwrap();
     assert_eq!(fake.calls(), ["list"]);
     let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let json = json["value"].clone();
     assert_eq!(json["trusts"][0]["name"], NAME);
     let mut out = Vec::new();
-    trusted(&fake, Format::Text, &mut out).unwrap();
+    trusted(&fake, &crate::speaker(Format::Text), &mut out).unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
         format!("{NAME}  by alice\n")

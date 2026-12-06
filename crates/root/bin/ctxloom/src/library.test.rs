@@ -840,20 +840,11 @@ fn copy_tree(from: &Path, to: &Path) {
 impl Ran {
     /// Both streams, as Go's "the output contains" reads them.
     ///
-    /// Off a terminal an error is a json envelope on the error stream; Go's
-    /// text is its `message` (and `fix`), decoded, so the quotes read as the
-    /// person reads them.
+    /// Off a terminal a refusal and the notes are in the one document on
+    /// standard output; Go's text is their `message` (and fix), decoded, so
+    /// the quotes read as the person reads them.
     pub(crate) fn output(&self) -> String {
-        let said: String = self
-            .documents()
-            .iter()
-            .filter_map(|doc| {
-                let message = doc.get("message")?.as_str()?;
-                let fix = doc.get("fix").and_then(Value::as_str).unwrap_or_default();
-                Some(format!("{message}\n{fix}\n"))
-            })
-            .collect();
-        format!("{}{}{}", self.stdout, self.stderr, said)
+        format!("{}{}{}", self.stdout, self.stderr, self.said_words())
     }
 
     /// Go's "the command succeeds".

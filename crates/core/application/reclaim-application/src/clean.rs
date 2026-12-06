@@ -43,6 +43,9 @@ pub struct CleanTarget {
 /// One clean run: what it would remove, or did.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct CleanReport {
+    /// Whether the clean was applied. The words say it; a preview is a note
+    /// of the document, so no marker is printed.
+    #[serde(skip)]
     pub applied: bool,
     pub targets: Vec<CleanTarget>,
     pub bytes: u64,

@@ -2,7 +2,6 @@
 //! writes (B1), each json answer its AIP resource or method response
 //! (OD-40, design §5.2).
 
-use cli_support::say_notices;
 use library_application::{ItemDistilled, ItemShow, Notice};
 
 use crate::prelude::*;
@@ -260,13 +259,7 @@ pub(crate) fn edit_answers(
         if let Some(v1::need::Kind::Edit(edit)) = &need.kind {
             if edit.launch.is_none() {
                 if !std::mem::replace(&mut said, true) {
-                    say_notices(
-                        std::slice::from_ref(&unlaunched),
-                        PROG,
-                        cx.format,
-                        cx.catalog,
-                        err,
-                    );
+                    cx.speaker.notices(std::slice::from_ref(&unlaunched), err);
                 }
                 continue;
             }
@@ -715,7 +708,7 @@ pub(crate) fn distill_followed(
 /// `notices` said, as a write's are.
 pub(crate) fn say(cx: &Context<'_>, notices: &[v1::Notice], err: &mut dyn Write) {
     let said: Vec<library_application::Notice> = library_api::reads::said_all(notices);
-    say_notices(&said, PROG, cx.format, cx.catalog, err);
+    cx.speaker.notices(&said, err);
 }
 
 /// What one item's distillation said, in text.
@@ -745,6 +738,12 @@ pub(crate) fn distilled_text(done: &ItemDistilled, out: &mut dyn Write) -> std::
 pub(crate) enum Either<F, C> {
     Fragment(F),
     Command(C),
+}
+
+/// The fragment's response or the command's: one schema, the kind of the
+/// item says which message it holds.
+impl<F, C> daemon_proto::SchemaName for Either<F, C> {
+    const FULL_NAME: &'static str = "ctxloom.cli.v1.DistillResponse";
 }
 
 /// Whether `kind` (the use case's word or its directory) is a command's.

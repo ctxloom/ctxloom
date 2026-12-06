@@ -246,7 +246,7 @@ fn distill(
             ..v1::BundleItem::default()
         }
     };
-    if cx.format == Format::Json {
+    if cx.format().structured() {
         let is_command = |answer: &&super::item::DistillAnswer| {
             matches!(answer, super::item::Either::Command(_))
         };
@@ -260,7 +260,9 @@ fn distill(
             commands: answers.iter().filter(is_command).map(entry).collect(),
             ..v1::Bundle::default()
         };
-        api::print(out, &message).map_err(output_failure)?;
+        cx.speaker
+            .answer(out, &message, |_| Ok(()))
+            .map_err(output_failure)?;
     } else {
         for answer in &answers {
             super::item::distilled_text(&answer.item(), out).map_err(output_failure)?;

@@ -12,7 +12,8 @@ use std::io::Write;
 use clap::{Command, FromArgMatches, Subcommand};
 use coded_diagnostic::Diagnostic;
 use ctxloom_cli::{shaped, Call, CliError, Failure};
-use presentation::{render, write_json, Catalog, Render};
+use ctxloom_presentation::{schema, Speaker};
+use presentation::Render;
 use serde::Serialize;
 
 use ctxloom_compose::{LibError, SeedArgs, StoreTest, StoreVerb, TestError, Wiring};
@@ -208,7 +209,7 @@ pub fn run(
     version: &str,
     (samples, store_tests): (Samples, StoreTest),
     call: &Call<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let matches = call
@@ -217,7 +218,6 @@ pub fn run(
         .unwrap_or_else(|| unreachable!("the line named {NOUN}"));
     let verb = TestVerb::from_arg_matches(matches)
         .unwrap_or_else(|_| unreachable!("the command line parsed {NOUN}"));
-    let format = call.format();
     match verb {
         TestVerb::Refuse => Err(Failure::new(
             TestError::Refused {
@@ -229,8 +229,13 @@ pub fn run(
             TestError::Findings { count: 1 },
             Exit::FATAL_FINDINGS,
         )),
-        TestVerb::Sample { empty } => output(render(out, format, &Sample(sample(empty)))),
-        TestVerb::Diagnostics => output(diagnostics(samples, catalog, out)),
+        TestVerb::Sample { empty } => {
+            let view = Sample(sample(empty));
+            let json = view.json();
+            let written = speaker.document::<SampleSchema, _>(out, &json, |out| view.text(out));
+            output(written)
+        }
+        TestVerb::Diagnostics => output(diagnostics(samples, speaker, out)),
         TestVerb::SessionId => output(writeln!(out, "{}", crate::session_name())),
         TestVerb::RunId {
             session,
@@ -398,16 +403,36 @@ fn sample(empty: bool) -> Vec<Row> {
     ]
 }
 
-/// Every diagnostic's envelope, as one json array.
-fn diagnostics(samples: Samples, catalog: &Catalog, out: &mut dyn Write) -> std::io::Result<()> {
+schema!(
+    /// `test sample`'s value.
+    SampleSchema = "ctxloom.cli.v1.TestSample"
+);
+schema!(
+    /// `test diagnostics`' value: each diagnostic as its line.
+    DiagnosticsSchema = "ctxloom.cli.v1.TestDiagnostics"
+);
+
+/// Every diagnostic as its line, in one json array.
+fn diagnostics(
+    samples: Samples,
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
     let mut all = ctxloom_cli::diagnostic_samples();
     all.extend(crate::diagnostic_samples());
     all.extend(engine_claude::diagnostic_samples());
     all.extend(engine_opencode::diagnostic_samples());
     all.extend(crate::test_error::diagnostic_samples());
     all.extend(samples());
-    let envelopes: Vec<_> = all.iter().map(|d| catalog.envelope(&**d)).collect();
-    write_json(out, &envelopes)
+    let lines: Vec<_> = all
+        .iter()
+        .map(|d| speaker.line(cli_support::Said::Error(&**d)))
+        .collect();
+    speaker.document::<DiagnosticsSchema, _>(out, &lines, |out| {
+        lines
+            .iter()
+            .try_for_each(|line| writeln!(out, "{}: {}", line.code, line.message))
+    })
 }
 
 #[cfg(test)]

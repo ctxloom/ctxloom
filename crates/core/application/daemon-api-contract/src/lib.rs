@@ -18,7 +18,6 @@
 pub mod launch;
 mod library_refusals;
 mod refusal;
-mod removed_nothing;
 mod revision;
 mod write_request;
 
@@ -26,7 +25,6 @@ pub use refusal::{
     app_error, deps_error, library_refusal, notice_report, rejection_of, rejection_of_parts,
     setup_error, ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection,
 };
-pub use removed_nothing::RemovedNothing;
 pub use revision::{accepts, negotiate, negotiate_call, offer, Agreed};
 pub use write_request::LibraryWriteRequest;
 
@@ -44,9 +42,7 @@ pub const EN_US: (&str, &str) = (
 /// One value of every diagnostic of the crate, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
-    let mut all = refusal::samples();
-    all.extend(removed_nothing::samples());
-    all
+    refusal::samples()
 }
 
 /// The read model a trust command's answer is projected by.

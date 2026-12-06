@@ -70,6 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let set = std::fs::read(out.join("angzarr.descriptors"))?;
     std::fs::write(out.join("refusals.rs"), refusals(&set)?)?;
     std::fs::write(out.join("carries.rs"), carries(&set)?)?;
+    std::fs::write(out.join("schema_names.rs"), schema_names(&set)?)?;
     std::fs::write(out.join("bridge.rs"), bridge(&set)?)?;
     json(&out, &set)?;
     let server = std::env::var_os("CARGO_FEATURE_SERVER").is_some();
@@ -130,6 +131,79 @@ fn json(out: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         .btree_map(["."])
         .out_dir(&dir)
         .build(&[format!(".{PACKAGE}")])?;
+    lists_always_written(&dir, &filtered)?;
+    Ok(())
+}
+
+/// pbjson-build leaves an empty repeated field out, as proto3 JSON leaves
+/// every default out; the lists of a list response (`List*Response`) are
+/// always written here, `[]` when one holds nothing, so a reader of a
+/// command's JSON (an empty `trusts` is a verdict: nothing is trusted) tells
+/// an empty list from a field it was never told of. Every other message,
+/// maps and scalars keep proto3's rule. In `ctxloom.v1.serde.rs`, each
+/// message's guard of a repeated field, `if !self.<field>.is_empty()`,
+/// becomes `if true`: the message is named in the `serialize_struct` call
+/// beside it, which the descriptors map to its repeated fields.
+fn lists_always_written(dir: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    use prost::Message;
+    use prost_types::field_descriptor_proto::{Label, Type};
+    use std::collections::BTreeMap;
+
+    fn collect(
+        prefix: &str,
+        message: &prost_types::DescriptorProto,
+        out: &mut BTreeMap<String, Vec<String>>,
+    ) {
+        let full = format!("{prefix}.{}", message.name());
+        let is_map = |field: &prost_types::FieldDescriptorProto| {
+            field.r#type() == Type::Message
+                && message.nested_type.iter().any(|nested| {
+                    field.type_name().ends_with(&format!(".{}", nested.name()))
+                        && nested.options.as_ref().is_some_and(|o| o.map_entry())
+                })
+        };
+        let lists = message
+            .field
+            .iter()
+            .filter(|field| field.label() == Label::Repeated && !is_map(field))
+            .map(|field| field.name().to_string())
+            .collect();
+        out.insert(full.clone(), lists);
+        for nested in &message.nested_type {
+            collect(&full, nested, out);
+        }
+    }
+
+    let fds = prost_types::FileDescriptorSet::decode(set)?;
+    let mut lists = BTreeMap::new();
+    for file in fds.file.iter().filter(|file| file.package() == PACKAGE) {
+        for message in file.message_type.iter().filter(|message| {
+            message.name().starts_with("List") && message.name().ends_with("Response")
+        }) {
+            collect(PACKAGE, message, &mut lists);
+        }
+    }
+    let path = dir.join(format!("{PACKAGE}.serde.rs"));
+    let source = std::fs::read_to_string(&path)?;
+    const IMPL: &str = "impl serde::Serialize for ";
+    let mut written = String::with_capacity(source.len());
+    for (at, block) in source.split(IMPL).enumerate() {
+        if at == 0 {
+            written.push_str(block);
+            continue;
+        }
+        written.push_str(IMPL);
+        let named = block
+            .split_once("serialize_struct(\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(name, _)| name);
+        let mut block = block.to_string();
+        for field in named.and_then(|name| lists.get(name)).into_iter().flatten() {
+            block = block.replace(&format!("if !self.{field}.is_empty() {{"), "if true {");
+        }
+        written.push_str(&block);
+    }
+    std::fs::write(&path, written)?;
     Ok(())
 }
 
@@ -159,6 +233,28 @@ fn services(
         .out_dir(&dir)
         .compile_fds(fds)?;
     Ok(())
+}
+
+/// `SchemaName` for every top-level message of `PACKAGE`: its full proto
+/// name (`ctxloom.v1.Trust`), what a command's document names its value by.
+/// `schema_names.rs`.
+fn schema_names(set: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
+    use prost::Message;
+    let fds = prost_types::FileDescriptorSet::decode(set)?;
+    let mut names: Vec<String> = fds
+        .file
+        .iter()
+        .filter(|file| file.package() == PACKAGE)
+        .flat_map(|file| file.message_type.iter().map(|m| m.name().to_string()))
+        .collect();
+    names.sort();
+    let mut source = String::new();
+    for name in names {
+        source.push_str(&format!(
+            "\nimpl SchemaName for crate::v1::{name} {{\n    const FULL_NAME: &'static str = \"{PACKAGE}.{name}\";\n}}\n"
+        ));
+    }
+    Ok(source)
 }
 
 /// `Carries` for every top-level message of `PACKAGE`: `CALLER` true, and

@@ -19,9 +19,9 @@ const TEST_VERBS: [&str; 7] = [
 fn test_an_unknown_verb_fails_with_did_you_mean_and_lists_the_subcommands() {
     let ran = run(&["frobnicate"]);
     assert_eq!(ran.code, 48, "{}", ran.said());
-    assert_eq!(ran.stdout, "");
-    assert!(ran.stderr.contains("Did you mean"), "{}", ran.said());
-    assert!(ran.stderr.contains("version"), "{}", ran.said());
+    assert_eq!(ran.stderr, "");
+    assert!(ran.said_words().contains("Did you mean"), "{}", ran.said());
+    assert!(ran.said_words().contains("version"), "{}", ran.said());
 }
 
 #[test]
@@ -29,9 +29,9 @@ fn test_an_unknown_verb_is_an_error_even_with_help() {
     for args in [&["frobnicate", "--help"][..], &["frobnicate", "-h"]] {
         let ran = run(args);
         assert_eq!(ran.code, 48, "{args:?}: {}", ran.said());
-        assert_eq!(ran.stdout, "", "{args:?}");
+        assert_eq!(ran.stderr, "", "{args:?}");
         assert!(
-            ran.stderr.contains("Did you mean"),
+            ran.said_words().contains("Did you mean"),
             "{args:?}: {}",
             ran.said()
         );
@@ -42,9 +42,9 @@ fn test_an_unknown_verb_is_an_error_even_with_help() {
 fn test_an_unknown_verb_below_a_namespace_lists_that_namespace_s_verbs() {
     let ran = run(&["test", "sampel"]);
     assert_eq!(ran.code, 48, "{}", ran.said());
-    assert!(ran.stderr.contains("Did you mean"), "{}", ran.said());
+    assert!(ran.said_words().contains("Did you mean"), "{}", ran.said());
     for verb in TEST_VERBS {
-        assert!(ran.stderr.contains(verb), "{verb}: {}", ran.said());
+        assert!(ran.said_words().contains(verb), "{verb}: {}", ran.said());
     }
 }
 
@@ -69,7 +69,7 @@ fn test_there_is_no_help_command() {
     for args in [&["help"][..], &["test", "help"], &["help", "version"]] {
         let ran = run(args);
         assert_eq!(ran.code, 48, "{args:?}: {}", ran.said());
-        assert_eq!(ran.stdout, "", "{args:?}");
+        assert_eq!(ran.stderr, "", "{args:?}");
     }
     // Nor is one listed: no line of the commands starts with the word.
     let listing = run(&["-h"]);
@@ -109,7 +109,9 @@ fn test_help_long_form_works_at_noun_verb_and_nested_depth_hidden_verbs_included
 fn test_shutdown_is_not_a_command_and_daemon_shows_only_status_and_stop() {
     let gone = run(&["shutdown"]);
     assert_eq!(gone.code, 48, "{}", gone.said());
-    assert!(gone.stderr.contains("unrecognized") || gone.stderr.contains("Did you mean"));
+    assert!(
+        gone.said_words().contains("unrecognized") || gone.said_words().contains("Did you mean")
+    );
     let top = run(&["--help"]);
     assert_eq!(top.code, 0, "{}", top.said());
     let verbs = |text: &str| -> Vec<String> {

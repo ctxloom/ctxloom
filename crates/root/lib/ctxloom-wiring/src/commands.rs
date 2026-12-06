@@ -11,8 +11,8 @@ use crate::{LibError, LibraryCommands, Wiring};
 use clap::Command;
 use cli_support::Exit;
 use ctxloom_cli::{Call, Extension, Failure};
+use ctxloom_presentation::{Answering, Speaker};
 use deps_application::Deps;
-use presentation::Catalog;
 use process_env::EnvSnapshot;
 use setup_application::Setup;
 use std::io::Write;
@@ -28,16 +28,16 @@ fn one_shot(
     (env, version): (&Arc<EnvSnapshot>, &str),
     run: &clap::ArgMatches,
     call: &Call<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let wiring = Wiring::new(Arc::clone(env)).map_err(|e| Failure::new(e, Exit::FAILED))?;
     let mut uses = crate::oneshot::OneShots::new(&wiring).stamped(version);
     if !run_cli::is_one_shot(run) {
-        return run_cli::session(&mut uses, run, call, catalog, out, err);
+        return run_cli::session(&mut uses, run, call, speaker, out, err);
     }
-    run_cli::run(&mut uses, run, call, catalog, &mut piped_prompt, out, err)
+    run_cli::run(&mut uses, run, call, speaker, &mut piped_prompt, out, err)
 }
 /// The text piped on standard input, none where it is a terminal.
 // Reads the process's own stdin, which a unit test cannot feed or make a terminal.
@@ -213,7 +213,7 @@ impl Commands {
         &mut self,
         path: &[&str],
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
@@ -247,7 +247,7 @@ impl Commands {
         };
         // `init` names the project it set up (owner rulings 2026-11-13 and
         // 14), as the daemon named it (step 10c U6: `Initializing`).
-        setup_cli::run(&uses, path, call, catalog, out, err)
+        setup_cli::run(&uses, path, call, speaker, out, err)
     }
 }
 impl Extension for Commands {
@@ -286,11 +286,35 @@ impl Extension for Commands {
         nouns
     }
 
+    fn answering(&self, call: &Call<'_>) -> Answering {
+        let noun = call.matches.subcommand_name().unwrap_or_default();
+        let below = call.matches.subcommand_matches(noun);
+        let verb = below.and_then(|m| m.subcommand_name()).unwrap_or_default();
+        match (noun, verb) {
+            // `top`, a transcript and a build's or a prune's events are
+            // streams: one document a line.
+            (sessions::TOP_NOUN, _) | ("container", "build" | "prune") => Answering::Stream,
+            ("session", "transcript") => {
+                let show = below
+                    .and_then(|m| m.subcommand_matches("transcript"))
+                    .and_then(|m| m.subcommand_name());
+                match show {
+                    Some("show") => Answering::Stream,
+                    _ => Answering::Document,
+                }
+            }
+            // An engine's hook and the MCP server own standard output.
+            ("hook", _) => Answering::Protocol,
+            (noun, verb) if crate::mcp::is_serve(noun, verb) => Answering::Protocol,
+            _ => Answering::Document,
+        }
+    }
+
     fn run(
         &mut self,
         noun: &str,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
@@ -316,32 +340,32 @@ impl Extension for Commands {
         );
         // A working directory in another repository than CTXLOOM_ROOT's
         // resolves from itself (owner ruling 2026-11-29): said once, on
-        // stderr, naming both.
+        // a note of the answer, naming both.
         if let Some(over) = Wiring::new(Arc::clone(&self.env))
             .ok()
             .and_then(|wiring| wiring.root_overridden())
         {
-            let _ = writeln!(
+            speaker.notice(
+                &crate::RootOverridden {
+                    ctxloom_root: over.ctxloom_root.display().to_string(),
+                    cwd_repository: over.cwd_repository.display().to_string(),
+                },
                 err,
-                "{}: notice: the working directory is in another repository than CTXLOOM_ROOT ({}); using {}",
-                ctxloom_cli::PROG,
-                over.ctxloom_root.display(),
-                over.cwd_repository.display()
             );
         }
         // The note of a wait for the daemon follows the command's format.
-        crate::daemon::note_in(call.format());
-        let ran = self.run_noun(noun, call, catalog, out, err);
+        crate::daemon::note_in(speaker.format());
+        let ran = self.run_noun(noun, call, speaker, out, err);
         // What the flush on the way in set aside (s4-Q14, H3), said once
         // a session as the command ends.
         for set_aside in crate::daemon::flush::take_said() {
-            cli_support::say_warning(&set_aside, ctxloom_cli::PROG, call.format(), catalog, err);
+            speaker.notice(&set_aside, err);
         }
         // What the daemon's answers warned of (OD-52: its start-up catch-up
         // failed; OD-54: it hands over), heard from the answers themselves
         // (OD-55), each said once as the command ends.
         for warning in crate::daemon::heard::take_heard() {
-            cli_support::say_warning(&warning, ctxloom_cli::PROG, call.format(), catalog, err);
+            speaker.notice(&warning, err);
         }
         ran
     }
@@ -351,7 +375,7 @@ impl Commands {
     fn project(
         &mut self,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
@@ -361,13 +385,13 @@ impl Commands {
             .unwrap_or_else(|| unreachable!("the line named {PROJECT_NOUN}"));
         // A bare noun lists.
         let Some((verb, args)) = project.subcommand() else {
-            return self.trusted(call, catalog, out, err);
+            return self.trusted(speaker, out, err);
         };
         match verb {
-            "list" => self.trusted(call, catalog, out, err),
-            "trust" => self.trust(args, call, catalog, out, err),
-            "key" => self.key(call, out),
-            "clean" => self.setup(&[PROJECT_NOUN, verb], call, catalog, out, err),
+            "list" => self.trusted(speaker, out, err),
+            "trust" => self.trust(args, speaker, out, err),
+            "key" => self.key(call, speaker, out),
+            "clean" => self.setup(&[PROJECT_NOUN, verb], call, speaker, out, err),
             _ => {
                 let env = Arc::clone(&self.env);
                 let version = self.version.clone();
@@ -378,7 +402,7 @@ impl Commands {
                     &foreign,
                     &[PROJECT_NOUN, verb],
                     call,
-                    catalog,
+                    speaker,
                     out,
                     err,
                 )
@@ -393,7 +417,7 @@ impl Commands {
         &self,
         noun: &str,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
     ) -> Option<Result<Exit, Failure>> {
         #[cfg(feature = "test-support")]
@@ -404,7 +428,7 @@ impl Commands {
                 &self.version,
                 (self.samples, self.entry.store_tests.hook()),
                 call,
-                catalog,
+                speaker,
                 out,
             ));
         }
@@ -414,7 +438,7 @@ impl Commands {
                 &self.env,
                 &self.version,
                 call,
-                catalog,
+                speaker,
                 out,
             ));
         }
@@ -438,25 +462,25 @@ impl Commands {
         &mut self,
         noun: &str,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
-        if let Some(ran) = self.run_host_noun(noun, call, catalog, out) {
+        if let Some(ran) = self.run_host_noun(noun, call, speaker, out) {
             return ran;
         }
         if noun == "container" {
-            return crate::isolation::container(&self.env, &self.version, call, catalog, out);
+            return crate::isolation::container(&self.env, &self.version, call, speaker, out);
         }
         if noun == PROJECT_NOUN {
-            return self.project(call, catalog, out, err);
+            return self.project(call, speaker, out, err);
         }
         if noun == sessions::TOP_NOUN {
-            return self.top(call, catalog, out, err);
+            return self.top(call, speaker, out, err);
         }
         if SESSION_NOUNS.contains(&noun) {
             if noun == "session" {
-                return self.session(call, catalog, out, err);
+                return self.session(call, speaker, out, err);
             }
             // Some engines report a failed hook if stdin is closed before the
             // payload is read, so it is read to the end first.
@@ -465,10 +489,10 @@ impl Commands {
                 crate::hook_input::MAX_HOOK_INPUT_BYTES,
             )
             .map_err(|e| Failure::new(e, Exit::REFUSED))?;
-            return self.hook(&input, call, catalog, out, err);
+            return self.hook(&input, call, speaker, out, err);
         }
         if SETUP_NOUNS.contains(&noun) {
-            return self.setup(&[noun], call, catalog, out, err);
+            return self.setup(&[noun], call, speaker, out, err);
         }
         let verb = call
             .matches
@@ -482,21 +506,21 @@ impl Commands {
         if noun == "run" {
             let run = call.matches.subcommand_matches("run");
             if let Some(run) = run.filter(|m| !cli_support::flag(m, "dry-run")) {
-                return one_shot((&env, &version), run, call, catalog, out, err);
+                return one_shot((&env, &version), run, call, speaker, out, err);
             }
         }
         if SURFACE_NOUNS.contains(&noun) {
             let foreign = crate::library::DaemonServed::new(Arc::clone(&env), version.clone());
-            return surface_cli::run(&wired.surface, &foreign, &[noun], call, catalog, out, err);
+            return surface_cli::run(&wired.surface, &foreign, &[noun], call, speaker, out, err);
         }
         let ours =
             OWN_NOUNS.contains(&noun) || (noun == "bundle" && deps_cli::is_bundle_verb(&verb));
         if !ours {
-            return wired.library.run(noun, call, catalog, out, err);
+            return wired.library.run(noun, call, speaker, out, err);
         }
         let served = crate::library::DaemonServed::new(env, version);
         let globals = library_api::reads::globals_of(&call.globals);
-        deps_cli::run((&served, Some(globals)), noun, call, catalog, out, err)
+        deps_cli::run((&served, Some(globals)), noun, call, speaker, out, err)
     }
 }
 #[cfg(test)]

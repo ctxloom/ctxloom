@@ -8,7 +8,7 @@ use std::io::Write;
 
 use clap::Command;
 use client_args::Flags;
-use presentation::Catalog;
+use ctxloom_presentation::{Answering, Speaker};
 
 pub use cli_support::{Exit, Failure};
 
@@ -21,14 +21,24 @@ pub trait Extension {
     /// default verb, no `help` command).
     fn nouns(&self) -> Vec<Command>;
 
-    /// Run `noun`. Its exit on success: ok, a distinguishing success (would
-    /// change, said only under `--detailed-exitcode`), or fatal findings
-    /// that followed an answer that was still printed.
+    /// How the command `call` names answers: one document, a stream of
+    /// them (a failure ends it with a line carrying its `error`), or on a
+    /// protocol's standard output (its notes and failure on the error
+    /// stream).
+    fn answering(&self, call: &Call<'_>) -> Answering {
+        let _ = call;
+        Answering::Document
+    }
+
+    /// Run `noun`, saying through `speaker`. Its exit on success: ok, a
+    /// distinguishing success (would change, said only under
+    /// `--detailed-exitcode`), or fatal findings that followed an answer that
+    /// was still printed.
     fn run(
         &mut self,
         noun: &str,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure>;
@@ -46,7 +56,7 @@ impl Extension for NoExtension {
         &mut self,
         _noun: &str,
         _call: &Call<'_>,
-        _catalog: &Catalog,
+        _speaker: &Speaker<'_>,
         _out: &mut dyn Write,
         _err: &mut dyn Write,
     ) -> Result<Exit, Failure> {

@@ -14,9 +14,9 @@
 
 use std::io::Write;
 
+use ctxloom_presentation::Speaker;
 use daemon_api_client::ApprovalAnswers;
 use daemon_proto::v1;
-use presentation::{write_json, Format};
 
 use crate::error::CliFault;
 use crate::run::{call_failure, fault, wrote, Done, Failure};
@@ -36,7 +36,7 @@ pub fn is_asks(session: &Session) -> bool {
 pub fn asks<A: ApprovalAnswers>(
     session: &Session,
     answers: &A,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let Some(verb) = &session.verb else {
@@ -53,8 +53,8 @@ pub fn asks<A: ApprovalAnswers>(
         })?;
     runtime.block_on(async {
         match verb {
-            SessionVerb::Asks(command) => listed(command, answers, format, out).await,
-            SessionVerb::Answer(args) => answered(args, answers, format, out).await,
+            SessionVerb::Asks(command) => listed(command, answers, speaker, out).await,
+            SessionVerb::Answer(args) => answered(args, answers, speaker, out).await,
             _ => unreachable!("only `session asks` and `session answer`: session_cli::is_asks"),
         }
     })
@@ -63,24 +63,21 @@ pub fn asks<A: ApprovalAnswers>(
 async fn listed<A: ApprovalAnswers>(
     command: &AsksArgs,
     answers: &A,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let listed = answers
         .list_approvals(command.harp.as_deref())
         .await
         .map_err(call_failure)?;
-    wrote(match format {
-        Format::Text => listing_text(&listed, out),
-        _ => write_json(out, &listed),
-    })?;
+    wrote(speaker.answer(out, &listed, |out| listing_text(&listed, out)))?;
     Ok(Done::default())
 }
 
 async fn answered<A: ApprovalAnswers>(
     args: &AnswerArgs,
     answers: &A,
-    format: Format,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let approval = answers
@@ -93,8 +90,8 @@ async fn answered<A: ApprovalAnswers>(
         .answer(&approval, args.option(), message)
         .await
         .map_err(call_failure)?;
-    wrote(match format {
-        Format::Text => writeln!(
+    wrote(speaker.answer(out, &answered.approval, |out| {
+        writeln!(
             out,
             "{}",
             Text::Answered {
@@ -102,9 +99,8 @@ async fn answered<A: ApprovalAnswers>(
                 option: args.option().to_string(),
             }
             .said()
-        ),
-        _ => write_json(out, &answered.approval),
-    })?;
+        )
+    }))?;
     Ok(Done::default())
 }
 

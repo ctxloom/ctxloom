@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 coded-diagnostic.workspace = true
 presentation.workspace = true
+ctxloom-presentation.workspace = true
 angzarr-yaml.workspace = true
 cache-files.workspace = true
 container-application.workspace = true

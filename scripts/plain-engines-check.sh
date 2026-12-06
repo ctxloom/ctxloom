@@ -42,9 +42,10 @@ mkdir -p "$project"
 inproject() { (cd "$project" && env -i PATH="$PATH" HOME="$home" TMPDIR="$home" ${windows[@]+"${windows[@]}"} "$bin" "$@"); }
 for engine in mock mock-launch mock-lossy mock-noskills; do
     rc=0
-    said=$(inproject init --bare --engine "$engine" --format json 2>&1) || rc=$?
-    code=$(jq -r '.code? // empty' <<< "$said" 2>/dev/null || true)
-    known=$(jq -r '.args.known? // empty' <<< "$said" 2>/dev/null || true)
+    # A refusal is the `error` of the one document on stdout.
+    said=$(inproject init --bare --engine "$engine" --format json) || rc=$?
+    code=$(jq -r '.error.code? // empty' <<< "$said" 2>/dev/null || true)
+    known=$(jq -r '.error.ext.args.known? // empty' <<< "$said" 2>/dev/null || true)
     if [ "$rc" -eq 0 ] || [ "$code" != setup-cli-unknown-engine ]; then
         echo "plain build: init --engine $engine is not refused as an unknown engine (exit $rc)"
         echo "$said"

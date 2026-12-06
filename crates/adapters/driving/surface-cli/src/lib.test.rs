@@ -3,6 +3,8 @@
 
 use clap::Command;
 
+use presentation::Format;
+
 use super::*;
 
 /// The program's line as this crate gives it: its nouns, and the verbs it
@@ -187,6 +189,7 @@ fn test_the_hook_list_names_each_hooks_origin_and_empty_events() {
 mod commands_run {
     use std::sync::Arc;
 
+    use ctxloom_presentation::Speaker;
     use presentation::Catalog;
     use surface_ports::ForeignFiles;
 
@@ -205,8 +208,19 @@ mod commands_run {
             library_application::EN_US,
             setup_application::EN_US,
             surface_ports::EN_US,
+            ctxloom_presentation::EN_US,
         ])
         .expect("a catalog")
+    }
+
+    /// A speaker for `call`, over a catalog that lives as long as the test
+    /// process (a test run is short).
+    fn speaker_for(call: &Call<'_>) -> Speaker<'static> {
+        speaker_in(call.format())
+    }
+
+    fn speaker_in(format: Format) -> Speaker<'static> {
+        Speaker::new(format, Box::leak(Box::new(catalog())))
     }
 
     fn go_to(line: &[&str], format: Format, out: &mut dyn Write) -> (Ran, ArgMatches) {
@@ -244,7 +258,7 @@ mod commands_run {
             &foreign,
             &path,
             &call,
-            &catalog(),
+            &speaker_for(&call),
             out,
             &mut err,
         );
@@ -288,7 +302,7 @@ mod commands_run {
             },
             &["project", "materialize"],
             &call,
-            &catalog(),
+            &speaker_for(&call),
             &mut Vec::new(),
             &mut Vec::new(),
         )
@@ -312,7 +326,7 @@ mod commands_run {
         let mut call = Call {
             matches: &matches,
             explicit_format: None,
-            default_format: Format::Json,
+            default_format: Format::Text,
             stdout_is_terminal: true,
             globals: client_args::Flags {
                 degraded: false,
@@ -330,7 +344,7 @@ mod commands_run {
             },
             &["project", "uninstall"],
             &call,
-            &catalog(),
+            &speaker_for(&call),
             &mut out,
             &mut Vec::new(),
         )
@@ -339,6 +353,7 @@ mod commands_run {
             .unwrap()
             .starts_with("Removed ctxloom harness from: "));
         call.stdout_is_terminal = false;
+        call.default_format = Format::Json;
         let mut out = Vec::new();
         run(
             &world.setup,
@@ -348,7 +363,7 @@ mod commands_run {
             },
             &["project", "uninstall"],
             &call,
-            &catalog(),
+            &speaker_for(&call),
             &mut out,
             &mut Vec::new(),
         )
@@ -484,7 +499,7 @@ mod commands_run {
             foreign,
             &path,
             &call,
-            &catalog(),
+            &speaker_for(&call),
             &mut out,
             &mut Vec::new(),
         )
@@ -549,11 +564,25 @@ mod commands_run {
         );
         assert!(!preview.out.contains("disabled"), "{}", preview.out);
         let json = go(&["project", "statusline", "--undo"], Format::Json);
+        // The value is what `--yes` would leave; the note says it is a
+        // preview, and no marker of its own does.
         assert!(
-            json.out.contains("\"status\": \"would-disable\""),
+            json.out.contains("\"status\": \"disabled\""),
             "{}",
             json.out
         );
+        assert!(
+            json.out.contains("\"code\": \"ctxloom-previewed\""),
+            "{}",
+            json.out
+        );
+        assert!(
+            json.out
+                .contains("\"apply_command\": \"ctxloom project statusline --undo --yes\""),
+            "{}",
+            json.out
+        );
+        assert!(!json.out.contains("would-disable"), "{}", json.out);
     }
 
     // The same for the removal of the harness: without `--yes` the daemon is
@@ -648,7 +677,7 @@ mod commands_run {
             },
             &["project", "materialize"],
             &call,
-            &catalog(),
+            &speaker_for(&call),
             &mut out,
             &mut err,
         );
@@ -704,6 +733,7 @@ mod commands_run {
             &[("/p/bob.md", "x")],
         );
         let first: serde_json::Value = serde_json::from_str(&first.out).unwrap();
+        let first = first["value"].clone();
         assert_eq!(first["identical"], false);
         // Feed the context back: the diff's "+" lines are the context.
         let context: String = first["diff"]
@@ -750,6 +780,7 @@ mod commands_run {
         );
         assert_eq!(ran.exit.unwrap(), Exit::OK);
         let json: serde_json::Value = serde_json::from_str(&ran.out).unwrap();
+        let json = json["value"].clone();
         assert_eq!(json["profiles"], serde_json::json!(["dev"]));
         assert_eq!(json["compared_to"], "bob.md");
         assert_eq!(json["identical"], false);
@@ -813,7 +844,7 @@ mod commands_run {
             },
             &["project", "materialize"],
             &call,
-            &catalog(),
+            &speaker_for(&call),
             &mut out,
             &mut Vec::new(),
         )
@@ -900,8 +931,7 @@ mod commands_run {
                 setup: &setup,
                 foreign: &foreign,
                 flags: Flags::default(),
-                format,
-                catalog: &catalog(),
+                speaker: &speaker_in(format),
             };
             let mut out = Vec::new();
             let exit = util(&cx, sub, &mut patch.as_bytes(), &mut out);
@@ -942,8 +972,7 @@ mod commands_run {
                 setup: &setup,
                 foreign: &foreign,
                 flags: Flags::default(),
-                format: Format::Text,
-                catalog: &catalog(),
+                speaker: &speaker_in(Format::Text),
             };
             let failure = util(&cx, sub, &mut Unreadable, &mut Vec::new()).expect_err("fails");
             assert_eq!(failure.cause.code(), "setup-application-config-write");
@@ -962,8 +991,7 @@ mod commands_run {
                 setup: &setup,
                 foreign: &foreign,
                 flags: Flags::default(),
-                format: Format::Text,
-                catalog: &catalog(),
+                speaker: &speaker_in(Format::Text),
             };
             struct Never;
             impl Read for Never {

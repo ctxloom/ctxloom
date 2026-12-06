@@ -128,7 +128,7 @@ fn try_parsed(args: &[&str]) -> Result<Session, clap::Error> {
 
 fn ran(args: &[&str], fake: &Fake, format: Format) -> (Result<bool, String>, String) {
     let mut out = Vec::new();
-    let done = asks(&parsed(args), fake, format, &mut out);
+    let done = asks(&parsed(args), fake, &crate::speaker(format), &mut out);
     let out = String::from_utf8(out).unwrap();
     let done = done
         .map(|d| d.would_change)
@@ -151,6 +151,7 @@ fn bare_it_lists_the_waiting_asks_under_a_root_when_named() {
     assert_eq!(done, Ok(false));
     assert_eq!(fake.calls.borrow()[0], "list amber-quiet-heron");
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let json = json["value"].clone();
     assert_eq!(json["approvals"][0]["tool_name"], "Bash");
     let (_, text) = ran(&[], &fake, Format::Text);
     assert!(
@@ -191,7 +192,13 @@ fn an_empty_listing_says_nothing_waits() {
         }
     }
     let mut out = Vec::new();
-    asks(&parsed(&[]), &Empty, Format::Text, &mut out).unwrap();
+    asks(
+        &parsed(&[]),
+        &Empty,
+        &crate::speaker(Format::Text),
+        &mut out,
+    )
+    .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "no ask is waiting\n");
 }
 
@@ -304,6 +311,7 @@ fn a_successful_answer_in_json_is_the_approval() {
     );
     assert!(done.is_ok(), "{done:?}");
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let json = json["value"].clone();
     assert!(
         json["name"].as_str().unwrap().contains("approvals/"),
         "{out}"

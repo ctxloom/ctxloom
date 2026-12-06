@@ -153,7 +153,6 @@ mod mapping {
             author: "someone".to_string(),
             pull_ref: "acme/rules".to_string(),
         };
-        let mut out = Vec::new();
         let results = library_application::SearchResults {
             query: "rules".to_string(),
             local: Vec::new(),
@@ -162,9 +161,8 @@ mod mapping {
             hidden_local: 0,
         };
         let searched = library_api::resources::searched("projects/p", &results);
-        crate::api::print(&mut out, &searched.remote[0]).unwrap();
         assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&out).unwrap(),
+            serde_json::to_value(&searched.remote[0]).unwrap(),
             json!({
                 "remote": "acme",
                 "item": "rules",

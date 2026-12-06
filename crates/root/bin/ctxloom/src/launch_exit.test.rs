@@ -32,8 +32,8 @@ fn project(config: &str) -> Project {
 /// codes of the errors they said.
 fn both(config: &str) -> [(i32, Value); 2] {
     let project = project(config);
-    let run = project.run_with(&TERMINAL, &["run"]);
-    let init = project.run_input(&["init", "--bare"], "y\n", &TERMINAL);
+    let run = project.run_with(&TERMINAL, &["run", "--format", "json"]);
+    let init = project.run_input(&["init", "--bare", "--format", "json"], "y\n", &TERMINAL);
     [run, init].map(|ran| (ran.code, ran.envelope()))
 }
 

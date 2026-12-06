@@ -12,13 +12,6 @@
 //! `noun/engine.rs`), `agent`, `companion` and `config`. The other nouns still print their views, until
 //! their branch converts them.
 
-use std::io::{self, Write};
-
-/// Write `message`'s proto3 JSON, as every json answer is written.
-pub(crate) fn print<M: serde::Serialize>(out: &mut dyn Write, message: &M) -> io::Result<()> {
-    presentation::write_json(out, message)
-}
-
 #[cfg(test)]
 #[path = "api.test.rs"]
 pub(crate) mod tests;

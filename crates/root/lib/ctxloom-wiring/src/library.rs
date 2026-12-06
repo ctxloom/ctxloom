@@ -6,10 +6,10 @@ pub use crate::library_build::{build, build_over, PathSearch};
 use crate::{LibError, Wiring};
 use cli_support::Exit;
 use ctxloom_cli::{Call, Extension, Failure};
+use ctxloom_presentation::Speaker;
 use deps_ports::RemoteLibrary;
 use editor_process::ProcessEditor;
 use library_application::Library;
-use presentation::Catalog;
 use process_env::EnvSnapshot;
 use std::io::Write;
 use std::rc::Rc;
@@ -445,7 +445,7 @@ impl Extension for LibraryCommands {
         &mut self,
         noun: &str,
         call: &Call<'_>,
-        catalog: &Catalog,
+        speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
@@ -456,7 +456,7 @@ impl Extension for LibraryCommands {
         };
         let served = DaemonServed::new(Arc::clone(&self.env), self.version.clone());
         let library = self.wired().map_err(|e| Failure::new(e, Exit::FAILED))?;
-        library_cli::run(library, &names, &served, noun, call, catalog, out, err)
+        library_cli::run(library, &names, &served, noun, call, speaker, out, err)
     }
 }
 #[cfg(test)]

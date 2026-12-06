@@ -18,7 +18,7 @@ mod read {
         assert_eq!(json_of(&["bundle", "fragment"]), fragments);
         assert_eq!(
             json_of(&["bundle", "fragment", "list", "--bundle", "project"]),
-            serde_json::json!({})
+            serde_json::json!({"fragments": []})
         );
         assert_eq!(
             go(
@@ -181,7 +181,7 @@ mod distill {
         let json = ran.json();
         assert_eq!(json["applied"], true, "{json}");
         assert_eq!(json["run"], run);
-        assert!(ran.err.contains("stale-distilled"), "{}", ran.err);
+        assert!(ran.document().to_string().contains("stale-distilled"));
         let asks = Asks::answering(vec![Box::new(asking(run)), Box::new(())], None);
         let ran = go_served(
             &["bundle", "fragment", "distill", "demo#fragments/golang"],
@@ -245,8 +245,12 @@ mod distill {
             Some(&asks),
         );
         assert_eq!(ran.exit, Err("daemon-api-unreached:32".to_string()));
-        assert!(ran.out.is_empty(), "{}", ran.out);
-        assert!(ran.err.contains("stale-distilled"), "{}", ran.err);
+        // The failure is the document's `error`, and what was said before it
+        // is its notes, in the order it was said.
+        let document = ran.document();
+        assert!(document["value"].is_null(), "{document}");
+        assert!(document["notes"].to_string().contains("stale-distilled"));
+        assert_eq!(document["error"]["code"], "daemon-api-unreached");
     }
 
     // A distill that asks nothing (its form fresh) follows no run.
@@ -562,7 +566,7 @@ mod asks {
                 && edit.err.contains("nothing was edited")
                 && edit
                     .err
-                    .contains("fix: run it in a terminal, or give the content with --body"),
+                    .contains("note: run it in a terminal, or give the content with --body"),
             "{}",
             edit.err
         );

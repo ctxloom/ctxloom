@@ -15,6 +15,7 @@ coded-diagnostic.workspace = true
 presentation.workspace = true
 cli-support.workspace = true
 clap.workspace = true
+ctxloom-presentation.workspace = true
 daemon-api-client.workspace = true
 daemon-api-contract.workspace = true
 daemon-proto.workspace = true
@@ -28,6 +29,7 @@ sessions-application.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+ctxloom-presentation = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
 # The binary's serde_json (engine-opencode's agent-client-protocol turns
 # `preserve_order` on there), so a hand-written object's key order in these

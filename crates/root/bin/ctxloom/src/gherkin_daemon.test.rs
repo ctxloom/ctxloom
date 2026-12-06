@@ -2171,7 +2171,7 @@ fn held_then_dropped(w: &mut World) {
     let warnings = hook_warnings(w);
     assert!(
         warnings.iter().any(|w| w["code"] == "hook-cli-not-recorded"
-            && w["args"]["why"]
+            && w["ext"]["args"]["why"]
                 .as_str()
                 .is_some_and(|why| why.contains("is at its bound"))),
         "the turn's end was dropped at the bound: {warnings:#?}"
@@ -3948,7 +3948,7 @@ fn warned_for_prompt(w: &World, code: &str) -> Value {
         .iter()
         .find(|w| {
             w["code"] == code
-                && w["args"]["what"]
+                && w["ext"]["args"]["what"]
                     .as_str()
                     .is_some_and(|what| what.starts_with("hook:prompt:"))
         })
@@ -3979,7 +3979,7 @@ fn hook_warns_for_prompt(w: &mut World, code: String) {
 #[then(expr = "the hook warns {string} for the prompt, saying the hold is at its bound")]
 fn hook_warns_bound(w: &mut World, code: String) {
     let warning = warned_for_prompt(w, &code);
-    let why = warning["args"]["why"]
+    let why = warning["ext"]["args"]["why"]
         .as_str()
         .unwrap_or_default()
         .to_string();
@@ -5602,8 +5602,7 @@ fn note_ask(w: &mut World, path: String, label: String) {
 #[then(expr = "the output reports {string} as {string} in the project {string}")]
 fn reports_in_project(w: &mut World, path: String, relative: String, name: String) {
     let ran = w.common.ran();
-    let doc: Value = serde_json::from_str(&ran.stdout)
-        .unwrap_or_else(|e| panic!("not json ({e}): {}", ran.said()));
+    let doc: Value = ran.json();
     let reported = PathBuf::from(crate::tests::library::reports_as(&doc, &path));
     let dir = beside(w, &name);
     assert!(
@@ -6836,7 +6835,7 @@ fn preview_only(w: &mut World) {
             let code = refused["code"].as_str().unwrap_or_default();
             assert!(code.ends_with("not-found"), "{}", ran.said());
         }
-        _ => assert_eq!(ran.json()["applied"], false, "{}", ran.said()),
+        _ => assert!(ran.json().get("applied").is_none(), "{}", ran.said()),
     }
     assert!(still_held(w, "amber-swift-owl"), "the session is kept");
     assert!(
@@ -6886,8 +6885,7 @@ fn six_word_name(w: &mut World, path: String, shape: String) {
     // Slice 2 B3: `projects/<project harp>/sessions/<harp>`, the project's
     // harp being one minted for it (a harp: no `/`, never empty).
     let ran = w.common.ran();
-    let doc: serde_json::Value = serde_json::from_str(&ran.stdout)
-        .unwrap_or_else(|e| panic!("not json ({e}): {}", ran.said()));
+    let doc: serde_json::Value = ran.json();
     let name = crate::tests::library::reports_as(&doc, &path);
     let (before, after) = shape
         .split_once("<project harp>")

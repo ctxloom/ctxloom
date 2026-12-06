@@ -8,7 +8,8 @@ use std::sync::Arc;
 use clap::{Command, FromArgMatches, Subcommand};
 use cli_support::{Exit, ExitClass};
 use ctxloom_cli::{shaped, Call, CliError, Failure};
-use presentation::{render, Catalog, Render};
+use ctxloom_presentation::{schema, Schema, Speaker};
+use presentation::{Catalog, Render};
 use process_env::EnvSnapshot;
 use serde::Serialize;
 
@@ -20,6 +21,28 @@ use super::pid;
 use super::stop_error::StopError;
 use super::supervise_run;
 use super::*;
+
+schema!(
+    /// `daemon status` and `daemon stop`'s value: the daemons.
+    DaemonListSchema = "ctxloom.cli.v1.DaemonList"
+);
+schema!(
+    /// `daemon ensure`'s value: where to connect.
+    EnsuredSchema = "ctxloom.cli.v1.DaemonEnsured"
+);
+schema!(
+    /// `daemon resolve`'s value: the project.
+    ResolvedSchema = "ctxloom.cli.v1.DaemonResolved"
+);
+
+/// `view` as the answer: its json the document's value, or its text.
+fn say<S: Schema, V: Render>(
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
+    view: &V,
+) -> std::io::Result<()> {
+    speaker.document::<S, _>(out, &view.json(), |out| view.text(out))
+}
 
 #[derive(Subcommand, Debug)]
 enum DaemonVerb {
@@ -309,7 +332,7 @@ fn ended_supervisor(pid: u32) -> stalled::Ended {
 fn end_supervision(
     files: &ctxloom_compose::daemon::files::DaemonFiles,
     out: &mut dyn Write,
-    format: presentation::Format,
+    speaker: &Speaker<'_>,
 ) -> Result<Option<Exit>, Failure> {
     let Some(supervisor) = files.supervisor() else {
         return Ok(None);
@@ -320,7 +343,11 @@ fn end_supervision(
             endpoint: String::new(),
         }));
     }
-    output(render(out, format, &Unsupervised(supervisor)))?;
+    output(say::<DaemonListSchema, _>(
+        speaker,
+        out,
+        &Unsupervised(supervisor),
+    ))?;
     Ok(Some(Exit::OK))
 }
 
@@ -438,7 +465,7 @@ pub(crate) fn run(
     env: &Arc<EnvSnapshot>,
     stamp: &str,
     call: &Call<'_>,
-    catalog: &Catalog,
+    speaker: &Speaker<'_>,
     out: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let matches = call
@@ -447,7 +474,6 @@ pub(crate) fn run(
         .unwrap_or_else(|| unreachable!("the line named {NOUN}"));
     let verb = DaemonVerb::from_arg_matches(matches)
         .unwrap_or_else(|_| unreachable!("the command line parsed {NOUN}"));
-    let format = call.format();
     // `daemon serve` is the daemon composition's, handed in by the binary
     // (`Commands::with_serve`); every other verb is a client.
     if let DaemonVerb::Serve {
@@ -482,7 +508,11 @@ pub(crate) fn run(
             let reach = Reach::new(&wiring, stamp).observing().showing_warnings();
             let found = block_on(client_reaching(&wiring, reach).status())?.map_err(called)?;
             let found = found.or_else(|| not_serving(&files_of(&wiring)));
-            output(render(out, format, &Status::in_words(found, catalog)))?;
+            output(say::<DaemonListSchema, _>(
+                speaker,
+                out,
+                &Status::in_words(found, speaker),
+            ))?;
             Ok(Exit::OK)
         }
         DaemonVerb::Stop {
@@ -518,35 +548,43 @@ pub(crate) fn run(
                     }
                     match ended_stalled(&files, silent.pid) {
                         stalled::Ended::Killed => {
-                            output(render(out, format, &Killed(silent)))?;
+                            output(say::<DaemonListSchema, _>(speaker, out, &Killed(silent)))?;
                             return Ok(Exit::OK);
                         }
                         stalled::Ended::Survived => return Err(failed(stalled)),
                         // It answers again: asked to stop as any daemon.
                         stalled::Ended::Recovered => {
                             let stopped = block_on(client.stop(even_if_live))?.map_err(called)?;
-                            output(render(out, format, &Stopped(stopped, how)))?;
+                            output(say::<DaemonListSchema, _>(
+                                speaker,
+                                out,
+                                &Stopped(stopped, how),
+                            ))?;
                             return Ok(Exit::OK);
                         }
                     }
                 }
             }
             if stopped.is_none() && how == Stopping::Plain {
-                if let Some(exit) = end_supervision(&files_of(&wiring), out, format)? {
+                if let Some(exit) = end_supervision(&files_of(&wiring), out, speaker)? {
                     return Ok(exit);
                 }
             }
-            output(render(out, format, &Stopped(stopped, how)))?;
+            output(say::<DaemonListSchema, _>(
+                speaker,
+                out,
+                &Stopped(stopped, how),
+            ))?;
             Ok(Exit::OK)
         }
         DaemonVerb::Ensure => {
             let ensured = ensured(&wiring, env, stamp)?;
-            output(render(out, format, &ensured))?;
+            output(say::<EnsuredSchema, _>(speaker, out, &ensured))?;
             Ok(Exit::OK)
         }
         DaemonVerb::Resolve => {
             let project = resolve(&wiring, env, stamp)?;
-            output(render(out, format, &Resolved(project)))?;
+            output(say::<ResolvedSchema, _>(speaker, out, &Resolved(project)))?;
             Ok(Exit::OK)
         }
     }

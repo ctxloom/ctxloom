@@ -7,12 +7,14 @@ use std::sync::{Arc, Mutex};
 
 use auth_application::{Auth, ExportedVars};
 use clap::Command;
+use ctxloom_presentation::Speaker;
 use deps_application::fakes::Fixture;
 use doctor_checks::{
     ConfigFiles, Doctor, Executables, Failure as PortFailure, GitIdentity, LayerText, Put, Scope,
     Source, UserFiles,
 };
 use init_application::{Ended, LaunchFailure};
+use presentation::Catalog;
 use reclaim_application::{Cleaner, ProjectCache};
 
 use super::*;
@@ -538,6 +540,32 @@ impl GitIdentity for Git {
     }
 }
 
+impl Run {
+    /// What the command answered: its words under text, the `value` of its
+    /// one document under json.
+    fn answer(&self, format: Format) -> String {
+        match format {
+            Format::Text => self.out.clone(),
+            _ => {
+                let document: serde_json::Value = serde_json::from_str(&self.out).unwrap();
+                format!(
+                    "{}\n",
+                    serde_json::to_string_pretty(&document["value"]).unwrap()
+                )
+            }
+        }
+    }
+
+    /// What the command said besides its answer: words on the error stream
+    /// under text, the document under json (its notes are in it).
+    fn said(&self, format: Format) -> &str {
+        match format {
+            Format::Text => &self.err,
+            _ => &self.out,
+        }
+    }
+}
+
 struct Run {
     exit: Result<Exit, Failure>,
     out: String,
@@ -814,11 +842,13 @@ fn go_with_companions(
         daemon_api_contract::EN_US,
         deps_application::EN_US,
         auth_application::RUNS_EN_US,
+        ctxloom_presentation::EN_US,
         EN_US,
     ])
     .expect("catalog");
     let mut err = Vec::new();
-    let exit = run(&uses, &path, &call, &catalog, out, &mut err);
+    let speaker = Speaker::new(call.format(), &catalog);
+    let exit = run(&uses, &path, &call, &speaker, out, &mut err);
     let bound = initializing.bound.lock().unwrap().clone();
     let requests = initializing.requests.lock().unwrap().clone();
     let pulled = *pulls.calls.lock().unwrap();
@@ -858,7 +888,12 @@ fn clean_without_yes_reports_removes_nothing_and_says_so_on_the_error_stream() {
     // Ruling 153: a target `--yes` would remove: it would change something.
     assert_eq!(r.exit.unwrap(), Exit::WOULD_CHANGE);
     assert!(r.out.contains("would remove 2.0 KB"), "{}", r.out);
-    assert!(r.err.starts_with("ctxloom: removed nothing"), "{}", r.err);
+    assert!(
+        r.err
+            .starts_with("ctxloom: note: nothing was changed: this is a preview"),
+        "{}",
+        r.err
+    );
     assert!(r.err.contains("ctxloom project clean --yes"), "{}", r.err);
     assert_eq!(r.world.trees.lock().unwrap().len(), 1);
 }
@@ -879,16 +914,22 @@ fn clean_with_yes_removes_and_is_quiet_on_the_error_stream() {
 }
 
 #[test]
-fn clean_in_json_writes_the_report_and_a_json_warning() {
+fn clean_in_json_writes_the_report_and_the_previewed_note_in_the_one_document() {
     let r = go(&["project", "clean"], Format::Json, cached);
     assert_eq!(r.exit.unwrap(), Exit::WOULD_CHANGE);
-    assert!(r.out.contains("\"applied\": false"), "{}", r.out);
+    assert!(!r.out.contains("\"applied\""), "no marker: {}", r.out);
     assert!(
-        r.err
-            .contains("\"code\": \"daemon-api-contract-removed-nothing\""),
+        r.out.contains("\"code\": \"ctxloom-previewed\""),
         "{}",
-        r.err
+        r.out
     );
+    assert!(
+        r.out
+            .contains("\"apply_command\": \"ctxloom project clean --yes\""),
+        "{}",
+        r.out
+    );
+    assert_eq!(r.err, "", "nothing on the error stream under json");
 }
 
 #[test]
@@ -1018,7 +1059,8 @@ fn doctor_check_reports_that_check_alone() {
     let rows = |name: &str| -> Vec<String> {
         let r = go(&["doctor", "--check", name], Format::Json, none);
         r.exit.unwrap();
-        let said: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+        let said: serde_json::Value =
+            serde_json::from_str::<serde_json::Value>(&r.out).unwrap()["value"].clone();
         said["checks"]
             .as_array()
             .unwrap()
@@ -1137,18 +1179,38 @@ fn kept_directory_said(format: Format) -> &'static str {
 fn init_with_no_token_guides_to_claude_setup_token_and_still_exits_zero() {
     for format in [Format::Text, Format::Json] {
         let r = go(&["init"], format, none);
-        assert_eq!(r.exit.unwrap(), Exit::OK);
-        assert_eq!(r.out, kept_directory_said(format));
-        assert!(r.err.contains("delegated agents need a token"), "{}", r.err);
-        assert!(r.err.contains("claude setup-token"), "{}", r.err);
+        assert_eq!(*r.exit.as_ref().unwrap(), Exit::OK);
+        assert_eq!(r.answer(format), kept_directory_said(format));
         assert!(
-            r.err.contains("export CLAUDE_CODE_OAUTH_TOKEN"),
+            r.said(format).contains("delegated agents need a token"),
             "{}",
-            r.err
+            r.said(format)
         );
-        assert!(r.err.contains("Pro, Max, Team or Enterprise"), "{}", r.err);
-        assert!(r.err.contains("lasts a year"), "{}", r.err);
-        assert!(r.err.contains("secret manager"), "{}", r.err);
+        assert!(
+            r.said(format).contains("claude setup-token"),
+            "{}",
+            r.said(format)
+        );
+        assert!(
+            r.said(format).contains("export CLAUDE_CODE_OAUTH_TOKEN"),
+            "{}",
+            r.said(format)
+        );
+        assert!(
+            r.said(format).contains("Pro, Max, Team or Enterprise"),
+            "{}",
+            r.said(format)
+        );
+        assert!(
+            r.said(format).contains("lasts a year"),
+            "{}",
+            r.said(format)
+        );
+        assert!(
+            r.said(format).contains("secret manager"),
+            "{}",
+            r.said(format)
+        );
     }
 }
 
@@ -1156,14 +1218,15 @@ fn init_with_no_token_guides_to_claude_setup_token_and_still_exits_zero() {
 #[test]
 fn the_token_notice_carries_its_own_code_in_json_and_text() {
     let json = go(&["init"], Format::Json, none);
-    let line = json
-        .err
-        .lines()
-        .find(|l| l.contains("delegated agents need a token"))
-        .expect("the notice line");
-    let said: serde_json::Value = serde_json::from_str(line).expect("a json line");
-    assert_eq!(said["code"], "setup-cli-token-not-exported");
-    assert!(said["remedy"]
+    assert_eq!(json.err, "", "nothing on the error stream under json");
+    let document: serde_json::Value = serde_json::from_str(&json.out).unwrap();
+    let said = document["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|note| note["code"] == "setup-cli-token-not-exported")
+        .expect("the notice, a note of the document");
+    assert!(said["children"][0]["message"]
         .as_str()
         .unwrap()
         .contains("claude setup-token"));
@@ -1226,29 +1289,31 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
                     .to_string(),
             );
         });
-        assert_eq!(r.exit.unwrap(), Exit::OK);
-        assert_eq!(r.out, kept_directory_said(format));
+        assert_eq!(*r.exit.as_ref().unwrap(), Exit::OK);
+        assert_eq!(r.answer(format), kept_directory_said(format));
         assert!(
-            r.err.contains("engines.claude-code.auth names only a file"),
+            r.said(format)
+                .contains("engines.claude-code.auth names only a file"),
             "{}",
-            r.err
+            r.said(format)
         );
         assert!(
-            r.err.contains(
+            r.said(format).contains(
                 "name one of those variables in engines.claude-code.auth.env and export it"
             ),
             "{}",
-            r.err
+            r.said(format)
         );
         assert!(
-            r.err.contains("CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY"),
+            r.said(format)
+                .contains("CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY"),
             "{}",
-            r.err
+            r.said(format)
         );
         assert!(
-            !r.err.contains("delegated agents need a token"),
+            !r.said(format).contains("delegated agents need a token"),
             "{}",
-            r.err
+            r.said(format)
         );
     }
     let text = go(&["init"], Format::Text, |world, _| {
@@ -1264,7 +1329,7 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
         text.err
     );
     assert!(
-        text.err.contains("\n  fix: name one of those"),
+        text.err.contains("\n  note: name one of those"),
         "{}",
         text.err
     );
@@ -1359,7 +1424,8 @@ fn init_dry_run_says_what_it_would_create_and_applies_nothing() {
 fn init_dry_run_in_json_is_the_preview_the_daemon_answered() {
     let r = go(&["init", "--dry-run"], Format::Json, a_fresh_project);
     r.exit.unwrap();
-    let plan: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+    let plan: serde_json::Value =
+        serde_json::from_str::<serde_json::Value>(&r.out).unwrap()["value"].clone();
     assert_eq!(plan["app_dir"], "/work/.ctxloom");
     // A false is left out of the json, as everywhere.
     assert!(plan.get("existed").is_none(), "{plan}");
@@ -1861,7 +1927,8 @@ fn init_off_a_terminal_with_no_default_remote_registers_nothing_and_still_says_n
 fn init_in_json_off_a_terminal_carries_the_default_remote_and_the_not_asked_note() {
     let r = go(&["init"], Format::Json, fresh_with_origins);
     assert_eq!(r.exit.unwrap(), Exit::OK);
-    let said: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+    let said: serde_json::Value =
+        serde_json::from_str::<serde_json::Value>(&r.out).unwrap()["value"].clone();
     let remotes = said["remotes"].as_array().expect("remotes");
     assert_eq!(remotes.len(), 1, "{said}");
     assert_eq!(remotes[0]["remote_id"], "ctxloom-default");
@@ -1896,6 +1963,7 @@ fn init_in_json_at_a_terminal_has_no_not_asked_note() {
     );
     r.exit.expect("ran");
     let said: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let said = said["value"].clone();
     assert!(said.get("additional_remotes_note").is_none(), "{said}");
 }
 
@@ -2024,7 +2092,8 @@ fn init_in_json_carries_the_setup_results_and_the_runtime() {
         Format::Json,
         fresh_with_origins,
     );
-    let said: serde_json::Value = serde_json::from_str(&r.out).unwrap();
+    let said: serde_json::Value =
+        serde_json::from_str::<serde_json::Value>(&r.out).unwrap()["value"].clone();
     let setup = said["setup"].as_array().expect("setup");
     assert!(
         setup
@@ -2050,6 +2119,7 @@ fn init_in_json_answers_one_message_with_the_remotes_in_it() {
     assert_eq!(r.exit.unwrap(), Exit::OK);
     let said: serde_json::Value = serde_json::from_str(&r.out)
         .unwrap_or_else(|e| panic!("one json message, not prose ({e}): {}", r.out));
+    let said = said["value"].clone();
     assert_eq!(said["app_dir"], "/work/.ctxloom", "{said}");
     assert_eq!(said["project_id"], "calm-otter", "{said}");
     let remotes = said["remotes"].as_array().expect("the remotes' results");
@@ -2125,8 +2195,9 @@ fn the_registered_companions_and_remotes_are_said_and_the_failures_warned() {
         ..v1::InitProjectResponse::default()
     };
     let catalog = Catalog::en_us(&[deps_application::EN_US, EN_US]).expect("catalog");
+    let speaker = Speaker::new(Format::Text, &catalog);
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    super::say_registered(&done, &catalog, &mut out, &mut err).unwrap();
+    super::say_registered(&done, &speaker, &mut out, &mut err).unwrap();
     let (out, err) = (
         String::from_utf8(out).unwrap(),
         String::from_utf8(err).unwrap(),
@@ -2196,9 +2267,8 @@ fn init_prompt_says_what_reading_it_noticed_with_its_remedy() {
         &sessions,
     );
     assert!(
-        json.err
-            .contains("daemon-api-contract-approval-none-waiting"),
-        "{}",
+        json.err.contains("a-notice has no ask waiting"),
+        "its notes are words too: {}",
         json.err
     );
 }
@@ -2307,7 +2377,7 @@ fn init_in_json_at_a_terminal_that_declines_the_restart_writes_the_one_message_a
     let out = String::from_utf8(out).unwrap();
     let said: serde_json::Value = serde_json::from_str(&out)
         .unwrap_or_else(|e| panic!("one json message, nothing after it ({e}): {out}"));
-    assert_eq!(said["app_dir"], "/work/.ctxloom");
+    assert_eq!(said["value"]["app_dir"], "/work/.ctxloom");
 }
 
 // Each `--remote` is sent to the apply, named `personal` and then numbered,

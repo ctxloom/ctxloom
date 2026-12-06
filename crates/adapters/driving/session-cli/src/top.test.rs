@@ -265,7 +265,12 @@ fn lines(out: &[u8]) -> Vec<serde_json::Value> {
     String::from_utf8(out.to_vec())
         .unwrap()
         .lines()
-        .map(|line| serde_json::from_str(line).expect("each line is one JSON object"))
+        .map(|line| {
+            let document: serde_json::Value =
+                serde_json::from_str(line).expect("each line is one JSON object");
+            assert_eq!(document["type"], "ctxloom.v1.TopEvent", "{document}");
+            document["value"].clone()
+        })
         .collect()
 }
 
@@ -281,7 +286,7 @@ fn with_no_daemon_it_says_waiting_once_and_waits_until_one_serves() {
         &args(&["top"]),
         &source,
         &NoAnswers,
-        Format::Json,
+        &crate::streaming_speaker(Format::Json),
         (true, TopTerminal::Real, Look::default()),
         &mut out,
     )
@@ -308,7 +313,7 @@ fn a_daemon_lost_under_the_stream_puts_it_back_to_waiting_and_the_next_snapshot_
         &args(&["top"]),
         &source,
         &NoAnswers,
-        Format::Json,
+        &crate::streaming_speaker(Format::Json),
         (true, TopTerminal::Real, Look::default()),
         &mut out,
     )
@@ -333,7 +338,7 @@ fn a_watch_that_ends_ends_the_command() {
         &args(&["top", "calm-dusty-wren"]),
         &source,
         &NoAnswers,
-        Format::Json,
+        &crate::streaming_speaker(Format::Json),
         (true, TopTerminal::Real, Look::default()),
         &mut out,
     )
@@ -356,7 +361,7 @@ fn the_snapshot_is_printed_in_the_sorted_order() {
         &args(&["top", "--sort", "started:asc"]),
         &source,
         &NoAnswers,
-        Format::Json,
+        &crate::streaming_speaker(Format::Json),
         (true, TopTerminal::Real, Look::default()),
         &mut out,
     )
@@ -379,7 +384,7 @@ fn text_off_a_terminal_is_refused_naming_json() {
         &args(&["top"]),
         &source,
         &NoAnswers,
-        Format::Text,
+        &crate::streaming_speaker(Format::Text),
         (false, TopTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
@@ -441,7 +446,7 @@ fn a_command_asked_to_stop_ends_though_its_watch_says_nothing() {
         &args(&["top"]),
         &source,
         &NoAnswers,
-        Format::Json,
+        &crate::streaming_speaker(Format::Json),
         (true, TopTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
@@ -508,7 +513,7 @@ fn a_watch_that_does_not_ask_to_be_reopened_is_never_opened_again_when_idle() {
         &args(&["top"]),
         &source,
         &NoAnswers,
-        Format::Json,
+        &crate::streaming_speaker(Format::Json),
         (true, TopTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
@@ -528,7 +533,7 @@ fn test_the_json_stream_is_colour_free_even_where_the_terminal_has_colour() {
         &args(&["top"]),
         &source,
         &NoAnswers,
-        Format::Json,
+        &crate::streaming_speaker(Format::Json),
         (
             true,
             TopTerminal::Real,

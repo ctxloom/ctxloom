@@ -2926,3 +2926,181 @@ fn a_successful_send_close_and_stop_in_json_print_the_session() {
         );
     }
 }
+
+// ------------------------------------------------- the served ctxloom.v2 message
+
+use daemon_proto::v2;
+
+/// The one document `ran` printed is the `ctxloom.v2` message `V` of `served`.
+fn prints_served<V>(ran: &Ran, served: &V::V1)
+where
+    V: daemon_proto::Lifts + daemon_proto::SchemaName + serde::Serialize,
+    V::V1: Clone,
+{
+    crate::assert_prints_served::<V>(&ran.out, served);
+}
+
+#[test]
+fn a_listing_and_a_search_print_the_served_list_sessions_response() {
+    let reads = Reads {
+        sessions: vec![session("amber-swift-owl", v1::session::State::Ended)],
+        ..Reads::default()
+    };
+    let served = v1::ListSessionsResponse {
+        sessions: reads.sessions.clone(),
+        ..v1::ListSessionsResponse::default()
+    };
+    for words in [&["list"][..], &["list", "lockfile"], &[]] {
+        let ran = read_go(&reads, Format::Json, words);
+        assert!(ran.result.is_ok(), "{words:?}");
+        prints_served::<v2::ListSessionsResponse>(&ran, &served);
+    }
+}
+
+#[test]
+fn show_prints_the_served_session() {
+    let mut s = session("amber-swift-owl", v1::session::State::Live);
+    s.title = "the auth refactor".to_string();
+    let reads = Reads {
+        sessions: vec![s.clone()],
+        ..Reads::default()
+    };
+    let ran = read_go(&reads, Format::Json, &["show", "amber-swift-owl"]);
+    prints_served::<v2::GetSessionResponse>(&ran, &s);
+}
+
+#[test]
+fn worktrees_print_the_served_list_worktrees_response() {
+    let reads = Reads {
+        worktrees: vec![checkout("amber-quiet-heron", "clean", "reapable", "")],
+        ..Reads::default()
+    };
+    let served = v1::ListWorktreesResponse {
+        worktrees: reads.worktrees.clone(),
+        ..v1::ListWorktreesResponse::default()
+    };
+    let ran = read_go(&reads, Format::Json, &["worktrees", "list"]);
+    prints_served::<v2::ListWorktreesResponse>(&ran, &served);
+}
+
+#[test]
+fn the_transcript_listing_prints_the_served_list_sessions_response() {
+    let reads = listed_with_transcripts();
+    let served = v1::ListSessionsResponse {
+        sessions: reads.sessions.clone(),
+        ..v1::ListSessionsResponse::default()
+    };
+    let ran = read_go(&reads, Format::Json, &["transcript", "list", "--all"]);
+    prints_served::<v2::ListSessionsResponse>(&ran, &served);
+    // Restricted to one session, the message holds that session alone.
+    let ran = read_go(
+        &reads,
+        Format::Json,
+        &["transcript", "list", "--session", "amber-swift-owl"],
+    );
+    let one = v1::ListSessionsResponse {
+        sessions: vec![reads.sessions[0].clone()],
+        ..v1::ListSessionsResponse::default()
+    };
+    prints_served::<v2::ListSessionsResponse>(&ran, &one);
+}
+
+#[test]
+fn transcript_show_prints_each_served_log_entry_as_a_document() {
+    let entries = vec![prompt("p1", "What now?"), words("m", 0, "This.")];
+    let fake = Fake {
+        transcript: entries.clone(),
+    };
+    let ran = shown(
+        &fake,
+        Format::Json,
+        &["transcript", "show", "amber-swift-owl"],
+    );
+    let lines: Vec<&str> = ran.out.lines().collect();
+    assert_eq!(lines.len(), entries.len());
+    // The entries as the served transcript's `ctxloom.v2` form has them.
+    let transcript = <v2::GetTranscriptResponse as daemon_proto::Lifts>::from_v1(v1::Transcript {
+        entries,
+        ..v1::Transcript::default()
+    })
+    .expect("lifts to ctxloom.v2")
+    .transcript
+    .expect("the transcript")
+    .entries;
+    for (line, entry) in lines.into_iter().zip(&transcript) {
+        let document: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(document["type"], "ctxloom.v2.LogEntry", "{line}");
+        assert_eq!(document["value"], serde_json::to_value(entry).unwrap());
+    }
+}
+
+#[test]
+fn a_removal_prints_the_served_delete_session_response_whole() {
+    for applied in [false, true] {
+        let served = plan(applied);
+        let words: &[&str] = match applied {
+            true => &["remove", "--session", "amber-swift-owl", "--yes"],
+            false => &["remove", "--session", "amber-swift-owl"],
+        };
+        let ran = destroy_go(&done_with(served.clone()), Format::Json, words);
+        prints_served::<v2::DeleteSessionResponse>(&ran, &served);
+    }
+}
+
+#[test]
+fn a_refused_removal_prints_the_served_plan_beside_its_failure() {
+    let ran = destroy_go(
+        &refused_with(Refusal::Retained {
+            harp: "amber-swift-owl".to_string(),
+            detail: "it ended an hour ago".to_string(),
+        }),
+        Format::Json,
+        &["remove", "--session", "amber-swift-owl"],
+    );
+    assert!(ran.result.is_err());
+    prints_served::<v2::DeleteSessionResponse>(&ran, &plan(false));
+}
+
+#[test]
+fn a_sweep_prints_the_served_sweep_sessions_response() {
+    let daemon = swept(
+        vec![row("plan-one", "purge", "planned", "", "")],
+        v1::SweepCounts {
+            planned: 1,
+            ..v1::SweepCounts::default()
+        },
+    );
+    let ran = destroy_go(&daemon, Format::Json, &["remove", "--older-than", "1d"]);
+    prints_served::<v2::SweepSessionsResponse>(&ran, daemon.swept.as_ref().unwrap());
+}
+
+#[test]
+fn every_child_verb_prints_the_targets_served_session() {
+    let writes = Writes::default();
+    let served = session("brisk-copper-moth", v1::session::State::Live);
+    for words in [
+        &[
+            "launch",
+            "amber-quiet-heron",
+            "--name",
+            "brisk-copper-moth",
+            "--runtime",
+            "host",
+            "--workspace",
+            "none",
+        ][..],
+        &["send", "--session", "brisk-copper-moth", "wake", "x"],
+        &["clear", "brisk-copper-moth"],
+        &["close", "brisk-copper-moth"],
+        &["stop", "brisk-copper-moth"],
+        &["restart", "brisk-copper-moth"],
+        &["keep", "brisk-copper-moth"],
+        &["keep", "brisk-copper-moth", "--undo"],
+        &["title", "brisk-copper-moth", "a title"],
+        &["title", "brisk-copper-moth"],
+    ] {
+        let ran = child_go(&writes, Format::Json, words);
+        assert!(ran.result.is_ok(), "{words:?}");
+        prints_served::<v2::GetSessionResponse>(&ran, &served);
+    }
+}

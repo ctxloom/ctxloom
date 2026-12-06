@@ -419,6 +419,26 @@ pub(crate) fn speaker(format: presentation::Format) -> ctxloom_presentation::Spe
     speaker_of(format, false)
 }
 
+/// `line` is one document whose `type` names the `ctxloom.v2` message `V` and
+/// whose `value` is that message's proto3 JSON of `served`, the message the
+/// daemon served, whole.
+#[cfg(test)]
+pub(crate) fn assert_prints_served<V>(line: &str, served: &V::V1)
+where
+    V: daemon_proto::Lifts + daemon_proto::SchemaName + serde::Serialize,
+    V::V1: Clone,
+{
+    let document: serde_json::Value =
+        serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line:?}"));
+    assert_eq!(document["type"], V::FULL_NAME, "{line}");
+    let lifted = V::from_v1(served.clone()).expect("lifts to ctxloom.v2");
+    assert_eq!(
+        document["value"],
+        serde_json::to_value(&lifted).expect("serializes"),
+        "{line}"
+    );
+}
+
 #[cfg(test)]
 pub(crate) fn streaming_speaker(
     format: presentation::Format,

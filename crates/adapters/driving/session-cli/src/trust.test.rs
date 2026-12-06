@@ -282,3 +282,27 @@ fn a_flag_with_list_is_refused_by_the_line() {
     let matches = verb("list").try_get_matches_from(["list", "--yes"]);
     assert!(matches.is_err());
 }
+
+// Each verb's json is the `ctxloom.v2` message the daemon served, whole.
+#[test]
+fn the_preview_the_apply_and_the_listing_print_the_served_v2_messages() {
+    let fake = Fake::new(false);
+    let (_, out) = ran(&[], &fake, &person(false, false), Format::Json);
+    crate::assert_prints_served::<daemon_proto::v2::GetTrustResponse>(&out, &fake.trust(false));
+    let (_, out) = ran(&["--yes"], &fake, &person(false, false), Format::Json);
+    crate::assert_prints_served::<daemon_proto::v2::GetTrustResponse>(&out, &fake.trust(true));
+    let mut out = Vec::new();
+    trusted(&fake, &crate::speaker(Format::Json), &mut out).unwrap();
+    crate::assert_prints_served::<daemon_proto::v2::ListTrustsResponse>(
+        &String::from_utf8(out).unwrap(),
+        &v1::ListTrustsResponse {
+            trusts: vec![v1::Trust {
+                name: NAME.to_string(),
+                trusted: true,
+                actor: "alice".to_string(),
+                ..v1::Trust::default()
+            }],
+            ..v1::ListTrustsResponse::default()
+        },
+    );
+}

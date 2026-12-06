@@ -1088,6 +1088,16 @@ fn test_a_secret_file_under_the_users_home_reads_through_a_tilde() {
 }
 
 #[test]
+fn test_a_bare_tilde_slash_names_no_file_and_is_refused_even_with_a_home() {
+    let fs = rooted();
+    let files = secrets_files(&fs, Some("/home/u"));
+    assert_eq!(
+        code_of(&files.secret_file("~/").unwrap_err()),
+        "config-files-secret-file-not-absolute"
+    );
+}
+
+#[test]
 fn test_a_tilde_with_no_user_home_is_refused_by_code_and_a_relative_path_always() {
     let fs = rooted();
     let files = secrets_files(&fs, None);

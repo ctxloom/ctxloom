@@ -12,7 +12,9 @@
 #   - a stamp is never believed when it is missing, unreadable, of another
 #     tree, old, red, without a test gate, or of another format;
 #   - a staged tree is found by test-commit as a pushed commit's is: the one
-#     tree the landing gate judged before it committed.
+#     tree the landing gate judged before it committed;
+#   - a stamp recorded in a linked worktree (where land-ratchet runs) is found
+#     from every other checkout of the repository (where the push runs).
 # No environment variable or flag reaches the check: the stamp is the file.
 set -euo pipefail
 while IFS= read -r v; do unset "$v"; done < <(git rev-parse --local-env-vars)
@@ -146,4 +148,14 @@ printf 'staged!\n' > "$fx/f"
 g add f
 rc=0; out=$(commit_gate) || rc=$?
 [ "$rc" -ne 0 ] || fail "test-commit passed a staged tree one byte off: $out"
+# A stamp is the repository's, not one checkout's: recorded in a linked
+# worktree, it is found from the main checkout.
+wt=$tmp/wt
+g worktree add -q -b landing "$wt"
+printf 'landed\n' > "$wt/g"
+git -C "$wt" -c user.name=t -c user.email=t@t add g
+git -C "$wt" -c user.name=t -c user.email=t@t commit -qm landed --no-verify
+wtree=$(git -C "$wt" rev-parse 'HEAD^{tree}')
+"$stamp" record "$wt" "$wtree" land-ratchet 0 build lint test > /dev/null || fail "a clean worktree's tree was not recorded"
+"$stamp" check "$fx" "$wtree" > /dev/null || fail "a stamp recorded in a linked worktree is not found from the main checkout"
 echo "ok   tree-stamp.selftest"

@@ -77,6 +77,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-output",
             "ctxloom-compose-no-runtime",
             "ctxloom-compose-daemon-other-home",
+            "ctxloom-compose-daemon-newer",
             "ctxloom-compose-project-root-needed",
             "ctxloom-compose-project-unnamed",
             "ctxloom-compose-daemon-instance-held",

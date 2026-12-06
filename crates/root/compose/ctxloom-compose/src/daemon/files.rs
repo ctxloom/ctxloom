@@ -10,10 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::LibError;
 use file_lock::{take_current, take_once, until, LockError, Locked};
 use file_system::{Fs, Open, Perms};
 use os::Mode;
-use run_ports::{Discovery, DAEMON_DIR, DAEMON_LOCK_FILE, DISCOVERY_FILE};
+use run_ports::{Discovery, DiscoveryError, DAEMON_DIR, DAEMON_LOCK_FILE, DISCOVERY_FILE};
+use tidemark::MigrateError;
 
 /// The pid the supervisor records, beside the lock it holds.
 pub const SUPERVISOR_PID_FILE: &str = "supervisor.pid";
@@ -330,8 +332,24 @@ impl DaemonFiles {
 
     /// What the discovery file says, if it says it.
     pub fn discovery(&self) -> Option<Discovery> {
-        let bytes = self.fs.read(&self.discovery_path()).ok()?;
-        Discovery::decode(&bytes)
+        self.read_discovery().ok().flatten()
+    }
+
+    /// [`Self::discovery`], but a file of a format NEWER than this build
+    /// reads is [`LibError::DaemonNewer`]: a newer daemon serves, and a
+    /// client must not take it for none. An unstamped or too-old file is no
+    /// daemon this build can know, and reads as none.
+    pub fn read_discovery(&self) -> Result<Option<Discovery>, LibError> {
+        let Ok(bytes) = self.fs.read(&self.discovery_path()) else {
+            return Ok(None);
+        };
+        match Discovery::load(&bytes) {
+            Ok(found) => Ok(Some(found)),
+            Err(DiscoveryError::Version(MigrateError::TooNew { found, current })) => {
+                Err(LibError::DaemonNewer { found, current })
+            }
+            Err(_) => Ok(None),
+        }
     }
 
     /// The daemon that holds the single-instance lock, advertises itself

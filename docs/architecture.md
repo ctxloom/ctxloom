@@ -282,6 +282,29 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   `Killed`, `Survived`). A supervisor over it is first asked to end
   supervision, so the kill is not read as a crash.
 
+### After an abnormal daemon exit
+
+A daemon that dies abnormally (SIGKILL, a crash, a lifeline's `process::exit`)
+reaps nothing: no one is left to ask an engine to stop. What happens to the
+runs it held then depends on who holds the run's lease, and the next daemon's
+start-up sweep (`Daemon::start_up`, `sweep`) judges each run on that alone.
+
+- **A terminal session is adopted.** Its engine runs under the user's
+  `ctxloom run` frontend, not the daemon, and the frontend holds the lease. The
+  sweep leaves the run (`LeaseGraced`), the frontend renews to the new daemon,
+  the engine's hooks reach it (a hook that finds no daemon starts one), the
+  MCP server's watch reopens, and messages sent after are delivered by the next
+  hook, once. The run is never ended `RunnerLost` while its frontend lives
+  (`adopt.rs`).
+- **A hosted child is re-hosted, never adopted.** Its engine runs on pipes the
+  daemon owns, so it ends with them (its input ends with the daemon; claude
+  exits on it) and no later daemon can reattach. A lease the daemon held is
+  not graced: the sweep ends the run `RunnerLost`, fails its turn in flight
+  with class `RunnerLost`, and re-hosts the child as the session's next
+  incarnation (cause `rehost`, `rehost.rs`), within the re-host budget (past
+  it the child stays ended and its owner is told). The turn the lost run owed is
+  fed again from the pending-messages buffer, at least once (section 2).
+
 The values (backoff, cap, window, grace, start bound) are stated in README's
 ["The daemon"](../README.md#the-daemon) and are the constants named above.
 

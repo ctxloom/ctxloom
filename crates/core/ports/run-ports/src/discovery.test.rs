@@ -1,4 +1,5 @@
 use prost::Message;
+use tidemark::MigrateError;
 
 use super::*;
 
@@ -50,8 +51,6 @@ fn anything_unreadable_is_no_discovery() {
     for bad in [
         Vec::new(),
         vec![0xff, 0xff, 0xff],
-        with(|m| m.format = 0),
-        with(|m| m.format = 2),
         with(|m| m.endpoint = "http://127.0.0.1:40123".to_string()),
         with(|m| m.endpoint = "https://127.0.0.1:0".to_string()),
         with(|m| m.endpoint = String::new()),
@@ -65,6 +64,40 @@ fn anything_unreadable_is_no_discovery() {
     ] {
         assert_eq!(Discovery::decode(&bad), None, "{bad:?}");
     }
+}
+
+// Tidemark registry: the format is a version, one exists (1).
+#[test]
+fn a_current_file_loads() {
+    assert_eq!(Discovery::load(&wire().encode_to_vec()), Ok(sample()));
+}
+
+#[test]
+fn a_file_newer_than_this_build_reads_is_a_typed_too_new_error() {
+    let mut message = wire();
+    message.format = 2;
+    assert_eq!(
+        Discovery::load(&message.encode_to_vec()),
+        Err(DiscoveryError::Version(MigrateError::TooNew {
+            found: 2,
+            current: 1,
+        }))
+    );
+    // A reader that only asks "is there a usable daemon" still says no.
+    assert_eq!(Discovery::decode(&message.encode_to_vec()), None);
+}
+
+#[test]
+fn an_unstamped_file_is_refused_as_too_old() {
+    let mut message = wire();
+    message.format = 0;
+    assert_eq!(
+        Discovery::load(&message.encode_to_vec()),
+        Err(DiscoveryError::Version(MigrateError::TooOld {
+            found: 0,
+            oldest: 1,
+        }))
+    );
 }
 
 // The bearer is the user's: a Debug never shows it.

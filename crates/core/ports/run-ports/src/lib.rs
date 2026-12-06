@@ -52,8 +52,8 @@ pub use child::{
 };
 pub use closed::{is_closed, since_closed};
 pub use discovery::{
-    Discovery, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR, DAEMON_LOCK_FILE, DISCOVERY_FILE,
-    DISCOVERY_FORMAT,
+    Discovery, DiscoveryError, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR, DAEMON_LOCK_FILE,
+    DISCOVERY_FILE, DISCOVERY_FORMAT,
 };
 pub use edge::{Arrival, Edge, SyncAnswered, Unserved};
 pub use engine::{

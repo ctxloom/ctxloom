@@ -18,8 +18,10 @@ import "google/protobuf/timestamp.proto";
 
 // The serving daemon, as its file says it.
 message Discovery {
-  // The file's own format; this is 1. A reader that finds another refuses
-  // the file as unreadable and treats the daemon as absent.
+  // The file's own format, a tidemark version: this is 1. A reader loads the
+  // file through a version registry (run-ports' discovery): a newer format
+  // is a typed too-new error (the daemon is newer than the client), and 0
+  // (unstamped) is too old.
   uint32 format = 1;
 
   // The daemon's process id, for `daemon status` and the log, never a

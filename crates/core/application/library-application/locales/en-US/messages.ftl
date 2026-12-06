@@ -11,7 +11,7 @@ library-application-infrastructure-agent-unknown = failed to load config: infras
 library-application-infrastructure-agent-unknown-fix = declare agents.{ $agent } in config.yaml, or name another agent under infrastructure.{ $function } (ctxloom config edit)
 library-application-infrastructure-off = { $function } is off: the config names no agent for it under infrastructure
 library-application-infrastructure-off-fix = name one in config.yaml (infrastructure.{ $function }: <agent name>), an agent declared under agents (ctxloom config edit)
-library-application-secret-file-missing = the secret file { $path } that a { "${file:PATH}" } in the config names is not there
+library-application-secret-file-missing = the secret file { $path } that a file: source in the config names is not there
 library-application-secret-file-missing-fix = create the file holding the secret (the whole file is the value; one trailing newline is ignored), or correct the path in the engine's env entry
 library-application-unknown-section =
     unknown section: { $section }

@@ -530,6 +530,7 @@ lint: lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handof
     fi
     {{TOP}}/scripts/os-cfg-check.sh
     {{TOP}}/scripts/exec-mode-check.sh
+    {{TOP}}/scripts/cli-output-docs.sh check
     {{TOP}}/scripts/flat-isolation-key-check.sh
     # The guest build is judged where `just build-static` made it, on the host or
     # in the dev container (`just devcontainer build-static`); a checkout that has
@@ -977,9 +978,16 @@ clean-target:
 trim-targets *args:
     @TRIM_SWEEP_VERSION='{{cargo_sweep_version}}' {{TOP}}/scripts/trim-targets.sh "$@"
 
+# Regenerate the type catalogue and verb lists of docs/cli-output.md (`just lint` fails when they are stale).
+[group('check')]
+[doc("Regenerate the generated part of docs/cli-output.md")]
+[no-exit-message]
+cli-output-docs:
+    @{{TOP}}/scripts/cli-output-docs.sh generate
+
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -1001,6 +1009,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/scratch-tree-lock.selftest.sh
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
+    @{{TOP}}/scripts/cli-output-docs.selftest.sh
     @{{TOP}}/scripts/flat-isolation-key-check.selftest.sh
     @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh

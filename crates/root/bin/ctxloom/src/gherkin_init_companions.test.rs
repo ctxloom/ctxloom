@@ -11,7 +11,7 @@
 //! yaml` with its setup guidance, a marker, as `init.setup_guidance`.
 //!
 //! Init's questions come in a fixed order: where outputs go, when
-//! conditional guidance loads, an offer of each shipped companion on her
+//! conditional guidance loads, an offer of each companion it knows of on her
 //! machine, the companions by name, the default remote's confirmation, the
 //! repositories to add (ended by a blank line); then the interview, then the
 //! restart.
@@ -27,15 +27,22 @@ use super::super::gherkin_common::{doc, split, CommonWorld};
 use super::World;
 use crate::tests::files;
 
+presentation::english_for!(&[library_application::EN_US.1]);
+
 /// What the scenarios keep.
 #[derive(Default)]
 pub(super) struct State {
-    /// The shipped companions put on her machine, in the order init offers
-    /// them (ltk, taskloom, reprise).
-    shipped: Vec<String>,
+    /// The companions init knows of whose programs are on her machine, in
+    /// the order init offers them (ltk, taskloom, reprise, local-pins).
+    installed: Vec<String>,
+    /// The project is a Rust project: a `Cargo.toml` at its root.
+    rust: bool,
 }
 
 const SHIPPED: [&str; 3] = ["ltk", "taskloom", "reprise"];
+
+/// Every companion init knows of, in the order it offers them.
+const KNOWN: [&str; 4] = ["ltk", "taskloom", "reprise", library::companion::LOCAL_PINS];
 
 /// The marker a companion's setup guidance carries.
 fn guidance(name: &str) -> String {
@@ -88,12 +95,23 @@ impl World {
                 guidance(name)
             ),
         );
-        if SHIPPED.contains(&name) && !self.init_companions.shipped.iter().any(|n| n == name) {
-            self.init_companions.shipped.push(name.to_string());
+        if KNOWN.contains(&name) && !self.init_companions.installed.iter().any(|n| n == name) {
+            self.init_companions.installed.push(name.to_string());
             self.init_companions
-                .shipped
-                .sort_by_key(|n| SHIPPED.iter().position(|s| s == n));
+                .installed
+                .sort_by_key(|n| KNOWN.iter().position(|s| s == n));
         }
+    }
+
+    /// The companions init offers her: those it knows of on her machine,
+    /// local-pins only for a Rust project.
+    fn offered(&self) -> Vec<String> {
+        self.init_companions
+            .installed
+            .iter()
+            .filter(|name| self.init_companions.rust || *name != library::companion::LOCAL_PINS)
+            .cloned()
+            .collect()
     }
 
     /// What she types for init's questions, from a table of question and
@@ -107,7 +125,7 @@ impl World {
                 .unwrap_or_default()
         };
         let mut typed = String::from("\n\n");
-        for name in &self.init_companions.shipped {
+        for name in &self.offered() {
             typed.push_str(&answer(&format!("Add the {name} companion?")));
             typed.push('\n');
         }
@@ -209,6 +227,16 @@ fn tooling_ships(w: &mut World) {
 #[given("claude-code is the only engine installed, and nothing reaches the network")]
 fn only_claude(w: &mut World) {
     w.setup_machine();
+}
+
+#[given("the project is a Rust project")]
+fn rust_project(w: &mut World) {
+    w.setup_machine();
+    w.init_companions.rust = true;
+    files::put(
+        w.common.project.dir().join(library::companion::RUST_MARKER),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
 }
 
 #[given(regex = r#"^the "(\S+)" program is on Alice's machine$"#)]
@@ -349,6 +377,53 @@ fn not_offered(w: &mut World, name: String) {
         !said.contains(&format!("Add the {name} companion?")),
         "{said}"
     );
+}
+
+/// The line init says of the companion `name` it knows is not installed:
+/// the catalog's own words for it, as the notice's args make them.
+fn hint_of(name: &str) -> String {
+    let known = library::companion::known(true)
+        .into_iter()
+        .find(|known| known.name == name)
+        .unwrap_or_else(|| panic!("init knows of no companion {name:?}"));
+    library_application::Notice::CompanionNotInstalled {
+        name: name.to_string(),
+        install: known.install.to_string(),
+    }
+    .english()
+}
+
+#[then(regex = r#"^init told her how to install the companion "(\S+)"$"#)]
+fn told_how_to_install(w: &mut World, name: String) {
+    let said = w.said();
+    assert!(said.contains(&hint_of(&name)), "{said}");
+}
+
+#[then(regex = r#"^init did not tell her how to install the companion "(\S+)"$"#)]
+fn not_told_how_to_install(w: &mut World, name: String) {
+    let said = w.said();
+    assert!(!said.contains(&hint_of(&name)), "{said}");
+}
+
+#[then("init led those hints in once, saying the companions are optional")]
+fn led_in(w: &mut World) {
+    let said = w.said();
+    let lead = library_application::Notice::CompanionHintsIntro.english();
+    assert_eq!(said.matches(&lead).count(), 1, "{said}");
+    let first_hint = said
+        .find(&hint_of("ltk"))
+        .or_else(|| said.find(&hint_of("taskloom")))
+        .or_else(|| said.find(&hint_of("reprise")))
+        .or_else(|| said.find(&hint_of("local-pins")))
+        .expect("a hint follows the lead-in");
+    assert!(said.find(&lead).unwrap() < first_hint, "{said}");
+}
+
+#[then("init did not say any companion is optional")]
+fn no_lead_in(w: &mut World) {
+    let said = w.said();
+    let lead = library_application::Notice::CompanionHintsIntro.english();
+    assert!(!said.contains(&lead), "{said}");
 }
 
 #[then(expr = "init's terminal output says {string}")]

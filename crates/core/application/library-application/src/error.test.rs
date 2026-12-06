@@ -309,3 +309,41 @@ fn test_collapse_stale_leaves_notices_with_none_stale_as_they_were() {
     );
     assert!(Notice::collapse_stale(Vec::new()).is_empty());
 }
+
+/// A hint says the companion's name and its install command, and what the
+/// companion is: a line of its own for each companion init knows of, not the
+/// line a companion init has never heard of gets.
+#[test]
+fn test_a_missing_companion_hint_names_it_says_what_it_is_and_how_to_install_it() {
+    let said_of = |name: &str, install: &str| {
+        let said = english(&Notice::CompanionNotInstalled {
+            name: name.to_string(),
+            install: install.to_string(),
+        });
+        assert!(said.contains(name) && said.contains(install), "{said}");
+        assert!(!said.contains('\n'), "one line: {said}");
+        said.replace(name, "").replace(install, "")
+    };
+    let stranger = said_of("zzz-unknown", "unknown install");
+    let mut whats = vec![stranger];
+    for known in library::companion::known(true) {
+        let what = said_of(known.name, known.install);
+        assert!(!whats.contains(&what), "{}: {what}", known.name);
+        whats.push(what);
+    }
+}
+
+#[test]
+fn test_the_lead_in_to_the_hints_is_a_notice_of_its_own() {
+    let lead = english(&Notice::CompanionHintsIntro);
+    assert!(lead.to_lowercase().contains("optional"), "{lead}");
+    assert!(!lead.contains('\n'), "{lead}");
+    assert_ne!(
+        Notice::CompanionHintsIntro.code(),
+        Notice::CompanionNotInstalled {
+            name: String::new(),
+            install: String::new()
+        }
+        .code()
+    );
+}

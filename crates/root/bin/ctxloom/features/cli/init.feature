@@ -703,12 +703,18 @@ Feature: init — the setup interview, and what it does to a project that alread
     companion offer below (M4); the delegation and permissions lines are not.
 
     Init also offers to add companions, by name. It seeds the offer with the
-    companions ctxloom ships whose programs are on her machine, each one she
-    can decline, and she can name others. Init looks for nothing beyond the
-    companions it ships. Each accepted or named program is checked and
-    registered in her home (`~/.ctxloom`), exactly as `companion add` would;
-    a name whose program is not on her machine is refused, saying so, and the
-    others are still added.
+    companions it knows of whose programs are on her machine, each one she
+    can decline (a bare Enter accepts), and she can name others. The
+    companions it knows of are the three ctxloom ships, and local-pins when
+    the project is a Rust project (a `Cargo.toml` at its root). Each accepted
+    or named program is checked and registered in her home (`~/.ctxloom`),
+    exactly as `companion add` would; a name whose program is not on her
+    machine is refused, saying so, and the others are still added.
+
+    For each companion it knows of whose program is not on her machine, init
+    says so in one line: what the companion is and how to install it, after
+    one line saying these are optional. Nothing is said when every companion
+    it knows of is installed.
 
     # Hermetic: a stub `claude` makes claude-code the only installed engine
     # (so init announces it rather than asking), the https clone of the seeded
@@ -768,3 +774,87 @@ Feature: init — the setup interview, and what it does to a project that alread
         """
       Then init offered her the companion "ltk"
       And init did not offer her the companion "reprise"
+
+    Scenario: A Rust project is offered local-pins when its program is installed, and it is accepted by default
+      # new: init offers local-pins to a Rust project.
+      Given an empty project directory
+      And claude-code is the only engine installed, and nothing reaches the network
+      And the project is a Rust project
+      And the "local-pins" program is on Alice's machine
+      When Alice runs init at a terminal, taking every recommendation:
+        """
+        ctxloom init --bare
+        """
+      Then init offered her the companion "local-pins"
+      And the companion "local-pins" is registered in her home
+      And init did not tell her how to install the companion "local-pins"
+
+    Scenario: A Rust project without local-pins is told how to install it, and is not offered it
+      # new: init hints at a companion it knows of whose program is missing.
+      Given an empty project directory
+      And claude-code is the only engine installed, and nothing reaches the network
+      And the project is a Rust project
+      And the "local-pins" program is not on Alice's machine
+      When Alice runs init at a terminal, taking every recommendation:
+        """
+        ctxloom init --bare
+        """
+      Then init did not offer her the companion "local-pins"
+      And init told her how to install the companion "local-pins"
+
+    Scenario: A project that is not Rust is neither offered local-pins nor told of it
+      # new: local-pins is known only to a Rust project.
+      Given an empty project directory
+      And claude-code is the only engine installed, and nothing reaches the network
+      And the "local-pins" program is on Alice's machine
+      When Alice runs init at a terminal, taking every recommendation:
+        """
+        ctxloom init --bare
+        """
+      Then init did not offer her the companion "local-pins"
+      And init did not tell her how to install the companion "local-pins"
+
+    Scenario: A project that is not Rust and lacks local-pins is not told of it either
+      Given an empty project directory
+      And claude-code is the only engine installed, and nothing reaches the network
+      And the "local-pins" program is not on Alice's machine
+      When Alice runs init at a terminal, taking every recommendation:
+        """
+        ctxloom init --bare
+        """
+      Then init did not tell her how to install the companion "local-pins"
+
+    Scenario Outline: A shipped companion whose program is not installed is told how to install
+      # new: init hints at each companion it knows of whose program is missing.
+      Given an empty project directory
+      And claude-code is the only engine installed, and nothing reaches the network
+      And the shipped companion "<companion>" is not on Alice's machine
+      When Alice runs init at a terminal, taking every recommendation:
+        """
+        ctxloom init --bare
+        """
+      Then init told her how to install the companion "<companion>"
+      And init led those hints in once, saying the companions are optional
+
+      Examples:
+        | companion |
+        | ltk       |
+        | taskloom  |
+        | reprise   |
+
+    Scenario: With every companion it knows of installed, init hints at nothing
+      Given an empty project directory
+      And claude-code is the only engine installed, and nothing reaches the network
+      And the project is a Rust project
+      And the shipped companions "ltk" and "taskloom" are on Alice's machine
+      And the shipped companion "reprise" is on Alice's machine
+      And the "local-pins" program is on Alice's machine
+      When Alice runs init at a terminal, taking every recommendation:
+        """
+        ctxloom init --bare
+        """
+      Then init did not say any companion is optional
+      And init did not tell her how to install the companion "ltk"
+      And init did not tell her how to install the companion "taskloom"
+      And init did not tell her how to install the companion "reprise"
+      And init did not tell her how to install the companion "local-pins"

@@ -86,6 +86,14 @@ library-application-config-version-unreadable = { $path }: ctxloom config: forma
 library-application-config-version-unreadable-fix = back up { $path }, then re-run `ctxloom init` to scaffold a current one and re-apply your settings
 library-application-companion-not-on-path = companion "{ $name }" is registered but its program { $program } is not on PATH here, so the guidance it brings (its context, hooks and MCP servers) is left out; nothing else is
 library-application-companion-not-on-path-fix = install { $program } on this machine to bring that guidance, or turn the companion off: ctxloom companion disable { $name }
+library-application-companion-hints-intro = Optional companions, not installed. The ctxloom author uses these alongside ctxloom and has already configured ctxloom for them; install any you find useful:
+library-application-companion-not-installed = { $name }: { $name ->
+    [ltk] redirects shell commands such as raw build and test tools to the project's task runner
+    [taskloom] the project's task log
+    [reprise] finds duplicated code
+    [local-pins] develops a Rust project against local checkouts of its git dependencies
+   *[other] a ctxloom companion
+  }. Install: { $install }
 library-application-loadout-probe-failed = companion "{ $name }": loadout probe failed ({ $detail }), so its hooks, MCP servers and context are unknown and it contributes nothing this time
 library-application-loadout-probe-failed-fix = make the companion's `loadout --format yaml` answer (repair or reinstall it), then re-apply
 library-application-loadout-unparseable = companion "{ $name }": unparseable loadout, withholding: { $cause }

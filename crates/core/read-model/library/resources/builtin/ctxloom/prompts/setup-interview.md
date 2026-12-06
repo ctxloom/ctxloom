@@ -83,8 +83,10 @@ ctxloom ships alongside two first-party companion binaries:
   invocations before they run.
 
 Detect them (`which taskloom`, `which ltk`, or `ctxloom doctor --check engine-wiring`). For one
-that is missing, give the install command (`brew install ctxloom/tap/taskloom`,
-`brew install ctxloom/tap/ltk`); the user runs it themselves, ctxloom never
+that is missing, give the install command
+(`cargo install --git https://github.com/ctxloom/taskloom --locked taskloom`,
+`cargo install --git https://github.com/ctxloom/llm-tool-killer --locked ltk`);
+the user runs it themselves, ctxloom never
 installs a binary. Once on PATH its loadout is picked up automatically:
 `ctxloom doctor --check engine-wiring` and `ctxloom manage hooks check` should show it.
 

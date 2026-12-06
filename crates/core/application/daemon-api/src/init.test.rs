@@ -256,3 +256,110 @@ fn test_the_project_a_tree_is_of_is_its_resource_name() {
             .expect("a checkout tree");
     assert_eq!(project_of(&tree), "projects/amber-quiet-heron");
 }
+
+// What init offers and hints at, from what the project is and which programs
+// are on the caller's machine.
+
+fn code_of(notice: &v1::Notice) -> &str {
+    &notice.code
+}
+
+fn intro_code() -> String {
+    use coded_diagnostic::Diagnostic as _;
+    library_application::Notice::CompanionHintsIntro
+        .code()
+        .to_string()
+}
+
+fn hint_code() -> String {
+    use coded_diagnostic::Diagnostic as _;
+    library_application::Notice::CompanionNotInstalled {
+        name: String::new(),
+        install: String::new(),
+    }
+    .code()
+    .to_string()
+}
+
+fn arg<'a>(notice: &'a v1::Notice, name: &str) -> &'a str {
+    notice
+        .args
+        .iter()
+        .find(|arg| arg.name == name)
+        .map(|arg| arg.value.as_str())
+        .unwrap_or_default()
+}
+
+fn offers(rust: bool, installed: &[&str]) -> (Vec<String>, Vec<v1::Notice>) {
+    super::companion_offers(rust, |name| installed.contains(&name))
+}
+
+#[test]
+fn test_a_rust_project_with_local_pins_installed_is_offered_it() {
+    let (offered, notices) = offers(true, &["ltk", "taskloom", "reprise", "local-pins"]);
+    assert_eq!(offered, ["ltk", "taskloom", "reprise", "local-pins"]);
+    assert!(notices.is_empty(), "{notices:?}");
+}
+
+#[test]
+fn test_a_rust_project_without_local_pins_is_hinted_it_and_not_offered_it() {
+    let (offered, notices) = offers(true, &["ltk", "taskloom", "reprise"]);
+    assert_eq!(offered, ["ltk", "taskloom", "reprise"]);
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert_eq!(code_of(&notices[1]), hint_code());
+    assert_eq!(arg(&notices[1], "name"), "local-pins");
+    assert_eq!(
+        arg(&notices[1], "install"),
+        library::companion::known(true)
+            .last()
+            .map(|known| known.install)
+            .unwrap()
+    );
+}
+
+#[test]
+fn test_a_project_that_is_not_rust_neither_offers_nor_hints_local_pins() {
+    let (offered, notices) = offers(false, &["local-pins"]);
+    assert!(!offered.contains(&"local-pins".to_string()), "{offered:?}");
+    let (_, notices_without) = offers(false, &[]);
+    for notice in notices.iter().chain(&notices_without) {
+        assert_ne!(arg(notice, "name"), "local-pins", "{notice:?}");
+    }
+}
+
+#[test]
+fn test_each_shipped_companion_that_is_missing_is_hinted_with_its_install_command() {
+    for missing in library::companion::SHIPPED {
+        let present: Vec<&str> = library::companion::SHIPPED
+            .into_iter()
+            .filter(|name| *name != missing)
+            .collect();
+        let (offered, notices) = offers(false, &present);
+        assert!(!offered.contains(&missing.to_string()));
+        let hints: Vec<&v1::Notice> = notices
+            .iter()
+            .filter(|notice| code_of(notice) == hint_code())
+            .collect();
+        assert_eq!(hints.len(), 1, "{missing}: {notices:?}");
+        assert_eq!(arg(hints[0], "name"), missing);
+        assert!(!arg(hints[0], "install").is_empty(), "{missing}");
+    }
+}
+
+#[test]
+fn test_the_lead_in_comes_once_before_the_hints_when_any_follow() {
+    let (_, notices) = offers(true, &[]);
+    let codes: Vec<&str> = notices.iter().map(code_of).collect();
+    let intro = intro_code();
+    assert_eq!(codes[0], intro);
+    assert_eq!(codes.iter().filter(|code| **code == intro).count(), 1);
+    assert_eq!(codes.len(), 5, "the lead-in and four hints: {codes:?}");
+    assert!(codes[1..].iter().all(|code| *code == hint_code()));
+}
+
+#[test]
+fn test_with_everything_installed_there_is_no_lead_in_and_no_hint() {
+    let (offered, notices) = offers(true, &["ltk", "taskloom", "reprise", "local-pins"]);
+    assert_eq!(offered.len(), 4);
+    assert!(notices.is_empty(), "{notices:?}");
+}

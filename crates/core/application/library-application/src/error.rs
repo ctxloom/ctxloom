@@ -480,6 +480,12 @@ pub enum Notice {
     /// where the agent runs: what it would bring is left out, and nothing
     /// fails (j000800).
     CompanionNotOnPath { name: String, program: String },
+    /// What init says before the companions it knows of whose programs are
+    /// not installed: they are optional, and offered for the user's benefit.
+    CompanionHintsIntro,
+    /// A companion init knows of whose program is not installed: what it is
+    /// (the catalog says, by `name`) and the command that installs it.
+    CompanionNotInstalled { name: String, install: String },
     /// A registered companion that could not be asked for its loadout.
     LoadoutProbeFailed { name: String, detail: String },
     /// A registered companion whose loadout does not parse.
@@ -697,6 +703,8 @@ impl Diagnostic for Notice {
             Notice::RootIgnored { .. } => code!("notice-root-ignored"),
             Notice::RemotesUnreadable { .. } => code!("notice-remotes-unreadable"),
             Notice::CompanionNotOnPath { .. } => code!("companion-not-on-path"),
+            Notice::CompanionHintsIntro => code!("companion-hints-intro"),
+            Notice::CompanionNotInstalled { .. } => code!("companion-not-installed"),
             Notice::LoadoutProbeFailed { .. } => code!("loadout-probe-failed"),
             Notice::LoadoutUnparseable { .. } => code!("loadout-unparseable"),
             Notice::LoadoutUnknownKey { .. } => code!("loadout-unknown-key"),
@@ -780,6 +788,11 @@ impl Diagnostic for Notice {
             Notice::CompanionNotOnPath { name, program } => vec![
                 ("name", name.as_str().into()),
                 ("program", program.as_str().into()),
+            ],
+            Notice::CompanionHintsIntro => Vec::new(),
+            Notice::CompanionNotInstalled { name, install } => vec![
+                ("name", name.as_str().into()),
+                ("install", install.as_str().into()),
             ],
             Notice::LoadoutProbeFailed { name, detail } => vec![
                 ("name", name.as_str().into()),
@@ -1139,6 +1152,11 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(Notice::CompanionNotOnPath {
             name: s("reprise"),
             program: s("reprise"),
+        }),
+        Box::new(Notice::CompanionHintsIntro),
+        Box::new(Notice::CompanionNotInstalled {
+            name: s("ltk"),
+            install: s("cargo install ltk"),
         }),
         Box::new(Notice::DefaultEngineBlock {
             agent: s("p"),

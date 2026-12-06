@@ -315,7 +315,7 @@ Owner's migration rule (2026-11-27): monotonic versions; each version a typed
 object; a forward step `V9 -> V10` as a `TryFrom` in rust-support's `migrate`
 registry (rust-support main `4072952`, one commit above the pinned
 `e92609d`; the repin moves the whole rust-support family and
-`cargo-deny`/arch-lint as `just dev::repin` does); migrated in memory first,
+`cargo-deny`/arch-lint as `cargo local-pins repin` does); migrated in memory first,
 write-back optional and explicit (with a backup), only where a writer exists
 (`config edit`, `config set`, the agent writes already rewrite a section).
 

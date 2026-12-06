@@ -15,18 +15,25 @@ import 'gates/gates.just'
 import 'gates/os-gates.just'
 import 'gates/fixture-gates.just'
 import 'gates/arch-gates.just'
-# Cross-project dependency automation (repin, land, pins-check): the
-# shared dev module of rust-support's tools/dev, linked as .dev (gitignored;
+# Cross-project dependency automation (land, pins-check; moving pins is
+# `cargo local-pins repin`): the shared dev module of rust-support's tools/dev, linked as .dev (gitignored;
 # `tools/dev/install.sh` in a rust-support checkout). Optional: absent in a clone
 # or CI without the sibling.
 mod? dev '.dev'
 
 # What gates/arch-gates.just takes from this justfile: the arch-lint binary, built
-# from the same rust-support commit the workspace pins (arch_lint_rev, kept
-# equal to Cargo.toml's by `_arch-lint-ready`'s check) and installed once per
+# from the same rust-support commit the workspace pins (arch_lint_rev, read
+# from Cargo.toml: it is an error for there to be none or more than one) and installed once per
 # commit under CARGO_HOME (which every engine launch gives its children as the
 # user's own, while their HOME is a per-session one), shared by every worktree.
-arch_lint_rev := "46edd2d51cb55ca9f19a85c62e85046dd77dceaf"
+arch_lint_rev := ```
+    revs=$(grep -oE 'rust-support", rev = "[0-9a-f]{40}"' Cargo.toml | grep -oE '[0-9a-f]{40}' | sort -u)
+    if [ "$(printf '%s\n' "$revs" | grep -c .)" != 1 ]; then
+        echo "FAIL arch_lint_rev: Cargo.toml must pin exactly one rust-support rev; found: ${revs:-none}" >&2
+        exit 1
+    fi
+    printf '%s' "$revs"
+    ```
 arch_lint_root := env_var_or_default("CARGO_HOME", env_var("HOME") / ".cargo") / "ctxloom-arch-lint" / arch_lint_rev
 arch_lint := arch_lint_root / "bin/arch-lint"
 
@@ -494,15 +501,11 @@ release-package-purge os out="dist" name="" profile="release":
     @just --justfile {{TOP}}/justfile release-package '{{os}}' '{{out}}' '{{name}}' '{{profile}}' purge
 
 # Install the arch-lint binary at the pinned rust-support commit, unless it is
-# there; and refuse a pin that differs from the one Cargo.toml has.
+# there.
 [private]
 _arch-lint-ready:
     #!/usr/bin/env bash
     set -euo pipefail
-    if ! grep -q 'rust-support", rev = "{{arch_lint_rev}}"' {{TOP}}/Cargo.toml; then
-        echo "FAIL lint-arch: arch_lint_rev in the justfile is not the rust-support rev Cargo.toml pins" >&2
-        exit 1
-    fi
     {{TOP}}/scripts/arch-lint-install.sh '{{arch_lint_root}}' {{arch_lint_rev}} {{TOP}}/target/logs/arch-lint-install.log
 
 # Clippy, warnings denied, including the core's purity rules

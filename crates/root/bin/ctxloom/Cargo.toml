@@ -127,6 +127,9 @@ test-support = [
 
 [dev-dependencies]
 fixture-program.workspace = true
+# `english_for!`: a diagnostic rendered by its own catalog, for the steps that
+# assert what init said by the catalog's words.
+presentation = { workspace = true, features = ["test-support"] }
 # A GitHub API on a local port, for the acceptance tests: no network.
 forge-github = { workspace = true, features = ["test-support"] }
 # Already pinned in the workspace: the word lists the ids are checked against.

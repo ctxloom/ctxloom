@@ -303,8 +303,10 @@ impl Extension for Commands {
                     _ => Answering::Document,
                 }
             }
-            // An engine's hook and the MCP server own standard output.
-            ("hook", _) => Answering::Protocol,
+            // An engine's hook and the MCP server own standard output; the
+            // daemon's own processes (`serve`, `supervise`) have no stdout and
+            // their stderr is their log, where a death says why.
+            ("hook", _) | ("daemon", "serve" | "supervise") => Answering::Protocol,
             (noun, verb) if crate::mcp::is_serve(noun, verb) => Answering::Protocol,
             _ => Answering::Document,
         }

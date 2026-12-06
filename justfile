@@ -737,7 +737,8 @@ vendor-protos:
 
 # Wire lefthook's git hooks into the repository's .git/hooks. Worktrees share
 # .git/hooks, so this is once per clone, and again whenever lefthook.yml or
-# gates/lefthook.yml names a hook not installed yet. Needs lefthook (1.13.6)
+# gates/lefthook.yml names a hook not installed yet (cargo-local-pins' hooks:
+# docs/companions.md). Needs lefthook (1.13.6)
 # and gitleaks (v8), both by `go install`; cargo-nextest and cargo-deny by
 # `cargo install <name> --locked`; cherenkov (on PATH, with gdb 14 or later);
 # jq, flock, setsid, ps and pkill.

@@ -8,6 +8,16 @@ extends:
 # module is not linked.
 pre-commit:
   commands:
+    # cargo-local-pins (docs/companions.md): a commit moves the pins of the
+    # dependencies a developer works on locally to their checkouts' HEADs and
+    # stages the UNPATCHED lock; the post hooks below patch it back. It runs
+    # before every gate that reads Cargo.toml or Cargo.lock (the pre-commit
+    # gates run one at a time in priority order, and the lowest runs first), so
+    # they check what is committed. With no target set and no patch it does
+    # nothing; without cargo-local-pins installed the hook says so and passes.
+    repin:
+      priority: -1
+      run: if command -v cargo-local-pins >/dev/null 2>&1; then cargo local-pins repin --stage; else echo "cargo-local-pins is not installed, pins not repinned"; fi
     # Owner ruling 2026-12-05: a commit hook stays FAST. Clippy, the purge
     # binary and the tests run once, at landing (`just land-ratchet`), and an
     # implementer runs the tests its change needs; here they ran on every
@@ -48,6 +58,8 @@ pre-push:
 # A merge into the default branch must not break the protos it held.
 post-merge:
   commands:
+    reapply:
+      run: if command -v cargo-local-pins >/dev/null 2>&1; then cargo local-pins --reapply; else echo "cargo-local-pins is not installed, pins not reapplied"; fi
     proto-breaking:
       run: just merge-proto-breaking {1}
     lint-proto:
@@ -58,3 +70,18 @@ pre-merge-commit:
   commands:
     tests:
       skip: true
+
+post-commit:
+  commands:
+    reapply:
+      run: if command -v cargo-local-pins >/dev/null 2>&1; then cargo local-pins --reapply; else echo "cargo-local-pins is not installed, pins not reapplied"; fi
+
+post-checkout:
+  commands:
+    reapply:
+      run: if command -v cargo-local-pins >/dev/null 2>&1; then cargo local-pins --reapply; else echo "cargo-local-pins is not installed, pins not reapplied"; fi
+
+post-rewrite:
+  commands:
+    reapply:
+      run: if command -v cargo-local-pins >/dev/null 2>&1; then cargo local-pins --reapply; else echo "cargo-local-pins is not installed, pins not reapplied"; fi

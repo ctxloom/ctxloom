@@ -401,7 +401,7 @@ fn the_dotenv_reaches_the_templates_that_name_it_and_held_back_is_said() {
     assert_ne!(owned_key.env.get("HOME").map(String::as_str), Some("/evil"));
 
     asked.settings.env = vec![entry("OC_KEY", "${dotenv:KEY}")];
-    asked.dotenv = run_ports::ProjectDotenv::HeldBack;
+    asked.dotenv = run_ports::ProjectDotenv::HeldBack(Default::default());
     let held = launch_of(
         engines(&engine),
         &|c| finder.find(c),
@@ -420,6 +420,44 @@ fn the_dotenv_reaches_the_templates_that_name_it_and_held_back_is_said() {
             .count(),
         1
     );
+}
+
+// `${file:PATH}`: the plan read the file, so a launch with NO variable of the
+// name in its own environment (a daemon's scrubbed one) still resolves it,
+// the trailing newline trimmed; a file the plan did not read is unset, said
+#[test]
+fn a_file_source_resolves_from_the_plans_text_with_no_environment_variable_present() {
+    let engine = ScriptedEngine::answering("", None);
+    let finder = Finder::finding("/found/fake");
+    let mut asked = request(LaunchKind::OneShot);
+    assert!(asked.setup.env.get("CLAUDE_CODE_OAUTH_TOKEN").is_none());
+    asked.settings.env = vec![
+        entry("CLAUDE_CODE_OAUTH_TOKEN", "${file:/run/secrets/tok}"),
+        entry("OTHER_TOKEN", "${file:/run/secrets/unread}"),
+    ];
+    asked.dotenv = run_ports::ProjectDotenv::Read(BTreeMap::from([(
+        env_template::file_key("/run/secrets/tok"),
+        "fake-token\n".to_string(),
+    )]));
+    let made = launch_of(
+        engines(&engine),
+        &|c| finder.find(c),
+        &mut MemoryRecords::default(),
+        None,
+        &asked,
+        "linux",
+    )
+    .unwrap()
+    .launch;
+    assert_eq!(
+        made.env.get("CLAUDE_CODE_OAUTH_TOKEN").map(String::as_str),
+        Some("fake-token")
+    );
+    assert!(!made.env.contains_key("OTHER_TOKEN"));
+    assert!(made.ignored.contains(&Ignored::Unset {
+        variable: "OTHER_TOKEN".to_string(),
+        reference: "/run/secrets/unread".to_string()
+    }));
 }
 
 // 4. The program found is the launch's; one found nowhere is checked no

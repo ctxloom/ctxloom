@@ -233,7 +233,10 @@ fn test_a_trusted_plan_carries_only_the_dotenv_entries_its_templates_name() {
 
 #[test]
 fn test_an_untrusted_plan_holds_the_dotenv_back_and_reads_nothing() {
-    assert_eq!(dotenv_plan(false, &[]), run_ports::ProjectDotenv::HeldBack);
+    assert_eq!(
+        dotenv_plan(false, &[]),
+        run_ports::ProjectDotenv::HeldBack(Default::default())
+    );
 }
 
 // an untrusted project with no `.env` has nothing held back: its references
@@ -248,6 +251,115 @@ fn test_an_untrusted_plan_with_no_dotenv_holds_nothing_back() {
         dotenv_plan_of(true, &[], false),
         run_ports::ProjectDotenv::Absent
     );
+}
+
+// ---- `${file:PATH}`: the plan reads the secret files its templates name ----
+
+const FILE_ENV: &str = "schema_version: 10\nengines:\n  claude-code:\n    env:\n      CLAUDE_CODE_OAUTH_TOKEN: \"${file:/run/secrets/tok}\"\n";
+const FILE_AND_DOTENV_ENV: &str = "schema_version: 10\nengines:\n  claude-code:\n    env:\n      CLAUDE_CODE_OAUTH_TOKEN: \"${file:/run/secrets/tok}\"\n      OTHER_KEY: \"${dotenv:OTHER}\"\n";
+const FAKE_SECRET: &str = "fake-token-for-test"; // gitleaks:allow
+
+fn file_plan(
+    layers: &'static [&'static str],
+    trusted: bool,
+    secrets: &'static [(&'static str, &'static str)],
+    dotenv: Option<&'static str>,
+) -> (
+    Result<crate::views::DryRun, AppError>,
+    Vec<crate::Notice>,
+    Vec<String>,
+) {
+    let (library, mem) = Setup {
+        bundles: &[("demo", DEMO), ("project", PROJECT)],
+        layers,
+        secret_files: secrets,
+        dotenv,
+        ..Setup::default()
+    }
+    .fixture();
+    let flags = client_args::Flags { trusted, ..plain() };
+    let done = library.dry_run(
+        &flags,
+        &RunRequest {
+            engine: "claude-code".to_string(),
+            profile: "dev".to_string(),
+            ..RunRequest::default()
+        },
+    );
+    (
+        done.result.map(|p| p.plan),
+        done.notices,
+        mem.secrets_asked(),
+    )
+}
+
+#[test]
+fn test_a_plan_carries_the_text_of_each_secret_file_its_templates_name() {
+    let (plan, _, asked) = file_plan(
+        &[FILE_ENV, "schema_version: 10\n"],
+        true,
+        &[("/run/secrets/tok", "fake-token-for-test\n")], // gitleaks:allow
+        None,
+    );
+    let got = plan.expect("the plan").dotenv;
+    let entries = got.entries().expect("the file was read");
+    assert_eq!(
+        entries[&env_template::file_key("/run/secrets/tok")],
+        "fake-token-for-test\n" // gitleaks:allow
+    );
+    assert_eq!(asked, ["/run/secrets/tok"]);
+    assert!(!format!("{got:?}").contains(FAKE_SECRET), "{got:?}");
+}
+
+#[test]
+fn test_a_secret_file_that_is_not_there_refuses_the_plan_by_code_naming_the_path() {
+    let (plan, _, _) = file_plan(&[FILE_ENV, "schema_version: 10\n"], true, &[], None);
+    let refused = plan.expect_err("a missing secret file");
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&refused),
+        "library-application-secret-file-missing"
+    );
+    assert!(
+        format!("{refused:?}").contains("/run/secrets/tok"),
+        "{refused:?}"
+    );
+}
+
+// the gate is the `.env`'s: an untrusted project's own entry is held back
+// before anything is read, and said by code; the home's is read as ever
+#[test]
+fn test_an_untrusted_projects_file_source_is_never_opened_and_is_said_by_code() {
+    let (plan, notices, asked) = file_plan(
+        &["schema_version: 10\n", FILE_ENV],
+        false,
+        &[("/run/secrets/tok", "fake-token-for-test\n")], // gitleaks:allow
+        None,
+    );
+    plan.expect("the plan");
+    assert!(asked.is_empty(), "never opened: {asked:?}");
+    assert!(
+        notices.iter().any(|n| matches!(n, crate::Notice::FileSourceUntrusted { path, .. } if path == "engines.claude-code.env.CLAUDE_CODE_OAUTH_TOKEN")),
+        "{notices:?}"
+    );
+    assert!(!format!("{notices:?}").contains(FAKE_SECRET));
+}
+
+#[test]
+fn test_the_homes_file_source_is_read_even_where_the_project_is_untrusted_and_its_dotenv_held_back()
+{
+    let (plan, _, asked) = file_plan(
+        &[FILE_AND_DOTENV_ENV, "schema_version: 10\n"],
+        false,
+        &[("/run/secrets/tok", "fake-token-for-test\n")], // gitleaks:allow
+        Some("OTHER=1\n"),
+    );
+    let got = plan.expect("the plan").dotenv;
+    assert_eq!(asked, ["/run/secrets/tok"]);
+    assert_eq!(got.view(), run_ports::Dotenv::HeldBack);
+    assert!(got
+        .entries()
+        .expect("the file text rides")
+        .contains_key(&env_template::file_key("/run/secrets/tok")));
 }
 
 // A run that names an engine and no agent says the engine's own settings and

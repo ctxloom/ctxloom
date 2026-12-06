@@ -890,6 +890,33 @@ pub fn secret_literals(doc: &Value) -> Vec<String> {
     found
 }
 
+/// The dotted paths of `env` entries whose template reads a secret file
+/// (`${file:PATH}`), in document order. A project's own config may name one
+/// only once the user trusts the project.
+pub fn file_sources(doc: &Value) -> Vec<String> {
+    let mut found = Vec::new();
+    for section in ["engines", "agents"] {
+        let Some(Value::Map(blocks)) = doc.get(section) else {
+            continue;
+        };
+        for (name, block) in blocks {
+            let Some(Value::Map(entries)) = block.get("env") else {
+                continue;
+            };
+            for (variable, template) in entries {
+                let reads_file = template
+                    .as_str()
+                    .and_then(|text| env_template::Template::parse(text).ok())
+                    .is_some_and(|t| !t.file_paths().is_empty());
+                if reads_file {
+                    found.push(format!("{section}.{name}.env.{variable}"));
+                }
+            }
+        }
+    }
+    found
+}
+
 /// An `engines.<engine>.auth`, judged by the one reading of it. A refusal
 /// names the key and never the text written there: a secret pasted where a
 /// variable name belongs must not be echoed.

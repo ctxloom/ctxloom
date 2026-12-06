@@ -152,7 +152,7 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
         .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
         .unwrap_or(DEFAULT_IMAGE)
         .to_string();
-    let (base, project, home) = lane_project();
+    let (_, project, home) = lane_project();
     let work = project.display().to_string();
     let lane_home = format!("{work}/.lane-home");
     let launcher = launcher_on(&process, &home, image);

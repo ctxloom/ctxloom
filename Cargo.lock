@@ -1229,6 +1229,7 @@ dependencies = [
  "surface-files",
  "surface-ports",
  "tasks-ports",
+ "tidemark",
  "tokio",
  "trust",
  "uuid",
@@ -4854,6 +4855,8 @@ dependencies = [
  "sha2 0.10.9",
  "subtle",
  "surface-ports",
+ "tidemark",
+ "tidemark-prost",
  "uuid",
 ]
 

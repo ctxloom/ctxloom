@@ -20,6 +20,8 @@ hex.workspace = true
 prost.workspace = true
 session-ports.workspace = true
 sha2.workspace = true
+tidemark.workspace = true
+tidemark-prost.workspace = true
 subtle.workspace = true
 surface-ports.workspace = true
 # A hold is named by its session's root (s4-Q14, H1).

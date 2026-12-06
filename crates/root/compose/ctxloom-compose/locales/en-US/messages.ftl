@@ -12,6 +12,8 @@ ctxloom-compose-bad-session = { $session } is not a session id: { $ext_err_txt }
 ctxloom-compose-output = the answer could not be written: { $ext_err_txt }
 ctxloom-compose-no-runtime = cannot start a runtime to open the store: { $ext_err_txt }
 ctxloom-compose-daemon-other-home = the user's daemon serves the ctxloom home { $daemon_home }, not this command's { $home }: there is one daemon per OS user
+ctxloom-compose-daemon-newer = the user's ctxloom daemon is newer than this ctxloom: its discovery file is format { $found }, and this one reads up to { $current }
+ctxloom-compose-daemon-newer-fix = run the newer ctxloom (the one that started the daemon), or stop the daemon (`ctxloom daemon stop`) so this one can start its own
 ctxloom-compose-project-unnamed = the project at { $root } has no project id yet, and a dry run never makes one
 ctxloom-compose-project-unnamed-fix = run `ctxloom init` in { $root } to give the project its id
 # A DRAFT: no project root outside git (the user's home is never taken for one).

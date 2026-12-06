@@ -11,11 +11,16 @@
 //! encoding (`proto/ctxloom/v1/discovery.proto`). The codec is pure:
 //! the daemon writes [`Discovery::encode`], a reader takes
 //! [`Discovery::decode`], which answers `None` for anything it cannot read
-//! (the daemon is then treated as absent).
+//! (the daemon is then treated as absent). [`Discovery::load`] says why:
+//! the `format` is a tidemark version, so a file newer than this build reads
+//! is a typed [`DiscoveryError::Version`], never a silent absence.
 
 use std::fmt;
+use std::sync::OnceLock;
 
 use prost::Message;
+use tidemark::{MigrateError, Registry, Version};
+use tidemark_prost::Decoders;
 
 use crate::hook::parse_endpoint;
 use crate::tls::PublicCert;
@@ -32,11 +37,23 @@ pub const DAEMON_LOCK_FILE: &str = "daemon.lock";
 pub const DISCOVERY_FILE: &str = "daemon.discovery";
 
 /// The file's own format (`Discovery.format`).
-pub const DISCOVERY_FORMAT: u32 = 1;
+pub const DISCOVERY_FORMAT: Version = 1;
 
 /// How long the daemon's own certificate is valid (D27: about a month), from
 /// the moment it is minted; it is minted again at each daemon start.
 pub const DAEMON_CERT_LIFETIME_SECONDS: i64 = 30 * 86_400;
+
+/// Why bytes hold no discovery.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum DiscoveryError {
+    /// The file's format is a version this build does not read:
+    /// `TooNew` (a newer daemon wrote it) or `TooOld` (unstamped, or
+    /// before the oldest this build carries up).
+    Version(MigrateError),
+    /// Not a discovery at all: not the message, an endpoint that is not
+    /// one, a garbled certificate or bearer, no stamp, no home.
+    Unreadable,
+}
 
 /// What a serving daemon advertises. Its `Debug` withholds the bearer.
 #[derive(Clone, PartialEq, Eq)]
@@ -75,19 +92,58 @@ impl Discovery {
     /// message, another format, an endpoint that is not one, an empty or
     /// garbled certificate, a bearer that is not 64 hex, no stamp, no home).
     pub fn decode(bytes: &[u8]) -> Option<Discovery> {
-        let wire = daemon_proto::v1::Discovery::decode(bytes).ok()?;
-        if wire.format != DISCOVERY_FORMAT || wire.stamp.is_empty() || wire.home.is_empty() {
-            return None;
+        Discovery::load(bytes).ok()
+    }
+
+    /// The discovery `bytes` hold, or why they hold none.
+    pub fn load(bytes: &[u8]) -> Result<Discovery, DiscoveryError> {
+        // An empty file is no message at all, not an unstamped one.
+        if bytes.is_empty() {
+            return Err(DiscoveryError::Unreadable);
         }
-        Some(Discovery {
+        // The format is a field of the message itself: read it first, then
+        // let the registry say whether this build reads that version.
+        let stamped = daemon_proto::v1::Discovery::decode(bytes)
+            .map_err(|_| DiscoveryError::Unreadable)?
+            .format;
+        let (registry, decoders) = registry();
+        let wire = match tidemark_prost::load(registry, decoders, bytes, stamped) {
+            Ok(loaded) => loaded.object,
+            Err(error @ (MigrateError::TooNew { .. } | MigrateError::TooOld { .. })) => {
+                return Err(DiscoveryError::Version(error));
+            }
+            Err(_) => return Err(DiscoveryError::Unreadable),
+        };
+        if wire.stamp.is_empty() || wire.home.is_empty() {
+            return Err(DiscoveryError::Unreadable);
+        }
+        let unreadable = || DiscoveryError::Unreadable;
+        Ok(Discovery {
             stamp: wire.stamp,
             pid: wire.pid,
-            endpoint: parse_endpoint(&wire.endpoint).ok()?.url(),
-            cert: PublicCert::from_der(wire.certificate).ok()?,
-            bearer: Token::from_text(&wire.bearer).ok()?,
+            endpoint: parse_endpoint(&wire.endpoint)
+                .map_err(|_| unreadable())?
+                .url(),
+            cert: PublicCert::from_der(wire.certificate).map_err(|_| unreadable())?,
+            bearer: Token::from_text(&wire.bearer).map_err(|_| unreadable())?,
             home: wire.home,
         })
     }
+}
+
+/// The file's versions: the one registry its bytes are read through, by the
+/// `format` they carry. One exists (1); a step is added beside it when the
+/// message changes.
+fn registry() -> &'static (Registry<daemon_proto::v1::Discovery>, Decoders) {
+    static REGISTRY: OnceLock<(Registry<daemon_proto::v1::Discovery>, Decoders)> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        (
+            Registry::builder(DISCOVERY_FORMAT, DISCOVERY_FORMAT)
+                .build()
+                .unwrap_or_else(|e| panic!("the Discovery versions do not chain: {e}")),
+            Decoders::new().at::<daemon_proto::v1::Discovery>(DISCOVERY_FORMAT),
+        )
+    })
 }
 
 impl fmt::Debug for Discovery {

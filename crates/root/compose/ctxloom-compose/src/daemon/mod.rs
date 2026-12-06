@@ -563,7 +563,7 @@ fn serving_by(
     files: &DaemonFiles,
     alive: impl Fn(&run_ports::Discovery) -> bool,
 ) -> Result<Option<run_ports::Discovery>, LibError> {
-    let Some(found) = files.discovery().filter(|found| alive(found)) else {
+    let Some(found) = files.read_discovery()?.filter(|found| alive(found)) else {
         return Ok(None);
     };
     let home = wiring.home().display().to_string();
@@ -1508,6 +1508,11 @@ pub fn ensure_within(wiring: &Wiring, env: &EnvSnapshot, wait: Duration) -> Opti
 
 fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<NotServing> {
     let files = files_of(wiring);
+    // A newer daemon's file: nothing is spawned beside it (the caller's
+    // `serving` refuses it, DaemonNewer).
+    if files.read_discovery().is_err() {
+        return None;
+    }
     // A ready daemon, this home's or (refused before the command ran)
     // another's: never a second.
     let first = files

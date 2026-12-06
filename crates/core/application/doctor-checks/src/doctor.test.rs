@@ -1,5 +1,17 @@
 //! The doctor over fakes of the ports. Go: `cli/doctor.feature` (release/0.7).
 
+use library::config::declared::{Declared, DeclaredEngine};
+
+/// What the shipped engines' adapters declare.
+fn declared() -> Declared {
+    Declared {
+        engines: vec![
+            DeclaredEngine::new("claude-code", &["subscription", "api-key", "login", "none"]),
+            DeclaredEngine::new("opencode", &["provider-keys", "login", "none"]),
+        ],
+    }
+}
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -127,7 +139,7 @@ fn doctor_with(mem: &Arc<Mem>, git: bool, identity: bool, token: bool) -> Doctor
         mem.clone(),
         Arc::new(Git(git)),
         Arc::new(Identity(identity)),
-        Auth::new(Arc::new(Token(token))),
+        Auth::new(Arc::new(Token(token)), declared()),
         Some("/home/u"),
         "0.1.0",
     )
@@ -325,7 +337,7 @@ fn a_missing_credential_fails_the_report_only_when_nothing_can_run() {
     let mem = project();
     mem.files.lock().unwrap().insert(
         "/work/.ctxloom/config.yaml".to_string(),
-        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [CLAUDE_CODE_OAUTH_TOKEN]\n".to_string(),
+        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${env:CLAUDE_CODE_OAUTH_TOKEN}\"}\n".to_string(),
     );
     let report = doctor_with_token(&mem, true, false).report(false);
     assert_eq!(status(&report, "credentials"), Status::Fail);
@@ -476,7 +488,7 @@ fn without_her_home_none_of_her_files_is_read() {
         mem.clone(),
         Arc::new(Git(true)),
         Arc::new(Identity(true)),
-        Auth::new(Arc::new(Token(true))),
+        Auth::new(Arc::new(Token(true)), declared()),
         None,
         "0.1.0",
     );

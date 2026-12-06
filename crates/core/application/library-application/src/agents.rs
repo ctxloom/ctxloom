@@ -66,12 +66,12 @@ impl Library {
         })
     }
 
-    /// `isolation.base`: where the agent containers' image comes from, or
-    /// none where the project does not say.
+    /// The image base of the agent containers (`runtime.<container>.base`):
+    /// `ctxloom`, `devcontainer` or an image ref, or none where the project
+    /// does not say. The container variant read is the project's own
+    /// `runtime.use` when that is one, else the first that says a base.
     pub fn image_base(&self, flags: &Flags) -> Outcome<Option<String>> {
-        self.run(flags, |p| {
-            Ok(Some(p.config.text("isolation.base")).filter(|base| !base.is_empty()))
-        })
+        self.run(flags, |p| Ok(p.image_base()))
     }
 
     /// `companion list`.
@@ -402,6 +402,42 @@ fn contest(name: &str, first: &str, second: &str) -> library::findings::Finding 
             second: second.to_string(),
         },
     )
+}
+
+impl Project {
+    /// See [`Library::image_base`].
+    fn image_base(&self) -> Option<String> {
+        use isolation_axes::Runtime;
+        let evaluated = &self.config.evaluated;
+        let chosen = evaluated
+            .optional(&ply::path!("runtime.use"))
+            .ok()
+            .flatten()
+            .map(|said| (*said).clone());
+        let variants = Runtime::CONTAINER_WORDS
+            .iter()
+            .copied()
+            .filter(|word| chosen.as_deref().is_none_or(|chosen| chosen == *word))
+            .chain(Runtime::CONTAINER_WORDS);
+        for variant in variants {
+            let kind = evaluated
+                .optional(&ply::path!("runtime.{variant}.base.use"))
+                .ok()
+                .flatten()
+                .map(|said| (*said).clone());
+            match kind.as_deref() {
+                Some("image") => {
+                    let at = ply::path!("runtime.{variant}.base.image.ref");
+                    if let Ok(Some(reference)) = evaluated.optional(&at) {
+                        return Some((*reference).clone());
+                    }
+                }
+                Some(word) => return Some(word.to_string()),
+                None => {}
+            }
+        }
+        None
+    }
 }
 
 /// An agent's settings that cannot be resolved, as the refusal that says why.

@@ -220,6 +220,12 @@ impl Drop for State {
             let _ = holder.kill();
             let _ = holder.wait();
         }
+        // Nothing releases these: they hold their locks for their own bound
+        // (ninety seconds) unless the scenario's end kills them.
+        for mut holder in self.holders.drain(..) {
+            let _ = holder.kill();
+            let _ = holder.wait();
+        }
         if let Some(release) = &self.release {
             files::put(release, "go");
         }
@@ -9626,4 +9632,38 @@ pub(super) fn end_her_server(w: &mut World) {
     let server = w.daemon_spec.engine.take().expect("her server");
     let (code, err) = server.finish();
     assert_eq!(code, 0, "her server at the end of its input: {err}");
+}
+
+/// The processes a scenario made hold sessions' locks are no child the
+/// scenario's end spares: dropping the World's state ends them and lets
+/// their locks go, rather than leaving each `test hold-lock` to run out its
+/// own bound (ninety seconds) with nothing to release it.
+#[test]
+fn dropping_the_state_ends_the_processes_that_held_session_locks() {
+    if !files::unix_only() {
+        return;
+    }
+    let dir = crate::tests::temp_root().join(format!("holders-end-{}", std::process::id()));
+    files::mkdirs(&dir);
+    let lock = dir.join("session.lock");
+    let release = dir.join("release");
+    let holder = files::put_program(dir.join("holds-lock"), &holds_lock());
+    let assistant = Command::new(&holder)
+        .args([lock.as_os_str(), release.as_os_str()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("her assistant starts");
+    let mut state = State::default();
+    state.holders.push(assistant);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !procs::lock_held(&lock) {
+        assert!(Instant::now() < deadline, "the holder never took the lock");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(state);
+    let held = procs::lock_held(&lock);
+    files::remove_tree(&dir);
+    assert!(!held, "a holder outlived the state that owned it");
 }

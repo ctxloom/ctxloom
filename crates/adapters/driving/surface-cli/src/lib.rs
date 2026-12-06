@@ -16,30 +16,20 @@ use clap::ArgMatches;
 use cli_support::{flag, many, one};
 use client_args::Flags;
 use ctxloom_presentation::{schema, Schema, Speaker};
-use daemon_proto::v1;
+use daemon_proto::{v1, v2, Lifts, SchemaName};
 use serde::Serialize;
-use setup_application::{
-    DiffRequest, EngineOutcome, MaterializeResult, NotCarried, Notice, Setup, SetupError,
-    SurfaceSpec, UninstallReport,
-};
+use setup_application::{DiffRequest, Notice, Setup, SetupError, SurfaceSpec};
 
 pub use commands::{nouns, project_verbs};
 
-schema!(
-    /// `project uninstall`'s value.
-    UninstallDoc = "ctxloom.cli.v1.Uninstall"
-);
 schema!(
     /// `project hooks`'s value.
     HooksDoc = "ctxloom.cli.v1.HooksList"
 );
 schema!(
-    /// `project statusline`'s value.
+    /// `project statusline --undo`'s preview value: no write is made, so no
+    /// message is served for it.
     StatuslineDoc = "ctxloom.cli.v1.Statusline"
-);
-schema!(
-    /// `materialize`'s value.
-    MaterializeDoc = "ctxloom.cli.v1.Materialize"
 );
 schema!(
     /// `materialize --diff`'s value.
@@ -93,40 +83,6 @@ pub trait Foreign {
     ) -> Result<v1::UpdateConfigResponse, Failure>;
 }
 
-/// The report a materialize's answer says, as it has always been printed.
-pub fn materialize_report(answered: &v1::MaterializeResponse) -> MaterializeResult {
-    MaterializeResult {
-        target: answered.target.clone(),
-        created: answered.created,
-        profiles: answered.profiles.clone(),
-        engines: answered
-            .engines
-            .iter()
-            .map(|engine| EngineOutcome {
-                engine: engine.engine.clone(),
-                wrote: engine.wrote.clone(),
-                released: engine.released.clone(),
-                context_file: engine.context_file.clone(),
-                not_carried: engine
-                    .not_carried
-                    .iter()
-                    .map(|lost| NotCarried {
-                        surface: lost.surface.clone(),
-                        reason: lost.reason.clone(),
-                    })
-                    .collect(),
-                skipped: engine.skipped.clone(),
-                warnings: engine.warnings.clone(),
-                refused: Vec::new(),
-            })
-            .collect(),
-        status: answered.status.clone(),
-        errors: answered.errors.clone(),
-        warnings: answered.warnings.clone(),
-        failures: Vec::new(),
-    }
-}
-
 struct Context<'a> {
     setup: &'a Setup,
     foreign: &'a dyn Foreign,
@@ -174,27 +130,64 @@ fn emit<S: Schema, T: Serialize>(
     value: &T,
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
 ) -> Result<(), Failure> {
-    cx.speaker.document::<S, T>(out, value, text).map_err(|e| {
+    cx.speaker
+        .document::<S, T>(out, value, text)
+        .map_err(unwritten)
+}
+
+/// The message the daemon served, as the `ctxloom.v2` message `V` the
+/// document carries: the same fields, whole, its enum values by
+/// `ctxloom.v2`'s names.
+fn as_v2<V: Lifts>(served: &V::V1) -> Result<V, Failure>
+where
+    V::V1: Clone,
+{
+    V::from_v1(served.clone()).map_err(|e| {
         failed(SetupError::Request {
-            detail: format!("the answer could not be written: {e}"),
+            detail: format!("the answer could not be lifted to ctxloom.v2: {e}"),
         })
     })
 }
 
-fn emit_failed<S: Schema, T: Serialize>(
+fn unwritten(e: io::Error) -> Failure {
+    failed(SetupError::Request {
+        detail: format!("the answer could not be written: {e}"),
+    })
+}
+
+/// The answer a served message is: its `ctxloom.v2` proto3 JSON, whole, or
+/// its text.
+fn answer<V>(
+    cx: &Context<'_>,
+    out: &mut dyn Write,
+    served: &V::V1,
+    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+) -> Result<(), Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
+    cx.speaker
+        .answer(out, &as_v2::<V>(served)?, text)
+        .map_err(unwritten)
+}
+
+/// [`answer`] for a command that failed with its answer in hand: one
+/// document holding the message and the failure.
+fn answer_failed<V>(
     cx: &Context<'_>,
     streams: (&mut dyn Write, &mut dyn Write),
-    value: &T,
+    served: &V::V1,
     failure: &Failure,
     text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
-) -> Result<(), Failure> {
+) -> Result<(), Failure>
+where
+    V: Lifts + SchemaName + Serialize,
+    V::V1: Clone,
+{
     cx.speaker
-        .document_failed::<S, T>(streams, value, failure, text)
-        .map_err(|e| {
-            failed(SetupError::Request {
-                detail: format!("the answer could not be written: {e}"),
-            })
-        })
+        .answer_failed(streams, &as_v2::<V>(served)?, failure, text)
+        .map_err(unwritten)
 }
 
 /// `project uninstall`: what an at-rest delivery wrote into the project, for
@@ -212,24 +205,24 @@ fn uninstall(
         ..v1::UninstallManageRequest::default()
     })?;
     say_v1(cx, &answered.notices, err);
-    let report = UninstallReport {
-        status: answered.status,
-        backends: answered.backends,
-        errors: answered.errors,
-        note: answered.note,
-    };
-    let text = |w: &mut dyn Write| text::uninstall(w, &report, applied);
+    let text = |w: &mut dyn Write| text::uninstall(w, &answered, applied);
     // A report that holds errors is the answer and the failure, in one document.
-    match report.errors.first() {
+    match answered.errors.first() {
         Some(first) => {
             let failure = failed(SetupError::Request {
                 detail: first.clone(),
             });
-            emit_failed::<UninstallDoc, _>(cx, (out, err), &report, &failure, text)?;
+            answer_failed::<v2::UninstallManageResponse>(
+                cx,
+                (out, err),
+                &answered,
+                &failure,
+                text,
+            )?;
             Err(failure)
         }
         None => {
-            emit::<UninstallDoc, _>(cx, out, &report, text)?;
+            answer::<v2::UninstallManageResponse>(cx, out, &answered, text)?;
             Ok(Exit::OK)
         }
     }
@@ -293,11 +286,7 @@ fn statusline(
     })?;
     say_v1(cx, &answered.notices, err);
     let state = if enabled { "enabled" } else { "disabled" };
-    let doc = StatuslineAnswer {
-        status: state,
-        statusline: enabled,
-    };
-    emit::<StatuslineDoc, _>(cx, out, &doc, |w| {
+    answer::<v2::UpdateConfigResponse>(cx, out, &answered, |w| {
         writeln!(w, "ctxloom HUD statusline: {state}")?;
         writeln!(
             w,
@@ -362,19 +351,18 @@ fn materialize(
         ..v1::MaterializeRequest::default()
     })?;
     say_v1(cx, &answered.notices, err);
-    let report = materialize_report(&answered);
-    let text = |w: &mut dyn Write| text::materialize(w, &report);
+    let text = |w: &mut dyn Write| text::materialize(w, &answered);
     // A delivery that was refused leaves the file as it was, and the command
     // is refused (ruling 152): a script gating on the exit code must not
     // believe it landed. The report and the refusal are one document.
     match answered.failures.first() {
         Some(first) => {
             let failure = Failure::new(library_api::reads::reported(first), Exit::REFUSED);
-            emit_failed::<MaterializeDoc, _>(cx, (out, err), &report, &failure, text)?;
+            answer_failed::<v2::MaterializeResponse>(cx, (out, err), &answered, &failure, text)?;
             Err(failure)
         }
         None => {
-            emit::<MaterializeDoc, _>(cx, out, &report, text)?;
+            answer::<v2::MaterializeResponse>(cx, out, &answered, text)?;
             Ok(Exit::OK)
         }
     }

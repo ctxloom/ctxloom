@@ -1521,7 +1521,7 @@ fn file_only() -> Script {
             env: Vec::new(),
             file: Some("~/.claude/.credentials.json".to_string()),
         },
-        source: library_application::Source::Engine,
+        layer: "home".to_string(),
     };
     script
 }
@@ -1987,7 +1987,7 @@ async fn a_failure_after_the_mint_ends_the_run_its_session_was_made_for() {
 
 // ---- engines.<e>.* reaches the launch (owner rulings 44, 46, 48) ----
 
-use library_application::{AuthSource, Drive, Source, Sourced};
+use library_application::{AuthSource, Drive, Sourced};
 
 fn driven(script: Script, drive: Drive) -> Script {
     Script { drive, ..script }
@@ -1996,7 +1996,7 @@ fn driven(script: Script, drive: Drive) -> Script {
 fn configured(auth: AuthSource) -> Sourced<AuthSource> {
     Sourced {
         value: auth,
-        source: Source::Engine,
+        layer: "home".to_string(),
     }
 }
 

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use library_application::{AuthSource, DryRun, FindingRow, Previewed, Source, Sourced};
+use library_application::{AuthSource, DryRun, FindingRow, Previewed, Sourced};
 use run_ports::{AuthSetting, Credentials};
 
 use super::hosted_child;
@@ -57,8 +57,8 @@ fn previewed(engine: &str, auth: Sourced<AuthSource>, fatal: usize) -> Previewed
 
 fn builtin() -> Sourced<AuthSource> {
     Sourced {
-        value: AuthSource::Token,
-        source: Source::Default,
+        value: AuthSource::builtin("claude-code"),
+        layer: "default".to_string(),
     }
 }
 
@@ -138,7 +138,7 @@ fn a_file_alone_is_a_file_only_credential() {
             env: Vec::new(),
             file: Some("~/.claude/.credentials.json".to_string()),
         },
-        source: Source::Engine,
+        layer: "home".to_string(),
     };
     let child = hosted_child(
         &previewed("claude-code", file, 0),

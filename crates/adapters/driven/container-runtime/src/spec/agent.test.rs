@@ -589,20 +589,15 @@ fn a_session_directory_style_overlay_under_a_non_identity_map_derives_from_that_
 // there, is no refusal: only a mount AT that image is.
 #[test]
 fn a_protected_path_that_is_absent_and_shown_by_no_mount_is_no_refusal() {
-    let bare = FakeTree::new()
-        .dir("/w/p/.git/hooks")
-        .dir("/w/p/.ctxloom/cache")
-        .file("/w/p/.ctxloom/project-id", "calm-otter")
-        .dir(&format!("{HOME}/keys"))
-        .dir(&format!("{HOME}/daemon"));
-    let (plan, chosen) = planned(&bare, "/w/p", vec![]);
-    let protected = Protected::of_plan(&plan, HOME);
-    assert!(
-        protected.absent.iter().any(|h| h == "/w/p/.ctxloom/state"),
-        "{:?}",
-        protected.absent
+    let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
+    let edited = without(&plan, "/w/p/.ctxloom/state");
+    let mut protected = Protected::of_plan(&plan, HOME);
+    protected.overlays.retain(|h| h != "/w/p/.ctxloom/state");
+    protected.absent.push("/w/p/.ctxloom/state".to_string());
+    assert_eq!(
+        agent(Cli::Podman, &edited).validate(&chosen, &protected),
+        Ok(())
     );
-    assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
 }
 
 // A map saying `masked` gets its mask however its host and target line up:

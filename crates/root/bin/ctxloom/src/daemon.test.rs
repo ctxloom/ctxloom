@@ -232,7 +232,7 @@ impl World {
     }
 
     fn show(&self, harp: &str) -> Value {
-        self.ok(&["session", "show", harp, "--format", "json"])
+        self.ok(&["session", "show", harp, "--format", "json"])["session"].clone()
     }
 
     /// A frontend watches `harp`: its ctxloom MCP server runs for the
@@ -360,7 +360,7 @@ fn spawn_then_launch(world: &World) -> String {
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
     // The child, as the daemon has it (its `Session`).
-    let launched = launched.json();
+    let launched = launched.json()["session"].clone();
     assert!(
         launched["name"]
             .as_str()
@@ -565,7 +565,7 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
         "json",
     ]);
     assert!(
-        sent["name"]
+        sent["session"]["name"]
             .as_str()
             .is_some_and(|name| name.ends_with(&format!("/sessions/{CHILD}"))),
         "{sent}"
@@ -1780,7 +1780,7 @@ fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
     let shown_by_older = |harp: &str| {
         let ran = world.run_also(&older, &["session", "show", harp, "--format", "json"]);
         assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
-        ran.json()
+        ran.json()["session"].clone()
     };
     world.until("the child's conversation bound", |_| {
         (shown_by_older(CHILD)["native_session"] == "S1").then_some(())
@@ -2494,7 +2494,7 @@ fn a_child_in_another_project_tells_its_owner_and_ends_with_its_close() {
         ],
     );
     assert_eq!(launched.code, 0, "{}\n{}", launched.said(), world.log());
-    let launched = launched.json();
+    let launched = launched.json()["session"].clone();
     let name = launched["name"].as_str().expect("a name").to_string();
     let child_id = launched["uid"].as_str().expect("an id").to_string();
 
@@ -2509,7 +2509,8 @@ fn a_child_in_another_project_tells_its_owner_and_ends_with_its_close() {
     );
 
     // Its session is its project's, its outputs that project's folder's.
-    let child = world.ok_in(&api, &["session", "show", CHILD, "--format", "json"]);
+    let child =
+        world.ok_in(&api, &["session", "show", CHILD, "--format", "json"])["session"].clone();
     assert_eq!(child["name"], Value::String(name.clone()));
     let outputs = std::path::PathBuf::from(child["output_dir"].as_str().unwrap_or(""));
     let canonical = files::canonical(&api);
@@ -2549,7 +2550,8 @@ fn a_child_in_another_project_tells_its_owner_and_ends_with_its_close() {
     // The owner's close cascades across projects.
     world.ok(&["session", "close", OWNER, "--format", "json"]);
     world.until("the child closed and released", |w| {
-        let shown = w.ok_in(&api, &["session", "show", CHILD, "--format", "json"]);
+        let shown =
+            w.ok_in(&api, &["session", "show", CHILD, "--format", "json"])["session"].clone();
         let closed = shown["closed"] == Value::Bool(true);
         let released = w.show(OWNER).get("children").is_none();
         (closed && released).then_some(())

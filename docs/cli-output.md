@@ -64,7 +64,10 @@ Every envelope `type` the code declares, and the file that declares it.
 | `ctxloom.cli.v1.DaemonResolved` | `crates/root/lib/ctxloom-wiring/src/daemon/cli.rs` |
 | `ctxloom.cli.v1.DistillResponse` | `crates/adapters/driving/library-cli/src/noun/item.rs` |
 | `ctxloom.cli.v1.DoctorReport` | `crates/adapters/driving/setup-cli/src/lib.rs` |
+| `ctxloom.cli.v1.Help` | `crates/adapters/driving/ctxloom-cli/src/run.rs` |
 | `ctxloom.cli.v1.HooksList` | `crates/adapters/driving/surface-cli/src/lib.rs` |
+| `ctxloom.cli.v1.InitPrompt` | `crates/adapters/driving/setup-cli/src/lib.rs` |
+| `ctxloom.cli.v1.Loadout` | `crates/adapters/driving/library-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Materialize` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.MaterializeDiff` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.OneShotReply` | `crates/adapters/driving/run-cli/src/lib.rs` |
@@ -85,7 +88,8 @@ Every envelope `type` the code declares, and the file that declares it.
 Every verb answers with one document unless its command line is one of these
 (`Commands::answering` in `crates/root/lib/ctxloom-wiring/src/commands.rs`):
 
-- `("hook", _) | ("daemon", "serve" | "supervise")`: owns standard output for a protocol; its notes and failure are entries of the error stream
+- `("daemon", "serve" | "supervise")`: its error stream is `daemon.log`: one envelope per line
+- `("hook", _)`: owns standard output for a protocol; its notes and failure are entries of the error stream
 - `(noun, verb) if crate::mcp::is_serve(noun, verb)`: owns standard output for a protocol; its notes and failure are entries of the error stream
 - `(sessions::TOP_NOUN, _) | ("container", "build" | "prune")`: a stream: one envelope per line
 - `Some("show") in ("session", "transcript")`: a stream: one envelope per line

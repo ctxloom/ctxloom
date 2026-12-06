@@ -275,8 +275,12 @@ fn discovery_path(w: &World) -> PathBuf {
         .join(".ctxloom/daemon/daemon.discovery")
 }
 
+/// What the daemon's log says: its words, one per envelope line.
 pub(super) fn daemon_log_text(w: &World) -> String {
-    files::read(w.common.project.home().join(".ctxloom/daemon/daemon.log")).unwrap_or_default()
+    crate::tests::library::daemon_log_said(
+        &files::read(w.common.project.home().join(".ctxloom/daemon/daemon.log"))
+            .unwrap_or_default(),
+    )
 }
 
 /// The scenario's environment, as `(name, value)` pairs.
@@ -3478,7 +3482,9 @@ fn started_detached(w: &mut World) {
 #[then(expr = "the daemon's output goes to {string}")]
 fn daemon_log(w: &mut World, path: String) {
     let rel = path.strip_prefix("~/").expect("a path under the home");
-    let log = files::read(w.common.project.home().join(rel)).unwrap_or_default();
+    let log = crate::tests::library::daemon_log_said(
+        &files::read(w.common.project.home().join(rel)).unwrap_or_default(),
+    );
     assert!(
         log.contains(" serving at "),
         "the daemon logs there: {log:?}"

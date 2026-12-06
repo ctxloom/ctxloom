@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use coded_diagnostic::Diagnostic;
 use deps_ports::{BundleSlot, CachePath, DepsFiles, RepoTree};
-use file_system::{Fs, Rooted};
+use file_system::{Fs, Perms, Rooted};
 use os::Mode;
 
 use super::*;
@@ -162,6 +162,108 @@ fn test_a_write_over_a_registry_of_another_version_is_refused_and_leaves_it() {
         .write_registry("schema_version: 1\nremotes: {}\n")
         .is_err());
     assert_eq!(files.read_registry(), Ok(Some(newer.to_string())));
+}
+
+// The lock follows the registry: created stamped, saved losslessly, and a
+// write over a file at another version refused and left as it is.
+#[test]
+fn test_a_first_write_of_the_lock_creates_the_file_stamped_three() {
+    let (files, _) = files();
+    files
+        .write_lock("schema_version: 3\nbundles: {}\n")
+        .expect("creates");
+    let text = files.read_lock().expect("reads").expect("is there");
+    assert_eq!(text, "schema_version: 3\nbundles: {}\n");
+    let version = tidemark_files::Layout::new(tidemark_yaml::Yaml::default())
+        .root_key("schema_version")
+        .detect(&mut text.as_bytes())
+        .expect("detects");
+    assert_eq!(version, 3);
+}
+
+#[test]
+fn test_a_later_write_of_the_lock_saves_over_it_and_keeps_what_it_does_not_change() {
+    let (files, fs) = files();
+    put(
+        &fs,
+        "/proj/.ctxloom/lock.yaml",
+        "# pinned by the team\nschema_version: 3\nbundles: {}\n",
+    );
+    files
+        .write_lock("schema_version: 3\nbundles:\n  a:\n    sha: abc\n")
+        .expect("saves");
+    let text = files.read_lock().expect("reads").expect("is there");
+    assert!(text.starts_with("# pinned by the team\n"), "{text}");
+    assert!(text.contains("sha: abc"), "{text}");
+}
+
+// An older lock is lifted, not refused: the write is the lock at the current
+// version, and the save stamps it so.
+#[test]
+fn test_a_write_over_a_lock_of_version_two_stamps_it_three() {
+    let (files, fs) = files();
+    put(
+        &fs,
+        "/proj/.ctxloom/lock.yaml",
+        "# pinned by the team\nschema_version: 2\nlocked_at: 2026-01-01T00:00:00Z\nbundles: {}\n",
+    );
+    files
+        .write_lock("schema_version: 3\nbundles:\n  a:\n    sha: abc\n")
+        .expect("lifts and saves");
+    let text = files.read_lock().expect("reads").expect("is there");
+    assert!(text.contains("schema_version: 3"), "{text}");
+    assert!(!text.contains("schema_version: 2"), "{text}");
+    assert!(!text.contains("locked_at"), "{text}");
+    assert!(text.contains("sha: abc"), "{text}");
+    // The lift is lossy (the 2-to-3 step drops what 3 stopped recording), so
+    // tidemark's save keeps the bytes it read beside the file.
+    let kept = fs
+        .read_to_string(Path::new("/proj/.ctxloom/lock.yaml.pre-2"))
+        .expect("the backup");
+    assert!(kept.contains("locked_at"), "{kept}");
+}
+
+// A newer lock is not ours to downgrade: the adapter refuses it as tidemark
+// does and leaves it as it is. (The code a client matches, `deps-too-new`,
+// is the read model's, said before the port is reached: the application's
+// pull test pins it.)
+#[test]
+fn test_a_write_over_a_lock_of_version_four_is_refused_and_leaves_it() {
+    let (files, fs) = files();
+    let newer = "schema_version: 4\nbundles: {}\n";
+    put(&fs, "/proj/.ctxloom/lock.yaml", newer);
+    let refused = files
+        .write_lock("schema_version: 3\nbundles: {}\n")
+        .expect_err("refused");
+    assert_eq!(refused.code(), "tidemark-files-migrate", "{refused}");
+    assert_eq!(files.read_lock(), Ok(Some(newer.to_string())));
+}
+
+// The read model reads a file holding no document as an empty lock, so a
+// write over one is a first write, not a refusal.
+#[test]
+fn test_a_write_over_an_empty_lock_file_makes_it_stamped_three() {
+    for empty in ["", "\n", "# nothing yet\n"] {
+        let (files, fs) = files();
+        put(&fs, "/proj/.ctxloom/lock.yaml", empty);
+        files
+            .write_lock("schema_version: 3\nbundles: {}\n")
+            .expect("writes");
+        assert_eq!(
+            files.read_lock(),
+            Ok(Some("schema_version: 3\nbundles: {}\n".to_string())),
+            "over {empty:?}"
+        );
+    }
+}
+
+// What is written is a lock: a document that is no mapping is refused, and
+// nothing is made.
+#[test]
+fn test_a_lock_text_that_is_no_mapping_is_refused_and_makes_nothing() {
+    let (files, _) = files();
+    assert!(files.write_lock("pinned\n").is_err());
+    assert_eq!(files.read_lock(), Ok(None));
 }
 
 #[test]

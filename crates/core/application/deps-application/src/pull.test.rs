@@ -860,3 +860,17 @@ fn test_a_first_pin_from_a_remote_that_cannot_be_read_fails_the_pull() {
         Some(AppError::PullFailed { count: 1, .. })
     ));
 }
+
+// A newer lock is not ours to downgrade: the pull that would rewrite it is
+// refused as too new (the code a client matches) and the lock is left.
+#[test]
+fn test_a_pull_over_a_newer_lock_is_refused_as_too_new_and_leaves_it() {
+    let (fx, _) = unpulled();
+    let newer = "schema_version: 4\nbundles: {}\n";
+    fx.files.set_lock(newer);
+    let writes = fx.files.lock_writes();
+    let refused = err(fx.deps.pull(false, true));
+    assert_eq!(refused.code(), "deps-too-new");
+    assert_eq!(fx.files.lock_text().as_deref(), Some(newer));
+    assert_eq!(fx.files.lock_writes(), writes);
+}

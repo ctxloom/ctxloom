@@ -1,6 +1,8 @@
 //! The `DepsFiles` port over the file-system seam.
 //!
-//! - `<app dir>/remotes.yaml` and `<app dir>/lock.yaml`, written atomically.
+//! - `<app dir>/remotes.yaml` and `<app dir>/lock.yaml`, tidemark-stamped:
+//!   made whole or not at all, saved over without losing what the write does
+//!   not change.
 //! - The trees installed from remotes, derived and rebuildable:
 //!   `<app dir>/cache/bundles/<host and path>/<bundle>/<commit>/`, each marked
 //!   with the identity it is the tree of, so the cache can be pruned by what
@@ -27,6 +29,11 @@ use os::Mode;
 use tidemark::Registry;
 use tidemark_files::{Layout, Loader, Value};
 use tidemark_yaml::Yaml;
+
+/// The oldest lock a write lifts: the read model's own oldest generation.
+/// The text written is the whole lock at its current version, so the step
+/// from an older file carries nothing across.
+const LOCK_OLDEST: u32 = 2;
 
 /// The root key a stamped file keeps its version under.
 const STAMP_KEY: &str = "schema_version";
@@ -94,20 +101,13 @@ impl ProjectFiles {
         }
     }
 
-    fn write_text(&self, path: &Path, text: &str) -> Result<(), Why> {
-        self.fs
-            .create_dir_all(&self.app_dir, Mode::from_bits(0o755))
-            .map_err(|e| FilesError::make(&self.app_dir, e))?;
-        self.fs
-            .write_atomic(path, text.as_bytes(), Perms::Exact(Mode::from_bits(0o644)))
-            .map_err(|e| FilesError::write(path, e).into())
-    }
-
     /// The tidemark-stamped YAML `text` at `path`: where no file is there,
     /// made (stamped, whole or not at all); where one is, saved over,
     /// keeping every byte of it the text does not change. A file at another
-    /// version than the text's is refused and left as it is.
-    fn write_stamped(&self, path: &Path, text: &str) -> Result<(), Why> {
+    /// version newer than the text's is refused and left as it is, and so is
+    /// one older than `oldest` (none: the text's own version only); an older
+    /// one it reads is lifted to the text's by the save.
+    fn write_stamped(&self, path: &Path, text: &str, oldest: Option<u32>) -> Result<(), Why> {
         let refused = |e: tidemark_files::FilesError| Report::of(&e);
         self.fs
             .create_dir_all(&self.app_dir, Mode::from_bits(0o755))
@@ -121,15 +121,24 @@ impl ProjectFiles {
             .clone();
         // The text is at its version already (the read model stamped it):
         // the registry reads that version alone and has no step.
-        let versions = Registry::<Value>::builder(version, version)
-            .build()
-            .map_err(|e| Report::of(&e))?;
-        let layout = layout.at::<Value>(version);
+        let oldest = oldest.map_or(version, |oldest| oldest.min(version));
+        let mut steps = Registry::<Value>::builder(oldest, version);
+        for from in oldest..version {
+            steps = steps.forward::<Value, Value>(from);
+        }
+        let versions = steps.build().map_err(|e| Report::of(&e))?;
+        let layout = (oldest..=version).fold(layout, |layout, v| layout.at::<Value>(v));
         if self
             .fs
             .exists(path)
             .map_err(|e| FilesError::read(path, e))?
         {
+            if self.holds_no_document(path)? {
+                return self
+                    .fs
+                    .write_atomic(path, text.as_bytes(), Perms::Exact(Mode::PRIVATE_FILE))
+                    .map_err(|e| FilesError::write(path, e).into());
+            }
             let mut opened =
                 tidemark_files::load(&*self.fs, path, &layout, &versions).map_err(refused)?;
             opened.object = object;
@@ -141,6 +150,16 @@ impl ProjectFiles {
                 .map(drop)
                 .map_err(refused)
         }
+    }
+
+    /// Whether the file at `path` holds nothing but blank lines and comments:
+    /// the read model reads that as no document, so a write over it is a
+    /// first write (the file is replaced whole, as a made one is).
+    fn holds_no_document(&self, path: &Path) -> Result<bool, Why> {
+        let text = self.read_text(path)?.unwrap_or_default();
+        Ok(text
+            .lines()
+            .all(|line| matches!(line.trim_start().chars().next(), None | Some('#'))))
     }
 
     fn registry_file(&self) -> PathBuf {
@@ -167,7 +186,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn write_registry(&self, text: &str) -> Result<(), Why> {
-        self.write_stamped(&self.registry_file(), text)
+        self.write_stamped(&self.registry_file(), text, None)
     }
 
     fn lock_path(&self) -> String {
@@ -179,7 +198,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn write_lock(&self, text: &str) -> Result<(), Why> {
-        self.write_text(&self.lock_file(), text)
+        self.write_stamped(&self.lock_file(), text, Some(LOCK_OLDEST))
     }
 
     fn is_installed(&self, slot: &BundleSlot, sha: &str) -> bool {

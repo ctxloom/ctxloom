@@ -7476,15 +7476,11 @@ fn tui_gated(w: &mut World, step: &cucumber::gherkin::Step, block: bool) {
     // The blocker waits on the daemon's single-instance lock BEFORE the
     // daemon is killed, so it takes the lock as the kill lets it go, ahead
     // of the daemon the frontend's watch starts at once.
-    let blocking = block.then(|| {
+    if block {
         let lock = daemon_dir(w).join("daemon.lock");
-        let holder = assistant_dir(w).join("blocks-daemons");
-        let holder = files::put_program(&holder, &waits_for_lock());
-        std::process::Command::new(&holder)
-            .args([lock.as_os_str(), unblock.as_os_str()])
-            .spawn()
-            .expect("the blocker starts")
-    });
+        let dir = assistant_dir(w);
+        block_daemons(&mut w.daemon_spec, &dir, &lock, &unblock);
+    }
     kill_with_supervisor(w, pid);
     wait_for(w, "the killed daemon's end", || !alive(pid));
     w.daemon_spec.killed_pid = Some(pid);
@@ -7502,15 +7498,14 @@ fn tui_gated(w: &mut World, step: &cucumber::gherkin::Step, block: bool) {
         .join(project.file_name().unwrap())
         .join("tui-started");
     wait_for(w, "the TUI's start", || files::exists(&started));
-    if let Some(mut holding) = blocking {
+    if block {
         // Its hold, not the hold's lock (taken before the hold is written).
         wait_for(w, "the session's start held", || {
             files::children(held_dir(w))
                 .iter()
                 .any(|path| path.extension().is_some_and(|e| e == "held"))
         });
-        files::put(&unblock, "go");
-        let _ = holding.wait();
+        self::unblock(w);
     }
     files::put(&release, "go");
     w.common.ran = Some(crate::tests::Ran::of(
@@ -8462,13 +8457,7 @@ fn kill_and_block(w: &mut World) {
     let dir = w.daemon_spec.tui_dir.clone().expect("the TUI stub's");
     let lock = daemon_dir(w).join("daemon.lock");
     let unblock = dir.join("unblock");
-    let holder = dir.join("blocks-daemons");
-    let holder = files::put_program(&holder, &waits_for_lock());
-    let blocker = std::process::Command::new(&holder)
-        .args([lock.as_os_str(), unblock.as_os_str()])
-        .spawn()
-        .expect("the blocker starts");
-    w.daemon_spec.blocker = Some((blocker, unblock));
+    block_daemons(&mut w.daemon_spec, &dir, &lock, &unblock);
     let pid = discovery_now(w).pid;
     kill_with_supervisor(w, pid);
     wait_for(w, "the killed daemon's end", || !alive(pid));
@@ -8476,11 +8465,52 @@ fn kill_and_block(w: &mut World) {
     wait_for(w, "the daemon's lock held", || lock_held(&lock));
 }
 
-/// Let the blocker go: a daemon can start again.
+/// Start what waits for `lock`, then holds it until `unblock` is there, in
+/// `dir`, so no daemon can start once it holds it; the state owns it, so a
+/// step that panics before it is let go does not leave it to its own
+/// bound (it ends with the scenario).
+fn block_daemons(state: &mut State, dir: &Path, lock: &Path, unblock: &Path) {
+    let holder = files::put_program(dir.join("blocks-daemons"), &waits_for_lock());
+    let blocker = std::process::Command::new(&holder)
+        .args([lock.as_os_str(), unblock.as_os_str()])
+        .spawn()
+        .expect("the blocker starts");
+    state.blocker = Some((blocker, unblock.to_path_buf()));
+}
+
+/// Let the blocker go, and wait for it: a daemon can start again.
 fn unblock(w: &mut World) {
     let (mut blocker, unblock) = w.daemon_spec.blocker.take().expect("a blocker");
     files::put(&unblock, "go");
     let _ = blocker.wait();
+}
+
+/// A blocker a step started is the scenario state's: a step that panics
+/// between starting it and letting it go (`tui_gated`'s) must not leave it
+/// holding the daemon's lock for its own bound.
+#[test]
+fn dropping_the_state_ends_the_blocker_that_held_the_daemon_lock() {
+    if !files::unix_only() {
+        return;
+    }
+    let dir = crate::tests::temp_root().join(format!("blocker-ends-{}", std::process::id()));
+    files::mkdirs(&dir);
+    let lock = dir.join("daemon.lock");
+    let unblock = dir.join("unblock");
+    let mut state = State::default();
+    block_daemons(&mut state, &dir, &lock, &unblock);
+    assert!(state.blocker.is_some(), "the state owns the blocker");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !procs::lock_held(&lock) {
+        assert!(Instant::now() < deadline, "the blocker never took the lock");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(state);
+    let held = procs::lock_held(&lock);
+    // Whatever the verdict, no blocker outlives the test.
+    files::put(&unblock, "go");
+    files::remove_tree(&dir);
+    assert!(!held, "a blocker outlived the state that owned it");
 }
 
 #[given("the daemon is killed and no daemon can start")]
@@ -8637,15 +8667,71 @@ fn older_daemon_starts(w: &mut World) {
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
 }
 
+/// The daemon's log once it says every one of `wanted`, read by `read`
+/// until then, at most `limit`: the log is what the daemon says AFTER it
+/// records what a step waited for (a run's end is an event; the line that
+/// says why follows it), so one read at the moment the event is seen can
+/// precede the line. The last read when it never says them.
+fn log_saying(
+    mut read: impl FnMut() -> String,
+    wanted: &[&str],
+    limit: Duration,
+) -> Result<String, String> {
+    let deadline = Instant::now() + limit;
+    loop {
+        let log = read();
+        if wanted.iter().all(|line| log.contains(line)) {
+            return Ok(log);
+        }
+        if Instant::now() >= deadline {
+            return Err(log);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[then("the daemon's log says the run ended runner-lost without what its hold held")]
 fn log_says_lost_without_hold(w: &mut World) {
-    let log = daemon_log_text(w);
-    assert!(
-        log.contains("ended runner-lost without what its hold held")
-            && log.contains("records held by a newer ctxloom"),
-        "{log}"
+    let said = log_saying(
+        || daemon_log_text(w),
+        &[
+            "ended runner-lost without what its hold held",
+            "records held by a newer ctxloom",
+        ],
+        DAEMON_WAIT,
     );
+    if let Err(log) = said {
+        panic!("{log}");
+    }
     assert_eq!(holds(w).len(), 1, "the hold is left: {:?}", holds(w));
+}
+
+/// The run's end is recorded before the daemon says why (`lease.rs`'s
+/// `reaped` says each swept run after the reaper ended it), so a step that
+/// saw the end reads a log that does not say it yet: forced here by a log
+/// that says it only on the fourth read, never by waiting for the daemon.
+#[test]
+fn the_log_is_waited_for_when_the_end_was_seen_before_the_line() {
+    let mut reads = 0;
+    let said = log_saying(
+        || {
+            reads += 1;
+            match reads {
+                1..=3 => "alarm fired".to_string(),
+                _ => "alarm fired\nended runner-lost without what its hold held".to_string(),
+            }
+        },
+        &["ended runner-lost without what its hold held"],
+        Duration::from_secs(10),
+    );
+    assert!(said.is_ok(), "{said:?}");
+    assert_eq!(reads, 4);
+    let never = log_saying(
+        || "alarm fired".to_string(),
+        &["ended runner-lost"],
+        Duration::from_millis(100),
+    );
+    assert_eq!(never, Err("alarm fired".to_string()));
 }
 
 /// A hook's answer carries additionalContext only as claude reads it: the

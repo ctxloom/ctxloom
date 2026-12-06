@@ -51,7 +51,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   editor's plugin to follow. `--format text` off a terminal is refused: a
   full screen needs a terminal.
 
-  THE STREAM'S MESSAGE is `ctxloom.v1.TopEvent` (DRAFT), exactly ONE of its
+  THE STREAM'S MESSAGE is `ctxloom.v2.WatchTopResponse`'s `top_event` (DRAFT), exactly ONE of its
   fields set per line, printed as the message's generated proto3 JSON (proto
   field names, a default left out, an enum by its name, a Timestamp RFC 3339):
 
@@ -157,7 +157,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And a child "brisk-copper-moth" of "amber-quiet-heron" launched on agent "reviewer" with profile "review", whose loadout loaded the bundle "team-rules"
       When I start "ctxloom top --format json" and read its output as it streams
       Then its first line has "snapshot" set, and no other field
-      And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].state" as "LIVE"
+      And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].state" as "STATE_LIVE"
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].owner" containing "/sessions/amber-quiet-heron"
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].agent" as "reviewer"
       And the first line reports "snapshot.sessions[name$=/sessions/brisk-copper-moth].profiles[0]" as "review"
@@ -188,7 +188,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       When I start "ctxloom top --format json" and read its output as it streams
-      Then every line read is an envelope of "ctxloom.v1.TopEvent"
+      Then every line read is an envelope of "ctxloom.v2.WatchTopResponse"
 
     Scenario: Off a terminal the format is json without being asked
       # new: the default format rule of the vocabulary (§4, `--format`); DRAFT.
@@ -204,7 +204,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I start "ctxloom top --format json" and read its output as it streams
       When a child "quiet-silver-fern" of "amber-quiet-heron" is launched
       Then within 10 seconds a line has "session_changed.session.name" containing "/sessions/quiet-silver-fern"
-      And that line reports "session_changed.session.state" as "LIVE"
+      And that line reports "session_changed.session.state" as "STATE_LIVE"
 
     Scenario: A session that ends leaves a live view, and stays in a view that asked for ended ones
       # new: state changes against the default and an explicit --state; DRAFT.
@@ -216,7 +216,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then within 10 seconds a line has "session_removed.name" containing "/sessions/brisk-copper-moth"
       And that line reports "session_removed.reason" as "LEFT_FILTER"
       And within 10 seconds a line of "the wide one" has "session_changed.session.name" containing "/sessions/brisk-copper-moth"
-      And that line reports "session_changed.session.state" as "ENDED"
+      And that line reports "session_changed.session.state" as "STATE_ENDED"
 
     @purge
     Scenario: A destroyed session is removed from every view, with the reason
@@ -664,7 +664,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When a ctxloom daemon starts serving for this home, hosting a child "brisk-copper-moth" of "amber-quiet-heron"
       Then within 10 seconds a line has "snapshot" set
       # The daemon may snapshot before the child registers: then the session is a change.
-      And within 10 seconds a line reports the session "brisk-copper-moth" as "LIVE", in a snapshot or a change
+      And within 10 seconds a line reports the session "brisk-copper-moth" as "STATE_LIVE", in a snapshot or a change
 
     Scenario: On the screen, waiting is an empty inbox and a status line, then the inbox
       # new: DRAFT texts.

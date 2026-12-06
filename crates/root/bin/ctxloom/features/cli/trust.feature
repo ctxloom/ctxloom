@@ -171,9 +171,9 @@ Feature: trust — the user's verdict on a project's own settings
       Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"
       When I run "ctxloom project trust --format json --detailed-exitcode"
       Then the command exits with code 17
-      And the output reports "settings[0].path" as "engines.claude-code.command"
-      And the output reports "name" as the project's harp under "projects/", then "/trust"
-      And the document reports "type" as "ctxloom.v1.Trust"
+      And the output reports "trust.settings[0].path" as "engines.claude-code.command"
+      And the output reports "trust.name" as the project's harp under "projects/", then "/trust"
+      And the document reports "type" as "ctxloom.v2.GetTrustResponse"
       And the document reports "notes[0].code" as "ctxloom-previewed"
       And the document reports "notes[0].severity_text" as "INFO"
       And the document reports "notes[0].ext.args.apply_command" as "ctxloom project trust --yes"
@@ -267,4 +267,4 @@ Feature: trust — the user's verdict on a project's own settings
       Then the command succeeds
       When I run "ctxloom session show brisk-copper-moth --format json" in the project "api"
       Then the command succeeds
-      And the output reports "name" containing "/sessions/brisk-copper-moth"
+      And the output reports "session.name" containing "/sessions/brisk-copper-moth"

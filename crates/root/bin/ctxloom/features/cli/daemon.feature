@@ -842,8 +842,8 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
       Then the command succeeds
       When I run "ctxloom session show amber-swift-owl --format json"
       Then the command succeeds
-      And the output reports "title" as "the auth refactor"
-      And the output reports "name" containing "/sessions/amber-swift-owl"
+      And the output reports "session.title" as "the auth refactor"
+      And the output reports "session.name" containing "/sessions/amber-swift-owl"
       And the session's directory, lock and output folder were not moved
 
     Scenario: A session's name is its project's harp and its own

@@ -327,7 +327,7 @@ Feature: session asks — a child's permission ask, answered by the user
       And a child "brisk-copper-moth" of "amber-quiet-heron" whose engine has asked to run "Bash" with "rm -rf build/"
       When I run "ctxloom session answer --session brisk-copper-moth allow-always --format json"
       Then the command succeeds
-      And the output reports "state" as "answered"
+      And the output reports "approval.state" as "answered"
       And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
 
   Rule: Each engine is asked through its own hook point

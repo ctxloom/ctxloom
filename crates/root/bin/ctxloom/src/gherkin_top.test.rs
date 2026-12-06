@@ -270,8 +270,9 @@ fn next_line(w: &mut World, within: Duration) -> Option<Value> {
     let parsed: Value = serde_json::from_str(&line)
         .unwrap_or_else(|e| panic!("a line that is no JSON object ({e}): {line:?}"));
     w.top.documents.push(parsed.clone());
-    // One document a line: the event is its value.
-    let event = parsed["value"].clone();
+    // One document a line: its value is the served `WatchTopResponse`, whose
+    // one field is the event.
+    let event = parsed["value"]["top_event"].clone();
     w.top.read.push(event.clone());
     Some(event)
 }
@@ -1322,8 +1323,9 @@ fn next_named(w: &mut World, name: &str, within: Duration) -> Option<Value> {
     let line = stream.lines.recv_timeout(within).ok()?;
     let parsed: Value = serde_json::from_str(&line)
         .unwrap_or_else(|e| panic!("a line that is no JSON object ({e}): {line:?}"));
-    // One document a line: the event is its value.
-    let event = parsed["value"].clone();
+    // One document a line: its value is the served `WatchTopResponse`, whose
+    // one field is the event.
+    let event = parsed["value"]["top_event"].clone();
     read.push(event.clone());
     Some(event)
 }

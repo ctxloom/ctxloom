@@ -88,7 +88,7 @@ Feature: Orchestrator delegates isolated work
       ctxloom session show amber-quiet-heron --format json
       """
     Then the command succeeds
-    And the output reports "children" having "2" entries
+    And the output reports "session.children" having "2" entries
 
   # The orchestrator asks the fixer which way to go and carries on at once.
   # The fixer's answer is its next turn; when that turn ends, the

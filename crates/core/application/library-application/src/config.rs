@@ -85,6 +85,16 @@ pub fn load(
             }
         }
         if project_path.as_deref() == Some(layer.path.as_str()) && !flags.trusted {
+            // A secret file a project's own entry names is never opened until
+            // the project is trusted (the gate of its `.env`); the entry is
+            // held back below with the rest of its `env`, and said by its own
+            // code here.
+            for path in schema::file_sources(&value) {
+                notices.push(Notice::FileSourceUntrusted {
+                    path,
+                    file: layer.path.clone(),
+                });
+            }
             // Step 10a U7 (D7): held back until the user trusts the
             // project, and said by its typed notice.
             for (key, _) in engines::strip_project_only(&mut value) {

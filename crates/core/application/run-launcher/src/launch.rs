@@ -216,8 +216,10 @@ pub fn launch_of(
         return Err(refused(ignored, NotLaunched::TooLong(refusal)));
     }
     let left_out = set_up.home.left_out.clone();
+    let secret_files = secret_files_of(request, &ignored);
     let launch = Launch {
         at: request.at.clone(),
+        secret_files,
         session_home: set_up.home.home.clone(),
         session_lock: request.session_lock.clone(),
         ignored,
@@ -291,6 +293,39 @@ fn environment_of(
         }
     }
     said
+}
+
+/// The variables whose whole value is a secret file, with their files on the
+/// host (`~/` the user's home): the entries that resolved (not left out
+/// unset, not a name the run owns) from a template that is one `${file:PATH}`.
+/// A container mounts each file where the variable's name says; the value is
+/// still in the command's environment for a host launch.
+fn secret_files_of(request: &LaunchRequest, ignored: &[Ignored]) -> Vec<run_ports::SecretFile> {
+    request
+        .settings
+        .env
+        .iter()
+        .filter_map(|entry| {
+            let path = entry.template.sole_file()?;
+            let left_out = ignored.iter().any(|said| match said {
+                Ignored::Owned { variable } | Ignored::Unset { variable, .. } => {
+                    *variable == entry.variable
+                }
+                Ignored::UntrustedDotenv => false,
+            });
+            let host = match path.strip_prefix("~/") {
+                Some(rest) => format!(
+                    "{}/{rest}",
+                    request.user_home.as_deref()?.trim_end_matches('/')
+                ),
+                None => path.to_string(),
+            };
+            (!left_out).then(|| run_ports::SecretFile {
+                variable: entry.variable.clone(),
+                path: host,
+            })
+        })
+        .collect()
 }
 
 /// The engine's HOME is its session home (owner ruling 112), so a tool that

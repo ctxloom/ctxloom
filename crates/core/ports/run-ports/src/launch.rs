@@ -93,6 +93,17 @@ pub struct LaunchAt {
     pub incarnation: u32,
 }
 
+/// An environment variable whose whole value is a secret file
+/// (`VARIABLE: "${file:PATH}"`): a container shows the file where the
+/// variable's name says (`/run/secrets/VARIABLE`) instead of being handed the
+/// value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretFile {
+    pub variable: String,
+    /// The file on the host, absolute (`~/` already the user's home).
+    pub path: String,
+}
+
 /// One engine process to start.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Launch {
@@ -116,6 +127,9 @@ pub struct Launch {
     pub session_lock: String,
     pub stdio: Stdio,
     pub stop: StopPolicy,
+    /// The variables of `env` whose value is a whole secret file, with their
+    /// files: a container mounts each instead of being given the value.
+    pub secret_files: Vec<SecretFile>,
     /// What the launch said of the environment it made (an entry unset or
     /// not applied, the project's `.env` held back, a retired permit), by
     /// names alone: the caller says them. Never on the wire.
@@ -142,6 +156,7 @@ impl Launch {
             session_lock: String::new(),
             stdio,
             stop: StopPolicy::of(kind),
+            secret_files: Vec::new(),
             ignored: Vec::new(),
             left_out: Vec::new(),
         }
@@ -177,6 +192,7 @@ impl fmt::Debug for Launch {
             .field("session_lock", &self.session_lock)
             .field("stdio", &self.stdio)
             .field("stop", &self.stop)
+            .field("secret_files", &self.secret_files)
             .field("ignored", &self.ignored)
             .field("left_out", &self.left_out)
             .finish()

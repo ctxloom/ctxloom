@@ -11,6 +11,8 @@ library-application-infrastructure-agent-unknown = failed to load config: infras
 library-application-infrastructure-agent-unknown-fix = declare agents.{ $agent } in config.yaml, or name another agent under infrastructure.{ $function } (ctxloom config edit)
 library-application-infrastructure-off = { $function } is off: the config names no agent for it under infrastructure
 library-application-infrastructure-off-fix = name one in config.yaml (infrastructure.{ $function }: <agent name>), an agent declared under agents (ctxloom config edit)
+library-application-secret-file-missing = the secret file { $path } that a { "${file:PATH}" } in the config names is not there
+library-application-secret-file-missing-fix = create the file holding the secret (the whole file is the value; one trailing newline is ignored), or correct the path in the engine's env entry
 library-application-unknown-section =
     unknown section: { $section }
 
@@ -125,6 +127,8 @@ library-application-notice-session-ended = session { $harp } ended; resume it wi
 # DRAFT wordings (docs/plans/engine-env-templating.plan.md), the owner's to approve.
 library-application-notice-env-secret-literal = { $path } in { $file } is a literal that looks like a secret
 library-application-notice-env-secret-literal-fix = keep the secret in your environment and name it with a reference such as { "${env:NAME}" }
+library-application-notice-file-source-untrusted = { $path } in { $file } reads a secret file, which a project's config may do only once you trust it: it is held back and the file was not opened
+library-application-notice-file-source-untrusted-fix = see what trusting the project allows with `ctxloom project trust`, then say yes; or put the entry in your home config
 library-application-notice-env-unset = { $reference } is not set, so the engine's { $variable } was left out
 library-application-notice-env-unset-fix = set { $reference } in your environment, or in the trusted project's .env, or give the entry a default with { "${env:NAME:-default}" }
 library-application-notice-env-not-passed = env { $variable } was not passed on: ctxloom sets it for the engine

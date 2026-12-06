@@ -434,12 +434,15 @@ pub fn order_of(launch: &PendingLaunch, sealing: &dyn Sealing) -> Result<Order, 
                     Duration::from_secs(u64::from(s))
                 }),
         },
-        dotenv: if spec.dotenv_held_back {
-            run_ports::ProjectDotenv::HeldBack
-        } else if spec.dotenv.is_empty() {
-            run_ports::ProjectDotenv::Absent
-        } else {
-            run_ports::ProjectDotenv::Read(opened(keyed, "dotenv:", &spec.dotenv)?)
+        dotenv: {
+            let read = opened(keyed, "dotenv:", &spec.dotenv)?;
+            if spec.dotenv_held_back {
+                run_ports::ProjectDotenv::HeldBack(read)
+            } else if read.is_empty() {
+                run_ports::ProjectDotenv::Absent
+            } else {
+                run_ports::ProjectDotenv::Read(read)
+            }
         },
         owned: spec.owned.clone(),
         git_user: (!spec.git_user.name.is_empty() || !spec.git_user.email.is_empty()).then(|| {

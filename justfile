@@ -816,11 +816,11 @@ test-container: (_require-nextest "test-container")
     just --justfile '{{TOP}}/justfile' lane-images || exit $?
     log='{{TOP}}/target/logs/test-container.log'
     mkdir -p "$(dirname "$log")"
-    # The owner's claude login, mounted read-only into the claude child and
-    # never copied: the account's home, not this shell's.
-    login="$(getent passwd "$(id -u)" | cut -d: -f6)/.claude/.credentials.json"
+    # The claude child's token is the file CTXLOOM_LANE_CLAUDE_TOKEN_FILE names
+    # (else ~/.config/secrets/claude-oauth-token, mode 0600, from `claude
+    # setup-token`), a `${file:}` source mounted read-only and never copied.
     CTXLOOM_LANE=container CTXLOOM_LANE_IMAGE='{{lane_alpine}}' CTXLOOM_LANE_OPENCODE_IMAGE='{{lane_opencode}}' \
-        CTXLOOM_LANE_CLAUDE_IMAGE='{{lane_claude}}' CTXLOOM_LANE_CLAUDE_CREDENTIALS="$login" \
+        CTXLOOM_LANE_CLAUDE_IMAGE='{{lane_claude}}' \
         '{{TOP}}/gates/jobserver.sh' cargo nextest run --manifest-path '{{TOP}}/Cargo.toml' \
         --package ctxloom-compose --package ctxloom-daemon \
         --no-fail-fast --no-tests=fail --success-output immediate --failure-output immediate --hide-progress-bar \

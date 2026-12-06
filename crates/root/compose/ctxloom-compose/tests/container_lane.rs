@@ -157,6 +157,7 @@ fn run_script(
             },
             ProjectMaps::of(maps),
             None,
+            &[],
         )
         .unwrap_or_else(|e| panic!("{test}: the plan was refused: {e}"));
     let spec = ContainerSpec::agent(AgentSpec {

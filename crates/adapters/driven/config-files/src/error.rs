@@ -20,6 +20,17 @@ pub enum ConfigFileError {
     NotText { path: String },
     /// A config file that could not be written.
     Write { path: String, detail: String },
+    /// A secret file that is there and could not be read. `detail` is the
+    /// OS's, never the file's.
+    SecretFileRead { path: String, detail: String },
+    /// A secret file that is not UTF-8.
+    SecretFileNotText { path: String },
+    /// A secret file over the size a secret is.
+    SecretFileTooLarge { path: String },
+    /// A secret file's path that is neither absolute nor under `~/`.
+    SecretFileNotAbsolute { path: String },
+    /// A secret file under `~/` with no user home to resolve it against.
+    SecretFileNoHome { path: String },
 }
 
 impl fmt::Display for ConfigFileError {
@@ -36,18 +47,29 @@ impl Diagnostic for ConfigFileError {
             ConfigFileError::Read { .. } => code!("read"),
             ConfigFileError::NotText { .. } => code!("not-text"),
             ConfigFileError::Write { .. } => code!("write"),
+            ConfigFileError::SecretFileRead { .. } => code!("secret-file-read"),
+            ConfigFileError::SecretFileNotText { .. } => code!("secret-file-not-text"),
+            ConfigFileError::SecretFileTooLarge { .. } => code!("secret-file-too-large"),
+            ConfigFileError::SecretFileNotAbsolute { .. } => code!("secret-file-not-absolute"),
+            ConfigFileError::SecretFileNoHome { .. } => code!("secret-file-no-home"),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
-            ConfigFileError::Read { path, detail } | ConfigFileError::Write { path, detail } => {
+            ConfigFileError::Read { path, detail }
+            | ConfigFileError::Write { path, detail }
+            | ConfigFileError::SecretFileRead { path, detail } => {
                 vec![
                     ("path", path.as_str().into()),
                     ("ext_err_txt", detail.as_str().into()),
                 ]
             }
-            ConfigFileError::NotText { path } => vec![("path", path.as_str().into())],
+            ConfigFileError::NotText { path }
+            | ConfigFileError::SecretFileNotText { path }
+            | ConfigFileError::SecretFileTooLarge { path }
+            | ConfigFileError::SecretFileNotAbsolute { path }
+            | ConfigFileError::SecretFileNoHome { path } => vec![("path", path.as_str().into())],
         }
     }
 }
@@ -66,6 +88,22 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(ConfigFileError::Write {
             path: "/p/.ctxloom/config.yaml".to_string(),
             detail: "permission denied".to_string(),
+        }),
+        Box::new(ConfigFileError::SecretFileRead {
+            path: "/run/secrets/token".to_string(),
+            detail: "permission denied".to_string(),
+        }),
+        Box::new(ConfigFileError::SecretFileNotText {
+            path: "/run/secrets/token".to_string(),
+        }),
+        Box::new(ConfigFileError::SecretFileTooLarge {
+            path: "/run/secrets/token".to_string(),
+        }),
+        Box::new(ConfigFileError::SecretFileNotAbsolute {
+            path: "token".to_string(),
+        }),
+        Box::new(ConfigFileError::SecretFileNoHome {
+            path: "~/token".to_string(),
         }),
     ]
 }

@@ -101,7 +101,7 @@ fn chosen_mounts(mounted: &[Mounted], chosen: &Chosen) -> Result<(), Violation> 
             Kind::Layer => chosen
                 .layers
                 .iter()
-                .any(|l| l.host() == src && l.host() == m.dst && l.access() == access),
+                .any(|l| l.host() == src && l.target() == m.dst && l.access() == access),
             _ => continue,
         };
         if !chosen_one {

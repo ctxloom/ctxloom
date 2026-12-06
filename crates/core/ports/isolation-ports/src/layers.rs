@@ -16,9 +16,11 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 use crate::{Access, HostTree, WalkRefusal};
 
 pub(crate) mod git;
+pub(crate) mod secrets;
 pub(crate) mod session;
 
 pub use git::{git_dirs, GitDirs, GitLayer};
+pub use secrets::SecretFilesLayer;
 pub use session::SessionHomeLayer;
 
 /// A layer's name, as a notice and `doctor --check container` print it.
@@ -35,11 +37,13 @@ impl LayerName {
     }
 }
 
-/// One host directory a layer needs, its access and why.
+/// One host path a layer needs, where it shows in the container, its access
+/// and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayerMount {
     layer: LayerName,
     host: String,
+    target: String,
     access: Access,
     why: String,
 }
@@ -53,7 +57,26 @@ impl LayerMount {
     ) -> LayerMount {
         LayerMount {
             layer,
+            target: host.clone(),
             host,
+            access,
+            why,
+        }
+    }
+
+    /// A mount of `host` shown at `target`, which is not its identity path (a
+    /// secret file at `/run/secrets/NAME`).
+    pub(crate) fn declared_at(
+        layer: LayerName,
+        host: String,
+        target: String,
+        access: Access,
+        why: String,
+    ) -> LayerMount {
+        LayerMount {
+            layer,
+            host,
+            target,
             access,
             why,
         }
@@ -63,9 +86,15 @@ impl LayerMount {
         self.layer
     }
 
-    /// The host directory; its target is the identity image.
+    /// The host path.
     pub fn host(&self) -> &str {
         &self.host
+    }
+
+    /// Where the container shows it: the identity image of the host path,
+    /// but for a layer whose tool is not told a host path (a secret file).
+    pub fn target(&self) -> &str {
+        &self.target
     }
 
     pub fn access(&self) -> Access {
@@ -145,6 +174,9 @@ pub enum LayerRefusal {
     GitDirUnresolved { project: String, path: String },
     /// The session home of a contained child is not a plain directory.
     SessionHomeUnavailable { path: String },
+    /// A secret file a contained child's environment is read from is not a
+    /// plain file.
+    SecretFileUnavailable { path: String },
 }
 
 impl From<WalkRefusal> for LayerRefusal {
@@ -167,6 +199,7 @@ impl Diagnostic for LayerRefusal {
             LayerRefusal::Walk(w) => w.code(),
             LayerRefusal::GitDirUnresolved { .. } => code!("git-dir-unresolved"),
             LayerRefusal::SessionHomeUnavailable { .. } => code!("session-home-unavailable"),
+            LayerRefusal::SecretFileUnavailable { .. } => code!("secret-file-unavailable"),
         }
     }
 
@@ -177,7 +210,8 @@ impl Diagnostic for LayerRefusal {
                 ("project", project.as_str().into()),
                 ("path", path.as_str().into()),
             ],
-            LayerRefusal::SessionHomeUnavailable { path } => vec![("path", path.as_str().into())],
+            LayerRefusal::SessionHomeUnavailable { path }
+            | LayerRefusal::SecretFileUnavailable { path } => vec![("path", path.as_str().into())],
         }
     }
 }
@@ -192,6 +226,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(LayerRefusal::SessionHomeUnavailable {
             path: "/h/.ctxloom/projects/p/sessions/kid/home".to_string(),
+        }),
+        Box::new(LayerRefusal::SecretFileUnavailable {
+            path: "/h/.config/secrets/token".to_string(),
         }),
     ]
 }

@@ -89,7 +89,12 @@ pub fn build_over(wiring: &Wiring, remotes: Rc<dyn RemoteLibrary>) -> Result<Lib
     let home = wiring.home().to_path_buf();
     let (around, app) = wiring.locate();
     let content = ContentFs::new(Arc::clone(&fs), &app.path);
-    let files = ConfigFilesFs::new(Arc::clone(&fs), app, &home);
+    let mut files = ConfigFilesFs::new(Arc::clone(&fs), app, &home);
+    // A secret file's `~/` is the user's own home (the daemon's wiring carries
+    // the caller's, as a launch's `user_home` does).
+    if let Some(user_home) = wiring.user_home() {
+        files = files.with_user_home(&user_home);
+    }
     // Overrides are text: a variable that is not UTF-8 is none (it is never
     // an error, as `std::env::vars` made it).
     let environ = wiring.env().vars_utf8().into_iter().collect();

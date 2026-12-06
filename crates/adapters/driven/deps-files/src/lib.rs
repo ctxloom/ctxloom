@@ -30,6 +30,11 @@ use tidemark::Registry;
 use tidemark_files::{Layout, Loader, Value};
 use tidemark_yaml::Yaml;
 
+/// The oldest lock a write lifts: the read model's own oldest generation.
+/// The text written is the whole lock at its current version, so the step
+/// from an older file carries nothing across.
+const LOCK_OLDEST: u32 = 2;
+
 /// The root key a stamped file keeps its version under.
 const STAMP_KEY: &str = "schema_version";
 
@@ -99,8 +104,10 @@ impl ProjectFiles {
     /// The tidemark-stamped YAML `text` at `path`: where no file is there,
     /// made (stamped, whole or not at all); where one is, saved over,
     /// keeping every byte of it the text does not change. A file at another
-    /// version than the text's is refused and left as it is.
-    fn write_stamped(&self, path: &Path, text: &str) -> Result<(), Why> {
+    /// version newer than the text's is refused and left as it is, and so is
+    /// one older than `oldest` (none: the text's own version only); an older
+    /// one it reads is lifted to the text's by the save.
+    fn write_stamped(&self, path: &Path, text: &str, oldest: Option<u32>) -> Result<(), Why> {
         let refused = |e: tidemark_files::FilesError| Report::of(&e);
         self.fs
             .create_dir_all(&self.app_dir, Mode::from_bits(0o755))
@@ -114,10 +121,13 @@ impl ProjectFiles {
             .clone();
         // The text is at its version already (the read model stamped it):
         // the registry reads that version alone and has no step.
-        let versions = Registry::<Value>::builder(version, version)
-            .build()
-            .map_err(|e| Report::of(&e))?;
-        let layout = layout.at::<Value>(version);
+        let oldest = oldest.map_or(version, |oldest| oldest.min(version));
+        let mut steps = Registry::<Value>::builder(oldest, version);
+        for from in oldest..version {
+            steps = steps.forward::<Value, Value>(from);
+        }
+        let versions = steps.build().map_err(|e| Report::of(&e))?;
+        let layout = (oldest..=version).fold(layout, |layout, v| layout.at::<Value>(v));
         if self
             .fs
             .exists(path)
@@ -160,7 +170,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn write_registry(&self, text: &str) -> Result<(), Why> {
-        self.write_stamped(&self.registry_file(), text)
+        self.write_stamped(&self.registry_file(), text, None)
     }
 
     fn lock_path(&self) -> String {
@@ -172,7 +182,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn write_lock(&self, text: &str) -> Result<(), Why> {
-        self.write_stamped(&self.lock_file(), text)
+        self.write_stamped(&self.lock_file(), text, Some(LOCK_OLDEST))
     }
 
     fn is_installed(&self, slot: &BundleSlot, sha: &str) -> bool {

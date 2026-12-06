@@ -111,18 +111,12 @@ fn launcher_on(process: &EnvSnapshot, home: &Path, image: String) -> ContainerLa
     .with_unvalidated_flags(container_flags())
 }
 
-#[test]
-fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
-    let process = EnvSnapshot::from_process();
-    if process.utf8("CTXLOOM_LANE") != Some("container") {
-        eprintln!("SKIP: CTXLOOM_LANE is not container");
-        return;
-    }
-    let image = process
-        .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
-        .unwrap_or(DEFAULT_IMAGE)
-        .to_string();
-    let rooted = file_system::Rooted::temp().expect("a temporary root");
+/// A temporary project and ctxloom home on the host, as a contained child
+/// needs them: its directory under a canonical base.
+fn lane_project() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    let rooted = Box::leak(Box::new(
+        file_system::Rooted::temp().expect("a temporary root"),
+    ));
     let fs = host_fs();
     let base = fs.canonicalize(rooted.root()).expect("canonical");
     let project = base.join("work/proj");
@@ -144,6 +138,21 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
         file_system::Perms::Exact(os::Mode::from_bits(0o644)),
     )
     .expect("marker");
+    (base, project, home)
+}
+
+#[test]
+fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
+    let process = EnvSnapshot::from_process();
+    if process.utf8("CTXLOOM_LANE") != Some("container") {
+        eprintln!("SKIP: CTXLOOM_LANE is not container");
+        return;
+    }
+    let image = process
+        .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
+        .unwrap_or(DEFAULT_IMAGE)
+        .to_string();
+    let (base, project, home) = lane_project();
     let work = project.display().to_string();
     let lane_home = format!("{work}/.lane-home");
     let launcher = launcher_on(&process, &home, image);
@@ -198,4 +207,71 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
     eprintln!("opencode said: {said}");
     let err = String::new();
     assert!(said.to_lowercase().contains("pong"), "{said}\n{err}");
+}
+
+/// `${file:}` in a container: the variable's source file is bound read-only at
+/// `/run/secrets/NAME` and the engine's environment holds what the file says,
+/// though the launch's own value for it is something else (so the container
+/// is shown to read the mount, not to be handed a value). A fake secret.
+#[test]
+fn a_container_sees_the_variable_from_its_secret_file_mount() {
+    let process = EnvSnapshot::from_process();
+    if process.utf8("CTXLOOM_LANE") != Some("container") {
+        eprintln!("SKIP: CTXLOOM_LANE is not container");
+        return;
+    }
+    let image = process
+        .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
+        .unwrap_or(DEFAULT_IMAGE)
+        .to_string();
+    let (base, project, home) = lane_project();
+    let fs = host_fs();
+    let secret = base.join("secrets/claude-token");
+    fs.create_dir_all(&base.join("secrets"), os::Mode::from_bits(0o755))
+        .expect("secrets dir");
+    fs.write_atomic(
+        &secret,
+        b"fake-lane-secret-not-real\n",
+        file_system::Perms::Exact(os::Mode::from_bits(0o644)),
+    )
+    .expect("secret");
+    let work = project.display().to_string();
+    let lane_home = format!("{work}/.lane-home");
+    let mut env = path_variables(&lane_home);
+    env.insert(
+        "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
+        "not-the-files-value".to_string(),
+    );
+    let mut launch = Launch::new(
+        LaunchKind::Child,
+        "opencode",
+        Stdio::Acp,
+        TurnCommand {
+            program: "/host/bin/printenv".to_string(),
+            args: vec!["CLAUDE_CODE_OAUTH_TOKEN".to_string()],
+            env,
+            stdin: Vec::new(),
+            cwd: Some(work),
+        },
+    );
+    launch.secret_files = vec![run_ports::SecretFile {
+        variable: "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
+        path: secret.display().to_string(),
+    }];
+    launch.at = LaunchAt {
+        harp: "lane-secret".to_string(),
+        run: std::process::id().to_string(),
+        ..LaunchAt::default()
+    };
+    let mut piped = launcher_on(&process, &home, image)
+        .start_child(&launch)
+        .unwrap_or_else(|e| panic!("the container did not start: {}", e.detail));
+    drop(piped.stdin);
+    let mut said = String::new();
+    piped
+        .stdout
+        .read_to_string(&mut said)
+        .expect("the container's output");
+    drop(piped.process);
+    assert_eq!(said.trim(), "fake-lane-secret-not-real");
 }

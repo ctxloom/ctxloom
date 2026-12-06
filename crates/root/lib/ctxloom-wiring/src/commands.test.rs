@@ -357,7 +357,7 @@ fn test_the_daemons_own_verbs_say_their_failure_on_the_error_stream() {
     for line in [&["daemon", "serve"][..], &["daemon", "supervise"]] {
         assert_eq!(
             answering(line),
-            ctxloom_presentation::Answering::Protocol,
+            ctxloom_presentation::Answering::Log,
             "{line:?}"
         );
     }

@@ -39,7 +39,6 @@ mod store_tests;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -228,17 +227,17 @@ pub(crate) fn be_the_daemon(
     };
     served_exit(served)
 }
-/// Every panic of this daemon process is a line of its log at `path`, then
-/// told as before (to its stderr): a daemon that dies by panic says why
-/// even when its stderr is not the log (`daemon serve` run by hand).
+/// Every panic of this daemon process is a line of its log at `path`: a
+/// daemon that dies by panic says why even when its stderr is not the log
+/// (`daemon serve` run by hand). The default hook's prose is not printed: on
+/// a spawned daemon stderr is the log, where it would be a line that is not
+/// an envelope.
 fn log_panics(fs: Arc<dyn Fs>, path: PathBuf) {
     let say = std::sync::Mutex::new(logger(fs, path));
-    let told = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if let Ok(mut say) = say.lock() {
             say(&format!("the daemon panicked: {info}"));
         }
-        told(info);
     }));
 }
 /// What [`START_VARIABLE`] says to do at the daemon's start.
@@ -282,7 +281,9 @@ fn served_exit(served: Result<(), serve::Unserved>) -> Result<Exit, Failure> {
         Err(serve::Unserved::Misconfigured(unreadable)) => Err(failed(unreadable)),
     }
 }
-/// A log line writer: each line appended with its time to `path`, opened
+/// A log line writer: each line appended to `path` as one envelope (with its
+/// time, [`ctxloom_presentation::write_log_line`], the one writer of the
+/// log's lines), opened
 /// once, here, as the daemon starts (its directory made first), through the
 /// file-system seam, and written through that handle for the daemon's life:
 /// never reopened or made again by its path (owner, 2026-11-17), so a line
@@ -296,10 +297,7 @@ fn logger(fs: Arc<dyn Fs>, path: PathBuf) -> Box<dyn FnMut(&str) + Send> {
     let mut file = fs.open(&path, Open::Append(Mode::from_bits(0o600))).ok();
     Box::new(move |line: &str| {
         if let Some(file) = file.as_mut() {
-            let seconds = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            let _ = writeln!(file, "{seconds} {line}");
+            let _ = ctxloom_presentation::write_log_line(file, line);
         }
     })
 }

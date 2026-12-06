@@ -276,7 +276,7 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   as a crash, and one still `STARTING` gets `START_BOUND` before that counts. A
   draining or stopping server is never killed for it (`Phase::Leaving`).
   Its pids are `supervisor.pid` and `server.pid` (`SUPERVISOR_PID_FILE` in
-  `ctxloom-compose`'s `files.rs`); `daemon.log` takes its stderr (its notes and failure as one JSON line each). The clock, child,
+  `ctxloom-compose`'s `files.rs`); `daemon.log` takes its stderr, and every line of it is one envelope (the daemon's and the supervisor's words are `ctxloom.cli.v1.DaemonLog` answers, a verb's note one with the diagnostic in `notes`, its failure the envelope carrying `error`), all written by `ctxloom-presentation`'s one writer. The clock, child,
   health reader, signals and kill are handed in (`Means`), so a test forces each
   race without waiting.
 - **The stalled-stop kill.** A plain `daemon stop` of a daemon that holds the

@@ -2,7 +2,6 @@
 //! server's health and the signals of the machine. The decisions are
 //! [`supervise::run`]'s; this hands it its means.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -89,10 +88,10 @@ fn phase_of(phase: i32) -> Option<Phase> {
 
 /// A line of the supervisor in the log (its stderr, which is the log).
 fn said(line: &str) {
-    let seconds = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let _ = writeln!(std::io::stderr(), "{seconds} supervisor: {line}");
+    let _ = ctxloom_presentation::write_log_line(
+        &mut std::io::stderr(),
+        &format!("supervisor: {line}"),
+    );
 }
 
 /// Supervise the server `start` names, under the single-instance lock of

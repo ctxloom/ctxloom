@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use agent_feed_port::{Gate, Recorded};
-use angzarr_embedded::v1::{Cover, Uuid};
+use angzarr_embedded::v1::{Cover, DeliveryOutcome, Uuid};
 use angzarr_embedded::{Catalog, CatchUp, Failure, Processed, ReadStore, Store, Watch};
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
@@ -1538,6 +1538,12 @@ impl<E: Edge + 'static> Daemon<E> {
     /// by a restart that read the board before it folded the record) is none,
     /// and nothing reaches the engine. A clear the engine then refuses is
     /// lost, never handed again.
+    ///
+    /// A clear is handed at most once, and a record that COMMITTED is handed:
+    /// a `Projection` or `Downstream` failure is the first recording (as in
+    /// `deliver`), because its retry is answered DUPLICATE and would hand
+    /// nothing. Only a failure that committed nothing is retried; a rejection
+    /// is said and ends the step, with nothing handed.
     async fn clear(&mut self, at: &RunAt, clear_id: &str) -> Taken {
         if !self.hosted.contains_key(&at.run()) {
             return Taken::Again;
@@ -1560,6 +1566,13 @@ impl<E: Edge + 'static> Daemon<E> {
             .await
         {
             Ok(answered) => answered.delivery,
+            Err(Failure::Projection { .. } | Failure::Downstream { .. }) => {
+                DeliveryOutcome::Applied
+            }
+            Err(Failure::Rejected(rejected)) => {
+                (self.say)(&format!("{handed} refused: {}", rejected.report()));
+                return Taken::Done;
+            }
             Err(failure) => {
                 if self.complained.insert(handed.clone()) {
                     (self.say)(&format!("{handed} failed: {failure:?}"));

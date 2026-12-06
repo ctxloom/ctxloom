@@ -39,6 +39,8 @@ engine-claude.workspace = true
 hook-listener.workspace = true
 hook-tls.workspace = true
 cli-support.workspace = true
+# The one writer of a daemon.log line.
+ctxloom-presentation.workspace = true
 container-application.workspace = true
 # The mock engines, registered only under `test-support` (ruling 52).
 ctxloom-store-sqlite.workspace = true

@@ -530,6 +530,7 @@ lint: lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handof
     fi
     {{TOP}}/scripts/os-cfg-check.sh
     {{TOP}}/scripts/exec-mode-check.sh
+    {{TOP}}/scripts/cli-output-docs.sh check
     {{TOP}}/scripts/flat-isolation-key-check.sh
     # The guest build is judged where `just build-static` made it, on the host or
     # in the dev container (`just devcontainer build-static`); a checkout that has
@@ -774,6 +775,62 @@ bench-reconcile: (_require-nextest "bench-reconcile")
     if [ "$rc" -eq 0 ]; then echo "ok   bench-reconcile (O7)"; else echo "FAIL bench-reconcile: exit $rc (full log: target/logs/bench-reconcile.log)"; fi
     exit "$rc"
 
+# The container lane's images, each pinned: alpine for the mount-plan scenarios
+# (by its index digest, `podman pull`ed, never floating on the tag), and the
+# opencode and claude-code agent images, which are ctxloom's own base
+# Containerfile with the engine layer on it (container-application/assets),
+# built here under the tags the lane tests look for. Pinned engine versions
+# and checksums live in those layers.
+lane_alpine := "docker.io/library/alpine:3.20@sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e"
+lane_assets := TOP / "crates/core/application/container-application/assets"
+lane_base := "localhost/ctxloom-lane-base:1"
+lane_opencode := "localhost/ctxloom-lane-opencode:1"
+lane_claude := "localhost/ctxloom-lane-claude:1"
+
+[group('check')]
+[doc("Pull the lane's pinned alpine and build its base, opencode and claude-code images")]
+[no-exit-message]
+lane-images:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    podman pull -q '{{lane_alpine}}' >/dev/null
+    podman build -q -t '{{lane_base}}' -f '{{lane_assets}}/base.Containerfile' '{{lane_assets}}' >/dev/null
+    podman build -q -t '{{lane_opencode}}' --build-arg 'BASE_IMAGE={{lane_base}}' -f '{{lane_assets}}/opencode.Containerfile' '{{lane_assets}}' >/dev/null
+    podman build -q -t '{{lane_claude}}' --build-arg 'BASE_IMAGE={{lane_base}}' -f '{{lane_assets}}/claude-code.Containerfile' '{{lane_assets}}' >/dev/null
+    echo "ok   lane images: {{lane_alpine}} {{lane_opencode}} {{lane_claude}}"
+
+# The container lane (CTXLOOM_LANE=container): the real-podman tests of
+# ctxloom-compose (the mount-plan scenarios and the opencode child on the
+# host's ollama) and ctxloom-daemon (a child started through the daemon). It
+# FAILS, never skips, when no rootless podman is reachable
+# (scripts/container-lane-preflight.sh), and a lane test that skipped anyway
+# fails the run. Its images come from `lane-images`. The full log is
+# target/logs/test-container.log.
+[group('check')]
+[doc("The container lane on a real rootless podman; fails without one")]
+[no-exit-message]
+test-container: (_require-nextest "test-container")
+    #!/usr/bin/env bash
+    set -uo pipefail
+    '{{TOP}}/scripts/container-lane-preflight.sh' || exit $?
+    just --justfile '{{TOP}}/justfile' lane-images || exit $?
+    log='{{TOP}}/target/logs/test-container.log'
+    mkdir -p "$(dirname "$log")"
+    # The claude child's token is the file CTXLOOM_LANE_CLAUDE_TOKEN_FILE names
+    # (else ~/.config/secrets/claude-oauth-token, mode 0600, from `claude
+    # setup-token`), a `${file:}` source mounted read-only and never copied.
+    CTXLOOM_LANE=container CTXLOOM_LANE_IMAGE='{{lane_alpine}}' CTXLOOM_LANE_OPENCODE_IMAGE='{{lane_opencode}}' \
+        CTXLOOM_LANE_CLAUDE_IMAGE='{{lane_claude}}' \
+        '{{TOP}}/gates/jobserver.sh' cargo nextest run --manifest-path '{{TOP}}/Cargo.toml' \
+        --package ctxloom-compose --package ctxloom-daemon \
+        --no-fail-fast --no-tests=fail --success-output immediate --failure-output immediate --hide-progress-bar \
+        --cargo-quiet -E 'binary(container_lane) | binary(container_child) | test(a_container_child_is_started_through_the_daemon)' > "$log" 2>&1
+    rc=$?
+    # A lane test that skipped measured nothing.
+    if grep -q 'SKIP' "$log"; then echo "FAIL test-container: a lane test skipped"; grep 'SKIP' "$log"; rc=1; fi
+    if [ "$rc" -eq 0 ]; then echo "ok   test-container"; else echo "FAIL test-container: exit $rc (full log: target/logs/test-container.log)"; fi
+    exit "$rc"
+
 # Mutation-test a batch (base..head; base defaults to the merge-base with main,
 # head to HEAD) in a throwaway worktree: scripts/mutants-batch.sh. Nothing else
 # runs Cherenkov but the `mutants-staged` gate recipe it drives, and the
@@ -977,9 +1034,16 @@ clean-target:
 trim-targets *args:
     @TRIM_SWEEP_VERSION='{{cargo_sweep_version}}' {{TOP}}/scripts/trim-targets.sh "$@"
 
+# Regenerate the type catalogue and verb lists of docs/cli-output.md (`just lint` fails when they are stale).
+[group('check')]
+[doc("Regenerate the generated part of docs/cli-output.md")]
+[no-exit-message]
+cli-output-docs:
+    @{{TOP}}/scripts/cli-output-docs.sh generate
+
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -996,11 +1060,13 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/ltk-rules-check.sh
     @{{TOP}}/scripts/output-budget.selftest.sh
     @{{TOP}}/scripts/tests-exit.selftest.sh
+    @{{TOP}}/scripts/container-lane-preflight.selftest.sh
     @{{TOP}}/scripts/red-commit-sanity.selftest.sh
     @{{TOP}}/scripts/test-staged.selftest.sh
     @{{TOP}}/scripts/scratch-tree-lock.selftest.sh
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
+    @{{TOP}}/scripts/cli-output-docs.selftest.sh
     @{{TOP}}/scripts/flat-isolation-key-check.selftest.sh
     @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh

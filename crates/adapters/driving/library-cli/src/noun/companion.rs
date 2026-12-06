@@ -133,8 +133,8 @@ pub(crate) fn write(
 
 /// `loadout`: the daemon's `GetLoadout` (step 10a U2), written as the one
 /// YAML document. The value of `--format` is a document format here, and
-/// yaml is the only one there is, so the output format is never asked: the
-/// document is the answer, json or text alike.
+/// yaml is the only one there is: the document is the answer, bare under
+/// yaml or text, and under json the `value` of one envelope.
 pub(crate) fn loadout(
     cx: &Context<'_>,
     sub: &ArgMatches,
@@ -142,7 +142,8 @@ pub(crate) fn loadout(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let asked = given(sub, "format");
-    if let Some(format) = asked.filter(|f| f != "yaml") {
+    let json = asked.as_deref() == Some("json");
+    if let Some(format) = asked.filter(|f| !matches!(f.as_str(), "yaml" | "json")) {
         return Err(AppError::from(WriteError::LoadoutFormat { format }).into_failure());
     }
     let request = v1::GetLoadoutRequest {
@@ -151,9 +152,18 @@ pub(crate) fn loadout(
     };
     let (loadout, notices) = cx.served.own_loadout(request)?;
     let said: Vec<library_application::Notice> = library_api::reads::said_all(&notices);
-    // The loadout is a document of its own, in words whatever the format.
-    cx.words.notices(&said, err);
     let document = library_application::loadout::document(&crate::read_back::loadout(&loadout));
+    if json {
+        cx.speaker.notices(&said, err);
+        cx.speaker
+            .document::<crate::LoadoutDoc, _>(out, &document, |out| {
+                out.write_all(document.as_bytes())
+            })
+            .map_err(crate::output_failure)?;
+        return Ok(Exit::OK);
+    }
+    // Not json, the loadout is a document of its own, in words.
+    cx.words.notices(&said, err);
     out.write_all(document.as_bytes())
         .map_err(crate::output_failure)?;
     Ok(Exit::OK)

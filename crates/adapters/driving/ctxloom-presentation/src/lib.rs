@@ -16,6 +16,10 @@
 use std::io::{self, Write};
 use std::ops::Deref;
 
+mod log;
+
+pub use log::write_log_line;
+
 use cli_support::{Failure, Said, Voice};
 use coded_diagnostic::{Diagnostic, Report, Severity};
 use daemon_proto::SchemaName;
@@ -56,6 +60,12 @@ macro_rules! schema {
 
 /// A value held to the schema `S` names.
 pub struct Document<'a, S, T>(&'a T, std::marker::PhantomData<S>);
+
+impl<'a, S, T> Document<'a, S, T> {
+    pub(crate) fn of(value: &'a T) -> Document<'a, S, T> {
+        Document(value, std::marker::PhantomData)
+    }
+}
 
 impl<S: Schema, T: Serialize> Typed for Document<'_, S, T> {
     const TYPE: &'static str = S::NAME;
@@ -98,6 +108,11 @@ pub enum Answering {
     /// there, and each note and the failure is one entry of the error
     /// stream, a line of its own.
     Protocol,
+    /// The daemon's own processes (`serve`, `supervise`): no standard
+    /// output, and their error stream is `daemon.log`, so each note and the
+    /// failure is one envelope line of it, written by [`write_log_line`]'s
+    /// writer.
+    Log,
 }
 
 /// One invocation's voice: its format, its catalog and the document it is
@@ -108,6 +123,8 @@ pub struct Speaker<'c> {
     catalog: &'c Catalog,
     format: Format,
     entries: bool,
+    /// Each note and the failure is an envelope line of the daemon's log.
+    log: bool,
     stream: bool,
     /// What a command learns only as it ends (the daemon's standing warnings
     /// its answers carried), asked for as the document is written so that
@@ -129,6 +146,7 @@ impl<'c> Speaker<'c> {
             catalog,
             format,
             entries: false,
+            log: false,
             stream: false,
             pending: std::sync::Mutex::new(None),
             answered: std::sync::atomic::AtomicBool::new(false),
@@ -153,6 +171,10 @@ impl<'c> Speaker<'c> {
             Answering::Stream => Speaker::streaming(format, catalog),
             Answering::Protocol => Speaker {
                 entries: true,
+                ..Speaker::new(format, catalog)
+            },
+            Answering::Log => Speaker {
+                log: true,
                 ..Speaker::new(format, catalog)
             },
         }
@@ -182,6 +204,14 @@ impl<'c> Speaker<'c> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(self.voice.line(said));
+        if self.log {
+            let line = self.voice.line(said);
+            let _ = match said {
+                Said::Failure(_) | Said::Usage(_) => log::write_failure(err, &line),
+                Said::Notice(_) | Said::Error(_) => log::write_note(err, &line),
+            };
+            return;
+        }
         if self.entries {
             let line = self.voice.line(said);
             let _ = presentation::write_entry(err, self.format, &line);

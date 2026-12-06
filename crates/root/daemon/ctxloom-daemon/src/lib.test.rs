@@ -77,7 +77,11 @@ fn the_log_is_opened_at_the_start_and_never_made_again() {
     );
     say("serving");
     let text = crate::fixtures::fs().read_to_string(&log).unwrap();
-    assert!(text.ends_with(" serving\n"), "{text}");
+    let line: serde_json::Value = serde_json::from_str(text.trim_end()).expect("one envelope");
+    assert_eq!(line["type"], "ctxloom.cli.v1.DaemonLog", "{text}");
+    assert_eq!(line["value"]["message"], "serving", "{text}");
+    assert!(line["value"]["at"].is_u64(), "{text}");
+    assert!(text.ends_with('\n') && text.lines().count() == 1, "{text}");
     crate::fixtures::fs().remove_file(&log).unwrap();
     say("the discovery file was removed: exiting");
     assert!(!crate::fixtures::exists(&log), "the log made again");

@@ -5,9 +5,8 @@
 //! has none, and whether it becomes a setting is the owner's).
 //!
 //! Runs only when `CTXLOOM_LANE=container`; then the image
-//! (`CTXLOOM_LANE_OPENCODE_IMAGE`, default
-//! `localhost/ctxloom-lane-opencode:1`: debian with the opencode binary
-//! copied in) and ollama on `localhost:11434` must be there, or it FAILS.
+//! (`CTXLOOM_LANE_OPENCODE_IMAGE`, the opencode image `just lane-images`
+//! builds) and ollama on `localhost:11434` must be there, or it FAILS.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -24,7 +23,6 @@ use host_launcher::{HostLauncher, Stop};
 use process_env::EnvSnapshot;
 use run_ports::{Launch, LaunchAt, LaunchKind, RunnerLauncher, Stdio, TurnCommand};
 
-const DEFAULT_IMAGE: &str = "localhost/ctxloom-lane-opencode:1";
 const MODEL: &str = "ollama/qwen3.5:9b-16k-nothink";
 const OLLAMA: &str = "http://localhost:11434/v1";
 
@@ -67,7 +65,12 @@ fn provider_config() -> String {
 }
 
 /// The launcher on this machine's rootless podman, over `home`.
-fn launcher_on(process: &EnvSnapshot, home: &Path, image: String) -> ContainerLauncher {
+fn launcher_on(
+    process: &EnvSnapshot,
+    home: &Path,
+    image: String,
+    flags: Vec<String>,
+) -> ContainerLauncher {
     ContainerLauncher::new(
         Arc::new(HostLauncher::stopped_by(Stop::new())),
         MountSelection::new(
@@ -108,15 +111,33 @@ fn launcher_on(process: &EnvSnapshot, home: &Path, image: String) -> ContainerLa
         },
         home,
     )
-    .with_unvalidated_flags(container_flags())
+    .with_unvalidated_flags(flags)
 }
 
-/// A temporary project and ctxloom home on the host, as a contained child
-/// needs them: its directory under a canonical base.
-fn lane_project() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
-    let rooted = Box::leak(Box::new(
-        file_system::Rooted::temp().expect("a temporary root"),
-    ));
+/// What one child is asked to do in the container.
+struct Child<'a> {
+    image: String,
+    /// The engine CLI, as the image names it.
+    program: &'a str,
+    args: Vec<String>,
+    /// Added to the child's environment after its path variables.
+    env: BTreeMap<String, String>,
+    /// Give the container the host's network (the model server is on this
+    /// machine), a flag added after the spec is judged.
+    host_network: bool,
+    /// A variable whose whole value is a secret file on the host
+    /// (`VARIABLE: ${file:PATH}`): the container shows it read-only at
+    /// `/run/secrets/VARIABLE` and the engine reads it from there.
+    secret_file: Option<(&'a str, &'a str)>,
+    /// The answer the child must give.
+    answer: &'a str,
+}
+
+/// Runs `child` in a rootless container on a throwaway project and returns
+/// what it said, once it has said its answer; fails when it never does, or
+/// when its container is left behind.
+fn run_child(process: &EnvSnapshot, child: Child<'_>) -> String {
+    let rooted = file_system::Rooted::temp().expect("a temporary root");
     let fs = host_fs();
     let base = fs.canonicalize(rooted.root()).expect("canonical");
     let project = base.join("work/proj");
@@ -138,45 +159,33 @@ fn lane_project() -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf
         file_system::Perms::Exact(os::Mode::from_bits(0o644)),
     )
     .expect("marker");
-    (base, project, home)
-}
-
-#[test]
-fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
-    let process = EnvSnapshot::from_process();
-    if process.utf8("CTXLOOM_LANE") != Some("container") {
-        eprintln!("SKIP: CTXLOOM_LANE is not container");
-        return;
-    }
-    let image = process
-        .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
-        .unwrap_or(DEFAULT_IMAGE)
-        .to_string();
-    let (_, project, home) = lane_project();
     let work = project.display().to_string();
     let lane_home = format!("{work}/.lane-home");
-    let launcher = launcher_on(&process, &home, image);
+    let mut flags = Vec::new();
+    if child.host_network {
+        flags.extend(container_flags());
+    }
+    let launcher = launcher_on(process, &home, child.image, flags);
+    let mut env = path_variables(&lane_home);
+    env.extend(child.env);
     let mut launch = Launch::new(
         LaunchKind::Child,
-        "opencode",
+        child.program,
         Stdio::Acp,
         TurnCommand {
-            program: "/host/bin/opencode".to_string(),
-            args: vec![
-                "run".to_string(),
-                "--model".to_string(),
-                MODEL.to_string(),
-                "Reply with the single word: pong".to_string(),
-            ],
-            env: {
-                let mut env = path_variables(&lane_home);
-                env.insert("OPENCODE_CONFIG_CONTENT".to_string(), provider_config());
-                env
-            },
+            program: format!("/host/bin/{}", child.program),
+            args: child.args,
+            env,
             stdin: Vec::new(),
             cwd: Some(work),
         },
     );
+    if let Some((variable, path)) = child.secret_file {
+        launch.secret_files = vec![run_ports::SecretFile {
+            variable: variable.to_string(),
+            path: path.to_string(),
+        }];
+    }
     launch.at = LaunchAt {
         harp: "lane-kid".to_string(),
         run: std::process::id().to_string(),
@@ -186,11 +195,11 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
     let started = launcher.start_child(&launch);
     let mut piped = started.unwrap_or_else(|e| panic!("the container did not start: {}", e.detail));
     drop(piped.stdin);
-    // opencode answers, then lingers at its exit with no `--print-logs`: the
-    // answer is read as it arrives, and the container removed after it.
+    // The engine answers, then may linger at its exit: the answer is read as
+    // it arrives, and the container removed after it.
     let mut said = String::new();
     let mut chunk = [0_u8; 4096];
-    while !said.to_lowercase().contains("pong") {
+    while !said.to_lowercase().contains(child.answer) {
         match piped.stdout.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => said.push_str(&String::from_utf8_lossy(&chunk[..n])),
@@ -204,74 +213,151 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
         .status()
         .expect("podman");
     assert!(!left.success(), "{name} was left behind");
-    eprintln!("opencode said: {said}");
-    let err = String::new();
-    assert!(said.to_lowercase().contains("pong"), "{said}\n{err}");
+    said
 }
 
-/// `${file:}` in a container: the variable's source file is bound read-only at
-/// `/run/secrets/NAME` and the engine's environment holds what the file says,
-/// though the launch's own value for it is something else (so the container
-/// is shown to read the mount, not to be handed a value). A fake secret.
-#[test]
-fn a_container_sees_the_variable_from_its_secret_file_mount() {
+fn in_lane() -> Option<EnvSnapshot> {
     let process = EnvSnapshot::from_process();
     if process.utf8("CTXLOOM_LANE") != Some("container") {
         eprintln!("SKIP: CTXLOOM_LANE is not container");
-        return;
+        return None;
     }
+    Some(process)
+}
+
+#[test]
+fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
+    let Some(process) = in_lane() else { return };
     let image = process
         .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
-        .unwrap_or(DEFAULT_IMAGE)
+        .expect(
+            "the container lane needs CTXLOOM_LANE_OPENCODE_IMAGE: run it as `just test-container`",
+        )
         .to_string();
-    let (base, project, home) = lane_project();
+    let said = run_child(
+        &process,
+        Child {
+            image,
+            program: "opencode",
+            args: vec![
+                "run".to_string(),
+                "--model".to_string(),
+                MODEL.to_string(),
+                "Reply with the single word: pong".to_string(),
+            ],
+            env: BTreeMap::from([("OPENCODE_CONFIG_CONTENT".to_string(), provider_config())]),
+            host_network: true,
+            secret_file: None,
+            answer: "pong",
+        },
+    );
+    eprintln!("opencode said: {said}");
+    assert!(said.to_lowercase().contains("pong"), "{said}");
+}
+
+/// Where the claude token file is: `CTXLOOM_LANE_CLAUDE_TOKEN_FILE`, else
+/// `~/.config/secrets/claude-oauth-token` (`~` the account's home).
+fn claude_token_file(process: &EnvSnapshot) -> String {
+    process
+        .utf8("CTXLOOM_LANE_CLAUDE_TOKEN_FILE")
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            let home = process.utf8("HOME").expect("HOME names the account's home");
+            format!("{home}/.config/secrets/claude-oauth-token")
+        })
+}
+
+/// The haiku model on the owner's long-lived OAuth token, which a
+/// `CLAUDE_CODE_OAUTH_TOKEN: ${file:<path>}` mapping names: the file is bound
+/// READ-ONLY at `/run/secrets/CLAUDE_CODE_OAUTH_TOKEN` and the engine reads it
+/// from there, so nothing of it is copied into an image, a layer, an argument
+/// or a log, and the container's own network reaches the API. FAILS, never
+/// skips, when the file is absent or readable by others.
+#[test]
+fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_file_source_token() {
+    let Some(process) = in_lane() else { return };
+    let image = process
+        .utf8("CTXLOOM_LANE_CLAUDE_IMAGE")
+        .expect(
+            "the container lane needs CTXLOOM_LANE_CLAUDE_IMAGE: run it as `just test-container`",
+        )
+        .to_string();
+    let token = claude_token_file(&process);
+    let meta = std::fs::metadata(&token).unwrap_or_else(|e| {
+        panic!(
+            "the container lane needs the claude token file {token} ({e}): run `claude setup-token` \
+             and save the token in that file with mode 0600 (`install -m 600 /dev/null {token}` \
+             first), or name another with CTXLOOM_LANE_CLAUDE_TOKEN_FILE"
+        )
+    });
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            meta.permissions().mode() & 0o077,
+            0,
+            "the claude token file {token} must be mode 0600: chmod 600 {token}"
+        );
+    }
+    let said = run_child(
+        &process,
+        Child {
+            image,
+            program: "claude",
+            args: vec![
+                "-p".to_string(),
+                "--model".to_string(),
+                "haiku".to_string(),
+                "Reply with the single word: pong".to_string(),
+            ],
+            env: BTreeMap::new(),
+            host_network: false,
+            secret_file: Some(("CLAUDE_CODE_OAUTH_TOKEN", &token)),
+            answer: "pong",
+        },
+    );
+    eprintln!("claude said: {said}");
+    assert!(said.to_lowercase().contains("pong"), "{said}");
+}
+
+/// `${file:}` in a container, with a FAKE secret: the variable's source file is
+/// bound read-only at `/run/secrets/NAME` and the engine's environment holds
+/// what the file says. The launch carries no value for it, so the container
+/// is shown to read the mount.
+#[test]
+fn a_container_sees_the_variable_from_its_secret_file_mount() {
+    let Some(process) = in_lane() else { return };
+    let image = process
+        .utf8("CTXLOOM_LANE_OPENCODE_IMAGE")
+        .expect(
+            "the container lane needs CTXLOOM_LANE_OPENCODE_IMAGE: run it as `just test-container`",
+        )
+        .to_string();
+    let rooted = file_system::Rooted::temp().expect("a temporary root");
     let fs = host_fs();
-    let secret = base.join("secrets/claude-token");
-    fs.create_dir_all(&base.join("secrets"), os::Mode::from_bits(0o755))
+    let secrets = fs
+        .canonicalize(rooted.root())
+        .expect("canonical")
+        .join("secrets");
+    fs.create_dir_all(&secrets, os::Mode::from_bits(0o755))
         .expect("secrets dir");
+    let secret = secrets.join("token");
     fs.write_atomic(
         &secret,
         b"fake-lane-secret-not-real\n",
         file_system::Perms::Exact(os::Mode::from_bits(0o644)),
     )
     .expect("secret");
-    let work = project.display().to_string();
-    let lane_home = format!("{work}/.lane-home");
-    let mut env = path_variables(&lane_home);
-    env.insert(
-        "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
-        "not-the-files-value".to_string(),
-    );
-    let mut launch = Launch::new(
-        LaunchKind::Child,
-        "opencode",
-        Stdio::Acp,
-        TurnCommand {
-            program: "/host/bin/printenv".to_string(),
-            args: vec!["CLAUDE_CODE_OAUTH_TOKEN".to_string()],
-            env,
-            stdin: Vec::new(),
-            cwd: Some(work),
+    let said = run_child(
+        &process,
+        Child {
+            image,
+            program: "printenv",
+            args: vec!["FAKE_LANE_TOKEN".to_string()],
+            env: BTreeMap::new(),
+            host_network: false,
+            secret_file: Some(("FAKE_LANE_TOKEN", &secret.display().to_string())),
+            answer: "fake-lane-secret-not-real",
         },
     );
-    launch.secret_files = vec![run_ports::SecretFile {
-        variable: "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
-        path: secret.display().to_string(),
-    }];
-    launch.at = LaunchAt {
-        harp: "lane-secret".to_string(),
-        run: std::process::id().to_string(),
-        ..LaunchAt::default()
-    };
-    let mut piped = launcher_on(&process, &home, image)
-        .start_child(&launch)
-        .unwrap_or_else(|e| panic!("the container did not start: {}", e.detail));
-    drop(piped.stdin);
-    let mut said = String::new();
-    piped
-        .stdout
-        .read_to_string(&mut said)
-        .expect("the container's output");
-    drop(piped.process);
     assert_eq!(said.trim(), "fake-lane-secret-not-real");
 }

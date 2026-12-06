@@ -2789,6 +2789,99 @@ fn a_client_that_starts_while_a_daemon_is_stopping_reaches_a_fresh_daemon_once_t
     );
 }
 
+/// The daemon log of a world in which a spawned daemon lost the
+/// single-instance lock to a stopping one and gave up on it.
+fn log_after_a_spawned_daemon_found_the_instance_held() -> String {
+    let world = World::new();
+    let (old, _) = served(&world);
+    let mut old = Killed(old);
+    let dir = world.project.home().join(".ctxloom/daemon");
+    let hold = dir.join("test-hold-at");
+    files::put(&hold, "withdrawn\n");
+    let stop = world.run(&["daemon", "stop"]);
+    assert_eq!(stop.code, 0, "{}", stop.said());
+    world.until("the advertisement withdrawn", |_| {
+        (!files::exists(dir.join("daemon.discovery"))).then_some(())
+    });
+    let _ensure = Killed(world.project.start_with(
+        &[
+            ("CTXLOOM_DAEMON_IDLE_SECONDS", "60"),
+            ("CTXLOOM_DAEMON_WAIT", "40"),
+        ],
+        &["daemon", "ensure"],
+    ));
+    world.until("the spawned daemon giving up the lock", |w| {
+        w.log().contains("instance-held").then_some(())
+    });
+    files::remove(&hold);
+    let _ = exited_within(&mut old.0, Duration::from_secs(20));
+    world.log()
+}
+
+/// What each line of `log` parses as; a line that is not JSON fails the test
+/// and is shown with the whole log.
+fn log_documents(log: &str) -> Vec<Value> {
+    let lines: Vec<&str> = log.lines().filter(|line| !line.trim().is_empty()).collect();
+    assert!(!lines.is_empty(), "the daemon log is empty");
+    lines
+        .iter()
+        .map(|line| {
+            serde_json::from_str(line).unwrap_or_else(|e| {
+                panic!("a log line is not an envelope ({e}): {line}\nlog:\n{log}")
+            })
+        })
+        .collect()
+}
+
+// The daemon's log is its own protocol: the spawned daemon that loses the
+// single-instance lock to a stopping one says so as an envelope line whose
+// `error.code` is `ctxloom-compose-daemon-instance-held` and whose `value`
+// is null.
+#[test]
+fn a_spawned_daemons_instance_held_failure_is_an_envelope_line_in_the_daemon_log() {
+    if !files::unix_only() {
+        return;
+    }
+    let log = log_after_a_spawned_daemon_found_the_instance_held();
+    // Only the lines that are JSON are read here; that every line is, is the
+    // next test's.
+    let documents: Vec<Value> = log
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    let held: Vec<&Value> = documents
+        .iter()
+        .filter(|document| document["error"]["code"] == "ctxloom-compose-daemon-instance-held")
+        .collect();
+    assert_eq!(held.len(), 1, "one instance-held failure line; log:\n{log}");
+    assert!(held[0]["value"].is_null(), "{}", held[0]);
+    assert_eq!(held[0]["source"], "ctxloom", "{}", held[0]);
+}
+
+// Every line of daemon.log is a full envelope (the stream rule), the six keys
+// in the family's order: no prose line and no bare diagnostic is left in it.
+#[test]
+fn every_line_of_the_daemon_log_is_an_envelope() {
+    if !files::unix_only() {
+        return;
+    }
+    let log = log_after_a_spawned_daemon_found_the_instance_held();
+    for document in log_documents(&log) {
+        let keys: Vec<&str> = document
+            .as_object()
+            .unwrap_or_else(|| panic!("not an object: {document}"))
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            ["tidemark", "source", "type", "value", "notes", "error"],
+            "{document}"
+        );
+        assert_eq!(document["source"], "ctxloom", "{document}");
+    }
+}
+
 // FORCED with `test-hold-at` naming `leaving`: the stopping daemon is alive
 // with readiness NOT_SERVING, so a client that arrives now finds it Warming
 // and spawns nothing. The client's own waiting note (stderr, said once it has

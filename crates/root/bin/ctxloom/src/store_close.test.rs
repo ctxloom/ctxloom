@@ -163,11 +163,12 @@ fn test_a_one_shot_opens_no_store_and_its_daemon_closes_the_store_at_its_exit() 
     // once it has closed its store.
     let log = project.home().join(".ctxloom/daemon/daemon.log");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !files::read(&log).unwrap_or_default().contains(" exited") {
+    let said = || super::library::daemon_log_said(&files::read(&log).unwrap_or_default());
+    while !said().contains(" exited") {
         assert!(
             std::time::Instant::now() < deadline,
             "the daemon never exited: {}",
-            files::read(&log).unwrap_or_default()
+            said()
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }

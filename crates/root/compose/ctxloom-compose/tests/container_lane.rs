@@ -4,9 +4,9 @@
 //! shell script, and judges what the script saw and what is left on the host.
 //!
 //! The lane runs only when `CTXLOOM_LANE=container`; then a missing or
-//! unreachable podman, or a missing image (`CTXLOOM_LANE_IMAGE`, default
-//! `alpine:3.20`, never pulled by ctxloom), FAILS the test. Without the
-//! variable each test says it is skipped and passes.
+//! unreachable podman, or a missing image (`CTXLOOM_LANE_IMAGE`, the pinned
+//! alpine `just lane-images` pulls; never pulled by ctxloom), FAILS the test.
+//! Without the variable each test says it is skipped and passes.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,8 +19,6 @@ use file_system::{Fs, Perms, Rooted};
 use isolation_ports::{Access, HomeView, ProjectMaps, RunShape, UserMap};
 use os::Mode;
 use process_env::EnvSnapshot;
-
-const DEFAULT_IMAGE: &str = "alpine:3.20";
 
 /// podman as the user runs it. The test harness points the XDG bases at files
 /// so no test writes into a real home; the engine's own storage and
@@ -51,7 +49,7 @@ fn lane(test: &str) -> Option<Lane> {
     }
     let image = env
         .utf8("CTXLOOM_LANE_IMAGE")
-        .unwrap_or(DEFAULT_IMAGE)
+        .expect("the container lane needs CTXLOOM_LANE_IMAGE: run it as `just test-container`")
         .to_string();
     let reachable = podman()
         .arg("info")

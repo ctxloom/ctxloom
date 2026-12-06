@@ -3,6 +3,8 @@
 //!
 //! - Noun-verb, with `-h` at every depth and no `help` command; an unknown
 //!   verb is an error that says "Did you mean" and lists the verbs there are.
+//!   `--help` under an asked `--format json` is the envelope `ctxloom.cli.v1.Help`
+//!   (path, about, arguments, flags, subcommands), read from clap's `Command`.
 //! - `--format` is `json` or `text` (presentation's [`Format`]),
 //!   json off a terminal; any other value is refused, whatever it once was.
 //! - Under json an invocation prints ONE document on stdout, `{tidemark,

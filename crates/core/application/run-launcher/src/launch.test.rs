@@ -430,7 +430,7 @@ fn a_file_source_resolves_from_the_plans_text_with_no_environment_variable_prese
     let engine = ScriptedEngine::answering("", None);
     let finder = Finder::finding("/found/fake");
     let mut asked = request(LaunchKind::OneShot);
-    assert!(asked.setup.env.get("CLAUDE_CODE_OAUTH_TOKEN").is_none());
+    assert!(!asked.setup.env.contains_key("CLAUDE_CODE_OAUTH_TOKEN"));
     asked.settings.env = vec![
         entry("CLAUDE_CODE_OAUTH_TOKEN", "${file:/run/secrets/tok}"),
         entry("OTHER_TOKEN", "${file:/run/secrets/unread}"),

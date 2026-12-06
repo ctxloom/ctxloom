@@ -352,6 +352,57 @@ fn a_symlinked_hooks_dir_is_refused() {
 
 // ---- layers -----------------------------------------------------------
 
+fn plan_with_secret(tree: &FakeTree, host: &str) -> Result<MountPlan, PlanRefusal> {
+    let run = RunShape::Project { project: "/w/p" };
+    let implicit = implicit_of(run);
+    let layers = LayerMounts::ask(
+        &[&crate::SecretFilesLayer::of(vec![(
+            "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
+            host.to_string(),
+        )]) as &dyn MountLayer],
+        &LayerAt {
+            implicit: &implicit,
+        },
+        tree,
+    )?;
+    let chosen = Chosen {
+        maps: ProjectMaps::of(vec![]),
+        layers,
+    };
+    let set = sensitive();
+    plan(
+        &PlanInput {
+            run,
+            chosen: &chosen,
+            private_state: &PATTERNS,
+            sensitive: &set,
+            home: HOME,
+        },
+        tree,
+    )
+}
+
+#[test]
+fn a_secret_file_is_planned_read_only_at_run_secrets_not_at_its_host_path() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/w/p")).file("/h/.config/secrets/t", "x");
+    let plan = plan_with_secret(&tree, "/h/.config/secrets/t").expect("the plan");
+    let mount = at(&plan, "/run/secrets/CLAUDE_CODE_OAUTH_TOKEN");
+    assert_eq!(
+        (mount.kind, mount.access, mount.src.as_str()),
+        (MountKind::Layer, Access::Ro, "/h/.config/secrets/t")
+    );
+}
+
+#[test]
+fn a_secret_file_inside_the_ctxloom_homes_sensitive_entries_is_refused() {
+    let tree = home_tree(project_tree(FakeTree::new(), "/w/p"));
+    let refused = plan_with_secret(&tree, &format!("{HOME}/config.yaml")).unwrap_err();
+    assert!(
+        matches!(refused, PlanRefusal::SourceInsideProtected { .. }),
+        "{refused:?}"
+    );
+}
+
 fn linked_worktree_tree() -> FakeTree {
     project_tree(FakeTree::new(), "/w/lp")
         .file("/w/lp/.git", "gitdir: /r/.git/worktrees/lp\n")

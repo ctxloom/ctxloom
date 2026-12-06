@@ -1004,6 +1004,41 @@ fn a_found_daemon_is_served_only_when_it_is_this_homes() {
     ));
 }
 
+// A discovery file of a newer format is a newer daemon's: this client says
+// so, refused as another home's is, and starts none beside it. An unstamped
+// one is no daemon this build can know, and reads as none.
+#[test]
+fn a_discovery_file_newer_than_this_client_reads_is_refused_and_starts_no_daemon() {
+    use prost::Message;
+    let world = crate::fixtures::World::new("discovery-newer");
+    let wiring = world.wiring();
+    let files = super::files_of(&wiring);
+    let home = wiring.home().display().to_string();
+    super::publish_for_test(&wiring, &dead_discovery(&home));
+    let fs = wiring.fs();
+    let perms = || file_system::Perms::Exact(os::Mode::from_bits(0o600));
+    let mut wire =
+        daemon_proto::v1::Discovery::decode(fs.read(&files.discovery_path()).unwrap().as_slice())
+            .unwrap();
+    wire.format = 2;
+    fs.write_atomic(&files.discovery_path(), &wire.encode_to_vec(), perms())
+        .unwrap();
+    assert!(matches!(
+        super::serving_by(&wiring, &files, |_| true),
+        Err(LibError::DaemonNewer {
+            found: 2,
+            current: 1
+        })
+    ));
+    assert!(super::ensure_within(&wiring, wiring.env(), Duration::ZERO).is_none());
+    wire.format = 0;
+    fs.write_atomic(&files.discovery_path(), &wire.encode_to_vec(), perms())
+        .unwrap();
+    assert!(super::serving_by(&wiring, &files, |_| true)
+        .unwrap()
+        .is_none());
+}
+
 // A reach says its stamp, flushes unless it observes, never stops a daemon
 // once it is a session's, and names the log under `~` when below the home.
 #[test]

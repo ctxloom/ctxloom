@@ -35,6 +35,10 @@ pub enum LibError {
     /// The user's one daemon serves another ctxloom home than this
     /// command's: one daemon per OS user, never a second.
     DaemonOtherHome { home: String, daemon_home: String },
+    /// The user's one daemon advertises a discovery file of a format this
+    /// client does not read (`found`, newer than `current`): that daemon is
+    /// newer than this client, so none is started beside it.
+    DaemonNewer { found: u32, current: u32 },
     /// A dry run's names in a ctxloom project nothing has named yet: a dry
     /// run never mints a project id (owner ruling 2026-11-14), so it is
     /// refused and writes nothing. (A command that must name its project
@@ -113,6 +117,7 @@ impl Diagnostic for LibError {
             LibError::Output { .. } => code!("output"),
             LibError::Project(cause) => cause.code(),
             LibError::DaemonOtherHome { .. } => code!("daemon-other-home"),
+            LibError::DaemonNewer { .. } => code!("daemon-newer"),
             LibError::ProjectUnnamed { .. } => code!("project-unnamed"),
             LibError::ProjectRootNeeded { .. } => code!("project-root-needed"),
             LibError::Checkout { .. } => code!("checkout"),
@@ -143,6 +148,10 @@ impl Diagnostic for LibError {
             LibError::DaemonOtherHome { home, daemon_home } => vec![
                 ("home", home.as_str().into()),
                 ("daemon_home", daemon_home.as_str().into()),
+            ],
+            LibError::DaemonNewer { found, current } => vec![
+                ("found", found.to_string().into()),
+                ("current", current.to_string().into()),
             ],
             LibError::ProjectUnnamed { root } => vec![("root", root.as_str().into())],
             LibError::ProjectRootNeeded { cwd } => vec![("cwd", cwd.as_str().into())],
@@ -200,6 +209,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LibError::DaemonOtherHome {
             home: "/home/u/.ctxloom-other".to_string(),
             daemon_home: "/home/u".to_string(),
+        }),
+        Box::new(LibError::DaemonNewer {
+            found: 2,
+            current: 1,
         }),
         Box::new(LibError::ProjectRootNeeded {
             cwd: "/home/u/newproj".to_string(),

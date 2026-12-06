@@ -201,10 +201,10 @@ Feature: engine env as a template — rename, literals, composition, and no more
         """
       When I run "ctxloom run --dry-run --engine opencode hello --format json"
       Then the command succeeds
-      And the output reports "settings.env.value" containing "OPENCODE_API_KEY"
-      And the output reports "settings.env.keys.[variable=OPENCODE_API_KEY].from" as "env:MY_OC_KEY"
-      And the output reports "settings.env.keys.[variable=TEAM_MODE].from" as "literal"
-      And the output reports "settings.env.keys.[variable=MYTOOL_DATA].from" as "ctxloom:user_home"
+      And the output reports "run.settings.env.value" containing "OPENCODE_API_KEY"
+      And the output reports "run.settings.env.keys.[variable=OPENCODE_API_KEY].from" as "env:MY_OC_KEY"
+      And the output reports "run.settings.env.keys.[variable=TEAM_MODE].from" as "literal"
+      And the output reports "run.settings.env.keys.[variable=MYTOOL_DATA].from" as "ctxloom:user_home"
       And the output does not contain "oc-fixture-not-real"
       And the output does not contain "literal-fixture-not-real"
 
@@ -237,9 +237,9 @@ Feature: engine env as a template — rename, literals, composition, and no more
         """
       When I run "ctxloom engine show opencode --format json"
       Then the command succeeds
-      And the output reports "env.value" containing "ALPHA_TOKEN"
-      And the output reports "env.value" containing "BETA_TOKEN"
-      And the output reports "env.keys.[variable=ALPHA_TOKEN].from" as "env:ALPHA_TOKEN"
+      And the output reports "engine.env.value" containing "ALPHA_TOKEN"
+      And the output reports "engine.env.value" containing "BETA_TOKEN"
+      And the output reports "engine.env.keys.[variable=ALPHA_TOKEN].from" as "env:ALPHA_TOKEN"
       And the home's file ".ctxloom/config.yaml" contains "schema_version: 9"
 
     Scenario: A list of names at schema 10 is refused: one shape per version
@@ -278,11 +278,11 @@ Feature: engine env as a template — rename, literals, composition, and no more
         """
       When I run "ctxloom agent show narrow --format json"
       Then the command succeeds
-      And the output reports "resolved.env.value" containing "HTTPS_PROXY"
-      And the output reports "resolved.env.keys.[variable=HTTPS_PROXY].source" as "engine"
-      And the output reports "resolved.env.keys.[variable=ANTHROPIC_API_KEY].source" as "agent"
-      And the output reports "resolved.env.keys.[variable=ANTHROPIC_API_KEY].from" as "env:NARROW_KEY"
-      And the output reports "resolved.env.keys.[variable=ALPHA_TOKEN].source" as "agent"
+      And the output reports "agent.resolved.env.value" containing "HTTPS_PROXY"
+      And the output reports "agent.resolved.env.keys.[variable=HTTPS_PROXY].source" as "engine"
+      And the output reports "agent.resolved.env.keys.[variable=ANTHROPIC_API_KEY].source" as "agent"
+      And the output reports "agent.resolved.env.keys.[variable=ANTHROPIC_API_KEY].from" as "env:NARROW_KEY"
+      And the output reports "agent.resolved.env.keys.[variable=ALPHA_TOKEN].source" as "agent"
 
     Scenario: agent create --env takes a bare name as a pass-through and NAME=TEMPLATE as an entry
       # new: ruling 66 and agent --env, for the mapping shape.
@@ -295,8 +295,8 @@ Feature: engine env as a template — rename, literals, composition, and no more
       Then the command succeeds
       When I run "ctxloom agent show developer --format json"
       Then the command succeeds
-      And the output reports "resolved.env.keys.[variable=ALPHA_TOKEN].from" as "env:ALPHA_TOKEN"
-      And the output reports "resolved.env.keys.[variable=OPENCODE_API_KEY].from" as "env:MY_OC_KEY"
+      And the output reports "agent.resolved.env.keys.[variable=ALPHA_TOKEN].from" as "env:ALPHA_TOKEN"
+      And the output reports "agent.resolved.env.keys.[variable=OPENCODE_API_KEY].from" as "env:MY_OC_KEY"
       And the file ".ctxloom/config.yaml" contains "schema_version: 10"
 
   Rule: A project's own entries are held back until the user trusts the project
@@ -314,7 +314,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
         """
       When I run "ctxloom engine show opencode --format json"
       Then the command succeeds
-      And the output reports "env.source" as "default"
+      And the output reports "engine.env.source" as "default"
       And the output contains "library-application-notice-untrusted-setting"
       And the output contains "engines.opencode.env.ALPHA_TOKEN"
 

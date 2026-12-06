@@ -119,8 +119,8 @@ Feature: search — finding content by name, tag and type, here and upstream
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
         | flags         | result count | names the fragment | names the command |
-        |               | 2            | FRAGMENT            | COMMAND            |
-        | --format json | 2            | FRAGMENT            | COMMAND            |
+        |               | 2            | ITEM_KIND_FRAGMENT            | ITEM_KIND_COMMAND            |
+        | --format json | 2            | ITEM_KIND_FRAGMENT            | ITEM_KIND_COMMAND            |
         | --format text | Results (2): | - testing           | - testing-review   |
 
   Rule: --type narrows to one kind, and that is a claim about exclusion
@@ -151,8 +151,8 @@ Feature: search — finding content by name, tag and type, here and upstream
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
         | flags         | result count | the kind that survived |
-        |               | 1            | FRAGMENT                |
-        | --format json | 1            | FRAGMENT                |
+        |               | 1            | ITEM_KIND_FRAGMENT                |
+        | --format json | 1            | ITEM_KIND_FRAGMENT                |
         | --format text | Results (1): | - testing               |
 
     # The mirror of the row above, so the flag is shown to select rather than
@@ -174,8 +174,8 @@ Feature: search — finding content by name, tag and type, here and upstream
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
         | flags         | result count | the kind that survived |
-        |               | 1            | COMMAND                 |
-        | --format json | 1            | COMMAND                 |
+        |               | 1            | ITEM_KIND_COMMAND                 |
+        | --format json | 1            | ITEM_KIND_COMMAND                 |
         | --format text | Results (1): | - testing-review        |
 
     # Profiles are searchable content too — a composition is something a
@@ -199,8 +199,8 @@ Feature: search — finding content by name, tag and type, here and upstream
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
         | flags         | result count | the kind that survived |
-        |               | 1            | PROFILE                 |
-        | --format json | 1            | PROFILE                 |
+        |               | 1            | ITEM_KIND_PROFILE                 |
+        | --format json | 1            | ITEM_KIND_PROFILE                 |
         | --format text | Results (1): | - dev                   |
 
   Rule: A tag search is answered from the tags, not from the name
@@ -218,7 +218,7 @@ Feature: search — finding content by name, tag and type, here and upstream
       And a fragment "testing" in bundle "demo" exists
       When I run "ctxloom search --local testing"
       Then the command succeeds
-      And the output reports "local[resource$=/fragments/testing].kind" as "FRAGMENT"
+      And the output reports "local[resource$=/fragments/testing].kind" as "ITEM_KIND_FRAGMENT"
       When Alice searches by the label instead of the name:
         """
         ctxloom search --local --tag example <flags>
@@ -274,8 +274,8 @@ Feature: search — finding content by name, tag and type, here and upstream
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
         | flags         | both count   | local-only count | remote-only count | the local proof   | the remote proof |
-        |               | 2            | 1                 | 1                  | FRAGMENT          | BUNDLE           |
-        | --format json | 2            | 1                 | 1                  | FRAGMENT          | BUNDLE           |
+        |               | 2            | 1                 | 1                  | ITEM_KIND_FRAGMENT          | ITEM_KIND_BUNDLE           |
+        | --format json | 2            | 1                 | 1                  | ITEM_KIND_FRAGMENT          | ITEM_KIND_BUNDLE           |
         | --format text | Results (2): | Results (1):      | Results (1):       | - demo-local-note | demo             |
 
     # `--type bundle` is the one kind that exists ONLY upstream: a bundle is
@@ -302,8 +302,8 @@ Feature: search — finding content by name, tag and type, here and upstream
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
         | flags         | result count | the kind that survived |
-        |               | 1            | BUNDLE                  |
-        | --format json | 1            | BUNDLE                  |
+        |               | 1            | ITEM_KIND_BUNDLE                  |
+        | --format json | 1            | ITEM_KIND_BUNDLE                  |
         | --format text | Results (1): | demo                    |
 
   Rule: A search that matches nothing says so

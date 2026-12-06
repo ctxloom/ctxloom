@@ -245,7 +245,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       And I run "ctxloom context assemble --profile dev --format json"
       Then the assembled context holds the original text of "rules", not its distilled form
       # changed: owner ruling 2026-11-18, presence not position: the notices hold the code, wherever it is.
-      And the output reports "notices[code=library-application-stale-distilled].code" as "library-application-stale-distilled"
+      And the output reports "assembled_context.notices[code=library-application-stale-distilled].code" as "library-application-stale-distilled"
 
     Scenario: After its source is edited, assembly serves the original and says the distilled form is stale
       # new: the digest is checked at every use.
@@ -257,7 +257,7 @@ Feature: writes — every change to ctxloom's own trees is whole or absent, and 
       Then the command succeeds
       And the assembled context holds the original text of "rules", not its distilled form
       # changed: owner ruling 2026-11-18, presence not position: the notices hold the code, wherever it is.
-      And the output reports "notices[code=library-application-stale-distilled].code" as "library-application-stale-distilled"
+      And the output reports "assembled_context.notices[code=library-application-stale-distilled].code" as "library-application-stale-distilled"
 
     # Ruling 5 (2026-12-03): a command other than `doctor` says its library's
     # warnings in at most one line, a count and where to see them.

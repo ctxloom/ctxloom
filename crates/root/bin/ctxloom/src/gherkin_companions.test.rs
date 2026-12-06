@@ -82,7 +82,7 @@ impl World {
         }
         let ran = project.run(&["context", "assemble", "-p", "dev", "--format", "json"]);
         ran.succeeds();
-        ran.json()["context"]
+        ran.json()["assembled_context"]["context"]
             .as_str()
             .unwrap_or_default()
             .to_string()
@@ -183,7 +183,7 @@ fn still_registered_disabled(w: &mut World, name: String) {
             c["name"]
                 .as_str()
                 .is_some_and(|n| n.ends_with(&format!("/companions/{name}")))
-                && c["state"] == "DISABLED"
+                && c["state"] == "STATE_DISABLED"
         });
     assert!(found, "not listed as disabled: {listed}");
 }

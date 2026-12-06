@@ -807,7 +807,7 @@ fn compaction_recorded(w: &mut World, trigger: String) {
         "before and after, once each: {lines:#?}"
     );
     let (before, after) = (compactions[0], compactions[1]);
-    for (line, phase) in [(before, "BEFORE"), (after, "AFTER")] {
+    for (line, phase) in [(before, "PHASE_BEFORE"), (after, "PHASE_AFTER")] {
         let compaction = &line["compaction"];
         assert_eq!(compaction["phase"], phase, "{line}");
         assert_eq!(compaction["trigger"], trigger.as_str(), "{line}");

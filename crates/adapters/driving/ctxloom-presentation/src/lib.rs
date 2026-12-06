@@ -22,9 +22,19 @@ pub use log::write_log_line;
 
 use cli_support::{Failure, Said, Voice};
 use coded_diagnostic::{Diagnostic, Report, Severity};
-use daemon_proto::SchemaName;
+use daemon_proto::{Lifted, Lifts, SchemaName};
 use presentation::{Catalog, Format, Typed};
 use serde::{Serialize, Serializer};
+
+/// The message the daemon served (`ctxloom.v1`), as the `ctxloom.v2` message `V`
+/// an answer carries: the same fields, whole, its enum values by
+/// `ctxloom.v2`'s names. The caller names the failure a refusal is.
+pub fn as_v2<V: Lifts>(served: &V::V1) -> Result<V, Lifted>
+where
+    V::V1: Clone,
+{
+    V::from_v1(served.clone())
+}
 
 /// The program, as the `source` of every document and the prefix of its own
 /// codes.

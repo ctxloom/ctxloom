@@ -109,7 +109,7 @@ fn run_from(project: &Project, engine: &Engine, dir: &Path, more: &[(&str, &str)
 fn library_names(project: &Project, dir: &Path, env: &[(&str, &str)]) -> String {
     let ran = project.run_in_with(dir, env, &["config", "show", "--format", "json"]);
     assert_eq!(ran.code, 0, "config show: {}", ran.said());
-    let name = reports_as(&ran.json(), "name");
+    let name = reports_as(&ran.json()["config"], "name");
     name.strip_suffix("/config")
         .unwrap_or_else(|| panic!("{name} is no config's name"))
         .to_string()
@@ -313,12 +313,12 @@ fn test_a_dry_run_in_a_fresh_project_writes_nothing() {
 
 // Owner rulings 2026-11-14: a json dry run asks the daemon for its names
 // ("dry run *absolutely* calls (and spawns, if necessary) a daemon"), but
-// never mints: in a project nothing has named, its `Run.name` prints as null
+// never mints: in a project nothing has named, its `Run.name` is left out
 // and its references keep their configured text; once the project is named,
 // its run is named under it and its agent, engine and profiles are resource
 // names.
 #[test]
-fn test_a_json_dry_run_is_named_once_its_project_is_and_null_before() {
+fn test_a_json_dry_run_is_named_once_its_project_is_and_unnamed_before() {
     // In git: a library read outside it is refused (step 10a, G1).
     let project = Project::bare_in_git();
     ctxloom_at(&project, "");
@@ -337,15 +337,14 @@ fn test_a_json_dry_run_is_named_once_its_project_is_and_null_before() {
     ];
     let unnamed = project.run_in(project.dir(), &dry);
     assert_eq!(unnamed.code, 0, "{}", unnamed.said());
-    let run = unnamed.json();
-    let name = run.as_object().and_then(|run| run.get("name"));
-    assert_eq!(name, Some(&Value::Null), "{run}");
+    let run = unnamed.json()["run"].clone();
+    assert!(run.get("name").is_none(), "{run}");
     assert_eq!(run["agent"], "dev", "{run}");
     assert_eq!(run["engine"], "claude-code", "{run}");
     assert_eq!(run["profiles"], serde_json::json!(["dev"]), "{run}");
     assert!(!project.exists(".ctxloom/project-id"), "a dry run minted");
     let named = library_names(&project, project.dir(), &[]);
-    let run = project.run_in(project.dir(), &dry).json();
+    let run = project.run_in(project.dir(), &dry).json()["run"].clone();
     assert_eq!(run["name"], format!("{named}/runs/-"), "{run}");
     assert_eq!(run["agent"], format!("{named}/agents/dev"), "{run}");
     assert_eq!(

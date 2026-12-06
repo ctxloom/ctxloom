@@ -15,8 +15,8 @@ use std::io::{self, Read, Write};
 use clap::ArgMatches;
 use cli_support::{flag, many, one};
 use client_args::Flags;
-use ctxloom_presentation::{schema, Schema, Speaker};
-use daemon_proto::{v1, v2, Lifts, SchemaName};
+use ctxloom_presentation::{as_v2, schema, Schema, Speaker};
+use daemon_proto::{v1, v2, Lifted, Lifts, SchemaName};
 use serde::Serialize;
 use setup_application::{DiffRequest, Notice, Setup, SetupError, SurfaceSpec};
 
@@ -135,17 +135,10 @@ fn emit<S: Schema, T: Serialize>(
         .map_err(unwritten)
 }
 
-/// The message the daemon served, as the `ctxloom.v2` message `V` the
-/// document carries: the same fields, whole, its enum values by
-/// `ctxloom.v2`'s names.
-fn as_v2<V: Lifts>(served: &V::V1) -> Result<V, Failure>
-where
-    V::V1: Clone,
-{
-    V::from_v1(served.clone()).map_err(|e| {
-        failed(SetupError::Request {
-            detail: format!("the answer could not be lifted to ctxloom.v2: {e}"),
-        })
+/// A refusal to lift the served message to `ctxloom.v2`.
+fn lift_failure(e: Lifted) -> Failure {
+    failed(SetupError::Request {
+        detail: format!("the answer could not be lifted to ctxloom.v2: {e}"),
     })
 }
 
@@ -168,7 +161,7 @@ where
     V::V1: Clone,
 {
     cx.speaker
-        .answer(out, &as_v2::<V>(served)?, text)
+        .answer(out, &as_v2::<V>(served).map_err(lift_failure)?, text)
         .map_err(unwritten)
 }
 
@@ -186,7 +179,12 @@ where
     V::V1: Clone,
 {
     cx.speaker
-        .answer_failed(streams, &as_v2::<V>(served)?, failure, text)
+        .answer_failed(
+            streams,
+            &as_v2::<V>(served).map_err(lift_failure)?,
+            failure,
+            text,
+        )
         .map_err(unwritten)
 }
 

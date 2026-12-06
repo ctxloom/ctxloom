@@ -650,7 +650,7 @@ fn sees_bundle(w: &mut World, bundle: String) {
     );
     ran.succeeds();
     // OD-40: the `Bundle` lists each child as a summary naming it.
-    let shown = ran.json();
+    let shown = ran.json()["bundle"].clone();
     for (kind, name) in [
         ("fragments", "house-style"),
         ("commands", "conventional-commits"),

@@ -19,7 +19,7 @@ mod read {
         assert_eq!(profiles["profiles"][0]["default"], false);
         assert!(dev.get("display_name").is_none() && dev.get("is_remote").is_none());
         assert_eq!(json_of(&["profile"]), profiles);
-        let show = json_of(&["profile", "show", "dev"]);
+        let show = json_under(&["profile", "show", "dev"], "profile");
         assert_eq!(show["description"], "dev profile");
         assert_eq!(
             show["name"],

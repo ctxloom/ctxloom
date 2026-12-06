@@ -138,12 +138,12 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
         ctxloom agent show developer <flags>
         """
       Then the command succeeds
-      And the output reports "name" as "<the binding named>"
-      And the output reports "engine" as "<the engine declared>"
-      And the output reports "runtime" as "<the runtime declared>"
-      And the output reports "profiles" containing "<the profile declared>"
-      And the output reports "resolved.engine" as "<what the engine resolves to>"
-      And the output reports "resolved.fragments" containing "<what the profiles compose>"
+      And the output reports "agent.name" as "<the binding named>"
+      And the output reports "agent.engine" as "<the engine declared>"
+      And the output reports "agent.runtime" as "<the runtime declared>"
+      And the output reports "agent.profiles" containing "<the profile declared>"
+      And the output reports "agent.resolved.engine" as "<what the engine resolves to>"
+      And the output reports "agent.resolved.fragments" containing "<what the profiles compose>"
 
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
@@ -205,8 +205,8 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And the output contains "ctxloom agent edit developer"
       When I run "ctxloom agent show developer <flags>"
       Then the command succeeds
-      And the output reports "profiles" containing "<the profile that survived>"
-      And the output reports "resolved.profiles" not containing "<the profile that did not survive>"
+      And the output reports "agent.profiles" containing "<the profile that survived>"
+      And the output reports "agent.resolved.profiles" not containing "<the profile that did not survive>"
 
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
@@ -467,13 +467,13 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And the file ".ctxloom/config.yaml" does not contain "llm:"
       When I run "ctxloom agent show reviewer --format json"
       Then the command succeeds
-      And the output reports "engine" as "projects/{project}/engines/claude-code"
-      And the output reports "engines.claude-code.model" as "haiku"
-      And the output reports "resolved.model.value" as "haiku"
-      And the output reports "resolved.model.source" as "agent"
-      And the output reports "resolved.effort.value" as "low"
-      And the output reports "resolved.permissions.value.defaultMode" as "acceptEdits"
-      And the output reports "resolved.permissions.source" as "default"
+      And the output reports "agent.engine" as "projects/{project}/engines/claude-code"
+      And the output reports "agent.engines.claude-code.model" as "haiku"
+      And the output reports "agent.resolved.model.value" as "haiku"
+      And the output reports "agent.resolved.model.source" as "agent"
+      And the output reports "agent.resolved.effort.value" as "low"
+      And the output reports "agent.resolved.permissions.value.defaultMode" as "acceptEdits"
+      And the output reports "agent.resolved.permissions.source" as "default"
 
     # Ruling 57: the settings are per engine, under `agents.<n>.engines.<e>`;
     # `--engine` with them names the block (and the agent's engine), and a
@@ -490,16 +490,16 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And the file ".ctxloom/config.yaml" contains "model: opencode/big-pickle"
       When I run "ctxloom agent show reviewer --format json"
       Then the command succeeds
-      And the output reports "resolved.model.value" as "opencode/big-pickle"
-      And the output reports "resolved.model.source" as "agent"
+      And the output reports "agent.resolved.model.value" as "opencode/big-pickle"
+      And the output reports "agent.resolved.model.source" as "agent"
       When I run "ctxloom run --dry-run --agent reviewer --engine claude-code hello --format json"
       Then the command succeeds
-      And the output reports "agent" as "projects/{project}/agents/reviewer"
-      And the output reports "engine" as "projects/{project}/engines/claude-code"
-      And the output reports "settings.model.value" as "haiku"
-      And the output reports "settings.model.source" as "agent"
-      And the output reports "settings.effort.source" as "default"
-      And the output reports "settings.runtime.value" as "host"
+      And the output reports "run.agent" as "projects/{project}/agents/reviewer"
+      And the output reports "run.engine" as "projects/{project}/engines/claude-code"
+      And the output reports "run.settings.model.value" as "haiku"
+      And the output reports "run.settings.model.source" as "agent"
+      And the output reports "run.settings.effort.source" as "default"
+      And the output reports "run.settings.runtime.value" as "host"
 
     # A client passes back the name `list` printed (AIP-122): `--agent` takes
     # the full resource name as it takes the short one, and a name in another
@@ -511,10 +511,10 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And I run "ctxloom agent create reviewer --engine claude-code --model haiku --runtime host --profile dev"
       When I run "ctxloom run --dry-run --agent reviewer hello --format json"
       Then the command succeeds
-      And the output reports "agent" as "projects/{project}/agents/reviewer"
+      And the output reports "run.agent" as "projects/{project}/agents/reviewer"
       When I run "ctxloom run --dry-run --agent projects/{project}/agents/reviewer hello --format json"
       Then the command succeeds
-      And the output reports "agent" as "projects/{project}/agents/reviewer"
+      And the output reports "run.agent" as "projects/{project}/agents/reviewer"
       When I run "ctxloom run --dry-run --agent projects/other-project/agents/reviewer hello --format json"
       Then the command fails
       And the output contains "is in projects/other-project"
@@ -578,8 +578,8 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And the output does not contain "not passed to the engine yet"
       When I run "ctxloom run --dry-run --agent dev hello --format json"
       Then the command succeeds
-      And the output reports "settings.permissions.value.edit" as "deny"
-      And the output reports "settings.permissions.source" as "agent"
+      And the output reports "run.settings.permissions.value.edit" as "deny"
+      And the output reports "run.settings.permissions.source" as "agent"
 
     # Owner ruling 168: an opencode agent with no model lets opencode choose
     # its own, and its fallback can be a model with no tool support ("no
@@ -782,8 +782,8 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
         """
       When I run "ctxloom agent show kept --format json"
       Then the command succeeds
-      And the output reports "resolved.runtime.value" as "container-rootless"
-      And the output reports "resolved.runtime.source" as "engine"
+      And the output reports "agent.resolved.runtime.value" as "container-rootless"
+      And the output reports "agent.resolved.runtime.source" as "engine"
       When I run "ctxloom agent show kept --format text"
       Then the command succeeds
       And the output contains "Runtime: container-rootless (engine)"
@@ -820,8 +820,8 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And the output contains "weakens isolation"
       When I run "ctxloom agent show swapped --format json"
       Then the command succeeds
-      And the output reports "resolved.runtime.value" as "container-rootful"
-      And the output reports "resolved.runtime.change" as "weakens"
+      And the output reports "agent.resolved.runtime.value" as "container-rootful"
+      And the output reports "agent.resolved.runtime.change" as "weakens"
 
     # Ruling 66 (2026-11-10): env MERGES. The engine's names apply to every
     # run on it, the agent's own are added key by key (agent > engine), on
@@ -846,16 +846,16 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And I run "ctxloom project trust --yes"
       When I run "ctxloom agent show narrow --format json"
       Then the command succeeds
-      And the output reports "resolved.env.value" containing "ALPHA_TOKEN"
-      And the output reports "resolved.env.value" containing "NPM_TOKEN"
-      And the output reports "resolved.env.source" as "agent"
-      And the output reports "resolved.env.keys.[variable=NPM_TOKEN].source" as "engine"
-      And the output reports "resolved.env.keys.[variable=ALPHA_TOKEN].source" as "agent"
+      And the output reports "agent.resolved.env.value" containing "ALPHA_TOKEN"
+      And the output reports "agent.resolved.env.value" containing "NPM_TOKEN"
+      And the output reports "agent.resolved.env.source" as "agent"
+      And the output reports "agent.resolved.env.keys.[variable=NPM_TOKEN].source" as "engine"
+      And the output reports "agent.resolved.env.keys.[variable=ALPHA_TOKEN].source" as "agent"
       When I run "ctxloom run --dry-run --agent narrow --engine opencode hello --format json"
       Then the command succeeds
-      And the output reports "settings.env.value" containing "OPENCODE_ONLY"
-      And the output reports "settings.env.value" containing "ALPHA_TOKEN"
-      And the output reports "settings.env.keys.[variable=OPENCODE_ONLY].source" as "engine"
+      And the output reports "run.settings.env.value" containing "OPENCODE_ONLY"
+      And the output reports "run.settings.env.value" containing "ALPHA_TOKEN"
+      And the output reports "run.settings.env.keys.[variable=OPENCODE_ONLY].source" as "engine"
       And the output does not contain "NPM_TOKEN"
 
     Scenario: An agent can no longer be given an engine home
@@ -895,8 +895,8 @@ Feature: agent — the bindings that decide what runs, on what context, and wher
       And the output does not contain "approver"
       When I run "ctxloom agent show developer --format json"
       Then the command succeeds
-      And the output reports "resolved.permissions.value.defaultMode" as "plan"
-      And the output reports "resolved.permissions.value.deny" containing "WebFetch"
+      And the output reports "agent.resolved.permissions.value.defaultMode" as "plan"
+      And the output reports "agent.resolved.permissions.value.deny" containing "WebFetch"
       And the output does not contain "approver"
       And the output does not contain "effectivePermissions"
 

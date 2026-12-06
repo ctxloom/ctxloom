@@ -17,7 +17,7 @@ pub(crate) fn read(
         let under = library_api::names::named_target("engines", &text_arg(sub, "engine"))
             .map_err(refused)?;
         let read = cx.served.get_engine(&under, request);
-        return served(cx, read, out, err, false, |engine, out, _| {
+        return served::<v2::GetEngineResponse>(cx, read, out, err, false, |engine, out, _| {
             text::engine_show(out, &crate::read_back::engine_row(engine))
         });
     }
@@ -26,7 +26,7 @@ pub(crate) fn read(
         ..v1::ListEnginesRequest::default()
     };
     let read = cx.served.list_engines("", request);
-    served(cx, read, out, err, false, |listed, out, _| {
+    served::<v2::ListEnginesResponse>(cx, read, out, err, false, |listed, out, _| {
         text::engine_list(out, &crate::read_back::engine_rows(listed))
     })
 }

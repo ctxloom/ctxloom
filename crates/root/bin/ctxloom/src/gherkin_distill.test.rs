@@ -73,7 +73,10 @@ impl World {
     fn assembled_context(&self) -> String {
         let ran = self.common.ran();
         let doc: Value = ran.json();
-        doc["context"].as_str().unwrap_or_default().to_string()
+        doc["assembled_context"]["context"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 }
 
@@ -315,7 +318,13 @@ fn says_stale(w: &mut World, line: String) {
     let ran = w.common.ran();
     assert_eq!(ran.code, 0, "{}", ran.said());
     let doc: Value = ran.json();
-    assert_eq!(doc["distilled"], "STALE", "{doc}");
+    // The served item's own message: a fragment's or a command's.
+    let item = if doc["fragment"].is_object() {
+        &doc["fragment"]
+    } else {
+        &doc["command"]
+    };
+    assert_eq!(item["distilled"], "DISTILLED_STATE_STALE", "{doc}");
 }
 
 #[then(expr = "the assembled context holds the distilled form of {string}")]

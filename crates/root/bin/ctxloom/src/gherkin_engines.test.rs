@@ -567,7 +567,7 @@ fn still_old(w: &mut World) {
     // OD-40: `agent show` is the `Agent` resource itself; design §2: its
     // engine is the engine's resource name.
     assert!(
-        w.json()["engine"]
+        w.json()["agent"]["engine"]
             .as_str()
             .is_some_and(|e| e.ends_with("/engines/claude-code")),
         "{}",
@@ -672,7 +672,7 @@ fn teammate_checks(w: &mut World, step: &Step) {
 fn each_names_loss(w: &mut World) {
     let said = &w.engines.said;
     assert_eq!(said.len(), 2, "the agent and the doctor both answered");
-    let agent = said[0].json();
+    let agent = said[0].json()["agent"].clone();
     assert_eq!(said[0].code, 0, "{}", said[0].said());
     let lost = agent["not_carried"].as_array().cloned().unwrap_or_default();
     assert!(

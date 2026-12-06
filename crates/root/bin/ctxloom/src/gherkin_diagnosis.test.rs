@@ -359,7 +359,7 @@ fn pulled_not_composed(w: &mut World) {
 
 #[then("she sees that her profile does not compose the runbook")]
 fn profile_lacks_runbook(w: &mut World) {
-    let agent = w.diagnosis_ran("ctxloom agent show").succeeds().json();
+    let agent = w.diagnosis_ran("ctxloom agent show").succeeds().json()["agent"].clone();
     // OD-40: `agent show` is the `Agent` resource itself; design §2: each
     // profile it runs by its resource name.
     let profiles = &agent["profiles"];
@@ -369,7 +369,7 @@ fn profile_lacks_runbook(w: &mut World) {
             .is_some_and(|n| n.ends_with("/bundles/project/profiles/default")))),
         "agent show does not name the profile her agent runs: {agent}"
     );
-    let profile = w.diagnosis_ran("ctxloom profile show").succeeds().json();
+    let profile = w.diagnosis_ran("ctxloom profile show").succeeds().json()["profile"].clone();
     // OD-40: the `Profile`, named in the project's own bundle.
     assert!(
         profile["name"]

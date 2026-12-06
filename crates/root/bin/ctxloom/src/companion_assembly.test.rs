@@ -45,7 +45,7 @@ fn a_registered_companions_fragment_reaches_context_assemble() {
     let (project, _stub, _dir) = world(LOADOUT);
     let ran = assembled(&project, &[], &[]);
     ran.succeeds();
-    let doc = ran.json();
+    let doc = ran.json()["assembled_context"].clone();
     let context = doc["context"].as_str().unwrap();
     assert!(
         context.contains(OWN) && context.contains(MARKER),
@@ -97,7 +97,10 @@ fn a_registered_companions_fragment_reaches_materialize_and_run() {
     project.file_lacks("out/CLAUDE.md", LATER);
     let run = project.run(&["run", "--dry-run", "-p", "dev", "--format", "json"]);
     run.succeeds();
-    assert!(run.json()["context"].as_str().unwrap().contains(MARKER));
+    assert!(run.json()["run"]["context"]
+        .as_str()
+        .unwrap()
+        .contains(MARKER));
 }
 
 const ITEMS: &str = "run:\n  version: 1.0.0\n  hooks:\n    pre_tool:\n      - command: acme-guard\n        tool: shell\n        type: command\n  commands:\n    check:\n      description: Acme check\n      content: ACME-CHECK-BODY\n  mcp:\n    acme-tool:\n      command: acme-mcp\n";
@@ -163,7 +166,10 @@ fn a_premised_companion_fragment_is_offered_in_the_premise_index_and_delivered_w
         "json",
     ]);
     named.succeeds();
-    assert!(named.json()["context"].as_str().unwrap().contains(LATER));
+    assert!(named.json()["assembled_context"]["context"]
+        .as_str()
+        .unwrap()
+        .contains(LATER));
 }
 
 #[test]
@@ -181,7 +187,10 @@ fn no_companions_runs_none_by_flag_or_by_environment() {
     let by_env = assembled(&project, &[("CTXLOOM_NO_COMPANIONS", "1")], &[]);
     by_env.succeeds();
     for ran in [&by_flag, &by_env] {
-        let context = ran.json()["context"].as_str().unwrap().to_string();
+        let context = ran.json()["assembled_context"]["context"]
+            .as_str()
+            .unwrap()
+            .to_string();
         assert!(
             context.contains(OWN) && !context.contains(MARKER),
             "{context}"
@@ -196,7 +205,10 @@ fn no_companions_runs_none_by_flag_or_by_environment() {
     // Without the switch it is run (and hangs, and is said).
     let off = assembled(&project, &[("CTXLOOM_NO_COMPANIONS", "0")], &[]);
     off.succeeds().contains("loadout probe failed");
-    assert!(!off.json()["context"].as_str().unwrap().contains(MARKER));
+    assert!(!off.json()["assembled_context"]["context"]
+        .as_str()
+        .unwrap()
+        .contains(MARKER));
 }
 
 #[test]
@@ -208,8 +220,14 @@ fn a_companion_that_exits_with_a_status_offers_no_loadout_quietly() {
     let _ = stub.misbehaving(Misbehaving::Exits(3));
     let ran = assembled(&project, &[], &[]);
     ran.succeeds();
-    assert!(ran.json()["context"].as_str().unwrap().contains(OWN));
-    assert!(!ran.json()["context"].as_str().unwrap().contains(MARKER));
+    assert!(ran.json()["assembled_context"]["context"]
+        .as_str()
+        .unwrap()
+        .contains(OWN));
+    assert!(!ran.json()["assembled_context"]["context"]
+        .as_str()
+        .unwrap()
+        .contains(MARKER));
     assert_eq!(ran.stderr, "");
 }
 
@@ -223,7 +241,10 @@ fn a_companion_that_hangs_costs_its_limit_and_a_warning_never_the_command() {
     let ran = assembled(&project, &[], &[]);
     ran.succeeds().contains("loadout probe failed");
     assert!(ran.said_words().contains("acme"), "{}", ran.stderr);
-    let context = ran.json()["context"].as_str().unwrap().to_string();
+    let context = ran.json()["assembled_context"]["context"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         context.contains(OWN) && !context.contains(MARKER),
         "{context}"
@@ -246,7 +267,10 @@ fn a_loadout_that_will_not_parse_is_a_warning_never_the_command() {
         let ran = assembled(&project, &[], &[]);
         ran.succeeds().contains("unparseable loadout");
         assert!(
-            ran.json()["context"].as_str().unwrap().contains(OWN),
+            ran.json()["assembled_context"]["context"]
+                .as_str()
+                .unwrap()
+                .contains(OWN),
             "{bad:?}"
         );
     }
@@ -261,7 +285,10 @@ fn a_loadout_with_a_key_ctxloom_does_not_know_is_used_and_the_key_said() {
     let (project, _stub, _dir) = world(&loadout);
     let ran = assembled(&project, &[], &[]);
     ran.succeeds();
-    let context = ran.json()["context"].as_str().unwrap().to_string();
+    let context = ran.json()["assembled_context"]["context"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(
         context.contains(OWN) && context.contains(MARKER),
         "{context}"
@@ -283,7 +310,10 @@ fn a_companion_whose_program_is_gone_is_a_warning_never_the_command() {
     let ran = assembled(&project, &[], &[]);
     ran.succeeds()
         .contains("registered but its program ctxloom-companion-gone is not on PATH here");
-    let context = ran.json()["context"].as_str().unwrap().to_string();
+    let context = ran.json()["assembled_context"]["context"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(context.contains(MARKER), "the others still contribute");
 }
 

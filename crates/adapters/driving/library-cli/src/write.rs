@@ -96,7 +96,7 @@ pub(crate) fn preview_text(out: &mut dyn Write, preview: &Preview) -> io::Result
 
 /// A served removal's response (step 10b U3), as the CLI confirms and
 /// renders it.
-pub(crate) trait RemovalResponse: serde::Serialize + daemon_proto::SchemaName {
+pub(crate) trait RemovalResponse {
     fn detail(&self) -> &[String];
     fn apply_command(&self) -> &str;
     fn needs(&self) -> &[v1::Need];
@@ -154,14 +154,18 @@ fn confirm_need(needs: &[v1::Need]) -> Option<(&str, &v1::Confirm)> {
 /// asked there and, on a yes, the apply sent with the answer and the
 /// preview's etag. Off a terminal (or on a no) the preview is printed and
 /// nothing is applied. `ask(validate_only, answers, etag)` is the call.
-pub(crate) fn removal_served<M: RemovalResponse>(
+pub(crate) fn removal_served<V>(
     cx: &Context<'_>,
     yes: bool,
-    ask: impl Fn(bool, Vec<v1::Answer>, String) -> Result<M, Failure>,
+    ask: impl Fn(bool, Vec<v1::Answer>, String) -> Result<V::V1, Failure>,
     out: &mut dyn Write,
     err: &mut dyn Write,
-    done: impl FnOnce(&M, &mut dyn Write) -> io::Result<()>,
-) -> Result<Exit, Failure> {
+    done: impl FnOnce(&V::V1, &mut dyn Write) -> io::Result<()>,
+) -> Result<Exit, Failure>
+where
+    V: daemon_proto::Lifts + daemon_proto::SchemaName + serde::Serialize,
+    V::V1: RemovalResponse + Clone,
+{
     let mut answered = ask(!yes, Vec::new(), String::new());
     if !yes {
         if let Ok(preview) = &answered {
@@ -198,7 +202,7 @@ pub(crate) fn removal_served<M: RemovalResponse>(
             cx.speaker.previewed(preview.apply_command(), err);
         }
     }
-    crate::answer_written(
+    crate::answer_written::<V>(
         cx,
         answered,
         |m| m.notices(),

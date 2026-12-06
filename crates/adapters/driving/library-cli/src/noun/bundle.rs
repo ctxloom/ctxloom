@@ -25,7 +25,7 @@ pub(crate) fn read(
             let under =
                 library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
             let read = cx.served.get_bundle(&under, request);
-            served(cx, read, out, err, false, |bundle, out, notes| {
+            served::<v2::GetBundleResponse>(cx, read, out, err, false, |bundle, out, notes| {
                 let mut said = text::Notes(Vec::new());
                 let written =
                     text::bundle_show(out, &mut said, &crate::read_back::bundle_show(bundle));
@@ -49,7 +49,7 @@ fn listed_by_the_daemon(
         ..v1::ListBundlesRequest::default()
     };
     let in_project = cx.served.in_project();
-    served(
+    served::<v2::ListBundlesResponse>(
         cx,
         cx.served.list_bundles("", request),
         out,
@@ -93,7 +93,7 @@ fn viewed_by_the_daemon(
                 ..v1::GetFragmentRequest::default()
             };
             let read = cx.served.get_fragment(&under, request);
-            served(cx, read, out, err, false, |f, out, notes| {
+            served::<v2::GetFragmentResponse>(cx, read, out, err, false, |f, out, notes| {
                 render(
                     crate::read_back::body_view(&ask, &f.body, f.body_is_distilled),
                     out,
@@ -108,7 +108,7 @@ fn viewed_by_the_daemon(
                 ..v1::GetCommandRequest::default()
             };
             let read = cx.served.get_command(&under, request);
-            served(cx, read, out, err, false, |c, out, notes| {
+            served::<v2::GetCommandResponse>(cx, read, out, err, false, |c, out, notes| {
                 render(
                     crate::read_back::body_view(&ask, &c.body, c.body_is_distilled),
                     out,
@@ -122,7 +122,7 @@ fn viewed_by_the_daemon(
                 ..v1::GetSkillRequest::default()
             };
             let read = cx.served.get_skill(&under, request);
-            served(cx, read, out, err, false, |skill, out, notes| {
+            served::<v2::GetSkillResponse>(cx, read, out, err, false, |skill, out, notes| {
                 render(crate::read_back::skill_view(&ask, skill), out, notes)
             })
         }
@@ -132,7 +132,7 @@ fn viewed_by_the_daemon(
                 ..v1::GetMcpServerRequest::default()
             };
             let read = cx.served.get_mcp_server(&under, request);
-            served(cx, read, out, err, false, |server, out, notes| {
+            served::<v2::GetMcpServerResponse>(cx, read, out, err, false, |server, out, notes| {
                 render(crate::read_back::mcp_view(&ask, server), out, notes)
             })
         }
@@ -145,7 +145,7 @@ fn viewed_by_the_daemon(
                 &library_api::names::profile_target(&ask).map_err(refused)?,
                 request,
             );
-            served(cx, read, out, err, false, |profile, out, notes| {
+            served::<v2::GetProfileResponse>(cx, read, out, err, false, |profile, out, notes| {
                 render(crate::read_back::profile_view(&ask, profile), out, notes)
             })
         }
@@ -157,7 +157,7 @@ fn viewed_by_the_daemon(
                 ..v1::GetBundleRequest::default()
             };
             let read = cx.served.get_bundle(&under, request);
-            served(cx, read, out, err, false, |bundle, out, notes| {
+            served::<v2::GetBundleResponse>(cx, read, out, err, false, |bundle, out, notes| {
                 render(crate::read_back::bundle_view(bundle), out, notes)
             })
         }
@@ -261,7 +261,12 @@ fn distill(
             ..v1::Bundle::default()
         };
         cx.speaker
-            .answer(out, &message, |_| Ok(()))
+            .answer(
+                out,
+                &ctxloom_presentation::as_v2::<v2::GetBundleResponse>(&message)
+                    .map_err(crate::lift_failure)?,
+                |_| Ok(()),
+            )
             .map_err(output_failure)?;
     } else {
         for answer in &answers {
@@ -288,7 +293,7 @@ fn create(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::CreateBundleRequest::default()
     };
-    crate::answer_written(
+    crate::answer_written::<v2::CreateBundleResponse>(
         cx,
         cx.served.create_bundle("", request),
         |made| std::mem::take(&mut made.notices),
@@ -342,7 +347,7 @@ fn edit(
         ..v1::UpdateBundleRequest::default()
     };
     let under = library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
-    crate::answer_written(
+    crate::answer_written::<v2::UpdateBundleResponse>(
         cx,
         cx.served.update_bundle(&under, request),
         |m| std::mem::take(&mut m.notices),
@@ -370,7 +375,7 @@ fn remove(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let under = library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
-    crate::write::removal_served(
+    crate::write::removal_served::<v2::DeleteBundleResponse>(
         cx,
         flag(sub, "yes"),
         |validate_only, answers, etag| {
@@ -406,7 +411,7 @@ fn export(
         ..v1::ExportBundleRequest::default()
     };
     let under = library_api::names::bundle_target(&text_arg(sub, "name")).map_err(refused)?;
-    crate::answer_written(
+    crate::answer_written::<v2::ExportBundleResponse>(
         cx,
         cx.served.export_bundle(&under, request),
         |m| std::mem::take(&mut m.notices),
@@ -435,7 +440,7 @@ fn import(
         caller: v1::Caller::of(cx.globals(), None),
         ..v1::ImportBundleRequest::default()
     };
-    crate::answer_written(
+    crate::answer_written::<v2::ImportBundleResponse>(
         cx,
         cx.served.import_bundle("", request),
         |made| std::mem::take(&mut made.notices),

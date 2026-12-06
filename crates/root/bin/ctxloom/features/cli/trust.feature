@@ -92,20 +92,20 @@ Feature: trust — the user's verdict on a project's own settings
       Given an initialized ctxloom project whose project config says "engines.claude-code.command: /opt/their-claude"
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
-      And the output reports "command.value" as "claude"
-      And the output reports "command.source" as "default"
+      And the output reports "engine.command.value" as "claude"
+      And the output reports "engine.command.source" as "default"
       And the output contains "library-application-notice-untrusted-setting"
       And the output contains "ctxloom project trust"
       When I run "ctxloom project trust --yes"
       And I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
-      And the output reports "command.value" as "/opt/their-claude"
-      And the output reports "command.source" as "engine"
+      And the output reports "engine.command.value" as "/opt/their-claude"
+      And the output reports "engine.command.source" as "engine"
       And the output does not contain "library-application-notice-untrusted-setting"
       When I run "ctxloom project trust --undo --yes"
       And I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
-      And the output reports "command.value" as "claude"
+      And the output reports "engine.command.value" as "claude"
 
     Scenario: An untrusted setting the launch does not read refuses nothing
       # new: only the keys this launch reads are judged.

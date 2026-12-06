@@ -94,8 +94,8 @@ Feature: profile — the composition that decides what an agent actually receive
       And I run "ctxloom profile create dev --add-bundle demo -d day-to-day-work"
       When I run "ctxloom profile show projects/{project}/bundles/project/profiles/dev --format json"
       Then the command succeeds
-      And the output reports "name" as "projects/{project}/bundles/project/profiles/dev"
-      And the output reports "description" as "day-to-day-work"
+      And the output reports "profile.name" as "projects/{project}/bundles/project/profiles/dev"
+      And the output reports "profile.description" as "day-to-day-work"
       When I run "ctxloom profile show projects/other-project/bundles/project/profiles/dev --format json"
       Then the command fails
       And the output contains "is in projects/other-project"
@@ -127,8 +127,8 @@ Feature: profile — the composition that decides what an agent actually receive
         ctxloom profile show dev <flags>
         """
       Then the command succeeds
-      And the output reports "name" as "<names the profile>"
-      And the output reports "bundles" containing "<the composed bundle>"
+      And the output reports "profile.name" as "<names the profile>"
+      And the output reports "profile.bundles" containing "<the composed bundle>"
 
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
@@ -217,7 +217,7 @@ Feature: profile — the composition that decides what an agent actually receive
       Then the command succeeds
       When I run "ctxloom profile show dev <flags>"
       Then the command succeeds
-      And the output reports "parents" containing "<inherits the parent>"
+      And the output reports "profile.parents" containing "<inherits the parent>"
       When I run "ctxloom project materialize dev --to inherited --engine claude-code"
       Then the command succeeds
       And the file "inherited/CLAUDE.md" contains "FRAGMENT-BODY-house-rules"
@@ -387,7 +387,7 @@ Feature: profile — the composition that decides what an agent actually receive
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" contains "updated-desc"
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" does not contain "acceptance fixture profile"
       When I run "ctxloom profile show dev <flags>"
-      Then the output reports "description" as "<the new description>"
+      Then the output reports "profile.description" as "<the new description>"
 
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
@@ -446,7 +446,7 @@ Feature: profile — the composition that decides what an agent actually receive
       Then the output reports "profiles.0.name" as "<the reimported profile>"
       When I run "ctxloom profile show dev <flags>"
       Then the command succeeds
-      And the output reports "bundles" containing "<the composed bundle>"
+      And the output reports "profile.bundles" containing "<the composed bundle>"
 
       @json-default
       Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions

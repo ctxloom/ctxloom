@@ -23,7 +23,7 @@ pub(crate) fn read(
             ..v1::GetSkillRequest::default()
         };
         let read = cx.served.get_skill(&under, request);
-        return served(cx, read, out, err, false, |skill, out, notes| {
+        return served::<v2::GetSkillResponse>(cx, read, out, err, false, |skill, out, notes| {
             let mut said = text::Notes(Vec::new());
             let written = text::skill_show(out, &mut said, &read_back::skill_show(skill));
             notes.extend(said.0);
@@ -40,7 +40,7 @@ pub(crate) fn read(
         bundle => library_api::names::bundle_target(bundle).map_err(refused)?,
     };
     let read = cx.served.list_skills(&under, request());
-    served(cx, read, out, err, false, |listed, out, _| {
+    served::<v2::ListSkillsResponse>(cx, read, out, err, false, |listed, out, _| {
         // A bundle that holds none: how many the others hold.
         let total = match (bundle.as_str(), listed.skills.len()) {
             ("", n) => n,
@@ -97,7 +97,7 @@ fn create(
         ..v1::CreateSkillRequest::default()
     };
     let under = library_api::names::bundle_target(&bundle).map_err(refused)?;
-    crate::answer_written(
+    crate::answer_written::<v2::CreateSkillResponse>(
         cx,
         cx.served.create_skill(&under, request),
         |m| std::mem::take(&mut m.notices),
@@ -124,7 +124,7 @@ fn remove(
     err: &mut dyn Write,
 ) -> Result<Exit, Failure> {
     let under = library_api::names::reference_target(&text_arg(sub, "ref")).map_err(refused)?;
-    crate::write::removal_served(
+    crate::write::removal_served::<v2::DeleteSkillResponse>(
         cx,
         flag(sub, "yes"),
         |validate_only, answers, etag| {
@@ -159,7 +159,7 @@ fn export(
     let outcome = cx
         .library
         .skill_export(&cx.flags, &reference, &text_arg(sub, "to"));
-    catalog::answer(
+    catalog::answer::<_, v2::ExportSkillResponse>(
         cx,
         outcome,
         out,
@@ -189,7 +189,7 @@ fn import(
         &text_arg(sub, "bundle"),
         flag(sub, "force"),
     );
-    catalog::answer(
+    catalog::answer::<_, v2::ImportSkillResponse>(
         cx,
         outcome,
         out,

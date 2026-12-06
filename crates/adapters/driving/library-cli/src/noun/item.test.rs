@@ -57,7 +57,7 @@ mod read {
         .refused()
         .is_empty());
         // The `PremiseIndex` singleton, each entry naming its fragment.
-        let premises = json_of(&["bundle", "fragment", "premises"]);
+        let premises = json_under(&["bundle", "fragment", "premises"], "premise_index");
         assert_eq!(premises["name"], "projects/calm-otter/premiseIndex");
         assert_eq!(
             premises["fragments"][0]["fragment"],
@@ -78,7 +78,7 @@ mod read {
             JSON,
             BARE,
         );
-        let fragment = asked.json();
+        let fragment = asked.json_under("fragment");
         assert_eq!(
             fragment["name"],
             "projects/calm-otter/bundles/demo/fragments/golang"
@@ -101,7 +101,7 @@ mod read {
             JSON,
             BARE,
         )
-        .json();
+        .json_under("command");
         assert_eq!(
             command["name"],
             "projects/calm-otter/bundles/demo/commands/review"
@@ -112,12 +112,12 @@ mod read {
             JSON,
             BARE,
         )
-        .json();
+        .json_under("fragment");
         assert_eq!(short["body_is_distilled"], true);
         assert_eq!(short["body"], "short form\n");
         // S51: the distilled form's state against its source, judged now.
-        assert_eq!(short["distilled"], "FRESH");
-        assert_eq!(fragment["distilled"], "NONE");
+        assert_eq!(short["distilled"], "DISTILLED_STATE_FRESH");
+        assert_eq!(fragment["distilled"], "DISTILLED_STATE_NONE");
     }
 }
 
@@ -282,7 +282,7 @@ mod distill {
         );
         assert_eq!(kept["applied"], false);
         assert_eq!(kept["detail"], serde_json::json!(["fresh"]));
-        assert_eq!(kept["fragment"]["distilled"], "FRESH");
+        assert_eq!(kept["fragment"]["distilled"], "DISTILLED_STATE_FRESH");
         assert!(
             text_of(&["bundle", "fragment", "distill", "demo#fragments/dist"])
                 .contains("its distilled form matches its source")

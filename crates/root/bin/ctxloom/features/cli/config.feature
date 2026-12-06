@@ -64,8 +64,8 @@ Feature: config — the project's one configuration document, read and scaffolde
         """
       Then the command succeeds
       And the output contains "claude-code"
-      And the output reports "document.agents.default.engine" as "<names the agents section>"
-      And the output reports "document.default_agent" as "<names the default agent>"
+      And the output reports "config.document.agents.default.engine" as "<names the agents section>"
+      And the output reports "config.document.default_agent" as "<names the default agent>"
 
     @json-default
     Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
@@ -91,8 +91,8 @@ Feature: config — the project's one configuration document, read and scaffolde
         """
       When I run "ctxloom config <flags>"
       Then the command succeeds
-      And the output reports "document.agents.default.engine" as "<names the agents section>"
-      And the output reports "document.default_agent" as "<names the default agent>"
+      And the output reports "config.document.agents.default.engine" as "<names the agents section>"
+      And the output reports "config.document.default_agent" as "<names the default agent>"
       And the output does not contain "Available Commands:"
 
     @json-default
@@ -153,8 +153,8 @@ Feature: config — the project's one configuration document, read and scaffolde
         """
       Then the command succeeds
       And the output contains "claude-code"
-      And the output reports "document.default.engine" as "<names the engine>"
-      And the output reports "document.default.runtime" as "<names the runtime>"
+      And the output reports "config.document.default.engine" as "<names the engine>"
+      And the output reports "config.document.default.runtime" as "<names the runtime>"
       And the output does not contain "editor:"
       And the output does not contain "agents:"
 
@@ -303,6 +303,6 @@ Feature: config — the project's one configuration document, read and scaffolde
         ctxloom --config-set sync.on_run=none config show --raw
         """
       Then the command succeeds
-      And the output reports "document.editor.command" as "vim"
-      And the output reports "document.output.dir" as "notes/"
+      And the output reports "config.document.editor.command" as "vim"
+      And the output reports "config.document.output.dir" as "notes/"
       And the output does not contain "on_run"

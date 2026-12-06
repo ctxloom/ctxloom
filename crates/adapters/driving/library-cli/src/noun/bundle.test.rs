@@ -10,7 +10,7 @@ mod read {
         let list = json_of(&["bundle", "list"]);
         let demo = &list["bundles"][0];
         assert_eq!(demo["name"], "projects/calm-otter/bundles/demo");
-        assert_eq!(demo["origin"], "PROJECT");
+        assert_eq!(demo["origin"], "ORIGIN_PROJECT");
         assert_eq!(demo["reference"], "ctxloom+local:demo");
         assert_eq!(demo["fragment_count"], 4);
         assert_eq!(demo["mcp_server_count"], 1);
@@ -24,9 +24,9 @@ mod read {
     #[test]
     fn test_bundle_show_summarises_each_child_by_name() {
         // The `Bundle` (FULL): each child summarised by its name (OQ-14).
-        let show = json_of(&["bundle", "show", "demo"]);
+        let show = json_under(&["bundle", "show", "demo"], "bundle");
         assert_eq!(show["name"], "projects/calm-otter/bundles/demo");
-        assert_eq!(show["origin"], "PROJECT");
+        assert_eq!(show["origin"], "ORIGIN_PROJECT");
         let golang = show["fragments"]
             .as_array()
             .unwrap()
@@ -35,7 +35,7 @@ mod read {
             .expect("golang summarised");
         assert_eq!(golang["premise"], "when editing Go code");
         assert_eq!(golang["no_distill"], false);
-        assert_eq!(golang["distilled"], "NONE");
+        assert_eq!(golang["distilled"], "DISTILLED_STATE_NONE");
         assert_eq!(
             show["mcp_servers"][0]["item"],
             "projects/calm-otter/bundles/demo/mcpServers/tree-sitter"
@@ -52,29 +52,29 @@ mod read {
     #[test]
     fn test_bundle_show_of_an_item_is_the_items_resource() {
         // An item's path: the item's own resource, its body the bytes served.
-        let long = json_of(&["bundle", "show", "demo#fragments/dist"]);
+        let long = json_under(&["bundle", "show", "demo#fragments/dist"], "fragment");
         assert_eq!(
             long["name"],
             "projects/calm-otter/bundles/demo/fragments/dist"
         );
         assert_eq!(long["body"], "long form\n");
         assert!(long.get("body_is_distilled").is_none());
-        let short = json_of(&["bundle", "show", "demo#fragments/dist", "-d"]);
+        let short = json_under(&["bundle", "show", "demo#fragments/dist", "-d"], "fragment");
         assert_eq!(short["body_is_distilled"], true);
         assert_eq!(short["body"], "short form\n");
-        let command = json_of(&["bundle", "show", "demo#prompts/review"]);
+        let command = json_under(&["bundle", "show", "demo#prompts/review"], "command");
         assert_eq!(
             command["name"],
             "projects/calm-otter/bundles/demo/commands/review"
         );
-        let server = json_of(&["bundle", "show", "demo#mcp/tree-sitter"]);
+        let server = json_under(&["bundle", "show", "demo#mcp/tree-sitter"], "mcp_server");
         assert_eq!(
             server["name"],
             "projects/calm-otter/bundles/demo/mcpServers/tree-sitter"
         );
         assert_eq!(server["command"], "tree-sitter");
         assert_eq!(server["args"][0], "--stdio");
-        let skill = json_of(&["bundle", "show", "demo#skills/reviewer"]);
+        let skill = json_under(&["bundle", "show", "demo#skills/reviewer"], "skill");
         assert_eq!(
             skill["name"],
             "projects/calm-otter/bundles/demo/skills/reviewer"
@@ -558,16 +558,16 @@ mod distill {
         let b = "projects/calm-otter/bundles/tidy";
         assert_eq!(
             json(&library, &["bundle", "distill", "tidy"]),
-            json!({
+            json!({"bundle": {
                 "name": b,
                 "fragments": [
-                    {"item": format!("{b}/fragments/dist"), "distilled": "FRESH", "no_distill": false},
-                    {"item": format!("{b}/fragments/plain"), "distilled": "NONE", "no_distill": true},
+                    {"item": format!("{b}/fragments/dist"), "distilled": "DISTILLED_STATE_FRESH", "no_distill": false},
+                    {"item": format!("{b}/fragments/plain"), "distilled": "DISTILLED_STATE_NONE", "no_distill": true},
                 ],
                 "commands": [
-                    {"item": format!("{b}/commands/quiet"), "distilled": "NONE", "no_distill": true},
+                    {"item": format!("{b}/commands/quiet"), "distilled": "DISTILLED_STATE_NONE", "no_distill": true},
                 ],
-            })
+            }})
         );
     }
 }

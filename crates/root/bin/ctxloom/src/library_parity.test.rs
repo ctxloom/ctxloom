@@ -621,7 +621,9 @@ fn mismatch(row: &Row, project: &Project) -> Option<String> {
                 return Some(format!("stdout is not JSON: {got:?}"));
             };
             let got = if is_dry_run(&row.id) {
-                as_configured(json_without_index(got))
+                // The `CreateRunResponse` holds the run.
+                let run = got.get("run").cloned().unwrap_or(got);
+                as_configured(json_without_index(run))
             } else {
                 as_go_printed(row, got)
             };
@@ -660,12 +662,17 @@ fn noun(row: &Row) -> &str {
 }
 
 /// This build's json as Go printed it, where the AIP resource (OD-40)
-/// carries Go's answer whole: `config show` is the `Config` singleton, whose
-/// `document` is the configuration Go printed (design §5.8), so that is what
+/// carries Go's answer whole: `config show` is the `GetConfigResponse`, whose
+/// `config` singleton's `document` is the configuration Go printed (design
+/// §5.8), so that is what
 /// is compared. Every other noun's json is compared as it is.
 fn as_go_printed(row: &Row, got: Value) -> Value {
     if noun(row) == "config" {
-        return got.get("document").cloned().unwrap_or(got);
+        return got
+            .get("config")
+            .and_then(|config| config.get("document"))
+            .cloned()
+            .unwrap_or(got);
     }
     got
 }

@@ -32,11 +32,10 @@ use std::io::Write;
 use clap::ArgMatches;
 use coded_diagnostic::Diagnostic;
 use coded_diagnostic::Report;
-use ctxloom_presentation::{schema, Speaker};
-use daemon_proto::{v1, v2, Lifts};
+use ctxloom_presentation::{as_v2, schema, Speaker};
+use daemon_proto::{v1, v2, Lifted};
 use init_application::{interview, Outcome, Prompts, Sessions, Terminal};
 use presentation::Format;
-use serde::Serialize;
 
 pub use commands::{nouns, project_verbs};
 
@@ -145,20 +144,14 @@ fn failure(cause: impl Diagnostic + 'static, exit: Exit) -> Failure {
     Failure::new(cause, exit)
 }
 
-/// The message the daemon served, as the `ctxloom.v2` message `V` an answer
-/// carries: the same fields, whole, its enum values by `ctxloom.v2`'s names.
-fn as_v2<V: Lifts + Serialize>(served: &V::V1) -> Result<V, Failure>
-where
-    V::V1: Clone,
-{
-    V::from_v1(served.clone()).map_err(|e| {
-        failure(
-            CliFault::Output {
-                ext_err_txt: e.to_string(),
-            },
-            Exit::FAILED,
-        )
-    })
+/// A refusal to lift the served message to `ctxloom.v2`.
+fn lift_failure(e: Lifted) -> Failure {
+    failure(
+        CliFault::Output {
+            ext_err_txt: e.to_string(),
+        },
+        Exit::FAILED,
+    )
 }
 
 fn output(error: std::io::Error) -> Failure {
@@ -226,9 +219,11 @@ fn clean(
         speaker.previewed("ctxloom project clean --yes", err);
     }
     speaker
-        .answer(out, &as_v2::<v2::CleanResponse>(&answered)?, |out| {
-            text::clean(&answered, out)
-        })
+        .answer(
+            out,
+            &as_v2::<v2::CleanResponse>(&answered).map_err(lift_failure)?,
+            |out| text::clean(&answered, out),
+        )
         .map_err(output)?;
     if !yes {
         // Ruling 153: a preview with a target present that `--yes` would
@@ -706,7 +701,7 @@ fn say_init(
         for remote in &done.remotes {
             say_v1(&remote.notices, speaker, err);
         }
-        let message = as_v2::<v2::InitProjectResponse>(done)?;
+        let message = as_v2::<v2::InitProjectResponse>(done).map_err(lift_failure)?;
         return match failure {
             // The interview was refused: the answer and the refusal are one
             // document.
@@ -789,9 +784,11 @@ fn init(
         // Only the preview was asked: what the apply would do, written.
         speaker.previewed("ctxloom init", err);
         speaker
-            .answer(out, &as_v2::<v2::InitProjectResponse>(&preview)?, |out| {
-                text::plan(&preview, &engine, no_pull, out)
-            })
+            .answer(
+                out,
+                &as_v2::<v2::InitProjectResponse>(&preview).map_err(lift_failure)?,
+                |out| text::plan(&preview, &engine, no_pull, out),
+            )
             .map_err(output)?;
         return Ok(Exit::OK);
     }

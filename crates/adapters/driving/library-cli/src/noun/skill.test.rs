@@ -19,7 +19,10 @@ mod read {
             json_of(&["bundle", "skill", "list", "--bundle", "project"]),
             serde_json::json!({"skills": []})
         );
-        let show = json_of(&["bundle", "skill", "show", "demo#skills/reviewer"]);
+        let show = json_under(
+            &["bundle", "skill", "show", "demo#skills/reviewer"],
+            "skill",
+        );
         assert_eq!(show["body"], "SKILL-BODY\n");
         assert_eq!(
             show["name"],

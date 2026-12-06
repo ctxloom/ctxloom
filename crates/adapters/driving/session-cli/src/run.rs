@@ -7,12 +7,12 @@ use coded_diagnostic::Diagnostic;
 #[cfg(feature = "purge")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ctxloom_presentation::Speaker;
+use ctxloom_presentation::{as_v2, Speaker};
 use daemon_api_client::{CallError, ChildWrites, Launch, SessionReads, Written};
 #[cfg(feature = "purge")]
 use daemon_api_client::{Removed, SessionRemovals};
 use daemon_api_contract::notice_report;
-use daemon_proto::{v1, v2, Lifts, SchemaName};
+use daemon_proto::{v1, v2, Lifted, Lifts, SchemaName};
 #[cfg(feature = "purge")]
 use reclaim_application::{destroys_held, ReclaimError, SessionHolds};
 use serde::Serialize;
@@ -302,16 +302,10 @@ fn said_of(written: Written, said: &str) -> (Written, String) {
     (written, line)
 }
 
-/// `served`, the message the daemon answered, as the `ctxloom.v2` message `V`
-/// it is the other form of: what a document carries.
-pub(crate) fn as_v2<V: Lifts>(served: &V::V1) -> Result<V, Failure>
-where
-    V::V1: Clone,
-{
-    V::from_v1(served.clone()).map_err(|e| {
-        fault(CliFault::Output {
-            ext_err_txt: e.to_string(),
-        })
+/// A refusal to lift the served message to `ctxloom.v2`.
+pub(crate) fn lift_failure(e: Lifted) -> Failure {
+    fault(CliFault::Output {
+        ext_err_txt: e.to_string(),
     })
 }
 
@@ -326,7 +320,7 @@ where
     V: Lifts + SchemaName + Serialize,
     V::V1: Clone,
 {
-    wrote(speaker.answer(out, &as_v2::<V>(served)?, text))
+    wrote(speaker.answer(out, &as_v2::<V>(served).map_err(lift_failure)?, text))
 }
 
 /// Whether `session`'s command is `close`.
@@ -410,7 +404,8 @@ pub fn read<R: SessionReads>(
                 // entries of the served transcript's `ctxloom.v2` form.
                 match speaker.structured() {
                     false => wrote(conversation_text(&read.entries, out))?,
-                    true => as_v2::<v2::GetTranscriptResponse>(&read)?
+                    true => as_v2::<v2::GetTranscriptResponse>(&read)
+                        .map_err(lift_failure)?
                         .transcript
                         .unwrap_or_default()
                         .entries
@@ -648,7 +643,7 @@ async fn remove<R: SessionRemovals>(
         Some(failure) => {
             wrote(speaker.answer_failed(
                 (out, err),
-                &as_v2::<v2::DeleteSessionResponse>(&plan)?,
+                &as_v2::<v2::DeleteSessionResponse>(&plan).map_err(lift_failure)?,
                 &failure.failure,
                 text,
             ))?;
@@ -766,7 +761,7 @@ async fn sweep<R: SessionRemovals>(
         Some(failure) => {
             wrote(speaker.answer_failed(
                 (out, err),
-                &as_v2::<v2::SweepSessionsResponse>(&report)?,
+                &as_v2::<v2::SweepSessionsResponse>(&report).map_err(lift_failure)?,
                 &failure.failure,
                 text,
             ))?;

@@ -54,7 +54,7 @@ fn test_showing_a_profile_reads_its_composition_back() {
             // A reference is its short form (owner ruling 2026-11-17).
             ran.contains("Profile: dev").contains("- demo\n");
         } else {
-            let doc = ran.json();
+            let doc = ran.json()["profile"].clone();
             assert!(
                 reports_as(&doc, "name").ends_with("/bundles/project/profiles/dev"),
                 "{doc}"
@@ -106,9 +106,8 @@ fn test_a_profile_show_names_its_parent() {
             // A reference is its short form (owner ruling 2026-11-17).
             ran.contains("- project#profiles/base\n");
         } else {
-            assert!(
-                reports_as(&ran.json(), "parents.0").ends_with("/bundles/project/profiles/base")
-            );
+            assert!(reports_as(&ran.json()["profile"], "parents.0")
+                .ends_with("/bundles/project/profiles/base"));
         }
     }
 }

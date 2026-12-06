@@ -24,7 +24,7 @@ pub(crate) fn read(
         };
         let under = library_api::names::profile_target(&text_arg(sub, "name")).map_err(refused)?;
         let read = cx.served.get_profile(&under, request);
-        return served(cx, read, out, err, false, |profile, out, _| {
+        return served::<v2::GetProfileResponse>(cx, read, out, err, false, |profile, out, _| {
             text::profile_show(out, &crate::read_back::profile_show(profile))
         });
     }
@@ -34,7 +34,7 @@ pub(crate) fn read(
     };
     let in_project = cx.served.in_project();
     let read = cx.served.list_profiles("", request);
-    served(cx, read, out, err, false, |listed, out, _| {
+    served::<v2::ListProfilesResponse>(cx, read, out, err, false, |listed, out, _| {
         text::profile_list(out, &crate::read_back::profile_list(listed, in_project))
     })
 }
@@ -86,7 +86,7 @@ fn create(
         ..v1::CreateProfileRequest::default()
     };
     let asked = request.profile.clone().unwrap_or_default();
-    crate::answer_written(
+    crate::answer_written::<v2::CreateProfileResponse>(
         cx,
         cx.served.create_profile(&under, request),
         |m| std::mem::take(&mut m.notices),
@@ -161,7 +161,7 @@ fn modify(
     };
     let under = library_api::names::profile_target(&name).map_err(refused)?;
     let cx = text_unless_asked(cx);
-    crate::answer_written(
+    crate::answer_written::<v2::UpdateProfileResponse>(
         &cx,
         cx.served.update_profile(&under, request),
         |m| std::mem::take(&mut m.notices),
@@ -217,7 +217,7 @@ fn edit_in_editor(
         .served
         .update_profile(&under, ask(false, answers, preview.etag));
     let cx = text_unless_asked(cx);
-    crate::answer_written(
+    crate::answer_written::<v2::UpdateProfileResponse>(
         &cx,
         edited,
         |m| std::mem::take(&mut m.notices),
@@ -243,7 +243,7 @@ fn export(
     let outcome = cx
         .library
         .profile_export(&cx.flags, &name, &text_arg(sub, "to"));
-    catalog::answer(
+    catalog::answer::<_, v2::ExportProfileResponse>(
         cx,
         outcome,
         out,
@@ -268,7 +268,7 @@ fn import(
         flag(sub, "force"),
         &target,
     );
-    catalog::answer(
+    catalog::answer::<_, v2::ImportProfileResponse>(
         cx,
         outcome,
         out,
@@ -290,7 +290,7 @@ fn remove(
 ) -> Result<Exit, Failure> {
     let name = text_arg(sub, "name");
     let under = library_api::names::profile_target(&name).map_err(refused)?;
-    crate::write::removal_served(
+    crate::write::removal_served::<v2::DeleteProfileResponse>(
         cx,
         flag(sub, "yes"),
         |validate_only, answers, etag| {

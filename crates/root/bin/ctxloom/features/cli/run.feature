@@ -314,9 +314,9 @@ Feature: run — assembling a project's context and handing it to an engine
         """
       Then the command succeeds
       And the output does not contain "FRAGMENT-BODY-testing"
-      And the output reports "prompt" as "hello"
-      And the output reports "context" as ""
-      And the output reports no "fragments"
+      And the output reports "run.prompt" as "hello"
+      And the output reports "run.context" as ""
+      And the output reports no "run.fragments"
 
     Scenario Outline: No context beside a selection of context is refused
       # new: owner OD-38 (2026-11-13)

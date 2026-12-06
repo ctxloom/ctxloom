@@ -23,7 +23,7 @@ pub(crate) fn read(
         ..v1::GetConfigRequest::default()
     };
     let read = cx.served.get_config("/config", request);
-    served(cx, read, out, err, false, |config, out, _| {
+    served::<v2::GetConfigResponse>(cx, read, out, err, false, |config, out, _| {
         write!(out, "{}", crate::read_back::config_text(config))
     })
 }
@@ -46,7 +46,7 @@ pub(crate) fn write(
                 ..v1::UpdateConfigRequest::default()
             };
             let set = cx.served.update_config("/config", request);
-            crate::answer_written(
+            crate::answer_written::<v2::UpdateConfigResponse>(
                 cx,
                 set,
                 |m| std::mem::take(&mut m.notices),
@@ -88,7 +88,7 @@ pub(crate) fn write(
             let edited = cx
                 .served
                 .edit_config("/config", ask(false, answers, preview.etag));
-            crate::answer_written(
+            crate::answer_written::<v2::EditConfigResponse>(
                 cx,
                 edited,
                 |m| std::mem::take(&mut m.notices),

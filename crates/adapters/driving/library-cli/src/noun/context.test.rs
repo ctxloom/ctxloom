@@ -7,23 +7,32 @@ mod read {
     // its profiles named, each fragment it used named with the form it used.
     #[test]
     fn test_context_assemble_takes_profiles_fragments_and_tags() {
-        let by_profile = json_of(&["context", "assemble", "-p", "dev"]);
+        let by_profile = json_under(&["context", "assemble", "-p", "dev"], "assembled_context");
         assert_eq!(
             by_profile["profiles"],
             serde_json::json!(["projects/calm-otter/bundles/project/profiles/dev"])
         );
         assert_eq!(
-            json_of(&["context", "assemble", "--profile", "dev"]),
+            json_under(
+                &["context", "assemble", "--profile", "dev"],
+                "assembled_context"
+            ),
             by_profile
         );
-        let by_fragment = json_of(&["context", "assemble", "-f", "demo#fragments/golang"]);
+        let by_fragment = json_under(
+            &["context", "assemble", "-f", "demo#fragments/golang"],
+            "assembled_context",
+        );
         assert_eq!(by_fragment["context"], "GO-RULES");
-        let several = json_of(&[
-            "context",
-            "assemble",
-            "-f",
-            "demo#fragments/golang,demo#fragments/testing",
-        ]);
+        let several = json_under(
+            &[
+                "context",
+                "assemble",
+                "-f",
+                "demo#fragments/golang,demo#fragments/testing",
+            ],
+            "assembled_context",
+        );
         assert_eq!(several["fragments"].as_array().unwrap().len(), 2);
         let by_tag = go(
             &[
@@ -38,7 +47,7 @@ mod read {
             BARE,
         );
         assert_eq!(by_tag.refused(), "library-application-no-fragments:48");
-        assert_eq!(json_of(&["context"]), by_profile);
+        assert_eq!(json_under(&["context"], "assembled_context"), by_profile);
         // On demand (config.premised) the held-back `golang` is offered in the
         // premise index, which ends the context.
         let text = text_of(&["context", "assemble", "-p", "dev"]);
@@ -55,22 +64,28 @@ mod read {
     #[test]
     fn test_context_assemble_json_is_the_assembled_context() {
         assert_eq!(
-            json_of(&["context", "assemble", "-f", "demo#fragments/golang"]),
+            json_under(
+                &["context", "assemble", "-f", "demo#fragments/golang"],
+                "assembled_context"
+            ),
             serde_json::json!({
                 "context": "GO-RULES",
                 "tokens": 2,
                 "fragments": [{
                     "fragment": "projects/calm-otter/bundles/demo/fragments/golang",
-                    "form": "ORIGINAL",
+                    "form": "FORM_ORIGINAL",
                 }],
             })
         );
-        let distilled = json_of(&["context", "assemble", "-f", "demo#fragments/dist"]);
+        let distilled = json_under(
+            &["context", "assemble", "-f", "demo#fragments/dist"],
+            "assembled_context",
+        );
         assert_eq!(
             distilled["fragments"],
             serde_json::json!([{
                 "fragment": "projects/calm-otter/bundles/demo/fragments/dist",
-                "form": "DISTILLED",
+                "form": "FORM_DISTILLED",
             }])
         );
         assert_eq!(distilled["context"], "short form");
@@ -80,14 +95,17 @@ mod read {
     // (OQ-16: it names nothing), beside the one that loaded.
     #[test]
     fn test_a_missing_fragment_keeps_the_text_it_was_asked_by() {
-        let partly = json_of(&[
-            "context",
-            "assemble",
-            "-f",
-            "demo#fragments/golang",
-            "-f",
-            "demo#fragments/nope",
-        ]);
+        let partly = json_under(
+            &[
+                "context",
+                "assemble",
+                "-f",
+                "demo#fragments/golang",
+                "-f",
+                "demo#fragments/nope",
+            ],
+            "assembled_context",
+        );
         assert_eq!(
             partly["missing_fragments"],
             serde_json::json!(["ctxloom+local:demo#fragments/nope"])
@@ -104,7 +122,7 @@ mod read {
     fn test_context_names_root_at_the_parent_the_daemon_gives() {
         let home = go_in(&["context", "assemble", "-p", "dev"], JSON, BARE, &Home);
         assert_eq!(
-            home.json()["profiles"],
+            home.json_under("assembled_context")["profiles"],
             serde_json::json!(["users/me/bundles/project/profiles/dev"])
         );
         // Step 10a U2: the assembly is the daemon's, text or json, so with

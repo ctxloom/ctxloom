@@ -57,7 +57,7 @@ fn test_a_dry_run_shows_the_composed_context_without_launching_a_model() {
     project.profile("dev", "demo");
     let ran = project.run(&["run", "--dry-run", "--profile", "dev", "hello"]);
     ran.succeeds();
-    let doc = ran.json();
+    let doc = ran.json()["run"].clone();
     // the profile by its resource name (design §2, owner ruling 2026-11-14)
     let profile = doc["profiles"][0].as_str().unwrap_or_default();
     assert!(
@@ -142,14 +142,14 @@ fn test_a_dry_run_honours_premised_from_the_config_file() {
     ];
     let on_demand = project.run(&dry);
     on_demand.succeeds();
-    held_back_and_indexed(on_demand.json()["context"].as_str().unwrap());
+    held_back_and_indexed(on_demand.json()["run"]["context"].as_str().unwrap());
     project.write(
         ".ctxloom/config.yaml",
         &format!("{MINIMAL_CONFIG}config:\n  premised: always\n"),
     );
     let always = project.run(&dry);
     always.succeeds();
-    loaded_and_unindexed(always.json()["context"].as_str().unwrap());
+    loaded_and_unindexed(always.json()["run"]["context"].as_str().unwrap());
 }
 
 /// A claude child that keeps every file it was given (the appended system

@@ -1,11 +1,12 @@
 //! `run --dry-run` (B2): the daemon's `CreateRun` with `validate_only`
-//! (step 10a U2; OD-40, design §5.9), its json the `Run` it would create,
-//! named under the project the daemon names, its references resource names
-//! (design §2), and its text drawn from that message (D10). Every dry run,
-//! text or json, asks the daemon (owner ruling 2026-11-14: "dry run
-//! *absolutely* calls (and spawns, if necessary) a daemon"). It never mints
-//! the project's id: in a project nothing has named, its name prints as
-//! null and its references keep their configured text.
+//! (step 10a U2; OD-40, design §5.9), its json the `CreateRunResponse` the
+//! daemon served, the run it would create, named under the project the
+//! daemon names, its references resource names (design §2), and its text
+//! drawn from that message (D10). Every dry run, text or json, asks the
+//! daemon (owner ruling 2026-11-14: "dry run *absolutely* calls (and
+//! spawns, if necessary) a daemon"). It never mints the project's id: in a
+//! project nothing has named, its name is empty, and so left out of the
+//! json, and its references keep their configured text.
 
 use crate::prelude::*;
 
@@ -50,23 +51,21 @@ pub(crate) fn read(
     // The run is only planned: the note says so, and `ctxloom run` is what
     // launches it.
     cx.speaker.previewed("ctxloom run", err);
-    // Unresolved, the name is null, never left out (owner 2026-11-14).
-    let printed = daemon_proto::with_unresolved_names(&run, &["name"])
-        .map_err(io::Error::other)
-        .map_err(output_failure)?;
+    let printed =
+        ctxloom_presentation::as_v2::<v2::CreateRunResponse>(&run).map_err(crate::lift_failure)?;
     let plan = |out: &mut dyn Write| text::dry_run(out, &crate::read_back::dry_run(&run));
     // A dry run that found nothing fatal would launch (ruling 153): the
     // distinguishing success 17, said only under `--detailed-exitcode`. One
     // that did is the plan and the failure it ends in, in one document.
     if fatal.is_empty() {
         cx.speaker
-            .document::<crate::RunDoc, _>(out, &printed, plan)
+            .answer(out, &printed, plan)
             .map_err(output_failure)?;
         return Ok(Exit::WOULD_CHANGE);
     }
     let failure = AppError::aborted(&fatal).into_failure();
     cx.speaker
-        .document_failed::<crate::RunDoc, _>((out, err), &printed, &failure, plan)
+        .answer_failed((out, err), &printed, &failure, plan)
         .map_err(output_failure)?;
     Err(failure)
 }

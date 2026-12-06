@@ -48,7 +48,7 @@ fn test_a_skills_listing_and_show_reflect_the_real_tree() {
         "json",
     ]);
     shown.succeeds();
-    let doc = shown.json();
+    let doc = shown.json()["skill"].clone();
     let files = doc["files"].as_array().expect("a files list");
     let file = |path: &str| files.iter().find(|f| f["path"] == path);
     assert!(file("SKILL.md").is_some(), "{doc}");

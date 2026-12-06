@@ -334,15 +334,6 @@ impl Ran {
             .unwrap_or_else(|| panic!("a refusal as `error` on stdout: {}", self.said()))
     }
 
-    /// [`Ran::envelope`], or null where the command answered and then failed:
-    /// its document holds the answer alone until a failure can ride beside it.
-    pub(crate) fn envelope_or_null(&self) -> Value {
-        match self.value() {
-            Some(_) if self.code != 0 => Value::Null,
-            _ => self.envelope(),
-        }
-    }
-
     /// The words of the notes and the refusal the command said, wherever it
     /// said them: its document, or its stderr's entries.
     pub(crate) fn said_words(&self) -> String {

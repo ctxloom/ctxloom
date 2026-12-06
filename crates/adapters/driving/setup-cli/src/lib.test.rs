@@ -985,6 +985,12 @@ fn doctor_exits_refused_after_the_whole_report_when_a_credential_is_missing() {
         json.out
     );
     assert!(json.out.contains("\"status\": \"fail\""), "{}", json.out);
+    // The report and the failure are ONE document, and the exit is as it was.
+    let document: serde_json::Value = serde_json::from_str(&json.out).unwrap();
+    assert!(document["value"]["checks"].is_array(), "{document}");
+    assert_eq!(document["error"]["code"], "setup-cli-doctor-found");
+    assert_eq!(document["error"]["ext"]["exit"], 48);
+    assert_eq!(json.err, "");
 }
 
 #[test]

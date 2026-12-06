@@ -34,7 +34,7 @@ fn both(config: &str) -> [(i32, Value); 2] {
     let project = project(config);
     let run = project.run_with(&TERMINAL, &["run", "--format", "json"]);
     let init = project.run_input(&["init", "--bare", "--format", "json"], "y\n", &TERMINAL);
-    [run, init].map(|ran| (ran.code, ran.envelope_or_null()))
+    [run, init].map(|ran| (ran.code, ran.envelope()))
 }
 
 #[test]

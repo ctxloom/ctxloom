@@ -212,12 +212,10 @@ impl<'c> Speaker<'c> {
 
     /// The command ended in `failure`: said as its `error`.
     ///
-    /// A command that answered and then failed (its report holds problems:
-    /// `doctor`, `materialize`, a sweep with failed rows ...) owes ONE
-    /// document holding both its `value` and its `error`; until rust-support
-    /// can write that, the answer stands alone under a structured format and
-    /// the exit says the failure. Each such call is [`Speaker::failed`]'s
-    /// `answered` branch, and the one place to switch.
+    /// A command whose answer holds the problems it fails for says the
+    /// failure through [`Speaker::answer_failed`], which writes ONE document
+    /// with both; a failure returned after that answer is already said, and
+    /// is not said again.
     pub fn failed(&self, failure: &Failure, err: &mut dyn Write) {
         let answered = self.answered.load(std::sync::atomic::Ordering::SeqCst);
         if answered && self.structured() && !self.stream {
@@ -300,6 +298,46 @@ impl<'c> Speaker<'c> {
             &Document::<S, T>(value, std::marker::PhantomData),
             text,
         )
+    }
+
+    /// The answer `message` of a command that failed: ONE document holding
+    /// the proto message as its `value` and `failure` as its `error`; under
+    /// text the words, and the failure said on `err`. The exit stays the
+    /// caller's. The failure is said here, so returning it afterwards says
+    /// nothing twice.
+    pub fn answer_failed<M: SchemaName + Serialize>(
+        &self,
+        (out, err): (&mut dyn Write, &mut dyn Write),
+        message: &M,
+        failure: &Failure,
+        text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.fold(failure, err);
+        self.voice.answer_failed(out, &Message(message), text)
+    }
+
+    /// [`Speaker::answer_failed`] for a value held to the schema `S` declares.
+    pub fn document_failed<S: Schema, T: Serialize>(
+        &self,
+        (out, err): (&mut dyn Write, &mut dyn Write),
+        value: &T,
+        failure: &Failure,
+        text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.fold(failure, err);
+        self.voice.answer_failed(
+            out,
+            &Document::<S, T>(value, std::marker::PhantomData),
+            text,
+        )
+    }
+
+    /// Say `failure` so that the answer written next carries it.
+    fn fold(&self, failure: &Failure, err: &mut dyn Write) {
+        self.drain_pending();
+        self.say(Said::Failure(failure), err);
+        self.answered
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// End the command: under json, a failure said is written as the

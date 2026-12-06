@@ -858,6 +858,52 @@ mod commands_run {
     }
 
     #[test]
+    fn a_refused_delivery_in_json_is_one_document_with_the_report_and_the_refusal() {
+        let world = world(CONFIG);
+        world.store.state().refuse_path = Some("mock.md".to_string());
+        let matches = parse(&[
+            "project",
+            "materialize",
+            "--to",
+            "/out",
+            "--engine",
+            "mock",
+            "dev",
+        ]);
+        let call = Call {
+            matches: &matches,
+            explicit_format: Some(Format::Json),
+            default_format: Format::Json,
+            stdout_is_terminal: false,
+            globals: client_args::Flags {
+                degraded: false,
+                no_companions: false,
+                config_set: Vec::new(),
+                trusted: false,
+            },
+        };
+        let mut out = Vec::new();
+        let failure = run(
+            &world.setup,
+            &crate::in_process::InProcess {
+                setup: &world.setup,
+                notice_of: &said,
+            },
+            &["project", "materialize"],
+            &call,
+            &speaker_for(&call),
+            &mut out,
+            &mut Vec::new(),
+        )
+        .expect_err("fails");
+        assert_eq!(failure.exit, Exit::REFUSED);
+        let document: serde_json::Value = serde_json::from_slice(&out).expect("ONE document");
+        assert!(document["value"]["engines"].is_array(), "{document}");
+        assert_eq!(document["error"]["ext"]["exit"], 48, "{document}");
+        assert!(document["error"]["code"].is_string(), "{document}");
+    }
+
+    #[test]
     fn an_unwritable_answer_is_a_refused_request() {
         struct Broken;
         impl Write for Broken {

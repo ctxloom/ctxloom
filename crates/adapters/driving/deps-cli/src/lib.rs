@@ -222,6 +222,22 @@ fn written<M: SchemaName + Serialize>(
     cx.speaker.answer(out, message, text).map_err(output)
 }
 
+/// [`written`] for a command that failed with its answer in hand: one
+/// document holding the message and the failure.
+fn written_failed<M: SchemaName + Serialize>(
+    cx: &Context<'_>,
+    (out, err): (&mut dyn Write, &mut dyn Write),
+    (notices, message): (&[v1::Notice], &M),
+    failure: &Failure,
+    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+) -> Result<(), Failure> {
+    let said: Vec<_> = library_api::reads::said_all(notices);
+    cx.speaker.notices(&said, err);
+    cx.speaker
+        .answer_failed((out, err), message, failure, text)
+        .map_err(output)
+}
+
 /// A write whose json is a document of `S` (a message with names left null,
 /// which is no message any more): as [`written`].
 fn written_doc<S: ctxloom_presentation::Schema, T: Serialize>(
@@ -510,21 +526,26 @@ fn dependencies(
                 .skipped_refresh
                 .as_ref()
                 .map(library_api::deps_wire::refresh::from_message);
-            written(cx, (out, err), &notices, &answered, |out| {
+            let text = |out: &mut dyn Write| {
                 text::pull(out, &report, cx.speaker)?;
                 skipped.as_ref().map_or(Ok(()), |skipped| {
                     refresh::text(out, skipped, "ctxloom deps pull --materialize")
                 })
-            })?;
-            if let Some(failure) = report.failure() {
-                return Err(failure.into_failure());
-            }
-            // A consented refresh refused once the pull applied: a decline.
-            if let Some(refused) = refused {
-                return Err(Failure::new(
-                    library_api::reads::reported(&refused),
-                    Exit::REFUSED,
-                ));
+            };
+            // A pull that failed, or whose consented refresh was refused once
+            // it applied (a decline), is the answer and the failure in one
+            // document.
+            let failure = report.failure().map(IntoFailure::into_failure).or_else(|| {
+                refused.map(|refused| {
+                    Failure::new(library_api::reads::reported(&refused), Exit::REFUSED)
+                })
+            });
+            match failure {
+                Some(failure) => {
+                    written_failed(cx, (out, err), (&notices, &answered), &failure, text)?;
+                    return Err(failure);
+                }
+                None => written(cx, (out, err), &notices, &answered, text)?,
             }
         }
         "check" => return check(cx, args, out, err),

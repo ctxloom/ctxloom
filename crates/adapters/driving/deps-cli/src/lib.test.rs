@@ -1221,6 +1221,11 @@ fn test_a_pull_that_failed_prints_its_answer_first_then_exits_failed() {
     assert_eq!(json.refused(), ("deps-application-pull-failed", 32));
     let failed = &json.json()["results"][0];
     assert_eq!(failed["state"], "FAILED", "{failed}");
+    // One document: the answer is its value and the failure its error.
+    assert_eq!(
+        json.document()["error"]["code"],
+        "deps-application-pull-failed"
+    );
     // The failure is its code and args, not words: the catalog says it where
     // it is read.
     assert_eq!(failed["error"]["code"], "deps-application-not-a-bundle");

@@ -1439,6 +1439,12 @@ fn a_refusal_prints_the_plan_then_fails_refused() {
         doc["files"][1]["rel"], "notes.md",
         "the plan is still printed"
     );
+    // The refusal is the same document's error.
+    let document: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(
+        document["error"]["code"], "sessions-application-refused-retained",
+        "{document}"
+    );
     let failure = ran.result.unwrap_err();
     assert_eq!(failure.failure.exit, Exit::REFUSED);
     assert_eq!(

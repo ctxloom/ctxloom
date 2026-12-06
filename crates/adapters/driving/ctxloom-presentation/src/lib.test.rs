@@ -128,3 +128,38 @@ fn test_a_failure_after_the_answer_is_not_a_second_document() {
     assert_eq!(doc["value"], json!({"n": 1}));
     assert!(doc["error"].is_null());
 }
+
+#[test]
+fn test_an_answer_that_failed_is_one_document_with_a_value_and_an_error() {
+    let catalog = catalog();
+    let speaker = Speaker::new(Format::Json, &catalog);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let failure = Failure::new(Report::new("refusal-refused"), Exit::REFUSED);
+    speaker
+        .document_failed::<Counted, _>((&mut out, &mut err), &Count { n: 2 }, &failure, |_| Ok(()))
+        .expect("written");
+    // Returning the failure after it was folded in says nothing twice.
+    speaker.failed(&failure, &mut err);
+    speaker.close(&mut out).expect("closed");
+    let doc = document(&out);
+    assert_eq!(doc["value"], json!({"n": 2}));
+    assert_eq!(doc["type"], "ctxloom.cli.v1.Counted");
+    assert_eq!(doc["error"]["code"], "refusal-refused");
+    assert_eq!(doc["error"]["ext"]["exit"], 48);
+    assert!(err.is_empty());
+}
+
+#[test]
+fn test_an_answer_that_failed_under_text_is_its_words_and_the_failure_on_the_error_stream() {
+    let catalog = catalog();
+    let speaker = Speaker::new(Format::Text, &catalog);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let failure = Failure::new(Report::new("refusal-refused"), Exit::REFUSED);
+    speaker
+        .document_failed::<Counted, _>((&mut out, &mut err), &Count { n: 2 }, &failure, |out| {
+            writeln!(out, "two")
+        })
+        .expect("written");
+    assert_eq!(String::from_utf8(out).unwrap(), "two\n");
+    assert!(String::from_utf8(err).unwrap().contains("refused"));
+}

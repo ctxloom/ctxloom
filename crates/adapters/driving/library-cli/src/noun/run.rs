@@ -51,21 +51,24 @@ pub(crate) fn read(
     // launches it.
     cx.speaker.previewed("ctxloom run", err);
     // Unresolved, the name is null, never left out (owner 2026-11-14).
-    daemon_proto::with_unresolved_names(&run, &["name"])
+    let printed = daemon_proto::with_unresolved_names(&run, &["name"])
         .map_err(io::Error::other)
-        .and_then(|printed| {
-            cx.speaker
-                .document::<crate::RunDoc, _>(out, &printed, |out| {
-                    text::dry_run(out, &crate::read_back::dry_run(&run))
-                })
-        })
         .map_err(output_failure)?;
+    let plan = |out: &mut dyn Write| text::dry_run(out, &crate::read_back::dry_run(&run));
     // A dry run that found nothing fatal would launch (ruling 153): the
-    // distinguishing success 17, said only under `--detailed-exitcode`.
+    // distinguishing success 17, said only under `--detailed-exitcode`. One
+    // that did is the plan and the failure it ends in, in one document.
     if fatal.is_empty() {
+        cx.speaker
+            .document::<crate::RunDoc, _>(out, &printed, plan)
+            .map_err(output_failure)?;
         return Ok(Exit::WOULD_CHANGE);
     }
-    Err(AppError::aborted(&fatal).into_failure())
+    let failure = AppError::aborted(&fatal).into_failure();
+    cx.speaker
+        .document_failed::<crate::RunDoc, _>((out, err), &printed, &failure, plan)
+        .map_err(output_failure)?;
+    Err(failure)
 }
 
 #[cfg(test)]

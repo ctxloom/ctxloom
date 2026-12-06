@@ -181,6 +181,22 @@ fn emit<S: Schema, T: Serialize>(
     })
 }
 
+fn emit_failed<S: Schema, T: Serialize>(
+    cx: &Context<'_>,
+    streams: (&mut dyn Write, &mut dyn Write),
+    value: &T,
+    failure: &Failure,
+    text: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+) -> Result<(), Failure> {
+    cx.speaker
+        .document_failed::<S, T>(streams, value, failure, text)
+        .map_err(|e| {
+            failed(SetupError::Request {
+                detail: format!("the answer could not be written: {e}"),
+            })
+        })
+}
+
 /// `project uninstall`: what an at-rest delivery wrote into the project, for
 /// every engine, given back; without `--yes` it only says what it would.
 fn uninstall(
@@ -202,13 +218,21 @@ fn uninstall(
         errors: answered.errors,
         note: answered.note,
     };
-    emit::<UninstallDoc, _>(cx, out, &report, |w| text::uninstall(w, &report, applied))?;
-    if let Some(first) = report.errors.first() {
-        return Err(failed(SetupError::Request {
-            detail: first.clone(),
-        }));
+    let text = |w: &mut dyn Write| text::uninstall(w, &report, applied);
+    // A report that holds errors is the answer and the failure, in one document.
+    match report.errors.first() {
+        Some(first) => {
+            let failure = failed(SetupError::Request {
+                detail: first.clone(),
+            });
+            emit_failed::<UninstallDoc, _>(cx, (out, err), &report, &failure, text)?;
+            Err(failure)
+        }
+        None => {
+            emit::<UninstallDoc, _>(cx, out, &report, text)?;
+            Ok(Exit::OK)
+        }
     }
-    Ok(Exit::OK)
 }
 
 /// `project hooks`: the hooks that will fire, per event, in their order.
@@ -339,16 +363,20 @@ fn materialize(
     })?;
     say_v1(cx, &answered.notices, err);
     let report = materialize_report(&answered);
-    emit::<MaterializeDoc, _>(cx, out, &report, |w| text::materialize(w, &report))?;
+    let text = |w: &mut dyn Write| text::materialize(w, &report);
     // A delivery that was refused leaves the file as it was, and the command
     // is refused (ruling 152): a script gating on the exit code must not
-    // believe it landed.
+    // believe it landed. The report and the refusal are one document.
     match answered.failures.first() {
-        Some(first) => Err(Failure::new(
-            library_api::reads::reported(first),
-            Exit::REFUSED,
-        )),
-        None => Ok(Exit::OK),
+        Some(first) => {
+            let failure = Failure::new(library_api::reads::reported(first), Exit::REFUSED);
+            emit_failed::<MaterializeDoc, _>(cx, (out, err), &report, &failure, text)?;
+            Err(failure)
+        }
+        None => {
+            emit::<MaterializeDoc, _>(cx, out, &report, text)?;
+            Ok(Exit::OK)
+        }
     }
 }
 

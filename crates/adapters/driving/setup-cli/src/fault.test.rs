@@ -62,6 +62,7 @@ fn the_samples_cover_every_fault_with_distinct_codes() {
             "setup-cli-runtime-question-host-only",
             "setup-cli-runtime-containers-absent",
             "setup-cli-runtime-container-unavailable",
+            "setup-cli-doctor-found",
             "setup-cli-remote-not-added",
             "setup-cli-not-created"
         ]

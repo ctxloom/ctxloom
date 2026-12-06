@@ -27,6 +27,9 @@ pub enum CliFault {
     /// `--runtime` asked for a container runtime and the doctor --check container
     /// fails on this machine: refused.
     RuntimeContainerUnavailable { runtime: String, reason: String },
+    /// The doctor's report holds problems: `failed` rows failed, `warned`
+    /// warned (and `--strict` counts those).
+    DoctorFound { failed: usize, warned: usize },
     /// A notice, not a failure: a remote the setup could not add, and why.
     RemoteNotAdded {
         remote: String,
@@ -61,6 +64,7 @@ impl Diagnostic for CliFault {
             CliFault::RuntimeContainerUnavailable { .. } => {
                 code!("runtime-container-unavailable")
             }
+            CliFault::DoctorFound { .. } => code!("doctor-found"),
             CliFault::RemoteNotAdded { .. } => code!("remote-not-added"),
             CliFault::NotCreated { .. } => code!("not-created"),
         }
@@ -90,6 +94,10 @@ impl Diagnostic for CliFault {
             CliFault::RuntimeContainerUnavailable { runtime, reason } => vec![
                 ("runtime", runtime.as_str().into()),
                 ("reason", reason.as_str().into()),
+            ],
+            CliFault::DoctorFound { failed, warned } => vec![
+                ("failed", Arg::from(*failed as u64)),
+                ("warned", Arg::from(*warned as u64)),
             ],
             CliFault::RemoteNotAdded { remote, url, cause } => vec![
                 ("remote", remote.as_str().into()),
@@ -136,6 +144,10 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(CliFault::RuntimeContainerUnavailable {
             runtime: "container-rootless".to_string(),
             reason: "no container runtime is reachable".to_string(),
+        }),
+        Box::new(CliFault::DoctorFound {
+            failed: 1,
+            warned: 2,
         }),
         Box::new(CliFault::RemoteNotAdded {
             remote: "origin".to_string(),

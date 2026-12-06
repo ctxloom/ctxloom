@@ -648,16 +648,27 @@ async fn remove<R: SessionRemovals>(
             plan.applied = None;
         }
     }
-    wrote(speaker.answer(out, &plan, |out| {
+    let text = |out: &mut dyn Write| {
         removal_text(&removal_of(&plan), out).and_then(|()| match &worktrees {
             Some(report) => worktrees_text(report, out),
             None => Ok(()),
         })
-    }))?;
-    match (why, held_error) {
-        (Some(why), _) => Err(Failure::new(why, Exit::REFUSED)),
-        (None, Some(error)) => Err(error),
-        (None, None) => Ok(done),
+    };
+    // A refused removal prints its plan and fails: one document, the plan its
+    // value and the refusal its error.
+    let failure = match (why, held_error) {
+        (Some(why), _) => Some(Failure::new(why, Exit::REFUSED)),
+        (None, error) => error,
+    };
+    match failure {
+        Some(failure) => {
+            wrote(speaker.answer_failed((out, err), &plan, &failure.failure, text))?;
+            Err(failure)
+        }
+        None => {
+            wrote(speaker.answer(out, &plan, text))?;
+            Ok(done)
+        }
     }
 }
 
@@ -752,16 +763,31 @@ async fn sweep<R: SessionRemovals>(
         let all = if args.all_projects { " --all" } else { "" };
         speaker.previewed(&format!("ctxloom {REMOVE_VERB}{all}{age} --yes"), err);
     }
-    wrote(speaker.document::<SweepSchema, _>(out, &report, |out| sweep_text(&report, out)))?;
-    if let Some(error) = held_error {
-        return Err(error);
+    let text = |out: &mut dyn Write| sweep_text(&report, out);
+    // A sweep with a hold it could not read, or rows that failed while it
+    // acted, is its report and the failure it ends in, in one document.
+    let failure = held_error.or_else(|| {
+        (args.yes && counts.failed > 0).then(|| {
+            fault(CliFault::SweepFailed {
+                count: counts.failed,
+            })
+        })
+    });
+    match failure {
+        Some(failure) => {
+            wrote(speaker.document_failed::<SweepSchema, _>(
+                (out, err),
+                &report,
+                &failure.failure,
+                text,
+            ))?;
+            Err(failure)
+        }
+        None => {
+            wrote(speaker.document::<SweepSchema, _>(out, &report, text))?;
+            Ok(done)
+        }
     }
-    if args.yes && counts.failed > 0 {
-        return Err(fault(CliFault::SweepFailed {
-            count: counts.failed,
-        }));
-    }
-    Ok(done)
 }
 
 /// A hold this process could not read or discard: a failure (32), never a

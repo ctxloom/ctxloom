@@ -294,12 +294,35 @@ fn doctor(
     if let Some(name) = only {
         report.checks.retain(|check| check.check == name);
     }
-    speaker
-        .document::<DoctorDoc, _>(out, &report, |out| text::doctor(&report, out))
-        .map_err(output)?;
+    let text = |out: &mut dyn Write| text::doctor(&report, out);
     // A failing row ends the run with run's own status for a fatal finding,
     // after the whole report is written; under `--strict` a warning does too.
-    Ok(exit_of(&report, sub.get_flag("strict")))
+    // The report and the failure are one document.
+    let exit = exit_of(&report, sub.get_flag("strict"));
+    if exit == Exit::OK {
+        speaker
+            .document::<DoctorDoc, _>(out, &report, text)
+            .map_err(output)?;
+        return Ok(exit);
+    }
+    let count = |status| {
+        report
+            .checks
+            .iter()
+            .filter(|check| check.status == status)
+            .count()
+    };
+    let failure = Failure::new(
+        CliFault::DoctorFound {
+            failed: count(doctor_checks::Status::Fail),
+            warned: count(doctor_checks::Status::Warn),
+        },
+        exit,
+    );
+    speaker
+        .document_failed::<DoctorDoc, _>((out, err), &report, &failure, text)
+        .map_err(output)?;
+    Ok(exit)
 }
 
 /// The `engine-wiring` row: what ctxloom has wired into each engine's own
@@ -659,8 +682,8 @@ fn init_prompt(
 fn say_init(
     done: &mut v1::InitProjectResponse,
     speaker: &Speaker<'_>,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
+    (out, err): (&mut dyn Write, &mut dyn Write),
+    failure: Option<&Failure>,
 ) -> Result<(), Failure> {
     if speaker.structured() {
         // ONE message (ruling 146): what the apply answered, its notices
@@ -670,7 +693,13 @@ fn say_init(
         }
         done.notices.clear();
         done.etag.clear();
-        return speaker.answer(out, &*done, |_| Ok(())).map_err(output);
+        return match failure {
+            // The interview was refused: the answer and the refusal are one
+            // document.
+            Some(failure) => speaker.answer_failed((out, err), &*done, failure, |_| Ok(())),
+            None => speaker.answer(out, &*done, |_| Ok(())),
+        }
+        .map_err(output);
     }
     say_created(done, out)?;
     if let Some(pull) = &done.pull {
@@ -785,7 +814,15 @@ fn init(
         .filter(|pull| pull.status != PULLED || pull.installed > 0);
     // The guides are notes of the answer, so they are said before it is.
     say_token_guides(uses, speaker, err)?;
-    say_init(&mut done, speaker, out, err)?;
+    if speaker.structured() {
+        // The interview (at a terminal) is run before the document is written,
+        // so that a refusal to launch it rides the document.
+        let launched = interview(uses.terminal, uses.sessions, uses.prompts)
+            .map_err(|launch| Failure::boxed(launch.cause, launch.exit));
+        say_init(&mut done, speaker, (out, err), launched.as_ref().err())?;
+        return settled(launched?, speaker, out, err);
+    }
+    say_init(&mut done, speaker, (out, err), None)?;
     interviewed(uses, speaker, out, err)
 }
 
@@ -820,6 +857,16 @@ fn interviewed(
 ) -> Result<Exit, Failure> {
     let interviewed = interview(uses.terminal, uses.sessions, uses.prompts)
         .map_err(|launch| Failure::boxed(launch.cause, launch.exit))?;
+    settled(interviewed, speaker, out, err)
+}
+
+/// What the interview came to, said, and the exit it ends the command with.
+fn settled(
+    interviewed: init_application::Interviewed,
+    speaker: &Speaker<'_>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<Exit, Failure> {
     for notice in &interviewed.notices {
         words(speaker).notice(notice.as_ref(), err);
     }

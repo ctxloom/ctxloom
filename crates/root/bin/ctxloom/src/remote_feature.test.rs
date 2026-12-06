@@ -144,9 +144,10 @@ fn test_bare_remote_remove_reports_and_destroys_nothing() {
                 .contains("ctxloom remote remove origin --yes");
         } else {
             let doc = ran.json();
-            // The preview is a note, and no `applied: false` says it again.
+            // The preview is a note, and the served message says it too: the
+            // write was not applied.
             assert_eq!(ran.document()["notes"][0]["code"], reports);
-            assert!(doc.get("applied").is_none(), "{doc}");
+            assert_eq!(doc["applied"], false, "{doc}");
             // OD-40: `DeleteRemoteResponse`'s preview names its apply command.
             assert_eq!(
                 reports_as(&doc, "apply_command"),

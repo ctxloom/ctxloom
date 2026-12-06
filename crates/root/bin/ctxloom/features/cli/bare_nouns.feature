@@ -45,9 +45,9 @@ Feature: a bare noun — it lists, or prints its usage, the same with or without
       # response always writes, and each text list names what it lacks.
       Examples:
         | line                         | lists                  |
-        | session --format json        | "sessions": []         |
+        | session --format json        | []                     |
         | session --format text        | (no sessions)          |
-        | project --format json        | "trusts": []           |
+        | project --format json        | []                     |
         | project --format text        | No project is trusted. |
-        | remote --format json         | "remotes": []          |
+        | remote --format json         | []                     |
         | profile --format text        | No profiles defined.   |

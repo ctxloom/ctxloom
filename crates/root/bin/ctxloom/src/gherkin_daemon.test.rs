@@ -6896,7 +6896,8 @@ fn preview_only(w: &mut World) {
             let code = refused["code"].as_str().unwrap_or_default();
             assert!(code.ends_with("not-found"), "{}", ran.said());
         }
-        _ => assert_eq!(ran.json()["applied"], false, "{}", ran.said()),
+        // A preview applied nothing: its note says it, and a removal that is one prints no `applied` marker.
+        _ => assert_ne!(ran.json()["applied"], true, "{}", ran.said()),
     }
     assert!(still_held(w, "amber-swift-owl"), "the session is kept");
     assert!(

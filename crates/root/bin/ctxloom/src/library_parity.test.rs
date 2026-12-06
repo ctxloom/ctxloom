@@ -543,8 +543,7 @@ fn without_sections(text: &str, names: &[&str]) -> String {
 }
 
 /// What Go printed for what `stdout` is: the `value` of the one document a
-/// json answer is, pretty printed; nothing where the document holds an
-/// `error`; the words of a text answer as they are.
+/// json answer is, pretty printed; nothing where it has none; the words of a text answer as they are.
 fn answer_of(stdout: &str) -> String {
     let Ok(document) = serde_json::from_str::<Value>(stdout) else {
         return stdout.to_string();
@@ -552,7 +551,9 @@ fn answer_of(stdout: &str) -> String {
     if document.get("tidemark").is_none() {
         return stdout.to_string();
     }
-    if !document["error"].is_null() {
+    // A failure with an answer (a plan with fatal findings) prints that answer
+    // as Go did; one with none prints nothing.
+    if document["value"].is_null() {
         return String::new();
     }
     format!(

@@ -56,7 +56,6 @@ Every envelope `type` the code declares, and the file that declares it.
 
 | type | declared in |
 | --- | --- |
-| `ctxloom.cli.v1.CleanReport` | `crates/adapters/driving/setup-cli/src/lib.rs` |
 | `ctxloom.cli.v1.ConfigWrite` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.ContextRefreshed` | `crates/adapters/driving/library-cli/src/noun/context.rs` |
 | `ctxloom.cli.v1.DaemonEnsured` | `crates/root/lib/ctxloom-wiring/src/daemon/cli.rs` |

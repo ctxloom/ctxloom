@@ -6,14 +6,20 @@
 //! and, given the matches of one, runs it on the use cases.
 //!
 //! - `project clean [--yes]`: reports the cache it would remove and says outright
-//!   that it removed nothing, until `--yes`.
+//!   that it removed nothing, until `--yes`. Its json is the served
+//!   `ctxloom.v2.CleanResponse`, whole.
 //! - `doctor [--deps] [--check NAME] [--strict]`: one row per check, each
-//!   with its check name; json is `{checks: [...]}`. Exit 48 when a row
+//!   with its check name; json is `{checks: [...]}`: the client's own report,
+//!   the daemon's rows with the container probe and the engine-wiring read
+//!   beside them, no one served message. Exit 48 when a row
 //!   failed (a warning too under `--strict`), after the whole report. The
 //!   text report lists every check. No command here takes a credential: the
 //!   `credentials` row says whether each engine's is exported, by variable
 //!   name and never its value.
-//! - `init [--engine E] [--no-pull] [--dry-run]` is the one setup verb; and
+//! - `init [--engine E] [--no-pull] [--dry-run]` is the one setup verb; its
+//!   json is the served `ctxloom.v2.InitProjectResponse`, whole, with the
+//!   two fields the message says the client sets (the pull, the note of
+//!   repositories it did not ask for); and
 //!   `init prompt` prints text unless `--format json` asks for the envelope: the
 //!   prompt is the body an engine is handed.
 
@@ -27,10 +33,10 @@ use clap::ArgMatches;
 use coded_diagnostic::Diagnostic;
 use coded_diagnostic::Report;
 use ctxloom_presentation::{schema, Speaker};
-use daemon_proto::v1;
+use daemon_proto::{v1, v2, Lifts};
 use init_application::{interview, Outcome, Prompts, Sessions, Terminal};
 use presentation::Format;
-use reclaim_application::{CleanReport, CleanTarget};
+use serde::Serialize;
 
 pub use commands::{nouns, project_verbs};
 
@@ -86,26 +92,6 @@ pub trait Initializing {
     fn bind_project(&self, project_id: &str) -> Result<Option<Report>, Failure>;
 }
 
-/// The report `answered` says, as `clean` has always printed it.
-pub fn report_of(answered: &v1::CleanResponse) -> CleanReport {
-    CleanReport {
-        applied: answered.applied,
-        targets: answered
-            .items
-            .iter()
-            .map(|item| CleanTarget {
-                rel: item.rel.clone(),
-                path: item.path.clone(),
-                present: item.present,
-                bytes: item.bytes,
-                rebuild: item.rebuild.clone(),
-                removed: item.removed,
-            })
-            .collect(),
-        bytes: answered.bytes,
-    }
-}
-
 /// Whether this machine can run an agent in a container: the container
 /// check (`ctxloom doctor --check container`), asked once by `init`.
 pub trait ContainerReach {
@@ -157,6 +143,22 @@ pub struct UseCases<'a> {
 
 fn failure(cause: impl Diagnostic + 'static, exit: Exit) -> Failure {
     Failure::new(cause, exit)
+}
+
+/// The message the daemon served, as the `ctxloom.v2` message `V` an answer
+/// carries: the same fields, whole, its enum values by `ctxloom.v2`'s names.
+fn as_v2<V: Lifts + Serialize>(served: &V::V1) -> Result<V, Failure>
+where
+    V::V1: Clone,
+{
+    V::from_v1(served.clone()).map_err(|e| {
+        failure(
+            CliFault::Output {
+                ext_err_txt: e.to_string(),
+            },
+            Exit::FAILED,
+        )
+    })
 }
 
 fn output(error: std::io::Error) -> Failure {
@@ -220,17 +222,18 @@ fn clean(
     })?;
     let said: Vec<_> = library_api::reads::said_all(&answered.notices);
     speaker.notices(&said, err);
-    let report = report_of(&answered);
     if !yes {
         speaker.previewed("ctxloom project clean --yes", err);
     }
     speaker
-        .document::<CleanDoc, _>(out, &report, |out| text::clean(&report, out))
+        .answer(out, &as_v2::<v2::CleanResponse>(&answered)?, |out| {
+            text::clean(&answered, out)
+        })
         .map_err(output)?;
     if !yes {
         // Ruling 153: a preview with a target present that `--yes` would
         // remove.
-        if report.targets.iter().any(|target| target.present) {
+        if answered.items.iter().any(|target| target.present) {
             return Ok(Exit::WOULD_CHANGE);
         }
     }
@@ -365,10 +368,6 @@ fn engine_wiring(
 schema!(
     /// `init prompt`'s value under json: the interview's prompt, as text.
     InitPromptDoc = "ctxloom.cli.v1.InitPrompt"
-);
-schema!(
-    /// `project clean`'s value.
-    CleanDoc = "ctxloom.cli.v1.CleanReport"
 );
 schema!(
     /// `doctor`'s value.
@@ -696,24 +695,23 @@ fn init_prompt(
 
 /// What the apply answered, said: one json message, or the text lines.
 fn say_init(
-    done: &mut v1::InitProjectResponse,
+    done: &v1::InitProjectResponse,
     speaker: &Speaker<'_>,
     (out, err): (&mut dyn Write, &mut dyn Write),
     failure: Option<&Failure>,
 ) -> Result<(), Failure> {
     if speaker.structured() {
-        // ONE message (ruling 146): what the apply answered, its notices
-        // (and each remote's) said, so not in it.
-        for remote in &mut done.remotes {
-            say_v1(&std::mem::take(&mut remote.notices), speaker, err);
+        // ONE message (ruling 146): what the apply answered, whole; each
+        // remote's notices are said as well.
+        for remote in &done.remotes {
+            say_v1(&remote.notices, speaker, err);
         }
-        done.notices.clear();
-        done.etag.clear();
+        let message = as_v2::<v2::InitProjectResponse>(done)?;
         return match failure {
             // The interview was refused: the answer and the refusal are one
             // document.
-            Some(failure) => speaker.answer_failed((out, err), &*done, failure, |_| Ok(())),
-            None => speaker.answer(out, &*done, |_| Ok(())),
+            Some(failure) => speaker.answer_failed((out, err), &message, failure, |_| Ok(())),
+            None => speaker.answer(out, &message, |_| Ok(())),
         }
         .map_err(output);
     }
@@ -791,7 +789,7 @@ fn init(
         // Only the preview was asked: what the apply would do, written.
         speaker.previewed("ctxloom init", err);
         speaker
-            .answer(out, &preview, |out| {
+            .answer(out, &as_v2::<v2::InitProjectResponse>(&preview)?, |out| {
                 text::plan(&preview, &engine, no_pull, out)
             })
             .map_err(output)?;
@@ -843,10 +841,10 @@ fn init(
         // so that a refusal to launch it rides the document.
         let launched = interview(uses.terminal, uses.sessions, uses.prompts)
             .map_err(|launch| Failure::boxed(launch.cause, launch.exit));
-        say_init(&mut done, speaker, (out, err), launched.as_ref().err())?;
+        say_init(&done, speaker, (out, err), launched.as_ref().err())?;
         return settled(launched?, speaker, out, err);
     }
-    say_init(&mut done, speaker, (out, err), None)?;
+    say_init(&done, speaker, (out, err), None)?;
     interviewed(uses, speaker, out, err)
 }
 

@@ -1,7 +1,7 @@
 //! The text renderings. Go: `renderCachePlan`, `renderDoctorSummary` (release/0.7).
 
+use daemon_proto::v1::{CleanResponse, CleanTarget};
 use doctor_checks::{Check, Report, Status};
-use reclaim_application::{CleanReport, CleanTarget};
 
 use crate::text::{clean, doctor, human};
 
@@ -32,15 +32,16 @@ fn target(present: bool, bytes: u64) -> CleanTarget {
 // clean.feature: the report names the path, and what rebuilds it.
 #[test]
 fn the_plan_names_each_present_path_and_its_rebuild() {
-    let report = CleanReport {
+    let report = CleanResponse {
         applied: false,
-        targets: vec![target(true, 2048), target(false, 0)],
+        items: vec![target(true, 2048), target(false, 0)],
         bytes: 2048,
+        ..CleanResponse::default()
     };
     let text = render(|o| clean(&report, o));
     assert!(text.contains("would remove 2.0 KB"));
     assert!(text.contains(".ctxloom/cache/context") && text.contains("rebuild: ctxloom run"));
-    let applied = CleanReport {
+    let applied = CleanResponse {
         applied: true,
         ..report
     };
@@ -49,10 +50,11 @@ fn the_plan_names_each_present_path_and_its_rebuild() {
 
 #[test]
 fn nothing_present_says_so() {
-    let report = CleanReport {
+    let report = CleanResponse {
         applied: false,
-        targets: vec![target(false, 0)],
+        items: vec![target(false, 0)],
         bytes: 0,
+        ..CleanResponse::default()
     };
     assert!(render(|o| clean(&report, o)).starts_with("Nothing to clean"));
 }

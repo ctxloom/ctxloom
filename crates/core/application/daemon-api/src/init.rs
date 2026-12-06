@@ -68,6 +68,37 @@ pub(crate) fn need_of(need: &needs::Need) -> v1::Need {
     }
 }
 
+/// The companions init offers a project that is (or is not) `rust`, those
+/// of the ones it knows of whose programs are `installed`, in the order it
+/// knows them; and what it says of the rest: one lead-in saying they are
+/// optional, then a hint with each one's install command. Nothing is said
+/// when every one it knows of is installed.
+pub(crate) fn companion_offers(
+    rust: bool,
+    installed: impl Fn(&str) -> bool,
+) -> (Vec<String>, Vec<v1::Notice>) {
+    type Kept = Vec<&'static library::companion::Known>;
+    let (present, missing): (Kept, Kept) = library::companion::known(rust)
+        .into_iter()
+        .partition(|known| installed(known.name));
+    let mut notices = Vec::new();
+    if !missing.is_empty() {
+        notices.push(run_control::client::notice_of(
+            &library_application::Notice::CompanionHintsIntro,
+        ));
+    }
+    notices.extend(missing.iter().map(|known| {
+        run_control::client::notice_of(&library_application::Notice::CompanionNotInstalled {
+            name: known.name.to_string(),
+            install: known.install.to_string(),
+        })
+    }));
+    (
+        present.iter().map(|known| known.name.to_string()).collect(),
+        notices,
+    )
+}
+
 /// The apply's answers, by need id; an answer of no kind is none.
 pub(crate) fn given_of(answers: &[v1::Answer]) -> Vec<(String, Given)> {
     answers
@@ -375,6 +406,7 @@ impl<E: Edge + 'static> Api<E> {
             )
             .await?;
         notices.extend(made);
+        notices.extend(self.companions_known(&site)?.1);
         let initialized = ProjectInitialized {
             existed: false,
             ..initialized
@@ -531,14 +563,16 @@ impl<E: Edge + 'static> Api<E> {
         &self,
         site: &crate::library_reads::ReadSite<'_>,
         initialized: ProjectInitialized,
-        notices: Vec<v1::Notice>,
+        mut notices: Vec<v1::Notice>,
         request: &v1::InitProjectRequest,
     ) -> Result<v1::InitProjectResponse, ApiError> {
         let ask_runtime = !request.bare && request.runtime.is_empty();
         let asked = if initialized.existed {
             Vec::new()
         } else {
-            needs::needs(&self.shipped_available(site)?, ask_runtime)
+            let (offered, hints) = self.companions_known(site)?;
+            notices.extend(hints);
+            needs::needs(&offered, ask_runtime)
                 .iter()
                 .map(need_of)
                 .collect()
@@ -552,23 +586,32 @@ impl<E: Edge + 'static> Api<E> {
         })
     }
 
-    /// The shipped companions whose programs are on the caller's machine,
-    /// as the site's library looks for them (never run).
-    fn shipped_available(
+    /// The companions init knows of for the project at the site, as
+    /// [`companion_offers`] says: those whose programs are on the caller's
+    /// machine, as the site's library looks for them (never run), and what
+    /// to say of the rest.
+    fn companions_known(
         &self,
         site: &crate::library_reads::ReadSite<'_>,
-    ) -> Result<Vec<String>, ApiError> {
-        let mut found = Vec::new();
+    ) -> Result<(Vec<String>, Vec<v1::Notice>), ApiError> {
+        let rust = !site
+            .libraries
+            .present_files(&site.at, &site.env, &[library::companion::RUST_MARKER])
+            .is_empty();
+        let mut on_path: Option<Vec<&'static str>> = None;
         site.libraries.read(&site.at, &site.env, &mut |library| {
-            if found.is_empty() {
-                found = library::companion::SHIPPED
-                    .iter()
-                    .filter(|name| library.companion_available(&site.flags, name))
-                    .map(ToString::to_string)
-                    .collect();
+            if on_path.is_none() {
+                on_path = Some(
+                    library::companion::known(true)
+                        .iter()
+                        .map(|known| known.name)
+                        .filter(|name| library.companion_available(&site.flags, name))
+                        .collect(),
+                );
             }
         })?;
-        Ok(found)
+        let on_path = on_path.unwrap_or_default();
+        Ok(companion_offers(rust, |name| on_path.contains(&name)))
     }
 
     /// A new project named: its id minted, the project registered at

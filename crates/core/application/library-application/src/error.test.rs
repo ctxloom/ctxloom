@@ -336,7 +336,7 @@ fn test_a_missing_companion_hint_names_it_says_what_it_is_and_how_to_install_it(
 #[test]
 fn test_the_lead_in_to_the_hints_is_a_notice_of_its_own() {
     let lead = english(&Notice::CompanionHintsIntro);
-    assert!(lead.contains("optional"), "{lead}");
+    assert!(lead.to_lowercase().contains("optional"), "{lead}");
     assert!(!lead.contains('\n'), "{lead}");
     assert_ne!(
         Notice::CompanionHintsIntro.code(),

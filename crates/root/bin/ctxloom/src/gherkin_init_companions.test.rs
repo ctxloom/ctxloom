@@ -382,7 +382,6 @@ fn not_offered(w: &mut World, name: String) {
 /// The line init says of the companion `name` it knows is not installed:
 /// the catalog's own words for it, as the notice's args make them.
 fn hint_of(name: &str) -> String {
-    use coded_diagnostic::Diagnostic as _;
     let known = library::companion::known(true)
         .into_iter()
         .find(|known| known.name == name)
@@ -408,7 +407,6 @@ fn not_told_how_to_install(w: &mut World, name: String) {
 
 #[then("init led those hints in once, saying the companions are optional")]
 fn led_in(w: &mut World) {
-    use coded_diagnostic::Diagnostic as _;
     let said = w.said();
     let lead = library_application::Notice::CompanionHintsIntro.english();
     assert_eq!(said.matches(&lead).count(), 1, "{said}");
@@ -423,7 +421,6 @@ fn led_in(w: &mut World) {
 
 #[then("init did not say any companion is optional")]
 fn no_lead_in(w: &mut World) {
-    use coded_diagnostic::Diagnostic as _;
     let said = w.said();
     let lead = library_application::Notice::CompanionHintsIntro.english();
     assert!(!said.contains(&lead), "{said}");

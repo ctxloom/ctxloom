@@ -104,11 +104,33 @@ are parsed and not yet used.
 
 ### At a first init
 
-On a terminal, a first `ctxloom init` offers each companion ctxloom ships
-(`ltk`, `taskloom`, `reprise`) whose program is on your `PATH`, then asks for
-others by name; each one you accept or name is registered as `companion add`
-registers it, and one whose program is not on your machine is said and
-skipped.
+On a terminal, a first `ctxloom init` offers each companion it knows of whose
+program is on your `PATH`, then asks for others by name; each one you accept
+or name is registered as `companion add` registers it, and one whose program
+is not on your machine is said and skipped. A bare Enter accepts an offer.
+
+The companions init knows of are the three ctxloom ships (`ltk`, `taskloom`,
+`reprise`) and, when the project is a Rust project (a `Cargo.toml` at its
+root), `local-pins`, which develops the project against local checkouts of
+its git dependencies. `local-pins` is its own tool, not shipped with ctxloom;
+it installs the program `ctxloom-companion-local-pins`. A project that is not
+Rust is never offered it, and never told of it.
+
+For each companion it knows of whose program is not on your `PATH`, init says
+so, in one line naming the companion, what it does and how to install it,
+after one line saying these companions are optional. Nothing is said when
+every one is installed. The install commands:
+
+| companion | install |
+|---|---|
+| `ltk` | `cargo install --git https://github.com/ctxloom/llm-tool-killer --locked ltk` |
+| `taskloom` | `cargo install --git https://github.com/ctxloom/taskloom --locked taskloom` |
+| `reprise` | `brew install ctxloom/tap/reprise` |
+| `local-pins` | `cargo install --git https://github.com/benjaminabbitt/cargo-local-pins --locked` |
+
+The lines are the notices `companion-hints-intro` and `companion-not-installed`
+(`library-application-` codes); they are said with the first init's other
+notices, and ride a `--dry-run` preview's document. A re-run says none.
 
 ### When a companion fails
 

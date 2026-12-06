@@ -12,6 +12,9 @@ coded-diagnostic.workspace = true
 deps-ports.workspace = true
 file-system.workspace = true
 os.workspace = true
+tidemark.workspace = true
+tidemark-files.workspace = true
+tidemark-yaml.workspace = true
 
 [dev-dependencies]
 presentation = { workspace = true, features = ["test-support"] }

@@ -113,6 +113,57 @@ fn test_the_registry_is_read_when_there_and_written_atomically_into_a_made_direc
     );
 }
 
+// Owner ruling 2026-12-06: the adapter checks whether the file is there, then
+// CREATES it (through tidemark's create path, stamped) or SAVES over it
+// (through tidemark's lossless save); the port stays text-in.
+#[test]
+fn test_a_first_write_of_the_registry_creates_the_file_stamped_one() {
+    let (files, _) = files();
+    files
+        .write_registry("schema_version: 1\nremotes:\n  origin:\n    url: file:///r.git\n")
+        .expect("creates");
+    let text = files.read_registry().expect("reads").expect("is there");
+    assert_eq!(
+        text,
+        "schema_version: 1\nremotes:\n  origin:\n    url: file:///r.git\n"
+    );
+    // Read back through tidemark, it is version 1.
+    let version = tidemark_files::Layout::new(tidemark_yaml::Yaml::default())
+        .root_key("schema_version")
+        .detect(&mut text.as_bytes())
+        .expect("detects");
+    assert_eq!(version, 1);
+}
+
+#[test]
+fn test_a_later_write_of_the_registry_saves_over_it_and_keeps_what_it_does_not_change() {
+    let (files, fs) = files();
+    put(
+        &fs,
+        "/proj/.ctxloom/remotes.yaml",
+        "# the team's remotes\nschema_version: 1\nremotes:\n  origin:\n    url: file:///r.git\n",
+    );
+    files
+        .write_registry(
+            "schema_version: 1\nremotes:\n  origin:\n    url: file:///r.git\n  second:\n    url: file:///s.git\n",
+        )
+        .expect("saves");
+    let text = files.read_registry().expect("reads").expect("is there");
+    assert!(text.starts_with("# the team's remotes\n"), "{text}");
+    assert!(text.contains("second:"), "{text}");
+}
+
+#[test]
+fn test_a_write_over_a_registry_of_another_version_is_refused_and_leaves_it() {
+    let (files, fs) = files();
+    let newer = "schema_version: 2\nremotes: {}\n";
+    put(&fs, "/proj/.ctxloom/remotes.yaml", newer);
+    assert!(files
+        .write_registry("schema_version: 1\nremotes: {}\n")
+        .is_err());
+    assert_eq!(files.read_registry(), Ok(Some(newer.to_string())));
+}
+
 #[test]
 fn test_the_lock_is_a_file_of_its_own() {
     let (files, _) = files();

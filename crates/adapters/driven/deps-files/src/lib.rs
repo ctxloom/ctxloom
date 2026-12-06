@@ -20,9 +20,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use coded_diagnostic::Report;
 use deps_ports::{BundleSlot, DepsFiles, RepoTree, Why};
 use file_system::{Fs, Kind, Perms};
 use os::Mode;
+use tidemark::Registry;
+use tidemark_files::{Layout, Loader, Value};
+use tidemark_yaml::Yaml;
+
+/// The root key a stamped file keeps its version under.
+const STAMP_KEY: &str = "schema_version";
 
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
@@ -96,6 +103,46 @@ impl ProjectFiles {
             .map_err(|e| FilesError::write(path, e).into())
     }
 
+    /// The tidemark-stamped YAML `text` at `path`: where no file is there,
+    /// made (stamped, whole or not at all); where one is, saved over,
+    /// keeping every byte of it the text does not change. A file at another
+    /// version than the text's is refused and left as it is.
+    fn write_stamped(&self, path: &Path, text: &str) -> Result<(), Why> {
+        let refused = |e: tidemark_files::FilesError| Report::of(&e);
+        self.fs
+            .create_dir_all(&self.app_dir, Mode::from_bits(0o755))
+            .map_err(|e| FilesError::make(&self.app_dir, e))?;
+        let layout = Layout::new(Yaml::default()).root_key(STAMP_KEY);
+        let version = layout.detect(&mut text.as_bytes()).map_err(refused)?;
+        let object = Yaml::default()
+            .read(&mut text.as_bytes())
+            .map_err(refused)?
+            .tree()
+            .clone();
+        // The text is at its version already (the read model stamped it):
+        // the registry reads that version alone and has no step.
+        let versions = Registry::<Value>::builder(version, version)
+            .build()
+            .map_err(|e| Report::of(&e))?;
+        let layout = layout.at::<Value>(version);
+        if self
+            .fs
+            .exists(path)
+            .map_err(|e| FilesError::read(path, e))?
+        {
+            let mut opened =
+                tidemark_files::load(&*self.fs, path, &layout, &versions).map_err(refused)?;
+            opened.object = object;
+            tidemark_files::save(&*self.fs, path, &layout, &opened, &versions)
+                .map(drop)
+                .map_err(refused)
+        } else {
+            tidemark_files::create(&*self.fs, path, &layout, &object, &versions)
+                .map(drop)
+                .map_err(refused)
+        }
+    }
+
     fn registry_file(&self) -> PathBuf {
         self.app_dir.join("remotes.yaml")
     }
@@ -120,7 +167,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn write_registry(&self, text: &str) -> Result<(), Why> {
-        self.write_text(&self.registry_file(), text)
+        self.write_stamped(&self.registry_file(), text)
     }
 
     fn lock_path(&self) -> String {

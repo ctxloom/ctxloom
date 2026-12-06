@@ -25,6 +25,7 @@ pub mod plan;
 pub mod reference;
 pub mod registry;
 pub mod short;
+mod stamp;
 pub mod version;
 
 #[cfg(any(test, feature = "test-support"))]

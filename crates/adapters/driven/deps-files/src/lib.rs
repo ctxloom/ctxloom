@@ -1,6 +1,8 @@
 //! The `DepsFiles` port over the file-system seam.
 //!
-//! - `<app dir>/remotes.yaml` and `<app dir>/lock.yaml`, written atomically.
+//! - `<app dir>/remotes.yaml` and `<app dir>/lock.yaml`, tidemark-stamped:
+//!   made whole or not at all, saved over without losing what the write does
+//!   not change.
 //! - The trees installed from remotes, derived and rebuildable:
 //!   `<app dir>/cache/bundles/<host and path>/<bundle>/<commit>/`, each marked
 //!   with the identity it is the tree of, so the cache can be pruned by what
@@ -94,15 +96,6 @@ impl ProjectFiles {
         }
     }
 
-    fn write_text(&self, path: &Path, text: &str) -> Result<(), Why> {
-        self.fs
-            .create_dir_all(&self.app_dir, Mode::from_bits(0o755))
-            .map_err(|e| FilesError::make(&self.app_dir, e))?;
-        self.fs
-            .write_atomic(path, text.as_bytes(), Perms::Exact(Mode::from_bits(0o644)))
-            .map_err(|e| FilesError::write(path, e).into())
-    }
-
     /// The tidemark-stamped YAML `text` at `path`: where no file is there,
     /// made (stamped, whole or not at all); where one is, saved over,
     /// keeping every byte of it the text does not change. A file at another
@@ -179,7 +172,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn write_lock(&self, text: &str) -> Result<(), Why> {
-        self.write_text(&self.lock_file(), text)
+        self.write_stamped(&self.lock_file(), text)
     }
 
     fn is_installed(&self, slot: &BundleSlot, sha: &str) -> bool {

@@ -164,6 +164,54 @@ fn test_a_write_over_a_registry_of_another_version_is_refused_and_leaves_it() {
     assert_eq!(files.read_registry(), Ok(Some(newer.to_string())));
 }
 
+// The lock follows the registry: created stamped, saved losslessly, and a
+// write over a file at another version refused and left as it is.
+#[test]
+fn test_a_first_write_of_the_lock_creates_the_file_stamped_three() {
+    let (files, _) = files();
+    files
+        .write_lock("schema_version: 3\nbundles: {}\n")
+        .expect("creates");
+    let text = files.read_lock().expect("reads").expect("is there");
+    assert_eq!(text, "schema_version: 3\nbundles: {}\n");
+    let version = tidemark_files::Layout::new(tidemark_yaml::Yaml::default())
+        .root_key("schema_version")
+        .detect(&mut text.as_bytes())
+        .expect("detects");
+    assert_eq!(version, 3);
+}
+
+#[test]
+fn test_a_later_write_of_the_lock_saves_over_it_and_keeps_what_it_does_not_change() {
+    let (files, fs) = files();
+    put(
+        &fs,
+        "/proj/.ctxloom/lock.yaml",
+        "# pinned by the team\nschema_version: 3\nbundles: {}\n",
+    );
+    files
+        .write_lock("schema_version: 3\nbundles:\n  a:\n    sha: abc\n")
+        .expect("saves");
+    let text = files.read_lock().expect("reads").expect("is there");
+    assert!(text.starts_with("# pinned by the team\n"), "{text}");
+    assert!(text.contains("sha: abc"), "{text}");
+}
+
+#[test]
+fn test_a_write_over_a_lock_of_another_version_is_refused_and_leaves_it() {
+    for other in [
+        "schema_version: 4\nbundles: {}\n",
+        "schema_version: 2\nbundles: {}\n",
+    ] {
+        let (files, fs) = files();
+        put(&fs, "/proj/.ctxloom/lock.yaml", other);
+        assert!(files
+            .write_lock("schema_version: 3\nbundles: {}\n")
+            .is_err());
+        assert_eq!(files.read_lock(), Ok(Some(other.to_string())));
+    }
+}
+
 #[test]
 fn test_the_lock_is_a_file_of_its_own() {
     let (files, _) = files();

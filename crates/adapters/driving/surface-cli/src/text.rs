@@ -2,11 +2,12 @@
 
 use std::io::{self, Write};
 
-use setup_application::{HooksList, MaterializeDiff, MaterializeResult, UninstallReport};
+use daemon_proto::v1;
+use setup_application::{HooksList, MaterializeDiff};
 
 pub(crate) fn uninstall(
     w: &mut dyn Write,
-    report: &UninstallReport,
+    report: &v1::UninstallManageResponse,
     applied: bool,
 ) -> io::Result<()> {
     let verb = if applied { "Removed" } else { "Would remove" };
@@ -47,7 +48,7 @@ pub(crate) fn hooks(w: &mut dyn Write, list: &HooksList) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn materialize(w: &mut dyn Write, result: &MaterializeResult) -> io::Result<()> {
+pub(crate) fn materialize(w: &mut dyn Write, result: &v1::MaterializeResponse) -> io::Result<()> {
     writeln!(w, "Target: {}", result.target)?;
     for warning in &result.warnings {
         writeln!(w, "{warning}")?;

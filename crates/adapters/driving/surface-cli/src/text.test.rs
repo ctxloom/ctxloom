@@ -1,8 +1,9 @@
 //! The setup commands' words, exactly as they are printed.
 
-use setup_application::{
-    EngineOutcome, HookRow, HooksEvent, HooksList, MaterializeResult, NotCarried, UninstallReport,
+use daemon_proto::v1::{
+    MaterializeResponse, MaterializedEngine, NotCarried, UninstallManageResponse,
 };
+use setup_application::{HookRow, HooksEvent, HooksList};
 
 use super::*;
 
@@ -14,11 +15,12 @@ fn words(f: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> String {
 
 #[test]
 fn uninstall_names_the_backends_and_the_note() {
-    let report = UninstallReport {
+    let report = UninstallManageResponse {
         status: "ok".into(),
         backends: vec!["claude-code".into()],
         errors: vec![],
         note: "the note".into(),
+        ..UninstallManageResponse::default()
     };
     assert_eq!(
         words(|w| uninstall(w, &report, true)),
@@ -66,9 +68,9 @@ fn engine(
     released: &[&str],
     not_carried: &[(&str, &str)],
     skipped: &[&str],
-) -> EngineOutcome {
+) -> MaterializedEngine {
     let own = |v: &[&str]| v.iter().map(ToString::to_string).collect();
-    EngineOutcome {
+    MaterializedEngine {
         engine: "claude-code".into(),
         wrote: own(wrote),
         released: own(released),
@@ -77,19 +79,20 @@ fn engine(
             .map(|(s, r)| NotCarried {
                 surface: s.to_string(),
                 reason: r.to_string(),
+                ..NotCarried::default()
             })
             .collect(),
         skipped: own(skipped),
-        ..EngineOutcome::default()
+        ..MaterializedEngine::default()
     }
 }
 
-fn result(engines: Vec<EngineOutcome>) -> MaterializeResult {
-    MaterializeResult {
+fn result(engines: Vec<MaterializedEngine>) -> MaterializeResponse {
+    MaterializeResponse {
         target: "/out".into(),
         engines,
         status: "ok".into(),
-        ..MaterializeResult::default()
+        ..MaterializeResponse::default()
     }
 }
 

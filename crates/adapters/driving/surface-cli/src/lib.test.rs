@@ -444,9 +444,6 @@ mod commands_run {
             "{}",
             off.out
         );
-        let json = go(&["project", "statusline"], Format::Json);
-        assert!(json.out.contains("\"status\": \"enabled\""), "{}", json.out);
-        assert!(json.out.contains("\"statusline\": true"), "{}", json.out);
     }
 
     /// A daemon that takes a config write and records it; it writes no
@@ -606,6 +603,190 @@ mod commands_run {
             "{}",
             ran.out
         );
+    }
+
+    /// [`crate::in_process::InProcess`], recording each message it served as
+    /// `ctxloom.v2`'s proto3 JSON: what the document's value must equal.
+    struct Recording<'a> {
+        inner: crate::in_process::InProcess<'a>,
+        served: std::cell::RefCell<Vec<(&'static str, serde_json::Value)>>,
+    }
+
+    impl Recording<'_> {
+        fn record<V: daemon_proto::Lifts + Serialize>(&self, name: &'static str, first: &V::V1)
+        where
+            V::V1: Clone,
+        {
+            let lifted = V::from_v1(first.clone()).expect("lifts to ctxloom.v2");
+            self.served
+                .borrow_mut()
+                .push((name, serde_json::to_value(&lifted).expect("serializes")));
+        }
+    }
+
+    impl Foreign for Recording<'_> {
+        fn materialize(
+            &self,
+            request: v1::MaterializeRequest,
+        ) -> Result<v1::MaterializeResponse, Failure> {
+            let answered = self.inner.materialize(request)?;
+            self.record::<daemon_proto::v2::MaterializeResponse>("MaterializeResponse", &answered);
+            Ok(answered)
+        }
+
+        fn uninstall(
+            &self,
+            request: v1::UninstallManageRequest,
+        ) -> Result<v1::UninstallManageResponse, Failure> {
+            let answered = self.inner.uninstall(request)?;
+            self.record::<daemon_proto::v2::UninstallManageResponse>(
+                "UninstallManageResponse",
+                &answered,
+            );
+            Ok(answered)
+        }
+
+        fn update_config(
+            &self,
+            request: v1::UpdateConfigRequest,
+        ) -> Result<v1::UpdateConfigResponse, Failure> {
+            let answered = self.inner.update_config(request)?;
+            self.record::<daemon_proto::v2::UpdateConfigResponse>(
+                "UpdateConfigResponse",
+                &answered,
+            );
+            Ok(answered)
+        }
+    }
+
+    /// The one document `line` printed in json, and what the daemon served
+    /// for it, by the name of its message.
+    fn json_of(
+        world: &World,
+        line: &[&str],
+    ) -> (
+        serde_json::Value,
+        Vec<(&'static str, serde_json::Value)>,
+        Result<Exit, Failure>,
+    ) {
+        let matches = parse(line);
+        let path = path_of(&matches);
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        let call = Call {
+            matches: &matches,
+            explicit_format: Some(Format::Json),
+            default_format: Format::Json,
+            stdout_is_terminal: false,
+            globals: client_args::Flags::default(),
+        };
+        let foreign = Recording {
+            inner: crate::in_process::InProcess {
+                setup: &world.setup,
+                notice_of: &said,
+            },
+            served: Default::default(),
+        };
+        let mut out = Vec::new();
+        let exit = run(
+            &world.setup,
+            &foreign,
+            &path,
+            &call,
+            &speaker_for(&call),
+            &mut out,
+            &mut Vec::new(),
+        );
+        let document = serde_json::from_slice(&out)
+            .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out)));
+        (document, foreign.served.into_inner(), exit)
+    }
+
+    /// The document is the last message served, as `ctxloom.v2` prints it:
+    /// `type` names the message and `value` is its proto3 JSON, whole.
+    fn assert_prints_the_served(
+        (document, served): (&serde_json::Value, &[(&'static str, serde_json::Value)]),
+        message: &str,
+    ) {
+        let (name, expected) = served.last().expect("the daemon served something");
+        assert_eq!(*name, message, "the last message served");
+        assert_eq!(
+            document["type"],
+            format!("ctxloom.v2.{message}"),
+            "{document}"
+        );
+        assert_eq!(document["value"], *expected, "{document}");
+    }
+
+    #[test]
+    fn materialize_prints_the_message_the_daemon_served() {
+        let world = world(CONFIG);
+        let (document, served, exit) = json_of(
+            &world,
+            &[
+                "project",
+                "materialize",
+                "--to",
+                "/out",
+                "--engine",
+                "mock",
+                "dev",
+            ],
+        );
+        exit.unwrap();
+        assert_prints_the_served((&document, &served), "MaterializeResponse");
+        assert_eq!(document["value"]["target"], "/out", "{document}");
+        assert!(
+            document["value"]["engines"][0]["wrote"].is_array(),
+            "{document}"
+        );
+    }
+
+    #[test]
+    fn a_refused_materialize_prints_the_served_message_with_the_refusal() {
+        let world = world(CONFIG);
+        world.store.state().refuse_path = Some("mock.md".to_string());
+        let (document, served, exit) = json_of(
+            &world,
+            &[
+                "project",
+                "materialize",
+                "--to",
+                "/out",
+                "--engine",
+                "mock",
+                "dev",
+            ],
+        );
+        exit.expect_err("refused");
+        assert_prints_the_served((&document, &served), "MaterializeResponse");
+        assert!(document["error"]["code"].is_string(), "{document}");
+    }
+
+    #[test]
+    fn uninstall_prints_the_message_the_daemon_served() {
+        let world = world(CONFIG);
+        for line in [
+            &["project", "uninstall"][..],
+            &["project", "uninstall", "--yes"],
+        ] {
+            let (document, served, exit) = json_of(&world, line);
+            exit.unwrap();
+            assert_prints_the_served((&document, &served), "UninstallManageResponse");
+        }
+    }
+
+    #[test]
+    fn the_applied_statusline_prints_the_message_the_daemon_served() {
+        let world = world(CONFIG);
+        for line in [
+            &["project", "statusline"][..],
+            &["project", "statusline", "--undo", "--yes"],
+        ] {
+            let (document, served, exit) = json_of(&world, line);
+            exit.unwrap();
+            assert_prints_the_served((&document, &served), "UpdateConfigResponse");
+            assert_eq!(document["value"]["applied"], true, "{document}");
+        }
     }
 
     #[test]

@@ -67,7 +67,6 @@ Every envelope `type` the code declares, and the file that declares it.
 | `ctxloom.cli.v1.HooksList` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.InitPrompt` | `crates/adapters/driving/setup-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Loadout` | `crates/adapters/driving/library-cli/src/lib.rs` |
-| `ctxloom.cli.v1.Materialize` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.MaterializeDiff` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.OneShotReply` | `crates/adapters/driving/run-cli/src/lib.rs` |
 | `ctxloom.cli.v1.SessionKeep` | `crates/adapters/driving/session-cli/src/run.rs` |
@@ -76,7 +75,6 @@ Every envelope `type` the code declares, and the file that declares it.
 | `ctxloom.cli.v1.SessionTitle` | `crates/adapters/driving/session-cli/src/run.rs` |
 | `ctxloom.cli.v1.Statusline` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.TranscriptList` | `crates/adapters/driving/session-cli/src/run.rs` |
-| `ctxloom.cli.v1.Uninstall` | `crates/adapters/driving/surface-cli/src/lib.rs` |
 | `ctxloom.cli.v1.Version` | `crates/adapters/driving/ctxloom-cli/src/run.rs` |
 | `ctxloom.v1.Run` | `crates/adapters/driving/library-cli/src/lib.rs` |
 

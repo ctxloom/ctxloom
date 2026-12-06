@@ -239,7 +239,7 @@ fn test_a_refresh_is_asked_for_the_flags_of_the_command() {
     let refresh = SetupRefresh {
         setup: &wired.surface,
         flags: client_args::Flags {
-            config_set: vec!["agents.m.engine=mock".to_string()],
+            config_set: vec!["agents.m.engine.use=mock".to_string()],
             ..client_args::Flags::default()
         },
     };

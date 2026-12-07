@@ -608,3 +608,13 @@ fn test_an_interactive_session_does_not_resume() {
         "ctxloom"
     )));
 }
+
+// opencode's TUI and plugin have no way to start a turn in an idle session
+// from outside: nothing is exported for a wake, so none is bound, whatever
+// another engine exported.
+#[test]
+fn test_a_terminal_session_has_no_wake() {
+    use run_ports::TerminalWake as _;
+    let exported = |_: &str| Some("/tmp/anything.sock".to_string());
+    assert!(crate::TerminalWake.bind(&exported).is_none());
+}

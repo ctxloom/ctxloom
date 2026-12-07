@@ -80,7 +80,9 @@ post-commit:
 post-checkout:
   commands:
     reapply:
-      run: if command -v cargo-local-pins >/dev/null 2>&1; then cargo local-pins --reapply; else echo "cargo-local-pins is not installed, pins not reapplied"; fi
+      # {3} is 1 for a branch checkout, 0 for a file checkout (`git restore`,
+      # `git checkout -- <file>`), which must not re-patch what it just restored.
+      run: '[ "{3}" = 1 ] || exit 0; if command -v cargo-local-pins >/dev/null 2>&1; then cargo local-pins --reapply; else echo "cargo-local-pins is not installed, pins not reapplied"; fi'
 
 post-rewrite:
   commands:

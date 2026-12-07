@@ -30,8 +30,9 @@ pre-commit:
     tests:
       skip: true
     arch:
+      # Over the STAGED tree (`just lint-arch-staged` says why).
       priority: 4
-      run: just lint-arch
+      run: just lint-arch-staged
     pins-check:
       priority: 1
       glob: "{Cargo.toml,**/Cargo.toml,Cargo.lock,pins.toml,justfile,.cargo/config.toml}"

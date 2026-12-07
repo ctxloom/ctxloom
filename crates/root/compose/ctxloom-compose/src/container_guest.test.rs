@@ -1,6 +1,6 @@
 use file_system::{Fs, Perms, Rooted};
 
-use super::{check, daemon_unreachable_from, is_static_elf, static_elf};
+use super::{check, daemon_unreachable_from, guest_beside, is_static_elf, static_elf};
 use crate::error::LibError;
 use coded_diagnostic::Diagnostic;
 
@@ -94,4 +94,15 @@ fn an_endpoint_a_container_can_dial_is_not_refused() {
     ] {
         assert!(!daemon_unreachable_from(endpoint), "{endpoint}");
     }
+}
+
+#[test]
+fn the_guest_binary_is_installed_beside_the_daemons_own_program() {
+    assert_eq!(
+        guest_beside(std::path::Path::new("/h/.local/lib/ctxloom/ctxloom")),
+        Some(std::path::PathBuf::from(
+            "/h/.local/lib/ctxloom/ctxloom-guest"
+        ))
+    );
+    assert_eq!(guest_beside(std::path::Path::new("/")), None);
 }

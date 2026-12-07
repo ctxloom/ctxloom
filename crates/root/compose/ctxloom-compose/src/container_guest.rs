@@ -14,6 +14,16 @@ use file_system::{Fs, Open};
 
 use crate::error::LibError;
 
+/// The guest binary's file name beside the daemon's own program: the name
+/// `just install` gives the static build it installs (the `install` recipe
+/// writes the same name).
+pub const GUEST_FILE: &str = "ctxloom-guest";
+
+/// Where the guest binary is, for the daemon running `exe`: beside it.
+pub fn guest_beside(exe: &Path) -> Option<std::path::PathBuf> {
+    exe.parent().map(|dir| dir.join(GUEST_FILE))
+}
+
 /// How much of the binary's head is read to find its program headers.
 const HEAD: u64 = 64 * 1024;
 const PT_INTERP: u32 = 3;

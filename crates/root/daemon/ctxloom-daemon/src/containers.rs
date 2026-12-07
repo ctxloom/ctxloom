@@ -38,7 +38,7 @@ pub fn container_launcher(
     fs: &Arc<dyn Fs>,
     env: &Arc<EnvSnapshot>,
 ) -> Arc<ContainerLauncher> {
-    Arc::new(ContainerLauncher::new(
+    let launcher = ContainerLauncher::new(
         Arc::new(host_launcher::HostLauncher::default()),
         mount_selection(home, Arc::new(FsHostTree::over(Arc::clone(fs)))),
         ProbedHosts::over(
@@ -51,7 +51,18 @@ pub fn container_launcher(
             }),
         ),
         home,
-    ))
+    );
+    // The static ctxloom `just install` put beside this daemon's own program
+    // is what every child runs; a test harness has none and starts children
+    // without one.
+    Arc::new(
+        match ctxloom_compose::daemon::own_executable()
+            .and_then(|exe| ctxloom_compose::container_guest::guest_beside(&exe))
+        {
+            Some(guest) => launcher.with_guest(Arc::clone(fs), &guest),
+            None => launcher,
+        },
+    )
 }
 
 /// The image settings of the project a child works in, read as a ctxloom

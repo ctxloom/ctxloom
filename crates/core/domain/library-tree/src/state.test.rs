@@ -353,7 +353,7 @@ fn the_wire_state_carries_every_part_of_the_fold() {
     );
     let wire = library.wire();
     assert_eq!(wire.name, TREE);
-    assert_eq!(wire.kind, 1);
+    assert_eq!(wire.kind, Some(1));
     assert_eq!(wire.head, "h-1");
     assert_eq!(wire.tree, "t-1");
     assert_eq!(wire.dirty.get(YAML).map(String::as_str), Some("y1"));
@@ -372,7 +372,7 @@ fn the_wire_state_carries_every_part_of_the_fold() {
         Some((4, "y1"))
     );
     assert_eq!(wire.baseline_sequence, 4);
-    assert_eq!(Library::default().wire().kind, 0);
+    assert_eq!(Library::default().wire().kind, None);
 }
 
 // The library is git-free (owner 2026-11-18): `HomeRepositoryMade` is never

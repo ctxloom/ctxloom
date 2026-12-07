@@ -230,3 +230,19 @@ fn the_claim_stream_is_rooted_on_the_sessions_name() {
     assert_eq!(name.root().value[6] >> 4, 5);
     assert_eq!(name.root().value[8] >> 6, 0b10);
 }
+
+// A snapshot of the claim resumes as the claim the fold made.
+#[test]
+fn a_claim_restored_from_its_snapshot_is_the_claim_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut names = Claim::new();
+    names.run(claim(FIRST)).unwrap();
+    names.run(release(FIRST)).unwrap();
+    names.run(claim(SECOND)).unwrap();
+    let folded = names.harness.state();
+    assert_eq!(folded.state().session, SECOND);
+    let anchor = folded.snapshot().expect("a claimed name offers a snapshot");
+    let mut restored = NameClaimAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

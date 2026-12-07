@@ -70,3 +70,21 @@ fn a_migration_applied_is_recorded_once_per_name() {
         "a resend is a DUPLICATE"
     );
 }
+
+#[test]
+fn a_migration_restored_from_its_snapshot_is_applied_as_the_fold_made_it() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut harness = harness("feed-buffer");
+    harness.when_book(book("feed-buffer")).events();
+    let folded = harness.state();
+    assert!(folded.applied());
+    let mut restored = StoreMigrationAggregate::default();
+    restored.restore(folded.snapshot().unwrap()).unwrap();
+    assert!(restored.applied());
+    assert!(
+        !StoreMigrationAggregate::default()
+            .snapshot()
+            .unwrap()
+            .applied
+    );
+}

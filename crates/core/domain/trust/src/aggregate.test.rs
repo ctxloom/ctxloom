@@ -147,3 +147,31 @@ fn a_project_trusted_again_after_a_revoke_is_trusted() {
     );
     assert!(harness.state().state().trusted);
 }
+
+#[test]
+fn a_trust_restored_from_its_snapshot_is_the_trust_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut harness = trust();
+    run(&mut harness, grant("e-1", "e-1")).unwrap();
+    let folded = harness.state();
+    assert!(folded.state().trusted && folded.state().user == "alice");
+    let anchor = folded
+        .snapshot()
+        .expect("a granted trust offers a snapshot");
+    let mut restored = TrustAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}
+
+#[test]
+fn a_revoked_trust_restored_from_its_snapshot_is_still_revoked() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut harness = trust();
+    run(&mut harness, grant("e-1", "e-1")).unwrap();
+    run(&mut harness, revoke()).unwrap();
+    let folded = harness.state();
+    assert!(!folded.state().trusted);
+    let mut restored = TrustAggregate::default();
+    restored.restore(folded.snapshot().unwrap()).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

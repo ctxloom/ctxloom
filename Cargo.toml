@@ -22,24 +22,24 @@ publish = false
 # angzarr-embedded's re-exports and its `sqlite` feature, and are not pinned
 # here; coded-diagnostic, the coded-error trait every crate implements, is
 # rust-support's, pinned below with the rest of its crates.
-angzarr-embedded = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+angzarr-embedded = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 # The sealed message and its HPKE seal/open (owner ruling 2026-11-25): a
 # secret that rides a message is sealed to its project's key.
-angzarr-sealed = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+angzarr-sealed = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 # The markup macros the hand-written domains use (`#[aggregate]`), at the same
 # embedded rev, so the lock holds one angzarr-embedded.
 # The host: `App` and its exposure seam (`serve_in`), which the in-process
 # edge adapter wraps. At the pin the rest of the lock shares.
-angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
-angzarr-embedded-macros = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
+angzarr-embedded-macros = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 # The kernel runner (retry, dead letters, typed refusals) every context sends
 # its commands through, at the one angzarr-embedded rev.
-angzarr-embedded-runner = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+angzarr-embedded-runner = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 # angzarr-build (with angzarr-codegen; the markup domain layer generator, in
 # its own repository): a build dependency of the wire and domain crates, pinned
 # by full commit, on the angzarr rev the pins above share, as
 # taskloom pins it.
-angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+angzarr-build = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 coded-diagnostic = { git = "https://github.com/benjaminabbitt/rust-support", rev = "93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d" }
 # tidemark (rust-support): the migration registry for on-disk forms; the config generations.
 tidemark = { git = "https://github.com/benjaminabbitt/rust-support", rev = "93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d" }
@@ -53,17 +53,17 @@ ply = { git = "https://github.com/benjaminabbitt/rust-support", rev = "93c5ca732
 ply-macros = { git = "https://github.com/benjaminabbitt/rust-support", rev = "93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d" }
 # angzarr-yaml, the one reader for every config and Go-written file (owner
 # ruling, 2026-10-31): versioned documents migrated on read, strict decode.
-angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 # The distributed transport's generated gRPC client (and, for a test's fake
 # server, its service trait): the hook process's way to the run's listener.
-angzarr-proto-transport-distributed = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+angzarr-proto-transport-distributed = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 # Presentation (rust-support's) at the driving edge (json or text, catalogs, envelopes).
 presentation = { git = "https://github.com/benjaminabbitt/rust-support", rev = "93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d" }
 # The coordinator edge (angzarr): the gate (Gate, Principal, Allowlist,
 # Credential), the Commands half and the gRPC server that serves them on a
 # unix socket. Transport-free except angzarr-coordinator-grpc.
-angzarr-coordinator = { default-features = false, git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
-angzarr-coordinator-grpc = { default-features = false, git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+angzarr-coordinator = { default-features = false, git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
+angzarr-coordinator-grpc = { default-features = false, git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 # Each test's scratch directory (a short path, for a socket): a dev-dependency.
 test-dir = { git = "https://github.com/benjaminabbitt/rust-support", rev = "93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d" }
 # The local transport's bearer (rust-support's): the token, its digest and the Authorization header.
@@ -82,13 +82,13 @@ file-lock = { git = "https://github.com/benjaminabbitt/rust-support", rev = "93c
 
 # taskloom, by commit (D3 (b), D2 (a)): harp-names and the ports it implements.
 # taskloom is pinned on the same angzarr rev as above; only these crates are consumed.
-harp-names = { git = "https://github.com/ctxloom/taskloom", rev = "6e4039d08913cbdb8643aa7225437d103cfee390" }
-ports = { git = "https://github.com/ctxloom/taskloom", rev = "6e4039d08913cbdb8643aa7225437d103cfee390" }
+harp-names = { git = "https://github.com/ctxloom/taskloom", rev = "c204d22c73d4cc0c72a8f33c5b308ca51efbe100" }
+ports = { git = "https://github.com/ctxloom/taskloom", rev = "c204d22c73d4cc0c72a8f33c5b308ca51efbe100" }
 # taskloom's system adapter: the clock, command ids, delay and jitter ports.
-system = { git = "https://github.com/ctxloom/taskloom", rev = "6e4039d08913cbdb8643aa7225437d103cfee390" }
+system = { git = "https://github.com/ctxloom/taskloom", rev = "c204d22c73d4cc0c72a8f33c5b308ca51efbe100" }
 # taskloom's project identity (the work root, the `.project-id` marker and the
 # home registry of projects), read through, not copied (D2 (a)).
-project-registry = { git = "https://github.com/ctxloom/taskloom", rev = "6e4039d08913cbdb8643aa7225437d103cfee390" }
+project-registry = { git = "https://github.com/ctxloom/taskloom", rev = "c204d22c73d4cc0c72a8f33c5b308ca51efbe100" }
 # Harp's word lists, at taskloom's rev, so the lock holds one.
 harp-core = { git = "https://github.com/benjaminabbitt/harp", rev = "5304250dd3de005c97c24441b7472ae9cde5e3b6" }
 
@@ -156,6 +156,10 @@ sessions = { path = "crates/core/domain/sessions" }
 session-index = { path = "crates/core/read-model/session-index" }
 session-policies = { path = "crates/core/application/session-policies" }
 liveness = { path = "crates/adapters/driven/liveness" }
+# Another thread's CPU time (the daemon's health thread): libc on unix hosts, windows-sys on Windows, each compiled everywhere (no target-specific dependency) and used only on its own host.
+thread-cpu = { path = "crates/adapters/driven/thread-cpu" }
+libc = "0.2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 fact-spool = { path = "crates/adapters/driven/fact-spool" }
 session-files = { path = "crates/adapters/driven/session-files" }
 session-cli = { path = "crates/adapters/driving/session-cli" }
@@ -236,7 +240,7 @@ duration-text = { git = "https://github.com/benjaminabbitt/rust-support", rev = 
 secret-mask = { git = "https://github.com/benjaminabbitt/rust-support", rev = "93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d" }
 # sqlite-store-opener (angzarr's, at the angzarr pin): places and opens a project's SQLite store under a file name the caller
 # names, refusing a store from before the embedded store; ctxloom-store-sqlite is its adapter.
-sqlite-store-opener = { git = "https://github.com/angzarr-io/angzarr", rev = "67fe444e4f6e139f770393cb4ecb1ad7730b6488" }
+sqlite-store-opener = { git = "https://github.com/angzarr-io/angzarr", rev = "ea648ecfaaa7b813a773ffa373760106003a6fc8" }
 
 # exit-code: the exit-code convention as a pure type (rulings 149, 152, 153), so the
 # core's errors say their class; cli-support re-exports it for the edge.

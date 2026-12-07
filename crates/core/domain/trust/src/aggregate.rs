@@ -1,6 +1,8 @@
 //! The trust aggregate on angzarr-embedded's markup.
 
-use angzarr_embedded::markup::{Context, Failed, PageContext, Refuses, Snapshots, Unrefusable};
+use angzarr_embedded::markup::{
+    Context, Failed, PageContext, Refuses, Report, Snapshots, Unrefusable,
+};
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd};
 
 use crate::refusal::plan_stale;
@@ -21,9 +23,31 @@ impl TrustAggregate {
     }
 }
 
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Snapshots the folded trust as its anchor, which holds every field of it
+/// (the actor is the user who acted last).
 impl Snapshots for TrustAggregate {
     type Anchor = crate::generated::TrustState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(crate::generated::TrustState {
+            name: self.trust.name.clone(),
+            project_id: self.trust.project_id.clone(),
+            trusted: self.trust.trusted,
+            actor: crate::generated::Actor {
+                user: self.trust.user.clone(),
+            },
+        })
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.trust = Trusted {
+            name: anchor.name,
+            project_id: anchor.project_id,
+            trusted: anchor.trusted,
+            user: anchor.actor.user,
+        };
+        Ok(())
+    }
 }
 
 #[aggregate(domain = "trust", command = TrustCommand, event = TrustEvent)]

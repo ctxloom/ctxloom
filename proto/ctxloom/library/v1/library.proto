@@ -119,7 +119,8 @@ message LibraryState {
 
   // `projects/{p}/checkouts/{c}/library` or `users/me/library`.
   string name = 1;
-  TreeKind kind = 2;
+  // Absent until the first observation.
+  optional TreeKind kind = 2;
   // The commit last seen; empty for a repository with none yet.
   string head = 3;
   // The library's tree id at `head`; empty when none.
@@ -149,6 +150,8 @@ message LibraryState {
   // etag. Additive (protos.md §1.1 drafted it as 11, which 10b's
   // `home_repository_made` took first).
   map<string, Resource> foreign = 12;
+  // Whether a baseline was ever recorded. Additive.
+  bool baselined = 13;
 }
 
 // A resource's place in the record (G4 superseded): the sequence of the

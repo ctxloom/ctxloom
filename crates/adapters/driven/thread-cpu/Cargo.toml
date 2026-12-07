@@ -1,0 +1,15 @@
+[package]
+name = "thread-cpu"
+version = "0.1.0"
+description = "A thread's CPU time, read from another thread: how the daemon's health thread tells a busy loop from a stuck one"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+windows-sys.workspace = true
+
+[lints]
+workspace = true

@@ -5,8 +5,8 @@
 //! use cases, so both are built together.
 
 use crate::compose::{build_deps, build_setup};
-use crate::sessions::{self, NOUNS as SESSION_NOUNS};
-use crate::setup::NOUNS as SETUP_NOUNS;
+use crate::routing::{Owners, Route};
+use crate::sessions;
 use crate::{LibError, LibraryCommands, Wiring};
 use clap::Command;
 use cli_support::Exit;
@@ -18,8 +18,6 @@ use setup_application::Setup;
 use std::io::Write;
 use std::rc::Rc;
 use std::sync::Arc;
-/// The nouns the dependency commands own outright.
-const OWN_NOUNS: [&str; 2] = ["remote", "deps"];
 /// `run --one-shot`, or `run` (the human's session): the user's daemon plans
 /// and records it, this command its client (U4) or its frontend (U5). A
 /// one-shot's prompt piped on standard input is read only where nothing else
@@ -58,9 +56,6 @@ impl setup_cli::Pulling for InitPulls<'_> {
 }
 /// The noun the project verbs of every crate are assembled under.
 pub(crate) const PROJECT_NOUN: &str = "project";
-/// The nouns the surface commands own outright.
-const SURFACE_NOUNS: [&str; 1] = ["util"];
-
 /// `project`'s verbs in the order a person reaches for them.
 const PROJECT_VERBS: [&str; 8] = [
     "list",
@@ -491,7 +486,13 @@ impl Commands {
         if let Some(ran) = self.run_host_noun(noun, call, speaker, out) {
             return ran;
         }
-        if noun == "container" {
+        let verb = call
+            .matches
+            .subcommand_matches(noun)
+            .and_then(|m| m.subcommand_name())
+            .unwrap_or_default();
+        let route = Owners::declared().route(noun, deps_cli::is_bundle_verb(verb));
+        if route == Route::Container {
             return crate::isolation::container(&self.env, &self.version, call, speaker, out);
         }
         if noun == PROJECT_NOUN {
@@ -500,7 +501,7 @@ impl Commands {
         if noun == sessions::TOP_NOUN {
             return self.top(call, speaker, out, err);
         }
-        if SESSION_NOUNS.contains(&noun) {
+        if route == Route::Sessions {
             if noun == "session" {
                 return self.session(call, speaker, out, err);
             }
@@ -513,15 +514,9 @@ impl Commands {
             .map_err(|e| Failure::new(e, Exit::REFUSED))?;
             return self.hook(&input, call, speaker, out, err);
         }
-        if SETUP_NOUNS.contains(&noun) {
+        if route == Route::Setup {
             return self.setup(&[noun], call, speaker, out, err);
         }
-        let verb = call
-            .matches
-            .subcommand_matches(noun)
-            .and_then(|m| m.subcommand_name())
-            .unwrap_or_default()
-            .to_string();
         let env = Arc::clone(&self.env);
         let version = self.version.clone();
         let wired = self.wired().map_err(|e| Failure::new(e, Exit::FAILED))?;
@@ -531,13 +526,11 @@ impl Commands {
                 return one_shot((&env, &version), run, call, speaker, out, err);
             }
         }
-        if SURFACE_NOUNS.contains(&noun) {
+        if route == Route::Surface {
             let foreign = crate::library::DaemonServed::new(Arc::clone(&env), version.clone());
             return surface_cli::run(&wired.surface, &foreign, &[noun], call, speaker, out, err);
         }
-        let ours =
-            OWN_NOUNS.contains(&noun) || (noun == "bundle" && deps_cli::is_bundle_verb(&verb));
-        if !ours {
+        if route != Route::Deps {
             return wired.library.run(noun, call, speaker, out, err);
         }
         let served = crate::library::DaemonServed::new(env, version);

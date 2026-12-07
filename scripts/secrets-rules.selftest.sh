@@ -63,4 +63,27 @@ expect_rule private-key-rsa apparent-private-key "-----BEGIN RSA PRI${A:-V}ATE K
 expect_clean allowed "t = \"sk${A:--}ant-oat01-fixture\" # gitleaks:allow"
 expect_clean prose "the sk${A:--}ant- prefix, the ghp${A:-_} prefix and AKI${A:-A} keys"
 expect_clean words "a risk-free task-based disk-backed ASIAN market"
+
+# Pre-push range: the commits reachable from the pushed sha and from no ref of
+# the remote. A token already on the remote is not rescanned; one in an unpushed
+# commit is refused.
+r="$work/range"
+mkdir -p "$r/remote.git" "$r/clone"
+git -C "$r/remote.git" init -q --bare
+git -C "$r/clone" init -q
+git -C "$r/clone" config user.email t@example.invalid
+git -C "$r/clone" config user.name t
+git -C "$r/clone" remote add origin "$r/remote.git"
+printf "old = \"sk${A:--}ant-oat01-already-pushed\"\n" > "$r/clone/a.txt"
+git -C "$r/clone" add a.txt && git -C "$r/clone" commit -q -m old
+git -C "$r/clone" push -q origin HEAD:refs/heads/main
+git -C "$r/clone" fetch -q origin
+push_scan() { # exit code of a scan over what a push of HEAD to origin would send
+  gitleaks git --no-banner --no-color --redact --config "$config" \
+    --log-opts "$(git -C "$r/clone" rev-parse HEAD) --not --remotes=origin" "$r/clone" >/dev/null 2>&1
+}
+if ! push_scan; then echo "selftest FAIL: a token already on the remote was rescanned" >&2; exit 1; fi
+printf "new = \"sk${A:--}ant-oat01-unpushed\"\n" > "$r/clone/b.txt"
+git -C "$r/clone" add b.txt && git -C "$r/clone" commit -q -m new
+if push_scan; then echo "selftest FAIL: a token in an unpushed commit was not refused" >&2; exit 1; fi
 echo "ok   secrets-rules selftest"

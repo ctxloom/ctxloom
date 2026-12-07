@@ -1,6 +1,6 @@
 # The pre-commit gates and their recipes (fmt, fmt-check, test, lint-deps; the
 # private hook entry points fmt-staged, test-staged, test-commit,
-# mutants-staged, secrets-scan-staged, push-check, merge-check; and the `_run`
+# mutants-staged, secrets-scan-staged, secrets-scan-push, push-check, merge-check; and the `_run`
 # machinery and extractors) are gates/gates.just, imported below; this file
 # gives them ctxloom's parameters and keeps its own recipes (`build`,
 # `lint`, `test-pkg`, `clean-target`, `mutants-batch`, `closeout`,

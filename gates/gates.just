@@ -237,18 +237,55 @@ secrets-scan-staged:
         gitleaks git --pre-commit --staged --redact --verbose --no-banner --no-color \
         --config '{{gates_root}}/.gitleaks.toml' '{{gates_root}}'
 
+# The repository's own .gitleaks.toml when it has one, else this one: a
+# repository without a config still gets the apparent-secret rules.
 [group('hook')]
-[doc("gitleaks over the whole working tree, not only the staged changes")]
-secrets-scan:
+[doc("gitleaks over a repository's whole history and working tree (default: this one)")]
+secrets-scan repo='':
     #!/usr/bin/env bash
     set -euo pipefail
     if ! command -v gitleaks >/dev/null 2>&1; then
         echo "FAIL secrets-scan: gitleaks is not on PATH; the secret scan cannot pass by not running." >&2
         exit 1
     fi
-    exec just --justfile '{{gates_root}}/justfile' _run secrets-scan tree secrets \
-        gitleaks dir --redact --verbose --no-banner --no-color \
-        --config '{{gates_root}}/.gitleaks.toml' '{{gates_root}}'
+    repo=$(cd '{{ if repo == "" { gates_root } else { repo } }}' && pwd)
+    config='{{gates_root}}/.gitleaks.toml'
+    [ ! -f "$repo/.gitleaks.toml" ] || config="$repo/.gitleaks.toml"
+    [ -d "$repo/.git" ] || [ -f "$repo/.git" ] || { echo "FAIL secrets-scan: $repo is not a git repository" >&2; exit 1; }
+    exec just --justfile '{{gates_root}}/justfile' _run secrets-scan "$(basename "$repo")" secrets \
+        sh -c 'gitleaks git --redact --verbose --no-banner --no-color --config "$1" "$2" && gitleaks dir --redact --verbose --no-banner --no-color --config "$1" "$2"' \
+        sh "$config" "$repo"
+
+# pre-push: gitleaks over the commits being pushed (git's pushed refs on
+# stdin, `<local ref> <local sha> <remote ref> <remote sha>`, lefthook's
+# `{1}` the remote's name): every commit reachable from a pushed sha and from
+# no ref of that remote. A secret in a commit made without the hook, or before
+# a rule existed, still cannot leave the machine. A deletion pushes nothing.
+[group('hook')]
+[doc("pre-push: gitleaks over the commits being pushed")]
+[positional-arguments]
+secrets-scan-push remote *lefthook:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! command -v gitleaks >/dev/null 2>&1; then
+        echo "FAIL secrets-scan-push: gitleaks is not on PATH; the secret scan cannot pass by not running." >&2
+        exit 1
+    fi
+    remote=$1
+    shas=()
+    while read -r _ local_sha _ _; do
+        [ -n "${local_sha:-}" ] || continue
+        [ "${local_sha//0/}" = "" ] && continue
+        shas+=("$local_sha")
+    done
+    if [ "${#shas[@]}" -eq 0 ]; then
+        echo "ok   secrets-scan-push (nothing pushed)"
+        exit 0
+    fi
+    exec just --justfile '{{gates_root}}/justfile' _run secrets-scan-push pushed secrets \
+        gitleaks git --redact --verbose --no-banner --no-color \
+        --config '{{gates_root}}/.gitleaks.toml' \
+        --log-opts "${shas[*]} --not --remotes=$remote" '{{gates_root}}'
 
 # Refuse a commit message that carries an attribution trailer (owner ruling
 # 170): a line that is a `Co-Authored-By:` trailer, in any case, anywhere in
@@ -1373,9 +1410,9 @@ _extract-deny log rc:
 _extract-secrets log rc:
     #!/usr/bin/env bash
     set -euo pipefail
-    echo "gitleaks found a secret in the staged changes, or could not scan (redacted below)"
+    echo "gitleaks found a secret, or could not scan (redacted below)"
     cat "$1"
-    echo "A real credential: unstage it and rotate it. A test fixture: end its line with 'gitleaks:allow'."
+    echo "A real credential: remove it from what you commit or push, and rotate it. A test fixture: end its line with 'gitleaks:allow'."
 
 # The mutants verdict (`_mutants-judge`), then the survivors and timeouts from
 # mutants.out's missed.txt and timeout.txt.

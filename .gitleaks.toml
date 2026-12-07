@@ -1,5 +1,7 @@
 # gitleaks configuration for the pre-commit secret scan
-# (`just secrets-scan-staged`).
+# (`just secrets-scan-staged`), the pre-push scan of the commits pushed
+# (`just secrets-scan-push`) and `just secrets-scan [repo]`, a whole-history
+# and working-tree scan of this or another repository.
 #
 # The default rule set. A one-off fake secret in a test is allowed where it
 # lives, with a trailing `gitleaks:allow` comment on its line, not here: the

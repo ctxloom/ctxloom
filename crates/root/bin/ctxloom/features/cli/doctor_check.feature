@@ -43,11 +43,11 @@ Feature: doctor --check — the one health verb, asked for one check at a time
     # found would leak the credential into logs and transcripts, silently.
     Scenario: An exported token is reported present without revealing it
       Given an initialized ctxloom project
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When I run "ctxloom --format json doctor --check credentials"
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "credentials" and whose "status" is "ok"
-      And the output does not contain "sk-ant-oat01-acceptance-fixture-not-real"
+      And the output does not contain "acceptance-fixture-not-real"
 
     # Anthropic does not allow a third party to collect, store or intermediate
     # Claude.ai credentials, so there is no command that hands ctxloom one.

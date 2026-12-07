@@ -303,39 +303,37 @@ fn an_agents_engine_block_reads_back_as_one_flow_line_of_what_it_says() {
 }
 
 #[test]
-fn an_engines_auth_reads_back_its_source_and_its_state() {
-    let auth = |value: v1::AuthValue, state: v1::engine_auth::State| v1::EngineAuth {
-        value: Some(value),
+fn an_engines_auth_reads_back_its_type_its_blocks_and_its_state() {
+    let blocks = daemon_proto::google::protobuf::Struct {
+        fields: [(
+            "api-key".to_string(),
+            daemon_proto::google::protobuf::Value {
+                kind: Some(daemon_proto::google::protobuf::value::Kind::StringValue(
+                    "x".to_string(),
+                )),
+            },
+        )]
+        .into(),
+    };
+    let auth = |kind: &str, state: v1::engine_auth::State| v1::EngineAuth {
+        r#use: kind.to_string(),
+        blocks: Some(blocks.clone()),
         state: state as i32,
         ..v1::EngineAuth::default()
     };
-    let source = auth_of(Some(&auth(
-        v1::AuthValue {
-            env: vec!["TOKEN".to_string()],
-            file: "/k".to_string(),
-            ..v1::AuthValue::default()
-        },
-        v1::engine_auth::State::Present,
-    )));
-    assert_eq!(
-        source.value,
-        serde_json::json!({"env": ["TOKEN"], "file": "/k"})
-    );
+    let source = auth_of(Some(&auth("api-key", v1::engine_auth::State::Present)));
+    assert_eq!(source.selected, "api-key");
+    assert_eq!(source.blocks, serde_json::json!({"api-key": "x"}));
     assert_eq!(source.state, "present");
-    let bare = auth_of(Some(&auth(
-        v1::AuthValue::default(),
-        v1::engine_auth::State::Missing,
-    )));
-    assert_eq!(bare.value, serde_json::json!({}));
+    let bare = auth_of(Some(&v1::EngineAuth {
+        state: v1::engine_auth::State::Missing as i32,
+        ..v1::EngineAuth::default()
+    }));
+    assert_eq!(bare.blocks, serde_json::json!({}));
+    assert_eq!(bare.source, "default");
     assert_eq!(bare.state, "missing");
-    let word = auth_of(Some(&auth(
-        v1::AuthValue {
-            word: "none".to_string(),
-            ..v1::AuthValue::default()
-        },
-        v1::engine_auth::State::NotNeeded,
-    )));
-    assert_eq!(word.value, serde_json::json!("none"));
+    let word = auth_of(Some(&auth("none", v1::engine_auth::State::NotNeeded)));
+    assert_eq!(word.selected, "none");
     assert_eq!(word.state, "not-needed");
     assert_eq!(auth_of(None).state, "");
 }

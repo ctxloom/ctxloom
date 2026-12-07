@@ -243,6 +243,10 @@ impl Engine for Claude {
         NAME
     }
 
+    fn declared(&self) -> run_ports::DeclaredEngine {
+        run_ports::DeclaredEngine::new(NAME, &["subscription", "api-key", "login", "none"])
+    }
+
     fn prepare(&self, request: &PrepareRequest) -> Result<Prepared, EngineError> {
         // Hooks are how a session is heard, the terminal's and a child's turn
         // alike (owner ruling 51); a child registers the per-turn events only.

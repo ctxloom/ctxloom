@@ -54,7 +54,7 @@ fn a_lock_another_holds_is_told_apart_from_one_that_cannot_be_taken() {
     assert!(
         matches!(
             blocked.take_instance(Duration::ZERO),
-            Err(Unheld::Failed(_))
+            Err(Unheld::Failed { .. })
         ),
         "a lock whose directory cannot be made is not held by anyone"
     );
@@ -96,9 +96,102 @@ fn the_discovery_is_published_private_and_withdrawn() {
             0o700
         );
     }
-    files.withdraw();
+    files.withdraw_own(&sample());
     assert_eq!(files.discovery(), None);
-    files.withdraw();
+    files.withdraw_own(&sample());
+}
+
+// The mode is the file's own after every publish, not only the first: a
+// discovery file left wide (an older install's, or another tool's) is
+// narrowed to 0600 when it is replaced. (The directory's narrowing is
+// `the_discovery_is_published_into_a_private_directory_whoever_made_it`'s.)
+#[test]
+fn a_published_discovery_narrows_a_wider_file_to_owner_only() {
+    if os::host().flavor() != os::Flavor::Unix {
+        return;
+    }
+    let (root, home) = home();
+    let files = files(&root, &home);
+    let path = files.discovery_path();
+    fixtures::mkdirs(files.dir());
+    fixtures::put_mode(&path, "an older file", 0o644);
+    files.publish(&sample()).unwrap();
+    let fs = fixtures::fs();
+    assert_eq!(fs.metadata(&path).unwrap().mode.unwrap().bits(), 0o600);
+    assert_eq!(files.discovery(), Some(sample()));
+}
+
+// What cannot be read is no discovery: bytes that are not the message, and
+// the first half of a real one (a daemon cut off while writing), are the
+// daemon's absence, never an error and never a half-trusted record.
+#[test]
+fn a_discovery_file_that_is_garbled_or_cut_short_is_none() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    let path = files.discovery_path();
+    fixtures::mkdirs(files.dir());
+    fixtures::put_mode(&path, "not a discovery", 0o600);
+    assert_eq!(files.discovery(), None, "garbled");
+    let whole = sample().to_record().unwrap().encode();
+    fixtures::fs()
+        .write_atomic(
+            &path,
+            &whole[..whole.len() / 2],
+            file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+        )
+        .unwrap();
+    assert_eq!(files.discovery(), None, "cut short");
+    files.publish(&sample()).unwrap();
+    assert_eq!(files.discovery(), Some(sample()), "a real one is read");
+}
+
+// The upcaster at the file: the discovery file an older daemon wrote (one
+// protobuf message) is still the daemon's advertisement, so a daemon running
+// when its client is upgraded is found.
+#[test]
+fn a_discovery_file_an_older_daemon_wrote_is_still_read() {
+    use prost::Message;
+    let (root, home) = home();
+    let files = files(&root, &home);
+    let found = sample();
+    let old = daemon_proto::v1::Discovery {
+        format: 1,
+        pid: found.pid,
+        endpoint: found.endpoint.clone(),
+        certificate: found.cert.der().to_vec(),
+        bearer: found.bearer.to_text().to_string(),
+        started_at: None,
+        stamp: found.stamp.clone(),
+        home: found.home.clone(),
+    };
+    // The directory an older daemon made, private as it was (a publish makes
+    // one so); its file is then the older message.
+    files.publish(&found).unwrap();
+    fixtures::fs()
+        .write_atomic(
+            &files.discovery_path(),
+            &old.encode_to_vec(),
+            file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+        )
+        .unwrap();
+    assert_eq!(files.discovery(), Some(found));
+}
+
+// A record wider than owner-only could have been written by another user
+// and holds the bearer: it is no daemon, never read.
+#[test]
+fn a_discovery_record_wider_than_owner_only_is_none() {
+    if os::host().flavor() != os::Flavor::Unix {
+        return;
+    }
+    let (root, home) = home();
+    let files = files(&root, &home);
+    files.publish(&sample()).unwrap();
+    let path = files.discovery_path();
+    let fs = fixtures::fs();
+    fs.set_permissions(&path, os::Mode::from_bits(0o644))
+        .unwrap();
+    assert_eq!(files.discovery(), None);
 }
 
 // M11: a daemon that exits takes its own advertisement down, and never one

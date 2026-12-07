@@ -4,8 +4,8 @@
 //! splits it (`shell-words`: quotes group a path with a space in it); quoting
 //! that does not close is a refusal.
 
-use angzarr_yaml::Value;
 use ctxloom_ports::EditorCommand;
+use tidemark_files::Value;
 
 use crate::config::Config;
 use crate::write::error::WriteError;
@@ -56,11 +56,8 @@ pub(crate) fn editor_command(
     environ: &[(String, String)],
 ) -> Result<EditorCommand, WriteError> {
     if let Some((program, mut args)) = words(&config.text("editor.command"))? {
-        if let Some(Value::Seq(more)) = config.value.get("editor").and_then(|e| e.get("args")) {
-            args.extend(
-                more.iter()
-                    .filter_map(|a| a.as_str().map(ToString::to_string)),
-            );
+        if let Some(Value::Seq(more)) = config.evaluated.value_at(&ply::path!("editor.args")) {
+            args.extend(more.iter().filter_map(Value::text));
         }
         return Ok(EditorCommand { program, args });
     }

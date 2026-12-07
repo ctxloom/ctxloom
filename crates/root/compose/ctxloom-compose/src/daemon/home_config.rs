@@ -17,7 +17,13 @@ pub fn home_config(
         ignored_root: None,
     };
     let files = config_files::ConfigFilesFs::new(Arc::clone(fs), app, home);
-    library_application::load_config(&files, &[], &client_args::Flags::default(), &mut Vec::new())
+    library_application::load_config(
+        &files,
+        &[],
+        &client_args::Flags::default(),
+        &crate::library_build::declared_engines(),
+        &mut Vec::new(),
+    )
 }
 
 /// The refusal of a daemon whose home config at `home` does not read, for

@@ -4,7 +4,9 @@
 
 use std::sync::OnceLock;
 
-use angzarr_yaml::Value;
+use tidemark_files::Value;
+
+use super::value_ops::{is_empty_map, remove};
 
 use crate::yamlx::nearest;
 
@@ -194,9 +196,6 @@ enum Node {
         props: Vec<(&'static str, Node)>,
         extra: Extra,
     },
-    /// An `engines.<engine>.auth`: a word, or a source of variable names
-    /// and/or a file (read by [`AuthSource::parse`], the one reading).
-    Auth,
     /// An `env` of an engine block or an agent: `VARIABLE: "<template>"`, each
     /// key a variable name the run does not own and each value a template
     /// (`env_template`'s grammar).
@@ -277,24 +276,6 @@ fn map_of(each: Node) -> Node {
 
 const RUNTIMES: &[&str] = &isolation_axes::Runtime::WORDS;
 
-/// The engines ctxloom drives: the keys `engines` may name, and what an
-/// agent's `engine` may be, in name order. A build without `test-support`
-/// (the one that ships) knows only the real engines (ruling 52).
-#[cfg(not(feature = "test-support"))]
-pub const ENGINES: &[&str] = &["claude-code", "opencode"];
-
-/// The engines ctxloom drives, the mock and the mock-* test engines included:
-/// `test-support` compiles them, for the acceptance tests.
-#[cfg(feature = "test-support")]
-pub const ENGINES: &[&str] = &[
-    "claude-code",
-    "mock",
-    "mock-launch",
-    "mock-lossy",
-    "mock-noskills",
-    "opencode",
-];
-
 /// Whose home an engine runs on: a session home of its own, or the user's.
 const SESSION_HOMES: &[&str] = &["host", "session"];
 
@@ -305,13 +286,51 @@ fn engine_block() -> Node {
     object(vec![
         ("command", non_empty()),
         ("session_home", choice(SESSION_HOMES)),
-        ("auth", Node::Auth),
-        ("runtime", choice(RUNTIMES)),
+        ("auth", auth_node()),
+        ("runtime", runtime_node()),
         ("env", Node::EnvMap),
         // OD-41 (D16): how long an ask of the engine's child waits for an
         // answer, a span or `now` (every ask denied at once); 300 s unsaid
         // ([`super::engines::APPROVAL_TIMEOUT_DEFAULT`]).
         ("approval_timeout", pattern(Pat::Span)),
+    ])
+}
+
+/// What one credential type of an `auth` holds: the env templates that carry
+/// its credential, and the file of a login.
+fn auth_variant() -> Node {
+    object(vec![("env", Node::EnvMap), ("file", non_empty())])
+}
+
+/// An `auth`: `{ use: TYPE, TYPE: { env, file } }`. The type names are the
+/// engine adapter's (declared, judged by `check_variants`); every block is
+/// validated, the unselected ones too.
+fn auth_node() -> Node {
+    Node::Object {
+        props: vec![("use", non_empty())],
+        extra: Extra::Each(Box::new(auth_variant())),
+    }
+}
+
+/// Where an image comes from: `{ use: ctxloom | devcontainer | image,
+/// image: { ref } }`.
+fn image_base() -> Node {
+    object(vec![
+        ("use", choice(&["ctxloom", "devcontainer", "image"])),
+        ("image", object(vec![("ref", non_empty())])),
+    ])
+}
+
+/// A `runtime`: `{ use: WORD, container-rootless: { base }, .. }`. A
+/// container variant says which image its containers run; the host says
+/// nothing more.
+fn runtime_node() -> Node {
+    let container = || object(vec![("base", image_base())]);
+    object(vec![
+        ("use", choice(RUNTIMES)),
+        (isolation_axes::Runtime::HOST_WORD, object(vec![])),
+        (isolation_axes::Runtime::CONTAINER_WORDS[0], container()),
+        (isolation_axes::Runtime::CONTAINER_WORDS[1], container()),
     ])
 }
 
@@ -324,10 +343,9 @@ fn root() -> Node {
     Node::Object {
         props: vec![
             ("schema_version", int(None)),
-            (
-                "engines",
-                object(ENGINES.iter().map(|e| (*e, engine_block())).collect()),
-            ),
+            // The engines are the adapters' (open): which names are real is
+            // judged by `check_variants`, each block's shape here.
+            ("engines", map_of(engine_block())),
             (
                 "editor",
                 object(vec![("command", string()), ("args", list(string()))]),
@@ -358,7 +376,7 @@ fn root() -> Node {
                 object(vec![("drain_timeout", pattern(Pat::Span))]),
             ),
             ("workspace", choice(&isolation_axes::Workspace::WORDS)),
-            ("runtime", choice(RUNTIMES)),
+            ("runtime", runtime_node()),
             // Owner ruling 134: no engine-neutral `permissions` (approver,
             // approval_timeout, sandbox, network) at the project level; an
             // engine's permissions are its own document, on the agent.
@@ -377,13 +395,10 @@ fn root() -> Node {
                     ("max", pattern(Pat::Duration)),
                 ]),
             ),
-            // Which image a container runs: `ctxloom`, `devcontainer` or a
-            // local image ref (project or home layer; it changes which
-            // image runs, never a mount).
+            // What a container may see (the image it runs is under `runtime`).
             (
                 "isolation",
                 object(vec![
-                    ("base", non_empty()),
                     // A machine fact: the home config's alone (`HOME_ONLY`).
                     ("wsl_distro", non_empty()),
                     // Per project id, the directories a container sees beyond
@@ -448,7 +463,7 @@ fn map_node() -> Node {
     )
 }
 
-/// An agent's settings for one engine (`agents.<name>.engines.<engine>`,
+/// An agent's settings for one engine (`agents.<name>.engine.<engine>`,
 /// owner ruling 57): its model, effort and permissions. The permissions are
 /// the engine's own document, copied to it verbatim (owner rulings 135,
 /// 137): any document is taken, and nothing inside it is checked.
@@ -466,22 +481,33 @@ fn agent_engine_block() -> Node {
     ])
 }
 
+/// An agent's `engine`: `{ use: ENGINE, ENGINE: { model, effort, permissions } }`
+/// (owner ruling 57, one form): the engine it runs on, and its settings for
+/// each engine it can run on. The engines are the adapters' (open).
+fn agent_engine() -> Node {
+    Node::Object {
+        props: vec![("use", non_empty())],
+        extra: Extra::Each(Box::new(agent_engine_block())),
+    }
+}
+
 /// An `agents.<name>` binding. Its engine-neutral settings (profiles,
 /// runtime, env, ...) are its own; what is in an
 /// engine's vocabulary is per engine, under `engines` (ruling 57).
 fn binding() -> Node {
     Node::Object {
         props: vec![
-            ("engine", choice(ENGINES)),
-            (
-                "engines",
-                object(ENGINES.iter().map(|e| (*e, agent_engine_block())).collect()),
-            ),
+            ("engine", agent_engine()),
+            ("auth", auth_node()),
             ("profiles", list(non_empty())),
+            // Owner ruling 3 (2026-12-06): every engine key is overridable by
+            // an agent, so the agent may say each of an engine block's.
+            ("command", non_empty()),
+            ("approval_timeout", pattern(Pat::Span)),
             // What the agent is for, in a few words: free text a launcher
             // chooses an agent by. Optional, so no generation changes.
             ("description", non_empty()),
-            ("runtime", choice(RUNTIMES)),
+            ("runtime", runtime_node()),
             // Owner ruling of 2026-11-13 (superseding 44(b) for this key):
             // the agent's own, the engine block's its default.
             ("session_home", choice(SESSION_HOMES)),
@@ -521,9 +547,9 @@ fn type_of_scalar(text: &str) -> &'static str {
 fn type_of(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
-        Value::Scalar(text) => type_of_scalar(text),
         Value::Seq(_) => "array",
         Value::Map(_) => "object",
+        scalar => type_of_scalar(&scalar.text().unwrap_or_default()),
     }
 }
 
@@ -651,15 +677,14 @@ pub fn home_only_at(key: &str) -> Option<&'static HomeOnly> {
 pub fn take_home_only(layer: &mut Value) -> Vec<String> {
     let mut taken = Vec::new();
     for entry in HOME_ONLY {
-        let Some(block @ Value::Map(_)) = layer.get_mut(entry.section) else {
+        let Some(block @ Value::Map(_)) = super::value_ops::entry_mut(layer, entry.section) else {
             continue;
         };
-        if block.get(entry.key).is_some() {
-            block.remove(entry.key);
+        if remove(block, entry.key).is_some() {
             taken.push(entry.dotted());
         }
-        if block.as_map().is_some_and(<[_]>::is_empty) {
-            layer.remove(entry.section);
+        if is_empty_map(block) {
+            remove(layer, entry.section);
         }
     }
     taken
@@ -675,16 +700,14 @@ pub fn validate(doc: &Value) -> Vec<Violation> {
 fn check(node: &Node, value: &Value, path: &mut Vec<String>, out: &mut Vec<Violation>) {
     match node {
         Node::Free => {}
-        Node::Auth => check_auth(value, path, out),
         Node::EnvMap => check_env_map(value, path, out),
         Node::Str {
             choices,
             pattern,
             min_len,
         } => check_str(value, choices, *pattern, *min_len, path, out),
-        Node::Int { min } => match value {
-            Value::Scalar(text) if text.parse::<i64>().is_ok() => {
-                let n: i64 = text.parse().unwrap_or(0);
+        Node::Int { min } => match value.text().and_then(|text| text.parse::<i64>().ok()) {
+            Some(n) => {
                 if let Some(min) = min.filter(|min| n < *min) {
                     out.push(Violation::Breaks {
                         path: dotted(path),
@@ -692,7 +715,7 @@ fn check(node: &Node, value: &Value, path: &mut Vec<String>, out: &mut Vec<Viola
                     });
                 }
             }
-            other => out.push(holds(path, other, "integer")),
+            None => out.push(holds(path, value, "integer")),
         },
         Node::Array { items, unique } => check_array(items, *unique, value, path, out),
         Node::Object { props, extra } => check_object(node, props, extra, value, path, out),
@@ -728,7 +751,7 @@ fn check_str(
     path: &[String],
     out: &mut Vec<Violation>,
 ) {
-    let Value::Scalar(text) = value else {
+    let Some(text) = value.text() else {
         out.push(holds(path, value, "string"));
         return;
     };
@@ -738,7 +761,7 @@ fn check_str(
             path: dotted(path),
             detail: format!("value must be one of {}", list.join(", ")),
         });
-    } else if let Some(p) = pattern.filter(|p| !p.matches(text)) {
+    } else if let Some(p) = pattern.filter(|p| !p.matches(&text)) {
         out.push(Violation::Breaks {
             path: dotted(path),
             detail: format!("does not match pattern '{}'", p.source()),
@@ -847,19 +870,53 @@ fn check_env_map(value: &Value, path: &mut Vec<String>, out: &mut Vec<Violation>
                 detail: format!("names a {RUNS_OWN_PREFIX}* variable, which the run sets itself"),
             });
         }
-        match entry {
-            Value::Scalar(text) => {
-                if let Err(why) = env_template::Template::parse(text) {
+        match entry.text() {
+            Some(text) => {
+                if let Err(why) = env_template::Template::parse(&text) {
                     out.push(Violation::Breaks {
                         path: dotted(path),
                         detail: format!("is not a template: {why}"),
                     });
                 }
             }
-            other => out.push(holds(path, other, "string")),
+            None => out.push(holds(path, entry, "string")),
         }
         path.pop();
     }
+}
+
+/// Every `env` entry of the document: its dotted path and its template's text,
+/// in document order. An `env` sits on an engine block, on an agent, and in
+/// each credential type's block of an `auth` of either
+/// (`engines.<e>.auth.<type>.env`).
+fn env_entries(doc: &Value) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for section in ["engines", "agents"] {
+        let Some(Value::Map(blocks)) = doc.entry(section) else {
+            continue;
+        };
+        for (name, block) in blocks {
+            let mut places = vec![(format!("{section}.{name}"), block)];
+            if let Some(Value::Map(types)) = block.entry("auth") {
+                for (kind, variant) in types {
+                    if kind != "use" {
+                        places.push((format!("{section}.{name}.auth.{kind}"), variant));
+                    }
+                }
+            }
+            for (place, holder) in places {
+                let Some(Value::Map(entries)) = holder.entry("env") else {
+                    continue;
+                };
+                for (variable, template) in entries {
+                    if let Some(text) = template.text() {
+                        found.push((format!("{place}.env.{variable}"), text));
+                    }
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The dotted paths of `env` entries whose value is a literal that looks like
@@ -867,93 +924,34 @@ fn check_env_map(value: &Value, path: &mut Vec<String>, out: &mut Vec<Violation>
 /// order. A reference is never one; a project's config refuses them (it is
 /// committed), the home's warns.
 pub fn secret_literals(doc: &Value) -> Vec<String> {
-    let mut found = Vec::new();
-    for (section, label) in [("engines", "engines"), ("agents", "agents")] {
-        let Some(Value::Map(blocks)) = doc.get(section) else {
-            continue;
-        };
-        for (name, block) in blocks {
-            let Some(Value::Map(entries)) = block.get("env") else {
-                continue;
-            };
-            for (variable, template) in entries {
-                let literal = template
-                    .as_str()
-                    .and_then(|text| env_template::Template::parse(text).ok())
-                    .and_then(|t| t.literal_text());
-                if literal.is_some_and(|text| secret_mask::mask(&text).changed()) {
-                    found.push(format!("{label}.{name}.env.{variable}"));
-                }
-            }
-        }
-    }
-    found
+    env_entries(doc)
+        .into_iter()
+        .filter(|(_, text)| {
+            env_template::Template::parse(text)
+                .ok()
+                .and_then(|t| t.literal_text())
+                .is_some_and(|literal| secret_mask::mask(&literal).changed())
+        })
+        .map(|(path, _)| path)
+        .collect()
 }
 
 /// The dotted paths of `env` entries whose template reads a secret file
 /// (`${file:PATH}`), in document order. A project's own config may name one
 /// only once the user trusts the project.
 pub fn file_sources(doc: &Value) -> Vec<String> {
-    let mut found = Vec::new();
-    for section in ["engines", "agents"] {
-        let Some(Value::Map(blocks)) = doc.get(section) else {
-            continue;
-        };
-        for (name, block) in blocks {
-            let Some(Value::Map(entries)) = block.get("env") else {
-                continue;
-            };
-            for (variable, template) in entries {
-                let reads_file = template
-                    .as_str()
-                    .and_then(|text| env_template::Template::parse(text).ok())
-                    .is_some_and(|t| !t.file_paths().is_empty());
-                if reads_file {
-                    found.push(format!("{section}.{name}.env.{variable}"));
-                }
-            }
-        }
-    }
-    found
+    env_entries(doc)
+        .into_iter()
+        .filter(|(_, text)| {
+            env_template::Template::parse(text).is_ok_and(|t| !t.file_paths().is_empty())
+        })
+        .map(|(path, _)| path)
+        .collect()
 }
 
-/// An `engines.<engine>.auth`, judged by the one reading of it. A refusal
-/// names the key and never the text written there: a secret pasted where a
-/// variable name belongs must not be echoed.
-fn check_auth(value: &Value, path: &[String], out: &mut Vec<Violation>) {
-    use crate::config::engines::{AuthError, AuthSource};
-    let Err(why) = AuthSource::parse(value) else {
-        return;
-    };
-    let (key, detail) = match why {
-        AuthError::Shape => (
-            None,
-            "must be `none`, `login`, `token`, or a mapping of `env` and/or `file`",
-        ),
-        AuthError::UnknownKey { key } => {
-            out.push(Violation::UnknownKey {
-                path: dotted(&push(path, &key)),
-                site: site(path),
-                known: vec!["env".to_string(), "file".to_string()],
-            });
-            return;
-        }
-        AuthError::Empty => (None, "needs `env` (variable names) or `file`"),
-        AuthError::NotAName { index } => {
-            let at = push(&push(path, "env"), &index.to_string());
-            out.push(Violation::Breaks {
-                path: dotted(&at),
-                detail: "is not an environment variable NAME (the source names a variable, never holds a credential)".to_string(),
-            });
-            return;
-        }
-        AuthError::EmptyFile => (Some("file"), "must not be empty"),
-    };
-    let at = key.map_or_else(|| path.to_vec(), |k| push(path, k));
-    out.push(Violation::Breaks {
-        path: dotted(&at),
-        detail: detail.to_string(),
-    });
+/// Whether the schema puts a list at `path`.
+pub fn is_list_at(path: &[String]) -> bool {
+    matches!(node_at(path).as_deref(), Some(Node::Array { .. }))
 }
 
 /// Whether the schema describes `path` (a key, or a free-form label under a

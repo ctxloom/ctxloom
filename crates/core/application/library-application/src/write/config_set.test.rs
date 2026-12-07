@@ -23,7 +23,7 @@ fn test_a_key_is_set_in_the_projects_layer_and_the_rest_kept() {
     let text = mem.config(Scope::Project).unwrap();
     assert!(text.contains("editor:\n  command: vim"), "{text}");
     assert!(
-        text.contains("schema_version: 9"),
+        text.contains("schema_version: 11"),
         "the rest is kept: {text}"
     );
 }

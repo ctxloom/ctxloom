@@ -81,7 +81,7 @@ fn a_kind_is_worded_as_the_api_says_it() {
 }
 
 /// A token-shaped secret: random-looking, so the one mask reads it.
-const TOKEN: &str = "sk-9fQ2xZ7LmV8bT3nR1cY6wK4pD0aHjE5uG";
+const TOKEN: &str = "sk-9fQ2xZ7LmV8bT3nR1cY6wK4pD0aHjE5uG"; // gitleaks:allow
 
 fn excerpt_value(excerpt: &str) -> serde_json::Value {
     serde_json::from_str(excerpt).expect("the excerpt of a tool with a path or command is JSON")

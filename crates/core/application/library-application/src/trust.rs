@@ -37,12 +37,13 @@ impl Library {
         let layers = self.files.layers().map_err(AppError::Cause)?;
         for layer in layers.iter().filter(|layer| layer.path == project) {
             let mut notices = Vec::new();
-            let mut value = crate::config::read_layer(layer, &mut notices)?;
-            held.extend(
-                engines::strip_project_only(&mut value)
-                    .into_iter()
-                    .map(|(path, value)| HeldBack { path, value }),
-            );
+            if let Some(mut value) = crate::config::read_layer(layer, &mut notices)? {
+                held.extend(
+                    engines::strip_project_only(&mut value)
+                        .into_iter()
+                        .map(|(path, value)| HeldBack { path, value }),
+                );
+            }
         }
         let bundle = library::builtin::BUNDLE;
         if self.content.has_root().map_err(AppError::Cause)?

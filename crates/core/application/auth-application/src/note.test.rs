@@ -89,13 +89,13 @@ fn test_a_child_remedy_names_one_variable_or_one_of_several() {
             variable: "A".to_string(),
             engine: "claude-code".to_string()
         }),
-        "for a child agent, export A, or name the variable it reads in engines.claude-code.auth.env and export that"
+        "for a child agent, export A, or name the variable it reads in engines.claude-code.auth.<type>.env and export that"
     );
     assert_eq!(
         said(&Note::ChildRemedyManyClaude {
             variables: "A, B".to_string(),
             engine: "claude-code".to_string()
         }),
-        "for a child agent, export one of A, B, or name the variable it reads in engines.claude-code.auth.env and export that (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN)"
+        "for a child agent, export one of A, B, or name the variable it reads in engines.claude-code.auth.<type>.env and export that (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN)"
     );
 }

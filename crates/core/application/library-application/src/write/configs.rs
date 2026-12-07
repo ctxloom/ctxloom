@@ -8,7 +8,6 @@ use library::write::envelope::new_envelope;
 use library::write::profile::{profile_path, PROJECT_BUNDLE};
 use library::write::scaffold::{self, DEFAULT_REMOTES, SEED_NAME, SEED_PROFILE};
 
-use crate::agents::ENGINES;
 use crate::error::AppError;
 use crate::project::{Library, Outcome};
 use crate::write::editor::editor_from_env;
@@ -68,10 +67,10 @@ impl Library {
                 } else {
                     engine
                 };
-                if !ENGINES.contains(&engine) {
+                if self.declared.engine(engine).is_none() {
                     return Err(WriteError::ConfigEngine {
                         engine: engine.to_string(),
-                        valid: ENGINES.join(", "),
+                        valid: self.declared.names().join(", "),
                     }
                     .into());
                 }

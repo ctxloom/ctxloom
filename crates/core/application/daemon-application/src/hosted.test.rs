@@ -10,7 +10,7 @@ use agent_feed_port::MessageDelivery as ChildDelivery;
 use agent_feed_port::{ChildMessage, FeedError, Queued};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover};
 use angzarr_embedded::{CommandBookExt, Payload};
-use library_application::{AuthSource, DryRun, Previewed, Source, Sourced};
+use library_application::{AuthSource, DryRun, Previewed, Sourced};
 use run_launcher::fakes::{session_cover, TestEdge};
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildObservation, ChildSpec, Edge, Ended, Engine,
@@ -286,7 +286,7 @@ impl ChildPlans for Plans {
                 drive: library_application::Drive {
                     auth: Sourced {
                         value: AuthSource::None,
-                        source: Source::Default,
+                        layer: "default".to_string(),
                     },
                     // the engine's environment: a rename the launch applies
                     env: vec![run_ports::EnvEntry {

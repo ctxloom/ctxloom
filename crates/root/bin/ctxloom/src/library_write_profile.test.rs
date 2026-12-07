@@ -236,7 +236,9 @@ fn test_a_profile_that_names_neither_a_bundle_nor_a_parent_is_refused() {
     project
         .run(&["profile", "create", "hollow"])
         .fails()
-        .contains("at least one parent (--parent) or included bundle (--include) is required");
+        .contains(
+            "at least one parent (--add-parent) or included bundle (--add-bundle) is required",
+        );
     project.file_is_absent(&format!("{PROFILES}/hollow.yaml"));
 }
 

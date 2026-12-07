@@ -234,8 +234,7 @@ pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnre
 pub fn credentials(layers: &[String], auth: &Auth) -> Check {
     const M: &str = "credentials";
     const N: &str = "credentials";
-    let engines =
-        library::config::engines::engines_in_use(&library::config::engines::merged(layers));
+    let engines = auth.engines_in_use(layers);
     let verdicts = auth.needed(&engines, layers);
     // Nothing can run on it: the primary has no login to sign in with
     // either. One the primary signs in without refuses only a child, and is

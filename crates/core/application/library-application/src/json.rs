@@ -1,7 +1,7 @@
 //! Values of the configuration as JSON and on one line in YAML's flow form.
 
-use angzarr_yaml::Value;
 use serde_json::{Map, Number};
+use tidemark_files::Value;
 
 /// A scalar as the value its text reads as.
 fn scalar(text: &str) -> serde_json::Value {
@@ -20,7 +20,6 @@ fn scalar(text: &str) -> serde_json::Value {
 fn convert(value: &Value) -> serde_json::Value {
     match value {
         Value::Null => serde_json::Value::Null,
-        Value::Scalar(text) => scalar(text),
         Value::Seq(items) => serde_json::Value::Array(items.iter().map(convert).collect()),
         // Sorted by key, whatever serde_json's map keeps (its
         // `preserve_order`, which agent-client-protocol turns on, would keep
@@ -33,6 +32,7 @@ fn convert(value: &Value) -> serde_json::Value {
                 .into_iter()
                 .collect(),
         ),
+        other => scalar(&other.text().unwrap_or_default()),
     }
 }
 
@@ -84,7 +84,6 @@ pub fn permissions(block: &Value) -> serde_json::Value {
 pub fn flow(value: &Value) -> String {
     match value {
         Value::Null => "null".to_string(),
-        Value::Scalar(text) => text.clone(),
         Value::Seq(items) => format!(
             "[{}]",
             items.iter().map(flow).collect::<Vec<_>>().join(", ")
@@ -98,6 +97,7 @@ pub fn flow(value: &Value) -> String {
                 .collect();
             format!("{{{}}}", inner.join(", "))
         }
+        other => other.text().unwrap_or_default(),
     }
 }
 

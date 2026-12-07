@@ -26,7 +26,7 @@ pub enum AppError {
     /// A config layer that is not YAML.
     ConfigUnparsable {
         path: String,
-        cause: Box<angzarr_yaml::Error>,
+        cause: Box<coded_diagnostic::Report>,
     },
     /// A config layer written by a newer format than this build reads.
     ConfigNewer {
@@ -232,6 +232,12 @@ impl Diagnostic for SecretFileMissing {
 
     fn args(&self) -> Vec<(&str, Arg)> {
         vec![("path", self.path.as_str().into())]
+    }
+}
+
+impl From<library::ConfigError> for AppError {
+    fn from(error: library::ConfigError) -> AppError {
+        AppError::cause(error)
     }
 }
 
@@ -603,9 +609,7 @@ pub enum Notice {
     /// ignored.
     AgentUnbound { agent: String, path: String },
     /// A config override that could not be resolved (the resolver's words).
-    ConfigOverrideProblem { problem: String },
-    /// A config override that matches no known key (the resolver's words).
-    ConfigOverrideWarning { warning: String },
+    ConfigOverrideProblem { cause: coded_diagnostic::Report },
     /// What to know before relying on a home-only key just set (the key's
     /// own advice).
     ConfigAdvice { key: String, advice: String },
@@ -735,7 +739,6 @@ impl Diagnostic for Notice {
             Notice::DotenvLinesSkipped { .. } => code!("notice-dotenv-lines-skipped"),
             Notice::AgentUnbound { .. } => code!("notice-agent-unbound"),
             Notice::ConfigOverrideProblem { .. } => code!("notice-config-override-problem"),
-            Notice::ConfigOverrideWarning { .. } => code!("notice-config-override-warning"),
             Notice::ConfigAdvice { .. } => code!("notice-config-advice"),
             Notice::LocalMatchesHidden { .. } => code!("notice-local-matches-hidden"),
             Notice::RemoteSearchWarning { .. } => code!("notice-remote-search-warning"),
@@ -895,11 +898,8 @@ impl Diagnostic for Notice {
                 ("agent", agent.as_str().into()),
                 ("path", path.as_str().into()),
             ],
-            Notice::ConfigOverrideProblem { problem } => {
-                vec![("problem", problem.as_str().into())]
-            }
-            Notice::ConfigOverrideWarning { warning } => {
-                vec![("warning", warning.as_str().into())]
+            Notice::ConfigOverrideProblem { cause } => {
+                vec![("cause", Arg::Nested(Box::new(cause.clone())))]
             }
             Notice::ConfigAdvice { key, advice } => vec![
                 ("key", key.as_str().into()),
@@ -986,7 +986,7 @@ fn error_samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(AppError::ConfigUnparsable {
             path: s("/p/.ctxloom/config.yaml"),
-            cause: Box::new(yaml),
+            cause: Box::new(coded_diagnostic::Report::of(&yaml)),
         }),
         Box::new(AppError::ConfigUnknownKey {
             violations: s("\n  - [config] unknown key"),
@@ -1228,10 +1228,7 @@ fn notice_samples() -> Vec<Box<dyn Diagnostic>> {
             path: s("/p/.ctxloom/config.yaml"),
         }),
         Box::new(Notice::ConfigOverrideProblem {
-            problem: s("--config-set \"x\": expected <path>=<value>"),
-        }),
-        Box::new(Notice::ConfigOverrideWarning {
-            warning: s("override a.b matches no known key"),
+            cause: coded_diagnostic::Report::of(&library::ConfigError::NotAMapping),
         }),
         Box::new(Notice::ConfigAdvice {
             key: s("trust.home"),

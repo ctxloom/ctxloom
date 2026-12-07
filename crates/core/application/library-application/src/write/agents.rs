@@ -4,7 +4,6 @@
 //! upsert (each refuses the case the other owns), and every axis is checked
 //! before the file is touched.
 
-use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
 
 use crate::config::Agent;
@@ -18,7 +17,9 @@ use crate::write::views::{
 };
 use crate::write::WriteError;
 use client_args::Flags;
-use library::config::engines::{self as config_engines, Override, Source};
+use library::config::engines::{self as config_engines, Override};
+use library::config::value_ops;
+use tidemark_files::Value;
 
 impl Library {
     /// `agent create <name> ...` (`must_exist` false) and `agent edit <name>
@@ -71,37 +72,50 @@ impl Library {
 }
 
 fn text(value: &str) -> Value {
-    Value::Scalar(value.to_string())
+    Value::Str(value.to_string())
 }
 
 /// `key` of the mapping set to `value`, or taken out where `value` is none.
 fn put(map: &mut Value, key: &str, value: Option<Value>) {
     match value {
-        Some(value) => *map.entry(key) = value,
+        Some(value) => value_ops::set(map, key, value),
         None => {
-            map.remove(key);
+            value_ops::remove(map, key);
         }
     }
 }
 
-/// `key` of the agent's block for `engine` (`engines.<engine>.<key>`, owner
+fn is_empty(value: &Value) -> bool {
+    matches!(value, Value::Map(m) if m.is_empty())
+}
+
+/// `key` of the agent's block for `engine` (`engine.<engine>.<key>`, owner
 /// ruling 57) set to `value`, or taken out where `value` is none; a block left
-/// empty is taken out, and so is an `engines` left empty.
+/// empty is taken out, and so is an `engine` left empty.
 fn put_in_block(entry: &mut Value, engine: &str, key: &str, value: Option<Value>) {
-    let mut blocks = match entry.get("engines") {
+    let mut selector = match entry.entry("engine") {
         Some(map @ Value::Map(_)) => map.clone(),
         _ => Value::Map(Vec::new()),
     };
-    let mut block = match blocks.get(engine) {
+    let mut block = match selector.entry(engine) {
         Some(map @ Value::Map(_)) => map.clone(),
         _ => Value::Map(Vec::new()),
     };
     put(&mut block, key, value);
-    let empty = |v: &Value| matches!(v, Value::Map(m) if m.is_empty());
-    let keep = (!empty(&block)).then_some(block);
-    put(&mut blocks, engine, keep);
-    let keep = (!empty(&blocks)).then_some(blocks);
-    put(entry, "engines", keep);
+    put(&mut selector, engine, (!is_empty(&block)).then_some(block));
+    put(entry, "engine", (!is_empty(&selector)).then_some(selector));
+}
+
+/// The `use` of the setting `key` (`engine`, `runtime`) of the mapping set to
+/// `value`, or taken out where `value` is none; the setting is taken out when
+/// it is left empty (a selector's other blocks stay).
+fn put_use(map: &mut Value, key: &str, value: Option<&str>) {
+    let mut setting = match map.entry(key) {
+        Some(held @ Value::Map(_)) => held.clone(),
+        _ => Value::Map(Vec::new()),
+    };
+    put(&mut setting, "use", value.map(text));
+    put(map, key, (!is_empty(&setting)).then_some(setting));
 }
 
 /// The config layer an agent write goes to: the project's, unless it is
@@ -209,8 +223,9 @@ impl Project {
             Some(label) => label.clone(),
             None => {
                 let own = held
-                    .get("engine")
-                    .and_then(Value::as_str)
+                    .entry("engine")
+                    .and_then(|engine| engine.entry("use"))
+                    .and_then(Value::text)
                     .unwrap_or_default();
                 if own.is_empty() {
                     self.config
@@ -218,14 +233,14 @@ impl Project {
                         .map(|a| a.engine)
                         .unwrap_or_default()
                 } else {
-                    own.to_string()
+                    own
                 }
             }
         };
         if label.is_empty() {
             return None;
         }
-        engines::known(&label).then_some(label)
+        engines::known(self.config.evaluated.declared(), &label).then_some(label)
     }
 
     /// The axes of a request, judged before anything is written. An engine's
@@ -240,11 +255,11 @@ impl Project {
         held: &Value,
     ) -> Result<(), AppError> {
         if let Some(engine) = request.engine.as_deref().filter(|l| !l.is_empty()) {
-            if !engines::known(engine) {
+            if !engines::known(self.config.evaluated.declared(), engine) {
                 return Err(WriteError::UnknownEngine {
                     name: name.to_string(),
                     engine: engine.to_string(),
-                    valid: crate::engine_noun::listed().join(", "),
+                    valid: crate::engine_noun::listed(self.config.evaluated.declared()).join(", "),
                 }
                 .into());
             }
@@ -386,7 +401,7 @@ impl Project {
         let layer_held = |agents: &Option<Value>| {
             agents
                 .as_ref()
-                .and_then(|a| a.get(name))
+                .and_then(|a| a.entry(name))
                 .cloned()
                 .unwrap_or_else(|| Value::Map(Vec::new()))
         };
@@ -406,7 +421,7 @@ impl Project {
                 Some(map @ Value::Map(_)) => map,
                 _ => Value::Map(Vec::new()),
             };
-            *agents.entry(name) = entry;
+            value_ops::set(&mut agents, name, entry);
             Ok(Some(agents))
         })?;
         self.notices.extend(said);
@@ -441,7 +456,11 @@ impl Project {
         let Some(agent) = self.config.agent(name) else {
             return Ok(None);
         };
-        let Some(to) = request.engine.as_deref().filter(|e| engines::known(e)) else {
+        let Some(to) = request
+            .engine
+            .as_deref()
+            .filter(|e| engines::known(self.config.evaluated.declared(), e))
+        else {
             return Ok(None);
         };
         let from = crate::losses::engine_or_default(&agent.engine);
@@ -486,7 +505,7 @@ impl Project {
         })?;
         Ok(agents
             .as_ref()
-            .and_then(|a| a.get(name))
+            .and_then(|a| a.entry(name))
             .cloned()
             .unwrap_or_else(|| Value::Map(Vec::new())))
     }
@@ -494,22 +513,23 @@ impl Project {
     /// What the runtime an entry names replaces, said where it is written: an
     /// override is exact and never silent.
     fn runtime_notice(&self, name: &str, entry: &Value) -> Option<Notice> {
-        let mut config = self.config.value.clone();
-        let agents = config.entry("agents");
-        if !matches!(agents, Value::Map(_)) {
-            *agents = Value::Map(Vec::new());
-        }
-        *agents.entry(name) = entry.clone();
-        let effective = config_engines::effective(&config, name).ok()?;
-        let Override::Replaced { replaced, change } = effective.runtime_override else {
+        let tree = Value::Map(vec![(
+            "agents".to_string(),
+            Value::Map(vec![(name.to_string(), entry.clone())]),
+        )]);
+        let written = self.config.evaluated.with_layer("agent write", tree).ok()?;
+        let effective = config_engines::effective(&written, name).ok()?;
+        let Override::Replaced {
+            replaced,
+            replaced_key,
+            change,
+        } = effective.runtime_override
+        else {
             return None;
         };
         Some(Notice::RuntimeOverride {
             runtime: effective.runtime.value,
-            replaced_key: match replaced.source {
-                Source::Engine => format!("engines.{}.runtime", effective.engine.value),
-                _ => "runtime".to_string(),
-            },
+            replaced_key,
             replaced: replaced.value,
             change,
         })
@@ -542,7 +562,7 @@ impl Project {
         let (engine, defaulted) = self.block_of(name, request);
         (settings && defaulted).then(|| Notice::DefaultEngineBlock {
             agent: name.to_string(),
-            block: format!("engines.{engine}"),
+            block: format!("engine.{engine}"),
         })
     }
 
@@ -557,7 +577,11 @@ impl Project {
             entry = Value::Map(Vec::new());
         }
         if let Some(engine) = &request.engine {
-            put(&mut entry, "engine", some_text(engine));
+            put_use(
+                &mut entry,
+                "engine",
+                Some(engine.as_str()).filter(|e| !e.is_empty()),
+            );
         }
         let (runs_on, _) = self.block_of(name, request);
         if let Some(model) = &request.model {
@@ -581,7 +605,11 @@ impl Project {
             );
         }
         if let Some(runtime) = &request.runtime {
-            put(&mut entry, "runtime", some_text(runtime));
+            put_use(
+                &mut entry,
+                "runtime",
+                Some(runtime.as_str()).filter(|r| !r.is_empty()),
+            );
         }
         if let Some(home) = &request.session_home {
             put(&mut entry, "session_home", some_text(home));
@@ -632,7 +660,7 @@ impl Project {
             }
             .into()
         };
-        if let Some(Value::Map(entries)) = entry.get("env") {
+        if let Some(Value::Map(entries)) = entry.entry("env") {
             for (variable, template) in entries {
                 if !library::config::engines::is_env_name(variable) {
                     return Err(bad(format!(
@@ -645,7 +673,7 @@ impl Project {
                     )));
                 }
                 if let Err(why) =
-                    env_template::Template::parse(template.as_str().unwrap_or_default())
+                    env_template::Template::parse(&template.text().unwrap_or_default())
                 {
                     return Err(bad(format!(
                         "env entry for \"{variable}\" is not a template: {why}"
@@ -682,13 +710,13 @@ impl Project {
             )));
         }
         self.update_config(Scope::Project, "agents", |current| {
-            let Some(mut agents) = current.filter(|a| a.get(name).is_some()) else {
+            let Some(mut agents) = current.filter(|a| a.entry(name).is_some()) else {
                 return Err(WriteError::AgentNotInConfig {
                     name: name.to_string(),
                 }
                 .into());
             };
-            agents.remove(name);
+            value_ops::remove(&mut agents, name);
             let empty = matches!(&agents, Value::Map(m) if m.is_empty());
             Ok((!empty).then_some(agents))
         })?;

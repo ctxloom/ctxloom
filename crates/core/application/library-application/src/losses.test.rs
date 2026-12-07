@@ -148,11 +148,11 @@ fn test_yes_applies_the_swap_and_an_edit_that_loses_nothing_needs_no_yes() {
         panic!("written")
     };
     assert_eq!(row.engine, "opencode");
-    assert!(layer(&mem).contains("engine: opencode"));
+    assert!(layer(&mem).contains("use: opencode"));
     // Back to claude-code loses nothing: written at once.
     let back = library.agent_edit(&plain(), "dev", &swap("claude-code"), false);
     assert!(matches!(back.result.unwrap(), AgentWritten::Done(_)));
-    assert!(layer(&mem).contains("engine: claude-code"));
+    assert!(layer(&mem).contains("use: claude-code"));
     // The same engine again, and an edit of another axis, are no swap.
     let same = library.agent_edit(&plain(), "dev", &swap("claude-code"), false);
     assert!(matches!(same.result.unwrap(), AgentWritten::Done(_)));

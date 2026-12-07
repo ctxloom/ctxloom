@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use hook_listener::HealthStatus;
+use hook_listener::ServingStatus;
 use thread_cpu::ThreadCpu;
 
 use super::{
@@ -94,10 +94,10 @@ fn a_loop_busy_for_longer_than_the_ceiling_is_spinning_and_at_it_is_busy() {
 
 #[test]
 fn only_a_loop_that_makes_progress_is_serving() {
-    assert_eq!(Liveness::Beating.status(), HealthStatus::Serving);
-    assert_eq!(Liveness::Busy.status(), HealthStatus::Serving);
-    assert_eq!(Liveness::Stuck.status(), HealthStatus::NotServing);
-    assert_eq!(Liveness::Spinning.status(), HealthStatus::NotServing);
+    assert_eq!(Liveness::Beating.status(), ServingStatus::Serving);
+    assert_eq!(Liveness::Busy.status(), ServingStatus::Serving);
+    assert_eq!(Liveness::Stuck.status(), ServingStatus::NotServing);
+    assert_eq!(Liveness::Spinning.status(), ServingStatus::NotServing);
 }
 
 #[test]
@@ -284,14 +284,14 @@ fn fast() -> Timing {
 
 /// The statuses a health thread publishes, in order.
 fn publishing() -> (
-    impl FnMut(HealthStatus) + Send + 'static,
-    mpsc::Receiver<HealthStatus>,
+    impl FnMut(ServingStatus) + Send + 'static,
+    mpsc::Receiver<ServingStatus>,
 ) {
     let (tx, rx) = mpsc::channel();
     (move |status| tx.send(status).unwrap(), rx)
 }
 
-fn next(rx: &mpsc::Receiver<HealthStatus>) -> HealthStatus {
+fn next(rx: &mpsc::Receiver<ServingStatus>) -> ServingStatus {
     rx.recv_timeout(Duration::from_secs(10)).expect("a status")
 }
 
@@ -302,7 +302,7 @@ fn the_first_status_is_serving_though_the_beat_was_made_an_hour_ago() {
     let beat = Arc::new(Heartbeat::aged(Duration::from_secs(3600)));
     let (publish, rx) = publishing();
     let thread = spawn(beat, None, fast(), publish, nothing).expect("spawns");
-    assert_eq!(next(&rx), HealthStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::Serving);
     thread.stop();
 }
 
@@ -320,10 +320,10 @@ fn a_loop_that_stops_beating_and_uses_no_cpu_goes_not_serving_and_back() {
         nothing,
     )
     .expect("spawns");
-    assert_eq!(next(&rx), HealthStatus::Serving);
-    assert_eq!(next(&rx), HealthStatus::NotServing);
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::NotServing);
     beat.beat();
-    assert_eq!(next(&rx), HealthStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::Serving);
     thread.stop();
 }
 
@@ -343,7 +343,7 @@ fn a_loop_that_does_not_beat_but_uses_cpu_stays_serving() {
         nothing,
     )
     .expect("spawns");
-    assert_eq!(next(&rx), HealthStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::Serving);
     // Well past the bound, and the grace, with no beat.
     std::thread::sleep(Duration::from_millis(700));
     assert!(beat.age() > Duration::from_millis(500));
@@ -388,7 +388,7 @@ fn a_cpu_bound_loop_thread_stays_serving_past_the_bound() {
     let beat = Arc::new(Heartbeat::new());
     let (publish, rx) = publishing();
     let thread = spawn(Arc::clone(&beat), Some(cpu), fast(), publish, nothing).expect("spawns");
-    assert_eq!(next(&rx), HealthStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::Serving);
     std::thread::sleep(Duration::from_millis(800));
     assert!(beat.age() > Duration::from_millis(500), "it has not beaten");
     thread.stop();
@@ -404,8 +404,8 @@ fn a_blocked_loop_thread_goes_not_serving() {
     let beat = Arc::new(Heartbeat::new());
     let (publish, rx) = publishing();
     let thread = spawn(beat, Some(cpu), fast(), publish, nothing).expect("spawns");
-    assert_eq!(next(&rx), HealthStatus::Serving);
-    assert_eq!(next(&rx), HealthStatus::NotServing);
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::NotServing);
     thread.stop();
     end.send(()).unwrap();
     join.join().unwrap();

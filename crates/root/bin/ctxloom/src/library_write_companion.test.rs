@@ -113,7 +113,7 @@ fn test_a_registered_companion_is_recorded_by_name_and_removing_it_unrecords_it(
     assert!(!home_companions(&project).contains("acme"));
     assert_eq!(
         project.read_home(HOME_CONFIG).as_deref(),
-        Some("schema_version: 9\neditor:\n  command: \"true\"\n"),
+        Some("schema_version: 11\neditor:\n  command: \"true\"\n"),
         "the empty map is not left behind"
     );
 }

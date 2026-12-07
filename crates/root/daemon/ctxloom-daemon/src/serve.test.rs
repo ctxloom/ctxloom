@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use daemon_application::{ChildHomes, Ears};
-use hook_listener::HealthStatus;
+use hook_listener::ServingStatus;
 use run_ports::{ChildObservation, Exit};
 
 use super::{
@@ -1434,8 +1434,8 @@ async fn a_drain_leaving_is_draining_not_stopping() {
 async fn became_ready_over<S: angzarr_embedded::EventStore>(
     store: &S,
     shared: &super::Shared,
-) -> (Vec<HealthStatus>, Vec<String>) {
-    let told: Arc<Mutex<Vec<HealthStatus>>> = Arc::default();
+) -> (Vec<ServingStatus>, Vec<String>) {
+    let told: Arc<Mutex<Vec<ServingStatus>>> = Arc::default();
     let sink = Arc::clone(&told);
     let readiness = super::Readiness::reporting(move |status| {
         let sink = Arc::clone(&sink);
@@ -1471,7 +1471,7 @@ async fn a_daemon_whose_store_answers_its_health_becomes_ready() {
         angzarr_embedded::testing::FaultyStore::new(angzarr_embedded::testing::MemoryStore::new());
     let shared = unsaid_shared();
     let (told, _) = became_ready_over(&store, &shared).await;
-    assert_eq!(told, vec![HealthStatus::Serving]);
+    assert_eq!(told, vec![ServingStatus::Serving]);
     assert_eq!(shared.phase(), Phase::Serving);
     let report = shared.readiness();
     assert_eq!(report.len(), 1, "{report:?}");
@@ -1489,7 +1489,7 @@ async fn a_daemon_whose_stores_health_fails_stays_not_serving_and_starting_and_s
     store.fail_read(1);
     let shared = unsaid_shared();
     let (told, said) = became_ready_over(&store, &shared).await;
-    assert!(!told.contains(&HealthStatus::Serving), "{told:?}");
+    assert!(!told.contains(&ServingStatus::Serving), "{told:?}");
     assert_eq!(shared.phase(), Phase::Starting);
     let report = shared.readiness();
     assert_eq!(report.len(), 1, "{report:?}");

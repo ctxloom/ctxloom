@@ -38,7 +38,7 @@ fn order() -> Order {
     let env: BTreeMap<String, String> = [
         ("HOME", "/home/alice"),
         ("PATH", "/opt/ctxloom:/bin"),
-        ("ANTHROPIC_API_KEY", "sk-ant-the-secret"),
+        ("ANTHROPIC_API_KEY", "fixture-the-secret"),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -175,7 +175,7 @@ fn an_order_written_as_a_spec_reads_back_whole() {
 fn no_secret_of_the_order_is_in_the_spec_in_the_clear() {
     let spec = spec_of(&order(), recording(), &TestSealing).unwrap();
     let wire = format!("{spec:?}");
-    for secret in ["sk-ant-the-secret", "docs-secret", "header-secret"] {
+    for secret in ["fixture-the-secret", "docs-secret", "header-secret"] {
         assert!(!wire.contains(secret), "{secret} is in the spec");
         let hex: String = secret.bytes().map(|b| format!("{b:02x}")).collect();
         assert!(!wire.contains(&hex));

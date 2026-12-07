@@ -85,7 +85,7 @@ fn test_a_one_shot_of_a_renamed_binary_registers_hooks_that_call_it_and_they_res
     let ran = project.run_with(
         &[
             ("PATH", &path),
-            ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture-not-real"), // gitleaks:allow
+            ("CLAUDE_CODE_OAUTH_TOKEN", "fixture-not-real"),
         ],
         &[
             "run",

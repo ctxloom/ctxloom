@@ -279,10 +279,10 @@ Feature: engine env as a template — rename, literals, composition, and no more
       When I run "ctxloom agent show narrow --format json"
       Then the command succeeds
       And the output reports "agent.resolved.env.value" containing "HTTPS_PROXY"
-      And the output reports "agent.resolved.env.keys.[variable=HTTPS_PROXY].source" as "engine"
-      And the output reports "agent.resolved.env.keys.[variable=ANTHROPIC_API_KEY].source" as "agent"
+      And the output reports "agent.resolved.env.keys.[variable=HTTPS_PROXY].source" as "home/.ctxloom/config.yaml"
+      And the output reports "agent.resolved.env.keys.[variable=ANTHROPIC_API_KEY].source" as "home/.ctxloom/config.yaml"
       And the output reports "agent.resolved.env.keys.[variable=ANTHROPIC_API_KEY].from" as "env:NARROW_KEY"
-      And the output reports "agent.resolved.env.keys.[variable=ALPHA_TOKEN].source" as "agent"
+      And the output reports "agent.resolved.env.keys.[variable=ALPHA_TOKEN].source" as "home/.ctxloom/config.yaml"
 
     Scenario: agent create --env takes a bare name as a pass-through and NAME=TEMPLATE as an entry
       # new: ruling 66 and agent --env, for the mapping shape.
@@ -297,7 +297,7 @@ Feature: engine env as a template — rename, literals, composition, and no more
       Then the command succeeds
       And the output reports "agent.resolved.env.keys.[variable=ALPHA_TOKEN].from" as "env:ALPHA_TOKEN"
       And the output reports "agent.resolved.env.keys.[variable=OPENCODE_API_KEY].from" as "env:MY_OC_KEY"
-      And the file ".ctxloom/config.yaml" contains "schema_version: 10"
+      And the file ".ctxloom/config.yaml" contains "schema_version: 11"
 
   Rule: A project's own entries are held back until the user trusts the project
 

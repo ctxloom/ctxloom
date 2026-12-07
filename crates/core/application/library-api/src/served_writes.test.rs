@@ -997,12 +997,12 @@ fn test_an_agent_edit_writes_the_fields_its_mask_names_alone() {
         library_application::AgentWritten::Done(_)
     ));
     let (_, text) = one_layer(&recorder.take());
-    assert!(text.contains("runtime: container-rootless"), "{text}");
+    assert!(text.contains("use: container-rootless"), "{text}");
     assert!(
         text.contains("effort: high") && text.contains("model: haiku"),
         "{text}"
     );
-    assert!(text.contains("engine: claude-code"), "{text}");
+    assert!(text.contains("use: claude-code"), "{text}");
     assert!(
         !text.contains("not-masked") && !text.contains("opencode"),
         "{text}"

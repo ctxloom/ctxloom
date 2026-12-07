@@ -140,7 +140,7 @@ fn test_a_one_shot_opens_no_store_and_its_daemon_closes_the_store_at_its_exit() 
     let ran = project.run_with(
         &[
             ("PATH", &path),
-            ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture-not-real"), // gitleaks:allow
+            ("CLAUDE_CODE_OAUTH_TOKEN", "fixture-not-real"),
         ],
         &[
             "run",

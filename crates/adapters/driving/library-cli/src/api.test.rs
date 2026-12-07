@@ -35,35 +35,36 @@ fn test_a_permissions_document_that_is_no_object_is_printed_as_written() {
     let agent = |value: serde_json::Value| AgentSettings {
         model: library_application::SourcedValue {
             value: None,
-            source: "default",
+            source: "default".to_string(),
         },
         effort: library_application::SourcedValue {
             value: None,
-            source: "default",
+            source: "default".to_string(),
         },
         permissions: library_application::PermissionsSetting {
             value: Some(value),
-            source: "agent",
+            source: "agent".to_string(),
             line: String::new(),
         },
         runtime: library_application::RuntimeSetting {
             value: "host".to_string(),
-            source: "default",
+            source: "default".to_string(),
             overrides: None,
             overrides_source: None,
             change: None,
         },
         session_home: library_application::SourcedValue {
             value: "session".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
+        session_home_by_agent: false,
         approval_timeout: library_application::SourcedValue {
             value: "5m".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
         env: library_application::EnvSetting {
             value: Vec::new(),
-            source: "default",
+            source: "default".to_string(),
             keys: Vec::new(),
         },
     };

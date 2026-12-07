@@ -94,8 +94,9 @@ fn test_the_engines_composed_in_are_claude_first_then_opencode_then_the_mocks() 
 // (ruling 58).
 #[test]
 fn test_every_engine_the_build_names_is_registered() {
-    let mut named: Vec<String> = library_application::ENGINES
-        .iter()
+    let mut named: Vec<String> = ctxloom_compose::library_build::declared_engines()
+        .names()
+        .into_iter()
         .map(ToString::to_string)
         .collect();
     let mut registered = engines().names();
@@ -238,7 +239,7 @@ fn test_a_refresh_is_asked_for_the_flags_of_the_command() {
     let refresh = SetupRefresh {
         setup: &wired.surface,
         flags: client_args::Flags {
-            config_set: vec!["agents.m.engine=mock".to_string()],
+            config_set: vec!["agents.m.engine.use=mock".to_string()],
             ..client_args::Flags::default()
         },
     };

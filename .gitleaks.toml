@@ -1,11 +1,25 @@
 # gitleaks configuration for the pre-commit secret scan
-# (`just secrets-scan-staged`).
+# (`just secrets-scan-staged`), the pre-push scan of the commits pushed
+# (`just secrets-scan-push`) and `just secrets-scan [repo]`, a whole-history
+# and working-tree scan of this or another repository.
 #
-# The default rule set. A one-off fake secret in a test is allowed where it
+# .gitleaks-baseline.json, beside this file, is the history findings already
+# reviewed: `just secrets-scan` fails only on a finding it does not hold. It
+# holds REVIEWED FAKE FIXTURES only. Never regenerate it over a finding nobody
+# has reviewed: a real secret regenerated into the baseline is silenced for good.
+#
+# The rules are rust-support's shared gitleaks-apparent.toml (the defaults
+# plus the apparent-credential rules), vendored as gates/gitleaks-apparent.toml
+# and checked against the file at the rust-support commit Cargo.toml pins
+# (`just lint-secret-rules`). gitleaks' `[extend] url` is declared but not
+# implemented, so the copy is vendored. The path below resolves from the
+# directory gitleaks runs in: every recipe runs it from the repository root.
+#
+# A one-off fake secret in a test is allowed where it
 # lives, with a trailing `gitleaks:allow` comment on its line, not here: the
 # annotation moves and dies with the code it covers, while a path here
 # outlives a rename and silently stops meaning anything. A whole class of
 # false positive goes here, with the reason it is not a secret.
 
 [extend]
-useDefault = true
+path = "gates/gitleaks-apparent.toml"

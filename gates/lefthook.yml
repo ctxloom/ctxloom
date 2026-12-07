@@ -50,8 +50,10 @@ pre-commit:
       priority: 5
       run: just purge-binary
     deps:
+      # Over the STAGED tree (`just lint-deps-staged` says why): the working
+      # lock may be patched to local checkouts.
       priority: 6
-      run: just lint-deps
+      run: just lint-deps-staged
     tests:
       # The own tests of the crates the commit changes, over the STAGED tree
       # (`just test-staged` says how); on the default branch their workspace
@@ -83,6 +85,13 @@ pre-merge-commit:
 
 pre-push:
   commands:
+    secrets:
+      # The commits being pushed, not only the staged diff of a commit: one
+      # made without the hook, or before a rule existed, still cannot leave
+      # (`just secrets-scan-push`). Stdin and `files` as `tests` below.
+      use_stdin: true
+      files: echo justfile
+      run: just secrets-scan-push {1} {files}
     tests:
       # git's pushed refs are on stdin, and {1} is the remote's name.
       # lefthook skips a pre-push command when it finds no files changed

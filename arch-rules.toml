@@ -47,7 +47,10 @@ client = ["daemon-api-contract", "daemon-api-client", "client-args", "hook-relay
 # may name (scripts/client-boundary-check.sh counts them as client-class for
 # the transitive check only): rule 6's feed port, which run-ports, the engines
 # and the client vocabulary carry, and which no allow list lists.
-reached = ["agent-feed-port"]
+# declared-engines (owner ruling 2026-12-06): the variant sets an engine adapter
+# declares, which the engine port (run-ports) hands the config; pure data, no
+# frontend names it.
+reached = ["agent-feed-port", "declared-engines"]
 client_infra = ["daemon-client", "daemon-ports", "run-ports", "surface-ports", "fact-spool", "engine-claude", "engine-opencode", "editor-process"]
 
 [roles."core/wire"]
@@ -252,24 +255,6 @@ reason = "test-only: builds the runs domain's refusals a RunError carries (rulin
 # domains the hook reaches and its `embedded-edge` adapter) and the commands and
 # facts the domains define, and asks the ports for the bearer and the socket
 # path the run names. Test-only; none of it is in the crate's own build.
-
-[[exception]]
-from = "hook-listener"
-to = "hook-tls"
-kind = "dev"
-reason = "test-only: mints the per-run certificate the listener is served with, by the same mint the run uses"
-
-[[exception]]
-from = "hook-sink-grpc"
-to = "hook-tls"
-kind = "dev"
-reason = "test-only: mints the per-run certificates the fake TLS listener is served with, by the same mint the run uses"
-
-[[exception]]
-from = "daemon-client"
-to = "hook-tls"
-kind = "dev"
-reason = "test-only: mints the certificate the fake daemon is served with, by the same mint the daemon uses"
 
 [[exception]]
 from = "hook-listener"

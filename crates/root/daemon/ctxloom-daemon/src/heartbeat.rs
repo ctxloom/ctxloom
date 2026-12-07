@@ -15,7 +15,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use hook_listener::HealthStatus;
+use hook_listener::ServingStatus;
 use thread_cpu::ThreadCpu;
 
 /// How many of the daemon's polls a round may be late before the loop is
@@ -113,10 +113,10 @@ pub enum Liveness {
 impl Liveness {
     /// What the health service says: only a loop that makes progress, by
     /// beat or by CPU, is SERVING.
-    pub fn status(self) -> HealthStatus {
+    pub fn status(self) -> ServingStatus {
         match self {
-            Liveness::Beating | Liveness::Busy => HealthStatus::Serving,
-            Liveness::Stuck | Liveness::Spinning => HealthStatus::NotServing,
+            Liveness::Beating | Liveness::Busy => ServingStatus::Serving,
+            Liveness::Stuck | Liveness::Spinning => ServingStatus::NotServing,
         }
     }
 }
@@ -251,7 +251,7 @@ pub fn spawn(
     heartbeat: std::sync::Arc<Heartbeat>,
     cpu: Option<Box<dyn ThreadCpu>>,
     timing: Timing,
-    mut publish: impl FnMut(HealthStatus) + Send + 'static,
+    mut publish: impl FnMut(ServingStatus) + Send + 'static,
     mut note: impl FnMut(&str) + Send + 'static,
 ) -> std::io::Result<HealthThread> {
     heartbeat.beat();

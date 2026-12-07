@@ -651,7 +651,7 @@ Feature: run — assembling a project's context and handing it to an engine
         """
       Then the command exits with code 48
       And the refusal is "runs-file-only-credential"
-      And the refusal's fix says "engines.claude-code.auth.env"
+      And the refusal's fix says "engines.claude-code.auth.<type>.env"
       And the output contains "CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY"
       And no assistant was launched
 
@@ -676,7 +676,7 @@ Feature: run — assembling a project's context and handing it to an engine
         """
       Then the command exits with code 48
       And the refusal is "runs-file-only-credential"
-      And the refusal's fix says "engines.opencode.auth.env"
+      And the refusal's fix says "engines.opencode.auth.<type>.env"
       And the output contains "ANTHROPIC_API_KEY, OPENAI_API_KEY"
       And the output does not contain "CTXLOOM_OPENCODE_API_KEY"
 
@@ -964,7 +964,7 @@ Feature: run — assembling a project's context and handing it to an engine
         | permissions.approval_timeout       | 90s       | permissions                |
         | agents.default.permissions.network | open      | agents.default.permissions |
 
-  # Owner rulings 135, 137, 145: an agent's `agents.<n>.engines.claude-code.
+  # Owner rulings 135, 137, 145: an agent's `agents.<n>.engine.claude-code.
   # permissions` IS claude's own permissions document, copied verbatim and not
   # checked by ctxloom. It is the `permissions` object of the user-scope
   # settings of the session's own claude config dir, a file of its own: never
@@ -1011,10 +1011,11 @@ Feature: run — assembling a project's context and handing it to an engine
       And Alice has set ctxloom up in her project
       When Alice starts her session in plan mode, with two rules of claude's:
         """
-        ctxloom --config-set agents.default.engines.claude-code.permissions.defaultMode=plan --config-set agents.default.engines.claude-code.permissions.allow=Read,Grep run
+        ctxloom --config-set agents.default.engine.claude-code.permissions.defaultMode=plan --config-set agents.default.engine.claude-code.permissions.disableBypassPermissionsMode=disable run
         """
       Then the command succeeds
-      And the assistant's settings hold the permissions '{"defaultMode": "plan", "allow": ["Read", "Grep"]}'
+      # a value of a document the engine owns is the text typed: a list is written in the config file, never split off a comma (owner ruling 2026-12-06)
+      And the assistant's settings hold the permissions '{"defaultMode": "plan", "disableBypassPermissionsMode": "disable"}'
       And the assistant's settings still register ctxloom's hooks
       And the assistant was launched without "--permission-mode"
 
@@ -1025,7 +1026,7 @@ Feature: run — assembling a project's context and handing it to an engine
       And Alice has set ctxloom up in her project
       When Alice runs a child agent with the mode key ctxloom used to have:
         """
-        ctxloom --config-set agents.default.engines.claude-code.permissions.mode=auto run --one-shot hello
+        ctxloom --config-set agents.default.engine.claude-code.permissions.mode=auto run --one-shot hello
         """
       Then the command succeeds
       And the assistant's settings hold the permissions '{"mode": "auto"}'

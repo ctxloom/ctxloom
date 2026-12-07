@@ -124,7 +124,7 @@ has its own in `engine_opencode::drive`) plus what the launch sets:
 | `CTXLOOM_RUN` | `name_the_run` (`run_ports::RUN_VARIABLE`) | the run's id (UUID), not a secret |
 | `TASKLOOM_HOME` | the engine env's lowest layer, `library::config::engines::DEFAULT_ENV` = `${ctxloom:taskloom_home}` (`env_template::World`) | the user's real taskloom store, because `HOME` is relocated; a config entry of the same name replaces it |
 | `RUSTUP_HOME`, `CARGO_HOME`, `npm_config_cache` | `run_ports::tool_homes` | the user's real toolchain data; owned |
-| engine credential (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, interactive: `ANTHROPIC_AUTH_TOKEN`) | passed from the caller, allowlisted | authenticates the engine |
+| engine credential (the variables of the credential type `auth.use` selects: `CLAUDE_CODE_OAUTH_TOKEN` for `subscription`, `ANTHROPIC_API_KEY` for `api-key`; interactive: `ANTHROPIC_AUTH_TOKEN`) | passed from the caller, allowlisted | authenticates the engine |
 
 (Observed in a live session of this repo: `CTXLOOM_DATA_DIR`, `CTXLOOM_ROOT`,
 `CTXLOOM_RUN`, `CTXLOOM_SESSION`, `TASKLOOM_HOME` and a credential variable

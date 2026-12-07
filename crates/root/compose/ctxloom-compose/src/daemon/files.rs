@@ -5,17 +5,19 @@
 //! records its launch (owner ruling 2026-11-25). Every file through the
 //! file-system seam, so a test's temporary home is the only place touched.
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::giveup::GiveUp;
 use crate::LibError;
-use file_lock::{take_current, take_once, until, LockError, Locked};
-use file_system::{Fs, Open, Perms};
+use file_system::{Fs, Perms};
+use local_instance::{FileNames, InstanceError, InstanceFiles};
+pub use local_instance::{Instance, Unheld};
 use os::Mode;
-use run_ports::{Discovery, DiscoveryError, DAEMON_DIR, DAEMON_LOCK_FILE, DISCOVERY_FILE};
+use run_ports::{
+    DaemonExtra, Discovery, DiscoveryError, DAEMON_DIR, DAEMON_LOCK_FILE, DISCOVERY_FILE,
+};
 use tidemark::MigrateError;
 
 /// The pid the supervisor records, beside the lock it holds.
@@ -67,25 +69,6 @@ pub fn instance_lock_path(account: &Path, overridden: Option<&Path>) -> PathBuf 
         .join(DAEMON_LOCK_FILE)
 }
 
-/// Why the single-instance lock was not taken.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Unheld {
-    /// Another process held it for the whole wait: another daemon serves,
-    /// or is starting, or is stopping.
-    Held { lock: String },
-    /// It could not be taken at all (its directory or its file cannot be
-    /// made or locked): no daemon can start here until that changes.
-    Failed(String),
-}
-
-/// The single-instance lock, held: released when dropped. It keeps a second
-/// handle on the file it locked, to tell whether that is still the file at
-/// the lock's path ([`DaemonFiles::still_holds`]).
-pub struct Instance {
-    _locked: Option<Locked>,
-    held: File,
-}
-
 /// Whether the test behind the lifeline lock file `path` is gone: its file
 /// is not there (its test holds the lock for its life, and a reaper removes
 /// only a file whose lock is free), or its lock is taken at once (and let go
@@ -103,6 +86,9 @@ pub struct DaemonFiles {
     fs: Arc<dyn Fs>,
     dir: PathBuf,
     lock: PathBuf,
+    /// The lock and the discovery record, `local-instance`'s; why it could
+    /// not be made when the lock's path names no place for them.
+    instance: Result<InstanceFiles, InstanceError>,
 }
 
 impl DaemonFiles {
@@ -115,11 +101,29 @@ impl DaemonFiles {
     /// The files of `home`, the single-instance lock at `lock` and the
     /// discovery file beside it.
     pub fn with_instance(fs: Arc<dyn Fs>, home: &Path, lock: PathBuf) -> DaemonFiles {
+        let dir = home.join(DAEMON_DIR);
+        let instance_dir = lock.parent().unwrap_or(&dir).to_path_buf();
+        let instance = InstanceFiles::new(
+            Arc::clone(&fs),
+            &instance_dir,
+            &FileNames {
+                lock: lock
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                record: DISCOVERY_FILE.to_string(),
+            },
+        );
         DaemonFiles {
             fs,
-            dir: home.join(DAEMON_DIR),
+            dir,
             lock,
+            instance,
         }
+    }
+
+    /// The instance's lock and record files, or why the lock's path gave none.
+    fn instance(&self) -> Result<&InstanceFiles, &InstanceError> {
+        self.instance.as_ref()
     }
 
     /// The directory of the single-instance lock and the discovery file.
@@ -157,31 +161,9 @@ impl DaemonFiles {
     ///
     /// The lock file is made once and never removed or replaced by ctxloom.
     pub fn take_instance(&self, wait: Duration) -> Result<Instance, Unheld> {
-        let fs = self.fs.as_ref();
-        let path = self.lock.as_path();
-        fs.create_dir_all(self.instance_dir(), Mode::from_bits(DIR_MODE))
-            .map_err(|e| Unheld::Failed(e.to_string()))?;
-        let mut pause = until(path, wait);
-        let mut held = None;
-        let locked = take_current(fs, path, || {
-            let file = take_once(fs, path, &mut pause)?;
-            held = Some(file.try_clone().map_err(|e| LockError::Io {
-                path: path.display().to_string(),
-                detail: e.to_string(),
-            })?);
-            Ok(file)
-        })
-        .map_err(|e| match e {
-            LockError::Timeout { .. } => Unheld::Held {
-                lock: path.display().to_string(),
-            },
-            other => Unheld::Failed(other.to_string()),
-        })?;
-        let held = held.ok_or_else(|| Unheld::Failed("the lock was not kept".to_string()))?;
-        Ok(Instance {
-            _locked: Some(locked),
-            held,
-        })
+        self.instance()
+            .map_err(|e| self.unmade(e))?
+            .take_instance(wait)
     }
 
     /// The single-instance lock a server under a supervisor serves under:
@@ -190,14 +172,17 @@ impl DaemonFiles {
     /// the file was replaced or removed. The file is the supervisor's to
     /// have made: none there is a failure.
     pub fn attend_instance(&self) -> Result<Instance, Unheld> {
-        let held = self
-            .fs
-            .open(&self.lock, Open::Read)
-            .map_err(|e| Unheld::Failed(format!("the lock cannot be attended: {e}")))?;
-        Ok(Instance {
-            _locked: None,
-            held,
-        })
+        self.instance()
+            .map_err(|e| self.unmade(e))?
+            .attend_instance()
+    }
+
+    /// The lock that could not be had because its files were not made.
+    fn unmade(&self, cause: &InstanceError) -> Unheld {
+        Unheld::Failed {
+            lock: self.lock.display().to_string(),
+            ext_err_txt: coded_diagnostic::Diagnostic::code(cause).to_string(),
+        }
     }
 
     /// Record the supervisor's own pid beside the lock it holds.
@@ -291,15 +276,12 @@ impl DaemonFiles {
     }
 
     /// Whether `instance` is still the lock at the lock's path: the file it
-    /// locked is the file there now (the platform's identity: device and
-    /// inode, volume and file index). A lock file removed or replaced under
-    /// a serving daemon excludes nobody, so the daemon exits once it is not.
+    /// locked is the file there now. A lock file removed or replaced under a
+    /// serving daemon excludes nobody, so the daemon exits once it is not.
     /// What cannot be told is held.
     pub fn still_holds(&self, instance: &Instance) -> bool {
-        match self.fs.same_file(&instance.held, &self.lock) {
-            Ok(same) => same,
-            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
-        }
+        self.instance()
+            .map_or(true, |files| files.still_holds(instance))
     }
 
     /// Whether the daemon's ctxloom directory (`<home>`, its
@@ -331,16 +313,16 @@ impl DaemonFiles {
         self.fs.set_permissions(dir, Mode::from_bits(DIR_MODE))
     }
 
-    /// Advertise `discovery`, 0600, in a 0700 directory.
+    /// Advertise `discovery` as a record, 0600, in a 0700 directory.
     pub fn publish(&self, discovery: &Discovery) -> std::io::Result<()> {
-        self.private_dir(self.instance_dir())?;
+        let other = |cause: &dyn coded_diagnostic::Diagnostic| {
+            std::io::Error::other(cause.code().to_string())
+        };
+        let files = self.instance().map_err(|e| other(e))?;
         #[cfg(feature = "test-support")]
         self.die_while_publishing(discovery);
-        self.fs.write_atomic(
-            &self.discovery_path(),
-            &discovery.encode(),
-            Perms::Exact(Mode::from_bits(FILE_MODE)),
-        )
+        let record = discovery.to_record().map_err(|e| other(&e))?;
+        files.publish(&record).map_err(|e| other(&e))
     }
 
     /// Under test-support, killed outright while the discovery file is
@@ -355,7 +337,10 @@ impl DaemonFiles {
         if !self.take_die_at("discovery") {
             return;
         }
-        let bytes = discovery.encode();
+        let Ok(record) = discovery.to_record() else {
+            return;
+        };
+        let bytes = record.encode();
         let partial = self.discovery_path().with_extension("partial");
         let _ = self.fs.write_atomic(
             &partial,
@@ -372,9 +357,20 @@ impl DaemonFiles {
 
     /// [`Self::discovery`], but a file of a format NEWER than this build
     /// reads is [`LibError::DaemonNewer`]: a newer daemon serves, and a
-    /// client must not take it for none. An unstamped or too-old file is no
-    /// daemon this build can know, and reads as none.
+    /// client must not take it for none. An unstamped or too-old file, or a
+    /// record this user alone could not have written (a mode wider than
+    /// owner-only), is no daemon this build can know, and reads as none.
+    ///
+    /// The file is a record; the one an older daemon wrote, as protobuf, is
+    /// read too ([`Discovery::load`]).
     pub fn read_discovery(&self) -> Result<Option<Discovery>, LibError> {
+        match self.instance().map(|files| files.record::<DaemonExtra>()) {
+            Ok(Ok(Some(record))) => return Ok(Some(Discovery::from_record(record))),
+            // No file or not a record: an older daemon's may be there.
+            Ok(Ok(None)) => {}
+            // Wider than owner-only, or no place for the files: no daemon.
+            Ok(Err(_)) | Err(_) => return Ok(None),
+        }
         let Ok(bytes) = self.fs.read(&self.discovery_path()) else {
             return Ok(None);
         };
@@ -388,32 +384,22 @@ impl DaemonFiles {
     }
 
     /// The daemon that holds the single-instance lock, advertises itself
-    /// and does not answer its health check (`answers`): the discovery file
-    /// names it, the lock is held by another, and `answers` says no. None
-    /// for no file, a lock that is free (a file a killed daemon left), or a
-    /// daemon that answers. The lock is taken and let go at once, to see
-    /// whether it can be.
+    /// and does not answer its health check (`answers`): the record names
+    /// it, the lock is held by another, and `answers` says no. None for no
+    /// record, a lock that is free (a file a killed daemon left), or a
+    /// daemon that answers.
     pub fn silent_holder(&self, answers: impl Fn(&Discovery) -> bool) -> Option<Discovery> {
-        let found = self.discovery()?;
-        if answers(&found) {
-            return None;
-        }
-        match self.take_instance(Duration::ZERO) {
-            Err(Unheld::Held { .. }) => Some(found),
-            _ => None,
-        }
-    }
-
-    /// Withdraw the advertisement, whoever's it is.
-    fn withdraw(&self) {
-        let _ = self.fs.remove_file(&self.discovery_path());
+        self.instance()
+            .ok()?
+            .silent_holder::<DaemonExtra>(|record| answers(&Discovery::from_record(record.clone())))
+            .map(Discovery::from_record)
     }
 
     /// Withdraw the advertisement only while it is still `own`: a daemon
     /// whose file another daemon's replaced leaves that one's alone.
     pub fn withdraw_own(&self, own: &Discovery) {
-        if self.discovery().as_ref() == Some(own) {
-            self.withdraw();
+        if let (Ok(files), Ok(record)) = (self.instance(), own.to_record()) {
+            files.withdraw_own(&record);
         }
     }
 

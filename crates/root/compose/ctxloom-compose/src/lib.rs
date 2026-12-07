@@ -168,6 +168,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         runs::EN_US,
         runs_application::EN_US,
         run_ports::EN_US,
+        bearer_token::EN_US,
         agent_feed_port::EN_US,
         trust::EN_US,
         run_application::EN_US,
@@ -176,10 +177,16 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
     ]);
     sources.push(container_runtime::EN_US);
     sources.push(isolation_ports::EN_US);
-    sources.extend(hook_listener::CATALOGS);
-    sources.push(hook_tls::EN_US);
+    sources.extend([
+        local_serve::EN_US,
+        local_tls::EN_US,
+        local_record::EN_US,
+        local_dial::EN_US,
+        local_instance::EN_US,
+    ]);
     sources.push(engine_claude::EN_US);
     sources.push(engine_opencode::EN_US);
+    sources.extend(library::FAMILY_EN_US);
     sources.extend([
         angzarr_yaml::EN_US,
         library::EN_US,

@@ -283,12 +283,11 @@ pub(crate) fn settings_of(
         } else {
             run_ports::SessionHome::Session
         },
-        auth: match (&drive.auth.source, &drive.auth.value) {
+        auth: match (drive.auth.is_default(), &drive.auth.value) {
             // Nobody said: the engine's own source, as the adapter holds it.
-            (library_application::Source::Default, _) => run_ports::AuthSetting::Builtin,
+            (true, _) => run_ports::AuthSetting::Builtin,
             (_, library_application::AuthSource::None) => run_ports::AuthSetting::None,
             (_, library_application::AuthSource::Login) => run_ports::AuthSetting::Login,
-            (_, library_application::AuthSource::Token) => run_ports::AuthSetting::Builtin,
             (_, library_application::AuthSource::Credential { env, file }) => {
                 run_ports::AuthSetting::Source {
                     env: env.clone(),

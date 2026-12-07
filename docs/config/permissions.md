@@ -26,7 +26,8 @@ The block lives on the agent, under the engine it is for:
 
     agents:
       <agent>:
-        engines:
+        engine:
+          use: <engine>
           <engine>:
             permissions: { ... the engine's own document ... }
 
@@ -90,7 +91,8 @@ The value is read with the rest of the engine's settings when a child is
 launched, and again when it is hosted again (T21). A change to the config
 reaches the next launch, never a child already running. `engine show` and
 the Settings section of `run --dry-run` give the value and the layer that
-said it (`engines.<engine>`, or `default`).
+said it: `default`, `home`, `project`, `env` or `--config-set` (a file's layer
+is named by its path).
 
 On claude-code, an ask is a call to ctxloom's own approval tool, and claude
 stops waiting for an MCP tool call after a limit of its own. When
@@ -165,8 +167,8 @@ documentation describes it: https://code.claude.com/docs/en/permissions
 
     agents:
       reviewer:
-        engine: claude-code
-        engines:
+        engine:
+          use: claude-code
           claude-code:
             permissions:
               defaultMode: plan
@@ -214,8 +216,8 @@ documentation describes it: https://opencode.ai/docs/permissions/
 
     agents:
       fixer:
-        engine: opencode
-        engines:
+        engine:
+          use: opencode
           opencode:
             permissions:
               edit: ask
@@ -236,8 +238,8 @@ flag for it yet.
 These are hard migrations: the old keys are unknown keys and the config is
 refused (exit 48) until they are moved.
 
-- `agents.<n>.engines.claude-code.permissions.mode: X` becomes
-  `agents.<n>.engines.claude-code.permissions.defaultMode: X`. A block that
+- `agents.<n>.engine.claude-code.permissions.mode: X` becomes
+  `agents.<n>.engine.claude-code.permissions.defaultMode: X`. A block that
   still says `mode:` is not refused: it is passed to claude as written.
   claude documents no `permissions.mode` key, so it does not set the mode;
   how claude reports the stray key (a settings warning, or nothing) is
@@ -245,8 +247,7 @@ refused (exit 48) until they are moved.
 - opencode's `mode: build|plan|auto` has no replacement in the block: it was
   never passed to opencode. Write opencode's own `permission` rules instead.
 - `permissions.approval_timeout`, at the project level and on an agent, is
-  deleted. Its replacement is the engine block's `approval_timeout` (above),
-  which is the engine's, never an agent's.
+  deleted. Its replacement is the engine block's `approval_timeout` (above).
 - `permissions.approver`, `permissions.sandbox` and `permissions.network`, at
   the project level and on an agent, are deleted, with no replacement in
   ctxloom. Say the intent in the engine's own words instead:

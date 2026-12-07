@@ -511,7 +511,7 @@ fn dev_on_claude(w: &mut World) {
     project.profile("default", "house");
     project.write(
         ".ctxloom/config.yaml",
-        "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles:\n      - default\ndefault_agent: dev\n",
+        "schema_version: 11\nagents:\n  dev:\n    engine:\n      use: claude-code\n    profiles:\n      - default\ndefault_agent: dev\n",
     );
     w.common.project = project;
     w.stage_engines();
@@ -527,12 +527,9 @@ fn dev_engine(w: &World) -> String {
     config
         .lines()
         .skip_while(|l| l.trim() != "dev:")
+        .skip_while(|l| l.trim() != "engine:")
         .skip(1)
-        .find_map(|l| {
-            l.trim()
-                .strip_prefix("engine:")
-                .map(|v| v.trim().to_string())
-        })
+        .find_map(|l| l.trim().strip_prefix("use:").map(|v| v.trim().to_string()))
         .unwrap_or_else(|| panic!("config.yaml binds dev to no engine: {config}"))
 }
 

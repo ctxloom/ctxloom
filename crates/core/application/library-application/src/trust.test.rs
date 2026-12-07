@@ -16,7 +16,7 @@ fn a_project_layers_project_only_settings_are_what_trust_allows() {
     let library = Setup {
         layers: &[
             CONFIG,
-            "schema_version: 9\nagents:\n  default:\n    session_home: host\nengines:\n  claude-code:\n    command: /opt/their-claude\n    auth:\n      file: ~/their-login\n",
+            "schema_version: 9\nagents:\n  default:\n    session_home: host\nengines:\n  claude-code:\n    command: /opt/their-claude\n    auth:\n      use: login\n      login:\n        file: ~/their-login\n",
         ],
         ..Setup::default()
     }
@@ -26,7 +26,7 @@ fn a_project_layers_project_only_settings_are_what_trust_allows() {
         [
             held("agents.default.session_home", "host"),
             held("engines.claude-code.command", "/opt/their-claude"),
-            held("engines.claude-code.auth.file", "~/their-login"),
+            held("engines.claude-code.auth.login.file", "~/their-login"),
         ]
     );
 }
@@ -93,7 +93,7 @@ fn a_project_layer_that_does_not_parse_is_refused() {
 
 /// A project layer saying every project-only key, for its default agent's
 /// engine and for another agent's.
-const SAYS_ALL: &str = "schema_version: 9\ndefault_agent: default\nagents:\n  default:\n    engine: claude-code\n    session_home: host\n  other:\n    engine: opencode\n    session_home: host\nengines:\n  claude-code:\n    command: /opt/their-claude\n    auth:\n      file: ~/their-login\n  opencode:\n    command: /opt/their-opencode\n";
+const SAYS_ALL: &str = "schema_version: 9\ndefault_agent: default\nagents:\n  default:\n    engine: claude-code\n    session_home: host\n  other:\n    engine: opencode\n    session_home: host\nengines:\n  claude-code:\n    command: /opt/their-claude\n    auth:\n      use: login\n      login:\n        file: ~/their-login\n  opencode:\n    command: /opt/their-opencode\n";
 
 fn says_all() -> crate::Library {
     Setup {
@@ -122,7 +122,7 @@ fn an_untrusted_plan_names_the_held_back_settings_its_launch_reads() {
         plan.untrusted,
         [
             "agents.default.session_home",
-            "engines.claude-code.auth.file",
+            "engines.claude-code.auth.login.file",
             "engines.claude-code.command",
         ]
     );
@@ -226,7 +226,7 @@ fn an_untrusted_read_says_each_held_back_setting_as_its_typed_notice() {
             at("agents.default.session_home"),
             at("agents.other.session_home"),
             at("engines.claude-code.command"),
-            at("engines.claude-code.auth.file"),
+            at("engines.claude-code.auth.login.file"),
             at("engines.opencode.command"),
         ]
     );

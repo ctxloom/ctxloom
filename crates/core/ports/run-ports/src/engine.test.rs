@@ -165,3 +165,10 @@ fn launch_surfaces_render_their_names_and_withhold_every_value() {
         "{shown}"
     );
 }
+
+#[test]
+fn test_an_engine_that_declares_nothing_offers_its_name_and_the_none_type() {
+    let declared = Plain.declared();
+    assert_eq!(declared.name, "plain");
+    assert_eq!(declared.auth_types, ["none"]);
+}

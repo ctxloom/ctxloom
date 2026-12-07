@@ -128,22 +128,22 @@ import "io/angzarr/v1/options.proto";
 
 // (-- region shared --)
 
-// A value and the config place that said it (ruling 72): `agent`, `engine`,
-// `project` or `default`. was: SourcedValue.
+// A value and the config place that said it (ruling 72): `default`, `home`, `project`, `env` or
+// `--config-set` (a file layer by its path). was: SourcedValue.
 message SourcedText {
   // The value in effect; empty when no layer set it (the engine's own
   // default).
   string value = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The layer that said it: `agent`, `engine`, `project` or `default`.
+  // The layer that said it: `default`, `home`, `project`, `env` or `--config-set` (a file layer by its path).
   string source = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
-// A list and the config place that said it (ruling 72): `agent`, `engine`,
-// `project` or `default`.
+// A list and the config place that said it (ruling 72): `default`, `home`, `project`, `env` or
+// `--config-set` (a file layer by its path).
 message SourcedList {
   // The list in effect, as written.
   repeated string value = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The layer that said it: `agent`, `engine`, `project` or `default`.
+  // The layer that said it: `default`, `home`, `project`, `env` or `--config-set` (a file layer by its path).
   string source = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -151,7 +151,7 @@ message SourcedList {
 message SourcedDocument {
   // The document as the config holds it; unset when no layer gave one.
   google.protobuf.Value value = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The layer that said it: `agent`, `engine`, `project` or `default`.
+  // The layer that said it: `default`, `home`, `project`, `env` or `--config-set` (a file layer by its path).
   string source = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
@@ -163,7 +163,7 @@ message RuntimeSetting {
   // The runtime the agent runs in (`host`, `container-rootless`,
   // `container-rootful`).
   string value = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The layer that said it: `agent`, `engine`, `project` or `default`.
+  // The layer that said it: `default`, `home`, `project`, `env` or `--config-set` (a file layer by its path).
   string source = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The runtime that would have stood had this layer said nothing; empty when
   // nothing was replaced.
@@ -2832,25 +2832,13 @@ message SetDefaultAgentResponse {
 
 // (-- region engines: ctxloom.dev/Engine (read-only, ruling 43) --)
 
-// Where an engine's credential comes from: a word (`none`, `login`,
-// `token`), or a source of variables and a file. A name or a path, never a
-// value. was: AuthSetting.value.
-message AuthValue {
-  // `none`, `login` or `token`; empty when it is a source.
-  string word = 1;
-  // A source's variable names (names only).
-  repeated string env = 2;
-  // A source's file path (a primary session's alone).
-  string file = 3;
-}
-
 // was: AuthSetting.
 message EngineAuth {
   // Whether the credential the source names is there.
   enum State {
     // Unset (proto3's zero value).
     STATE_UNSPECIFIED = 0;
-    // A variable it names is set (`via` names it).
+    // A variable it names is set.
     PRESENT = 1;
     // None of its variables is set.
     MISSING = 2;
@@ -2858,14 +2846,24 @@ message EngineAuth {
     NOT_NEEDED = 3;
   }
 
-  // The auth setting in effect.
-  AuthValue value = 1;
-  // The layer that said it: `engine`, `project` or `default`.
+  // Retired with the reshape of the auth setting (owner ruling 2026-12-06):
+  // `value` became `use` and `blocks`, and `via` is gone.
+  reserved 1, 4;
+  reserved "value", "via";
+
+  // The credential type in force (`auth.use`: `subscription`, `api-key`,
+  // `login`, `none`, ...); empty when no layer selects one and the engine's
+  // built-in source stands.
+  string use = 5;
+  // Every `auth.<type>` block the layers hold, as written (names, templates and
+  // paths, never a value).
+  google.protobuf.Struct blocks = 6;
+  // The layer that said `use`: `default`, `home`, `project`, `env` or
+  // `--config-set` (a file layer by its path, trimmed to where the paths
+  // diverge).
   string source = 2;
   // Whether its credential is there.
   State state = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The variable's name or the file's path that authenticates.
-  string via = 4;
 }
 
 // One agent of an engine (bound to it, or with a block for it, ruling 57)

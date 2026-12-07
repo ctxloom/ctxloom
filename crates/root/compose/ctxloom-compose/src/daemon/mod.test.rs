@@ -1015,12 +1015,21 @@ fn a_discovery_file_newer_than_this_client_reads_is_refused_and_starts_no_daemon
     let wiring = world.wiring();
     let files = super::files_of(&wiring);
     let home = wiring.home().display().to_string();
-    super::publish_for_test(&wiring, &dead_discovery(&home));
+    let found = dead_discovery(&home);
     let fs = wiring.fs();
     let perms = || file_system::Perms::Exact(os::Mode::from_bits(0o600));
-    let mut wire =
-        daemon_proto::v1::Discovery::decode(fs.read(&files.discovery_path()).unwrap().as_slice())
-            .unwrap();
+    // The file a daemon of another format wrote: the older daemon's message.
+    let mut wire = daemon_proto::v1::Discovery {
+        format: 1,
+        pid: found.pid,
+        endpoint: found.endpoint.clone(),
+        certificate: found.cert.der().to_vec(),
+        bearer: found.bearer.to_text().to_string(),
+        started_at: None,
+        stamp: found.stamp.clone(),
+        home: found.home.clone(),
+    };
+    super::publish_for_test(&wiring, &found);
     wire.format = 2;
     fs.write_atomic(&files.discovery_path(), &wire.encode_to_vec(), perms())
         .unwrap();

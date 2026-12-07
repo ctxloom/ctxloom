@@ -164,6 +164,10 @@ impl Engine for Opencode {
         NAME
     }
 
+    fn declared(&self) -> run_ports::DeclaredEngine {
+        run_ports::DeclaredEngine::new(NAME, &["provider-keys", "login", "none"])
+    }
+
     fn prepare(&self, request: &PrepareRequest) -> Result<Prepared, EngineError> {
         let permissions = match &request.permissions {
             Some(document) => {

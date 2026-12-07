@@ -513,7 +513,6 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 name = "auth-application"
 version = "0.1.0"
 dependencies = [
- "angzarr-yaml",
  "coded-diagnostic",
  "ctxloom-ports",
  "library",
@@ -591,6 +590,17 @@ name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
+
+[[package]]
+name = "bearer-token"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d#93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d"
+dependencies = [
+ "coded-diagnostic",
+ "sha2 0.10.9",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "bitflags"
@@ -1094,6 +1104,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
  "auth-application",
+ "bearer-token",
  "cache-files",
  "coded-diagnostic",
  "config-files",
@@ -1126,8 +1137,6 @@ dependencies = [
  "harp-core",
  "held-projection",
  "hook-cli",
- "hook-listener",
- "hook-tls",
  "isolation-application",
  "key-cli",
  "library",
@@ -1136,6 +1145,7 @@ dependencies = [
  "library-tree",
  "mcp-server",
  "os",
+ "popcorn-pickle",
  "presentation",
  "process-env",
  "project-dir",
@@ -1185,6 +1195,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
  "auth-application",
+ "bearer-token",
  "cache-files",
  "clap",
  "cli-support",
@@ -1222,10 +1233,8 @@ dependencies = [
  "harp-core",
  "harp-names",
  "held-projection",
- "hook-listener",
  "hook-relay",
  "hook-sink-grpc",
- "hook-tls",
  "host-launcher",
  "isolation-application",
  "isolation-ports",
@@ -1234,6 +1243,11 @@ dependencies = [
  "library-application",
  "library-tree",
  "liveness",
+ "local-dial",
+ "local-instance",
+ "local-record",
+ "local-serve",
+ "local-tls",
  "mutants",
  "os",
  "ports",
@@ -1316,7 +1330,6 @@ dependencies = [
  "hex",
  "hook-listener",
  "hook-relay",
- "hook-tls",
  "host-launcher",
  "isolation-application",
  "isolation-ports",
@@ -1327,6 +1340,8 @@ dependencies = [
  "library-domain-proto",
  "library-tree",
  "liveness",
+ "local-record",
+ "local-tls",
  "mutants",
  "os",
  "pending-approvals",
@@ -1779,7 +1794,9 @@ dependencies = [
  "angzarr-proto-transport-distributed",
  "daemon-ports",
  "daemon-proto",
- "hook-tls",
+ "local-dial",
+ "local-record",
+ "local-tls",
  "mutants",
  "prost",
  "prost-types",
@@ -1887,12 +1904,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "declared-engines"
+version = "0.1.0"
+dependencies = [
+ "mutants",
+]
+
+[[package]]
 name = "deps"
 version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
  "coded-diagnostic",
  "library",
+ "ply",
  "presentation",
  "semver",
  "serde",
@@ -2865,18 +2890,21 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-host",
  "angzarr-proto-transport-distributed",
- "coded-diagnostic",
+ "bearer-token",
  "embedded-edge",
- "hook-tls",
+ "local-dial",
+ "local-record",
+ "local-serve",
+ "local-tls",
  "mutants",
  "prost",
  "run-ports",
  "runs",
  "runs-application",
  "sessions",
- "sha2 0.10.9",
  "tokio",
  "tonic",
+ "tonic-health",
  "uuid",
 ]
 
@@ -2895,7 +2923,9 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-proto-transport-distributed",
  "daemon-proto",
- "hook-tls",
+ "local-dial",
+ "local-record",
+ "local-tls",
  "mutants",
  "prost",
  "prost-types",
@@ -2904,17 +2934,6 @@ dependencies = [
  "tokio-stream",
  "tonic",
  "tonic-health",
-]
-
-[[package]]
-name = "hook-tls"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic",
- "mutants",
- "rcgen",
- "run-ports",
- "time",
 ]
 
 [[package]]
@@ -3506,7 +3525,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3588,17 +3607,23 @@ dependencies = [
  "angzarr-yaml",
  "coded-diagnostic",
  "crc32fast",
+ "declared-engines",
  "duration-text",
  "env-template",
  "flate2",
  "hex",
  "isolation-axes",
  "percent-encoding",
+ "ply",
  "presentation",
+ "process-env",
  "secret-mask",
+ "serde",
  "sha2 0.10.9",
  "strsim",
  "tidemark",
+ "tidemark-files",
+ "tidemark-yaml",
  "zip",
 ]
 
@@ -3645,12 +3670,15 @@ dependencies = [
  "isolation-axes",
  "library",
  "mutants",
+ "ply",
  "presentation",
  "run-ports",
  "serde",
  "serde_json",
  "shell-words",
  "surface-ports",
+ "tidemark-files",
+ "tidemark-yaml",
 ]
 
 [[package]]
@@ -3775,6 +3803,69 @@ dependencies = [
  "mutants",
  "os",
  "session-ports",
+]
+
+[[package]]
+name = "local-dial"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d#93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d"
+dependencies = [
+ "bearer-token",
+ "coded-diagnostic",
+ "local-record",
+ "tokio",
+ "tonic",
+]
+
+[[package]]
+name = "local-instance"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d#93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d"
+dependencies = [
+ "coded-diagnostic",
+ "file-lock",
+ "file-system",
+ "local-record",
+ "os",
+]
+
+[[package]]
+name = "local-record"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d#93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d"
+dependencies = [
+ "base64 0.22.1",
+ "bearer-token",
+ "coded-diagnostic",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "local-serve"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d#93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d"
+dependencies = [
+ "bearer-token",
+ "coded-diagnostic",
+ "local-record",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-health",
+ "tower",
+]
+
+[[package]]
+name = "local-tls"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d#93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d"
+dependencies = [
+ "coded-diagnostic",
+ "local-record",
+ "rcgen",
+ "time",
 ]
 
 [[package]]
@@ -4301,6 +4392,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "ply"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d#93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d"
+dependencies = [
+ "coded-diagnostic",
+ "doc-path",
+ "ply-macros",
+ "process-env",
+ "serde",
+ "tidemark-files",
+]
+
+[[package]]
+name = "ply-macros"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d#93c5ca7324b2c4c9ff153c6590b2235bf6e04b5d"
+dependencies = [
+ "doc-path",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "popcorn-pickle"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/popcorn-pickle?rev=c8403c8396b091ca88d474a3387f3efa5166a889#c8403c8396b091ca88d474a3387f3efa5166a889"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4459,7 +4582,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
  "heck 0.4.1",
- "itertools 0.13.0",
+ "itertools 0.14.0",
  "log",
  "multimap",
  "petgraph",
@@ -4478,7 +4601,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.13.0",
+ "itertools 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -4978,16 +5101,15 @@ dependencies = [
  "agent-feed-port",
  "angzarr-coordinator",
  "angzarr-embedded",
- "base64 0.22.1",
+ "bearer-token",
  "coded-diagnostic",
  "daemon-proto",
+ "declared-engines",
  "env-template",
- "hex",
+ "local-record",
  "mutants",
  "prost",
  "session-ports",
- "sha2 0.10.9",
- "subtle",
  "surface-ports",
  "tidemark",
  "tidemark-prost",
@@ -5393,7 +5515,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -6336,7 +6458,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7559,6 +7681,20 @@ name = "zeroize"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"

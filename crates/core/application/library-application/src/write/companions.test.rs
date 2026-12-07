@@ -10,7 +10,7 @@ use crate::fakes::{plain, Mem, Setup, CONFIG};
 use crate::write::views::Removal;
 use crate::{CompanionState, Library};
 
-const HOME: &str = "schema_version: 9\neditor:\n  command: 'true'\n";
+const HOME: &str = "schema_version: 11\neditor:\n  command: 'true'\n";
 
 fn loaded() -> CompanionLoadout {
     CompanionLoadout::Loaded("run:\n  version: 1.0.0\n".to_string())
@@ -145,13 +145,13 @@ fn test_add_makes_the_home_config_where_there_is_none() {
     library.companion_add(&plain(), "acme").result.unwrap();
     assert_eq!(
         mem.config(Scope::Home).unwrap(),
-        "schema_version: 10\ncompanions:\n  acme:\n    state: enabled\n"
+        "schema_version: 11\ncompanions:\n  acme:\n    state: enabled\n"
     );
 }
 
 // A home config Go wrote (generation 8, a list of names) is rewritten as
-// the mapping (the section sorted), the names it held kept; its stamp is
-// the file's own.
+// the mapping (the section sorted), the names it held kept; the write
+// brings the file to the generation this build writes.
 #[test]
 fn test_add_over_a_generation_8_list_keeps_its_names() {
     let (library, mem) = Setup {
@@ -163,7 +163,7 @@ fn test_add_over_a_generation_8_list_keeps_its_names() {
     library.companion_add(&plain(), "acme").result.unwrap();
     assert_eq!(
         mem.config(Scope::Home).unwrap(),
-        "schema_version: 8\ncompanions:\n  acme:\n    state: enabled\n  beta: {}\n"
+        "schema_version: 11\ncompanions:\n  acme:\n    state: enabled\n  beta: {}\n"
     );
 }
 

@@ -19,7 +19,8 @@ impl RegisteredIds for Ids {
     }
 }
 
-const HOME: &str = "isolation:
+const HOME: &str = "schema_version: 11
+isolation:
   projects:
     calm-otter:
       maps:
@@ -84,7 +85,8 @@ fn an_edited_file_takes_effect_on_the_next_call() {
         s.current("calm-otter", Path::new("/p")).maps.iter().count(),
         2
     );
-    *shared.lock().unwrap() =
-        Some("isolation:\n  projects:\n    calm-otter:\n      maps: []\n".into());
+    *shared.lock().unwrap() = Some(
+        "schema_version: 11\nisolation:\n  projects:\n    calm-otter:\n      maps: []\n".into(),
+    );
     assert!(s.current("calm-otter", Path::new("/p")).maps.is_empty());
 }

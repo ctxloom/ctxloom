@@ -277,7 +277,7 @@ fn team_ships(w: &mut World) {
         .set_env("PATH", path.to_string_lossy().into_owned());
     w.common.set_env(
         "CLAUDE_CODE_OAUTH_TOKEN",
-        "sk-ant-oat01-acceptance-fixture-not-real".to_string(), // gitleaks:allow
+        "acceptance-fixture-not-real".to_string(),
     );
 }
 

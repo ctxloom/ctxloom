@@ -6,7 +6,7 @@ Feature: trust — the user's verdict on a project's own settings
 
   A project layer may say things that reach past the project: the program
   that runs (`engines.<e>.command`), a credentials file
-  (`engines.<e>.auth.file`), running in the user's own home
+  (`engines.<e>.auth.login.file`), running in the user's own home
   (`engines.<e>.session_home: host`, `agents.<a>.session_home: host`), and
   a project `ctxloom` bundle that replaces the prompts ctxloom's own work
   runs on (its setup interview, its distill prompt). The daemon holds each
@@ -67,7 +67,7 @@ Feature: trust — the user's verdict on a project's own settings
       Examples:
         | setting                                        | path                             |
         | engines.claude-code.command: /opt/their-claude | engines.claude-code.command      |
-        | engines.claude-code.auth.file: ~/their-login   | engines.claude-code.auth.file    |
+        | engines.claude-code.auth.file: ~/their-login   | engines.claude-code.auth.login.file |
         | engines.claude-code.session_home: host         | engines.claude-code.session_home |
         | agents.default.session_home: host              | agents.default.session_home      |
 
@@ -100,7 +100,7 @@ Feature: trust — the user's verdict on a project's own settings
       And I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
       And the output reports "engine.command.value" as "/opt/their-claude"
-      And the output reports "engine.command.source" as "engine"
+      And the output reports "engine.command.source" as "project/.ctxloom/config.yaml"
       And the output does not contain "library-application-notice-untrusted-setting"
       When I run "ctxloom project trust --undo --yes"
       And I run "ctxloom engine show claude-code --format json"

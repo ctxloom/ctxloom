@@ -41,7 +41,7 @@ fn test_creating_a_remote_registers_it_and_clones_it() {
     assert_eq!(fx.remotes.calls(), vec![format!("ensure {URL}")]);
     assert_eq!(
         fx.files.registry_text().as_deref(),
-        Some("remotes:\n  origin:\n    url: file:///srv/origin.git\n    forge: git\nschema_version: 1\n")
+        Some("remotes:\n  origin:\n    url: file:///srv/origin.git\n    forge: git\nschema_version: 2\n")
     );
     let listing = ok(fx.deps.remote_list());
     assert_eq!(listing.count, 1);

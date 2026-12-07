@@ -1,0 +1,16 @@
+[package]
+name = "declared-engines"
+version = "0.1.0"
+description = "The variant sets the engine adapters declare (which engines exist, which credential types each offers), as plain data the config reader judges a use: against"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+mutants.workspace = true
+
+[lints]
+workspace = true

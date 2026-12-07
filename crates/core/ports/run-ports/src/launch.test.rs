@@ -11,7 +11,7 @@ fn command() -> TurnCommand {
         env: BTreeMap::from([
             (
                 "ANTHROPIC_API_KEY".to_string(),
-                "sk-planted-value".to_string(),
+                "fixture-planted-value".to_string(),
             ), // gitleaks:allow
             ("PATH".to_string(), "/usr/bin".to_string()),
         ]),
@@ -42,7 +42,7 @@ fn a_launchs_debug_shows_its_environments_names_and_never_a_value() {
     let shown = format!("{launch:?}");
     assert!(shown.contains("ANTHROPIC_API_KEY"), "{shown}");
     assert!(shown.contains("PATH"), "{shown}");
-    assert!(!shown.contains("sk-planted-value"), "{shown}");
+    assert!(!shown.contains("fixture-planted-value"), "{shown}");
     assert!(!shown.contains("/usr/bin\""), "a value: {shown}");
     assert!(!shown.contains("planted prompt"), "the input: {shown}");
     assert!(shown.contains("stdin_bytes: 18"), "{shown}");

@@ -83,10 +83,7 @@ impl Diagnostic for CliFault {
             ],
             CliFault::EngineNotApplied { engine } => vec![("engine", engine.as_str().into())],
             CliFault::TokenNotExported => vec![
-                (
-                    "variables",
-                    "CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY".into(),
-                ),
+                ("variables", "CLAUDE_CODE_OAUTH_TOKEN".into()),
                 ("export", "CLAUDE_CODE_OAUTH_TOKEN".into()),
                 ("command", "claude setup-token".into()),
             ],

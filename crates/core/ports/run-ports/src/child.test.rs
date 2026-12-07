@@ -12,7 +12,7 @@ fn spec() -> ChildSpec {
         context_path: "/p/.ctxloom/sessions/h/home/ctxloom-context.md".to_string(),
         env: BTreeMap::from([(
             "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
-            "sk-ant-oat01-secret".to_string(), // gitleaks:allow
+            "fixture-secret".to_string(),
         )]),
         user_home: None,
         cwd: Some("/p".to_string()),
@@ -29,7 +29,7 @@ fn spec() -> ChildSpec {
 fn a_spec_logs_its_environment_by_name_alone() {
     let logged = format!("{:?}", spec());
     assert!(logged.contains("CLAUDE_CODE_OAUTH_TOKEN"), "{logged}");
-    assert!(!logged.contains("sk-ant-oat01-secret"), "{logged}");
+    assert!(!logged.contains("fixture-secret"), "{logged}");
     assert!(logged.contains("/p/.ctxloom/sessions/h/home"), "{logged}");
 }
 

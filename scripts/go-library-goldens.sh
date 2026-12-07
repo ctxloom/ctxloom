@@ -56,7 +56,7 @@ while IFS=$'\t' read -r id fixture rest; do
         if [ ${#args[@]} -eq 0 ] && [[ "$word" =~ ^[A-Z_][A-Z0-9_]*= ]]; then envs+=("$word"); else args+=("$word"); fi
     done
     set +e
-    out=$(cd "$proj" && env -i PATH="$PATH" HOME="$home" CTXLOOM_ROOT="$proj" CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fixture "${envs[@]}" "$go_bin" "${args[@]}" 2>/dev/null)
+    out=$(cd "$proj" && env -i PATH="$PATH" HOME="$home" CTXLOOM_ROOT="$proj" CLAUDE_CODE_OAUTH_TOKEN=not-a-token "${envs[@]}" "$go_bin" "${args[@]}" 2>/dev/null)
     code=$?
     set -e
     printf '%s' "$out" | python3 "$fx/strip_self_companion.py" "$proj" "$home" "$id" > "$fx/golden/$id.stdout"

@@ -79,7 +79,7 @@ impl Engine {
     fn env<'a>(&'a self, more: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
         let mut env = vec![
             ("PATH", self.path.as_str()),
-            ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture-not-real"), // gitleaks:allow
+            ("CLAUDE_CODE_OAUTH_TOKEN", "fixture-not-real"),
         ];
         env.extend_from_slice(more);
         env

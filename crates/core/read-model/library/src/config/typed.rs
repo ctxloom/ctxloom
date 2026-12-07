@@ -1,10 +1,11 @@
-//! A config as the types it holds, for output: the reader keeps every scalar
-//! as its text, and the schema says which are numbers and strings (no key of the schema is
-//! a boolean; a free-form position reads `true`/`false` as one).
+//! A config as the types it holds, for output: the schema says which scalars are
+//! numbers and strings (no key of the schema is a
+//! boolean; a free-form position reads `true`/`false` as one).
 
-use angzarr_yaml::Value;
+use tidemark_files::Value;
 
 use super::schema::{self, ScalarKind};
+use super::show::ShownLeaf;
 
 /// A value with its type.
 #[derive(Clone, PartialEq, Debug)]
@@ -17,6 +18,9 @@ pub enum Typed {
     Seq(Vec<Typed>),
     /// Entries in the order to print them.
     Map(Vec<(String, Typed)>),
+    /// A leaf (a scalar, a whole list, an empty mapping) and the layer that
+    /// said it: what `config show` prints for every value.
+    Sourced(Box<Typed>, String),
 }
 
 /// How a mapping's entries are ordered when printed as YAML.
@@ -34,7 +38,7 @@ pub enum Order {
 pub fn typed(value: &Value, path: &[String], order: Order) -> Typed {
     let mut here = value;
     for key in path {
-        match here.get(key) {
+        match here.entry(key) {
             Some(next) => here = next,
             None => return Typed::Map(Vec::new()),
         }
@@ -42,10 +46,52 @@ pub fn typed(value: &Value, path: &[String], order: Order) -> Typed {
     convert(here, &mut path.to_vec(), order)
 }
 
+/// The leaves of the evaluated configuration (`show::config_leaves`) as the
+/// tree they make, each leaf with its layer, below the node shown.
+pub fn sourced(leaves: &[ShownLeaf], order: Order) -> Typed {
+    let all: Vec<&ShownLeaf> = leaves.iter().collect();
+    let depth = all.first().map_or(0, |leaf| leaf.depth);
+    grouped(&all, depth, order)
+}
+
+fn grouped(leaves: &[&ShownLeaf], at: usize, order: Order) -> Typed {
+    if let [only] = leaves {
+        if only.keys.len() == at {
+            let value = convert(&only.document, &mut only.keys.clone(), order);
+            return Typed::Sourced(Box::new(value), only.layer.clone());
+        }
+    }
+    let mut keys: Vec<&String> = Vec::new();
+    for leaf in leaves {
+        if let Some(key) = leaf.keys.get(at) {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    keys.sort();
+    if order == Order::Fields {
+        let fields = schema::field_order(&leaves[0].keys[..at]);
+        let rank = |k: &String| fields.iter().position(|f| f == k).unwrap_or(usize::MAX);
+        keys.sort_by_key(|k| rank(k));
+    }
+    Typed::Map(
+        keys.into_iter()
+            .map(|key| {
+                let below: Vec<&ShownLeaf> = leaves
+                    .iter()
+                    .copied()
+                    .filter(|leaf| leaf.keys.get(at) == Some(key))
+                    .collect();
+                (key.clone(), grouped(&below, at + 1, order))
+            })
+            .collect(),
+    )
+}
+
 fn convert(value: &Value, path: &mut Vec<String>, order: Order) -> Typed {
     match value {
         Value::Null => Typed::Null,
-        Value::Scalar(text) => scalar(text, path),
         Value::Seq(items) => Typed::Seq(
             items
                 .iter()
@@ -78,6 +124,7 @@ fn convert(value: &Value, path: &mut Vec<String>, order: Order) -> Typed {
                     .collect(),
             )
         }
+        other => scalar(&other.text().unwrap_or_default(), path),
     }
 }
 
@@ -107,6 +154,9 @@ pub fn to_yaml(value: &Typed) -> String {
         Typed::Map(entries) => emit_map(entries, 0, &mut out),
         Typed::Seq(items) if items.is_empty() => out.push_str("[]\n"),
         Typed::Seq(items) => emit_seq(items, 0, &mut out),
+        Typed::Sourced(inner, layer) => {
+            out.push_str(&format!("{}  # {layer}\n", inline(inner)));
+        }
         other => {
             out.push_str(&inline(other));
             out.push('\n');
@@ -128,6 +178,13 @@ fn emit_map(entries: &[(String, Typed)], indent: usize, out: &mut String) {
                 out.push_str(&format!("{pad}{key}:\n"));
                 emit_seq(items, indent + 2, out);
             }
+            Typed::Sourced(inner, layer) => match &**inner {
+                Typed::Seq(items) if !items.is_empty() => {
+                    out.push_str(&format!("{pad}{key}:  # {layer}\n"));
+                    emit_seq(items, indent + 2, out);
+                }
+                other => out.push_str(&format!("{pad}{key}: {}  # {layer}\n", inline(other))),
+            },
             other => out.push_str(&format!("{pad}{key}: {}\n", inline(other))),
         }
     }
@@ -162,6 +219,7 @@ fn inline(value: &Typed) -> String {
         Typed::Str(s) => quote_if_needed(s),
         Typed::Seq(_) => "[]".to_string(),
         Typed::Map(_) => "{}".to_string(),
+        Typed::Sourced(inner, _) => inline(inner),
     }
 }
 

@@ -30,7 +30,7 @@ Feature: Fault tolerance
     # substitution: exit codes per rulings 149, 152, 153 (32 failed, 48 refused, 49 fatal findings; Go's 1, 2, 3).
     Given an initialized ctxloom project
     And a profile "broken" referencing a missing bundle
-    And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-fixture"
+    And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "not-a-token"
     When I run "ctxloom run --dry-run --profile broken hello"
     Then the command exits with code 49
     And the output contains "failed to load bundle"

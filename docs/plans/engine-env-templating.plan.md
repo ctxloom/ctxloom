@@ -191,8 +191,10 @@ engines:
 ## 2. The config shape (schema 10)
 
 `env` is a mapping `ENGINE_VARIABLE: "<template>"`, on `engines.<e>` and
-`agents.<a>`. `auth.env` is NOT changed: it names caller variables that
-authenticate (built-in sources), never holds a value.
+`agents.<a>`. A credential type's block (`engines.<e>.auth.<type>.env`,
+schema 11) holds the same mapping of templates: the selected type's entries
+compose with the engine's `env`, per key, and name where a value comes from,
+never hold one.
 
 ```yaml
 schema_version: 10
@@ -344,7 +346,7 @@ left as they are.
 
 (The project's `.env` is gated separately and wholly: section 1b.)
 
-Ruling 46's set holds back `engines.<e>.command`, `auth.file` and
+Ruling 46's set holds back `engines.<e>.command`, `auth.login.file` and
 `session_home: host` from a project layer until `ctxloom trust`. Today a
 project's `env: [AWS_SECRET_ACCESS_KEY]` is NOT held back and already hands
 the engine a caller secret. Templating widens that (rename, composition, a

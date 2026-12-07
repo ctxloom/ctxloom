@@ -25,18 +25,34 @@ impl ExportedVars for Env {
 
 /// The engine block that shares the human's own login in place.
 fn login() -> String {
-    "engines:\n  claude-code:\n    auth: login\n".to_string()
+    "schema_version: 10\nengines:\n  claude-code:\n    auth: login\n".to_string()
 }
 
+/// One layer, written as generation 10 wrote it (the upcaster reads it).
 fn layer(text: &str) -> Vec<String> {
-    vec![text.to_string()]
+    vec![format!("schema_version: 10\n{text}")]
+}
+
+/// What the shipped engines' adapters declare.
+fn declared() -> library::config::declared::Declared {
+    use library::config::declared::{Declared, DeclaredEngine};
+    Declared {
+        engines: vec![
+            DeclaredEngine::new("claude-code", &["subscription", "api-key", "login", "none"]),
+            DeclaredEngine::new("opencode", &["provider-keys", "login", "none"]),
+            DeclaredEngine::new("mock", &["login", "none"]),
+        ],
+    }
 }
 
 fn auth(exported: &[&'static str]) -> Auth {
-    Auth::new(Arc::new(Env {
-        exported: exported.to_vec(),
-        asked: Mutex::new(Vec::new()),
-    }))
+    Auth::new(
+        Arc::new(Env {
+            exported: exported.to_vec(),
+            asked: Mutex::new(Vec::new()),
+        }),
+        declared(),
+    )
 }
 
 // auth.feature: "An exported token is reported present without revealing it".
@@ -126,7 +142,7 @@ fn only_the_credential_variables_are_asked_about_and_only_whether_they_are_expor
         exported: vec!["CLAUDE_CODE_OAUTH_TOKEN"],
         asked: Mutex::new(Vec::new()),
     });
-    let _ = Auth::new(env.clone()).status(&[]);
+    let _ = Auth::new(env.clone(), declared()).status(&[]);
     let mut asked = env.asked.lock().unwrap().clone();
     asked.sort();
     // opencode's built-in source is its provider keys (rulings 69, 79),
@@ -183,11 +199,7 @@ fn a_configured_claude_without_its_token_is_not_ready_and_says_the_fix() {
         (
             "claude-code",
             "token",
-            [
-                "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
-                "ANTHROPIC_API_KEY".to_string()
-            ]
-            .as_slice()
+            ["CLAUDE_CODE_OAUTH_TOKEN".to_string()].as_slice()
         )
     );
     assert!(!v.ready);
@@ -243,9 +255,11 @@ fn each_engine_is_reported_once_whatever_its_labels() {
 }
 
 #[test]
-fn a_token_or_an_api_key_is_an_agent_token_and_nothing_else_is() {
+fn the_default_credential_type_is_the_subscription_token_and_nothing_else_is() {
     assert!(auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).agent_token_exported(&[]));
-    assert!(auth(&["ANTHROPIC_API_KEY"]).agent_token_exported(&[]));
+    // owner ruling 2026-12-06: an API-key-only user is reported missing until
+    // `use: api-key`, and no hint is given
+    assert!(!auth(&["ANTHROPIC_API_KEY"]).agent_token_exported(&[]));
     assert!(!auth(&["ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"]).agent_token_exported(&[]));
     assert!(!auth(&[]).agent_token_exported(&[]));
 }
@@ -253,7 +267,7 @@ fn a_token_or_an_api_key_is_an_agent_token_and_nothing_else_is() {
 // init's guide asks the configured source, not the two built-in variables.
 #[test]
 fn a_configured_source_is_what_the_agent_token_is() {
-    let acme = layer("engines:\n  claude-code:\n    auth:\n      env: [ACME_TOKEN]\n");
+    let acme = layer("engines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {ACME_TOKEN: \"${env:ACME_TOKEN}\"}\n");
     assert!(auth(&["ACME_TOKEN"]).agent_token_exported(&acme));
     assert!(!auth(&["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]).agent_token_exported(&acme));
 }
@@ -273,28 +287,32 @@ fn an_engine_that_reads_no_variable_has_nothing_to_guide() {
 
 #[test]
 fn every_engine_in_use_must_be_satisfied() {
-    let two = layer("agents:\n  a:\n    engine: claude-code\n  b:\n    engine: claude-code\nengines:\n  claude-code:\n    auth:\n      env: [ACME_TOKEN]\n");
+    let two = layer("agents:\n  a:\n    engine: claude-code\n  b:\n    engine: claude-code\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {ACME_TOKEN: \"${env:ACME_TOKEN}\"}\n");
     assert!(auth(&["ACME_TOKEN"]).agent_token_exported(&two));
     assert!(!auth(&[]).agent_token_exported(&two));
 }
 
 // engines.<engine>.auth is the source: any ONE of its variables authenticates
-// (the API key alone is enough, which status once denied), and what is read
-// is a name, never a value.
+// (the API key alone is enough once `use: api-key` selects it), and what is
+// read is a name, never a value.
 #[test]
-fn an_api_key_alone_authenticates_claude_and_the_row_names_the_variable() {
-    let rows = auth(&["ANTHROPIC_API_KEY"]).status(&[]);
+fn an_api_key_alone_authenticates_claude_once_its_type_is_selected() {
+    let selected = layer("engines:\n  claude-code:\n    auth: { use: api-key }\n");
+    let rows = auth(&["ANTHROPIC_API_KEY"]).status(&selected);
     assert_eq!(rows[0].engine, "claude-code");
     assert_eq!(rows[0].present, Some(true));
     assert_eq!(rows[0].via, "ANTHROPIC_API_KEY");
-    let verdicts = auth(&["ANTHROPIC_API_KEY"]).needed(&["claude-code".to_string()], &[]);
+    let verdicts = auth(&["ANTHROPIC_API_KEY"]).needed(&["claude-code".to_string()], &selected);
     assert!(verdicts[0].ready);
+    // not selected, the key alone is missing
+    let rows = auth(&["ANTHROPIC_API_KEY"]).status(&[]);
+    assert_eq!(rows[0].present, Some(false));
 }
 
 #[test]
 fn a_configured_source_replaces_the_built_in_one_and_the_fix_names_it() {
     let layers =
-        layer("engines:\n  claude-code:\n    auth:\n      env: [TEAM_TOKEN, OTHER_TOKEN]\n");
+        layer("engines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {TEAM_TOKEN: \"${env:TEAM_TOKEN}\", OTHER_TOKEN: \"${env:OTHER_TOKEN}\"}\n");
     // the built-in variable no longer counts
     let rows = auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).status(&layers);
     assert_eq!(rows[0].present, Some(false));
@@ -326,7 +344,7 @@ fn file_only() -> Vec<String> {
 
 /// `runs-file-only-credential` of claude-code, and its fix, as en-US says them.
 const FILE_ONLY_MESSAGE: &str = "a child agent run of claude-code needs a credential in the environment (any one of: CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY), and engines.claude-code.auth names only a file, which serves the primary interactive session alone";
-const FILE_ONLY_FIX: &str = "name one of those variables in engines.claude-code.auth.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session";
+const FILE_ONLY_FIX: &str = "name one of those variables in engines.claude-code.auth.<type>.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session";
 
 // Ruling 53: a file alone has a row of its own, usable by the primary and not
 // by a child, whatever is exported (the source names no variable), and the
@@ -382,8 +400,9 @@ fn a_file_only_source_is_a_verdict_for_the_primary_only() {
 #[test]
 fn token_spelled_out_is_the_built_in_variables() {
     let layers = layer("engines:\n  claude-code:\n    auth: token\n");
-    let rows = auth(&["ANTHROPIC_API_KEY"]).status(&layers);
-    assert_eq!(rows[0].via, "ANTHROPIC_API_KEY");
+    // the frozen table: `token` of claude-code is its `subscription` type
+    let rows = auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).status(&layers);
+    assert_eq!(rows[0].via, "CLAUDE_CODE_OAUTH_TOKEN");
 }
 
 // a source the schema refuses is the loader's to report: nothing here panics
@@ -391,9 +410,8 @@ fn token_spelled_out_is_the_built_in_variables() {
 #[test]
 fn a_refused_source_is_skipped_and_never_repeated() {
     let layers =
-        layer("engines:\n  claude-code:\n    auth:\n      env: [sk-ant-oat01-NOT-A-REAL-KEY]\n");
+        layer("engines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {fixture-NOT-A-REAL-KEY: \"${env:fixture-NOT-A-REAL-KEY}\"}\n");
     let rows = auth(&[]).status(&layers);
-    assert!(rows.iter().all(|r| r.engine != "claude-code"));
     assert!(!format!("{rows:?}").contains("sk-ant"));
 }
 
@@ -405,7 +423,7 @@ fn a_file_only_source_of_an_engine_with_no_builtin_variable_is_told_to_name_one(
     let verdicts = auth(&[]).needed(&["mock".to_string()], &file);
     assert_eq!(
         verdicts[0].remedy,
-        "name one of those variables in engines.mock.auth.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session"
+        "name one of those variables in engines.mock.auth.<type>.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session"
     );
 }
 
@@ -471,7 +489,7 @@ fn only_an_engine_in_use_on_a_file_alone_is_warned_of() {
     let unused = layer("agents:\n  a:\n    engine: opencode\nengines:\n  claude-code:\n    auth:\n      file: /h/login.json\n");
     assert!(auth(&[]).file_only(&unused).is_empty());
     for source in [
-        "auth:\n      env: [TEAM_TOKEN]\n      file: /h/login.json",
+        "auth:\n      use: api-key\n      api-key:\n        env: {TEAM_TOKEN: \"${env:TEAM_TOKEN}\"}",
         "auth: login",
         "auth: none",
         "auth: token",

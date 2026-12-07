@@ -19,7 +19,7 @@ use super::library::Project;
 /// environment.
 const TERMINAL: [(&str, &str); 2] = [
     ("CTXLOOM_TEST_TERMINAL", "1"),
-    ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture-not-real"), // gitleaks:allow
+    ("CLAUDE_CODE_OAUTH_TOKEN", "fixture-not-real"),
 ];
 
 fn project(config: &str) -> Project {

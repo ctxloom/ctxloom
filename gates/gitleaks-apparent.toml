@@ -1,0 +1,88 @@
+# Shared gitleaks rules: a string that LOOKS like a credential is refused.
+#
+# Consumers copy this file (templates/README.md) and extend it from their own
+# .gitleaks.toml with `[extend] path = "<where the copy lives>"`. gitleaks
+# resolves that path from the directory it is run in, not from the config's
+# location, so run it from the directory the path is relative to. This file
+# itself extends gitleaks' default rules (an extension chain may be two deep,
+# and `useDefault` and `path` cannot share one table, which is why the
+# consumer extends this file rather than the defaults). A consumer keeps its
+# own `[allowlist]` and its reviewed baseline in its own config.
+#
+# A one-off fake secret is allowed where it lives, with a trailing
+# `gitleaks:allow` comment on its line; a whole class of false positive goes in
+# an allowlist with the reason it is not a secret.
+
+[extend]
+useDefault = true
+
+# Cargo's build output. A scan of the working tree walks ignored files, and
+# compiled dependencies embed strings such as a PEM header (the `pem` crate).
+# It is not source and is never committed.
+#
+# This file's own comments name the vendor prefixes the rules match, so a copy
+# of it (a consumer's vendored one) would match them too.
+[allowlist]
+paths = ['''(^|/)target/''', '''(^|/)gitleaks-apparent\.toml$''']
+
+# Apparent credentials. A string that LOOKS like a vendor credential is
+# refused whatever its length or entropy: a reader, a scanner or a hosting
+# provider's push protection cannot tell a fake from a leak, and a fake that
+# looks real in a public repository is a problem in itself. The defaults
+# match full-length, high-entropy tokens only. These match the vendor prefix
+# and a BODY after it: at least 8 token characters, so a bare mask or prose
+# naming a prefix (the prefix, then an ellipsis) is not a match, while any
+# token-shaped string, fake or real, is. The OpenAI rule leaves out a body
+# that begins as an Anthropic key does (its own rule has it). Either annotate the line
+# (`gitleaks:allow`) after review, or change the value so it is plainly not a
+# token (no vendor prefix). Self-test: scripts/gitleaks-apparent.selftest.sh.
+#
+# Prefix sources: Anthropic key forms `sk-ant-api03-` and `sk-ant-oat01-`
+# (console and `claude setup-token`); OpenAI `sk-` and `sk-proj-` (platform
+# API keys); GitHub token formats `ghp_ gho_ ghu_ ghs_ ghr_` and
+# `github_pat_` (GitHub docs, "About authentication to GitHub"); AWS IAM
+# `AKIA` long-term and `ASIA` temporary access key ids (IAM identifiers
+# docs); Google API keys `AIza`; Slack `xox[abprs]-` (Slack token types);
+# PEM private key headers (RFC 7468).
+
+[[rules]]
+id = "apparent-anthropic-key"
+description = "Anthropic key-shaped string (sk-ant-)"
+regex = '''\bsk-ant-[A-Za-z0-9_-]{8,}'''
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "apparent-openai-key"
+description = "OpenAI key-shaped string (sk-, sk-proj-)"
+regex = '''\bsk-(?:proj-|svcacct-|admin-)?(?:[A-Zb-z0-9_-][A-Za-z0-9_-]{7,}|a[A-Za-mo-z0-9_-][A-Za-z0-9_-]{6,}|an[A-Za-su-z0-9_-][A-Za-z0-9_-]{5,}|ant[A-Za-z0-9_][A-Za-z0-9_-]{4,})'''
+keywords = ["sk-"]
+
+[[rules]]
+id = "apparent-github-token"
+description = "GitHub token-shaped string (ghp_, gho_, ghu_, ghs_, ghr_, github_pat_)"
+regex = '''\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{8,}'''
+keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"]
+
+[[rules]]
+id = "apparent-aws-access-key"
+description = "AWS access key id-shaped string (AKIA, ASIA)"
+regex = '''\b(?:AKIA|ASIA)[A-Z0-9]{8,}'''
+keywords = ["akia", "asia"]
+
+[[rules]]
+id = "apparent-google-api-key"
+description = "Google API key-shaped string (AIza)"
+regex = '''\bAIza[A-Za-z0-9_-]{8,}'''
+keywords = ["aiza"]
+
+[[rules]]
+id = "apparent-slack-token"
+description = "Slack token-shaped string (xoxa-, xoxb-, xoxp-, xoxr-, xoxs-)"
+regex = '''\bxox[abprs]-[A-Za-z0-9-]{8,}'''
+keywords = ["xox"]
+
+[[rules]]
+id = "apparent-private-key"
+description = "PEM private key header"
+regex = '''-----BEGIN [A-Z ]*PRIVATE KEY-----'''
+keywords = ["private key"]

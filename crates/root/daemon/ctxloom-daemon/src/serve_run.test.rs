@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use daemon_api::Hosting;
-use hook_listener::HealthStatus;
+use hook_listener::ServingStatus;
 
 use super::{Lifeline, Say};
 use crate::files::DaemonFiles;
@@ -54,7 +54,7 @@ struct Loop {
     terminals: Arc<daemon_application::Terminals>,
     say: Say,
     /// Every status the loop told its readiness, in order.
-    readiness: Arc<Mutex<Vec<HealthStatus>>>,
+    readiness: Arc<Mutex<Vec<ServingStatus>>>,
 }
 
 impl Loop {
@@ -238,14 +238,14 @@ fn a_daemon_that_takes_a_plain_stop_or_a_drain_tells_its_readiness_not_serving_a
         let told = Arc::clone(&world.readiness);
         world.shared.stop(false);
         world.run(pace, &no_lifeline()).await.expect("exited");
-        assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+        assert_eq!(*told.lock().unwrap(), [ServingStatus::NotServing]);
 
         let (_kept, say) = lines();
         let world = Loop::new(pace, say).await;
         let told = Arc::clone(&world.readiness);
         world.shared.drain(None);
         world.run(pace, &no_lifeline()).await.expect("exited");
-        assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+        assert_eq!(*told.lock().unwrap(), [ServingStatus::NotServing]);
 
         let (_kept, say) = lines();
         let pace = super::Pace {

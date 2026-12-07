@@ -340,6 +340,8 @@ pub struct Daemon<E: Edge> {
     /// Its clock (OD-54), which times a hand-over's period; none, a busy
     /// child is waited for until its turn ends.
     pub(crate) clock: Option<Arc<dyn Monotonic>>,
+    /// Whether a round has run since it started: the first is timed.
+    ticked: bool,
     /// The wall clock a titler's backoff is measured on; none, the epoch
     /// (no backoff passes).
     dated: Option<Arc<dyn crate::WallClock>>,
@@ -480,6 +482,7 @@ impl<E: Edge + 'static> Daemon<E> {
             closing: BTreeSet::new(),
             restarting: BTreeSet::new(),
             clock: None,
+            ticked: false,
             dated: None,
             hand_over_period: HAND_OVER_PERIOD,
             hand_over_began: None,
@@ -1343,6 +1346,7 @@ impl<E: Edge + 'static> Daemon<E> {
         draining: bool,
     ) -> bool {
         let draining = draining || self.handing_over;
+        let began = self.clock.as_ref().map(|clock| clock.now());
         let mut busy = self.hear().await;
         // The leases as the run streams say them: who is live, and which
         // are due a renewal.
@@ -1379,7 +1383,24 @@ impl<E: Edge + 'static> Daemon<E> {
             busy |= self.hand_over_the_overdue().await;
         }
         busy |= self.take_the_plan(draining).await;
+        self.said_if_first_round(began);
         busy
+    }
+
+    /// The first round after the start-up is the one that finds what the
+    /// start left owed (the plan's re-hosts, the owed contexts): how long it
+    /// took, on the daemon's clock from `began`, is said once.
+    fn said_if_first_round(&mut self, began: Option<std::time::Duration>) {
+        let (Some(clock), Some(began)) = (&self.clock, began) else {
+            return;
+        };
+        if std::mem::replace(&mut self.ticked, true) {
+            return;
+        }
+        let took = clock.now().saturating_sub(began).as_millis();
+        (self.say)(&format!(
+            "start-up: the launcher's first round took {took} ms"
+        ));
     }
 
     /// Take each step the plan owes, in order. Whether any took effect or was

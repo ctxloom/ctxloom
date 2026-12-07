@@ -174,22 +174,7 @@ pub(crate) fn serve(
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
     let phases = Phases::begin();
     let served = runtime.block_on(async move {
-        let store = opened_for_this_build(&fs, home, (&files, &stamp), &say).await?;
-        said(&say, &phases.lap("the store's open and snapshot purge"));
-        // The read models are registered in the kernel (S32), so a SIMPLE
-        // request waits for them; the launcher catches the same folds up
-        // for what other processes commit.
-        let mut kept = Projectors::default();
-        let core = InProcessCore::start_with(store, |store| {
-            kept = Projectors::filled(store);
-            kept.clone()
-        })
-        .await;
-        said(
-            &say,
-            &phases.lap("the core's start (read models registered)"),
-        );
-        says_failed_projectors(&core.edge(), &say);
+        let (core, kept) = opened_core(&fs, home, (&files, &stamp), (&say, &phases)).await?;
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
@@ -297,6 +282,32 @@ pub(crate) fn serve(
     // ends with the process.
     runtime.shutdown_timeout(RUNTIME_END);
     served.map_err(Unserved::Failed)
+}
+
+/// The store opened and its snapshots held to this build, then the core
+/// started over it with the read models registered in its kernel (S32), so a
+/// SIMPLE request waits for them; the launcher catches the same folds up for
+/// what other processes commit. Each is said with how long it took.
+async fn opened_core(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    (files, stamp): (&DaemonFiles, &str),
+    (say, phases): (&Say, &Phases),
+) -> Result<(InProcessCore<SqliteStore>, Projectors), String> {
+    let store = opened_for_this_build(fs, home, (files, stamp), say).await?;
+    said(say, &phases.lap("the store's open and snapshot purge"));
+    let mut kept = Projectors::default();
+    let core = InProcessCore::start_with(store, |store| {
+        kept = Projectors::filled(store);
+        kept.clone()
+    })
+    .await;
+    said(
+        say,
+        &phases.lap("the core's start (read models registered)"),
+    );
+    says_failed_projectors(&core.edge(), say);
+    Ok((core, kept))
 }
 
 #[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]

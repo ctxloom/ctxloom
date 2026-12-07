@@ -842,6 +842,40 @@ async fn test_start_up_says_how_long_each_step_took() {
     );
 }
 
+// The first round after the start-up is the one that finds what the start left
+// owed (the plan's re-hosts, the owed contexts), so how long it took is said;
+// the rounds after it, every half second, are not.
+#[tokio::test]
+async fn test_the_first_round_says_how_long_it_took_and_no_other_does() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    )
+    .clocked(Arc::new(Ticking::default()));
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    let rounds: Vec<String> = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.contains("round"))
+        .cloned()
+        .collect();
+    assert_eq!(rounds.len(), 1, "{rounds:?}");
+    assert!(
+        rounds[0].starts_with("start-up: the launcher's first round took ")
+            && rounds[0].ends_with(" ms"),
+        "{rounds:?}"
+    );
+}
+
 // A daemon with no clock says nothing of how long a step took.
 #[tokio::test]
 async fn test_start_up_without_a_clock_says_no_timing() {

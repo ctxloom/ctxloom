@@ -658,3 +658,65 @@ fn test_a_project_overriding_one_key_of_an_engine_block_leaves_the_home_s_others
     assert_eq!(e.command, text("/home/c", "home"));
     assert_eq!(e.approval_timeout, text("2m", "project"));
 }
+
+// ---- network.host_ports: the host loopback ports an agent may reach ----
+
+const WITH_PORTS: &str = "schema_version: 11\nagents:\n  d:\n    engine: { use: opencode }\n    runtime: { use: container-rootless }\n    network: { host_ports: [11434, 8080] }\n";
+
+#[test]
+fn test_an_agent_that_says_no_network_forwards_no_host_port() {
+    let e = of(BARE, "dev");
+    assert_eq!(e.host_ports.value, Vec::<u16>::new());
+    assert!(e.host_ports.is_default());
+    assert!(Drive::from(&e).host_ports.is_empty());
+}
+
+#[test]
+fn test_an_agents_host_ports_are_read_in_order_with_the_layer_that_said_them() {
+    let e = of(WITH_PORTS, "d");
+    assert_eq!(e.host_ports, Sourced::of(vec![11434, 8080], "home"));
+    assert_eq!(Drive::from(&e).host_ports, [11434, 8080]);
+}
+
+#[test]
+fn test_an_engine_blocks_host_ports_are_the_agents_unless_it_says_its_own() {
+    let doc = "schema_version: 11\nengines:\n  opencode:\n    network: { host_ports: [11434] }\nagents:\n  a:\n    engine: { use: opencode }\n  b:\n    engine: { use: opencode }\n    network: { host_ports: [9000] }\n";
+    assert_eq!(of(doc, "a").host_ports.value, [11434]);
+    assert_eq!(of(doc, "b").host_ports.value, [9000]);
+}
+
+#[test]
+fn test_a_host_port_above_65535_is_a_setting_error_naming_the_path() {
+    let doc = "schema_version: 11\nagents:\n  d:\n    engine: { use: opencode }\n    network: { host_ports: [70000] }\n";
+    match effective(&config(doc), "d") {
+        Err(EngineError::Setting { path, .. }) => {
+            assert_eq!(path, "agents.d.#engine.network.host_ports");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn test_a_project_layer_loses_its_host_ports() {
+    let (removed, layer) = stripped(
+        "schema_version: 11\nengines:\n  opencode:\n    network: { host_ports: [5432] }\nagents:\n  d:\n    network: { host_ports: [11434, 8080] }\n",
+    );
+    let found: Vec<(&str, &str)> = removed
+        .iter()
+        .map(|(p, v)| (p.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("agents.d.network.host_ports", "11434,8080"),
+            ("engines.opencode.network.host_ports", "5432"),
+        ]
+    );
+    assert!(layer
+        .entry("agents")
+        .unwrap()
+        .entry("d")
+        .unwrap()
+        .entry("network")
+        .is_none());
+}

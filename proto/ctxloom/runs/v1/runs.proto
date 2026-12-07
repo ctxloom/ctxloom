@@ -313,6 +313,10 @@ message LaunchSpec {
   // What the run is FOR when it is a session's titler: the session whose
   // title its answer is to suggest (a policy on the recorded answer).
   optional TitlePurpose title = 24;
+  // The host loopback ports the run's container may reach
+  // (`network.host_ports`). Additive: a spec recorded without it reads as
+  // none, the host's loopback closed.
+  repeated uint32 host_ports = 25;
 }
 
 // A titler run's purpose: the session to title, and its project.

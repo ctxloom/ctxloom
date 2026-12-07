@@ -37,21 +37,25 @@ pub fn container_launcher(
     (home, temp): (&Path, &Path),
     fs: &Arc<dyn Fs>,
     env: &Arc<EnvSnapshot>,
+    daemon_port: u16,
 ) -> Arc<ContainerLauncher> {
-    Arc::new(ContainerLauncher::new(
-        Arc::new(host_launcher::HostLauncher::default()),
-        mount_selection(home, Arc::new(FsHostTree::over(Arc::clone(fs)))),
-        ProbedHosts::over(
-            Arc::clone(fs),
-            Arc::clone(env),
-            Arc::new(ChildProjectImages {
-                fs: Arc::clone(fs),
-                home: home.to_path_buf(),
-                temp: temp.to_path_buf(),
-            }),
-        ),
-        home,
-    ))
+    Arc::new(
+        ContainerLauncher::new(
+            Arc::new(host_launcher::HostLauncher::default()),
+            mount_selection(home, Arc::new(FsHostTree::over(Arc::clone(fs)))),
+            ProbedHosts::over(
+                Arc::clone(fs),
+                Arc::clone(env),
+                Arc::new(ChildProjectImages {
+                    fs: Arc::clone(fs),
+                    home: home.to_path_buf(),
+                    temp: temp.to_path_buf(),
+                }),
+            ),
+            home,
+        )
+        .with_daemon_ports(vec![daemon_port]),
+    )
 }
 
 /// The image settings of the project a child works in, read as a ctxloom

@@ -153,7 +153,7 @@ fn settings_render_names_and_paths_only() {
     };
     assert_eq!(
         format!("{settings:?}"),
-        r#"EngineSettings { command: "/opt/claude", session_home: Session, auth: Source { env: ["ACME_TOKEN"], file: Some("/x/c.json") }, env: [], approval_timeout: 300s }"#
+        r#"EngineSettings { command: "/opt/claude", session_home: Session, auth: Source { env: ["ACME_TOKEN"], file: Some("/x/c.json") }, env: [], approval_timeout: 300s, host_ports: [] }"#
     );
 }
 

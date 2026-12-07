@@ -12,7 +12,8 @@
 #![allow(clippy::enum_variant_names)]
 
 use angzarr_embedded::markup::{
-    pack_message, Bug, Context, DomainMessage, FactEmit, Failed, PageContext, Refuses, Snapshots,
+    pack_message, Bug, Context, DomainMessage, FactEmit, Failed, PageContext, Refuses, Report,
+    Snapshots,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
@@ -550,9 +551,19 @@ fn contents_of(
         .collect()
 }
 
-/// Names the anchor, and takes no snapshots: the state converts to its wire form (`Library::wire`) but not back, so none could be restored.
+/// Snapshots the folded tree as its anchor, which holds every field of it
+/// ([`Library::anchor`] and [`Library::from_anchor`] are each other's inverse).
 impl Snapshots for LibraryAggregate {
     type Anchor = crate::generated::LibraryState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(self.library.anchor())
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.library = Library::from_anchor(anchor);
+        Ok(())
+    }
 }
 
 #[aggregate(domain = "library", command = LibraryCommand, event = LibraryEvent)]

@@ -13,7 +13,7 @@
 
 use angzarr_embedded::markup::{
     pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
-    Snapshots,
+    Report, Snapshots,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
@@ -380,9 +380,109 @@ fn launch_refused(
     }
     message
 }
-/// Names the anchor, and takes no snapshots: its anchor (`session`, `incarnation`) holds a fraction of the folded run, so no snapshot could restore it.
+/// Snapshots the folded run as its anchor, which holds every field of it.
 impl Snapshots for RunAggregate {
     type Anchor = crate::generated::RunState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(anchor_of(&self.run))
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.run = state_of(anchor);
+        Ok(())
+    }
+}
+
+/// The run as its anchor.
+pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
+    crate::generated::RunState {
+        session: run.session.clone(),
+        incarnation: run.incarnation,
+        mode: run.mode,
+        runner_attached: run.runner_attached,
+        runner_started: run.runner_started.clone(),
+        launch_prepared: run.launch_prepared,
+        turn_in_flight: run.turn_in_flight,
+        turns: run
+            .turns
+            .iter()
+            .map(|open| crate::generated::OpenTurnState {
+                turn: open.turn,
+                message_ids: open.message_ids.clone(),
+                joined: open.joined.clone(),
+                delivery: open.delivery,
+                interrupt_requested: open.interrupt_requested,
+                interrupted_by: open.interrupted_by.clone(),
+            })
+            .collect(),
+        stop_requested: run.stop_requested,
+        stop_cause: run.stop_cause.clone(),
+        stop_requester: run.stop_requester.clone(),
+        summaries: run.summaries,
+        final_reported: run.final_reported,
+        ended: run.ended,
+        grant: run.grant.clone(),
+        lease: run
+            .lease
+            .as_ref()
+            .map(|lease| crate::generated::LeaseState {
+                holder: lease.holder.clone(),
+                ttl_seconds: lease.ttl_seconds,
+                expires: lease.expires,
+            }),
+        told: run.told.clone(),
+        distill: run.distill.clone(),
+        answer: run.answer.clone(),
+        distill_written: run.distill_written,
+        title: run.title.clone(),
+        title_written: run.title_written,
+        noticed: run.noticed,
+    }
+}
+
+/// The run an anchor holds.
+pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
+    RunState {
+        session: anchor.session,
+        incarnation: anchor.incarnation,
+        mode: anchor.mode,
+        runner_attached: anchor.runner_attached,
+        runner_started: anchor.runner_started,
+        launch_prepared: anchor.launch_prepared,
+        turn_in_flight: anchor.turn_in_flight,
+        turns: anchor
+            .turns
+            .into_iter()
+            .map(|open| crate::OpenTurn {
+                turn: open.turn,
+                message_ids: open.message_ids,
+                joined: open.joined,
+                delivery: open.delivery,
+                interrupt_requested: open.interrupt_requested,
+                interrupted_by: open.interrupted_by,
+            })
+            .collect(),
+        stop_requested: anchor.stop_requested,
+        stop_cause: anchor.stop_cause,
+        stop_requester: anchor.stop_requester,
+        summaries: anchor.summaries,
+        final_reported: anchor.final_reported,
+        ended: anchor.ended,
+        grant: anchor.grant,
+        lease: anchor.lease.map(|lease| crate::Lease {
+            holder: lease.holder,
+            ttl_seconds: lease.ttl_seconds,
+            expires: lease.expires,
+        }),
+        told: anchor.told,
+        distill: anchor.distill,
+        answer: anchor.answer,
+        distill_written: anchor.distill_written,
+        title: anchor.title,
+        title_written: anchor.title_written,
+        noticed: anchor.noticed,
+    }
 }
 
 #[aggregate(domain = "runs", command = RunCommand, event = RunEvent)]

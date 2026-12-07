@@ -465,6 +465,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "prost",
+ "prost-types",
 ]
 
 [[package]]
@@ -5044,6 +5045,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-build",
  "prost",
+ "prost-types",
 ]
 
 [[package]]

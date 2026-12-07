@@ -6,7 +6,7 @@
 #![allow(clippy::enum_variant_names)]
 
 use angzarr_embedded::markup::{
-    pack_message, Bug, Context, FactEmit, Failed, PageContext, Refuses, Snapshots,
+    pack_message, Bug, Context, FactEmit, Failed, PageContext, Refuses, Report, Snapshots,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
@@ -16,9 +16,9 @@ use crate::expiry::{expiry_alarm, expiry_at};
 use crate::refusal::answer_refused;
 use crate::{
     AnswerApproval, ApprovalAnswered, ApprovalAsked, ApprovalCommand, ApprovalEvent,
-    ApprovalExpired, ApprovalIsSettled, ApprovalOption, ApprovalUnknown, ApprovalWithdrawn,
-    ApprovalsRejection, Ask, MessageNotRelayed, OptionNotOffered, RecordApprovalAsked,
-    RecordApprovalWithdrawn, Status,
+    ApprovalExpired, ApprovalIsSettled, ApprovalOption, ApprovalStatus, ApprovalUnknown,
+    ApprovalWithdrawn, ApprovalsRejection, Ask, MessageNotRelayed, OptionNotOffered,
+    RecordApprovalAsked, RecordApprovalWithdrawn, Status,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -72,9 +72,66 @@ fn option_of<'a>(
     Ok(option)
 }
 
-/// Names the anchor, and takes no snapshots: its anchor lacks the ask's run, alarm id and expiry, so no snapshot could restore it.
+/// Snapshots the folded ask as its anchor, which holds every field of it.
 impl Snapshots for ApprovalAggregate {
     type Anchor = crate::generated::ApprovalState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(anchor_of(&self.ask))
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.ask = ask_of(anchor);
+        Ok(())
+    }
+}
+
+/// The ask as its anchor: its status as the wire's, and the option answered
+/// with beside it.
+pub(crate) fn anchor_of(ask: &Ask) -> crate::generated::ApprovalState {
+    let (status, answered_option) = match &ask.status {
+        Status::Unasked => (None, String::new()),
+        Status::Waiting => (Some(ApprovalStatus::Waiting), String::new()),
+        Status::Answered(option) => (Some(ApprovalStatus::Answered), option.clone()),
+        Status::Expired => (Some(ApprovalStatus::Expired), String::new()),
+        Status::Withdrawn => (Some(ApprovalStatus::Withdrawn), String::new()),
+    };
+    crate::generated::ApprovalState {
+        ask_id: ask.ask_id.clone(),
+        child: ask.child.clone(),
+        root: ask.root.clone(),
+        tool_name: ask.tool_name.clone(),
+        options: ask.options.clone(),
+        status,
+        answered_option,
+        engine: ask.engine.clone(),
+        run: ask.run.clone(),
+        alarm_id: ask.alarm_id.clone(),
+        expires: ask.expires,
+    }
+}
+
+/// The ask an anchor holds.
+pub(crate) fn ask_of(anchor: crate::generated::ApprovalState) -> Ask {
+    let status = match anchor.status {
+        None => Status::Unasked,
+        Some(ApprovalStatus::Waiting) => Status::Waiting,
+        Some(ApprovalStatus::Answered) => Status::Answered(anchor.answered_option),
+        Some(ApprovalStatus::Expired) => Status::Expired,
+        Some(ApprovalStatus::Withdrawn) => Status::Withdrawn,
+    };
+    Ask {
+        ask_id: anchor.ask_id,
+        child: anchor.child,
+        root: anchor.root,
+        run: anchor.run,
+        engine: anchor.engine,
+        tool_name: anchor.tool_name,
+        options: anchor.options,
+        status,
+        alarm_id: anchor.alarm_id,
+        expires: anchor.expires,
+    }
 }
 
 #[aggregate(domain = "approvals", command = ApprovalCommand, event = ApprovalEvent)]

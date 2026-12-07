@@ -1,7 +1,9 @@
 //! The user-settings aggregate on angzarr-embedded's markup: facts in, the
 //! change recorded.
 
-use angzarr_embedded::markup::{pack_message, Bug, Context, FactEmit, PageContext, Snapshots};
+use angzarr_embedded::markup::{
+    pack_message, Bug, Context, FactEmit, PageContext, Report, Snapshots,
+};
 use angzarr_embedded_macros::{aggregate, applies, handles_fact};
 
 use crate::{RecordSettingsObserved, SettingsEvent, SettingsObserved, UserSettings};
@@ -18,10 +20,61 @@ impl SettingsAggregate {
     }
 }
 
-/// Names the anchor, and takes no snapshots: its anchor holds each file's content id
-/// alone, not its sequence, path or sealed content, so none could restore it.
+/// Snapshots the folded settings as their anchor, which holds every file as
+/// the stream last observed it (its sequence, path, presence, content id and
+/// bytes).
 impl Snapshots for SettingsAggregate {
     type Anchor = crate::generated::UserSettingsState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(anchor_of(&self.settings))
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.settings = settings_of(anchor);
+        Ok(())
+    }
+}
+
+/// The settings as their anchor.
+pub(crate) fn anchor_of(settings: &UserSettings) -> crate::generated::UserSettingsState {
+    crate::generated::UserSettingsState {
+        content_ids: Default::default(),
+        files: settings
+            .files
+            .iter()
+            .map(|(kind, file)| crate::generated::ObservedFileState {
+                kind: *kind,
+                sequence: file.sequence,
+                path: file.path.clone(),
+                present: file.present,
+                content_id: file.content_id.clone(),
+                content: file.content.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// The settings an anchor holds.
+pub(crate) fn settings_of(anchor: crate::generated::UserSettingsState) -> UserSettings {
+    UserSettings {
+        files: anchor
+            .files
+            .into_iter()
+            .map(|file| {
+                (
+                    file.kind,
+                    crate::ObservedFile {
+                        sequence: file.sequence,
+                        path: file.path,
+                        present: file.present,
+                        content_id: file.content_id,
+                        content: file.content,
+                    },
+                )
+            })
+            .collect(),
+    }
 }
 
 #[aggregate(domain = "user-settings", command = crate::UserSettingsStateCommand, event = SettingsEvent)]

@@ -16,7 +16,10 @@ message DummyState {
     aggregate: {domain: "dummy"}
   };
 
-  google.protobuf.Timestamp deadline = 1;
+  // Absent until one was set.
+  optional google.protobuf.Timestamp deadline = 1;
+  bool closed = 2;
+  bool passed = 3;
 }
 
 // Set (or move) the deadline.

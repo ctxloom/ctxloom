@@ -10,6 +10,7 @@ syntax = "proto3";
 // resume, summaries and artifacts arrive with S6 and S10.
 package ctxloom.runs.v1;
 
+import "google/protobuf/timestamp.proto";
 import "io/angzarr/v1/options.proto";
 
 // The run, folded from its events. The Rust state is the domain crate's; this
@@ -22,6 +23,52 @@ message RunState {
 
   string session = 1;
   uint32 incarnation = 2;
+  // The rest of the folded run, field for field, so the state offered as a
+  // snapshot is the whole of it. Additive.
+  optional RunMode mode = 3;
+  bool runner_attached = 4;
+  optional RunnerStartedRecorded runner_started = 5;
+  bool launch_prepared = 6;
+  // The sequence of the `TurnQueued` event of the turn in flight: the first
+  // of `turns`.
+  optional uint64 turn_in_flight = 7;
+  // Every turn queued and not yet ended, oldest first.
+  repeated OpenTurnState turns = 8;
+  bool stop_requested = 9;
+  string stop_cause = 10;
+  optional Requester stop_requester = 11;
+  uint32 summaries = 12;
+  optional uint64 final_reported = 13;
+  optional EndCause ended = 14;
+  optional Grant grant = 15;
+  optional LeaseState lease = 16;
+  optional string told = 17;
+  optional DistillPurpose distill = 18;
+  optional string answer = 19;
+  bool distill_written = 20;
+  optional TitlePurpose title = 21;
+  bool title_written = 22;
+  bool noticed = 23;
+}
+
+// A turn queued and not yet ended, as `RunState` holds it.
+message OpenTurnState {
+  // The sequence of its `TurnQueued` event.
+  uint64 turn = 1;
+  repeated string message_ids = 2;
+  // The messages of steers taken into it, in order.
+  repeated string joined = 3;
+  TurnDelivery delivery = 4;
+  bool interrupt_requested = 5;
+  optional Requester interrupted_by = 6;
+}
+
+// The lease a run is held by, as `RunState` holds it.
+message LeaseState {
+  string holder = 1;
+  uint32 ttl_seconds = 2;
+  // The instant it runs out, if the page that set it was recorded.
+  optional google.protobuf.Timestamp expires = 3;
 }
 
 enum RunMode {

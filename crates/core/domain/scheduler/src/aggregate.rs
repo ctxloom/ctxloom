@@ -5,7 +5,8 @@
 //! `RecordAlarmDue` is a fact, never refused, and records nothing it cannot use.
 
 use angzarr_embedded::markup::{
-    pack_message, Bug, Context, FactEmit, Failed, PageContext, Refuses, Snapshots, Unrefusable,
+    pack_message, Bug, Context, FactEmit, Failed, PageContext, Refuses, Report, Snapshots,
+    Unrefusable,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
@@ -64,9 +65,59 @@ impl SchedulerAggregate {
         }))
     }
 }
-/// Names the anchor, and takes no snapshots: its anchor holds the target alone, not the alarms, so no snapshot could restore the fold.
+/// Snapshots the folded stream as its anchor, which holds the target and
+/// every alarm with its armed instant and the instants it was reached at.
 impl Snapshots for SchedulerAggregate {
     type Anchor = crate::generated::SchedulerState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(anchor_of(&self.scheduler))
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.scheduler = state_of(anchor);
+        Ok(())
+    }
+}
+
+/// The folded stream as its anchor.
+pub(crate) fn anchor_of(state: &SchedulerState) -> crate::generated::SchedulerState {
+    crate::generated::SchedulerState {
+        target: state.target.clone(),
+        alarms: state
+            .alarms
+            .iter()
+            .map(|(alarm_id, alarm)| crate::generated::AlarmSnapshot {
+                alarm_id: alarm_id.clone(),
+                armed: alarm.armed,
+                reached: alarm
+                    .reached
+                    .iter()
+                    .map(|&(seconds, nanos)| angzarr_embedded::Timestamp { seconds, nanos })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+/// The stream an anchor holds.
+pub(crate) fn state_of(anchor: crate::generated::SchedulerState) -> SchedulerState {
+    SchedulerState {
+        target: anchor.target,
+        alarms: anchor
+            .alarms
+            .into_iter()
+            .map(|alarm| {
+                (
+                    alarm.alarm_id,
+                    crate::AlarmState {
+                        armed: alarm.armed,
+                        reached: alarm.reached.iter().map(instant).collect(),
+                    },
+                )
+            })
+            .collect(),
+    }
 }
 
 #[aggregate(domain = "scheduler", command = SchedulerCommand, event = SchedulerEvent)]

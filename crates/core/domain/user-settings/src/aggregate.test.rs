@@ -151,3 +151,52 @@ fn the_stream_root_is_one_fixed_name() {
     assert_eq!(settings_root(), settings_root());
     assert_eq!(crate::SETTINGS_NAME, "users/me/settings");
 }
+
+// Every file survives the anchor with its sequence, path, presence, content
+// id and bytes: a present one, and one that went.
+#[test]
+fn settings_with_files_present_and_gone_are_the_settings_their_anchor_restores() {
+    let settings = crate::UserSettings {
+        files: [
+            (
+                CLAUDE,
+                crate::ObservedFile {
+                    sequence: 4,
+                    path: "/h/.claude/settings.json".to_string(),
+                    present: true,
+                    content_id: "c1".to_string(),
+                    content: b"{\"a\":1}".to_vec(),
+                },
+            ),
+            (
+                OPENCODE,
+                crate::ObservedFile {
+                    sequence: 9,
+                    path: "/h/opencode.json".to_string(),
+                    present: false,
+                    content_id: String::new(),
+                    content: Vec::new(),
+                },
+            ),
+        ]
+        .into(),
+    };
+    let restored = crate::aggregate::settings_of(crate::aggregate::anchor_of(&settings));
+    assert_eq!(restored, settings);
+}
+
+// The snapshot of folded settings restores the settings the fold made.
+#[test]
+fn settings_restored_from_their_snapshot_are_the_settings_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut settings = Settings::new();
+    settings.observe(file(CLAUDE, "c1", "{}"));
+    settings.observe(file(OPENCODE, "o1", "{}"));
+    settings.observe(gone(CLAUDE));
+    let folded = settings.harness.state();
+    assert_eq!(folded.state().files.len(), 2);
+    let anchor = folded.snapshot().expect("settings offer a snapshot");
+    let mut restored = SettingsAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

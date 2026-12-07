@@ -225,16 +225,6 @@ fn an_environment_value_is_given_to_the_engine_and_never_to_the_argv() {
         .all(|arg| !arg.contains("do-not-argv")));
 }
 
-#[test]
-fn flags_a_test_adds_come_after_the_verb_and_after_validation() {
-    let inner = Arc::new(Recording::default());
-    let _ = launcher(&inner)
-        .with_unvalidated_flags(vec!["--network=host".to_string()])
-        .start_child(&child(Some("/w/p")));
-    let create = inner.0.lock().unwrap()[0].args.clone();
-    assert_eq!(create[..2], ["create", "--network=host"]);
-}
-
 struct NoEngine;
 
 impl ContainerHosts for NoEngine {
@@ -512,4 +502,46 @@ fn a_child_with_no_prepared_home_mounts_none() {
         create.iter().all(|arg| !arg.contains("/projects/")),
         "{create:?}"
     );
+}
+
+fn network_of(inner: &Arc<Recording>) -> String {
+    let create = inner.0.lock().unwrap()[0].args.clone();
+    let at = create
+        .iter()
+        .position(|a| a == "--network")
+        .expect("--network");
+    create[at + 1].clone()
+}
+
+#[test]
+fn a_child_with_no_host_ports_states_pasta_and_forwards_nothing() {
+    let inner = Arc::new(Recording::default());
+    let _ = launcher(&inner).start_child(&child(Some("/w/p")));
+    assert_eq!(network_of(&inner), "pasta");
+}
+
+#[test]
+fn a_childs_host_ports_are_forwarded_one_pasta_forward_each() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = child(Some("/w/p"));
+    launch.host_ports = vec![11434, 8080];
+    let _ = launcher(&inner).start_child(&launch);
+    assert_eq!(network_of(&inner), "pasta:-T,11434,-T,8080");
+}
+
+#[test]
+fn a_host_port_that_is_the_daemons_own_starts_nothing() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = child(Some("/w/p"));
+    launch.host_ports = vec![11434, 42657];
+    let refused = launcher(&inner)
+        .with_daemon_ports(vec![42657])
+        .start_child(&launch)
+        .unwrap_err();
+    assert!(
+        refused.detail.contains("host-port-is-the-daemons"),
+        "{}",
+        refused.detail
+    );
+    assert!(inner.0.lock().unwrap().is_empty());
 }

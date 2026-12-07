@@ -4300,7 +4300,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "popcorn-pickle"
 version = "0.1.0"
-source = "git+file:///home/babbitt/workspace/popcorn-pickle?rev=12f3bc71169ccba0326f05431f004f072b0968d0#12f3bc71169ccba0326f05431f004f072b0968d0"
+source = "git+https://github.com/benjaminabbitt/popcorn-pickle?rev=926ded72149e131cd44fa91349386918645c346f#926ded72149e131cd44fa91349386918645c346f"
 dependencies = [
  "serde_json",
 ]

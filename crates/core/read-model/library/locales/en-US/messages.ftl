@@ -65,6 +65,17 @@ library-config-not-a-mapping = the config's root must be a mapping
 library-config-unwritable = the config could not be edited in place: { $detail }
 library-config-home-only-key-in-project-layer = { $key } cannot be set in a project's config ({ $path }): { $reason }
 library-config-home-only-key-in-project-layer-fix = set it in the home config: `ctxloom config set { $key } <value> --home`, or edit the home config.yaml
+library-config-layers = the config layers could not be combined: { $cause }
+library-config-bad-stamp = the config's schema_version is { $found }, which is not a whole number
+library-config-bad-stamp-fix = write schema_version as a whole number, the generation of the file
+library-config-too-new = the config is generation { $found }, newer than the { $current } this build reads
+library-config-too-new-fix = upgrade ctxloom, or write the file at an older generation
+library-config-too-old = the config is generation { $found }, older than the { $oldest } this build migrates
+library-config-too-old-fix = stamp the file with `schema_version: { $oldest }` or newer after checking its keys
+library-config-auth-ambiguous = { $path } lists { $names } and does not say which credential it is
+library-config-auth-ambiguous-fix = write `use: subscription` and put CLAUDE_CODE_OAUTH_TOKEN under `subscription.env` for a subscription token, or `use: api-key` and put ANTHROPIC_API_KEY under `api-key.env` for a metered key; each entry is an env template that names where its value comes from
+library-config-unknown-variant = { $path } is { $found }, which is not one of: { $known }
+library-config-unknown-variant-fix = use one of the names listed, or declare the variant in its engine adapter
 library-profile-not-found-fix = `ctxloom profile list` names every profile you can use
 
 ## Skill archives (a zip is adversarial input).

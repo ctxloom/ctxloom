@@ -200,7 +200,7 @@ fn test_an_unknown_config_key_is_refused_and_degraded_drops_it_with_a_warning() 
 #[test]
 fn test_a_config_of_another_generation_is_refused() {
     for layer in [
-        "schema_version: 11\neditor:\n  command: vim\n",
+        "schema_version: 12\neditor:\n  command: vim\n",
         "schema_version: 6\neditor:\n  command: vim\n",
         "editor:\n  command: vim\n",
         "schema_version: abc\n",
@@ -249,7 +249,7 @@ fn test_a_config_without_bare_companions_loads_from_generation_7_on() {
         let shown = ok(setup(&layers)
             .library()
             .config_show(&plain(), Some("editor"), false));
-        assert_eq!(shown.json["command"], "vim", "{layer:?}");
+        assert_eq!(shown.json["command"]["value"], "vim", "{layer:?}");
     }
 }
 
@@ -305,19 +305,22 @@ fn test_the_infrastructure_agent_is_the_one_named_for_the_function() {
 fn test_overrides_beat_the_files_and_a_malformed_flag_is_a_notice() {
     let layers = ["schema_version: 9\neditor:\n  command: vim\n"];
     let library = Setup {
-        environ: &[("CTXLOOM_CONFIG_EDITOR_COMMAND", "nano")],
+        environ: &[("CTXLOOM_CONFIG__EDITOR__COMMAND", "nano")],
         ..setup(&layers)
     }
     .library();
     let from_env = ok(library.config_show(&plain(), Some("editor"), false));
-    assert_eq!(from_env.json["command"], "nano");
+    assert_eq!(from_env.json["command"]["value"], "nano");
+    assert_eq!(from_env.json["command"]["source"], "env");
     let flags = client_args::Flags {
         config_set: vec!["editor.command=code".to_string(), "noequals".to_string()],
         ..plain()
     };
     let out = library.config_show(&flags, Some("editor"), false);
     assert_eq!(out.notices.len(), 1);
-    assert_eq!(out.result.unwrap().json["command"], "code");
+    let shown = out.result.unwrap();
+    assert_eq!(shown.json["command"]["value"], "code");
+    assert_eq!(shown.json["command"]["source"], "--config-set");
 }
 
 // config.feature: an unknown section is refused and the real ones named; a
@@ -593,8 +596,8 @@ fn test_a_dry_run_carries_the_composed_context_and_refuses_what_run_refuses() {
     assert_eq!(plan.agent, "", "no --agent was given");
     assert_eq!(plan.settings_agent, "dev");
     assert_eq!(
-        plan.settings.as_ref().map(|s| s.runtime.source),
-        Some("agent")
+        plan.settings.as_ref().map(|s| s.runtime.source.as_str()),
+        Some("/p/.ctxloom/layer-0.yaml")
     );
     assert!(plan.context.contains("TEST-BODY"));
     assert!(

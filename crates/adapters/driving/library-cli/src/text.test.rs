@@ -286,14 +286,14 @@ fn test_an_unresolved_agent_show_says_its_permissions_are_passed_verbatim() {
 #[test]
 fn test_an_agent_s_env_line_names_each_layer_when_they_differ() {
     use library_application::{EnvKey, EnvSetting};
-    let key = |name: &str, source: &'static str| EnvKey {
+    let key = |name: &str, source: &str| EnvKey {
         name: name.to_string(),
-        source,
+        source: source.to_string(),
         from: format!("env:{name}"),
     };
-    let env = |keys: Vec<EnvKey>, source: &'static str| EnvSetting {
+    let env = |keys: Vec<EnvKey>, source: &str| EnvSetting {
         value: keys.iter().map(|k| k.name.clone()).collect(),
-        source,
+        source: source.to_string(),
         keys,
     };
     assert_eq!(env_line(&env(Vec::new(), "default")), "env: none (default)");
@@ -1059,44 +1059,45 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
     let settings = library_application::AgentSettings {
         model: SourcedValue {
             value: Some(st("sonnet")),
-            source: "agent",
+            source: "agent".to_string(),
         },
         effort: SourcedValue {
             value: None,
-            source: "default",
+            source: "default".to_string(),
         },
         permissions: library_application::PermissionsSetting {
             value: Some(serde_json::json!({"defaultMode": "acceptEdits"})),
-            source: "default",
+            source: "default".to_string(),
             line: st("{defaultMode: acceptEdits}"),
         },
         runtime: RuntimeSetting {
             value: st("host"),
-            source: "agent",
+            source: "agent".to_string(),
             overrides: Some(st("container-rootless")),
-            overrides_source: Some("engine"),
+            overrides_source: Some("engine".to_string()),
             change: Some("weakens"),
         },
         session_home: library_application::SourcedValue {
             value: "session".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
+        session_home_by_agent: false,
         approval_timeout: library_application::SourcedValue {
             value: "5m".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
         env: EnvSetting {
             value: sv(&["HTTPS_PROXY", "ALPHA"]),
-            source: "agent",
+            source: "agent".to_string(),
             keys: vec![
                 EnvKey {
                     name: st("HTTPS_PROXY"),
-                    source: "engine",
+                    source: "engine".to_string(),
                     from: st("env:HTTPS_PROXY"),
                 },
                 EnvKey {
                     name: st("ALPHA"),
-                    source: "agent",
+                    source: "agent".to_string(),
                     from: st("env:ALPHA"),
                 },
             ],
@@ -1115,14 +1116,14 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
         shown_plan.starts_with(concat!(
             "=== Agent ===\ndev (workspace: worktree, runtime: host)\n=== Engine ===\nclaude-code\n",
             "\n=== Settings ===\n",
-            "  model        sonnet  (agents.dev.engines.claude-code)\n",
+            "  model        sonnet  (agent)\n",
             "  effort       engine default, no flag passed  (default)\n",
             "  permissions  {defaultMode: acceptEdits}  (default)\n",
             "               passed to claude-code verbatim; ctxloom does not check it\n",
-            "  runtime      host  (agents.dev; replaces engines.claude-code container-rootless: weakens isolation)\n",
+            "  runtime      host  (agent; replaces engine container-rootless: weakens isolation)\n",
             "  session_home  session  (default)\n",
             "  approval_timeout  5m  (default)\n",
-            "  env          HTTPS_PROXY (from env:HTTPS_PROXY)  (engines.claude-code), ALPHA (from env:ALPHA)  (agents.dev)\n",
+            "  env          HTTPS_PROXY (from env:HTTPS_PROXY)  (engine), ALPHA (from env:ALPHA)  (agent)\n",
             "\n=== Profiles ===\n",
         )),
         "{shown_plan}"
@@ -1131,14 +1132,14 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
     let project = library_application::AgentSettings {
         runtime: RuntimeSetting {
             value: st("container-rootless"),
-            source: "project",
+            source: "project".to_string(),
             overrides: None,
             overrides_source: None,
             change: None,
         },
         env: EnvSetting {
             value: Vec::new(),
-            source: "default",
+            source: "default".to_string(),
             keys: Vec::new(),
         },
         ..settings
@@ -1154,7 +1155,7 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
     });
     assert!(
         shown_plan.contains(
-            "  runtime      container-rootless  (runtime)\n  session_home  session  (default)\n  approval_timeout  5m  (default)\n  env          none  (default)\n"
+            "  runtime      container-rootless  (project)\n  session_home  session  (default)\n  approval_timeout  5m  (default)\n  env          none  (default)\n"
         ),
         "{shown_plan}"
     );
@@ -1169,35 +1170,36 @@ fn test_a_dry_run_of_the_default_agent_names_its_place_in_full() {
     let settings = library_application::AgentSettings {
         model: SourcedValue {
             value: Some(st("sonnet")),
-            source: "agent",
+            source: "agent".to_string(),
         },
         effort: SourcedValue {
             value: None,
-            source: "default",
+            source: "default".to_string(),
         },
         permissions: library_application::PermissionsSetting {
             value: Some(serde_json::json!({"defaultMode": "acceptEdits"})),
-            source: "default",
+            source: "default".to_string(),
             line: st("{defaultMode: acceptEdits}"),
         },
         runtime: RuntimeSetting {
             value: st("host"),
-            source: "agent",
+            source: "agent".to_string(),
             overrides: None,
             overrides_source: None,
             change: None,
         },
         session_home: library_application::SourcedValue {
             value: "session".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
+        session_home_by_agent: false,
         approval_timeout: library_application::SourcedValue {
             value: "5m".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
         env: EnvSetting {
             value: Vec::new(),
-            source: "default",
+            source: "default".to_string(),
             keys: Vec::new(),
         },
     };
@@ -1213,11 +1215,11 @@ fn test_a_dry_run_of_the_default_agent_names_its_place_in_full() {
         )
     });
     assert!(
-        shown_plan.contains("  model        sonnet  (agents.default.engines.claude-code)\n"),
+        shown_plan.contains("  model        sonnet  (agent)\n"),
         "{shown_plan}"
     );
     assert!(
-        shown_plan.contains("  runtime      host  (agents.default)\n"),
+        shown_plan.contains("  runtime      host  (agent)\n"),
         "{shown_plan}"
     );
     assert!(!shown_plan.contains("(agents.)"), "{shown_plan}");
@@ -1231,38 +1233,39 @@ fn test_a_dry_run_of_the_default_agent_names_its_place_in_full() {
 #[test]
 fn test_a_permissions_document_is_shown_as_written_and_said_unchecked() {
     use library_application::{EnvSetting, PermissionsSetting, RuntimeSetting, SourcedValue};
-    let settings = |line: Option<&str>, source: &'static str| library_application::AgentSettings {
+    let settings = |line: Option<&str>, source: &str| library_application::AgentSettings {
         model: SourcedValue {
             value: None,
-            source: "default",
+            source: "default".to_string(),
         },
         effort: SourcedValue {
             value: None,
-            source: "default",
+            source: "default".to_string(),
         },
         permissions: PermissionsSetting {
             value: line.map(|_| serde_json::json!({"any": "thing"})),
-            source,
+            source: source.to_string(),
             line: line.map(ToString::to_string).unwrap_or_default(),
         },
         runtime: RuntimeSetting {
             value: st("host"),
-            source: "default",
+            source: "default".to_string(),
             overrides: None,
             overrides_source: None,
             change: None,
         },
         session_home: library_application::SourcedValue {
             value: "session".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
+        session_home_by_agent: false,
         approval_timeout: library_application::SourcedValue {
             value: "5m".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
         env: EnvSetting {
             value: Vec::new(),
-            source: "default",
+            source: "default".to_string(),
             keys: Vec::new(),
         },
     };
@@ -1288,7 +1291,7 @@ fn test_a_permissions_document_is_shown_as_written_and_said_unchecked() {
     );
     let opencode = on("opencode", settings(Some("{edit: deny}"), "agent"));
     assert!(
-        opencode.contains("  permissions  {edit: deny}  (agents.dev.engines.opencode)\n               passed to opencode verbatim; ctxloom does not check it\n"),
+        opencode.contains("  permissions  {edit: deny}  (agent)\n               passed to opencode verbatim; ctxloom does not check it\n"),
         "{opencode}"
     );
     let unset = on("opencode", settings(None, "default"));
@@ -1401,35 +1404,36 @@ fn settings(model: Option<&str>) -> library_application::AgentSettings {
     AgentSettings {
         model: SourcedValue {
             value: model.map(ToString::to_string),
-            source: if model.is_some() { "agent" } else { "default" },
+            source: if model.is_some() { "agent" } else { "default" }.to_string(),
         },
         effort: SourcedValue {
             value: None,
-            source: "default",
+            source: "default".to_string(),
         },
         permissions: library_application::PermissionsSetting {
             value: None,
-            source: "default",
+            source: "default".to_string(),
             line: String::new(),
         },
         runtime: RuntimeSetting {
             value: "host".to_string(),
-            source: "default",
+            source: "default".to_string(),
             overrides: None,
             overrides_source: None,
             change: None,
         },
         session_home: library_application::SourcedValue {
             value: "session".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
+        session_home_by_agent: false,
         approval_timeout: library_application::SourcedValue {
             value: "5m".to_string(),
-            source: "default",
+            source: "default".to_string(),
         },
         env: library_application::EnvSetting {
             value: Vec::new(),
-            source: "default",
+            source: "default".to_string(),
             keys: Vec::new(),
         },
     }
@@ -1458,7 +1462,7 @@ fn test_a_dry_runs_settings_name_the_engine_block_of_its_approval_timeout() {
     let said = library_application::AgentSettings {
         approval_timeout: library_application::SourcedValue {
             value: st("now"),
-            source: "engine",
+            source: "engine".to_string(),
         },
         ..settings(None)
     };
@@ -1472,7 +1476,7 @@ fn test_a_dry_runs_settings_name_the_engine_block_of_its_approval_timeout() {
         )
     });
     assert!(
-        shown_plan.contains("\n  approval_timeout  now  (engines.claude-code)\n"),
+        shown_plan.contains("\n  approval_timeout  now  (engine)\n"),
         "{shown_plan}"
     );
 }

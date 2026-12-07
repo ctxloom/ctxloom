@@ -6,7 +6,7 @@
 //! with the engines (S9); until then a surface preference is checked for its
 //! shape and, for claude-code, against its approaches.
 
-use crate::agents::ENGINES;
+use library::config::declared::Declared;
 
 /// The roots a surface can be placed in.
 pub(crate) const ROOTS: [&str; 3] = ["session-home", "project-root", "work-dir"];
@@ -16,8 +16,8 @@ pub(crate) const SURFACE_KINDS: [&str; 6] =
     ["context", "mcp", "settings", "hooks", "commands", "skills"];
 
 /// Whether `name` is an engine this build knows.
-pub(crate) fn known(name: &str) -> bool {
-    ENGINES.contains(&name)
+pub(crate) fn known(declared: &Declared, name: &str) -> bool {
+    declared.engine(name).is_some()
 }
 
 /// The approach `engine` offers for the surface `kind`: none known for an

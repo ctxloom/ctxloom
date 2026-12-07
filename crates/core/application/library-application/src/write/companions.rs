@@ -9,9 +9,9 @@
 //! nothing. Each write replaces the one section it owns, in one atomic write,
 //! and a write that changes nothing writes nothing (D3).
 
-use angzarr_yaml::Value;
 use ctxloom_ports::{CompanionLoadout, Scope};
 use library::companion::{program, State};
+use tidemark_files::Value;
 
 use crate::error::AppError;
 use crate::project::{Library, Outcome, Project};
@@ -73,7 +73,7 @@ pub(crate) fn valid_name(name: &str) -> bool {
 fn registration(state: State) -> Value {
     Value::Map(vec![(
         "state".to_string(),
-        Value::Scalar(state.word().to_string()),
+        Value::Str(state.word().to_string()),
     )])
 }
 
@@ -84,8 +84,8 @@ fn registered(current: Option<&Value>) -> Vec<(String, Value)> {
         Some(Value::Map(entries)) => entries.to_vec(),
         Some(Value::Seq(names)) => names
             .iter()
-            .filter_map(Value::as_str)
-            .map(|n| (n.to_string(), Value::Map(Vec::new())))
+            .filter_map(Value::text)
+            .map(|n| (n, Value::Map(Vec::new())))
             .collect(),
         _ => Vec::new(),
     }
@@ -93,7 +93,12 @@ fn registered(current: Option<&Value>) -> Vec<(String, Value)> {
 
 /// The state a registration's body says.
 fn state_of(body: &Value) -> State {
-    State::of(body.get("state").and_then(Value::as_str).unwrap_or(""))
+    State::of(
+        &body
+            .entry("state")
+            .and_then(Value::text)
+            .unwrap_or_default(),
+    )
 }
 
 impl Project {
@@ -199,7 +204,7 @@ impl Project {
                 }
                 .into());
             };
-            if state_of(body) != state || body.get("state").is_none() {
+            if state_of(body) != state || body.entry("state").is_none() {
                 changed = state_of(body) != state;
                 *body = registration(state);
             }

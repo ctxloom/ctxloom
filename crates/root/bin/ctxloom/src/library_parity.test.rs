@@ -111,6 +111,12 @@ const OWNER_REFUSALS: [&str; 9] = [
     "cfg-notint-bundle-list",
 ];
 
+/// Rows whose environment variable Go read and this build does not: the
+/// environment's nesting is `__` (`CTXLOOM_CONFIG__EDITOR__COMMAND`, owner
+/// ruling 2026-12-06), so the old spelling (`CTXLOOM_CONFIG_EDITOR_COMMAND`,
+/// which `fixtures/parity/config.tsv` keeps as Go ran it) sets nothing.
+const OLD_ENV_SPELLING: [&str; 1] = ["config-env-json"];
+
 /// Fixtures every row of which is a refusal (exit 48, no answer) where Go
 /// answered: `cfg/v8` holds keys a hard migrate made unknown (the top-level
 /// `auth`, engines track 1; an agent's `permissions`, owner ruling 134).
@@ -322,8 +328,8 @@ fn as_changed(golden: &str) -> String {
         .replace("\"use_distilled\": false", "\"content_form\": \"original\"")
         .replace("use_distilled: true", "content_form: distilled")
         .replace("use_distilled: false", "content_form: original")
-        .replace("schema_version: 8", "schema_version: 10")
-        .replace("\"schema_version\": 8", "\"schema_version\": 10")
+        .replace("schema_version: 8", "schema_version: 11")
+        .replace("\"schema_version\": 8", "\"schema_version\": 11")
         // Owner ruling 134: an agent has no engine-neutral `permissions` (Go
         // listed an empty one).
         .replace(",\n    \"permissions\": {}", "")
@@ -575,6 +581,14 @@ fn mismatch(row: &Row, project: &Project) -> Option<String> {
     // the document's `value`, a refusal its `error`.
     let stdout = answer_of(&ran.stdout);
 
+    if OLD_ENV_SPELLING.contains(&row.id.as_str()) {
+        // Go answered `nano`; the old spelling is no config here, so the
+        // layer that says the command is a file, never the environment.
+        let command =
+            &as_go_printed(row, serde_json::from_str(&stdout).unwrap_or(Value::Null))["command"];
+        return (ran.code != 0 || command == "nano")
+            .then(|| format!("the old env spelling must set nothing: {}", ran.said()));
+    }
     let go_exit: i32 = golden(&row.id, "exit")
         .trim()
         .parse()
@@ -671,10 +685,31 @@ fn as_go_printed(row: &Row, got: Value) -> Value {
         return got
             .get("config")
             .and_then(|config| config.get("document"))
-            .cloned()
-            .unwrap_or(got);
+            .map_or(got.clone(), unlayered);
     }
     got
+}
+
+/// A configuration document as Go printed it: every leaf this build prints
+/// as `{"value": .., "source": layer}` (owner ruling 2026-12-06: a show always
+/// says each value's layer) is its value alone.
+fn unlayered(document: &Value) -> Value {
+    match document {
+        Value::Object(fields)
+            if fields.len() == 2
+                && fields.get("source").is_some_and(Value::is_string)
+                && fields.contains_key("value") =>
+        {
+            fields["value"].clone()
+        }
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, value)| (key.clone(), unlayered(value)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 /// A value as proto3 JSON prints it (OD-40: the dry run is the `Run`

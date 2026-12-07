@@ -152,5 +152,5 @@ fn test_a_binding_still_carrying_auth_is_refused_naming_the_key() {
     project
         .run(&["agent", "list"])
         .fails()
-        .contains("unknown key `agents.developer.auth`");
+        .contains("`agents.developer.auth` holds a string, expected object");
 }

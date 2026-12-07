@@ -358,7 +358,11 @@ fn test_named_profiles_replace_the_default_agents() {
 #[test]
 fn test_the_engines_are_the_ones_this_build_knows() {
     let names = setup().library().engine_names();
-    let known: Vec<String> = crate::ENGINES.iter().map(|e| e.to_string()).collect();
+    let known: Vec<String> = crate::fakes::declared()
+        .names()
+        .iter()
+        .map(|e| e.to_string())
+        .collect();
     assert!(!known.is_empty());
     assert_eq!(names, known);
 }
@@ -479,7 +483,7 @@ fn test_the_output_directory_is_written_to_the_projects_config() {
         "{config}"
     );
     assert!(
-        config.contains("schema_version: 9"),
+        config.contains("schema_version: 11"),
         "the rest is kept: {config}"
     );
     assert_eq!(

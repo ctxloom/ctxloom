@@ -10,7 +10,7 @@
 //! `.ctxloom/.gitignore` of ctxloom's private state, which a re-run of
 //! `init` writes too, and which doctor checks for.
 
-use angzarr_yaml::Value;
+use tidemark_files::Value;
 
 use super::section::{render_sorted, sorted};
 
@@ -74,7 +74,7 @@ pub fn unignored_private_state(root: Option<&str>, nested: Option<&str>) -> Vec<
 }
 
 fn text(value: &str) -> Value {
-    Value::Scalar(value.to_string())
+    Value::Str(value.to_string())
 }
 
 fn map(entries: Vec<(&str, Value)>) -> Value {
@@ -96,14 +96,17 @@ pub fn initial_sections(engine: &str) -> Value {
             map(vec![(
                 SEED_NAME,
                 map(vec![
-                    ("engine", text(engine)),
+                    ("engine", map(vec![("use", text(engine))])),
                     ("profiles", Value::Seq(vec![text(SEED_NAME)])),
-                    ("runtime", text("host")),
+                    ("runtime", map(vec![("use", text("host"))])),
                 ]),
             )]),
         ),
         ("default_agent", text(SEED_NAME)),
-        ("schema_version", text(&crate::config::CURRENT.to_string())),
+        (
+            "schema_version",
+            Value::Int(i64::from(crate::config::CURRENT)),
+        ),
     ]))
 }
 

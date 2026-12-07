@@ -51,3 +51,8 @@ mod yamlx;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{BundleError, CatalogError, ConfigError, ProfileError, RefError, EN_US};
+
+/// The catalogs of the family crates whose errors reading and writing the
+/// config surfaces (ply's layers and intake, tidemark's generations and
+/// files), for a frontend that renders them with its own.
+pub const FAMILY_EN_US: [(&str, &str); 3] = [ply::EN_US, tidemark::EN_US, tidemark_files::EN_US];

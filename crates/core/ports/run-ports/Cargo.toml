@@ -15,6 +15,7 @@ coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
 base64.workspace = true
 daemon-proto.workspace = true
+declared-engines.workspace = true
 env-template.workspace = true
 hex.workspace = true
 prost.workspace = true

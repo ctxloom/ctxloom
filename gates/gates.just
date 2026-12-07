@@ -218,6 +218,19 @@ lint-deps:
     exec just --justfile '{{gates_root}}/justfile' _run lint-deps workspace deny \
         cargo deny --color never --manifest-path '{{gates_root}}/Cargo.toml' check "${terse[@]}"
 
+# lint-deps over the STAGED tree (`_staged-tree`): lefthook's pre-commit `deps`
+# step. The working tree's Cargo.lock is not what a commit holds: cargo
+# local-pins leaves it patched to local checkouts (a git dependency appears as
+# a path source, which deny's `sources` check passes) while the index holds the
+# unpatched lock, and the throwaway tree has no gitignored .cargo/config.toml
+# to patch it with.
+[no-exit-message]
+[private]
+[group('hook')]
+[doc("pre-commit: cargo-deny over the staged tree")]
+lint-deps-staged:
+    @just --justfile '{{gates_root}}/justfile' _staged-tree lint-deps
+
 # Scan the STAGED changes for secrets: lefthook's pre-commit step. Rules and
 # allowlists are the repository's .gitleaks.toml; output is redacted. A missing
 # binary fails rather than skipping: a scan that passes by not running looked

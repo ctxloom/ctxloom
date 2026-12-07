@@ -51,6 +51,8 @@ pub use child::{
     StartedChild,
 };
 pub use closed::{is_closed, since_closed};
+// What an engine declares for the config (`Engine::declared`), re-exported so a driven adapter names it without reaching the domain.
+pub use declared_engines::{Declared, DeclaredEngine};
 pub use discovery::{
     Discovery, DiscoveryError, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR, DAEMON_LOCK_FILE,
     DISCOVERY_FILE, DISCOVERY_FORMAT,

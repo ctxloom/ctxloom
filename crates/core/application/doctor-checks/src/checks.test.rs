@@ -1,6 +1,18 @@
 //! The pure checks. Go: `cli/doctor.feature` and `doctor_cmd_checks_test.go`
 //! (release/0.7).
 
+use library::config::declared::{Declared, DeclaredEngine};
+
+/// What the shipped engines' adapters declare.
+fn declared() -> Declared {
+    Declared {
+        engines: vec![
+            DeclaredEngine::new("claude-code", &["subscription", "api-key", "login", "none"]),
+            DeclaredEngine::new("opencode", &["provider-keys", "login", "none"]),
+        ],
+    }
+}
+
 use std::sync::Arc;
 
 use auth_application::Auth;
@@ -222,7 +234,7 @@ const TOKEN: &[&str] = &["CLAUDE_CODE_OAUTH_TOKEN"];
 
 fn credentials(layers: &[&str], exported: &'static [&'static str]) -> checks::Check {
     let layers: Vec<String> = layers.iter().map(ToString::to_string).collect();
-    checks::credentials(&layers, &Auth::new(Arc::new(Exports(exported))))
+    checks::credentials(&layers, &Auth::new(Arc::new(Exports(exported)), declared()))
 }
 
 // Owner ruling 2026-11-19: a missing token refuses only a child when the
@@ -235,11 +247,11 @@ fn a_missing_claude_token_is_a_warn_row_when_the_primary_can_sign_in() {
     assert_eq!(check.status, Status::Warn);
     assert_eq!(
         check.detail,
-        "claude-code (auth token): a child agent run of claude-code needs a credential in the environment (any one of: CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY), and none is set; the primary interactive session can still sign in with claude-code's own login"
+        "claude-code (auth token): a child agent run of claude-code needs a credential in the environment (any one of: CLAUDE_CODE_OAUTH_TOKEN), and none is set; the primary interactive session can still sign in with claude-code's own login"
     );
     assert_eq!(
         check.remedy,
-        "for a child agent, export one of CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, or name the variable it reads in engines.claude-code.auth.env and export that (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN)"
+        "for a child agent, export CLAUDE_CODE_OAUTH_TOKEN, or name the variable it reads in engines.claude-code.auth.<type>.env and export that (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN)"
     );
 }
 
@@ -251,29 +263,24 @@ fn an_explicit_token_source_is_a_warn_row_too() {
     assert_eq!(credentials(&[token], &[]).status, Status::Warn);
 }
 
-// A source naming variables and a file: the primary runs on the file, so a
-// missing variable refuses only a child.
+// A source that is a login file alone: the primary runs on the file, and no
+// child can (owner ruling 64), so the row is a warning.
 #[test]
-fn a_source_with_a_file_is_a_warn_row_when_its_variable_is_missing() {
-    let both = "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [TEAM_TOKEN]\n      file: ~/team.json\n";
+fn a_login_file_alone_is_a_warn_row() {
+    let both = "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: login\n      login: {file: ~/team.json}\n";
     let check = credentials(&[both], &[]);
     assert_eq!(check.status, Status::Warn);
     assert_eq!(
         check.detail,
-        "claude-code (auth token): a child agent run of claude-code needs a credential in the environment (any one of: TEAM_TOKEN), and none is set; the primary interactive session can still sign in with the file engines.claude-code.auth names"
+        "claude-code (auth file): a child agent run of claude-code needs a credential in the environment (any one of: CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY), and engines.claude-code.auth names only a file, which serves the primary interactive session alone"
     );
-    assert_eq!(
-        check.remedy,
-        "for a child agent, export TEAM_TOKEN, or name the variable it reads in engines.claude-code.auth.env and export that"
-    );
-    assert_eq!(credentials(&[both], &["TEAM_TOKEN"]).status, Status::Ok);
 }
 
 // Nothing can run: a source of variables alone, none exported, shares no
 // login with the primary either, so the row stays a fail.
 #[test]
 fn a_source_of_variables_alone_missing_is_a_fail_row() {
-    let team = "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [TEAM_TOKEN]\n";
+    let team = "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {TEAM_TOKEN: \"${env:TEAM_TOKEN}\"}\n";
     let check = credentials(&[team], &[]);
     assert_eq!(check.status, Status::Fail);
     assert_eq!(
@@ -286,12 +293,12 @@ fn a_source_of_variables_alone_missing_is_a_fail_row() {
 // A fail outranks a warn: one engine nothing can run on fails the row.
 #[test]
 fn an_engine_nothing_can_run_on_fails_the_row_beside_a_warned_one() {
-    let mixed = "schema_version: 9\nengines:\n  opencode:\n    auth:\n      env: [TEAM_TOKEN]\nagents:\n  c:\n    engine: claude-code\n  o:\n    engine: opencode\n";
+    let mixed = "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {TEAM_TOKEN: \"${env:TEAM_TOKEN}\"}\nagents:\n  c:\n    engine: claude-code\n  o:\n    engine: opencode\n";
     let check = credentials(&[mixed], &[]);
     assert_eq!(check.status, Status::Fail);
     assert_eq!(
         check.detail,
-        "opencode (auth token): TEAM_TOKEN is not exported"
+        "claude-code (auth token): TEAM_TOKEN is not exported"
     );
 }
 
@@ -343,11 +350,15 @@ fn the_auth_of_the_highest_layer_wins() {
 #[test]
 fn an_api_key_alone_passes_and_a_configured_source_replaces_the_built_in_one() {
     const KEY: &[&str] = &["ANTHROPIC_API_KEY"];
+    // claude-code's default credential type is `subscription` (owner ruling
+    // 2026-12-06): the key alone is missing until `use: api-key` selects it
     assert_eq!(
         credentials(&["schema_version: 9\n"], KEY).status,
-        Status::Ok
+        Status::Warn
     );
-    let team = "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [TEAM_TOKEN]\n";
+    let selected = "schema_version: 11\nengines:\n  claude-code:\n    auth: { use: api-key }\n";
+    assert_eq!(credentials(&[selected], KEY).status, Status::Ok);
+    let team = "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {TEAM_TOKEN: \"${env:TEAM_TOKEN}\"}\n";
     let check = credentials(&[team], KEY);
     assert_eq!(check.status, Status::Fail);
     assert!(
@@ -373,14 +384,14 @@ fn a_file_only_source_is_a_warn_row_usable_by_the_primary_not_by_children() {
     );
     assert_eq!(
         check.remedy,
-        "name one of those variables in engines.claude-code.auth.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session"
+        "name one of those variables in engines.claude-code.auth.<type>.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session"
     );
 }
 
 #[test]
 fn several_variables_missing_are_said_as_none_of_them() {
     let team =
-        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [A_TOKEN, B_TOKEN]\n";
+        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {A_TOKEN: \"${env:A_TOKEN}\", B_TOKEN: \"${env:B_TOKEN}\"}\n";
     let check = credentials(&[team], &[]);
     assert_eq!(
         check.detail,

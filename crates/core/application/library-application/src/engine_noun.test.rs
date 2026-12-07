@@ -71,9 +71,9 @@ fn test_each_shared_setting_carries_the_layer_that_said_it() {
     .result
     .unwrap();
     assert_eq!(row.command.value, "/opt/claude/bin/claude");
-    assert_eq!(row.command.source, "engine");
+    assert_eq!(row.command.source, "layer-0.yaml");
     assert_eq!(row.session_home.source, "default");
-    assert_eq!(row.runtime.source, "project");
+    assert_eq!(row.runtime.source, "layer-1.yaml");
     assert_eq!(row.env.value, ["HTTPS_PROXY"]);
 }
 
@@ -87,7 +87,7 @@ fn test_an_agent_s_settings_are_listed_with_sources_and_a_weaker_runtime_says_so
     let agent = |name: &str| row.agents.iter().find(|a| a.name == name).unwrap();
     let loose = &agent("loose").settings;
     assert_eq!(loose.model.value.as_deref(), Some("haiku"));
-    assert_eq!(loose.model.source, "agent");
+    assert_eq!(loose.model.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(loose.runtime.value, "host");
     assert_eq!(
         loose.runtime.overrides.as_deref(),
@@ -97,7 +97,7 @@ fn test_an_agent_s_settings_are_listed_with_sources_and_a_weaker_runtime_says_so
     assert_eq!(agent("other").settings.runtime.change, Some("weakens"));
     let kept = &agent("kept").settings;
     assert_eq!(kept.runtime.value, "container-rootless");
-    assert_eq!(kept.runtime.source, "engine");
+    assert_eq!(kept.runtime.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(kept.model.value, None);
     assert_eq!(kept.model.source, "default");
     assert_eq!(
@@ -118,7 +118,7 @@ fn test_an_engine_lists_the_agents_with_a_block_for_it_with_that_blocks_values()
     assert_eq!(names, ["dev"]);
     let dev = &row.agents[0].settings;
     assert_eq!(dev.model.value.as_deref(), Some("opencode/big-pickle"));
-    assert_eq!(dev.model.source, "agent");
+    assert_eq!(dev.model.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(dev.effort.value, None);
     assert_eq!(dev.effort.source, "default");
     // Owner rulings 135, 137: the engine's own document, as written.
@@ -126,7 +126,7 @@ fn test_an_engine_lists_the_agents_with_a_block_for_it_with_that_blocks_values()
         dev.permissions.value,
         Some(serde_json::json!({"edit": "deny", "bash": {"*": "ask"}}))
     );
-    assert_eq!(dev.permissions.source, "agent");
+    assert_eq!(dev.permissions.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(dev.permissions.line, "{bash: {*: ask}, edit: deny}");
     let row = show(config, "claude-code");
     let dev = row.agents.iter().find(|a| a.name == "dev").unwrap();
@@ -162,23 +162,30 @@ fn test_auth_state_reads_the_source_and_names_the_variable_never_its_value() {
     .engine_show(&plain(), "claude-code")
     .result
     .unwrap();
+    // claude-code's default credential type is `subscription`; an API-key-only
+    // user is reported missing until `use: api-key` (owner ruling 2026-12-06)
     assert_eq!(row.auth.source, "default");
-    assert_eq!(row.auth.state, "present");
-    assert_eq!(row.auth.via.as_deref(), Some("ANTHROPIC_API_KEY"));
+    assert_eq!(row.auth.state, "missing");
     assert!(!format!("{row:?}").contains("sk-fixture"));
+    let token = library(config, &[("CLAUDE_CODE_OAUTH_TOKEN", "sk-oauth")])
+        .engine_show(&plain(), "claude-code")
+        .result
+        .unwrap();
+    assert_eq!(token.auth.state, "present");
+    assert!(!format!("{token:?}").contains("sk-oauth"));
     let none = show(
-        "schema_version: 9\nengines:\n  claude-code:\n    auth: none\n",
+        "schema_version: 11\nengines:\n  claude-code:\n    auth: { use: none }\n",
         "claude-code",
     );
     assert_eq!(none.auth.state, "not-needed");
     let missing = library(
-        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [TEAM_TOKEN]\n",
+        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key: { env: { TEAM_TOKEN: \"${env:TEAM_TOKEN}\" } }\n",
         &[("CLAUDE_CODE_OAUTH_TOKEN", "sk-other")],
     )
     .engine_show(&plain(), "claude-code")
     .result
     .unwrap();
-    assert_eq!(missing.auth.source, "engine");
+    assert_eq!(missing.auth.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(missing.auth.state, "missing");
 }
 
@@ -194,7 +201,6 @@ fn test_opencode_with_no_key_exported_needs_none() {
     );
     assert_eq!(keyless.auth.source, "default");
     assert_eq!(keyless.auth.state, "not-needed");
-    assert_eq!(keyless.auth.via, None);
     let keyed = library(
         "schema_version: 9
 ",
@@ -204,13 +210,13 @@ fn test_opencode_with_no_key_exported_needs_none() {
     .result
     .unwrap();
     assert_eq!(keyed.auth.state, "present");
-    assert_eq!(keyed.auth.via.as_deref(), Some("OPENAI_API_KEY"));
     let named = show(
-        "schema_version: 9
+        "schema_version: 11
 engines:
   opencode:
     auth:
-      env: [TEAM_KEY]
+      use: provider-keys
+      provider-keys: { env: { TEAM_KEY: '${env:TEAM_KEY}' } }
 ",
         "opencode",
     );
@@ -223,7 +229,7 @@ engines:
 fn test_a_login_file_under_home_is_found_beneath_home() {
     let (library, mem) = Setup {
         layers: &[
-            "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [ACME_TOKEN]\n      file: ~/.acme/c.json\n",
+            "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: login\n      login: { file: ~/.acme/c.json }\n",
             "schema_version: 9\n",
         ],
         environ: &[("PATH", "/bin"), ("HOME", "/home/u")],
@@ -243,7 +249,6 @@ fn test_a_login_file_under_home_is_found_beneath_home() {
         .unwrap()
         .auth;
     assert_eq!(present.state, "present");
-    assert_eq!(present.via.as_deref(), Some("~/.acme/c.json"));
 }
 
 // Windows exports USERPROFILE, not HOME: `~/` resolves beneath it there, and
@@ -253,7 +258,7 @@ fn test_a_login_file_under_tilde_resolves_beneath_userprofile_when_home_is_unset
     let fixture = |environ: &'static [(&'static str, &'static str)]| {
         Setup {
             layers: &[
-                "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [ACME_TOKEN]\n      file: ~/.acme/c.json\n",
+                "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: login\n      login: { file: ~/.acme/c.json }\n",
                 "schema_version: 9\n",
             ],
             environ,
@@ -281,29 +286,29 @@ fn test_a_login_file_under_tilde_resolves_beneath_userprofile_when_home_is_unset
     assert_eq!(state(&library), "missing", "HOME wins over USERPROFILE");
 }
 
-// An auth source prints as the word it was written as, or as the names it
-// reads (never a value).
+// The auth setting says the credential type in force and the blocks the
+// layers hold for it (names and templates, never a value).
 #[test]
-fn test_an_auth_source_is_shown_as_its_word_or_its_names() {
-    let value = |home: &'static str| {
-        let row = layered(home, "schema_version: 9\n")
+fn test_an_auth_setting_is_the_selected_type_and_its_blocks() {
+    let row = |home: &'static str| {
+        layered(home, "schema_version: 11\n")
             .engine_show(&plain(), "claude-code")
             .result
-            .unwrap();
-        serde_json::to_value(&row.auth.value).unwrap()
+            .unwrap()
+            .auth
     };
+    let none = row("schema_version: 11\nengines:\n  claude-code:\n    auth: { use: none }\n");
+    assert_eq!((none.selected.as_str(), none.state), ("none", "not-needed"));
+    assert_eq!(none.blocks, serde_json::json!({}));
+    let keyed = row("schema_version: 11\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key: { env: { A: \"${env:A}\" } }\n");
+    assert_eq!(keyed.selected, "api-key");
     assert_eq!(
-        value("schema_version: 9\nengines:\n  claude-code:\n    auth: none\n"),
-        serde_json::json!("none")
+        keyed.blocks,
+        serde_json::json!({"api-key": {"env": {"A": "${env:A}"}}})
     );
-    assert_eq!(
-        value("schema_version: 9\nengines:\n  claude-code:\n    auth: login\n"),
-        serde_json::json!("login")
-    );
-    assert_eq!(
-        value("schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [A]\n      file: ~/f\n"),
-        serde_json::json!({"env": ["A"], "file": "~/f"})
-    );
+    let builtin = row("schema_version: 11\n");
+    assert_eq!(builtin.selected, "subscription");
+    assert_eq!(builtin.source, "default");
 }
 
 // Ruling 66: an agent's env is the engine's merged with its own, and each
@@ -322,13 +327,19 @@ fn test_an_agent_s_env_is_merged_and_each_name_says_its_layer() {
         .settings
         .env;
     assert_eq!(env.value, ["HTTPS_PROXY", "ALPHA"]);
-    assert_eq!(env.source, "agent");
+    assert_eq!(env.source, "/p/.ctxloom/layer-0.yaml");
     let keys: Vec<(&str, &str)> = env
         .keys
         .iter()
-        .map(|k| (k.name.as_str(), k.source))
+        .map(|k| (k.name.as_str(), k.source.as_str()))
         .collect();
-    assert_eq!(keys, [("HTTPS_PROXY", "engine"), ("ALPHA", "agent")]);
+    assert_eq!(
+        keys,
+        [
+            ("HTTPS_PROXY", "/p/.ctxloom/layer-0.yaml"),
+            ("ALPHA", "/p/.ctxloom/layer-0.yaml")
+        ]
+    );
 }
 
 // Owner ruling of 2026-11-13: each agent of an engine carries its
@@ -345,9 +356,9 @@ fn test_an_engine_s_agents_carry_their_session_home_and_its_source() {
     .unwrap();
     let agent = |name: &str| &row.agents.iter().find(|a| a.name == name).unwrap().settings;
     assert_eq!(agent("own").session_home.value, "session");
-    assert_eq!(agent("own").session_home.source, "agent");
+    assert_eq!(agent("own").session_home.source, "layer-0.yaml");
     assert_eq!(agent("kept").session_home.value, "host");
-    assert_eq!(agent("kept").session_home.source, "engine");
+    assert_eq!(agent("kept").session_home.source, "layer-0.yaml");
     assert_eq!(row.session_home.value, "host");
 }
 
@@ -363,7 +374,7 @@ fn test_an_engines_approval_timeout_is_shown_with_its_layer() {
         "claude-code",
     );
     assert_eq!(row.approval_timeout.value, "now");
-    assert_eq!(row.approval_timeout.source, "engine");
+    assert_eq!(row.approval_timeout.source, "/p/.ctxloom/layer-0.yaml");
     let dev = &row
         .agents
         .iter()
@@ -371,5 +382,5 @@ fn test_an_engines_approval_timeout_is_shown_with_its_layer() {
         .unwrap()
         .settings;
     assert_eq!(dev.approval_timeout.value, "now");
-    assert_eq!(dev.approval_timeout.source, "engine");
+    assert_eq!(dev.approval_timeout.source, "/p/.ctxloom/layer-0.yaml");
 }

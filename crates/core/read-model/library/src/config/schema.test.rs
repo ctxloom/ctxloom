@@ -5,7 +5,7 @@
 use super::*;
 
 fn parse(text: &str) -> Value {
-    angzarr_yaml::parse(text).unwrap_or_else(|e| panic!("{e}"))
+    crate::config::fixture::tree(text)
 }
 
 fn texts(doc: &str) -> Vec<String> {
@@ -18,7 +18,7 @@ fn texts(doc: &str) -> Vec<String> {
 // the fixture `cfg/v8`: every key of the schema, correctly used
 #[test]
 fn test_a_config_using_every_key_correctly_has_no_violation() {
-    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\nisolation:\n  base: ctxloom\noutput:\n  dir: /var/out\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth: login\n";
+    let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime:\n  use: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\noutput:\n  dir: /var/out\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime:\n      use: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth:\n      use: login\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
@@ -45,8 +45,8 @@ fn test_an_unknown_top_level_key_is_named_with_the_keys_there_are() {
 #[test]
 fn test_an_unknown_nested_key_is_named_by_its_path_and_where_it_would_be_legal() {
     assert_eq!(
-        texts("schema_version: 8\nagents:\n  developer:\n    profiles: [dev]\n    auth: login\n"),
-        ["unknown key `agents.developer.auth` in config.yaml: ctxloom does not know it (known keys at `agents.developer`: description, driving, engine, engines, env, may_delegate, profiles, roots, runtime, session_home, surfaces)"]
+        texts("schema_version: 8\nagents:\n  developer:\n    profiles: [dev]\n    sandbox: login\n"),
+        ["unknown key `agents.developer.sandbox` in config.yaml: ctxloom does not know it (known keys at `agents.developer`: approval_timeout, auth, command, description, driving, engine, env, may_delegate, profiles, roots, runtime, session_home, surfaces)"]
     );
 }
 
@@ -54,8 +54,8 @@ fn test_an_unknown_nested_key_is_named_by_its_path_and_where_it_would_be_legal()
 #[test]
 fn test_a_value_the_schema_refuses_is_worded_as_go_words_it() {
     assert_eq!(
-        texts("schema_version: 8\nruntime: laptop\n"),
-        ["config.yaml: `runtime` breaks the schema: value must be one of \"host\", \"container-rootless\", \"container-rootful\""]
+        texts("schema_version: 8\nruntime:\n  use: laptop\n"),
+        ["config.yaml: `runtime.use` breaks the schema: value must be one of \"host\", \"container-rootless\", \"container-rootful\""]
     );
     assert_eq!(
         texts("schema_version: 8\ndelegation:\n  concurrency: 0\n"),
@@ -99,7 +99,7 @@ fn test_a_value_of_the_wrong_shape_says_what_it_holds_and_what_was_expected() {
         ["config.yaml: `agents` holds a array, expected object"]
     );
     assert!(validate(&parse("schema_version: 8\nagents: [x]\n"))[0].is_shape());
-    assert!(!validate(&parse("schema_version: 8\nruntime: laptop\n"))[0].is_shape());
+    assert!(!validate(&parse("schema_version: 8\nruntime:\n  use: laptop\n"))[0].is_shape());
 }
 
 // the five keys nothing read are gone from the schema: each is now an unknown key
@@ -121,7 +121,7 @@ fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
 }
 
 // S2: the flat `isolation_base` is gone with the five unread keys; the same setting lives under
-// the `isolation` section as `isolation.base`
+// the container variants of `runtime`
 #[test]
 fn no_flat_isolation_key_is_accepted_and_isolation_base_is_accepted_under_the_section() {
     for key in [
@@ -138,9 +138,14 @@ fn no_flat_isolation_key_is_accepted_and_isolation_base_is_accepted_under_the_se
             "{key}: {said:?}"
         );
     }
+    // the image base moved under the container variants of `runtime` (generation 11)
     assert_eq!(
-        texts("schema_version: 8\nisolation:\n  base: devcontainer\n"),
+        texts("schema_version: 11\nruntime:\n  container-rootless:\n    base: { use: devcontainer }\n"),
         Vec::<String>::new()
+    );
+    assert!(
+        texts("schema_version: 11\nisolation:\n  base: devcontainer\n")[0]
+            .starts_with("unknown key `isolation.base`")
     );
     assert!(SECTIONS.contains(&"isolation"));
     assert!(!SECTIONS.contains(&"isolation_base"));
@@ -190,9 +195,9 @@ fn test_known_paths() {
     let p = |s: &str| s.split('.').map(ToString::to_string).collect::<Vec<_>>();
     assert!(known_path(&p("editor.command")));
     assert!(known_path(&p("engines.claude-code.session_home")));
-    assert!(known_path(&p("agents.MyCoder.runtime")));
+    assert!(known_path(&p("agents.MyCoder.runtime.use")));
     assert!(known_path(&p(
-        "agents.anything.engines.claude-code.permissions.mode"
+        "agents.anything.engine.claude-code.permissions.mode"
     )));
     assert!(known_path(&p("default_agent")));
     assert!(!known_path(&p("nonsense.x")));
@@ -203,21 +208,13 @@ fn test_known_paths() {
 #[test]
 fn test_an_override_value_is_checked_at_its_path() {
     let p = |s: &str| s.split('.').map(ToString::to_string).collect::<Vec<_>>();
-    assert!(validate_at(&p("runtime"), &Value::Scalar("host".into())).is_ok());
-    let err = validate_at(&p("runtime"), &Value::Scalar("laptop".into())).expect_err("laptop");
+    assert!(validate_at(&p("runtime.use"), &Value::Str("host".into())).is_ok());
+    let err = validate_at(&p("runtime.use"), &Value::Str("laptop".into())).expect_err("laptop");
     assert!(err.contains("value must be one of"), "{err}");
-    assert!(validate_at(&p("delegation.concurrency"), &Value::Scalar("0".into())).is_err());
-    assert!(validate_at(
-        &p("companions.acme.state"),
-        &Value::Scalar("disabled".into())
-    )
-    .is_ok());
-    assert!(validate_at(&p("companions.acme.state"), &Value::Scalar("off".into())).is_err());
-    assert!(validate_at(
-        &p("companions"),
-        &Value::Seq(vec![Value::Scalar("a".into())])
-    )
-    .is_err());
+    assert!(validate_at(&p("delegation.concurrency"), &Value::Str("0".into())).is_err());
+    assert!(validate_at(&p("companions.acme.state"), &Value::Str("disabled".into())).is_ok());
+    assert!(validate_at(&p("companions.acme.state"), &Value::Str("off".into())).is_err());
+    assert!(validate_at(&p("companions"), &Value::Seq(vec![Value::Str("a".into())])).is_err());
 }
 
 // config.go resolveConfigSection: the sections, in the order `config show
@@ -274,15 +271,8 @@ fn test_the_schema_describes_exactly_the_paths_it_lists() {
         &["agents", "dev", "session_home"],
         &["engines", "opencode", "env", "0"],
         &["agents", "dev", "env", "0"],
-        &["agents", "dev", "engines", "claude-code", "model"],
-        &[
-            "agents",
-            "dev",
-            "engines",
-            "opencode",
-            "permissions",
-            "mode",
-        ],
+        &["agents", "dev", "engine", "claude-code", "model"],
+        &["agents", "dev", "engine", "opencode", "permissions", "mode"],
     ] {
         assert!(known_path(&path(known)), "{known:?}");
     }
@@ -345,7 +335,7 @@ fn test_a_companion_is_registered_by_name_with_a_state_word() {
 
 // ---- RED (awaiting review): the engines schema, owner rulings 40-44 ----
 
-const ENGINES_DOC: &str = "schema_version: 9\nengines:\n  claude-code:\n    command: claude\n    session_home: session\n    auth:\n      env: [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY]\n    runtime: container-rootless\n    env: {HTTPS_PROXY: '${env:HTTPS_PROXY}'}\n  opencode:\n    auth: none\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n        effort: low\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n    profiles: [p1]\n    runtime: host\n    env: {ALPHA: '${env:ALPHA}'}\n";
+const ENGINES_DOC: &str = "schema_version: 9\nengines:\n  claude-code:\n    command: claude\n    session_home: session\n    auth:\n      use: api-key\n      api-key:\n        env: {ANTHROPIC_API_KEY: '${env:ANTHROPIC_API_KEY}'}\n    runtime:\n      use: container-rootless\n    env: {HTTPS_PROXY: '${env:HTTPS_PROXY}'}\n  opencode:\n    auth:\n      use: none\nagents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        model: haiku\n        effort: low\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n    profiles: [p1]\n    runtime:\n      use: host\n    env: {ALPHA: '${env:ALPHA}'}\n";
 
 #[test]
 fn test_the_engines_block_and_an_agent_s_engine_model_and_effort_are_legal() {
@@ -355,34 +345,38 @@ fn test_the_engines_block_and_an_agent_s_engine_model_and_effort_are_legal() {
 #[test]
 fn test_every_auth_form_is_legal_and_no_other_is() {
     for auth in [
-        "none",
-        "login",
-        "token",
-        "{env: A_TOKEN}",
-        "{env: [A, B]}",
-        "{file: /x}",
-        "{env: [A], file: /x}",
+        "{use: none}",
+        "{use: login, login: {file: /x}}",
+        "{use: api-key, api-key: {env: {A: '${env:A}'}}}",
+        "{use: subscription, subscription: {env: {T: '${file:/t}'}}, api-key: {env: {K: '${env:K}'}}}",
     ] {
-        let doc = format!("schema_version: 9\nengines:\n  claude-code:\n    auth: {auth}\n");
+        let doc = format!("schema_version: 11\nengines:\n  claude-code:\n    auth: {auth}\n");
         assert_eq!(texts(&doc), Vec::<String>::new(), "{auth}");
     }
-    for auth in ["sso", "{token: x}", "[A]", "{env: 7}"] {
-        let doc = format!("schema_version: 9\nengines:\n  claude-code:\n    auth: {auth}\n");
+    for auth in [
+        "sso",
+        "[A]",
+        "{use: ''}",
+        "{use: x, x: {env: 7}}",
+        "{use: x, x: {file: ''}}",
+    ] {
+        let doc = format!("schema_version: 11\nengines:\n  claude-code:\n    auth: {auth}\n");
         assert!(!texts(&doc).is_empty(), "{auth} was accepted");
     }
 }
 
-// the engines are a fixed set: a name outside it is refused, naming the set
+// the engines are the adapters' (open): the schema names no engine, and a
+// block's own keys are judged under any name; which names are real is
+// `check_variants`'s
 #[test]
-fn test_an_engine_nobody_built_is_refused_under_engines() {
-    let said = texts("schema_version: 9\nengines:\n  gpt-9:\n    command: x\n");
-    assert_eq!(said.len(), 1, "{said:?}");
-    assert!(
-        said[0].starts_with("unknown key `engines.gpt-9`"),
-        "{said:?}"
+fn test_an_engine_block_is_judged_under_any_name_and_a_stranger_key_in_it_is_refused() {
+    assert_eq!(
+        texts("schema_version: 11\nengines:\n  gpt-9:\n    command: x\n"),
+        Vec::<String>::new()
     );
+    let said = texts("schema_version: 11\nengines:\n  gpt-9:\n    comand: x\n");
     assert!(
-        said[0].contains("claude-code") && said[0].contains("opencode"),
+        said[0].starts_with("unknown key `engines.gpt-9.comand`"),
         "{said:?}"
     );
 }
@@ -391,7 +385,7 @@ fn test_an_engine_nobody_built_is_refused_under_engines() {
 fn test_the_engine_block_refuses_values_the_schema_does_not_give() {
     for (key, value) in [
         ("session_home", "elsewhere"),
-        ("runtime", "vm"),
+        ("runtime", "{use: vm}"),
         ("command", "''"),
     ] {
         let doc = format!("schema_version: 9\nengines:\n  claude-code:\n    {key}: {value}\n");
@@ -519,37 +513,8 @@ fn test_only_an_index_names_an_array_s_item() {
     assert!(at("first").is_none());
 }
 
-// ruling 52: a build without `test-support` (the one that ships) knows only
-// the real engines; a config naming a mock is refused as an unknown engine.
-#[cfg(not(feature = "test-support"))]
-#[test]
-fn test_a_plain_build_knows_only_the_real_engines() {
-    assert_eq!(ENGINES.to_vec(), ["claude-code", "opencode"]);
-    let said = texts("schema_version: 9\nagents:\n  a:\n    engine: mock\n");
-    assert_eq!(said.len(), 1, "{said:?}");
-    assert!(said[0].contains("engine"), "{said:?}");
-}
-
-// Under `test-support` the mock and the mock-* test engines are known too, in
-// name order.
-#[cfg(feature = "test-support")]
-#[test]
-fn test_a_test_build_knows_the_mock_engines_too() {
-    assert_eq!(
-        ENGINES.to_vec(),
-        [
-            "claude-code",
-            "mock",
-            "mock-launch",
-            "mock-lossy",
-            "mock-noskills",
-            "opencode"
-        ]
-    );
-}
-
 // Ruling 57 (2026-11-09), hard migrate: an agent's model, effort and
-// permission mode live in its per-engine block `agents.<n>.engines.<e>`; the
+// permission mode live in its per-engine block `agents.<n>.engine.<e>`; the
 // flat `model` / `effort` and the old engine-keyed `permissions.<engine>` map
 // are ordinary unknown keys (no alias).
 #[test]
@@ -607,29 +572,53 @@ fn test_the_engine_neutral_posture_is_an_unknown_key_at_the_project_and_on_an_ag
 fn test_an_agent_s_engine_permissions_take_any_document() {
     for engine in ["claude-code", "opencode"] {
         let doc = format!(
-            "schema_version: 9\nagents:\n  dev:\n    engines:\n      {engine}:\n        permissions:\n          defaultMode: anything\n          mode: plan\n          allow: [Read, \"Bash(git *)\"]\n          nested:\n            deep:\n              - x: 1\n          flag: true\n          n: 7\n"
+            "schema_version: 11\nagents:\n  dev:\n    engine:\n      {engine}:\n        permissions:\n          defaultMode: anything\n          mode: plan\n          allow: [Read, \"Bash(git *)\"]\n          nested:\n            deep:\n              - x: 1\n          flag: true\n          n: 7\n"
         );
         assert_eq!(texts(&doc), Vec::<String>::new(), "{engine}");
     }
 }
 
-// The per-engine block names only engines ctxloom drives, and holds only
-// model, effort and permissions (runtime and env are the agent's, engine-neutral).
+// The per-engine block of an agent holds only model, effort and permissions
+// (runtime and env are the agent's, engine-neutral); which engine names are
+// real is `check_variants`'s.
 #[test]
-fn test_an_agent_s_engine_block_holds_model_effort_and_permissions_of_a_known_engine() {
-    let said =
-        texts("schema_version: 9\nagents:\n  dev:\n    engines:\n      gpt-9:\n        model: x\n");
+fn test_an_agent_s_engine_block_holds_model_effort_and_permissions() {
+    let said = texts("schema_version: 11\nagents:\n  dev:\n    engine:\n      claude-code:\n        runtime: host\n");
     assert!(
-        said[0].starts_with("unknown key `agents.dev.engines.gpt-9`"),
+        said[0].starts_with("unknown key `agents.dev.engine.claude-code.runtime`"),
         "{said:?}"
     );
-    let said = texts("schema_version: 9\nagents:\n  dev:\n    engines:\n      claude-code:\n        runtime: host\n");
-    assert!(
-        said[0].starts_with("unknown key `agents.dev.engines.claude-code.runtime`"),
-        "{said:?}"
-    );
-    let said = texts("schema_version: 9\nagents:\n  dev:\n    engines:\n      claude-code:\n        model: \"\"\n");
+    let said = texts("schema_version: 11\nagents:\n  dev:\n    engine:\n      claude-code:\n        model: \"\"\n");
     assert_eq!(said.len(), 1, "an empty model is refused: {said:?}");
+    assert!(texts("schema_version: 11\nagents:\n  dev:\n    engine: { use: '' }\n").len() == 1);
+}
+
+// owner ruling 3 (2026-12-06): every engine key is overridable by an agent
+#[test]
+fn test_an_agent_may_say_every_key_an_engine_block_says() {
+    let doc = "schema_version: 11\nagents:\n  dev:\n    command: mine\n    session_home: host\n    approval_timeout: 30s\n    runtime: { use: host }\n    env: { A: '${env:A}' }\n    auth: { use: login, login: { file: /f } }\n";
+    assert_eq!(texts(doc), Vec::<String>::new());
+}
+
+// the image base is differentiated: ctxloom, devcontainer, or an image with its ref
+#[test]
+fn test_a_container_variant_s_base_is_a_selector_over_ctxloom_devcontainer_and_image() {
+    for base in [
+        "{ use: ctxloom }",
+        "{ use: devcontainer }",
+        "{ use: image, image: { ref: registry.example/a:1 } }",
+    ] {
+        let doc = format!("schema_version: 11\nruntime:\n  container-rootful:\n    base: {base}\n");
+        assert_eq!(texts(&doc), Vec::<String>::new(), "{base}");
+    }
+    for base in [
+        "{ use: floppy }",
+        "{ use: image, image: { ref: '' } }",
+        "ctxloom",
+    ] {
+        let doc = format!("schema_version: 11\nruntime:\n  container-rootful:\n    base: {base}\n");
+        assert!(!texts(&doc).is_empty(), "{base} was accepted");
+    }
 }
 
 // Owner rulings 59, 60 and 106 (2026-11-09/10), hard migrate: no boolean is
@@ -802,8 +791,9 @@ fn test_an_engines_approval_timeout_is_a_span_or_now() {
     assert!(take_home_only(&mut layer).is_empty());
     // An agent's binding has no such key (ruling 134's `approval_timeout`
     // under `permissions` is gone; this one is the engine's).
+    // ... and since 2026-12-06 an agent may override every engine key, this one too.
     let agent = parse("agents:\n  a:\n    approval_timeout: 5m\n");
-    assert_eq!(validate(&agent).len(), 1);
+    assert!(validate(&agent).is_empty());
 }
 
 // RED (docs/plans/engine-env-templating.plan.md, folic-kennel): `env` is a mapping
@@ -878,7 +868,7 @@ fn test_an_infrastructure_agent_name_must_not_be_empty() {
 // S3 (design r11 4.6): the `isolation` section's home-only members. `projects`
 // holds, per project id, a list of directory maps; `wsl_distro` is a machine
 // fact. Both are the home config's alone.
-const MAPS_DOC: &str = "isolation:\n  base: ctxloom\n  wsl_distro: Ubuntu\n  projects:\n    swift-brook:\n      maps:\n        - host: ~/data\n          to: /data\n          access: rw\n          ctxloom_home: as-is\n        - host: /srv/shared\n";
+const MAPS_DOC: &str = "isolation:\n  wsl_distro: Ubuntu\n  projects:\n    swift-brook:\n      maps:\n        - host: ~/data\n          to: /data\n          access: rw\n          ctxloom_home: as-is\n        - host: /srv/shared\n";
 
 #[test]
 fn test_the_isolation_projects_maps_have_a_shape_the_schema_accepts() {

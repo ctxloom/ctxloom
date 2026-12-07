@@ -169,13 +169,13 @@ fn config() -> Command {
         )
         .subcommand(
         Command::new("show")
-            .about("Show the effective configuration, or one section")
+            .about("Show the effective configuration, or one section, each value with the layer that said it")
             .arg(Arg::new("section").value_name("SECTION"))
             .arg(
                 Arg::new("raw")
                     .long("raw")
                     .action(ArgAction::SetTrue)
-                    .help("Show only what the configuration sets, without the shipped default engine registry"),
+                    .help("Show only what the files set: no environment or --config-set override, no default"),
             ),
     )
 }

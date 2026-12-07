@@ -13,7 +13,7 @@ mod read {
         assert_eq!(ran.code(), 16);
         assert_eq!(
             ran.out,
-            "claude-code\n  command: /opt/claude (engine)\n  session_home: session (default)\n  runtime: container-rootless (project)\n  env: HTTPS_PROXY (from env:HTTPS_PROXY) (engine)\n  approval_timeout: 5m (default)\n  auth: not-needed (engine)\n  agents:\n    dev\n      model: haiku (agent)\n      effort: engine default, no flag passed (default)\n      permissions: {defaultMode: acceptEdits} (default)\n        passed to claude-code verbatim; ctxloom does not check it\n      runtime: host (agent; replaces project container-rootless: weakens isolation)\n      env: HTTPS_PROXY (engine)\n      session_home: session (default)\n    same\n      model: engine default, no flag passed (default)\n      effort: engine default, no flag passed (default)\n      permissions: {defaultMode: acceptEdits} (default)\n        passed to claude-code verbatim; ctxloom does not check it\n      runtime: container-rootless (agent)\n      env: HTTPS_PROXY (engine)\n      session_home: session (default)\n    strict\n      model: engine default, no flag passed (default)\n      effort: engine default, no flag passed (default)\n      permissions: {defaultMode: acceptEdits} (default)\n        passed to claude-code verbatim; ctxloom does not check it\n      runtime: container-rootful (agent; replaces project container-rootless: weakens isolation)\n      env: HTTPS_PROXY (engine)\n      session_home: session (default)\n"
+            "claude-code\n  command: /opt/claude (layer-0.yaml)\n  session_home: session (default)\n  runtime: container-rootless (layer-0.yaml)\n  env: HTTPS_PROXY (from env:HTTPS_PROXY) (layer-0.yaml)\n  approval_timeout: 5m (default)\n  auth: not-needed use none (layer-0.yaml)\n  agents:\n    dev\n      model: haiku (layer-1.yaml)\n      effort: engine default, no flag passed (default)\n      permissions: {defaultMode: acceptEdits} (default)\n        passed to claude-code verbatim; ctxloom does not check it\n      runtime: host (layer-1.yaml; replaces layer-0.yaml container-rootless: weakens isolation)\n      env: HTTPS_PROXY (layer-0.yaml)\n      session_home: session (default)\n    same\n      model: engine default, no flag passed (default)\n      effort: engine default, no flag passed (default)\n      permissions: {defaultMode: acceptEdits} (default)\n        passed to claude-code verbatim; ctxloom does not check it\n      runtime: container-rootless (layer-1.yaml)\n      env: HTTPS_PROXY (layer-0.yaml)\n      session_home: session (default)\n    strict\n      model: engine default, no flag passed (default)\n      effort: engine default, no flag passed (default)\n      permissions: {defaultMode: acceptEdits} (default)\n        passed to claude-code verbatim; ctxloom does not check it\n      runtime: container-rootful (layer-1.yaml; replaces layer-0.yaml container-rootless: weakens isolation)\n      env: HTTPS_PROXY (layer-0.yaml)\n      session_home: session (default)\n"
         );
     }
 
@@ -23,7 +23,7 @@ mod read {
         assert_eq!(ran.code(), 16);
         assert_eq!(
             ran.out,
-            "claude-code\n  command: /opt/claude (engine)\n  session_home: session (default)\n  runtime: container-rootless (project)\n  env: HTTPS_PROXY (from env:HTTPS_PROXY) (engine)\n  approval_timeout: 5m (default)\n  auth: not-needed (engine)\n  agents: dev, same, strict\nmock\n  command: mock (default)\n  session_home: session (default)\n  runtime: container-rootless (project)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed (default)\nmock-launch\n  command: mock-launch (default)\n  session_home: session (default)\n  runtime: container-rootless (project)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed (default)\nmock-lossy\n  command: mock-lossy (default)\n  session_home: session (default)\n  runtime: container-rootless (project)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed (default)\nmock-noskills\n  command: mock-noskills (default)\n  session_home: session (default)\n  runtime: container-rootless (project)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed (default)\nopencode\n  command: opencode (default)\n  session_home: host (engine)\n  runtime: container-rootless (project)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed (default)\n  agents: plain\n"
+            "claude-code\n  command: /opt/claude (layer-0.yaml)\n  session_home: session (default)\n  runtime: container-rootless (layer-0.yaml)\n  env: HTTPS_PROXY (from env:HTTPS_PROXY) (layer-0.yaml)\n  approval_timeout: 5m (default)\n  auth: not-needed use none (layer-0.yaml)\n  agents: dev, same, strict\nmock\n  command: mock (default)\n  session_home: session (default)\n  runtime: container-rootless (layer-0.yaml)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed use none (default)\nmock-launch\n  command: mock-launch (default)\n  session_home: session (default)\n  runtime: container-rootless (layer-0.yaml)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed use none (default)\nmock-lossy\n  command: mock-lossy (default)\n  session_home: session (default)\n  runtime: container-rootless (layer-0.yaml)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed use none (default)\nmock-noskills\n  command: mock-noskills (default)\n  session_home: session (default)\n  runtime: container-rootless (layer-0.yaml)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed use none (default)\nopencode\n  command: opencode (default)\n  session_home: host (layer-0.yaml)\n  runtime: container-rootless (layer-0.yaml)\n  env: none (default)\n  approval_timeout: 5m (default)\n  auth: not-needed use provider-keys (default)\n  agents: plain\n"
         );
     }
 
@@ -64,11 +64,11 @@ mod read {
         assert_eq!(engine["name"], "projects/calm-otter/engines/claude-code");
         assert_eq!(
             engine["command"],
-            serde_json::json!({"value": "/opt/claude", "source": "engine"})
+            serde_json::json!({"value": "/opt/claude", "source": "layer-0.yaml"})
         );
         assert_eq!(
             engine["auth"],
-            serde_json::json!({"value": {"word": "none"}, "source": "engine", "state": "STATE_NOT_NEEDED"})
+            serde_json::json!({"use": "none", "blocks": {}, "source": "layer-0.yaml", "state": "STATE_NOT_NEEDED"})
         );
         // OD-41: how long an ask waits, as written, with its layer.
         assert_eq!(
@@ -79,20 +79,20 @@ mod read {
             engine["agents"][0],
             serde_json::json!({
                 "agent": "dev",
-                "model": {"value": "haiku", "source": "agent"},
+                "model": {"value": "haiku", "source": "layer-1.yaml"},
                 "effort": {"source": "default"},
                 "permissions": {"value": {"defaultMode": "acceptEdits"}, "source": "default"},
                 "runtime": {
                     "value": "host",
-                    "source": "agent",
+                    "source": "layer-1.yaml",
                     "overrides": "container-rootless",
-                    "overrides_source": "project",
+                    "overrides_source": "layer-0.yaml",
                     "change": "weakens",
                 },
                 "env": {
                     "value": ["HTTPS_PROXY"],
-                    "source": "engine",
-                    "keys": [{"variable": "HTTPS_PROXY", "source": "engine", "from": "env:HTTPS_PROXY"}],
+                    "source": "layer-0.yaml",
+                    "keys": [{"variable": "HTTPS_PROXY", "source": "layer-0.yaml", "from": "env:HTTPS_PROXY"}],
                 },
                 "session_home": {"value": "session", "source": "default"},
             })
@@ -122,7 +122,7 @@ mod read {
         let ran = go(&["engine", "show", "claude-code"], TEXT, &layers);
         assert!(
             ran.out.contains(
-                "      runtime: container-rootless (agent; replaces project host: strengthens isolation)\n"
+                "      runtime: container-rootless (layer-1.yaml; replaces layer-0.yaml host: strengthens isolation)\n"
             ),
             "{}",
             ran.out
@@ -137,46 +137,44 @@ mod api {
     use library_application::AuthSetting;
     use serde_json::json;
 
-    fn setting(value: serde_json::Value, state: &'static str) -> AuthSetting {
+    fn setting(selected: &str, state: &'static str) -> AuthSetting {
         AuthSetting {
-            value,
-            source: "engine",
+            selected: selected.to_string(),
+            blocks: json!({"api-key": {"env": {"A": "${env:A}"}}}),
+            source: "engine".to_string(),
             state,
-            via: None,
         }
     }
 
-    // A word is the word; a source its variables and file; each state the
-    // enum's value, an unknown one unspecified (left out).
+    // The type in force and its blocks; each state the enum's value, an
+    // unknown one unspecified (left out).
     #[test]
-    fn test_an_auth_source_is_its_value_and_its_state_the_enum() {
+    fn test_an_auth_setting_is_its_type_blocks_and_state_the_enum() {
         assert_eq!(
             json_of(&library_api::resources::engine_auth(&setting(
-                json!("login"),
-                "present"
+                "api-key", "present"
             ))),
-            json!({"value": {"word": "login"}, "source": "engine", "state": "PRESENT"})
-        );
-        let mut source = setting(json!({"env": ["A", "B"], "file": "~/k"}), "missing");
-        source.via = Some("A".to_string());
-        assert_eq!(
-            json_of(&library_api::resources::engine_auth(&source)),
-            json!({"value": {"env": ["A", "B"], "file": "~/k"}, "source": "engine", "state": "MISSING", "via": "A"})
+            json!({"use": "api-key", "blocks": {"api-key": {"env": {"A": "${env:A}"}}}, "source": "engine", "state": "PRESENT"})
         );
         assert_eq!(
             json_of(&library_api::resources::engine_auth(&setting(
-                json!({"env": ["A"]}),
+                "", "missing"
+            )))["state"],
+            json!("MISSING")
+        );
+        assert_eq!(
+            json_of(&library_api::resources::engine_auth(&setting(
+                "none",
                 "not-needed"
-            ))),
-            json!({"value": {"env": ["A"]}, "source": "engine", "state": "NOT_NEEDED"})
+            )))["state"],
+            json!("NOT_NEEDED")
         );
-        assert_eq!(
-            json_of(&library_api::resources::engine_auth(&setting(
-                json!(7),
-                "unheard-of"
-            ))),
-            json!({"value": {}, "source": "engine"})
-        );
+        assert!(json_of(&library_api::resources::engine_auth(&setting(
+            "x",
+            "unheard-of"
+        )))
+        .get("state")
+        .is_none());
     }
 }
 

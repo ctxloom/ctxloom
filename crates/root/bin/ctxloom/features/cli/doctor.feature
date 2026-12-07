@@ -58,11 +58,13 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Given an initialized ctxloom project
       And the home already has the file ".ctxloom/config.yaml":
         """
-        schema_version: 9
+        schema_version: 11
         engines:
           claude-code:
             auth:
-              env: [CLAUDE_CODE_OAUTH_TOKEN]
+              use: api-key
+              api-key:
+                env: { CLAUDE_CODE_OAUTH_TOKEN: "${env:CLAUDE_CODE_OAUTH_TOKEN}" }
         """
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to ""
       When Alice asks for the diagnosis in a form a script can parse:
@@ -89,7 +91,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       And the JSON output array "checks" contains an object whose "check" is "credentials" and whose "status" is "warn"
       And the output contains "a child agent run of claude-code needs a credential in the environment"
       And the output contains "the primary interactive session can still sign in with claude-code's own login"
-      And the output contains "engines.claude-code.auth.env"
+      And the output contains "engines.claude-code.auth.<type>.env"
       And the output contains "claude setup-token"
 
     # A file alone serves her own primary session, so the row is a warning,
@@ -100,11 +102,13 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Given an initialized ctxloom project
       And the home already has the file ".ctxloom/config.yaml":
         """
-        schema_version: 9
+        schema_version: 11
         engines:
           claude-code:
             auth:
-              file: ~/.claude/.credentials.json
+              use: login
+              login:
+                file: ~/.claude/.credentials.json
         """
       When Alice asks for the diagnosis in a form a script can parse:
         """
@@ -113,7 +117,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "credentials" and whose "status" is "warn"
       And the output contains "engines.claude-code.auth names only a file, which serves the primary interactive session alone"
-      And the output contains "name one of those variables in engines.claude-code.auth.env and export it"
+      And the output contains "name one of those variables in engines.claude-code.auth.<type>.env and export it"
 
   Rule: The report names every check, in one shared marker vocabulary
 

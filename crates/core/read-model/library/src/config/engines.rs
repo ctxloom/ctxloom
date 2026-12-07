@@ -1,65 +1,62 @@
-//! The engines block and an agent's effective settings.
+//! The engines block and an agent's effective settings, read from the
+//! evaluated configuration ([`Evaluated`]: ply's graph, per key at every
+//! depth, each leaf knowing its layer).
 //!
-//! Owner rulings 40-44 (2026-11-09): `model`, `effort` and `permissions` are an
-//! AGENT's settings; the `engines.<engine>` block holds what is cross-agent:
-//! `command`, `auth`, and the default `runtime`, `session_home` and
-//! `env` an agent may override (`session_home`: owner ruling of 2026-11-13,
-//! superseding 44(b) for this key). An unset `model` / `effort` passes no flag;
-//! `permissions` is the engine's own document, passed to it verbatim (owner
-//! rulings 133-139), with ctxloom's default document for claude
-//! ([`default_permissions`]) when the agent writes none. Everything here is a pure
-//! function of the merged config tree: [`effective`] answers "what does this
-//! agent run with, and which layer said so", [`runtime_change`] is the
-//! isolation guard, [`AuthSource`] is where an engine's credential comes from
-//! (a source, never a value). [`approval_timeout_of`] is how long an ask of
-//! the engine's child waits (OD-41, D16).
-//!
+//! An agent's settings are ONE merge, made by the graph: the engine block its
+//! `engine.use` names, with the agent's own binding laid over it per key at
+//! every depth (`agents.<a>.#engine`; owner ruling 2026-12-06: every engine
+//! key is overridable by an agent), and the environment composed from the
+//! engine's `env`, the selected credential type's and the agent's
+//! (`agents.<a>.#env`). What this module adds is only what no merge says: the
+//! isolation guard
+//! ([`runtime_change`]), the credential SOURCE ([`AuthSource`]: where it
+//! comes from, never a value) and the trust rule for a project layer
+//! ([`strip_project_only`]). A value no layer says is the DEFAULT layer's
+//! ([`super::defaults`]), a layer of the graph like the others. `model`,
+//! `effort` and `permissions` are the agent's per-engine settings
+//! (`agents.<a>.engine.<engine>`); `permissions` is the engine's own
+//! document, passed to it verbatim (owner rulings 133-139), with ctxloom's
+//! default document for claude when the agent writes none.
+
 use std::cmp::Ordering;
 use std::time::Duration;
 
-use angzarr_yaml::Value;
 use env_template::{Entry, Template};
 use isolation_axes::Runtime;
+use ply::{path, Origin, Path, Sourced as Said};
+use tidemark_files::Value;
+
+pub use super::declared::DEFAULT_ENGINE;
+use super::defaults;
+use super::evaluated::{
+    EvaluateError, Evaluated, ENGINE, LAYER_DEFAULT, LAYER_ENGINE, LAYER_PROBE, NOT_SET,
+};
+use super::value_ops::{entry_mut, is_empty_map, remove};
 
 /// How long an ask waits for an answer when its engine's block says no
 /// `approval_timeout` (OD-41): 300 seconds.
 pub const APPROVAL_TIMEOUT_DEFAULT: Duration = Duration::from_secs(300);
 
-/// [`APPROVAL_TIMEOUT_DEFAULT`] as the config's grammar writes it, for a
-/// listing that shows the value with its layer.
-pub const APPROVAL_TIMEOUT_DEFAULT_TEXT: &str = "5m";
-
-/// Which layer said a value.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Source {
-    /// The agent binding (`agents.<name>.<key>`).
-    Agent,
-    /// The engine block (`engines.<engine>.<key>`).
-    Engine,
-    /// The project-wide key (`runtime:`).
-    Project,
-    /// Nothing said it: ctxloom's built-in.
-    Default,
-}
-
-impl Source {
-    /// The word `engine show` and `agent show` print: `agent`, `engine`,
-    /// `project` or `default`.
-    pub fn word(self) -> &'static str {
-        match self {
-            Source::Agent => "agent",
-            Source::Engine => "engine",
-            Source::Project => "project",
-            Source::Default => "default",
-        }
-    }
-}
-
-/// A value and the layer that said it.
+/// A value and the name of the layer that said it (`default`, `home`,
+/// `project`, `env`, `--config-set`, or `--engine`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Sourced<T> {
     pub value: T,
-    pub source: Source,
+    pub layer: String,
+}
+
+impl<T> Sourced<T> {
+    fn of(value: T, layer: &str) -> Sourced<T> {
+        Sourced {
+            value,
+            layer: layer.to_string(),
+        }
+    }
+
+    /// Whether nothing said it: ctxloom's built-in stands.
+    pub fn is_default(&self) -> bool {
+        self.layer == LAYER_DEFAULT
+    }
 }
 
 /// How a runtime differs from the one another layer would have given.
@@ -115,6 +112,8 @@ pub enum Override {
     /// loudly by `agent show` / `engine show`, never silent, never merged.
     Replaced {
         replaced: Sourced<String>,
+        /// The key `replaced` was said at (`engines.<e>.runtime`, `runtime`).
+        replaced_key: String,
         change: Change,
     },
 }
@@ -122,37 +121,17 @@ pub enum Override {
 /// Where an engine's credential comes from. A SOURCE, never a secret.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum AuthSource {
-    /// The engine needs no credential (`auth: none`).
+    /// The engine needs no credential (`auth: { use: none }`).
     None,
-    /// `auth: login`: the human's own login is shared in place; nothing is
-    /// read from the environment.
+    /// `auth: { use: login }`: the human's own login is shared in place;
+    /// nothing is read from the environment.
     Login,
-    /// `auth: token`: the engine's built-in variables (resolved by
-    /// [`effective`] to [`AuthSource::builtin`]).
-    Token,
     /// Any one of the named variables, non-empty, authenticates; and/or a
     /// credentials file, which only the human's own primary session may share.
     Credential {
         env: Vec<String>,
         file: Option<String>,
     },
-}
-
-/// Why an `auth` value is refused. It never carries the offending text: a
-/// secret written where a name belongs must not be echoed back.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum AuthError {
-    /// `auth:` is neither `none` nor a mapping.
-    Shape,
-    /// A key other than `env` and `file`.
-    UnknownKey { key: String },
-    /// A mapping with neither `env` nor `file`.
-    Empty,
-    /// The `index`th `env` entry is not an environment variable NAME
-    /// (`[A-Za-z_][A-Za-z0-9_]*`): a value, or a flag, was written there.
-    NotAName { index: usize },
-    /// `file` is empty.
-    EmptyFile,
 }
 
 /// What `doctor --check credentials` / doctor find of a source.
@@ -167,71 +146,37 @@ pub enum AuthState {
     Missing,
 }
 
+/// Every variable an engine's adapter accepts a credential in, whichever type
+/// carries it: what a refusal or a remedy that is not about one type names
+/// (claude-code takes `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`;
+/// opencode the keys of its Anthropic and OpenAI providers; the mocks need
+/// none). A mirror of what the adapters declare, until they declare it.
+pub fn accepted_variables(engine: &str) -> Vec<String> {
+    let env: &[&str] = match engine {
+        "claude-code" => &["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
+        "opencode" => &["ANTHROPIC_API_KEY", "OPENAI_API_KEY"],
+        _ => &[],
+    };
+    env.iter().map(ToString::to_string).collect()
+}
+
+/// The variables a credential type of an engine is carried in, when its block
+/// names none: a mirror of what the engine adapters declare, until the
+/// adapters declare them (the design's corporate-shrink input), pinned by a
+/// drift test.
+pub fn builtin_variables(engine: &str, kind: &str) -> Vec<&'static str> {
+    match (engine, kind) {
+        ("claude-code", "subscription") => vec!["CLAUDE_CODE_OAUTH_TOKEN"],
+        ("claude-code", "api-key") => vec!["ANTHROPIC_API_KEY"],
+        ("opencode", "provider-keys") => vec!["ANTHROPIC_API_KEY", "OPENAI_API_KEY"],
+        _ => Vec::new(),
+    }
+}
+
 impl AuthSource {
-    /// Read the value of an `auth:` key.
-    pub fn parse(value: &Value) -> Result<AuthSource, AuthError> {
-        let entries = match value {
-            Value::Scalar(word) => {
-                return match word.as_str() {
-                    "none" => Ok(AuthSource::None),
-                    "login" => Ok(AuthSource::Login),
-                    "token" => Ok(AuthSource::Token),
-                    _ => Err(AuthError::Shape),
-                }
-            }
-            Value::Map(entries) => entries,
-            _ => return Err(AuthError::Shape),
-        };
-        if let Some((key, _)) = entries.iter().find(|(k, _)| k != "env" && k != "file") {
-            return Err(AuthError::UnknownKey { key: key.clone() });
-        }
-        if entries.is_empty() {
-            return Err(AuthError::Empty);
-        }
-        let mut env = Vec::new();
-        if let Some(named) = value.get("env") {
-            let one = [named.clone()];
-            let names = match named {
-                Value::Seq(names) => names.as_slice(),
-                _ => &one,
-            };
-            for (index, name) in names.iter().enumerate() {
-                match name.as_str() {
-                    Some(name) if is_env_name(name) => env.push(name.to_string()),
-                    _ => return Err(AuthError::NotAName { index }),
-                }
-            }
-        }
-        let file = match value.get("file") {
-            None => None,
-            Some(path) => match path.as_str() {
-                Some(path) if !path.is_empty() => Some(path.to_string()),
-                _ => return Err(AuthError::EmptyFile),
-            },
-        };
-        Ok(AuthSource::Credential { env, file })
-    }
-
-    /// The built-in source of `engine`: claude-code takes
-    /// `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`; opencode the keys of
-    /// its Anthropic and OpenAI providers (owner rulings 69 and 79; each
-    /// optional, see [`AuthSource::required`]); the mocks need none.
-    pub fn builtin(engine: &str) -> AuthSource {
-        let env = match engine {
-            "claude-code" => vec!["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
-            "opencode" => vec!["ANTHROPIC_API_KEY", "OPENAI_API_KEY"],
-            _ => return AuthSource::None,
-        };
-        AuthSource::Credential {
-            env: env.into_iter().map(ToString::to_string).collect(),
-            file: None,
-        }
-    }
-
-    /// Whether a run is refused for lacking the credential of `engine`'s
-    /// built-in source: opencode's keys are optional (a keyless run, on its
-    /// free models, is allowed); every other source is required. Not
-    /// user-visible.
+    /// Whether a run is refused for lacking the credential the DEFAULT layer
+    /// gives `engine`: opencode's keys are optional (a keyless run, on its free
+    /// models, is allowed); every other source is required. Not user-visible.
     pub fn required(engine: &str) -> bool {
         engine != "opencode"
     }
@@ -248,9 +193,6 @@ impl AuthSource {
     ) -> AuthState {
         match self {
             AuthSource::None | AuthSource::Login => AuthState::NotNeeded,
-            // `token` is spelled out by `effective`; unresolved it names
-            // nothing to find.
-            AuthSource::Token => AuthState::Missing,
             AuthSource::Credential { env, file } => {
                 if let Some(name) = env.iter().find(|name| exported(name)) {
                     return AuthState::Present { via: name.clone() };
@@ -271,14 +213,32 @@ impl AuthSource {
 pub enum EngineError {
     /// No `agents.<name>`.
     AgentNotFound { name: String },
-    /// The agent (or the default) names an engine this build does not know.
+    /// The agent (or the default) names an engine no adapter declares.
     UnknownEngine { engine: String, known: Vec<String> },
-    /// The engine block's `auth` is refused.
-    Auth { engine: String, why: AuthError },
+    /// A setting no layer can supply as text.
+    Setting { path: String, reason: String },
+    /// The configuration could not be re-evaluated for another engine.
+    Config(crate::error::ConfigError),
+}
+
+impl From<crate::error::ConfigError> for EngineError {
+    fn from(error: crate::error::ConfigError) -> EngineError {
+        EngineError::Config(error)
+    }
+}
+
+impl From<EvaluateError> for EngineError {
+    fn from(error: EvaluateError) -> EngineError {
+        match error {
+            EvaluateError::AgentNotFound { name } => EngineError::AgentNotFound { name },
+            EvaluateError::Config(e) => EngineError::Config(e),
+            EvaluateError::Decode { path, reason } => EngineError::Setting { path, reason },
+        }
+    }
 }
 
 /// An agent's settings as they will be used, each with the layer that said it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Effective {
     pub agent: String,
     pub engine: Sourced<String>,
@@ -292,145 +252,289 @@ pub struct Effective {
     /// and nothing is passed.
     pub permissions: Option<Sourced<Value>>,
     pub runtime: Sourced<String>,
+    /// The key the runtime was read at (`agents.<a>.runtime.use`,
+    /// `engines.<e>.runtime.use`, `runtime.use`).
+    pub runtime_at: String,
     pub runtime_override: Override,
     /// The variables a launch gives the engine through templates: the engine
-    /// block's, then the agent's own added (owner ruling 66: merged key by
-    /// key, an agent's entry of a key replacing the engine's whole). Its
-    /// source is the highest layer that said any of them.
+    /// block's, the selected credential type's, then the agent's own added
+    /// (ruling 66, per key). Its layer is the highest that said any of them.
     pub env: Sourced<Vec<String>>,
-    /// Each variable of `env`, in its order, with the layer that said it (a
-    /// variable both say is the agent's).
+    /// Each variable of `env`, in its order, with the layer that said it.
     pub env_keys: Vec<Sourced<String>>,
     /// The entries behind `env_keys`, in the same order: the variable the
     /// engine receives and the template that says where its value comes from.
     pub env_entries: Vec<Entry>,
     pub command: Sourced<String>,
     pub session_home: Sourced<String>,
+    /// Whether the agent's own binding says the session home (else its
+    /// engine block, or nobody does).
+    pub session_home_by_agent: bool,
     pub auth: Sourced<AuthSource>,
+    /// The credential type in force (`auth.use`), when a layer selects one.
+    pub auth_use: Option<Sourced<String>>,
     /// How long an ask of the engine waits for an answer, as written (a span
-    /// or `now`): the engine block's (no agent overrides it), else
-    /// [`APPROVAL_TIMEOUT_DEFAULT_TEXT`]. [`span_of`] reads it.
+    /// or `now`): the default layer's unless another says.
+    /// [`span_of`] reads it.
     pub approval_timeout: Sourced<String>,
 }
 
-/// The settings agent `agent` runs with on its own engine, over the merged
-/// config `config`.
-pub fn effective(config: &Value, agent: &str) -> Result<Effective, EngineError> {
+/// The settings agent `agent` runs with on its own engine, over the
+/// evaluated config `config`.
+pub fn effective(config: &Evaluated, agent: &str) -> Result<Effective, EngineError> {
     resolve(config, agent, None)
 }
 
 /// The settings agent `agent` runs with on `engine` (`run --engine`, owner
 /// ruling 57): its block for that engine (else the engine's defaults: no
-/// model, no effort, the engine's default permissions document), its own runtime
-/// (engine-neutral), its env merged with that engine's (ruling 66), and that
-/// engine's block for the rest.
-pub fn effective_on(config: &Value, agent: &str, engine: &str) -> Result<Effective, EngineError> {
+/// model, no effort, the engine's default permissions document), its own
+/// runtime (engine-neutral), its env merged with that engine's (ruling 66),
+/// and that engine's block for the rest.
+pub fn effective_on(
+    config: &Evaluated,
+    agent: &str,
+    engine: &str,
+) -> Result<Effective, EngineError> {
     resolve(config, agent, Some(engine))
 }
 
-/// The agent's own block for `engine` (`agents.<agent>.engines.<engine>`).
-fn agent_block<'a>(binding: &'a Value, engine: &str) -> Option<&'a Value> {
-    binding.get("engines").and_then(|blocks| blocks.get(engine))
-}
-
 /// The engines agent `agent` has a block for, in the config's order.
-pub fn agent_blocks(config: &Value, agent: &str) -> Vec<String> {
-    match config
-        .get("agents")
-        .and_then(|agents| agents.get(agent))
-        .and_then(|binding| binding.get("engines"))
-    {
-        Some(Value::Map(blocks)) => blocks.iter().map(|(name, _)| name.clone()).collect(),
+pub fn agent_blocks(config: &Evaluated, agent: &str) -> Vec<String> {
+    match config.said_at(&path!("agents.{agent}.engine")) {
+        Some(Value::Map(blocks)) => blocks
+            .into_iter()
+            .map(|(name, _)| name)
+            .filter(|name| name != "use")
+            .collect(),
         _ => Vec::new(),
     }
 }
 
-fn resolve(config: &Value, agent: &str, on: Option<&str>) -> Result<Effective, EngineError> {
-    let binding = config
-        .get("agents")
-        .and_then(|agents| agents.get(agent))
-        .ok_or_else(|| EngineError::AgentNotFound {
-            name: agent.to_string(),
-        })?;
-    // An engine asked for is the run's (said as the agent's); the default
-    // engine asked for by an agent that names none is still the default.
-    let engine = match (on, text_of(binding, "engine")) {
-        (Some(asked), None) if asked == DEFAULT_ENGINE => default(asked.to_string()),
-        (Some(asked), _) => agent_said(asked.to_string()),
-        (None, Some(name)) => agent_said(name),
-        (None, None) => default(DEFAULT_ENGINE.to_string()),
+/// The engine `agent`'s binding names, with its layer; none where it names none.
+fn bound_engine(config: &Evaluated, agent: &str) -> Result<Option<Sourced<String>>, EngineError> {
+    Ok(config
+        .optional(&path!("agents.{agent}.engine.use"))?
+        .map(|said| said_of(config, &said)))
+}
+
+fn said_of<T: Clone>(config: &Evaluated, said: &Said<T>) -> Sourced<T> {
+    Sourced::of((**said).clone(), config.layer_of(said))
+}
+
+fn resolve(config: &Evaluated, agent: &str, on: Option<&str>) -> Result<Effective, EngineError> {
+    config.require(agent)?;
+    let named = bound_engine(config, agent)?;
+    // The engine the run is on, and the evaluation that has the agent on it:
+    // an engine asked for is the run's (the `--engine` layer says it); the
+    // default engine, for an agent that names none, is said by the default.
+    let (engine, layer) = match (on, named) {
+        (Some(asked), Some(own)) if own.value == asked => (own, None),
+        (Some(asked), _) => (
+            Sourced::of(asked.to_string(), LAYER_ENGINE),
+            Some(LAYER_ENGINE),
+        ),
+        (None, Some(own)) => (own, None),
+        (None, None) => {
+            return Err(EngineError::Setting {
+                path: format!("agents.{agent}.engine.use"),
+                reason: NOT_SET.to_string(),
+            })
+        }
     };
-    if !ENGINES.contains(&engine.value.as_str()) {
-        return Err(EngineError::UnknownEngine {
-            engine: engine.value,
-            known: ENGINES.iter().map(ToString::to_string).collect(),
-        });
-    }
+    declared(config, &engine.value)?;
+    let cfg = match layer {
+        Some(layer) => config.bound_to(agent, &engine.value, layer)?,
+        None => config.clone(),
+    };
     let name = engine.value.clone();
-    let block = config.get("engines").and_then(|engines| engines.get(&name));
-    let from_block = |key: &str| block.and_then(|b| text_of(b, key));
-
-    let own = agent_block(binding, &name);
-    let from_own = |key: &str| own.and_then(|b| text_of(b, key)).map(agent_said);
-    let permissions = match own.and_then(|b| b.get("permissions")) {
-        Some(document) => Some(Sourced {
-            value: document.clone(),
-            source: Source::Agent,
-        }),
-        None => default_permissions(&name).map(|value| Sourced {
-            value,
-            source: Source::Default,
-        }),
+    let own = |key: &str| -> Result<Option<Sourced<String>>, EngineError> {
+        let at = path!("agents.{agent}.engine.{name}.{key}");
+        Ok(non_empty(
+            cfg.optional(&at)?.map(|said| said_of(&cfg, &said)),
+        ))
     };
 
-    let (runtime, runtime_override) = runtime_of(config, binding, block);
-    let (env, env_keys, env_entries) = env_of(
-        block.and_then(|b| entries_of(b, "env")).unwrap_or_default(),
-        entries_of(binding, "env").unwrap_or_default(),
+    let (runtime, runtime_at, runtime_override) = runtime_of(&cfg, agent, &name)?;
+    let (env, env_keys, env_entries) = env_of(&cfg, agent)?;
+    let approval_timeout = required(&cfg, agent, "approval_timeout")?;
+    let auth_use = non_empty(
+        cfg.optional(&path!("agents.{agent}.#engine.auth.use"))?
+            .map(|said| said_of(&cfg, &said)),
     );
-
-    let auth = engine_auth(config, &name).map_err(|why| EngineError::Auth {
-        engine: name.clone(),
-        why,
-    })?;
+    let auth = auth_of(&cfg, agent, &name, auth_use.as_ref())?;
 
     Ok(Effective {
         agent: agent.to_string(),
-        model: from_own("model"),
-        effort: from_own("effort"),
-        permissions,
+        model: own("model")?,
+        effort: own("effort")?,
+        permissions: permissions_of(&cfg, agent, &name),
         runtime,
+        runtime_at,
         runtime_override,
         env,
         env_keys,
         env_entries,
-        command: from_block("command").map_or_else(
-            || default(default_command(&name)),
-            |value| Sourced {
-                value,
-                source: Source::Engine,
-            },
-        ),
-        session_home: session_home_of(binding, block),
+        command: required(&cfg, agent, "command")?,
+        session_home: required(&cfg, agent, "session_home")?,
+        session_home_by_agent: cfg
+            .optional(&path!("agents.{agent}.session_home"))?
+            .is_some(),
         auth,
-        approval_timeout: approval_timeout_of(block),
+        auth_use,
+        approval_timeout,
         engine,
     })
 }
 
-/// The permissions document an agent that writes none for `engine` runs on:
-/// for claude-code, `{defaultMode: acceptEdits}`, the mode ctxloom has
-/// always started claude in (a design call of the passthrough, rulings
-/// 133-139 leave the default unsaid: kept so an agent with no block runs as
-/// before); no other engine has one. A block the agent writes replaces it
-/// whole.
-pub fn default_permissions(engine: &str) -> Option<Value> {
-    (engine == "claude-code").then(|| {
-        Value::Map(vec![(
-            "defaultMode".to_string(),
-            Value::Scalar("acceptEdits".to_string()),
-        )])
+/// `engine` is one an adapter declares.
+fn declared(config: &Evaluated, engine: &str) -> Result<(), EngineError> {
+    match config.declared().engine(engine) {
+        Some(_) => Ok(()),
+        None => Err(EngineError::UnknownEngine {
+            engine: engine.to_string(),
+            known: config
+                .declared()
+                .names()
+                .into_iter()
+                .map(ToString::to_string)
+                .collect(),
+        }),
+    }
+}
+
+/// The engine setting `key` of `agent`, which the default layer says when no
+/// other does: an error where nothing does.
+fn required(cfg: &Evaluated, agent: &str, key: &str) -> Result<Sourced<String>, EngineError> {
+    let at = path!("agents.{agent}.#engine.{key}");
+    Ok(said_of(cfg, &cfg.setting(&at)?))
+}
+
+/// A setting an empty text says nothing of.
+fn non_empty(said: Option<Sourced<String>>) -> Option<Sourced<String>> {
+    said.filter(|said| !said.value.is_empty())
+}
+
+/// The permissions document of the agent's block for `engine`, as written
+/// (or the default layer's document), with the highest layer that said any of
+/// it.
+fn permissions_of(cfg: &Evaluated, agent: &str, engine: &str) -> Option<Sourced<Value>> {
+    let at = path!("agents.{agent}.engine.{engine}.permissions");
+    let document = cfg.value_at(&at)?;
+    let layer = cfg
+        .top_layer(&at)
+        .unwrap_or_else(|| LAYER_DEFAULT.to_string());
+    Some(Sourced {
+        value: document,
+        layer,
     })
+}
+
+/// The credential source of `agent` on `engine`: the selected type's
+/// variables (the keys of its `env`, or the type's built-in variables when
+/// its block names none), a login's file, `none`. The type is the default
+/// layer's (the first the engine's adapter declares) where no other layer
+/// selects one.
+fn auth_of(
+    cfg: &Evaluated,
+    agent: &str,
+    engine: &str,
+    selected: Option<&Sourced<String>>,
+) -> Result<Sourced<AuthSource>, EngineError> {
+    let Some(kind) = selected else {
+        return Ok(Sourced::of(AuthSource::None, LAYER_DEFAULT));
+    };
+    let source = match kind.value.as_str() {
+        "none" => AuthSource::None,
+        "login" => {
+            let file = cfg.optional(&path!("agents.{agent}.#engine.auth.login.file"))?;
+            match file.map(|said| (*said).clone()).filter(|f| !f.is_empty()) {
+                Some(file) => AuthSource::Credential {
+                    env: Vec::new(),
+                    file: Some(file),
+                },
+                None => AuthSource::Login,
+            }
+        }
+        other => {
+            let named = match cfg.value_at(&path!("agents.{agent}.#engine.auth.#used.env")) {
+                // a key that is no variable name is never echoed: the schema
+                // refuses it where the config is loaded
+                Some(Value::Map(entries)) => entries
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .filter(|name| is_env_name(name))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let env = if named.is_empty() {
+                builtin_variables(engine, other)
+                    .into_iter()
+                    .map(ToString::to_string)
+                    .collect()
+            } else {
+                named
+            };
+            AuthSource::Credential { env, file: None }
+        }
+    };
+    Ok(Sourced::of(source, &kind.layer))
+}
+
+/// The names, the layer of each and the entries of a launch's environment.
+type EnvOf = (Sourced<Vec<String>>, Vec<Sourced<String>>, Vec<Entry>);
+
+/// A launch's environment: the composed `#env`, each entry with the layer
+/// that said it. An entry whose template does not parse is left out: the
+/// schema refuses it where the config is loaded.
+fn env_of(cfg: &Evaluated, agent: &str) -> Result<EnvOf, EngineError> {
+    let mut keys = Vec::new();
+    let mut entries = Vec::new();
+    let mut highest: Option<Origin> = None;
+    for (variable, said) in cfg.env(agent)? {
+        let Ok(template) = Template::parse(&said) else {
+            continue;
+        };
+        highest = highest.max(Some(said.origin()));
+        keys.push(Sourced::of(variable.clone(), cfg.layer_of(&said)));
+        entries.push(Entry { variable, template });
+    }
+    let layer = highest.map_or(LAYER_DEFAULT, |origin| cfg.graph().layer_name(origin));
+    let env = Sourced::of(keys.iter().map(|k| k.value.clone()).collect(), layer);
+    Ok((env, keys, entries))
+}
+
+/// The runtime an agent runs in: its own, exactly, else the engine block's,
+/// else the project's, else the host; and what its own replaced.
+fn runtime_of(
+    cfg: &Evaluated,
+    agent: &str,
+    engine: &str,
+) -> Result<(Sourced<String>, String, Override), EngineError> {
+    let read = |at: Path| -> Result<Option<(Sourced<String>, String)>, EngineError> {
+        let said = cfg.optional(&at)?.map(|said| said_of(cfg, &said));
+        Ok(non_empty(said).map(|said| (said, at.to_string())))
+    };
+    let below = match read(path!("engines.{engine}.runtime.use"))? {
+        Some((said, _)) => Some((said, path!("engines.{engine}.runtime").to_string())),
+        None => read(path!("runtime.use"))?.map(|(said, _)| (said, path!("runtime").to_string())),
+    };
+    let (below_said, below_key) = below.ok_or_else(|| EngineError::Setting {
+        path: "runtime.use".to_string(),
+        reason: NOT_SET.to_string(),
+    })?;
+    let below_at = format!("{below_key}.use");
+    let Some((own, own_at)) = read(path!("agents.{agent}.runtime.use"))? else {
+        return Ok((below_said, below_at, Override::Inherited));
+    };
+    let kept = match runtime_change(&below_said.value, &own.value) {
+        None => Override::Restated,
+        Some(change) => Override::Replaced {
+            replaced: below_said,
+            replaced_key: below_key,
+            change,
+        },
+    };
+    Ok((own, own_at, kept))
 }
 
 /// What a launch of an engine is told of how to run it: the engine block's
@@ -453,18 +557,11 @@ impl Default for Drive {
     fn default() -> Drive {
         Drive {
             command: String::new(),
-            session_home: "session".to_string(),
-            auth: default_source(AuthSource::None),
+            session_home: defaults::SESSION_HOME.to_string(),
+            auth: Sourced::of(AuthSource::None, LAYER_DEFAULT),
             env: Vec::new(),
             approval_timeout: APPROVAL_TIMEOUT_DEFAULT,
         }
-    }
-}
-
-fn default_source(value: AuthSource) -> Sourced<AuthSource> {
-    Sourced {
-        value,
-        source: Source::Default,
     }
 }
 
@@ -483,90 +580,43 @@ impl From<&Effective> for Drive {
 }
 
 /// A launch with no agent (hand-assembled): `engine`'s own block alone.
-pub fn engine_drive(config: &Value, engine: &str) -> Result<Drive, EngineError> {
-    if !ENGINES.contains(&engine) {
-        return Err(EngineError::UnknownEngine {
-            engine: engine.to_string(),
-            known: ENGINES.iter().map(ToString::to_string).collect(),
-        });
-    }
-    let block = config
-        .get("engines")
-        .and_then(|engines| engines.get(engine));
-    let auth = engine_auth(config, engine).map_err(|why| EngineError::Auth {
-        engine: engine.to_string(),
-        why,
-    })?;
-    Ok(Drive {
-        command: block
-            .and_then(|b| text_of(b, "command"))
-            .unwrap_or_else(|| default_command(engine)),
-        session_home: block
-            .and_then(|b| text_of(b, "session_home"))
-            .unwrap_or_else(|| "session".to_string()),
-        auth,
-        env: with_defaults(block.and_then(|b| entries_of(b, "env")).unwrap_or_default()),
-        approval_timeout: span_of(&approval_timeout_of(block).value),
-    })
+pub fn engine_drive(config: &Evaluated, engine: &str) -> Result<Drive, EngineError> {
+    Ok(Drive::from(&engine_settings(config, engine)?))
 }
+
+/// The probe agent an engine's own settings are read through: an agent that
+/// says nothing but its engine.
+const PROBE: &str = "(engine)";
 
 /// What every agent of `engine` shares, each with the layer that said it: the
 /// settings of [`effective`] for an agent that says nothing itself, so only
-/// the engine block, the project and the defaults speak. `model` and `effort`
-/// are then `None` and `permissions` the engine's default document.
-pub fn engine_settings(config: &Value, engine: &str) -> Result<Effective, EngineError> {
-    const PROBE: &str = "(engine)";
-    let mut probe = config.clone();
-    let bound = Value::Map(vec![(
-        PROBE.to_string(),
-        Value::Map(vec![(
-            "engine".to_string(),
-            Value::Scalar(engine.to_string()),
-        )]),
-    )]);
-    *probe.entry("agents") = bound;
+/// the engine block and the defaults speak. `model` and `effort` are then
+/// `None` and `permissions` the engine's default document.
+pub fn engine_settings(config: &Evaluated, engine: &str) -> Result<Effective, EngineError> {
+    declared(config, engine)?;
+    let probe = config.bound_to(PROBE, engine, LAYER_PROBE)?;
     effective(&probe, PROBE)
-}
-
-/// The credential source of `engine` over the merged config: its block's
-/// `auth` (`token` spelled out as the engine's built-in variables), else the
-/// engine's built-in source. Engine-wide: an agent cannot override it.
-pub fn engine_auth(config: &Value, engine: &str) -> Result<Sourced<AuthSource>, AuthError> {
-    let Some(value) = config
-        .get("engines")
-        .and_then(|engines| engines.get(engine))
-        .and_then(|block| block.get("auth"))
-    else {
-        return Ok(Sourced {
-            value: AuthSource::builtin(engine),
-            source: Source::Default,
-        });
-    };
-    Ok(Sourced {
-        value: match AuthSource::parse(value)? {
-            AuthSource::Token => AuthSource::builtin(engine),
-            other => other,
-        },
-        source: Source::Engine,
-    })
 }
 
 /// The engines the agents are bound to, each once, in agent-name order; the
 /// default engine when no agent is declared.
-pub fn engines_in_use(config: &Value) -> Vec<String> {
-    let mut named: Vec<(&String, String)> = match config.get("agents") {
+pub fn engines_in_use(config: &Evaluated) -> Vec<String> {
+    let mut named: Vec<(String, String)> = match config.value_at(&path!("agents")) {
         Some(Value::Map(agents)) => agents
-            .iter()
+            .into_iter()
             .map(|(name, body)| {
-                (
-                    name,
-                    text_of(body, "engine").unwrap_or_else(|| DEFAULT_ENGINE.to_string()),
-                )
+                let engine = body
+                    .entry("engine")
+                    .and_then(|engine| engine.entry("use"))
+                    .and_then(Value::text)
+                    .filter(|engine| !engine.is_empty())
+                    .unwrap_or_else(|| DEFAULT_ENGINE.to_string());
+                (name, engine)
             })
             .collect(),
         _ => Vec::new(),
     };
-    named.sort_by(|a, b| a.0.cmp(b.0));
+    named.sort_by(|a, b| a.0.cmp(&b.0));
     let mut out: Vec<String> = Vec::new();
     for (_, engine) in named {
         if !out.contains(&engine) {
@@ -577,58 +627,6 @@ pub fn engines_in_use(config: &Value) -> Vec<String> {
         out.push(DEFAULT_ENGINE.to_string());
     }
     out
-}
-
-/// The merged configuration of layers' texts, lowest first; a layer that does
-/// not read adds nothing (the loader refuses it where it matters).
-pub fn merged(layers: &[String]) -> Value {
-    let read: Vec<Value> = layers
-        .iter()
-        .filter_map(|text| super::layer::read(text).ok())
-        .map(|read| read.value)
-        .collect();
-    super::layer::merge_layers(&read)
-}
-
-/// Owner ruling 66, for entries: the engine block's, then the agent's own
-/// added, key by key (the agent's entry of a variable replaces the engine's
-/// whole, in the engine's place; there is no per-reference merging). The
-/// list's source is the highest layer that said any of it.
-fn env_of(
-    engine: Vec<Entry>,
-    agent: Vec<Entry>,
-) -> (Sourced<Vec<String>>, Vec<Sourced<String>>, Vec<Entry>) {
-    let mut keys: Vec<Sourced<String>> = Vec::new();
-    let mut entries: Vec<Entry> = Vec::new();
-    for (said, source) in [(engine, Source::Engine), (agent, Source::Agent)] {
-        for entry in said {
-            match keys.iter().position(|key| key.value == entry.variable) {
-                Some(at) => {
-                    keys[at].source = source;
-                    entries[at] = entry;
-                }
-                None => {
-                    keys.push(Sourced {
-                        value: entry.variable.clone(),
-                        source,
-                    });
-                    entries.push(entry);
-                }
-            }
-        }
-    }
-    let source = if keys.iter().any(|k| k.source == Source::Agent) {
-        Source::Agent
-    } else if keys.is_empty() {
-        Source::Default
-    } else {
-        Source::Engine
-    };
-    let env = Sourced {
-        value: keys.iter().map(|k| k.value.clone()).collect(),
-        source,
-    };
-    (env, keys, entries)
 }
 
 /// The entries every engine's launch has beneath its config, a lowest layer
@@ -658,208 +656,89 @@ fn with_defaults(entries: Vec<Entry>) -> Vec<Entry> {
     all
 }
 
-/// The runtime an agent runs in: its own, exactly, else the engine block's,
-/// else the project's, else the host; and what its own replaced.
-fn runtime_of(
-    config: &Value,
-    binding: &Value,
-    block: Option<&Value>,
-) -> (Sourced<String>, Override) {
-    let below = match (
-        block.and_then(|b| text_of(b, "runtime")),
-        text_of(config, "runtime"),
-    ) {
-        (Some(value), _) => Sourced {
-            value,
-            source: Source::Engine,
-        },
-        (None, Some(value)) => Sourced {
-            value,
-            source: Source::Project,
-        },
-        (None, None) => default(Runtime::HOST_WORD.to_string()),
-    };
-    let Some(value) = text_of(binding, "runtime") else {
-        return (below, Override::Inherited);
-    };
-    let kept = match runtime_change(&below.value, &value) {
-        None => Override::Restated,
-        Some(change) => Override::Replaced {
-            replaced: below,
-            change,
-        },
-    };
-    (agent_said(value), kept)
-}
-
-/// Whose home the engine runs on (owner ruling of 2026-11-13, superseding
-/// ruling 44(b) for this key): the agent's own `session_home`, else the
-/// engine block's, else a session home of its own. Engine-neutral, like the
-/// runtime: `run --engine` keeps the agent's.
-/// The engine block's `approval_timeout` as written (OD-41), else the
-/// default. One that does not read as a span (a config read `--degraded`,
-/// whose violation was said) is not said: the default stands.
-pub fn approval_timeout_of(block: Option<&Value>) -> Sourced<String> {
-    match block
-        .and_then(|b| text_of(b, "approval_timeout"))
-        .filter(|text| duration_text::parse(text).is_ok())
-    {
-        Some(value) => Sourced {
-            value,
-            source: Source::Engine,
-        },
-        None => default(APPROVAL_TIMEOUT_DEFAULT_TEXT.to_string()),
-    }
-}
-
 /// An `approval_timeout` as written, as a span: `now` is zero (D16); one
 /// that does not read is [`APPROVAL_TIMEOUT_DEFAULT`].
 pub fn span_of(text: &str) -> Duration {
     duration_text::parse(text).unwrap_or(APPROVAL_TIMEOUT_DEFAULT)
 }
 
-fn session_home_of(binding: &Value, block: Option<&Value>) -> Sourced<String> {
-    match (
-        text_of(binding, "session_home"),
-        block.and_then(|b| text_of(b, "session_home")),
-    ) {
-        (Some(value), _) => agent_said(value),
-        (None, Some(value)) => Sourced {
-            value,
-            source: Source::Engine,
-        },
-        (None, None) => default("session".to_string()),
-    }
-}
-
-/// Ruling 46: what a PROJECT layer may not say. `engines.<e>.command` and
-/// `engines.<e>.auth.file` are honoured only from the home-layer config, and
-/// `session_home: host` only through a trust check no layer reading can make:
-/// each is taken out of `layer` and its dotted path returned with what it
-/// said (a value that is no text, as empty), so the loader can warn and a
-/// trust's preview can show it (step 8 U1). `session_home: host` is taken out at either level, an
-/// agent's (`agents.<a>.session_home`) as an engine block's. Nothing else is
-/// touched.
+/// Ruling 46: what a PROJECT layer may not say. `command` (of an engine block
+/// and of an agent) and `auth.login.file` are honoured only from the home-layer
+/// config, `session_home: host` only through a trust check no layer reading
+/// can make, and every `env` (an engine's, an agent's, a credential type's) is
+/// held back until the user trusts the project: each is taken out of `layer`
+/// and its dotted path returned with what it said (a value that is no text, as
+/// empty), so the loader can warn and a trust's preview can show it (step 8
+/// U1). Nothing else is touched.
 pub fn strip_project_only(layer: &mut Value) -> Vec<(String, String)> {
-    let said = |value: Option<&Value>| {
-        value
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
     let mut removed = Vec::new();
-    if let Some(Value::Map(agents)) = layer.get_mut("agents") {
-        for (agent, binding) in agents.iter_mut() {
-            if binding.get("session_home").and_then(Value::as_str) == Some("host") {
-                binding.remove("session_home");
-                removed.push((format!("agents.{agent}.session_home"), "host".to_string()));
-            }
-            removed.extend(take_env(binding, &format!("agents.{agent}")));
-        }
-    }
-    let Some(Value::Map(engines)) = layer.get_mut("engines") else {
-        return removed;
-    };
-    for (engine, block) in engines.iter_mut() {
-        let at = |key: &str| format!("engines.{engine}.{key}");
-        if block.get("command").is_some() {
-            removed.push((at("command"), said(block.get("command"))));
-            block.remove("command");
-        }
-        if block.get("session_home").and_then(Value::as_str) == Some("host") {
-            block.remove("session_home");
-            removed.push((at("session_home"), "host".to_string()));
-        }
-        removed.extend(take_env(block, &format!("engines.{engine}")));
-        if let Some(auth @ Value::Map(_)) = block.get_mut("auth") {
-            if auth.get("file").is_some() {
-                removed.push((at("auth.file"), said(auth.get("file"))));
-                auth.remove("file");
-            }
-            if auth.as_map().is_some_and(<[_]>::is_empty) {
-                block.remove("auth");
-            }
+    for section in ["agents", "engines"] {
+        let Some(Value::Map(blocks)) = entry_mut(layer, section) else {
+            continue;
+        };
+        for (name, block) in blocks.iter_mut() {
+            strip_block(block, &format!("{section}.{name}"), &mut removed);
         }
     }
     removed
 }
 
-/// An engine block's or an agent's `env` entries, taken out of a project
-/// layer (they join the settings held back until the user trusts the project:
-/// a rename or a composed value would hand an engine what her environment
-/// holds): each as `<place>.env.<VARIABLE>`, saying where its value comes
-/// from, never a value or a literal's text.
+fn said(value: Option<&Value>) -> String {
+    value.and_then(Value::text).unwrap_or_default()
+}
+
+/// One engine block or agent binding of a project layer, `place` its path.
+fn strip_block(block: &mut Value, place: &str, removed: &mut Vec<(String, String)>) {
+    let at = |key: &str| format!("{place}.{key}");
+    if let Some(command) = remove(block, "command") {
+        removed.push((at("command"), said(Some(&command))));
+    }
+    if block.entry("session_home").and_then(Value::text).as_deref() == Some("host") {
+        remove(block, "session_home");
+        removed.push((at("session_home"), "host".to_string()));
+    }
+    removed.extend(take_env(block, place));
+    let Some(auth @ Value::Map(_)) = entry_mut(block, "auth") else {
+        return;
+    };
+    if let Some(Value::Map(types)) = Some(&mut *auth) {
+        for (kind, variant) in types.iter_mut() {
+            if kind == "use" {
+                continue;
+            }
+            removed.extend(take_env(variant, &at(&format!("auth.{kind}"))));
+            if let Some(file) = remove(variant, "file") {
+                removed.push((at(&format!("auth.{kind}.file")), said(Some(&file))));
+            }
+        }
+        types.retain(|(kind, variant)| kind == "use" || !is_empty_map(variant));
+    }
+    if matches!(auth, Value::Map(entries) if entries.is_empty()) {
+        remove(block, "auth");
+    }
+}
+
+/// An engine block's, an agent's or a credential type's `env` entries, taken
+/// out of a project layer (they join the settings held back until the user
+/// trusts the project: a rename or a composed value would hand an engine what
+/// her environment holds): each as `<place>.env.<VARIABLE>`, saying where its
+/// value comes from, never a value or a literal's text.
 fn take_env(block: &mut Value, place: &str) -> Vec<(String, String)> {
-    let Some(Value::Map(entries)) = block.get("env") else {
+    let Some(Value::Map(entries)) = block.entry("env") else {
         return Vec::new();
     };
     let removed = entries
         .iter()
         .map(|(variable, template)| {
             let from = template
-                .as_str()
-                .and_then(|text| Template::parse(text).ok())
+                .text()
+                .and_then(|text| Template::parse(&text).ok())
                 .map_or_else(String::new, |t| t.from());
             (format!("{place}.env.{variable}"), from)
         })
         .collect();
-    block.remove("env");
+    remove(block, "env");
     removed
-}
-
-/// The engine an agent that names none is bound to.
-pub const DEFAULT_ENGINE: &str = "claude-code";
-
-/// The engines ctxloom drives (the schema's).
-const ENGINES: &[&str] = super::schema::ENGINES;
-
-/// The program `engine` runs when the engine block names none: claude's is
-/// `claude`; every other engine's is its own name.
-fn default_command(engine: &str) -> String {
-    match engine {
-        DEFAULT_ENGINE => "claude".to_string(),
-        other => other.to_string(),
-    }
-}
-
-fn default(value: String) -> Sourced<String> {
-    Sourced {
-        value,
-        source: Source::Default,
-    }
-}
-
-fn agent_said(value: String) -> Sourced<String> {
-    Sourced {
-        value,
-        source: Source::Agent,
-    }
-}
-
-/// A non-empty scalar under `key`.
-fn text_of(from: &Value, key: &str) -> Option<String> {
-    from.get(key)
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .map(ToString::to_string)
-}
-
-/// The entries under `key` (a mapping of variable to template); a mapping
-/// that is there but empty is still said. An entry whose template does not
-/// parse is left out: the schema refuses it where the config is loaded.
-fn entries_of(from: &Value, key: &str) -> Option<Vec<Entry>> {
-    from.get(key).and_then(Value::as_map).map(|items| {
-        items
-            .iter()
-            .filter_map(|(variable, template)| {
-                let template = Template::parse(template.as_str()?).ok()?;
-                Some(Entry {
-                    variable: variable.clone(),
-                    template,
-                })
-            })
-            .collect()
-    })
 }
 
 #[cfg(test)]

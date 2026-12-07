@@ -101,6 +101,50 @@ fn the_discovery_is_published_private_and_withdrawn() {
     files.withdraw();
 }
 
+// The mode is the file's own after every publish, not only the first: a
+// discovery file left wide (an older install's, or another tool's) is
+// narrowed to 0600 when it is replaced. (The directory's narrowing is
+// `the_discovery_is_published_into_a_private_directory_whoever_made_it`'s.)
+#[test]
+fn a_published_discovery_narrows_a_wider_file_to_owner_only() {
+    if os::host().flavor() != os::Flavor::Unix {
+        return;
+    }
+    let (root, home) = home();
+    let files = files(&root, &home);
+    let path = files.discovery_path();
+    fixtures::mkdirs(files.dir());
+    fixtures::put_mode(&path, "an older file", 0o644);
+    files.publish(&sample()).unwrap();
+    let fs = fixtures::fs();
+    assert_eq!(fs.metadata(&path).unwrap().mode.unwrap().bits(), 0o600);
+    assert_eq!(files.discovery(), Some(sample()));
+}
+
+// What cannot be read is no discovery: bytes that are not the message, and
+// the first half of a real one (a daemon cut off while writing), are the
+// daemon's absence, never an error and never a half-trusted record.
+#[test]
+fn a_discovery_file_that_is_garbled_or_cut_short_is_none() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    let path = files.discovery_path();
+    fixtures::mkdirs(files.dir());
+    fixtures::put_mode(&path, "not a discovery", 0o600);
+    assert_eq!(files.discovery(), None, "garbled");
+    let whole = sample().encode();
+    fixtures::fs()
+        .write_atomic(
+            &path,
+            &whole[..whole.len() / 2],
+            file_system::Perms::Exact(os::Mode::from_bits(0o600)),
+        )
+        .unwrap();
+    assert_eq!(files.discovery(), None, "cut short");
+    files.publish(&sample()).unwrap();
+    assert_eq!(files.discovery(), Some(sample()), "a real one is read");
+}
+
 // M11: a daemon that exits takes its own advertisement down, and never one
 // another daemon published over it.
 #[test]

@@ -17,6 +17,8 @@ angzarr-yaml.workspace = true
 # The one span grammar (`daemon.drain_timeout`; `now` is zero).
 duration-text.workspace = true
 env-template.workspace = true
+ply.workspace = true
+tidemark-files.workspace = true
 ctxloom-ports.workspace = true
 deps-ports.workspace = true
 library.workspace = true
@@ -29,6 +31,7 @@ shell-words.workspace = true
 [dev-dependencies]
 presentation = { workspace = true, features = ["test-support"] }
 mutants.workspace = true
+tidemark-yaml.workspace = true
 # The tests drive the mock engines, which only `test-support` compiles into the
 # library's engine list (ruling 52); this crate's own `test-support` stays off.
 library = { workspace = true, features = ["test-support"] }

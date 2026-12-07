@@ -79,7 +79,7 @@ fn the_token_notice_has_its_code_args_and_words_and_fix() {
     let catalog = presentation::Catalog::en_us(&[EN_US]).expect("a catalog");
     assert_eq!(
         catalog.message(&notice),
-        "delegated agents need a token, and none is exported (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY)"
+        "delegated agents need a token, and none is exported (CLAUDE_CODE_OAUTH_TOKEN)"
     );
 }
 

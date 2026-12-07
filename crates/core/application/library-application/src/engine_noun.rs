@@ -2,29 +2,37 @@
 //! drives, each with the settings its agents will use and the layer that said
 //! each.
 
-/// The engines a person is told of: the public set, in name order.
-#[cfg(not(feature = "test-support"))]
-pub(crate) fn listed() -> Vec<&'static str> {
-    crate::agents::ENGINES
-        .iter()
-        .copied()
-        .filter(|engine| !engine.starts_with("mock-"))
-        .collect()
+/// The engines a person is told of: the declared set, in name order, the
+/// test engines (`mock-*`) left out of a build without `test-support`.
+pub(crate) fn listed(declared: &Declared) -> Vec<String> {
+    let mut names: Vec<String> = declared
+        .names()
+        .into_iter()
+        .filter(|engine| shown(engine))
+        .map(ToString::to_string)
+        .collect();
+    names.sort();
+    names
 }
 
-/// The engines a person is told of: every one, the test engines
-/// (`mock-launch`, `mock-lossy`, `mock-noskills`) included under
-/// `test-support`.
+/// Whether a person is told of `engine`: every one, but a test engine
+/// (`mock-*`) in a build without `test-support`.
+#[cfg(not(feature = "test-support"))]
+fn shown(engine: &str) -> bool {
+    !engine.starts_with("mock-")
+}
+
+/// Under `test-support` every declared engine is shown, the test engines too.
 #[cfg(feature = "test-support")]
 // Compiled only under `test-support`, which this crate's own tests do not turn on.
 #[cfg_attr(test, mutants::skip)]
-pub(crate) fn listed() -> Vec<&'static str> {
-    crate::agents::ENGINES.to_vec()
+fn shown(_engine: &str) -> bool {
+    true
 }
 
-use library::config::engines::{
-    self, AuthSource, AuthState, Change, Effective, Override, Source, Sourced,
-};
+use library::config::declared::Declared;
+use library::config::engines::{self, AuthSource, AuthState, Change, Effective, Override, Sourced};
+use library::config::evaluated::LAYER_DEFAULT;
 use serde::Serialize;
 
 use crate::agents::engine_error;
@@ -32,12 +40,13 @@ use crate::error::AppError;
 use crate::project::{Library, Outcome, Project};
 use client_args::Flags;
 
-/// A value and the layer that said it: `agent`, `engine`, `project` or
-/// `default`.
+/// A value and the layer that said it: `default`, `home`, `project`, `env`,
+/// `--config-set` (a file layer by its path, trimmed to where the paths
+/// diverge).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SourcedValue<T> {
     pub value: T,
-    pub source: &'static str,
+    pub source: String,
 }
 
 /// The runtime an agent runs in, and what its own replaced. An override is
@@ -47,11 +56,11 @@ pub struct SourcedValue<T> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RuntimeSetting {
     pub value: String,
-    pub source: &'static str,
+    pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overrides: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub overrides_source: Option<&'static str>,
+    pub overrides_source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub change: Option<&'static str>,
 }
@@ -69,6 +78,9 @@ pub struct AgentSettings {
     /// Whose home the engine runs on (`session` | `host`): the agent's own,
     /// else its engine block's, else `session` (owner ruling of 2026-11-13).
     pub session_home: SourcedValue<String>,
+    /// Whether the agent's own binding said the session home.
+    #[serde(skip)]
+    pub session_home_by_agent: bool,
     /// How long an ask of the engine waits for an answer, as written (a
     /// span, or `now`): the engine block's, else `5m` (OD-41, D16).
     pub approval_timeout: SourcedValue<String>,
@@ -80,7 +92,7 @@ pub struct AgentSettings {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PermissionsSetting {
     pub value: Option<serde_json::Value>,
-    pub source: &'static str,
+    pub source: String,
     /// The document on one line in YAML's flow form, for text; empty when
     /// there is none.
     #[serde(skip)]
@@ -93,7 +105,7 @@ pub struct PermissionsSetting {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvSetting {
     pub value: Vec<String>,
-    pub source: &'static str,
+    pub source: String,
     pub keys: Vec<EnvKey>,
 }
 
@@ -103,7 +115,7 @@ pub struct EnvSetting {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvKey {
     pub name: String,
-    pub source: &'static str,
+    pub source: String,
     pub from: String,
 }
 
@@ -115,18 +127,22 @@ pub struct EngineAgent {
     pub settings: AgentSettings,
 }
 
-/// Where an engine's credential comes from and whether it is there. The
-/// source is a name or a path, never a value.
+/// Where an engine's credential comes from and whether it is there: the
+/// credential type in force (`auth.use`, empty where no layer selects one and
+/// the engine's built-in source stands) with the variant blocks the layers
+/// hold, the layer that said the type, and whether the source is satisfied.
+/// A name or a path, never a value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AuthSetting {
-    /// `none`, `login`, or `{env: [NAME..], file: PATH}`.
-    pub value: serde_json::Value,
-    pub source: &'static str,
+    /// `auth.use`.
+    #[serde(rename = "use")]
+    pub selected: String,
+    /// Every `auth.<type>` block as the layers hold it (templates, never
+    /// resolved).
+    pub blocks: serde_json::Value,
+    pub source: String,
     /// `present`, `missing` or `not-needed`.
     pub state: &'static str,
-    /// The variable's name or the file's path that authenticates.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub via: Option<String>,
 }
 
 /// One engine: what its agents share, and what each agent of it resolves to.
@@ -147,8 +163,8 @@ impl Library {
     /// `engine list`: the engines ctxloom drives.
     pub fn engine_list(&self, flags: &Flags) -> Outcome<Vec<EngineRow>> {
         self.run(flags, |p| {
-            listed()
-                .into_iter()
+            listed(p.config.evaluated.declared())
+                .iter()
                 .map(|engine| p.engine_row(engine))
                 .collect()
         })
@@ -157,10 +173,11 @@ impl Library {
     /// `engine show <engine>`.
     pub fn engine_show(&self, flags: &Flags, name: &str) -> Outcome<EngineRow> {
         self.run(flags, |p| {
-            if !listed().contains(&name) {
+            let known = listed(p.config.evaluated.declared());
+            if !known.iter().any(|engine| engine == name) {
                 return Err(AppError::UnknownEngine {
                     engine: name.to_string(),
-                    known: listed().join(", "),
+                    known: known.join(", "),
                 });
             }
             p.engine_row(name)
@@ -170,18 +187,19 @@ impl Library {
 
 impl Project {
     fn engine_row(&self, engine: &str) -> Result<EngineRow, AppError> {
-        let shared = engines::engine_settings(&self.config.value, engine).map_err(engine_error)?;
+        let shared =
+            engines::engine_settings(&self.config.evaluated, engine).map_err(engine_error)?;
         let mut agents = Vec::new();
         // An engine's agents: those bound to it, and those with a block for
         // it (they run on it under `run --engine`, ruling 57), each with the
         // values of its block for THIS engine.
         for agent in self.config.agents() {
             let bound = self.effective_of(&agent)?.engine.value == engine;
-            let has_block = engines::agent_blocks(&self.config.value, &agent.name)
+            let has_block = engines::agent_blocks(&self.config.evaluated, &agent.name)
                 .iter()
                 .any(|e| e == engine);
             if bound || has_block {
-                let effective = engines::effective_on(&self.config.value, &agent.name, engine)
+                let effective = engines::effective_on(&self.config.evaluated, &agent.name, engine)
                     .map_err(engine_error)?;
                 agents.push(EngineAgent {
                     name: agent.name,
@@ -195,7 +213,7 @@ impl Project {
             session_home: sourced(&shared.session_home),
             runtime: sourced(&shared.runtime),
             env: env_setting(&shared),
-            auth: self.auth_setting(engine, &shared.auth),
+            auth: self.auth_setting(engine, &shared),
             approval_timeout: sourced(&shared.approval_timeout),
             agents,
         })
@@ -204,7 +222,8 @@ impl Project {
     /// Whether the source is there, by the environment the process has (and,
     /// for a file only the human's own session may share, the user's files).
     /// Never a value.
-    fn auth_setting(&self, engine: &str, auth: &Sourced<AuthSource>) -> AuthSetting {
+    fn auth_setting(&self, engine: &str, shared: &Effective) -> AuthSetting {
+        let auth = &shared.auth;
         let exported = |name: &str| {
             self.environ
                 .iter()
@@ -229,34 +248,38 @@ impl Project {
         };
         // The built-in source of an engine whose keys are optional (opencode,
         // rulings 69 and 79) needs none: a run on none is keyless.
-        let optional = auth.source == Source::Default && !AuthSource::required(engine);
-        let (state, via) = match auth.value.status(true, &exported, &file_present) {
-            AuthState::NotNeeded => ("not-needed", None),
-            AuthState::Present { via } => ("present", Some(via)),
-            AuthState::Missing if optional => ("not-needed", None),
-            AuthState::Missing => ("missing", None),
+        let optional = auth.is_default() && !AuthSource::required(engine);
+        let state = match auth.value.status(true, &exported, &file_present) {
+            AuthState::NotNeeded => "not-needed",
+            AuthState::Present { .. } => "present",
+            AuthState::Missing if optional => "not-needed",
+            AuthState::Missing => "missing",
         };
         AuthSetting {
-            value: auth_value(&auth.value),
-            source: auth.source.word(),
+            selected: shared
+                .auth_use
+                .as_ref()
+                .map(|said| said.value.clone())
+                .unwrap_or_default(),
+            blocks: self.auth_blocks(engine),
+            source: auth.layer.clone(),
             state,
-            via,
         }
     }
-}
 
-fn auth_value(source: &AuthSource) -> serde_json::Value {
-    match source {
-        AuthSource::None => "none".into(),
-        AuthSource::Login => "login".into(),
-        AuthSource::Token => "token".into(),
-        AuthSource::Credential { env, file } => {
-            let mut map = serde_json::Map::new();
-            map.insert("env".to_string(), env.clone().into());
-            if let Some(file) = file {
-                map.insert("file".to_string(), file.clone().into());
-            }
-            map.into()
+    /// The `auth.<type>` blocks `engines.<engine>.auth` holds, as the layers
+    /// merged them.
+    fn auth_blocks(&self, engine: &str) -> serde_json::Value {
+        let at = ply::path!("engines.{engine}.auth");
+        match self.config.evaluated.value_at(&at) {
+            Some(tidemark_files::Value::Map(entries)) => serde_json::Value::Object(
+                entries
+                    .into_iter()
+                    .filter(|(kind, _)| kind != "use")
+                    .map(|(kind, block)| (kind, crate::json::document(&block)))
+                    .collect(),
+            ),
+            _ => serde_json::Value::Object(serde_json::Map::new()),
         }
     }
 }
@@ -264,7 +287,7 @@ fn auth_value(source: &AuthSource) -> serde_json::Value {
 fn sourced<T: Clone>(from: &Sourced<T>) -> SourcedValue<T> {
     SourcedValue {
         value: from.value.clone(),
-        source: from.source.word(),
+        source: from.layer.clone(),
     }
 }
 
@@ -273,23 +296,26 @@ pub(crate) fn settings_of(effective: &Effective) -> AgentSettings {
     let optional = |setting: &Option<Sourced<String>>| match setting {
         Some(set) => SourcedValue {
             value: Some(set.value.clone()),
-            source: set.source.word(),
+            source: set.layer.clone(),
         },
         None => SourcedValue {
             value: None,
-            source: Source::Default.word(),
+            source: LAYER_DEFAULT.to_string(),
         },
     };
     let mut runtime = RuntimeSetting {
         value: effective.runtime.value.clone(),
-        source: effective.runtime.source.word(),
+        source: effective.runtime.layer.clone(),
         overrides: None,
         overrides_source: None,
         change: None,
     };
-    if let Override::Replaced { replaced, change } = &effective.runtime_override {
+    if let Override::Replaced {
+        replaced, change, ..
+    } = &effective.runtime_override
+    {
         runtime.overrides = Some(replaced.value.clone());
-        runtime.overrides_source = Some(replaced.source.word());
+        runtime.overrides_source = Some(replaced.layer.clone());
         runtime.change = Some(change_word(*change));
     }
     AgentSettings {
@@ -298,18 +324,19 @@ pub(crate) fn settings_of(effective: &Effective) -> AgentSettings {
         permissions: match &effective.permissions {
             Some(document) => PermissionsSetting {
                 value: Some(crate::json::document(&document.value)),
-                source: document.source.word(),
+                source: document.layer.clone(),
                 line: crate::json::flow(&document.value),
             },
             None => PermissionsSetting {
                 value: None,
-                source: Source::Default.word(),
+                source: LAYER_DEFAULT.to_string(),
                 line: String::new(),
             },
         },
         runtime,
         env: env_setting(effective),
         session_home: sourced(&effective.session_home),
+        session_home_by_agent: effective.session_home_by_agent,
         approval_timeout: sourced(&effective.approval_timeout),
     }
 }
@@ -320,14 +347,14 @@ pub(crate) fn settings_of(effective: &Effective) -> AgentSettings {
 fn env_setting(effective: &Effective) -> EnvSetting {
     EnvSetting {
         value: effective.env.value.clone(),
-        source: effective.env.source.word(),
+        source: effective.env.layer.clone(),
         keys: effective
             .env_keys
             .iter()
             .zip(&effective.env_entries)
             .map(|(key, entry)| EnvKey {
                 name: key.value.clone(),
-                source: key.source.word(),
+                source: key.layer.clone(),
                 from: entry.template.from(),
             })
             .collect(),

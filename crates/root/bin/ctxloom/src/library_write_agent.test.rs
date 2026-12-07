@@ -131,15 +131,14 @@ fn test_a_binding_is_written_with_sorted_keys_and_the_rest_of_the_file_is_kept()
     assert_eq!(
         project.read(CONFIG).as_deref(),
         Some(concat!(
-            "# my config\nschema_version: 10\ncompanions:\n  acme:\n    state: disabled\n",
+            "# my config\nschema_version: 11\ncompanions:\n  acme:\n    state: disabled\n",
             "agents:\n",
             "  dev2:\n",
-            "    engine: claude-code\n",
-            "    engines:\n      claude-code:\n        model: haiku\n",
+            "    engine:\n      use: claude-code\n      claude-code:\n        model: haiku\n",
             "    env:\n      A: ${env:A}\n      B: ${env:B}\n",
             "    profiles:\n      - dev\n      - dev-base\n",
             "    roots:\n      mcp: project-root\n",
-            "    runtime: container-rootless\n",
+            "    runtime:\n      use: container-rootless\n",
             "    surfaces:\n      context: system-prompt\n",
         ))
     );
@@ -768,7 +767,7 @@ fn test_a_setting_written_for_an_agent_that_names_no_engine_names_the_block() {
         "Created agent \"plain\" (profiles: project#profiles/dev, engines.claude-code: {model: haiku})\n"
     );
     assert!(
-        ran.stderr.contains("agent plain names no engine: its settings were written to agents.plain.engines.claude-code, the default engine's block"),
+        ran.stderr.contains("agent plain names no engine: its settings were written to agents.plain.engine.claude-code, the default engine's block"),
         "{}",
         ran.stderr
     );

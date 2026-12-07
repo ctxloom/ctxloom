@@ -344,14 +344,13 @@ fn hook(hook: &v1::ProfileHook) -> Hook {
     }
 }
 
-/// A layer's word as the message says it (`agent`, `engine`, `project`,
-/// `default`); any other reads as `default`.
-fn layer(word: &str) -> &'static str {
-    match word {
-        "agent" => "agent",
-        "engine" => "engine",
-        "project" => "project",
-        _ => "default",
+/// A layer's name as the message says it (`default`, `home`, `project`, `env`,
+/// `--config-set`, a file layer by its path); none said reads as `default`.
+fn layer(word: &str) -> String {
+    if word.is_empty() {
+        "default".to_string()
+    } else {
+        word.to_string()
     }
 }
 
@@ -523,6 +522,7 @@ fn settings_of(
                 .collect(),
         },
         session_home: sourced_text(session_home),
+        session_home_by_agent: false,
         approval_timeout: sourced_text(approval_timeout),
     }
 }
@@ -597,19 +597,14 @@ pub(crate) fn agent_show(agent: &v1::Agent) -> AgentShow {
 /// An engine's auth, as the message says it.
 fn auth_of(auth: Option<&v1::EngineAuth>) -> AuthSetting {
     let auth = auth.cloned().unwrap_or_default();
-    let value = auth.value.unwrap_or_default();
-    let value = if value.word.is_empty() {
-        let mut source = serde_json::Map::new();
-        if !value.env.is_empty() {
-            source.insert("env".to_string(), serde_json::json!(value.env));
-        }
-        if !value.file.is_empty() {
-            source.insert("file".to_string(), serde_json::json!(value.file));
-        }
-        serde_json::Value::Object(source)
-    } else {
-        serde_json::Value::String(value.word)
-    };
+    let blocks = auth.blocks.map_or_else(
+        || serde_json::Value::Object(serde_json::Map::new()),
+        |blocks| {
+            json_of(&Value {
+                kind: Some(Kind::StructValue(blocks)),
+            })
+        },
+    );
     let state = match v1::engine_auth::State::try_from(auth.state) {
         Ok(v1::engine_auth::State::Present) => "present",
         Ok(v1::engine_auth::State::Missing) => "missing",
@@ -617,10 +612,10 @@ fn auth_of(auth: Option<&v1::EngineAuth>) -> AuthSetting {
         _ => "",
     };
     AuthSetting {
-        value,
+        selected: auth.r#use,
+        blocks,
         source: layer(&auth.source),
         state,
-        via: (!auth.via.is_empty()).then_some(auth.via),
     }
 }
 

@@ -593,7 +593,7 @@ pub(crate) fn every() -> Vec<AppError> {
     vec![
         AppError::ConfigUnparsable {
             path: "path-x".to_string(),
-            cause: Box::new(yaml()),
+            cause: Box::new(coded_diagnostic::Report::of(&yaml())),
         },
         AppError::ConfigNewer {
             path: "path-x".to_string(),

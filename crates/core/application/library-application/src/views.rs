@@ -395,7 +395,7 @@ pub struct AgentRow {
     #[serde(skip_serializing_if = "no_text")]
     pub description: String,
     /// The agent's per-engine blocks as the config holds them
-    /// (`agents.<n>.engines`, owner rulings 57 and 67); absent when none.
+    /// (`agents.<n>.engine`, owner rulings 57 and 67); absent when none.
     #[serde(skip_serializing_if = "no_blocks")]
     pub engines: serde_json::Value,
     /// Each engine block on one line, `engines.<e>: {...}`, for the listing,

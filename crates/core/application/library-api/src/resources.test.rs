@@ -373,40 +373,41 @@ fn agent_settings() -> AgentSettings {
     AgentSettings {
         model: SourcedValue {
             value: Some("opus".into()),
-            source: "agents.dev.engines.claude-code",
+            source: "agents.dev.engines.claude-code".into(),
         },
         effort: SourcedValue {
             value: None,
-            source: "default",
+            source: "default".into(),
         },
         permissions: PermissionsSetting {
             value: Some(serde_json::json!({"defaultMode": "acceptEdits"})),
-            source: "engines.claude-code",
+            source: "engines.claude-code".into(),
             line: String::new(),
         },
         runtime: RuntimeSetting {
             value: "host".into(),
-            source: "agents.dev",
+            source: "agents.dev".into(),
             overrides: Some("container".into()),
-            overrides_source: Some("runtime"),
+            overrides_source: Some("runtime".into()),
             change: Some("weakens"),
         },
         env: EnvSetting {
             value: strings(&["A"]),
-            source: "agents.dev",
+            source: "agents.dev".into(),
             keys: vec![EnvKey {
                 name: "A".into(),
-                source: "engines.claude-code",
+                source: "engines.claude-code".into(),
                 from: "env:A".into(),
             }],
         },
         session_home: SourcedValue {
             value: "session".into(),
-            source: "engines.claude-code",
+            source: "engines.claude-code".into(),
         },
+        session_home_by_agent: false,
         approval_timeout: SourcedValue {
             value: "30s".into(),
-            source: "default",
+            source: "default".into(),
         },
     }
 }
@@ -526,10 +527,10 @@ fn a_shown_agent_carries_what_it_resolves_to_beside_its_definition() {
 
 fn auth(value: serde_json::Value, state: &'static str) -> AuthSetting {
     AuthSetting {
-        value,
-        source: "engines.claude-code",
+        selected: value.as_str().unwrap_or_default().to_string(),
+        blocks: serde_json::json!({"api-key": {"env": {"TOKEN": "${env:TOKEN}"}}}),
+        source: "engines.claude-code".into(),
         state,
-        via: Some("TOKEN".into()),
     }
 }
 
@@ -538,29 +539,29 @@ fn engine_row() -> EngineRow {
         name: "claude-code".into(),
         command: SourcedValue {
             value: "claude".into(),
-            source: "default",
+            source: "default".into(),
         },
         session_home: SourcedValue {
             value: "session".into(),
-            source: "engines.claude-code",
+            source: "engines.claude-code".into(),
         },
         runtime: SourcedValue {
             value: "host".into(),
-            source: "runtime",
+            source: "runtime".into(),
         },
         env: EnvSetting {
             value: strings(&["A"]),
-            source: "engines.claude-code",
+            source: "engines.claude-code".into(),
             keys: vec![EnvKey {
                 name: "A".into(),
-                source: "engines.claude-code",
+                source: "engines.claude-code".into(),
                 from: "env:A".into(),
             }],
         },
         auth: auth(serde_json::json!("token"), "present"),
         approval_timeout: SourcedValue {
             value: "30s".into(),
-            source: "default",
+            source: "default".into(),
         },
         agents: vec![EngineAgent {
             name: "dev".into(),
@@ -584,7 +585,7 @@ fn an_engine_carries_what_its_agents_share_and_each_agent() {
     );
     assert_eq!(sourced(&e.approval_timeout), ("30s", "default"));
     let a = e.auth.as_ref().unwrap();
-    assert_eq!(a.value.as_ref().unwrap().word, "token");
+    assert_eq!(a.r#use, "token");
     let agent = &e.agents[0];
     assert_eq!(agent.agent, "dev");
     assert_eq!(
@@ -605,35 +606,21 @@ fn an_engine_carries_what_its_agents_share_and_each_agent() {
 }
 
 #[test]
-fn an_engine_s_auth_is_its_word_or_its_source_and_its_state() {
+fn an_engine_s_auth_is_its_type_its_blocks_and_its_state() {
     use v1::engine_auth::State;
-    let word = super::engine_auth(&auth(serde_json::json!("login"), "present"));
-    let value = word.value.unwrap();
-    assert_eq!(
-        (value.word.as_str(), value.env.len(), value.file.as_str()),
-        ("login", 0, "")
-    );
+    let word = super::engine_auth(&auth(serde_json::json!("token"), "present"));
     assert_eq!(word.source, "engines.claude-code");
-    assert_eq!(word.via, "TOKEN");
+    assert_eq!(word.r#use, "token");
     assert_eq!(word.state, State::Present as i32);
-    let source = super::engine_auth(&auth(
-        serde_json::json!({"env": ["A", "B"], "file": "/k"}),
-        "missing",
-    ));
-    let value = source.value.unwrap();
-    assert_eq!(value.word, "");
-    assert_eq!(value.env, ["A", "B"]);
-    assert_eq!(value.file, "/k");
-    assert_eq!(source.state, State::Missing as i32);
-    let neither = super::engine_auth(&auth(serde_json::json!(3), "not-needed"));
-    assert_eq!(neither.value.unwrap(), v1::AuthValue::default());
-    assert_eq!(neither.state, State::NotNeeded as i32);
-    let unknown = super::engine_auth(&AuthSetting {
-        via: None,
-        ..auth(serde_json::json!("x"), "odd")
-    });
+    let blocks = word.blocks.unwrap();
+    assert!(blocks.fields.contains_key("api-key"));
+    let missing = super::engine_auth(&auth(serde_json::json!("api-key"), "missing"));
+    assert_eq!(missing.state, State::Missing as i32);
+    let needed = super::engine_auth(&auth(serde_json::json!(3), "not-needed"));
+    assert_eq!(needed.r#use, "");
+    assert_eq!(needed.state, State::NotNeeded as i32);
+    let unknown = super::engine_auth(&auth(serde_json::json!("x"), "odd"));
     assert_eq!(unknown.state, State::Unspecified as i32);
-    assert_eq!(unknown.via, "");
 }
 
 fn mcp_row() -> McpRow {

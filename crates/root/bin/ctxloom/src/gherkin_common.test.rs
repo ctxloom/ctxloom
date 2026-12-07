@@ -97,6 +97,7 @@ impl Common {
         let in_json = &quoted[1..quoted.len() - 1];
         let next_env = std::mem::take(&mut self.next_env);
         for line in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let written = line.to_string();
             let line = line.replace("$PROJECT_DIR", &dir);
             let words: Vec<String> = split(&line)
                 .into_iter()
@@ -131,6 +132,7 @@ impl Common {
                     .run_input(&args, &input.replace("$PROJECT_DIR", in_json), &env)
             };
             let failed = ran.code != 0;
+            super::gherkin_cast::command(&written, &ran, &dir);
             self.line = line;
             self.ran = Some(ran);
             if failed {
@@ -613,7 +615,8 @@ macro_rules! common_steps {
 
             #[given(expr = "I run {string}")]
             #[when(expr = "I run {string}")]
-            fn run(w: &mut World, line: String) {
+            fn run(w: &mut World, step: &Step, line: String) {
+                $crate::tests::gherkin_cast::in_step(step);
                 w.before_line(&line);
                 w.before_run();
                 w.common_mut().run_lines(&line, "");
@@ -622,6 +625,7 @@ macro_rules! common_steps {
             #[given(expr = "I run {string} with input:")]
             #[when(expr = "I run {string} with input:")]
             fn run_with_input(w: &mut World, step: &Step, line: String) {
+                $crate::tests::gherkin_cast::in_step(step);
                 w.before_line(&line);
                 w.before_run();
                 w.common_mut().run_lines(&line, &doc(step));
@@ -630,6 +634,7 @@ macro_rules! common_steps {
             /// Every `Alice ...:` step carries its commands in a docstring.
             #[when(regex = r"^Alice .*:$")]
             fn alice_runs(w: &mut World, step: &Step) {
+                $crate::tests::gherkin_cast::in_step(step);
                 w.alice_runs(step);
             }
 
@@ -1083,7 +1088,8 @@ where
                     .tee::<W, _>(recorder.discard_arbitrary_writes().discard_stats_writes())
             })
             .with_parser(SpacedPlaceholders)
-            .before(move |_, rule, scenario, _| {
+            .before(move |feature, rule, scenario, _| {
+                super::gherkin_cast::begin(&stamped, feature, rule, scenario);
                 stamp.start(scenario_id(&stamped, rule, scenario));
                 async {}.boxed_local()
             })
@@ -1092,6 +1098,7 @@ where
                 timings.finish(&id);
                 if let Some(why) = unsupported_here(finished) {
                     eprintln!("SKIP {id}: {why}");
+                    super::gherkin_cast::end(false);
                     skips.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     record.lock().expect("not poisoned").push((id, true));
                     return async {}.boxed_local();
@@ -1108,6 +1115,7 @@ where
                         false
                     }
                 };
+                super::gherkin_cast::end(passed);
                 record.lock().expect("not poisoned").push((id, passed));
                 async {}.boxed_local()
             })

@@ -35,6 +35,9 @@ use tidemark_yaml::Yaml;
 /// from an older file carries nothing across.
 const LOCK_OLDEST: u32 = 2;
 
+/// The oldest `remotes.yaml` generation a write lifts to the current one.
+const REGISTRY_OLDEST: u32 = 1;
+
 /// The root key a stamped file keeps its version under.
 const STAMP_KEY: &str = "schema_version";
 
@@ -186,7 +189,7 @@ impl DepsFiles for ProjectFiles {
     }
 
     fn write_registry(&self, text: &str) -> Result<(), Why> {
-        self.write_stamped(&self.registry_file(), text, None)
+        self.write_stamped(&self.registry_file(), text, Some(REGISTRY_OLDEST))
     }
 
     fn lock_path(&self) -> String {

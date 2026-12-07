@@ -51,7 +51,10 @@ impl SetupUseCases {
                 git: crate::oneshot::identity_git(wiring),
                 dir: around.cwd.clone(),
             }),
-            Auth::new(Arc::new(ProcessEnv::from_snapshot(wiring.env()))),
+            Auth::new(
+                Arc::new(ProcessEnv::from_snapshot(wiring.env())),
+                crate::library_build::declared_engines(),
+            ),
             // Her own HOME for her files, never ctxloom's home.
             wiring.env().home().and_then(std::ffi::OsStr::to_str),
             version,
@@ -113,7 +116,10 @@ impl SetupUseCases {
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
         );
         Ok(SetupUseCases {
-            auth: Auth::new(Arc::new(ProcessEnv::from_snapshot(wiring.env()))),
+            auth: Auth::new(
+                Arc::new(ProcessEnv::from_snapshot(wiring.env())),
+                crate::library_build::declared_engines(),
+            ),
             doctor,
         })
     }

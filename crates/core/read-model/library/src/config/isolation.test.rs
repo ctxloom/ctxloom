@@ -46,7 +46,7 @@ fn no_entry_is_none_and_an_empty_or_absent_list_is_an_entry_with_no_maps() {
 #[test]
 fn an_entry_without_a_host_is_not_a_map() {
     let text =
-        "isolation:\n  projects:\n    p:\n      maps:\n        - to: /x\n        - host: /ok\n";
+        "schema_version: 11\nisolation:\n  projects:\n    p:\n      maps:\n        - to: /x\n        - host: /ok\n";
     let maps = maps_of(text, HOME, "p").unwrap();
     assert_eq!(maps.len(), 1);
     assert_eq!(maps[0].host, "/ok");

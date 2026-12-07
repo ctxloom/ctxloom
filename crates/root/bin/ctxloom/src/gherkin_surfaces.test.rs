@@ -939,7 +939,7 @@ fn j002000_setup(w: &mut World) {
     w.common.project = Project::initialized();
     w.common.project.write(
         ".ctxloom/config.yaml",
-        "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles:\n      - default\ndefault_agent: dev\n",
+        "schema_version: 11\nagents:\n  dev:\n    engine:\n      use: claude-code\n    profiles:\n      - default\ndefault_agent: dev\n",
     );
     let root = ".ctxloom/content/bundles/v2/house";
     w.common.project.write(
@@ -1021,12 +1021,9 @@ fn j002000_bound(w: &mut World) {
     let recorded = config
         .lines()
         .skip_while(|l| l.trim() != format!("{J002000_AGENT}:"))
+        .skip_while(|l| l.trim() != "engine:")
         .skip(1)
-        .find_map(|l| {
-            l.trim()
-                .strip_prefix("engine:")
-                .map(|v| v.trim().to_string())
-        })
+        .find_map(|l| l.trim().strip_prefix("use:").map(|v| v.trim().to_string()))
         .unwrap_or_else(|| panic!("config.yaml records no engine for {J002000_AGENT}: {config}"));
     assert_eq!(
         recorded,

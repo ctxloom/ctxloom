@@ -21,7 +21,7 @@ a command.
 ## The two override channels
 
 **Environment** — a dedicated namespace under the product's env prefix
-(`CTXLOOM_CONFIG_`), e.g. `CTXLOOM_CONFIG_LLM_DEFAULTS_PRIMARY=big`.
+(`CTXLOOM_CONFIG__`), e.g. `CTXLOOM_CONFIG__LLM__DEFAULTS__PRIMARY=big`.
 
 **`--config-set`** — a repeatable root flag taking `<dotted.path>=<value>`,
 e.g. `--config-set agents.MyCoder.runtime=container`.
@@ -47,7 +47,7 @@ never bridge a flag name to a config key by convention.
 ## Case handling diverges between the two channels, deliberately
 
 A shell destroys an env var name's case before Go sees it
-(`CTXLOOM_CONFIG_AGENTS_MYCODER_RUNTIME` cannot say whether the author
+(`CTXLOOM_CONFIG__AGENTS__MYCODER__RUNTIME` cannot say whether the author
 wrote `MyCoder`, `mycoder`, or `MYCODER`). A `--config-set` value never
 passes through those rules, so it preserves exactly what was typed.
 

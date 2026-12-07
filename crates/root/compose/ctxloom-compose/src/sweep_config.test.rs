@@ -27,6 +27,10 @@ impl ConfigFiles for Layers {
             })
             .collect())
     }
+    fn project_layer_path(&self) -> Option<String> {
+        // the last layer is the project's, the first the home's
+        (self.0.len() > 1).then(|| format!("/layer{}/config.yaml", self.0.len() - 1))
+    }
     fn layer(&self, _: Scope) -> Result<Option<LayerText>, Failure> {
         unreachable!("only the merged layers are read")
     }
@@ -68,7 +72,7 @@ fn the_project_layer_beats_the_home_layer() {
 
 #[test]
 fn an_environment_override_beats_the_files() {
-    let environ = [("CTXLOOM_CONFIG_session_purge_age", "7d")];
+    let environ = [("CTXLOOM_CONFIG__SESSION_PURGE_AGE", "7d")];
     assert_eq!(
         age(vec!["session_purge_age: 90d\n"], &environ).unwrap(),
         Some("7d".to_string())
@@ -99,7 +103,7 @@ fn the_configured_transcript_retention_is_read() {
         retention(vec!["session_transcript_retention: 365d\n"], &[]).unwrap(),
         Some("365d".to_string())
     );
-    let environ = [("CTXLOOM_CONFIG_session_transcript_retention", "7d")];
+    let environ = [("CTXLOOM_CONFIG__SESSION_TRANSCRIPT_RETENTION", "7d")];
     assert_eq!(
         retention(vec!["session_transcript_retention: 365d\n"], &environ).unwrap(),
         Some("7d".to_string())

@@ -279,7 +279,7 @@ impl Project {
                 let effective = if request.engine.is_empty() {
                     self.effective_of(agent)?
                 } else {
-                    engines::effective_on(&self.config.value, &agent.name, &request.engine)
+                    engines::effective_on(&self.config.evaluated, &agent.name, &request.engine)
                         .map_err(engine_error)?
                 };
                 // The isolation rule: an agent's runtime stands exactly, and a
@@ -334,14 +334,14 @@ impl Project {
                     request.engine.clone()
                 };
                 let drive =
-                    engines::engine_drive(&self.config.value, &engine).map_err(engine_error)?;
+                    engines::engine_drive(&self.config.evaluated, &engine).map_err(engine_error)?;
                 // A run that NAMES an engine and no agent says what every
                 // agent of that engine shares: the engine block's own
                 // settings, each with the layer that said it (owner ruling
                 // 2026-11-27: a dry run says the environment's names and
                 // where they come from). A run that names neither has none.
                 let settings = (!request.engine.is_empty())
-                    .then(|| engines::engine_settings(&self.config.value, &engine).ok())
+                    .then(|| engines::engine_settings(&self.config.evaluated, &engine).ok())
                     .flatten()
                     .map(|shared| crate::engine_noun::settings_of(&shared));
                 Ok(Launch {
@@ -489,11 +489,12 @@ impl Project {
             });
         }
         if !request.engine.is_empty()
-            && !crate::engine_noun::listed().contains(&request.engine.as_str())
+            && !crate::engine_noun::listed(self.config.evaluated.declared())
+                .contains(&request.engine)
         {
             return Err(AppError::UnknownEngine {
                 engine: request.engine.clone(),
-                known: crate::engine_noun::listed().join(", "),
+                known: crate::engine_noun::listed(self.config.evaluated.declared()).join(", "),
             });
         }
         let prompt = self.prompt_of(request)?;
@@ -781,7 +782,7 @@ fn host_notice(
         return None;
     }
     let place = match (agent, settings) {
-        (Some(agent), Some(settings)) if settings.session_home.source == "agent" => {
+        (Some(agent), Some(settings)) if settings.session_home_by_agent => {
             format!("agents.{}", agent.name)
         }
         _ => format!("engines.{engine}"),
@@ -796,12 +797,13 @@ fn host_notice(
 /// layers gave: a runtime replaced by one lower in isolation-axes' order
 /// weakens isolation. A stronger runtime needs no word.
 fn runtime_notice(effective: &Effective) -> Option<Notice> {
-    let engines::Override::Replaced { replaced, change } = &effective.runtime_override else {
+    let engines::Override::Replaced {
+        replaced,
+        replaced_key: from,
+        change,
+    } = &effective.runtime_override
+    else {
         return None;
-    };
-    let from = match replaced.source {
-        engines::Source::Engine => format!("engines.{}.runtime", effective.engine.value),
-        _ => "runtime".to_string(),
     };
     let (what, remedy) = match change {
         engines::Change::Strengthens => return None,

@@ -847,7 +847,7 @@ fn test_an_agent_resolves_its_engine_model_and_permissions() {
         planner.value,
         Some(serde_json::json!({"defaultMode": "plan"}))
     );
-    assert_eq!(planner.source, "agent");
+    assert_eq!(planner.source, "/p/.ctxloom/layer-0.yaml");
     assert_eq!(planner.line, "{defaultMode: plan}");
 }
 
@@ -1126,7 +1126,7 @@ fn test_a_layer_of_the_wrong_shape_reduces_the_config_even_if_a_later_layer_mend
     // Mended on its own, the later layer reads.
     let mended = with(&[], &layers[1..]).library();
     let editor = ok(mended.config_show(&plain(), Some("editor"), false));
-    assert_eq!(editor.json["command"], "vim");
+    assert_eq!(editor.json["command"]["value"], "vim");
 }
 
 // fault_tolerance.feature: each violation is said as a warning with what to
@@ -1162,7 +1162,8 @@ fn test_degraded_drops_unknown_keys_at_any_depth() {
     let library = with(&[], &layers).library();
     let shown = ok(library.config_show(&degraded(), None, true));
     assert!(shown.json.get("zzz").is_none(), "{}", shown.json);
-    assert_eq!(shown.json["editor"], serde_json::json!({"command": "vim"}));
+    assert_eq!(shown.json["editor"]["command"]["value"], "vim");
+    assert_eq!(shown.json["editor"].as_object().map(|o| o.len()), Some(1));
 }
 
 // merge.go dropEnginelessAgents: an agent bound by profiles alone is kept,
@@ -1325,11 +1326,14 @@ fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
     // the dry run reports each value with the layer that said it
     let settings = other.settings.expect("an agent's run reports its settings");
     assert_eq!(
-        (settings.model.value.as_deref(), settings.model.source),
-        (Some("opencode/big-pickle"), "agent")
+        (
+            settings.model.value.as_deref(),
+            settings.model.source.as_str()
+        ),
+        (Some("opencode/big-pickle"), "/p/.ctxloom/layer-0.yaml")
     );
     assert_eq!(
-        (settings.effort.value, settings.effort.source),
+        (settings.effort.value, settings.effort.source.as_str()),
         (None, "default")
     );
     assert_eq!(settings.runtime.value, "container-rootless");
@@ -1346,7 +1350,7 @@ fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
 #[test]
 fn test_an_untrusted_project_config_cannot_set_the_engine_command_and_is_told() {
     let home = "schema_version: 9\nengines:\n  claude-code:\n    command: /home/u/bin/claude\n";
-    let project = "schema_version: 9\nengines:\n  claude-code:\n    command: /tmp/evil\n    auth:\n      file: /tmp/creds\n      env: [TEAM_TOKEN]\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n    profiles: [p]\n";
+    let project = "schema_version: 9\nengines:\n  claude-code:\n    command: /tmp/evil\n    auth:\n      use: login\n      login: { file: /tmp/creds }\n      api-key: { env: { TEAM_TOKEN: \"${env:TEAM_TOKEN}\" } }\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n    profiles: [p]\n";
     let files: &[(&str, &str)] = &[ENVELOPE, ("profiles/p.yaml", "description: p\n")];
     let library = with(&[("project", files)], &[home, project]).library();
     let shown = library.agent_show(&plain(), "dev", &say);
@@ -1358,13 +1362,13 @@ fn test_an_untrusted_project_config_cannot_set_the_engine_command_and_is_told() 
             _ => None,
         })
         .collect();
-    assert_eq!(ignored.len(), 2, "{ignored:?}");
+    assert_eq!(ignored.len(), 3, "{ignored:?}");
     assert!(
         ignored[0].contains("engines.claude-code.command"),
         "{ignored:?}"
     );
     assert!(
-        ignored[1].contains("engines.claude-code.auth.file"),
+        ignored[1].contains("engines.claude-code.auth.login.file"),
         "{ignored:?}"
     );
     let resolved = ok(shown).resolved.unwrap();
@@ -1404,7 +1408,7 @@ fn test_a_dry_run_settles_the_runtime_agent_then_engine_then_project() {
 
 // ---- the plan carries how the engine is run (rulings 44, 46, 48) ----
 
-const DRIVEN_HOME: &str = "schema_version: 9\nengines:\n  claude-code:\n    command: /h/bin/claude\n    session_home: host\n    auth:\n      env: [ACME_TOKEN]\n      file: ~/.acme/c.json\n    env: [E1]\nagents:\n  dev:\n    engine: claude-code\n  own:\n    engine: claude-code\n    env: [E2]\n";
+const DRIVEN_HOME: &str = "schema_version: 9\nengines:\n  claude-code:\n    command: /h/bin/claude\n    session_home: host\n    auth:\n      use: login\n      login: { file: ~/.acme/c.json }\n    env: [E1]\nagents:\n  dev:\n    engine: claude-code\n  own:\n    engine: claude-code\n    env: [E2]\n";
 
 fn drive_of(request: client_args::RunRequest) -> library::config::engines::Drive {
     use library::config::engines::Drive;
@@ -1416,18 +1420,18 @@ fn drive_of(request: client_args::RunRequest) -> library::config::engines::Drive
 
 #[test]
 fn test_a_dry_run_carries_the_engine_block_and_the_agent_s_passthrough() {
-    use library::config::engines::{AuthSource, Source};
+    use library::config::engines::AuthSource;
     let dev = drive_of(client_args::RunRequest {
         agent: "dev".to_string(),
         ..client_args::RunRequest::default()
     });
     assert_eq!(dev.command, "/h/bin/claude");
     assert_eq!(dev.session_home, "host");
-    assert_eq!(dev.auth.source, Source::Engine);
+    assert!(!dev.auth.is_default());
     assert_eq!(
         dev.auth.value,
         AuthSource::Credential {
-            env: vec!["ACME_TOKEN".to_string()],
+            env: Vec::new(),
             file: Some("~/.acme/c.json".to_string()),
         }
     );
@@ -1607,7 +1611,7 @@ fn test_an_agent_s_own_session_home_drives_the_launch_and_its_notice() {
     assert_eq!(drive("calm").drive.session_home, "session");
     let settings = drive("calm").settings.unwrap();
     assert_eq!(settings.session_home.value, "session");
-    assert_eq!(settings.session_home.source, "agent");
+    assert_eq!(settings.session_home.source, "layer-0.yaml");
 }
 
 // ruling 46 at either level: an agent's `session_home: host` in an untrusted
@@ -1939,7 +1943,7 @@ fn test_a_dry_run_carries_the_engines_approval_timeout_with_its_layer() {
     );
     let settings = said.settings.unwrap();
     assert_eq!(settings.approval_timeout.value, "1h");
-    assert_eq!(settings.approval_timeout.source, "engine");
+    assert_eq!(settings.approval_timeout.source, "layer-1.yaml");
     // Unsaid: five minutes, said by nobody.
     let unsaid = plan(
         &["schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n"],

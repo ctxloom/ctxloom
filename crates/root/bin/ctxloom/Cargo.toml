@@ -135,6 +135,8 @@ forge-github = { workspace = true, features = ["test-support"] }
 # Already pinned in the workspace: the word lists the ids are checked against.
 harp-core.workspace = true
 cucumber.workspace = true
+# Records a passing `@cast` scenario as an asciicast (gherkin_cast.test.rs).
+popcorn-pickle = { git = "https://github.com/benjaminabbitt/popcorn-pickle", rev = "926ded72149e131cd44fa91349386918645c346f" }
 futures = "0.3"
 serde_json.workspace = true
 file-system = { workspace = true, features = ["test-support"] }

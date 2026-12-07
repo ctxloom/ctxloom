@@ -92,11 +92,13 @@ Feature: init — the setup interview, and what it does to a project that alread
     # The lockfile is no network assertion any more (a first init pulls
     # nothing, owner rulings 110, 111, 117); it still says nothing was written
     # beside the config.
+    @cast
     Scenario: A second init reports the directory and leaves the configuration alone
       # substitution: the stamp asserted is this port's, 9 (a companion is registered by name, with its state), where Go's is 8.
       Given an initialized ctxloom project
       And the file ".ctxloom/config.yaml" contains "schema_version: 9"
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
+      And a ctxloom daemon is serving for this home
       When Alice runs setup again on a project that already has it:
         """
         ctxloom init --format text
@@ -245,10 +247,12 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command succeeds
       And the output contains "ctxloom-default"
 
+    @cast
     Scenario: A first init with --bare registers no remote
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
+      And a ctxloom daemon is serving for this home
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --bare --format text
@@ -409,7 +413,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command succeeds
       And the command started a new daemon and sent the write once more, under the same id
       And the file ".ctxloom/config.yaml" exists
-      And the file ".ctxloom/remotes.yaml" contains "schema_version: 1"
+      And the file ".ctxloom/remotes.yaml" contains "schema_version: 2"
       And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" exists
       And nothing is left under ".ctxloom/state/staging"
 
@@ -492,7 +496,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command succeeds
       And the output contains "engines.claude-code.auth names only a file"
       And the output contains "CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY"
-      And the output contains "name one of those variables in engines.claude-code.auth.env and export it"
+      And the output contains "name one of those variables in engines.claude-code.auth.<type>.env and export it"
 
   Rule: A mistyped subcommand must not be mistaken for a bare init
 
@@ -540,14 +544,14 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an empty project directory
       When I run "ctxloom init --bare --engine mock"
       Then the command succeeds
-      And the file ".ctxloom/config.yaml" contains "engine: mock"
+      And the file ".ctxloom/config.yaml" contains "use: mock"
 
     Scenario: --engine over a project that is there is refused, and nothing changes
       Given an initialized ctxloom project
       When I run "ctxloom init --bare --engine mock"
       Then the command fails
       And the output contains "cannot be applied"
-      And the file ".ctxloom/config.yaml" does not contain "engine: mock"
+      And the file ".ctxloom/config.yaml" does not contain "use: mock"
 
     Scenario: --dry-run says what init would create and writes nothing
       Given an empty project directory

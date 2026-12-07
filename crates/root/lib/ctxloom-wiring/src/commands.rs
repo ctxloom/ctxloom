@@ -233,9 +233,14 @@ impl Commands {
         };
         let cleaning = crate::library::DaemonServed::new(Arc::clone(&env), stamp.clone());
         let pulling = InitPulls(&wired.deps);
+        let engine_names: Vec<String> = ctxloom_compose::library_build::declared_engines()
+            .names()
+            .into_iter()
+            .map(ToString::to_string)
+            .collect();
         let uses = setup_cli::UseCases {
             pulling: &pulling,
-            engines: library_application::ENGINES,
+            engines: &engine_names,
             cleaning: &cleaning,
             reading: &cleaning,
             globals: library_api::reads::globals_of(&call.globals),

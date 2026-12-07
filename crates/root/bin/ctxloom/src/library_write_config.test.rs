@@ -26,7 +26,7 @@ const DEFAULT_REMOTES: &str = library::write::scaffold::DEFAULT_REMOTES;
 /// (owner ruling 117).
 const SEED_PROFILE: &str = library::write::scaffold::SEED_PROFILE;
 
-const CLAUDE_CONFIG: &str = "agents:\n  default:\n    engine: claude-code\n    profiles:\n      - default\n    runtime: host\ndefault_agent: default\nschema_version: 10\n";
+const CLAUDE_CONFIG: &str = "agents:\n  default:\n    engine:\n      use: claude-code\n    profiles:\n      - default\n    runtime:\n      use: host\ndefault_agent: default\nschema_version: 11\n";
 
 // config.feature: what a project starts with: the config, the remotes
 // registry and the seeded profile, written by `init --bare`.
@@ -34,7 +34,7 @@ const CLAUDE_CONFIG: &str = "agents:\n  default:\n    engine: claude-code\n    p
 fn test_init_scaffolds_the_config_the_remotes_registry_and_the_seeded_profile() {
     let project = Project::bare();
     project.run(&["init", "--bare"]).succeeds();
-    project.file_contains(CONFIG, "engine: claude-code");
+    project.file_contains(CONFIG, "use: claude-code");
     // Go's bytes.
     assert_eq!(project.read(CONFIG).as_deref(), Some(CLAUDE_CONFIG));
     assert_eq!(
@@ -82,7 +82,7 @@ fn test_init_records_the_engine_it_is_given_and_refuses_one_nobody_knows() {
             .succeeds();
         let written = project.read(CONFIG).expect("the config");
         let expected = format!(
-            "agents:\n  default:\n    engine: {engine}\n    profiles:\n      - default\n    runtime: host\ndefault_agent: default\nschema_version: 10\n"
+            "agents:\n  default:\n    engine:\n      use: {engine}\n    profiles:\n      - default\n    runtime:\n      use: host\ndefault_agent: default\nschema_version: 11\n"
         );
         assert_eq!(written, expected);
     }
@@ -195,13 +195,13 @@ fn test_a_config_write_is_a_section_merge_with_sorted_keys() {
         .succeeds();
     assert_eq!(
         project.read(CONFIG).as_deref(),
-        Some("# my config\nschema_version: 9\nworkspace: none # my own\ncompanions:\n  acme:\n    state: disabled\nagents:\n  alpha:\n    engine: mock\n    profiles:\n      - p\n  mid:\n    engine: mock\n    profiles:\n      - p\n  zeta:\n    engine: mock\n    profiles:\n      - p\n")
+        Some("# my config\nschema_version: 11\nworkspace: none # my own\ncompanions:\n  acme:\n    state: disabled\nagents:\n  alpha:\n    engine:\n      use: mock\n    profiles:\n      - p\n  mid:\n    engine:\n      use: mock\n    profiles:\n      - p\n  zeta:\n    engine:\n      use: mock\n    profiles:\n      - p\n")
     );
     // A key the write does not own is as the author left it.
     project.run(&["agent", "default", "ghost"]).succeeds();
     let after = project.read(CONFIG).expect("the config");
     assert!(
-        after.starts_with("# my config\nschema_version: 9\nworkspace: none # my own\n"),
+        after.starts_with("# my config\nschema_version: 11\nworkspace: none # my own\n"),
         "{after}"
     );
     assert!(after.ends_with("default_agent: ghost\n"), "{after}");
@@ -256,7 +256,7 @@ fn test_a_config_write_never_heals_a_corrupt_file() {
 // rewritten either; the refusal says what to do.
 #[test]
 fn test_a_config_write_refuses_a_config_of_another_generation() {
-    for body in ["schema_version: 11\n", "schema_version: 1\n"] {
+    for body in ["schema_version: 12\n", "schema_version: 1\n"] {
         let project = Project::initialized();
         project.write(CONFIG, body);
         project.run(&["agent", "default", "x"]).fails();

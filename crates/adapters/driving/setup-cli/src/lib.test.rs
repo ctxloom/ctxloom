@@ -1,6 +1,19 @@
 //! The setup commands run on fakes of the ports they reach through the use
 //! cases: what each noun prints, on which stream, and how it exits.
 
+/// What the shipped engines' adapters declare.
+fn declared() -> auth_application::Declared {
+    auth_application::Declared {
+        engines: vec![
+            auth_application::DeclaredEngine::new(
+                "claude-code",
+                &["subscription", "api-key", "login", "none"],
+            ),
+            auth_application::DeclaredEngine::new("mock", &["none"]),
+        ],
+    }
+}
+
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -852,13 +865,13 @@ fn go_with_companions(
     let fixture = Fixture::new();
     configure(&world, &fixture);
     let cleaner = Cleaner::new(world.clone());
-    let auth = Auth::new(world.clone());
+    let auth = Auth::new(world.clone(), declared());
     let doctor = Doctor::new(
         world.clone(),
         world.clone(),
         Arc::new(Git),
         Arc::new(Git),
-        Auth::new(world.clone()),
+        Auth::new(world.clone(), declared()),
         Some("/home/u"),
         "0.1.0",
     );
@@ -886,7 +899,7 @@ fn go_with_companions(
             stale_surfaces: world.stale_surfaces.lock().unwrap().clone(),
         },
         pulling: &pulls,
-        engines: &["claude-code", "mock"],
+        engines: &["claude-code".to_string(), "mock".to_string()],
         globals: daemon_proto::v1::Globals::default(),
         initializing: &initializing,
         terminal: person,
@@ -1023,7 +1036,7 @@ fn doctor_prints_its_report_and_exits_zero_when_no_row_failed() {
 /// nothing can run on it.
 fn variables_alone(world: &World, _: &Fixture) {
     world.config.lock().unwrap().push(
-        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      env: [CLAUDE_CODE_OAUTH_TOKEN]\n".to_string(),
+        "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${env:CLAUDE_CODE_OAUTH_TOKEN}\"}\n".to_string(),
     );
 }
 
@@ -1323,7 +1336,7 @@ fn the_token_notice_carries_its_own_code_in_json_and_text() {
 }
 
 #[test]
-fn init_with_an_api_key_exported_needs_no_guide() {
+fn init_with_an_api_key_alone_exported_still_guides() {
     let r = go(&["init"], Format::Text, |world, _| {
         world
             .exported
@@ -1331,8 +1344,10 @@ fn init_with_an_api_key_exported_needs_no_guide() {
             .unwrap()
             .push("ANTHROPIC_API_KEY".to_string());
     });
+    // claude-code's default credential type is `subscription` (owner ruling
+    // 2026-12-06): the API key alone is not the credential in force
     assert_eq!(r.exit.unwrap(), Exit::OK);
-    assert_eq!(r.err, "");
+    assert!(r.err.contains("delegated agents need a token"), "{}", r.err);
 }
 
 // The token guide is the DAEMON's reading of the caller's environment (owner
@@ -1368,7 +1383,7 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
     for format in [Format::Text, Format::Json] {
         let r = go(&["init"], format, |world, _| {
             world.config.lock().unwrap().push(
-                "engines:\n  claude-code:\n    auth:\n      file: ~/.claude/.credentials.json\n"
+                "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      file: ~/.claude/.credentials.json\n"
                     .to_string(),
             );
         });
@@ -1382,7 +1397,7 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
         );
         assert!(
             r.said(format).contains(
-                "name one of those variables in engines.claude-code.auth.env and export it"
+                "name one of those variables in engines.claude-code.auth.<type>.env and export it"
             ),
             "{}",
             r.said(format)
@@ -1401,7 +1416,7 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
     }
     let text = go(&["init"], Format::Text, |world, _| {
         world.config.lock().unwrap().push(
-            "engines:\n  claude-code:\n    auth:\n      file: ~/.claude/.credentials.json\n"
+            "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      file: ~/.claude/.credentials.json\n"
                 .to_string(),
         );
     });

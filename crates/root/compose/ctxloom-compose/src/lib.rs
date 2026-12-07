@@ -180,6 +180,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
     sources.push(hook_tls::EN_US);
     sources.push(engine_claude::EN_US);
     sources.push(engine_opencode::EN_US);
+    sources.extend(library::FAMILY_EN_US);
     sources.extend([
         angzarr_yaml::EN_US,
         library::EN_US,

@@ -96,7 +96,8 @@ fn test_create_records_every_axis_the_config_sorted_and_answers_the_binding() {
     );
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "schema_version: 10\nagents:\n  dev2:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n    env:\n      A: ${env:A}\n      B: ${env:B}\n    profiles:\n      - dev\n    roots:\n      mcp: project-root\n    runtime: container-rootless\n    surfaces:\n      context: system-prompt\n"
+        "schema_version: 11
+agents:\n  dev2:\n    engine:\n      use: claude-code\n      claude-code:\n        model: haiku\n    env:\n      A: ${env:A}\n      B: ${env:B}\n    profiles:\n      - dev\n    roots:\n      mcp: project-root\n    runtime:\n      use: container-rootless\n    surfaces:\n      context: system-prompt\n"
     );
 }
 
@@ -184,7 +185,10 @@ fn test_session_home_host_is_refused_for_the_project_config_and_nothing_is_writt
 // home config alone, where `host` takes effect (ruling 46 honours it there).
 #[test]
 fn test_a_home_write_takes_host_into_the_home_config_alone() {
-    let (library, mem) = world_with_home("schema_version: 9\n");
+    let (library, mem) = world_with_home(
+        "schema_version: 11
+",
+    );
     let row = write(
         &library,
         "dev2",
@@ -201,7 +205,7 @@ fn test_a_home_write_takes_host_into_the_home_config_alone() {
     assert!(mem
         .config(Scope::Home)
         .unwrap()
-        .contains("  dev2:\n    engine: claude-code\n"));
+        .contains("  dev2:\n    engine:\n      use: claude-code\n"));
     assert!(mem
         .config(Scope::Home)
         .unwrap()
@@ -256,7 +260,8 @@ fn test_the_refusal_names_the_home_write_and_the_apply_command_keeps_home() {
 // another key of the same engine block.
 #[test]
 fn test_a_hand_written_permissions_document_survives_an_edit_untouched() {
-    let (library, mem) = world_with("schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        permissions:\n          mode: anything\n          deny:\n            - WebFetch\n");
+    let (library, mem) = world_with("schema_version: 11
+agents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        permissions:\n          mode: anything\n          deny:\n            - WebFetch\n");
     let row = write(
         &library,
         "dev",
@@ -280,8 +285,10 @@ fn test_a_hand_written_permissions_document_survives_an_edit_untouched() {
 // agent.feature: Create refuses an existing name, and leaves the live binding untouched
 #[test]
 fn test_create_refuses_a_name_that_is_there_and_edit_a_name_that_is_not() {
-    let (library, mem) =
-        world_with("schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n");
+    let (library, mem) = world_with(
+        "schema_version: 11
+agents:\n  dev:\n    engine:\n      use: claude-code\n",
+    );
     assert!(err(write(&library, "dev", &dev(), false)).contains("AgentExists"));
     assert!(err(write(&library, "nosuchagent", &dev(), true)).contains("AgentMissing"));
     assert_eq!(mem.writes(), 0);
@@ -290,12 +297,14 @@ fn test_create_refuses_a_name_that_is_there_and_edit_a_name_that_is_not() {
 // A write of one agent leaves the agents the config already holds.
 #[test]
 fn test_writing_one_agent_keeps_the_others_the_config_holds() {
-    let (library, mem) =
-        world_with("schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n");
+    let (library, mem) = world_with(
+        "schema_version: 11
+agents:\n  dev:\n    engine:\n      use: claude-code\n",
+    );
     write(&library, "other", &dev(), false).result.unwrap();
     let text = mem.config(Scope::Project).unwrap();
     assert!(
-        text.contains("\n  dev:\n    engine: claude-code\n"),
+        text.contains("\n  dev:\n    engine:\n      use: claude-code\n"),
         "{text}"
     );
     assert!(text.contains("\n  other:\n"), "{text}");
@@ -338,7 +347,7 @@ fn test_an_edit_changes_only_the_axes_it_names() {
         serde_json::json!({"claude-code": {"model": "haiku"}})
     );
     let text = mem.config(Scope::Project).unwrap();
-    assert!(text.contains("runtime: container-rootless"));
+    assert!(text.contains("runtime:\n      use: container-rootless"));
 }
 
 // agent.feature: An edit passing an empty --env clears the names
@@ -399,7 +408,10 @@ fn test_a_flag_named_empty_clears_its_axis_and_only_that_one() {
 
 /// Each request is refused with the named error, and the file is as it was.
 fn refuses_all(cases: Vec<(AgentRequest, bool, &str)>) {
-    let (library, mem) = world_with("schema_version: 9\nagents:\n  d:\n    engine: claude-code\n");
+    let (library, mem) = world_with(
+        "schema_version: 11
+agents:\n  d:\n    engine:\n      use: claude-code\n",
+    );
     let before = mem.config(Scope::Project);
     for (request, edit, said) in cases {
         let name = if edit { "d" } else { "n" };
@@ -560,7 +572,8 @@ fn test_default_reports_the_bound_agent_and_binds_a_named_one() {
     );
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "schema_version: 9\ndefault_agent: ghost\n"
+        "schema_version: 11
+default_agent: ghost\n"
     );
     assert_eq!(library.default_agent(&plain()).result.unwrap(), "ghost");
     write(&library, "dev", &dev(), false).result.unwrap();
@@ -578,7 +591,8 @@ fn test_default_reports_the_bound_agent_and_binds_a_named_one() {
 #[test]
 fn test_remove_previews_then_takes_exactly_that_binding() {
     let (library, mem) = world_with(
-        "schema_version: 9\nagents:\n  a:\n    engine: claude-code\n  b:\n    engine: claude-code\n",
+        "schema_version: 11
+agents:\n  a:\n    engine:\n      use: claude-code\n  b:\n    engine:\n      use: claude-code\n",
     );
     let Removal::Preview(p) = library.agent_remove(&plain(), "a", false).result.unwrap() else {
         panic!("a preview")
@@ -595,12 +609,14 @@ fn test_remove_previews_then_takes_exactly_that_binding() {
     assert_eq!((done.status.as_str(), done.name.as_str()), ("removed", "a"));
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "schema_version: 9\nagents:\n  b:\n    engine: claude-code\n"
+        "schema_version: 11
+agents:\n  b:\n    engine:\n      use: claude-code\n"
     );
     library.agent_remove(&plain(), "b", true).result.unwrap();
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "schema_version: 9\n",
+        "schema_version: 11
+",
         "the empty section goes with its last agent"
     );
 }
@@ -617,14 +633,19 @@ fn test_remove_of_a_binding_nobody_defined_fails_both_ways() {
 #[test]
 fn test_the_home_config_alone_is_never_written_by_an_agent_command() {
     let (library, mem) = Setup {
-        layers: &["schema_version: 9\neditor:\n  command: 'true'\n", CONFIG],
+        layers: &[
+            "schema_version: 11
+editor:\n  command: 'true'\n",
+            CONFIG,
+        ],
         ..Setup::default()
     }
     .fixture();
     write(&library, "dev", &dev(), false).result.unwrap();
     assert_eq!(
         mem.config(Scope::Home).unwrap(),
-        "schema_version: 9\neditor:\n  command: 'true'\n"
+        "schema_version: 11
+editor:\n  command: 'true'\n"
     );
     assert!(mem.config(Scope::Project).unwrap().contains("agents:"));
 }
@@ -654,7 +675,7 @@ fn test_model_and_effort_are_the_agent_s_and_an_empty_one_clears() {
     // Ruling 57: they are written into the block of the agent's engine.
     assert!(
         written.contains(
-            "    engines:\n      claude-code:\n        effort: low\n        model: haiku\n"
+            "    engine:\n      use: claude-code\n      claude-code:\n        effort: low\n        model: haiku\n"
         ),
         "{written}"
     );
@@ -679,7 +700,8 @@ fn test_model_and_effort_are_the_agent_s_and_an_empty_one_clears() {
 #[test]
 fn test_a_runtime_that_replaces_the_engine_s_is_said_when_written() {
     let (library, _mem) = world_with(
-        "schema_version: 9\nengines:\n  claude-code:\n    runtime: container-rootless\n",
+        "schema_version: 11
+engines:\n  claude-code:\n    runtime:\n      use: container-rootless\n",
     );
     let said = |runtime: &str, name: &str| {
         let out = write(
@@ -736,7 +758,10 @@ fn test_env_names_need_no_other_setting() {
 // agent's own engine's block. Other engines' blocks are left as they are.
 #[test]
 fn test_model_and_effort_go_into_the_block_of_the_engine_named() {
-    let (library, mem) = world_with("schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n");
+    let (library, mem) = world_with(
+        "schema_version: 11
+agents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        model: haiku\n",
+    );
     write(
         &library,
         "dev",
@@ -752,7 +777,8 @@ fn test_model_and_effort_go_into_the_block_of_the_engine_named() {
     let written = mem.config(Scope::Project).unwrap();
     assert_eq!(
         written,
-        "schema_version: 9\nagents:\n  dev:\n    engine: opencode\n    engines:\n      claude-code:\n        model: haiku\n      opencode:\n        model: opencode/big-pickle\n"
+        "schema_version: 11
+agents:\n  dev:\n    engine:\n      use: opencode\n      claude-code:\n        model: haiku\n      opencode:\n        model: opencode/big-pickle\n"
     );
     // an edit naming no engine writes the block of the engine the agent binds
     let row = write(
@@ -800,7 +826,10 @@ fn test_model_and_effort_go_into_the_block_of_the_engine_named() {
 // engine's.
 #[test]
 fn test_an_agent_with_no_engine_writes_its_model_into_the_default_engines_block() {
-    let (library, mem) = world_with("schema_version: 9\n");
+    let (library, mem) = world_with(
+        "schema_version: 11
+",
+    );
     write(
         &library,
         "p",
@@ -816,14 +845,15 @@ fn test_an_agent_with_no_engine_writes_its_model_into_the_default_engines_block(
     assert!(mem
         .config(Scope::Project)
         .unwrap()
-        .contains("    engines:\n      claude-code:\n        model: haiku\n"));
+        .contains("    engine:\n      claude-code:\n        model: haiku\n"));
 }
 
 // An engine taken out with the model given writes the default engine's block.
 #[test]
 fn test_an_engine_taken_out_writes_the_model_into_the_default_engines_block() {
     let (library, mem) = world_with(
-        "schema_version: 9\nagents:\n  dev:\n    engine: opencode\n    profiles: [dev]\n",
+        "schema_version: 11
+agents:\n  dev:\n    engine:\n      use: opencode\n    profiles: [dev]\n",
     );
     write(
         &library,
@@ -839,7 +869,8 @@ fn test_an_engine_taken_out_writes_the_model_into_the_default_engines_block() {
     .unwrap();
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "schema_version: 9\nagents:\n  dev:\n    engines:\n      claude-code:\n        model: haiku\n    profiles:\n      - dev\n"
+        "schema_version: 11
+agents:\n  dev:\n    engine:\n      claude-code:\n        model: haiku\n    profiles:\n      - dev\n"
     );
 }
 
@@ -849,7 +880,8 @@ fn test_an_engine_taken_out_writes_the_model_into_the_default_engines_block() {
 // engine-neutral `permissions` (ruling 134), no flat model or effort.
 #[test]
 fn test_the_written_row_is_in_the_config_s_shape() {
-    let (library, _mem) = world_with("schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n");
+    let (library, _mem) = world_with("schema_version: 11
+agents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n");
     let row = write(
         &library,
         "dev",
@@ -878,10 +910,10 @@ fn test_the_written_row_is_in_the_config_s_shape() {
         lines,
         [
             (
-                "engines.claude-code: {effort: low, model: haiku, permissions: {mode: plan}}",
+                "engine.claude-code: {effort: low, model: haiku, permissions: {mode: plan}}",
                 true
             ),
-            ("engines.opencode: {model: opencode/big-pickle}", false),
+            ("engine.opencode: {model: opencode/big-pickle}", false),
         ]
     );
     let doc = serde_json::to_value(&row).unwrap();
@@ -909,7 +941,10 @@ fn notices<T>(out: &crate::Outcome<T>) -> String {
 // an agent that names its engine (or the request that names one) gets none.
 #[test]
 fn test_a_write_into_the_default_engine_s_block_names_the_block() {
-    let (library, _mem) = world_with("schema_version: 9\n");
+    let (library, _mem) = world_with(
+        "schema_version: 11
+",
+    );
     let out = write(
         &library,
         "p",
@@ -925,7 +960,7 @@ fn test_a_write_into_the_default_engine_s_block_names_the_block() {
     assert!(
         said.contains("notice-default-engine-block")
             && said.contains("agent=p")
-            && said.contains("block=engines.claude-code"),
+            && said.contains("block=engine.claude-code"),
         "{said}"
     );
     // an edit of effort alone says it too
@@ -939,7 +974,7 @@ fn test_a_write_into_the_default_engine_s_block_names_the_block() {
         true,
     );
     out.result.as_ref().unwrap();
-    assert!(notices(&out).contains("block=engines.claude-code"));
+    assert!(notices(&out).contains("block=engine.claude-code"));
     // a write naming no block setting says nothing
     let out = write(
         &library,
@@ -987,5 +1022,5 @@ fn test_a_write_into_the_default_engine_s_block_names_the_block() {
         true,
     );
     out.result.as_ref().unwrap();
-    assert!(notices(&out).contains("block=engines.claude-code"));
+    assert!(notices(&out).contains("block=engine.claude-code"));
 }

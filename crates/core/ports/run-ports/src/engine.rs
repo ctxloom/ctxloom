@@ -400,6 +400,13 @@ pub trait Engine: Send + Sync {
     /// The engine's name.
     fn name(&self) -> &str;
 
+    /// The variant sets the engine declares for the config: its name as the
+    /// key under `engines` and the credential types its `auth.use` may name,
+    /// the default first. An engine that declares none offers `none` alone.
+    fn declared(&self) -> declared_engines::DeclaredEngine {
+        declared_engines::DeclaredEngine::new(self.name(), &["none"])
+    }
+
     /// The session home's surfaces.
     fn prepare(&self, request: &PrepareRequest) -> Result<Prepared, EngineError>;
 

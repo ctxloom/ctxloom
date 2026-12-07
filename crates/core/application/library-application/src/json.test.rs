@@ -1,12 +1,16 @@
 //! The configuration's values as JSON and in YAML's flow form.
 
-use angzarr_yaml::parse;
 use serde_json::json;
+use tidemark_files::{Loader as _, Value};
 
 use super::{flow, permissions, scalar};
 
-fn doc(text: &str) -> angzarr_yaml::Value {
-    parse(text).expect("a document")
+fn doc(text: &str) -> Value {
+    tidemark_yaml::Yaml::default()
+        .read(&mut text.as_bytes())
+        .expect("a document")
+        .tree()
+        .clone()
 }
 
 // mutants: a scalar reads as the type it looks like (Go's yaml decode:
@@ -42,7 +46,7 @@ fn test_a_permissions_block_is_an_object_and_anything_else_is_empty() {
     );
     assert_eq!(permissions(&doc("[a, b]\n")), json!({}));
     assert_eq!(permissions(&doc("plain\n")), json!({}));
-    assert_eq!(permissions(&angzarr_yaml::Value::Null), json!({}));
+    assert_eq!(permissions(&Value::Null), json!({}));
 }
 
 // Ruling 67: a value on one line in YAML's flow form, keys sorted as the
@@ -59,7 +63,7 @@ fn test_a_value_in_flow_form_sorts_its_keys_as_written() {
     assert_eq!(flow(&doc("plain\n")), "plain");
     assert_eq!(flow(&doc("{}\n")), "{}");
     assert_eq!(flow(&doc("a:\n")), "{a: null}");
-    assert_eq!(flow(&angzarr_yaml::Value::Null), "null");
+    assert_eq!(flow(&Value::Null), "null");
 }
 
 // Owner rulings 135, 137: an engine's permissions document is handed on as

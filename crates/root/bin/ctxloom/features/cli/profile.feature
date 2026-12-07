@@ -114,7 +114,7 @@ Feature: profile — the composition that decides what an agent actually receive
       And the file ".ctxloom/content/bundles/v2/project/profiles/dev.yaml" exists
       When I run "ctxloom profile create hollow"
       Then the command fails
-      And the output contains "at least one parent (--parent) or included bundle (--include) is required"
+      And the output contains "at least one parent (--add-parent) or included bundle (--add-bundle) is required"
       And the file ".ctxloom/content/bundles/v2/project/profiles/hollow.yaml" does not exist
 
     Scenario Outline: Showing a profile reads its composition back

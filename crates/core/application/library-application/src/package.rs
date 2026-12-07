@@ -14,7 +14,6 @@ use library::model::Hook;
 use library::premise::Surface;
 use library::refs;
 
-use crate::agents::ENGINES;
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
 use client_args::Flags;
@@ -225,7 +224,11 @@ impl Library {
 
     /// The engines this build knows by name.
     pub fn engine_names(&self) -> Vec<String> {
-        ENGINES.iter().map(ToString::to_string).collect()
+        self.declared
+            .names()
+            .into_iter()
+            .map(ToString::to_string)
+            .collect()
     }
 }
 
@@ -521,9 +524,9 @@ impl Project {
         self.require_project()?;
         // The section holds `dir` alone, so it is written whole.
         self.update_config(Scope::Project, "output", |_| {
-            Ok(Some(Value::Map(vec![(
+            Ok(Some(tidemark_files::Value::Map(vec![(
                 "dir".to_string(),
-                Value::Scalar(dir.to_string()),
+                tidemark_files::Value::Str(dir.to_string()),
             )])))
         })
     }
@@ -532,12 +535,15 @@ impl Project {
         self.require_project()?;
         self.update_config(Scope::Project, "config", |held| {
             let mut entries = match held {
-                Some(Value::Map(entries)) => entries,
+                Some(tidemark_files::Value::Map(entries)) => entries,
                 _ => Vec::new(),
             };
             entries.retain(|(key, _)| key != "premised");
-            entries.push(("premised".to_string(), Value::Scalar(word.to_string())));
-            Ok(Some(Value::Map(entries)))
+            entries.push((
+                "premised".to_string(),
+                tidemark_files::Value::Str(word.to_string()),
+            ));
+            Ok(Some(tidemark_files::Value::Map(entries)))
         })
     }
 
@@ -545,13 +551,16 @@ impl Project {
         self.require_project()?;
         self.update_config(Scope::Project, "config", |held| {
             let mut entries = match held {
-                Some(Value::Map(entries)) => entries,
+                Some(tidemark_files::Value::Map(entries)) => entries,
                 _ => Vec::new(),
             };
             entries.retain(|(key, _)| key != "statusline");
             let word = if enabled { "ctxloom" } else { "none" };
-            entries.push(("statusline".to_string(), Value::Scalar(word.to_string())));
-            Ok(Some(Value::Map(entries)))
+            entries.push((
+                "statusline".to_string(),
+                tidemark_files::Value::Str(word.to_string()),
+            ));
+            Ok(Some(tidemark_files::Value::Map(entries)))
         })
     }
 }

@@ -48,6 +48,9 @@ tidemark-files = { git = "https://github.com/benjaminabbitt/rust-support", rev =
 tidemark-yaml = { git = "https://github.com/benjaminabbitt/rust-support", rev = "7d3413a90e8374d3477be5df18b3bd67097690de" }
 # tidemark-prost: the same registry over protobuf bytes; the stored session events' versions.
 tidemark-prost = { git = "https://github.com/benjaminabbitt/rust-support", rev = "7d3413a90e8374d3477be5df18b3bd67097690de" }
+# ply (rust-support): layered configuration as one object graph, per key at every depth, each leaf knowing its layer; the config read's merge.
+ply = { git = "https://github.com/benjaminabbitt/rust-support", rev = "7d3413a90e8374d3477be5df18b3bd67097690de" }
+ply-macros = { git = "https://github.com/benjaminabbitt/rust-support", rev = "7d3413a90e8374d3477be5df18b3bd67097690de" }
 # angzarr-yaml, the one reader for every config and Go-written file (owner
 # ruling, 2026-10-31): versioned documents migrated on read, strict decode.
 angzarr-yaml = { git = "https://github.com/angzarr-io/angzarr", rev = "11b8e8e9d792877b51cbacf967ad543a0eed1751" }
@@ -108,6 +111,8 @@ user-settings-proto = { path = "crates/core/wire/user-settings-proto" }
 user-settings = { path = "crates/core/domain/user-settings" }
 # The engine environment's template grammar, pure; the config validates it and the launch resolves it.
 env-template = { path = "crates/core/domain/env-template" }
+# The variant sets the engine adapters declare (engines, credential types): data the config reader judges a use: against.
+declared-engines = { path = "crates/core/domain/declared-engines" }
 trust-index = { path = "crates/core/read-model/trust-index" }
 library-domain-proto = { path = "crates/core/wire/library-domain-proto" }
 library-tree = { path = "crates/core/domain/library-tree" }

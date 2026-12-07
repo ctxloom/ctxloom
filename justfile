@@ -516,6 +516,15 @@ _arch-lint-ready:
     set -euo pipefail
     {{TOP}}/scripts/arch-lint-install.sh '{{arch_lint_root}}' {{arch_lint_rev}} {{TOP}}/target/logs/arch-lint-install.log
 
+# lint-arch over the STAGED tree: lefthook's pre-commit `arch` step. The gate
+# reads Cargo.toml through `cargo metadata`, which a local-pins patch in the
+# working tree's gitignored .cargo/config.toml (and any unstaged edit) changes;
+# the throwaway tree holds what the commit will.
+[no-exit-message]
+[private]
+lint-arch-staged:
+    @just --justfile {{TOP}}/justfile _staged-tree lint-arch
+
 # Clippy, warnings denied, including the core's purity rules
 # (crates/core/clippy.toml), after `lint-os` and `lint-arch`: lefthook's `clippy` step. Clippy
 # reads only the nearest clippy.toml, so the core's repeats the root's nesting
@@ -1055,7 +1064,7 @@ cli-output-docs:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, machine-wide test lock, exec-mode check, apparent-secret rules, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -1076,6 +1085,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/red-commit-sanity.selftest.sh
     @{{TOP}}/scripts/test-staged.selftest.sh
     @{{TOP}}/scripts/scratch-tree-lock.selftest.sh
+    @{{TOP}}/scripts/staged-deny.selftest.sh
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
     @{{TOP}}/scripts/secrets-rules.selftest.sh

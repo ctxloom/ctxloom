@@ -38,6 +38,7 @@ use runs_application::UserGate;
 use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
+use super::snapshots::snapshots_for_this_build;
 use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
 /// How long a daemon starting waits for the single-instance lock.
@@ -141,7 +142,6 @@ fn instance(files: &DaemonFiles, supervised: bool) -> Result<Instance, Unserved>
         })
 }
 
-#[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
 /// Run the daemon in this process until it exits: the instance held, served,
 /// advertised at bind, swept (not ready until then), then ticking. `say` is its log.
 pub(crate) fn serve(
@@ -170,11 +170,7 @@ pub(crate) fn serve(
     let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
     let served = runtime.block_on(async move {
-        let code = |e: &dyn coded_diagnostic::Diagnostic| e.code().to_string();
-        let store = Stores::new(Arc::clone(&fs), home.to_path_buf())
-            .open()
-            .await
-            .map_err(|e| code(&e))?;
+        let store = opened_for_this_build(&fs, home, (&files, &stamp), &say).await?;
         // The read models are registered in the kernel (S32), so a SIMPLE
         // request waits for them; the launcher catches the same folds up
         // for what other processes commit.
@@ -292,6 +288,38 @@ pub(crate) fn serve(
     // ends with the process.
     runtime.shutdown_timeout(RUNTIME_END);
     served.map_err(Unserved::Failed)
+}
+
+#[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
+/// The store, opened to write. A snapshot an earlier build wrote is a fold
+/// this one may not make: they are purged once per build
+/// ([`snapshots_for_this_build`]), said when they were. A purge that fails
+/// closes the store (ruling 131: closed, not dropped) and fails the start.
+async fn opened_for_this_build(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    (files, stamp): (&DaemonFiles, &str),
+    say: &Say,
+) -> Result<SqliteStore, String> {
+    let store = Stores::new(Arc::clone(fs), home.to_path_buf())
+        .open()
+        .await
+        .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
+    match snapshots_for_this_build(&store, files, stamp).await {
+        Ok(Some(removed)) => {
+            said(
+                say,
+                &format!("snapshots purged for build {stamp}: {removed} removed"),
+            );
+            Ok(store)
+        }
+        Ok(None) => Ok(store),
+        Err(failed) => {
+            let _ = store.close().await;
+            said(say, &format!("the start failed: {failed}"));
+            Err(failed.to_string())
+        }
+    }
 }
 
 /// How long the daemon waits, once its store is closed, for the last

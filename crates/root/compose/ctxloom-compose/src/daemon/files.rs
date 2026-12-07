@@ -31,6 +31,11 @@ pub const GIVE_UP_FILE: &str = "daemon.gaveup";
 /// The daemon's log: what it says while nobody reads its stderr.
 pub const LOG_FILE: &str = "daemon.log";
 
+/// The build stamp whose start last purged the store's snapshots, beside the
+/// log: a snapshot is a cache of a fold, so a build that may fold otherwise
+/// starts none of its predecessor's.
+pub const SNAPSHOT_BUILD_FILE: &str = "snapshots.build";
+
 /// The daemon's directory: the user's alone.
 const DIR_MODE: u32 = 0o700;
 
@@ -415,6 +420,24 @@ impl DaemonFiles {
     /// The log file's path.
     pub fn log_path(&self) -> PathBuf {
         self.path(LOG_FILE)
+    }
+
+    /// The build stamp the last snapshot purge was for; none where no purge
+    /// has been recorded, or its file does not read.
+    pub fn snapshot_build(&self) -> Option<String> {
+        let bytes = self.fs.read(&self.path(SNAPSHOT_BUILD_FILE)).ok()?;
+        Some(String::from_utf8(bytes).ok()?.trim().to_string())
+    }
+
+    /// Record that the snapshots were purged for the build `stamp`: 0600, in
+    /// the daemon's 0700 directory, written whole or not at all.
+    pub fn record_snapshot_build(&self, stamp: &str) -> std::io::Result<()> {
+        self.private_dir(&self.dir)?;
+        self.fs.write_atomic(
+            &self.path(SNAPSHOT_BUILD_FILE),
+            stamp.as_bytes(),
+            Perms::Exact(Mode::from_bits(FILE_MODE)),
+        )
     }
 
     /// The test-support switch that kills the daemon once a client's write

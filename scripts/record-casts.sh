@@ -15,6 +15,6 @@ run() { # <feature test path> <scenario id>
     GHERKIN_CASTS=$out GHERKIN_SCENARIO=$2 just --justfile "$root/justfile" _tests \
         "--filter=test(=tests::gherkin_features::features::$1)" ctxloom
 }
-run cli::init "cli/init.feature :: A first init registers ctxloom-default, and its default profile includes that remote's general bundles :: A first init registers ctxloom-default, and says no additional repositories were asked for"
+run cli::init "cli/init.feature :: A first init registers ctxloom-default, and its default profile includes that remote's general bundles :: A first init with --bare registers no remote"
 run cli::init "cli/init.feature :: Re-running init on an existing project changes nothing it did not ask to :: A second init reports the directory and leaves the configuration alone"
 run cli::engine "cli/engine.feature :: engine list names the fixed set, each with the settings it will use :: The text rendering says the same, with the source beside each value"

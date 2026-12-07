@@ -98,6 +98,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an initialized ctxloom project
       And the file ".ctxloom/config.yaml" contains "schema_version: 9"
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And a ctxloom daemon is serving for this home
       When Alice runs setup again on a project that already has it:
         """
         ctxloom init --format text
@@ -170,7 +171,6 @@ Feature: init — the setup interview, and what it does to a project that alread
     prompts, and the interview attaches the fragment to the orchestrator
     profile it creates.
 
-    @cast
     Scenario: A first init registers ctxloom-default, and says no additional repositories were asked for
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
@@ -247,10 +247,12 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command succeeds
       And the output contains "ctxloom-default"
 
+    @cast
     Scenario: A first init with --bare registers no remote
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And a ctxloom daemon is serving for this home
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --bare --format text

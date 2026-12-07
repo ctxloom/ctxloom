@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hook_listener::HealthStatus;
+use hook_listener::ServingStatus;
 
 use super::{stale_after, status, stopped, watch, Heartbeat, ROUND_ALLOWANCE, STALE_POLLS};
 
@@ -21,11 +21,11 @@ fn the_stale_bound_is_a_few_polls_and_an_allowance_for_a_slow_round() {
 #[test]
 fn a_beat_older_than_the_bound_is_not_serving_and_one_at_it_is_serving() {
     let bound = Duration::from_secs(5);
-    assert_eq!(status(Duration::ZERO, bound), HealthStatus::Serving);
-    assert_eq!(status(bound, bound), HealthStatus::Serving);
+    assert_eq!(status(Duration::ZERO, bound), ServingStatus::Serving);
+    assert_eq!(status(bound, bound), ServingStatus::Serving);
     assert_eq!(
         status(bound + Duration::from_millis(1), bound),
-        HealthStatus::NotServing
+        ServingStatus::NotServing
     );
 }
 
@@ -43,7 +43,7 @@ fn a_heartbeat_ages_until_it_beats_again() {
 #[tokio::test]
 async fn a_loop_that_stops_beating_turns_the_reporter_not_serving_and_back() {
     let beat = Arc::new(Heartbeat::new());
-    let said: Arc<Mutex<Vec<HealthStatus>>> = Arc::default();
+    let said: Arc<Mutex<Vec<ServingStatus>>> = Arc::default();
     let reporter = {
         let (beat, said) = (Arc::clone(&beat), Arc::clone(&said));
         tokio::spawn(async move {
@@ -64,12 +64,12 @@ async fn a_loop_that_stops_beating_turns_the_reporter_not_serving_and_back() {
         tokio::time::sleep(Duration::from_millis(20)).await;
         beat.beat();
     }
-    assert_eq!(*said.lock().unwrap(), [HealthStatus::Serving]);
+    assert_eq!(*said.lock().unwrap(), [ServingStatus::Serving]);
     // The loop is stuck: no beat for longer than the bound.
     tokio::time::sleep(Duration::from_millis(250)).await;
     assert_eq!(
         *said.lock().unwrap(),
-        [HealthStatus::Serving, HealthStatus::NotServing]
+        [ServingStatus::Serving, ServingStatus::NotServing]
     );
     // It beats again.
     beat.beat();
@@ -78,9 +78,9 @@ async fn a_loop_that_stops_beating_turns_the_reporter_not_serving_and_back() {
     assert_eq!(
         *said.lock().unwrap(),
         [
-            HealthStatus::Serving,
-            HealthStatus::NotServing,
-            HealthStatus::Serving
+            ServingStatus::Serving,
+            ServingStatus::NotServing,
+            ServingStatus::Serving
         ]
     );
 }

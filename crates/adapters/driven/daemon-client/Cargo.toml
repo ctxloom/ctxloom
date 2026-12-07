@@ -16,6 +16,7 @@ daemon-ports.workspace = true
 daemon-proto = { workspace = true, features = ["client"] }
 prost.workspace = true
 prost-types.workspace = true
+local-dial.workspace = true
 run-ports.workspace = true
 # The client channel, TLS on ring (never aws-lc), at the version the lock holds.
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }
@@ -23,7 +24,8 @@ tokio = { workspace = true, features = ["time", "rt", "net"] }
 
 [dev-dependencies]
 daemon-proto = { workspace = true, features = ["server", "client"] }
-hook-tls.workspace = true
+local-record.workspace = true
+local-tls.workspace = true
 mutants.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time"] }
 tokio-stream = { version = "0.1", features = ["net"] }

@@ -13,11 +13,8 @@ use angzarr_proto_transport_distributed::v1::{
 use daemon_ports::{Called, DaemonApi};
 use daemon_proto::service::ctxloom_server::{Ctxloom, CtxloomServer};
 use daemon_proto::{v1, Packages};
-use hook_tls::{Minter, SystemClock};
 use prost::{Message, Name};
-use run_ports::{
-    CertMint, CertNames, CommandSink, Delivery, Discovery, HeldCommand, HookCertificate, Token,
-};
+use run_ports::{CommandSink, Delivery, Discovery, HeldCommand, Token};
 use tonic::codegen::Bytes;
 use tonic::transport::{Identity, Server, ServerTlsConfig};
 use tonic::{Code, Request, Response, Status};
@@ -615,31 +612,31 @@ impl CommandHandlerCoordinatorService for Coordinator {
 /// How long the fake's destroys take.
 const SLOW: Duration = Duration::from_millis(600);
 
-fn certificate() -> HookCertificate {
-    Minter::new(SystemClock)
-        .mint(&CertNames::new(
-            vec!["127.0.0.1".parse().unwrap()],
-            Vec::new(),
-        ))
-        .unwrap()
+fn certificate() -> local_record::TlsIdentity {
+    local_tls::mint(
+        &local_tls::CertNames::dialing("127.0.0.1".parse().unwrap()),
+        std::time::SystemTime::now(),
+        Duration::from_secs(3600),
+    )
+    .unwrap()
 }
 
 /// Serve the fake with `certificate`; the discovery a client reads.
-async fn serve(certificate: &HookCertificate, bearer: &Token) -> Discovery {
+async fn serve(certificate: &local_record::TlsIdentity, bearer: &Token) -> Discovery {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let identity = Identity::from_pem(certificate.public().to_pem(), certificate.key_pem());
+    let identity = Identity::from_pem(certificate.cert_pem(), certificate.key_pem());
     let server = Server::builder()
         .tls_config(ServerTlsConfig::new().identity(identity))
         .unwrap()
         .add_service(CtxloomServer::new(Fake {
-            bearer: bearer.to_text(),
+            bearer: bearer.to_text().to_string(),
         }))
         .add_service(
             daemon_proto::service::v2::ctxloom_service_server::CtxloomServiceServer::new(
                 daemon_proto::Lifting::new(
                     Fake {
-                        bearer: bearer.to_text(),
+                        bearer: bearer.to_text().to_string(),
                     },
                     |lifted| Status::invalid_argument(lifted.to_string()),
                     |lifted| Status::internal(lifted.to_string()),
@@ -647,7 +644,7 @@ async fn serve(certificate: &HookCertificate, bearer: &Token) -> Discovery {
             ),
         )
         .add_service(CommandHandlerCoordinatorServiceServer::new(Coordinator {
-            bearer: bearer.to_text(),
+            bearer: bearer.to_text().to_string(),
         }))
         .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener));
     tokio::spawn(server);
@@ -789,7 +786,7 @@ async fn nothing_at_the_endpoint_is_unreachable() {
 async fn the_debug_withholds_the_bearer() {
     let found = serve(&certificate(), &token(0xab)).await;
     let shown = format!("{:?}", DaemonClient::new(&found, WITHIN, offer()));
-    assert!(!shown.contains(&token(0xab).to_text()), "{shown}");
+    assert!(!shown.contains(&*token(0xab).to_text()), "{shown}");
     // It says which daemon, and that the bearer is withheld.
     assert!(shown.starts_with("DaemonClient {"), "{shown}");
     assert!(shown.contains(&found.endpoint), "{shown}");

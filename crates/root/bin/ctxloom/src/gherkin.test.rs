@@ -497,10 +497,12 @@ mod top_screen;
 
 // ------------------------------------------------------------------ given
 
+/// Seen as `printenv <name>` (`Common::shows_env`).
 #[given(expr = "the environment variable {string} is set to {string}")]
-fn env_set(w: &mut World, name: String, value: String) {
-    w.common.env.retain(|(n, _)| *n != name);
-    w.common.env.push((name, value));
+fn env_set(w: &mut World, step: &Step, name: String, value: String) {
+    crate::tests::gherkin_cast::in_step(step);
+    w.common.set_env(&name, value.clone());
+    w.common.shows_env(&name, &value);
 }
 
 /// The mock LLM: j001200's stub claude, first on `PATH`, answering `reply`

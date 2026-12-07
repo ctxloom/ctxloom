@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use cucumber::gherkin::Step;
 use cucumber::{given, then, when};
 use serde_json::{json, Value};
 
@@ -2048,11 +2049,29 @@ fn unstartable(w: &mut World) {
     files::put(daemon_dir(w), "not a directory");
 }
 
+/// Seen as `ctxloom daemon status --format text`, which says the daemon the
+/// discovery file advertises serves, at its endpoint (unix; elsewhere the
+/// wait's in-process json `daemon status` is all).
 #[given("a ctxloom daemon is serving for this home")]
-fn serving(w: &mut World) {
+fn serving(w: &mut World, step: &Step) {
+    crate::tests::gherkin_cast::in_step(step);
     // It outlives the scenario's steps: a later step that says it still
     // serves must not find it idled out (daemon_stop.feature).
     start_daemon_idling(w, SPAWNED_IDLE_SECONDS);
+    if crate::tests::gherkin_common::checks_in_a_shell() {
+        let advertised = discovery_now(w);
+        let status = w.common.run_shell("ctxloom daemon status --format text");
+        assert_eq!(status.code, 0, "{}", status.said());
+        let serving = format!(
+            "serving at {} (pid {}), ctxloom ",
+            advertised.endpoint, advertised.pid
+        );
+        assert!(
+            status.stdout.starts_with(&serving),
+            "daemon status does not say the advertised daemon serves ({serving:?}): {}",
+            status.said()
+        );
+    }
 }
 
 /// Start `ctxloom daemon serve` of the stamp `stamp` (test-support), with
@@ -3678,7 +3697,7 @@ fn ensure_names_file_not_bearer(w: &mut World) {
     let path = crate::tests::library::reports_as(&doc, "discovery_file");
     assert!(path.ends_with("daemon.discovery"), "{doc}");
     assert!(files::read_bytes(&path).is_ok(), "{doc}");
-    let bearer = discovery_now(w).bearer.to_text();
+    let bearer = discovery_now(w).bearer.to_text().to_string();
     assert!(!w.common.ran().said().contains(&bearer), "output holds it");
     assert!(!daemon_log_text(w).contains(&bearer), "log holds it");
 }
@@ -3692,7 +3711,7 @@ fn text_reports_pid(w: &mut World) {
 
 #[then("neither the output, the daemon's log nor the project's store holds the user bearer")]
 fn bearer_unseen(w: &mut World) {
-    let bearer = discovery_now(w).bearer.to_text();
+    let bearer = discovery_now(w).bearer.to_text().to_string();
     let ran = w.common.ran();
     assert!(!ran.said().contains(&bearer), "the output holds the bearer");
     assert!(

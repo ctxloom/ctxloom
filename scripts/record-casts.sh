@@ -5,6 +5,8 @@
 #
 # Runs only the features that hold a `@cast` scenario, each narrowed to its
 # tagged scenario(s) by id, so a cast exists only because its scenario passed.
+# A cast shows real I/O, except redaction of declared secrets and the one
+# approved rewrite of the scenario's temp project dir and HOME (/home/you).
 # A scenario that fails writes no cast. Writes only under the output dir (and
 # the build's target/).
 set -euo pipefail

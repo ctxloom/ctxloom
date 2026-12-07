@@ -209,6 +209,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
     let composed = [
         "angzarr-ports",
         "auth-application",
+        "bearer-token",
         "cache-files",
         "config-files",
         "container-application",
@@ -234,8 +235,6 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "forge-github",
         "held-projection",
         "hook-cli",
-        "hook-listener",
-        "hook-tls",
         "isolation-application",
         "isolation-axes",
         "isolation-ports",

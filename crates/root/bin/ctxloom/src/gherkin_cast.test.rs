@@ -158,6 +158,9 @@ pub(crate) fn names_a_credential(name: &str) -> bool {
 /// A command ran: `line` exactly as it ran, and what it did (stdout, then
 /// stderr), the scenario's temporary `project_dir` shown as
 /// [`SHOWN_PROJECT`] and its `home_dir` as [`SHOWN_HOME`] in both.
+///
+/// Invariant: a cast shows real I/O, except redaction of declared secrets
+/// and this one approved rewrite of the scenario's temp project dir and HOME.
 pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str, home_dir: &str) {
     ACTIVE.with(|active| {
         let mut active = active.borrow_mut();
@@ -167,8 +170,8 @@ pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str, home_dir: &str) 
         let step = active.step.expect(
             "a command ran in a @cast scenario outside any step that named itself (cast::in_step)",
         );
-        // The one change made to what ran, beside redaction: the
-        // scenario's temporary directories under stable names.
+        // Invariant: real I/O, except redaction of declared secrets and
+        // this one approved rewrite of the temp project dir and HOME.
         let shown = |text: &str| {
             text.replace(project_dir, SHOWN_PROJECT)
                 .replace(home_dir, SHOWN_HOME)

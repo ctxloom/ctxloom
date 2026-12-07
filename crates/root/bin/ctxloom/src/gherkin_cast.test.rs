@@ -21,6 +21,7 @@ use popcorn_pickle::capture::{Outcome, Recorder, Step as CastStep};
 use popcorn_pickle::cast::Scenario as CastScenario;
 
 use super::Ran;
+use crate::tests::files;
 
 /// The tag that opts a scenario in.
 pub(crate) const TAG: &str = "cast";
@@ -184,10 +185,12 @@ Feature: Init
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("gherkin-cast-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
+    /// A temporary root, and a `casts` directory below it that does not exist
+    /// yet; the root is removed when the first is dropped.
+    fn casts() -> (impl Sized, PathBuf) {
+        let root = files::root();
+        let dir = root.root().join("casts");
+        (root, dir)
     }
 
     /// Run the scenario `text` names as the hooks and steps do: begin, the
@@ -203,55 +206,52 @@ Feature: Init
 
     #[test]
     fn test_a_passed_tagged_scenario_writes_its_cast_at_its_own_path() {
-        let dir = scratch("pass");
+        let (_root, dir) = casts();
         play(TAGGED, &dir, true);
-        let cast = std::fs::read_to_string(dir.join("cli/init/a-first-init.cast")).expect("a cast");
+        let cast = files::read(dir.join("cli/init/a-first-init.cast")).expect("a cast");
         assert!(cast.contains("\"feature\":\"cli/init.feature\""), "{cast}");
         assert!(cast.contains("initialised"), "{cast}");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn test_the_cast_marks_each_step_background_first() {
-        let dir = scratch("markers");
+        let (_root, dir) = casts();
         play(TAGGED, &dir, true);
-        let cast = std::fs::read_to_string(dir.join("cli/init/a-first-init.cast")).unwrap();
+        let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();
         let labels: Vec<&str> = cast.lines().filter(|l| l.contains(",\"m\",")).collect();
         assert_eq!(labels.len(), 3, "{cast}");
         assert!(labels[0].contains("Given an empty project directory"));
         assert!(labels[1].contains("When I run"));
         assert!(labels[2].contains("Then the command succeeds"));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn test_a_failed_tagged_scenario_writes_no_cast() {
-        let dir = scratch("fail");
+        let (_root, dir) = casts();
         play(TAGGED, &dir, false);
-        assert!(!dir.exists(), "a failed scenario left {dir:?}");
+        assert!(!files::exists(&dir), "a failed scenario left {dir:?}");
     }
 
     #[test]
     fn test_an_untagged_scenario_writes_no_cast() {
-        let dir = scratch("untagged");
+        let (_root, dir) = casts();
         play(&TAGGED.replace("@cast\n", ""), &dir, true);
-        assert!(!dir.exists());
+        assert!(!files::exists(&dir));
     }
 
     #[test]
     fn test_a_tag_on_the_scenario_alone_opts_it_in() {
-        let dir = scratch("scenario-tag");
+        let (_root, dir) = casts();
         let text = TAGGED
             .replace("@cast\n", "")
             .replace("  Scenario:", "  @cast\n  Scenario:");
         play(&text, &dir, true);
-        assert!(dir.join("cli/init/a-first-init.cast").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(files::exists(dir.join("cli/init/a-first-init.cast")));
     }
 
     #[test]
     fn test_a_tag_on_the_rule_opts_its_scenarios_in() {
-        let dir = scratch("rule-tag");
+        let (_root, dir) = casts();
         let text = "Feature: Init
   @cast
   Rule: R
@@ -265,8 +265,7 @@ Feature: Init
         in_step(&scenario.steps[0]);
         command("ctxloom init --bare", &ran(), PROJECT);
         end_into(&dir, true);
-        assert!(dir.join("cli/init/a-first-init.cast").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(files::exists(dir.join("cli/init/a-first-init.cast")));
     }
 
     #[test]
@@ -280,17 +279,17 @@ Feature: Init
 
     #[test]
     fn test_a_passed_tagged_scenario_that_ran_no_command_is_refused() {
-        let dir = scratch("nocommand");
+        let (_root, dir) = casts();
         let feature = parse(TAGGED);
         begin("cli/init.feature", &feature, None, &feature.scenarios[0]);
         let refused = std::panic::catch_unwind(|| end_into(&dir, true));
         assert!(refused.is_err());
-        assert!(!dir.exists());
+        assert!(!files::exists(&dir));
     }
 
     #[test]
     fn test_the_projects_temporary_directory_is_shown_as_a_stable_path() {
-        let dir = scratch("mask");
+        let (_root, dir) = casts();
         let feature = parse(TAGGED);
         let scenario = &feature.scenarios[0];
         begin("cli/init.feature", &feature, None, scenario);
@@ -302,18 +301,17 @@ Feature: Init
         };
         command("ctxloom init", &said, PROJECT);
         end_into(&dir, true);
-        let cast = std::fs::read_to_string(dir.join("cli/init/a-first-init.cast")).unwrap();
+        let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();
         assert!(!cast.contains(".tmpAbC123"), "{cast}");
         assert!(
             cast.contains(&format!("{SHOWN_PROJECT}/.ctxloom")),
             "{cast}"
         );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn test_stderr_is_shown_after_stdout() {
-        let dir = scratch("stderr");
+        let (_root, dir) = casts();
         let feature = parse(TAGGED);
         let scenario = &feature.scenarios[0];
         begin("cli/init.feature", &feature, None, scenario);
@@ -328,8 +326,7 @@ Feature: Init
             PROJECT,
         );
         end_into(&dir, true);
-        let cast = std::fs::read_to_string(dir.join("cli/init/a-first-init.cast")).unwrap();
+        let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();
         assert!(cast.find("out").unwrap() < cast.find("warn").unwrap());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

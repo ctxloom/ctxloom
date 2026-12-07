@@ -694,43 +694,26 @@ fn the_daemon_noun_is_listed_and_a_stop_with_no_daemon_does_nothing() {
     }
 }
 
-/// A protobuf varint at `at`: its value and the index after it.
-fn varint(bytes: &[u8], mut at: usize) -> Option<(u64, usize)> {
-    let mut value = 0u64;
-    for shift in (0..64).step_by(7) {
-        let byte = *bytes.get(at)?;
-        at += 1;
-        value |= u64::from(byte & 0x7f) << shift;
-        if byte & 0x80 == 0 {
-            return Some((value, at));
-        }
-    }
-    None
+/// One fact the discovery file's bytes hold, as the bytes it is written in:
+/// the file is read as the daemon's record, whatever format it is in, never
+/// by the position of a byte. `Bearer`, `Stamp` and `Home` are what the
+/// tests ask of it.
+enum Fact {
+    Bearer,
+    Stamp,
+    Home,
 }
 
-/// The bytes of the length-delimited field `number` of a protobuf message
-/// (varint and length-delimited fields only, as the discovery holds).
-fn field(bytes: &[u8], number: u64) -> Option<Vec<u8>> {
-    let mut at = 0;
-    while at < bytes.len() {
-        let (tag, next) = varint(bytes, at)?;
-        at = match tag & 7 {
-            0 => varint(bytes, next)?.1,
-            2 => {
-                let (len, start) = varint(bytes, next)?;
-                let end = start + usize::try_from(len).ok()?;
-                if tag >> 3 == number {
-                    return bytes.get(start..end).map(<[u8]>::to_vec);
-                }
-                end
-            }
-            _ => return None,
-        };
-    }
-    None
+fn field(bytes: &[u8], fact: Fact) -> Option<Vec<u8>> {
+    let found = run_ports::Discovery::decode(bytes)?;
+    Some(match fact {
+        Fact::Bearer => found.bearer.to_text().as_bytes().to_vec(),
+        Fact::Stamp => found.stamp.into_bytes(),
+        Fact::Home => found.home.into_bytes(),
+    })
 }
 
-// The discovery file (slice 2: T12, S5, M3): protobuf, 0600 in a 0700
+// The discovery file (slice 2: T12, S5, M3): a local record, 0600 in a 0700
 // directory, naming the binary's own full stamp (never the package
 // version alone) and a fresh 64-hex user bearer at each start; the old
 // `daemon.endpoint` line file is gone.
@@ -761,7 +744,7 @@ fn a_serving_daemon_advertises_its_stamp_and_a_new_bearer_in_a_private_discovery
     };
     let (daemon, first) = started(&world);
     assert_eq!(
-        field(&first, 7).as_deref(),
+        field(&first, Fact::Stamp).as_deref(),
         Some(stamp.as_bytes()),
         "the stamp {stamp} is named"
     );
@@ -773,7 +756,7 @@ fn a_serving_daemon_advertises_its_stamp_and_a_new_bearer_in_a_private_discovery
         assert_eq!(files::mode_of(&path), Some(0o600));
         assert_eq!(files::mode_of(&dir), Some(0o700));
     }
-    let bearer_of = |bytes: &[u8]| field(bytes, 5).expect("a bearer field");
+    let bearer_of = |bytes: &[u8]| field(bytes, Fact::Bearer).expect("a bearer field");
     let bearer = bearer_of(&first);
     assert!(bearer.iter().all(|b| b.is_ascii_hexdigit()), "{bearer:?}");
     let log = world.log();
@@ -1131,14 +1114,16 @@ fn a_daemon_whose_discovery_file_names_another_exits_and_leaves_it() {
         .home()
         .join(".ctxloom/daemon/daemon.discovery");
     // Another daemon's: the same file with another bearer.
-    let bearer = field(&first, 5).expect("a bearer");
+    let bearer = field(&first, Fact::Bearer).expect("a bearer");
     let at = first
         .windows(bearer.len())
         .position(|w| w == bearer.as_slice())
         .expect("the bearer's bytes");
     let mut another = first.clone();
     another[at] = if another[at] == b'0' { b'1' } else { b'0' };
-    files::put(&path, &another);
+    // Another daemon's file is private, as every daemon's is: a record wider
+    // than owner-only is no daemon's (it is refused, not read).
+    files::put_mode(&path, &another, 0o600);
     let code = exited_within(&mut daemon, Duration::from_secs(20));
     assert_eq!(code, Some(0), "it exits; its log:\n{}", world.log());
     assert_eq!(
@@ -1561,7 +1546,7 @@ fn a_daemons_home_is_its_accounts_never_the_home_it_was_started_with() {
             .filter(|b| !b.is_empty())
     });
     assert_eq!(
-        field(&bytes, 8).as_deref(),
+        field(&bytes, Fact::Home).as_deref(),
         Some(account.join(".ctxloom").to_str().unwrap().as_bytes()),
         "it serves the account's home"
     );

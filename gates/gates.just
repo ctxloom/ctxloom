@@ -237,6 +237,19 @@ secrets-scan-staged:
         gitleaks git --pre-commit --staged --redact --verbose --no-banner --no-color \
         --config '{{gates_root}}/.gitleaks.toml' '{{gates_root}}'
 
+[group('hook')]
+[doc("gitleaks over the whole working tree, not only the staged changes")]
+secrets-scan:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! command -v gitleaks >/dev/null 2>&1; then
+        echo "FAIL secrets-scan: gitleaks is not on PATH; the secret scan cannot pass by not running." >&2
+        exit 1
+    fi
+    exec just --justfile '{{gates_root}}/justfile' _run secrets-scan tree secrets \
+        gitleaks dir --redact --verbose --no-banner --no-color \
+        --config '{{gates_root}}/.gitleaks.toml' '{{gates_root}}'
+
 # Refuse a commit message that carries an attribution trailer (owner ruling
 # 170): a line that is a `Co-Authored-By:` trailer, in any case, anywhere in
 # the message (the subject and body included, not only the trailer block),

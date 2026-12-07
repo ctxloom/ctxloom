@@ -463,7 +463,7 @@ fn map_node() -> Node {
     )
 }
 
-/// An agent's settings for one engine (`agents.<name>.engines.<engine>`,
+/// An agent's settings for one engine (`agents.<name>.engine.<engine>`,
 /// owner ruling 57): its model, effort and permissions. The permissions are
 /// the engine's own document, copied to it verbatim (owner rulings 135,
 /// 137): any document is taken, and nothing inside it is checked.

@@ -68,7 +68,7 @@ fn test_every_notice_has_a_message_using_exactly_its_args_and_a_fix() {
     let notice = OpencodeNotice::NoModel {
         agent: "dev".to_string(),
     };
-    assert!(catalog.contains("agents.{ $agent }.engines.opencode.model"));
+    assert!(catalog.contains("agents.{ $agent }.engine.opencode.model"));
     assert!(catalog
         .contains("ctxloom agent edit { $agent } --engine opencode --model <provider/model>"));
     assert_eq!(notice.code(), "engine-opencode-no-model");

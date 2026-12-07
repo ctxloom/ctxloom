@@ -64,15 +64,15 @@ Feature: config — the project's one configuration document, read and scaffolde
         """
       Then the command succeeds
       And the output contains "claude-code"
-      And the output reports "config.document.agents.default.engine" as "<names the agents section>"
-      And the output reports "config.document.default_agent" as "<names the default agent>"
+      And the output reports "config.document.agents.default.engine.use.value" as "<names the agents section>"
+      And the output reports "config.document.default_agent.value" as "<names the default agent>"
 
     @json-default
     Examples: no --format at all takes the derived default off a terminal; an explicit one wins in both directions
       | flags         | names the agents section | names the default agent |
       |               | claude-code              | default                 |
       | --format json | claude-code              | default                 |
-      | --format text | engine: claude-code      | default_agent: default  |
+      | --format text | use: claude-code         | default_agent: default  |
 
     # The bare noun answers rather than teaches, through the same seam
     # `ctxloom remote` uses. "Available Commands:" is cobra's help heading —
@@ -91,8 +91,8 @@ Feature: config — the project's one configuration document, read and scaffolde
         """
       When I run "ctxloom config <flags>"
       Then the command succeeds
-      And the output reports "config.document.agents.default.engine" as "<names the agents section>"
-      And the output reports "config.document.default_agent" as "<names the default agent>"
+      And the output reports "config.document.agents.default.engine.use.value" as "<names the agents section>"
+      And the output reports "config.document.default_agent.value" as "<names the default agent>"
       And the output does not contain "Available Commands:"
 
     @json-default
@@ -100,7 +100,7 @@ Feature: config — the project's one configuration document, read and scaffolde
       | flags         | names the agents section | names the default agent |
       |               | claude-code              | default                 |
       | --format json | claude-code              | default                 |
-      | --format text | engine: claude-code      | default_agent: default  |
+      | --format text | use: claude-code         | default_agent: default  |
 
     # THE ZERO-PAYLOAD TRAP, and the reason this scenario exists at all.
     # Config's fields are unexported and it renders through a custom
@@ -153,8 +153,8 @@ Feature: config — the project's one configuration document, read and scaffolde
         """
       Then the command succeeds
       And the output contains "claude-code"
-      And the output reports "config.document.default.engine" as "<names the engine>"
-      And the output reports "config.document.default.runtime" as "<names the runtime>"
+      And the output reports "config.document.default.engine.use.value" as "<names the engine>"
+      And the output reports "config.document.default.runtime.use.value" as "<names the runtime>"
       And the output does not contain "editor:"
       And the output does not contain "agents:"
 
@@ -163,7 +163,7 @@ Feature: config — the project's one configuration document, read and scaffolde
       | flags         | names the engine    | names the runtime |
       |               | claude-code         | host              |
       | --format json | claude-code         | host              |
-      | --format text | engine: claude-code | runtime: host     |
+      | --format text | use: claude-code    | use: host         |
 
     # A key the config schema does not describe — a typo, or a block that once
     # meant something, such as an inline `profiles:` — fails the command and
@@ -303,6 +303,6 @@ Feature: config — the project's one configuration document, read and scaffolde
         ctxloom --config-set sync.on_run=none config show --raw
         """
       Then the command succeeds
-      And the output reports "config.document.editor.command" as "vim"
-      And the output reports "config.document.output.dir" as "notes/"
+      And the output reports "config.document.editor.command.value" as "vim"
+      And the output reports "config.document.output.dir.value" as "notes/"
       And the output does not contain "on_run"

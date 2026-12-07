@@ -409,7 +409,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command succeeds
       And the command started a new daemon and sent the write once more, under the same id
       And the file ".ctxloom/config.yaml" exists
-      And the file ".ctxloom/remotes.yaml" contains "schema_version: 1"
+      And the file ".ctxloom/remotes.yaml" contains "schema_version: 2"
       And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" exists
       And nothing is left under ".ctxloom/state/staging"
 
@@ -540,14 +540,14 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an empty project directory
       When I run "ctxloom init --bare --engine mock"
       Then the command succeeds
-      And the file ".ctxloom/config.yaml" contains "engine: mock"
+      And the file ".ctxloom/config.yaml" contains "use: mock"
 
     Scenario: --engine over a project that is there is refused, and nothing changes
       Given an initialized ctxloom project
       When I run "ctxloom init --bare --engine mock"
       Then the command fails
       And the output contains "cannot be applied"
-      And the file ".ctxloom/config.yaml" does not contain "engine: mock"
+      And the file ".ctxloom/config.yaml" does not contain "use: mock"
 
     Scenario: --dry-run says what init would create and writes nothing
       Given an empty project directory

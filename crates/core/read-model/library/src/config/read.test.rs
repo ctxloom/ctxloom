@@ -98,6 +98,22 @@ fn test_old_auth_file_lifts_to_the_login_type_with_its_path() {
     );
 }
 
+// an entry of the old list that is no variable name (a secret written where a
+// name belongs) is refused with the rest and never echoed
+#[test]
+fn test_an_old_auth_env_list_never_echoes_an_entry_that_is_no_variable_name() {
+    let secret = "sk-ant-oat01-acceptance-fixture-not-real";
+    let text = format!(
+        "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      env: [{secret}, ANTHROPIC_API_KEY]\n"
+    );
+    let e = read(&text).unwrap_err();
+    assert!(
+        matches!(&e, ConfigError::AuthAmbiguous { names, .. } if names == "ANTHROPIC_API_KEY"),
+        "{e:?}"
+    );
+    assert!(!format!("{e:?}{e}").contains(secret));
+}
+
 // owner ruling Q4: never guessed, refused with the fix text naming both rewrites
 #[test]
 fn test_an_old_auth_env_list_is_refused_as_ambiguous_with_fix_text() {

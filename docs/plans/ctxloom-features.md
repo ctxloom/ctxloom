@@ -43,7 +43,7 @@ feature file; it belongs in git history.
 - **engine** is only the program: claude-code, opencode, mock. It is a fixed set; an engine has
   many agents.
   - Model, effort and permissions are an agent's, per engine, in its block
-    `agents.<n>.engines.<e>` (rulings 57, 136); `--model` and `--effort` write them.
+    `agents.<n>.engine.<e>` (rulings 57, 136); `--model` and `--effort` write them.
   - **Permissions are the engine's own document** (owner rulings 133-139): the block's
     `permissions` is copied verbatim, unchecked, into claude's `--settings` `permissions`
     and opencode's `opencode.json` `permission`; no `--permission-mode` flag, no ctxloom

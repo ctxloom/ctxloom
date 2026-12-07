@@ -479,6 +479,23 @@ fn runtime_choose(
     }
 }
 
+/// `engine` (empty is none given) is one ctxloom drives; else the refusal
+/// names the engines it does, in name order.
+fn refuse_unknown_engine(uses: &UseCases<'_>, engine: &str) -> Result<(), Failure> {
+    if engine.is_empty() || uses.engines.iter().any(|known| known == engine) {
+        return Ok(());
+    }
+    let mut known: Vec<&str> = uses.engines.iter().map(String::as_str).collect();
+    known.sort_unstable();
+    Err(failure(
+        CliFault::UnknownEngine {
+            engine: engine.to_string(),
+            known: known.join(", "),
+        },
+        Exit::REFUSED,
+    ))
+}
+
 /// `--runtime` names a container runtime and the doctor --check container fails here:
 /// refused before anything is written. `host` needs no check.
 fn refuse_unavailable_runtime(uses: &UseCases<'_>, runtime: &str) -> Result<(), Failure> {
@@ -748,15 +765,7 @@ fn init(
         .cloned()
         .unwrap_or_default();
     let engine = sub.get_one::<String>("engine").cloned().unwrap_or_default();
-    if !engine.is_empty() && !uses.engines.contains(&engine) {
-        return Err(failure(
-            CliFault::UnknownEngine {
-                engine,
-                known: uses.engines.join(", "),
-            },
-            Exit::REFUSED,
-        ));
-    }
+    refuse_unknown_engine(uses, &engine)?;
     refuse_unavailable_runtime(uses, &runtime)?;
     let preview = uses.initializing.init_project(v1::InitProjectRequest {
         validate_only: true,

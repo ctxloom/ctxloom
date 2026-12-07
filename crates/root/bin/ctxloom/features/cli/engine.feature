@@ -24,7 +24,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
     env            the host environment names an agent of it is given
 
   Model, effort and permissions are NOT in that block. They are an agent's
-  settings, in its block for the engine (`agents.<n>.engines.<e>`), because
+  settings, in its block for the engine (`agents.<n>.engine.<e>`), because
   two agents on one engine rightly differ in them (owner rulings 40-44,
   2026-11-09; 136). The model and effort reach claude as its flags (`--model`,
   `--effort`), unset being no flag; opencode is given the model alone. The
@@ -75,7 +75,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       And the output contains "opencode"
       And the output contains "runtime: host (default)"
 
-    Scenario: A setting the project wrote is reported with the engine as its source
+    Scenario: A setting a layer wrote is reported with that layer as its source
       # new: the source is what makes the listing an answer
       Given an initialized ctxloom project
       And the home already has the file ".ctxloom/config.yaml":
@@ -95,9 +95,9 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       When I run "ctxloom engine list --format json"
       Then the command succeeds
       And the output reports "engines[name$=/engines/claude-code].runtime.value" as "container-rootless"
-      And the output reports "engines[name$=/engines/claude-code].runtime.source" as "engine"
+      And the output reports "engines[name$=/engines/claude-code].runtime.source" as "project/.ctxloom/config.yaml"
       And the output reports "engines[name$=/engines/claude-code].session_home.value" as "host"
-      And the output reports "engines[name$=/engines/claude-code].session_home.source" as "engine"
+      And the output reports "engines[name$=/engines/claude-code].session_home.source" as "home/.ctxloom/config.yaml"
       And the output reports "engines[name$=/engines/opencode].runtime.source" as "default"
 
     Scenario: Bare engine lists the engines
@@ -130,13 +130,13 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       Then the command succeeds
       And the output reports "engine.name" as "projects/{project}/engines/claude-code"
       And the output reports "engine.command.value" as "/opt/claude/bin/claude"
-      And the output reports "engine.command.source" as "engine"
+      And the output reports "engine.command.source" as "home/.ctxloom/config.yaml"
       And the output reports "engine.session_home.value" as "session"
       And the output reports "engine.session_home.source" as "default"
       And the output reports "engine.runtime.value" as "host"
-      And the output reports "engine.runtime.source" as "project"
+      And the output reports "engine.runtime.source" as "project/.ctxloom/config.yaml"
       And the output reports "engine.env.value" containing "HTTPS_PROXY"
-      And the output reports "engine.env.source" as "engine"
+      And the output reports "engine.env.source" as "home/.ctxloom/config.yaml"
 
     Scenario: A project's config cannot say which program or whose home a run uses until the user trusts the project
       # changed: step 10 U7 (D7); ruling 46's strip becomes trust's hold, said by the daemon's read
@@ -180,7 +180,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
       And the output reports "engine.agents[agent=reviewer].model.value" as "haiku"
-      And the output reports "engine.agents[agent=reviewer].model.source" as "agent"
+      And the output reports "engine.agents[agent=reviewer].model.source" as "project/.ctxloom/config.yaml"
       And the output reports "engine.agents[agent=reviewer].effort.value" as "low"
       And the output reports "engine.agents[agent=plain].model.source" as "default"
       And the output reports "engine.agents[agent=plain].permissions.value.defaultMode" as "acceptEdits"
@@ -188,7 +188,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       When I run "ctxloom engine show claude-code --format text"
       Then the command succeeds
       And the output contains "reviewer"
-      And the output contains "model: haiku (agent)"
+      And the output contains "model: haiku (project/.ctxloom/config.yaml)"
       And the output contains "model: engine default, no flag passed (default)"
       And the output contains "permissions: {defaultMode: acceptEdits} (default)"
       And the output contains "passed to claude-code verbatim; ctxloom does not check it"
@@ -214,18 +214,22 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       When I run "ctxloom engine show opencode --format json"
       Then the command succeeds
       And the output reports "engine.agents[agent=reviewer].model.value" as "opencode/big-pickle"
-      And the output reports "engine.agents[agent=reviewer].model.source" as "agent"
+      And the output reports "engine.agents[agent=reviewer].model.source" as "project/.ctxloom/config.yaml"
       And the output reports "engine.agents[agent=reviewer].effort.source" as "default"
 
     Scenario: An agent's runtime that replaces the engine's is shown as an override, and a weaker one says so
       # new: the isolation guard is never silent
       Given an initialized ctxloom project
-      And the project already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/config.yaml":
         """
         schema_version: 9
         engines:
           claude-code:
             runtime: container-rootless
+        """
+      And the project already has the file ".ctxloom/config.yaml":
+        """
+        schema_version: 9
         agents:
           loose:
             engine: claude-code
@@ -239,16 +243,16 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
       And the output reports "engine.agents[agent=loose].runtime.value" as "host"
-      And the output reports "engine.agents[agent=loose].runtime.source" as "agent"
+      And the output reports "engine.agents[agent=loose].runtime.source" as "project/.ctxloom/config.yaml"
       And the output reports "engine.agents[agent=loose].runtime.overrides" as "container-rootless"
       And the output reports "engine.agents[agent=loose].runtime.change" as "weakens"
       And the output reports "engine.agents[agent=other].runtime.change" as "weakens"
       And the output reports "engine.agents[agent=kept].runtime.value" as "container-rootless"
-      And the output reports "engine.agents[agent=kept].runtime.source" as "engine"
+      And the output reports "engine.agents[agent=kept].runtime.source" as "home/.ctxloom/config.yaml"
       When I run "ctxloom engine show claude-code --format text"
       Then the command succeeds
-      And the output contains "runtime: host (agent; replaces engine container-rootless: weakens isolation)"
-      And the output contains "runtime: container-rootful (agent; replaces engine container-rootless: weakens isolation)"
+      And the output contains "runtime: host (project/.ctxloom/config.yaml; replaces home/.ctxloom/config.yaml container-rootless: weakens isolation)"
+      And the output contains "runtime: container-rootful (project/.ctxloom/config.yaml; replaces home/.ctxloom/config.yaml container-rootless: weakens isolation)"
 
     Scenario: Showing an engine ctxloom does not drive is refused, naming the engines it does
       # new: a typo is answered with the set
@@ -268,8 +272,11 @@ Feature: engine — the programs ctxloom drives, and the settings they share
 
   Rule: auth is a source, and status reads it without revealing it
 
-    Scenario: The built-in source for claude-code is either of its two variables
-      # new: replaces the implicit policy
+    # Owner ruling 2026-12-06: claude-code's default credential type stays
+    # `subscription`; a user with only an API key is reported missing until
+    # `use: api-key` selects it, and no hint is given.
+    Scenario: The default credential type for claude-code is the subscription token
+      # changed: the built-in source was either of two variables; the default layer now says `use: subscription`
       Given an initialized ctxloom project
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to ""
       And the environment variable "ANTHROPIC_API_KEY" is set to "sk-ant-api03-acceptance-fixture-not-real"
@@ -277,33 +284,39 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       Then the command succeeds
       And the output does not contain "sk-ant-api03-acceptance-fixture-not-real"
       And the output reports "engine.auth.source" as "default"
-      And the output reports "engine.auth.value.env" containing "CLAUDE_CODE_OAUTH_TOKEN"
-      And the output reports "engine.auth.value.env" containing "ANTHROPIC_API_KEY"
+      And the output reports "engine.auth.use" as "subscription"
+      And the output reports "engine.auth.state" as "STATE_MISSING"
+      Given the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And I run "ctxloom engine show claude-code --format json"
+      Then the command succeeds
       And the output reports "engine.auth.state" as "STATE_PRESENT"
-      And the output reports "engine.auth.via" as "ANTHROPIC_API_KEY"
+      And the output does not contain "sk-ant-oat01-acceptance-fixture-not-real"
 
-    Scenario: A source the project names is the one read
-      # new: the variable is the project's to name; the value is never in the file
+    Scenario: A source the user names is the one read
+      # changed: the credential type is selected with `use:` and its variables are the type's `env` templates, in the home's config (a project's env is held back until trusted)
       Given an initialized ctxloom project
-      And the project already has the file ".ctxloom/config.yaml":
+      And the home already has the file ".ctxloom/config.yaml":
         """
-        schema_version: 9
+        schema_version: 11
         engines:
           claude-code:
             auth:
-              env: [TEAM_CLAUDE_TOKEN]
+              use: api-key
+              api-key:
+                env: { TEAM_CLAUDE_TOKEN: "${env:TEAM_CLAUDE_TOKEN}" }
         """
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
       And the environment variable "TEAM_CLAUDE_TOKEN" is set to ""
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
-      And the output reports "engine.auth.source" as "engine"
+      And the output reports "engine.auth.source" as "home/.ctxloom/config.yaml"
+      And the output reports "engine.auth.use" as "api-key"
+      And the output reports "engine.auth.blocks.api-key.env.TEAM_CLAUDE_TOKEN" as "${env:TEAM_CLAUDE_TOKEN}"
       And the output reports "engine.auth.state" as "STATE_MISSING"
       Given the environment variable "TEAM_CLAUDE_TOKEN" is set to "team-token-acceptance-fixture-not-real"
       And I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
       And the output reports "engine.auth.state" as "STATE_PRESENT"
-      And the output reports "engine.auth.via" as "TEAM_CLAUDE_TOKEN"
       And the output does not contain "team-token-acceptance-fixture-not-real"
 
     Scenario: auth none says no credential is needed
@@ -318,8 +331,12 @@ Feature: engine — the programs ctxloom drives, and the settings they share
         """
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
+      And the output reports "engine.auth.use" as "none"
       And the output reports "engine.auth.state" as "STATE_NOT_NEEDED"
 
+    # An old `auth: { env: [..] }` cannot be lifted without a guess: it is
+    # refused, and an entry of the list that is no variable name (a secret
+    # written where a name belongs) is not repeated.
     Scenario: A secret written where a variable name belongs is refused, and not repeated
       # new: config is committed; a key that invites a secret is how one is pushed
       Given an initialized ctxloom project
@@ -333,7 +350,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
         """
       When I run "ctxloom engine list"
       Then the command exits with code 48
-      And the output contains "engines.claude-code.auth.env"
+      And the output contains "engines.claude-code.auth"
       And the output does not contain "sk-ant-oat01-acceptance-fixture-not-real"
 
   Rule: the engines block is a section of the configuration, and llm is not
@@ -351,7 +368,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       # OD-40 (aip/configuration): the `Config` singleton, the section under `document`.
       When I run "ctxloom config show engines --format json"
       Then the command succeeds
-      And the output reports "config.document.claude-code.runtime" as "container-rootless"
+      And the output reports "config.document.claude-code.runtime.use.value" as "container-rootless"
       And the output does not contain "schema_version"
 
     Scenario: The default configuration no longer carries an llm registry

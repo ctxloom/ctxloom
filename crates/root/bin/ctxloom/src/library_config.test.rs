@@ -43,10 +43,10 @@ fn test_show_renders_the_whole_configuration_document() {
         } else {
             let doc = ran.json()["config"].clone();
             assert_eq!(
-                reports_as(&doc, "document.agents.default.engine.use"),
+                reports_as(&doc, "document.agents.default.engine.use.value"),
                 "claude-code"
             );
-            assert_eq!(reports_as(&doc, "document.default_agent"), "default");
+            assert_eq!(reports_as(&doc, "document.default_agent.value"), "default");
         }
     }
 }
@@ -65,10 +65,10 @@ fn test_bare_config_shows_the_document_instead_of_printing_help() {
         } else {
             let doc = ran.json()["config"].clone();
             assert_eq!(
-                reports_as(&doc, "document.agents.default.engine.use"),
+                reports_as(&doc, "document.agents.default.engine.use.value"),
                 "claude-code"
             );
-            assert_eq!(reports_as(&doc, "document.default_agent"), "default");
+            assert_eq!(reports_as(&doc, "document.default_agent.value"), "default");
         }
     }
 }
@@ -114,10 +114,13 @@ fn test_the_agents_section_carries_the_engine_bindings_and_nothing_above_it() {
         } else {
             let doc = ran.json()["config"].clone();
             assert_eq!(
-                reports_as(&doc, "document.default.engine.use"),
+                reports_as(&doc, "document.default.engine.use.value"),
                 "claude-code"
             );
-            assert_eq!(reports_as(&doc, "document.default.runtime.use"), "host");
+            assert_eq!(
+                reports_as(&doc, "document.default.runtime.use.value"),
+                "host"
+            );
         }
     }
 }
@@ -217,10 +220,16 @@ fn test_the_retired_config_booleans_are_refused_and_their_words_read() {
         .succeeds()
         .json()["config"]
         .clone();
-    assert_eq!(reports_as(&doc, "document.config.content_form"), "original");
-    assert_eq!(reports_as(&doc, "document.config.statusline"), "none");
-    assert_eq!(reports_as(&doc, "document.sync.on_run"), "none");
-    assert_eq!(reports_as(&doc, "document.output.dir"), "docs/sessions");
+    assert_eq!(
+        reports_as(&doc, "document.config.content_form.value"),
+        "original"
+    );
+    assert_eq!(reports_as(&doc, "document.config.statusline.value"), "none");
+    assert_eq!(reports_as(&doc, "document.sync.on_run.value"), "none");
+    assert_eq!(
+        reports_as(&doc, "document.output.dir.value"),
+        "docs/sessions"
+    );
 }
 
 // hand-test 2026-11-10: a `--config-set` saying what a config file may not
@@ -274,8 +283,11 @@ fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
     let ran = project.run(&["config", "show", "--format", "json"]);
     ran.succeeds().lacks("essence_max_chars");
     let doc = ran.json()["config"].clone();
-    assert_eq!(reports_as(&doc, "document.schema_version"), "11");
-    assert_eq!(reports_as(&doc, "document.config.content_form"), "original");
+    assert_eq!(reports_as(&doc, "document.schema_version.value"), "11");
+    assert_eq!(
+        reports_as(&doc, "document.config.content_form.value"),
+        "original"
+    );
     // The file is not touched: persisting an upgrade is --write-upgrades'.
     let kept = files::read(project.dir().join(".ctxloom/config.yaml")).unwrap();
     assert!(kept.contains("essence_max_chars"), "{kept}");
@@ -303,7 +315,7 @@ fn test_a_config_of_another_generation_is_refused() {
     for (config, said) in [
         (
             "schema_version: 12\neditor:\n  command: vim\n",
-            "schema_version 11: written by a newer format than this binary reads",
+            "schema_version 12: written by a newer format than this binary reads",
         ),
         (
             "schema_version: 6\neditor:\n  command: vim\n",
@@ -343,30 +355,33 @@ fn test_layers_merge_home_under_project() {
         .json()["config"]
         .clone();
     assert_eq!(
-        reports_as(&doc, "document.editor.command"),
+        reports_as(&doc, "document.editor.command.value"),
         "project-editor"
     );
-    assert!(contains_value(&doc, "document.editor.args", "-h"), "{doc}");
-    assert_eq!(reports_as(&doc, "document.workspace"), "worktree");
+    assert!(
+        contains_value(&doc, "document.editor.args.value", "-h"),
+        "{doc}"
+    );
+    assert_eq!(reports_as(&doc, "document.workspace.value"), "worktree");
     assert_eq!(
-        reports_as(&doc, "document.agents.proj.engine.use"),
+        reports_as(&doc, "document.agents.proj.engine.use.value"),
         "claude-code"
     );
     assert!(
-        contains_value(&doc, "document.agents.proj.profiles", "x"),
+        contains_value(&doc, "document.agents.proj.profiles.value", "x"),
         "{doc}"
     );
     assert!(
-        contains_value(&doc, "document.agents.home.profiles", "h"),
+        contains_value(&doc, "document.agents.home.profiles.value", "h"),
         "{doc}"
     );
     // Names union; a name's state is the project's where both say one.
     assert_eq!(
         doc["document"]["companions"],
         serde_json::json!({
-            "acme": {},
-            "beta": {"state": "enabled"},
-            "gamma": {},
+            "acme": {"value": {}, "source": "home/.ctxloom/config.yaml"},
+            "beta": {"state": {"value": "enabled", "source": "project/.ctxloom/config.yaml"}},
+            "gamma": {"value": {}, "source": "project/.ctxloom/config.yaml"},
         })
     );
 }
@@ -381,7 +396,7 @@ fn test_overrides_beat_the_files_and_the_flag_beats_the_variable() {
     assert_eq!(
         reports_as(
             &from_env.succeeds().json()["config"].clone(),
-            "document.command"
+            "document.command.value"
         ),
         "nano"
     );
@@ -400,7 +415,7 @@ fn test_overrides_beat_the_files_and_the_flag_beats_the_variable() {
     assert_eq!(
         reports_as(
             &both.succeeds().json()["config"].clone(),
-            "document.command"
+            "document.command.value"
         ),
         "vim"
     );
@@ -415,7 +430,7 @@ fn test_overrides_beat_the_files_and_the_flag_beats_the_variable() {
             "json",
         ])
         .succeeds()
-        .contains("expected <path>=<value>");
+        .contains("is not <path>=<value>");
 }
 
 // configload/appdir.go + docs/environment.md: a project with no .ctxloom of
@@ -433,7 +448,10 @@ fn test_without_a_project_the_home_config_is_the_whole_configuration() {
         &["config", "show", "editor", "--format", "json"],
     );
     assert_eq!(
-        reports_as(&ran.succeeds().json()["config"].clone(), "document.command"),
+        reports_as(
+            &ran.succeeds().json()["config"].clone(),
+            "document.command.value"
+        ),
         "nano"
     );
     assert!(
@@ -494,9 +512,10 @@ fn test_config_show_prints_the_registration_as_a_map_of_names() {
     let project = Project::from_fixture("cfg/layers9");
     let ran = project.run(&["config", "show", "companions", "--format", "text"]);
     ran.succeeds();
-    ran.contains("acme: {}\n")
-        .contains("beta:\n  state: enabled\n")
-        .contains("gamma: {}\n");
+    // each value is followed by the layer that said it, as a comment
+    ran.contains("acme: {}  # home/.ctxloom/config.yaml\n")
+        .contains("beta:\n  state: enabled  # project/.ctxloom/config.yaml\n")
+        .contains("gamma: {}  # project/.ctxloom/config.yaml\n");
 }
 
 // OD-40 (OQ-3): outside a project a json answer is named under the home,

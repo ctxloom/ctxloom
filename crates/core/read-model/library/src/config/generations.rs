@@ -244,10 +244,16 @@ pub(super) fn refuse_ambiguous_auth(value: &Value) -> Result<(), ConfigError> {
             continue;
         }
         if let Some(env) = auth.entry("env") {
-            let names: Vec<String> = match env {
+            // an entry that is no variable name may be a secret written where a
+            // name belongs: it is refused with the rest and never echoed
+            let listed: Vec<String> = match env {
                 Value::Seq(items) => items.iter().filter_map(Value::text).collect(),
                 other => other.text().into_iter().collect(),
             };
+            let names: Vec<String> = listed
+                .into_iter()
+                .filter(|name| super::engines::is_env_name(name))
+                .collect();
             return Err(ConfigError::AuthAmbiguous {
                 path: format!("engines.{engine}.auth"),
                 names: names.join(", "),

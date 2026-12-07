@@ -514,7 +514,7 @@ fn test_only_an_index_names_an_array_s_item() {
 }
 
 // Ruling 57 (2026-11-09), hard migrate: an agent's model, effort and
-// permission mode live in its per-engine block `agents.<n>.engines.<e>`; the
+// permission mode live in its per-engine block `agents.<n>.engine.<e>`; the
 // flat `model` / `effort` and the old engine-keyed `permissions.<engine>` map
 // are ordinary unknown keys (no alias).
 #[test]

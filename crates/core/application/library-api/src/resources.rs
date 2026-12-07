@@ -128,7 +128,7 @@ pub fn agent(parent: &str, row: &AgentRow, default: &str) -> v1::Agent {
     }
 }
 
-/// `agents.<n>.engines` as the config holds it: each engine's model, effort
+/// `agents.<n>.engine` as the config holds it: each engine's model, effort
 /// and permissions document, the document as written (rulings 133-139).
 fn blocks(engines: &serde_json::Value) -> BTreeMap<String, v1::AgentEngine> {
     engines

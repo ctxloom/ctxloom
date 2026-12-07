@@ -382,7 +382,8 @@ pub(crate) fn texts(
     }
 }
 
-/// A message's JSON text (a resource's proto3 JSON, ruling 146).
+/// A message's JSON text: the proto3 JSON of a resource the tool answers whole
+/// (a transcript, an assembled context). Session answers go through `compact`.
 fn json_text<T: serde::Serialize>(message: &T) -> String {
     serde_json::to_string(message).unwrap_or_default()
 }

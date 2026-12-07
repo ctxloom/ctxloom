@@ -410,3 +410,43 @@ fn a_supervisor_clears_only_the_pids_it_recorded() {
     assert_eq!(files.supervisor(), None);
     assert_eq!(files.server_pid(), None);
 }
+
+fn gave_up(stamp: &str) -> super::GiveUp {
+    super::GiveUp {
+        stamp: stamp.to_string(),
+        at_unix_seconds: 1_796_638_500,
+        why: "5 crashes in a row".to_string(),
+    }
+}
+
+// The give-up record is written 0600 in the 0700 daemon directory, read back
+// whole, and cleared (clearing none is no failure).
+#[test]
+fn a_give_up_is_recorded_private_read_back_and_cleared() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    assert_eq!(files.give_up(), None, "nothing recorded");
+    files.clear_give_up().expect("clearing none is no failure");
+    files.record_give_up(&gave_up("v1")).unwrap();
+    assert_eq!(files.give_up(), Some(gave_up("v1")));
+    if os::host().flavor() == os::Flavor::Unix {
+        let path = files.dir().join(super::GIVE_UP_FILE);
+        let mode = fixtures::fs().metadata(&path).unwrap().mode.unwrap();
+        assert_eq!(mode.bits(), 0o600);
+    }
+    files.record_give_up(&gave_up("v2")).unwrap();
+    assert_eq!(files.give_up(), Some(gave_up("v2")), "the later one stands");
+    files.clear_give_up().unwrap();
+    assert_eq!(files.give_up(), None);
+}
+
+// A file that is no record (a half-written or foreign one) is none, never a
+// refusal.
+#[test]
+fn a_give_up_file_that_is_garbage_reads_as_none() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    fixtures::mkdirs(files.dir());
+    fixtures::put_mode(files.path(super::GIVE_UP_FILE), "garbage", 0o600);
+    assert_eq!(files.give_up(), None);
+}

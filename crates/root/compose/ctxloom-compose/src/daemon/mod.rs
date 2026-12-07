@@ -15,6 +15,7 @@ mod home_config;
 pub use home_config::{config_unreadable, home_config};
 pub mod files;
 pub mod flush;
+pub mod giveup;
 pub mod heard;
 pub mod runtime;
 
@@ -403,6 +404,42 @@ pub fn own_stamp<'a>(_: &'a EnvSnapshot, stamp: &'a str) -> &'a str {
     stamp
 }
 
+/// The stamp of the running build, declared once by the binary
+/// ([`declare_build`]).
+static BUILD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Declare the stamp of the running build: what a give-up record of the
+/// daemon's supervisor is compared with ([`give_up_refusal`]) wherever a
+/// client would start a daemon, a hook's path included, which holds no stamp
+/// of its own. The binary declares it once, before any command runs; a
+/// second declaration is ignored.
+pub fn declare_build(stamp: &str) {
+    let _ = BUILD.set(stamp.to_string());
+}
+
+/// The running build's stamp as this client compares it ([`own_stamp`]), none
+/// before [`declare_build`] (a client with no build declared refuses no
+/// start).
+fn own_build(env: &EnvSnapshot) -> Option<String> {
+    BUILD.get().map(|stamp| own_stamp(env, stamp).to_string())
+}
+
+/// Why a daemon of the build `stamp` is not to be started: its supervisor
+/// gave up on it and left a record ([`giveup::GiveUp`]). A record of another
+/// build is stale (a new install may have fixed the cause) and is removed;
+/// none, or one this build cannot read, refuses nothing.
+pub fn give_up_refusal(files: &DaemonFiles, stamp: &str) -> Option<LibError> {
+    let record = files.give_up()?;
+    if record.stamp != stamp {
+        let _ = files.clear_give_up();
+        return None;
+    }
+    Some(LibError::DaemonGaveUp {
+        at: record.at_text(),
+        why: record.why,
+    })
+}
+
 /// The variable a test names a client's stamp by (M3's skew, on demand).
 #[cfg(feature = "test-support")]
 const STAMP_VARIABLE: &str = "CTXLOOM_TEST_STAMP";
@@ -770,6 +807,7 @@ impl Daemons for Reach<'_> {
                         seconds: waited.as_secs(),
                     })
                 }
+                Some(NotServing::GaveUp(gave_up)) => declined(gave_up),
                 Some(NotServing::Died(Died { status, tail })) => Unreached::Exited {
                     log: self.log(&files),
                     status,
@@ -1521,9 +1559,17 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
     if first == Health::Ready {
         return None;
     }
+    // A supervisor that gave up on this build is not asked again by a client:
+    // `daemon start` is the human's override.
+    let refusal = || own_build(env).and_then(|stamp| give_up_refusal(&files, &stamp));
     // One that is alive holds the lock: it is waited for, not spawned over.
     let spawned = std::cell::RefCell::new(match first {
-        Health::Down => Some(spawn_daemon(wiring, env, &files)?),
+        Health::Down => {
+            if let Some(refused) = refusal() {
+                return Some(NotServing::GaveUp(refused));
+            }
+            Some(spawn_daemon(wiring, env, &files)?)
+        }
         Health::Stalled | Health::Warming | Health::Ready => None,
     });
     let log = files.log_path();
@@ -1546,12 +1592,13 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
                 .map(|s| (s.code(), s.to_string()))
         },
         // The lock holder this spawn lost to has let go with no daemon
-        // serving (it was stopping): the next one is this client's to start.
+        // serving (it was stopping, or it gave up): the next one is this
+        // client's to start, unless the holder left its give-up.
         || {
-            files.take_instance(Duration::ZERO).is_ok() && {
+            holder_left(&files, refusal, || {
                 *spawned.borrow_mut() = spawn_daemon(wiring, env, &files);
                 spawned.borrow().is_some()
-            }
+            })
         },
         |status| {
             let text = wiring.fs().read(&log).unwrap_or_default();
@@ -1566,6 +1613,7 @@ fn ensure_by(wiring: &Wiring, env: &EnvSnapshot, patience: Patience) -> Option<N
     match waited {
         Waited::Serving => None,
         Waited::Died(died) => Some(NotServing::Died(died)),
+        Waited::GaveUp => refusal().map(NotServing::GaveUp),
         Waited::TimedOut(phase) => Some(NotServing::TimedOut {
             phase,
             waited: patience.total,
@@ -1804,6 +1852,29 @@ fn write_waiting(phase: Phase, format: presentation::Format, err: &mut dyn std::
     }
 }
 
+/// What became of the lock holder a client waited on, once nothing serves:
+/// it still holds the lock ([`Holder::Stays`]); it let go and its supervisor
+/// left a give-up (`refusal`), so no daemon is started ([`Holder::GaveUp`]);
+/// or it let go and `start` started the next, which the client holds the
+/// lock for while it does ([`Holder::Replaced`]), `start` saying whether one
+/// started.
+fn holder_left(
+    files: &DaemonFiles,
+    refusal: impl Fn() -> Option<LibError>,
+    start: impl FnOnce() -> bool,
+) -> Holder {
+    let Ok(_lock) = files.take_instance(Duration::ZERO) else {
+        return Holder::Stays;
+    };
+    if refusal().is_some() {
+        return Holder::GaveUp;
+    }
+    match start() {
+        true => Holder::Replaced,
+        false => Holder::Stays,
+    }
+}
+
 /// How a wait for a spawned daemon ended.
 #[derive(Debug, PartialEq)]
 enum Waited {
@@ -1812,6 +1883,20 @@ enum Waited {
     Died(Died),
     /// The wait ran out, the daemon last seen in this phase.
     TimedOut(Phase),
+    /// The daemon waited on was gone, its supervisor having given up and
+    /// left its record: no other is started.
+    GaveUp,
+}
+
+/// What became of the lock holder a client waits on, when nothing serves.
+#[derive(Debug, PartialEq)]
+enum Holder {
+    /// It holds the lock still (or a replacement could not be started).
+    Stays,
+    /// It let go with no daemon serving, and this client started the next.
+    Replaced,
+    /// It let go, its supervisor having given up: none is started.
+    GaveUp,
 }
 
 /// Why no daemon serves after a client's wait.
@@ -1823,6 +1908,9 @@ pub enum NotServing {
         phase: Phase,
         waited: Duration,
     },
+    /// The daemon's supervisor gave up on this build and left its record:
+    /// none is started until `ctxloom daemon start` clears it.
+    GaveUp(LibError),
 }
 
 /// Wait under `patience` for a daemon to be ready (`probe`), looking again
@@ -1834,13 +1922,14 @@ pub enum NotServing {
 /// lost lock ([`spawn_waits_on`]) ends it at once as [`Waited::Died`]; the
 /// lost lock means another daemon holds it, which is waited for, however long
 /// it warms, until the deadline, unless it lets go with no daemon serving
-/// (`holder_gone` starts the replacement and says so). Running out names the
+/// (`holder_gone` starts the replacement and says so, or, its supervisor
+/// having given up, [`Waited::GaveUp`] ends the wait). Running out names the
 /// last phase seen.
 fn wait_for_daemon(
     (patience, on_holder): (Patience, bool),
     mut probe: impl FnMut() -> Health,
     mut exited: impl FnMut() -> Option<(Option<i32>, String)>,
-    mut holder_gone: impl FnMut() -> bool,
+    mut holder_gone: impl FnMut() -> Holder,
     died: impl FnOnce(String) -> Died,
     mut pause: impl FnMut(Duration),
     mut note: impl FnMut(Phase),
@@ -1859,8 +1948,12 @@ fn wait_for_daemon(
         // The holder the spawn lost the lock to is gone and nothing serves:
         // the daemon `holder_gone` started in its place is waited for, as the
         // first was.
-        if lost_lock && seen == Health::Down && holder_gone() {
-            lost_lock = false;
+        if lost_lock && seen == Health::Down {
+            match holder_gone() {
+                Holder::Stays => {}
+                Holder::Replaced => lost_lock = false,
+                Holder::GaveUp => return Waited::GaveUp,
+            }
         }
         // Looked at once, after the probe, so one that served and exited
         // is seen first.

@@ -77,7 +77,7 @@ fn the_argv_golden_of_a_podman_rootless_check_probe() {
         format!(
             "create --pull=never --init --name ctxloom-probe-abc123 --label ctxloom.home={HOME} \
              --cap-drop=ALL --security-opt no-new-privileges --userns=keep-id --user 1000:1000 \
-             -w /probe --mount type=bind,src={PROBE},dst=/probe \
+             -w /probe --network pasta --mount type=bind,src={PROBE},dst=/probe \
              ctxloom-agent-base:latest /bin/sh -c echo ok > /probe/marker"
         )
     );

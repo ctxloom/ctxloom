@@ -37,6 +37,7 @@ pub fn container_launcher(
     (home, temp): (&Path, &Path),
     fs: &Arc<dyn Fs>,
     env: &Arc<EnvSnapshot>,
+    daemon_port: u16,
 ) -> Arc<ContainerLauncher> {
     let launcher = ContainerLauncher::new(
         Arc::new(host_launcher::HostLauncher::default()),
@@ -51,7 +52,8 @@ pub fn container_launcher(
             }),
         ),
         home,
-    );
+    )
+    .with_daemon_ports(vec![daemon_port]);
     // The static ctxloom `just install` put beside this daemon's own program
     // is what every child runs; a test harness has none and starts children
     // without one.

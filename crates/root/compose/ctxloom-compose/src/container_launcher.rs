@@ -17,7 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use container_runtime::{AgentSpec, Cli, ContainerSpec, Flavour, Ids, Ownership, LITERAL_ENV};
+use container_runtime::{
+    AgentSpec, Cli, ContainerSpec, Flavour, Ids, Network, Ownership, LITERAL_ENV,
+};
 use file_system::Fs;
 use isolation_ports::{ProjectMaps, RunShape};
 use run_ports::{
@@ -98,16 +100,13 @@ pub struct ContainerLauncher {
     selection: MountSelection,
     hosts: Box<dyn ContainerHosts>,
     home: String,
-    /// Flags a test adds to the rendered `create`, after validation. The
-    /// default launch adds none.
-    extra: Vec<String>,
+    /// The ports the daemon listens on: a child is never given a forward to
+    /// one of them.
+    daemon_ports: Vec<u16>,
     /// The static ctxloom every child is given, and the file system it is
     /// judged on at each launch.
     guest: Option<(Arc<dyn Fs>, PathBuf)>,
 }
-
-/// The flag that gives a container the host's network, which a test adds.
-const HOST_NETWORK: &str = "--network=host";
 
 impl ContainerLauncher {
     /// A launcher that runs the engine CLI through `inner` and plans mounts
@@ -123,7 +122,7 @@ impl ContainerLauncher {
             selection,
             hosts: Box::new(hosts),
             home: home.display().to_string(),
-            extra: Vec::new(),
+            daemon_ports: Vec::new(),
             guest: None,
         }
     }
@@ -148,28 +147,24 @@ impl ContainerLauncher {
             container_guest::check(&**fs, path).map_err(|e| refused(e.to_string()))?;
         }
         let endpoint = launch.env.get(run_ports::ENDPOINT_VARIABLE);
-        let reaches_host_loopback = self.extra.iter().any(|flag| flag == HOST_NETWORK);
+        // The daemon's own ports are never forwarded into a container, and
+        // host networking is never produced, so a loopback endpoint is
+        // unreachable whatever the child's `host_ports` say.
         match endpoint {
-            Some(endpoint)
-                if !reaches_host_loopback && container_guest::daemon_unreachable_from(endpoint) =>
-            {
-                Err(refused(
-                    LibError::ContainerDaemonUnreachable {
-                        endpoint: endpoint.clone(),
-                    }
-                    .to_string(),
-                ))
-            }
+            Some(endpoint) if container_guest::daemon_unreachable_from(endpoint) => Err(refused(
+                LibError::ContainerDaemonUnreachable {
+                    endpoint: endpoint.clone(),
+                }
+                .to_string(),
+            )),
             _ => Ok(()),
         }
     }
 
-    /// Flags added to every `create` after the spec is judged: the engine
-    /// runs with them, the allow list never saw them. For a test that needs
-    /// the host's network (an engine reaching a service on the host).
+    /// The ports the daemon listens on, which `validate` refuses to forward.
     #[must_use]
-    pub fn with_unvalidated_flags(mut self, flags: Vec<String>) -> ContainerLauncher {
-        self.extra = flags;
+    pub fn with_daemon_ports(mut self, ports: Vec<u16>) -> ContainerLauncher {
+        self.daemon_ports = ports;
         self
     }
 
@@ -217,6 +212,8 @@ impl ContainerLauncher {
             cover: None,
             interactive: true,
             tty: false,
+            network: Network::host_ports(launch.host_ports.clone()),
+            daemon_ports: self.daemon_ports.clone(),
         })
         .map_err(|e| refused(format!("{e:?}")))?;
         spec.validate(&planned.chosen, &planned.protected)
@@ -359,8 +356,7 @@ impl RunnerLauncher for ContainerLauncher {
         self.preflight(launch)?;
         let name = Self::name_of(launch);
         let spec = self.spec_of(&host, launch, project, &name)?;
-        let mut create = spec.argv(Flavour::Linux).as_slice().to_vec();
-        create.splice(1..1, self.extra.iter().cloned());
+        let create = spec.argv(Flavour::Linux).as_slice().to_vec();
         let created = self
             .inner
             .launch(

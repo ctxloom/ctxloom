@@ -380,7 +380,7 @@ fn launch_refused(
     }
     message
 }
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Names the anchor, and takes no snapshots: its anchor (`session`, `incarnation`) holds a fraction of the folded run, so no snapshot could restore it.
 impl Snapshots for RunAggregate {
     type Anchor = crate::generated::RunState;
 }

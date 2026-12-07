@@ -643,3 +643,34 @@ fn each_removal_step_is_recorded_under_its_stored_word() {
         ]
     );
 }
+
+// A snapshot of the project resumes as the project the fold made.
+#[test]
+fn a_project_restored_from_its_snapshot_is_the_project_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut project = project();
+    project.when(name(HARP)).result().unwrap();
+    project.when(register(COMMIT, "")).result().unwrap();
+    let folded = project.state();
+    assert_eq!(folded.state().harp, HARP);
+    let anchor = folded
+        .snapshot()
+        .expect("a named project offers a snapshot");
+    let mut restored = ProjectAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}
+
+// A snapshot of the harp's claim resumes as the claim the fold made.
+#[test]
+fn a_project_name_restored_from_its_snapshot_is_the_claim_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut claim = claim();
+    claim.when(claim_for(PROJECT)).result().unwrap();
+    let folded = claim.state();
+    assert_eq!(folded.state().project_id, PROJECT);
+    let anchor = folded.snapshot().expect("a held harp offers a snapshot");
+    let mut restored = ProjectNameAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

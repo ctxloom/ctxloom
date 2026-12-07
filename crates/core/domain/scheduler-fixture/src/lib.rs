@@ -49,7 +49,7 @@ pub struct DummyAggregate {
     pub passed: bool,
 }
 
-/// Names the anchor, and takes no snapshots.
+/// Names the anchor, and takes no snapshots: its anchor holds the deadline alone, not `closed` and `passed`.
 impl Snapshots for DummyAggregate {
     type Anchor = DummyState;
 }

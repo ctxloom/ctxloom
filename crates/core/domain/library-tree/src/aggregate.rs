@@ -550,7 +550,7 @@ fn contents_of(
         .collect()
 }
 
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Names the anchor, and takes no snapshots: the state converts to its wire form (`Library::wire`) but not back, so none could be restored.
 impl Snapshots for LibraryAggregate {
     type Anchor = crate::generated::LibraryState;
 }

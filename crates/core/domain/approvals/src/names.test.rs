@@ -67,3 +67,16 @@ fn a_free_name_is_claimed_its_holder_again_records_nothing_and_another_is_refuse
     );
     assert_eq!(harness.state().state().approval, "a-1");
 }
+
+#[test]
+fn a_claim_restored_from_its_snapshot_is_the_claim_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut harness = claim();
+    run(&mut harness, claiming("a-1")).unwrap();
+    let folded = harness.state();
+    assert_eq!(folded.state().approval, "a-1");
+    let anchor = folded.snapshot().expect("a held name offers a snapshot");
+    let mut restored = ApprovalNameAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

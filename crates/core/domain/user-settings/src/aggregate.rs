@@ -18,7 +18,8 @@ impl SettingsAggregate {
     }
 }
 
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Names the anchor, and takes no snapshots: its anchor holds each file's content id
+/// alone, not its sequence, path or sealed content, so none could restore it.
 impl Snapshots for SettingsAggregate {
     type Anchor = crate::generated::UserSettingsState;
 }

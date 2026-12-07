@@ -64,7 +64,7 @@ impl SchedulerAggregate {
         }))
     }
 }
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Names the anchor, and takes no snapshots: its anchor holds the target alone, not the alarms, so no snapshot could restore the fold.
 impl Snapshots for SchedulerAggregate {
     type Anchor = crate::generated::SchedulerState;
 }

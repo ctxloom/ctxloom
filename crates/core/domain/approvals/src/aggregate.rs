@@ -72,7 +72,7 @@ fn option_of<'a>(
     Ok(option)
 }
 
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Names the anchor, and takes no snapshots: its anchor lacks the ask's run, alarm id and expiry, so no snapshot could restore it.
 impl Snapshots for ApprovalAggregate {
     type Anchor = crate::generated::ApprovalState;
 }

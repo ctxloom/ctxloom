@@ -12,9 +12,9 @@ fn leaf<'a>(leaves: &'a [ShownLeaf], path: &str) -> &'a ShownLeaf {
 }
 
 #[test]
-fn test_agent_show_prints_each_evaluated_leaf_with_its_layer() {
+fn test_a_show_of_an_agent_s_engine_overlay_prints_each_evaluated_leaf_with_its_layer() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
-    let leaves = agent_leaves(&config, "batch");
+    let leaves = config_leaves(config.graph(), Some("agents.batch.#engine")).unwrap();
     let key = leaf(&leaves, "auth.api-key.env.ANTHROPIC_API_KEY");
     assert_eq!(key.value, "${file:/run/secrets/team-key}");
     assert_eq!(key.layer, "project");
@@ -26,9 +26,9 @@ fn test_agent_show_prints_each_evaluated_leaf_with_its_layer() {
 }
 
 #[test]
-fn test_engine_show_prints_the_engine_block_with_layers() {
+fn test_a_show_of_an_engine_block_prints_it_with_layers() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
-    let leaves = engine_leaves(&config, "claude-code");
+    let leaves = config_leaves(config.graph(), Some("engines.claude-code")).unwrap();
     assert_eq!(leaf(&leaves, "auth.use").value, "subscription");
     assert_eq!(leaf(&leaves, "auth.use").layer, "home");
     // the project's agent override is not the engine's own value

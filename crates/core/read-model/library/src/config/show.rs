@@ -1,11 +1,9 @@
-//! What `config show`, `agent show` and `engine show` render: the evaluated
-//! value with each leaf's layer. These functions are the data; the formatting
-//! (YAML, JSON, columns) is the caller's.
+//! What `config show` renders: the evaluated value with each leaf's layer.
+//! These functions are the data; the formatting (YAML, JSON, columns) is the
+//! caller's.
 
-use ply::{path, Graph, Path, Segment};
+use ply::{Graph, Path, Segment};
 use tidemark_files::Value;
-
-use crate::config::evaluated::{Evaluated, ENGINE};
 
 /// One leaf of the evaluated configuration and the layer that said it.
 #[derive(Clone, PartialEq, Debug)]
@@ -41,17 +39,6 @@ pub fn config_leaves(graph: &Graph, path: Option<&str>) -> Result<Vec<ShownLeaf>
         None => Path::root(),
     };
     Ok(leaves_at(graph, &at))
-}
-
-/// The leaves of `agents.<agent>.#engine`: what `agent show` renders.
-pub fn agent_leaves(config: &Evaluated, agent: &str) -> Vec<ShownLeaf> {
-    leaves_at(config.graph(), &path!("agents.{agent}.#engine"))
-}
-
-/// The leaves of `engines.<engine>`: what `engine show` renders for the
-/// engine itself.
-pub fn engine_leaves(config: &Evaluated, engine: &str) -> Vec<ShownLeaf> {
-    leaves_at(config.graph(), &path!("engines.{engine}"))
 }
 
 fn keys_of(path: &Path) -> Vec<String> {
@@ -94,11 +81,6 @@ fn shown_text(value: &Value) -> String {
         Value::Map(_) => "{}".to_string(),
         scalar => scalar.text().unwrap_or_default(),
     }
-}
-
-/// The path a leaf is read at (kept so a caller can chain `NodeRef::get`).
-pub fn at(path: &str) -> Result<Path, ply::PlyError> {
-    Path::parse(path)
 }
 
 #[cfg(test)]

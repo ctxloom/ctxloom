@@ -247,11 +247,11 @@ fn a_missing_claude_token_is_a_warn_row_when_the_primary_can_sign_in() {
     assert_eq!(check.status, Status::Warn);
     assert_eq!(
         check.detail,
-        "claude-code (auth token): a child agent run of claude-code needs a credential in the environment (any one of: CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY), and none is set; the primary interactive session can still sign in with claude-code's own login"
+        "claude-code (auth token): a child agent run of claude-code needs a credential in the environment (any one of: CLAUDE_CODE_OAUTH_TOKEN), and none is set; the primary interactive session can still sign in with claude-code's own login"
     );
     assert_eq!(
         check.remedy,
-        "for a child agent, export one of CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, or name the variable it reads in engines.claude-code.auth.env and export that (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN)"
+        "for a child agent, export CLAUDE_CODE_OAUTH_TOKEN, or name the variable it reads in engines.claude-code.auth.<type>.env and export that (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN)"
     );
 }
 
@@ -350,10 +350,14 @@ fn the_auth_of_the_highest_layer_wins() {
 #[test]
 fn an_api_key_alone_passes_and_a_configured_source_replaces_the_built_in_one() {
     const KEY: &[&str] = &["ANTHROPIC_API_KEY"];
+    // claude-code's default credential type is `subscription` (owner ruling
+    // 2026-12-06): the key alone is missing until `use: api-key` selects it
     assert_eq!(
         credentials(&["schema_version: 9\n"], KEY).status,
-        Status::Ok
+        Status::Warn
     );
+    let selected = "schema_version: 11\nengines:\n  claude-code:\n    auth: { use: api-key }\n";
+    assert_eq!(credentials(&[selected], KEY).status, Status::Ok);
     let team = "schema_version: 9\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: {TEAM_TOKEN: \"${env:TEAM_TOKEN}\"}\n";
     let check = credentials(&[team], KEY);
     assert_eq!(check.status, Status::Fail);
@@ -380,7 +384,7 @@ fn a_file_only_source_is_a_warn_row_usable_by_the_primary_not_by_children() {
     );
     assert_eq!(
         check.remedy,
-        "name one of those variables in engines.claude-code.auth.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session"
+        "name one of those variables in engines.claude-code.auth.<type>.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session"
     );
 }
 

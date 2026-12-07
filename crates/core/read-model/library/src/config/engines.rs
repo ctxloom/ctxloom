@@ -672,7 +672,7 @@ pub fn span_of(text: &str) -> Duration {
 /// U1). Nothing else is touched.
 pub fn strip_project_only(layer: &mut Value) -> Vec<(String, String)> {
     let mut removed = Vec::new();
-    for section in ["engines", "agents"] {
+    for section in ["agents", "engines"] {
         let Some(Value::Map(blocks)) = entry_mut(layer, section) else {
             continue;
         };

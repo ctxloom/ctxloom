@@ -57,7 +57,10 @@ fn previewed(engine: &str, auth: Sourced<AuthSource>, fatal: usize) -> Previewed
 
 fn builtin() -> Sourced<AuthSource> {
     Sourced {
-        value: AuthSource::builtin("claude-code"),
+        value: AuthSource::Credential {
+            env: vec!["CLAUDE_CODE_OAUTH_TOKEN".to_string()],
+            file: None,
+        },
         layer: "default".to_string(),
     }
 }

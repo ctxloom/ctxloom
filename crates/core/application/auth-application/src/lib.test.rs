@@ -199,11 +199,7 @@ fn a_configured_claude_without_its_token_is_not_ready_and_says_the_fix() {
         (
             "claude-code",
             "token",
-            [
-                "CLAUDE_CODE_OAUTH_TOKEN".to_string(),
-                "ANTHROPIC_API_KEY".to_string()
-            ]
-            .as_slice()
+            ["CLAUDE_CODE_OAUTH_TOKEN".to_string()].as_slice()
         )
     );
     assert!(!v.ready);
@@ -259,9 +255,11 @@ fn each_engine_is_reported_once_whatever_its_labels() {
 }
 
 #[test]
-fn a_token_or_an_api_key_is_an_agent_token_and_nothing_else_is() {
+fn the_default_credential_type_is_the_subscription_token_and_nothing_else_is() {
     assert!(auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).agent_token_exported(&[]));
-    assert!(auth(&["ANTHROPIC_API_KEY"]).agent_token_exported(&[]));
+    // owner ruling 2026-12-06: an API-key-only user is reported missing until
+    // `use: api-key`, and no hint is given
+    assert!(!auth(&["ANTHROPIC_API_KEY"]).agent_token_exported(&[]));
     assert!(!auth(&["ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"]).agent_token_exported(&[]));
     assert!(!auth(&[]).agent_token_exported(&[]));
 }
@@ -295,16 +293,20 @@ fn every_engine_in_use_must_be_satisfied() {
 }
 
 // engines.<engine>.auth is the source: any ONE of its variables authenticates
-// (the API key alone is enough, which status once denied), and what is read
-// is a name, never a value.
+// (the API key alone is enough once `use: api-key` selects it), and what is
+// read is a name, never a value.
 #[test]
-fn an_api_key_alone_authenticates_claude_and_the_row_names_the_variable() {
-    let rows = auth(&["ANTHROPIC_API_KEY"]).status(&[]);
+fn an_api_key_alone_authenticates_claude_once_its_type_is_selected() {
+    let selected = layer("engines:\n  claude-code:\n    auth: { use: api-key }\n");
+    let rows = auth(&["ANTHROPIC_API_KEY"]).status(&selected);
     assert_eq!(rows[0].engine, "claude-code");
     assert_eq!(rows[0].present, Some(true));
     assert_eq!(rows[0].via, "ANTHROPIC_API_KEY");
-    let verdicts = auth(&["ANTHROPIC_API_KEY"]).needed(&["claude-code".to_string()], &[]);
+    let verdicts = auth(&["ANTHROPIC_API_KEY"]).needed(&["claude-code".to_string()], &selected);
     assert!(verdicts[0].ready);
+    // not selected, the key alone is missing
+    let rows = auth(&["ANTHROPIC_API_KEY"]).status(&[]);
+    assert_eq!(rows[0].present, Some(false));
 }
 
 #[test]
@@ -342,7 +344,7 @@ fn file_only() -> Vec<String> {
 
 /// `runs-file-only-credential` of claude-code, and its fix, as en-US says them.
 const FILE_ONLY_MESSAGE: &str = "a child agent run of claude-code needs a credential in the environment (any one of: CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY), and engines.claude-code.auth names only a file, which serves the primary interactive session alone";
-const FILE_ONLY_FIX: &str = "name one of those variables in engines.claude-code.auth.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session";
+const FILE_ONLY_FIX: &str = "name one of those variables in engines.claude-code.auth.<type>.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session";
 
 // Ruling 53: a file alone has a row of its own, usable by the primary and not
 // by a child, whatever is exported (the source names no variable), and the
@@ -421,7 +423,7 @@ fn a_file_only_source_of_an_engine_with_no_builtin_variable_is_told_to_name_one(
     let verdicts = auth(&[]).needed(&["mock".to_string()], &file);
     assert_eq!(
         verdicts[0].remedy,
-        "name one of those variables in engines.mock.auth.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session"
+        "name one of those variables in engines.mock.auth.<type>.env and export it (for claude-code, `claude setup-token` makes CLAUDE_CODE_OAUTH_TOKEN); the file keeps serving the primary session"
     );
 }
 

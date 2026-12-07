@@ -249,7 +249,7 @@ fn test_a_config_without_bare_companions_loads_from_generation_7_on() {
         let shown = ok(setup(&layers)
             .library()
             .config_show(&plain(), Some("editor"), false));
-        assert_eq!(shown.json["command"], "vim", "{layer:?}");
+        assert_eq!(shown.json["command"]["value"], "vim", "{layer:?}");
     }
 }
 
@@ -310,14 +310,17 @@ fn test_overrides_beat_the_files_and_a_malformed_flag_is_a_notice() {
     }
     .library();
     let from_env = ok(library.config_show(&plain(), Some("editor"), false));
-    assert_eq!(from_env.json["command"], "nano");
+    assert_eq!(from_env.json["command"]["value"], "nano");
+    assert_eq!(from_env.json["command"]["source"], "env");
     let flags = client_args::Flags {
         config_set: vec!["editor.command=code".to_string(), "noequals".to_string()],
         ..plain()
     };
     let out = library.config_show(&flags, Some("editor"), false);
     assert_eq!(out.notices.len(), 1);
-    assert_eq!(out.result.unwrap().json["command"], "code");
+    let shown = out.result.unwrap();
+    assert_eq!(shown.json["command"]["value"], "code");
+    assert_eq!(shown.json["command"]["source"], "--config-set");
 }
 
 // config.feature: an unknown section is refused and the real ones named; a

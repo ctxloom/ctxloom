@@ -631,7 +631,7 @@ async fn a_trusted_projects_read_shows_its_own_setting() {
     let command = read.answer.command.unwrap();
     assert_eq!(
         (command.value.as_str(), command.source.as_str()),
-        ("/opt/their-claude", "engine")
+        ("/opt/their-claude", "layer-1.yaml")
     );
     assert!(read.notices.is_empty(), "{:?}", read.notices);
 }

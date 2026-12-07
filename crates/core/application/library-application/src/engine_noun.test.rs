@@ -162,9 +162,17 @@ fn test_auth_state_reads_the_source_and_names_the_variable_never_its_value() {
     .engine_show(&plain(), "claude-code")
     .result
     .unwrap();
+    // claude-code's default credential type is `subscription`; an API-key-only
+    // user is reported missing until `use: api-key` (owner ruling 2026-12-06)
     assert_eq!(row.auth.source, "default");
-    assert_eq!(row.auth.state, "present");
+    assert_eq!(row.auth.state, "missing");
     assert!(!format!("{row:?}").contains("sk-fixture"));
+    let token = library(config, &[("CLAUDE_CODE_OAUTH_TOKEN", "sk-oauth")])
+        .engine_show(&plain(), "claude-code")
+        .result
+        .unwrap();
+    assert_eq!(token.auth.state, "present");
+    assert!(!format!("{token:?}").contains("sk-oauth"));
     let none = show(
         "schema_version: 11\nengines:\n  claude-code:\n    auth: { use: none }\n",
         "claude-code",
@@ -299,7 +307,7 @@ fn test_an_auth_setting_is_the_selected_type_and_its_blocks() {
         serde_json::json!({"api-key": {"env": {"A": "${env:A}"}}})
     );
     let builtin = row("schema_version: 11\n");
-    assert_eq!(builtin.selected, "");
+    assert_eq!(builtin.selected, "subscription");
     assert_eq!(builtin.source, "default");
 }
 

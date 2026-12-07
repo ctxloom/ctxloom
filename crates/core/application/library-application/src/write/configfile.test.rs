@@ -1,11 +1,11 @@
-use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
+use tidemark_files::Value;
 
 use crate::fakes::{plain, Setup, CONFIG};
 use crate::AppError;
 
 fn scalar(s: &str) -> Value {
-    Value::Scalar(s.to_string())
+    Value::Str(s.to_string())
 }
 
 fn map(entries: &[(&str, Value)]) -> Value {
@@ -38,13 +38,17 @@ fn test_a_section_is_replaced_whole_sorted_and_the_rest_of_the_file_is_kept() {
     let layer = "# mine\nschema_version: 11\nsync:\n  on_run: none # kept\nagents:\n  b:\n    profiles: [x]\n";
     let (out, mem) = update(&[layer], Scope::Project, "agents", |current| {
         let mut agents = current.expect("the held section");
-        *agents.entry("a") = map(&[("profiles", Value::Seq(vec![scalar("y")]))]);
+        library::config::value_ops::set(
+            &mut agents,
+            "a",
+            map(&[("profiles", Value::Seq(vec![scalar("yy")]))]),
+        );
         Ok(Some(agents))
     });
     assert_eq!(out.unwrap(), "/p/.ctxloom/config.yaml");
     assert_eq!(
         mem.config(Scope::Project).unwrap(),
-        "# mine\nschema_version: 11\nsync:\n  on_run: none # kept\nagents:\n  a:\n    profiles:\n      - y\n  b:\n    profiles:\n      - x\n"
+        "# mine\nschema_version: 11\nsync:\n  on_run: none # kept\nagents:\n  a:\n    profiles:\n      - yy\n  b:\n    profiles:\n      - x\n"
     );
 }
 

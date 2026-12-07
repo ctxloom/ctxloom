@@ -1,33 +1,34 @@
 //! The configuration's typed reading and the steps of loading it.
 
-use angzarr_yaml::{parse, Value};
 use ctxloom_ports::Source;
 
 use library::config::evaluated::{Evaluated, NamedLayer};
 use library::config::schema::Violation;
-use tidemark_files::Loader as _;
+use ply::path;
+use tidemark_files::{Loader as _, Value};
 
-use super::{reduced_when_unreadable, stamp, Config};
+use super::{reduced_when_unreadable, Config};
 
-fn evaluated(text: &str) -> Evaluated {
-    let tree = tidemark_yaml::Yaml::default()
+fn tree(text: &str) -> Value {
+    tidemark_yaml::Yaml::default()
         .read(&mut text.as_bytes())
         .expect("a document")
         .tree()
-        .clone();
+        .clone()
+}
+
+fn evaluated(text: &str) -> Evaluated {
     let layer = NamedLayer {
         name: "home".to_string(),
-        tree,
+        tree: tree(text),
     };
     Evaluated::new(vec![layer], &crate::fakes::declared()).expect("a config")
 }
 
 fn config(text: &str) -> Config {
-    let value = parse(text).expect("a document");
     Config {
         evaluated: evaluated(text),
-        raw: value.clone(),
-        value,
+        raw: evaluated(text),
         source: Source::Project,
         held_back: Vec::new(),
     }
@@ -167,7 +168,7 @@ fn test_the_output_directory_is_ctxloom_unless_the_config_names_one() {
 #[test]
 fn test_an_unreadable_shape_reduces_the_config_to_nothing() {
     let declared = crate::fakes::declared();
-    let tree = |e: &Evaluated| e.tree().unwrap();
+    let tree = |e: &Evaluated| e.said_tree().unwrap();
     let sound = evaluated("editor:\n  command: vim\n");
     assert_eq!(
         tree(&reduced_when_unreadable(sound.clone(), false, &declared).unwrap()),
@@ -187,22 +188,22 @@ fn test_an_unreadable_shape_reduces_the_config_to_nothing() {
     );
 }
 
-// The document says the generation this build writes, whatever it was.
+// The default layer says the generation this build writes: an empty config
+// shows it, and a layer that says another is upcast to it.
 #[test]
-fn test_the_loaded_document_is_stamped_with_the_current_generation() {
-    let mut map = parse("editor:\n  command: vim\n").unwrap();
-    stamp(&mut map);
+fn test_an_empty_config_carries_the_current_generation_from_the_default_layer() {
+    let empty = Evaluated::new(Vec::new(), &crate::fakes::declared()).expect("a config");
     assert_eq!(
-        map.get("schema_version").and_then(Value::as_str),
+        empty
+            .value_at(&path!("schema_version"))
+            .and_then(|v| v.text())
+            .as_deref(),
         Some("11")
     );
-    let mut nothing = Value::Null;
-    stamp(&mut nothing);
     assert_eq!(
-        nothing.get("schema_version").and_then(Value::as_str),
-        Some("11")
+        empty.top_layer(&path!("schema_version")).as_deref(),
+        Some("default")
     );
-    assert!(matches!(nothing, Value::Map(_)));
 }
 
 // ---------------------------------------------------------------- characterization
@@ -212,18 +213,17 @@ fn test_the_loaded_document_is_stamped_with_the_current_generation() {
 
 mod loading {
     use super::super::load;
+    use super::tree;
     use crate::error::Notice;
     use crate::fakes::Setup;
     use client_args::Flags;
     use ctxloom_ports::ConfigFiles;
+    use ply::path;
+    use tidemark_files::Value;
 
     const STAMPED: &str = "schema_version: 10\neditor:\n  command: vim\n";
 
-    fn loaded(
-        layers: &[&str],
-        environ: &[(&str, &str)],
-        flags: &Flags,
-    ) -> (angzarr_yaml::Value, Vec<String>) {
+    fn loaded(layers: &[&str], environ: &[(&str, &str)], flags: &Flags) -> (Value, Vec<String>) {
         let (_, mem) = Setup {
             layers,
             ..Setup::default()
@@ -253,7 +253,7 @@ mod loading {
                 other => panic!("unexpected {other:?}"),
             })
             .collect();
-        (config.value, said)
+        (config.evaluated.said_tree().expect("a document"), said)
     }
 
     fn flags_with(sets: &[&str]) -> Flags {
@@ -341,20 +341,22 @@ mod loading {
             ],
             &flags_with(&["sync.on_run=none"]),
         );
-        let angzarr_yaml::Value::Map(set) = &config.raw else {
-            panic!("not a mapping: {:?}", config.raw);
+        let tidemark_files::Value::Map(set) = config.raw.said_tree().unwrap() else {
+            panic!("not a mapping");
         };
         let keys: Vec<&str> = set.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["schema_version", "editor", "output"]);
         assert_eq!(
             config
                 .raw
-                .get("output")
-                .and_then(|o| o.get("dir"))
-                .and_then(angzarr_yaml::Value::as_str),
+                .said_at(&path!("output"))
+                .as_ref()
+                .and_then(|o| o.entry("dir"))
+                .and_then(Value::text)
+                .as_deref(),
             Some("notes/")
         );
-        assert!(config.value.get("sync").is_some());
+        assert!(config.evaluated.said_at(&path!("sync")).is_some());
     }
 
     // spec: a one-off entry is `--config-set 'engines.<e>.env.NAME=${env:OTHER}'`;
@@ -369,11 +371,12 @@ mod loading {
         assert!(said.is_empty(), "{said:?}");
         assert_eq!(
             value
-                .get("engines")
-                .and_then(|e| e.get("opencode"))
-                .and_then(|e| e.get("env"))
-                .and_then(|e| e.get("OPENCODE_API_KEY"))
-                .and_then(angzarr_yaml::Value::as_str),
+                .entry("engines")
+                .and_then(|e| e.entry("opencode"))
+                .and_then(|e| e.entry("env"))
+                .and_then(|e| e.entry("OPENCODE_API_KEY"))
+                .and_then(Value::text)
+                .as_deref(),
             Some("${env:MY_OC_KEY}")
         );
         let (code, violations) = refused_by(
@@ -396,9 +399,10 @@ mod loading {
         assert!(said[1].contains("ply-not-an-override"), "{said:?}");
         assert_eq!(
             value
-                .get("editor")
-                .and_then(|e| e.get("command"))
-                .and_then(angzarr_yaml::Value::as_str),
+                .entry("editor")
+                .and_then(|e| e.entry("command"))
+                .and_then(Value::text)
+                .as_deref(),
             Some("nano")
         );
     }
@@ -455,9 +459,10 @@ mod loading {
         );
         assert_eq!(
             value
-                .get("infrastructure")
-                .and_then(|i| i.get("titling"))
-                .and_then(angzarr_yaml::Value::as_str),
+                .entry("infrastructure")
+                .and_then(|i| i.entry("titling"))
+                .and_then(Value::text)
+                .as_deref(),
             Some("small")
         );
     }
@@ -579,7 +584,7 @@ mod loading {
             ..Flags::default()
         };
         let (value, said) = loaded(&[STAMPED, project], &[], &degraded);
-        assert_eq!(value.get("isolation"), None, "never honoured");
+        assert_eq!(value.entry("isolation"), None, "never honoured");
         assert!(
             said.iter().any(|s| s.contains("isolation.projects")),
             "{said:?}"
@@ -593,11 +598,12 @@ mod loading {
         let (value, _) = loaded(&[STAMPED, project], &[], &Flags::default());
         assert_eq!(
             value
-                .get("runtime")
-                .and_then(|r| r.get("container-rootless"))
-                .and_then(|r| r.get("base"))
-                .and_then(|b| b.get("use"))
-                .and_then(angzarr_yaml::Value::as_str),
+                .entry("runtime")
+                .and_then(|r| r.entry("container-rootless"))
+                .and_then(|r| r.entry("base"))
+                .and_then(|b| b.entry("use"))
+                .and_then(Value::text)
+                .as_deref(),
             Some("ctxloom")
         );
     }
@@ -607,8 +613,8 @@ mod loading {
         let home = "schema_version: 10\nisolation:\n  wsl_distro: Ubuntu\n  projects:\n    p:\n      maps:\n        - host: /srv\n";
         let (value, _) = loaded(&[home, STAMPED], &[], &Flags::default());
         assert!(value
-            .get("isolation")
-            .and_then(|i| i.get("projects"))
+            .entry("isolation")
+            .and_then(|i| i.entry("projects"))
             .is_some());
     }
 
@@ -644,7 +650,7 @@ mod loading {
         );
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].contains("unknown key `no`"), "{said:?}");
-        assert!(value.get("no").is_some(), "applied anyway");
+        assert!(value.entry("no").is_some(), "applied anyway");
     }
 
     #[test]
@@ -661,8 +667,9 @@ mod loading {
         );
         assert_eq!(
             value
-                .get("non_tty_format")
-                .and_then(angzarr_yaml::Value::as_str),
+                .entry("non_tty_format")
+                .and_then(Value::text)
+                .as_deref(),
             Some("yaml"),
             "set all the same"
         );
@@ -674,8 +681,7 @@ mod loading {
         assert!(said.is_empty());
         assert_eq!(
             value,
-            angzarr_yaml::parse("schema_version: 11\neditor:\n  command: vim\n")
-                .expect("a document"),
+            tree("schema_version: 11\neditor:\n  command: vim\n"),
             "upcast and stamped"
         );
     }
@@ -687,10 +693,11 @@ mod loading {
             &[("CTXLOOM_CONFIG__EDITOR__COMMAND", "emacs")],
             &Flags::default(),
         );
-        let command = |v: &angzarr_yaml::Value| {
-            v.get("editor")
-                .and_then(|e| e.get("command"))
-                .and_then(angzarr_yaml::Value::as_str)
+        let command = |v: &Value| {
+            v.entry("editor")
+                .and_then(|e| e.entry("command"))
+                .and_then(Value::text)
+                .as_deref()
                 .map(ToString::to_string)
         };
         assert_eq!(command(&value).as_deref(), Some("emacs"));
@@ -743,8 +750,7 @@ fn test_companions_are_read_by_name_with_their_states() {
 fn test_each_engine_block_is_a_line_that_says_whether_it_holds_permissions() {
     let agent = super::Agent::of(
         "a",
-        &parse("engine:\n  use: claude-code\n  opencode:\n    model: m\n  claude-code:\n    permissions:\n      defaultMode: plan\n")
-            .expect("a document"),
+        &tree("engine:\n  use: claude-code\n  opencode:\n    model: m\n  claude-code:\n    permissions:\n      defaultMode: plan\n"),
     );
     assert_eq!(
         agent.row().engine_lines,
@@ -761,10 +767,7 @@ fn test_each_engine_block_is_a_line_that_says_whether_it_holds_permissions() {
             },
         ]
     );
-    let bare = super::Agent::of(
-        "a",
-        &parse("engine:\n  use: claude-code\n").expect("a document"),
-    );
+    let bare = super::Agent::of("a", &tree("engine:\n  use: claude-code\n"));
     assert!(bare.row().engine_lines.is_empty());
 }
 

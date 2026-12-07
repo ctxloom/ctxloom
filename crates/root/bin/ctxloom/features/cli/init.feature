@@ -492,7 +492,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Then the command succeeds
       And the output contains "engines.claude-code.auth names only a file"
       And the output contains "CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY"
-      And the output contains "name one of those variables in engines.claude-code.auth.env and export it"
+      And the output contains "name one of those variables in engines.claude-code.auth.<type>.env and export it"
 
   Rule: A mistyped subcommand must not be mistaken for a bare init
 

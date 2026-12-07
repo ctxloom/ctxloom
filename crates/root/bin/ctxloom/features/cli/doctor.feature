@@ -113,7 +113,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
       Then the command succeeds
       And the JSON output array "checks" contains an object whose "check" is "credentials" and whose "status" is "warn"
       And the output contains "engines.claude-code.auth names only a file, which serves the primary interactive session alone"
-      And the output contains "name one of those variables in engines.claude-code.auth.env and export it"
+      And the output contains "name one of those variables in engines.claude-code.auth.<type>.env and export it"
 
   Rule: The report names every check, in one shared marker vocabulary
 

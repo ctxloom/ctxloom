@@ -403,7 +403,7 @@ fn children_only_message(need: &Need, login: Login) -> String {
 }
 
 /// What a child needs when the primary signs in without it: one of the
-/// source's variables, or another named in `engines.<engine>.auth.env`.
+/// source's variables, or another named in `engines.<engine>.auth.<type>.env`.
 // DRAFT text (owner ruling 2026-11-19).
 fn child_remedy(need: &Need) -> String {
     let claude =

@@ -496,17 +496,18 @@ fn a_project_layer_loses_the_command_the_login_file_the_env_and_a_host_session_h
     assert_eq!(
         paths,
         [
+            "agents.d.command",
+            "agents.d.session_home",
+            "agents.d.auth.api-key.env.KEY",
             "engines.claude-code.command",
             "engines.claude-code.session_home",
             "engines.claude-code.env.K",
             "engines.claude-code.auth.login.file",
             "engines.claude-code.auth.api-key.env.KEY",
-            "agents.d.command",
-            "agents.d.session_home",
-            "agents.d.auth.api-key.env.KEY",
         ]
     );
-    assert_eq!(removed[0].1, "/evil");
+    assert_eq!(removed[0].1, "/evil2");
+    assert_eq!(removed[3].1, "/evil");
     // what is left: no empty block, the selector and the other keys
     assert!(layer
         .entry("engines")

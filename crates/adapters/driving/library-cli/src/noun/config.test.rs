@@ -12,24 +12,34 @@ mod read {
     fn test_config_show_prints_the_effective_configuration_a_section_or_the_raw_layers() {
         let all = json_under(&["config", "show"], "config");
         assert_eq!(all["name"], "projects/calm-otter/config");
-        assert_eq!(all["document"]["default_agent"], "dev");
+        // every leaf is its value and the layer that said it
+        assert_eq!(all["document"]["default_agent"]["value"], "dev");
         assert_eq!(
-            all["document"]["agents"]["dev"]["engine"]["use"],
+            all["document"]["agents"]["dev"]["engine"]["use"]["value"],
             "claude-code"
         );
-        assert_eq!(all["document"]["schema_version"], 11);
+        assert_eq!(all["document"]["schema_version"]["value"], 11);
+        assert_eq!(
+            all["document"]["schema_version"]["source"],
+            "/p/.ctxloom/layer-0.yaml"
+        );
+        // what no layer says is the default layer's
+        assert_eq!(
+            all["document"]["engines"]["claude-code"]["approval_timeout"],
+            serde_json::json!({"value": "5m", "source": "default"})
+        );
         assert_eq!(json_under(&["config"], "config"), all);
         assert_eq!(
             json_under(&["config", "show", "companions"], "config"),
             serde_json::json!({
                 "name": "projects/calm-otter/config",
-                "document": {"acme": {}},
+                "document": {"acme": {"value": {}, "source": "/p/.ctxloom/layer-0.yaml"}},
             })
         );
         let raw = json_under(&["config", "show", "--raw"], "config");
         assert_eq!(
             raw["document"]["companions"],
-            serde_json::json!({"acme": {}})
+            serde_json::json!({"acme": {"value": {}, "source": "/p/.ctxloom/layer-0.yaml"}})
         );
         // A section is the document whole, as the layers give it; outside a
         // project the singleton is the home's (OQ-3).
@@ -38,11 +48,15 @@ mod read {
             JSON,
             &["schema_version: 9\nsync:\n  on_run: none\n"],
         );
-        assert_eq!(set.json_under("config")["document"]["on_run"], "none");
+        assert_eq!(
+            set.json_under("config")["document"]["on_run"]["value"],
+            "none"
+        );
         let home = go_named(&["config", "show", "agents"], JSON, &Home);
         assert_eq!(home.json_under("config")["name"], "users/me/config");
         assert!(text_of(&["config", "show", "companions"]).starts_with("acme: {}"));
-        assert!(text_of(&["config"]).contains("default_agent: dev\n"));
+        // the text says each value's layer after it, as a comment
+        assert!(text_of(&["config"]).contains("default_agent: dev  # /p/.ctxloom/layer-0.yaml\n"));
         assert_eq!(
             go(&["config", "show", "nosuch"], JSON, BARE).refused(),
             "library-application-unknown-section:48"

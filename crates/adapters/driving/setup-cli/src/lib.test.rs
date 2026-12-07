@@ -1336,7 +1336,7 @@ fn the_token_notice_carries_its_own_code_in_json_and_text() {
 }
 
 #[test]
-fn init_with_an_api_key_exported_needs_no_guide() {
+fn init_with_an_api_key_alone_exported_still_guides() {
     let r = go(&["init"], Format::Text, |world, _| {
         world
             .exported
@@ -1344,8 +1344,10 @@ fn init_with_an_api_key_exported_needs_no_guide() {
             .unwrap()
             .push("ANTHROPIC_API_KEY".to_string());
     });
+    // claude-code's default credential type is `subscription` (owner ruling
+    // 2026-12-06): the API key alone is not the credential in force
     assert_eq!(r.exit.unwrap(), Exit::OK);
-    assert_eq!(r.err, "");
+    assert!(r.err.contains("delegated agents need a token"), "{}", r.err);
 }
 
 // The token guide is the DAEMON's reading of the caller's environment (owner
@@ -1395,7 +1397,7 @@ fn init_warns_of_an_engine_whose_source_is_a_file_alone() {
         );
         assert!(
             r.said(format).contains(
-                "name one of those variables in engines.claude-code.auth.env and export it"
+                "name one of those variables in engines.claude-code.auth.<type>.env and export it"
             ),
             "{}",
             r.said(format)

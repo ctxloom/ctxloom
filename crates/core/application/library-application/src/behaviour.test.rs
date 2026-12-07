@@ -1126,7 +1126,7 @@ fn test_a_layer_of_the_wrong_shape_reduces_the_config_even_if_a_later_layer_mend
     // Mended on its own, the later layer reads.
     let mended = with(&[], &layers[1..]).library();
     let editor = ok(mended.config_show(&plain(), Some("editor"), false));
-    assert_eq!(editor.json["command"], "vim");
+    assert_eq!(editor.json["command"]["value"], "vim");
 }
 
 // fault_tolerance.feature: each violation is said as a warning with what to
@@ -1162,7 +1162,8 @@ fn test_degraded_drops_unknown_keys_at_any_depth() {
     let library = with(&[], &layers).library();
     let shown = ok(library.config_show(&degraded(), None, true));
     assert!(shown.json.get("zzz").is_none(), "{}", shown.json);
-    assert_eq!(shown.json["editor"], serde_json::json!({"command": "vim"}));
+    assert_eq!(shown.json["editor"]["command"]["value"], "vim");
+    assert_eq!(shown.json["editor"].as_object().map(|o| o.len()), Some(1));
 }
 
 // merge.go dropEnginelessAgents: an agent bound by profiles alone is kept,

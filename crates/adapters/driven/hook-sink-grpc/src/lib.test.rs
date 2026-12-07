@@ -27,11 +27,6 @@ use super::*;
 
 const SECRET_RUN: &str = "0a1b2c3d-0000-4000-8000-000000000001";
 
-/// The user bearer a health check presents.
-fn bearer_token() -> Token {
-    Token::from_bytes([0xcd; 32])
-}
-
 fn bearer() -> Bearer {
     Bearer::compose(SECRET_RUN, &Token::from_bytes([0xab; 32]))
 }
@@ -361,7 +356,7 @@ const NOT_SERVING: ServingStatus = ServingStatus::NotServing;
 const READINESS: &str = "test.v1.Ready";
 
 fn health_of(url: &str) -> Health {
-    health(url, (cert().public(), &bearer_token()), BUDGET, READINESS)
+    health(url, cert().public(), BUDGET, READINESS)
 }
 
 // The health check is tonic-health's (the owner, after step 3/4): its
@@ -377,18 +372,15 @@ fn the_health_check_is_tonic_healths_not_a_hand_written_one() {
 }
 
 // T16, M11: health is the standard health check over the pinned certificate,
-// and presents the user bearer (the listener's one bearer stands in front of
-// the health service as of every other). Liveness is the empty service,
-// readiness the one the caller names.
+// and presents no bearer. Liveness is the empty service, readiness the one
+// the caller names.
 #[test]
-fn a_listener_serving_both_liveness_and_readiness_is_ready_and_hears_the_user_bearer() {
+fn a_listener_serving_both_liveness_and_readiness_is_ready_and_hears_no_bearer() {
     let (server, seen) = serve_health_and(SERVING, Some(SERVING));
     assert_eq!(health_of(&server.url), Health::Ready);
-    let presented = bearer_token().to_authorization().to_string();
-    assert_eq!(
-        *seen.lock().unwrap(),
-        vec![Some(presented.clone()), Some(presented)],
-        "the bearer is presented on the liveness check and on the readiness check"
+    assert!(
+        seen.lock().unwrap().iter().all(Option::is_none),
+        "no bearer is presented"
     );
 }
 
@@ -421,12 +413,7 @@ fn a_listener_answering_liveness_not_serving_is_stalled_whatever_its_readiness()
 fn a_listener_whose_certificate_is_not_the_pinned_one_is_down_and_hears_nothing() {
     let (server, seen) = serve_health_and(SERVING, Some(SERVING));
     assert_eq!(
-        health(
-            &server.url,
-            (own_cert().public(), &bearer_token()),
-            BUDGET,
-            READINESS
-        ),
+        health(&server.url, own_cert().public(), BUDGET, READINESS),
         Health::Down
     );
     assert!(seen.lock().unwrap().is_empty(), "no call reached it");
@@ -435,12 +422,7 @@ fn a_listener_whose_certificate_is_not_the_pinned_one_is_down_and_hears_nothing(
 #[test]
 fn a_port_nobody_listens_on_is_down() {
     assert_eq!(
-        health(
-            &closed_url(),
-            (own_cert().public(), &bearer_token()),
-            BUDGET,
-            READINESS
-        ),
+        health(&closed_url(), own_cert().public(), BUDGET, READINESS),
         Health::Down
     );
 }
@@ -468,7 +450,7 @@ fn a_listener_that_never_answers_is_down_once_the_deadline_passes() {
     assert_eq!(
         health(
             &url,
-            (own_cert().public(), &bearer_token()),
+            own_cert().public(),
             Duration::from_millis(300),
             READINESS
         ),

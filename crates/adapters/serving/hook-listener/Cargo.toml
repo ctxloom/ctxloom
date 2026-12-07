@@ -29,6 +29,8 @@ prost.workspace = true
 run-ports.workspace = true
 runs.workspace = true
 sessions.workspace = true
+# The standard health client, which a probe with no token is.
+tonic-health = { version = "0.14.9", default-features = false }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }
 uuid.workspace = true

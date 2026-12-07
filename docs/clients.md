@@ -78,9 +78,9 @@ unreadable, or older than a format you read means no daemon; run `ctxloom daemon
 Never log, copy elsewhere or display the bearer.
 
 **Liveness** is the standard `grpc.health.v1.Health/Check` (service name `""`)
-answering SERVING; like every call to the daemon it presents the user bearer
-(`authorization: Bearer <bearer>`), and a request without it is refused
-UNAUTHENTICATED. The pid and a present file prove nothing.
+answering SERVING; it needs no bearer (the daemon's listener answers the standard
+health probe, `Check` and `Watch`, to a caller with none; every other call without
+the user bearer is refused UNAUTHENTICATED). The pid and a present file prove nothing.
 SERVING means the daemon's loop is making progress.
 
 **Readiness** is the same check for the service name `ctxloom.v1.Ctxloom`. A

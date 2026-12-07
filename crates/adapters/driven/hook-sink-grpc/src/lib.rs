@@ -54,7 +54,7 @@ use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service
 use angzarr_proto_transport_distributed::v1::CommandResult;
 use daemon_proto::{v1, Packages};
 use prost::{Message, Name};
-use run_ports::{Bearer, Delivery, FactSink, Infrastructure, PublicCert, Token};
+use run_ports::{Bearer, Delivery, FactSink, Infrastructure, PublicCert};
 use tonic::metadata::MetadataValue;
 use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
@@ -241,8 +241,8 @@ async fn connect(endpoint: &str, cert: &PublicCert) -> Result<Channel, Failed> {
 
 /// The health check's answer over `channel` for `service` (the empty name is
 /// the server's overall status).
-async fn check(channel: Channel, bearer: &Token, service: &str) -> Result<ServingStatus, Failed> {
-    HealthClient::with_interceptor(channel, local_dial::BearerInterceptor::new(bearer))
+async fn check(channel: Channel, service: &str) -> Result<ServingStatus, Failed> {
+    HealthClient::new(channel)
         .check(Request::new(HealthCheckRequest {
             service: service.to_string(),
         }))
@@ -379,8 +379,8 @@ impl Health {
 /// pinning `cert` as its sole root: liveness, the standard `""` check, then
 /// readiness, the check of the health service `readiness` (the daemon API's
 /// generated service name, which the caller knows and this adapter does not).
-/// The listener's one bearer stands in front of the health service as of
-/// every other, so the user bearer is presented.
+/// No bearer is presented: the listener answers the standard health probe
+/// to a caller with none (`local-serve`).
 ///
 /// A daemon that registers no readiness service answers the check of it as
 /// an unknown service, a status the infrastructure tree names no error for
@@ -388,12 +388,7 @@ impl Health {
 /// ready once it is bound. [`Health::Warming`] is a readiness service that
 /// answers NOT_SERVING. A status the tree does name (nobody there, a
 /// failure) is [`Health::Down`].
-pub fn health(
-    endpoint: &str,
-    (cert, bearer): (&PublicCert, &Token),
-    within: Duration,
-    readiness: &str,
-) -> Health {
+pub fn health(endpoint: &str, cert: &PublicCert, within: Duration, readiness: &str) -> Health {
     // A thread of its own, as a delivery's: the caller may be inside a
     // runtime's thread, which cannot block on another.
     std::thread::scope(|scope| {
@@ -411,12 +406,12 @@ pub fn health(
                         let Ok(channel) = connect(endpoint, cert).await else {
                             return Health::Down;
                         };
-                        match check(channel.clone(), bearer, "").await {
+                        match check(channel.clone(), "").await {
                             Ok(ServingStatus::Serving) => {}
                             Ok(ServingStatus::NotServing) => return Health::Stalled,
                             Ok(_) | Err(_) => return Health::Down,
                         }
-                        match check(channel, bearer, readiness).await {
+                        match check(channel, readiness).await {
                             Ok(ServingStatus::Serving) => Health::Ready,
                             Ok(_) => Health::Warming,
                             Err(Failed::Status(status))

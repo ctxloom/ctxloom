@@ -786,3 +786,35 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
     assert_eq!(world.watched().await, held, "nothing was written");
     listener.stop().await.unwrap();
 }
+
+// The standard health probe is the one call the daemon's listener answers
+// with no token (liveness is asked by a client that has none yet); a command
+// with none is still refused, and nothing it carried is applied.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bare_health_probe_is_serving_and_a_bare_command_is_unauthenticated() {
+    let world = World::new().await;
+    let listener = serve_tcp(Arc::clone(&world.edge), LOOPBACK_ANY_PORT, identity())
+        .await
+        .expect("serves");
+    let channel = connect(listener.local_addr()).await;
+    let probed = tonic_health::pb::health_client::HealthClient::new(channel)
+        .check(tonic_health::pb::HealthCheckRequest {
+            service: String::new(),
+        })
+        .await
+        .expect("a bare probe is answered")
+        .into_inner();
+    assert_eq!(
+        probed.status(),
+        tonic_health::pb::health_check_response::ServingStatus::Serving
+    );
+    let before = world.watched().await;
+    let refused = tcp_client(listener.local_addr())
+        .await
+        .handle(request(world.turn_ended("p1"), None))
+        .await
+        .expect_err("no token, no command");
+    assert_eq!(refused.code(), Code::Unauthenticated);
+    assert_eq!(world.watched().await, before, "nothing was written");
+    listener.stop().await.unwrap();
+}

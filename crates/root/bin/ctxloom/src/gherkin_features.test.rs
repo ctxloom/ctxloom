@@ -555,6 +555,7 @@ mod features {
             j002700_user_daemon,
             j002800_trusting_a_project,
             j002900_watching_children,
+            j003000_quick_start,
         );
     }
 

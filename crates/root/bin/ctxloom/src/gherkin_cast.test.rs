@@ -184,6 +184,84 @@ pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str, home_dir: &str) 
     });
 }
 
+/// The scenario wrote a credentials file (`text`, JSON, e.g. a
+/// `.credentials.json`): each string in it under a key that names a
+/// credential ([`names_a_credential`]: `accessToken`, `refreshToken`) is
+/// declared a secret, as [`env_set`] declares one set in the environment.
+/// A file that is not a JSON object fails the scenario rather than be
+/// recorded with its secrets unknown.
+pub(crate) fn credential_file(text: &str) {
+    fn walk(value: &serde_json::Value, found: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(members) => {
+                for (key, member) in members {
+                    match member {
+                        serde_json::Value::String(s) if names_a_credential(key) => {
+                            found.push(s.clone());
+                        }
+                        other => walk(other, found),
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|i| walk(i, found)),
+            _ => {}
+        }
+    }
+    let parsed: serde_json::Value = serde_json::from_str(text).unwrap_or_else(|e| {
+        panic!("a credentials file that is not JSON cannot be kept out of the cast: {e}")
+    });
+    assert!(
+        parsed.is_object(),
+        "a credentials file that is not a JSON object cannot be kept out of the cast"
+    );
+    let mut found = Vec::new();
+    walk(&parsed, &mut found);
+    for value in found {
+        env_set("CREDENTIAL", &value);
+    }
+}
+
+/// A program ran on a terminal (`terminal::Term`) and printed `raw`, from
+/// the step at line `step` that started it, `line` being what was typed to
+/// start it: recorded as one command and its output, the scenario's
+/// temporary directories shown as [`command`] shows them. Only bytes that
+/// reach the cast unchanged are recorded: text that is not UTF-8, or a
+/// line feed with no carriage return before it (which the recorder would
+/// print as one), fails the scenario.
+pub(crate) fn terminal(step: usize, line: &str, raw: &[u8], project_dir: &str, home_dir: &str) {
+    ACTIVE.with(|active| {
+        let mut active = active.borrow_mut();
+        let Some(active) = active.as_mut() else {
+            return;
+        };
+        let text = std::str::from_utf8(raw)
+            .unwrap_or_else(|e| panic!("the terminal printed bytes that are not UTF-8 ({e}): not recorded"));
+        if let Some(at) = bare_line_feed(text) {
+            panic!("the terminal printed a line feed with no carriage return at byte {at}, which the cast would change: not recorded");
+        }
+        // Invariant: real I/O, except redaction of declared secrets and
+        // this one approved rewrite of the temp project dir and HOME.
+        let shown = |text: &str| {
+            text.replace(project_dir, SHOWN_PROJECT)
+                .replace(home_dir, SHOWN_HOME)
+        };
+        active
+            .recorder
+            .exchange(step, &shown(line), &shown(text))
+            .unwrap_or_else(|e| panic!("the terminal is not recorded: {e:?}"));
+    });
+}
+
+/// Where `text` has a `\n` with no `\r` before it, if anywhere.
+fn bare_line_feed(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    bytes
+        .iter()
+        .enumerate()
+        .find(|&(at, &b)| b == b'\n' && (at == 0 || bytes[at - 1] != b'\r'))
+        .map(|(at, _)| at)
+}
+
 /// The scenario ended: write its cast if it passed.
 pub(crate) fn end(passed: bool) {
     end_into(&cast_dir(), passed);
@@ -478,6 +556,89 @@ Feature: Init
             .filter_map(|e| e[2].as_str().map(str::to_string))
             .collect();
         assert!(screen.contains(&format!("{SHOWN_PROJECT}/sub")), "{screen}");
+    }
+
+    /// Begin [`TAGGED`] and record `raw` as a terminal's output under its
+    /// `When`; the cast, if written.
+    fn on_terminal(dir: &Path, raw: &[u8]) -> Option<String> {
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        in_step(&scenario.steps[0]);
+        let recorded = std::panic::catch_unwind(|| {
+            terminal(scenario.steps[0].position.line, "ctxloom init", raw, PROJECT, HOME);
+        });
+        if recorded.is_err() {
+            ACTIVE.with(|a| a.borrow_mut().take());
+            return None;
+        }
+        end_into(dir, true);
+        files::read(dir.join("cli/init/a-first-init.cast")).ok()
+    }
+
+    #[test]
+    fn test_a_terminals_output_is_recorded_as_printed_its_dirs_shown_stable() {
+        let (_root, dir) = casts();
+        let raw = format!("\x1b[1mWhere do outputs go?\x1b[0m [{PROJECT}/ctxloom] \r\n");
+        let cast = on_terminal(&dir, raw.as_bytes()).expect("a cast");
+        assert!(cast.contains("Where do outputs go?"), "{cast}");
+        assert!(cast.contains("\\u001b[1m"), "the escapes reach the cast: {cast}");
+        assert!(!cast.contains(".tmpAbC123"), "{cast}");
+        assert!(cast.contains(SHOWN_PROJECT), "{cast}");
+    }
+
+    #[test]
+    fn test_a_line_feed_with_no_carriage_return_is_not_recorded() {
+        let (_root, dir) = casts();
+        assert!(on_terminal(&dir, b"one\r\ntwo\nthree\r\n").is_none());
+        assert!(!files::exists(&dir));
+    }
+
+    #[test]
+    fn test_a_terminals_bytes_that_are_not_utf8_are_not_recorded() {
+        let (_root, dir) = casts();
+        assert!(on_terminal(&dir, b"bad \xff byte\r\n").is_none());
+    }
+
+    #[test]
+    fn test_only_bare_line_feeds_are_found() {
+        assert_eq!(bare_line_feed("a\r\nb\r\n"), None);
+        assert_eq!(bare_line_feed("\n"), Some(0));
+        assert_eq!(bare_line_feed("a\r\nb\nc"), Some(4));
+        assert_eq!(bare_line_feed("no line feed \r at all"), None);
+    }
+
+    /// A fixture credentials file, shaped as claude's `.credentials.json`.
+    const CREDENTIALS: &str = r#"{"claudeAiOauth":{"accessToken":"fixture-access-not-real","refreshToken":"fixture-refresh-not-real","expiresAt":1,"scopes":["user:inference"]}}"#; // gitleaks:allow
+
+    #[test]
+    fn test_the_credentials_a_scenario_writes_to_a_file_are_redacted_in_its_cast() {
+        let (_root, dir) = casts();
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        in_step(&scenario.steps[0]);
+        credential_file(CREDENTIALS);
+        let said = Ran {
+            code: 0,
+            stdout: format!("{CREDENTIALS}\n"),
+            stderr: String::new(),
+        };
+        command("cat .claude/.credentials.json", &said, PROJECT, HOME);
+        end_into(&dir, true);
+        let cast = files::read(dir.join("cli/init/a-first-init.cast")).expect("a cast");
+        assert!(!cast.contains("fixture-access-not-real"), "{cast}");
+        assert!(!cast.contains("fixture-refresh-not-real"), "{cast}");
+        assert!(cast.contains("user:inference"), "what is no credential is shown: {cast}");
+    }
+
+    #[test]
+    fn test_a_credentials_file_that_is_not_json_is_refused() {
+        let feature = parse(TAGGED);
+        begin("cli/init.feature", &feature, None, &feature.scenarios[0]);
+        let refused = std::panic::catch_unwind(|| credential_file("token=abc"));
+        ACTIVE.with(|a| a.borrow_mut().take());
+        assert!(refused.is_err());
     }
 
     #[test]

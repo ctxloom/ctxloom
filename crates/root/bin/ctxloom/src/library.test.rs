@@ -679,6 +679,15 @@ impl Project {
             .expect("ctxloom starts")
     }
 
+    /// `ctxloom args` in the project as [`run_with`](Project::run_with) runs
+    /// it, not started: for a terminal to start (`terminal::Term`), which
+    /// gives it its standard streams.
+    pub(crate) fn command_with(&self, env: &[(&str, &str)], args: &[&str]) -> Command {
+        let mut all = vec![("CTXLOOM_ROOT", self.project.to_str().expect("utf-8"))];
+        all.extend_from_slice(env);
+        self.process(&self.project, &all, args)
+    }
+
     /// As [`start_in_with`](Project::start_in_with), its stdin piped: the
     /// keys of a screen started where no project is.
     pub(crate) fn start_in_with_input(

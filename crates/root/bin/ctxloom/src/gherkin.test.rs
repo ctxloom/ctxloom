@@ -107,6 +107,8 @@ struct World {
     top_screen: top_screen::State,
     /// What the CLI contract features' steps keep.
     cli: cli::State,
+    /// What j003000's terminal steps keep.
+    quick_start: quick_start::State,
 }
 
 impl fmt::Debug for World {
@@ -186,6 +188,7 @@ impl World {
             top: top::State::default(),
             top_screen: top_screen::State::default(),
             cli: cli::State::default(),
+            quick_start: quick_start::State::default(),
         }
     }
 
@@ -494,6 +497,8 @@ mod reactions;
 mod top;
 #[path = "gherkin_top_screen.test.rs"]
 mod top_screen;
+#[path = "gherkin_quick_start.test.rs"]
+mod quick_start;
 
 // ------------------------------------------------------------------ given
 

@@ -40,6 +40,9 @@ struct Seen {
     started: Instant,
     /// When the last chunk came (the start, before any).
     last: Instant,
+    /// When a key was last sent: quiet is counted from it too, so a wait
+    /// after a key gives the program the time to answer it.
+    keyed: Instant,
     /// The terminal closed: the program and everything holding it ended.
     closed: bool,
     secrets: Vec<String>,
@@ -111,6 +114,7 @@ impl Term {
                 raw: Vec::new(),
                 started: now,
                 last: now,
+                keyed: now,
                 closed: false,
                 secrets: Vec::new(),
                 leaked: false,
@@ -142,6 +146,7 @@ impl Term {
             .write_all(text.as_bytes())
             .and_then(|()| self.keys.flush())
             .unwrap_or_else(|e| panic!("typing {text:?}: {e}\n{}", self.dump("the keys")));
+        self.lock().keyed = Instant::now();
     }
 
     /// Press Enter: `\r`, by itself.
@@ -170,6 +175,11 @@ impl Term {
     /// The text of the row the cursor is on, trailing blanks trimmed.
     pub(crate) fn cursor_row(&self) -> String {
         cursor_row(self.lock().screen.screen())
+    }
+
+    /// Whether the terminal closed: the program, and all that held it, ended.
+    pub(crate) fn closed(&self) -> bool {
+        self.lock().closed
     }
 
     /// Everything the terminal printed, as it printed it.
@@ -230,7 +240,7 @@ impl Term {
         loop {
             let (last, closed) = {
                 let seen = self.lock();
-                (seen.last, seen.closed)
+                (seen.last.max(seen.keyed), seen.closed)
             };
             let now = Instant::now();
             if closed || now.duration_since(last) >= still {

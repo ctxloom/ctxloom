@@ -1,0 +1,586 @@
+//! The steps of j003000, the Quick Start journey: `ctxloom init` on a real
+//! pseudo-terminal (`terminal::Term`), driven as Alice drives it, by what
+//! the screen shows.
+//!
+//! A turn of Claude Code ends when the session's own transcript says so: a
+//! `turn_end` entry more than the turns already waited for (a `turn_failed`
+//! one fails the step), read by `ctxloom session transcript show` as
+//! `capture::read_transcript` reads it; then the screen is given a short
+//! quiet ([`settle`]) before anything else is typed. The session is found by
+//! the title init gives it (`init: interview`, `init: configured`).
+//!
+//! THE LIVE LANE. The first scenario runs a real Claude Code, so it runs
+//! only on demand: `CTXLOOM_LIVE=1`, and a token, `CLAUDE_CODE_OAUTH_TOKEN`
+//! or else the lanes' token file ([`live_token`]). Without both its first
+//! step panics with `files::UNSUPPORTED`, and the
+//! feature runner prints `SKIP <scenario>: <why>` and passes it unrun. The
+//! token is declared to the cast's recorder and to the terminal, so neither
+//! a cast nor a screen dump can show it. Every session runs on Haiku: the
+//! home's config gives the engine `ANTHROPIC_MODEL` before init runs.
+//!
+//! Recorded: the whole terminal, as one command, under the step that started
+//! `ctxloom init` (`gherkin_cast::terminal`), and each check run after it.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use cucumber::gherkin::Step;
+use cucumber::{given, then, when};
+use serde_json::Value;
+
+use super::World;
+use crate::tests::gherkin_cast::{self, in_step, names_a_credential};
+use crate::tests::gherkin_common::doc;
+use crate::tests::terminal::Term;
+use crate::tests::{files, host_var};
+
+/// The variable that asks for the live lane, beside the token.
+pub(crate) const LIVE_VARIABLE: &str = "CTXLOOM_LIVE";
+
+/// The model every agent of the live run is pinned to.
+pub(crate) const LIVE_MODEL: &str = "claude-haiku-5-5";
+
+/// What init asks before the restart (`init_application::RESTART_QUESTION`).
+const RESTART: &str = "Restart into your configured session?";
+
+/// The titles init gives its two sessions.
+const INTERVIEW_TITLE: &str = "init: interview";
+const CONFIGURED_TITLE: &str = "init: configured";
+
+/// What the steps keep.
+#[derive(Default)]
+pub(super) struct State {
+    size: (u16, u16),
+    term: Option<Term>,
+    /// The line of the step that started the terminal, and what was typed.
+    started: Option<(usize, String)>,
+    /// The questions init asked, as the screen showed them.
+    questions: Vec<String>,
+    /// The session Claude Code is running now, and the turns of it already
+    /// waited for.
+    session: Option<String>,
+    turns: usize,
+    /// The stand-in's record of its launches.
+    launches: Option<PathBuf>,
+}
+
+/// A seconds count from the variable `name`, else `default`: the live
+/// lane's patience, set wider on a slow day.
+fn seconds(name: &str, default: u64) -> Duration {
+    Duration::from_secs(
+        host_var(name)
+            .and_then(|v| v.to_str().and_then(|t| t.parse().ok()))
+            .unwrap_or(default),
+    )
+}
+
+/// How long a turn of the live agent may take.
+fn turn_limit() -> Duration {
+    seconds("CTXLOOM_LIVE_TURN_SECS", 600)
+}
+
+/// The quiet after a turn's end before the next key (milliseconds).
+fn settle() -> Duration {
+    Duration::from_millis(
+        host_var("CTXLOOM_LIVE_SETTLE_MS")
+            .and_then(|v| v.to_str().and_then(|t| t.parse().ok()))
+            .unwrap_or(1500),
+    )
+}
+
+fn term(w: &mut World) -> &mut Term {
+    w.quick_start.term.as_mut().expect("a terminal was started")
+}
+
+/// The scenario's environment, as its commands get it.
+fn env_of(w: &World) -> Vec<(String, String)> {
+    w.common.env.clone()
+}
+
+/// `ctxloom args` in the project with the scenario's environment, not
+/// recorded (the harness looking, not Alice).
+fn look(w: &World, args: &[&str]) -> crate::tests::Ran {
+    let env = env_of(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    w.common.project.run_with(&env, args)
+}
+
+/// The harp of the session titled `title`, if one is listed.
+fn session_titled(w: &World, title: &str) -> Option<String> {
+    let listed = look(w, &["session", "list", "--ended", "--format", "json"]);
+    if listed.code != 0 {
+        return None;
+    }
+    let rows: Value = listed.json();
+    rows["sessions"].as_array()?.iter().find_map(|row| {
+        (row["title"].as_str() == Some(title))
+            .then(|| row["name"].as_str()?.rsplit('/').next().map(str::to_string))
+            .flatten()
+    })
+}
+
+/// The entries of `harp`'s transcript of the arm `arm`, counted.
+fn counted(lines: &[Value], arm: &str) -> usize {
+    lines.iter().filter(|l| l.get(arm).is_some()).count()
+}
+
+// ---------------------------------------------------------------- Background
+
+#[given(expr = "a pseudo-terminal of {int} columns and {int} rows")]
+fn pseudo_terminal(w: &mut World, step: &Step, columns: u16, rows: u16) {
+    in_step(step);
+    if os::host().flavor() != os::Flavor::Unix {
+        panic!("{}a pseudo-terminal is a unix device", files::UNSUPPORTED);
+    }
+    w.quick_start.size = (columns, rows);
+}
+
+/// A directory, not yet a project, that her commands find from where she
+/// types them (no `CTXLOOM_ROOT`); nothing is run to show it.
+#[given("Alice's project is an empty directory")]
+fn empty_project(w: &mut World, step: &Step) {
+    in_step(step);
+    w.common.project = crate::tests::library::Project::bare();
+    w.common.set_env("CTXLOOM_ROOT", String::new());
+}
+
+// ---------------------------------------------------------------- the live lane
+
+/// A program on the host's `PATH`, by name.
+fn on_host_path(name: &str) -> Option<PathBuf> {
+    files::search_path(&host_var("PATH").unwrap_or_default())
+        .into_iter()
+        .map(|dir| dir.join(name))
+        .find(|path| files::program_exists(path))
+}
+
+/// The variable naming the claude token file: the lanes' convention
+/// (`just test-container`; `claude_token_file` in ctxloom-compose's
+/// tests/container_child.rs), reused here as it is.
+const TOKEN_FILE_VARIABLE: &str = "CTXLOOM_LANE_CLAUDE_TOKEN_FILE";
+
+/// The live run's token: `CLAUDE_CODE_OAUTH_TOKEN` when it is set, else the
+/// file [`TOKEN_FILE_VARIABLE`] names, else
+/// `~/.config/secrets/claude-oauth-token`; none when neither has one. The
+/// value goes into the child's environment only: it is never printed.
+fn live_token() -> Option<String> {
+    let set = host_var("CLAUDE_CODE_OAUTH_TOKEN")
+        .and_then(|v| v.into_string().ok())
+        .filter(|t| !t.trim().is_empty());
+    if set.is_some() {
+        return set;
+    }
+    let file = host_var(TOKEN_FILE_VARIABLE).map(PathBuf::from).or_else(|| {
+        host_var("HOME").map(|home| PathBuf::from(home).join(".config/secrets/claude-oauth-token"))
+    })?;
+    files::read(&file)
+        .ok()
+        .map(|text| text.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+#[given("Alice has a Claude Code token, and has asked for the live run")]
+fn live(w: &mut World, step: &Step) {
+    in_step(step);
+    if !host_var(LIVE_VARIABLE).is_some_and(|v| v == "1") {
+        panic!(
+            "{}the @live lane is off: it runs a real Claude Code only when {LIVE_VARIABLE}=1 asks for it",
+            files::UNSUPPORTED
+        );
+    }
+    let Some(token) = live_token() else {
+        panic!(
+            "{}the @live lane has no Claude Code token: set CLAUDE_CODE_OAUTH_TOKEN, or keep one in the file {TOKEN_FILE_VARIABLE} names (else ~/.config/secrets/claude-oauth-token, mode 0600, from `claude setup-token`)",
+            files::UNSUPPORTED
+        );
+    };
+    // Declared to the recorder (it names a credential) as it is set, before
+    // anything runs.
+    w.common.set_env("CLAUDE_CODE_OAUTH_TOKEN", token);
+    let claude = on_host_path("claude").expect("a live run needs `claude` on PATH");
+    let cargo = on_host_path("cargo").expect("a live run needs `cargo` on PATH");
+    // Her tools, and no companion this machine happens to have (a first init
+    // offers each it finds): a directory of her programs, first.
+    let bin = w.common.project.home().join("bin");
+    for (name, real) in [("claude", &claude), ("cargo", &cargo)] {
+        files::put_program(
+            bin.join(name),
+            &format!("exec '{}' \"$@\"\n", real.display()),
+        );
+    }
+    w.common
+        .set_env("PATH", files::path_without_shipped_companions(&[bin]));
+    // rustup and cargo keep their data under the real home, not the test's.
+    let real_home = PathBuf::from(host_var("HOME").unwrap_or_default());
+    for (name, below) in [("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")] {
+        let value = host_var(name)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| real_home.join(below));
+        w.common.set_env(name, value.display().to_string());
+    }
+    // Haiku for every session, the interview's too, in her own config: the
+    // engine's environment (`engines.claude-code.env`), which every agent's
+    // launch carries. An agent's own model in her home config is no pin
+    // here: init writes the project's agents, and the home's
+    // `agents.<name>.engine.claude-code.model` does not reach them (seen:
+    // its source stays `default`).
+    w.common.project.write_home(
+        ".ctxloom/config.yaml",
+        &format!(
+            "schema_version: 11\nengines:\n  claude-code:\n    env:\n      ANTHROPIC_MODEL: \"{LIVE_MODEL}\"\n"
+        ),
+    );
+    // Claude Code's own first-run choice, made as she would have made it.
+    w.common
+        .project
+        .write_home(".claude/settings.json", "{\n  \"theme\": \"dark\"\n}\n");
+}
+
+// ---------------------------------------------------------------- the stand-in
+
+/// The stand-in: records each launch's arguments, a `--- launch` line
+/// first, and exits 0.
+const STAND_IN: &str = r#"log="$(dirname "$0")/launches"
+printf -- '--- launch\n' >> "$log"
+for a in "$@"; do printf '%s\n' "$a" >> "$log"; done
+exit 0
+"#;
+
+#[given("Alice's assistant is a stand-in for Claude Code that exits at once")]
+fn stand_in(w: &mut World, step: &Step) {
+    in_step(step);
+    let bin = w.common.project.home().join("bin");
+    files::put_program(bin.join("claude"), STAND_IN);
+    w.quick_start.launches = Some(bin.join("launches"));
+    w.common
+        .set_env("PATH", files::path_without_shipped_companions(&[bin]));
+}
+
+/// The general bundles a first init puts in the default profile.
+const GENERAL_BUNDLES: [&str; 3] = ["conduct", "code-quality", "ai-coding-general"];
+
+/// ctxloom-default's address, as init registers it.
+const DEFAULT_REMOTE: &str = "https://github.com/ctxloom/ctxloom-default";
+
+/// A local repository holding ctxloom-default's general bundles, each one
+/// fragment, served at its address by the home's git configuration
+/// (`url.<fixture>.insteadOf`): init clones it as it would the real one,
+/// and nothing reaches the network.
+#[given("git reaches a local stand-in for ctxloom-default")]
+fn local_default_remote(w: &mut World, step: &Step) {
+    use crate::tests::deps::git_in;
+    in_step(step);
+    let root = w.common.project.home().join("ctxloom-default");
+    let (bare, work) = (root.join("repository.git"), root.join("work"));
+    files::mkdirs(&root);
+    git_in(&root, &["init", "-q", "--bare", "-b", "main", "repository.git"]);
+    git_in(&root, &["init", "-q", "-b", "main", "work"]);
+    for bundle in GENERAL_BUNDLES {
+        let tree = format!(".ctxloom/content/bundles/v2/{bundle}");
+        files::put(
+            work.join(format!("{tree}/bundle.yaml")),
+            "schema_version: 4\nversion: 1.0.0\n",
+        );
+        files::put(
+            work.join(format!("{tree}/fragments/{bundle}.md")),
+            format!("The {bundle} stand-in.\n"),
+        );
+    }
+    git_in(&work, &["add", "-A"]);
+    git_in(&work, &["commit", "-q", "-m", "seed"]);
+    git_in(&work, &["push", "-q", bare.to_str().expect("utf-8"), "main"]);
+    let home = w.common.project.home();
+    let held = files::read(home.join(".gitconfig")).unwrap_or_default();
+    w.common.project.write_home(
+        ".gitconfig",
+        &format!(
+            "{held}[url \"{}\"]\n\tinsteadOf = {DEFAULT_REMOTE}.git\n\tinsteadOf = {DEFAULT_REMOTE}\n",
+            files::file_url(&bare)
+        ),
+    );
+}
+
+#[then("the stand-in was started twice: for the interview, then for her configured session")]
+fn stand_in_started_twice(w: &mut World, step: &Step) {
+    in_step(step);
+    let log = w.quick_start.launches.as_ref().expect("a stand-in");
+    let text = files::read(log).unwrap_or_default();
+    let launches: Vec<&str> = text.split("--- launch\n").skip(1).collect();
+    assert_eq!(launches.len(), 2, "{text}");
+    assert!(
+        launches[0].contains("setup interview"),
+        "the first launch is not the interview: {}",
+        launches[0]
+    );
+    assert!(
+        !launches[1].contains("setup interview"),
+        "the restart was handed the interview again: {}",
+        launches[1]
+    );
+}
+
+// ---------------------------------------------------------------- the terminal
+
+#[when(expr = "Alice runs {string} at the terminal")]
+fn runs_at_terminal(w: &mut World, step: &Step, line: String) {
+    in_step(step);
+    let words = crate::tests::gherkin_common::split(&line);
+    assert_eq!(words.first().map(String::as_str), Some("ctxloom"), "{line}");
+    let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+    let env = env_of(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let command = w.common.project.command_with(&env, &args);
+    let term = Term::start(&command, w.quick_start.size);
+    let secrets: Vec<String> = w
+        .common
+        .env
+        .iter()
+        .filter(|(name, _)| names_a_credential(name))
+        .map(|(_, value)| value.clone())
+        .collect();
+    term.secrets(&secrets);
+    w.quick_start.term = Some(term);
+    w.quick_start.started = Some((step.position.line, line));
+}
+
+/// Whether a screen row is one of init's questions: it ends with the
+/// suggestion offered, `[...]`.
+fn is_question(row: &str) -> bool {
+    row.trim_end().ends_with(']')
+}
+
+#[when("she presses Enter at each of init's questions")]
+fn enter_at_each_question(w: &mut World, step: &Step) {
+    in_step(step);
+    let deadline = Instant::now() + seconds("CTXLOOM_INIT_SECS", 180);
+    let quiet = Duration::from_millis(500);
+    loop {
+        term(w).quiet(quiet, Duration::from_secs(60));
+        assert!(
+            !term(w).closed(),
+            "init ended before its interview\n{}",
+            term(w).dump("a question")
+        );
+        let row = term(w).cursor_row();
+        if row.contains(RESTART) || term(w).screen().contains(RESTART) {
+            break;
+        }
+        if is_question(&row) {
+            w.quick_start.questions.push(row);
+            if w.quick_start.questions.len() > 20 {
+                let dump = term(w).dump("the interview");
+                panic!(
+                    "init asked more than 20 questions: {:#?}\n{dump}",
+                    w.quick_start.questions
+                );
+            }
+            term(w).enter();
+            continue;
+        }
+        // Not a question: init is working, or the interview has begun.
+        if session_titled(w, INTERVIEW_TITLE).is_some() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "init neither asked nor launched the interview\n{}",
+            term(w).dump("a question or the interview")
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert!(
+        !w.quick_start.questions.is_empty(),
+        "init asked nothing at a terminal\n{}",
+        term(w).dump("a question")
+    );
+}
+
+/// Wait for the session titled `title` to be listed; it is the one Claude
+/// Code runs now, none of its turns waited for yet.
+fn opened(w: &mut World, title: &str) {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let harp = loop {
+        if let Some(harp) = session_titled(w, title) {
+            break harp;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no session titled {title:?} was listed\n{}",
+            term(w).dump(title)
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    w.quick_start.session = Some(harp);
+    w.quick_start.turns = 0;
+}
+
+#[then("Claude Code opens on ctxloom's setup interview")]
+fn interview_opens(w: &mut World, step: &Step) {
+    in_step(step);
+    opened(w, INTERVIEW_TITLE);
+}
+
+#[then("Claude Code opens again, in her configured session")]
+fn configured_opens(w: &mut World, step: &Step) {
+    in_step(step);
+    opened(w, CONFIGURED_TITLE);
+    // No prompt opens it: it is ready when it has drawn and fallen quiet.
+    let settle = settle();
+    term(w).quiet(settle, Duration::from_secs(120));
+}
+
+/// Claude Code's question before a tool runs that its permissions do not
+/// already allow; Enter takes its first answer, yes.
+const PERMISSION_ASKED: &str = "Do you want to proceed?";
+
+#[when("she approves each permission Claude Code asks for, until its turn ends")]
+fn approves_until_turn_ends(w: &mut World, step: &Step) {
+    in_step(step);
+    let harp = w.quick_start.session.clone().expect("a session is open");
+    let deadline = Instant::now() + turn_limit();
+    let mut last_look: Option<Instant> = None;
+    loop {
+        if term(w).screen().contains(PERMISSION_ASKED) {
+            term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
+            term(w).enter();
+            // Until the question is gone, so one ask is answered once.
+            term(w).wait_for(
+                "the permission question to close",
+                Duration::from_secs(30),
+                |screen| !screen.contents().contains(PERMISSION_ASKED),
+            );
+            continue;
+        }
+        if last_look.is_none_or(|at| at.elapsed() >= Duration::from_secs(2)) {
+            last_look = Some(Instant::now());
+            let lines = super::capture::read_transcript(w, &harp);
+            assert_eq!(
+                counted(&lines, "turn_failed"),
+                0,
+                "the turn failed: {lines:#?}\n{}",
+                term(w).dump("the turn's end")
+            );
+            let ended = counted(&lines, "turn_end");
+            if ended > w.quick_start.turns {
+                w.quick_start.turns = ended;
+                break;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the turn did not end within {}s\n{}",
+            turn_limit().as_secs(),
+            term(w).dump("the turn's end")
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let settle = settle();
+    term(w).quiet(settle, Duration::from_secs(120));
+}
+
+#[when("she sends Claude Code:")]
+fn sends(w: &mut World, step: &Step) {
+    in_step(step);
+    let text = doc(step);
+    let message = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    term(w).send(&message);
+    term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
+    term(w).enter();
+}
+
+#[when(expr = "she types {string} and presses Enter")]
+fn types_and_enter(w: &mut World, step: &Step, text: String) {
+    in_step(step);
+    term(w).send(&text);
+    term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
+    term(w).enter();
+}
+
+#[then(expr = "init asks {string}")]
+fn init_asks(w: &mut World, step: &Step, question: String) {
+    in_step(step);
+    term(w).expect(&question, Duration::from_secs(120));
+}
+
+#[when("she presses Enter")]
+fn presses_enter(w: &mut World, step: &Step) {
+    in_step(step);
+    term(w).enter();
+}
+
+#[then(expr = "init exits with code {int}")]
+fn init_exits(w: &mut World, step: &Step, code: i32) {
+    in_step(step);
+    let exited = term(w).exit(Duration::from_secs(300));
+    let dump = term(w).dump("its end");
+    assert_eq!(exited, Some(code), "{dump}");
+    assert!(
+        !term(w).leaked(),
+        "a declared secret was drawn on the screen"
+    );
+    // The terminal, recorded as the command that started it.
+    let (line, typed) = w.quick_start.started.clone().expect("a terminal was started");
+    let raw = term(w).raw();
+    let dir = w.common.project.dir().display().to_string();
+    let home = w.common.project.home().display().to_string();
+    gherkin_cast::terminal(line, &typed, &raw, &dir, &home);
+}
+
+// ---------------------------------------------------------------- the checks
+
+#[then(expr = "{string} succeeds and prints no {string}")]
+fn succeeds_without(w: &mut World, step: &Step, script: String, word: String) {
+    in_step(step);
+    let ran = w.common.run_shell(&script);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    let said = format!("{}{}", ran.stdout, ran.stderr);
+    assert!(!said.contains(&word), "{script} printed {word:?}: {said}");
+}
+
+#[then(expr = "{string} prints nothing")]
+fn prints_nothing(w: &mut World, step: &Step, script: String) {
+    in_step(step);
+    let ran = w.common.run_shell(&script);
+    let said = format!("{}{}", ran.stdout, ran.stderr);
+    assert!(said.trim().is_empty(), "{script} printed: {said}");
+}
+
+#[then(expr = "{string} lists the interview and her configured session")]
+fn lists_both(w: &mut World, step: &Step, script: String) {
+    in_step(step);
+    let ran = w.common.run_shell(&script);
+    assert_eq!(ran.code, 0, "{}", ran.said());
+    for title in [INTERVIEW_TITLE, CONFIGURED_TITLE] {
+        assert!(
+            session_titled(w, title).is_some(),
+            "no session titled {title:?}: {}",
+            ran.said()
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_ends_with_its_suggestion() {
+        assert!(is_question("Where do session outputs go? [ctxloom/]"));
+        assert!(is_question("Keep it? [Y/n] "));
+        assert!(!is_question("Cloning ctxloom-default..."));
+        assert!(!is_question(""));
+    }
+
+    #[test]
+    fn the_entries_of_one_arm_are_counted() {
+        let lines = vec![
+            serde_json::json!({"prompt": {}}),
+            serde_json::json!({"turn_end": {}}),
+            serde_json::json!({"turn_end": {}}),
+            serde_json::json!({"turn_failed": {}}),
+        ];
+        assert_eq!(counted(&lines, "turn_end"), 2);
+        assert_eq!(counted(&lines, "turn_failed"), 1);
+        assert_eq!(counted(&lines, "words"), 0);
+    }
+}

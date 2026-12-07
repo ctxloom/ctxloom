@@ -233,6 +233,33 @@ impl From<String> for Box<NotSpawned> {
     }
 }
 
+/// The start-up's stopwatch: each lap is the time on the daemon's clock since
+/// the last one, said as `start-up: <step> took <n> ms`. A daemon with no
+/// clock says nothing: the core reads none of its own.
+struct Lap {
+    clock: Option<Arc<dyn Monotonic>>,
+    last: Option<std::time::Duration>,
+}
+
+impl Lap {
+    fn begin(clock: Option<Arc<dyn Monotonic>>) -> Lap {
+        let last = clock.as_ref().map(|clock| clock.now());
+        Lap { clock, last }
+    }
+
+    fn said(&mut self, say: &mut Box<dyn FnMut(&str) + Send>, step: &str) {
+        let (Some(clock), Some(last)) = (&self.clock, self.last) else {
+            return;
+        };
+        let now = clock.now();
+        say(&format!(
+            "start-up: {step} took {} ms",
+            now.saturating_sub(last).as_millis()
+        ));
+        self.last = Some(now);
+    }
+}
+
 /// The daemon's launcher over the one store's edge `E`.
 pub struct Daemon<E: Edge> {
     pub(crate) edge: Arc<E>,
@@ -849,45 +876,59 @@ impl<E: Edge + 'static> Daemon<E> {
         // store's log (owner, s4-Q14 H3's condition): the board, the
         // pending messages and the session index the API reads are caught
         // up here, before the root publishes it; the first round's step
-        // then finds them current.
+        // then finds them current. Each step is said with how long it took
+        // on the daemon's clock, the start's phases a slow start is read
+        // from.
+        let mut lap = Lap::begin(self.clock.clone());
         self.board
             .step(store, catalog)
             .await
             .map_err(|e| format!("the board's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the board's catch-up");
         self.pending
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending messages' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending messages' catch-up");
         self.index
             .step(store, catalog)
             .await
             .map_err(|e| format!("the session index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the session index's catch-up");
         self.trusts
             .step(store, catalog)
             .await
             .map_err(|e| format!("the trust index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the trust index's catch-up");
         self.approvals
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending approvals' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending approvals' catch-up");
         self.timelines
             .step(store, catalog)
             .await
             .map_err(|e| format!("the session timelines' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the session timelines' catch-up");
         self.checkouts
             .step(store, catalog)
             .await
             .map_err(|e| format!("the library checkouts' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the library checkouts' catch-up");
         // The kernel folds the launches inline from here on; this walk is
         // the one that rebuilds what the store held before it started.
         self.launches
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending launches' catch-up");
         self.migrate_feed_buffer().await?;
+        lap.said(&mut self.say, "the feed buffer's migration");
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
+        lap.said(&mut self.say, "the sweep");
         self.record_unrun_titles().await;
+        lap.said(&mut self.say, "the unrun titles' record");
         Ok(swept)
     }
 

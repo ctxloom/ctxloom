@@ -788,6 +788,80 @@ async fn the_runner_reads_the_launches_the_kernel_folded_and_walks_no_store() {
     assert_eq!(daemon.live_run_count(), 0);
 }
 
+/// A clock that moves on 5 ms each time it is read, so a step timed by two
+/// reads took 5 ms.
+#[derive(Default)]
+struct Ticking(Mutex<std::time::Duration>);
+
+impl crate::Monotonic for Ticking {
+    fn now(&self) -> std::time::Duration {
+        let mut now = self.0.lock().unwrap();
+        *now += std::time::Duration::from_millis(5);
+        *now
+    }
+}
+
+// Each catch-up of the start, and the sweep after them, is said with how long
+// it took on the daemon's clock, in the order they run: what a slow start is
+// read from (the log is the only place a daemon's phases show).
+#[tokio::test]
+async fn test_start_up_says_how_long_each_step_took() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    )
+    .clocked(Arc::new(Ticking::default()));
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    let timed: Vec<String> = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.starts_with("start-up: "))
+        .cloned()
+        .collect();
+    assert_eq!(
+        timed,
+        [
+            "start-up: the board's catch-up took 5 ms",
+            "start-up: the pending messages' catch-up took 5 ms",
+            "start-up: the session index's catch-up took 5 ms",
+            "start-up: the trust index's catch-up took 5 ms",
+            "start-up: the pending approvals' catch-up took 5 ms",
+            "start-up: the session timelines' catch-up took 5 ms",
+            "start-up: the library checkouts' catch-up took 5 ms",
+            "start-up: the pending launches' catch-up took 5 ms",
+            "start-up: the feed buffer's migration took 5 ms",
+            "start-up: the sweep took 5 ms",
+            "start-up: the unrun titles' record took 5 ms",
+        ]
+    );
+}
+
+// A daemon with no clock says nothing of how long a step took.
+#[tokio::test]
+async fn test_start_up_without_a_clock_says_no_timing() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    );
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(said
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|line| !line.starts_with("start-up: ")));
+}
+
 /// A clock a test moves by hand.
 #[derive(Clone, Default)]
 struct Passing(Arc<Mutex<std::time::Duration>>);

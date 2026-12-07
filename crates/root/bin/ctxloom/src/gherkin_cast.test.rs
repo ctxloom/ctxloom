@@ -2,8 +2,10 @@
 //! real run recorded as an asciicast by popcorn-pickle, and the cast is
 //! written only if the scenario passed. Nothing is re-run and no text is
 //! made up: each command a step ran gives its line and what it printed
-//! (`Common::run_lines_at`), and the step that ran it is named by the step
-//! itself (`in_step`).
+//! (`Common::run_lines_at`), as does each check a Given or Then step makes
+//! in the terminal (`Common::run_shell`: `ls`, `cat`, `printenv`, `ctxloom
+//! daemon status`), and the step that ran it is named by the step itself
+//! (`in_step`).
 //!
 //! The recording is per thread: a scenario's hooks and its steps run on one
 //! thread (a cucumber run blocks its one executor thread), and a run of
@@ -39,6 +41,10 @@ struct Active {
 /// What a scenario's temporary project directory is called in a cast: the
 /// real one is random, so a regenerated cast would differ for nothing.
 const SHOWN_PROJECT: &str = "/home/you/project";
+
+/// What a scenario's temporary home is called in a cast (the daemon's
+/// endpoint is below it), for the same reason.
+const SHOWN_HOME: &str = "/home/you";
 
 /// Where casts go.
 pub(crate) fn cast_dir() -> PathBuf {
@@ -116,8 +122,8 @@ pub(crate) fn in_step(step: &Step) {
 
 /// A command ran: `line` as the scenario wrote it, and what it did (stdout,
 /// then stderr), the scenario's temporary `project_dir` shown as
-/// [`SHOWN_PROJECT`].
-pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str) {
+/// [`SHOWN_PROJECT`] and its `home_dir` as [`SHOWN_HOME`].
+pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str, home_dir: &str) {
     ACTIVE.with(|active| {
         let mut active = active.borrow_mut();
         let Some(active) = active.as_mut() else {
@@ -126,7 +132,9 @@ pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str) {
         let step = active.step.expect(
             "a command ran in a @cast scenario outside any step that named itself (cast::in_step)",
         );
-        let output = format!("{}{}", ran.stdout, ran.stderr).replace(project_dir, SHOWN_PROJECT);
+        let output = format!("{}{}", ran.stdout, ran.stderr)
+            .replace(project_dir, SHOWN_PROJECT)
+            .replace(home_dir, SHOWN_HOME);
         active
             .recorder
             .exchange(step, line, &output)
@@ -172,6 +180,7 @@ Feature: Init
 ";
 
     const PROJECT: &str = "/tmp/.tmpAbC123/project";
+    const HOME: &str = "/tmp/.tmpAbC123/home";
 
     fn parse(text: &str) -> Feature {
         Feature::parse(text, GherkinEnv::default()).expect("gherkin parses")
@@ -200,7 +209,7 @@ Feature: Init
         let scenario = &feature.scenarios[0];
         begin("cli/init.feature", &feature, None, scenario);
         in_step(&scenario.steps[0]);
-        command("ctxloom init --bare", &ran(), PROJECT);
+        command("ctxloom init --bare", &ran(), PROJECT, HOME);
         end_into(dir, passed);
     }
 
@@ -263,7 +272,7 @@ Feature: Init
         let scenario = &rule.scenarios[0];
         begin("cli/init.feature", &feature, Some(rule), scenario);
         in_step(&scenario.steps[0]);
-        command("ctxloom init --bare", &ran(), PROJECT);
+        command("ctxloom init --bare", &ran(), PROJECT, HOME);
         end_into(&dir, true);
         assert!(files::exists(dir.join("cli/init/a-first-init.cast")));
     }
@@ -272,7 +281,7 @@ Feature: Init
     fn test_a_command_with_no_step_named_is_refused_not_misplaced() {
         let feature = parse(TAGGED);
         begin("cli/init.feature", &feature, None, &feature.scenarios[0]);
-        let refused = std::panic::catch_unwind(|| command("ctxloom init", &ran(), PROJECT));
+        let refused = std::panic::catch_unwind(|| command("ctxloom init", &ran(), PROJECT, HOME));
         ACTIVE.with(|a| a.borrow_mut().take());
         assert!(refused.is_err());
     }
@@ -299,12 +308,34 @@ Feature: Init
             stdout: format!("Created {PROJECT}/.ctxloom\n"),
             stderr: String::new(),
         };
-        command("ctxloom init", &said, PROJECT);
+        command("ctxloom init", &said, PROJECT, HOME);
         end_into(&dir, true);
         let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();
         assert!(!cast.contains(".tmpAbC123"), "{cast}");
         assert!(
             cast.contains(&format!("{SHOWN_PROJECT}/.ctxloom")),
+            "{cast}"
+        );
+    }
+
+    #[test]
+    fn test_the_scenarios_temporary_home_is_shown_as_a_stable_path() {
+        let (_root, dir) = casts();
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        in_step(&scenario.steps[0]);
+        let said = Ran {
+            code: 0,
+            stdout: format!("serving at {HOME}/.ctxloom/daemon/daemon.sock\n"),
+            stderr: String::new(),
+        };
+        command("ctxloom daemon status", &said, PROJECT, HOME);
+        end_into(&dir, true);
+        let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();
+        assert!(!cast.contains(".tmpAbC123"), "{cast}");
+        assert!(
+            cast.contains(&format!("{SHOWN_HOME}/.ctxloom/daemon")),
             "{cast}"
         );
     }
@@ -324,6 +355,7 @@ Feature: Init
                 stderr: "warn\n".into(),
             },
             PROJECT,
+            HOME,
         );
         end_into(&dir, true);
         let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();

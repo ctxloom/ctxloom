@@ -132,7 +132,8 @@ impl Common {
                     .run_input(&args, &input.replace("$PROJECT_DIR", in_json), &env)
             };
             let failed = ran.code != 0;
-            super::gherkin_cast::command(&written, &ran, &dir);
+            let home = self.project.home().display().to_string();
+            super::gherkin_cast::command(&written, &ran, &dir, &home);
             self.line = line;
             self.ran = Some(ran);
             if failed {
@@ -147,6 +148,116 @@ impl Common {
 
     pub(crate) fn json(&self) -> Value {
         self.ran().json()
+    }
+
+    /// `sh -c script` in the project, with the environment the scenario's
+    /// commands get (not the next command's own: that is the next
+    /// `ctxloom`'s), the scenario's `ctxloom` first on `PATH`: what a check
+    /// shows in the terminal, recorded as typed (`gherkin_cast::command`).
+    /// The last command's outcome, which the output steps read, is left as
+    /// it was.
+    pub(crate) fn run_shell(&self, script: &str) -> Ran {
+        let env: Vec<(&str, &str)> = self
+            .env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let ran = self.project.shell_with(&env, script);
+        let dir = self.project.dir().display().to_string();
+        let home = self.project.home().display().to_string();
+        super::gherkin_cast::command(script, &ran, &dir, &home);
+        ran
+    }
+
+    /// "an empty project directory", seen: `ls -A` there lists nothing
+    /// (unix; elsewhere nothing is checked, as before).
+    pub(crate) fn shows_empty(&self) {
+        if !checks_in_a_shell() {
+            return;
+        }
+        let ran = self.run_shell("ls -A");
+        ran.succeeds();
+        assert_eq!(ran.stdout, "", "the project directory is not empty");
+    }
+
+    /// "an initialized ctxloom project", seen: `ls -A .ctxloom` lists the
+    /// fixture's files, its config and its project id, and nothing else
+    /// (unix; elsewhere nothing is checked, as before).
+    pub(crate) fn shows_initialized(&self) {
+        if !checks_in_a_shell() {
+            return;
+        }
+        let ran = self.run_shell("ls -A .ctxloom");
+        ran.succeeds();
+        let mut listed: Vec<&str> = ran.stdout.lines().collect();
+        listed.sort_unstable();
+        let mut expected: Vec<&str> = [".ctxloom/config.yaml", super::library::PROJECT_MARKER]
+            .iter()
+            .map(|rel| rel.strip_prefix(".ctxloom/").expect("below .ctxloom"))
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(listed, expected, "{}", ran.said());
+    }
+
+    /// `the environment variable "<name>" is set to "<value>"`, seen:
+    /// `printenv <name>` in the commands' environment prints `value` (unix;
+    /// elsewhere nothing is checked, as before).
+    pub(crate) fn shows_env(&self, name: &str, value: &str) {
+        if !checks_in_a_shell() {
+            return;
+        }
+        let ran = self.run_shell(&format!("printenv {}", shell_word(name)));
+        ran.succeeds();
+        assert_eq!(ran.stdout, format!("{value}\n"), "{}", ran.said());
+    }
+
+    /// `the file "<rel>" contains "<text>"`: `cat <rel>` prints it (unix;
+    /// elsewhere the file is read in-process).
+    pub(crate) fn file_contains(&self, rel: &str, text: &str) {
+        if !checks_in_a_shell() {
+            self.project.file_contains(rel, text);
+            return;
+        }
+        let ran = self.run_shell(&format!("cat {}", shell_word(rel)));
+        assert_eq!(ran.code, 0, "no file {rel}: {}", ran.said());
+        assert!(
+            ran.stdout.contains(text),
+            "{rel} should contain {text:?}: {:?}",
+            ran.stdout
+        );
+    }
+
+    /// `the file "<rel>" does not contain "<text>"` (Go's: a file that is
+    /// not there contains nothing): `cat <rel>` prints no `text`, or finds
+    /// no file and none is there (unix; elsewhere read in-process).
+    pub(crate) fn file_lacks(&self, rel: &str, text: &str) {
+        if !checks_in_a_shell() {
+            if self.project.exists(rel) {
+                self.project.file_lacks(rel, text);
+            }
+            return;
+        }
+        let ran = self.run_shell(&format!("cat {}", shell_word(rel)));
+        if ran.code == 0 {
+            assert!(
+                !ran.stdout.contains(text),
+                "{rel} should not contain {text:?}: {:?}",
+                ran.stdout
+            );
+        } else {
+            self.project.file_is_absent(rel);
+        }
+    }
+
+    /// `the file "<rel>" does not exist`: `ls <rel>` finds nothing there
+    /// (unix; elsewhere looked for in-process).
+    pub(crate) fn file_is_absent(&self, rel: &str) {
+        if !checks_in_a_shell() {
+            self.project.file_is_absent(rel);
+            return;
+        }
+        let ran = self.run_shell(&format!("ls {}", shell_word(rel)));
+        assert_ne!(ran.code, 0, "{rel} should not exist: {}", ran.said());
     }
 
     /// The directory of the recording git ([`Common::record_git_calls_next`]),
@@ -431,6 +542,27 @@ pub(crate) trait CommonWorld {
     }
 }
 
+/// Whether a Given or Then step checks what it says through a command in a
+/// terminal ([`Common::run_shell`]): on unix. Windows keeps the in-process
+/// checks for now (its `sh` and the scenario's paths are another matter).
+pub(crate) fn checks_in_a_shell() -> bool {
+    os::host().flavor() == os::Flavor::Unix
+}
+
+/// `word` as a POSIX shell reads it back: as it is when it holds nothing the
+/// shell would take apart, else single-quoted.
+pub(crate) fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/-+=:,@%".contains(c));
+    if plain {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+
 /// A command line's words: whitespace separates, double quotes group, and a
 /// single quote that opens a word groups to its twin (so `''` is the empty
 /// word a flag names to clear its axis).
@@ -504,22 +636,28 @@ macro_rules! common_steps {
             use cucumber::{given, then, when};
 
             use super::World;
+            use $crate::tests::gherkin_cast::in_step;
             use $crate::tests::gherkin_common::{doc, Common, CommonWorld};
             use $crate::tests::library::Project;
 
+            /// Seen as `ls -A .ctxloom` (`Common::shows_initialized`).
             #[given("an initialized ctxloom project")]
-            fn initialized(w: &mut World) {
+            fn initialized(w: &mut World, step: &Step) {
+                in_step(step);
                 w.common_mut().project = Project::initialized();
+                w.common().shows_initialized();
             }
 
             /// A directory, not yet a project: her commands find the
             /// project from where she types them, as hers do, with no
             /// `CTXLOOM_ROOT` (an empty one is none), so outside any project
-            /// is outside any project.
+            /// is outside any project. Seen as `ls -A` (`Common::shows_empty`).
             #[given("an empty project directory")]
-            fn empty(w: &mut World) {
+            fn empty(w: &mut World, step: &Step) {
+                in_step(step);
                 w.common_mut().project = Project::bare();
                 w.common_mut().set_env("CTXLOOM_ROOT", String::new());
+                w.common().shows_empty();
             }
 
             /// A file at the project's root, as the project's own language
@@ -616,7 +754,7 @@ macro_rules! common_steps {
             #[given(expr = "I run {string}")]
             #[when(expr = "I run {string}")]
             fn run(w: &mut World, step: &Step, line: String) {
-                $crate::tests::gherkin_cast::in_step(step);
+                in_step(step);
                 w.before_line(&line);
                 w.before_run();
                 w.common_mut().run_lines(&line, "");
@@ -625,7 +763,7 @@ macro_rules! common_steps {
             #[given(expr = "I run {string} with input:")]
             #[when(expr = "I run {string} with input:")]
             fn run_with_input(w: &mut World, step: &Step, line: String) {
-                $crate::tests::gherkin_cast::in_step(step);
+                in_step(step);
                 w.before_line(&line);
                 w.before_run();
                 w.common_mut().run_lines(&line, &doc(step));
@@ -634,12 +772,13 @@ macro_rules! common_steps {
             /// Every `Alice ...:` step carries its commands in a docstring.
             #[when(regex = r"^Alice .*:$")]
             fn alice_runs(w: &mut World, step: &Step) {
-                $crate::tests::gherkin_cast::in_step(step);
+                in_step(step);
                 w.alice_runs(step);
             }
 
             #[then("the command succeeds")]
-            fn succeeds(w: &mut World) {
+            fn succeeds(w: &mut World, step: &Step) {
+                in_step(step);
                 w.ran().succeeds();
             }
 
@@ -654,13 +793,15 @@ macro_rules! common_steps {
             }
 
             #[then(expr = "the output contains {string}")]
-            fn output_contains(w: &mut World, text: String) {
+            fn output_contains(w: &mut World, step: &Step, text: String) {
+                in_step(step);
                 let text = w.common().expanded(&text);
                 w.ran().contains_as_platform(&Common::clap_wording(&text));
             }
 
             #[then(expr = "the output does not contain {string}")]
-            fn output_lacks(w: &mut World, text: String) {
+            fn output_lacks(w: &mut World, step: &Step, text: String) {
+                in_step(step);
                 let text = Common::clap_wording(&w.common().expanded(&text));
                 // A project's harp is minted at random from harp's word
                 // lists, so it may hold any word a scenario says is absent
@@ -728,8 +869,9 @@ macro_rules! common_steps {
 
             #[given(expr = "the file {string} contains {string}")]
             #[then(expr = "the file {string} contains {string}")]
-            fn file_contains(w: &mut World, rel: String, text: String) {
-                w.common().project.file_contains(&rel, &text);
+            fn file_contains(w: &mut World, step: &Step, rel: String, text: String) {
+                in_step(step);
+                w.common().file_contains(&rel, &text);
             }
 
             #[given("a git that records each call is first on the PATH of the next command alone")]
@@ -775,10 +917,9 @@ macro_rules! common_steps {
 
             /// Go's: a file that is not there contains nothing.
             #[then(expr = "the file {string} does not contain {string}")]
-            fn file_lacks(w: &mut World, rel: String, text: String) {
-                if w.common().project.exists(&rel) {
-                    w.common().project.file_lacks(&rel, &text);
-                }
+            fn file_lacks(w: &mut World, step: &Step, rel: String, text: String) {
+                in_step(step);
+                w.common().file_lacks(&rel, &text);
             }
 
             #[then(expr = "the file {string} exists")]
@@ -799,8 +940,9 @@ macro_rules! common_steps {
             }
 
             #[then(expr = "the file {string} does not exist")]
-            fn file_absent(w: &mut World, rel: String) {
-                w.common().project.file_is_absent(&rel);
+            fn file_absent(w: &mut World, step: &Step, rel: String) {
+                in_step(step);
+                w.common().file_is_absent(&rel);
             }
         }
     };

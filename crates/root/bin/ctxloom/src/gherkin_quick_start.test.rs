@@ -67,7 +67,6 @@ pub(super) struct State {
     /// Secrets the terminal must never draw that are in no variable of the
     /// scenario (a token ctxloom reads from a file).
     secrets: Vec<String>,
-
 }
 
 /// A seconds count from the variable `name`, else `default`: the live
@@ -135,8 +134,8 @@ fn counted(lines: &[Value], arm: &str) -> usize {
 #[given(expr = "a pseudo-terminal of {int} columns and {int} rows")]
 fn pseudo_terminal(w: &mut World, step: &Step, columns: u16, rows: u16) {
     in_step(step);
-    if os::host().flavor() != os::Flavor::Unix {
-        panic!("{}a pseudo-terminal is a unix device", files::UNSUPPORTED);
+    if let Some(why) = crate::tests::terminal::unavailable() {
+        panic!("{}{why}", files::UNSUPPORTED);
     }
     w.quick_start.size = (columns, rows);
 }
@@ -184,9 +183,12 @@ fn live_token() -> Option<TokenSource> {
     {
         return Some(TokenSource::Env(set));
     }
-    let file = host_var(TOKEN_FILE_VARIABLE).map(PathBuf::from).or_else(|| {
-        host_var("HOME").map(|home| PathBuf::from(home).join(".config/secrets/claude-oauth-token"))
-    })?;
+    let file = host_var(TOKEN_FILE_VARIABLE)
+        .map(PathBuf::from)
+        .or_else(|| {
+            host_var("HOME")
+                .map(|home| PathBuf::from(home).join(".config/secrets/claude-oauth-token"))
+        })?;
     let value = files::read(&file).ok()?.trim().to_string();
     (!value.is_empty()).then_some(TokenSource::File(file, value))
 }
@@ -262,9 +264,10 @@ fn live(w: &mut World, step: &Step) {
     // here: init writes the project's agents, and the home's
     // `agents.<name>.engine.claude-code.model` does not reach them (seen:
     // its source stays `default`).
-    w.common
-        .project
-        .write_home(".ctxloom/config.yaml", &home_config(&source, Some(LIVE_MODEL)));
+    w.common.project.write_home(
+        ".ctxloom/config.yaml",
+        &home_config(&source, Some(LIVE_MODEL)),
+    );
     // Claude Code's own first-run choice, made as she would have made it.
     w.common
         .project
@@ -313,7 +316,10 @@ fn local_default_remote(w: &mut World, step: &Step) {
     let root = w.common.project.home().join("ctxloom-default");
     let (bare, work) = (root.join("repository.git"), root.join("work"));
     files::mkdirs(&root);
-    git_in(&root, &["init", "-q", "--bare", "-b", "main", "repository.git"]);
+    git_in(
+        &root,
+        &["init", "-q", "--bare", "-b", "main", "repository.git"],
+    );
     git_in(&root, &["init", "-q", "-b", "main", "work"]);
     for bundle in GENERAL_BUNDLES {
         let tree = format!(".ctxloom/content/bundles/v2/{bundle}");
@@ -328,7 +334,10 @@ fn local_default_remote(w: &mut World, step: &Step) {
     }
     git_in(&work, &["add", "-A"]);
     git_in(&work, &["commit", "-q", "-m", "seed"]);
-    git_in(&work, &["push", "-q", bare.to_str().expect("utf-8"), "main"]);
+    git_in(
+        &work,
+        &["push", "-q", bare.to_str().expect("utf-8"), "main"],
+    );
     let home = w.common.project.home();
     let held = files::read(home.join(".gitconfig")).unwrap_or_default();
     w.common.project.write_home(
@@ -652,7 +661,11 @@ fn init_exits(w: &mut World, step: &Step, code: i32) {
         "a declared secret was drawn on the screen"
     );
     // The terminal, recorded as the command that started it.
-    let (line, typed) = w.quick_start.started.clone().expect("a terminal was started");
+    let (line, typed) = w
+        .quick_start
+        .started
+        .clone()
+        .expect("a terminal was started");
     let raw = term(w).raw();
     let dir = w.common.project.dir().display().to_string();
     let home = w.common.project.home().display().to_string();

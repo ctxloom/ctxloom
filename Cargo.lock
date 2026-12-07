@@ -1144,6 +1144,8 @@ dependencies = [
  "presentation",
  "process-env",
  "project-dir",
+ "pty-ports",
+ "pty-unix",
  "reclaim-application",
  "remote-git",
  "run-application",
@@ -4553,6 +4555,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f94967dc7688f3054c7fac87473ffae4cc4c3904800e2d9f5b857246d8963b0a"
 dependencies = [
  "prost",
+]
+
+[[package]]
+name = "pty-ports"
+version = "0.1.0"
+
+[[package]]
+name = "pty-process"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f0cff49b5194f464ce14bfaef7d6dba180889934e9bfa37ca5f2528ea515c0b"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
+name = "pty-unix"
+version = "0.1.0"
+dependencies = [
+ "pty-ports",
+ "pty-process",
 ]
 
 [[package]]

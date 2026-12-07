@@ -125,6 +125,9 @@ pending-approvals = { path = "crates/core/read-model/pending-approvals" }
 session-timeline = { path = "crates/core/read-model/session-timeline" }
 agent-feed-port = { path = "crates/core/feed/agent-feed-port" }
 run-ports = { path = "crates/core/ports/run-ports" }
+# The pseudo-terminal port and its Unix adapter (the binary's `pty-unix` feature).
+pty-ports = { path = "crates/core/ports/pty-ports" }
+pty-unix = { path = "crates/adapters/driven/pty-unix" }
 distill-runs = { path = "crates/core/domain/distill-runs" }
 store-migrations = { path = "crates/core/domain/store-migrations" }
 runs-application = { path = "crates/core/application/runs-application" }

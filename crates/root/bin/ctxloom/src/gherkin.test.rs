@@ -491,14 +491,14 @@ mod launch_spec;
 mod cli;
 #[path = "gherkin_leases.test.rs"]
 mod leases;
+#[path = "gherkin_quick_start.test.rs"]
+mod quick_start;
 #[path = "gherkin_reactions.test.rs"]
 mod reactions;
 #[path = "gherkin_top.test.rs"]
 mod top;
 #[path = "gherkin_top_screen.test.rs"]
 mod top_screen;
-#[path = "gherkin_quick_start.test.rs"]
-mod quick_start;
 
 // ------------------------------------------------------------------ given
 

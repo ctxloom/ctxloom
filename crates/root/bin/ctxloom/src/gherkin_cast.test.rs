@@ -138,10 +138,9 @@ pub(crate) fn env_set(name: &str, value: &str) {
     }
     ACTIVE.with(|active| {
         if let Some(active) = active.borrow_mut().as_mut() {
-            active
-                .recorder
-                .secret(value)
-                .unwrap_or_else(|e| panic!("the credential {name} cannot be kept out of the cast: {e}"));
+            active.recorder.secret(value).unwrap_or_else(|e| {
+                panic!("the credential {name} cannot be kept out of the cast: {e}")
+            });
         }
     });
 }
@@ -510,7 +509,13 @@ Feature: Init
         ] {
             assert!(names_a_credential(name), "{name}");
         }
-        for name in ["PATH", "REGION", "PROXY_HOST", "RUSTUP_HOME", "GIT_AUTHOR_NAME"] {
+        for name in [
+            "PATH",
+            "REGION",
+            "PROXY_HOST",
+            "RUSTUP_HOME",
+            "GIT_AUTHOR_NAME",
+        ] {
             assert!(!names_a_credential(name), "{name}");
         }
     }
@@ -543,7 +548,12 @@ Feature: Init
         let scenario = &feature.scenarios[0];
         begin("cli/init.feature", &feature, None, scenario);
         in_step(&scenario.steps[0]);
-        command(&format!("ctxloom init {PROJECT}/sub"), &ran(), PROJECT, HOME);
+        command(
+            &format!("ctxloom init {PROJECT}/sub"),
+            &ran(),
+            PROJECT,
+            HOME,
+        );
         end_into(&dir, true);
         let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();
         assert!(!cast.contains(".tmpAbC123"), "{cast}");
@@ -566,7 +576,13 @@ Feature: Init
         begin("cli/init.feature", &feature, None, scenario);
         in_step(&scenario.steps[0]);
         let recorded = std::panic::catch_unwind(|| {
-            terminal(scenario.steps[0].position.line, "ctxloom init", raw, PROJECT, HOME);
+            terminal(
+                scenario.steps[0].position.line,
+                "ctxloom init",
+                raw,
+                PROJECT,
+                HOME,
+            );
         });
         if recorded.is_err() {
             ACTIVE.with(|a| a.borrow_mut().take());
@@ -582,7 +598,10 @@ Feature: Init
         let raw = format!("\x1b[1mWhere do outputs go?\x1b[0m [{PROJECT}/ctxloom] \r\n");
         let cast = on_terminal(&dir, raw.as_bytes()).expect("a cast");
         assert!(cast.contains("Where do outputs go?"), "{cast}");
-        assert!(cast.contains("\\u001b[1m"), "the escapes reach the cast: {cast}");
+        assert!(
+            cast.contains("\\u001b[1m"),
+            "the escapes reach the cast: {cast}"
+        );
         assert!(!cast.contains(".tmpAbC123"), "{cast}");
         assert!(cast.contains(SHOWN_PROJECT), "{cast}");
     }
@@ -629,7 +648,10 @@ Feature: Init
         let cast = files::read(dir.join("cli/init/a-first-init.cast")).expect("a cast");
         assert!(!cast.contains("fixture-access-not-real"), "{cast}");
         assert!(!cast.contains("fixture-refresh-not-real"), "{cast}");
-        assert!(cast.contains("user:inference"), "what is no credential is shown: {cast}");
+        assert!(
+            cast.contains("user:inference"),
+            "what is no credential is shown: {cast}"
+        );
     }
 
     #[test]

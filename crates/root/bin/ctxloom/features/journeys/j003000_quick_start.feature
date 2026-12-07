@@ -2,8 +2,9 @@
 # NOT ported: nothing; the journey is new (task clammy-shame, owner rulings of
 #   2026-12-06): the Quick Start advert, recorded as a cast for the site.
 #
-# Both scenarios run `ctxloom init` on a real pseudo-terminal (pty-process and
-# vt100; unix only, skipped elsewhere), answer what the screen asks, and wait
+# Both scenarios run `ctxloom init` on a real pseudo-terminal (the pty port,
+# read through vt100; a build without the `pty-unix` feature has none, and
+# skips them, said `SKIP`), answer what the screen asks, and wait
 # for a turn's end in ctxloom's own session transcript. The first runs a real
 # Claude Code on Haiku, only when CTXLOOM_LIVE=1 asks for it, on the token
 # CLAUDE_CODE_OAUTH_TOKEN holds, else the lanes' token file

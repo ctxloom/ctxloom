@@ -10,33 +10,53 @@
 //! panics with the screen as it stood ([`Term::dump`]). Enter is `\r`, sent
 //! by itself ([`Term::enter`]), never with the text before it.
 //!
-//! The terminal: util-linux's `script`, which runs the program on a pty of
-//! its own and relays its keys and its output over pipes; `stty` fixes the
-//! size first, so a run draws the same screen every time. That is this
-//! harness's interim pty: the owner's choice, the `pty-process` crate, does
-//! not compile for Windows, and a crate here may not have target-specific
-//! dependencies (`just lint-os`), so it waits on that decision. Unix only:
-//! elsewhere [`Term::start`] panics with [`files::UNSUPPORTED`], and the
-//! feature runner calls the scenario skipped (`SKIP <scenario>: <why>`).
+//! The terminal is the pseudo-terminal port's (`pty_ports`): this file
+//! depends on the port alone, and the adapter is picked by cargo feature
+//! ([`adapter`]): `pty-unix`, a Unix pty (the `pty-unix` crate, on
+//! `pty-process`). A build with no pty feature has no terminal: [`Term::start`]
+//! panics with [`files::UNSUPPORTED`] and why ([`unavailable`]), and the
+//! feature runner calls the scenario skipped (`SKIP <scenario>: <why>`), as
+//! it does when the adapter says it cannot make a terminal here.
 //!
 //! A secret the run must not show (a token) is given to the terminal
 //! ([`Term::secrets`]): the reader looks for it on every screen it draws, so
 //! text a program assembles with cursor movement, which no scan of the raw
 //! bytes sees, is caught too ([`Term::leaked`]).
 
-use std::io::{Read, Write};
+use std::ffi::OsString;
 use std::num::NonZeroU16;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use pty_ports::{Chunk, Output, PseudoTerminal, PseudoTerminals, Size, Spawn};
+
 use crate::tests::files;
+
+/// The pseudo-terminal adapter this build was given, by cargo feature.
+#[cfg(feature = "pty-unix")]
+fn adapter() -> Option<Box<dyn PseudoTerminals>> {
+    Some(Box::new(pty_unix::UnixTerminals))
+}
+
+/// The pseudo-terminal adapter this build was given: none.
+#[cfg(not(feature = "pty-unix"))]
+fn adapter() -> Option<Box<dyn PseudoTerminals>> {
+    None
+}
+
+/// Why this build has no terminal, if it has none.
+pub(crate) fn unavailable() -> Option<String> {
+    adapter().is_none().then(|| {
+        "this build has no pseudo-terminal adapter: build the ctxloom crate with its `pty-unix` feature (`--features ctxloom/pty-unix`)".to_string()
+    })
+}
 
 /// What the reader has seen, shared with the steps.
 struct Seen {
     screen: vt100::Parser,
-    /// Every chunk, in order, with its time since the start.
-    raw: Vec<(Duration, Vec<u8>)>,
+    /// Every chunk, in order, with its time since the spawn.
+    raw: Vec<Chunk>,
     started: Instant,
     /// When the last chunk came (the start, before any).
     last: Instant,
@@ -52,8 +72,8 @@ struct Seen {
 
 /// A program running on a pseudo-terminal.
 pub(crate) struct Term {
-    child: Child,
-    keys: ChildStdin,
+    /// The program on its terminal; dropping it kills the program.
+    term: Box<dyn PseudoTerminal>,
     seen: Arc<(Mutex<Seen>, Condvar)>,
     columns: u16,
     rows: u16,
@@ -61,56 +81,47 @@ pub(crate) struct Term {
     exited: Option<Option<i32>>,
 }
 
-impl Drop for Term {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-/// `word` quoted for `sh`.
-fn quoted(word: &str) -> String {
-    format!("'{}'", word.replace('\'', "'\\''"))
-}
-
 impl Term {
     /// Start `program` (its arguments, environment and directory as the
     /// command holds them; its standard streams are the terminal's) on a
     /// terminal of `columns` by `rows`.
     pub(crate) fn start(program: &Command, (columns, rows): (u16, u16)) -> Term {
-        if os::host().flavor() != os::Flavor::Unix {
-            panic!("{}a pseudo-terminal is a unix device", files::UNSUPPORTED);
-        }
-        let mut line = vec![quoted(&program.get_program().to_string_lossy())];
-        line.extend(program.get_args().map(|a| quoted(&a.to_string_lossy())));
-        let inner = format!(
-            "stty cols {columns} rows {rows} && exec {}",
-            line.join(" ")
+        let Some(adapter) = adapter() else {
+            panic!(
+                "{}{}",
+                files::UNSUPPORTED,
+                unavailable().unwrap_or_default()
+            );
+        };
+        // The test's temporary root and lifeline, as every spawn hands them
+        // on; the program's own environment, after, may say them.
+        let mut env: Vec<(OsString, OsString)> = vec![
+            ("TMPDIR".into(), crate::tests::temp_root().into()),
+            (
+                crate::tests::LIFELINE.into(),
+                crate::tests::lifeline().into(),
+            ),
+        ];
+        env.extend(
+            program
+                .get_envs()
+                .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned()))),
         );
-        let mut script = Command::new("script");
-        script
-            .args(["-qfec", &inner, "/dev/null"])
-            .env_clear()
-            // The test's temporary root and lifeline, as every spawn hands
-            // them on; the program's own environment, below, may say them.
-            .env("TMPDIR", crate::tests::temp_root())
-            .env(crate::tests::LIFELINE, crate::tests::lifeline())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        if let Some(dir) = program.get_current_dir() {
-            script.current_dir(dir);
-        }
-        for (name, value) in program.get_envs() {
-            if let Some(value) = value {
-                script.env(name, value);
+        let spawn = Spawn {
+            program: program.get_program().to_owned(),
+            args: program.get_args().map(ToOwned::to_owned).collect(),
+            env,
+            cwd: program.get_current_dir().map(ToOwned::to_owned),
+            size: Size { columns, rows },
+        };
+        let mut term = match adapter.spawn(&spawn) {
+            Ok(term) => term,
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                panic!("{}{e}", files::UNSUPPORTED)
             }
-        }
-        let mut child = script
-            .spawn()
-            .unwrap_or_else(|e| panic!("util-linux `script` is needed on PATH: {e}"));
-        let keys = child.stdin.take().expect("a piped stdin");
-        let out = child.stdout.take().expect("a piped stdout");
+            Err(e) => panic!("starting {:?} on a pseudo-terminal: {e}", spawn.program),
+        };
+        let out = term.output().expect("a new terminal's output");
         let now = Instant::now();
         let seen = Arc::new((
             Mutex::new(Seen {
@@ -128,8 +139,7 @@ impl Term {
         let shared = Arc::clone(&seen);
         std::thread::spawn(move || read_all(out, &shared));
         Term {
-            child,
-            keys,
+            term,
             seen,
             columns,
             rows,
@@ -146,9 +156,8 @@ impl Term {
 
     /// Type `text` (no Enter: [`Term::enter`] is its own key).
     pub(crate) fn send(&mut self, text: &str) {
-        self.keys
-            .write_all(text.as_bytes())
-            .and_then(|()| self.keys.flush())
+        self.term
+            .write(text.as_bytes())
             .unwrap_or_else(|e| panic!("typing {text:?}: {e}\n{}", self.dump("the keys")));
         self.lock().keyed = Instant::now();
     }
@@ -191,7 +200,7 @@ impl Term {
         self.lock()
             .raw
             .iter()
-            .flat_map(|(_, chunk)| chunk.iter().copied())
+            .flat_map(|chunk| chunk.bytes.iter().copied())
             .collect()
     }
 
@@ -264,25 +273,19 @@ impl Term {
         if let Some(code) = self.exited {
             return code;
         }
-        let deadline = Instant::now() + within;
-        loop {
-            match self.child.try_wait() {
-                Ok(Some(status)) => {
-                    // What it printed last is read before the exit is said.
-                    self.wait_closed(Duration::from_secs(5));
-                    self.exited = Some(status.code());
-                    return status.code();
-                }
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                Ok(None) => panic!(
-                    "the program did not end within {}s\n{}",
-                    within.as_secs(),
-                    self.dump("its end")
-                ),
-                Err(e) => panic!("waiting for the program: {e}"),
+        match self.term.wait(within) {
+            Ok(Some(exit)) => {
+                // What it printed last is read before the exit is said.
+                self.wait_closed(Duration::from_secs(5));
+                self.exited = Some(exit.code);
+                exit.code
             }
+            Ok(None) => panic!(
+                "the program did not end within {}s\n{}",
+                within.as_secs(),
+                self.dump("its end")
+            ),
+            Err(e) => panic!("waiting for the program: {e}"),
         }
     }
 
@@ -315,7 +318,7 @@ impl Term {
             "--- the screen ({} columns, {} rows; cursor at row {row}, column {col}; {} bytes in {:.1}s), waiting for {waiting_for} ---\n",
             self.columns,
             self.rows,
-            seen.raw.iter().map(|(_, c)| c.len()).sum::<usize>(),
+            seen.raw.iter().map(|c| c.bytes.len()).sum::<usize>(),
             seen.last.duration_since(seen.started).as_secs_f64(),
         );
         for line in screen.rows(0, self.columns) {
@@ -358,27 +361,23 @@ fn cursor_row(screen: &vt100::Screen) -> String {
 
 /// The reader: each chunk into the log and the screen, until the terminal
 /// closes.
-fn read_all(mut out: impl Read, seen: &(Mutex<Seen>, Condvar)) {
-    let mut buffer = [0_u8; 8192];
+fn read_all(mut out: Box<dyn Output>, seen: &(Mutex<Seen>, Condvar)) {
     loop {
-        let read = out.read(&mut buffer);
+        let read = out.next_chunk();
         let mut state = seen
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match read {
-            Ok(0) | Err(_) => {
+            Ok(None) | Err(_) => {
                 state.closed = true;
                 seen.1.notify_all();
                 return;
             }
-            Ok(n) => {
-                let chunk = buffer[..n].to_vec();
-                let now = Instant::now();
-                state.screen.process(&chunk);
-                let at = now.duration_since(state.started);
-                state.raw.push((at, chunk));
-                state.last = now;
+            Ok(Some(chunk)) => {
+                state.screen.process(&chunk.bytes);
+                state.last = Instant::now();
+                state.raw.push(chunk);
                 if !state.secrets.is_empty() {
                     let text = state.screen.screen().contents();
                     if state.secrets.iter().any(|s| text.contains(s.as_str())) {
@@ -406,8 +405,14 @@ mod tests {
     const SIZE: (u16, u16) = (100, 40);
     const SECOND: Duration = Duration::from_secs(1);
 
-    /// Whether this host has a pseudo-terminal to test on; says SKIP when not.
+    /// Whether this build has a pseudo-terminal to test on, and a host
+    /// whose fake programs are sh scripts; says SKIP when not.
     fn here() -> bool {
+        if let Some(why) = unavailable() {
+            let test = std::thread::current();
+            eprintln!("SKIP {}: {why}", test.name().unwrap_or("a test"));
+            return false;
+        }
         files::unix_only()
     }
 
@@ -479,10 +484,7 @@ mod tests {
             term.expect("never drawn", Duration::from_millis(200));
         }))
         .expect_err("the wait runs out");
-        let message = failed
-            .downcast_ref::<String>()
-            .cloned()
-            .unwrap_or_default();
+        let message = failed.downcast_ref::<String>().cloned().unwrap_or_default();
         assert!(message.contains("time ran out"), "{message}");
         assert!(message.contains("\"never drawn\""), "{message}");
         assert!(message.contains("|on-screen"), "{message}");
@@ -522,10 +524,7 @@ mod tests {
         if !here() {
             return;
         }
-        let term = Term::start(
-            &sh("while :; do echo busy; sleep 0.05; done"),
-            SIZE,
-        );
+        let term = Term::start(&sh("while :; do echo busy; sleep 0.05; done"), SIZE);
         term.expect("busy", 10 * SECOND);
         let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             term.quiet(SECOND, Duration::from_millis(500));

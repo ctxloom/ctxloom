@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use config_files::CONFIG_FILE_NAME;
 use isolation_ports::{
-    ensure_and_replan, plan, Chosen, Failure, GitLayer, HostTree, ImplicitMount, LayerAt,
-    LayerMounts, MountLayer, MountPlan, PlanInput, PlanRefusal, ProjectMaps, Protected, RunShape,
-    SecretFilesLayer, SensitiveSet, SessionHomeLayer,
+    ensure_and_replan, plan, Chosen, Failure, GitLayer, GuestBinaryLayer, HostTree, ImplicitMount,
+    LayerAt, LayerMounts, MountLayer, MountPlan, PlanInput, PlanRefusal, ProjectMaps, Protected,
+    RunShape, SecretFilesLayer, SensitiveSet, SessionHomeLayer,
 };
 use library::write::scaffold::PRIVATE_STATE_PATTERNS;
 use run_ports::DAEMON_DIR;
@@ -40,6 +40,8 @@ pub struct MountSelection {
     sensitive: SensitiveSet,
     tree: Arc<dyn HostTree>,
     layers: Vec<Box<dyn MountLayer>>,
+    /// The static ctxloom each run is given, when the selection has one.
+    guest: Option<GuestBinaryLayer>,
 }
 
 /// SQLite's write-ahead log and shared memory beside the database file.
@@ -66,7 +68,15 @@ impl MountSelection {
             tree,
             // The layer list: a new layer is one entry here and its tests.
             layers: vec![Box::new(GitLayer)],
+            guest: None,
         }
+    }
+
+    /// This selection, mounting the guest binary at `host` into every run.
+    #[must_use]
+    pub fn with_guest(mut self, host: &Path) -> MountSelection {
+        self.guest = Some(GuestBinaryLayer::of(&host.display().to_string()));
+        self
     }
 
     fn plan_once(
@@ -81,6 +91,7 @@ impl MountSelection {
             .layers
             .iter()
             .map(Box::as_ref)
+            .chain(self.guest.as_ref().map(|layer| layer as &dyn MountLayer))
             .chain(session_home.map(|layer| layer as &dyn MountLayer))
             .chain(std::iter::once(secrets as &dyn MountLayer))
             .collect();

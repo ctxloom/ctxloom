@@ -97,7 +97,6 @@ impl Common {
         let in_json = &quoted[1..quoted.len() - 1];
         let next_env = std::mem::take(&mut self.next_env);
         for line in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            let written = line.to_string();
             let line = line.replace("$PROJECT_DIR", &dir);
             let words: Vec<String> = split(&line)
                 .into_iter()
@@ -123,6 +122,9 @@ impl Common {
             if at_terminal && args.first() == Some(&"init") && !args.contains(&"--format") {
                 args.extend(["--format", "text"]);
             }
+            // A cast shows the command as it ran (`$PROJECT_DIR` expanded,
+            // a name minted, a format added), not as the scenario wrote it.
+            let typed = typed_line(&args);
             let ran = if let Some(cwd) = cwd {
                 self.project.run_in_with(cwd, &env, &args)
             } else if input.is_empty() {
@@ -133,7 +135,7 @@ impl Common {
             };
             let failed = ran.code != 0;
             let home = self.project.home().display().to_string();
-            super::gherkin_cast::command(&written, &ran, &dir, &home);
+            super::gherkin_cast::command(&typed, &ran, &dir, &home);
             self.line = line;
             self.ran = Some(ran);
             if failed {
@@ -550,6 +552,17 @@ pub(crate) trait CommonWorld {
 /// checks for now (its `sh` and the scenario's paths are another matter).
 pub(crate) fn checks_in_a_shell() -> bool {
     os::host().flavor() == os::Flavor::Unix
+}
+
+/// The line a terminal would take to run `ctxloom` with `args`, each word as
+/// the shell reads it back ([`shell_word`]): what a cast shows for a command
+/// [`Common::run_lines_at`] ran.
+pub(crate) fn typed_line(args: &[&str]) -> String {
+    std::iter::once("ctxloom")
+        .chain(args.iter().copied())
+        .map(shell_word)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `word` as a POSIX shell reads it back: as it is when it holds nothing the
@@ -1652,4 +1665,32 @@ fn a_project_name_holding_the_word_is_not_taken_for_it() {
         !Common::without_project_names(r#"projects/unholy-unrelated-petticoat"#)
             .contains("unrelated")
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_the_typed_line_is_the_arguments_that_ran() {
+        assert_eq!(
+            typed_line(&["init", "--format", "text"]),
+            "ctxloom init --format text"
+        );
+    }
+
+    #[test]
+    fn test_the_typed_line_quotes_a_word_the_shell_would_split() {
+        assert_eq!(
+            typed_line(&["run", "say it's so", ""]),
+            "ctxloom run 'say it'\\''s so' ''"
+        );
+    }
+
+    #[test]
+    fn test_the_typed_line_splits_back_into_the_arguments() {
+        let args = ["engine", "list", "--name", "a b"];
+        let words = split(&typed_line(&args));
+        assert_eq!(words[1..], args.map(String::from));
+    }
 }

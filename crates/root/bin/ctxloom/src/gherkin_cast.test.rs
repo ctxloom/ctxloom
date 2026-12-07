@@ -155,9 +155,9 @@ pub(crate) fn names_a_credential(name: &str) -> bool {
     MARKS.iter().any(|mark| name.contains(mark))
 }
 
-/// A command ran: `line` as the scenario wrote it, and what it did (stdout,
-/// then stderr), the scenario's temporary `project_dir` shown as
-/// [`SHOWN_PROJECT`] and its `home_dir` as [`SHOWN_HOME`].
+/// A command ran: `line` exactly as it ran, and what it did (stdout, then
+/// stderr), the scenario's temporary `project_dir` shown as
+/// [`SHOWN_PROJECT`] and its `home_dir` as [`SHOWN_HOME`] in both.
 pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str, home_dir: &str) {
     ACTIVE.with(|active| {
         let mut active = active.borrow_mut();
@@ -167,12 +167,16 @@ pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str, home_dir: &str) 
         let step = active.step.expect(
             "a command ran in a @cast scenario outside any step that named itself (cast::in_step)",
         );
-        let output = format!("{}{}", ran.stdout, ran.stderr)
-            .replace(project_dir, SHOWN_PROJECT)
-            .replace(home_dir, SHOWN_HOME);
+        // The one change made to what ran, beside redaction: the
+        // scenario's temporary directories under stable names.
+        let shown = |text: &str| {
+            text.replace(project_dir, SHOWN_PROJECT)
+                .replace(home_dir, SHOWN_HOME)
+        };
+        let output = shown(&format!("{}{}", ran.stdout, ran.stderr));
         active
             .recorder
-            .exchange(step, line, &output)
+            .exchange(step, &shown(line), &output)
             .unwrap_or_else(|e| panic!("the command is not recorded: {e:?}"));
     });
 }
@@ -449,6 +453,28 @@ Feature: Init
     #[test]
     fn test_setting_a_credential_outside_a_recording_does_nothing() {
         env_set("CLAUDE_CODE_OAUTH_TOKEN", "short");
+    }
+
+    #[test]
+    fn test_the_projects_temporary_directory_in_the_command_is_shown_as_a_stable_path() {
+        let (_root, dir) = casts();
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        in_step(&scenario.steps[0]);
+        command(&format!("ctxloom init {PROJECT}/sub"), &ran(), PROJECT, HOME);
+        end_into(&dir, true);
+        let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();
+        assert!(!cast.contains(".tmpAbC123"), "{cast}");
+        // The line is typed a keystroke an event: read the screen whole.
+        let screen: String = cast
+            .lines()
+            .skip(1)
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|e| e[1] == "o")
+            .filter_map(|e| e[2].as_str().map(str::to_string))
+            .collect();
+        assert!(screen.contains(&format!("{SHOWN_PROJECT}/sub")), "{screen}");
     }
 
     #[test]

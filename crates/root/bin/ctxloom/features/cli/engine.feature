@@ -66,6 +66,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
         |               |
         | --format json |
 
+    @cast
     Scenario: The text rendering says the same, with the source beside each value
       # new: the text arm of the listing
       Given an initialized ctxloom project

@@ -92,6 +92,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     # The lockfile is no network assertion any more (a first init pulls
     # nothing, owner rulings 110, 111, 117); it still says nothing was written
     # beside the config.
+    @cast
     Scenario: A second init reports the directory and leaves the configuration alone
       # substitution: the stamp asserted is this port's, 9 (a companion is registered by name, with its state), where Go's is 8.
       Given an initialized ctxloom project
@@ -169,6 +170,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     prompts, and the interview attaches the fragment to the orchestrator
     profile it creates.
 
+    @cast
     Scenario: A first init registers ctxloom-default, and says no additional repositories were asked for
       # new: owner ruling of 2026-12-02.
       Given an empty project directory

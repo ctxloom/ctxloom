@@ -91,6 +91,10 @@ impl Term {
         script
             .args(["-qfec", &inner, "/dev/null"])
             .env_clear()
+            // The test's temporary root and lifeline, as every spawn hands
+            // them on; the program's own environment, below, may say them.
+            .env("TMPDIR", crate::tests::temp_root())
+            .env(crate::tests::LIFELINE, crate::tests::lifeline())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -321,7 +325,7 @@ impl Term {
         }
         text.push_str("--- end of the screen ---");
         for secret in &seen.secrets {
-            text = text.replace(secret.as_str(), "«secret»");
+            text = text.replace(secret.as_str(), "[secret]");
         }
         text
     }

@@ -209,7 +209,7 @@ fn home_config(source: &str, model: Option<&str>) -> String {
 #[given("Alice has a Claude Code token, and has asked for the live run")]
 fn live(w: &mut World, step: &Step) {
     in_step(step);
-    if !host_var(LIVE_VARIABLE).is_some_and(|v| v == "1") {
+    if host_var(LIVE_VARIABLE).is_none_or(|v| v != "1") {
         panic!(
             "{}the @live lane is off: it runs a real Claude Code only when {LIVE_VARIABLE}=1 asks for it",
             files::UNSUPPORTED

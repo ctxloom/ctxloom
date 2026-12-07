@@ -440,6 +440,25 @@ fn a_stopped_health_thread_has_let_go_of_everything_it_held() {
     );
 }
 
+// A health thread dropped without `stop` is joined all the same: what it held
+// is gone when the drop returns, not left to a thread that outlives its owner.
+#[test]
+fn a_dropped_health_thread_has_let_go_of_everything_it_held() {
+    let beat = Arc::new(Heartbeat::new());
+    let held = Arc::new(());
+    let publish = {
+        let held = Arc::clone(&held);
+        move |_| {
+            let _kept = &held;
+        }
+    };
+    let thread = spawn(Arc::clone(&beat), None, fast(), publish, nothing).expect("spawns");
+    std::thread::sleep(Duration::from_millis(30));
+    drop(thread);
+    assert_eq!(Arc::strong_count(&beat), 1, "the heartbeat is let go");
+    assert_eq!(Arc::strong_count(&held), 1, "the captures are let go");
+}
+
 #[test]
 fn the_health_thread_is_named() {
     let beat = Arc::new(Heartbeat::new());

@@ -11,6 +11,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::compact;
 use coded_diagnostic::{code, Arg, Diagnostic};
 use daemon_api_client::{CallError, Caller, Daemons, Launch};
 use daemon_proto::v1;
@@ -113,7 +114,10 @@ pub fn tools() -> Vec<Tool> {
             "session_show",
             describe(SESSION_SHOW),
             schema(
-                json!({"session": session_property("The session")}),
+                json!({
+                    "session": session_property("The session"),
+                    "tags": {"type": "boolean", "description": "Include the session's tags, left out by default"}
+                }),
                 &["session"],
             ),
         ),
@@ -462,12 +466,13 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
             let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
             let ended = args.get("ended").and_then(Value::as_bool).unwrap_or(false);
             let listed = caller.list_sessions(all, ended).await.map_err(failed)?;
-            Ok(vec![json_text(&listed)])
+            Ok(vec![compact::listed(&listed).to_string()])
         }
         "session_show" => {
             let session = text(tool, args, "session").map_err(refused)?;
+            let with_tags = args.get("tags").and_then(Value::as_bool).unwrap_or(false);
             let shown = caller.get_session(session).await.map_err(failed)?;
-            Ok(vec![json_text(&shown)])
+            Ok(vec![compact::shown(&shown, with_tags).to_string()])
         }
         "transcript_show" => {
             let session = text(tool, args, "session").map_err(refused)?;
@@ -513,7 +518,7 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
                 .await
                 .map_err(failed)?;
             Ok(vec![
-                json_text(&written.session),
+                compact::touched(&written.session).to_string(),
                 answered_id("message_id", &written),
             ])
         }
@@ -527,7 +532,7 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
                 )]);
             }
             let written = caller.close(child).await.map_err(failed)?;
-            Ok(vec![json_text(&written.session)])
+            Ok(vec![compact::closed(&written.session).to_string()])
         }
         // The test build's tools (step 10c U11, QUESTIONS.md 7).
         #[cfg(feature = "test-support")]
@@ -536,7 +541,7 @@ pub(crate) async fn dispatch<D: Daemons, E: Elicit>(
             let child = text(tool, args, "child").map_err(refused)?;
             let written = caller.clear(child).await.map_err(failed)?;
             Ok(vec![
-                json_text(&written.session),
+                compact::touched(&written.session).to_string(),
                 json!({"clear_id": written.id}).to_string(),
             ])
         }
@@ -579,7 +584,7 @@ async fn launch<D: Daemons>(caller: &Caller<D>, args: &JsonObject) -> Result<Vec
         .launch(&launch)
         .await
         .map_err(|e: CallError| -> Refused { Box::new(e) })?;
-    Ok(vec![json_text(&written.session)])
+    Ok(vec![compact::listed_one(&written.session).to_string()])
 }
 
 /// The agents a refusal names, one per line: `id: what it is for`, or the id
@@ -607,7 +612,7 @@ async fn retitle<D: Daemons>(
         .await
         .map_err(|e: CallError| -> Refused { Box::new(e) })?;
     Ok(vec![
-        json_text(&written.session),
+        compact::touched(&written.session).to_string(),
         answered_id("retitle_id", &written),
     ])
 }
@@ -628,7 +633,7 @@ async fn repurpose<D: Daemons>(
         .await
         .map_err(|e: CallError| -> Refused { Box::new(e) })?;
     Ok(vec![
-        json_text(&written.session),
+        compact::touched(&written.session).to_string(),
         json!({"repurpose_id": written.id}).to_string(),
     ])
 }

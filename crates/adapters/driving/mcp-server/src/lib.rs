@@ -29,6 +29,7 @@
 //!   watches its own session and posts a wake when a message would wake it.
 
 pub mod approval;
+mod compact;
 mod elicit;
 mod tools;
 pub mod wake;

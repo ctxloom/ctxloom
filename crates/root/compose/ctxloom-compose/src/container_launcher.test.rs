@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use container_runtime::{Cli, Ids, Ownership};
+use file_system::Fs as _;
 use isolation_ports::FakeTree;
 use library::write::scaffold::PRIVATE_STATE_PATTERNS;
 use run_ports::{
@@ -125,6 +126,13 @@ fn launcher(inner: &Arc<Recording>) -> ContainerLauncher {
 }
 
 fn launcher_over(inner: Arc<dyn RunnerLauncher>) -> ContainerLauncher {
+    launcher_with_tree(inner, |tree| tree)
+}
+
+fn launcher_with_tree(
+    inner: Arc<dyn RunnerLauncher>,
+    more: impl FnOnce(FakeTree) -> FakeTree,
+) -> ContainerLauncher {
     let mut tree = FakeTree::new()
         .dir("/w/p/.git/hooks")
         .dir("/w/p/.ctxloom")
@@ -137,6 +145,7 @@ fn launcher_over(inner: Arc<dyn RunnerLauncher>) -> ContainerLauncher {
             None => tree.file("/w/p/.ctxloom/x.lock", ""),
         };
     }
+    let tree = more(tree);
     ContainerLauncher::new(
         inner,
         MountSelection::new(
@@ -502,6 +511,121 @@ fn a_child_with_no_prepared_home_mounts_none() {
         create.iter().all(|arg| !arg.contains("/projects/")),
         "{create:?}"
     );
+}
+
+const GUEST: &str = "/g/ctxloom-guest";
+
+/// A launcher given the guest binary `bytes` at [`GUEST`], on a real file the
+/// preflight reads and in the tree the mount plan walks.
+fn guest_launcher(inner: &Arc<Recording>, bytes: Option<&[u8]>) -> ContainerLauncher {
+    let fs = Arc::new(file_system::Rooted::temp().expect("a root"));
+    if let Some(bytes) = bytes {
+        fs.create_dir_all(Path::new("/g"), os::Mode::DIR)
+            .expect("dir");
+        fs.write_atomic(
+            Path::new(GUEST),
+            bytes,
+            file_system::Perms::Exact(os::Mode::from_bits(0o644)),
+        )
+        .expect("the guest");
+    }
+    launcher_with_tree(inner.clone(), |tree| tree.dir("/g").file(GUEST, "x"))
+        .with_guest(fs, Path::new(GUEST))
+}
+
+fn with_endpoint(endpoint: &str) -> Launch {
+    let mut launch = child(Some("/w/p"));
+    launch.env.insert(
+        run_ports::ENDPOINT_VARIABLE.to_string(),
+        endpoint.to_string(),
+    );
+    launch
+}
+
+#[test]
+fn the_installed_static_ctxloom_is_mounted_read_only_where_the_images_path_finds_it() {
+    let inner = Arc::new(Recording::default());
+    guest_launcher(&inner, Some(&crate::container_guest::static_elf()))
+        .start_child(&child(Some("/w/p")))
+        .ok();
+    let create = inner.0.lock().unwrap()[0].clone();
+    assert!(
+        create.args.contains(&format!(
+            "type=bind,src={GUEST},dst=/usr/local/bin/ctxloom,ro"
+        )),
+        "{:?}",
+        create.args
+    );
+}
+
+#[test]
+fn a_child_with_no_runnable_guest_is_refused_at_the_launch_and_nothing_is_created() {
+    let inner = Arc::new(Recording::default());
+    for bytes in [None, Some(b"#!/bin/sh\n".as_slice())] {
+        let refused = guest_launcher(&inner, bytes)
+            .start_child(&child(Some("/w/p")))
+            .unwrap_err();
+        assert!(refused.deterministic);
+        assert!(refused.detail.contains(GUEST), "{}", refused.detail);
+        assert!(
+            refused
+                .detail
+                .contains("ctxloom-compose-container-guest-unusable"),
+            "{}",
+            refused.detail
+        );
+    }
+    assert!(
+        inner.0.lock().unwrap().is_empty(),
+        "a container was created"
+    );
+}
+
+#[test]
+fn a_child_whose_daemon_endpoint_is_the_hosts_loopback_is_refused_at_the_launch() {
+    let inner = Arc::new(Recording::default());
+    let guest = crate::container_guest::static_elf();
+    let refused = guest_launcher(&inner, Some(&guest))
+        .start_child(&with_endpoint("https://127.0.0.1:38831"))
+        .unwrap_err();
+    assert!(refused.deterministic);
+    assert!(
+        refused
+            .detail
+            .contains("ctxloom-compose-container-daemon-unreachable")
+            && refused.detail.contains("https://127.0.0.1:38831"),
+        "{}",
+        refused.detail
+    );
+    assert!(
+        inner.0.lock().unwrap().is_empty(),
+        "a container was created"
+    );
+}
+
+#[test]
+fn a_child_whose_daemon_endpoint_is_a_socket_passes_the_reach_check() {
+    let inner = Arc::new(Recording::default());
+    let guest = crate::container_guest::static_elf();
+    guest_launcher(&inner, Some(&guest))
+        .start_child(&with_endpoint("unix:///run/ctxloom/s"))
+        .ok();
+    assert!(!inner.0.lock().unwrap().is_empty(), "it was created");
+}
+
+#[test]
+fn a_launcher_given_no_guest_mounts_no_ctxloom_and_still_refuses_an_unreachable_daemon() {
+    let inner = Arc::new(Recording::default());
+    let refused = launcher(&inner).start_child(&with_endpoint("https://127.0.0.1:38831"));
+    assert!(refused.unwrap_err().detail.contains("daemon-unreachable"));
+    assert!(inner.0.lock().unwrap().is_empty());
+    let started = launcher(&inner).start_child(&child(Some("/w/p")));
+    assert_eq!(started.unwrap_err().detail, "recorded");
+    let create = inner.0.lock().unwrap()[0].clone();
+    assert!(create
+        .args
+        .iter()
+        .all(|a| !a.contains("/usr/local/bin/ctxloom")));
 }
 
 fn network_of(inner: &Arc<Recording>) -> String {

@@ -102,7 +102,7 @@ fn test_old_auth_file_lifts_to_the_login_type_with_its_path() {
 // name belongs) is refused with the rest and never echoed
 #[test]
 fn test_an_old_auth_env_list_never_echoes_an_entry_that_is_no_variable_name() {
-    let secret = "sk-ant-oat01-acceptance-fixture-not-real";
+    let secret = "acceptance-fixture-not-real";
     let text = format!(
         "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      env: [{secret}, ANTHROPIC_API_KEY]\n"
     );

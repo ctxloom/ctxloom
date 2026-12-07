@@ -127,7 +127,7 @@ fn test_a_callers_debug_names_its_variables_and_shows_no_value() {
     };
     let secret = v1::EnvVar {
         name: "ANTHROPIC_API_KEY".to_string(),
-        value: "sk-not-shown".to_string(), // gitleaks:allow
+        value: "fixture-not-shown".to_string(),
     };
     let caller = v1::Caller {
         cwd: "/work/demo".to_string(),
@@ -143,7 +143,7 @@ fn test_a_callers_debug_names_its_variables_and_shows_no_value() {
         format!("{caller:#?}"),
     ] {
         assert!(shown.contains("ANTHROPIC_API_KEY"), "{shown}");
-        assert!(!shown.contains("sk-not-shown"), "{shown}");
+        assert!(!shown.contains("fixture-not-shown"), "{shown}");
         assert!(!shown.contains("/secret/bin"), "{shown}");
     }
     assert!(format!("{caller:?}").contains("/work/demo"));

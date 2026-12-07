@@ -62,7 +62,7 @@ fn test_a_profile_referencing_a_missing_bundle_is_refused_like_a_run() {
         ".ctxloom/content/bundles/v2/project/bundle.yaml",
         "schema_version: 4\nversion: 1.0.0\n",
     );
-    let token = [("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture")];
+    let token = [("CLAUDE_CODE_OAUTH_TOKEN", "not-a-token")];
     let refused = project.run_with(
         &token,
         &["run", "--dry-run", "--profile", "broken", "hello"],

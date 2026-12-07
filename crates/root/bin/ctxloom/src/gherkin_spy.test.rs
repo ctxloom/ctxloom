@@ -27,7 +27,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"J002200-NO
 pub(crate) const REPLY: &str = "J002200-NOTE-WRITTEN";
 
 /// The token a child authenticates by.
-const TOKEN: &str = "sk-ant-oat01-acceptance-fixture-not-real"; // gitleaks:allow
+const TOKEN: &str = "acceptance-fixture-not-real";
 
 /// The stub installed as `claude` in `bin`, first on the commands' `PATH`.
 pub(crate) fn install(common: &mut Common, bin: &Path) {

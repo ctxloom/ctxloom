@@ -47,7 +47,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       And the record's RunEnqueued event says "spec.context" contains "FRAGMENT-BODY-testing"
       And the record's RunEnqueued event says "spec.session_home" is "session"
       And the record's RunEnqueued event names the environment variable "CLAUDE_CODE_OAUTH_TOKEN"
-      And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
+      And the record holds "acceptance-fixture-not-real" in no event, in the clear
 
     Scenario: A run with a profile records its grant and the context its profile loads
       # new: P3 items 1 and 4: the grant was left unset for the human's own session; the terminal session's own enqueue is the run-application unit test `a_terminal_sessions_enqueue_carries_its_plan_and_its_opening_prompt`.
@@ -153,7 +153,7 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       # new: owner ruling 2026-11-29 (generated seal key).
       When I run "ctxloom run --one-shot unicorn-prompt"
       Then the command succeeds
-      And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
+      And the record holds "acceptance-fixture-not-real" in no event, in the clear
       And ctxloom keeps a generated seal key for the project, private to its owner
 
     Scenario: A project's .env is not a key source
@@ -166,5 +166,5 @@ Feature: launch spec — what a plan decided is on the event that records it, so
       When I run "ctxloom run --one-shot unicorn-prompt"
       Then the command succeeds
       And the output does not contain "not-a-key-at-all"
-      And the record holds "sk-ant-oat01-acceptance-fixture-not-real" in no event, in the clear
+      And the record holds "acceptance-fixture-not-real" in no event, in the clear
       And ctxloom keeps a generated seal key for the project, private to its owner

@@ -1,6 +1,6 @@
 # The pre-commit gates and their recipes (fmt, fmt-check, test, lint-deps; the
 # private hook entry points fmt-staged, test-staged, test-commit,
-# mutants-staged, secrets-scan-staged, push-check, merge-check; and the `_run`
+# mutants-staged, secrets-scan-staged, secrets-scan-push, push-check, merge-check; and the `_run`
 # machinery and extractors) are gates/gates.just, imported below; this file
 # gives them ctxloom's parameters and keeps its own recipes (`build`,
 # `lint`, `test-pkg`, `clean-target`, `mutants-batch`, `closeout`,
@@ -34,6 +34,14 @@ arch_lint_rev := ```
     fi
     printf '%s' "$revs"
     ```
+# Not in `lint` or a hook yet: it needs the pinned rust-support commit to carry
+# templates/gitleaks-apparent.toml.
+[group('check')]
+[doc("The vendored apparent-credential rules equal rust-support's file at the pinned commit")]
+[no-exit-message]
+lint-secret-rules:
+    @{{TOP}}/scripts/secret-rules-check.sh {{TOP}}/gates/gitleaks-apparent.toml {{arch_lint_rev}}
+
 arch_lint_root := env_var_or_default("CARGO_HOME", env_var("HOME") / ".cargo") / "ctxloom-arch-lint" / arch_lint_rev
 arch_lint := arch_lint_root / "bin/arch-lint"
 
@@ -1056,7 +1064,7 @@ cli-output-docs:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -1080,6 +1088,8 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/staged-deny.selftest.sh
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
+    @{{TOP}}/scripts/secrets-rules.selftest.sh
+    @{{TOP}}/scripts/secret-rules-check.selftest.sh
     @{{TOP}}/scripts/cli-output-docs.selftest.sh
     @{{TOP}}/scripts/flat-isolation-key-check.selftest.sh
     @{{TOP}}/scripts/static-binary-check.selftest.sh

@@ -132,7 +132,7 @@ fn the_pem_wraps_the_der_at_64_columns() {
 #[test]
 fn the_private_key_is_in_no_debug_rendering() {
     let public = PublicCert::from_der(SEQUENCE_DER.to_vec()).unwrap();
-    let key = "-----BEGIN PRIVATE KEY-----\nSECRETKEYTEXT\n-----END PRIVATE KEY-----\n";
+    let key = "-----BEGIN PRIVATE KEY-----\nSECRETKEYTEXT\n-----END PRIVATE KEY-----\n"; // gitleaks:allow
     let cert = HookCertificate::new(public.clone(), key.to_string());
     assert_eq!(cert.public(), &public);
     assert_eq!(cert.key_pem(), key);

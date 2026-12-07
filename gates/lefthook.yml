@@ -85,6 +85,13 @@ pre-merge-commit:
 
 pre-push:
   commands:
+    secrets:
+      # The commits being pushed, not only the staged diff of a commit: one
+      # made without the hook, or before a rule existed, still cannot leave
+      # (`just secrets-scan-push`). Stdin and `files` as `tests` below.
+      use_stdin: true
+      files: echo justfile
+      run: just secrets-scan-push {1} {files}
     tests:
       # git's pushed refs are on stdin, and {1} is the remote's name.
       # lefthook skips a pre-push command when it finds no files changed

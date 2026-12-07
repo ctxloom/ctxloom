@@ -177,7 +177,7 @@ fn test_a_one_shot_hands_the_engine_the_context_premised_decides() {
     };
     let env = [
         ("PATH", path.as_str()),
-        ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture-not-real"), // gitleaks:allow
+        ("CLAUDE_CODE_OAUTH_TOKEN", "fixture-not-real"),
     ];
     // What this run gave: the record past what the runs before it left.
     let mut seen = 0;

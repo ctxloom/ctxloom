@@ -137,7 +137,7 @@ fn test_a_probe_site_shows_its_variables_names_and_withholds_their_values() {
     let site = ProbeSite {
         env: vec![
             ("PATH".to_string(), "/secret/bin".to_string()),
-            ("TOKEN".to_string(), "sk-not-shown".to_string()),
+            ("TOKEN".to_string(), "fixture-not-shown".to_string()),
         ],
         cwd: "/work/project".to_string(),
     };

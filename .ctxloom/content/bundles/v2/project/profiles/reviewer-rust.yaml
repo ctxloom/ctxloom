@@ -5,3 +5,4 @@ parents:
 bundles:
   - ctxloom+local:project#fragments/ctxloom-architecture
   - ctxloom+local:project#fragments/build-flavours
+  - ctxloom+local:project#fragments/stored-data-upcasters

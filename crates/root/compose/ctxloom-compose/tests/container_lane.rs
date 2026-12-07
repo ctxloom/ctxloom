@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use container_runtime::{AgentSpec, Cli, ContainerSpec, Flavour, Ids, Ownership};
+use container_runtime::{AgentSpec, Cli, ContainerSpec, Flavour, Ids, Network, Ownership};
 use ctxloom_compose::host_tree::FsHostTree;
 use ctxloom_compose::mount_selection::{MountSelection, SensitiveNames};
 use file_system::{Fs, Perms, Rooted};
@@ -182,6 +182,8 @@ fn run_script(
         cover: None,
         interactive: false,
         tty: false,
+        network: Network::default(),
+        daemon_ports: vec![],
     })
     .expect("the spec");
     spec.validate(&planned.chosen, &planned.protected)

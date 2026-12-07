@@ -17,7 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use container_runtime::{AgentSpec, Cli, ContainerSpec, Flavour, Ids, Ownership, LITERAL_ENV};
+use container_runtime::{
+    AgentSpec, Cli, ContainerSpec, Flavour, Ids, Network, Ownership, LITERAL_ENV,
+};
 use isolation_ports::{ProjectMaps, RunShape};
 use run_ports::{
     Launch, LaunchFailure, LaunchKind, Limits, PipedProcess, ProcessControl, ProcessError,
@@ -171,6 +173,8 @@ impl ContainerLauncher {
             cover: None,
             interactive: true,
             tty: false,
+            network: Network::default(),
+            daemon_ports: Vec::new(),
         })
         .map_err(|e| refused(format!("{e:?}")))?;
         spec.validate(&planned.chosen, &planned.protected)

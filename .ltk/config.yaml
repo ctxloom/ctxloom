@@ -26,7 +26,10 @@ rules:
     message: "Mutation testing runs ONLY through the just recipes (the gate drives cargo-mutants, a raw run skips the tier thresholds and the scratch tree)."
     suggest: "just mutants-staged   # the staged diff; `just mutants-batch [base]` for a whole batch; `just closeout` for the full close-out"
   - id: build-via-just
-    match: { command: [cargo, 'build|check'] }
+    # `cargo local-pins check` is local-pins' own verb, not cargo's: ltk matches
+    # a deny's words anywhere after the program, so it is exempted here until
+    # ltk can tell a program's true subcommand (owner ruling 2026-12-06).
+    match: { command: [cargo, 'build|check'], unless: ['local-pins'] }
     message: "Build through the task runner: its output is terse and its full log is kept."
     suggest: "just build"
   - id: test-via-just

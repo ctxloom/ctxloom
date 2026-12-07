@@ -1134,6 +1134,7 @@ dependencies = [
  "library-tree",
  "mcp-server",
  "os",
+ "popcorn-pickle",
  "presentation",
  "process-env",
  "project-dir",
@@ -4334,6 +4335,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "popcorn-pickle"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/popcorn-pickle?rev=926ded72149e131cd44fa91349386918645c346f#926ded72149e131cd44fa91349386918645c346f"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

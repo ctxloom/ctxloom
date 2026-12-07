@@ -119,4 +119,7 @@ allow-git = [
   "https://github.com/benjaminabbitt/harp",
   # tagma: the tag grammar coded-diagnostic (rust-support) depends on.
   "https://github.com/benjaminabbitt/tagma",
+  # popcorn-pickle, by commit (dev only): the acceptance suite's @cast
+  # recorder, asciinema casts written from passing scenarios.
+  "https://github.com/benjaminabbitt/popcorn-pickle",
 ]

@@ -132,6 +132,26 @@ The lines are the notices `companion-hints-intro` and `companion-not-installed`
 (`library-application-` codes); they are said with the first init's other
 notices, and ride a `--dry-run` preview's document. A re-run says none.
 
+### Git hooks for local-pins
+
+ctxloom's `lefthook.yml` wires `cargo-local-pins` into the git hooks, the way
+local-pins' own README shows. Pre-commit runs `cargo local-pins repin --stage`,
+which moves each pin of a dependency developed locally to its checkout's HEAD
+and stages the lock UNPATCHED; the post-commit, post-checkout, post-merge and
+post-rewrite hooks run `cargo local-pins --reapply`, which patches it back so
+the working tree keeps building against the local checkout. `repin` has the
+lowest priority of the pre-commit gates, so it runs first and every gate that
+reads `Cargo.toml` or `Cargo.lock` checks what is committed.
+`repin --stage` always leaves the lock staged unpatched while a patch is applied,
+even with no pin to move, so `git commit -a` never takes the patched lock.
+
+A project with no target set in your home config and no patch is left alone by
+every one of them. A machine without `cargo-local-pins` gets one line saying so
+and the hook passes. They are plain commands, so plain git hooks in
+`.git/hooks/` run the same ones if you drop lefthook; run `just hooks-install`
+again after pulling this wiring, since `post-commit` is a hook it did not
+install before.
+
 ### When a companion fails
 
 A companion never stops a command. The command still runs, and one warning

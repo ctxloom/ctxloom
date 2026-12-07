@@ -549,6 +549,9 @@ mod format;
 #[path = "gherkin.test.rs"]
 mod gherkin;
 
+#[path = "gherkin_cast.test.rs"]
+mod gherkin_cast;
+
 #[path = "gherkin_common.test.rs"]
 mod gherkin_common;
 

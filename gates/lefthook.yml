@@ -50,8 +50,10 @@ pre-commit:
       priority: 5
       run: just purge-binary
     deps:
+      # Over the STAGED tree (`just lint-deps-staged` says why): the working
+      # lock may be patched to local checkouts.
       priority: 6
-      run: just lint-deps
+      run: just lint-deps-staged
     tests:
       # The own tests of the crates the commit changes, over the STAGED tree
       # (`just test-staged` says how); on the default branch their workspace

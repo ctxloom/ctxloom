@@ -44,6 +44,9 @@ struct Wired {
 
 impl Wired {
     fn new(env: Arc<EnvSnapshot>, version: &str) -> Wired {
+        // The build a daemon's give-up is compared with, wherever a client
+        // would start one (a hook's path holds no stamp of its own).
+        ctxloom_compose::daemon::declare_build(version);
         let library =
             ctxloom_wiring::Commands::new(env, version).entered_by(ctxloom_daemon::entry());
         // The test-only commands list every diagnostic of the binary.
@@ -67,6 +70,7 @@ fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(ctxloom_daemon::diagnostic_samples());
     all.extend(project_dir::diagnostic_samples());
     all.extend(duration_text::diagnostic_samples());
+    all.extend(bearer_token::diagnostic_samples());
     all.extend(library::diagnostic_samples());
     all.extend(library_application::diagnostic_samples());
     all.extend(deps::diagnostic_samples());
@@ -105,8 +109,6 @@ fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(run_launcher::diagnostic_samples());
     all.extend(run_cli::diagnostic_samples());
     all.extend(ctxloom_compose::container_diagnostic_samples());
-    all.extend(hook_listener::diagnostic_samples());
-    all.extend(hook_tls::diagnostic_samples());
     all.extend(daemon_api::diagnostic_samples());
     all.extend(daemon_api_contract::diagnostic_samples());
     all.extend(daemon_api_client::diagnostic_samples());

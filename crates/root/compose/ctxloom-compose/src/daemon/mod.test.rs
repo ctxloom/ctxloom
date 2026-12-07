@@ -9,10 +9,11 @@ use daemon_api_client::Backoff;
 use hook_sink_grpc::Health;
 
 use super::{
-    account_home, clock_offset, daemon_env, daemon_home, declared_harness, instance_lock,
-    own_executable, replaced_at_its_path, request_id, tail_of, under_home, wait_for_daemon,
-    wait_of, Died, Patience, Phase, Waited, ACCOUNT_HOME_VARIABLE, CALL_WAIT,
-    CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, DESTROY_WAIT, HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
+    account_home, clock_offset, daemon_env, daemon_home, declared_harness, give_up_refusal,
+    holder_left, instance_lock, own_executable, replaced_at_its_path, request_id, tail_of,
+    under_home, wait_for_daemon, wait_of, Died, Holder, NotServing, Patience, Phase, Waited,
+    ACCOUNT_HOME_VARIABLE, CALL_WAIT, CLOCK_OFFSET_VARIABLE, DELIVERY_MARGIN, DESTROY_WAIT,
+    HOOK_BOUND, SPAWN_WAIT, WAIT_VARIABLE,
 };
 
 fn vars(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
@@ -469,7 +470,7 @@ fn a_warming_daemon_is_waited_on_not_called_hung_and_reached_once_it_is_ready() 
             }
         },
         || exit(48),
-        || false,
+        || Holder::Stays,
         died,
         pausing(&mut delays),
         |_| panic!("a quiet wait says nothing"),
@@ -488,7 +489,7 @@ fn a_holder_that_never_answers_is_waited_for_until_the_deadline_and_named_not_st
         (patience(300, 1, 4, None), false),
         || Health::Down,
         || exit(48),
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |_| {},
@@ -517,7 +518,7 @@ fn a_spawn_that_lost_the_lock_to_a_holder_that_let_go_is_replaced_and_waited_for
         || exit(48),
         || {
             replaced.set(replaced.get() + 1);
-            true
+            Holder::Replaced
         },
         died,
         std::thread::sleep,
@@ -533,7 +534,7 @@ fn a_daemon_that_stays_warming_to_the_deadline_is_named_warming() {
         (patience(100, 1, 4, None), false),
         || Health::Warming,
         || None,
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |_| {},
@@ -549,7 +550,7 @@ fn a_daemon_that_stays_stalled_to_the_deadline_is_named_stalled() {
         (patience(100, 1, 4, None), false),
         || Health::Stalled,
         || None,
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |_| {},
@@ -572,7 +573,7 @@ fn the_deadline_names_the_last_phase_seen() {
             }
         },
         || None,
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |_| {},
@@ -588,7 +589,7 @@ fn the_waits_between_looks_grow_and_stop_at_the_cap() {
         (patience(120, 1, 8, None), false),
         || Health::Down,
         || None,
-        || false,
+        || Holder::Stays,
         died,
         pausing(&mut delays),
         |_| {},
@@ -615,7 +616,7 @@ fn a_long_wait_says_once_what_it_waits_for() {
             }
         },
         || None,
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |phase| said.push(phase),
@@ -630,7 +631,7 @@ fn a_wait_that_ends_before_it_is_long_says_nothing() {
         (patience(300, 1, 4, Some(5_000)), false),
         || Health::Ready,
         || None,
-        || false,
+        || Holder::Stays,
         died,
         |_| {},
         |_| said += 1,
@@ -651,7 +652,7 @@ fn a_hooks_wait_gives_up_within_its_budget_and_says_nothing() {
         ),
         || Health::Warming,
         || None,
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |_| panic!("a hook says nothing"),
@@ -723,7 +724,7 @@ fn a_spawn_that_died_otherwise_ends_the_wait_at_once() {
         (patience(30_000, 1, 4, None), false),
         || Health::Down,
         || exit(101),
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |_| {},
@@ -747,7 +748,7 @@ fn a_spawn_that_lost_the_lock_is_served_by_the_holder() {
             }
         },
         || exit(48),
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |_| {},
@@ -763,7 +764,7 @@ fn a_spawn_still_running_that_never_serves_times_out_not_started() {
         (patience(100, 1, 4, None), false),
         || Health::Down,
         || None,
-        || false,
+        || Holder::Stays,
         died,
         std::thread::sleep,
         |_| {},
@@ -793,7 +794,7 @@ fn a_client_that_spawned_nothing_starts_the_daemon_when_the_one_it_met_leaves() 
         || None,
         || {
             restarted += 1;
-            true
+            Holder::Replaced
         },
         died,
         std::thread::sleep,
@@ -1014,12 +1015,21 @@ fn a_discovery_file_newer_than_this_client_reads_is_refused_and_starts_no_daemon
     let wiring = world.wiring();
     let files = super::files_of(&wiring);
     let home = wiring.home().display().to_string();
-    super::publish_for_test(&wiring, &dead_discovery(&home));
+    let found = dead_discovery(&home);
     let fs = wiring.fs();
     let perms = || file_system::Perms::Exact(os::Mode::from_bits(0o600));
-    let mut wire =
-        daemon_proto::v1::Discovery::decode(fs.read(&files.discovery_path()).unwrap().as_slice())
-            .unwrap();
+    // The file a daemon of another format wrote: the older daemon's message.
+    let mut wire = daemon_proto::v1::Discovery {
+        format: 1,
+        pid: found.pid,
+        endpoint: found.endpoint.clone(),
+        certificate: found.cert.der().to_vec(),
+        bearer: found.bearer.to_text().to_string(),
+        started_at: None,
+        stamp: found.stamp.clone(),
+        home: found.home.clone(),
+    };
+    super::publish_for_test(&wiring, &found);
     wire.format = 2;
     fs.write_atomic(&files.discovery_path(), &wire.encode_to_vec(), perms())
         .unwrap();
@@ -1309,4 +1319,143 @@ fn a_daemon_says_it_drains_by_its_phase_alone() {
     ] {
         assert!(!super::in_draining_phase(&in_phase(phase)), "{phase:?}");
     }
+}
+
+// A client waiting on a daemon that is gone, its supervisor having given up
+// and left its record, stops waiting at once: no replacement is started and
+// the deadline is not run out.
+#[test]
+fn a_holder_that_gave_up_ends_the_wait_without_a_replacement() {
+    let started = Instant::now();
+    let waited = wait_for_daemon(
+        (patience(30_000, 1, 4, None), true),
+        || Health::Down,
+        || None,
+        || Holder::GaveUp,
+        died,
+        std::thread::sleep,
+        |_| {},
+    );
+    assert_eq!(waited, Waited::GaveUp);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "it did not wait"
+    );
+}
+
+fn recorded(world: &crate::fixtures::World, stamp: &str) -> super::DaemonFiles {
+    let files = super::files_of(&world.wiring());
+    files
+        .record_give_up(&super::giveup::GiveUp {
+            stamp: stamp.to_string(),
+            at_unix_seconds: 1_796_638_500,
+            why: "5 crashes in a row".to_string(),
+        })
+        .unwrap();
+    files
+}
+
+// A record of this build refuses, naming why and when; one of another build
+// is stale, removed, and refuses nothing; none refuses nothing.
+#[test]
+fn a_give_up_of_this_build_refuses_and_one_of_another_is_removed() {
+    let world = crate::fixtures::World::new("give-up-refusal");
+    let files = recorded(&world, "v-own");
+    assert_eq!(
+        give_up_refusal(&files, "v-own"),
+        Some(LibError::DaemonGaveUp {
+            why: "5 crashes in a row".to_string(),
+            at: "2026-12-07T10:15:00Z".to_string(),
+        })
+    );
+    assert!(files.give_up().is_some(), "a refusal leaves the record");
+    assert_eq!(give_up_refusal(&files, "v-new"), None);
+    assert_eq!(files.give_up(), None, "the stale record was removed");
+    assert_eq!(give_up_refusal(&files, "v-new"), None, "none refuses none");
+}
+
+// The autostart is refused while this build's give-up stands, whoever the
+// client: a command's reach and a hook's both come through `ensure`. (A unit
+// test's harness names no executable to spawn, so an autostart that was NOT
+// refused would answer none.)
+#[test]
+fn an_autostart_is_refused_while_this_builds_give_up_stands() {
+    let world = crate::fixtures::World::new("give-up-ensure");
+    let wiring = world.wiring();
+    super::declare_build("v-own");
+    let files = recorded(&world, "v-own");
+    let refused = super::ensure(&wiring, wiring.env());
+    assert!(
+        matches!(&refused, Some(NotServing::GaveUp(LibError::DaemonGaveUp { why, .. })) if why == "5 crashes in a row"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        super::ensure_within(&wiring, wiring.env(), Duration::from_millis(50)),
+        refused,
+        "a hook's autostart is refused as a command's"
+    );
+    assert!(files.give_up().is_some());
+}
+
+// A give-up of another build does not refuse: it is removed and the start
+// goes on (here to the harness, which names nothing to spawn).
+#[test]
+fn an_autostart_removes_a_give_up_of_another_build_and_goes_on() {
+    let world = crate::fixtures::World::new("give-up-stale");
+    let wiring = world.wiring();
+    super::declare_build("v-own");
+    let files = recorded(&world, "v-older");
+    assert_eq!(super::ensure(&wiring, wiring.env()), None);
+    assert_eq!(files.give_up(), None, "the stale record is gone");
+}
+
+// A hook that finds no daemon and a refused autostart is where it is with no
+// daemon serving: it is handed none, and says nothing.
+#[test]
+fn a_hook_with_a_refused_autostart_finds_no_daemon() {
+    let world = crate::fixtures::World::new("give-up-hook");
+    super::declare_build("v-own");
+    recorded(&world, "v-own");
+    assert_eq!(
+        super::hook_daemon(&world.env(), Duration::from_millis(50)),
+        None
+    );
+}
+
+// What a client finds of the lock holder it waited on: the lock still held is
+// no change; free, with the holder's give-up standing, no daemon is started;
+// free and no give-up, the next is started, while the client holds the lock.
+#[test]
+fn a_holder_that_left_is_replaced_unless_it_gave_up() {
+    let world = crate::fixtures::World::new("holder-left");
+    let files = super::files_of(&world.wiring());
+    let refused = || {
+        Some(LibError::DaemonGaveUp {
+            why: "w".to_string(),
+            at: "t".to_string(),
+        })
+    };
+    let started = std::cell::Cell::new(0);
+    let start = |ok: bool| {
+        let (files, started) = (&files, &started);
+        move || {
+            started.set(started.get() + 1);
+            assert!(
+                files.hold_instance(Duration::ZERO).is_none(),
+                "the lock is held while the next is started"
+            );
+            ok
+        }
+    };
+    let held = files
+        .hold_instance(Duration::ZERO)
+        .expect("another holds it");
+    assert_eq!(holder_left(&files, || None, start(true)), Holder::Stays);
+    assert_eq!(started.get(), 0, "no start while the lock is held");
+    drop(held);
+    assert_eq!(holder_left(&files, refused, start(true)), Holder::GaveUp);
+    assert_eq!(started.get(), 0, "no start after a give-up");
+    assert_eq!(holder_left(&files, || None, start(true)), Holder::Replaced);
+    assert_eq!(holder_left(&files, || None, start(false)), Holder::Stays);
+    assert_eq!(started.get(), 2);
 }

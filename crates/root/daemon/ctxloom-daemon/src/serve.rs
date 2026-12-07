@@ -32,12 +32,13 @@ use daemon_application::{
     ChildHomes, ChildPlans, Daemon, Ears, Folds, OneShots, Place as Told, Ports,
 };
 use file_system::Fs;
-use hook_listener::{HookListener, TlsIdentity};
-use run_ports::{CertMint, CertNames, ChildObservation, Discovery, SessionRecords, TokenSource};
+use hook_listener::{Beside, HookListener};
+use run_ports::{ChildObservation, Discovery, SessionRecords, TokenSource};
 use runs_application::UserGate;
 use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
+use super::snapshots::snapshots_for_this_build;
 use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
 /// How long a daemon starting waits for the single-instance lock.
@@ -128,20 +129,21 @@ fn instance(files: &DaemonFiles, supervised: bool) -> Result<Instance, Unserved>
     if supervised {
         return files.attend_instance().map_err(|unheld| match unheld {
             Unheld::Held { lock } => Unserved::Held { lock },
-            Unheld::Failed(why) => Unserved::Failed(why),
+            Unheld::Failed {
+                ext_err_txt: why, ..
+            } => Unserved::Failed(why),
         });
     }
     files
         .take_instance(INSTANCE_WAIT)
         .map_err(|unheld| match unheld {
             Unheld::Held { lock } => Unserved::Held { lock },
-            Unheld::Failed(why) => {
-                Unserved::Failed(format!("the single-instance lock cannot be taken: {why}"))
-            }
+            Unheld::Failed {
+                ext_err_txt: why, ..
+            } => Unserved::Failed(format!("the single-instance lock cannot be taken: {why}")),
         })
 }
 
-#[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
 /// Run the daemon in this process until it exits: the instance held, served,
 /// advertised at bind, swept (not ready until then), then ticking. `say` is its log.
 pub(crate) fn serve(
@@ -170,11 +172,7 @@ pub(crate) fn serve(
     let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
     let served = runtime.block_on(async move {
-        let code = |e: &dyn coded_diagnostic::Diagnostic| e.code().to_string();
-        let store = Stores::new(Arc::clone(&fs), home.to_path_buf())
-            .open()
-            .await
-            .map_err(|e| code(&e))?;
+        let store = opened_for_this_build(&fs, home, (&files, &stamp), &say).await?;
         // The read models are registered in the kernel (S32), so a SIMPLE
         // request waits for them; the launcher catches the same folds up
         // for what other processes commit.
@@ -228,7 +226,7 @@ pub(crate) fn serve(
         };
         let endpoint = own.endpoint.clone();
         said(&say, &format!("serving at {endpoint}"));
-        let health = watching_health(&shared.heartbeat, &listener, stale_bound(&files, pace));
+        let health = watching_health(&shared.heartbeat, &listener, (&files, pace), &say);
         let readiness = Readiness::of(&listener);
         held_at(&files, "serving", &say);
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
@@ -245,7 +243,7 @@ pub(crate) fn serve(
         // Whatever ended the loop (an idle exit, its home gone), it is not
         // ready from here on, before its liveness goes with its listener.
         shared.begin_leaving(true, &readiness).await;
-        stop_watching_health(health).await;
+        stop_watching_health(health);
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
         // The advertisement is gone and the instance lock still held.
@@ -294,6 +292,38 @@ pub(crate) fn serve(
     served.map_err(Unserved::Failed)
 }
 
+#[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
+/// The store, opened to write. A snapshot an earlier build wrote is a fold
+/// this one may not make: they are purged once per build
+/// ([`snapshots_for_this_build`]), said when they were. A purge that fails
+/// closes the store (ruling 131: closed, not dropped) and fails the start.
+async fn opened_for_this_build(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    (files, stamp): (&DaemonFiles, &str),
+    say: &Say,
+) -> Result<SqliteStore, String> {
+    let store = Stores::new(Arc::clone(fs), home.to_path_buf())
+        .open()
+        .await
+        .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
+    match snapshots_for_this_build(&store, files, stamp).await {
+        Ok(Some(removed)) => {
+            said(
+                say,
+                &format!("snapshots purged for build {stamp}: {removed} removed"),
+            );
+            Ok(store)
+        }
+        Ok(None) => Ok(store),
+        Err(failed) => {
+            let _ = store.close().await;
+            said(say, &format!("the start failed: {failed}"));
+            Err(failed.to_string())
+        }
+    }
+}
+
 /// How long the daemon waits, once its store is closed, for the last
 /// connection to the file to close and take the log away
 /// ([`Stores::at_rest`]); it ends the moment the log is gone.
@@ -337,7 +367,7 @@ async fn store_closed(
 /// readiness signal, no separate "leaving"). A draining daemon keeps the
 /// connections its frontends already hold: see `run` and `begin_leaving`.
 #[derive(Clone)]
-struct Readiness(Arc<dyn Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync>);
+struct Readiness(Arc<dyn Fn(hook_listener::ServingStatus) -> ReportFuture + Send + Sync>);
 
 /// What a [`Readiness`] report returns.
 type ReportFuture = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
@@ -350,10 +380,10 @@ impl Readiness {
             let health = health.clone();
             Box::pin(async move {
                 health
-                    .set(daemon_proto::service::ctxloom_server::SERVICE_NAME, status)
+                    .set_service_status(daemon_proto::service::ctxloom_server::SERVICE_NAME, status)
                     .await;
                 health
-                    .set(
+                    .set_service_status(
                         daemon_proto::service::v2::ctxloom_service_server::SERVICE_NAME,
                         status,
                     )
@@ -365,7 +395,7 @@ impl Readiness {
     /// A readiness that tells `report` each status (the loop driven without a
     /// listener, by a test, records them).
     fn reporting(
-        report: impl Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync + 'static,
+        report: impl Fn(hook_listener::ServingStatus) -> ReportFuture + Send + Sync + 'static,
     ) -> Readiness {
         Readiness(Arc::new(report))
     }
@@ -380,64 +410,78 @@ impl Readiness {
     }
 
     async fn warming(&self) {
-        (self.0)(hook_listener::HealthStatus::NotServing).await;
+        (self.0)(hook_listener::ServingStatus::NotServing).await;
     }
 
     async fn ready(&self) {
-        (self.0)(hook_listener::HealthStatus::Serving).await;
+        (self.0)(hook_listener::ServingStatus::Serving).await;
     }
 
     async fn leaving(&self) {
-        (self.0)(hook_listener::HealthStatus::NotServing).await;
+        (self.0)(hook_listener::ServingStatus::NotServing).await;
     }
 }
 
-/// `grpc.health.v1` says SERVING only while the loop makes progress
-/// (heartbeat.rs): watched on the runtime's own workers.
+/// `grpc.health.v1` says SERVING only while the loop makes progress, by its
+/// beat or by its thread's CPU time (heartbeat.rs): judged on a thread of its
+/// own, so a loop that is busy for minutes, or a runtime that is starved,
+/// cannot stop the judging.
+///
+/// Called on the loop's own thread (the `block_on` of the daemon's runtime),
+/// for that is the thread whose CPU time is read.
 fn watching_health(
     heartbeat: &Arc<heartbeat::Heartbeat>,
     listener: &HookListener,
-    bound: Duration,
-) -> tokio::task::JoinHandle<()> {
+    (files, pace): (&DaemonFiles, Pace),
+    say: &Say,
+) -> Option<heartbeat::HealthThread> {
+    let bound = stale_bound(files, pace);
     let health = listener.health();
-    beaten_then_watched(heartbeat, bound, move |status| {
-        let health = health.clone();
-        async move { health.set("", status).await }
-    })
-}
-
-/// The heartbeat was made with `Shared`, before a start-up that may outlast
-/// `bound`: beaten here, so the watch's first look is not of a stale beat.
-// SYNC-REQUIRED: the beat precedes the watch's spawn; the other way round the
-// first report can be NOT_SERVING for a loop that has only been starting.
-fn beaten_then_watched<F, Fut>(
-    heartbeat: &Arc<heartbeat::Heartbeat>,
-    bound: Duration,
-    report: F,
-) -> tokio::task::JoinHandle<()>
-where
-    F: Fn(hook_listener::HealthStatus) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = ()> + Send + 'static,
-{
-    heartbeat.beat();
-    tokio::spawn(health_watch(Arc::clone(heartbeat), bound, report))
+    let runtime = tokio::runtime::Handle::current();
+    let note = {
+        let say = Arc::clone(say);
+        move |line: &str| said(&say, line)
+    };
+    // The loop thread's clock; a host that will not give it leaves the
+    // judgement to the beat alone, said in the log.
+    let cpu = match thread_cpu::this_thread_cpu() {
+        Ok(cpu) => Some(cpu),
+        Err(why) => {
+            said(
+                say,
+                &format!(
+                    "the loop thread's CPU time cannot be read ({why}): health is judged by the beat alone"
+                ),
+            );
+            None
+        }
+    };
+    let started = heartbeat::spawn(
+        Arc::clone(heartbeat),
+        cpu,
+        heartbeat::Timing::of(bound),
+        // The publish blocks THIS thread on the status write, not a runtime
+        // worker: `Handle::block_on` polls the future on the caller, and the
+        // health service's status is a lock and a watch send that need no
+        // worker to complete.
+        move |status| runtime.block_on(health.set_service_status("", status)),
+        note,
+    );
+    match started {
+        Ok(thread) => Some(thread),
+        Err(why) => {
+            said(say, &format!("the health thread did not start: {why}"));
+            None
+        }
+    }
 }
 
 /// Stopped before the listener's shutdown sets NOT_SERVING, so a late look
 /// cannot set it back.
-async fn stop_watching_health(watch: tokio::task::JoinHandle<()>) {
-    heartbeat::stopped(watch).await;
-}
-
-/// Tell `report` (the listener's health service) whether the loop beats:
-/// SERVING while its beat is younger than [`heartbeat::stale_after`] of the
-/// daemon's poll.
-async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, bound: Duration, report: F)
-where
-    F: Fn(hook_listener::HealthStatus) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    heartbeat::watch(&heartbeat, bound, heartbeat::LOOK_EVERY, report).await;
+fn stop_watching_health(watch: Option<heartbeat::HealthThread>) {
+    if let Some(watch) = watch {
+        watch.stop();
+    }
 }
 
 /// How old the loop's beat may grow before liveness is NOT_SERVING: the
@@ -906,7 +950,7 @@ async fn start(
     // The user bearer (T12): minted at each start, advertised in the
     // discovery file alone.
     let bearer = OsTokenSource.mint();
-    let certificate = daemon_certificate()?;
+    let identity = daemon_identity()?;
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
@@ -955,7 +999,7 @@ async fn start(
     );
     let distilling = Arc::clone(&calls);
     let titling = Arc::clone(&calls);
-    let listener = listening(&edge, files, &calls, (&bearer, &certificate), say).await?;
+    let listener = listening(&edge, files, &calls, (&bearer, &identity), say).await?;
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
     shared.serving_at(&endpoint);
@@ -980,7 +1024,7 @@ async fn start(
         stamp,
         pid: std::process::id(),
         endpoint,
-        cert: certificate.public().clone(),
+        cert: identity.public().clone(),
         bearer,
         home: home.display().to_string(),
     };
@@ -1339,7 +1383,7 @@ async fn listening(
     edge: &Arc<CoreEdge>,
     files: &DaemonFiles,
     calls: &Arc<dyn daemon_api::Calls>,
-    (bearer, certificate): (&run_ports::Token, &run_ports::HookCertificate),
+    (bearer, identity): (&run_ports::Token, &local_record::TlsIdentity),
     say: &Say,
 ) -> Result<HookListener, String> {
     let (first, second) = daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer));
@@ -1347,15 +1391,17 @@ async fn listening(
         coordinated(edge, files),
         UserGate::new(bearer),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-        TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
+        (identity.clone(), bearer.digest()),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
                 UserGate::new(bearer),
             )
         },
-        Some(api_served(first, say)),
-        Some(api_served(second, say)),
+        [
+            Beside::new(api_served(first, say)),
+            Beside::new(api_served(second, say)),
+        ],
     )
     .await
     .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
@@ -2375,21 +2421,16 @@ impl daemon_api::Hosting for Shared {
     }
 }
 
-/// The daemon's listener certificate, minted at each start for the
-/// loopback addresses its clients dial, lasting the daemon's lifetime cap.
-fn daemon_certificate() -> Result<run_ports::HookCertificate, String> {
-    let names = CertNames::new(
-        vec![
-            IpAddr::V4(Ipv4Addr::LOCALHOST),
-            IpAddr::V6(Ipv6Addr::LOCALHOST),
-        ],
-        Vec::new(),
-    );
-    hook_tls::Minter::lasting(
-        hook_tls::SystemClock,
-        run_ports::DAEMON_CERT_LIFETIME_SECONDS,
+/// The daemon's listener identity, minted at each start for the loopback
+/// addresses its clients dial, lasting the daemon's lifetime cap.
+fn daemon_identity() -> Result<local_record::TlsIdentity, String> {
+    let names = local_tls::CertNames::dialing(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        .with_ip(IpAddr::V6(Ipv6Addr::LOCALHOST));
+    local_tls::mint(
+        &names,
+        std::time::SystemTime::now(),
+        Duration::from_secs(run_ports::DAEMON_CERT_LIFETIME_SECONDS as u64),
     )
-    .mint(&names)
     .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
 }
 

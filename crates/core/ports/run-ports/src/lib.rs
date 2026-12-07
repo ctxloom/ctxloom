@@ -1,5 +1,5 @@
 //! The ports of the run core (S5): the credential [`Token`] and its
-//! [`TokenHash`] (D29), the [`TokenSource`] that mints one, the [`Edge`] the
+//! [`TokenDigest`] (D29), the [`TokenSource`] that mints one, the [`Edge`] the
 //! core is served through (the exposure seam, `App::serve_in`, as a port), and
 //! the run launch ports (step 1b-i): [`RunnerLauncher`], [`Engine`] and
 //! [`SessionRecords`]; and the child-engine port (D15, D23): [`ChildEngine`],
@@ -54,8 +54,8 @@ pub use closed::{is_closed, since_closed};
 // What an engine declares for the config (`Engine::declared`), re-exported so a driven adapter names it without reaching the domain.
 pub use declared_engines::{Declared, DeclaredEngine};
 pub use discovery::{
-    Discovery, DiscoveryError, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR, DAEMON_LOCK_FILE,
-    DISCOVERY_FILE, DISCOVERY_FORMAT,
+    DaemonExtra, Discovery, DiscoveryError, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR,
+    DAEMON_LOCK_FILE, DISCOVERY_FILE, DISCOVERY_FORMAT,
 };
 pub use edge::{Arrival, Edge, SyncAnswered, Unserved};
 pub use engine::{
@@ -116,8 +116,16 @@ pub use settings::{
     AuthSetting, CredentialPolicy, EngineSettings, SessionHome, APPROVAL_TIMEOUT_DEFAULT,
 };
 pub use sink::{CommandSink, Delivery, FactSink, NO_SUCH_SESSION};
-pub use tls::{CertError, CertMint, CertNames, HookCertificate, PublicCert};
-pub use token::{Token, TokenError, TokenHash, TokenSource, EN_US};
+pub use tls::{
+    cert_from_env_value, cert_from_environment, cert_to_env_value, CertError, CertNames, PublicCert,
+};
+pub use token::{Token, TokenDigest, TokenSource};
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
 pub use tool_homes::{tool_homes, CARGO_HOME, NPM_CACHE, RUSTUP_HOME, TOOL_HOME_VARIABLES};
 pub use user_files::{SettingsFile, SettingsFileKind, SettingsFiles};
 pub use version::newer;
@@ -126,8 +134,7 @@ pub use wake::{wake_line, wake_nonce, NONCE_DIGITS};
 /// One value of every error, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
-    let mut samples = token::diagnostic_samples();
-    samples.extend(held::diagnostic_samples());
+    let mut samples = held::diagnostic_samples();
     samples.extend(sealing::diagnostic_samples());
     samples.extend(hook::diagnostic_samples());
     samples.push(Box::new(CommandTooLong {

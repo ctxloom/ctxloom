@@ -350,12 +350,104 @@ impl Library {
         self.pending.remove(&superseded.request_id);
     }
 
+    /// The state as its anchor (`ctxloom.library.v1.LibraryState`, the
+    /// domain's own type): every field of it, so [`Library::from_anchor`]
+    /// is its inverse.
+    pub fn anchor(&self) -> crate::generated::LibraryState {
+        let resource = |resource: &Resource| crate::generated::Resource {
+            sequence: resource.sequence,
+            oid: resource.oid.clone(),
+        };
+        crate::generated::LibraryState {
+            name: self.name.clone(),
+            kind: self.kind,
+            head: self.head.clone(),
+            tree: self.tree.clone(),
+            dirty: self.dirty.clone(),
+            last_cause: self.last_cause.clone(),
+            pending: self.pending.clone(),
+            trashed: self
+                .trashed
+                .iter()
+                .map(|(id, slot)| {
+                    (
+                        id.clone(),
+                        crate::generated::Trashed {
+                            request_id: id.clone(),
+                            paths: slot.paths.clone(),
+                            trashed_at: angzarr_embedded::Timestamp {
+                                seconds: slot.trashed_at,
+                                nanos: 0,
+                            },
+                            kept: slot.kept,
+                        },
+                    )
+                })
+                .collect(),
+            resources: self
+                .resources
+                .iter()
+                .map(|(path, held)| (path.clone(), resource(held)))
+                .collect(),
+            baseline_sequence: self.baseline_sequence,
+            baselined: self.baselined,
+            foreign: self
+                .foreign
+                .iter()
+                .map(|(path, held)| (path.clone(), resource(held)))
+                .collect(),
+        }
+    }
+
+    /// The state an anchor holds.
+    pub fn from_anchor(anchor: crate::generated::LibraryState) -> Library {
+        let resource = |resource: crate::generated::Resource| Resource {
+            sequence: resource.sequence,
+            oid: resource.oid,
+        };
+        Library {
+            name: anchor.name,
+            kind: anchor.kind,
+            head: anchor.head,
+            tree: anchor.tree,
+            dirty: anchor.dirty,
+            last_cause: anchor.last_cause,
+            pending: anchor.pending,
+            trashed: anchor
+                .trashed
+                .into_iter()
+                .map(|(id, slot)| {
+                    (
+                        id,
+                        Slot {
+                            paths: slot.paths,
+                            trashed_at: slot.trashed_at.seconds,
+                            kept: slot.kept,
+                        },
+                    )
+                })
+                .collect(),
+            resources: anchor
+                .resources
+                .into_iter()
+                .map(|(path, held)| (path, resource(held)))
+                .collect(),
+            baseline_sequence: anchor.baseline_sequence,
+            baselined: anchor.baselined,
+            foreign: anchor
+                .foreign
+                .into_iter()
+                .map(|(path, held)| (path, resource(held)))
+                .collect(),
+        }
+    }
+
     /// The state as its wire message (`ctxloom.library.v1.LibraryState`):
     /// what `library-checkout` answers a `HandleSync` with.
     pub fn wire(&self) -> wire::LibraryState {
         wire::LibraryState {
             name: self.name.clone(),
-            kind: self.kind.map(i32::from).unwrap_or_default(),
+            kind: self.kind.map(i32::from),
             head: self.head.clone(),
             tree: self.tree.clone(),
             dirty: self.dirty.clone(),
@@ -397,6 +489,7 @@ impl Library {
                 })
                 .collect(),
             baseline_sequence: self.baseline_sequence,
+            baselined: self.baselined,
             foreign: self
                 .foreign
                 .iter()

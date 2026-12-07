@@ -485,19 +485,17 @@ async fn a_daemon(
     edge: &Arc<TheEdge>,
     bearer: &run_ports::Token,
 ) -> (hook_listener::HookListener, run_ports::Discovery) {
-    use run_ports::CertMint;
-    let names = run_ports::CertNames::new(
-        vec![std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)],
-        Vec::new(),
-    );
-    let certificate = hook_tls::Minter::lasting(hook_tls::SystemClock, 3_600)
-        .mint(&names)
-        .unwrap();
+    let identity = local_tls::mint(
+        &local_tls::CertNames::dialing(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+        std::time::SystemTime::now(),
+        std::time::Duration::from_secs(3_600),
+    )
+    .unwrap();
     let listener = hook_listener::HookListener::serve_tcp_gated(
         Arc::clone(edge),
         runs_application::UserGate::new(bearer),
         "127.0.0.1:0".parse().unwrap(),
-        hook_listener::TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
+        (identity.clone(), bearer.digest()),
     )
     .await
     .unwrap();
@@ -505,7 +503,7 @@ async fn a_daemon(
         stamp: "v0.1.0-abc1234".to_string(),
         pid: 1,
         endpoint: format!("https://127.0.0.1:{}", listener.local_addr().port()),
-        cert: certificate.public().clone(),
+        cert: identity.public().clone(),
         bearer: bearer.clone(),
         home: "/home/u".to_string(),
     };
@@ -933,19 +931,17 @@ async fn listening<E: Edge + 'static>(
     edge: &Arc<E>,
     bearer: &run_ports::Token,
 ) -> (hook_listener::HookListener, run_ports::Discovery) {
-    use run_ports::CertMint;
-    let names = run_ports::CertNames::new(
-        vec![std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)],
-        Vec::new(),
-    );
-    let certificate = hook_tls::Minter::lasting(hook_tls::SystemClock, 3_600)
-        .mint(&names)
-        .unwrap();
+    let identity = local_tls::mint(
+        &local_tls::CertNames::dialing(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+        std::time::SystemTime::now(),
+        std::time::Duration::from_secs(3_600),
+    )
+    .unwrap();
     let listener = hook_listener::HookListener::serve_tcp_gated(
         Arc::clone(edge),
         runs_application::UserGate::new(bearer),
         "127.0.0.1:0".parse().unwrap(),
-        hook_listener::TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
+        (identity.clone(), bearer.digest()),
     )
     .await
     .unwrap();
@@ -953,7 +949,7 @@ async fn listening<E: Edge + 'static>(
         stamp: "v0.1.0-abc1234".to_string(),
         pid: 1,
         endpoint: format!("https://127.0.0.1:{}", listener.local_addr().port()),
-        cert: certificate.public().clone(),
+        cert: identity.public().clone(),
         bearer: bearer.clone(),
         home: "/home/u".to_string(),
     };

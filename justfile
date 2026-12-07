@@ -126,7 +126,7 @@ workspace_wide := "Cargo.toml Cargo.lock rust-toolchain.toml proto/* .cargo/conf
 # The cargo arguments `check-windows` (gates/os-gates.just) compiles for a
 # Windows target: driven adapters that use the platform seams, without C
 # dependencies (those need a mingw C compiler).
-windows_packages := "-p content-fs -p config-files -p cache-files -p surface-files -p remote-git -p liveness -p session-files -p deps-files -p editor-process"
+windows_packages := "-p content-fs -p config-files -p cache-files -p surface-files -p remote-git -p liveness -p thread-cpu -p session-files -p deps-files -p editor-process"
 
 # Where this machine's checkout of rust-support's templates/clippy-disallowed.toml
 # is, the canonical OS and filesystem list `lint-clippy-sync` compares
@@ -533,7 +533,7 @@ lint-arch-staged:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
 [no-exit-message]
-lint: lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment
+lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)

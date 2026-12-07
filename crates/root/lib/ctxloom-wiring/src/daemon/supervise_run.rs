@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ctxloom_compose::daemon::files::{DaemonFiles, Unheld};
+use ctxloom_compose::daemon::giveup::GiveUp;
 use ctxloom_compose::daemon::{self, Health};
 
 use super::pid;
@@ -47,6 +48,9 @@ impl Server for ServerChild {
 pub(crate) struct Start {
     pub program: PathBuf,
     pub args: Vec<String>,
+    /// The stamp of the build that is supervised (the server is this
+    /// executable), which a give-up record names.
+    pub stamp: String,
 }
 
 /// What the machine gives the supervisor of time and of what it sees of its
@@ -54,6 +58,9 @@ pub(crate) struct Start {
 pub(crate) struct Time<'a> {
     pub wait: &'a dyn Fn(Duration),
     pub now: &'a dyn Fn() -> Duration,
+    /// The wall clock, in whole seconds since the Unix epoch: when a give-up
+    /// is recorded as having happened.
+    pub wall: &'a dyn Fn() -> i64,
     /// The health and phase of the server with this pid.
     pub look: &'a dyn Fn(u32) -> Seen,
 }
@@ -109,7 +116,9 @@ pub(crate) fn supervise(
 ) -> Result<Ended, Unsupervised> {
     let _lock = files.take_instance(lock_wait).map_err(|e| match e {
         Unheld::Held { lock } => Unsupervised::Held { lock },
-        Unheld::Failed(why) => Unsupervised::Failed(why),
+        Unheld::Failed {
+            ext_err_txt: why, ..
+        } => Unsupervised::Failed(why),
     })?;
     files.record_supervisor(std::process::id()).map_err(|e| {
         Unsupervised::Failed(format!("the supervisor's pid cannot be recorded: {e}"))
@@ -150,8 +159,40 @@ pub(crate) fn supervise(
         say: &said,
     });
     said(&format!("supervision ended: {ended:?}"));
+    // Only a loop is remembered. A first server that never served is not: one
+    // death at the start (a kill, an out-of-memory) is retried by the next
+    // client, and a record would turn it into a refusal until a human steps
+    // in (the killed-first-start scenarios converge on that retry).
+    if let Ended::CrashLoop(why) = &ended {
+        gave_up(files, &start.stamp, (time.wall)(), why);
+    }
     files.clear_supervisor(std::process::id());
     Ok(ended)
+}
+
+/// Remember that this build's supervisor gave up, so no client starts it
+/// again until a human does (`daemon start`): the record is the one thing
+/// that stops the next client's autostart, so a record that cannot be
+/// written is said in the log, where the supervisor says all it does.
+fn gave_up(files: &DaemonFiles, stamp: &str, at_unix_seconds: i64, why: &str) {
+    let record = GiveUp {
+        stamp: stamp.to_string(),
+        at_unix_seconds,
+        why: why.to_string(),
+    };
+    if let Err(e) = files.record_give_up(&record) {
+        said(&format!("the give-up could not be recorded: {e}"));
+    }
+}
+
+/// The machine's wall clock, whole seconds since the Unix epoch (zero before
+/// it).
+pub(crate) fn machine_wall() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_secs()).ok())
+        .unwrap_or_default()
 }
 
 /// A home config's refusal, captured for the supervisor.
@@ -214,6 +255,7 @@ fn lifeline(_: &process_env::EnvSnapshot) -> Option<PathBuf> {
 /// when idle.
 pub(crate) fn command(
     env: &Arc<process_env::EnvSnapshot>,
+    stamp: &str,
     idle_seconds: Option<u64>,
 ) -> Result<cli_support::Exit, ctxloom_cli::Failure> {
     use ctxloom_compose::{LibError, Wiring};
@@ -246,11 +288,16 @@ pub(crate) fn command(
     let configured = || daemon::home_config(&fs, &home).map(drop).map_err(misread);
     let ended = supervise(
         &files,
-        &Start { program, args },
+        &Start {
+            program,
+            args,
+            stamp: daemon::own_stamp(env, stamp).to_string(),
+        },
         &stop,
         &Time {
             wait: &std::thread::sleep,
             now: &now,
+            wall: &machine_wall,
             look: &look,
         },
         LOCK_WAIT,

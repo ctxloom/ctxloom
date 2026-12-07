@@ -48,6 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &[
             "ctxloom/v1/daemon.proto",
             "ctxloom/v1/discovery.proto",
+            "ctxloom/v1/give_up.proto",
             "ctxloom/v1/held.proto",
             "ctxloom/v1/launch.proto",
             "ctxloom/v1/needs.proto",

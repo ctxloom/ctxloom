@@ -405,3 +405,46 @@ fn event_any(page: &angzarr_embedded::v1::EventPage) -> &angzarr_embedded::Any {
         other => panic!("not a domain event: {other:?}"),
     }
 }
+
+// Every part of the folded stream survives its anchor: the target, an alarm
+// armed, one cancelled, one reached twice, and the instants reached.
+#[test]
+fn a_stream_with_alarms_in_every_condition_is_the_stream_its_anchor_restores() {
+    let state = crate::SchedulerState {
+        target: Some(target()),
+        alarms: [
+            (
+                "armed".to_string(),
+                crate::AlarmState {
+                    armed: Some(at(30)),
+                    reached: [(10, 0), (20, 7)].into(),
+                },
+            ),
+            ("cancelled".to_string(), crate::AlarmState::default()),
+        ]
+        .into(),
+    };
+    let restored = crate::aggregate::state_of(crate::aggregate::anchor_of(&state));
+    assert_eq!(restored, state);
+    let empty = crate::SchedulerState::default();
+    assert_eq!(
+        crate::aggregate::state_of(crate::aggregate::anchor_of(&empty)),
+        empty
+    );
+}
+
+// The snapshot of a folded stream restores the stream the fold made.
+#[test]
+fn a_stream_restored_from_its_snapshot_is_the_stream_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut s = Scheduler::new();
+    s.command(arm("a", 10)).unwrap();
+    s.command(arm("b", 40)).unwrap();
+    s.fact(due("a", 10), "reached");
+    let folded = s.harness.state();
+    assert_eq!(folded.state().alarms.len(), 2);
+    let anchor = folded.snapshot().expect("a stream offers a snapshot");
+    let mut restored = SchedulerAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

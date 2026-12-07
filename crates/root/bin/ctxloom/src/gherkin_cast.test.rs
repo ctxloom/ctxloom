@@ -138,10 +138,9 @@ pub(crate) fn env_set(name: &str, value: &str) {
     }
     ACTIVE.with(|active| {
         if let Some(active) = active.borrow_mut().as_mut() {
-            active
-                .recorder
-                .secret(value)
-                .unwrap_or_else(|e| panic!("the credential {name} cannot be kept out of the cast: {e}"));
+            active.recorder.secret(value).unwrap_or_else(|e| {
+                panic!("the credential {name} cannot be kept out of the cast: {e}")
+            });
         }
     });
 }
@@ -432,7 +431,13 @@ Feature: Init
         ] {
             assert!(names_a_credential(name), "{name}");
         }
-        for name in ["PATH", "REGION", "PROXY_HOST", "RUSTUP_HOME", "GIT_AUTHOR_NAME"] {
+        for name in [
+            "PATH",
+            "REGION",
+            "PROXY_HOST",
+            "RUSTUP_HOME",
+            "GIT_AUTHOR_NAME",
+        ] {
             assert!(!names_a_credential(name), "{name}");
         }
     }
@@ -465,7 +470,12 @@ Feature: Init
         let scenario = &feature.scenarios[0];
         begin("cli/init.feature", &feature, None, scenario);
         in_step(&scenario.steps[0]);
-        command(&format!("ctxloom init {PROJECT}/sub"), &ran(), PROJECT, HOME);
+        command(
+            &format!("ctxloom init {PROJECT}/sub"),
+            &ran(),
+            PROJECT,
+            HOME,
+        );
         end_into(&dir, true);
         let cast = files::read(dir.join("cli/init/a-first-init.cast")).unwrap();
         assert!(!cast.contains(".tmpAbC123"), "{cast}");

@@ -37,7 +37,8 @@ surface-files.workspace = true
 surface-ports.workspace = true
 engine-claude.workspace = true
 hook-listener.workspace = true
-hook-tls.workspace = true
+local-record.workspace = true
+local-tls.workspace = true
 cli-support.workspace = true
 # The one writer of a daemon.log line.
 ctxloom-presentation.workspace = true
@@ -47,6 +48,7 @@ ctxloom-store-sqlite.workspace = true
 file-lock.workspace = true
 file-system.workspace = true
 liveness.workspace = true
+thread-cpu.workspace = true
 isolation-application.workspace = true
 worktree-git.workspace = true
 project-registry.workspace = true

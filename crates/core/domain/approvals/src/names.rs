@@ -2,7 +2,7 @@
 //! ask has it, so an ask's name is unique among its project's asks because
 //! a stream is.
 
-use angzarr_embedded::markup::{Context, Failed, PageContext, Refuses, Snapshots};
+use angzarr_embedded::markup::{Context, Failed, PageContext, Refuses, Report, Snapshots};
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd};
 
 use crate::refusal::name_taken;
@@ -33,9 +33,26 @@ impl ApprovalNameAggregate {
     }
 }
 
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Snapshots the folded claim as its anchor, which holds every field of it.
 impl Snapshots for ApprovalNameAggregate {
     type Anchor = crate::generated::ApprovalNameState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(crate::generated::ApprovalNameState {
+            project_id: self.claim.project_id.clone(),
+            ask_id: self.claim.ask_id.clone(),
+            approval: self.claim.approval.clone(),
+        })
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.claim = NameClaim {
+            project_id: anchor.project_id,
+            ask_id: anchor.ask_id,
+            approval: anchor.approval,
+        };
+        Ok(())
+    }
 }
 
 #[aggregate(domain = "approval-names", command = ApprovalNameCommand, event = ApprovalNameEvent)]

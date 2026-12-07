@@ -3,7 +3,9 @@
 //! owner 2026-11-12, slice 2 B3/re-root): the session's own stream root, in
 //! the `session-names` domain, so a name is unique because a stream is.
 
-use angzarr_embedded::markup::{Context, Failed, PageContext, Refuses, Snapshots};
+use angzarr_embedded::markup::{
+    Context, DomainMessage, Failed, PageContext, Refuses, Report, Snapshots,
+};
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd};
 
 use crate::refusal::refuse;
@@ -24,9 +26,21 @@ impl NameClaimAggregate {
         &self.claim
     }
 }
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Snapshots the folded state as its anchor, through the state's wire form:
+/// a state its anchor cannot hold (a required field not yet recorded) offers
+/// none, and the stream is replayed whole.
 impl Snapshots for NameClaimAggregate {
     type Anchor = crate::generated::NameClaimState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        <Self::Anchor as DomainMessage>::from_wire(self.claim.clone().into()).ok()
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.claim =
+            NameClaimState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
+        Ok(())
+    }
 }
 
 // The domain is NAMES_DOMAIN, spelled as the markup takes it, a literal.

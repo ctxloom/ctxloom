@@ -63,7 +63,7 @@ fn said_json(value: &impl presentation::Render) -> serde_json::Value {
 fn daemon_status_and_stop_json_are_a_list_of_daemons() {
     use super::{Status, Stopped, Stopping};
     assert_eq!(
-        said_json(&Status(None, Vec::new(), Vec::new())),
+        said_json(&Status(None, Vec::new(), Vec::new(), None)),
         serde_json::json!({"daemons": []})
     );
     assert_eq!(
@@ -76,7 +76,7 @@ fn daemon_status_and_stop_json_are_a_list_of_daemons() {
         ..daemon_proto::v1::Daemon::default()
     };
     for json in [
-        said_json(&Status(Some(daemon.clone()), Vec::new(), Vec::new())),
+        said_json(&Status(Some(daemon.clone()), Vec::new(), Vec::new(), None)),
         said_json(&Stopped(Some(daemon.clone()), Stopping::Drain(None))),
     ] {
         let listed = json["daemons"].as_array().expect("a list");
@@ -103,6 +103,7 @@ fn daemon_status_text_names_the_phase() {
             }),
             Vec::new(),
             Vec::new(),
+            None,
         ))
     };
     for (phase, word) in [
@@ -156,7 +157,7 @@ fn daemon_status_text_shows_each_readiness_probe_and_why_one_failed() {
         ..daemon_proto::v1::Daemon::default()
     };
     let whys = super::probe_whys(&daemon, &catalog);
-    let text = said_text(&super::Status(Some(daemon), Vec::new(), whys));
+    let text = said_text(&super::Status(Some(daemon), Vec::new(), whys, None));
     assert!(
         text.contains("probe event-store: failed: the store is unavailable: disk gone\n"),
         "{text}"
@@ -178,11 +179,11 @@ fn daemon_status_reports_a_not_serving_daemon_with_its_pid() {
         health: daemon_proto::v1::daemon::Health::NotServing as i32,
         ..daemon_proto::v1::Daemon::default()
     };
-    let text = said_text(&Status(Some(daemon.clone()), Vec::new(), Vec::new()));
+    let text = said_text(&Status(Some(daemon.clone()), Vec::new(), Vec::new(), None));
     assert!(text.contains("pid 4242"), "{text}");
     assert!(text.contains("NOT_SERVING"), "{text}");
     assert!(!text.contains("no ctxloom daemon is serving"), "{text}");
-    let json = said_json(&Status(Some(daemon), Vec::new(), Vec::new()));
+    let json = said_json(&Status(Some(daemon), Vec::new(), Vec::new(), None));
     assert_eq!(json["daemons"][0]["pid"], 4242, "{json}");
     assert_eq!(json["daemons"][0]["health"], "NOT_SERVING", "{json}");
     assert_eq!(json.as_object().unwrap().len(), 1, "{json}");
@@ -320,4 +321,33 @@ fn a_stopped_supervisor_says_so_and_lists_no_daemon() {
     .expect("rendered");
     let json: serde_json::Value = serde_json::from_slice(&out).expect("json");
     assert_eq!(json, serde_json::json!({"daemons": []}));
+}
+
+// `daemon status` of a home whose supervisor gave up says so beside "no
+// daemon is serving": the build, when, why, and how to try again; its json
+// stays the daemons alone.
+#[test]
+fn daemon_status_says_what_the_supervisor_gave_up_on() {
+    use super::Status;
+    let gave_up = ctxloom_compose::daemon::giveup::GiveUp {
+        stamp: "v0.7.0-abc1234-20261207T101500".to_string(),
+        at_unix_seconds: 1_796_638_500,
+        why: "5 crashes with no 10 minutes of healthy service between".to_string(),
+    };
+    let text = said_text(&Status(None, Vec::new(), Vec::new(), Some(gave_up.clone())));
+    assert!(text.contains("no ctxloom daemon is serving"), "{text}");
+    for said in [
+        "v0.7.0-abc1234-20261207T101500",
+        "2026-12-07T10:15:00Z",
+        "5 crashes with no 10 minutes of healthy service between",
+        "ctxloom daemon start",
+    ] {
+        assert!(text.contains(said), "{said} in {text}");
+    }
+    let plain = said_text(&Status(None, Vec::new(), Vec::new(), None));
+    assert!(!plain.contains("gave up"), "{plain}");
+    assert_eq!(
+        said_json(&Status(None, Vec::new(), Vec::new(), Some(gave_up))),
+        serde_json::json!({"daemons": []})
+    );
 }

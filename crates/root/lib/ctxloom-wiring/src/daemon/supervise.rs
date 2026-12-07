@@ -5,7 +5,8 @@
 //! a clean exit ends supervision, the lock held by another ends it too (the
 //! spawner reads that as a daemon to wait for), and anything else (exit 32, a
 //! panic's 101, a signal) is a crash, restarted under a backoff, and, past
-//! [`CRASH_CAP`] crashes within [`CRASH_WINDOW`], given up on with the reason.
+//! [`CRASH_CAP`] crashes with no [`HEALTHY_RESET`] of healthy service
+//! between them, given up on with the reason.
 //! It reads the child's health and lifecycle phase as it runs, and a server
 //! that does not answer, or says NOT_SERVING while it should serve, is killed
 //! by its pid after [`GRACE`] and restarted as a crash (stuck-boil: no
@@ -15,7 +16,6 @@
 //! handed in ([`Means`]), so a test forces each race on a clock of its own
 //! and never waits it out.
 
-use std::collections::VecDeque;
 use std::time::Duration;
 
 use coded_diagnostic::Report;
@@ -38,13 +38,20 @@ pub(crate) const HEALTH_EVERY: Duration = Duration::from_secs(2);
 /// pending) before it counts as wedged.
 pub(crate) const START_BOUND: Duration = Duration::from_secs(120);
 
-/// How many crashes within [`CRASH_WINDOW`] the supervisor gives up at.
+/// How many crashes in a row, with no [`HEALTHY_RESET`] of healthy service
+/// between them, the supervisor gives up at.
 pub(crate) const CRASH_CAP: usize = 5;
 
-/// The span [`CRASH_CAP`] crashes are counted in.
-pub(crate) const CRASH_WINDOW: Duration = Duration::from_secs(60);
+/// How long a server must be seen Ready, unbroken, before its crash starts
+/// the count again from one. A count of crashes per span can never trip on a
+/// loop whose cycle (start, replay, serve, judged wedged, killed, backoff) is
+/// longer than the span, which is the loop that was observed; counting
+/// crashes that come without healthy service between them trips on any such
+/// loop, and a server that served this long was not the one that was
+/// failing.
+pub(crate) const HEALTHY_RESET: Duration = Duration::from_secs(600);
 
-/// The wait before the restart after the first crash of the window; each
+/// The wait before the restart after the first crash of a run; each
 /// further crash doubles it, up to [`BACKOFF_MAX`].
 pub(crate) const BACKOFF_FIRST: Duration = Duration::from_secs(1);
 
@@ -150,7 +157,7 @@ pub(crate) enum Ended {
 
 /// Supervise until supervision ends.
 pub(crate) fn run(means: &Means<'_>) -> Ended {
-    let mut crashes: VecDeque<Duration> = VecDeque::new();
+    let mut crashes = 0;
     let mut first = true;
     loop {
         if (means.asked_to_stop)() {
@@ -164,13 +171,16 @@ pub(crate) fn run(means: &Means<'_>) -> Ended {
             (means.say)("the home config does not read: no server is started");
             return Ended::Misconfigured(misread);
         }
-        let why = match (means.spawn)() {
-            Err(e) => format!("the server could not be started: {e}"),
+        let (why, ready_for) = match (means.spawn)() {
+            Err(e) => (
+                format!("the server could not be started: {e}"),
+                Duration::ZERO,
+            ),
             Ok(mut server) => {
                 (means.record)(Some(server.id()));
                 let watched = watch(means, server.as_mut());
                 (means.record)(None);
-                let (why, served) = match watched {
+                let (why, served, ready_for) = match watched {
                     Watched::Exited {
                         how: Exited::Clean, ..
                     } => return Ended::Clean,
@@ -181,8 +191,13 @@ pub(crate) fn run(means: &Means<'_>) -> Ended {
                     Watched::Exited {
                         how: Exited::Crashed(why),
                         served,
+                        ready_for,
                     }
-                    | Watched::Wedged { why, served } => (why, served),
+                    | Watched::Wedged {
+                        why,
+                        served,
+                        ready_for,
+                    } => (why, served, ready_for),
                 };
                 if first && !served {
                     (means.say)(&format!(
@@ -190,33 +205,35 @@ pub(crate) fn run(means: &Means<'_>) -> Ended {
                     ));
                     return Ended::NeverServed(why);
                 }
-                why
+                (why, ready_for)
             }
         };
+        crashes = crashes_after(crashes, ready_for);
         first = false;
         (means.say)(&format!("the server crashed: {why}"));
-        let now = (means.now)();
-        crashes.push_back(now);
-        while crashes
-            .front()
-            .is_some_and(|at| now.saturating_sub(*at) > CRASH_WINDOW)
-        {
-            crashes.pop_front();
-        }
-        if crashes.len() >= CRASH_CAP {
+        if crashes >= CRASH_CAP {
             return Ended::CrashLoop(format!(
-                "{} crashes within {}s, the last: {why}",
-                crashes.len(),
-                CRASH_WINDOW.as_secs()
+                "{crashes} crashes with no {} minutes of healthy service between, the last: {why}",
+                HEALTHY_RESET.as_secs() / 60
             ));
         }
-        if !backed_off(means, crashes.len()) {
+        if !backed_off(means, crashes) {
             return Ended::Stopped;
         }
     }
 }
 
-/// The wait before the restart after the `crashes`th crash of the window.
+/// The count of crashes in a row after one more: the next of the run, unless
+/// the server that crashed had been seen Ready for [`HEALTHY_RESET`], which
+/// makes this the first.
+pub(crate) fn crashes_after(crashes: usize, ready_for: Duration) -> usize {
+    match ready_for >= HEALTHY_RESET {
+        true => 1,
+        false => crashes + 1,
+    }
+}
+
+/// The wait before the restart after the `crashes`th crash of a run.
 pub(crate) fn backoff(crashes: usize) -> Duration {
     let doublings = u32::try_from(crashes.saturating_sub(1)).unwrap_or(u32::MAX);
     BACKOFF_FIRST
@@ -241,13 +258,23 @@ fn backed_off(means: &Means<'_>, crashes: usize) -> bool {
 
 /// How a watch of one server ended.
 enum Watched {
-    /// It exited; `served` is whether it was seen serving first.
-    Exited { how: Exited, served: bool },
+    /// It exited; `served` is whether it was seen serving first, and
+    /// `ready_for` how long it had been seen Ready, unbroken, when it did.
+    Exited {
+        how: Exited,
+        served: bool,
+        ready_for: Duration,
+    },
     /// The supervisor was asked to stop, and the server is ended.
     Stopped,
-    /// The server was killed for not serving: why, and whether it was seen
-    /// serving before.
-    Wedged { why: String, served: bool },
+    /// The server was killed for not serving: why, whether it was seen
+    /// serving before, and how long it had been Ready, unbroken, when it
+    /// was found wedged.
+    Wedged {
+        why: String,
+        served: bool,
+        ready_for: Duration,
+    },
 }
 
 /// What the supervisor has seen of one server.
@@ -261,9 +288,18 @@ struct Watch {
     left: bool,
     /// When it began to look wedged, while it does.
     suspect_since: Option<Duration>,
+    /// When the unbroken run of looks that found it Ready began, while the
+    /// last look did.
+    ready_since: Option<Duration>,
 }
 
 impl Watch {
+    /// How long the server has been Ready, unbroken, as of `now`.
+    fn ready_for(&self, now: Duration) -> Duration {
+        self.ready_since
+            .map_or(Duration::ZERO, |since| now.saturating_sub(since))
+    }
+
     /// Take in a look at `since` the start, and say whether it is wedged.
     fn judged(&mut self, seen: Seen, now: Duration) -> bool {
         if seen.health != Health::Down {
@@ -274,8 +310,12 @@ impl Watch {
             Some(Phase::Leaving) => self.left = true,
             _ => {}
         }
-        if seen.health == Health::Ready {
-            self.served = true;
+        match seen.health {
+            Health::Ready => {
+                self.served = true;
+                self.ready_since.get_or_insert(now);
+            }
+            _ => self.ready_since = None,
         }
         let phase = seen.phase.unwrap_or(match self.served {
             true => Phase::Serving,
@@ -317,6 +357,7 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
         served: false,
         left: false,
         suspect_since: None,
+        ready_since: None,
     };
     let mut looked: Option<Duration> = None;
     loop {
@@ -327,6 +368,7 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
                 false => Watched::Exited {
                     how: exited,
                     served: seen.served,
+                    ready_for: seen.ready_for((means.now)()),
                 },
             };
         }
@@ -346,6 +388,7 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
                     return Watched::Wedged {
                         why: "the server did not serve and was killed".to_string(),
                         served: seen.served,
+                        ready_for: seen.ready_for(now),
                     };
                 }
                 (means.say)("the wedged server is still there: it is looked at again");

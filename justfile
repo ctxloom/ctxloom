@@ -34,6 +34,14 @@ arch_lint_rev := ```
     fi
     printf '%s' "$revs"
     ```
+# Not in `lint` or a hook yet: it needs the pinned rust-support commit to carry
+# templates/gitleaks-apparent.toml.
+[group('check')]
+[doc("The vendored apparent-credential rules equal rust-support's file at the pinned commit")]
+[no-exit-message]
+lint-secret-rules:
+    @{{TOP}}/scripts/secret-rules-check.sh {{TOP}}/gates/gitleaks-apparent.toml {{arch_lint_rev}}
+
 arch_lint_root := env_var_or_default("CARGO_HOME", env_var("HOME") / ".cargo") / "ctxloom-arch-lint" / arch_lint_rev
 arch_lint := arch_lint_root / "bin/arch-lint"
 
@@ -1071,6 +1079,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/tests-lock.selftest.sh
     @{{TOP}}/scripts/exec-mode-check.selftest.sh
     @{{TOP}}/scripts/secrets-rules.selftest.sh
+    @{{TOP}}/scripts/secret-rules-check.selftest.sh
     @{{TOP}}/scripts/cli-output-docs.selftest.sh
     @{{TOP}}/scripts/flat-isolation-key-check.selftest.sh
     @{{TOP}}/scripts/static-binary-check.selftest.sh

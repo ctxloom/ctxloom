@@ -10,6 +10,8 @@
 # itself look like a credential to the whole-tree scan.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+# The config's `[extend] path` resolves from the directory gitleaks runs in.
+cd "$here/.."
 config="$here/../.gitleaks.toml"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

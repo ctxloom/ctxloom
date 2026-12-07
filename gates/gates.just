@@ -233,6 +233,8 @@ secrets-scan-staged:
         echo "FAIL secrets-scan-staged: gitleaks is not on PATH; the secret scan cannot pass by not running." >&2
         exit 1
     fi
+    # The config's `[extend] path` resolves from here.
+    cd '{{gates_root}}'
     exec just --justfile '{{gates_root}}/justfile' _run secrets-scan-staged staged secrets \
         gitleaks git --pre-commit --staged --redact --verbose --no-banner --no-color \
         --config '{{gates_root}}/.gitleaks.toml' '{{gates_root}}'
@@ -258,6 +260,7 @@ secrets-scan repo='':
     # reviewed: regenerating it would make a real secret the baseline.
     baseline=()
     [ ! -f "$repo/.gitleaks-baseline.json" ] || baseline=(--baseline-path "$repo/.gitleaks-baseline.json")
+    cd "$(dirname "$config")"
     exec just --justfile '{{gates_root}}/justfile' _run secrets-scan "$(basename "$repo")" secrets \
         sh -c 'config=$1 repo=$2; shift 2; gitleaks git --redact --verbose --no-banner --no-color --config "$config" "$@" "$repo" && gitleaks dir --redact --verbose --no-banner --no-color --config "$config" "$@" "$repo"' \
         sh "$config" "$repo" ${baseline[@]+"${baseline[@]}"}
@@ -288,6 +291,7 @@ secrets-scan-push remote *lefthook:
         echo "ok   secrets-scan-push (nothing pushed)"
         exit 0
     fi
+    cd '{{gates_root}}'
     exec just --justfile '{{gates_root}}/justfile' _run secrets-scan-push pushed secrets \
         gitleaks git --redact --verbose --no-banner --no-color \
         --config '{{gates_root}}/.gitleaks.toml' \

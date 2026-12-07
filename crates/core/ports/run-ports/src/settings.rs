@@ -60,6 +60,9 @@ pub struct EngineSettings {
     /// (`engines.<engine>.approval_timeout`, OD-41), read once per launch
     /// (T21); zero is `now`, every ask denied at once (D16).
     pub approval_timeout: std::time::Duration,
+    /// The host loopback ports a containerised run may reach
+    /// (`network.host_ports`); none keeps the host's loopback closed.
+    pub host_ports: Vec<u16>,
 }
 
 impl Default for EngineSettings {
@@ -70,6 +73,7 @@ impl Default for EngineSettings {
             auth: AuthSetting::default(),
             env: Vec::new(),
             approval_timeout: APPROVAL_TIMEOUT_DEFAULT,
+            host_ports: Vec::new(),
         }
     }
 }

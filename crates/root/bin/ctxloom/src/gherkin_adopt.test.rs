@@ -171,7 +171,7 @@ fn own_claude_settings(w: &mut World, step: &cucumber::gherkin::Step) {
 pub(super) fn token(w: &mut World) {
     w.common.set_env(
         "CLAUDE_CODE_OAUTH_TOKEN",
-        "sk-ant-oat01-acceptance-fixture-not-real".to_string(), // gitleaks:allow
+        "acceptance-fixture-not-real".to_string(),
     );
 }
 
@@ -191,7 +191,7 @@ fn no_credential(w: &mut World) {
 fn only_credential(w: &mut World, variable: String) {
     no_credential(w);
     w.common
-        .set_env(&variable, "sk-ant-fixture-not-real".to_string()); // gitleaks:allow
+        .set_env(&variable, "fixture-ant-not-real".to_string());
 }
 
 #[given("Alice has set ctxloom up in her project")]

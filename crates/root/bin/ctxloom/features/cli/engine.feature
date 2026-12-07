@@ -272,10 +272,10 @@ Feature: engine — the programs ctxloom drives, and the settings they share
       # new: replaces the implicit policy
       Given an initialized ctxloom project
       And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to ""
-      And the environment variable "ANTHROPIC_API_KEY" is set to "sk-ant-api03-acceptance-fixture-not-real"
+      And the environment variable "ANTHROPIC_API_KEY" is set to "acceptance-fixture-api-not-real"
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
-      And the output does not contain "sk-ant-api03-acceptance-fixture-not-real"
+      And the output does not contain "acceptance-fixture-api-not-real"
       And the output reports "engine.auth.source" as "default"
       And the output reports "engine.auth.value.env" containing "CLAUDE_CODE_OAUTH_TOKEN"
       And the output reports "engine.auth.value.env" containing "ANTHROPIC_API_KEY"
@@ -293,7 +293,7 @@ Feature: engine — the programs ctxloom drives, and the settings they share
             auth:
               env: [TEAM_CLAUDE_TOKEN]
         """
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       And the environment variable "TEAM_CLAUDE_TOKEN" is set to ""
       When I run "ctxloom engine show claude-code --format json"
       Then the command succeeds
@@ -329,12 +329,12 @@ Feature: engine — the programs ctxloom drives, and the settings they share
         engines:
           claude-code:
             auth:
-              env: [sk-ant-oat01-acceptance-fixture-not-real]
+              env: [acceptance-fixture-not-real]
         """
       When I run "ctxloom engine list"
       Then the command exits with code 48
       And the output contains "engines.claude-code.auth.env"
-      And the output does not contain "sk-ant-oat01-acceptance-fixture-not-real"
+      And the output does not contain "acceptance-fixture-not-real"
 
   Rule: the engines block is a section of the configuration, and llm is not
 

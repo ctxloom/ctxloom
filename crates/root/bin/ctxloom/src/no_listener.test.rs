@@ -159,7 +159,7 @@ fn test_a_one_shot_serves_no_listener_and_tells_its_engine_none() {
     let ran = project.run_with(
         &[
             ("PATH", &path),
-            ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture-not-real"), // gitleaks:allow
+            ("CLAUDE_CODE_OAUTH_TOKEN", "fixture-not-real"),
         ],
         &[
             "run",
@@ -205,7 +205,7 @@ fn test_a_one_shot_hands_its_engine_the_lifeline_of_its_test() {
     let ran = project.run_with(
         &[
             ("PATH", &path),
-            ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture-not-real"), // gitleaks:allow
+            ("CLAUDE_CODE_OAUTH_TOKEN", "fixture-not-real"),
         ],
         &[
             "run",

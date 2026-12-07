@@ -412,7 +412,7 @@ fn test_an_agent_that_does_not_exist_or_binds_an_unknown_engine_is_refused() {
 #[test]
 fn test_a_refused_auth_in_the_engine_block_refuses_the_agents_on_it() {
     let refused = effective(
-        &cfg("engines:\n  claude-code:\n    auth:\n      env: [\"sk-ant-oat01-NOT-A-REAL-KEY\"]\nagents:\n  dev:\n    engine: claude-code\n"),
+        &cfg("engines:\n  claude-code:\n    auth:\n      env: [\"fixture-NOT-A-REAL-KEY\"]\nagents:\n  dev:\n    engine: claude-code\n"),
         "dev",
     );
     match refused {
@@ -542,7 +542,7 @@ fn test_auth_that_is_not_a_source_is_refused() {
 // does not repeat it
 #[test]
 fn test_a_secret_where_a_name_belongs_is_refused_without_being_echoed() {
-    let secret = "sk-ant-oat01-acceptance-fixture-not-real"; // gitleaks:allow
+    let secret = "acceptance-fixture-not-real";
     for spelled in [
         format!("{{env: [{secret}]}}"),
         format!("{{env: [\"A=b{secret}\"]}}"),

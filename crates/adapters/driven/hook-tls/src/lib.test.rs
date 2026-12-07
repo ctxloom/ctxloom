@@ -155,7 +155,7 @@ fn each_mint_is_a_new_key_and_certificate() {
     let b = minter.mint(&loopback_names()).unwrap();
     assert_ne!(a.public(), b.public());
     assert_ne!(a.key_pem(), b.key_pem());
-    assert!(a.key_pem().starts_with("-----BEGIN PRIVATE KEY-----"));
+    assert!(a.key_pem().starts_with("-----BEGIN PRIVATE KEY-----")); // gitleaks:allow
 }
 
 #[test]

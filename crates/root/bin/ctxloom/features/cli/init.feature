@@ -96,7 +96,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # substitution: the stamp asserted is this port's, 9 (a companion is registered by name, with its state), where Go's is 8.
       Given an initialized ctxloom project
       And the file ".ctxloom/config.yaml" contains "schema_version: 9"
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice runs setup again on a project that already has it:
         """
         ctxloom init --format text
@@ -122,7 +122,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     # stdout-only assertion.
     Scenario: A personal remote named on the command line is registered, not discarded
       Given an initialized ctxloom project
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice adds her own content repository while re-running setup:
         """
         ctxloom init --bare --remote file:///tmp/acceptance-remote.git --forge git --format json
@@ -141,7 +141,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     # answer, in the text format.
     Scenario: In text, init says each remote it added
       Given an initialized ctxloom project
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice adds her own content repository while re-running setup:
         """
         ctxloom init --bare --remote file:///tmp/acceptance-remote.git --format text
@@ -173,7 +173,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And git cannot reach github
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --runtime host --format text
@@ -187,7 +187,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And git cannot reach github
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --runtime host --format json
@@ -201,7 +201,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       Given an empty project directory
       And git cannot reach github
       And the project holds a file "Cargo.toml"
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --runtime container-rootless --format text
@@ -221,7 +221,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: owner ruling of 2026-12-02: a runtime is never an inherited default.
       Given an empty project directory
       And git cannot reach github
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --format text
@@ -235,7 +235,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And git cannot reach github
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When I run "ctxloom init --runtime host --format text"
       And I run "ctxloom init --runtime host --format text"
       Then the command succeeds
@@ -248,7 +248,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: A first init with --bare registers no remote
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --bare --format text
@@ -261,7 +261,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: owner ruling of 2026-12-02.
       Given an empty project directory
       And git cannot reach github
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --runtime host --format text
@@ -277,7 +277,7 @@ Feature: init — the setup interview, and what it does to a project that alread
       # new: the default profile names ctxloom-default's bundles, whose clone failed.
       Given an empty project directory
       And git cannot reach github
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --runtime host --format text
@@ -290,7 +290,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: A first init with --bare leaves the default profile bare, and ctxloom's own prompts built in
       # new: owner rulings 110, 111, 117, with the default remote left out.
       Given an empty project directory
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When Alice sets ctxloom up on a project, off a terminal:
         """
         ctxloom init --bare
@@ -347,7 +347,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: A first init outside git makes no repository
       # new: DRAFT (owner, 2026-11-18, the library is git-free): replaces step 10 G1's "A first init outside git runs git init, says so, and commits nothing".
       Given an empty project directory
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When I run "ctxloom init --bare"
       Then the command succeeds
       And the output does not contain "git repository"
@@ -357,7 +357,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: A first init inside a git repository runs no git init
       # new: step 10, G1; a work tree is enough.
       Given an empty project directory in a subdirectory of a git repository
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When I run "ctxloom init --bare"
       Then the command succeeds
       And the output does not contain "made this directory a git repository"
@@ -367,7 +367,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: Re-running init on a project outside git leaves it as it is
       # new: DRAFT (owner, 2026-11-18, the library is git-free): replaces step 10 G1's "Re-running init on a project outside git makes it a repository, and leaves its configuration alone".
       Given an initialized ctxloom project outside git
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When I run "ctxloom init --bare --format text"
       Then the command succeeds
       And the output contains "ctxloom directory already exists"
@@ -388,7 +388,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: Init creates .ctxloom as one directory, and that is its checkout's first record
       # new: step 10 U6, the apply is one CreateDirectory, then the checkout and its baseline.
       Given an empty project directory that is a git repository
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When I run "ctxloom init --bare"
       And I run "ctxloom test library-events --format json"
       Then the command succeeds
@@ -403,7 +403,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: An init killed in the middle of its scaffold leaves no half project, and its retry creates it whole
       # new: step 10 U6 and U8; a killed init converges on its one retry.
       Given an empty project directory that is a git repository
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       And the daemon will be killed outright after the write is staged, before it is renamed in
       When I run "ctxloom init --bare"
       Then the command succeeds
@@ -428,7 +428,7 @@ Feature: init — the setup interview, and what it does to a project that alread
     Scenario: Off a terminal, init asks nothing and writes none of what only an answer would
       # new: step 10 U6, a question off a terminal keeps its suggestion and is not an error.
       Given an empty project directory that is a git repository
-      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+      And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
       When I run "ctxloom init --bare --format json"
       Then the command succeeds
       And the file ".ctxloom/config.yaml" does not contain "output:"

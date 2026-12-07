@@ -391,7 +391,7 @@ fn token_spelled_out_is_the_built_in_variables() {
 #[test]
 fn a_refused_source_is_skipped_and_never_repeated() {
     let layers =
-        layer("engines:\n  claude-code:\n    auth:\n      env: [sk-ant-oat01-NOT-A-REAL-KEY]\n");
+        layer("engines:\n  claude-code:\n    auth:\n      env: [fixture-NOT-A-REAL-KEY]\n");
     let rows = auth(&[]).status(&layers);
     assert!(rows.iter().all(|r| r.engine != "claude-code"));
     assert!(!format!("{rows:?}").contains("sk-ant"));

@@ -154,7 +154,7 @@ fn test_from_names_where_a_value_comes_from_never_a_value() {
 
 #[test]
 fn test_debug_shows_names_and_withholds_a_literal() {
-    let t = Template::parse("sk-secret-literal${env:K}").unwrap();
+    let t = Template::parse("fixture-secret-literal${env:K}").unwrap();
     let shown = format!("{t:?}");
     assert!(
         shown.contains("${env:K}") && shown.contains("literal"),

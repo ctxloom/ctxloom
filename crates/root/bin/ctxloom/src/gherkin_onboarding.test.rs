@@ -108,10 +108,7 @@ impl World {
         let env = [
             ("PATH", path.as_str()),
             ("CTXLOOM_TEST_TERMINAL", "1"),
-            (
-                "CLAUDE_CODE_OAUTH_TOKEN",
-                "sk-ant-oat01-acceptance-fixture-not-real",
-            ), // gitleaks:allow
+            ("CLAUDE_CODE_OAUTH_TOKEN", "acceptance-fixture-not-real"), // gitleaks:allow
         ];
         let dir = self.bob_dir().to_path_buf();
         for line in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -793,10 +790,7 @@ pub(super) fn alice_starts(w: &mut World, step: &Step) -> bool {
     }
     let env = [
         ("CTXLOOM_TEST_TERMINAL", "1"),
-        (
-            "CLAUDE_CODE_OAUTH_TOKEN",
-            "sk-ant-oat01-acceptance-fixture-not-real",
-        ), // gitleaks:allow
+        ("CLAUDE_CODE_OAUTH_TOKEN", "acceptance-fixture-not-real"), // gitleaks:allow
     ];
     let dir = w.common.project.dir().to_path_buf();
     for line in doc(step).lines().map(str::trim).filter(|l| !l.is_empty()) {

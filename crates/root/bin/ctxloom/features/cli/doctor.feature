@@ -45,7 +45,7 @@ Feature: doctor — the deterministic diagnosis, and the one finding that fails 
   state that keeps them quiet.
 
   Background:
-    Given the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "sk-ant-oat01-acceptance-fixture-not-real"
+    Given the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
 
   Rule: A credential no run can authenticate with is a fail row, and fails doctor; one only a child needs is a warn
 

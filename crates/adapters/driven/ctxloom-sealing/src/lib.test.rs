@@ -79,14 +79,14 @@ fn keys(key: &str) -> KeySet {
 fn a_secret_sealed_opens_with_the_same_set_and_is_not_the_secret() {
     let set = keys(KEY);
     let sealed = AngzarrSealer
-        .seal(&set, "ANTHROPIC_API_KEY", b"sk-ant-secret")
+        .seal(&set, "ANTHROPIC_API_KEY", b"fixture-secret")
         .unwrap();
-    assert!(!String::from_utf8_lossy(&sealed).contains("sk-ant-secret"));
+    assert!(!String::from_utf8_lossy(&sealed).contains("fixture-secret"));
     assert_eq!(
         AngzarrSealer
             .open(&set, "ANTHROPIC_API_KEY", &sealed)
             .unwrap(),
-        b"sk-ant-secret"
+        b"fixture-secret"
     );
 }
 

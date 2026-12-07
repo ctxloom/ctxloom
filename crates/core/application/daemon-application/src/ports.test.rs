@@ -13,7 +13,7 @@ use super::{child_env_field, ChildInputs, Program};
 #[test]
 fn test_a_childs_inputs_debug_names_its_variables_and_shows_no_value() {
     let handed = ChildInputs {
-        env: BTreeMap::from([("TOKEN".to_string(), "sk-not-shown".to_string())]), // gitleaks:allow
+        env: BTreeMap::from([("TOKEN".to_string(), "fixture-not-shown".to_string())]),
         launcher: BTreeMap::from([("SETTINGS".to_string(), "hidden-too".to_string())]),
         agent: "reviewer".to_string(),
         project: String::new(),
@@ -24,7 +24,7 @@ fn test_a_childs_inputs_debug_names_its_variables_and_shows_no_value() {
         shown.contains("TOKEN") && shown.contains("SETTINGS"),
         "{shown}"
     );
-    assert!(!shown.contains("sk-not-shown"), "{shown}");
+    assert!(!shown.contains("fixture-not-shown"), "{shown}");
     assert!(!shown.contains("hidden-too"), "{shown}");
     assert!(shown.contains("reviewer"), "{shown}");
 }

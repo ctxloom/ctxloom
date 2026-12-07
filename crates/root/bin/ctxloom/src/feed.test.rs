@@ -23,7 +23,7 @@ fn test_feed_tolerates_a_child_that_exited_without_reading() {
     let stdin = child.stdin.take().expect("stdin is piped");
     // The child has exited, never having read: the interleaving, forced.
     child.wait().expect("ctxloom finishes");
-    let consumed = feed(stdin, "sk-ant-fixture\n");
+    let consumed = feed(stdin, "fixture-ant\n");
     assert!(!consumed, "a child that exited cannot have consumed it");
 }
 

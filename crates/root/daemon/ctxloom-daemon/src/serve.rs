@@ -217,7 +217,7 @@ pub(crate) fn serve(
             }
         };
         let endpoint = own.endpoint.clone();
-        said(&say, &format!("serving at {endpoint}"));
+        said(&say, &format!("ready at {endpoint}"));
         let health = watching_health(&shared.heartbeat, &listener, (&files, pace), &say);
         let readiness = Readiness::of(&listener);
         held_at(&files, "serving", &say);
@@ -1128,6 +1128,7 @@ async fn advertised_and_swept(
         drop(launcher);
         return Err(format!("the discovery file cannot be written: {e}"));
     }
+    said(say, &format!("bound at {}", own.endpoint));
     said(say, &phases.lap("the discovery file published"));
     // Under test-support, held while `test-hold-at` names `warming`.
     #[cfg(feature = "test-support")]

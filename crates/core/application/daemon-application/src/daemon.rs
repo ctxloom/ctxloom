@@ -1448,7 +1448,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The steps owed now, for each project on the board (one store holds
     /// every project's, T14; a plan is one project's).
-    fn plan(&self) -> Vec<(String, Step)> {
+    pub(crate) fn plan(&self) -> Vec<(String, Step)> {
         let hosted: BTreeSet<String> = self.hosted.keys().cloned().collect();
         let skip: BTreeSet<String> = self.done.union(&self.refused).cloned().collect();
         // One projection's lock at a time (held-projection's `Lock`): what is
@@ -1484,7 +1484,29 @@ impl<E: Edge + 'static> Daemon<E> {
                 .map(|step| (project.clone(), step)),
             );
         }
+        // One projection's lock at a time: the board's is let go before the
+        // pending messages' is taken.
+        drop(board);
+        self.without_what_is_sent(steps)
+    }
+
+    /// `steps` less the sends of a message the store already holds. A
+    /// restart plans from nothing done, so every notice and first task in the
+    /// store's history would be planned again, and each would be sent (the
+    /// kernel answers it DUPLICATE, after loading its owner's whole stream,
+    /// hundreds of times before anything is hosted). One the pending
+    /// messages have not folded yet is kept, and answered DUPLICATE if it was.
+    fn without_what_is_sent(&self, steps: Vec<(String, Step)>) -> Vec<(String, Step)> {
+        let held = self.pending.projector().pending();
         steps
+            .into_iter()
+            .filter(|(_, step)| match step {
+                Step::Send(sent) => !sent
+                    .message()
+                    .is_some_and(|(session, id)| held.has_sent(&session, &id)),
+                _ => true,
+            })
+            .collect()
     }
 
     /// Send `sent` to the store.

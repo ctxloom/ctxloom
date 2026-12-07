@@ -208,7 +208,7 @@ fn spawn_stream(w: &mut World, line: &str) -> Stream {
     // The stream is the daemon's once its watch is called: an action the
     // scenario takes next (a removal, an ask) is then news to it, not
     // something that happened before it looked.
-    if w.top.elsewhere.is_none() && daemon_spec::daemon_log_text(w).contains("serving at") {
+    if w.top.elsewhere.is_none() && daemon_spec::daemon_log_text(w).contains("ready at") {
         let deadline = Instant::now() + Duration::from_secs(10);
         while watches_served(w) <= watches_before && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));

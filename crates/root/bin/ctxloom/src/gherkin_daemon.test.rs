@@ -1517,7 +1517,7 @@ fn daemon_pid(w: &World) -> u32 {
     let log = daemon_log_text(w);
     let serving = log
         .lines()
-        .filter(|line| line.contains(" serving at "))
+        .filter(|line| line.contains(" ready at "))
         .count();
     assert!(serving > 0, "no daemon logged that it served:\n{log}");
     match files::read_bytes(discovery_path(w)) {
@@ -3160,7 +3160,7 @@ fn unfinished(w: &mut World) {
 
 /// How many daemons logged that they served, in the scenario's home.
 fn daemons_logged(w: &World) -> usize {
-    daemon_log_text(w).matches(" serving at ").count()
+    daemon_log_text(w).matches(" ready at ").count()
 }
 
 #[then("a ctxloom daemon is serving for Alice, started by that command")]
@@ -3504,10 +3504,7 @@ fn daemon_log(w: &mut World, path: String) {
     let log = crate::tests::library::daemon_log_said(
         &files::read(w.common.project.home().join(rel)).unwrap_or_default(),
     );
-    assert!(
-        log.contains(" serving at "),
-        "the daemon logs there: {log:?}"
-    );
+    assert!(log.contains(" ready at "), "the daemon logs there: {log:?}");
 }
 
 #[then("the daemon is held with no discovery file, and the command is still waiting")]

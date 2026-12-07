@@ -21,6 +21,7 @@ use crate::{
 
 const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
+const LATER_CHILD: &str = "5f0c7a52-3333-5333-8333-000000000003";
 /// This daemon as a lease holder, its start, and how long its leases last.
 pub(crate) const HOLDER: &str = "daemon:1";
 pub(crate) const START: &str = "start-1";
@@ -1159,6 +1160,93 @@ fn refusals(said: &Mutex<Vec<String>>) -> usize {
         .iter()
         .filter(|line| line.starts_with(&refused))
         .count()
+}
+
+/// `OWNER` launches `child` (a child on a claude-code engine, its first
+/// incarnation over, so none is started) with a first task.
+async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
+    mint(edge, child, harp, "claude-code", Some(OWNER)).await;
+    runs_application::Facts::new(Arc::clone(edge))
+        .incarnation_ended(child, 1, "idle-reaped")
+        .await
+        .unwrap();
+    command(
+        edge,
+        OWNER,
+        sessions::SessionCommand::from(sessions::LaunchChild {
+            child_project_id: "calm-otter".to_string(),
+            child_session: child.to_string(),
+            child_root: "/work".to_string(),
+            harp: harp.to_string(),
+            engine: "claude-code".to_string(),
+            trust: sessions::TargetTrust {
+                same_project: true,
+                trusted: false,
+            },
+            delegation_limit: 4,
+            requester: None,
+            prompt: "port the parser".to_string(),
+            agent: String::new(),
+            client_program: Default::default(),
+            settings_places: Vec::new(),
+            env: Vec::new(),
+            title: None,
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
+        }),
+    )
+    .await;
+}
+
+/// The keys of the plan's sends, as the daemon would take them now.
+fn sends(daemon: &Daemon<TestEdge>) -> Vec<String> {
+    daemon
+        .plan()
+        .into_iter()
+        .filter_map(|(_, step)| match step {
+            session_policies::Step::Send(sent) => Some(sent.key),
+            _ => None,
+        })
+        .collect()
+}
+
+// A daemon started over a store whose messages were sent before it did not
+// send them again: the plan owes a message the store does not hold, never one
+// it holds (the first round of every start used to re-send every notice and
+// first task in the store's history, each a DUPLICATE the kernel answered after
+// loading the owner's stream). What is owed after the restart is still sent.
+#[tokio::test]
+async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    launched_with_a_task(&edge, CHILD, "kid").await;
+    let task = format!("launch:{CHILD}");
+    let mut first = daemon(&edge, Vec::new(), Plans::default());
+    first.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(sends(&first).contains(&task), "owed before it is sent");
+    assert!(first.tick(&edge.store, edge.catalog(), false).await, "sent");
+    // The daemon restarts: a new one over the same store, nothing remembered.
+    let mut second = daemon(&edge, Vec::new(), Plans::default());
+    second.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(
+        !sends(&second).contains(&task),
+        "already sent: {:?}",
+        sends(&second)
+    );
+    // A task owed after the restart is sent, once the daemon's models hold it.
+    launched_with_a_task(&edge, LATER_CHILD, "later").await;
+    let later = format!("launch:{LATER_CHILD}");
+    assert!(
+        second.tick(&edge.store, edge.catalog(), false).await,
+        "the owed task is sent"
+    );
+    let mut third = daemon(&edge, Vec::new(), Plans::default());
+    third.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(
+        !sends(&third).contains(&later) && !sends(&third).contains(&task),
+        "and each is recorded once sent: {:?}",
+        sends(&third)
+    );
 }
 
 // A step refused is not sent again while the store has not changed: a

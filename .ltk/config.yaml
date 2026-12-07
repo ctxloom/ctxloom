@@ -85,9 +85,13 @@ rules:
     message: "The hooks run on git commit/push, not by hand; the gates are just recipes. Install them with the recipe."
     suggest: "just hooks-install   # or run a gate: just lint, just test, just lint-deps"
   - id: gitleaks-via-just
-    match: { command: [gitleaks] }
-    message: "Scan for secrets through the task runner: it uses the repository's .gitleaks.toml and prints redacted findings only."
-    suggest: "just secrets-scan-staged"
+    # A redacted gitleaks run is allowed by hand (owner ruling 2026-12-07): the
+    # push-range scan before a landing, `gitleaks git --redact --log-opts
+    # "origin/main..HEAD" .`, has no recipe in every family repo. An unredacted
+    # run would print a found secret into the transcript, so it stays denied.
+    match: { command: [gitleaks], unless: ['--redact'] }
+    message: "Run gitleaks with --redact (a found secret must never print in clear), or through the task runner, which uses the repository's .gitleaks.toml."
+    suggest: "gitleaks git --redact --log-opts \"origin/main..HEAD\" .   # or: just secrets-scan-staged"
   - id: no-verify
     match: { command: [git], args_any: ['--no-verify'] }
     message: "A failing hook is a finding: fix the cause and commit again. Never skip the hooks."

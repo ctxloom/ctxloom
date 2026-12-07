@@ -142,6 +142,10 @@ sessions = { path = "crates/core/domain/sessions" }
 session-index = { path = "crates/core/read-model/session-index" }
 session-policies = { path = "crates/core/application/session-policies" }
 liveness = { path = "crates/adapters/driven/liveness" }
+# Another thread's CPU time (the daemon's health thread): libc on unix hosts, windows-sys on Windows, each compiled everywhere (no target-specific dependency) and used only on its own host.
+thread-cpu = { path = "crates/adapters/driven/thread-cpu" }
+libc = "0.2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 fact-spool = { path = "crates/adapters/driven/fact-spool" }
 session-files = { path = "crates/adapters/driven/session-files" }
 session-cli = { path = "crates/adapters/driving/session-cli" }

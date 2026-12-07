@@ -228,7 +228,7 @@ pub(crate) fn serve(
         };
         let endpoint = own.endpoint.clone();
         said(&say, &format!("serving at {endpoint}"));
-        let health = watching_health(&shared.heartbeat, &listener, stale_bound(&files, pace));
+        let health = watching_health(&shared.heartbeat, &listener, (&files, pace), &say);
         let readiness = Readiness::of(&listener);
         held_at(&files, "serving", &say);
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
@@ -245,7 +245,7 @@ pub(crate) fn serve(
         // Whatever ended the loop (an idle exit, its home gone), it is not
         // ready from here on, before its liveness goes with its listener.
         shared.begin_leaving(true, &readiness).await;
-        stop_watching_health(health).await;
+        stop_watching_health(health);
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
         // The advertisement is gone and the instance lock still held.
@@ -392,52 +392,66 @@ impl Readiness {
     }
 }
 
-/// `grpc.health.v1` says SERVING only while the loop makes progress
-/// (heartbeat.rs): watched on the runtime's own workers.
+/// `grpc.health.v1` says SERVING only while the loop makes progress, by its
+/// beat or by its thread's CPU time (heartbeat.rs): judged on a thread of its
+/// own, so a loop that is busy for minutes, or a runtime that is starved,
+/// cannot stop the judging.
+///
+/// Called on the loop's own thread (the `block_on` of the daemon's runtime),
+/// for that is the thread whose CPU time is read.
 fn watching_health(
     heartbeat: &Arc<heartbeat::Heartbeat>,
     listener: &HookListener,
-    bound: Duration,
-) -> tokio::task::JoinHandle<()> {
+    (files, pace): (&DaemonFiles, Pace),
+    say: &Say,
+) -> Option<heartbeat::HealthThread> {
+    let bound = stale_bound(files, pace);
     let health = listener.health();
-    beaten_then_watched(heartbeat, bound, move |status| {
-        let health = health.clone();
-        async move { health.set("", status).await }
-    })
-}
-
-/// The heartbeat was made with `Shared`, before a start-up that may outlast
-/// `bound`: beaten here, so the watch's first look is not of a stale beat.
-// SYNC-REQUIRED: the beat precedes the watch's spawn; the other way round the
-// first report can be NOT_SERVING for a loop that has only been starting.
-fn beaten_then_watched<F, Fut>(
-    heartbeat: &Arc<heartbeat::Heartbeat>,
-    bound: Duration,
-    report: F,
-) -> tokio::task::JoinHandle<()>
-where
-    F: Fn(hook_listener::HealthStatus) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = ()> + Send + 'static,
-{
-    heartbeat.beat();
-    tokio::spawn(health_watch(Arc::clone(heartbeat), bound, report))
+    let runtime = tokio::runtime::Handle::current();
+    let note = {
+        let say = Arc::clone(say);
+        move |line: &str| said(&say, line)
+    };
+    // The loop thread's clock; a host that will not give it leaves the
+    // judgement to the beat alone, said in the log.
+    let cpu = match thread_cpu::this_thread_cpu() {
+        Ok(cpu) => Some(cpu),
+        Err(why) => {
+            said(
+                say,
+                &format!(
+                    "the loop thread's CPU time cannot be read ({why}): health is judged by the beat alone"
+                ),
+            );
+            None
+        }
+    };
+    let started = heartbeat::spawn(
+        Arc::clone(heartbeat),
+        cpu,
+        heartbeat::Timing::of(bound),
+        // The publish blocks THIS thread on the status write, not a runtime
+        // worker: `Handle::block_on` polls the future on the caller, and the
+        // health service's status is a lock and a watch send that need no
+        // worker to complete.
+        move |status| runtime.block_on(health.set("", status)),
+        note,
+    );
+    match started {
+        Ok(thread) => Some(thread),
+        Err(why) => {
+            said(say, &format!("the health thread did not start: {why}"));
+            None
+        }
+    }
 }
 
 /// Stopped before the listener's shutdown sets NOT_SERVING, so a late look
 /// cannot set it back.
-async fn stop_watching_health(watch: tokio::task::JoinHandle<()>) {
-    heartbeat::stopped(watch).await;
-}
-
-/// Tell `report` (the listener's health service) whether the loop beats:
-/// SERVING while its beat is younger than [`heartbeat::stale_after`] of the
-/// daemon's poll.
-async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, bound: Duration, report: F)
-where
-    F: Fn(hook_listener::HealthStatus) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    heartbeat::watch(&heartbeat, bound, heartbeat::LOOK_EVERY, report).await;
+fn stop_watching_health(watch: Option<heartbeat::HealthThread>) {
+    if let Some(watch) = watch {
+        watch.stop();
+    }
 }
 
 /// How old the loop's beat may grow before liveness is NOT_SERVING: the

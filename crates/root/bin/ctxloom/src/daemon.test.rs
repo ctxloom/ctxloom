@@ -861,6 +861,33 @@ fn a_daemon_that_holds_the_instance_lock_but_does_not_answer_is_not_serving() {
     let _ = daemon.wait();
 }
 
+// The daemon runs a health thread of its own: its liveness (the health check
+// over the pinned certificate) says SERVING while the loop beats, and NOT_SERVING
+// once the loop is parked (`test-wedge-loop`), with the bound shortened
+// (`test-stale-after-ms`) so the parked loop looks stale in seconds. A daemon
+// with no health thread says SERVING for ever, and the second half fails.
+#[test]
+fn a_daemons_liveness_is_serving_while_its_loop_beats_and_not_serving_once_it_is_wedged() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let dir = world.project.home().join(".ctxloom/daemon");
+    files::mkdirs(&dir);
+    files::put(dir.join("test-stale-after-ms"), "3000");
+    let (daemon, _) = served(&world);
+    let mut daemon = Killed(daemon);
+    world.until("the daemon serving", |w| {
+        (health_of(w) == Some(Probed::Ready)).then_some(())
+    });
+    files::put(dir.join("test-wedge-loop"), "");
+    world.until("the wedged daemon NOT_SERVING", |w| {
+        (health_of(w) == Some(Probed::Other)).then_some(())
+    });
+    let _ = world.run(&["daemon", "stop"]);
+    let _ = daemon.0.wait();
+}
+
 // The daemon cluster's cap (owner ruling, 2026-11-18): a client whose
 // spawned daemon cannot start stops waiting once that daemon has exited.
 // It used to wait out all of its spawn wait (the wiring's `SPAWN_WAIT`, 8 s)
@@ -986,6 +1013,80 @@ fn a_daemon_that_dies_at_its_start_says_why_in_its_log_and_to_its_command() {
         world.log().contains("has overflowed its stack"),
         "{}",
         world.log()
+    );
+}
+
+/// The stamp the give-up scenarios' clients are of (test-support's
+/// `CTXLOOM_TEST_STAMP`).
+const GIVE_UP_STAMP: &str = "v0.0.2-giveup0";
+
+/// A give-up record of a supervisor of the build `stamp`, planted in the
+/// world's daemon directory as the supervisor leaves it; where it is.
+fn plant_give_up(world: &World, stamp: &str) -> std::path::PathBuf {
+    let dir = world.project.home().join(".ctxloom/daemon");
+    files::mkdirs(&dir);
+    let record = dir.join("daemon.gaveup");
+    let gave_up = ctxloom_compose::daemon::giveup::GiveUp {
+        stamp: stamp.to_string(),
+        at_unix_seconds: 1_796_638_500,
+        why: "5 crashes with no 10 minutes of healthy service between, the last: exit 32"
+            .to_string(),
+    };
+    files::put_mode(&record, gave_up.encode(), 0o600);
+    record
+}
+
+// A supervisor that gave up is remembered, per build: the next client does
+// not start the daemon into the same failure (here nothing fails, so a
+// client that did start one would be served), it says why and when and how
+// to try again, `daemon status` says it, and `daemon start` clears the
+// record and starts the daemon.
+#[test]
+fn a_client_starts_no_daemon_after_its_supervisor_gave_up_until_daemon_start() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let record = plant_give_up(&world, GIVE_UP_STAMP);
+    let of_build = [("CTXLOOM_TEST_STAMP", GIVE_UP_STAMP)];
+    let refused = world.run_also(&of_build, &["bundle", "list"]);
+    assert_eq!(refused.code, 48, "{}", refused.said());
+    let said = refused.said();
+    assert!(said.contains("ctxloom-compose-daemon-gave-up"), "{said}");
+    assert!(said.contains("2026-12-07T10:15:00Z"), "the time: {said}");
+    assert!(said.contains("5 crashes with no 10 minutes"), "why: {said}");
+    assert!(said.contains("ctxloom daemon start"), "{said}");
+    assert!(!world.serving(), "no daemon was started");
+    let status = world.run_also(&of_build, &["daemon", "status", "--format", "text"]);
+    assert!(status.stdout.contains("gave up"), "{}", status.said());
+    assert!(files::exists(&record), "refusing leaves the record");
+    let started = world.run_also(&of_build, &["daemon", "start"]);
+    assert_eq!(started.code, 0, "{}\n{}", started.said(), world.log());
+    assert!(!files::exists(&record), "`daemon start` cleared the record");
+    assert!(world.serving(), "and the daemon serves");
+    let served = world.run_also(&of_build, &["bundle", "list"]);
+    assert_eq!(served.code, 0, "{}\n{}", served.said(), world.log());
+    let _ = world.run_also(&of_build, &["daemon", "stop"]);
+}
+
+// A give-up of another build is stale: a client of this one removes it and
+// starts the daemon as usual.
+#[test]
+fn a_give_up_of_another_build_does_not_stop_a_client_starting_the_daemon() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let record = plant_give_up(&world, "v0.0.1-older00");
+    let ran = world.run_also(
+        &[("CTXLOOM_TEST_STAMP", GIVE_UP_STAMP)],
+        &["bundle", "list"],
+    );
+    assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+    assert!(!files::exists(&record), "the stale record was removed");
+    let _ = world.run_also(
+        &[("CTXLOOM_TEST_STAMP", GIVE_UP_STAMP)],
+        &["daemon", "stop"],
     );
 }
 

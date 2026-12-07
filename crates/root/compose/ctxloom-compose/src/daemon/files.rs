@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::giveup::GiveUp;
 use crate::LibError;
 use file_lock::{take_current, take_once, until, LockError, Locked};
 use file_system::{Fs, Open, Perms};
@@ -22,6 +23,10 @@ pub const SUPERVISOR_PID_FILE: &str = "supervisor.pid";
 
 /// The pid of the server the supervisor runs, recorded while it does.
 pub const SERVER_PID_FILE: &str = "server.pid";
+
+/// The supervisor's give-up record, beside the pids it records: why it
+/// stopped trying, for which build ([`GiveUp`]).
+pub const GIVE_UP_FILE: &str = "daemon.gaveup";
 
 /// The daemon's log: what it says while nobody reads its stderr.
 pub const LOG_FILE: &str = "daemon.log";
@@ -232,6 +237,31 @@ impl DaemonFiles {
         }
         for name in [SUPERVISOR_PID_FILE, SERVER_PID_FILE] {
             let _ = self.fs.remove_file(&self.instance_dir().join(name));
+        }
+    }
+
+    /// Record that the supervisor gave up, 0600, beside its pids: written
+    /// whole or not at all.
+    pub fn record_give_up(&self, gave_up: &GiveUp) -> std::io::Result<()> {
+        self.private_dir(self.instance_dir())?;
+        self.fs.write_atomic(
+            &self.instance_dir().join(GIVE_UP_FILE),
+            &gave_up.encode(),
+            Perms::Exact(Mode::from_bits(FILE_MODE)),
+        )
+    }
+
+    /// What the give-up record says, if there is one this build reads.
+    pub fn give_up(&self) -> Option<GiveUp> {
+        let bytes = self.fs.read(&self.instance_dir().join(GIVE_UP_FILE)).ok()?;
+        GiveUp::decode(&bytes)
+    }
+
+    /// Remove the give-up record; none there is no failure.
+    pub fn clear_give_up(&self) -> std::io::Result<()> {
+        match self.fs.remove_file(&self.instance_dir().join(GIVE_UP_FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
         }
     }
 

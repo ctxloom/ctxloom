@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+// The supervisor's give-up record (`<home>/daemon/daemon.gaveup`): written
+// when `daemon supervise` stops trying (a crash loop, or a first server that
+// never served), so that no client starts the same build into the same
+// failure again. A 0600 file in the 0700 daemon directory, written
+// atomically, holding one `GiveUp` in protobuf's binary encoding behind a
+// tidemark `format`, as the discovery file is. `ctxloom-compose`'s
+// `daemon::giveup` is its codec.
+package ctxloom.v1;
+
+// Why the supervisor stopped, for which build, and when.
+message GiveUp {
+  // The file's own format, a tidemark version: this is 1.
+  uint32 format = 1;
+
+  // The FULL versionator stamp of the build whose supervisor gave up (the
+  // same string a discovery file carries). A client of another build ignores
+  // the record and removes it: a new install may have fixed the cause.
+  string stamp = 2;
+
+  // When the supervisor gave up, in whole seconds since the Unix epoch.
+  int64 at_unix_seconds = 3;
+
+  // Why, as the supervisor's log says it.
+  string why = 4;
+}

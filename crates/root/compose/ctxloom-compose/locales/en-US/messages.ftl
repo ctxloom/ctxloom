@@ -35,6 +35,10 @@ ctxloom-compose-daemon-wait-expired = gave up waiting for the ctxloom daemon aft
    *[not-started] no daemon ever answered
 }
 ctxloom-compose-daemon-wait-expired-fix = look at the daemon's log (`ctxloom daemon status` names it), or stop the daemon with `ctxloom daemon stop`, then run the command again
+# DRAFT wording, the owner's to approve: a client that would start the daemon
+# finds the record its supervisor left on giving up on this build.
+ctxloom-compose-daemon-gave-up = no ctxloom daemon was started: its supervisor gave up on this build at { $at } ({ $why })
+ctxloom-compose-daemon-gave-up-fix = look at the daemon's log (`ctxloom daemon status` names it), then run `ctxloom daemon start` to try again; a newly installed ctxloom tries on its own
 # DRAFT wording, the owner's to approve: the variable that sets how long a
 # client waits for the daemon holds something other than whole seconds.
 ctxloom-compose-daemon-wait-invalid = { $variable } is "{ $value }", which is not a whole number of seconds above zero

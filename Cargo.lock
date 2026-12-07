@@ -1263,6 +1263,8 @@ dependencies = [
  "taskloom-cli-client",
  "tasks-ports",
  "tidemark",
+ "tidemark-prost",
+ "time",
  "tokio",
  "trust",
  "uuid",
@@ -1363,6 +1365,7 @@ dependencies = [
  "surface-files",
  "surface-ports",
  "system",
+ "thread-cpu",
  "tokio",
  "trust",
  "trust-index",
@@ -6396,6 +6399,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "thread-cpu"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

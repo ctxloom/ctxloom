@@ -1057,6 +1057,66 @@ fn a_daemon_whose_discovery_file_is_removed_exits_and_advertises_nothing_again()
     );
 }
 
+// The listener is the loopback's alone: the discovery names 127.0.0.1, the
+// address accepts TCP, and neither the IPv6 loopback nor another address of
+// the 127/8 block reaches the daemon's port.
+#[test]
+fn a_serving_daemon_listens_on_the_ipv4_loopback_and_nowhere_else() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let (mut daemon, bytes) = served(&world);
+    let found = run_ports::Discovery::decode(&bytes).expect("a discovery file");
+    let dial = run_ports::parse_endpoint(&found.endpoint).expect("an endpoint");
+    assert_eq!(dial.host, "127.0.0.1", "{}", found.endpoint);
+    let reach = |host: &str| std::net::TcpStream::connect((host, dial.port)).is_ok();
+    assert!(reach("127.0.0.1"), "the advertised address accepts");
+    assert!(!reach("127.0.0.2"), "another loopback address");
+    assert!(!reach("::1"), "the IPv6 loopback");
+    let _ = world.run(&["daemon", "stop"]);
+    let _ = daemon.wait();
+}
+
+// A daemon killed outright leaves its discovery file behind and its lock
+// with the OS, which frees it: the file is stale, so nothing is serving, and
+// the next daemon takes the lock (it does not decline, exit 48) and
+// publishes over the stale file with its own pid and a new bearer.
+#[test]
+fn a_daemon_killed_outright_leaves_a_stale_discovery_the_next_daemon_replaces() {
+    if !files::runs_scripts() {
+        return;
+    }
+    let world = World::new();
+    let path = world
+        .project
+        .home()
+        .join(".ctxloom/daemon/daemon.discovery");
+    let (mut daemon, stale) = served(&world);
+    let before = run_ports::Discovery::decode(&stale).expect("a discovery file");
+    assert_eq!(before.pid, daemon.id(), "the daemon advertises its own pid");
+    daemon.kill().expect("killed outright");
+    let _ = daemon.wait();
+    assert_eq!(
+        files::read_bytes(&path).unwrap(),
+        stale,
+        "a killed daemon withdraws nothing"
+    );
+    assert!(!world.serving(), "a stale file is no daemon");
+    let mut next = world
+        .project
+        .start_with(&ENV, &["daemon", "serve", "--idle-seconds", "30"]);
+    let fresh = world.until("a new discovery file", |_| {
+        files::read_bytes(&path).ok().filter(|b| *b != stale)
+    });
+    let after = run_ports::Discovery::decode(&fresh).expect("a discovery file");
+    assert_eq!(after.pid, next.id(), "{}", world.log());
+    assert_ne!(after.bearer, before.bearer, "each start mints a new bearer");
+    assert!(world.serving(), "the next daemon serves");
+    let _ = world.run(&["daemon", "stop"]);
+    let _ = next.wait();
+}
+
 // M11: a daemon whose discovery file names ANOTHER daemon has lost the
 // single-instance lock, so it exits, and leaves the other's file as it is.
 #[test]

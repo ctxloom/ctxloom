@@ -1046,6 +1046,49 @@ async fn a_client_that_pins_another_certificate_refuses_the_listener() {
     listener.stop().await.unwrap();
 }
 
+/// The daemon's own certificate is the only trust root: a client that pins
+/// nothing (TLS on, no certificate of its own to trust, no system roots)
+/// cannot connect to the listener, though the same client pinning the
+/// listener's certificate can.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_that_pins_no_certificate_cannot_connect_to_the_listener() {
+    let world = World::new().await;
+    let listener = world.serve().await;
+    let url = format!("https://{}", world.addr());
+    let unpinned = Endpoint::from_shared(url)
+        .unwrap()
+        .tls_config(ClientTlsConfig::new().domain_name("127.0.0.1"))
+        .unwrap()
+        .connect()
+        .await;
+    assert!(unpinned.is_err(), "a client with no pin connected");
+    assert!(try_connect(world.addr(), certificate()).await.is_ok());
+    listener.stop().await.unwrap();
+}
+
+/// The bind is exact: a listener asked for 127.0.0.1 accepts TCP there and
+/// on no other address of the machine, not another loopback address of the
+/// 127/8 block and not the IPv6 loopback.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_listener_accepts_on_the_one_loopback_address_it_binds_and_no_other() {
+    let world = World::new().await;
+    let listener = world.serve().await;
+    let port = listener.local_addr().port();
+    assert_eq!(
+        listener.local_addr().ip(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        "the address that was asked for, not a wider one"
+    );
+    let reach = |ip: &str| tokio::net::TcpStream::connect((ip.parse::<IpAddr>().unwrap(), port));
+    assert!(reach("127.0.0.1").await.is_ok(), "the bound address");
+    assert!(
+        reach("127.0.0.2").await.is_err(),
+        "another loopback address"
+    );
+    assert!(reach("::1").await.is_err(), "the IPv6 loopback");
+    listener.stop().await.unwrap();
+}
+
 /// An expired certificate is refused by a client that pins it; the unexpired
 /// one connects.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

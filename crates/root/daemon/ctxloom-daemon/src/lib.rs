@@ -34,6 +34,7 @@ mod record;
 mod seed;
 mod serve;
 mod setup_reads;
+mod snapshots;
 #[cfg(feature = "test-support")]
 mod store_tests;
 

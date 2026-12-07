@@ -23,8 +23,24 @@ message UserSettingsState {
     aggregate: {domain: "user-settings"}
   };
 
-  // The file kind to its latest recorded content id.
+  // The file kind to its latest recorded content id. No snapshot ever held
+  // it, and the state offered as one is `files`, so it is left empty.
   map<string, string> content_ids = 1;
+  // Each settings file as the stream last observed it, one per kind, in kind
+  // order.
+  repeated ObservedFileState files = 2;
+}
+
+// One settings file as `UserSettingsState` holds it.
+message ObservedFileState {
+  SettingsKind kind = 1;
+  // The stream's sequence of the event that recorded it.
+  uint64 sequence = 2;
+  string path = 3;
+  bool present = 4;
+  string content_id = 5;
+  // The bytes, secrets sealed.
+  bytes content = 6;
 }
 
 enum SettingsKind {

@@ -503,3 +503,73 @@ fn a_supervisor_clears_only_the_pids_it_recorded() {
     assert_eq!(files.supervisor(), None);
     assert_eq!(files.server_pid(), None);
 }
+
+fn gave_up(stamp: &str) -> super::GiveUp {
+    super::GiveUp {
+        stamp: stamp.to_string(),
+        at_unix_seconds: 1_796_638_500,
+        why: "5 crashes in a row".to_string(),
+    }
+}
+
+// The give-up record is written 0600 in the 0700 daemon directory, read back
+// whole, and cleared (clearing none is no failure).
+#[test]
+fn a_give_up_is_recorded_private_read_back_and_cleared() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    assert_eq!(files.give_up(), None, "nothing recorded");
+    files.clear_give_up().expect("clearing none is no failure");
+    files.record_give_up(&gave_up("v1")).unwrap();
+    assert_eq!(files.give_up(), Some(gave_up("v1")));
+    if os::host().flavor() == os::Flavor::Unix {
+        let path = files.dir().join(super::GIVE_UP_FILE);
+        let mode = fixtures::fs().metadata(&path).unwrap().mode.unwrap();
+        assert_eq!(mode.bits(), 0o600);
+    }
+    files.record_give_up(&gave_up("v2")).unwrap();
+    assert_eq!(files.give_up(), Some(gave_up("v2")), "the later one stands");
+    files.clear_give_up().unwrap();
+    assert_eq!(files.give_up(), None);
+}
+
+// A file that is no record (a half-written or foreign one) is none, never a
+// refusal.
+#[test]
+fn a_give_up_file_that_is_garbage_reads_as_none() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    fixtures::mkdirs(files.dir());
+    fixtures::put_mode(files.path(super::GIVE_UP_FILE), "garbage", 0o600);
+    assert_eq!(files.give_up(), None);
+}
+
+// The build whose start last purged the snapshots is recorded beside the
+// log, whole, and read back; nothing is recorded until a purge says so.
+#[test]
+fn the_build_that_last_purged_snapshots_is_recorded_and_read_back() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    assert_eq!(files.snapshot_build(), None, "none recorded yet");
+    files.record_snapshot_build("v0.7.0-aaaaaaa").unwrap();
+    assert_eq!(files.snapshot_build().as_deref(), Some("v0.7.0-aaaaaaa"));
+    files.record_snapshot_build("v0.7.0-bbbbbbb").unwrap();
+    assert_eq!(
+        files.snapshot_build().as_deref(),
+        Some("v0.7.0-bbbbbbb"),
+        "the newer build replaces it"
+    );
+}
+
+#[test]
+fn the_snapshot_build_file_is_the_users_alone() {
+    let (root, home) = home();
+    let fs = fixtures::fs();
+    let files = files(&root, &home);
+    files.record_snapshot_build("v0.7.0-aaaaaaa").unwrap();
+    let path = files.dir().join(super::SNAPSHOT_BUILD_FILE);
+    // Mode bits are unix's alone.
+    if os::host().flavor() == os::Flavor::Unix {
+        assert_eq!(fs.metadata(&path).unwrap().mode.unwrap().bits(), 0o600);
+    }
+}

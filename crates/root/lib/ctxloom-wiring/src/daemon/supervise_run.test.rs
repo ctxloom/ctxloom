@@ -14,6 +14,10 @@ use super::super::supervise::{Ended, Misread, Phase, Seen};
 use super::{hear_stop, supervise, Start, Time, Unsupervised};
 use ctxloom_compose::daemon::Health;
 
+/// The stamp the supervised build has, and the wall clock's reading.
+const STAMP: &str = "v0.7.0-abc1234-20261207T101500";
+const WALL: i64 = 1_796_638_500;
+
 /// A world: a home, its daemon files, and a fake server script whose Nth
 /// start does what line N of its plan says.
 struct World {
@@ -116,11 +120,13 @@ impl World {
             &Start {
                 program: self.server.clone(),
                 args: vec![self.dir.display().to_string()],
+                stamp: STAMP.to_string(),
             },
             stop,
             &Time {
                 wait: &wait,
                 now: &now,
+                wall: &|| WALL,
                 look: &look,
             },
             Duration::ZERO,
@@ -291,4 +297,52 @@ fn a_real_first_server_that_never_served_is_not_restarted() {
     let ended = world.run(&AtomicBool::new(false), false);
     assert!(matches!(ended, Ok(Ended::NeverServed(_))), "{ended:?}");
     assert_eq!(world.starts(), 1);
+}
+
+// Giving up is remembered: a crash loop leaves a record naming this build,
+// when, and the reason the supervisor gave, 0600, for the clients that would
+// start it again.
+#[test]
+fn a_crash_loop_leaves_a_give_up_record_of_this_build() {
+    let world = World::new(&["exit 32"; 8]);
+    let ended = world.run(&AtomicBool::new(false), false);
+    let Ok(Ended::CrashLoop(why)) = ended else {
+        panic!("{ended:?}");
+    };
+    let record = world.files.give_up().expect("the give-up was recorded");
+    assert_eq!(record.stamp, STAMP);
+    assert_eq!(record.at_unix_seconds, WALL);
+    assert_eq!(record.why, why, "the reason is the one the supervisor gave");
+    let path = world
+        .dir
+        .join("home/.ctxloom/daemon")
+        .join(ctxloom_compose::daemon::files::GIVE_UP_FILE);
+    if os::host().flavor() == os::Flavor::Unix {
+        let mode = fixtures::fs().metadata(&path).unwrap().mode.unwrap();
+        assert_eq!(mode.bits(), 0o600);
+    }
+}
+
+// A first server that never served is not remembered: it is the next
+// client's to start again (one death at the start is no loop), so the
+// scenarios of a daemon killed at its start converge on the retry.
+#[test]
+fn a_first_server_that_never_served_leaves_no_give_up_record() {
+    let world = World::new(&["exit 32", "exit 0"]);
+    world.serving.set(false);
+    let ended = world.run(&AtomicBool::new(false), false);
+    assert!(matches!(ended, Ok(Ended::NeverServed(_))), "{ended:?}");
+    assert_eq!(world.files.give_up(), None);
+}
+
+// Only a give-up is remembered: a clean end, a stop and a lost lock leave no
+// record, so the next client starts the daemon as usual.
+#[test]
+fn an_end_that_is_no_give_up_leaves_no_record() {
+    let world = World::new(&["exit 0"]);
+    assert_eq!(world.run(&AtomicBool::new(false), false), Ok(Ended::Clean));
+    assert_eq!(world.files.give_up(), None);
+    let world = World::new(&["hang", "exit 0"]);
+    assert_eq!(world.run(&AtomicBool::new(false), true), Ok(Ended::Stopped));
+    assert_eq!(world.files.give_up(), None);
 }

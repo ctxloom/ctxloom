@@ -9,8 +9,9 @@ use coded_diagnostic::Report;
 use ctxloom_compose::daemon::Health;
 
 use super::{
-    backoff, classify, run, Ended, Exited, Means, Misread, Phase, Seen, Server, BACKOFF_FIRST,
-    BACKOFF_MAX, CRASH_CAP, CRASH_WINDOW, GRACE, HEALTH_EVERY, LOOK_EVERY, START_BOUND,
+    backoff, classify, crashes_after, run, Ended, Exited, Means, Misread, Phase, Seen, Server,
+    BACKOFF_FIRST, BACKOFF_MAX, CRASH_CAP, GRACE, HEALTHY_RESET, HEALTH_EVERY, LOOK_EVERY,
+    START_BOUND,
 };
 
 fn secs(n: u64) -> Duration {
@@ -282,21 +283,117 @@ fn a_crash_loop_stops_the_supervisor() {
     };
     assert_eq!(world.spawns(), CRASH_CAP);
     assert!(why.contains(&format!("{CRASH_CAP} crashes")), "{why}");
+    assert!(
+        why.contains(&format!("{} minutes", HEALTHY_RESET.as_secs() / 60)),
+        "the healthy span that clears the count is said: {why}"
+    );
     assert!(why.contains("exit 32"), "the last cause is said: {why}");
 }
 
-// Crashes further apart than the window are no loop: a server that lives
-// past it before each crash is restarted for ever.
+// A server that served healthily for the reset span before it crashed
+// clears the count: crashes with such service between are no loop.
 #[test]
-fn crashes_spread_beyond_the_window_are_no_loop() {
-    let spread = CRASH_WINDOW + secs(1);
+fn crashes_after_healthy_service_are_no_loop() {
+    let healthy = HEALTHY_RESET + secs(1);
     let mut lives: Vec<Life> = (0..CRASH_CAP * 2)
-        .map(|_| serving(spread, Exited::Crashed("exit 32".into())))
+        .map(|_| serving(healthy, Exited::Crashed("exit 32".into())))
         .collect();
     lives.push(serving(secs(1), Exited::Clean));
     let world = World::new(lives);
     assert_eq!(world.run(), Ended::Clean);
     assert_eq!(world.spawns(), CRASH_CAP * 2 + 1);
+}
+
+// The loop that was observed: each cycle is a server that serves for a
+// moment, is judged wedged and killed, then waits its backoff. A cycle takes
+// longer than a minute, so a count per minute never held five; the count of
+// crashes with no healthy service between does.
+#[test]
+fn wedge_cycles_longer_than_a_minute_each_still_trip_the_cap() {
+    let wedged = || {
+        forever(|since| match since < secs(5) {
+            true => ready(),
+            false => answers(Health::Down, None),
+        })
+    };
+    let world = World::new((0..CRASH_CAP * 2).map(|_| wedged()).collect());
+    let Ended::CrashLoop(why) = world.run() else {
+        panic!("the wedge loop was not given up on");
+    };
+    assert_eq!(world.spawns(), CRASH_CAP);
+    assert!(why.contains("did not serve"), "{why}");
+    let spanned = world.clock.get();
+    assert!(
+        spanned > secs(60) + secs(4 * 5),
+        "the cycles were slower than the old window could count: {spanned:?}"
+    );
+}
+
+// A crash after healthy service starts the count again: three crashes, an
+// hour served, then three more are six crashes in all but never five without
+// service between, and the backoff after the long one is the first.
+#[test]
+fn a_crash_after_an_hour_of_service_starts_again_from_one() {
+    let mut lives: Vec<Life> = (0..3).map(|_| crashing()).collect();
+    lives.push(serving(secs(3600), Exited::Crashed("exit 32".into())));
+    lives.extend((0..3).map(|_| crashing()));
+    lives.push(serving(secs(1), Exited::Clean));
+    let world = World::new(lives);
+    assert_eq!(world.run(), Ended::Clean);
+    assert_eq!(world.spawns(), 8);
+    let waited = world.spawned_at(4) - world.spawned_at(3) - secs(3600);
+    assert!(
+        waited <= BACKOFF_FIRST + LOOK_EVERY * 2,
+        "the count restarted, so the wait is the first backoff: {waited:?}"
+    );
+}
+
+// Service just short of the reset span does not clear it.
+#[test]
+fn service_just_short_of_the_reset_span_does_not_clear_the_count() {
+    let mut lives: Vec<Life> = (0..CRASH_CAP - 1).map(|_| crashing()).collect();
+    lives.push(serving(
+        HEALTHY_RESET - secs(10),
+        Exited::Crashed("exit 32".into()),
+    ));
+    lives.push(serving(secs(1), Exited::Clean));
+    let world = World::new(lives);
+    assert!(matches!(world.run(), Ended::CrashLoop(_)));
+    assert_eq!(world.spawns(), CRASH_CAP);
+}
+
+// The service that clears the count is unbroken: a server that was Ready
+// for most of the span, answered not-Ready once, and was Ready again only
+// briefly before it crashed has not served the span.
+#[test]
+fn a_break_in_the_service_restarts_the_reckoning_of_it() {
+    let broken_at = HEALTHY_RESET - secs(60);
+    let mut lives: Vec<Life> = (0..CRASH_CAP - 1).map(|_| crashing()).collect();
+    lives.push(Life {
+        lasts: Some(HEALTHY_RESET + secs(60)),
+        how: Exited::Crashed("exit 32".into()),
+        looks: Box::new(
+            move |since| match since >= broken_at && since < broken_at + secs(4) {
+                true => answers(Health::Warming, Some(Phase::Serving)),
+                false => ready(),
+            },
+        ),
+    });
+    lives.push(serving(secs(1), Exited::Clean));
+    let world = World::new(lives);
+    assert!(matches!(world.run(), Ended::CrashLoop(_)));
+    assert_eq!(world.spawns(), CRASH_CAP);
+}
+
+// The count's rule, alone: a crash is the next of the run unless the server
+// before it served healthily for the reset span, which makes it the first.
+#[test]
+fn the_count_grows_unless_the_server_served_the_reset_span() {
+    assert_eq!(crashes_after(0, Duration::ZERO), 1);
+    assert_eq!(crashes_after(3, Duration::ZERO), 4);
+    assert_eq!(crashes_after(3, HEALTHY_RESET - Duration::from_nanos(1)), 4);
+    assert_eq!(crashes_after(3, HEALTHY_RESET), 1);
+    assert_eq!(crashes_after(3, HEALTHY_RESET * 6), 1);
 }
 
 // The backoff: a restart waits 1 s after the first crash of the window,

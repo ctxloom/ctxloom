@@ -26,7 +26,20 @@ message SchedulerState {
     aggregate: {domain: "scheduler"}
   };
 
-  Stream target = 1;
+  // Optional so a stream no alarm was armed on (a fact for an alarm never
+  // armed) can be offered as a snapshot.
+  optional Stream target = 1;
+  // Every alarm it holds, by alarm id, in id order.
+  repeated AlarmSnapshot alarms = 2;
+}
+
+// One alarm of `SchedulerState`, as the fold holds it.
+message AlarmSnapshot {
+  string alarm_id = 1;
+  // The instant it is armed at now; absent once cancelled or fired.
+  optional google.protobuf.Timestamp armed = 2;
+  // Every instant it has been reached at, oldest first.
+  repeated google.protobuf.Timestamp reached = 3;
 }
 
 // A stream's address: angzarr's `Cover` field for field (domain, root,

@@ -83,6 +83,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-daemon-instance-held",
             "ctxloom-compose-daemon-config-unreadable",
             "ctxloom-compose-daemon-wait-expired",
+            "ctxloom-compose-daemon-gave-up",
             "ctxloom-compose-daemon-wait-invalid",
             "ctxloom-compose-checkout",
             "ctxloom-compose-scan",

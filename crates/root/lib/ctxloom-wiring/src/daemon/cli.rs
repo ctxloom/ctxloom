@@ -1,4 +1,4 @@
-//! The `daemon` noun's verbs: `serve`, `status`, `stop` and `resolve`, the CLI's
+//! The `daemon` noun's verbs: `serve`, `start`, `status`, `stop` and `resolve`, the CLI's
 //! words for what the rest of this module does (finding, reaching and asking
 //! the daemon). The only part of `daemon/` that names a frontend crate.
 
@@ -21,6 +21,7 @@ use super::pid;
 use super::stop_error::StopError;
 use super::supervise_run;
 use super::*;
+use ctxloom_compose::daemon::giveup::GiveUp;
 
 schema!(
     /// `daemon status` and `daemon stop`'s value: the daemons.
@@ -79,6 +80,14 @@ enum DaemonVerb {
         #[arg(long)]
         idle_seconds: Option<u64>,
     },
+    /// Start the daemon, trying again after its supervisor gave up
+    ///
+    /// A daemon that crashes over and over, or never comes up, is given up
+    /// on: its supervisor stops, says why in the daemon log, and leaves a
+    /// record, so that no command or hook starts the same build into the
+    /// same failure again. This starts the daemon anyway, and clears that
+    /// record. With a daemon already serving it only says where.
+    Start,
     /// Say whether a daemon serves, and where
     Status,
     /// Stop the daemon, or schedule its drain within DURATION and return
@@ -138,12 +147,22 @@ impl<'a> DaemonList<'a> {
 /// none serving; its warnings and, for each of its readiness probes in order,
 /// the words of why it failed (empty for one that did not), all said in the
 /// command's catalog. Its json is [`DaemonList`].
-struct Status(Option<daemon_proto::v1::Daemon>, Vec<String>, Vec<String>);
+struct Status(
+    Option<daemon_proto::v1::Daemon>,
+    Vec<String>,
+    Vec<String>,
+    Option<GiveUp>,
+);
 
 impl Status {
     /// `found`, its warnings and its probes' failures said in `catalog`'s
-    /// words.
-    fn in_words(found: Option<daemon_proto::v1::Daemon>, catalog: &Catalog) -> Self {
+    /// words, and the give-up record of the daemon's supervisor, if one
+    /// stands.
+    fn in_words(
+        found: Option<daemon_proto::v1::Daemon>,
+        catalog: &Catalog,
+        gave_up: Option<GiveUp>,
+    ) -> Self {
         let warnings = found
             .as_ref()
             .map(|daemon| warned(&daemon.warnings, catalog))
@@ -152,7 +171,7 @@ impl Status {
             .as_ref()
             .map(|daemon| probe_whys(daemon, catalog))
             .unwrap_or_default();
-        Status(found, warnings, whys)
+        Status(found, warnings, whys, gave_up)
     }
 }
 
@@ -163,7 +182,19 @@ impl Render for Status {
 
     fn text(&self, out: &mut dyn Write) -> std::io::Result<()> {
         let Some(daemon) = &self.0 else {
-            return writeln!(out, "no ctxloom daemon is serving");
+            writeln!(out, "no ctxloom daemon is serving")?;
+            // The record is the supervisor's, for the build it names; the
+            // json is the daemons alone.
+            if let Some(gave_up) = &self.3 {
+                writeln!(
+                    out,
+                    "its supervisor gave up on build {} at {}: {}; `ctxloom daemon start` tries again",
+                    gave_up.stamp,
+                    gave_up.at_text(),
+                    gave_up.why
+                )?;
+            }
+            return Ok(());
         };
         // DRAFT text: a daemon that holds the lock and does not answer its
         // health check (hung).
@@ -497,7 +528,7 @@ pub(crate) fn run(
         return serve(env, stamp, pace);
     }
     if let DaemonVerb::Supervise { idle_seconds } = verb {
-        return supervise_run::command(env, idle_seconds);
+        return supervise_run::command(env, stamp, idle_seconds);
     }
     let wiring = Wiring::new(Arc::clone(env)).map_err(failed)?;
     match verb {
@@ -512,8 +543,10 @@ pub(crate) fn run(
             // It shows the daemon's warnings itself (OD-52): it hears none.
             let reach = Reach::new(&wiring, stamp).observing().showing_warnings();
             let found = block_on(client_reaching(&wiring, reach).status())?.map_err(called)?;
-            let found = found.or_else(|| not_serving(&files_of(&wiring)));
-            said_list(speaker, out, &Status::in_words(found, speaker))?;
+            let files = files_of(&wiring);
+            let found = found.or_else(|| not_serving(&files));
+            let gave_up = files.give_up();
+            said_list(speaker, out, &Status::in_words(found, speaker, gave_up))?;
             Ok(Exit::OK)
         }
         DaemonVerb::Stop {
@@ -572,6 +605,11 @@ pub(crate) fn run(
         }
         DaemonVerb::Ensure => {
             let ensured = ensured(&wiring, env, stamp)?;
+            output(say::<EnsuredSchema, _>(speaker, out, &ensured))?;
+            Ok(Exit::OK)
+        }
+        DaemonVerb::Start => {
+            let ensured = started_over(&wiring, env, stamp)?;
             output(say::<EnsuredSchema, _>(speaker, out, &ensured))?;
             Ok(Exit::OK)
         }
@@ -638,6 +676,9 @@ fn started(
     )?;
     let died = ensure(wiring, env);
     let Some(found) = serving(wiring, &files)? else {
+        if let Some(NotServing::GaveUp(gave_up)) = died {
+            return Err(failed(gave_up));
+        }
         if let Some(NotServing::TimedOut { phase, waited }) = died {
             return Err(failed(LibError::DaemonWaitExpired {
                 phase: phase.key().to_string(),
@@ -667,6 +708,18 @@ fn ensured(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensur
         home: found.home,
         discovery_file: files.discovery_path().display().to_string(),
     })
+}
+
+/// `start`: [`ensured`], after the give-up record of the daemon's supervisor
+/// is cleared (the human's override of it). A record that cannot be removed
+/// is why the start does not go on.
+fn started_over(wiring: &Wiring, env: &Arc<EnvSnapshot>, stamp: &str) -> Result<Ensured, Failure> {
+    files_of(wiring).clear_give_up().map_err(|e| {
+        failed(LibError::NoRuntime {
+            detail: format!("the give-up record cannot be removed: {e}"),
+        })
+    })?;
+    ensured(wiring, env, stamp)
 }
 
 /// `resolve`: this project registered with the daemon, or rechecked

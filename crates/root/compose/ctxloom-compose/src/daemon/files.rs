@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::giveup::GiveUp;
 use crate::LibError;
 use file_system::{Fs, Perms};
 use local_instance::{FileNames, InstanceError, InstanceFiles};
@@ -25,8 +26,17 @@ pub const SUPERVISOR_PID_FILE: &str = "supervisor.pid";
 /// The pid of the server the supervisor runs, recorded while it does.
 pub const SERVER_PID_FILE: &str = "server.pid";
 
+/// The supervisor's give-up record, beside the pids it records: why it
+/// stopped trying, for which build ([`GiveUp`]).
+pub const GIVE_UP_FILE: &str = "daemon.gaveup";
+
 /// The daemon's log: what it says while nobody reads its stderr.
 pub const LOG_FILE: &str = "daemon.log";
+
+/// The build stamp whose start last purged the store's snapshots, beside the
+/// log: a snapshot is a cache of a fold, so a build that may fold otherwise
+/// starts none of its predecessor's.
+pub const SNAPSHOT_BUILD_FILE: &str = "snapshots.build";
 
 /// The daemon's directory: the user's alone.
 const DIR_MODE: u32 = 0o700;
@@ -220,6 +230,31 @@ impl DaemonFiles {
         }
     }
 
+    /// Record that the supervisor gave up, 0600, beside its pids: written
+    /// whole or not at all.
+    pub fn record_give_up(&self, gave_up: &GiveUp) -> std::io::Result<()> {
+        self.private_dir(self.instance_dir())?;
+        self.fs.write_atomic(
+            &self.instance_dir().join(GIVE_UP_FILE),
+            &gave_up.encode(),
+            Perms::Exact(Mode::from_bits(FILE_MODE)),
+        )
+    }
+
+    /// What the give-up record says, if there is one this build reads.
+    pub fn give_up(&self) -> Option<GiveUp> {
+        let bytes = self.fs.read(&self.instance_dir().join(GIVE_UP_FILE)).ok()?;
+        GiveUp::decode(&bytes)
+    }
+
+    /// Remove the give-up record; none there is no failure.
+    pub fn clear_give_up(&self) -> std::io::Result<()> {
+        match self.fs.remove_file(&self.instance_dir().join(GIVE_UP_FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     fn write_pid(&self, name: &str, pid: u32) -> std::io::Result<()> {
         self.private_dir(self.instance_dir())?;
         self.fs.write_atomic(
@@ -371,6 +406,24 @@ impl DaemonFiles {
     /// The log file's path.
     pub fn log_path(&self) -> PathBuf {
         self.path(LOG_FILE)
+    }
+
+    /// The build stamp the last snapshot purge was for; none where no purge
+    /// has been recorded, or its file does not read.
+    pub fn snapshot_build(&self) -> Option<String> {
+        let bytes = self.fs.read(&self.path(SNAPSHOT_BUILD_FILE)).ok()?;
+        Some(String::from_utf8(bytes).ok()?.trim().to_string())
+    }
+
+    /// Record that the snapshots were purged for the build `stamp`: 0600, in
+    /// the daemon's 0700 directory, written whole or not at all.
+    pub fn record_snapshot_build(&self, stamp: &str) -> std::io::Result<()> {
+        self.private_dir(&self.dir)?;
+        self.fs.write_atomic(
+            &self.path(SNAPSHOT_BUILD_FILE),
+            stamp.as_bytes(),
+            Perms::Exact(Mode::from_bits(FILE_MODE)),
+        )
     }
 
     /// The test-support switch that kills the daemon once a client's write

@@ -11,10 +11,11 @@
 //! - every refusal is message-only, a [`SessionRejection`] as a
 //!   `Failed::Rejected`;
 //! - one `#[applies]` per event, folding at its page's `recorded_at`;
-//! - no snapshot: a session's stream is short, and every load replays it.
+//! - snapshots: the folded session is offered as its anchor with every answer,
+//!   so a long stream loads from its last snapshot.
 
 use angzarr_embedded::markup::{
-    Bug, Context, Emit, FactEmit, Failed, PageContext, Refuses, Snapshots,
+    Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses, Report, Snapshots,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 use scheduler::RecordAlarmReached;
@@ -89,9 +90,21 @@ fn fold(session: &mut SessionState, event: SessionEvent, page: &PageContext) {
     let recorded_at = page.meta.and_then(|meta| meta.recorded_at);
     crate::apply(session, &event, recorded_at.unwrap_or_default());
 }
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Snapshots the folded state as its anchor, through the state's wire form:
+/// a state its anchor cannot hold (a required field not yet recorded) offers
+/// none, and the stream is replayed whole.
 impl Snapshots for SessionAggregate {
     type Anchor = crate::generated::SessionState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        <Self::Anchor as DomainMessage>::from_wire(self.session.clone().into()).ok()
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.session =
+            SessionState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
+        Ok(())
+    }
 }
 
 // The domain is SESSION_DOMAIN, spelled as the markup takes it, a literal

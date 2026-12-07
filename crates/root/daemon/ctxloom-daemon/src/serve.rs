@@ -38,6 +38,7 @@ use runs_application::UserGate;
 use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
+use super::snapshots::snapshots_for_this_build;
 use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
 /// How long a daemon starting waits for the single-instance lock.
@@ -143,7 +144,6 @@ fn instance(files: &DaemonFiles, supervised: bool) -> Result<Instance, Unserved>
         })
 }
 
-#[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
 /// Run the daemon in this process until it exits: the instance held, served,
 /// advertised at bind, swept (not ready until then), then ticking. `say` is its log.
 pub(crate) fn serve(
@@ -172,11 +172,7 @@ pub(crate) fn serve(
     let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
     let served = runtime.block_on(async move {
-        let code = |e: &dyn coded_diagnostic::Diagnostic| e.code().to_string();
-        let store = Stores::new(Arc::clone(&fs), home.to_path_buf())
-            .open()
-            .await
-            .map_err(|e| code(&e))?;
+        let store = opened_for_this_build(&fs, home, (&files, &stamp), &say).await?;
         // The read models are registered in the kernel (S32), so a SIMPLE
         // request waits for them; the launcher catches the same folds up
         // for what other processes commit.
@@ -230,7 +226,7 @@ pub(crate) fn serve(
         };
         let endpoint = own.endpoint.clone();
         said(&say, &format!("serving at {endpoint}"));
-        let health = watching_health(&shared.heartbeat, &listener, stale_bound(&files, pace));
+        let health = watching_health(&shared.heartbeat, &listener, (&files, pace), &say);
         let readiness = Readiness::of(&listener);
         held_at(&files, "serving", &say);
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
@@ -247,7 +243,7 @@ pub(crate) fn serve(
         // Whatever ended the loop (an idle exit, its home gone), it is not
         // ready from here on, before its liveness goes with its listener.
         shared.begin_leaving(true, &readiness).await;
-        stop_watching_health(health).await;
+        stop_watching_health(health);
         lifelong_ended(terminated, scheduler, &say).await;
         files.withdraw_own(&own);
         // The advertisement is gone and the instance lock still held.
@@ -294,6 +290,38 @@ pub(crate) fn serve(
     // ends with the process.
     runtime.shutdown_timeout(RUNTIME_END);
     served.map_err(Unserved::Failed)
+}
+
+#[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
+/// The store, opened to write. A snapshot an earlier build wrote is a fold
+/// this one may not make: they are purged once per build
+/// ([`snapshots_for_this_build`]), said when they were. A purge that fails
+/// closes the store (ruling 131: closed, not dropped) and fails the start.
+async fn opened_for_this_build(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    (files, stamp): (&DaemonFiles, &str),
+    say: &Say,
+) -> Result<SqliteStore, String> {
+    let store = Stores::new(Arc::clone(fs), home.to_path_buf())
+        .open()
+        .await
+        .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())?;
+    match snapshots_for_this_build(&store, files, stamp).await {
+        Ok(Some(removed)) => {
+            said(
+                say,
+                &format!("snapshots purged for build {stamp}: {removed} removed"),
+            );
+            Ok(store)
+        }
+        Ok(None) => Ok(store),
+        Err(failed) => {
+            let _ = store.close().await;
+            said(say, &format!("the start failed: {failed}"));
+            Err(failed.to_string())
+        }
+    }
 }
 
 /// How long the daemon waits, once its store is closed, for the last
@@ -394,52 +422,66 @@ impl Readiness {
     }
 }
 
-/// `grpc.health.v1` says SERVING only while the loop makes progress
-/// (heartbeat.rs): watched on the runtime's own workers.
+/// `grpc.health.v1` says SERVING only while the loop makes progress, by its
+/// beat or by its thread's CPU time (heartbeat.rs): judged on a thread of its
+/// own, so a loop that is busy for minutes, or a runtime that is starved,
+/// cannot stop the judging.
+///
+/// Called on the loop's own thread (the `block_on` of the daemon's runtime),
+/// for that is the thread whose CPU time is read.
 fn watching_health(
     heartbeat: &Arc<heartbeat::Heartbeat>,
     listener: &HookListener,
-    bound: Duration,
-) -> tokio::task::JoinHandle<()> {
+    (files, pace): (&DaemonFiles, Pace),
+    say: &Say,
+) -> Option<heartbeat::HealthThread> {
+    let bound = stale_bound(files, pace);
     let health = listener.health();
-    beaten_then_watched(heartbeat, bound, move |status| {
-        let health = health.clone();
-        async move { health.set_service_status("", status).await }
-    })
-}
-
-/// The heartbeat was made with `Shared`, before a start-up that may outlast
-/// `bound`: beaten here, so the watch's first look is not of a stale beat.
-// SYNC-REQUIRED: the beat precedes the watch's spawn; the other way round the
-// first report can be NOT_SERVING for a loop that has only been starting.
-fn beaten_then_watched<F, Fut>(
-    heartbeat: &Arc<heartbeat::Heartbeat>,
-    bound: Duration,
-    report: F,
-) -> tokio::task::JoinHandle<()>
-where
-    F: Fn(hook_listener::ServingStatus) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = ()> + Send + 'static,
-{
-    heartbeat.beat();
-    tokio::spawn(health_watch(Arc::clone(heartbeat), bound, report))
+    let runtime = tokio::runtime::Handle::current();
+    let note = {
+        let say = Arc::clone(say);
+        move |line: &str| said(&say, line)
+    };
+    // The loop thread's clock; a host that will not give it leaves the
+    // judgement to the beat alone, said in the log.
+    let cpu = match thread_cpu::this_thread_cpu() {
+        Ok(cpu) => Some(cpu),
+        Err(why) => {
+            said(
+                say,
+                &format!(
+                    "the loop thread's CPU time cannot be read ({why}): health is judged by the beat alone"
+                ),
+            );
+            None
+        }
+    };
+    let started = heartbeat::spawn(
+        Arc::clone(heartbeat),
+        cpu,
+        heartbeat::Timing::of(bound),
+        // The publish blocks THIS thread on the status write, not a runtime
+        // worker: `Handle::block_on` polls the future on the caller, and the
+        // health service's status is a lock and a watch send that need no
+        // worker to complete.
+        move |status| runtime.block_on(health.set_service_status("", status)),
+        note,
+    );
+    match started {
+        Ok(thread) => Some(thread),
+        Err(why) => {
+            said(say, &format!("the health thread did not start: {why}"));
+            None
+        }
+    }
 }
 
 /// Stopped before the listener's shutdown sets NOT_SERVING, so a late look
 /// cannot set it back.
-async fn stop_watching_health(watch: tokio::task::JoinHandle<()>) {
-    heartbeat::stopped(watch).await;
-}
-
-/// Tell `report` (the listener's health service) whether the loop beats:
-/// SERVING while its beat is younger than [`heartbeat::stale_after`] of the
-/// daemon's poll.
-async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, bound: Duration, report: F)
-where
-    F: Fn(hook_listener::ServingStatus) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    heartbeat::watch(&heartbeat, bound, heartbeat::LOOK_EVERY, report).await;
+fn stop_watching_health(watch: Option<heartbeat::HealthThread>) {
+    if let Some(watch) = watch {
+        watch.stop();
+    }
 }
 
 /// How old the loop's beat may grow before liveness is NOT_SERVING: the

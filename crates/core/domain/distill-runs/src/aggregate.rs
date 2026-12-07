@@ -1,7 +1,9 @@
 //! The distill-run aggregate on angzarr-embedded's markup: a fact in, the
 //! change recorded once.
 
-use angzarr_embedded::markup::{pack_message, Bug, Context, FactEmit, PageContext, Snapshots};
+use angzarr_embedded::markup::{
+    pack_message, Bug, Context, FactEmit, PageContext, Report, Snapshots,
+};
 use angzarr_embedded_macros::{aggregate, applies, handles_fact};
 
 use crate::{DistillEvent, DistillHanded, RecordDistillHanded};
@@ -18,9 +20,20 @@ impl DistillRunAggregate {
     }
 }
 
-/// Names the anchor, and takes no snapshots: the stream is one event.
+/// Snapshots the folded flag as its anchor, which holds all of it.
 impl Snapshots for DistillRunAggregate {
     type Anchor = crate::generated::DistillRunState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(crate::generated::DistillRunState {
+            handed: self.handed,
+        })
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.handed = anchor.handed;
+        Ok(())
+    }
 }
 
 #[aggregate(domain = "distill-run", command = crate::DistillRunStateCommand, event = DistillEvent)]

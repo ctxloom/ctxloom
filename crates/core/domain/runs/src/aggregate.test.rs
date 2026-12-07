@@ -1714,3 +1714,109 @@ fn what_is_said_after_the_end_is_recorded_once_and_apart_from_the_end() {
         "once, however it is keyed"
     );
 }
+
+/// A run with every field of its state set to something its default is not.
+fn full_run() -> RunState {
+    let requester = || crate::Requester {
+        project_id: "p-1".to_string(),
+        session: "s-2".to_string(),
+    };
+    RunState {
+        session: SESSION.to_string(),
+        incarnation: 3,
+        mode: Some(RunMode::OneShot),
+        runner_attached: true,
+        runner_started: Some(crate::RunnerStartedRecorded {
+            runtime: "container".to_string(),
+            workspace: "/w".to_string(),
+            pid: 77,
+        }),
+        launch_prepared: true,
+        turn_in_flight: Some(9),
+        turns: vec![
+            crate::OpenTurn {
+                turn: 9,
+                message_ids: vec!["m-1".to_string()],
+                joined: vec!["m-2".to_string(), "m-3".to_string()],
+                delivery: crate::TurnDelivery::Steer,
+                interrupt_requested: true,
+                interrupted_by: Some(requester()),
+            },
+            crate::OpenTurn {
+                turn: 12,
+                message_ids: Vec::new(),
+                joined: Vec::new(),
+                delivery: crate::TurnDelivery::Wake,
+                interrupt_requested: false,
+                interrupted_by: None,
+            },
+        ],
+        stop_requested: true,
+        stop_cause: "drained".to_string(),
+        stop_requester: Some(requester()),
+        summaries: 4,
+        final_reported: Some(9),
+        ended: Some(crate::EndCause::Drained),
+        grant: Some(Grant {
+            mcp_servers: vec!["ctxloom".to_string()],
+            permissions: "{}".to_string(),
+        }),
+        lease: Some(crate::Lease {
+            holder: "daemon:5".to_string(),
+            ttl_seconds: 30,
+            expires: Some(angzarr_embedded::Timestamp {
+                seconds: 1_700_000_000,
+                nanos: 5,
+            }),
+        }),
+        told: Some("hello".to_string()),
+        distill: Some(crate::DistillPurpose {
+            reference: "r".to_string(),
+            kind: "fragment".to_string(),
+            digest: "d".to_string(),
+            etag: "e".to_string(),
+            cwd: "/c".to_string(),
+        }),
+        answer: Some("42".to_string()),
+        distill_written: true,
+        title: Some(crate::TitlePurpose {
+            session: SESSION.to_string(),
+            project_id: "p-1".to_string(),
+            retitle: "rt".to_string(),
+            attempt: 2,
+            inputs: "in".to_string(),
+        }),
+        title_written: true,
+        noticed: true,
+    }
+}
+
+// Every field of the folded run survives its anchor: none is dropped or
+// defaulted on the way there and back.
+#[test]
+fn a_run_with_every_field_set_is_the_run_its_anchor_restores() {
+    let run = full_run();
+    assert_eq!(
+        crate::aggregate::state_of(crate::aggregate::anchor_of(&run)),
+        run
+    );
+    let empty = RunState::default();
+    assert_eq!(
+        crate::aggregate::state_of(crate::aggregate::anchor_of(&empty)),
+        empty
+    );
+}
+
+// The snapshot of a folded run restores the run the fold made.
+#[test]
+fn a_run_restored_from_its_snapshot_is_the_run_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut run = Run::enqueued();
+    run.command(queue_turn()).unwrap();
+    let folded = run.harness.state();
+    assert!(folded.state().turn_in_flight.is_some());
+    let anchor = folded.snapshot().expect("a run offers a snapshot");
+    let mut restored = RunAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

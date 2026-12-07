@@ -1,9 +1,18 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hook_listener::ServingStatus;
+use thread_cpu::ThreadCpu;
 
-use super::{stale_after, status, stopped, watch, Heartbeat, ROUND_ALLOWANCE, STALE_POLLS};
+use super::{
+    judge, spawn, stale_after, Heartbeat, Liveness, Looks, Timing, ROUND_ALLOWANCE, SPIN_CEILING,
+    STALE_POLLS,
+};
+
+const BOUND: Duration = Duration::from_secs(5);
+const CEILING: Duration = Duration::from_secs(60);
 
 // The bound follows the round period, so a daemon polled slowly is not
 // called stale between its polls, and a quiet one is called stale at last.
@@ -18,15 +27,77 @@ fn the_stale_bound_is_a_few_polls_and_an_allowance_for_a_slow_round() {
     assert!(stale_after(Duration::from_secs(10)) > stale_after(poll));
 }
 
+// A livelock must still be caught, and a long round must not be: the ceiling
+// is well past the stale bound of any realistic poll.
 #[test]
-fn a_beat_older_than_the_bound_is_not_serving_and_one_at_it_is_serving() {
-    let bound = Duration::from_secs(5);
-    assert_eq!(status(Duration::ZERO, bound), ServingStatus::Serving);
-    assert_eq!(status(bound, bound), ServingStatus::Serving);
+fn the_spin_ceiling_is_far_beyond_a_slow_round() {
+    assert_eq!(SPIN_CEILING, Duration::from_secs(900));
+    assert!(SPIN_CEILING > stale_after(Duration::from_secs(10)) * 10);
+}
+
+#[test]
+fn a_beat_at_the_bound_is_beating_and_one_past_it_is_not() {
+    for advanced in [false, true] {
+        assert_eq!(
+            judge(Duration::ZERO, advanced, None, BOUND, CEILING),
+            Liveness::Beating
+        );
+        assert_eq!(
+            judge(BOUND, advanced, None, BOUND, CEILING),
+            Liveness::Beating
+        );
+    }
+    let late = BOUND + Duration::from_millis(1);
+    assert_ne!(judge(late, true, None, BOUND, CEILING), Liveness::Beating);
+    assert_ne!(judge(late, false, None, BOUND, CEILING), Liveness::Beating);
+}
+
+#[test]
+fn a_stale_loop_that_uses_cpu_is_busy_and_one_that_uses_none_is_stuck() {
+    let late = BOUND * 2;
+    assert_eq!(judge(late, true, None, BOUND, CEILING), Liveness::Busy);
     assert_eq!(
-        status(bound + Duration::from_millis(1), bound),
-        ServingStatus::NotServing
+        judge(late, true, Some(Duration::from_secs(1)), BOUND, CEILING),
+        Liveness::Busy
     );
+    assert_eq!(judge(late, false, None, BOUND, CEILING), Liveness::Stuck);
+    // Without CPU, how long it has been busy before is no excuse.
+    assert_eq!(
+        judge(late, false, Some(CEILING * 2), BOUND, CEILING),
+        Liveness::Stuck
+    );
+}
+
+#[test]
+fn a_loop_busy_for_longer_than_the_ceiling_is_spinning_and_at_it_is_busy() {
+    let late = BOUND * 2;
+    assert_eq!(
+        judge(late, true, Some(CEILING), BOUND, CEILING),
+        Liveness::Busy
+    );
+    assert_eq!(
+        judge(
+            late,
+            true,
+            Some(CEILING + Duration::from_millis(1)),
+            BOUND,
+            CEILING
+        ),
+        Liveness::Spinning
+    );
+    // A beating loop is never spinning, whatever it was before.
+    assert_eq!(
+        judge(Duration::ZERO, true, Some(CEILING * 2), BOUND, CEILING),
+        Liveness::Beating
+    );
+}
+
+#[test]
+fn only_a_loop_that_makes_progress_is_serving() {
+    assert_eq!(Liveness::Beating.status(), ServingStatus::Serving);
+    assert_eq!(Liveness::Busy.status(), ServingStatus::Serving);
+    assert_eq!(Liveness::Stuck.status(), ServingStatus::NotServing);
+    assert_eq!(Liveness::Spinning.status(), ServingStatus::NotServing);
 }
 
 #[test]
@@ -38,86 +109,373 @@ fn a_heartbeat_ages_until_it_beats_again() {
     assert!(beat.age() < Duration::from_millis(30));
 }
 
-// The reporter is the health service's: a loop that stops beating (a
-// deadlock) turns it NOT_SERVING, and one that beats again turns it back.
-#[tokio::test]
-async fn a_loop_that_stops_beating_turns_the_reporter_not_serving_and_back() {
-    let beat = Arc::new(Heartbeat::new());
-    let said: Arc<Mutex<Vec<ServingStatus>>> = Arc::default();
-    let reporter = {
-        let (beat, said) = (Arc::clone(&beat), Arc::clone(&said));
-        tokio::spawn(async move {
-            watch(
-                &beat,
-                Duration::from_millis(80),
-                Duration::from_millis(10),
-                |now| {
-                    let said = Arc::clone(&said);
-                    async move { said.lock().unwrap().push(now) }
-                },
-            )
-            .await;
-        })
-    };
-    // Beating: serving, said once.
-    for _ in 0..5 {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        beat.beat();
+/// A CPU clock a test sets.
+#[derive(Clone, Default)]
+struct FakeCpu {
+    nanos: Arc<AtomicU64>,
+    /// Fails every read.
+    broken: Arc<std::sync::atomic::AtomicBool>,
+    /// Every read advances it.
+    runs: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ThreadCpu for FakeCpu {
+    fn cpu_time(&self) -> std::io::Result<Duration> {
+        if self.broken.load(Ordering::SeqCst) {
+            return Err(std::io::Error::other("no clock"));
+        }
+        if self.runs.load(Ordering::SeqCst) {
+            self.nanos.fetch_add(1_000_000, Ordering::SeqCst);
+        }
+        Ok(Duration::from_nanos(self.nanos.load(Ordering::SeqCst)))
     }
-    assert_eq!(*said.lock().unwrap(), [ServingStatus::Serving]);
-    // The loop is stuck: no beat for longer than the bound.
-    tokio::time::sleep(Duration::from_millis(250)).await;
+}
+
+fn timing() -> Timing {
+    Timing {
+        bound: Duration::from_secs(5),
+        every: Duration::from_millis(500),
+        idle_grace: Duration::from_secs(2),
+        ceiling: Duration::from_secs(60),
+    }
+}
+
+fn nothing(_: &str) {}
+
+// The looks across time, with the clock the test moves: a stale loop whose
+// CPU advances is busy; once the CPU stands still for longer than the grace it
+// is stuck; and busy past the ceiling is spinning.
+#[test]
+fn a_stale_loop_is_busy_while_its_cpu_advances_then_stuck_when_it_stops() {
+    let beat = Heartbeat::aged(Duration::from_secs(3600));
+    let cpu = FakeCpu::default();
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(cpu.clone())), t0);
+    let at = |s: u64| t0 + Duration::from_secs(s);
+    cpu.runs.store(true, Ordering::SeqCst);
     assert_eq!(
-        *said.lock().unwrap(),
-        [ServingStatus::Serving, ServingStatus::NotServing]
+        looks.look(&beat, timing(), at(1), &mut nothing),
+        Liveness::Busy
     );
-    // It beats again.
-    beat.beat();
-    tokio::time::sleep(Duration::from_millis(40)).await;
-    reporter.abort();
     assert_eq!(
-        *said.lock().unwrap(),
+        looks.look(&beat, timing(), at(2), &mut nothing),
+        Liveness::Busy
+    );
+    // It stops using CPU: still busy within the grace, stuck past it.
+    cpu.runs.store(false, Ordering::SeqCst);
+    assert_eq!(
+        looks.look(&beat, timing(), at(3), &mut nothing),
+        Liveness::Busy
+    );
+    assert_eq!(
+        looks.look(&beat, timing(), at(5), &mut nothing),
+        Liveness::Stuck
+    );
+    // And it is busy again when it runs again.
+    cpu.runs.store(true, Ordering::SeqCst);
+    assert_eq!(
+        looks.look(&beat, timing(), at(6), &mut nothing),
+        Liveness::Busy
+    );
+}
+
+#[test]
+fn a_loop_busy_past_the_ceiling_is_spinning() {
+    let beat = Heartbeat::aged(Duration::from_secs(3600));
+    let cpu = FakeCpu::default();
+    cpu.runs.store(true, Ordering::SeqCst);
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(cpu)), t0);
+    let mut seen = Vec::new();
+    for s in [1, 30, 60, 61, 62, 200] {
+        seen.push(looks.look(&beat, timing(), t0 + Duration::from_secs(s), &mut nothing));
+    }
+    // Busy from the first look (1 s): past the ceiling (60 s) at 62 s.
+    assert_eq!(
+        seen,
         [
-            ServingStatus::Serving,
-            ServingStatus::NotServing,
-            ServingStatus::Serving
+            Liveness::Busy,
+            Liveness::Busy,
+            Liveness::Busy,
+            Liveness::Busy,
+            Liveness::Spinning,
+            Liveness::Spinning
         ]
     );
 }
 
+#[test]
+fn a_fresh_beat_ends_a_busy_spell() {
+    let cpu = FakeCpu::default();
+    cpu.runs.store(true, Ordering::SeqCst);
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(cpu)), t0);
+    let stale = Heartbeat::aged(Duration::from_secs(3600));
+    let at = |s: u64| t0 + Duration::from_secs(s);
+    assert_eq!(
+        looks.look(&stale, timing(), at(1), &mut nothing),
+        Liveness::Busy
+    );
+    let fresh = Heartbeat::new();
+    assert_eq!(
+        looks.look(&fresh, timing(), at(50), &mut nothing),
+        Liveness::Beating
+    );
+    // Stale again: the spell starts afresh, so 61 s on is busy, not spinning.
+    assert_eq!(
+        looks.look(&stale, timing(), at(51), &mut nothing),
+        Liveness::Busy
+    );
+    assert_eq!(
+        looks.look(&stale, timing(), at(111), &mut nothing),
+        Liveness::Busy
+    );
+}
+
+// A clock that cannot be read says so once and leaves the look to the beat.
+#[test]
+fn an_unreadable_clock_is_said_once_and_the_beat_decides() {
+    let cpu = FakeCpu::default();
+    cpu.broken.store(true, Ordering::SeqCst);
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(cpu)), t0);
+    let said: Mutex<Vec<String>> = Mutex::default();
+    let mut note = |line: &str| said.lock().unwrap().push(line.to_string());
+    let stale = Heartbeat::aged(Duration::from_secs(3600));
+    for s in 1..4 {
+        assert_eq!(
+            looks.look(&stale, timing(), t0 + Duration::from_secs(s), &mut note),
+            Liveness::Stuck
+        );
+    }
+    assert_eq!(
+        looks.look(
+            &Heartbeat::new(),
+            timing(),
+            t0 + Duration::from_secs(5),
+            &mut note
+        ),
+        Liveness::Beating
+    );
+    let said = said.lock().unwrap();
+    assert_eq!(said.len(), 1, "said once: {said:?}");
+    assert!(said[0].contains("beat alone"), "said plainly: {said:?}");
+}
+
+#[test]
+fn no_clock_at_all_is_judged_by_the_beat_alone() {
+    let t0 = Instant::now();
+    let mut looks = Looks::new(None, t0);
+    let stale = Heartbeat::aged(Duration::from_secs(3600));
+    assert_eq!(
+        looks.look(&stale, timing(), t0, &mut nothing),
+        Liveness::Stuck
+    );
+}
+
+fn fast() -> Timing {
+    Timing {
+        bound: Duration::from_millis(100),
+        every: Duration::from_millis(10),
+        idle_grace: Duration::from_millis(150),
+        ceiling: Duration::from_secs(60),
+    }
+}
+
+/// The statuses a health thread publishes, in order.
+fn publishing() -> (
+    impl FnMut(ServingStatus) + Send + 'static,
+    mpsc::Receiver<ServingStatus>,
+) {
+    let (tx, rx) = mpsc::channel();
+    (move |status| tx.send(status).unwrap(), rx)
+}
+
+fn next(rx: &mpsc::Receiver<ServingStatus>) -> ServingStatus {
+    rx.recv_timeout(Duration::from_secs(10)).expect("a status")
+}
+
+// The first look is of a beat made by `spawn`, not of the stale one the
+// heartbeat was made with, a start-up ago.
+#[test]
+fn the_first_status_is_serving_though_the_beat_was_made_an_hour_ago() {
+    let beat = Arc::new(Heartbeat::aged(Duration::from_secs(3600)));
+    let (publish, rx) = publishing();
+    let thread = spawn(beat, None, fast(), publish, nothing).expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    thread.stop();
+}
+
+// A loop that stops beating and uses no CPU (a deadlock) goes NOT_SERVING,
+// and one that beats again goes back.
+#[test]
+fn a_loop_that_stops_beating_and_uses_no_cpu_goes_not_serving_and_back() {
+    let beat = Arc::new(Heartbeat::new());
+    let (publish, rx) = publishing();
+    let thread = spawn(
+        Arc::clone(&beat),
+        Some(Box::new(FakeCpu::default())),
+        fast(),
+        publish,
+        nothing,
+    )
+    .expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::NotServing);
+    beat.beat();
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    thread.stop();
+}
+
+// The daemon under extreme load: the loop does not beat for longer than the
+// bound, but its thread keeps using CPU. It stays SERVING, said once.
+#[test]
+fn a_loop_that_does_not_beat_but_uses_cpu_stays_serving() {
+    let beat = Arc::new(Heartbeat::new());
+    let cpu = FakeCpu::default();
+    cpu.runs.store(true, Ordering::SeqCst);
+    let (publish, rx) = publishing();
+    let thread = spawn(
+        Arc::clone(&beat),
+        Some(Box::new(cpu)),
+        fast(),
+        publish,
+        nothing,
+    )
+    .expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    // Well past the bound, and the grace, with no beat.
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(beat.age() > Duration::from_millis(500));
+    thread.stop();
+    assert!(rx.try_iter().next().is_none(), "no change of status");
+}
+
+/// A thread that is the loop: it makes its own CPU clock, hands it over,
+/// then runs `body`. Ends when `end` is sent to.
+fn loop_thread(
+    body: fn(&mpsc::Receiver<()>),
+) -> (
+    Box<dyn ThreadCpu>,
+    mpsc::Sender<()>,
+    std::thread::JoinHandle<()>,
+) {
+    let (cpu_tx, cpu_rx) = mpsc::channel();
+    let (end, ended) = mpsc::channel();
+    let join = std::thread::spawn(move || {
+        cpu_tx
+            .send(thread_cpu::this_thread_cpu().expect("a clock"))
+            .unwrap();
+        body(&ended);
+    });
+    (cpu_rx.recv().unwrap(), end, join)
+}
+
+fn spins_until_told(ended: &mpsc::Receiver<()>) {
+    while ended.try_recv().is_err() {
+        std::hint::black_box(0u64.wrapping_add(1));
+    }
+}
+
+fn blocks_until_told(ended: &mpsc::Receiver<()>) {
+    let _ = ended.recv();
+}
+
+// The real thing: a loop thread burning CPU past the bound stays SERVING.
+#[test]
+fn a_cpu_bound_loop_thread_stays_serving_past_the_bound() {
+    let (cpu, end, join) = loop_thread(spins_until_told);
+    let beat = Arc::new(Heartbeat::new());
+    let (publish, rx) = publishing();
+    let thread = spawn(Arc::clone(&beat), Some(cpu), fast(), publish, nothing).expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(beat.age() > Duration::from_millis(500), "it has not beaten");
+    thread.stop();
+    assert!(rx.try_iter().next().is_none(), "it never went NOT_SERVING");
+    end.send(()).unwrap();
+    join.join().unwrap();
+}
+
+// The real thing: a loop thread blocked (a deadlock) goes NOT_SERVING.
+#[test]
+fn a_blocked_loop_thread_goes_not_serving() {
+    let (cpu, end, join) = loop_thread(blocks_until_told);
+    let beat = Arc::new(Heartbeat::new());
+    let (publish, rx) = publishing();
+    let thread = spawn(beat, Some(cpu), fast(), publish, nothing).expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::NotServing);
+    thread.stop();
+    end.send(()).unwrap();
+    join.join().unwrap();
+}
+
 // The daemon's store closes only once everything that can reach it is let
-// go (CLAUDE.md, "Storage is angzarr-store-sqlite"): the watch task is
-// stopped before the daemon lets its listener and store go, and a stopped
-// watch has dropped everything it held (its heartbeat, and whatever its
-// reporter captured, as the listener's health handle is), none of it left
-// for the close to find.
-#[tokio::test]
-async fn a_stopped_watch_has_let_go_of_everything_it_held() {
+// go (CLAUDE.md, "Storage is angzarr-store-sqlite"): the thread is stopped
+// before the daemon lets its listener and store go, and a stopped thread has
+// dropped everything it held (its heartbeat, and whatever its publisher
+// captured, as the listener's health handle is), none of it left for the
+// close to find.
+#[test]
+fn a_stopped_health_thread_has_let_go_of_everything_it_held() {
     let beat = Arc::new(Heartbeat::new());
     let held = Arc::new(());
-    let task = {
-        let (beat, held) = (Arc::clone(&beat), Arc::clone(&held));
-        tokio::spawn(async move {
-            watch(
-                &beat,
-                Duration::from_millis(50),
-                Duration::from_millis(5),
-                |_| {
-                    let held = Arc::clone(&held);
-                    async move {
-                        let _kept = held;
-                    }
-                },
-            )
-            .await;
-        })
+    let publish = {
+        let held = Arc::clone(&held);
+        move |_| {
+            let _kept = &held;
+        }
     };
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    stopped(task).await;
+    let thread = spawn(Arc::clone(&beat), None, fast(), publish, nothing).expect("spawns");
+    std::thread::sleep(Duration::from_millis(30));
+    let began = Instant::now();
+    thread.stop();
+    assert!(began.elapsed() < Duration::from_secs(2), "stopped promptly");
     assert_eq!(Arc::strong_count(&beat), 1, "the heartbeat is let go");
     assert_eq!(
         Arc::strong_count(&held),
         1,
-        "the reporter's captures are let go"
+        "the publisher's captures are let go"
     );
+}
+
+// A health thread dropped without `stop` is joined all the same: what it held
+// is gone when the drop returns, not left to a thread that outlives its owner.
+#[test]
+fn a_dropped_health_thread_has_let_go_of_everything_it_held() {
+    let beat = Arc::new(Heartbeat::new());
+    let held = Arc::new(());
+    let publish = {
+        let held = Arc::clone(&held);
+        move |_| {
+            let _kept = &held;
+        }
+    };
+    let thread = spawn(Arc::clone(&beat), None, fast(), publish, nothing).expect("spawns");
+    std::thread::sleep(Duration::from_millis(30));
+    drop(thread);
+    assert_eq!(Arc::strong_count(&beat), 1, "the heartbeat is let go");
+    assert_eq!(Arc::strong_count(&held), 1, "the captures are let go");
+}
+
+#[test]
+fn the_health_thread_is_named() {
+    let beat = Arc::new(Heartbeat::new());
+    let (tx, rx) = mpsc::channel();
+    let thread = spawn(
+        beat,
+        None,
+        fast(),
+        move |_| {
+            let _ = tx.send(std::thread::current().name().map(str::to_string));
+        },
+        nothing,
+    )
+    .expect("spawns");
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)).unwrap().as_deref(),
+        Some("ctxloom-health")
+    );
+    thread.stop();
 }

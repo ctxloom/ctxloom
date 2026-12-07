@@ -3,6 +3,11 @@
 # (`just secrets-scan-push`) and `just secrets-scan [repo]`, a whole-history
 # and working-tree scan of this or another repository.
 #
+# .gitleaks-baseline.json, beside this file, is the history findings already
+# reviewed: `just secrets-scan` fails only on a finding it does not hold. It
+# holds REVIEWED FAKE FIXTURES only. Never regenerate it over a finding nobody
+# has reviewed: a real secret regenerated into the baseline is silenced for good.
+#
 # The default rule set. A one-off fake secret in a test is allowed where it
 # lives, with a trailing `gitleaks:allow` comment on its line, not here: the
 # annotation moves and dies with the code it covers, while a path here
@@ -11,6 +16,12 @@
 
 [extend]
 useDefault = true
+
+# Cargo's build output. `just secrets-scan` walks the working tree, ignored
+# files included, and compiled dependencies embed strings such as a PEM header
+# (the `pem` crate). It is not source and is never committed.
+[allowlist]
+paths = ['''(^|/)target/''']
 
 # Apparent credentials. A string that LOOKS like a vendor credential is
 # refused whatever its length or entropy: a reader, a scanner or a hosting

@@ -252,9 +252,15 @@ secrets-scan repo='':
     config='{{gates_root}}/.gitleaks.toml'
     [ ! -f "$repo/.gitleaks.toml" ] || config="$repo/.gitleaks.toml"
     [ -d "$repo/.git" ] || [ -f "$repo/.git" ] || { echo "FAIL secrets-scan: $repo is not a git repository" >&2; exit 1; }
+    # The repository's .gitleaks-baseline.json, when it has one, is the
+    # findings already reviewed: only a NEW finding fails. It holds reviewed
+    # fake fixtures only, and is never regenerated over a finding nobody has
+    # reviewed: regenerating it would make a real secret the baseline.
+    baseline=()
+    [ ! -f "$repo/.gitleaks-baseline.json" ] || baseline=(--baseline-path "$repo/.gitleaks-baseline.json")
     exec just --justfile '{{gates_root}}/justfile' _run secrets-scan "$(basename "$repo")" secrets \
-        sh -c 'gitleaks git --redact --verbose --no-banner --no-color --config "$1" "$2" && gitleaks dir --redact --verbose --no-banner --no-color --config "$1" "$2"' \
-        sh "$config" "$repo"
+        sh -c 'config=$1 repo=$2; shift 2; gitleaks git --redact --verbose --no-banner --no-color --config "$config" "$@" "$repo" && gitleaks dir --redact --verbose --no-banner --no-color --config "$config" "$@" "$repo"' \
+        sh "$config" "$repo" ${baseline[@]+"${baseline[@]}"}
 
 # pre-push: gitleaks over the commits being pushed (git's pushed refs on
 # stdin, `<local ref> <local sha> <remote ref> <remote sha>`, lefthook's

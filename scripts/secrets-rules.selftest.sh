@@ -86,4 +86,23 @@ if ! push_scan; then echo "selftest FAIL: a token already on the remote was resc
 printf "new = \"sk${A:--}ant-oat01-unpushed\"\n" > "$r/clone/b.txt"
 git -C "$r/clone" add b.txt && git -C "$r/clone" commit -q -m new
 if push_scan; then echo "selftest FAIL: a token in an unpushed commit was not refused" >&2; exit 1; fi
+
+# Baseline: `just secrets-scan <repo>` passes a repository whose only findings
+# are in its baseline, and still fails on a NEW apparent secret.
+b="$work/baseline"
+mkdir -p "$b"
+git -C "$b" init -q
+git -C "$b" config user.email t@example.invalid
+git -C "$b" config user.name t
+printf "old = \"sk${A:--}ant-oat01-reviewed-fake\"\n" > "$b/a.txt"
+git -C "$b" add a.txt && git -C "$b" commit -q -m old
+gitleaks git --no-banner --no-color --redact --exit-code 0 --config "$config" \
+  --report-format json --report-path "$b/.gitleaks-baseline.json" "$b" >/dev/null 2>&1
+git -C "$b" rm -q --cached a.txt && rm "$b/a.txt"
+git -C "$b" add .gitleaks-baseline.json && git -C "$b" commit -q -m baseline
+scan_repo() { GATE_LOG_DIR="$work/logs" just --justfile "$here/../justfile" secrets-scan "$b" >/dev/null 2>&1; }
+if ! scan_repo; then echo "selftest FAIL: a baselined finding failed the scan" >&2; exit 1; fi
+printf "new = \"sk${A:--}ant-oat01-unreviewed\"\n" > "$b/b.txt"
+git -C "$b" add b.txt && git -C "$b" commit -q -m new
+if scan_repo; then echo "selftest FAIL: a new apparent secret passed a baselined repository" >&2; exit 1; fi
 echo "ok   secrets-rules selftest"

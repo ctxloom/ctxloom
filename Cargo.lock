@@ -1262,6 +1262,8 @@ dependencies = [
  "taskloom-cli-client",
  "tasks-ports",
  "tidemark",
+ "tidemark-prost",
+ "time",
  "tokio",
  "trust",
  "uuid",

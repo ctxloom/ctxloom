@@ -44,6 +44,9 @@ struct Wired {
 
 impl Wired {
     fn new(env: Arc<EnvSnapshot>, version: &str) -> Wired {
+        // The build a daemon's give-up is compared with, wherever a client
+        // would start one (a hook's path holds no stamp of its own).
+        ctxloom_compose::daemon::declare_build(version);
         let library =
             ctxloom_wiring::Commands::new(env, version).entered_by(ctxloom_daemon::entry());
         // The test-only commands list every diagnostic of the binary.

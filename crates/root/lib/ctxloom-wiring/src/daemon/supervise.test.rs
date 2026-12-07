@@ -362,6 +362,29 @@ fn service_just_short_of_the_reset_span_does_not_clear_the_count() {
     assert_eq!(world.spawns(), CRASH_CAP);
 }
 
+// The service that clears the count is unbroken: a server that was Ready
+// for most of the span, answered not-Ready once, and was Ready again only
+// briefly before it crashed has not served the span.
+#[test]
+fn a_break_in_the_service_restarts_the_reckoning_of_it() {
+    let broken_at = HEALTHY_RESET - secs(60);
+    let mut lives: Vec<Life> = (0..CRASH_CAP - 1).map(|_| crashing()).collect();
+    lives.push(Life {
+        lasts: Some(HEALTHY_RESET + secs(60)),
+        how: Exited::Crashed("exit 32".into()),
+        looks: Box::new(
+            move |since| match since >= broken_at && since < broken_at + secs(4) {
+                true => answers(Health::Warming, Some(Phase::Serving)),
+                false => ready(),
+            },
+        ),
+    });
+    lives.push(serving(secs(1), Exited::Clean));
+    let world = World::new(lives);
+    assert!(matches!(world.run(), Ended::CrashLoop(_)));
+    assert_eq!(world.spawns(), CRASH_CAP);
+}
+
 // The count's rule, alone: a crash is the next of the run unless the server
 // before it served healthily for the reset span, which makes it the first.
 #[test]

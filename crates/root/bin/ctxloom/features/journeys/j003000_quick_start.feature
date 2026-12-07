@@ -35,9 +35,10 @@ Feature: Quick Start: take ctxloom's defaults, then let a real agent work
     the project and asks its questions; she gives all her answers in one
     message instead, so nobody waits on her. ctxloom then
     restarts her into the session the interview configured. There she asks
-    for a tiny Rust project with a compiler warning, and to silence it. The
-    agent fixes the code rather than hiding the warning, and a clean build
-    shows it. Every command here ran as shown, against a real model.
+    for a tiny Rust project with a compiler warning, an unused import, and
+    for the warning to be fixed. The agent removes the import rather than
+    hiding the warning (no `allow`, no `as _`), and a clean build shows it.
+    Every command here ran as shown, against a real model.
 
     Given Alice has a Claude Code token, and has asked for the live run
     When Alice runs "ctxloom init" at the terminal
@@ -56,12 +57,13 @@ Feature: Quick Start: take ctxloom's defaults, then let a real agent work
     Then Claude Code opens again, in her configured session
     When she sends Claude Code:
       """
-      Create a hello-world Rust project in the directory hello, with an unused variable so that cargo build prints a warning. Build it, then silence the warning and build it again.
+      Create a hello-world Rust project in the directory hello whose src/main.rs has the line use std::collections::HashMap; and never uses it, so that cargo build prints a warning. Build it, then fix the warning and build it again.
       """
     And she approves each permission Claude Code asks for, until its turn ends
     And she types "/exit" and presses Enter
     Then init exits with code 0
     And "cd hello && cargo build" succeeds and prints no "warning"
+    And "grep -rn 'use std::collections::HashMap' hello/src" prints nothing
     And "grep -rn allow hello/src" prints nothing
     And "ctxloom session list --ended --format text" lists the interview and her configured session
 

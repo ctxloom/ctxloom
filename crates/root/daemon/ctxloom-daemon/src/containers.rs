@@ -39,22 +39,31 @@ pub fn container_launcher(
     env: &Arc<EnvSnapshot>,
     daemon_port: u16,
 ) -> Arc<ContainerLauncher> {
+    let launcher = ContainerLauncher::new(
+        Arc::new(host_launcher::HostLauncher::default()),
+        mount_selection(home, Arc::new(FsHostTree::over(Arc::clone(fs)))),
+        ProbedHosts::over(
+            Arc::clone(fs),
+            Arc::clone(env),
+            Arc::new(ChildProjectImages {
+                fs: Arc::clone(fs),
+                home: home.to_path_buf(),
+                temp: temp.to_path_buf(),
+            }),
+        ),
+        home,
+    )
+    .with_daemon_ports(vec![daemon_port]);
+    // The static ctxloom `just install` put beside this daemon's own program
+    // is what every child runs; a test harness has none and starts children
+    // without one.
     Arc::new(
-        ContainerLauncher::new(
-            Arc::new(host_launcher::HostLauncher::default()),
-            mount_selection(home, Arc::new(FsHostTree::over(Arc::clone(fs)))),
-            ProbedHosts::over(
-                Arc::clone(fs),
-                Arc::clone(env),
-                Arc::new(ChildProjectImages {
-                    fs: Arc::clone(fs),
-                    home: home.to_path_buf(),
-                    temp: temp.to_path_buf(),
-                }),
-            ),
-            home,
-        )
-        .with_daemon_ports(vec![daemon_port]),
+        match ctxloom_compose::daemon::own_executable()
+            .and_then(|exe| ctxloom_compose::container_guest::guest_beside(&exe))
+        {
+            Some(guest) => launcher.with_guest(Arc::clone(fs), &guest),
+            None => launcher,
+        },
     )
 }
 

@@ -38,8 +38,8 @@ pub use images::{
     identity, is_image_ref, source_of, tag, Devcontainer, ImageChoice, ImageError, Images, Source,
 };
 pub use layers::{
-    git_dirs, GitDirs, GitLayer, ImplicitMount, LayerAt, LayerMount, LayerMounts, LayerName,
-    LayerRefusal, MountLayer, SecretFilesLayer, SessionHomeLayer,
+    git_dirs, GitDirs, GitLayer, GuestBinaryLayer, ImplicitMount, LayerAt, LayerMount, LayerMounts,
+    LayerName, LayerRefusal, MountLayer, SecretFilesLayer, SessionHomeLayer, GUEST_TARGET,
 };
 pub use maps::plan;
 pub use plan_types::{

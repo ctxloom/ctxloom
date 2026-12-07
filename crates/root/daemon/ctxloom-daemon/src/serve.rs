@@ -1022,6 +1022,8 @@ async fn start(
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
+    // The one port the daemon listens on: no container is given a forward to it.
+    let daemon_port = listener.local_addr().port();
     shared.serving_at(&endpoint);
     let launcher = launcher(
         fs,
@@ -1029,7 +1031,12 @@ async fn start(
         &edge,
         kept,
         (engines, user_home.clone(), env),
-        (told(home, os, user_home), sealing, shared.wake()),
+        (
+            told(home, os, user_home),
+            sealing,
+            shared.wake(),
+            daemon_port,
+        ),
         Arc::clone(say),
     )
     .hosting_one_shots(Arc::clone(one_shots))
@@ -1663,7 +1670,12 @@ fn launcher(
         Option<PathBuf>,
         &Arc<process_env::EnvSnapshot>,
     ),
-    (told, sealing, wake): (Told, &Arc<dyn run_ports::Sealing>, Arc<tokio::sync::Notify>),
+    (told, sealing, wake, daemon_port): (
+        Told,
+        &Arc<dyn run_ports::Sealing>,
+        Arc<tokio::sync::Notify>,
+        u16,
+    ),
     say: Say,
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
@@ -1718,7 +1730,12 @@ fn launcher(
     }))
     // A container session's child starts in a container, or is refused: the
     // daemon never starts it on the host.
-    .containing(super::containers::container_launcher((home, temp), fs, env))
+    .containing(super::containers::container_launcher(
+        (home, temp),
+        fs,
+        env,
+        daemon_port,
+    ))
     // The containers of a lost run, removed by the sweep and the reaper
     // before a re-host can meet them.
     .removing(super::containers::container_releases(home, fs, env))

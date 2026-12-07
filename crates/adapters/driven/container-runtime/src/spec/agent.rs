@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use coded_diagnostic::{code, Arg, Diagnostic};
 use isolation_ports::{MaskShape, MountPlan};
 
-use super::{Cli, ContainerSpec, Ids, Mount, Ownership, SpecKind, LITERAL_ENV};
+use super::{Cli, ContainerSpec, Ids, Mount, Network, Ownership, SpecKind, LITERAL_ENV};
 
 /// What an agent's container is made from: the launch's own data and the plan.
 #[derive(Clone, Debug)]
@@ -41,6 +41,10 @@ pub struct AgentSpec {
     pub cover: Option<PathBuf>,
     pub interactive: bool,
     pub tty: bool,
+    /// The host loopback ports the container may reach; none by default.
+    pub network: Network,
+    /// The ports the daemon listens on, which `validate` refuses to forward.
+    pub daemon_ports: Vec<u16>,
 }
 
 /// Why a plan cannot be rendered for an engine.
@@ -53,6 +57,8 @@ pub enum SpecRefusal {
     /// A literal environment entry names a variable that is no path variable.
     /// Only the name is told: the value may be a secret.
     LiteralEnvNotAllowed { name: String },
+    /// Host ports are forwarded by pasta, which only rootless podman has.
+    HostPortsNeedRootlessPodman,
 }
 
 impl ContainerSpec {
@@ -64,6 +70,10 @@ impl ContainerSpec {
             .find(|(name, _)| !LITERAL_ENV.contains(&name.as_str()))
         {
             return Err(SpecRefusal::LiteralEnvNotAllowed { name: name.clone() });
+        }
+        if agent.network.forwards() && agent.network.argument(agent.cli, agent.ownership).is_none()
+        {
+            return Err(SpecRefusal::HostPortsNeedRootlessPodman);
         }
         let mut mounts: Vec<Mount> = agent
             .plan
@@ -117,6 +127,8 @@ impl ContainerSpec {
             ],
             mounts,
             masks,
+            network: agent.network,
+            daemon_ports: agent.daemon_ports,
             env: agent.env,
             literal_env: agent.literal_env,
             interactive: agent.interactive,
@@ -143,6 +155,7 @@ impl Diagnostic for SpecRefusal {
             SpecRefusal::MaskPathUnrenderable { .. } => code!("mask-path-unrenderable"),
             SpecRefusal::MaskCoverMissing { .. } => code!("mask-cover-missing"),
             SpecRefusal::LiteralEnvNotAllowed { .. } => code!("literal-env-not-allowed"),
+            SpecRefusal::HostPortsNeedRootlessPodman => code!("host-ports-need-rootless-podman"),
         }
     }
 
@@ -152,6 +165,7 @@ impl Diagnostic for SpecRefusal {
                 vec![("path", path.as_str().into())]
             }
             SpecRefusal::LiteralEnvNotAllowed { name } => vec![("name", name.as_str().into())],
+            SpecRefusal::HostPortsNeedRootlessPodman => Vec::new(),
         }
     }
 }
@@ -169,6 +183,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(SpecRefusal::LiteralEnvNotAllowed {
             name: "OPENAI_API_KEY".to_string(),
         }),
+        Box::new(SpecRefusal::HostPortsNeedRootlessPodman),
     ]
 }
 

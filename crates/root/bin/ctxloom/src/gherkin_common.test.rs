@@ -314,7 +314,10 @@ impl Common {
         git_calls(&files::read(self.recording_git_dir().join("calls.log")).unwrap_or_default())
     }
 
+    /// A credential so set is kept out of a `@cast` recording
+    /// (`gherkin_cast::env_set`).
     pub(crate) fn set_env(&mut self, name: &str, value: String) {
+        super::gherkin_cast::env_set(name, &value);
         self.env.retain(|(n, _)| n != name);
         self.env.push((name.to_string(), value));
     }

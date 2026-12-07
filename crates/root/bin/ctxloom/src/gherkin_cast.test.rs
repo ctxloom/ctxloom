@@ -11,6 +11,10 @@
 //! thread (a cucumber run blocks its one executor thread), and a run of
 //! scenarios that could interleave on one thread refuses to record.
 //!
+//! A credential the scenario sets in its environment (`env_set`) is
+//! declared to the recorder as a secret: no cast shows one, a fixture's
+//! fake token included.
+//!
 //! `GHERKIN_CASTS=<absolute dir>` is where the casts go, else `target/casts`
 //! under the workspace. A cast's path is its scenario's own
 //! (`popcorn_pickle::cast::Scenario::cast_path`).
@@ -97,6 +101,7 @@ pub(crate) fn begin(
         feature: feature_path.to_string(),
         name: scenario.name.clone(),
         tags,
+        description: scenario.description.clone().unwrap_or_default(),
     };
     ACTIVE.with(|active| {
         let mut active = active.borrow_mut();
@@ -118,6 +123,36 @@ pub(crate) fn in_step(step: &Step) {
             active.step = Some(step.position.line);
         }
     });
+}
+
+/// The scenario set the environment variable `name` to `value` (every
+/// setting goes through `Common::set_env`): if the name is a credential's
+/// ([`names_a_credential`]), the value is declared a secret, so the cast
+/// shows it as `popcorn_pickle::secret::REDACTED` wherever a step prints
+/// it, even a fixture's fake one. An empty value (a credential cleared) is
+/// nothing to hide; one too short to redact safely fails the scenario
+/// rather than reach the cast.
+pub(crate) fn env_set(name: &str, value: &str) {
+    if value.is_empty() || !names_a_credential(name) {
+        return;
+    }
+    ACTIVE.with(|active| {
+        if let Some(active) = active.borrow_mut().as_mut() {
+            active
+                .recorder
+                .secret(value)
+                .unwrap_or_else(|e| panic!("the credential {name} cannot be kept out of the cast: {e}"));
+        }
+    });
+}
+
+/// Whether an environment variable's name says it holds a credential: it
+/// names a token, a key, a secret, a password or credentials
+/// (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `MY_OC_KEY`).
+pub(crate) fn names_a_credential(name: &str) -> bool {
+    const MARKS: [&str; 5] = ["TOKEN", "KEY", "SECRET", "PASSWORD", "CREDENTIAL"];
+    let name = name.to_ascii_uppercase();
+    MARKS.iter().any(|mark| name.contains(mark))
 }
 
 /// A command ran: `line` as the scenario wrote it, and what it did (stdout,
@@ -338,6 +373,82 @@ Feature: Init
             cast.contains(&format!("{SHOWN_HOME}/.ctxloom/daemon")),
             "{cast}"
         );
+    }
+
+    /// A fixture credential, as the features set one.
+    const FIXTURE_TOKEN: &str = "acceptance-fixture-not-real"; // gitleaks:allow
+
+    /// Begin [`TAGGED`], set `name` to `value` as a step does, print
+    /// `value` from `printenv`, and end: the cast written, if any.
+    fn printed(dir: &Path, name: &str, value: &str) -> String {
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        in_step(&scenario.steps[0]);
+        env_set(name, value);
+        let said = Ran {
+            code: 0,
+            stdout: format!("{value}\n"),
+            stderr: String::new(),
+        };
+        command(&format!("printenv {name}"), &said, PROJECT, HOME);
+        end_into(dir, true);
+        files::read(dir.join("cli/init/a-first-init.cast")).expect("a cast")
+    }
+
+    #[test]
+    fn test_a_fixture_credential_the_scenario_sets_is_redacted_in_its_cast() {
+        let (_root, dir) = casts();
+        let cast = printed(&dir, "CLAUDE_CODE_OAUTH_TOKEN", FIXTURE_TOKEN);
+        assert!(!cast.contains(FIXTURE_TOKEN), "{cast}");
+        assert!(cast.contains(popcorn_pickle::secret::REDACTED), "{cast}");
+    }
+
+    #[test]
+    fn test_a_variable_that_names_no_credential_is_shown_as_set() {
+        let (_root, dir) = casts();
+        let cast = printed(&dir, "PROXY_HOST", "proxy.internal");
+        assert!(cast.contains("proxy.internal"), "{cast}");
+    }
+
+    #[test]
+    fn test_each_credential_shaped_name_is_one() {
+        for name in [
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "MY_OC_KEY",
+            "CHILD_TOKEN",
+            "A_SECRET",
+            "DB_PASSWORD",
+            "GIT_CREDENTIALS",
+        ] {
+            assert!(names_a_credential(name), "{name}");
+        }
+        for name in ["PATH", "REGION", "PROXY_HOST", "RUSTUP_HOME", "GIT_AUTHOR_NAME"] {
+            assert!(!names_a_credential(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn test_an_emptied_credential_declares_nothing() {
+        let (_root, dir) = casts();
+        let cast = printed(&dir, "CLAUDE_CODE_OAUTH_TOKEN", "");
+        assert!(!cast.contains(popcorn_pickle::secret::REDACTED), "{cast}");
+    }
+
+    #[test]
+    fn test_a_credential_too_short_to_redact_is_refused_not_recorded() {
+        let feature = parse(TAGGED);
+        begin("cli/init.feature", &feature, None, &feature.scenarios[0]);
+        let refused = std::panic::catch_unwind(|| env_set("CHILD_TOKEN", "short"));
+        ACTIVE.with(|a| a.borrow_mut().take());
+        assert!(refused.is_err());
+    }
+
+    #[test]
+    fn test_setting_a_credential_outside_a_recording_does_nothing() {
+        env_set("CLAUDE_CODE_OAUTH_TOKEN", "short");
     }
 
     #[test]

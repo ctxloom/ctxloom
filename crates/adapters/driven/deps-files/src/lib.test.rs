@@ -105,11 +105,11 @@ fn test_the_registry_is_read_when_there_and_written_atomically_into_a_made_direc
         "usable by its owner"
     );
     files
-        .write_registry("schema_version: 1\nnote: x\n")
+        .write_registry("schema_version: 2\nnote: x\n")
         .expect("rewrites");
     assert_eq!(
         files.read_registry(),
-        Ok(Some("schema_version: 1\nnote: x\n".to_string()))
+        Ok(Some("schema_version: 2\nnote: x\n".to_string()))
     );
 }
 
@@ -117,22 +117,22 @@ fn test_the_registry_is_read_when_there_and_written_atomically_into_a_made_direc
 // CREATES it (through tidemark's create path, stamped) or SAVES over it
 // (through tidemark's lossless save); the port stays text-in.
 #[test]
-fn test_a_first_write_of_the_registry_creates_the_file_stamped_one() {
+fn test_a_first_write_of_the_registry_creates_the_file_stamped_two() {
     let (files, _) = files();
     files
-        .write_registry("schema_version: 1\nremotes:\n  origin:\n    url: file:///r.git\n")
+        .write_registry("schema_version: 2\nremotes:\n  origin:\n    url: file:///r.git\n")
         .expect("creates");
     let text = files.read_registry().expect("reads").expect("is there");
     assert_eq!(
         text,
-        "schema_version: 1\nremotes:\n  origin:\n    url: file:///r.git\n"
+        "schema_version: 2\nremotes:\n  origin:\n    url: file:///r.git\n"
     );
-    // Read back through tidemark, it is version 1.
+    // Read back through tidemark, it is version 2.
     let version = tidemark_files::Layout::new(tidemark_yaml::Yaml::default())
         .root_key("schema_version")
         .detect(&mut text.as_bytes())
         .expect("detects");
-    assert_eq!(version, 1);
+    assert_eq!(version, 2);
 }
 
 #[test]
@@ -141,11 +141,11 @@ fn test_a_later_write_of_the_registry_saves_over_it_and_keeps_what_it_does_not_c
     put(
         &fs,
         "/proj/.ctxloom/remotes.yaml",
-        "# the team's remotes\nschema_version: 1\nremotes:\n  origin:\n    url: file:///r.git\n",
+        "# the team's remotes\nschema_version: 2\nremotes:\n  origin:\n    url: file:///r.git\n",
     );
     files
         .write_registry(
-            "schema_version: 1\nremotes:\n  origin:\n    url: file:///r.git\n  second:\n    url: file:///s.git\n",
+            "schema_version: 2\nremotes:\n  origin:\n    url: file:///r.git\n  second:\n    url: file:///s.git\n",
         )
         .expect("saves");
     let text = files.read_registry().expect("reads").expect("is there");
@@ -153,13 +153,36 @@ fn test_a_later_write_of_the_registry_saves_over_it_and_keeps_what_it_does_not_c
     assert!(text.contains("second:"), "{text}");
 }
 
+// An older registry on disk (generation 1, a forge's `type`) is lifted by the
+// save to the generation written, keeping the team's comment and keys.
+#[test]
+fn test_a_write_over_a_generation_1_registry_lifts_it_and_keeps_what_it_does_not_change() {
+    let (files, fs) = files();
+    put(
+        &fs,
+        "/proj/.ctxloom/remotes.yaml",
+        "# the team's remotes\nschema_version: 1\nforges:\n  corp:\n    type: github\n    api_url: https://git.corp.example/api/v3\n    token_env: CORP_TOKEN\nremotes:\n  origin:\n    url: file:///r.git\n    note: kept\n",
+    );
+    files
+        .write_registry(
+            "schema_version: 2\nforges:\n  corp:\n    use: github\n    github:\n      api_url: https://git.corp.example/api/v3\n      token_env: CORP_TOKEN\nremotes:\n  origin:\n    url: file:///r.git\n    note: kept\n",
+        )
+        .expect("saves");
+    let text = files.read_registry().expect("reads").expect("is there");
+    assert!(text.starts_with("# the team's remotes\n"), "{text}");
+    assert!(text.contains("schema_version: 2"), "{text}");
+    assert!(text.contains("use: github"), "{text}");
+    assert!(!text.contains("type: github"), "{text}");
+    assert!(text.contains("note: kept"), "{text}");
+}
+
 #[test]
 fn test_a_write_over_a_registry_of_another_version_is_refused_and_leaves_it() {
     let (files, fs) = files();
-    let newer = "schema_version: 2\nremotes: {}\n";
+    let newer = "schema_version: 3\nremotes: {}\n";
     put(&fs, "/proj/.ctxloom/remotes.yaml", newer);
     assert!(files
-        .write_registry("schema_version: 1\nremotes: {}\n")
+        .write_registry("schema_version: 2\nremotes: {}\n")
         .is_err());
     assert_eq!(files.read_registry(), Ok(Some(newer.to_string())));
 }

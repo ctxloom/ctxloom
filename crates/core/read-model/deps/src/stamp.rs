@@ -10,7 +10,6 @@
 
 use std::any::Any;
 
-use angzarr_yaml::Value;
 use coded_diagnostic::Report;
 use tidemark::{MigrateError, Obj, Registry, Version};
 use tidemark_files::{FilesError, Layout};
@@ -65,11 +64,11 @@ pub(crate) fn version_of(text: &str, path: &str, kind: &str) -> Result<Version, 
 /// `parsed`, the document of `text` (the file `path` of `kind`), carried up
 /// to the registry's current generation: `loaded` gives it as the type of
 /// the version it was written at.
-pub(crate) fn migrated<C: Any>(
+pub(crate) fn migrated<C: Any, V>(
     registry: &Registry<C>,
     text: &str,
-    parsed: Value,
-    loaded: fn(Value, Version) -> Obj,
+    parsed: V,
+    loaded: fn(V, Version) -> Obj,
     (path, kind): (&str, &str),
 ) -> Result<C, DepsError> {
     let found = version_of(text, path, kind)?;

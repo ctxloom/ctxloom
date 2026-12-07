@@ -14,9 +14,12 @@
 use std::any::Any;
 use std::sync::OnceLock;
 
-use angzarr_yaml::Value;
 use coded_diagnostic::Report;
+use library::config::value_ops;
+use ply::{path, Graph, Path};
 use tidemark::{Obj, Registry as Versions, Version};
+use tidemark_files::{DocPath, Edit as FileEdit, Loader, Source, Value, Writer};
+use tidemark_yaml::Yaml;
 
 use crate::address::{same_repository, stored_url};
 use crate::{stamp, DepsError};
@@ -24,8 +27,11 @@ use crate::{stamp, DepsError};
 /// The forges that need no `forges:` entry.
 pub const BUILT_IN_FORGES: [&str; 2] = ["github", "git"];
 
-/// The generation this build writes and reads.
-pub const VERSION: u32 = 1;
+/// The generation this build writes.
+pub const VERSION: u32 = 2;
+
+/// The oldest generation it reads.
+pub const OLDEST: u32 = 1;
 
 /// One registered remote.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -75,20 +81,33 @@ pub struct ForgeEntry {
 /// `text`, the document of the file `path` at any generation this build
 /// reads, carried to the current one and returned as the tree every other
 /// read goes through (a forge is `{ base_url, use: KIND, KIND: {..} }`:
-/// generation 1's `type` is its `use`, and the `api_url` and `token_env` only
-/// a github forge has move into its `github` block).
+/// generation 1's `type` is its `use`, and the `api_url` and `token_env`
+/// only a github forge has move into its `github` block).
 ///
 /// # Errors
 /// [`DepsError`] as [`Registry::decode`] refuses.
-pub fn upcast(text: &str, path: &str) -> Result<tidemark_files::Value, DepsError> {
-    let _ = (text, path);
-    todo!("remotes.yaml generation 2 upcaster")
+pub fn upcast(text: &str, path: &str) -> Result<Value, DepsError> {
+    let source = Yaml::default()
+        .read(&mut text.as_bytes())
+        .map_err(|e| DepsError::Unreadable {
+            path: path.to_string(),
+            cause: Report::of(&e),
+        })?;
+    // No stamp is version 0, which the registry's oldest (1) refuses.
+    let Generation2(doc) = stamp::migrated(
+        versions(),
+        text,
+        source.tree().clone(),
+        loaded,
+        (path, KIND),
+    )?;
+    Ok(doc)
 }
 
 /// The registry: the document as read, so what is not ctxloom's survives.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Registry {
-    doc: angzarr_yaml::Value,
+    doc: Value,
 }
 
 impl Registry {
@@ -99,49 +118,75 @@ impl Registry {
         }
     }
 
-    /// Read the registry `text` of the file `path`. A generation other than
-    /// 1 (unstamped is 0) is refused, as is a forge of an unknown type and a
-    /// remote without a `url`.
+    /// Read the registry `text` of the file `path`, at any generation this
+    /// build reads. A generation it does not read (unstamped is 0) is
+    /// refused, as is a forge of an unknown type and a remote without a
+    /// `url`.
     pub fn decode(text: &str, path: &str) -> Result<Registry, DepsError> {
-        let parsed = angzarr_yaml::parse(text).map_err(|e| DepsError::Unreadable {
-            path: path.to_string(),
-            cause: Report::of(&e),
-        })?;
-        // No stamp is version 0, which the registry's oldest (1) refuses.
-        let Generation1(doc) = stamp::migrated(versions(), text, parsed, loaded, (path, KIND))?;
+        let doc = upcast(text, path)?;
         check(&doc, path)?;
         Ok(Registry { doc })
     }
 
-    /// The registry as it is written: the keys sorted, the stamp among them.
+    /// The registry as it is written: the keys sorted, the stamp among them,
+    /// as tidemark's YAML form writes a new document.
     pub fn encode(&self) -> String {
         let mut root: Vec<(String, Value)> = Vec::new();
-        for (key, value) in self.doc.as_map().unwrap_or_default() {
+        for (key, value) in self.entries() {
             let keep = match key.as_str() {
                 "schema_version" => false,
-                "remotes" | "forges" => value.as_map().is_some_and(|m| !m.is_empty()),
-                "default" => value.as_str().is_some_and(|d| !d.is_empty()),
+                "remotes" | "forges" => matches!(value, Value::Map(m) if !m.is_empty()),
+                "default" => value.text().is_some_and(|d| !d.is_empty()),
                 _ => true,
             };
             if keep {
                 root.push((key.clone(), sorted(key, value)));
             }
         }
-        root.push((
-            "schema_version".to_string(),
-            Value::scalar(VERSION.to_string()),
-        ));
+        root.push(("schema_version".to_string(), Value::Int(i64::from(VERSION))));
         root.sort_by(|a, b| a.0.cmp(&b.0));
-        angzarr_yaml::write(&Value::Map(root), usize::MAX)
+        let edits: Vec<FileEdit> = root
+            .into_iter()
+            .map(|(key, value)| FileEdit::Insert {
+                path: DocPath::root().child_key(&key),
+                value,
+            })
+            .collect();
+        let mut out = Vec::new();
+        let blank = Source::new(String::new(), Value::Map(Vec::new()));
+        match Yaml::default().apply(&blank, &edits, &mut out) {
+            Ok(()) => String::from_utf8(out).unwrap_or_default(),
+            Err(e) => unreachable!("a mapping of plain keys is writable: {e}"),
+        }
+    }
+
+    fn entries(&self) -> &[(String, Value)] {
+        match &self.doc {
+            Value::Map(entries) => entries,
+            _ => &[],
+        }
+    }
+
+    /// The document as a graph of one layer, for the reads that go through
+    /// a `use:` selection.
+    fn graph(&self) -> Graph {
+        Graph::builder()
+            .layer(KIND, self.doc.clone())
+            .build()
+            .unwrap_or_else(|e| unreachable!("a graph of one layer builds: {e}"))
+    }
+
+    fn section(&self, key: &str) -> &[(String, Value)] {
+        match self.doc.entry(key) {
+            Some(Value::Map(entries)) => entries,
+            _ => &[],
+        }
     }
 
     /// Every remote, by name.
     pub fn remotes(&self) -> Vec<Remote> {
         let mut all: Vec<Remote> = self
-            .doc
-            .get("remotes")
-            .and_then(Value::as_map)
-            .unwrap_or_default()
+            .section("remotes")
             .iter()
             .map(|(name, entry)| remote_of(name, entry))
             .collect();
@@ -152,18 +197,17 @@ impl Registry {
     /// The remote named `name`.
     pub fn get(&self, name: &str) -> Option<Remote> {
         self.doc
-            .get("remotes")
-            .and_then(|remotes| remotes.get(name))
+            .entry("remotes")
+            .and_then(|remotes| remotes.entry(name))
             .map(|entry| remote_of(name, entry))
     }
 
     /// The default remote's name; empty for none.
     pub fn default_name(&self) -> String {
         self.doc
-            .get("default")
-            .and_then(Value::as_str)
+            .entry("default")
+            .and_then(Value::text)
             .unwrap_or_default()
-            .to_string()
     }
 
     /// The remote registered for the repository `url` names, in any spelling.
@@ -176,12 +220,7 @@ impl Registry {
     /// The forge labels there are: the built-in ones and the configured ones.
     pub fn forge_labels(&self) -> Vec<String> {
         let mut labels: Vec<String> = BUILT_IN_FORGES.iter().map(|f| f.to_string()).collect();
-        for (label, _) in self
-            .doc
-            .get("forges")
-            .and_then(Value::as_map)
-            .unwrap_or_default()
-        {
+        for (label, _) in self.section("forges") {
             if !labels.contains(label) {
                 labels.push(label.clone());
             }
@@ -193,17 +232,13 @@ impl Registry {
     /// Every forge there is, by label: the built-in ones, and the configured
     /// ones, which replace a built-in of the same label whole.
     pub fn forges(&self) -> Vec<ForgeEntry> {
-        let configured = self
-            .doc
-            .get("forges")
-            .and_then(Value::as_map)
-            .unwrap_or_default();
-        let text = |entry: &Value, key: &str| {
-            entry
-                .get(key)
-                .and_then(Value::as_str)
+        let configured = self.section("forges");
+        let graph = self.graph();
+        let text = |at: Path| {
+            graph
+                .get(&at)
+                .and_then(|node| node.decode::<String>().ok())
                 .unwrap_or_default()
-                .to_string()
         };
         let mut all: Vec<ForgeEntry> = BUILT_IN_FORGES
             .iter()
@@ -216,8 +251,8 @@ impl Registry {
                 token_env: String::new(),
             })
             .collect();
-        for (label, entry) in configured {
-            let kind = text(entry, "type");
+        for (label, _) in configured {
+            let kind = text(path!("forges.{label}.use"));
             all.push(ForgeEntry {
                 label: label.clone(),
                 kind: if kind.is_empty() {
@@ -225,9 +260,10 @@ impl Registry {
                 } else {
                     kind
                 },
-                base_url: text(entry, "base_url"),
-                api_url: text(entry, "api_url"),
-                token_env: text(entry, "token_env"),
+                base_url: text(path!("forges.{label}.base_url")),
+                // what the selected variant's block says: only a github forge has these
+                api_url: text(path!("forges.{label}.#used.api_url")),
+                token_env: text(path!("forges.{label}.#used.token_env")),
             });
         }
         all.sort_by(|a, b| a.label.cmp(&b.label));
@@ -301,7 +337,7 @@ impl Registry {
             *slot = (after.name.clone(), merged(&slot.1, &after));
         }
         if default_followed {
-            *self.doc.entry("default") = Value::scalar(after.name.clone());
+            value_ops::set(&mut self.doc, "default", Value::Str(after.name.clone()));
         }
         let changed = [
             ("name", before.name != after.name),
@@ -326,7 +362,7 @@ impl Registry {
         })?;
         self.remotes_mut().retain(|(key, _)| key != name);
         if self.default_name() == name {
-            self.doc.remove("default");
+            value_ops::remove(&mut self.doc, "default");
         }
         Ok(removed)
     }
@@ -335,7 +371,7 @@ impl Registry {
     pub fn set_default(&mut self, name: Option<&str>) -> Result<(), DepsError> {
         match name {
             None => {
-                self.doc.remove("default");
+                value_ops::remove(&mut self.doc, "default");
             }
             Some(name) => {
                 if self.get(name).is_none() {
@@ -343,7 +379,7 @@ impl Registry {
                         name: name.to_string(),
                     });
                 }
-                *self.doc.entry("default") = Value::scalar(name);
+                value_ops::set(&mut self.doc, "default", Value::Str(name.to_string()));
             }
         }
         Ok(())
@@ -361,12 +397,11 @@ impl Registry {
 
     /// The `remotes` mapping's entries, made if need be.
     fn remotes_mut(&mut self) -> &mut Vec<(String, Value)> {
-        let remotes = self.doc.entry("remotes");
-        if !matches!(remotes, Value::Map(_)) {
-            *remotes = Value::Map(Vec::new());
+        if !matches!(self.doc.entry("remotes"), Some(Value::Map(_))) {
+            value_ops::set(&mut self.doc, "remotes", Value::Map(Vec::new()));
         }
-        match remotes {
-            Value::Map(entries) => entries,
+        match value_ops::entry_mut(&mut self.doc, "remotes") {
+            Some(Value::Map(entries)) => entries,
             _ => unreachable!("made a mapping just above"),
         }
     }
@@ -375,33 +410,84 @@ impl Registry {
 /// What the registry's kind is called in an error.
 const KIND: &str = "remotes";
 
-/// The registry file's document at generation 1, the only one and the
-/// current one: no step is behind it.
+/// The generations this build reads, one type each: the document at
+/// generation 1, where a forge is `{ type, base_url, api_url, token_env }`,
+/// and at generation 2, where it is `{ use: KIND, base_url, KIND: {..} }`.
+#[derive(Clone, PartialEq, Debug)]
 struct Generation1(Value);
 
-/// The versions this build reads: [`VERSION`] alone.
-fn versions() -> &'static Versions<Generation1> {
-    static VERSIONS: OnceLock<Versions<Generation1>> = OnceLock::new();
+#[derive(Clone, PartialEq, Debug)]
+struct Generation2(Value);
+
+/// The keys only a github forge has, which generation 2 keeps in its `github`
+/// block.
+const GITHUB_KEYS: [&str; 2] = ["api_url", "token_env"];
+
+/// 1 to 2: a forge's `type` is its `use` (a forge naming none is `git`, as it
+/// was read), and its github-only keys move into the `github` block. Every
+/// other key, a forge's and a remote's, stays where it was with its type; a
+/// `type` of another shape is left as written for the strict check to refuse
+/// in its own words.
+impl From<Generation1> for Generation2 {
+    fn from(Generation1(mut doc): Generation1) -> Generation2 {
+        if let Some(Value::Map(forges)) = value_ops::entry_mut(&mut doc, "forges") {
+            for (_, forge) in forges.iter_mut() {
+                lift_forge(forge);
+            }
+        }
+        value_ops::set(&mut doc, "schema_version", Value::Int(2));
+        Generation2(doc)
+    }
+}
+
+fn lift_forge(forge: &mut Value) {
+    let Value::Map(entries) = forge else { return };
+    let kind = match entries.iter().find(|(key, _)| key == "type") {
+        None | Some((_, Value::Null)) => "git".to_string(),
+        Some((_, Value::Str(kind))) if kind.is_empty() => "git".to_string(),
+        Some((_, Value::Str(kind))) => kind.clone(),
+        Some(_) => return,
+    };
+    let mut github: Vec<(String, Value)> = Vec::new();
+    let mut rest: Vec<(String, Value)> = Vec::new();
+    for (key, value) in entries.drain(..) {
+        if key == "type" {
+            continue;
+        }
+        if GITHUB_KEYS.contains(&key.as_str()) {
+            github.push((key, value));
+        } else {
+            rest.push((key, value));
+        }
+    }
+    entries.push(("use".to_string(), Value::Str(kind)));
+    entries.extend(rest);
+    if !github.is_empty() {
+        entries.push(("github".to_string(), Value::Map(github)));
+    }
+}
+
+/// The versions this build reads: [`OLDEST`] to [`VERSION`].
+fn versions() -> &'static Versions<Generation2> {
+    static VERSIONS: OnceLock<Versions<Generation2>> = OnceLock::new();
     VERSIONS.get_or_init(|| {
-        Versions::<Generation1>::builder(VERSION, VERSION)
+        Versions::<Generation2>::builder(OLDEST, VERSION)
+            .forward::<Generation1, Generation2>(1)
             .build()
             .unwrap_or_else(|e| panic!("the remotes' generations do not chain: {e:?}"))
     })
 }
 
-/// `doc` as the generation `found`, which is the one there is.
-fn loaded(doc: Value, _found: Version) -> Obj {
-    Box::new(Generation1(doc)) as Box<dyn Any>
+/// `doc` as the generation `found`.
+fn loaded(doc: Value, found: Version) -> Obj {
+    match found {
+        1 => Box::new(Generation1(doc)) as Box<dyn Any>,
+        _ => Box::new(Generation2(doc)),
+    }
 }
 
 fn remote_of(name: &str, entry: &Value) -> Remote {
-    let text = |key: &str| {
-        entry
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
+    let text = |key: &str| entry.entry(key).and_then(Value::text).unwrap_or_default();
     Remote {
         name: name.to_string(),
         url: text("url"),
@@ -421,11 +507,11 @@ fn merged(entry: &Value, remote: &Remote) -> Value {
     if !matches!(entry, Value::Map(_)) {
         entry = Value::Map(Vec::new());
     }
-    *entry.entry("url") = Value::scalar(remote.url.clone());
+    value_ops::set(&mut entry, "url", Value::Str(remote.url.clone()));
     if remote.forge.is_empty() {
-        entry.remove("forge");
+        value_ops::remove(&mut entry, "forge");
     } else {
-        *entry.entry("forge") = Value::scalar(remote.forge.clone());
+        value_ops::set(&mut entry, "forge", Value::Str(remote.forge.clone()));
     }
     entry
 }
@@ -449,7 +535,8 @@ fn check(doc: &Value, path: &str) -> Result<(), DepsError> {
         key: key.to_string(),
         detail: detail.to_string(),
     };
-    match doc.get("remotes") {
+    let scalar = |value: &Value| !matches!(value, Value::Null | Value::Seq(_) | Value::Map(_));
+    match doc.entry("remotes") {
         None | Some(Value::Null) => {}
         Some(Value::Map(remotes)) => {
             for (name, entry) in remotes {
@@ -457,8 +544,8 @@ fn check(doc: &Value, path: &str) -> Result<(), DepsError> {
                 if !matches!(entry, Value::Map(_)) {
                     return Err(bad(&key, "expected a mapping with a url"));
                 }
-                match entry.get("url") {
-                    Some(Value::Scalar(url)) if !url.is_empty() => {}
+                match entry.entry("url") {
+                    Some(url) if scalar(url) && url.text().is_some_and(|t| !t.is_empty()) => {}
                     _ => {
                         return Err(bad(
                             &format!("{key}.url"),
@@ -466,43 +553,52 @@ fn check(doc: &Value, path: &str) -> Result<(), DepsError> {
                         ))
                     }
                 }
-                if !matches!(
-                    entry.get("forge"),
-                    None | Some(Value::Null | Value::Scalar(_))
-                ) {
+                if !entry
+                    .entry("forge")
+                    .is_none_or(|forge| matches!(forge, Value::Null) || scalar(forge))
+                {
                     return Err(bad(&format!("{key}.forge"), "expected a forge label"));
                 }
             }
         }
         Some(_) => return Err(bad("remotes", "expected a mapping")),
     }
-    match doc.get("forges") {
+    match doc.entry("forges") {
         None | Some(Value::Null) => {}
         Some(Value::Map(forges)) => {
             for (label, forge) in forges {
                 if !matches!(forge, Value::Map(_)) {
                     return Err(bad(&format!("forges.{label}"), "expected a mapping"));
                 }
-                match forge.get("type") {
+                // a generation 1 `type` of another shape than a name is left
+                // where it was by the upcaster
+                if forge
+                    .entry("type")
+                    .is_some_and(|kind| !matches!(kind, Value::Null) && !scalar(kind))
+                {
+                    return Err(bad(&format!("forges.{label}.type"), "expected a name"));
+                }
+                match forge.entry("use") {
                     None | Some(Value::Null) => {}
-                    Some(Value::Scalar(kind))
-                        if kind.is_empty() || BUILT_IN_FORGES.contains(&kind.as_str()) => {}
-                    Some(Value::Scalar(kind)) => {
-                        return Err(DepsError::ForgeType {
-                            forge: label.clone(),
-                            found: kind.clone(),
-                        })
+                    Some(kind) if scalar(kind) => {
+                        let kind = kind.text().unwrap_or_default();
+                        if !(kind.is_empty() || BUILT_IN_FORGES.contains(&kind.as_str())) {
+                            return Err(DepsError::ForgeType {
+                                forge: label.clone(),
+                                found: kind,
+                            });
+                        }
                     }
-                    Some(_) => return Err(bad(&format!("forges.{label}.type"), "expected a name")),
+                    Some(_) => return Err(bad(&format!("forges.{label}.use"), "expected a name")),
                 }
             }
         }
         Some(_) => return Err(bad("forges", "expected a mapping")),
     }
-    if !matches!(
-        doc.get("default"),
-        None | Some(Value::Null | Value::Scalar(_))
-    ) {
+    if !doc
+        .entry("default")
+        .is_none_or(|default| matches!(default, Value::Null) || scalar(default))
+    {
         return Err(bad("default", "expected a remote's name"));
     }
     Ok(())

@@ -19,7 +19,7 @@ fn forge_of(registry: &Registry, name: &str) -> String {
 #[test]
 fn test_an_empty_registry_is_stamped_and_lists_nothing() {
     let registry = Registry::empty();
-    assert_eq!(registry.encode(), "schema_version: 1\n");
+    assert_eq!(registry.encode(), "schema_version: 2\n");
     assert!(registry.remotes().is_empty());
     assert_eq!(registry.default_name(), "");
     assert_eq!(registry.forge_labels(), vec!["git", "github"]);
@@ -40,7 +40,7 @@ fn test_registering_a_remote_records_it_and_it_is_listed_back() {
     );
     assert_eq!(
         registry.encode(),
-        "remotes:\n  origin:\n    url: file:///tmp/acceptance-remote.git\n    forge: git\nschema_version: 1\n"
+        "remotes:\n  origin:\n    url: file:///tmp/acceptance-remote.git\n    forge: git\nschema_version: 2\n"
     );
     let again = Registry::decode(&registry.encode(), "remotes.yaml").expect("reads");
     assert_eq!(again.remotes(), vec![added]);
@@ -91,7 +91,7 @@ fn test_a_forge_that_nobody_configured_is_refused_and_nothing_is_registered() {
         })
     );
     assert!(registry.remotes().is_empty());
-    assert_eq!(registry.encode(), "schema_version: 1\n");
+    assert_eq!(registry.encode(), "schema_version: 2\n");
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn test_a_remote_is_removed_by_name() {
     let removed = registry.remove("origin").expect("removes");
     assert_eq!(removed.url, URL);
     assert!(registry.remotes().is_empty());
-    assert_eq!(registry.encode(), "schema_version: 1\n");
+    assert_eq!(registry.encode(), "schema_version: 2\n");
 }
 
 // remote.feature: A remote can be made the default
@@ -352,7 +352,7 @@ note: written by hand
         .expect("binds the configured forge");
     let written = registry.encode();
     assert!(
-        written.contains("forges:\n  corp:\n    type: git\n"),
+        written.contains("forges:\n  corp:\n    use: git\n"),
         "{written}"
     );
     assert!(written.contains("note: written by hand\n"), "{written}");
@@ -392,7 +392,11 @@ schema_version: 1
         })
     );
     assert_eq!(registry.default_name(), "origin");
-    assert_eq!(registry.encode(), text);
+    // read as generation 1, written as the current generation, nothing else changed
+    assert_eq!(
+        registry.encode(),
+        text.replace("schema_version: 1", "schema_version: 2")
+    );
 }
 
 // remote.feature: A registry that declares no schema generation is refused
@@ -412,14 +416,14 @@ fn test_a_registry_of_another_generation_is_refused_naming_it() {
             oldest: 1
         }
     );
-    let newer = Registry::decode("schema_version: 2\n", "remotes.yaml").expect_err("newer");
+    let newer = Registry::decode("schema_version: 3\n", "remotes.yaml").expect_err("newer");
     assert_eq!(
         newer,
         DepsError::TooNew {
             path: "remotes.yaml".to_string(),
             kind: "remotes".to_string(),
-            found: 2,
-            current: 1
+            found: 3,
+            current: 2
         }
     );
 }
@@ -427,12 +431,12 @@ fn test_a_registry_of_another_generation_is_refused_naming_it() {
 #[test]
 fn test_a_registry_with_a_bad_part_is_refused() {
     for text in [
-        "schema_version: 1\nremotes: [origin]\n",
-        "schema_version: 1\nremotes:\n  origin: {}\n",
-        "schema_version: 1\nremotes:\n  origin:\n    url: [a]\n",
-        "schema_version: 1\nforges:\n  corp:\n    type: svn\n",
-        "schema_version: 1\ndefault: [a]\n",
-        "schema_version: 1\nremotes: [unterminated\n",
+        "schema_version: 2\nremotes: [origin]\n",
+        "schema_version: 2\nremotes:\n  origin: {}\n",
+        "schema_version: 2\nremotes:\n  origin:\n    url: [a]\n",
+        "schema_version: 2\nforges:\n  corp:\n    use: svn\n",
+        "schema_version: 2\ndefault: [a]\n",
+        "schema_version: 2\nremotes: [unterminated\n",
     ] {
         let refused = Registry::decode(text, "remotes.yaml").expect_err(text);
         assert!(
@@ -447,7 +451,7 @@ fn test_a_registry_with_a_bad_part_is_refused() {
     }
     assert_eq!(
         Registry::decode(
-            "schema_version: 1\nforges:\n  corp:\n    type: svn\n",
+            "schema_version: 2\nforges:\n  corp:\n    use: svn\n",
             "r.yaml"
         ),
         Err(DepsError::ForgeType {
@@ -531,7 +535,7 @@ fn test_a_registry_stamped_below_the_oldest_generation_is_refused_naming_it() {
 #[test]
 fn test_an_empty_default_is_not_written_back() {
     let registry = Registry::decode(
-        "schema_version: 1\ndefault: ''\nremotes:\n  a:\n    url: file:///a.git\n",
+        "schema_version: 2\ndefault: ''\nremotes:\n  a:\n    url: file:///a.git\n",
         "remotes.yaml",
     )
     .expect("reads");
@@ -563,7 +567,7 @@ fn test_removing_another_remote_keeps_the_default() {
 #[test]
 fn test_remotes_and_forges_are_written_in_name_order_whatever_order_they_were_read_in() {
     let registry = Registry::decode(
-        "schema_version: 1\nforges:\n  zz:\n    type: git\n  aa:\n    type: git\nremotes:\n  z:\n    url: file:///z.git\n  a:\n    url: file:///a.git\n",
+        "schema_version: 2\nforges:\n  zz:\n    use: git\n  aa:\n    use: git\nremotes:\n  z:\n    url: file:///z.git\n  a:\n    url: file:///a.git\n",
         "remotes.yaml",
     )
     .expect("reads");
@@ -581,7 +585,7 @@ fn test_remotes_and_forges_are_written_in_name_order_whatever_order_they_were_re
 #[test]
 fn test_an_edit_keeps_what_the_author_wrote_inside_the_remote() {
     let mut registry = Registry::decode(
-        "schema_version: 1\nremotes:\n  origin:\n    note: mine\n    url: file:///a.git\n",
+        "schema_version: 2\nremotes:\n  origin:\n    note: mine\n    url: file:///a.git\n",
         "remotes.yaml",
     )
     .expect("reads");
@@ -604,7 +608,7 @@ fn test_an_edit_keeps_what_the_author_wrote_inside_the_remote() {
 #[test]
 fn test_a_remote_with_an_empty_address_is_refused() {
     let refused = Registry::decode(
-        "schema_version: 1\nremotes:\n  origin:\n    url: ''\n",
+        "schema_version: 2\nremotes:\n  origin:\n    url: ''\n",
         "remotes.yaml",
     )
     .expect_err("empty url");

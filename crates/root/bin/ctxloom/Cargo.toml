@@ -135,6 +135,10 @@ forge-github = { workspace = true, features = ["test-support"] }
 # Already pinned in the workspace: the word lists the ids are checked against.
 harp-core.workspace = true
 cucumber.workspace = true
+# Records a passing `@cast` scenario as an asciicast (gherkin_cast.test.rs).
+# The crate has no remote yet: pinned by full commit from its local checkout's
+# file URL, to be repointed when it has a git home.
+popcorn-pickle = { git = "file:///home/babbitt/workspace/popcorn-pickle", rev = "12f3bc71169ccba0326f05431f004f072b0968d0" }
 futures = "0.3"
 serde_json.workspace = true
 file-system = { workspace = true, features = ["test-support"] }

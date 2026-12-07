@@ -1135,6 +1135,7 @@ dependencies = [
  "library-tree",
  "mcp-server",
  "os",
+ "popcorn-pickle",
  "presentation",
  "process-env",
  "project-dir",
@@ -4295,6 +4296,14 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "popcorn-pickle"
+version = "0.1.0"
+source = "git+file:///home/babbitt/workspace/popcorn-pickle?rev=12f3bc71169ccba0326f05431f004f072b0968d0#12f3bc71169ccba0326f05431f004f072b0968d0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "portable-atomic"

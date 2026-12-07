@@ -119,4 +119,8 @@ allow-git = [
   "https://github.com/benjaminabbitt/harp",
   # tagma: the tag grammar coded-diagnostic (rust-support) depends on.
   "https://github.com/benjaminabbitt/tagma",
+  # popcorn-pickle, by commit: records a passing @cast scenario as an
+  # asciicast. It has no remote yet, so this is its local checkout; replace it
+  # with its git URL when it has one.
+  "file:///home/babbitt/workspace/popcorn-pickle",
 ]

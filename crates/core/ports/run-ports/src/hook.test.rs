@@ -140,7 +140,10 @@ fn what_is_not_a_listener_url_is_refused() {
 #[test]
 fn the_bearer_is_the_run_and_the_token_and_parses_back() {
     let bearer = Bearer::compose(RUN_TEXT, &token());
-    assert_eq!(bearer.expose(), format!("{RUN_TEXT}.{}", token().to_text()));
+    assert_eq!(
+        bearer.expose(),
+        format!("{RUN_TEXT}.{}", *token().to_text())
+    );
     let (run, parsed) = Bearer::parse(bearer.expose()).unwrap();
     assert_eq!(run, RUN_TEXT);
     assert_eq!(parsed, token());
@@ -152,14 +155,14 @@ fn the_bearer_is_the_run_and_the_token_and_parses_back() {
 fn the_user_bearer_is_the_token_alone() {
     let token = Token::from_bytes([0xab; 32]);
     let bearer = Bearer::user(&token);
-    assert_eq!(bearer.expose(), token.to_text());
+    assert_eq!(bearer.expose(), token.to_text().to_string());
     assert!(Bearer::parse(bearer.expose()).is_err());
     assert_eq!(format!("{bearer:?}"), "Bearer(redacted)");
 }
 
 #[test]
 fn a_malformed_bearer_is_refused_without_echoing_it() {
-    let secret = token().to_text();
+    let secret = token().to_text().to_string();
     let cases = [
         secret.clone(),
         format!(".{secret}"),
@@ -185,7 +188,7 @@ fn a_malformed_bearer_is_refused_without_echoing_it() {
 // error message" rule): nothing a person or a log can render holds the secret.
 #[test]
 fn the_secret_is_in_no_debug_display_or_error_rendering() {
-    let secret = token().to_text();
+    let secret = token().to_text().to_string();
     let bearer = Bearer::compose(RUN_TEXT, &token());
     assert_eq!(format!("{bearer:?}"), "Bearer(redacted)");
     assert!(!format!("{:?}", token()).contains(&secret));

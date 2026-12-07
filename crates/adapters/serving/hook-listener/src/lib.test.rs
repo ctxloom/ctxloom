@@ -1145,7 +1145,7 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
             .await
             .expect("serves");
     let mut client = tcp_client(listener.local_addr()).await;
-    let theirs = format!("Bearer {}", user.to_text());
+    let theirs = user.to_authorization().to_string();
     let mine = client
         .handle(request(world.turn_ended("p1"), Some(&theirs)))
         .await
@@ -1169,7 +1169,7 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
     for authorization in [
         format!("Bearer {}", Bearer::compose(&run, &user).expose()),
         format!("Bearer {}", world.bearer),
-        format!("Bearer {}", Token::from_bytes([78; 32]).to_text()),
+        Token::from_bytes([78; 32]).to_authorization().to_string(),
         "Bearer garbage".to_string(),
     ] {
         let status = client
@@ -1177,7 +1177,7 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
             .await
             .expect_err("refused");
         assert_eq!(status.code(), Code::Unauthenticated);
-        assert!(!status.message().contains(&user.to_text()));
+        assert!(!status.message().contains(&*user.to_text()));
         said.push(status.message().to_string());
     }
     assert!(said.windows(2).all(|w| w[0] == w[1]), "{said:?}");

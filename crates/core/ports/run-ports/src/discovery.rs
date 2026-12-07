@@ -80,7 +80,7 @@ impl Discovery {
             pid: self.pid,
             endpoint: self.endpoint.clone(),
             certificate: self.cert.der().to_vec(),
-            bearer: self.bearer.to_text(),
+            bearer: self.bearer.to_text().to_string(),
             started_at: None,
             stamp: self.stamp.clone(),
             home: self.home.clone(),

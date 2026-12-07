@@ -221,7 +221,9 @@ impl DaemonClient {
     /// `message`, with the user bearer and `offer` as its `ctxloom-api`.
     fn request<T>(&self, message: T, offer: &Packages) -> Result<Request<T>, Called> {
         let mut request = Request::new(message);
-        let value = format!("Bearer {}", self.bearer.to_text())
+        let value = self
+            .bearer
+            .to_authorization()
             .parse()
             .map_err(|_| Called::Unauthenticated)?;
         request.metadata_mut().insert("authorization", value);

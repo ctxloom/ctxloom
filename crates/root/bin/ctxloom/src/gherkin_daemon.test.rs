@@ -3678,7 +3678,7 @@ fn ensure_names_file_not_bearer(w: &mut World) {
     let path = crate::tests::library::reports_as(&doc, "discovery_file");
     assert!(path.ends_with("daemon.discovery"), "{doc}");
     assert!(files::read_bytes(&path).is_ok(), "{doc}");
-    let bearer = discovery_now(w).bearer.to_text();
+    let bearer = discovery_now(w).bearer.to_text().to_string();
     assert!(!w.common.ran().said().contains(&bearer), "output holds it");
     assert!(!daemon_log_text(w).contains(&bearer), "log holds it");
 }
@@ -3692,7 +3692,7 @@ fn text_reports_pid(w: &mut World) {
 
 #[then("neither the output, the daemon's log nor the project's store holds the user bearer")]
 fn bearer_unseen(w: &mut World) {
-    let bearer = discovery_now(w).bearer.to_text();
+    let bearer = discovery_now(w).bearer.to_text().to_string();
     let ran = w.common.ran();
     assert!(!ran.said().contains(&bearer), "the output holds the bearer");
     assert!(

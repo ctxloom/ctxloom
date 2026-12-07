@@ -633,13 +633,13 @@ async fn serve(certificate: &HookCertificate, bearer: &Token) -> Discovery {
         .tls_config(ServerTlsConfig::new().identity(identity))
         .unwrap()
         .add_service(CtxloomServer::new(Fake {
-            bearer: bearer.to_text(),
+            bearer: bearer.to_text().to_string(),
         }))
         .add_service(
             daemon_proto::service::v2::ctxloom_service_server::CtxloomServiceServer::new(
                 daemon_proto::Lifting::new(
                     Fake {
-                        bearer: bearer.to_text(),
+                        bearer: bearer.to_text().to_string(),
                     },
                     |lifted| Status::invalid_argument(lifted.to_string()),
                     |lifted| Status::internal(lifted.to_string()),
@@ -647,7 +647,7 @@ async fn serve(certificate: &HookCertificate, bearer: &Token) -> Discovery {
             ),
         )
         .add_service(CommandHandlerCoordinatorServiceServer::new(Coordinator {
-            bearer: bearer.to_text(),
+            bearer: bearer.to_text().to_string(),
         }))
         .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener));
     tokio::spawn(server);
@@ -789,7 +789,7 @@ async fn nothing_at_the_endpoint_is_unreachable() {
 async fn the_debug_withholds_the_bearer() {
     let found = serve(&certificate(), &token(0xab)).await;
     let shown = format!("{:?}", DaemonClient::new(&found, WITHIN, offer()));
-    assert!(!shown.contains(&token(0xab).to_text()), "{shown}");
+    assert!(!shown.contains(&*token(0xab).to_text()), "{shown}");
     // It says which daemon, and that the bearer is withheld.
     assert!(shown.starts_with("DaemonClient {"), "{shown}");
     assert!(shown.contains(&found.endpoint), "{shown}");

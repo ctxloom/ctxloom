@@ -52,7 +52,9 @@ pub use error::diagnostic_samples;
 pub use error::{AppError, Notice, EN_US};
 pub use items::Kind as ItemKind;
 pub use library::companion::{program as companion_program, State as CompanionState};
-pub use library::config::engines::{AuthSource, Drive, Sourced, APPROVAL_TIMEOUT_DEFAULT};
+pub use library::config::engines::{
+    accepted_variables, AuthSource, Drive, Sourced, APPROVAL_TIMEOUT_DEFAULT,
+};
 #[allow(unused_imports)]
 pub use library::config::schema::{HomeOnly, HOME_ONLY};
 pub use library::distill::DistilledState;

@@ -1,9 +1,15 @@
-//! The evaluated configuration: the layers (ctxloom's built-in defaults,
-//! home, project, the environment's overrides, `--config-set`) as one ply
-//! graph, merged per key at every depth, each leaf knowing its layer; with
-//! the two overlays ctxloom registers: `#engine` (an agent laid over the
-//! engine block its `engine.use` names) and `#env` (the engine's env, then the
-//! selected auth type's, composed per key).
+//! The evaluated configuration: the layers (ctxloom's defaults, home, project,
+//! the environment's overrides, `--config-set`) as one ply graph, merged per
+//! key at every depth, each leaf knowing its layer; with the two overlays
+//! ctxloom registers: `#engine` (an agent laid over the engine block its
+//! `engine.use` names) and `#env` (the engine's env, then the selected auth
+//! type's, composed per key).
+//!
+//! The defaults are a real layer, the bottom one ([`LAYER_DEFAULT`], built by
+//! [`crate::config::defaults`] from what the layers above say and what the
+//! adapters declare). A second graph holds the layers WITHOUT it: what the
+//! files, the environment and the flags say, which a listing of bindings and a
+//! `--raw` read ask for.
 
 use std::sync::Arc;
 
@@ -16,6 +22,7 @@ use ply::intake::{env_layer, overrides_layer, EnvRules};
 use process_env::EnvSnapshot;
 
 use crate::config::declared::{check_variants, Declared};
+use crate::config::defaults;
 use crate::config::intake::{BySchema, ENV_PREFIX};
 use crate::error::ConfigError;
 
@@ -33,6 +40,9 @@ pub const LAYER_PROJECT: &str = "project";
 pub const LAYER_ENV: &str = "env";
 /// The layer a run's `--engine` is: one key, `agents.<agent>.engine.use`.
 pub const LAYER_ENGINE: &str = "--engine";
+/// The layer the probe agent is bound to the engine by, to read an engine's
+/// own settings through an agent that says nothing else.
+pub const LAYER_PROBE: &str = "(engine)";
 /// The `--config-set path=value` layer, built by ply's intake.
 pub const LAYER_FLAGS: &str = "--config-set";
 
@@ -43,14 +53,17 @@ pub struct NamedLayer {
     pub tree: Value,
 }
 
-/// The layers' builder, made afresh each time it is asked: a graph is built
-/// once from it, and again with one layer more for a run on another engine.
-type BuilderFn = dyn Fn() -> GraphBuilder + Send + Sync;
+/// The layers' builder, made afresh each time it is asked: told the default
+/// layer to put at the bottom (none for the graph of what the layers say), a
+/// graph is built from it, and again with one layer more for a run on another
+/// engine.
+type BuilderFn = dyn Fn(Option<Value>) -> GraphBuilder + Send + Sync;
 
 /// The evaluated configuration.
 #[derive(Clone)]
 pub struct Evaluated {
     graph: Arc<Graph>,
+    said: Arc<Graph>,
     layers: Arc<BuilderFn>,
     declared: Arc<Declared>,
 }
@@ -130,14 +143,7 @@ impl Evaluated {
     /// # Errors
     /// [`ConfigError::UnknownVariant`] for a `use:` nobody declares.
     pub fn new(layers: Vec<NamedLayer>, declared: &Declared) -> Result<Evaluated, ConfigError> {
-        Evaluated::over(
-            move || {
-                layers.iter().fold(Graph::builder(), |builder, layer| {
-                    builder.layer(layer.name.clone(), layer.tree.clone())
-                })
-            },
-            declared,
-        )
+        Evaluated::over(named_layers(layers), declared)
     }
 
     /// The layers `builder` makes (ply's intake hands one back; `builder` is
@@ -148,18 +154,30 @@ impl Evaluated {
     /// [`ConfigError::UnknownVariant`] for a `use:` nobody declares,
     /// [`ConfigError::Layers`] for a graph ply refuses.
     pub fn over(
-        builder: impl Fn() -> GraphBuilder + Send + Sync + 'static,
+        builder: impl Fn(Option<Value>) -> GraphBuilder + Send + Sync + 'static,
         declared: &Declared,
     ) -> Result<Evaluated, ConfigError> {
-        let layers: Arc<BuilderFn> = Arc::new(builder);
-        let graph = with_overlays(layers()).map_err(layers_refused)?;
-        let evaluated = Evaluated {
-            graph: Arc::new(graph),
-            layers,
-            declared: Arc::new(declared.clone()),
-        };
+        let evaluated = Evaluated::assembled(Arc::new(builder), declared)?;
         check_variants(&evaluated.tree()?, declared)?;
         Ok(evaluated)
+    }
+
+    /// The graph of what the layers say, and the graph with the defaults they
+    /// call for underneath.
+    fn assembled(layers: Arc<BuilderFn>, declared: &Declared) -> Result<Evaluated, ConfigError> {
+        let said = with_overlays(layers(None)).map_err(layers_refused)?;
+        let said_tree = match said.get(&Path::root()) {
+            Some(root) => root.decode::<Value>().map_err(layers_refused)?,
+            None => Value::Map(Vec::new()),
+        };
+        let graph = with_overlays(layers(Some(defaults::of(&said_tree, declared))))
+            .map_err(layers_refused)?;
+        Ok(Evaluated {
+            graph: Arc::new(graph),
+            said: Arc::new(said),
+            layers,
+            declared: Arc::new(declared.clone()),
+        })
     }
 
     /// As [`Evaluated::over`], without the judge of what the adapters declare:
@@ -168,23 +186,16 @@ impl Evaluated {
     /// # Errors
     /// [`ConfigError::Layers`] for a graph ply refuses.
     pub fn unjudged(
-        builder: impl Fn() -> GraphBuilder + Send + Sync + 'static,
+        builder: impl Fn(Option<Value>) -> GraphBuilder + Send + Sync + 'static,
         declared: &Declared,
     ) -> Result<Evaluated, ConfigError> {
-        let layers: Arc<BuilderFn> = Arc::new(builder);
-        let graph = with_overlays(layers()).map_err(layers_refused)?;
-        Ok(Evaluated {
-            graph: Arc::new(graph),
-            layers,
-            declared: Arc::new(declared.clone()),
-        })
+        Evaluated::assembled(Arc::new(builder), declared)
     }
 
     /// The configuration with `agent` bound to `engine`, one layer more on
     /// top, named `layer`, that says `agents.<agent>.engine.use`: a run on
-    /// another engine (`run --engine`, [`LAYER_ENGINE`]), an agent that names
-    /// none on the default engine ([`LAYER_DEFAULT`]), the probe agent that
-    /// reads an engine's own settings.
+    /// another engine (`run --engine`, [`LAYER_ENGINE`]), the probe agent that
+    /// reads an engine's own settings ([`LAYER_PROBE`]).
     ///
     /// # Errors
     /// As [`Evaluated::over`].
@@ -216,7 +227,7 @@ impl Evaluated {
         let layers = Arc::clone(&self.layers);
         let name = layer.to_string();
         Evaluated::over(
-            move || layers().layer(name.clone(), tree.clone()),
+            move |defaults| layers(defaults).layer(name.clone(), tree.clone()),
             &self.declared,
         )
     }
@@ -226,7 +237,8 @@ impl Evaluated {
         &self.declared
     }
 
-    /// The merged layers as one document, every key and its type kept.
+    /// The layers, defaults included, as one document, every key and its type
+    /// kept.
     ///
     /// # Errors
     /// [`ConfigError::Layers`] for a graph that cannot be read whole.
@@ -235,6 +247,30 @@ impl Evaluated {
             Some(root) => root.decode::<Value>().map_err(layers_refused),
             None => Ok(Value::Map(Vec::new())),
         }
+    }
+
+    /// What the layers say, with no default under it: the merged document of
+    /// the files, the environment and the flags.
+    ///
+    /// # Errors
+    /// [`ConfigError::Layers`] for a graph that cannot be read whole.
+    pub fn said_tree(&self) -> Result<Value, ConfigError> {
+        match self.said.get(&Path::root()) {
+            Some(root) => root.decode::<Value>().map_err(layers_refused),
+            None => Ok(Value::Map(Vec::new())),
+        }
+    }
+
+    /// The value at `at` among what the layers say (no default): a mapping
+    /// whole, a list, a scalar; none where no layer holds it.
+    pub fn said_at(&self, at: &Path) -> Option<Value> {
+        self.said.get(at)?.decode::<Value>().ok()
+    }
+
+    /// The graph of what the layers say, with no default under it (a `--raw`
+    /// show of the files alone reads it).
+    pub fn said_graph(&self) -> &Graph {
+        &self.said
     }
 
     /// The graph, for a consumer that reads `#` nodes (`graph.get(&path!(..))`).
@@ -354,15 +390,26 @@ pub fn from_texts(texts: &[String], declared: &Declared) -> Evaluated {
             })
         })
         .collect();
-    let builder = move || {
-        layers.iter().fold(Graph::builder(), |builder, layer| {
+    Evaluated::unjudged(named_layers(layers), declared).unwrap_or_else(|_| {
+        // a graph ply refuses at registration cannot happen for these two overlays
+        Evaluated::unjudged(named_layers(Vec::new()), declared).expect("an empty graph")
+    })
+}
+
+/// `layers` as a builder: the default layer where there is one, then each
+/// layer, lowest first.
+fn named_layers(
+    layers: Vec<NamedLayer>,
+) -> impl Fn(Option<Value>) -> GraphBuilder + Send + Sync + 'static {
+    move |defaults| {
+        let bottom = match defaults {
+            Some(tree) => Graph::builder().layer(LAYER_DEFAULT, tree),
+            None => Graph::builder(),
+        };
+        layers.iter().fold(bottom, |builder, layer| {
             builder.layer(layer.name.clone(), layer.tree.clone())
         })
-    };
-    Evaluated::unjudged(builder.clone(), declared).unwrap_or_else(|_| {
-        // a graph ply refuses at registration cannot happen for these two overlays
-        Evaluated::unjudged(Graph::builder, declared).expect("an empty graph")
-    })
+    }
 }
 
 /// The environment's and `--config-set`'s overrides as two named layers

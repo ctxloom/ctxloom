@@ -7,8 +7,8 @@
 //! that does not parse is refused, never rewritten: "I could not read what is
 //! there" is not "there is nothing there".
 
-use angzarr_yaml::edit::{Document, EditError, EditProblem};
-use angzarr_yaml::Value;
+use tidemark_files::{DocPath, Edit, FilesError, Loader, Source, Value, Writer};
+use tidemark_yaml::Yaml;
 
 use crate::ConfigError;
 
@@ -103,12 +103,6 @@ fn sorted_block(block: &Value) -> Value {
     Value::Map(out)
 }
 
-/// A fresh document: `doc`'s mappings sorted all the way down, written in
-/// block style.
-pub fn render_sorted(doc: &Value) -> String {
-    angzarr_yaml::write(&sorted(doc), usize::MAX)
-}
-
 /// The text split after a leading document marker (`---`, the one marker the
 /// reader takes in stride), so the marker stays as written.
 pub(crate) fn after_marker(text: &str) -> (&str, &str) {
@@ -127,38 +121,63 @@ pub(crate) fn after_marker(text: &str) -> (&str, &str) {
     ("", text)
 }
 
-/// The text read as a document: the root's value, and the editable document of
-/// the text past its marker.
-fn read(existing: &str) -> Result<(String, Value, Document), ConfigError> {
-    let (marker, rest) = after_marker(existing);
-    let root = angzarr_yaml::parse(rest).map_err(|cause| syntax(&cause))?;
-    if !matches!(root, Value::Null | Value::Map(_)) {
-        return Err(ConfigError::NotAMapping);
-    }
-    let doc = Document::parse(rest).map_err(|cause| syntax(&cause))?;
-    Ok((marker.to_string(), root, doc))
+/// A config text as the editor holds it: the text and its tree (a mapping, or
+/// none where the text holds no key), ready for edits.
+struct Held {
+    source: Source,
+    root: Value,
 }
 
-fn syntax(cause: &angzarr_yaml::Error) -> ConfigError {
-    ConfigError::Syntax {
-        cause: coded_diagnostic::Report::of(cause),
+/// `existing` read through tidemark's YAML form. Refused as [`set_section`] is.
+fn read(existing: &str) -> Result<Held, ConfigError> {
+    let source = Yaml::default()
+        .read(&mut existing.as_bytes())
+        .map_err(|cause| ConfigError::Syntax {
+            cause: coded_diagnostic::Report::of(&cause),
+        })?;
+    let blank = existing
+        .lines()
+        .all(|line| matches!(line.trim_start().chars().next(), None | Some('#')));
+    match source.tree() {
+        _ if blank => Ok(Held {
+            // a text that holds no key is edited as an empty mapping
+            source: Source::new(existing.to_string(), Value::Map(Vec::new())),
+            root: Value::Null,
+        }),
+        Value::Map(_) => Ok(Held {
+            root: source.tree().clone(),
+            source,
+        }),
+        _ => Err(ConfigError::NotAMapping),
     }
 }
 
-fn unwritable(error: &EditError) -> ConfigError {
-    match error.problem {
-        EditProblem::NotAMapping => ConfigError::NotAMapping,
-        _ => ConfigError::Unwritable {
-            detail: format!("{:?}", error.problem),
-        },
+fn unwritable(error: &FilesError) -> ConfigError {
+    ConfigError::Unwritable {
+        detail: error.to_string(),
     }
+}
+
+/// `held`'s text with `edits` made, its comments and every line they do not
+/// name as they were.
+fn edited(held: &Held, edits: &[Edit]) -> Result<String, ConfigError> {
+    let mut out = Vec::new();
+    Yaml::default()
+        .apply(&held.source, edits, &mut out)
+        .map_err(|e| unwritable(&e))?;
+    String::from_utf8(out).map_err(|e| ConfigError::Unwritable {
+        detail: e.to_string(),
+    })
+}
+
+fn at(key: &str) -> DocPath {
+    DocPath::root().child_key(key)
 }
 
 /// The value of the top-level `key` of `existing`, if it is there. Refused as
 /// [`set_section`] is.
 pub fn section(existing: &str, key: &str) -> Result<Option<Value>, ConfigError> {
-    let (_, root, _) = read(existing)?;
-    Ok(root.get(key).cloned())
+    Ok(read(existing)?.root.entry(key).cloned())
 }
 
 /// `existing` stamped with the generation this build writes where it holds no
@@ -166,14 +185,13 @@ pub fn section(existing: &str, key: &str) -> Result<Option<Value>, ConfigError> 
 /// where it holds any. A config with no stamp is not read, so a first write
 /// makes one that is.
 pub fn stamped(existing: &str) -> Result<String, ConfigError> {
-    let (_, root, _) = read(existing)?;
-    if root != Value::Null {
+    if read(existing)?.root != Value::Null {
         return Ok(existing.to_string());
     }
     set_section(
         existing,
         "schema_version",
-        &Value::Scalar(crate::config::CURRENT.to_string()),
+        &Value::Int(i64::from(crate::config::CURRENT)),
     )
 }
 
@@ -189,11 +207,12 @@ pub fn stamped(existing: &str) -> Result<String, ConfigError> {
 /// migration, made only where a writer is already rewriting the file (owner,
 /// 2026-11-27).
 pub fn upgraded(existing: &str) -> Result<String, ConfigError> {
-    let (_, root, _) = read(existing)?;
-    let generation = match root.get("schema_version") {
-        Some(Value::Scalar(text)) => text.trim().parse::<u32>().ok(),
-        _ => None,
-    };
+    let held = read(existing)?;
+    let generation = held
+        .root
+        .entry("schema_version")
+        .and_then(Value::text)
+        .and_then(|text| text.trim().parse::<u32>().ok());
     let reachable =
         generation.is_some_and(|g| (crate::config::OLDEST..crate::config::CURRENT).contains(&g));
     if !reachable {
@@ -202,8 +221,7 @@ pub fn upgraded(existing: &str) -> Result<String, ConfigError> {
     let Some(layer) = crate::config::read::read(existing)? else {
         return Ok(existing.to_string());
     };
-    let migrated = crate::config::convert::to_angzarr(&layer.tree);
-    let Value::Map(entries) = &migrated else {
+    let Value::Map(entries) = &layer.tree else {
         return Ok(existing.to_string());
     };
     let mut text = existing.to_string();
@@ -211,13 +229,13 @@ pub fn upgraded(existing: &str) -> Result<String, ConfigError> {
         if key == "schema_version" {
             continue;
         }
-        if root.get(key) != Some(value) {
+        if held.root.entry(key) != Some(value) {
             text = set_section(&text, key, value)?;
         }
     }
-    if let Value::Map(held) = &root {
+    if let Value::Map(held) = &held.root {
         for (key, _) in held {
-            if key != "schema_version" && migrated.get(key).is_none() {
+            if key != "schema_version" && layer.tree.entry(key).is_none() {
                 text = remove_section(&text, key)?;
             }
         }
@@ -225,7 +243,7 @@ pub fn upgraded(existing: &str) -> Result<String, ConfigError> {
     set_section(
         &text,
         "schema_version",
-        &Value::Scalar(crate::config::CURRENT.to_string()),
+        &Value::Int(i64::from(crate::config::CURRENT)),
     )
 }
 
@@ -236,39 +254,53 @@ pub fn upgraded(existing: &str) -> Result<String, ConfigError> {
 /// if `existing` does not parse, or its root is not a mapping.
 pub fn set_section(existing: &str, key: &str, value: &Value) -> Result<String, ConfigError> {
     let value = sorted_section(key, value);
-    let (marker, root, mut doc) = read(existing)?;
-    if root == Value::Null {
-        let mut text = existing.to_string();
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str(&angzarr_yaml::write(
-            &Value::Map(vec![(key.to_string(), value)]),
-            usize::MAX,
-        ));
-        return Ok(text);
-    }
-    if root.get(key).map(|held| sorted_section(key, held)).as_ref() == Some(&value) {
-        return Ok(existing.to_string());
-    }
-    doc.set(&[], key, &value, usize::MAX)
-        .map_err(|e| unwritable(&e))?;
-    let mut text = format!("{marker}{}", doc.text());
+    let held = read(existing)?;
+    let edit = match held.root.entry(key) {
+        Some(old) if sorted_section(key, old) == value => return Ok(existing.to_string()),
+        Some(_) => Edit::Set {
+            path: at(key),
+            value,
+        },
+        None => Edit::Insert {
+            path: at(key),
+            value,
+        },
+    };
+    let mut text = edited(&held, &[edit])?;
     if !text.ends_with('\n') {
         text.push('\n');
     }
     Ok(text)
 }
 
-/// `existing` without the top-level `key` (and the comments directly above
-/// it); unchanged where it is not there. Refused as [`set_section`] is.
+/// `existing` without the top-level `key` (its comments above it stay, as
+/// tidemark's YAML form leaves them); unchanged where it is not there. Refused as [`set_section`] is.
 pub fn remove_section(existing: &str, key: &str) -> Result<String, ConfigError> {
-    let (marker, root, mut doc) = read(existing)?;
-    if root.get(key).is_none() {
+    let held = read(existing)?;
+    if held.root.entry(key).is_none() {
         return Ok(existing.to_string());
     }
-    doc.remove_key(&[], key).map_err(|e| unwritable(&e))?;
-    Ok(format!("{marker}{}", doc.text()))
+    edited(&held, &[Edit::Remove { path: at(key) }])
+}
+
+/// A fresh document: `doc`'s mappings sorted all the way down, written in
+/// block style.
+pub fn render_sorted(doc: &Value) -> String {
+    let Value::Map(entries) = sorted(doc) else {
+        return String::new();
+    };
+    let held = Held {
+        source: Source::new(String::new(), Value::Map(Vec::new())),
+        root: Value::Null,
+    };
+    let edits: Vec<Edit> = entries
+        .into_iter()
+        .map(|(key, value)| Edit::Insert {
+            path: at(&key),
+            value,
+        })
+        .collect();
+    edited(&held, &edits).unwrap_or_default()
 }
 
 #[cfg(test)]

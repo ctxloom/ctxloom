@@ -11,8 +11,8 @@
 //! registry, `generations`, nothing is written back). A value keeps its type
 //! (`tidemark_files::Value`); the [`schema`] says what each key holds.
 
-pub mod convert;
 pub mod declared;
+pub mod defaults;
 pub mod engines;
 pub mod evaluated;
 #[cfg(test)]

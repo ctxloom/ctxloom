@@ -1,7 +1,8 @@
 //! `config show [section] [--raw]`.
 
 use library::config::schema::SECTIONS;
-use library::config::typed::{to_yaml, typed, Order, Typed};
+use library::config::show;
+use library::config::typed::{self, to_yaml, Order, Typed};
 
 use crate::error::AppError;
 use crate::project::{Library, Outcome, Project};
@@ -34,37 +35,38 @@ impl Library {
 
 impl Project {
     fn config_show(&self, section: Option<&str>, raw: bool) -> Result<ConfigShown, AppError> {
-        let value = if raw {
-            &self.config.raw
+        let graph = if raw {
+            self.config.raw.said_graph()
         } else {
-            &self.config.value
+            self.config.evaluated.graph()
         };
         let Some(section) = section else {
-            let sorted = typed(value, &[], Order::Sorted);
+            let shown = typed::sourced(
+                &show::config_leaves(graph, None).map_err(AppError::cause)?,
+                Order::Sorted,
+            );
             return Ok(ConfigShown {
-                json: json(&sorted),
-                text: to_yaml(&sorted),
+                json: json(&shown),
+                text: to_yaml(&shown),
             });
         };
-        if !SECTIONS.contains(&section) {
+        let head = section.split('.').next().unwrap_or(section);
+        if !SECTIONS.contains(&head) {
             return Err(AppError::UnknownSection {
                 section: section.to_string(),
                 available: SECTIONS.join(", "),
             });
         }
-        let path = [section.to_string()];
-        let present = value.get(section).is_some();
-        let (json_form, text_form) = if present {
-            (
-                typed(value, &path, Order::Sorted),
-                typed(value, &path, Order::Fields),
-            )
-        } else {
-            (empty_section(section), empty_section(section))
-        };
+        let leaves = show::config_leaves(graph, Some(section)).map_err(AppError::cause)?;
+        if leaves.is_empty() {
+            return Ok(ConfigShown {
+                json: json(&empty_section(head)),
+                text: to_yaml(&empty_section(head)),
+            });
+        }
         Ok(ConfigShown {
-            json: json(&json_form),
-            text: to_yaml(&text_form),
+            json: json(&typed::sourced(&leaves, Order::Sorted)),
+            text: to_yaml(&typed::sourced(&leaves, Order::Fields)),
         })
     }
 }
@@ -92,6 +94,13 @@ fn typed_of(json: &serde_json::Value) -> Typed {
         },
         serde_json::Value::String(text) => Typed::Str(text.clone()),
         serde_json::Value::Array(items) => Typed::Seq(items.iter().map(typed_of).collect()),
+        serde_json::Value::Object(fields) if sourced_leaf(fields) => {
+            let (value, source) = (&fields["value"], &fields["source"]);
+            Typed::Sourced(
+                Box::new(typed_of(value)),
+                source.as_str().unwrap_or_default().to_string(),
+            )
+        }
         serde_json::Value::Object(fields) => {
             let mut entries: Vec<(String, Typed)> = fields
                 .iter()
@@ -101,6 +110,16 @@ fn typed_of(json: &serde_json::Value) -> Typed {
             Typed::Map(entries)
         }
     }
+}
+
+/// Whether a JSON object is a leaf with its layer (`{"value": .., "source":
+/// ".."}`): exactly those two keys, the source a string. A mapping of the
+/// configuration that holds both keys holds a mapping or a leaf under
+/// `source`, never a string.
+fn sourced_leaf(fields: &serde_json::Map<String, serde_json::Value>) -> bool {
+    fields.len() == 2
+        && fields.contains_key("value")
+        && fields.get("source").is_some_and(|s| s.is_string())
 }
 
 /// What a section that is not set shows: its record's zero.
@@ -122,6 +141,9 @@ fn json(value: &Typed) -> serde_json::Value {
         Typed::Float(x) => serde_json::Number::from_f64(*x)
             .map_or(serde_json::Value::Null, serde_json::Value::Number),
         Typed::Str(s) => serde_json::Value::String(s.clone()),
+        Typed::Sourced(inner, layer) => {
+            serde_json::json!({ "value": json(inner), "source": layer })
+        }
         Typed::Seq(items) => serde_json::Value::Array(items.iter().map(json).collect()),
         // Sorted by key, whatever serde_json's map keeps (its
         // `preserve_order` would keep the document's order).

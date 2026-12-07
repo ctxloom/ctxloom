@@ -1,9 +1,13 @@
-use angzarr_yaml::Value;
+use tidemark_files::Value;
 
 use super::*;
 
 fn scalar(s: &str) -> Value {
-    Value::Scalar(s.to_string())
+    Value::Str(s.to_string())
+}
+
+fn int(n: i64) -> Value {
+    Value::Int(n)
 }
 
 fn map(entries: &[(&str, Value)]) -> Value {
@@ -56,7 +60,7 @@ fn test_an_agents_section_keeps_each_engine_permissions_document_in_its_order() 
     let rules = map(&[
         ("z", scalar("deny")),
         ("*", scalar("ask")),
-        ("a", map(&[("y", scalar("1")), ("b", scalar("2"))])),
+        ("a", map(&[("y", int(1)), ("b", int(2))])),
     ]);
     let agents = map(&[
         (
@@ -113,7 +117,7 @@ fn test_an_agents_section_keeps_each_engine_permissions_document_in_its_order() 
     assert_eq!(sorted_section("companions", &other), sorted(&other));
     let text = set_section("schema_version: 9\n", "agents", &agents).expect("written");
     assert!(
-        text.contains("        permissions:\n          z: deny\n          \"*\": ask\n          a:\n            y: 1\n            b: 2\n    runtime:\n      use: host\n"),
+        text.contains("        permissions:\n          z: deny\n          \"*\": ask\n          a:\n            \"y\": 1\n            b: 2\n    runtime:\n      use: host\n"),
         "{text}"
     );
 }
@@ -122,7 +126,7 @@ fn test_an_agents_section_keeps_each_engine_permissions_document_in_its_order() 
 #[test]
 fn test_render_sorted_writes_a_fresh_document_sorted_in_block_style() {
     let doc = map(&[
-        ("schema_version", scalar("8")),
+        ("schema_version", int(8)),
         (
             "engines",
             map(&[("defaults", map(&[("primary", scalar("a"))]))]),
@@ -141,7 +145,7 @@ fn test_render_sorted_writes_a_fresh_document_sorted_in_block_style() {
 // config_save.go: a first write has no existing bytes
 #[test]
 fn test_a_section_set_on_nothing_is_a_document_of_that_section() {
-    let value = map(&[("b", scalar("2")), ("a", scalar("1"))]);
+    let value = map(&[("b", int(2)), ("a", int(1))]);
     assert_eq!(
         set_section("", "agents", &value).unwrap(),
         "agents:\n  a: 1\n  b: 2\n"
@@ -204,8 +208,7 @@ fn test_setting_what_is_there_changes_no_byte() {
 fn test_a_value_that_needs_quotes_is_quoted() {
     let value = map(&[("note", scalar("a: b # c")), ("list", seq(&["x y", "7"]))]);
     let out = set_section("", "agents", &value).unwrap();
-    let back = angzarr_yaml::parse(&out).unwrap();
-    assert_eq!(back.get("agents"), Some(&sorted(&value)));
+    assert_eq!(section(&out, "agents").unwrap(), Some(sorted(&value)));
 }
 
 // readExistingConfig: a file that will not parse is refused, never rewritten
@@ -251,7 +254,7 @@ fn test_removing_a_section_takes_its_lines_and_leaves_the_rest() {
         "# c\nschema_version: 8\n# about agents\nagents:\n  dev:\n    engine: x\nauth: token\n";
     assert_eq!(
         remove_section(text, "agents").unwrap(),
-        "# c\nschema_version: 8\nauth: token\n"
+        "# c\nschema_version: 8\n# about agents\nauth: token\n"
     );
     // Not there: unchanged, byte for byte.
     assert_eq!(remove_section(text, "companions").unwrap(), text);

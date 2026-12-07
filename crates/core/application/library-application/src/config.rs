@@ -2,10 +2,8 @@
 //! schema, merged, overridden and given the shipped engine registry; and the
 //! typed reading of what it says.
 
-use angzarr_yaml::Value;
 use ctxloom_ports::{ConfigFiles, LayerText, Scope, Source};
 use library::compose::Premised;
-use library::config::convert::to_angzarr;
 use library::config::declared::Declared;
 use library::config::engines;
 use library::config::evaluated::{Evaluated, LAYER_ENV, LAYER_FLAGS};
@@ -13,8 +11,9 @@ use library::config::intake::{FileInput, Ingredients, HOME, PROJECT};
 use library::config::read;
 use library::config::schema::{self, Violation};
 use library::config::value_ops;
-use library::config::CURRENT;
 use library::ConfigError;
+use ply::{path, Path};
+use tidemark_files::Value;
 use tidemark_files::Value as Tree;
 
 use client_args::Flags;
@@ -42,15 +41,14 @@ pub enum OnRun {
 /// The configuration, read.
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// The merged document as text-only values, for the readers that take
-    /// one setting at a time.
-    pub value: Value,
     /// The layers as one graph, per key at every depth, each leaf knowing
-    /// its layer: what an agent's settings are resolved from.
+    /// its layer: the defaults at the bottom, then the files, the
+    /// environment's overrides and the flags'. Every reader of one setting,
+    /// and what an agent's settings are resolved from.
     pub evaluated: Evaluated,
-    /// What the layers set, home and project merged (`config show --raw`):
-    /// no override of the environment's or the flags', nothing filled in.
-    pub raw: Value,
+    /// What the files set, home and project merged (`config show --raw`):
+    /// no override of the environment's or the flags', no default.
+    pub raw: Evaluated,
     pub source: Source,
     /// The project-only settings the project layer said and an untrusted
     /// project holds back (ruling 46's keys): their dotted paths, in the
@@ -105,15 +103,14 @@ pub fn load(
         config_set: Vec::new(),
         ..ingredients.clone()
     };
-    let raw_graph = evaluate(&files_only, flags, notices)?;
+    let raw = evaluate(&files_only, flags, notices)?;
     // `--raw` (GetConfig's SET): what the layers set, home and project
-    // merged, before any override or stamp (owner ruling 2026-11-17).
-    let raw = to_angzarr(&raw_graph.tree()?);
+    // merged, before any override or default (owner ruling 2026-11-17).
     let env_graph = evaluate(&with_env, flags, notices)?;
     let full = evaluate(&ingredients, flags, notices)?;
     // What intake refused (a variable that names two keys, a flag with no
     // `=`) is said, never silent; the rest is read.
-    for refusal in ingredients.intake(&mut |_, _| {}).errors {
+    for refusal in ingredients.intake(None, &mut |_, _| {}).errors {
         notices.push(Notice::ConfigOverrideProblem {
             cause: coded_diagnostic::Report::of(&refusal),
         });
@@ -122,15 +119,15 @@ pub fn load(
     // the environment's are said and set anyway (Go's overlay); a
     // `--config-set` the schema refuses is refused as a layer saying it is,
     // named `--config-set`, unless `--degraded`.
-    let before = schema::validate(&raw_graph.tree()?);
-    let from_env = schema::validate(&env_graph.tree()?);
+    let before = schema::validate(&raw.said_tree()?);
+    let from_env = schema::validate(&env_graph.said_tree()?);
     for violation in from_env.iter().filter(|v| !before.contains(v)) {
         notices.push(Notice::Finding {
             text: violation.text(LAYER_ENV),
             remedy: remedy_of(violation).to_string(),
         });
     }
-    let after = schema::validate(&full.tree()?);
+    let after = schema::validate(&full.said_tree()?);
     let added: Vec<Violation> = after
         .into_iter()
         .filter(|violation| !from_env.contains(violation))
@@ -146,13 +143,10 @@ pub fn load(
         return Err(refused(&texts));
     }
     let evaluated = reduced_when_unreadable(full, shape_failure, declared)?;
-    let mut merged = to_angzarr(&evaluated.tree()?);
-    stamp(&mut merged);
     if !shape_failure {
-        check_infrastructure(&merged)?;
+        check_infrastructure(&evaluated)?;
     }
     Ok(Config {
-        value: merged,
         evaluated,
         raw,
         source: files.source(),
@@ -270,7 +264,9 @@ fn evaluate(
     flags: &Flags,
     notices: &mut Vec<Notice>,
 ) -> Result<Evaluated, AppError> {
-    let make = |ingredients: Ingredients| move || ingredients.intake(&mut |_, _| {}).builder;
+    let make = |ingredients: Ingredients| {
+        move |defaults| ingredients.intake(defaults, &mut |_, _| {}).builder
+    };
     match Evaluated::over(make(ingredients.clone()), &ingredients.declared) {
         Ok(evaluated) => Ok(evaluated),
         Err(error @ ConfigError::UnknownVariant { .. }) if flags.degraded => {
@@ -305,19 +301,16 @@ impl Function {
 }
 
 /// Every function the config can name an agent for must name one it declares.
-fn check_infrastructure(merged: &Value) -> Result<(), AppError> {
-    let Some(Value::Map(named)) = merged.get("infrastructure") else {
+fn check_infrastructure(config: &Evaluated) -> Result<(), AppError> {
+    let Some(Value::Map(named)) = config.said_at(&path!("infrastructure")) else {
         return Ok(());
     };
     for (function, agent) in named {
-        let Some(agent) = agent.as_str() else {
+        let Some(agent) = agent.text() else {
             continue;
         };
-        if merged.get("agents").and_then(|a| a.get(agent)).is_none() {
-            return Err(AppError::InfrastructureAgentUnknown {
-                function: function.clone(),
-                agent: agent.to_string(),
-            });
+        if config.require(&agent).is_err() {
+            return Err(AppError::InfrastructureAgentUnknown { function, agent });
         }
     }
     Ok(())
@@ -483,53 +476,42 @@ pub struct Agent {
 }
 
 fn text_at(value: &Value, key: &str) -> String {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
+    value.entry(key).and_then(Value::text).unwrap_or_default()
 }
 
 fn list_at(value: &Value, key: &str) -> Vec<String> {
-    value
-        .get(key)
-        .and_then(Value::as_seq)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|i| i.as_str().map(ToString::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+    match value.entry(key) {
+        Some(Value::Seq(items)) => items.iter().filter_map(Value::text).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// The variables an `env` mapping gives the engine, in the order written.
 fn env_variables(value: &Value) -> Vec<String> {
-    value
-        .get("env")
-        .and_then(Value::as_map)
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|(variable, _)| variable.clone())
-                .collect()
-        })
-        .unwrap_or_default()
+    match value.entry("env") {
+        Some(Value::Map(entries)) => entries
+            .iter()
+            .map(|(variable, _)| variable.clone())
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 impl Config {
-    /// The text at a dotted path, empty where there is none.
+    /// The text at a dotted path of the evaluated configuration (defaults
+    /// included), empty where no layer says one.
     pub fn text(&self, path: &str) -> String {
-        let mut here = Some(&self.value);
-        for key in path.split('.') {
-            here = here.and_then(|v| v.get(key));
-        }
-        here.and_then(Value::as_str).unwrap_or_default().to_string()
+        Path::parse(path)
+            .ok()
+            .and_then(|at| self.evaluated.value_at(&at))
+            .and_then(|value| value.text())
+            .unwrap_or_default()
     }
 
-    /// The agent bindings, by name.
+    /// The agent bindings, by name, as the layers say them (a default is no
+    /// part of a binding).
     pub fn agents(&self) -> Vec<Agent> {
-        let Some(Value::Map(agents)) = self.value.get("agents") else {
+        let Some(Value::Map(agents)) = self.evaluated.said_at(&path!("agents")) else {
             return Vec::new();
         };
         let mut out: Vec<Agent> = agents
@@ -548,12 +530,10 @@ impl Config {
     /// The agent named for `function`; none where the config names none, and
     /// the function is then off.
     pub fn infrastructure(&self, function: Function) -> Option<String> {
-        let name = self
-            .value
-            .get("infrastructure")
-            .and_then(|i| i.get(function.key()))
-            .and_then(Value::as_str)?;
-        Some(name.to_string())
+        let key = function.key();
+        self.evaluated
+            .said_at(&path!("infrastructure.{key}"))?
+            .text()
     }
 
     pub fn default_agent(&self) -> String {
@@ -625,7 +605,7 @@ impl Config {
     /// The registered companions, by name, each with its state (OD-9, OD-10:
     /// a registration is a name; its program is found where it is asked).
     pub fn companions(&self) -> Vec<RegisteredCompanion> {
-        let Some(Value::Map(registered)) = self.value.get("companions") else {
+        let Some(Value::Map(registered)) = self.evaluated.said_at(&path!("companions")) else {
             return Vec::new();
         };
         let mut all: Vec<RegisteredCompanion> = registered
@@ -644,14 +624,14 @@ impl Agent {
     /// The binding `name` as its mapping declares it: its `engine` is
     /// `{ use: ENGINE, ENGINE: { model, effort, permissions } }`.
     pub fn of(name: &str, body: &Value) -> Agent {
-        let selector = body.get("engine");
+        let selector = body.entry("engine");
         let engine = selector.map(|e| text_at(e, "use")).unwrap_or_default();
         let runs_on = if engine.is_empty() {
             library::config::engines::DEFAULT_ENGINE
         } else {
             engine.as_str()
         };
-        let own = selector.and_then(|blocks| blocks.get(runs_on));
+        let own = selector.and_then(|blocks| blocks.entry(runs_on));
         let blocks: Vec<(String, Value)> = match selector {
             Some(Value::Map(entries)) => entries
                 .iter()
@@ -667,7 +647,7 @@ impl Agent {
             engine,
             profiles: list_at(body, "profiles"),
             runtime: body
-                .get("runtime")
+                .entry("runtime")
                 .map(|r| text_at(r, "use"))
                 .unwrap_or_default(),
             engines: Value::Map(blocks),
@@ -693,7 +673,7 @@ impl Agent {
             .map(|(engine, block)| crate::EngineLine {
                 engine: engine.clone(),
                 line: format!("engine.{engine}: {}", crate::json::flow(block)),
-                permissions: block.get("permissions").is_some(),
+                permissions: block.entry("permissions").is_some(),
             })
             .collect();
         AgentRow {
@@ -733,21 +713,13 @@ fn reduced_when_unreadable(
     shape_failure: bool,
     declared: &Declared,
 ) -> Result<Evaluated, AppError> {
-    let overridden_shape = schema::validate(&evaluated.tree()?)
+    let overridden_shape = schema::validate(&evaluated.said_tree()?)
         .iter()
         .any(Violation::is_shape);
     if shape_failure || overridden_shape {
         return Evaluated::new(Vec::new(), declared).map_err(AppError::cause);
     }
     Ok(evaluated)
-}
-
-/// The document says the generation this build writes.
-fn stamp(value: &mut Value) {
-    if !matches!(value, Value::Map(_)) {
-        *value = Value::Map(Vec::new());
-    }
-    *value.entry("schema_version") = Value::Scalar(CURRENT.to_string());
 }
 
 /// A companion as the configuration registers it: its name and its state.

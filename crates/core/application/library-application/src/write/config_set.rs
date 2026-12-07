@@ -4,12 +4,13 @@
 //! top-level section of the layer rewritten (the rest of the file as it
 //! was), and the result judged again as a whole.
 
-use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
 use library::config::intake::BySchema;
-use library::config::{convert, schema};
+use library::config::schema;
+use library::config::value_ops;
 use library::ConfigError;
 use ply::intake::Coerce;
+use tidemark_files::Value;
 
 use crate::error::{AppError, Notice};
 use crate::project::{Library, Outcome, Project};
@@ -67,8 +68,8 @@ fn set_at(section: Option<Value>, path: &[String], value: Value) -> Value {
         Some(map @ Value::Map(_)) => map,
         _ => Value::Map(Vec::new()),
     };
-    let below = here.get(first).cloned();
-    *here.entry(first) = set_at(below, rest, value);
+    let below = here.entry(first).cloned();
+    value_ops::set(&mut here, first, set_at(below, rest, value));
     here
 }
 
@@ -99,14 +100,13 @@ impl Project {
         }
         let typed = BySchema.coerce(&path, value);
         schema::validate_at(&path, &typed).map_err(breaks)?;
-        let coerced = convert::to_angzarr(&typed);
         let scope = if home || self.no_project() {
             Scope::Home
         } else {
             Scope::Project
         };
         let written = self.update_config(scope, &path[0], |current| {
-            Ok(Some(set_at(current, &path[1..], coerced)))
+            Ok(Some(set_at(current, &path[1..], typed.clone())))
         })?;
         Ok(ConfigSet {
             path: written,

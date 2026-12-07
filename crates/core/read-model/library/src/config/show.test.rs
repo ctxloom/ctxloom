@@ -41,11 +41,11 @@ fn test_engine_show_prints_the_engine_block_with_layers() {
 #[test]
 fn test_config_show_of_a_path_prints_that_subtree_and_the_whole_prints_everything() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
-    let one = config_leaves(&config, Some("agents.batch.auth.use")).unwrap();
+    let one = config_leaves(config.graph(), Some("agents.batch.auth.use")).unwrap();
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].value, "api-key");
     assert_eq!(one[0].layer, "home");
-    let all = config_leaves(&config, None).unwrap();
+    let all = config_leaves(config.graph(), None).unwrap();
     assert!(all.iter().any(|l| l.path == "engines.claude-code.auth.use"));
     assert!(all.iter().any(|l| l.layer == "project"));
 }
@@ -53,7 +53,7 @@ fn test_config_show_of_a_path_prints_that_subtree_and_the_whole_prints_everythin
 #[test]
 fn test_config_show_reads_a_virtual_node_through_the_same_path_grammar() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
-    let used = config_leaves(&config, Some("agents.batch.#engine.auth.#used.env")).unwrap();
+    let used = config_leaves(config.graph(), Some("agents.batch.#engine.auth.#used.env")).unwrap();
     assert!(used
         .iter()
         .any(|l| l.path == "ANTHROPIC_API_KEY" && l.layer == "project"));
@@ -62,5 +62,5 @@ fn test_config_show_reads_a_virtual_node_through_the_same_path_grammar() {
 #[test]
 fn test_config_show_refuses_text_that_is_no_path() {
     let config = evaluated(&[("home", HOME)]);
-    assert!(config_leaves(&config, Some("a..b")).is_err());
+    assert!(config_leaves(config.graph(), Some("a..b")).is_err());
 }

@@ -429,15 +429,6 @@ fn child_remedy(need: &Need) -> String {
     })
 }
 
-/// The variables of `engine`'s built-in source: what a source that is a file
-/// alone is told to name instead.
-fn builtin_variables(engine: &str) -> Vec<String> {
-    match engines::AuthSource::builtin(engine) {
-        engines::AuthSource::Credential { env, .. } => env,
-        _ => Vec::new(),
-    }
-}
-
 /// `d` in the runs catalog's en-US words: the wording a child's run is
 /// refused with, so doctor, `doctor --check credentials` and init say what the run says
 /// (owner ruling 81).
@@ -469,9 +460,9 @@ impl Diagnostic for FixOf<'_> {
     }
 }
 
-/// `runs-file-only-credential` of `engine`, naming its built-in variables.
+/// `runs-file-only-credential` of `engine`, naming the variables its adapter accepts.
 fn file_only(engine: &str) -> FileOnly {
-    FileOnly::new(engine, builtin_variables(engine))
+    FileOnly::new(engine, engines::accepted_variables(engine))
 }
 
 /// What a source that is a file alone means, in the refusal's words.

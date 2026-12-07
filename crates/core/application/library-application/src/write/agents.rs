@@ -4,7 +4,6 @@
 //! upsert (each refuses the case the other owns), and every axis is checked
 //! before the file is touched.
 
-use angzarr_yaml::Value;
 use ctxloom_ports::Scope;
 
 use crate::config::Agent;
@@ -19,6 +18,8 @@ use crate::write::views::{
 use crate::write::WriteError;
 use client_args::Flags;
 use library::config::engines::{self as config_engines, Override};
+use library::config::value_ops;
+use tidemark_files::Value;
 
 impl Library {
     /// `agent create <name> ...` (`must_exist` false) and `agent edit <name>
@@ -71,15 +72,15 @@ impl Library {
 }
 
 fn text(value: &str) -> Value {
-    Value::Scalar(value.to_string())
+    Value::Str(value.to_string())
 }
 
 /// `key` of the mapping set to `value`, or taken out where `value` is none.
 fn put(map: &mut Value, key: &str, value: Option<Value>) {
     match value {
-        Some(value) => *map.entry(key) = value,
+        Some(value) => value_ops::set(map, key, value),
         None => {
-            map.remove(key);
+            value_ops::remove(map, key);
         }
     }
 }
@@ -92,11 +93,11 @@ fn is_empty(value: &Value) -> bool {
 /// ruling 57) set to `value`, or taken out where `value` is none; a block left
 /// empty is taken out, and so is an `engine` left empty.
 fn put_in_block(entry: &mut Value, engine: &str, key: &str, value: Option<Value>) {
-    let mut selector = match entry.get("engine") {
+    let mut selector = match entry.entry("engine") {
         Some(map @ Value::Map(_)) => map.clone(),
         _ => Value::Map(Vec::new()),
     };
-    let mut block = match selector.get(engine) {
+    let mut block = match selector.entry(engine) {
         Some(map @ Value::Map(_)) => map.clone(),
         _ => Value::Map(Vec::new()),
     };
@@ -109,7 +110,7 @@ fn put_in_block(entry: &mut Value, engine: &str, key: &str, value: Option<Value>
 /// `value`, or taken out where `value` is none; the setting is taken out when
 /// it is left empty (a selector's other blocks stay).
 fn put_use(map: &mut Value, key: &str, value: Option<&str>) {
-    let mut setting = match map.get(key) {
+    let mut setting = match map.entry(key) {
         Some(held @ Value::Map(_)) => held.clone(),
         _ => Value::Map(Vec::new()),
     };
@@ -222,9 +223,9 @@ impl Project {
             Some(label) => label.clone(),
             None => {
                 let own = held
-                    .get("engine")
-                    .and_then(|engine| engine.get("use"))
-                    .and_then(Value::as_str)
+                    .entry("engine")
+                    .and_then(|engine| engine.entry("use"))
+                    .and_then(Value::text)
                     .unwrap_or_default();
                 if own.is_empty() {
                     self.config
@@ -232,7 +233,7 @@ impl Project {
                         .map(|a| a.engine)
                         .unwrap_or_default()
                 } else {
-                    own.to_string()
+                    own
                 }
             }
         };
@@ -400,7 +401,7 @@ impl Project {
         let layer_held = |agents: &Option<Value>| {
             agents
                 .as_ref()
-                .and_then(|a| a.get(name))
+                .and_then(|a| a.entry(name))
                 .cloned()
                 .unwrap_or_else(|| Value::Map(Vec::new()))
         };
@@ -420,7 +421,7 @@ impl Project {
                 Some(map @ Value::Map(_)) => map,
                 _ => Value::Map(Vec::new()),
             };
-            *agents.entry(name) = entry;
+            value_ops::set(&mut agents, name, entry);
             Ok(Some(agents))
         })?;
         self.notices.extend(said);
@@ -504,7 +505,7 @@ impl Project {
         })?;
         Ok(agents
             .as_ref()
-            .and_then(|a| a.get(name))
+            .and_then(|a| a.entry(name))
             .cloned()
             .unwrap_or_else(|| Value::Map(Vec::new())))
     }
@@ -512,12 +513,9 @@ impl Project {
     /// What the runtime an entry names replaces, said where it is written: an
     /// override is exact and never silent.
     fn runtime_notice(&self, name: &str, entry: &Value) -> Option<Notice> {
-        let tree = tidemark_files::Value::Map(vec![(
+        let tree = Value::Map(vec![(
             "agents".to_string(),
-            tidemark_files::Value::Map(vec![(
-                name.to_string(),
-                library::config::convert::from_angzarr(entry),
-            )]),
+            Value::Map(vec![(name.to_string(), entry.clone())]),
         )]);
         let written = self.config.evaluated.with_layer("agent write", tree).ok()?;
         let effective = config_engines::effective(&written, name).ok()?;
@@ -662,7 +660,7 @@ impl Project {
             }
             .into()
         };
-        if let Some(Value::Map(entries)) = entry.get("env") {
+        if let Some(Value::Map(entries)) = entry.entry("env") {
             for (variable, template) in entries {
                 if !library::config::engines::is_env_name(variable) {
                     return Err(bad(format!(
@@ -675,7 +673,7 @@ impl Project {
                     )));
                 }
                 if let Err(why) =
-                    env_template::Template::parse(template.as_str().unwrap_or_default())
+                    env_template::Template::parse(&template.text().unwrap_or_default())
                 {
                     return Err(bad(format!(
                         "env entry for \"{variable}\" is not a template: {why}"
@@ -712,13 +710,13 @@ impl Project {
             )));
         }
         self.update_config(Scope::Project, "agents", |current| {
-            let Some(mut agents) = current.filter(|a| a.get(name).is_some()) else {
+            let Some(mut agents) = current.filter(|a| a.entry(name).is_some()) else {
                 return Err(WriteError::AgentNotInConfig {
                     name: name.to_string(),
                 }
                 .into());
             };
-            agents.remove(name);
+            value_ops::remove(&mut agents, name);
             let empty = matches!(&agents, Value::Map(m) if m.is_empty());
             Ok((!empty).then_some(agents))
         })?;

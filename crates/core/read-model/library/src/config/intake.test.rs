@@ -75,7 +75,7 @@ fn test_the_layers_are_the_files_then_the_environment_then_the_flags() {
         &[("CTXLOOM_CONFIG__DEFAULT_AGENT", "dev")],
         &["sync.on_run=none"],
     );
-    let taken = all.intake(&mut |_, _| {});
+    let taken = all.intake(None, &mut |_, _| {});
     assert!(taken.errors.is_empty(), "{:?}", taken.errors);
     assert_eq!(roles(&taken), ["home", "env", "--config-set"]);
     // a file is shown by its path, the others by their names
@@ -86,7 +86,7 @@ fn test_the_layers_are_the_files_then_the_environment_then_the_flags() {
 #[test]
 fn test_a_variable_under_the_old_prefix_is_no_config() {
     let all = ingredients(&[("CTXLOOM_CONFIG_DEFAULT_AGENT", "dev")], &[]);
-    let taken = all.intake(&mut |_, _| {});
+    let taken = all.intake(None, &mut |_, _| {});
     assert_eq!(roles(&taken), ["home"]);
 }
 
@@ -96,7 +96,7 @@ fn test_a_hyphenated_engine_is_reached_by_its_underscore_spelling() {
         &[("CTXLOOM_CONFIG__ENGINES__CLAUDE_CODE__COMMAND", "mine")],
         &[],
     );
-    let taken = all.intake(&mut |_, _| {});
+    let taken = all.intake(None, &mut |_, _| {});
     let graph = taken.builder.build().unwrap();
     let node = graph
         .get(&ply::path!("engines.claude-code.command"))
@@ -143,7 +143,7 @@ fn test_a_name_that_two_keys_match_is_refused_not_guessed() {
     all.files[0].tree = Some(tree(
         "schema_version: 11\nagents:\n  dev:\n    profiles: [a]\n  DEV:\n    profiles: [b]\n",
     ));
-    let taken = all.intake(&mut |_, _| {});
+    let taken = all.intake(None, &mut |_, _| {});
     assert!(taken
         .errors
         .iter()
@@ -153,7 +153,7 @@ fn test_a_name_that_two_keys_match_is_refused_not_guessed() {
 #[test]
 fn test_a_flag_keeps_the_case_it_was_typed_in() {
     let all = ingredients(&[], &["agents.Dev.profiles=a"]);
-    let taken = all.intake(&mut |_, _| {});
+    let taken = all.intake(None, &mut |_, _| {});
     let graph = taken.builder.build().unwrap();
     assert!(graph.get(&ply::path!("agents.Dev.profiles")).is_some());
 }
@@ -162,7 +162,7 @@ fn test_a_flag_keeps_the_case_it_was_typed_in() {
 fn test_the_filter_sees_each_file_by_role_and_may_take_keys_out() {
     let all = ingredients(&[], &[]);
     let mut seen = Vec::new();
-    let taken = all.intake(&mut |role, tree| {
+    let taken = all.intake(None, &mut |role, tree| {
         seen.push(role.to_string());
         if role == HOME {
             crate::config::value_ops::remove(tree, "agents");

@@ -4,7 +4,7 @@
 use super::*;
 
 fn parse(text: &str) -> Value {
-    angzarr_yaml::parse(text).unwrap_or_else(|e| panic!("{e}"))
+    crate::config::fixture::tree(text)
 }
 
 // Go prints a list's dashes indented under its key, two spaces a level, and

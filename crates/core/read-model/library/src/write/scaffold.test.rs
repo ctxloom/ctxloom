@@ -56,15 +56,16 @@ fn test_the_scaffold_binds_the_default_agent_to_its_engine() {
 #[test]
 fn test_what_it_scaffolds_is_a_config_this_build_reads() {
     for engine in ["claude-code", "opencode", "mock"] {
-        let doc = angzarr_yaml::parse(&initial_config(engine)).unwrap();
-        assert_eq!(initial_sections(engine), doc);
         let tree = crate::config::fixture::tree(&initial_config(engine));
+        assert_eq!(initial_sections(engine), tree);
         assert!(
             crate::config::schema::validate(&tree).is_empty(),
             "{engine}"
         );
         assert_eq!(
-            doc.get("schema_version").and_then(Value::as_str),
+            tree.entry("schema_version")
+                .and_then(Value::text)
+                .as_deref(),
             Some("11")
         );
     }

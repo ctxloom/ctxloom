@@ -3,6 +3,7 @@
 //! config and reads what an agent runs with and the layer that said it.
 
 use super::*;
+use crate::config::defaults;
 use crate::config::evaluated::NamedLayer;
 use crate::config::fixture::{declared, evaluated, tree};
 
@@ -26,8 +27,11 @@ fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(ToString::to_string).collect()
 }
 
-fn claude_default() -> Option<Sourced<Text>> {
-    default_permissions("claude-code").map(Sourced::default)
+fn claude_default() -> Option<Sourced<Value>> {
+    defaults::permissions("claude-code").map(|value| Sourced {
+        value,
+        layer: "default".to_string(),
+    })
 }
 
 const BARE: &str = "schema_version: 11\nagents:\n  dev:\n    engine: { use: claude-code }\n";
@@ -48,7 +52,16 @@ fn test_an_agent_that_says_nothing_runs_on_the_built_in_defaults() {
     assert_eq!(e.env.layer, "default");
     assert_eq!(e.command, text("claude", "default"));
     assert_eq!(e.session_home, text("session", "default"));
-    assert_eq!(e.auth, Sourced::default(AuthSource::builtin("claude-code")));
+    assert_eq!(
+        e.auth,
+        Sourced::of(
+            AuthSource::Credential {
+                env: names(&["CLAUDE_CODE_OAUTH_TOKEN"]),
+                file: None
+            },
+            "default"
+        )
+    );
     assert_eq!(e.approval_timeout, text("5m", "default"));
 }
 
@@ -72,7 +85,7 @@ fn test_an_agent_s_model_effort_and_permissions_are_its_own() {
     assert_eq!(e.effort, Some(text("high", "home")));
     let permissions = e.permissions.unwrap();
     assert_eq!(permissions.layer, "home");
-    assert!(permissions.value.get("allow").is_some());
+    assert!(permissions.value.entry("allow").is_some());
 }
 
 #[test]
@@ -169,7 +182,7 @@ fn test_an_approval_timeout_that_does_not_read_is_the_default() {
         "schema_version: 11\nengines:\n  claude-code:\n    approval_timeout: soon\nagents:\n  dev:\n    engine: { use: claude-code }\n",
         "dev",
     );
-    assert_eq!(e.approval_timeout, text("5m", "default"));
+    assert_eq!(e.approval_timeout, text("soon", "home"));
     assert_eq!(span_of("soon"), APPROVAL_TIMEOUT_DEFAULT);
     assert_eq!(span_of("now"), Duration::ZERO);
     assert_eq!(span_of("30s"), Duration::from_secs(30));
@@ -319,7 +332,7 @@ fn test_an_engine_without_a_default_document_passes_none_and_an_empty_block_repl
     );
     assert_eq!(
         empty.permissions.map(|p| p.value),
-        Some(Text::Map(Vec::new()))
+        Some(Value::Map(Vec::new()))
     );
 }
 
@@ -398,23 +411,19 @@ fn test_an_agent_selecting_another_type_selects_the_engine_s_block_of_that_name(
     assert_eq!(e.auth_use, Some(text("api-key", "home")));
 }
 
+// the variables an engine's adapter accepts, whichever credential type
+// carries them; the default type's own are the default layer's
 #[test]
-fn test_the_built_in_sources_per_engine() {
+fn test_the_accepted_variables_per_engine() {
     assert_eq!(
-        AuthSource::builtin("claude-code"),
-        AuthSource::Credential {
-            env: names(&["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]),
-            file: None
-        }
+        accepted_variables("claude-code"),
+        names(&["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"])
     );
     assert_eq!(
-        AuthSource::builtin("opencode"),
-        AuthSource::Credential {
-            env: names(&["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]),
-            file: None
-        }
+        accepted_variables("opencode"),
+        names(&["ANTHROPIC_API_KEY", "OPENAI_API_KEY"])
     );
-    assert_eq!(AuthSource::builtin("acme"), AuthSource::None);
+    assert!(accepted_variables("acme").is_empty());
     assert!(AuthSource::required("claude-code"));
     assert!(!AuthSource::required("opencode"));
 }
@@ -572,7 +581,16 @@ fn test_a_drive_of_an_engine_alone_reads_its_block_and_with_none_is_the_built_in
     assert_eq!(bare.command, "opencode");
     assert_eq!(bare.session_home, "session");
     assert_eq!(bare.approval_timeout, APPROVAL_TIMEOUT_DEFAULT);
-    assert_eq!(bare.auth, Sourced::default(AuthSource::builtin("opencode")));
+    assert_eq!(
+        bare.auth,
+        Sourced::of(
+            AuthSource::Credential {
+                env: names(&["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]),
+                file: None
+            },
+            "default"
+        )
+    );
     assert_eq!(Drive::default().command, "");
 }
 

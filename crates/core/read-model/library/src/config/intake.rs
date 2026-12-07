@@ -79,16 +79,21 @@ pub struct Ingredients {
 }
 
 impl Ingredients {
-    /// The layers: the files, the environment, the flags; the refusals intake
-    /// made are in the result.
+    /// The layers: the defaults at the bottom (none for the layers alone), the
+    /// files, the environment, the flags; the refusals intake made are in the
+    /// result.
     ///
     /// `held` is told each file layer's role and tree before it is merged and
     /// may take keys out (the project may not say them).
-    pub fn intake(&self, held: &mut dyn FnMut(&str, &mut Value)) -> Intaken {
+    pub fn intake(
+        &self,
+        defaults: Option<Value>,
+        held: &mut dyn FnMut(&str, &mut Value),
+    ) -> Intaken {
         let env = EnvSnapshot::of(self.environ.iter().cloned());
         let rename = |name: &str| spelled(&self.declared, name);
         intake(Sources {
-            defaults: None,
+            defaults,
             files: self
                 .files
                 .iter()

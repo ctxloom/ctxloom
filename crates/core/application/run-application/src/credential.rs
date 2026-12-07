@@ -83,11 +83,7 @@ pub fn credential_evidence(
     let mut builtin_variables: Vec<String> =
         base.child_env.iter().map(ToString::to_string).collect();
     if builtin_variables.is_empty() {
-        if let library_application::AuthSource::Credential { env, .. } =
-            library_application::AuthSource::builtin(engine)
-        {
-            builtin_variables = env;
-        }
+        builtin_variables = library_application::accepted_variables(engine);
     }
     CredentialEvidence {
         file_only,

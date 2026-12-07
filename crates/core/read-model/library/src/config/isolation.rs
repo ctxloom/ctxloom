@@ -1,9 +1,12 @@
 //! The isolation section's home-only readers (design r11 4.6): the directory
 //! maps of a project and the WSL distribution. Each is a pure parse of the
 //! HOME layer's text alone, never of the merged configuration: overrides and
-//! a project's layer cannot reach them.
+//! a project's layer cannot reach them. The text is read through tidemark, at
+//! the generation this build reads.
 
-use angzarr_yaml::Value;
+use tidemark_files::Value;
+
+use crate::config::read::read;
 
 /// May a map's container write to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,9 +36,12 @@ pub struct RawMap {
 /// entry, an entry with an empty list when it has no maps. An entry without a
 /// `host` is no map. `user_home` is what `~` means.
 pub fn maps_of(home_text: &str, user_home: &str, project_id: &str) -> Option<Vec<RawMap>> {
-    let doc = angzarr_yaml::parse(home_text).ok()?;
-    let entry = doc.get("isolation")?.get("projects")?.get(project_id)?;
-    let Some(Value::Seq(maps)) = entry.get("maps") else {
+    let doc = read(home_text).ok()??.tree;
+    let entry = doc
+        .entry("isolation")?
+        .entry("projects")?
+        .entry(project_id)?;
+    let Some(Value::Seq(maps)) = entry.entry("maps") else {
         return Some(Vec::new());
     };
     Some(
@@ -46,16 +52,17 @@ pub fn maps_of(home_text: &str, user_home: &str, project_id: &str) -> Option<Vec
 }
 
 fn raw_map(map: &Value, user_home: &str) -> Option<RawMap> {
-    let text = |key: &str| map.get(key).and_then(Value::as_str);
+    let said = |key: &str| map.entry(key).and_then(Value::text);
+    let text = |key: &str| said(key);
     Some(RawMap {
-        host: expanded(text("host")?, user_home),
-        to: text("to").map(str::to_string),
-        access: if text("access") == Some("rw") {
+        host: expanded(&text("host")?, user_home),
+        to: text("to"),
+        access: if text("access").as_deref() == Some("rw") {
             Access::ReadWrite
         } else {
             Access::ReadOnly
         },
-        ctxloom_home: if text("ctxloom_home") == Some("as-is") {
+        ctxloom_home: if text("ctxloom_home").as_deref() == Some("as-is") {
             HomeView::AsIs
         } else {
             HomeView::Masked
@@ -79,9 +86,9 @@ fn expanded(host: &str, user_home: &str) -> String {
 
 /// The WSL distribution the home text names, if it names one.
 pub fn wsl_distro_of(home_text: &str) -> Option<String> {
-    let doc = angzarr_yaml::parse(home_text).ok()?;
-    let name = doc.get("isolation")?.get("wsl_distro")?.as_str()?;
-    (!name.is_empty()).then(|| name.to_string())
+    let doc = read(home_text).ok()??.tree;
+    let name = doc.entry("isolation")?.entry("wsl_distro")?.text()?;
+    (!name.is_empty()).then_some(name)
 }
 
 #[cfg(test)]

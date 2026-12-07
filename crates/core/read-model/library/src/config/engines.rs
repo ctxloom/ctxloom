@@ -8,38 +8,34 @@
 //! key is overridable by an agent), and the environment composed from the
 //! engine's `env`, the selected credential type's and the agent's
 //! (`agents.<a>.#env`). What this module adds is only what no merge says: the
-//! defaults where no layer says a value, the isolation guard
+//! isolation guard
 //! ([`runtime_change`]), the credential SOURCE ([`AuthSource`]: where it
 //! comes from, never a value) and the trust rule for a project layer
-//! ([`strip_project_only`]). `model`, `effort` and `permissions` are the
-//! agent's per-engine settings (`agents.<a>.engine.<engine>`); `permissions`
-//! is the engine's own document, passed to it verbatim (owner rulings
-//! 133-139), with ctxloom's default document for claude
-//! ([`default_permissions`]) when the agent writes none.
+//! ([`strip_project_only`]). A value no layer says is the DEFAULT layer's
+//! ([`super::defaults`]), a layer of the graph like the others. `model`,
+//! `effort` and `permissions` are the agent's per-engine settings
+//! (`agents.<a>.engine.<engine>`); `permissions` is the engine's own
+//! document, passed to it verbatim (owner rulings 133-139), with ctxloom's
+//! default document for claude when the agent writes none.
 
 use std::cmp::Ordering;
 use std::time::Duration;
 
-use angzarr_yaml::Value as Text;
 use env_template::{Entry, Template};
 use isolation_axes::Runtime;
 use ply::{path, Origin, Path, Sourced as Said};
 use tidemark_files::Value;
 
 pub use super::declared::DEFAULT_ENGINE;
-use super::evaluated::{EvaluateError, Evaluated, ENGINE, LAYER_DEFAULT, LAYER_ENGINE};
+use super::defaults;
+use super::evaluated::{
+    EvaluateError, Evaluated, ENGINE, LAYER_DEFAULT, LAYER_ENGINE, LAYER_PROBE, NOT_SET,
+};
 use super::value_ops::{entry_mut, is_empty_map, remove};
 
 /// How long an ask waits for an answer when its engine's block says no
 /// `approval_timeout` (OD-41): 300 seconds.
 pub const APPROVAL_TIMEOUT_DEFAULT: Duration = Duration::from_secs(300);
-
-/// [`APPROVAL_TIMEOUT_DEFAULT`] as the config's grammar writes it, for a
-/// listing that shows the value with its layer.
-pub const APPROVAL_TIMEOUT_DEFAULT_TEXT: &str = "5m";
-
-/// The session home an agent runs in when no layer says.
-pub const SESSION_HOME_DEFAULT: &str = "session";
 
 /// A value and the name of the layer that said it (`default`, `home`,
 /// `project`, `env`, `--config-set`, or `--engine`).
@@ -55,10 +51,6 @@ impl<T> Sourced<T> {
             value,
             layer: layer.to_string(),
         }
-    }
-
-    fn default(value: T) -> Sourced<T> {
-        Sourced::of(value, LAYER_DEFAULT)
     }
 
     /// Whether nothing said it: ctxloom's built-in stands.
@@ -154,11 +146,25 @@ pub enum AuthState {
     Missing,
 }
 
+/// Every variable an engine's adapter accepts a credential in, whichever type
+/// carries it: what a refusal or a remedy that is not about one type names
+/// (claude-code takes `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`;
+/// opencode the keys of its Anthropic and OpenAI providers; the mocks need
+/// none). A mirror of what the adapters declare, until they declare it.
+pub fn accepted_variables(engine: &str) -> Vec<String> {
+    let env: &[&str] = match engine {
+        "claude-code" => &["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
+        "opencode" => &["ANTHROPIC_API_KEY", "OPENAI_API_KEY"],
+        _ => &[],
+    };
+    env.iter().map(ToString::to_string).collect()
+}
+
 /// The variables a credential type of an engine is carried in, when its block
 /// names none: a mirror of what the engine adapters declare, until the
 /// adapters declare them (the design's corporate-shrink input), pinned by a
 /// drift test.
-fn builtin_variables(engine: &str, kind: &str) -> Vec<&'static str> {
+pub fn builtin_variables(engine: &str, kind: &str) -> Vec<&'static str> {
     match (engine, kind) {
         ("claude-code", "subscription") => vec!["CLAUDE_CODE_OAUTH_TOKEN"],
         ("claude-code", "api-key") => vec!["ANTHROPIC_API_KEY"],
@@ -168,27 +174,9 @@ fn builtin_variables(engine: &str, kind: &str) -> Vec<&'static str> {
 }
 
 impl AuthSource {
-    /// The built-in source of `engine`, where no layer selects a credential
-    /// type: claude-code takes `CLAUDE_CODE_OAUTH_TOKEN` or
-    /// `ANTHROPIC_API_KEY`; opencode the keys of its Anthropic and OpenAI
-    /// providers (owner rulings 69 and 79; each optional, see
-    /// [`AuthSource::required`]); the mocks need none.
-    pub fn builtin(engine: &str) -> AuthSource {
-        let env = match engine {
-            "claude-code" => vec!["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
-            "opencode" => vec!["ANTHROPIC_API_KEY", "OPENAI_API_KEY"],
-            _ => return AuthSource::None,
-        };
-        AuthSource::Credential {
-            env: env.into_iter().map(ToString::to_string).collect(),
-            file: None,
-        }
-    }
-
-    /// Whether a run is refused for lacking the credential of `engine`'s
-    /// built-in source: opencode's keys are optional (a keyless run, on its
-    /// free models, is allowed); every other source is required. Not
-    /// user-visible.
+    /// Whether a run is refused for lacking the credential the DEFAULT layer
+    /// gives `engine`: opencode's keys are optional (a keyless run, on its free
+    /// models, is allowed); every other source is required. Not user-visible.
     pub fn required(engine: &str) -> bool {
         engine != "opencode"
     }
@@ -250,7 +238,7 @@ impl From<EvaluateError> for EngineError {
 }
 
 /// An agent's settings as they will be used, each with the layer that said it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Effective {
     pub agent: String,
     pub engine: Sourced<String>,
@@ -262,11 +250,10 @@ pub struct Effective {
     /// engine wrote it (owner rulings 135, 137: copied verbatim, never
     /// checked), else the engine's default document; `None` is no document,
     /// and nothing is passed.
-    pub permissions: Option<Sourced<Text>>,
+    pub permissions: Option<Sourced<Value>>,
     pub runtime: Sourced<String>,
     /// The key the runtime was read at (`agents.<a>.runtime.use`,
-    /// `engines.<e>.runtime.use`, `runtime.use`), or empty when it is the
-    /// built-in `host`.
+    /// `engines.<e>.runtime.use`, `runtime.use`).
     pub runtime_at: String,
     pub runtime_override: Override,
     /// The variables a launch gives the engine through templates: the engine
@@ -287,7 +274,7 @@ pub struct Effective {
     /// The credential type in force (`auth.use`), when a layer selects one.
     pub auth_use: Option<Sourced<String>>,
     /// How long an ask of the engine waits for an answer, as written (a span
-    /// or `now`): [`APPROVAL_TIMEOUT_DEFAULT_TEXT`] unless a layer says.
+    /// or `now`): the default layer's unless another says.
     /// [`span_of`] reads it.
     pub approval_timeout: Sourced<String>,
 }
@@ -313,7 +300,7 @@ pub fn effective_on(
 
 /// The engines agent `agent` has a block for, in the config's order.
 pub fn agent_blocks(config: &Evaluated, agent: &str) -> Vec<String> {
-    match config.value_at(&path!("agents.{agent}.engine")) {
+    match config.said_at(&path!("agents.{agent}.engine")) {
         Some(Value::Map(blocks)) => blocks
             .into_iter()
             .map(|(name, _)| name)
@@ -342,18 +329,17 @@ fn resolve(config: &Evaluated, agent: &str, on: Option<&str>) -> Result<Effectiv
     // default engine, for an agent that names none, is said by the default.
     let (engine, layer) = match (on, named) {
         (Some(asked), Some(own)) if own.value == asked => (own, None),
-        (Some(asked), None) if asked == DEFAULT_ENGINE => {
-            (Sourced::default(asked.to_string()), Some(LAYER_DEFAULT))
-        }
         (Some(asked), _) => (
             Sourced::of(asked.to_string(), LAYER_ENGINE),
             Some(LAYER_ENGINE),
         ),
         (None, Some(own)) => (own, None),
-        (None, None) => (
-            Sourced::default(DEFAULT_ENGINE.to_string()),
-            Some(LAYER_DEFAULT),
-        ),
+        (None, None) => {
+            return Err(EngineError::Setting {
+                path: format!("agents.{agent}.engine.use"),
+                reason: NOT_SET.to_string(),
+            })
+        }
     };
     declared(config, &engine.value)?;
     let cfg = match layer {
@@ -367,18 +353,10 @@ fn resolve(config: &Evaluated, agent: &str, on: Option<&str>) -> Result<Effectiv
             cfg.optional(&at)?.map(|said| said_of(&cfg, &said)),
         ))
     };
-    let setting = |key: &str| -> Result<Option<Sourced<String>>, EngineError> {
-        let at = path!("agents.{agent}.#engine.{key}");
-        Ok(non_empty(
-            cfg.optional(&at)?.map(|said| said_of(&cfg, &said)),
-        ))
-    };
 
     let (runtime, runtime_at, runtime_override) = runtime_of(&cfg, agent, &name)?;
     let (env, env_keys, env_entries) = env_of(&cfg, agent)?;
-    let approval_timeout = setting("approval_timeout")?
-        .filter(|said| duration_text::parse(&said.value).is_ok())
-        .unwrap_or_else(|| Sourced::default(APPROVAL_TIMEOUT_DEFAULT_TEXT.to_string()));
+    let approval_timeout = required(&cfg, agent, "approval_timeout")?;
     let auth_use = non_empty(
         cfg.optional(&path!("agents.{agent}.#engine.auth.use"))?
             .map(|said| said_of(&cfg, &said)),
@@ -396,9 +374,8 @@ fn resolve(config: &Evaluated, agent: &str, on: Option<&str>) -> Result<Effectiv
         env,
         env_keys,
         env_entries,
-        command: setting("command")?.unwrap_or_else(|| Sourced::default(default_command(&name))),
-        session_home: setting("session_home")?
-            .unwrap_or_else(|| Sourced::default(SESSION_HOME_DEFAULT.to_string())),
+        command: required(&cfg, agent, "command")?,
+        session_home: required(&cfg, agent, "session_home")?,
         session_home_by_agent: cfg
             .optional(&path!("agents.{agent}.session_home"))?
             .is_some(),
@@ -425,49 +402,38 @@ fn declared(config: &Evaluated, engine: &str) -> Result<(), EngineError> {
     }
 }
 
+/// The engine setting `key` of `agent`, which the default layer says when no
+/// other does: an error where nothing does.
+fn required(cfg: &Evaluated, agent: &str, key: &str) -> Result<Sourced<String>, EngineError> {
+    let at = path!("agents.{agent}.#engine.{key}");
+    Ok(said_of(cfg, &cfg.setting(&at)?))
+}
+
 /// A setting an empty text says nothing of.
 fn non_empty(said: Option<Sourced<String>>) -> Option<Sourced<String>> {
     said.filter(|said| !said.value.is_empty())
 }
 
-/// The permissions document of the agent's block for `engine`, as written,
-/// with the highest layer that said any of it; else the engine's default
-/// document ([`default_permissions`]).
-fn permissions_of(cfg: &Evaluated, agent: &str, engine: &str) -> Option<Sourced<Text>> {
+/// The permissions document of the agent's block for `engine`, as written
+/// (or the default layer's document), with the highest layer that said any of
+/// it.
+fn permissions_of(cfg: &Evaluated, agent: &str, engine: &str) -> Option<Sourced<Value>> {
     let at = path!("agents.{agent}.engine.{engine}.permissions");
-    match cfg.value_at(&at) {
-        Some(document) => {
-            let layer = cfg
-                .top_layer(&at)
-                .unwrap_or_else(|| LAYER_DEFAULT.to_string());
-            Some(Sourced {
-                value: super::convert::to_angzarr(&document),
-                layer,
-            })
-        }
-        None => default_permissions(engine).map(Sourced::default),
-    }
-}
-
-/// The permissions document an agent that writes none for `engine` runs on:
-/// for claude-code, `{defaultMode: acceptEdits}`, the mode ctxloom has
-/// always started claude in (a design call of the passthrough, rulings
-/// 133-139 leave the default unsaid: kept so an agent with no block runs as
-/// before); no other engine has one. A block the agent writes replaces it
-/// whole.
-pub fn default_permissions(engine: &str) -> Option<Text> {
-    (engine == "claude-code").then(|| {
-        Text::Map(vec![(
-            "defaultMode".to_string(),
-            Text::Scalar("acceptEdits".to_string()),
-        )])
+    let document = cfg.value_at(&at)?;
+    let layer = cfg
+        .top_layer(&at)
+        .unwrap_or_else(|| LAYER_DEFAULT.to_string());
+    Some(Sourced {
+        value: document,
+        layer,
     })
 }
 
 /// The credential source of `agent` on `engine`: the selected type's
 /// variables (the keys of its `env`, or the type's built-in variables when
-/// its block names none), a login's file, `none`; the engine's built-in
-/// source where no layer selects a type.
+/// its block names none), a login's file, `none`. The type is the default
+/// layer's (the first the engine's adapter declares) where no other layer
+/// selects one.
 fn auth_of(
     cfg: &Evaluated,
     agent: &str,
@@ -475,7 +441,7 @@ fn auth_of(
     selected: Option<&Sourced<String>>,
 ) -> Result<Sourced<AuthSource>, EngineError> {
     let Some(kind) = selected else {
-        return Ok(Sourced::default(AuthSource::builtin(engine)));
+        return Ok(Sourced::of(AuthSource::None, LAYER_DEFAULT));
     };
     let source = match kind.value.as_str() {
         "none" => AuthSource::None,
@@ -552,17 +518,11 @@ fn runtime_of(
         Some((said, _)) => Some((said, path!("engines.{engine}.runtime").to_string())),
         None => read(path!("runtime.use"))?.map(|(said, _)| (said, path!("runtime").to_string())),
     };
-    let (below_said, below_key) = below.unwrap_or_else(|| {
-        (
-            Sourced::default(Runtime::HOST_WORD.to_string()),
-            String::new(),
-        )
-    });
-    let below_at = if below_key.is_empty() {
-        String::new()
-    } else {
-        format!("{below_key}.use")
-    };
+    let (below_said, below_key) = below.ok_or_else(|| EngineError::Setting {
+        path: "runtime.use".to_string(),
+        reason: NOT_SET.to_string(),
+    })?;
+    let below_at = format!("{below_key}.use");
     let Some((own, own_at)) = read(path!("agents.{agent}.runtime.use"))? else {
         return Ok((below_said, below_at, Override::Inherited));
     };
@@ -597,8 +557,8 @@ impl Default for Drive {
     fn default() -> Drive {
         Drive {
             command: String::new(),
-            session_home: SESSION_HOME_DEFAULT.to_string(),
-            auth: Sourced::default(AuthSource::None),
+            session_home: defaults::SESSION_HOME.to_string(),
+            auth: Sourced::of(AuthSource::None, LAYER_DEFAULT),
             env: Vec::new(),
             approval_timeout: APPROVAL_TIMEOUT_DEFAULT,
         }
@@ -634,7 +594,7 @@ const PROBE: &str = "(engine)";
 /// `None` and `permissions` the engine's default document.
 pub fn engine_settings(config: &Evaluated, engine: &str) -> Result<Effective, EngineError> {
     declared(config, engine)?;
-    let probe = config.bound_to(PROBE, engine, LAYER_DEFAULT)?;
+    let probe = config.bound_to(PROBE, engine, LAYER_PROBE)?;
     effective(&probe, PROBE)
 }
 
@@ -700,15 +660,6 @@ fn with_defaults(entries: Vec<Entry>) -> Vec<Entry> {
 /// that does not read is [`APPROVAL_TIMEOUT_DEFAULT`].
 pub fn span_of(text: &str) -> Duration {
     duration_text::parse(text).unwrap_or(APPROVAL_TIMEOUT_DEFAULT)
-}
-
-/// The program `engine` runs when no layer names one: claude's is `claude`;
-/// every other engine's is its own name.
-fn default_command(engine: &str) -> String {
-    match engine {
-        DEFAULT_ENGINE => "claude".to_string(),
-        other => other.to_string(),
-    }
 }
 
 /// Ruling 46: what a PROJECT layer may not say. `command` (of an engine block

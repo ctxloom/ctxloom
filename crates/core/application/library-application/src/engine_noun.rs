@@ -276,7 +276,7 @@ impl Project {
                 entries
                     .into_iter()
                     .filter(|(kind, _)| kind != "use")
-                    .map(|(kind, block)| (kind, crate::json::tree(&block)))
+                    .map(|(kind, block)| (kind, crate::json::document(&block)))
                     .collect(),
             ),
             _ => serde_json::Value::Object(serde_json::Map::new()),

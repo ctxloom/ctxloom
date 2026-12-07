@@ -12,6 +12,7 @@ pub mod isolation;
 pub mod keys;
 pub mod library;
 pub mod mcp;
+pub(crate) mod routing;
 pub mod sessions;
 #[cfg(feature = "test-support")]
 pub mod test_commands;

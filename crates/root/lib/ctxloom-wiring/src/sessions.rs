@@ -15,9 +15,6 @@ use presentation::Catalog;
 use crate::capture::DaemonReach;
 use crate::{Commands, HoldingRecording, HookRecording, HookSink, RunIds, Wiring};
 
-/// The nouns these commands own.
-pub const NOUNS: [&str; 2] = ["session", "hook"];
-
 /// The top noun (DRAFT): a client of the daemon's `WatchTop`.
 pub const TOP_NOUN: &str = "top";
 

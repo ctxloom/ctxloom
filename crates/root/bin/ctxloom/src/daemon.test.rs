@@ -861,6 +861,33 @@ fn a_daemon_that_holds_the_instance_lock_but_does_not_answer_is_not_serving() {
     let _ = daemon.wait();
 }
 
+// The daemon runs a health thread of its own: its liveness (the health check
+// over the pinned certificate) says SERVING while the loop beats, and NOT_SERVING
+// once the loop is parked (`test-wedge-loop`), with the bound shortened
+// (`test-stale-after-ms`) so the parked loop looks stale in seconds. A daemon
+// with no health thread says SERVING for ever, and the second half fails.
+#[test]
+fn a_daemons_liveness_is_serving_while_its_loop_beats_and_not_serving_once_it_is_wedged() {
+    if !files::unix_only() {
+        return;
+    }
+    let world = World::new();
+    let dir = world.project.home().join(".ctxloom/daemon");
+    files::mkdirs(&dir);
+    files::put(dir.join("test-stale-after-ms"), "3000");
+    let (daemon, _) = served(&world);
+    let mut daemon = Killed(daemon);
+    world.until("the daemon serving", |w| {
+        (health_of(w) == Some(Probed::Ready)).then_some(())
+    });
+    files::put(dir.join("test-wedge-loop"), "");
+    world.until("the wedged daemon NOT_SERVING", |w| {
+        (health_of(w) == Some(Probed::Other)).then_some(())
+    });
+    let _ = world.run(&["daemon", "stop"]);
+    let _ = daemon.0.wait();
+}
+
 // The daemon cluster's cap (owner ruling, 2026-11-18): a client whose
 // spawned daemon cannot start stops waiting once that daemon has exited.
 // It used to wait out all of its spawn wait (the wiring's `SPAWN_WAIT`, 8 s)

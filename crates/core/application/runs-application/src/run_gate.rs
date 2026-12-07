@@ -27,7 +27,7 @@ use angzarr_coordinator::{
 };
 use angzarr_embedded::v1::{command_page, CommandBook, Cover};
 use angzarr_embedded::Payload;
-use run_ports::{Bearer, Token, TokenHash};
+use run_ports::{Bearer, Token, TokenDigest};
 use sessions::{
     ChildEnvEntry, ChildProgram, DeliverMessages, LaunchChild, SessionCommand, TargetTrust,
 };
@@ -91,7 +91,7 @@ pub fn run_allowlist() -> Allowlist {
 #[derive(Clone)]
 pub struct RunGate {
     run: String,
-    digest: TokenHash,
+    digest: TokenDigest,
     facts: RunFacts,
     delegation_limit: u32,
     plans: Arc<dyn ChildPlans>,
@@ -115,7 +115,7 @@ impl RunGate {
     ) -> RunGate {
         RunGate {
             run: run.to_string(),
-            digest: token.hash(),
+            digest: token.digest(),
             facts: facts.clone(),
             delegation_limit,
             plans,

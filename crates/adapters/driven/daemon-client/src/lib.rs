@@ -23,11 +23,10 @@ use daemon_proto::ClientV2;
 use daemon_proto::{v1, Packages};
 use prost::{Message, Name};
 use run_ports::{
-    parse_endpoint, CommandSink, Delivery, Discovery, HeldBody, HeldCommand, Infrastructure,
-    PublicCert, Token,
+    CommandSink, Delivery, Discovery, HeldBody, HeldCommand, Infrastructure, PublicCert, Token,
 };
 use tonic::metadata::MetadataMap;
-use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
+use tonic::transport::Channel;
 use tonic::{Request, Status};
 
 /// The service's own path, for a method a status names.
@@ -157,20 +156,11 @@ impl DaemonClient {
 
     /// A fresh channel to the daemon, pinning its certificate.
     async fn channel(&self) -> Result<Channel, Called> {
-        let unreachable = |detail: String| Called::Unreachable { detail };
-        let dial = parse_endpoint(&self.endpoint).map_err(|e| unreachable(e.to_string()))?;
-        let tls = ClientTlsConfig::new()
-            .ca_certificate(Certificate::from_pem(self.cert.to_pem()))
-            .domain_name(dial.host.clone());
-        let channel = Endpoint::from_shared(dial.url())
-            .map_err(|e| unreachable(chain(&e)))?
-            .connect_timeout(self.within)
-            .tls_config(tls)
-            .map_err(|e| unreachable(chain(&e)))?
-            .connect()
+        local_dial::pinned_channel(&self.endpoint, &self.cert, self.within)
             .await
-            .map_err(|e| unreachable(chain(&e)))?;
-        Ok(channel)
+            .map_err(|e| Called::Unreachable {
+                detail: e.to_string(),
+            })
     }
 
     /// `message`, a request of the `Ctxloom` service, its caller filled
@@ -221,7 +211,9 @@ impl DaemonClient {
     /// `message`, with the user bearer and `offer` as its `ctxloom-api`.
     fn request<T>(&self, message: T, offer: &Packages) -> Result<Request<T>, Called> {
         let mut request = Request::new(message);
-        let value = format!("Bearer {}", self.bearer.to_text())
+        let value = self
+            .bearer
+            .to_authorization()
             .parse()
             .map_err(|_| Called::Unauthenticated)?;
         request.metadata_mut().insert("authorization", value);

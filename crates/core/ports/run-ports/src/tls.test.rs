@@ -3,7 +3,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use coded_diagnostic::Diagnostic;
 
 use crate::bind::BindPlan;
-use crate::tls::{CertError, CertNames, HookCertificate, PublicCert};
+use crate::tls::{
+    cert_from_env_value, cert_from_environment, cert_to_env_value, CertError, CertNames, PublicCert,
+};
 use crate::Arrival;
 
 const SEQUENCE_DER: [u8; 5] = [0x30, 0x03, 0x01, 0x02, 0x03];
@@ -55,27 +57,22 @@ fn an_alias_is_a_name_and_a_loopback_bind_is_not_named_twice() {
 fn the_env_value_is_one_line_of_base64_and_round_trips() {
     let cert = PublicCert::from_der(SEQUENCE_DER.to_vec()).unwrap();
     assert_eq!(cert.der(), SEQUENCE_DER);
-    assert_eq!(cert.to_env_value(), SEQUENCE_B64);
+    assert_eq!(cert_to_env_value(&cert), SEQUENCE_B64);
     let big = PublicCert::from_der([&[0x30u8][..], &[7u8; 300][..]].concat()).unwrap();
-    let value = big.to_env_value();
+    let value = cert_to_env_value(&big);
     assert!(!value.contains('\n') && !value.contains(' '));
-    assert_eq!(PublicCert::from_env_value(&value).unwrap(), big);
+    assert_eq!(cert_from_env_value(&value).unwrap(), big);
 }
 
 #[test]
 fn a_missing_or_empty_value_is_missing() {
+    assert_eq!(cert_from_environment(None).unwrap_err(), CertError::Missing);
     assert_eq!(
-        PublicCert::from_environment(None).unwrap_err(),
+        cert_from_environment(Some("")).unwrap_err(),
         CertError::Missing
     );
     assert_eq!(
-        PublicCert::from_environment(Some("")).unwrap_err(),
-        CertError::Missing
-    );
-    assert_eq!(
-        PublicCert::from_environment(Some(SEQUENCE_B64))
-            .unwrap()
-            .der(),
+        cert_from_environment(Some(SEQUENCE_B64)).unwrap().der(),
         SEQUENCE_DER
     );
 }
@@ -90,7 +87,7 @@ fn a_garbled_value_is_malformed_and_is_not_echoed() {
         "MAMB AgM=",
         "MAM",
     ] {
-        let error = PublicCert::from_env_value(text).unwrap_err();
+        let error = cert_from_env_value(text).unwrap_err();
         assert_eq!(
             error,
             CertError::Malformed {
@@ -100,45 +97,6 @@ fn a_garbled_value_is_malformed_and_is_not_echoed() {
         );
         assert_eq!(error.code(), "run-ports-cert-malformed");
     }
-    assert_eq!(
-        PublicCert::from_der(Vec::new()).unwrap_err(),
-        CertError::Malformed { length: 0 }
-    );
-    assert_eq!(
-        PublicCert::from_der(vec![0x31, 0]).unwrap_err(),
-        CertError::Malformed { length: 2 }
-    );
-}
-
-#[test]
-fn the_pem_wraps_the_der_at_64_columns() {
-    let cert = PublicCert::from_der(SEQUENCE_DER.to_vec()).unwrap();
-    assert_eq!(
-        cert.to_pem(),
-        format!("-----BEGIN CERTIFICATE-----\n{SEQUENCE_B64}\n-----END CERTIFICATE-----\n")
-    );
-    let big = PublicCert::from_der([&[0x30u8][..], &[7u8; 100][..]].concat()).unwrap();
-    let pem = big.to_pem();
-    let body: Vec<&str> = pem.lines().collect();
-    assert_eq!(body.first(), Some(&"-----BEGIN CERTIFICATE-----"));
-    assert_eq!(body.last(), Some(&"-----END CERTIFICATE-----"));
-    let lines = &body[1..body.len() - 1];
-    assert_eq!(lines.len(), 3, "{lines:?}");
-    assert_eq!(lines[0].len(), 64);
-    assert_eq!(lines[1].len(), 64);
-    assert_eq!(lines.concat(), big.to_env_value());
-}
-
-#[test]
-fn the_private_key_is_in_no_debug_rendering() {
-    let public = PublicCert::from_der(SEQUENCE_DER.to_vec()).unwrap();
-    let key = "-----BEGIN PRIVATE KEY-----\nSECRETKEYTEXT\n-----END PRIVATE KEY-----\n"; // gitleaks:allow
-    let cert = HookCertificate::new(public.clone(), key.to_string());
-    assert_eq!(cert.public(), &public);
-    assert_eq!(cert.key_pem(), key);
-    let shown = format!("{cert:?}");
-    assert!(!shown.contains("SECRETKEYTEXT"), "{shown}");
-    assert!(shown.contains("redacted"), "{shown}");
 }
 
 #[test]
@@ -160,15 +118,4 @@ fn names_are_sorted_and_none_is_twice() {
     );
     assert_eq!(names.ips(), vec![loopback4(), loopback6()]);
     assert_eq!(names.dns(), vec!["a".to_string(), "b".to_string()]);
-}
-
-#[test]
-fn the_public_cert_debugs_as_its_size_alone() {
-    let cert = PublicCert::from_der(SEQUENCE_DER.to_vec()).unwrap();
-    assert_eq!(format!("{cert:?}"), "PublicCert(5 bytes)");
-    let hook = HookCertificate::new(cert, "KEY-SECRET".to_string());
-    assert_eq!(
-        format!("{hook:?}"),
-        "HookCertificate(PublicCert(5 bytes), key redacted)"
-    );
 }

@@ -28,7 +28,7 @@ use std::fmt;
 use coded_diagnostic::{code, Arg, Diagnostic};
 
 use crate::tls::PublicCert;
-use crate::token::{Token, TokenError};
+use crate::token::Token;
 
 /// The variable that names where a hook delivers, `https://<host>:<port>`:
 /// kept for M10b's container arrival (OD-13); no host run sets it, and a
@@ -208,13 +208,13 @@ pub struct Bearer(String);
 impl Bearer {
     /// The bearer of `token` for the run named by `run` (UUID text).
     pub fn compose(run: &str, token: &Token) -> Bearer {
-        Bearer(format!("{run}.{}", token.to_text()))
+        Bearer(format!("{run}.{}", &*token.to_text()))
     }
 
     /// The user bearer (T12): `token`'s 64 hexadecimal digits alone, as the
     /// daemon's discovery file holds it. It names no run.
     pub fn user(token: &Token) -> Bearer {
-        Bearer(token.to_text())
+        Bearer(token.to_text().to_string())
     }
 
     /// The run text and token of a bearer's text, or why it holds none. The
@@ -227,7 +227,7 @@ impl Bearer {
         if run.is_empty() {
             return Err(malformed());
         }
-        let token = Token::from_text(secret).map_err(|_: TokenError| malformed())?;
+        let token = Token::from_text(secret).map_err(|_| malformed())?;
         Ok((run.to_string(), token))
     }
 
@@ -288,7 +288,10 @@ pub fn hook_environment(
             Bearer::compose(run, token).expose().to_string(),
         ),
         (RUN_VARIABLE.to_string(), run.to_string()),
-        (TLS_CERT_VARIABLE.to_string(), cert.to_env_value()),
+        (
+            TLS_CERT_VARIABLE.to_string(),
+            crate::tls::cert_to_env_value(cert),
+        ),
     ])
 }
 

@@ -13,7 +13,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use hook_listener::HealthStatus;
+use hook_listener::ServingStatus;
 
 /// How many of the daemon's polls a round may be late before the loop is
 /// called stale: a round is woken at least every poll, so this many missed
@@ -83,11 +83,11 @@ impl Default for Heartbeat {
 
 /// What the health service says of a beat of `age`: stale beyond `bound` is
 /// NOT_SERVING.
-pub fn status(age: Duration, bound: Duration) -> HealthStatus {
+pub fn status(age: Duration, bound: Duration) -> ServingStatus {
     if age > bound {
-        HealthStatus::NotServing
+        ServingStatus::NotServing
     } else {
-        HealthStatus::Serving
+        ServingStatus::Serving
     }
 }
 
@@ -95,7 +95,7 @@ pub fn status(age: Duration, bound: Duration) -> HealthStatus {
 /// caller drops the task to stop it). Only a change is reported.
 pub async fn watch<F, Fut>(heartbeat: &Heartbeat, bound: Duration, every: Duration, report: F)
 where
-    F: Fn(HealthStatus) -> Fut,
+    F: Fn(ServingStatus) -> Fut,
     Fut: Future<Output = ()>,
 {
     let mut said = None;

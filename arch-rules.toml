@@ -258,24 +258,6 @@ reason = "test-only: builds the runs domain's refusals a RunError carries (rulin
 
 [[exception]]
 from = "hook-listener"
-to = "hook-tls"
-kind = "dev"
-reason = "test-only: mints the per-run certificate the listener is served with, by the same mint the run uses"
-
-[[exception]]
-from = "hook-sink-grpc"
-to = "hook-tls"
-kind = "dev"
-reason = "test-only: mints the per-run certificates the fake TLS listener is served with, by the same mint the run uses"
-
-[[exception]]
-from = "daemon-client"
-to = "hook-tls"
-kind = "dev"
-reason = "test-only: mints the certificate the fake daemon is served with, by the same mint the daemon uses"
-
-[[exception]]
-from = "hook-listener"
 to = "embedded-edge"
 kind = "dev"
 reason = "test-only: the end-to-end test serves the real kernel through the edge adapter"

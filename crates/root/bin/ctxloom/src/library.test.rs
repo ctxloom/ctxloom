@@ -561,6 +561,37 @@ impl Project {
         Ran::of(script.output().expect("script runs"))
     }
 
+    /// `sh -c script` in the project, with the environment `ctxloom` gets
+    /// from [`run_with`](Project::run_with) and `env`, and the directory of
+    /// the `ctxloom` it runs first on `PATH`: the script's `ctxloom` is the
+    /// one the scenario's commands run.
+    pub(crate) fn shell_with(&self, env: &[(&str, &str)], script: &str) -> Ran {
+        let mut all = vec![("CTXLOOM_ROOT", self.project.to_str().expect("utf-8"))];
+        all.extend_from_slice(env);
+        let ctxloom = self.process(&self.project, &all, &[]);
+        let mut shell = Command::new("sh");
+        shell
+            .args(["-c", script])
+            .env_clear()
+            .current_dir(&self.project)
+            .stdin(std::process::Stdio::null());
+        let mut path = vec![Path::new(ctxloom.get_program())
+            .parent()
+            .expect("ctxloom is in a directory")
+            .to_path_buf()];
+        for (name, value) in ctxloom.get_envs() {
+            match value {
+                Some(value) if name == "PATH" => path.extend(files::search_path(value)),
+                Some(value) => {
+                    shell.env(name, value);
+                }
+                None => {}
+            }
+        }
+        shell.env("PATH", std::env::join_paths(path).expect("a PATH"));
+        Ran::of(shell.output().expect("sh runs"))
+    }
+
     /// As [`run_with`](Project::run_with), started and not waited for: its
     /// output piped, for the caller to wait for.
     pub(crate) fn start_with(&self, env: &[(&str, &str)], args: &[&str]) -> std::process::Child {

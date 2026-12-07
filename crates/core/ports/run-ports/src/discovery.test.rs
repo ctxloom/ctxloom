@@ -2,6 +2,7 @@ use prost::Message;
 use tidemark::MigrateError;
 
 use super::*;
+use local_record::Record;
 
 const BEARER: &str = "4f1c2a7b9e0d3c6a5b8f7e1d2c3b4a5968778695a4b3c2d1e0f1a2b3c4d5e6f7";
 
@@ -14,6 +15,11 @@ fn sample() -> Discovery {
         bearer: Token::from_text(BEARER).unwrap(),
         home: "/home/u".to_string(),
     }
+}
+
+/// The discovery as the file holds it: a local record, JSON.
+fn encoded(discovery: &Discovery) -> String {
+    String::from_utf8(discovery.to_record().unwrap().encode()).unwrap()
 }
 
 fn wire() -> daemon_proto::v1::Discovery {
@@ -29,16 +35,41 @@ fn wire() -> daemon_proto::v1::Discovery {
     }
 }
 
-// The file is the proto message, in protobuf's binary encoding (S5).
+// The file is a local-record `Record` (JSON) whose extra fields are the
+// stamp and the home: any client of a local transport can read it.
 #[test]
-fn a_discovery_is_the_proto_message_and_round_trips() {
-    let bytes = sample().encode();
-    assert_eq!(
-        daemon_proto::v1::Discovery::decode(bytes.as_slice()).unwrap(),
-        wire()
-    );
+fn a_discovery_is_a_local_record_and_round_trips() {
+    let bytes = sample().to_record().unwrap().encode();
+    let record = Record::<DaemonExtra>::decode(&bytes).expect("a record");
+    assert_eq!(record.pid, 4242);
+    assert_eq!(record.endpoint.url(), "https://127.0.0.1:40123");
+    assert_eq!(record.extra.stamp, "v0.1.0-abc1234");
+    assert_eq!(record.extra.home, "/home/u");
     assert_eq!(Discovery::decode(&bytes), Some(sample()));
+}
+
+// A record that names no stamp or no home is no discovery (one daemon per OS
+// account: a daemon without a home is no daemon of any).
+#[test]
+fn a_record_without_a_stamp_or_a_home_is_no_discovery() {
+    let record = |stamp: &str, home: &str| {
+        let mut json = encoded(&sample());
+        json = json
+            .replace("v0.1.0-abc1234", stamp)
+            .replace("/home/u", home);
+        json.into_bytes()
+    };
+    assert_eq!(Discovery::decode(&record("", "/home/u")), None);
+    assert_eq!(Discovery::decode(&record("v1", "")), None);
+}
+
+// The upcaster: the file an older daemon wrote is the proto message in
+// protobuf's binary encoding. It is still read, so a daemon already running
+// when the client is upgraded is found.
+#[test]
+fn an_old_protobuf_file_is_read_as_the_discovery_it_was() {
     assert_eq!(Discovery::decode(&wire().encode_to_vec()), Some(sample()));
+    assert_eq!(Discovery::load(&wire().encode_to_vec()), Ok(sample()));
 }
 
 #[test]
@@ -64,12 +95,6 @@ fn anything_unreadable_is_no_discovery() {
     ] {
         assert_eq!(Discovery::decode(&bad), None, "{bad:?}");
     }
-}
-
-// Tidemark registry: the format is a version, one exists (1).
-#[test]
-fn a_current_file_loads() {
-    assert_eq!(Discovery::load(&wire().encode_to_vec()), Ok(sample()));
 }
 
 #[test]

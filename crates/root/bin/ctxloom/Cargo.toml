@@ -45,8 +45,6 @@ run-control.workspace = true
 run-launcher.workspace = true
 run-cli.workspace = true
 ctxloom-compose.workspace = true
-hook-listener.workspace = true
-hook-tls.workspace = true
 daemon-api.workspace = true
 daemon-api-contract.workspace = true
 daemon-api-client.workspace = true
@@ -62,6 +60,7 @@ scheduler.workspace = true
 scheduler-loop.workspace = true
 process-env.workspace = true
 duration-text.workspace = true
+bearer-token.workspace = true
 project-dir.workspace = true
 
 [features]
@@ -79,6 +78,7 @@ test-support = [
     "ctxloom-daemon/test-support",
     "project-dir/test-support",
     "duration-text/test-support",
+    "bearer-token/test-support",
     "library/test-support",
     "library-application/test-support",
     "cache-files/test-support",
@@ -117,8 +117,6 @@ test-support = [
     "run-launcher/test-support",
     "run-cli/test-support",
     "ctxloom-compose/test-support",
-    "hook-listener/test-support",
-    "hook-tls/test-support",
     "daemon-api/test-support",
     "daemon-api-contract/test-support",
     "daemon-api-client/test-support",
@@ -136,7 +134,7 @@ forge-github = { workspace = true, features = ["test-support"] }
 harp-core.workspace = true
 cucumber.workspace = true
 # Records a passing `@cast` scenario as an asciicast (gherkin_cast.test.rs).
-popcorn-pickle = { git = "https://github.com/benjaminabbitt/popcorn-pickle", rev = "926ded72149e131cd44fa91349386918645c346f" }
+popcorn-pickle = { git = "https://github.com/benjaminabbitt/popcorn-pickle", rev = "c8403c8396b091ca88d474a3387f3efa5166a889" }
 futures = "0.3"
 serde_json.workspace = true
 file-system = { workspace = true, features = ["test-support"] }

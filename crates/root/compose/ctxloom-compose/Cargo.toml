@@ -42,8 +42,11 @@ surface-files.workspace = true
 surface-ports.workspace = true
 engine-claude.workspace = true
 engine-opencode.workspace = true
-hook-listener.workspace = true
-hook-tls.workspace = true
+local-dial.workspace = true
+local-instance.workspace = true
+local-record.workspace = true
+local-serve.workspace = true
+local-tls.workspace = true
 cli-support.workspace = true
 # The mock engines, registered only under `test-support` (ruling 52).
 engine-mock = { workspace = true, optional = true }
@@ -81,6 +84,7 @@ trust.workspace = true
 # checkout's view) and the model the daemon registers and keeps warm.
 library-tree.workspace = true
 runs-application.workspace = true
+bearer-token.workspace = true
 run-ports.workspace = true
 tidemark.workspace = true
 run-application.workspace = true

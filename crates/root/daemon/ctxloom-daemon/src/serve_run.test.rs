@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use daemon_api::Hosting;
 use heartbeat::Heartbeat;
-use hook_listener::HealthStatus;
+use hook_listener::ServingStatus;
 
 use super::{Lifeline, Say};
 use crate::files::DaemonFiles;
@@ -55,7 +55,7 @@ struct Loop {
     terminals: Arc<daemon_application::Terminals>,
     say: Say,
     /// Every status the loop told its readiness, in order.
-    readiness: Arc<Mutex<Vec<HealthStatus>>>,
+    readiness: Arc<Mutex<Vec<ServingStatus>>>,
 }
 
 impl Loop {
@@ -239,14 +239,14 @@ fn a_daemon_that_takes_a_plain_stop_or_a_drain_tells_its_readiness_not_serving_a
         let told = Arc::clone(&world.readiness);
         world.shared.stop(false);
         world.run(pace, &no_lifeline()).await.expect("exited");
-        assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+        assert_eq!(*told.lock().unwrap(), [ServingStatus::NotServing]);
 
         let (_kept, say) = lines();
         let world = Loop::new(pace, say).await;
         let told = Arc::clone(&world.readiness);
         world.shared.drain(None);
         world.run(pace, &no_lifeline()).await.expect("exited");
-        assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+        assert_eq!(*told.lock().unwrap(), [ServingStatus::NotServing]);
 
         let (_kept, say) = lines();
         let pace = super::Pace {
@@ -451,7 +451,7 @@ async fn a_health_watch_is_stopped_and_has_dropped_what_it_held() {
 // beat is young, as the heartbeat's own bound says.
 #[tokio::test]
 async fn the_health_watch_says_serving_while_the_loop_beats() {
-    let said: Arc<Mutex<Vec<HealthStatus>>> = Arc::default();
+    let said: Arc<Mutex<Vec<ServingStatus>>> = Arc::default();
     let beat = Arc::new(Heartbeat::new());
     let sink = Arc::clone(&said);
     let watch = tokio::spawn(super::health_watch(
@@ -466,7 +466,7 @@ async fn the_health_watch_says_serving_while_the_loop_beats() {
         tokio::task::yield_now().await;
     }
     heartbeat::stopped(watch).await;
-    assert_eq!(*said.lock().unwrap(), [HealthStatus::Serving]);
+    assert_eq!(*said.lock().unwrap(), [ServingStatus::Serving]);
 }
 
 // The beat that `watching_health` makes comes BEFORE the watch's first look:
@@ -484,7 +484,7 @@ async fn the_health_watch_is_beaten_before_its_first_look() {
     let bound = heartbeat::stale_after(pace(Duration::ZERO).poll);
     assert_eq!(
         heartbeat::status(beat.age(), bound),
-        HealthStatus::NotServing,
+        ServingStatus::NotServing,
         "the beat is stale before the watch starts"
     );
     let (said, mut reports) = tokio::sync::mpsc::unbounded_channel();
@@ -498,7 +498,7 @@ async fn the_health_watch_is_beaten_before_its_first_look() {
     heartbeat::stopped(watch).await;
     assert_eq!(
         first,
-        HealthStatus::Serving,
+        ServingStatus::Serving,
         "its first look found a stale beat"
     );
 }

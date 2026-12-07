@@ -22,7 +22,7 @@ use angzarr_coordinator::{
 use angzarr_embedded::v1::Cover;
 use angzarr_embedded::{Domain, Payload};
 
-use run_ports::{Token, TokenHash};
+use run_ports::{Token, TokenDigest};
 
 use crate::gate::url;
 
@@ -34,14 +34,14 @@ pub struct User;
 /// holds none.
 #[derive(Clone, Debug)]
 pub struct UserGate {
-    digest: TokenHash,
+    digest: TokenDigest,
 }
 
 impl UserGate {
     /// The gate of the daemon that minted `bearer`; only its digest is kept.
     pub fn new(bearer: &Token) -> UserGate {
         UserGate {
-            digest: bearer.hash(),
+            digest: bearer.digest(),
         }
     }
 }

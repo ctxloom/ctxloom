@@ -284,6 +284,7 @@ async fn started_through_the_daemon() {
             super::told(&home, std::env::consts::OS.to_string(), None),
             &sealing,
             shared.wake(),
+            0,
         ),
         say,
     );

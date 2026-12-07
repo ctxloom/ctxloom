@@ -150,6 +150,24 @@ fn run_script(
     maps: Vec<UserMap>,
     script: &str,
 ) -> String {
+    run_script_on(
+        lane,
+        test,
+        (home, project),
+        maps,
+        script,
+        Network::default(),
+    )
+}
+
+fn run_script_on(
+    lane: &Lane,
+    test: &str,
+    (home, project): (&Path, &Path),
+    maps: Vec<UserMap>,
+    script: &str,
+    network: Network,
+) -> String {
     let planned = selection(home)
         .prepare(
             RunShape::Project {
@@ -182,7 +200,7 @@ fn run_script(
         cover: None,
         interactive: false,
         tty: false,
-        network: Network::default(),
+        network,
         daemon_ports: vec![],
     })
     .expect("the spec");
@@ -452,4 +470,65 @@ fn a_rw_map_of_the_home_masks_the_sensitive_set_and_leaves_the_repo_editable() {
     );
     assert_eq!(flag(&out, "edit"), "ok", "{out}");
     assert!(root.exists(&home.join("keys/abc/seal.key")));
+}
+
+// ---- the network: a listed host port is open, an unlisted one is not ------
+
+/// A live listener on the host's loopback, its port and the thread that
+/// accepts on it until the test ends.
+fn host_listener() -> (u16, std::net::TcpListener) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
+    let port = listener.local_addr().expect("addr").port();
+    (port, listener)
+}
+
+fn reach(out: &str, port: u16) -> String {
+    flag(out, &format!("port{port}"))
+}
+
+fn probe_script(ports: &[u16]) -> String {
+    ports
+        .iter()
+        .map(|p| format!("nc -z -w 2 127.0.0.1 {p} && echo port{p}=open || echo port{p}=closed; "))
+        .collect()
+}
+
+#[test]
+fn a_listed_host_port_is_open_and_an_unlisted_live_listener_stays_closed() {
+    let test = "hostports";
+    let Some(lane) = lane(test) else { return };
+    let root = Root::new();
+    let proj = project(&root, "home/work/proj");
+    let home = root.dir("home/.ctxloom");
+    let (listed, _keep_listed) = host_listener();
+    let (unlisted, _keep_unlisted) = host_listener();
+    let out = run_script_on(
+        &lane,
+        test,
+        (&home, &proj),
+        Vec::new(),
+        &probe_script(&[listed, unlisted]),
+        Network::host_ports(vec![listed]),
+    );
+    assert_eq!(reach(&out, listed), "open", "{out}");
+    assert_eq!(reach(&out, unlisted), "closed", "{out}");
+}
+
+#[test]
+fn with_no_host_ports_the_hosts_loopback_is_closed() {
+    let test = "nohostports";
+    let Some(lane) = lane(test) else { return };
+    let root = Root::new();
+    let proj = project(&root, "home/work/proj");
+    let home = root.dir("home/.ctxloom");
+    let (port, _keep) = host_listener();
+    let out = run_script_on(
+        &lane,
+        test,
+        (&home, &proj),
+        Vec::new(),
+        &probe_script(&[port]),
+        Network::default(),
+    );
+    assert_eq!(reach(&out, port), "closed", "{out}");
 }

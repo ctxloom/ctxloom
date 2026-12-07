@@ -40,12 +40,6 @@ fn host_fs() -> Arc<dyn Fs> {
     Arc::new(file_system::Os::new(os, Path::new(top)).expect("the host filesystem"))
 }
 
-/// What a test adds to the container after the spec is judged: the host's
-/// network, for the model server on this machine.
-fn container_flags() -> Vec<String> {
-    vec!["--network=host".to_string()]
-}
-
 /// The child's HOME and XDG bases: paths, which reach the container as
 /// literals and never the engine CLI's own environment.
 fn path_variables(lane_home: &str) -> BTreeMap<String, String> {
@@ -65,12 +59,7 @@ fn provider_config() -> String {
 }
 
 /// The launcher on this machine's rootless podman, over `home`.
-fn launcher_on(
-    process: &EnvSnapshot,
-    home: &Path,
-    image: String,
-    flags: Vec<String>,
-) -> ContainerLauncher {
+fn launcher_on(process: &EnvSnapshot, home: &Path, image: String) -> ContainerLauncher {
     ContainerLauncher::new(
         Arc::new(HostLauncher::stopped_by(Stop::new())),
         MountSelection::new(
@@ -111,7 +100,6 @@ fn launcher_on(
         },
         home,
     )
-    .with_unvalidated_flags(flags)
 }
 
 /// What one child is asked to do in the container.
@@ -122,9 +110,10 @@ struct Child<'a> {
     args: Vec<String>,
     /// Added to the child's environment after its path variables.
     env: BTreeMap<String, String>,
-    /// Give the container the host's network (the model server is on this
-    /// machine), a flag added after the spec is judged.
-    host_network: bool,
+    /// The host loopback ports the container may reach (`network.host_ports`):
+    /// the model server is on this machine, so the lane forwards its port the
+    /// way a user's config does.
+    host_ports: Vec<u16>,
     /// A variable whose whole value is a secret file on the host
     /// (`VARIABLE: ${file:PATH}`): the container shows it read-only at
     /// `/run/secrets/VARIABLE` and the engine reads it from there.
@@ -161,11 +150,7 @@ fn run_child(process: &EnvSnapshot, child: Child<'_>) -> String {
     .expect("marker");
     let work = project.display().to_string();
     let lane_home = format!("{work}/.lane-home");
-    let mut flags = Vec::new();
-    if child.host_network {
-        flags.extend(container_flags());
-    }
-    let launcher = launcher_on(process, &home, child.image, flags);
+    let launcher = launcher_on(process, &home, child.image);
     let mut env = path_variables(&lane_home);
     env.extend(child.env);
     let mut launch = Launch::new(
@@ -186,6 +171,7 @@ fn run_child(process: &EnvSnapshot, child: Child<'_>) -> String {
             path: path.to_string(),
         }];
     }
+    launch.host_ports = child.host_ports;
     launch.at = LaunchAt {
         harp: "lane-kid".to_string(),
         run: std::process::id().to_string(),
@@ -246,7 +232,7 @@ fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
                 "Reply with the single word: pong".to_string(),
             ],
             env: BTreeMap::from([("OPENCODE_CONFIG_CONTENT".to_string(), provider_config())]),
-            host_network: true,
+            host_ports: vec![11434],
             secret_file: None,
             answer: "pong",
         },
@@ -301,7 +287,7 @@ fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_file_source_token() {
                 "Reply with the single word: pong".to_string(),
             ],
             env: BTreeMap::new(),
-            host_network: false,
+            host_ports: Vec::new(),
             secret_file: Some(("CLAUDE_CODE_OAUTH_TOKEN", &token)),
             answer: "pong",
         },
@@ -345,7 +331,7 @@ fn a_container_sees_the_variable_from_its_secret_file_mount() {
             program: "printenv",
             args: vec!["FAKE_LANE_TOKEN".to_string()],
             env: BTreeMap::new(),
-            host_network: false,
+            host_ports: Vec::new(),
             secret_file: Some(("FAKE_LANE_TOKEN", &secret.display().to_string())),
             answer: "fake-lane-secret-not-real",
         },

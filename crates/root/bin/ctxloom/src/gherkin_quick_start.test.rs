@@ -60,8 +60,14 @@ pub(super) struct State {
     /// waited for.
     session: Option<String>,
     turns: usize,
+    /// The failed turns of it already accounted for (one she interrupted).
+    failed: usize,
     /// The stand-in's record of its launches.
     launches: Option<PathBuf>,
+    /// Secrets the terminal must never draw that are in no variable of the
+    /// scenario (a token ctxloom reads from a file).
+    secrets: Vec<String>,
+
 }
 
 /// A seconds count from the variable `name`, else `default`: the live
@@ -159,24 +165,45 @@ fn on_host_path(name: &str) -> Option<PathBuf> {
 /// tests/container_child.rs), reused here as it is.
 const TOKEN_FILE_VARIABLE: &str = "CTXLOOM_LANE_CLAUDE_TOKEN_FILE";
 
+/// Where the live run's token comes from.
+enum TokenSource {
+    /// `CLAUDE_CODE_OAUTH_TOKEN` in the environment: its value.
+    Env(String),
+    /// The lanes' token file: its path, and its value (read only to be
+    /// declared a secret).
+    File(PathBuf, String),
+}
+
 /// The live run's token: `CLAUDE_CODE_OAUTH_TOKEN` when it is set, else the
 /// file [`TOKEN_FILE_VARIABLE`] names, else
-/// `~/.config/secrets/claude-oauth-token`; none when neither has one. The
-/// value goes into the child's environment only: it is never printed.
-fn live_token() -> Option<String> {
-    let set = host_var("CLAUDE_CODE_OAUTH_TOKEN")
+/// `~/.config/secrets/claude-oauth-token`; none when neither has one.
+fn live_token() -> Option<TokenSource> {
+    if let Some(set) = host_var("CLAUDE_CODE_OAUTH_TOKEN")
         .and_then(|v| v.into_string().ok())
-        .filter(|t| !t.trim().is_empty());
-    if set.is_some() {
-        return set;
+        .filter(|t| !t.trim().is_empty())
+    {
+        return Some(TokenSource::Env(set));
     }
     let file = host_var(TOKEN_FILE_VARIABLE).map(PathBuf::from).or_else(|| {
         host_var("HOME").map(|home| PathBuf::from(home).join(".config/secrets/claude-oauth-token"))
     })?;
-    files::read(&file)
-        .ok()
-        .map(|text| text.trim().to_string())
-        .filter(|t| !t.is_empty())
+    let value = files::read(&file).ok()?.trim().to_string();
+    (!value.is_empty()).then_some(TokenSource::File(file, value))
+}
+
+/// Her home config: the claude-code engine's token by ctxloom's own auth
+/// mapping (`engines.claude-code.auth`, the `subscription` type's
+/// `CLAUDE_CODE_OAUTH_TOKEN`, from `source`: a `${file:...}` or `${env:...}`
+/// template), and, when `model` names one, `ANTHROPIC_MODEL` in the
+/// engine's environment, which every session of every agent carries.
+fn home_config(source: &str, model: Option<&str>) -> String {
+    let mut config = format!(
+        "schema_version: 11\nengines:\n  claude-code:\n    auth:\n      use: subscription\n      subscription:\n        env:\n          CLAUDE_CODE_OAUTH_TOKEN: \"{source}\"\n"
+    );
+    if let Some(model) = model {
+        config.push_str(&format!("    env:\n      ANTHROPIC_MODEL: \"{model}\"\n"));
+    }
+    config
 }
 
 #[given("Alice has a Claude Code token, and has asked for the live run")]
@@ -194,9 +221,20 @@ fn live(w: &mut World, step: &Step) {
             files::UNSUPPORTED
         );
     };
-    // Declared to the recorder (it names a credential) as it is set, before
-    // anything runs.
-    w.common.set_env("CLAUDE_CODE_OAUTH_TOKEN", token);
+    // Declared to the recorder (and, at the start, to the terminal) before
+    // anything runs; it reaches Claude Code through ctxloom's own auth
+    // mapping, never through a file of the test's.
+    let source = match token {
+        TokenSource::Env(value) => {
+            w.common.set_env("CLAUDE_CODE_OAUTH_TOKEN", value);
+            "${env:CLAUDE_CODE_OAUTH_TOKEN}".to_string()
+        }
+        TokenSource::File(path, value) => {
+            gherkin_cast::env_set("CLAUDE_CODE_OAUTH_TOKEN", &value);
+            w.quick_start.secrets.push(value);
+            format!("${{file:{}}}", path.display())
+        }
+    };
     let claude = on_host_path("claude").expect("a live run needs `claude` on PATH");
     let cargo = on_host_path("cargo").expect("a live run needs `cargo` on PATH");
     // Her tools, and no companion this machine happens to have (a first init
@@ -224,12 +262,9 @@ fn live(w: &mut World, step: &Step) {
     // here: init writes the project's agents, and the home's
     // `agents.<name>.engine.claude-code.model` does not reach them (seen:
     // its source stays `default`).
-    w.common.project.write_home(
-        ".ctxloom/config.yaml",
-        &format!(
-            "schema_version: 11\nengines:\n  claude-code:\n    env:\n      ANTHROPIC_MODEL: \"{LIVE_MODEL}\"\n"
-        ),
-    );
+    w.common
+        .project
+        .write_home(".ctxloom/config.yaml", &home_config(&source, Some(LIVE_MODEL)));
     // Claude Code's own first-run choice, made as she would have made it.
     w.common
         .project
@@ -242,6 +277,11 @@ fn live(w: &mut World, step: &Step) {
 /// first, and exits 0.
 const STAND_IN: &str = r#"log="$(dirname "$0")/launches"
 printf -- '--- launch\n' >> "$log"
+if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ "$CLAUDE_CODE_OAUTH_TOKEN" = "$(cat "$(dirname "$0")/../secrets/claude-oauth-token")" ]; then
+  echo 'token: from the file' >> "$log"
+else
+  echo 'token: not the file'"'"'s' >> "$log"
+fi
 for a in "$@"; do printf '%s\n' "$a" >> "$log"; done
 exit 0
 "#;
@@ -300,6 +340,39 @@ fn local_default_remote(w: &mut World, step: &Step) {
     );
 }
 
+/// A fixture token (no credential) in a file of her home, and her config
+/// giving it to the claude-code engine by ctxloom's own auth mapping, as
+/// the live run gives the real one: nothing in the environment.
+#[given("Alice's ctxloom config gives Claude Code its token from a file")]
+fn token_from_file(w: &mut World, step: &Step) {
+    in_step(step);
+    const FIXTURE: &str = "acceptance-fixture-not-real-token"; // gitleaks:allow
+    let file = w.common.project.home().join("secrets/claude-oauth-token");
+    files::put(&file, format!("{FIXTURE}\n"));
+    gherkin_cast::env_set("CLAUDE_CODE_OAUTH_TOKEN", FIXTURE);
+    w.quick_start.secrets.push(FIXTURE.to_string());
+    w.common.project.write_home(
+        ".ctxloom/config.yaml",
+        &home_config(&format!("${{file:{}}}", file.display()), None),
+    );
+}
+
+#[then("each launch was given the token from that file")]
+fn each_launch_given_the_file_token(w: &mut World, step: &Step) {
+    in_step(step);
+    let log = w.quick_start.launches.as_ref().expect("a stand-in");
+    let text = files::read(log).unwrap_or_default();
+    let launches: Vec<&str> = text.split("--- launch\n").skip(1).collect();
+    assert!(!launches.is_empty(), "no launch: {text}");
+    for launch in launches {
+        assert!(
+            launch.starts_with("token: from the file\n"),
+            "a launch was not given the file's token: {}",
+            launch.lines().next().unwrap_or_default()
+        );
+    }
+}
+
 #[then("the stand-in was started twice: for the interview, then for her configured session")]
 fn stand_in_started_twice(w: &mut World, step: &Step) {
     in_step(step);
@@ -337,6 +410,7 @@ fn runs_at_terminal(w: &mut World, step: &Step, line: String) {
         .iter()
         .filter(|(name, _)| names_a_credential(name))
         .map(|(_, value)| value.clone())
+        .chain(w.quick_start.secrets.iter().cloned())
         .collect();
     term.secrets(&secrets);
     w.quick_start.term = Some(term);
@@ -412,6 +486,7 @@ fn opened(w: &mut World, title: &str) {
     };
     w.quick_start.session = Some(harp);
     w.quick_start.turns = 0;
+    w.quick_start.failed = 0;
 }
 
 #[then("Claude Code opens on ctxloom's setup interview")]
@@ -433,14 +508,30 @@ fn configured_opens(w: &mut World, step: &Step) {
 /// already allow; Enter takes its first answer, yes.
 const PERMISSION_ASKED: &str = "Do you want to proceed?";
 
-#[when("she approves each permission Claude Code asks for, until its turn ends")]
-fn approves_until_turn_ends(w: &mut World, step: &Step) {
-    in_step(step);
+/// The foot of Claude Code's question form (its AskUserQuestion tool): a
+/// turn that shows it waits on her, and ends no turn until she answers.
+const QUESTION_FORM: &str = "Esc to cancel";
+
+/// What a wait on the agent came to.
+#[derive(Debug, PartialEq, Eq)]
+enum Waited {
+    /// Its transcript recorded a turn's end.
+    TurnEnded,
+    /// It put a question form on the screen.
+    Asked,
+}
+
+/// Approve each permission Claude Code asks for (Enter: its first answer,
+/// yes) until its turn ends, or, when `stop_at_a_question`, until it shows
+/// a question form; a failed turn, or a wait past [`turn_limit`], panics
+/// with the screen.
+fn approve_until(w: &mut World, stop_at_a_question: bool) -> Waited {
     let harp = w.quick_start.session.clone().expect("a session is open");
     let deadline = Instant::now() + turn_limit();
     let mut last_look: Option<Instant> = None;
-    loop {
-        if term(w).screen().contains(PERMISSION_ASKED) {
+    let waited = loop {
+        let screen = term(w).screen();
+        if screen.contains(PERMISSION_ASKED) {
             term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
             term(w).enter();
             // Until the question is gone, so one ask is answered once.
@@ -451,31 +542,73 @@ fn approves_until_turn_ends(w: &mut World, step: &Step) {
             );
             continue;
         }
+        if screen.contains(QUESTION_FORM) {
+            if stop_at_a_question {
+                break Waited::Asked;
+            }
+            let dump = term(w).dump("the turn's end");
+            panic!("Claude Code asked her a question instead of ending its turn\n{dump}");
+        }
         if last_look.is_none_or(|at| at.elapsed() >= Duration::from_secs(2)) {
             last_look = Some(Instant::now());
             let lines = super::capture::read_transcript(w, &harp);
-            assert_eq!(
-                counted(&lines, "turn_failed"),
-                0,
-                "the turn failed: {lines:#?}\n{}",
-                term(w).dump("the turn's end")
-            );
+            if counted(&lines, "turn_failed") > w.quick_start.failed {
+                let dump = term(w).dump("the turn's end");
+                panic!("the turn failed: {lines:#?}\n{dump}");
+            }
             let ended = counted(&lines, "turn_end");
             if ended > w.quick_start.turns {
                 w.quick_start.turns = ended;
-                break;
+                break Waited::TurnEnded;
             }
         }
-        assert!(
-            Instant::now() < deadline,
-            "the turn did not end within {}s\n{}",
-            turn_limit().as_secs(),
-            term(w).dump("the turn's end")
-        );
+        if Instant::now() >= deadline {
+            let dump = term(w).dump("the turn's end");
+            panic!(
+                "the turn did not end within {}s\n{dump}",
+                turn_limit().as_secs()
+            );
+        }
         std::thread::sleep(Duration::from_millis(200));
-    }
+    };
     let settle = settle();
     term(w).quiet(settle, Duration::from_secs(120));
+    waited
+}
+
+#[when("she approves each permission Claude Code asks for, until its turn ends")]
+fn approves_until_turn_ends(w: &mut World, step: &Step) {
+    in_step(step);
+    approve_until(w, false);
+}
+
+/// The interview's opening turn asks her its questions in a form; one that
+/// ends its turn instead is as good (she answers in her own words either
+/// way).
+#[when("she approves each permission Claude Code asks for, until it asks her a question")]
+fn approves_until_asked(w: &mut World, step: &Step) {
+    in_step(step);
+    approve_until(w, true);
+}
+
+/// Esc closes Claude Code's question form, so she can answer in the prompt
+/// in her own words.
+#[when("she presses Esc, to answer in her own words")]
+fn presses_esc(w: &mut World, step: &Step) {
+    in_step(step);
+    term(w).send("\u{1b}");
+    term(w).wait_for(
+        "the question form to close",
+        Duration::from_secs(30),
+        |screen| !screen.contents().contains(QUESTION_FORM),
+    );
+    let settle = settle();
+    term(w).quiet(settle, Duration::from_secs(60));
+    // The turn she interrupted is hers, not a failure, whatever it recorded.
+    let harp = w.quick_start.session.clone().expect("a session is open");
+    let lines = super::capture::read_transcript(w, &harp);
+    w.quick_start.turns = counted(&lines, "turn_end");
+    w.quick_start.failed = counted(&lines, "turn_failed");
 }
 
 #[when("she sends Claude Code:")]

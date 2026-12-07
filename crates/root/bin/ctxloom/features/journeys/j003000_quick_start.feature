@@ -30,8 +30,9 @@ Feature: Quick Start: take ctxloom's defaults, then let a real agent work
   Scenario: Alice takes every default, and her configured agent fixes a compiler warning
     # new: the Quick Start advert (clammy-shame).
     Alice has never used ctxloom. She runs `ctxloom init` and presses Enter at
-    every question. Claude Code opens on ctxloom's setup interview; she gives
-    all her answers in one message, so nobody waits on her. ctxloom then
+    every question. Claude Code opens on ctxloom's setup interview, sizes up
+    the project and asks its questions; she gives all her answers in one
+    message instead, so nobody waits on her. ctxloom then
     restarts her into the session the interview configured. There she asks
     for a tiny Rust project with a compiler warning, and to silence it. The
     agent fixes the code rather than hiding the warning, and a clean build
@@ -41,10 +42,11 @@ Feature: Quick Start: take ctxloom's defaults, then let a real agent work
     When Alice runs "ctxloom init" at the terminal
     And she presses Enter at each of init's questions
     Then Claude Code opens on ctxloom's setup interview
-    When she approves each permission Claude Code asks for, until its turn ends
+    When she approves each permission Claude Code asks for, until it asks her a question
+    And she presses Esc, to answer in her own words
     And she sends Claude Code:
       """
-      Take every default and do not ask me anything. Use the model claude-haiku-5-5 for every agent. Skip the model search. Run ctxloom doctor, then tell me you are done.
+      Take every default and do not ask me anything: no languages, no infrastructure calls, and the model claude-haiku-5-5 for every agent. Skip the model search. Run ctxloom doctor, then tell me you are done.
       """
     And she approves each permission Claude Code asks for, until its turn ends
     And she types "/exit" and presses Enter
@@ -66,11 +68,12 @@ Feature: Quick Start: take ctxloom's defaults, then let a real agent work
     # new: the advert's terminal mechanics, with a stand-in for Claude Code that exits at once; no token needed.
     Given Alice's assistant is a stand-in for Claude Code that exits at once
     And git reaches a local stand-in for ctxloom-default
-    And the environment variable "CLAUDE_CODE_OAUTH_TOKEN" is set to "acceptance-fixture-not-real"
+    And Alice's ctxloom config gives Claude Code its token from a file
     When Alice runs "ctxloom init" at the terminal
     And she presses Enter at each of init's questions
     Then init asks "Restart into your configured session? [Y/n]"
     When she presses Enter
     Then init exits with code 0
     And the stand-in was started twice: for the interview, then for her configured session
+    And each launch was given the token from that file
     And "ctxloom session list --ended --format text" lists the interview and her configured session

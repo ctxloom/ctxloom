@@ -3,3 +3,7 @@
 #   <file> | <text on the line> | <why>
 # Keep it short: an exception is code the os crate cannot hold.
 crates/adapters/driven/ctxloom-sealing/src/lib.test.rs | #[cfg(unix)] | test-only: a FIFO (mkfifo) and a device (/dev/zero) exist only on unix; the os crate holds no such fixture
+crates/adapters/driven/thread-cpu/src/lib.rs | #[cfg(target_os = "linux")] | a thread's CPU clock differs per host and the os crate holds none
+crates/adapters/driven/thread-cpu/src/lib.rs | #[cfg(target_os = "macos")] | a thread's CPU clock differs per host and the os crate holds none
+crates/adapters/driven/thread-cpu/src/lib.rs | #[cfg(windows)] | a thread's CPU clock differs per host and the os crate holds none
+crates/adapters/driven/thread-cpu/src/lib.rs | #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))] | a thread's CPU clock differs per host and the os crate holds none

@@ -599,3 +599,12 @@ fn test_a_tests_lifeline_reaches_every_engine_the_hooks_of_which_may_start_a_dae
         );
     }
 }
+
+// The plugin forwards no SessionStart, so nothing binds a native session
+// for the TUI: an ended interactive session has nothing to resume by.
+#[test]
+fn test_an_interactive_session_does_not_resume() {
+    assert!(!run_ports::Engine::resumes_interactive(&Opencode::calling(
+        "ctxloom"
+    )));
+}

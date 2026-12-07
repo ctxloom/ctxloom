@@ -62,6 +62,11 @@ impl Engine for Plain {
 // Ruling 113: an engine that keeps no state of its own in its home merges
 // into no file there (the launcher reads none for it).
 #[test]
+fn an_engine_that_says_nothing_does_not_resume_its_interactive_session() {
+    assert!(!Plain.resumes_interactive());
+}
+
+#[test]
 fn an_engine_that_says_nothing_merges_into_no_home_file() {
     assert!(Plain.merges().is_empty());
 }

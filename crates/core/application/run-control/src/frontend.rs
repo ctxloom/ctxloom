@@ -36,6 +36,8 @@
 //! a stop) is the composition root's: this is the order of the steps, over
 //! ports, so a test forces each race it is about.
 
+use std::sync::Arc;
+
 use library_application::Notice;
 use run_ports::{
     BoxFuture, Delivery, Launch, LaunchFailure, Limits, Running, SessionHeld, SessionLock,
@@ -118,6 +120,9 @@ pub struct Frontend<'a> {
     /// long the lease it takes lasts, in seconds.
     pub holder: String,
     pub lease_seconds: u32,
+    /// The engines a launch may name, asked what each can do
+    /// ([`run_ports::Engine::resumes_interactive`]).
+    pub engines: &'a [Arc<dyn run_ports::Engine>],
 }
 
 /// What the TUI came to, before the daemon's last word: its end, and what the
@@ -174,7 +179,7 @@ impl Frontend<'_> {
         self.report(launch, &exited, notices).await;
         // Let go only now: the session reads live until its exit is known.
         drop(lock);
-        if resumable(&launch.engine) {
+        if resumable(self.engines, &launch.engine) {
             notices.push(Notice::SessionEnded {
                 harp: launch.at.harp.clone(),
             });
@@ -237,10 +242,14 @@ impl Frontend<'_> {
 }
 
 /// Whether an interactive session on `engine` binds a native session its
-/// `run --session` can resume: opencode binds none from its hooks, so its
-/// interactive session cannot be resumed and is not told to be.
-fn resumable(engine: &str) -> bool {
-    engine != "opencode"
+/// `run --session` can resume: the engine's own word
+/// ([`run_ports::Engine::resumes_interactive`]). One that is not among
+/// `engines` (a test engine) is told as resumable.
+fn resumable(engines: &[Arc<dyn run_ports::Engine>], engine: &str) -> bool {
+    engines
+        .iter()
+        .find(|known| known.name() == engine)
+        .is_none_or(|known| known.resumes_interactive())
 }
 
 /// What a report tells, as a notice names it.

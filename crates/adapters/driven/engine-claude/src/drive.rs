@@ -243,6 +243,11 @@ impl Engine for Claude {
         NAME
     }
 
+    /// claude's SessionStart hook binds the session's native id.
+    fn resumes_interactive(&self) -> bool {
+        true
+    }
+
     fn declared(&self) -> run_ports::DeclaredEngine {
         run_ports::DeclaredEngine::new(NAME, &["subscription", "api-key", "login", "none"])
     }

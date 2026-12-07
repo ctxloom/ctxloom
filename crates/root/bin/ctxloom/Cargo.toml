@@ -150,6 +150,9 @@ fact-spool.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "net"] }
 # A trust's grant time, read back as RFC 3339 text (step 8 U1).
 time.workspace = true
+# A terminal's screen, parsed from what a program on a pseudo-terminal
+# printed: the Quick Start journey's steps wait on its text (terminal.test.rs).
+vt100 = "0.18"
 
 [lints]
 workspace = true

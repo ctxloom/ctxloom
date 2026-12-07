@@ -1,0 +1,563 @@
+//! A program on a real pseudo-terminal of a fixed size, for the steps that
+//! drive a screen as a person does (j003000, the Quick Start journey): what
+//! it draws is read as a terminal shows it, and keys are sent as typed.
+//!
+//! One reader thread takes every chunk the terminal prints and tees it into
+//! the raw byte log (each chunk with when it came, what a recording is made
+//! of) and into a `vt100` parser, the screen. The steps wait on the SCREEN's
+//! text, each wait with a time limit ([`Term::wait_for`], [`Term::expect`]),
+//! or for the program to fall quiet ([`Term::quiet`]); a wait that runs out
+//! panics with the screen as it stood ([`Term::dump`]). Enter is `\r`, sent
+//! by itself ([`Term::enter`]), never with the text before it.
+//!
+//! The terminal: util-linux's `script`, which runs the program on a pty of
+//! its own and relays its keys and its output over pipes; `stty` fixes the
+//! size first, so a run draws the same screen every time. That is this
+//! harness's interim pty: the owner's choice, the `pty-process` crate, does
+//! not compile for Windows, and a crate here may not have target-specific
+//! dependencies (`just lint-os`), so it waits on that decision. Unix only:
+//! elsewhere [`Term::start`] panics with [`files::UNSUPPORTED`], and the
+//! feature runner calls the scenario skipped (`SKIP <scenario>: <why>`).
+//!
+//! A secret the run must not show (a token) is given to the terminal
+//! ([`Term::secrets`]): the reader looks for it on every screen it draws, so
+//! text a program assembles with cursor movement, which no scan of the raw
+//! bytes sees, is caught too ([`Term::leaked`]).
+
+use std::io::{Read, Write};
+use std::num::NonZeroU16;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use crate::tests::files;
+
+/// What the reader has seen, shared with the steps.
+struct Seen {
+    screen: vt100::Parser,
+    /// Every chunk, in order, with its time since the start.
+    raw: Vec<(Duration, Vec<u8>)>,
+    started: Instant,
+    /// When the last chunk came (the start, before any).
+    last: Instant,
+    /// The terminal closed: the program and everything holding it ended.
+    closed: bool,
+    secrets: Vec<String>,
+    /// A secret was drawn on the screen.
+    leaked: bool,
+}
+
+/// A program running on a pseudo-terminal.
+pub(crate) struct Term {
+    child: Child,
+    keys: ChildStdin,
+    seen: Arc<(Mutex<Seen>, Condvar)>,
+    columns: u16,
+    rows: u16,
+    /// The exit code, once it was waited for.
+    exited: Option<Option<i32>>,
+}
+
+impl Drop for Term {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// `word` quoted for `sh`.
+fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+impl Term {
+    /// Start `program` (its arguments, environment and directory as the
+    /// command holds them; its standard streams are the terminal's) on a
+    /// terminal of `columns` by `rows`.
+    pub(crate) fn start(program: &Command, (columns, rows): (u16, u16)) -> Term {
+        if os::host().flavor() != os::Flavor::Unix {
+            panic!("{}a pseudo-terminal is a unix device", files::UNSUPPORTED);
+        }
+        let mut line = vec![quoted(&program.get_program().to_string_lossy())];
+        line.extend(program.get_args().map(|a| quoted(&a.to_string_lossy())));
+        let inner = format!(
+            "stty cols {columns} rows {rows} && exec {}",
+            line.join(" ")
+        );
+        let mut script = Command::new("script");
+        script
+            .args(["-qfec", &inner, "/dev/null"])
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if let Some(dir) = program.get_current_dir() {
+            script.current_dir(dir);
+        }
+        for (name, value) in program.get_envs() {
+            if let Some(value) = value {
+                script.env(name, value);
+            }
+        }
+        let mut child = script
+            .spawn()
+            .unwrap_or_else(|e| panic!("util-linux `script` is needed on PATH: {e}"));
+        let keys = child.stdin.take().expect("a piped stdin");
+        let out = child.stdout.take().expect("a piped stdout");
+        let now = Instant::now();
+        let seen = Arc::new((
+            Mutex::new(Seen {
+                screen: vt100::Parser::new(nonzero(rows), nonzero(columns), 0),
+                raw: Vec::new(),
+                started: now,
+                last: now,
+                closed: false,
+                secrets: Vec::new(),
+                leaked: false,
+            }),
+            Condvar::new(),
+        ));
+        let shared = Arc::clone(&seen);
+        std::thread::spawn(move || read_all(out, &shared));
+        Term {
+            child,
+            keys,
+            seen,
+            columns,
+            rows,
+            exited: None,
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Seen> {
+        self.seen
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Type `text` (no Enter: [`Term::enter`] is its own key).
+    pub(crate) fn send(&mut self, text: &str) {
+        self.keys
+            .write_all(text.as_bytes())
+            .and_then(|()| self.keys.flush())
+            .unwrap_or_else(|e| panic!("typing {text:?}: {e}\n{}", self.dump("the keys")));
+    }
+
+    /// Press Enter: `\r`, by itself.
+    pub(crate) fn enter(&mut self) {
+        self.send("\r");
+    }
+
+    /// Give the terminal the values that must never be drawn: each screen
+    /// from now on is searched for them.
+    pub(crate) fn secrets(&self, values: &[String]) {
+        let mut seen = self.lock();
+        seen.secrets
+            .extend(values.iter().filter(|v| !v.is_empty()).cloned());
+    }
+
+    /// Whether a secret was drawn on any screen.
+    pub(crate) fn leaked(&self) -> bool {
+        self.lock().leaked
+    }
+
+    /// The screen's text, row by row, trailing blanks trimmed.
+    pub(crate) fn screen(&self) -> String {
+        screen_text(self.lock().screen.screen())
+    }
+
+    /// The text of the row the cursor is on, trailing blanks trimmed.
+    pub(crate) fn cursor_row(&self) -> String {
+        cursor_row(self.lock().screen.screen())
+    }
+
+    /// Everything the terminal printed, as it printed it.
+    pub(crate) fn raw(&self) -> Vec<u8> {
+        self.lock()
+            .raw
+            .iter()
+            .flat_map(|(_, chunk)| chunk.iter().copied())
+            .collect()
+    }
+
+    /// Wait, at most `within`, until `until` holds of the screen; panic
+    /// naming `what` with the screen ([`Term::dump`]) when it never does, or
+    /// when the terminal closed without it.
+    pub(crate) fn wait_for(
+        &self,
+        what: &str,
+        within: Duration,
+        until: impl Fn(&vt100::Screen) -> bool,
+    ) {
+        let deadline = Instant::now() + within;
+        let mut seen = self.lock();
+        loop {
+            if until(seen.screen.screen()) {
+                return;
+            }
+            let now = Instant::now();
+            if seen.closed || now >= deadline {
+                let why = if seen.closed {
+                    "the terminal closed"
+                } else {
+                    "time ran out"
+                };
+                drop(seen);
+                panic!("{why} waiting for {what}\n{}", self.dump(what));
+            }
+            seen = self
+                .seen
+                .1
+                .wait_timeout(seen, deadline - now)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// Wait, at most `within`, until `text` is on the screen.
+    pub(crate) fn expect(&self, text: &str, within: Duration) {
+        self.wait_for(&format!("{text:?} on the screen"), within, |screen| {
+            screen_text(screen).contains(text)
+        });
+    }
+
+    /// Wait, at most `within`, until nothing has been printed for `still`
+    /// (the program is waiting on its user, or done drawing); a terminal
+    /// that closed is quiet.
+    pub(crate) fn quiet(&self, still: Duration, within: Duration) {
+        let deadline = Instant::now() + within;
+        loop {
+            let (last, closed) = {
+                let seen = self.lock();
+                (seen.last, seen.closed)
+            };
+            let now = Instant::now();
+            if closed || now.duration_since(last) >= still {
+                return;
+            }
+            if now >= deadline {
+                let what = format!("{} ms of quiet", still.as_millis());
+                panic!("time ran out waiting for {what}\n{}", self.dump(&what));
+            }
+            std::thread::sleep((still - now.duration_since(last)).min(deadline - now));
+        }
+    }
+
+    /// Wait, at most `within`, for the program to end: its exit code (none
+    /// for a signal).
+    pub(crate) fn exit(&mut self, within: Duration) -> Option<i32> {
+        if let Some(code) = self.exited {
+            return code;
+        }
+        let deadline = Instant::now() + within;
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => {
+                    // What it printed last is read before the exit is said.
+                    self.wait_closed(Duration::from_secs(5));
+                    self.exited = Some(status.code());
+                    return status.code();
+                }
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Ok(None) => panic!(
+                    "the program did not end within {}s\n{}",
+                    within.as_secs(),
+                    self.dump("its end")
+                ),
+                Err(e) => panic!("waiting for the program: {e}"),
+            }
+        }
+    }
+
+    /// Wait, at most `within`, for the reader to see the terminal close.
+    fn wait_closed(&self, within: Duration) {
+        let deadline = Instant::now() + within;
+        let mut seen = self.lock();
+        while !seen.closed {
+            let now = Instant::now();
+            if now >= deadline {
+                return;
+            }
+            seen = self
+                .seen
+                .1
+                .wait_timeout(seen, deadline - now)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// The screen as it stands, for a failure message: what was waited
+    /// for, the size and the cursor, then each row between bars. A declared
+    /// secret is never shown.
+    pub(crate) fn dump(&self, waiting_for: &str) -> String {
+        let seen = self.lock();
+        let screen = seen.screen.screen();
+        let (row, col) = screen.cursor_position();
+        let mut text = format!(
+            "--- the screen ({} columns, {} rows; cursor at row {row}, column {col}; {} bytes in {:.1}s), waiting for {waiting_for} ---\n",
+            self.columns,
+            self.rows,
+            seen.raw.iter().map(|(_, c)| c.len()).sum::<usize>(),
+            seen.last.duration_since(seen.started).as_secs_f64(),
+        );
+        for line in screen.rows(0, self.columns) {
+            text.push('|');
+            text.push_str(line.trim_end());
+            text.push('\n');
+        }
+        text.push_str("--- end of the screen ---");
+        for secret in &seen.secrets {
+            text = text.replace(secret.as_str(), "«secret»");
+        }
+        text
+    }
+}
+
+fn nonzero(n: u16) -> NonZeroU16 {
+    NonZeroU16::new(n).expect("a terminal of at least one row and column")
+}
+
+/// The screen's text, row by row, trailing blanks trimmed.
+fn screen_text(screen: &vt100::Screen) -> String {
+    let (_, columns) = screen.size();
+    screen
+        .rows(0, columns.get())
+        .map(|row| row.trim_end().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The text of the cursor's row, trailing blanks trimmed.
+fn cursor_row(screen: &vt100::Screen) -> String {
+    let (_, columns) = screen.size();
+    let (row, _) = screen.cursor_position();
+    screen
+        .rows(0, columns.get())
+        .nth(usize::from(row))
+        .map(|text| text.trim_end().to_string())
+        .unwrap_or_default()
+}
+
+/// The reader: each chunk into the log and the screen, until the terminal
+/// closes.
+fn read_all(mut out: impl Read, seen: &(Mutex<Seen>, Condvar)) {
+    let mut buffer = [0_u8; 8192];
+    loop {
+        let read = out.read(&mut buffer);
+        let mut state = seen
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match read {
+            Ok(0) | Err(_) => {
+                state.closed = true;
+                seen.1.notify_all();
+                return;
+            }
+            Ok(n) => {
+                let chunk = buffer[..n].to_vec();
+                let now = Instant::now();
+                state.screen.process(&chunk);
+                let at = now.duration_since(state.started);
+                state.raw.push((at, chunk));
+                state.last = now;
+                if !state.secrets.is_empty() {
+                    let text = state.screen.screen().contents();
+                    if state.secrets.iter().any(|s| text.contains(s.as_str())) {
+                        state.leaked = true;
+                    }
+                }
+                seen.1.notify_all();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fake program: `sh -c script`.
+    fn sh(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command.env("PATH", crate::tests::host_var("PATH").unwrap_or_default());
+        command
+    }
+
+    const SIZE: (u16, u16) = (100, 40);
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// Whether this host has a pseudo-terminal to test on; says SKIP when not.
+    fn here() -> bool {
+        files::unix_only()
+    }
+
+    #[test]
+    fn the_terminal_is_the_size_it_was_given() {
+        if !here() {
+            return;
+        }
+        let term = Term::start(&sh("stty size; sleep 5"), SIZE);
+        term.expect("40 100", 10 * SECOND);
+    }
+
+    #[test]
+    fn the_screen_is_read_as_a_terminal_draws_it() {
+        if !here() {
+            return;
+        }
+        // Text drawn, then overwritten by moving the cursor back to it:
+        // only the screen says what is left.
+        let term = Term::start(
+            &sh("printf 'hello world'; printf '\\033[1;1Hjello'; sleep 5"),
+            SIZE,
+        );
+        term.expect("jello world", 10 * SECOND);
+        assert!(!term.screen().contains("hello"), "{}", term.screen());
+        assert!(
+            String::from_utf8_lossy(&term.raw()).contains("hello world"),
+            "the raw log holds every byte as printed"
+        );
+    }
+
+    #[test]
+    fn keys_reach_the_program_and_enter_is_a_carriage_return() {
+        if !here() {
+            return;
+        }
+        let mut term = Term::start(
+            &sh("printf 'name? '; read name; echo \"hi $name\"; sleep 5"),
+            SIZE,
+        );
+        term.expect("name?", 10 * SECOND);
+        term.send("alice");
+        term.enter();
+        term.expect("hi alice", 10 * SECOND);
+    }
+
+    #[test]
+    fn the_cursor_row_is_the_question_being_asked() {
+        if !here() {
+            return;
+        }
+        let term = Term::start(
+            &sh("echo first; printf 'Keep it? [Y/n] '; read a; sleep 5"),
+            SIZE,
+        );
+        term.expect("[Y/n]", 10 * SECOND);
+        term.quiet(Duration::from_millis(300), 10 * SECOND);
+        assert_eq!(term.cursor_row(), "Keep it? [Y/n]");
+    }
+
+    #[test]
+    fn a_wait_that_runs_out_panics_with_the_screen() {
+        if !here() {
+            return;
+        }
+        let term = Term::start(&sh("echo on-screen; sleep 5"), SIZE);
+        term.expect("on-screen", 10 * SECOND);
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            term.expect("never drawn", Duration::from_millis(200));
+        }))
+        .expect_err("the wait runs out");
+        let message = failed
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+        assert!(message.contains("time ran out"), "{message}");
+        assert!(message.contains("\"never drawn\""), "{message}");
+        assert!(message.contains("|on-screen"), "{message}");
+    }
+
+    #[test]
+    fn a_wait_on_a_terminal_that_closed_fails_at_once() {
+        if !here() {
+            return;
+        }
+        let mut term = Term::start(&sh("echo bye"), SIZE);
+        assert_eq!(term.exit(10 * SECOND), Some(0));
+        let started = Instant::now();
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            term.expect("never drawn", 30 * SECOND);
+        }));
+        assert!(failed.is_err());
+        assert!(started.elapsed() < 10 * SECOND, "it waited out its limit");
+    }
+
+    #[test]
+    fn quiet_waits_for_the_output_to_stop() {
+        if !here() {
+            return;
+        }
+        let term = Term::start(
+            &sh("for i in 1 2 3 4 5; do echo tick$i; sleep 0.2; done; sleep 5"),
+            SIZE,
+        );
+        term.expect("tick1", 10 * SECOND);
+        term.quiet(Duration::from_millis(600), 10 * SECOND);
+        assert!(term.screen().contains("tick5"), "{}", term.screen());
+    }
+
+    #[test]
+    fn quiet_that_never_comes_panics_with_the_screen() {
+        if !here() {
+            return;
+        }
+        let term = Term::start(
+            &sh("while :; do echo busy; sleep 0.05; done"),
+            SIZE,
+        );
+        term.expect("busy", 10 * SECOND);
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            term.quiet(SECOND, Duration::from_millis(500));
+        }));
+        assert!(failed.is_err());
+    }
+
+    #[test]
+    fn the_programs_exit_code_is_its_own() {
+        if !here() {
+            return;
+        }
+        let mut term = Term::start(&sh("exit 7"), SIZE);
+        assert_eq!(term.exit(10 * SECOND), Some(7));
+    }
+
+    #[test]
+    fn a_secret_assembled_on_the_screen_is_caught_and_never_dumped() {
+        if !here() {
+            return;
+        }
+        // Drawn in two halves, the second first: no run of the raw bytes
+        // holds it whole.
+        let term = Term::start(
+            &sh("sleep 0.5; printf '\\033[1;7Hcret-value'; printf '\\033[1;1Hthe-se'; sleep 5"),
+            SIZE,
+        );
+        term.secrets(&["the-secret-value".to_string()]);
+        term.expect("cret-value", 10 * SECOND);
+        term.quiet(Duration::from_millis(300), 10 * SECOND);
+        assert!(
+            !String::from_utf8_lossy(&term.raw()).contains("the-secret-value"),
+            "the raw bytes never hold it whole"
+        );
+        assert!(term.leaked());
+        assert!(!term.dump("x").contains("the-secret-value"));
+    }
+
+    #[test]
+    fn a_screen_without_a_secret_has_not_leaked() {
+        if !here() {
+            return;
+        }
+        let term = Term::start(&sh("echo nothing to hide; sleep 5"), SIZE);
+        term.secrets(&["the-secret-value".to_string()]);
+        term.expect("nothing to hide", 10 * SECOND);
+        assert!(!term.leaked());
+    }
+}

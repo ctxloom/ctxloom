@@ -109,7 +109,9 @@ pub(crate) fn supervise(
 ) -> Result<Ended, Unsupervised> {
     let _lock = files.take_instance(lock_wait).map_err(|e| match e {
         Unheld::Held { lock } => Unsupervised::Held { lock },
-        Unheld::Failed(why) => Unsupervised::Failed(why),
+        Unheld::Failed {
+            ext_err_txt: why, ..
+        } => Unsupervised::Failed(why),
     })?;
     files.record_supervisor(std::process::id()).map_err(|e| {
         Unsupervised::Failed(format!("the supervisor's pid cannot be recorded: {e}"))

@@ -52,21 +52,25 @@ discovery file yourself.
 `<account home>/.ctxloom/daemon/` (0600, in a 0700 directory). The account's
 home is the system's (the account database's), never `$HOME` and never
 `CTXLOOM_DATA_DIR`: there is one daemon per OS user, so the file is found there
-whichever ctxloom home the daemon serves (the served home is field 8). `ctxloom
-daemon ensure` names the exact path. It is one
-`ctxloom.v1.Discovery` in protobuf binary encoding
-(`proto/ctxloom/v1/discovery.proto`):
+whichever ctxloom home the daemon serves (the served home is `extra.home`). `ctxloom
+daemon ensure` names the exact path. It is one JSON object, a `local-record` of
+rust-support's local transport (written atomically):
 
-| field | name | meaning |
-|---|---|---|
-| 1 | `format` | 1. A newer value is a newer daemon's file: a ctxloom client refuses it (`ctxloom-compose-daemon-newer`) and starts none; unstamped (0) or older, treat the daemon as absent |
-| 2 | `pid` | the daemon's process id; not a liveness proof |
-| 3 | `endpoint` | `https://127.0.0.1:<port>`, TLS only |
-| 4 | `certificate` | the daemon's public certificate, DER |
-| 5 | `bearer` | the user bearer, 64 lowercase hex |
-| 6 | `started_at` | not written yet |
-| 7 | `stamp` | the daemon's full version stamp |
-| 8 | `home` | the ctxloom home it serves |
+| field | meaning |
+|---|---|
+| `format` | 1. Any other value is not a record this client reads |
+| `pid` | the daemon's process id; not a liveness proof |
+| `endpoint` | `https://127.0.0.1:<port>`, TLS only |
+| `cert` | the daemon's public certificate, DER, base64 |
+| `bearer` | the user bearer, 64 lowercase hex |
+| `extra.stamp` | the daemon's full version stamp |
+| `extra.home` | the ctxloom home it serves |
+
+A daemon of an earlier ctxloom wrote the file as one `ctxloom.v1.Discovery` in
+protobuf binary encoding (`proto/ctxloom/v1/discovery.proto`; `format` 1, the
+same facts as fields 2 to 8). A ctxloom client still reads that file, so a
+daemon already running when its client is upgraded is found; a daemon written
+by this release is not readable as protobuf.
 
 A new certificate and bearer are minted at every daemon start, so re-read the
 file when a call is refused or the connection fails. A file that is missing,
@@ -74,7 +78,9 @@ unreadable, or older than a format you read means no daemon; run `ctxloom daemon
 Never log, copy elsewhere or display the bearer.
 
 **Liveness** is the standard `grpc.health.v1.Health/Check` (service name `""`)
-answering SERVING; it needs no bearer. The pid and a present file prove nothing.
+answering SERVING; like every call to the daemon it presents the user bearer
+(`authorization: Bearer <bearer>`), and a request without it is refused
+UNAUTHENTICATED. The pid and a present file prove nothing.
 SERVING means the daemon's loop is making progress.
 
 **Readiness** is the same check for the service name `ctxloom.v1.Ctxloom`. A

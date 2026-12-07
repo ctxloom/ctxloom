@@ -54,9 +54,9 @@ use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service
 use angzarr_proto_transport_distributed::v1::CommandResult;
 use daemon_proto::{v1, Packages};
 use prost::{Message, Name};
-use run_ports::{parse_endpoint, Bearer, Delivery, FactSink, Infrastructure, PublicCert};
+use run_ports::{Bearer, Delivery, FactSink, Infrastructure, PublicCert, Token};
 use tonic::metadata::MetadataValue;
-use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
+use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
 use tonic_health::pb::health_check_response::ServingStatus;
 use tonic_health::pb::health_client::HealthClient;
@@ -224,38 +224,31 @@ impl FactSink for GrpcSink {
     }
 }
 
-/// A channel to the listener at the URL `endpoint`, over TLS pinning `cert`.
+/// The most a connection and its handshake may take. The call's own deadline
+/// (`within`) bounds the whole of it; this keeps a connection that never
+/// completes from outliving a caller that waits on no deadline.
+const CONNECT_BOUND: Duration = Duration::from_secs(30);
+
+/// A channel to the listener at the URL `endpoint`, over TLS pinning `cert`
+/// as its ONLY root (no system roots, no webpki roots); the server's name is
+/// the URL's host (an IP literal or a runtime's host alias), which the
+/// certificate must name.
 async fn connect(endpoint: &str, cert: &PublicCert) -> Result<Channel, Failed> {
-    let dial = parse_endpoint(endpoint)
-        .map_err(|e| Failed::Transport(format!("the endpoint is not usable: {e}")))?;
-    Endpoint::from_shared(dial.url())
-        .map_err(|e| Failed::Transport(format!("the endpoint is not usable: {e}")))?
-        .tls_config(tls_for(&dial.host, cert))
-        .map_err(|e| Failed::Transport(format!("the certificate is not usable: {}", chain(&e))))?
-        .connect()
+    local_dial::pinned_channel(endpoint, cert, CONNECT_BOUND)
         .await
-        .map_err(|e| Failed::Transport(format!("cannot reach the listener: {}", chain(&e))))
+        .map_err(|e| Failed::Transport(format!("cannot reach the listener: {e}")))
 }
 
 /// The health check's answer over `channel` for `service` (the empty name is
 /// the server's overall status).
-async fn check(channel: Channel, service: &str) -> Result<ServingStatus, Failed> {
-    HealthClient::new(channel)
+async fn check(channel: Channel, bearer: &Token, service: &str) -> Result<ServingStatus, Failed> {
+    HealthClient::with_interceptor(channel, local_dial::BearerInterceptor::new(bearer))
         .check(Request::new(HealthCheckRequest {
             service: service.to_string(),
         }))
         .await
         .map(|response| response.into_inner().status())
         .map_err(Failed::Status)
-}
-
-/// The channel's TLS: `cert` is the ONLY root (no system roots, no webpki
-/// roots), and the server's name is the URL's host (an IP literal or a runtime's
-/// host alias), which the certificate must name.
-fn tls_for(host: &str, cert: &PublicCert) -> ClientTlsConfig {
-    ClientTlsConfig::new()
-        .ca_certificate(Certificate::from_pem(cert.to_pem()))
-        .domain_name(host)
 }
 
 /// What a `CommandResult` means to its sender.
@@ -358,18 +351,6 @@ fn reason_of(status: &Status) -> String {
         .unwrap_or_default()
 }
 
-/// An error with its sources, as one line.
-fn chain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
-}
-
 /// What a daemon's health says: its liveness (the standard health service
 /// named `""`) and its readiness (the service the caller names).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -398,7 +379,8 @@ impl Health {
 /// pinning `cert` as its sole root: liveness, the standard `""` check, then
 /// readiness, the check of the health service `readiness` (the daemon API's
 /// generated service name, which the caller knows and this adapter does not).
-/// No bearer is presented.
+/// The listener's one bearer stands in front of the health service as of
+/// every other, so the user bearer is presented.
 ///
 /// A daemon that registers no readiness service answers the check of it as
 /// an unknown service, a status the infrastructure tree names no error for
@@ -406,7 +388,12 @@ impl Health {
 /// ready once it is bound. [`Health::Warming`] is a readiness service that
 /// answers NOT_SERVING. A status the tree does name (nobody there, a
 /// failure) is [`Health::Down`].
-pub fn health(endpoint: &str, cert: &PublicCert, within: Duration, readiness: &str) -> Health {
+pub fn health(
+    endpoint: &str,
+    (cert, bearer): (&PublicCert, &Token),
+    within: Duration,
+    readiness: &str,
+) -> Health {
     // A thread of its own, as a delivery's: the caller may be inside a
     // runtime's thread, which cannot block on another.
     std::thread::scope(|scope| {
@@ -424,12 +411,12 @@ pub fn health(endpoint: &str, cert: &PublicCert, within: Duration, readiness: &s
                         let Ok(channel) = connect(endpoint, cert).await else {
                             return Health::Down;
                         };
-                        match check(channel.clone(), "").await {
+                        match check(channel.clone(), bearer, "").await {
                             Ok(ServingStatus::Serving) => {}
                             Ok(ServingStatus::NotServing) => return Health::Stalled,
                             Ok(_) | Err(_) => return Health::Down,
                         }
-                        match check(channel, readiness).await {
+                        match check(channel, bearer, readiness).await {
                             Ok(ServingStatus::Serving) => Health::Ready,
                             Ok(_) => Health::Warming,
                             Err(Failed::Status(status))

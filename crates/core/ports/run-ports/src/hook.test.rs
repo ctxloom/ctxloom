@@ -5,7 +5,7 @@ use crate::hook::{
     EndpointError, RedactedEnv, BEARER_VARIABLE, ENDPOINT_VARIABLE, HOOK_VARIABLES,
     LISTENER_VARIABLES, RUN_VARIABLE, SESSION_VARIABLE, TLS_CERT_VARIABLE,
 };
-use crate::{PublicCert, Token};
+use crate::{cert_to_env_value, PublicCert, Token};
 
 /// The run's session, as its engine is told it.
 const SESSION_TEXT: &str = "5f0c7a52-1111-5111-8111-000000000001";
@@ -204,7 +204,7 @@ fn the_secret_is_in_no_debug_display_or_error_rendering() {
     assert!(shown.contains(BEARER_VARIABLE));
     // Every value is withheld, public or not: the names alone render.
     assert!(!shown.contains("https://127.0.0.1:9"), "{shown}");
-    assert!(!shown.contains(&cert().to_env_value()), "{shown}");
+    assert!(!shown.contains(&cert_to_env_value(&cert())), "{shown}");
     assert!(shown.contains(ENDPOINT_VARIABLE) && shown.contains(TLS_CERT_VARIABLE));
     assert!(!BearerError::Malformed { length: 3 }
         .to_string()
@@ -229,7 +229,7 @@ fn the_hook_environment_is_the_endpoint_the_bearer_the_run_and_the_certificate()
         env[BEARER_VARIABLE],
         Bearer::compose(RUN_TEXT, &token()).expose()
     );
-    assert_eq!(env[TLS_CERT_VARIABLE], cert().to_env_value());
+    assert_eq!(env[TLS_CERT_VARIABLE], cert_to_env_value(&cert()));
     assert_eq!(TLS_CERT_VARIABLE, "CTXLOOM_TLS_CERT");
     assert_eq!(
         HOOK_VARIABLES,

@@ -32,8 +32,8 @@ use daemon_application::{
     ChildHomes, ChildPlans, Daemon, Ears, Folds, OneShots, Place as Told, Ports,
 };
 use file_system::Fs;
-use hook_listener::{HookListener, TlsIdentity};
-use run_ports::{CertMint, CertNames, ChildObservation, Discovery, SessionRecords, TokenSource};
+use hook_listener::{Beside, HookListener};
+use run_ports::{ChildObservation, Discovery, SessionRecords, TokenSource};
 use runs_application::UserGate;
 use session_files::SessionDirs;
 
@@ -128,16 +128,18 @@ fn instance(files: &DaemonFiles, supervised: bool) -> Result<Instance, Unserved>
     if supervised {
         return files.attend_instance().map_err(|unheld| match unheld {
             Unheld::Held { lock } => Unserved::Held { lock },
-            Unheld::Failed(why) => Unserved::Failed(why),
+            Unheld::Failed {
+                ext_err_txt: why, ..
+            } => Unserved::Failed(why),
         });
     }
     files
         .take_instance(INSTANCE_WAIT)
         .map_err(|unheld| match unheld {
             Unheld::Held { lock } => Unserved::Held { lock },
-            Unheld::Failed(why) => {
-                Unserved::Failed(format!("the single-instance lock cannot be taken: {why}"))
-            }
+            Unheld::Failed {
+                ext_err_txt: why, ..
+            } => Unserved::Failed(format!("the single-instance lock cannot be taken: {why}")),
         })
 }
 
@@ -337,7 +339,7 @@ async fn store_closed(
 /// readiness signal, no separate "leaving"). A draining daemon keeps the
 /// connections its frontends already hold: see `run` and `begin_leaving`.
 #[derive(Clone)]
-struct Readiness(Arc<dyn Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync>);
+struct Readiness(Arc<dyn Fn(hook_listener::ServingStatus) -> ReportFuture + Send + Sync>);
 
 /// What a [`Readiness`] report returns.
 type ReportFuture = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
@@ -350,10 +352,10 @@ impl Readiness {
             let health = health.clone();
             Box::pin(async move {
                 health
-                    .set(daemon_proto::service::ctxloom_server::SERVICE_NAME, status)
+                    .set_service_status(daemon_proto::service::ctxloom_server::SERVICE_NAME, status)
                     .await;
                 health
-                    .set(
+                    .set_service_status(
                         daemon_proto::service::v2::ctxloom_service_server::SERVICE_NAME,
                         status,
                     )
@@ -365,7 +367,7 @@ impl Readiness {
     /// A readiness that tells `report` each status (the loop driven without a
     /// listener, by a test, records them).
     fn reporting(
-        report: impl Fn(hook_listener::HealthStatus) -> ReportFuture + Send + Sync + 'static,
+        report: impl Fn(hook_listener::ServingStatus) -> ReportFuture + Send + Sync + 'static,
     ) -> Readiness {
         Readiness(Arc::new(report))
     }
@@ -380,15 +382,15 @@ impl Readiness {
     }
 
     async fn warming(&self) {
-        (self.0)(hook_listener::HealthStatus::NotServing).await;
+        (self.0)(hook_listener::ServingStatus::NotServing).await;
     }
 
     async fn ready(&self) {
-        (self.0)(hook_listener::HealthStatus::Serving).await;
+        (self.0)(hook_listener::ServingStatus::Serving).await;
     }
 
     async fn leaving(&self) {
-        (self.0)(hook_listener::HealthStatus::NotServing).await;
+        (self.0)(hook_listener::ServingStatus::NotServing).await;
     }
 }
 
@@ -402,7 +404,7 @@ fn watching_health(
     let health = listener.health();
     beaten_then_watched(heartbeat, bound, move |status| {
         let health = health.clone();
-        async move { health.set("", status).await }
+        async move { health.set_service_status("", status).await }
     })
 }
 
@@ -416,7 +418,7 @@ fn beaten_then_watched<F, Fut>(
     report: F,
 ) -> tokio::task::JoinHandle<()>
 where
-    F: Fn(hook_listener::HealthStatus) -> Fut + Send + 'static,
+    F: Fn(hook_listener::ServingStatus) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     heartbeat.beat();
@@ -434,7 +436,7 @@ async fn stop_watching_health(watch: tokio::task::JoinHandle<()>) {
 /// daemon's poll.
 async fn health_watch<F, Fut>(heartbeat: Arc<heartbeat::Heartbeat>, bound: Duration, report: F)
 where
-    F: Fn(hook_listener::HealthStatus) -> Fut,
+    F: Fn(hook_listener::ServingStatus) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
     heartbeat::watch(&heartbeat, bound, heartbeat::LOOK_EVERY, report).await;
@@ -906,7 +908,7 @@ async fn start(
     // The user bearer (T12): minted at each start, advertised in the
     // discovery file alone.
     let bearer = OsTokenSource.mint();
-    let certificate = daemon_certificate()?;
+    let identity = daemon_identity()?;
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
@@ -955,7 +957,7 @@ async fn start(
     );
     let distilling = Arc::clone(&calls);
     let titling = Arc::clone(&calls);
-    let listener = listening(&edge, files, &calls, (&bearer, &certificate), say).await?;
+    let listener = listening(&edge, files, &calls, (&bearer, &identity), say).await?;
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
     shared.serving_at(&endpoint);
@@ -980,7 +982,7 @@ async fn start(
         stamp,
         pid: std::process::id(),
         endpoint,
-        cert: certificate.public().clone(),
+        cert: identity.public().clone(),
         bearer,
         home: home.display().to_string(),
     };
@@ -1339,7 +1341,7 @@ async fn listening(
     edge: &Arc<CoreEdge>,
     files: &DaemonFiles,
     calls: &Arc<dyn daemon_api::Calls>,
-    (bearer, certificate): (&run_ports::Token, &run_ports::HookCertificate),
+    (bearer, identity): (&run_ports::Token, &local_record::TlsIdentity),
     say: &Say,
 ) -> Result<HookListener, String> {
     let (first, second) = daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer));
@@ -1347,15 +1349,17 @@ async fn listening(
         coordinated(edge, files),
         UserGate::new(bearer),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-        TlsIdentity::from_pem(certificate.public().to_pem(), certificate.key_pem()),
+        (identity.clone(), bearer.digest()),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
                 UserGate::new(bearer),
             )
         },
-        Some(api_served(first, say)),
-        Some(api_served(second, say)),
+        [
+            Beside::new(api_served(first, say)),
+            Beside::new(api_served(second, say)),
+        ],
     )
     .await
     .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
@@ -2375,21 +2379,16 @@ impl daemon_api::Hosting for Shared {
     }
 }
 
-/// The daemon's listener certificate, minted at each start for the
-/// loopback addresses its clients dial, lasting the daemon's lifetime cap.
-fn daemon_certificate() -> Result<run_ports::HookCertificate, String> {
-    let names = CertNames::new(
-        vec![
-            IpAddr::V4(Ipv4Addr::LOCALHOST),
-            IpAddr::V6(Ipv6Addr::LOCALHOST),
-        ],
-        Vec::new(),
-    );
-    hook_tls::Minter::lasting(
-        hook_tls::SystemClock,
-        run_ports::DAEMON_CERT_LIFETIME_SECONDS,
+/// The daemon's listener identity, minted at each start for the loopback
+/// addresses its clients dial, lasting the daemon's lifetime cap.
+fn daemon_identity() -> Result<local_record::TlsIdentity, String> {
+    let names = local_tls::CertNames::dialing(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        .with_ip(IpAddr::V6(Ipv6Addr::LOCALHOST));
+    local_tls::mint(
+        &names,
+        std::time::SystemTime::now(),
+        Duration::from_secs(run_ports::DAEMON_CERT_LIFETIME_SECONDS as u64),
     )
-    .mint(&names)
     .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
 }
 

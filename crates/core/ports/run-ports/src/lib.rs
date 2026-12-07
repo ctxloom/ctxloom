@@ -54,8 +54,8 @@ pub use closed::{is_closed, since_closed};
 // What an engine declares for the config (`Engine::declared`), re-exported so a driven adapter names it without reaching the domain.
 pub use declared_engines::{Declared, DeclaredEngine};
 pub use discovery::{
-    Discovery, DiscoveryError, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR, DAEMON_LOCK_FILE,
-    DISCOVERY_FILE, DISCOVERY_FORMAT,
+    DaemonExtra, Discovery, DiscoveryError, DAEMON_CERT_LIFETIME_SECONDS, DAEMON_DIR,
+    DAEMON_LOCK_FILE, DISCOVERY_FILE, DISCOVERY_FORMAT,
 };
 pub use edge::{Arrival, Edge, SyncAnswered, Unserved};
 pub use engine::{
@@ -116,7 +116,9 @@ pub use settings::{
     AuthSetting, CredentialPolicy, EngineSettings, SessionHome, APPROVAL_TIMEOUT_DEFAULT,
 };
 pub use sink::{CommandSink, Delivery, FactSink, NO_SUCH_SESSION};
-pub use tls::{CertError, CertMint, CertNames, HookCertificate, PublicCert};
+pub use tls::{
+    cert_from_env_value, cert_from_environment, cert_to_env_value, CertError, CertNames, PublicCert,
+};
 pub use token::{Token, TokenDigest, TokenSource};
 
 /// This crate's en-US messages, its name first.

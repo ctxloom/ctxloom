@@ -1219,7 +1219,7 @@ fn health_within(found: &run_ports::Discovery, within: Duration) -> Health {
     // is bound.
     hook_sink_grpc::health(
         &found.endpoint,
-        &found.cert,
+        (&found.cert, &found.bearer),
         within,
         daemon_proto::service::ctxloom_server::SERVICE_NAME,
     )

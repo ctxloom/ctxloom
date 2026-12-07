@@ -14,10 +14,9 @@ use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service
 use angzarr_proto_transport_distributed::v1::{
     CommandResult, CommandSyncResult, HandleSyncRequest,
 };
-use hook_tls::{Clock, Minter, SystemClock};
-use run_ports::{
-    Bearer, CertMint, CertNames, Delivery, FactSink, HookCertificate, Token, DEAD_LETTERED,
-};
+use local_record::TlsIdentity;
+use run_ports::{Bearer, Delivery, FactSink, Token, DEAD_LETTERED};
+use std::time::SystemTime;
 use tonic::transport::{Identity, ServerTlsConfig};
 use tonic::{Request, Response, Status};
 use tonic_health::pb::health_server::HealthServer;
@@ -28,37 +27,36 @@ use super::*;
 
 const SECRET_RUN: &str = "0a1b2c3d-0000-4000-8000-000000000001";
 
+/// The user bearer a health check presents.
+fn bearer_token() -> Token {
+    Token::from_bytes([0xcd; 32])
+}
+
 fn bearer() -> Bearer {
     Bearer::compose(SECRET_RUN, &Token::from_bytes([0xab; 32]))
 }
 
-#[derive(Debug)]
-struct At(i64);
-
-impl Clock for At {
-    fn unix_seconds(&self) -> i64 {
-        self.0
-    }
-}
-
 /// 2020-01-01T00:00:00Z: a certificate minted then is long expired.
-const LONG_AGO: i64 = 1_577_836_800;
+const LONG_AGO: u64 = 1_577_836_800;
 
-/// A certificate for `ips` and `dns`, minted at `clock`.
-fn mint(clock: impl Clock + 'static, ips: &[&str], dns: &[&str]) -> HookCertificate {
-    Minter::new(clock)
-        .mint(&CertNames::new(
-            ips.iter().map(|ip| ip.parse().unwrap()).collect(),
-            dns.iter().map(|d| d.to_string()).collect(),
-        ))
-        .unwrap()
+/// An identity for `ips` and `dns`, minted at `now`.
+fn mint(now: SystemTime, ips: &[&str], dns: &[&str]) -> TlsIdentity {
+    let mut ips = ips.iter().map(|ip| ip.parse().unwrap());
+    let mut names = local_tls::CertNames::dialing(ips.next().unwrap());
+    for ip in ips {
+        names = names.with_ip(ip);
+    }
+    for dns in dns {
+        names = names.with_dns(*dns);
+    }
+    local_tls::mint(&names, now, std::time::Duration::from_secs(3600)).unwrap()
 }
 
 /// The run's certificate for the loopback, valid now: the server's and the
 /// sink's, unless a test says otherwise.
-fn cert() -> &'static HookCertificate {
-    static CERT: std::sync::OnceLock<HookCertificate> = std::sync::OnceLock::new();
-    CERT.get_or_init(|| mint(SystemClock, &["127.0.0.1", "::1"], &[]))
+fn cert() -> &'static TlsIdentity {
+    static CERT: std::sync::OnceLock<TlsIdentity> = std::sync::OnceLock::new();
+    CERT.get_or_init(|| mint(SystemTime::now(), &["127.0.0.1", "::1"], &[]))
 }
 
 /// A certificate of a test's own, for a sink that dials a port nobody is meant
@@ -66,15 +64,15 @@ fn cert() -> &'static HookCertificate {
 /// another test's server in the same process (cargo test, the mutation run),
 /// and every one of those presents the shared [`cert`], so a sink pinning
 /// [`cert`] would be answered there. Pinning this one, nobody can answer.
-fn own_cert() -> HookCertificate {
-    mint(SystemClock, &["127.0.0.1", "::1"], &[])
+fn own_cert() -> TlsIdentity {
+    mint(SystemTime::now(), &["127.0.0.1", "::1"], &[])
 }
 
 /// What the sink under test offers every listener.
 const OFFER: &str = "ctxloom.v1,ctxloom.sessions.v1";
 
 /// A sink that pins `cert` and dials `url`.
-fn sink_to(url: impl Into<String>, cert: &HookCertificate) -> GrpcSink {
+fn sink_to(url: impl Into<String>, cert: &TlsIdentity) -> GrpcSink {
     GrpcSink::new(
         url,
         bearer(),
@@ -181,7 +179,7 @@ impl CommandHandlerCoordinatorService for Fake {
 /// How a fake is served.
 enum Serving<'a> {
     /// TLS, with this identity.
-    Tls(&'a HookCertificate),
+    Tls(&'a TlsIdentity),
     /// Plaintext: what the sink must never talk to.
     Plain,
 }
@@ -289,7 +287,7 @@ impl FakeHealth {
 
 fn serve_with(answer: Option<Answer>, serving: Serving<'_>, health: Option<FakeHealth>) -> Running {
     let tls = match serving {
-        Serving::Tls(cert) => Some(Identity::from_pem(cert.public().to_pem(), cert.key_pem())),
+        Serving::Tls(cert) => Some(Identity::from_pem(cert.cert_pem(), cert.key_pem())),
         Serving::Plain => None,
     };
     let scheme = if tls.is_some() { "https" } else { "http" };
@@ -363,7 +361,7 @@ const NOT_SERVING: ServingStatus = ServingStatus::NotServing;
 const READINESS: &str = "test.v1.Ready";
 
 fn health_of(url: &str) -> Health {
-    health(url, cert().public(), BUDGET, READINESS)
+    health(url, (cert().public(), &bearer_token()), BUDGET, READINESS)
 }
 
 // The health check is tonic-health's (the owner, after step 3/4): its
@@ -379,15 +377,18 @@ fn the_health_check_is_tonic_healths_not_a_hand_written_one() {
 }
 
 // T16, M11: health is the standard health check over the pinned certificate,
-// and presents no bearer. Liveness is the empty service, readiness the one
-// the caller names.
+// and presents the user bearer (the listener's one bearer stands in front of
+// the health service as of every other). Liveness is the empty service,
+// readiness the one the caller names.
 #[test]
-fn a_listener_serving_both_liveness_and_readiness_is_ready_and_hears_no_bearer() {
+fn a_listener_serving_both_liveness_and_readiness_is_ready_and_hears_the_user_bearer() {
     let (server, seen) = serve_health_and(SERVING, Some(SERVING));
     assert_eq!(health_of(&server.url), Health::Ready);
-    assert!(
-        seen.lock().unwrap().iter().all(Option::is_none),
-        "no bearer is presented"
+    let presented = bearer_token().to_authorization().to_string();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![Some(presented.clone()), Some(presented)],
+        "the bearer is presented on the liveness check and on the readiness check"
     );
 }
 
@@ -420,7 +421,12 @@ fn a_listener_answering_liveness_not_serving_is_stalled_whatever_its_readiness()
 fn a_listener_whose_certificate_is_not_the_pinned_one_is_down_and_hears_nothing() {
     let (server, seen) = serve_health_and(SERVING, Some(SERVING));
     assert_eq!(
-        health(&server.url, own_cert().public(), BUDGET, READINESS),
+        health(
+            &server.url,
+            (own_cert().public(), &bearer_token()),
+            BUDGET,
+            READINESS
+        ),
         Health::Down
     );
     assert!(seen.lock().unwrap().is_empty(), "no call reached it");
@@ -429,7 +435,12 @@ fn a_listener_whose_certificate_is_not_the_pinned_one_is_down_and_hears_nothing(
 #[test]
 fn a_port_nobody_listens_on_is_down() {
     assert_eq!(
-        health(&closed_url(), own_cert().public(), BUDGET, READINESS),
+        health(
+            &closed_url(),
+            (own_cert().public(), &bearer_token()),
+            BUDGET,
+            READINESS
+        ),
         Health::Down
     );
 }
@@ -457,7 +468,7 @@ fn a_listener_that_never_answers_is_down_once_the_deadline_passes() {
     assert_eq!(
         health(
             &url,
-            own_cert().public(),
+            (own_cert().public(), &bearer_token()),
             Duration::from_millis(300),
             READINESS
         ),
@@ -801,7 +812,7 @@ fn a_listener_that_speaks_no_tls_is_unavailable_and_sees_nothing() {
 // refused and nothing is sent; the pinned one, on the same server, is applied.
 #[test]
 fn a_listener_with_another_certificate_is_refused_and_sees_nothing() {
-    let served = mint(SystemClock, &["127.0.0.1"], &[]);
+    let served = mint(SystemTime::now(), &["127.0.0.1"], &[]);
     let server = serve_as(
         Answer::Result(DeliveryOutcome::Applied),
         Serving::Tls(&served),
@@ -812,7 +823,7 @@ fn a_listener_with_another_certificate_is_refused_and_sees_nothing() {
         "the control"
     );
     let seen = server.seen.lock().unwrap().len();
-    let other = mint(SystemClock, &["127.0.0.1"], &[]);
+    let other = mint(SystemTime::now(), &["127.0.0.1"], &[]);
     assert!(matches!(
         sink_to(server.url.clone(), &other).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Unavailable { .. }
@@ -823,7 +834,11 @@ fn a_listener_with_another_certificate_is_refused_and_sees_nothing() {
 // An expired certificate is refused even when it is the pinned root.
 #[test]
 fn an_expired_certificate_is_refused_and_sees_nothing() {
-    let expired = mint(At(LONG_AGO), &["127.0.0.1"], &[]);
+    let expired = mint(
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(LONG_AGO),
+        &["127.0.0.1"],
+        &[],
+    );
     let server = serve_as(
         Answer::Result(DeliveryOutcome::Applied),
         Serving::Tls(&expired),
@@ -845,7 +860,7 @@ fn an_expired_certificate_is_refused_and_sees_nothing() {
 // certificate for another address does not serve this one.
 #[test]
 fn an_ip_the_certificate_does_not_name_is_refused() {
-    let wrong = mint(SystemClock, &["127.0.0.2"], &[]);
+    let wrong = mint(SystemTime::now(), &["127.0.0.2"], &[]);
     let server = serve_as(
         Answer::Result(DeliveryOutcome::Applied),
         Serving::Tls(&wrong),
@@ -861,7 +876,7 @@ fn an_ip_the_certificate_does_not_name_is_refused() {
 // certificate's DNS names.
 #[test]
 fn a_dns_name_is_checked_against_the_certificate() {
-    let named = mint(SystemClock, &["127.0.0.1"], &["localhost"]);
+    let named = mint(SystemTime::now(), &["127.0.0.1"], &["localhost"]);
     let server = serve_as(
         Answer::Result(DeliveryOutcome::Applied),
         Serving::Tls(&named),
@@ -870,7 +885,7 @@ fn a_dns_name_is_checked_against_the_certificate() {
         sink_to(server.url_at("localhost"), &named).deliver(CommandBook::default(), None, BUDGET),
         Delivery::Applied
     );
-    let unnamed = mint(SystemClock, &["127.0.0.1"], &["other.example"]);
+    let unnamed = mint(SystemTime::now(), &["127.0.0.1"], &["other.example"]);
     let server = serve_as(
         Answer::Result(DeliveryOutcome::Applied),
         Serving::Tls(&unnamed),
@@ -969,39 +984,6 @@ fn a_sink_debugs_as_its_endpoint_with_the_bearer_redacted() {
         )
     );
     assert!(!shown.contains(bearer().expose()));
-}
-
-#[derive(Debug)]
-struct Layer(&'static str, Option<Box<Layer>>);
-
-impl std::fmt::Display for Layer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
-impl std::error::Error for Layer {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.1
-            .as_deref()
-            .map(|e| e as &(dyn std::error::Error + 'static))
-    }
-}
-
-#[test]
-fn an_error_chain_is_one_line_of_its_causes_outermost_first() {
-    let error = Layer(
-        "transport error",
-        Some(Box::new(Layer(
-            "connection failed",
-            Some(Box::new(Layer("No such file", None))),
-        ))),
-    );
-    assert_eq!(
-        chain(&error),
-        "transport error: connection failed: No such file"
-    );
-    assert_eq!(chain(&Layer("alone", None)), "alone");
 }
 
 // s4-Q14, H3 follow-up: the daemon's typed answer to a fact addressed to a

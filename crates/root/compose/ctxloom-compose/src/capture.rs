@@ -41,7 +41,7 @@ use hook_relay::{NotRecorded, Recording, Unrecorded};
 use hook_sink_grpc::GrpcSink;
 use run_ports::{
     Arrival, Bearer, Bound, CertError, CommandSink, Delivery, Edge, FactSink, HeldCommand,
-    HeldFacts, PublicCert, Unserved,
+    HeldFacts, Unserved,
 };
 use runs_application::{
     delivery_budget, Capture, HoldReport, Holding, HookClock, Kept, NotHeld, Outcome, Serving, Why,
@@ -185,7 +185,7 @@ impl HookSink {
         });
         match named {
             None => HookSink::Unreachable(Unreachable),
-            Some((endpoint, bearer)) => match PublicCert::from_environment(cert) {
+            Some((endpoint, bearer)) => match run_ports::cert_from_environment(cert) {
                 Ok(cert) => HookSink::Listener(GrpcSink::new(endpoint, bearer, cert, offer)),
                 Err(error) => HookSink::Refused(error),
             },

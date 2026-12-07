@@ -288,7 +288,10 @@ pub fn hook_environment(
             Bearer::compose(run, token).expose().to_string(),
         ),
         (RUN_VARIABLE.to_string(), run.to_string()),
-        (TLS_CERT_VARIABLE.to_string(), cert.to_env_value()),
+        (
+            TLS_CERT_VARIABLE.to_string(),
+            crate::tls::cert_to_env_value(cert),
+        ),
     ])
 }
 

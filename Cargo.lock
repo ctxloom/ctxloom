@@ -55,7 +55,7 @@ name = "agent-feed-port"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "mutants",
 ]
 
@@ -86,32 +86,32 @@ dependencies = [
 [[package]]
 name = "angzarr-build"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-codegen",
  "angzarr-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "prost-build",
 ]
 
 [[package]]
 name = "angzarr-bus"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
 ]
 
 [[package]]
 name = "angzarr-codegen"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-embedded-host-config",
  "angzarr-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "prettyplease 0.3.0",
  "proc-macro2",
  "prost-reflect",
@@ -124,36 +124,36 @@ dependencies = [
 [[package]]
 name = "angzarr-coordinator"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-coordinator-base",
  "angzarr-ports",
  "angzarr-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
 ]
 
 [[package]]
 name = "angzarr-coordinator-base"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "prost-types",
 ]
 
 [[package]]
 name = "angzarr-coordinator-grpc"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-coordinator",
  "angzarr-coordinator-base",
  "angzarr-ports",
  "angzarr-proto",
  "angzarr-proto-transport-distributed",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "http-body",
  "prost",
  "prost-types",
@@ -166,14 +166,14 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-bus",
  "angzarr-ports",
  "angzarr-proto",
  "angzarr-router",
  "angzarr-store-sqlite",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "prost",
  "prost-types",
 ]
@@ -181,7 +181,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-host"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-host-config",
@@ -190,7 +190,7 @@ dependencies = [
  "angzarr-proto-transport-embedded",
  "angzarr-router",
  "angzarr-store-sqlite",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "hyper-util",
  "libc",
  "prost",
@@ -206,7 +206,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-host-config"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-yaml",
  "serde",
@@ -215,7 +215,7 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-macros"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -225,19 +225,19 @@ dependencies = [
 [[package]]
 name = "angzarr-embedded-runner"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-embedded",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
 ]
 
 [[package]]
 name = "angzarr-ports"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "prost",
  "prost-types",
 ]
@@ -250,22 +250,22 @@ source = "git+https://github.com/angzarr-io/angzarr-project?rev=93df3f5f821dcf75
 [[package]]
 name = "angzarr-proto"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-project",
  "bytes",
  "prost",
  "prost-build",
  "prost-types",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "tidemark-prost 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "tidemark",
+ "tidemark-prost",
  "uuid",
 ]
 
 [[package]]
 name = "angzarr-proto-component"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -282,7 +282,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-handler"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -295,7 +295,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-transport-distributed"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -312,7 +312,7 @@ dependencies = [
 [[package]]
 name = "angzarr-proto-transport-embedded"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-project",
  "angzarr-proto",
@@ -324,7 +324,7 @@ dependencies = [
 [[package]]
 name = "angzarr-router"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-ports",
  "angzarr-proto",
@@ -337,10 +337,10 @@ dependencies = [
 [[package]]
 name = "angzarr-sealed"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "bytes",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "prost",
  "prost-build",
  "ring",
@@ -351,10 +351,10 @@ dependencies = [
 [[package]]
 name = "angzarr-store-sqlite"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-ports",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "futures-executor",
  "prost",
  "prost-types",
@@ -367,9 +367,9 @@ dependencies = [
 [[package]]
 name = "angzarr-yaml"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "serde",
 ]
 
@@ -448,7 +448,7 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-macros",
  "approvals-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "hex",
  "mutants",
  "scheduler",
@@ -512,7 +512,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 name = "auth-application"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "library",
  "mutants",
@@ -589,6 +589,17 @@ name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
+
+[[package]]
+name = "bearer-token"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
+dependencies = [
+ "coded-diagnostic",
+ "sha2 0.10.9",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "bitflags"
@@ -670,12 +681,12 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 name = "cache-files"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "hex",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "sha2 0.10.9",
 ]
 
@@ -775,10 +786,10 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 [[package]]
 name = "cli-support"
 version = "0.2.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
  "clap",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "exit-code",
  "occurrence",
  "presentation",
@@ -792,15 +803,7 @@ version = "0.1.0"
 [[package]]
 name = "coded-diagnostic"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
-dependencies = [
- "tagma-core",
-]
-
-[[package]]
-name = "coded-diagnostic"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
  "tagma-core",
 ]
@@ -830,9 +833,9 @@ name = "companion-probe"
 version = "0.1.0"
 dependencies = [
  "ctxloom-ports",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "fixture-program",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "process-env",
  "run-within",
 ]
@@ -841,10 +844,10 @@ dependencies = [
 name = "config-files"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
+ "os",
  "project-dir",
 ]
 
@@ -877,7 +880,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 name = "container-application"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "exit-code",
  "isolation-axes",
@@ -891,7 +894,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cli-support",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-presentation",
  "daemon-proto",
  "mutants",
@@ -903,12 +906,12 @@ dependencies = [
 name = "container-runtime"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "file-system",
  "fixture-program",
  "isolation-ports",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "process-env",
  "run-within",
 ]
@@ -917,12 +920,12 @@ dependencies = [
 name = "content-fs"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
- "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-lock",
+ "file-system",
  "hex",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "sha2 0.10.9",
 ]
 
@@ -1100,8 +1103,9 @@ version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
  "auth-application",
+ "bearer-token",
  "cache-files",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "config-files",
  "container-application",
  "container-cli",
@@ -1124,16 +1128,14 @@ dependencies = [
  "duration-text",
  "editor-process",
  "fact-spool",
- "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-lock",
+ "file-system",
  "fixture-program",
  "forge-github",
  "futures",
- "harp-core 0.1.2 (git+https://github.com/benjaminabbitt/harp?rev=b787f2d098e0c5a873914850b350ff7b6037876a)",
+ "harp-core",
  "held-projection",
  "hook-cli",
- "hook-listener",
- "hook-tls",
  "isolation-application",
  "key-cli",
  "library",
@@ -1141,7 +1143,7 @@ dependencies = [
  "library-application",
  "library-tree",
  "mcp-server",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "popcorn-pickle",
  "presentation",
  "process-env",
@@ -1177,7 +1179,7 @@ dependencies = [
  "clap_complete",
  "cli-support",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-presentation",
  "presentation",
  "serde",
@@ -1192,11 +1194,12 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-yaml",
  "auth-application",
+ "bearer-token",
  "cache-files",
  "clap",
  "cli-support",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "companion-probe",
  "config-files",
  "container-application",
@@ -1222,17 +1225,15 @@ dependencies = [
  "engine-mock",
  "engine-opencode",
  "fact-spool",
- "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-lock",
+ "file-system",
  "fixture-program",
  "forge-github",
- "harp-core 0.1.2 (git+https://github.com/benjaminabbitt/harp?rev=b787f2d098e0c5a873914850b350ff7b6037876a)",
+ "harp-core",
  "harp-names",
  "held-projection",
- "hook-listener",
  "hook-relay",
  "hook-sink-grpc",
- "hook-tls",
  "host-launcher",
  "isolation-application",
  "isolation-ports",
@@ -1241,8 +1242,13 @@ dependencies = [
  "library-application",
  "library-tree",
  "liveness",
+ "local-dial",
+ "local-instance",
+ "local-record",
+ "local-serve",
+ "local-tls",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "ports",
  "presentation",
  "process-env",
@@ -1269,7 +1275,7 @@ dependencies = [
  "surface-ports",
  "taskloom-cli-client",
  "tasks-ports",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
  "tokio",
  "trust",
  "uuid",
@@ -1287,7 +1293,7 @@ dependencies = [
  "cache-files",
  "cli-support",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "config-files",
  "container-application",
  "content-fs",
@@ -1313,15 +1319,14 @@ dependencies = [
  "embedded-edge",
  "engine-claude",
  "fact-spool",
- "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-lock",
+ "file-system",
  "fixture-program",
  "harp-names",
  "held-projection",
  "hex",
  "hook-listener",
  "hook-relay",
- "hook-tls",
  "host-launcher",
  "isolation-application",
  "isolation-ports",
@@ -1332,8 +1337,10 @@ dependencies = [
  "library-domain-proto",
  "library-tree",
  "liveness",
+ "local-record",
+ "local-tls",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "pending-approvals",
  "pending-launches",
  "pending-messages",
@@ -1382,7 +1389,7 @@ dependencies = [
 name = "ctxloom-ports"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "mutants",
 ]
 
@@ -1391,7 +1398,7 @@ name = "ctxloom-presentation"
 version = "0.1.0"
 dependencies = [
  "cli-support",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-proto",
  "presentation",
  "serde",
@@ -1404,11 +1411,11 @@ version = "0.1.0"
 dependencies = [
  "angzarr-sealed",
  "ctxloom-sealing",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "getrandom 0.3.4",
  "hex",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "prost",
  "run-ports",
  "sha2 0.10.9",
@@ -1419,9 +1426,9 @@ name = "ctxloom-store-sqlite"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "file-system",
+ "os",
  "ports",
  "project-dir",
  "session-ports",
@@ -1437,7 +1444,7 @@ dependencies = [
  "clap",
  "cli-support",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "container-cli",
  "ctxloom-cli",
  "ctxloom-compose",
@@ -1457,10 +1464,10 @@ dependencies = [
  "engine-claude",
  "engine-opencode",
  "fact-spool",
- "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-lock",
+ "file-system",
  "fixture-program",
- "harp-core 0.1.2 (git+https://github.com/benjaminabbitt/harp?rev=b787f2d098e0c5a873914850b350ff7b6037876a)",
+ "harp-core",
  "hook-cli",
  "hook-relay",
  "init-application",
@@ -1471,7 +1478,7 @@ dependencies = [
  "library-cli",
  "mcp-server",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "presentation",
  "process-env",
  "prost",
@@ -1587,7 +1594,7 @@ dependencies = [
  "approvals",
  "approvals-proto",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "daemon-api",
  "daemon-api-client",
@@ -1646,7 +1653,7 @@ dependencies = [
  "angzarr-yaml",
  "approvals",
  "approvals-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-api-contract",
  "daemon-ports",
  "daemon-proto",
@@ -1678,7 +1685,7 @@ dependencies = [
  "angzarr-yaml",
  "approvals",
  "approvals-proto",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-ports",
  "daemon-proto",
  "deps-application",
@@ -1728,7 +1735,7 @@ dependencies = [
  "agent-feed-port",
  "angzarr-embedded",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-api-contract",
  "daemon-board",
  "daemon-proto",
@@ -1783,7 +1790,9 @@ dependencies = [
  "angzarr-proto-transport-distributed",
  "daemon-ports",
  "daemon-proto",
- "hook-tls",
+ "local-dial",
+ "local-record",
+ "local-tls",
  "mutants",
  "prost",
  "prost-types",
@@ -1798,7 +1807,7 @@ name = "daemon-ports"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-proto",
  "prost",
  "prost-types",
@@ -1902,15 +1911,15 @@ name = "deps"
 version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "library",
  "ply",
  "presentation",
  "semver",
  "serde",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-yaml 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
+ "tidemark-files",
+ "tidemark-yaml",
  "url",
 ]
 
@@ -1918,7 +1927,7 @@ dependencies = [
 name = "deps-application"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "deps",
  "deps-ports",
@@ -1938,7 +1947,7 @@ dependencies = [
  "angzarr-yaml",
  "clap",
  "cli-support",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-presentation",
  "daemon-proto",
  "deps-application",
@@ -1955,21 +1964,21 @@ dependencies = [
 name = "deps-files"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "deps-ports",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
+ "os",
  "presentation",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-yaml 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
+ "tidemark-files",
+ "tidemark-yaml",
 ]
 
 [[package]]
 name = "deps-ports"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
 ]
 
 [[package]]
@@ -2075,17 +2084,9 @@ dependencies = [
 [[package]]
 name = "doc-path"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
-]
-
-[[package]]
-name = "doc-path"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
 ]
 
 [[package]]
@@ -2095,7 +2096,7 @@ dependencies = [
  "angzarr-yaml",
  "auth-application",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "daemon-proto",
  "library",
@@ -2133,9 +2134,9 @@ checksum = "669a445ee724c5c69b1b06fe0b63e70a1c84bc9bb7d9696cd4f4e3ec45050408"
 [[package]]
 name = "duration-text"
 version = "0.2.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "jiff",
 ]
 
@@ -2149,10 +2150,10 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 name = "editor-process"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
+ "os",
 ]
 
 [[package]]
@@ -2211,13 +2212,13 @@ name = "engine-claude"
 version = "0.1.0"
 dependencies = [
  "agent-feed-port",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "engine-test-support",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "fixture-program",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "run-ports",
  "serde_json",
  "surface-ports",
@@ -2238,14 +2239,14 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "agent-feed-port",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "engine-test-support",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "fixture-program",
  "futures",
  "getrandom 0.3.4",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "run-ports",
  "serde",
  "serde_json",
@@ -2279,7 +2280,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2306,7 +2307,7 @@ dependencies = [
 [[package]]
 name = "exit-code"
 version = "0.2.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 
 [[package]]
 name = "fact-spool"
@@ -2314,14 +2315,14 @@ version = "0.1.0"
 dependencies = [
  "crc32fast",
  "daemon-proto",
- "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-lock",
+ "file-system",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "prost",
  "run-ports",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-prost 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
+ "tidemark-prost",
  "uuid",
 ]
 
@@ -2340,40 +2341,20 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 [[package]]
 name = "file-lock"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
-]
-
-[[package]]
-name = "file-lock"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
+ "file-system",
+ "os",
 ]
 
 [[package]]
 name = "file-system"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tempfile",
-]
-
-[[package]]
-name = "file-system"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
+ "os",
  "tempfile",
 ]
 
@@ -2392,10 +2373,10 @@ checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 [[package]]
 name = "fixture-program"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
+ "os",
  "process-env",
 ]
 
@@ -2464,12 +2445,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 [[package]]
 name = "fnv-hash"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
-
-[[package]]
-name = "fnv-hash"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 
 [[package]]
 name = "foldhash"
@@ -2488,7 +2464,7 @@ name = "forge-github"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "deps-ports",
  "percent-encoding",
  "presentation",
@@ -2709,9 +2685,9 @@ dependencies = [
 name = "git-cli"
 version = "0.1.0"
 dependencies = [
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "fixture-program",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "process-env",
  "run-within",
 ]
@@ -2772,23 +2748,10 @@ dependencies = [
 [[package]]
 name = "harp-core"
 version = "0.1.2"
-source = "git+https://github.com/benjaminabbitt/harp?rev=b787f2d098e0c5a873914850b350ff7b6037876a#b787f2d098e0c5a873914850b350ff7b6037876a"
+source = "git+https://github.com/benjaminabbitt/harp?rev=1d11aef6f2af022c8516eb20f2f78db95b35addf#1d11aef6f2af022c8516eb20f2f78db95b35addf"
 dependencies = [
  "flate2",
- "fnv-hash 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "harp-core"
-version = "0.1.2"
-source = "git+https://github.com/benjaminabbitt/harp?rev=ee71fa3a2b2261ea0736f07d414ba82fb98ecac0#ee71fa3a2b2261ea0736f07d414ba82fb98ecac0"
-dependencies = [
- "flate2",
- "fnv-hash 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "fnv-hash",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -2798,9 +2761,9 @@ dependencies = [
 [[package]]
 name = "harp-names"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=e24fd0b897341f8686bab146a4b96185a546f075#e24fd0b897341f8686bab146a4b96185a546f075"
+source = "git+https://github.com/ctxloom/taskloom?rev=502fe4fc55616a768d9e358d5e2dd4068833a60e#502fe4fc55616a768d9e358d5e2dd4068833a60e"
 dependencies = [
- "harp-core 0.1.2 (git+https://github.com/benjaminabbitt/harp?rev=ee71fa3a2b2261ea0736f07d414ba82fb98ecac0)",
+ "harp-core",
  "ports",
 ]
 
@@ -2864,7 +2827,7 @@ name = "held-projection"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "hex",
  "mutants",
 ]
@@ -2907,7 +2870,7 @@ name = "hook-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "hook-relay",
  "mutants",
  "serde",
@@ -2923,16 +2886,18 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-host",
  "angzarr-proto-transport-distributed",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "bearer-token",
  "embedded-edge",
- "hook-tls",
+ "local-dial",
+ "local-record",
+ "local-serve",
+ "local-tls",
  "mutants",
  "prost",
  "run-ports",
  "runs",
  "runs-application",
  "sessions",
- "sha2 0.10.9",
  "tokio",
  "tonic",
  "uuid",
@@ -2953,7 +2918,9 @@ dependencies = [
  "angzarr-embedded",
  "angzarr-proto-transport-distributed",
  "daemon-proto",
- "hook-tls",
+ "local-dial",
+ "local-record",
+ "local-tls",
  "mutants",
  "prost",
  "prost-types",
@@ -2965,23 +2932,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "hook-tls"
-version = "0.1.0"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "mutants",
- "rcgen",
- "run-ports",
- "time",
-]
-
-[[package]]
 name = "host-launcher"
 version = "0.1.0"
 dependencies = [
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "fixture-program",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "run-ports",
  "run-within",
 ]
@@ -3441,7 +3397,7 @@ dependencies = [
 name = "isolation-application"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "exit-code",
  "isolation-axes",
  "isolation-ports",
@@ -3455,7 +3411,7 @@ dependencies = [
 name = "isolation-axes"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "exit-code",
  "mutants",
 ]
@@ -3464,8 +3420,8 @@ dependencies = [
 name = "isolation-ports"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "file-system",
  "hex",
  "sha2 0.10.9",
 ]
@@ -3564,7 +3520,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3584,7 +3540,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cli-support",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-presentation",
  "daemon-api-client",
  "daemon-proto",
@@ -3644,7 +3600,7 @@ name = "library"
 version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "crc32fast",
  "declared-engines",
  "duration-text",
@@ -3660,9 +3616,9 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "strsim",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-yaml 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
+ "tidemark-files",
+ "tidemark-yaml",
  "zip",
 ]
 
@@ -3674,7 +3630,7 @@ dependencies = [
  "angzarr-yaml",
  "cli-support",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "daemon-proto",
  "deps-application",
@@ -3700,7 +3656,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-yaml",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "deps-ports",
  "duration-text",
@@ -3716,8 +3672,8 @@ dependencies = [
  "serde_json",
  "shell-words",
  "surface-ports",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-yaml 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark-files",
+ "tidemark-yaml",
 ]
 
 [[package]]
@@ -3739,7 +3695,7 @@ dependencies = [
  "clap",
  "cli-support",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-presentation",
  "daemon-proto",
  "isolation-api",
@@ -3766,7 +3722,7 @@ dependencies = [
  "angzarr-build",
  "angzarr-embedded",
  "angzarr-embedded-macros",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "hex",
  "library-domain-proto",
  "mutants",
@@ -3836,12 +3792,75 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 name = "liveness"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "file-lock",
+ "file-system",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "session-ports",
+]
+
+[[package]]
+name = "local-dial"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
+dependencies = [
+ "bearer-token",
+ "coded-diagnostic",
+ "local-record",
+ "tokio",
+ "tonic",
+]
+
+[[package]]
+name = "local-instance"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
+dependencies = [
+ "coded-diagnostic",
+ "file-lock",
+ "file-system",
+ "local-record",
+ "os",
+]
+
+[[package]]
+name = "local-record"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
+dependencies = [
+ "base64 0.22.1",
+ "bearer-token",
+ "coded-diagnostic",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "local-serve"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
+dependencies = [
+ "bearer-token",
+ "coded-diagnostic",
+ "local-record",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-health",
+ "tower",
+]
+
+[[package]]
+name = "local-tls"
+version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
+dependencies = [
+ "coded-diagnostic",
+ "local-record",
+ "rcgen",
+ "time",
 ]
 
 [[package]]
@@ -3881,7 +3900,7 @@ dependencies = [
  "angzarr-embedded",
  "approvals-proto",
  "clap",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-api-client",
  "daemon-proto",
  "duration-text",
@@ -4065,9 +4084,9 @@ dependencies = [
 [[package]]
 name = "occurrence"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
 ]
 
 [[package]]
@@ -4091,22 +4110,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "os"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
-dependencies = [
- "fs4",
- "junction",
- "libc",
- "process-wrap",
- "same-file",
- "tokio",
- "typed-path",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "os"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
  "fs4",
  "junction",
@@ -4385,22 +4389,22 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "ply"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "doc-path 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "doc-path",
  "ply-macros",
  "process-env",
  "serde",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark-files",
 ]
 
 [[package]]
 name = "ply-macros"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "doc-path 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "doc-path",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -4432,10 +4436,10 @@ dependencies = [
 [[package]]
 name = "ports"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=e24fd0b897341f8686bab146a4b96185a546f075#e24fd0b897341f8686bab146a4b96185a546f075"
+source = "git+https://github.com/ctxloom/taskloom?rev=502fe4fc55616a768d9e358d5e2dd4068833a60e#502fe4fc55616a768d9e358d5e2dd4068833a60e"
 dependencies = [
  "angzarr-ports",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
  "prost-types",
 ]
 
@@ -4468,16 +4472,16 @@ dependencies = [
 [[package]]
 name = "presentation"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "fluent-bundle",
  "fluent-langneg",
- "fnv-hash 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "fnv-hash",
  "occurrence",
  "serde",
  "serde_json",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
  "unic-langid",
  "unicode-width",
 ]
@@ -4514,9 +4518,9 @@ dependencies = [
 [[package]]
 name = "process-env"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
 ]
 
 [[package]]
@@ -4533,26 +4537,26 @@ dependencies = [
 [[package]]
 name = "project-dir"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "file-system",
 ]
 
 [[package]]
 name = "project-registry"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=e24fd0b897341f8686bab146a4b96185a546f075#e24fd0b897341f8686bab146a4b96185a546f075"
+source = "git+https://github.com/ctxloom/taskloom?rev=502fe4fc55616a768d9e358d5e2dd4068833a60e#502fe4fc55616a768d9e358d5e2dd4068833a60e"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
+ "file-lock",
+ "file-system",
+ "os",
  "ports",
  "serde",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "tidemark-yaml 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "tidemark",
+ "tidemark-files",
+ "tidemark-yaml",
  "time",
 ]
 
@@ -4572,8 +4576,8 @@ version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
- "heck 0.4.1",
- "itertools 0.13.0",
+ "heck 0.5.0",
+ "itertools 0.14.0",
  "log",
  "multimap",
  "petgraph",
@@ -4592,7 +4596,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.13.0",
+ "itertools 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -4780,7 +4784,7 @@ dependencies = [
 name = "reclaim-application"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "duration-text",
  "exit-code",
@@ -4873,13 +4877,13 @@ name = "remote-git"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "deps-ports",
  "duration-text",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "fixture-program",
  "git-cli",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "presentation",
  "process-env",
  "run-within",
@@ -4999,7 +5003,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-proto",
  "exit-code",
  "isolation-ports",
@@ -5030,7 +5034,7 @@ dependencies = [
  "clap",
  "cli-support",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-presentation",
  "library-application",
  "presentation",
@@ -5046,7 +5050,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-ports",
  "daemon-proto",
  "exit-code",
@@ -5066,7 +5070,7 @@ version = "0.1.0"
 dependencies = [
  "agent-feed-port",
  "angzarr-embedded",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "env-template",
  "isolation-axes",
  "isolation-ports",
@@ -5092,31 +5096,29 @@ dependencies = [
  "agent-feed-port",
  "angzarr-coordinator",
  "angzarr-embedded",
- "base64 0.22.1",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "bearer-token",
+ "coded-diagnostic",
  "daemon-proto",
  "declared-engines",
  "env-template",
- "hex",
+ "local-record",
  "mutants",
  "prost",
  "session-ports",
- "sha2 0.10.9",
- "subtle",
  "surface-ports",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-prost 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
+ "tidemark-prost",
  "uuid",
 ]
 
 [[package]]
 name = "run-within"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "file-system",
+ "os",
 ]
 
 [[package]]
@@ -5126,7 +5128,7 @@ dependencies = [
  "angzarr-build",
  "angzarr-embedded",
  "angzarr-embedded-macros",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "mutants",
  "prost",
  "runs-proto",
@@ -5141,7 +5143,7 @@ dependencies = [
  "angzarr-coordinator",
  "angzarr-embedded",
  "approvals",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-proto",
  "library-tree",
  "mutants",
@@ -5196,7 +5198,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5283,7 +5285,7 @@ dependencies = [
  "angzarr-build",
  "angzarr-embedded",
  "angzarr-embedded-macros",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "hex",
  "mutants",
  "scheduler-proto",
@@ -5318,7 +5320,7 @@ name = "scheduler-loop"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "mutants",
  "scheduler",
  "scheduler-due",
@@ -5444,7 +5446,7 @@ dependencies = [
 [[package]]
 name = "secret-mask"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 
 [[package]]
 name = "security-framework"
@@ -5623,7 +5625,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "cli-support",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "crossterm",
  "ctxloom-presentation",
  "daemon-api-client",
@@ -5646,10 +5648,10 @@ dependencies = [
 name = "session-files"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "file-system",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "run-ports",
  "session-ports",
 ]
@@ -5689,7 +5691,7 @@ name = "session-ports"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ports",
 ]
 
@@ -5715,14 +5717,14 @@ dependencies = [
  "angzarr-build",
  "angzarr-embedded",
  "angzarr-embedded-macros",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "isolation-axes",
  "mutants",
  "prost",
  "scheduler",
  "sessions-proto",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-prost 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
+ "tidemark-prost",
  "uuid",
 ]
 
@@ -5732,7 +5734,7 @@ version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
  "angzarr-embedded-runner",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "exit-code",
  "mutants",
  "ports",
@@ -5766,7 +5768,7 @@ name = "setup-application"
 version = "0.1.0"
 dependencies = [
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "daemon-proto",
  "exit-code",
@@ -5790,7 +5792,7 @@ dependencies = [
  "auth-application",
  "clap",
  "cli-support",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-presentation",
  "daemon-api-contract",
  "daemon-proto",
@@ -5984,13 +5986,13 @@ dependencies = [
 [[package]]
 name = "sqlite-store-opener"
 version = "0.1.0"
-source = "git+https://github.com/angzarr-io/angzarr?rev=11b8e8e9d792877b51cbacf967ad543a0eed1751#11b8e8e9d792877b51cbacf967ad543a0eed1751"
+source = "git+https://github.com/angzarr-io/angzarr?rev=1126e57f6248ef8947668c993986e21acabf16fe#1126e57f6248ef8947668c993986e21acabf16fe"
 dependencies = [
  "angzarr-ports",
  "angzarr-store-sqlite",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
+ "file-system",
+ "os",
 ]
 
 [[package]]
@@ -6244,8 +6246,8 @@ dependencies = [
 name = "stub-companion"
 version = "0.1.0"
 dependencies = [
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
+ "os",
 ]
 
 [[package]]
@@ -6259,7 +6261,7 @@ name = "surface-api"
 version = "0.1.0"
 dependencies = [
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "daemon-proto",
  "setup-application",
 ]
@@ -6271,7 +6273,7 @@ dependencies = [
  "clap",
  "cli-support",
  "client-args",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-presentation",
  "daemon-proto",
  "library-api",
@@ -6288,28 +6290,28 @@ dependencies = [
 name = "surface-files"
 version = "0.1.0"
 dependencies = [
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "hex",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "serde",
  "serde_json",
  "surface-ports",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
+ "tidemark-files",
 ]
 
 [[package]]
 name = "surface-ports"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "mutants",
  "presentation",
  "secret-mask",
  "serde",
  "serde_json",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "tidemark",
 ]
 
 [[package]]
@@ -6390,7 +6392,7 @@ dependencies = [
 [[package]]
 name = "system"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=e24fd0b897341f8686bab146a4b96185a546f075#e24fd0b897341f8686bab146a4b96185a546f075"
+source = "git+https://github.com/ctxloom/taskloom?rev=502fe4fc55616a768d9e358d5e2dd4068833a60e#502fe4fc55616a768d9e358d5e2dd4068833a60e"
 dependencies = [
  "ports",
  "prost-types",
@@ -6408,12 +6410,12 @@ source = "git+https://github.com/benjaminabbitt/tagma?rev=b2d972026df5836af28bdc
 name = "taskloom-cli-client"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "duration-text",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "fixture-program",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "process-env",
  "run-within",
  "serde",
@@ -6426,7 +6428,7 @@ dependencies = [
 name = "tasks-ports"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "mutants",
 ]
 
@@ -6440,7 +6442,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6450,13 +6452,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "test-dir"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 
 [[package]]
 name = "text-size"
@@ -6518,86 +6520,43 @@ dependencies = [
 [[package]]
 name = "tidemark"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
-]
-
-[[package]]
-name = "tidemark"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "coded-diagnostic",
 ]
 
 [[package]]
 name = "tidemark-files"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "doc-path 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
+ "doc-path",
+ "file-system",
+ "os",
  "serde",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
-]
-
-[[package]]
-name = "tidemark-files"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
-dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "doc-path 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "serde",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "tidemark",
 ]
 
 [[package]]
 name = "tidemark-prost"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
  "prost",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
-]
-
-[[package]]
-name = "tidemark-prost"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
-dependencies = [
- "prost",
- "tidemark 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "tidemark",
 ]
 
 [[package]]
 name = "tidemark-yaml"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287#10aed3f5ce7f5798caba814c9a8e5f75477ce287"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=04455fffaf00f872972c0940bf307ff73038eb82#04455fffaf00f872972c0940bf307ff73038eb82"
 dependencies = [
- "doc-path 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "doc-path",
  "rowan",
  "serde",
  "serde-saphyr",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
- "yaml-edit",
-]
-
-[[package]]
-name = "tidemark-yaml"
-version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de#7d3413a90e8374d3477be5df18b3bd67097690de"
-dependencies = [
- "doc-path 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
- "rowan",
- "serde",
- "serde-saphyr",
- "tidemark-files 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=7d3413a90e8374d3477be5df18b3bd67097690de)",
+ "tidemark-files",
  "yaml-edit",
 ]
 
@@ -6934,7 +6893,7 @@ dependencies = [
  "angzarr-build",
  "angzarr-embedded",
  "angzarr-embedded-macros",
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "mutants",
  "sessions",
  "trust-proto",
@@ -7293,7 +7252,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7591,15 +7550,15 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "worktree-git"
 version = "0.1.0"
 dependencies = [
- "coded-diagnostic 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "coded-diagnostic",
  "ctxloom-ports",
  "duration-text",
- "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "file-system",
  "fixture-program",
  "git-cli",
  "isolation-ports",
  "mutants",
- "os 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=10aed3f5ce7f5798caba814c9a8e5f75477ce287)",
+ "os",
  "process-env",
  "run-within",
  "session-ports",
@@ -7708,6 +7667,20 @@ name = "zeroize"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"

@@ -7,13 +7,17 @@
 //! it holds the USER bearer, so what it keeps out is other users. Every
 //! process of the user can read it (the separation model: one principal).
 //!
-//! The file is one `ctxloom.v1.Discovery` in protobuf's binary
-//! encoding (`proto/ctxloom/v1/discovery.proto`). The codec is pure:
-//! the daemon writes [`Discovery::encode`], a reader takes
-//! [`Discovery::decode`], which answers `None` for anything it cannot read
-//! (the daemon is then treated as absent). [`Discovery::load`] says why:
-//! the `format` is a tidemark version, so a file newer than this build reads
-//! is a typed [`DiscoveryError::Version`], never a silent absence.
+//! The file is a [`local_record::Record`] (JSON, written by `local-instance`)
+//! whose extra fields are the binary's stamp and the home the daemon serves
+//! ([`DaemonExtra`]). A daemon older than that wrote it as one
+//! `ctxloom.v1.Discovery` in protobuf's binary encoding
+//! (`proto/ctxloom/v1/discovery.proto`); [`Discovery::load`] still reads that
+//! shape, so a daemon already running when its client is upgraded is found.
+//! [`Discovery::decode`] answers `None` for anything it cannot read (the
+//! daemon is then treated as absent); [`Discovery::load`] says why: a
+//! protobuf file's `format` is a tidemark version, so one newer than this
+//! build reads is a typed [`DiscoveryError::Version`], never a silent
+//! absence.
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -22,8 +26,8 @@ use prost::Message;
 use tidemark::{MigrateError, Registry, Version};
 use tidemark_prost::Decoders;
 
-use crate::hook::parse_endpoint;
-use crate::tls::PublicCert;
+use local_record::{parse_endpoint, EndpointError, Fields, PublicCert, Record, RecordExtra};
+
 use crate::token::Token;
 
 /// The daemon's directory under the ctxloom home.
@@ -55,6 +59,32 @@ pub enum DiscoveryError {
     Unreadable,
 }
 
+/// What the daemon's record carries beside the transport's own fields.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DaemonExtra {
+    /// The binary's full versionator stamp (M3), never the package version.
+    pub stamp: String,
+    /// The ctxloom home the daemon serves: a client on another is refused.
+    pub home: String,
+}
+
+impl RecordExtra for DaemonExtra {
+    fn to_fields(&self) -> Fields {
+        Fields::from([
+            ("stamp".to_string(), self.stamp.clone()),
+            ("home".to_string(), self.home.clone()),
+        ])
+    }
+
+    fn from_fields(fields: &Fields) -> Option<DaemonExtra> {
+        let named = |key: &str| fields.get(key).filter(|v| !v.is_empty()).cloned();
+        Some(DaemonExtra {
+            stamp: named("stamp")?,
+            home: named("home")?,
+        })
+    }
+}
+
 /// What a serving daemon advertises. Its `Debug` withholds the bearer.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Discovery {
@@ -73,24 +103,37 @@ pub struct Discovery {
 }
 
 impl Discovery {
-    /// The file's bytes: one `ctxloom.v1.Discovery`.
-    pub fn encode(&self) -> Vec<u8> {
-        daemon_proto::v1::Discovery {
-            format: DISCOVERY_FORMAT,
+    /// The record this discovery is: the daemon's own endpoint as a
+    /// [`local_record::Dial`], or why it is none.
+    pub fn to_record(&self) -> Result<Record<DaemonExtra>, EndpointError> {
+        Ok(Record {
             pid: self.pid,
-            endpoint: self.endpoint.clone(),
-            certificate: self.cert.der().to_vec(),
-            bearer: self.bearer.to_text().to_string(),
-            started_at: None,
-            stamp: self.stamp.clone(),
-            home: self.home.clone(),
-        }
-        .encode_to_vec()
+            endpoint: parse_endpoint(&self.endpoint)?,
+            cert: self.cert.clone(),
+            bearer: self.bearer.clone(),
+            extra: DaemonExtra {
+                stamp: self.stamp.clone(),
+                home: self.home.clone(),
+            },
+        })
     }
 
-    /// The discovery `bytes` hold; `None` when they hold none (not the
-    /// message, another format, an endpoint that is not one, an empty or
-    /// garbled certificate, a bearer that is not 64 hex, no stamp, no home).
+    /// The discovery a record is.
+    pub fn from_record(record: Record<DaemonExtra>) -> Discovery {
+        Discovery {
+            stamp: record.extra.stamp,
+            pid: record.pid,
+            endpoint: record.endpoint.url(),
+            cert: record.cert,
+            bearer: record.bearer,
+            home: record.extra.home,
+        }
+    }
+
+    /// The discovery `bytes` hold; `None` when they hold none (not a record,
+    /// not the older message, another format, an endpoint that is not one, an
+    /// empty or garbled certificate, a bearer that is not 64 hex, no stamp,
+    /// no home).
     pub fn decode(bytes: &[u8]) -> Option<Discovery> {
         Discovery::load(bytes).ok()
     }
@@ -101,6 +144,14 @@ impl Discovery {
         if bytes.is_empty() {
             return Err(DiscoveryError::Unreadable);
         }
+        match Record::<DaemonExtra>::decode(bytes) {
+            Some(record) => Ok(Discovery::from_record(record)),
+            None => Discovery::load_protobuf(bytes),
+        }
+    }
+
+    /// The upcaster: the older daemon's file, one `ctxloom.v1.Discovery`.
+    fn load_protobuf(bytes: &[u8]) -> Result<Discovery, DiscoveryError> {
         // The format is a field of the message itself: read it first, then
         // let the registry say whether this build reads that version.
         let stamped = daemon_proto::v1::Discovery::decode(bytes)

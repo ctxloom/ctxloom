@@ -45,8 +45,6 @@ run-control.workspace = true
 run-launcher.workspace = true
 run-cli.workspace = true
 ctxloom-compose.workspace = true
-hook-listener.workspace = true
-hook-tls.workspace = true
 daemon-api.workspace = true
 daemon-api-contract.workspace = true
 daemon-api-client.workspace = true
@@ -119,8 +117,6 @@ test-support = [
     "run-launcher/test-support",
     "run-cli/test-support",
     "ctxloom-compose/test-support",
-    "hook-listener/test-support",
-    "hook-tls/test-support",
     "daemon-api/test-support",
     "daemon-api-contract/test-support",
     "daemon-api-client/test-support",

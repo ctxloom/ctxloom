@@ -233,6 +233,33 @@ impl From<String> for Box<NotSpawned> {
     }
 }
 
+/// The start-up's stopwatch: each lap is the time on the daemon's clock since
+/// the last one, said as `start-up: <step> took <n> ms`. A daemon with no
+/// clock says nothing: the core reads none of its own.
+struct Lap {
+    clock: Option<Arc<dyn Monotonic>>,
+    last: Option<std::time::Duration>,
+}
+
+impl Lap {
+    fn begin(clock: Option<Arc<dyn Monotonic>>) -> Lap {
+        let last = clock.as_ref().map(|clock| clock.now());
+        Lap { clock, last }
+    }
+
+    fn said(&mut self, say: &mut Box<dyn FnMut(&str) + Send>, step: &str) {
+        let (Some(clock), Some(last)) = (&self.clock, self.last) else {
+            return;
+        };
+        let now = clock.now();
+        say(&format!(
+            "start-up: {step} took {} ms",
+            now.saturating_sub(last).as_millis()
+        ));
+        self.last = Some(now);
+    }
+}
+
 /// The daemon's launcher over the one store's edge `E`.
 pub struct Daemon<E: Edge> {
     pub(crate) edge: Arc<E>,
@@ -311,6 +338,8 @@ pub struct Daemon<E: Edge> {
     /// Its clock (OD-54), which times a hand-over's period; none, a busy
     /// child is waited for until its turn ends.
     pub(crate) clock: Option<Arc<dyn Monotonic>>,
+    /// Whether a round has run since it started: the first is timed.
+    ticked: bool,
     /// The wall clock a titler's backoff is measured on; none, the epoch
     /// (no backoff passes).
     dated: Option<Arc<dyn crate::WallClock>>,
@@ -447,6 +476,7 @@ impl<E: Edge + 'static> Daemon<E> {
             closing: BTreeSet::new(),
             restarting: BTreeSet::new(),
             clock: None,
+            ticked: false,
             dated: None,
             hand_over_period: HAND_OVER_PERIOD,
             hand_over_began: None,
@@ -850,45 +880,59 @@ impl<E: Edge + 'static> Daemon<E> {
         // store's log (owner, s4-Q14 H3's condition): the board, the
         // pending messages and the session index the API reads are caught
         // up here, before the root publishes it; the first round's step
-        // then finds them current.
+        // then finds them current. Each step is said with how long it took
+        // on the daemon's clock, the start's phases a slow start is read
+        // from.
+        let mut lap = Lap::begin(self.clock.clone());
         self.board
             .step(store, catalog)
             .await
             .map_err(|e| format!("the board's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the board's catch-up");
         self.pending
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending messages' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending messages' catch-up");
         self.index
             .step(store, catalog)
             .await
             .map_err(|e| format!("the session index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the session index's catch-up");
         self.trusts
             .step(store, catalog)
             .await
             .map_err(|e| format!("the trust index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the trust index's catch-up");
         self.approvals
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending approvals' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending approvals' catch-up");
         self.timelines
             .step(store, catalog)
             .await
             .map_err(|e| format!("the session timelines' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the session timelines' catch-up");
         self.checkouts
             .step(store, catalog)
             .await
             .map_err(|e| format!("the library checkouts' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the library checkouts' catch-up");
         // The kernel folds the launches inline from here on; this walk is
         // the one that rebuilds what the store held before it started.
         self.launches
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending launches' catch-up");
         self.migrate_feed_buffer().await?;
+        lap.said(&mut self.say, "the feed buffer's migration");
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
+        lap.said(&mut self.say, "the sweep");
         self.record_unrun_titles().await;
+        lap.said(&mut self.say, "the unrun titles' record");
         Ok(swept)
     }
 
@@ -1296,6 +1340,7 @@ impl<E: Edge + 'static> Daemon<E> {
         draining: bool,
     ) -> bool {
         let draining = draining || self.handing_over;
+        let began = self.clock.as_ref().map(|clock| clock.now());
         let mut busy = self.hear().await;
         // The leases as the run streams say them: whose holder has gone
         // silent past its lease's time.
@@ -1332,7 +1377,24 @@ impl<E: Edge + 'static> Daemon<E> {
             busy |= self.hand_over_the_overdue().await;
         }
         busy |= self.take_the_plan(draining).await;
+        self.said_if_first_round(began);
         busy
+    }
+
+    /// The first round after the start-up is the one that finds what the
+    /// start left owed (the plan's re-hosts, the owed contexts): how long it
+    /// took, on the daemon's clock from `began`, is said once.
+    fn said_if_first_round(&mut self, began: Option<std::time::Duration>) {
+        let (Some(clock), Some(began)) = (&self.clock, began) else {
+            return;
+        };
+        if std::mem::replace(&mut self.ticked, true) {
+            return;
+        }
+        let took = clock.now().saturating_sub(began).as_millis();
+        (self.say)(&format!(
+            "start-up: the launcher's first round took {took} ms"
+        ));
     }
 
     /// Take each step the plan owes, in order. Whether any took effect or was
@@ -1380,7 +1442,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The steps owed now, for each project on the board (one store holds
     /// every project's, T14; a plan is one project's).
-    fn plan(&self) -> Vec<(String, Step)> {
+    pub(crate) fn plan(&self) -> Vec<(String, Step)> {
         let hosted: BTreeSet<String> = self.hosted.keys().cloned().collect();
         let skip: BTreeSet<String> = self.done.union(&self.refused).cloned().collect();
         // One projection's lock at a time (held-projection's `Lock`): what is
@@ -1416,7 +1478,29 @@ impl<E: Edge + 'static> Daemon<E> {
                 .map(|step| (project.clone(), step)),
             );
         }
+        // One projection's lock at a time: the board's is let go before the
+        // pending messages' is taken.
+        drop(board);
+        self.without_what_is_sent(steps)
+    }
+
+    /// `steps` less the sends of a message the store already holds. A
+    /// restart plans from nothing done, so every notice and first task in the
+    /// store's history would be planned again, and each would be sent (the
+    /// kernel answers it DUPLICATE, after loading its owner's whole stream,
+    /// hundreds of times before anything is hosted). One the pending
+    /// messages have not folded yet is kept, and answered DUPLICATE if it was.
+    fn without_what_is_sent(&self, steps: Vec<(String, Step)>) -> Vec<(String, Step)> {
+        let held = self.pending.projector().pending();
         steps
+            .into_iter()
+            .filter(|(_, step)| match step {
+                Step::Send(sent) => !sent
+                    .message()
+                    .is_some_and(|(session, id)| held.has_sent(&session, &id)),
+                _ => true,
+            })
+            .collect()
     }
 
     /// Send `sent` to the store.

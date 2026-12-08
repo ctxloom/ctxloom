@@ -449,12 +449,18 @@ impl Wiring {
     /// neither is the root the registry's own (the git top, else the working
     /// directory). The home, and the project id the process was given.
     pub fn environment(&self) -> Environment {
+        // An inherited `CTXLOOM_ROOT` that gave way to the working
+        // directory's repository ([`Wiring::root_overridden`]) names no
+        // project here: the one the command acts on is the one the notice
+        // names.
+        let given_way = self.root_overridden().is_some();
         Environment {
             home: self.user_home.clone(),
             data_dir: Some(self.home.clone()),
             root: self
                 .env
                 .non_empty(run_ports::ROOT_VARIABLE)
+                .filter(|_| !given_way)
                 .map(PathBuf::from)
                 .or_else(|| self.ctxloom_project()),
             project_id: self

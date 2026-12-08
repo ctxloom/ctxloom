@@ -401,6 +401,17 @@ impl crate::library_reads::Libraries for Marked {
 /// The project `name_new` names for an init at the root whose marker is
 /// `marked`, in a daemon that already knows `known` (by its id).
 async fn named_for(marked: Option<&'static str>, known: Option<&str>) -> (String, ProjectState) {
+    named_by(marked, known, false).await
+}
+
+/// `named_for`, the project named by `name_new` or, when `completing`, by
+/// the completion of a half-made `.ctxloom` (nothing of it missing here, so
+/// only the naming is exercised).
+async fn named_by(
+    marked: Option<&'static str>,
+    known: Option<&str>,
+    completing: bool,
+) -> (String, ProjectState) {
     use crate::server::tests::{fixture, observing, resolve, Gits, COMMIT, ROOT};
     let mut f = fixture(vec!["calm-quiet-heron", "far-heron"]);
     if let Some(id) = known {
@@ -432,7 +443,26 @@ async fn named_for(marked: Option<&'static str>, known: Option<&str>) -> (String
         ..v1::InitProjectRequest::default()
     };
     let (observations, _) = api.observing.as_ref().expect("observing");
-    let (_, id) = api.name_new(observations, &site, &request).await.unwrap();
+    let id = match completing {
+        false => api.name_new(observations, &site, &request).await.unwrap().1,
+        true => {
+            let initialized = library_application::ProjectInitialized {
+                app_dir: format!("{ROOT}/.ctxloom"),
+                existed: false,
+                missing: Vec::new(),
+            };
+            let (done, _) = api
+                .completed_in_place(
+                    &request,
+                    ("claude", &site),
+                    &library::write::scaffold::Answered::default(),
+                    (initialized, Vec::new()),
+                )
+                .await
+                .unwrap();
+            done.project_id
+        }
+    };
     let state = api.project(&id).await.unwrap();
     (id, state)
 }
@@ -456,4 +486,11 @@ async fn test_init_registers_the_id_its_marker_records_when_the_registry_does_no
     let (id, state) = named_for(Some("deflected-sultry-viability"), None).await;
     assert_eq!(id, "deflected-sultry-viability");
     assert_eq!(state.root, crate::server::tests::ROOT);
+}
+
+#[tokio::test]
+async fn test_completing_a_half_made_ctxloom_keeps_the_id_its_marker_records() {
+    let (id, state) = named_by(Some("calm-otter"), Some("calm-otter"), true).await;
+    assert_eq!(id, "calm-otter");
+    assert_eq!(state.harp, "calm-quiet-heron", "the project keeps its name");
 }

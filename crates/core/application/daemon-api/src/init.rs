@@ -379,12 +379,7 @@ impl<E: Edge + 'static> Api<E> {
         }
         if !initialized.missing.is_empty() {
             return self
-                .completed_in_place(
-                    request,
-                    (engine, &site.at),
-                    &answered,
-                    (initialized, notices),
-                )
+                .completed_in_place(request, (engine, &site), &answered, (initialized, notices))
                 .await;
         }
         let pending = match known.as_ref() {
@@ -451,14 +446,14 @@ impl<E: Edge + 'static> Api<E> {
     async fn completed_in_place(
         &self,
         request: &v1::InitProjectRequest,
-        (engine, root): (&str, &str),
+        (engine, site): (&str, &crate::library_reads::ReadSite<'_>),
         answered: &Answered,
         (initialized, notices): (ProjectInitialized, Vec<v1::Notice>),
     ) -> Result<(v1::InitProjectResponse, Option<String>), ApiError> {
         let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
             detail: "this daemon observes no library".to_string(),
         })?;
-        let (tree, project_id) = self.name_new(observations, root, request).await?;
+        let (tree, project_id) = self.name_new(observations, site, request).await?;
         let parent = project_of(&tree);
         self.complete_scaffold(request, (&parent, engine), answered, &initialized.missing)
             .await?;

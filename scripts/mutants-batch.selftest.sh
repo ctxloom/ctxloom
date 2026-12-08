@@ -49,6 +49,11 @@ fail)
     for i in $(seq 1 20); do echo "src/lib.rs:$i: replace f -> ()" ; done > target/logs/mutants-staged/mutants.out/missed.txt
     exit 1 ;;
 hang) sleep 300 ;;
+diff)
+    # What the mutation pass would be fed: the staged diff, no context.
+    grep -q 'pub fn b' crates/x/src/lib.rs || { echo "head content missing: the tree must stay the head's"; exit 9; }
+    git diff --cached -U0 HEAD > target/logs/mutants-staged/fed.diff
+    echo "ok   mutants-staged (staged diff) 1.0s" ;;
 esac
 STUB
 chmod +x "$tmp/gate.sh"
@@ -106,5 +111,42 @@ grep -q "closeout.sh ''" <<< "$dry" || fail "closeout recipe does not quote its 
 ARGS="nonesuch"
 rc=0; out=$(MODE=pass run env 2>&1) || rc=$?
 [ "$rc" -ne 0 ] && grep -q 'is not a commit' <<< "$out" || fail "bad base accepted: $out"
+
+# Commit list: A and C are ours, B (someone else's) touches the same file
+# between them. The diff fed to mutation holds A's and C's lines, never B's,
+# and the tree under test is still the head's. Merge commits in the list
+# are skipped.
+for n in a b c; do
+    echo "pub fn $n() {}" >> "$repo/crates/x/src/lib.rs"
+    git -C "$repo" commit -qam "add $n"
+    eval "sha_$n=$(git -C "$repo" rev-parse HEAD)"
+done
+git -C "$repo" checkout -q -b side main
+echo side > "$repo/SIDE"; git -C "$repo" add SIDE; git -C "$repo" commit -qm side
+git -C "$repo" merge -q --no-edit -m merge-side feature
+merge_sha=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q feature
+git -C "$repo" merge -q --no-edit --no-ff -m merge-feature side
+out=$(cd "$repo" && MODE=diff MUTANTS_GATE="$tmp/gate.sh" MUTANTS_POLL=0.2 "$here/mutants-batch.sh" '' HEAD "$sha_a
+$sha_c
+$merge_sha" 2>&1) || fail "commit-list run failed: $out"
+grep -q '^ok   mutants-batch (2 commits ' <<< "$out" || fail "commit-list scope line wrong: $out"
+fed=$repo/target/logs/mutants-batch/mutants-staged/fed.diff
+grep -q '^+pub fn a() {}' "$fed" || fail "A's line not fed: $(cat "$fed")"
+grep -q '^+pub fn c() {}' "$fed" || fail "C's line not fed: $(cat "$fed")"
+! grep -q '^+.*pub fn b' "$fed" || fail "B's line fed: $(cat "$fed")"
+! grep -q '^+.*pub fn [fg]()' "$fed" || fail "an unlisted commit's line fed: $(cat "$fed")"
+! grep -q '^+side' "$fed" || fail "a merge commit's change fed: $(cat "$fed")"
+leftover
+# A list holding only merges, or a non-commit, is refused.
+rc=0; out=$(cd "$repo" && MODE=diff MUTANTS_GATE="$tmp/gate.sh" "$here/mutants-batch.sh" '' HEAD "$merge_sha" 2>&1) || rc=$?
+[ "$rc" -ne 0 ] && grep -q 'no non-merge commit' <<< "$out" || fail "merge-only list accepted: $out"
+rc=0; out=$(cd "$repo" && MODE=diff MUTANTS_GATE="$tmp/gate.sh" "$here/mutants-batch.sh" '' HEAD nonesuch 2>&1) || rc=$?
+[ "$rc" -ne 0 ] && grep -q 'is not a commit' <<< "$out" || fail "bad listed commit accepted: $out"
+# The recipes carry the list as their last argument.
+dry=$(just --justfile "$here/../justfile" --dry-run mutants-batch '' HEAD abc123 2>&1)
+grep -q "mutants-batch.sh '' 'HEAD' 'abc123'" <<< "$dry" || fail "mutants-batch recipe does not pass the commit list: $dry"
+dry=$(just --justfile "$here/../justfile" --dry-run closeout '' abc123 2>&1)
+grep -q "closeout.sh '' 'abc123'" <<< "$dry" || fail "closeout recipe does not pass the commit list: $dry"
 
 echo "ok   mutants-batch.selftest"

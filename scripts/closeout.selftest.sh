@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-test of closeout.sh: a fixture repository whose justfile has stub gates.
 # Every gate runs even after one fails; the summary names the failures; the
-# exit code follows; mutants-batch gets the base argument.
+# exit code follows; mutants-batch gets the base and commit-list arguments.
 set -euo pipefail
 # Under a git hook, git exports variables naming the real repository; the
 # fixtures' own git commands must not inherit them.
@@ -18,8 +18,8 @@ two:
     @echo "FAIL two: broken (full log: x)" >&2; exit 3
 three:
     @echo "ok   three (stub) 0.1s"
-mutants-batch base="":
-    @echo "ok   mutants-batch (base=[{{base}}]) 0.1s"
+mutants-batch base="" head="HEAD" commits="":
+    @echo "ok   mutants-batch (base=[{{base}}] head=[{{head}}] commits=[{{commits}}]) 0.1s"
 J
 run() { (cd "$tmp/r" && "$@" "$here/closeout.sh" $ARGS 2>&1); }
 
@@ -28,11 +28,14 @@ out=$(CLOSEOUT_GATES="one two three mutants-batch" run env) || rc=$?
 [ "$rc" -eq 1 ] || fail "exit was $rc"
 grep -q '^ok   three' <<< "$out" || fail "a gate after the failing one did not run: $out"
 grep -q '^FAIL closeout: 1 of 4 gates failed: two ' <<< "$out" || fail "summary wrong: $out"
-grep -q 'base=\[\]' <<< "$out" || fail "empty base not passed: $out"
+grep -q 'base=\[\] head=\[HEAD\] commits=\[\]' <<< "$out" || fail "empty base and commits not passed: $out"
 
 ARGS="abc123" rc=0
 out=$(CLOSEOUT_GATES="one three mutants-batch" run env) || rc=$?
 [ "$rc" -eq 0 ] || fail "green run exited $rc: $out"
 grep -q 'base=\[abc123\]' <<< "$out" || fail "base not passed to mutants-batch: $out"
 grep -q '^ok   closeout (3 gates) ' <<< "$out" || fail "summary wrong: $out"
+# The second argument is the commit list the mutation gate is scoped to.
+out=$(cd "$tmp/r" && CLOSEOUT_GATES="mutants-batch" "$here/closeout.sh" abc123 'c1 c2' 2>&1) || rc=$?
+grep -q 'commits=\[c1 c2\]' <<< "$out" || fail "commit list not passed to mutants-batch: $out"
 echo "ok   closeout.selftest"

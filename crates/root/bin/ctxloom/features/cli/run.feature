@@ -686,8 +686,9 @@ Feature: run — assembling a project's context and handing it to an engine
     and the entries of `engines.<e>.env` (a mapping of variable to template,
     engine_env.feature), applied in the one launch over what the engine built.
     A name ctxloom sets for the engine
-    is never replaced: the session home it relocates the engine into, its HOME,
-    which is that session home (owner ruling 112), the PATH it builds for the
+    is never replaced: the session home it relocates the engine into (claude's
+    config dir), its HOME, which is the caller's own for claude (owner ruling
+    2026-12-08), the PATH it builds for the
     hooks, and the run's own `CTXLOOM_*` variables. The primary's
     `ANTHROPIC_AUTH_TOKEN` reaches a child only through an entry that names it.
 
@@ -739,7 +740,7 @@ Feature: run — assembling a project's context and handing it to an engine
       Then the command succeeds
       And the assistant's "CLAUDE_CONFIG_DIR" was ctxloom's, not "/evil-config"
       And the assistant's "HOME" was ctxloom's, not "/evil-home"
-      And the assistant's HOME was its session home
+      And the assistant's config dir was its session home, not its HOME
       And the output contains "env CLAUDE_CONFIG_DIR was not passed on"
       And the output contains "env HOME was not passed on"
 

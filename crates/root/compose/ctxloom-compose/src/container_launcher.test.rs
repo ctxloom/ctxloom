@@ -490,6 +490,22 @@ fn a_childs_prepared_home_is_mounted_in_its_container() {
     assert!(create[at].contains(SESSION_HOME), "{}", create[at]);
 }
 
+// Owner ruling 2026-12-08: an engine's HOME on the host is the user's own, and
+// that directory does not exist in the container. The container's HOME is its
+// own: the session home, mounted where the host has it.
+#[test]
+fn a_childs_container_home_is_the_mounted_session_home_not_the_hosts() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = with_session_home(SESSION_HOME);
+    launch
+        .env
+        .insert("HOME".to_string(), "/home/alice".to_string());
+    launcher(&inner).start_child(&launch).ok();
+    let create = inner.0.lock().unwrap()[0].args.clone();
+    let homes: Vec<&String> = create.iter().filter(|a| a.starts_with("HOME=")).collect();
+    assert_eq!(homes, vec![&format!("HOME={SESSION_HOME}")], "{create:?}");
+}
+
 // What is not under the ctxloom home is not ctxloom's own session home (the
 // user's real home, under `session_home: host`) and is never mounted.
 #[test]

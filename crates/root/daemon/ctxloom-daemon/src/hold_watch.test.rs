@@ -1,34 +1,56 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use held_projection::holding::Hold;
 
-use super::HoldWatch;
+use super::{HoldWatch, HOLD_LIMIT};
 
-fn hold(id: u64, what: &'static str, secs: u64) -> Hold {
+fn hold(id: u64, what: &'static str) -> Hold {
     Hold {
         id,
         what,
         thread: "tokio-runtime-worker (ThreadId(7))".to_string(),
-        held_for: Duration::from_secs(secs),
     }
 }
 
-fn said(watch: &mut HoldWatch, over: Vec<Hold>) -> Vec<String> {
-    let mut lines = Vec::new();
-    watch.look(over, &mut |line: &str| lines.push(line.to_string()));
-    lines
+/// A watcher over holds looked at on a clock the test moves.
+struct Clock {
+    watch: HoldWatch,
+    t0: Instant,
 }
+
+impl Clock {
+    fn new() -> Clock {
+        Clock {
+            watch: HoldWatch::default(),
+            t0: Instant::now(),
+        }
+    }
+
+    fn look(&mut self, secs: u64, live: Vec<Hold>) -> Vec<String> {
+        let mut lines = Vec::new();
+        let at = self.t0 + Duration::from_secs(secs);
+        self.watch
+            .look(live, at, &mut |line: &str| lines.push(line.to_string()));
+        lines
+    }
+}
+
+const PAST: u64 = HOLD_LIMIT.as_secs() + 2;
 
 // The warning names the lock, the holder and how long: what a wedge needs.
 #[test]
-fn a_hold_past_the_limit_is_said_with_its_lock_its_holder_and_its_age() {
-    let mut watch = HoldWatch::default();
-    let lines = said(&mut watch, vec![hold(1, "daemon-board", 7)]);
+fn a_hold_seen_past_the_limit_is_said_with_its_lock_its_holder_and_its_age() {
+    let mut clock = Clock::new();
+    assert!(
+        clock.look(0, vec![hold(1, "daemon-board")]).is_empty(),
+        "young"
+    );
+    let lines = clock.look(PAST, vec![hold(1, "daemon-board")]);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
         lines[0].contains("daemon-board")
             && lines[0].contains("tokio-runtime-worker (ThreadId(7))")
-            && lines[0].contains("7s"),
+            && lines[0].contains(&format!("{PAST}s")),
         "{lines:?}"
     );
 }
@@ -36,33 +58,42 @@ fn a_hold_past_the_limit_is_said_with_its_lock_its_holder_and_its_age() {
 // A hold is said once while it lasts, not at every look.
 #[test]
 fn a_hold_already_said_is_not_said_again() {
-    let mut watch = HoldWatch::default();
-    said(&mut watch, vec![hold(1, "round", 6)]);
-    assert!(said(&mut watch, vec![hold(1, "round", 7)]).is_empty());
+    let mut clock = Clock::new();
+    clock.look(0, vec![hold(1, "round")]);
+    assert_eq!(clock.look(PAST, vec![hold(1, "round")]).len(), 1);
+    assert!(clock.look(PAST + 1, vec![hold(1, "round")]).is_empty());
 }
 
 // The end of a long hold is said too: a stall that cleared is not a wedge.
 #[test]
 fn a_said_hold_that_ends_is_said_to_have_ended() {
-    let mut watch = HoldWatch::default();
-    said(&mut watch, vec![hold(1, "round", 6)]);
-    let lines = said(&mut watch, Vec::new());
+    let mut clock = Clock::new();
+    clock.look(0, vec![hold(1, "round")]);
+    clock.look(PAST, vec![hold(1, "round")]);
+    let lines = clock.look(PAST + 1, Vec::new());
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
         lines[0].contains("round") && lines[0].contains("no longer"),
         "{lines:?}"
     );
-    assert!(said(&mut watch, Vec::new()).is_empty(), "said once");
+    assert!(clock.look(PAST + 2, Vec::new()).is_empty(), "said once");
+}
+
+// A hold that ends before it was said leaves no line: it was no long hold.
+#[test]
+fn a_hold_that_ends_young_is_not_said_at_all() {
+    let mut clock = Clock::new();
+    clock.look(0, vec![hold(1, "round")]);
+    assert!(clock.look(1, Vec::new()).is_empty());
 }
 
 #[test]
 fn another_hold_of_the_same_lock_is_a_new_finding() {
-    let mut watch = HoldWatch::default();
-    said(&mut watch, vec![hold(1, "round", 6)]);
-    let lines = said(&mut watch, vec![hold(2, "round", 6)]);
-    assert_eq!(
-        lines.len(),
-        2,
-        "the first ended, the second begins: {lines:?}"
-    );
+    let mut clock = Clock::new();
+    clock.look(0, vec![hold(1, "round")]);
+    clock.look(PAST, vec![hold(1, "round")]);
+    let lines = clock.look(PAST + 1, vec![hold(2, "round")]);
+    assert_eq!(lines.len(), 1, "the first ended: {lines:?}");
+    let later = clock.look(PAST + 1 + PAST, vec![hold(2, "round")]);
+    assert_eq!(later.len(), 1, "the second is said in its turn: {later:?}");
 }

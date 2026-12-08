@@ -612,7 +612,7 @@ fn a_locked_model_is_a_live_hold_until_its_guard_drops() {
     let held: Held<Pages> = Held::default();
     let me = format!("{:?}", std::thread::current().id());
     let mine = || {
-        super::holding::longer_than(std::time::Duration::ZERO)
+        super::holding::live()
             .into_iter()
             .filter(|h| h.thread.contains(&me) && h.what == "pages")
             .count()
@@ -635,7 +635,7 @@ impl Model for Watching {
 
     fn project(&mut self, _: &EventBook) -> Result<(), PayloadError> {
         let me = format!("{:?}", std::thread::current().id());
-        let held = super::holding::longer_than(std::time::Duration::ZERO)
+        let held = super::holding::live()
             .into_iter()
             .any(|h| h.thread.contains(&me) && h.what == "watching-fold");
         FOLD_SAW_ITS_HOLD.store(held, Ordering::SeqCst);

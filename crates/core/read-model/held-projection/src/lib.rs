@@ -356,7 +356,7 @@ impl<M: Model> Held<M> {
     pub fn try_lock(&self) -> Option<Lock<'_, M>> {
         #[cfg(debug_assertions)]
         let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
-        let guard = holding::within(holding::PATIENCE, || self.try_guard())?;
+        let guard = holding::patiently(|| self.try_guard())?;
         Some(Lock {
             guard,
             #[cfg(debug_assertions)]
@@ -432,10 +432,10 @@ impl<M: Model> Held<M> {
     }
 
     /// [`Held::behind`], or none when the model's lock stays held for
-    /// [`holding::PATIENCE`]: a status read answers without queueing behind
+    /// [`holding::PATIENCE`] tries: a status read answers without queueing behind
     /// a long hold.
     pub fn try_behind(&self) -> Option<Vec<Behind>> {
-        let guarded = holding::within(holding::PATIENCE, || self.try_guard())?;
+        let guarded = holding::patiently(|| self.try_guard())?;
         Some(Self::behind_of(&guarded))
     }
 

@@ -224,6 +224,8 @@ pub(crate) fn serve(
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
         // A SIGTERM is a drain (owner, 2026-11-15), a second one the plain
         // stop (`--even-if-live`); heard for the daemon's life.
+        // The start-up is done: the loop's beat is judged by the round's bound.
+        shared.loop_begins();
         let result = run(
             &mut launcher,
             &core,
@@ -486,10 +488,7 @@ fn watching_health(
         move |status| runtime.block_on(health.set_service_status("", status)),
         note,
         move |say| {
-            holds.look(
-                held_projection::holding::longer_than(crate::hold_watch::HOLD_LIMIT),
-                say,
-            );
+            holds.look(held_projection::holding::live(), Instant::now(), say);
         },
     );
     match started {
@@ -1809,7 +1808,6 @@ async fn run<E: run_ports::Edge + 'static>(
     let mut handing_over = false;
     let mut staying = Staying::new();
     let mut leaving = false;
-    shared.loop_begins();
     loop {
         shared.tell(
             launcher.hosted_runs(),
@@ -2425,12 +2423,10 @@ fn hosted_runs(
 impl Shared {
     /// The round state if its lock is free; none while it is held.
     fn try_round(&self) -> Option<std::sync::MutexGuard<'_, Round>> {
-        held_projection::holding::within(held_projection::holding::PATIENCE, || {
-            match self.state.try_lock() {
-                Ok(guard) => Some(guard),
-                Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
-                Err(std::sync::TryLockError::WouldBlock) => None,
-            }
+        held_projection::holding::patiently(|| match self.state.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
         })
     }
 
@@ -2502,14 +2498,10 @@ impl daemon_api::Hosting for Shared {
             (_, _, None) => glance.busy.push("index"),
             _ => {}
         }
-        let start_up = held_projection::holding::within(held_projection::holding::PATIENCE, || {
-            match self.start_up.try_lock() {
-                Ok(why) => Some(why.clone()),
-                Err(std::sync::TryLockError::Poisoned(poisoned)) => {
-                    Some(poisoned.into_inner().clone())
-                }
-                Err(std::sync::TryLockError::WouldBlock) => None,
-            }
+        let start_up = held_projection::holding::patiently(|| match self.start_up.try_lock() {
+            Ok(why) => Some(why.clone()),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().clone()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
         });
         match start_up {
             Some(why) => glance.start_up_failed = why,

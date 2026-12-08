@@ -1,15 +1,16 @@
-//! Who holds which lock, and for how long, while it is held.
+//! Who holds which lock, while it is held.
 //!
 //! A read model's lock (and the daemon's round state) is meant to be held for
 //! microseconds. A wedged server shows no lock holder in a stack capture
-//! alone: this registry names the holder (the thread) and the lock, so a
-//! watcher can say "held for 40 s by this thread" while the hold is still
-//! there, which a warning on release never could. It only records; it
-//! decides nothing and no component reads it to do work.
+//! alone: this registry names the holder (the thread) and the lock. It keeps
+//! no time (the core reads no clock): a watcher outside the core notes when it
+//! first saw each hold and says the long ones, while they are still held,
+//! which a warning on release never could. It only records; it decides
+//! nothing and no component reads it to do work.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// One live hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,15 +22,12 @@ pub struct Hold {
     pub what: &'static str,
     /// The holding thread's name and id.
     pub thread: String,
-    /// How long it has been held, as of the look.
-    pub held_for: Duration,
 }
 
 struct Entry {
     id: u64,
     what: &'static str,
     thread: String,
-    since: Instant,
 }
 
 // Diagnostics only: the registry is read by the daemon's health thread to
@@ -52,7 +50,6 @@ pub fn held(what: &'static str) -> Holding {
         id,
         what,
         thread: format!("{} ({:?})", thread.name().unwrap_or("unnamed"), thread.id()),
-        since: Instant::now(),
     };
     LIVE.lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -69,44 +66,40 @@ impl Drop for Holding {
     }
 }
 
-/// The holds that have lasted longer than `limit`, oldest first.
-pub fn longer_than(limit: Duration) -> Vec<Hold> {
-    let now = Instant::now();
-    let mut over: Vec<Hold> = LIVE
+/// The holds live now, oldest first.
+pub fn live() -> Vec<Hold> {
+    let mut live: Vec<Hold> = LIVE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
-        .filter(|entry| now.saturating_duration_since(entry.since) > limit)
         .map(|entry| Hold {
             id: entry.id,
             what: entry.what,
             thread: entry.thread.clone(),
-            held_for: now.saturating_duration_since(entry.since),
         })
         .collect();
-    over.sort_by_key(|hold| std::cmp::Reverse(hold.held_for));
-    over
+    live.sort_by_key(|hold| hold.id);
+    live
 }
 
-/// Try `attempt` until it gives a value or `limit` has passed: how a status
-/// read takes a lock. A fold holds a lock for microseconds, so a short wait
-/// takes it; a holder that does not let go in `limit` is a stuck one, and the
-/// read goes on without it rather than queue behind it.
-pub fn within<T>(limit: Duration, mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
-    let started = Instant::now();
-    loop {
+/// How many times a status read tries a lock, a millisecond apart.
+pub const PATIENCE: u32 = 20;
+
+/// Try `attempt` up to [`PATIENCE`] times: how a status read takes a lock. A
+/// fold holds a lock for microseconds, so a short wait takes it; a holder
+/// that does not let go in that time is a stuck one, and the read goes on
+/// without it rather than queue behind it.
+pub fn patiently<T>(mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
+    for tried in 0..PATIENCE {
         if let Some(taken) = attempt() {
             return Some(taken);
         }
-        if started.elapsed() >= limit {
-            return None;
+        if tried + 1 < PATIENCE {
+            std::thread::sleep(Duration::from_millis(1));
         }
-        std::thread::sleep(Duration::from_millis(1));
     }
+    None
 }
-
-/// How long a status read waits for one lock.
-pub const PATIENCE: Duration = Duration::from_millis(20);
 
 #[cfg(test)]
 #[path = "holding.test.rs"]

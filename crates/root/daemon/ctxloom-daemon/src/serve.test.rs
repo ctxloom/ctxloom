@@ -1632,7 +1632,7 @@ fn the_round_state_is_a_live_hold_while_its_guard_lives() {
     );
     let me = format!("{:?}", std::thread::current().id());
     let mine = || {
-        held_projection::holding::longer_than(std::time::Duration::ZERO)
+        held_projection::holding::live()
             .into_iter()
             .filter(|h| h.thread.contains(&me) && h.what == "daemon-round")
             .count()

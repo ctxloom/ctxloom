@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # What differs between operating systems lives in rust-support's os crate
 # alone. Fail on a cfg (or cfg_attr) naming an OS, `cfg!(`, `std::os::` or
-# `split_paths` anywhere under crates/, tests included, and on a crate with
+# `split_paths` anywhere under crates/, tests included (an OS word inside a
+# string, such as a cargo feature's name, is not one), and on a crate with
 # target-specific dependencies. The exceptions (the seam) are the allowlist,
 # scripts/os-cfg-allow.txt (one per line: `<file> | <text on the line> |
 # <why>`), so each carries its reason and a new one is seen in review; an
@@ -38,6 +39,10 @@ if [ -d crates ]; then
     file=${hit%%:*}
     rest=${hit#*:}
     line=${rest#*:}
+    # An OS named only inside a string is no OS cfg: a cargo feature such
+    # as `feature = "pty-unix"` matches the pattern's `\bunix\b`.
+    unquoted=$(printf '%s' "$line" | sed -E 's/"([^"\\]|\\.)*"/""/g')
+    printf '%s' "$unquoted" | grep -qE "$pattern" || continue
     allowed=0
     for i in "${!files[@]}"; do
       if [[ $file == "${files[$i]}" && $line == *"${fragments[$i]}"* ]]; then

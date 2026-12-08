@@ -347,3 +347,44 @@ fn an_end_that_is_no_give_up_leaves_no_record() {
     assert_eq!(world.run(&AtomicBool::new(false), true), Ok(Ended::Stopped));
     assert_eq!(world.files.give_up(), None);
 }
+
+// A loaded machine (load near 30) can take longer than the one second a client
+// allows a health check; the supervisor asks with a bound of its own, for a
+// slow answer is not a Down, and a Down is a kill.
+#[test]
+fn the_supervisor_asks_a_servers_health_within_its_own_longer_bound() {
+    use super::seen_by;
+    use ctxloom_compose::daemon::{HEALTH_WAIT, SUPERVISED_HEALTH_WAIT};
+    let world = World::new(&[]);
+    let discovery = run_ports::Discovery {
+        stamp: STAMP.to_string(),
+        pid: 4242,
+        endpoint: "https://127.0.0.1:1".to_string(),
+        cert: run_ports::PublicCert::from_der(vec![0x30, 0x00]).unwrap(),
+        bearer: run_ports::Token::from_bytes([7; 32]),
+        home: "/home/u".to_string(),
+    };
+    world.files.publish(&discovery).expect("published");
+    let asked = std::cell::RefCell::new(Vec::new());
+    let ask = |_: &run_ports::Discovery, within: Duration| {
+        asked.borrow_mut().push(within);
+        Health::Down
+    };
+    let seen = seen_by(&world.files, 4242, &ask);
+    assert_eq!(seen.health, Health::Down);
+    assert_eq!(*asked.borrow(), vec![SUPERVISED_HEALTH_WAIT]);
+    assert!(SUPERVISED_HEALTH_WAIT >= Duration::from_secs(5));
+    assert!(SUPERVISED_HEALTH_WAIT > HEALTH_WAIT);
+    // A discovery of another process's is no answer, and nothing is asked.
+    seen_by(&world.files, 1, &ask);
+    assert_eq!(asked.borrow().len(), 1);
+}
+
+// The longer check must not let the check itself outlast the grace.
+#[test]
+fn a_health_check_is_no_longer_than_the_grace() {
+    assert!(
+        ctxloom_compose::daemon::SUPERVISED_HEALTH_WAIT <= super::supervise::GRACE,
+        "one check must fit in the grace it feeds"
+    );
+}

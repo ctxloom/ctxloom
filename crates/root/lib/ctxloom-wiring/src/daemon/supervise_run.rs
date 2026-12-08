@@ -71,13 +71,22 @@ pub(crate) struct Time<'a> {
 /// The server's health and phase as `files`' discovery file names them for
 /// the server with this pid; a discovery of another process's is no answer.
 fn seen(files: &DaemonFiles, server: u32) -> Seen {
+    seen_by(files, server, &daemon::health_within)
+}
+
+/// [`seen`], the health asked by `ask` (within the time it is given).
+fn seen_by(
+    files: &DaemonFiles,
+    server: u32,
+    ask: &dyn Fn(&run_ports::Discovery, Duration) -> Health,
+) -> Seen {
     let Some(found) = files.discovery().filter(|found| found.pid == server) else {
         return Seen {
             health: Health::Down,
             phase: None,
         };
     };
-    let health = daemon::health(&found);
+    let health = ask(&found, daemon::SUPERVISED_HEALTH_WAIT);
     let phase = match health {
         Health::Down => None,
         _ => daemon::status_of(&found).and_then(|status| phase_of(status.phase)),

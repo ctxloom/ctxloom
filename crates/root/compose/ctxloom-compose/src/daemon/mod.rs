@@ -168,6 +168,14 @@ pub fn listens(found: &run_ports::Discovery) -> bool {
         .is_ok_and(|addr| std::net::TcpStream::connect_timeout(&addr, HEALTH_WAIT).is_ok())
 }
 
+/// How long the supervisor lets one health check of its server take. A
+/// stuck loop answers NOT_SERVING or not at all, and the supervisor kills
+/// only a server that stays so for its whole grace over several looks, so a
+/// longer check delays a real kill by seconds; a short one turns a loaded
+/// machine (load near 30: a TLS handshake that outlasts a second) into Down,
+/// and Down into a kill of a healthy server.
+pub const SUPERVISED_HEALTH_WAIT: Duration = Duration::from_secs(5);
+
 /// How long one health check of a daemon may take (a loopback TLS
 /// handshake and one call; a stale port refuses at once).
 pub const HEALTH_WAIT: Duration = Duration::from_secs(1);
@@ -1249,7 +1257,7 @@ pub fn health(found: &run_ports::Discovery) -> Health {
 }
 
 /// [`health`], asked for `within`.
-fn health_within(found: &run_ports::Discovery, within: Duration) -> Health {
+pub fn health_within(found: &run_ports::Discovery, within: Duration) -> Health {
     // Readiness is the daemon API's own health service, named by the
     // generated service's constant. A daemon that registers no readiness
     // service answers the check of it as an unknown service, which the probe

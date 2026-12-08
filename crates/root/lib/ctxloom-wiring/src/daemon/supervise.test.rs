@@ -83,6 +83,9 @@ struct World {
     /// The pids captured, and what was done to the server, in order.
     captured: RefCell<Vec<u32>>,
     order: RefCell<Vec<&'static str>>,
+    /// How long one look takes (a health check that times out costs its
+    /// whole bound); the clock moves by it.
+    look_cost: Cell<Duration>,
     /// A kill that leaves the process there.
     kill_fails: Cell<bool>,
     /// A server that does not stop when asked.
@@ -130,6 +133,7 @@ impl World {
             terminated: RefCell::new(Vec::new()),
             captured: RefCell::new(Vec::new()),
             order: RefCell::new(Vec::new()),
+            look_cost: Cell::new(Duration::ZERO),
             kill_fails: Cell::new(false),
             deaf: Cell::new(false),
             misread: RefCell::new(None),
@@ -170,6 +174,7 @@ impl World {
             }))
         };
         let look = |pid: u32| {
+            self.clock.set(self.clock.get() + self.look_cost.get());
             let states = self.states.borrow();
             let state = &states[usize::try_from(pid - 100).expect("a pid of ours")];
             (state.life.looks)(self.clock.get() - state.spawned_at)
@@ -799,4 +804,30 @@ fn a_healthy_server_is_not_captured() {
         .borrow()
         .iter()
         .all(|l| !l.contains("looks wedged")));
+}
+
+// A genuinely stuck loop is still killed when each look costs the supervisor's
+// full health bound: the longer bound delays the kill by looks, not for ever.
+#[test]
+fn a_stuck_server_is_killed_though_every_look_takes_the_whole_health_bound() {
+    let world = World::new(vec![
+        forever(|since| match since < secs(30) {
+            true => ready(),
+            false => answers(Health::Down, None),
+        }),
+        serving(secs(1), Exited::Clean),
+    ]);
+    world
+        .look_cost
+        .set(ctxloom_compose::daemon::SUPERVISED_HEALTH_WAIT);
+    assert_eq!(world.run(), Ended::Clean);
+    assert_eq!(*world.killed.borrow(), vec![100]);
+    // Down from 30 s; the kill, then the backoff, then the restart.
+    let restarted = world.spawned_at(1);
+    let bound = secs(30)
+        + GRACE
+        + HEALTH_EVERY
+        + ctxloom_compose::daemon::SUPERVISED_HEALTH_WAIT * 3
+        + backoff(1);
+    assert!(restarted <= bound, "{restarted:?} vs {bound:?}");
 }

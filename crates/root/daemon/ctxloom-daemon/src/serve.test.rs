@@ -1680,3 +1680,13 @@ fn a_glance_with_a_projection_held_names_it_and_does_not_wait_for_it() {
     drop(held);
     assert!(busy.busy.contains(&"projection"), "{:?}", busy.busy);
 }
+
+// The start-up's allowance ends when the loop begins, not at its first round:
+// a loop that wedges before its first round is not a start-up and is caught.
+#[test]
+fn the_loop_beginning_ends_the_start_up_allowance() {
+    let shared = unsaid_shared();
+    assert!(shared.heartbeat.is_starting());
+    shared.loop_begins();
+    assert!(!shared.heartbeat.is_starting());
+}

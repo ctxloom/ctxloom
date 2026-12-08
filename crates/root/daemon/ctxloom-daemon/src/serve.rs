@@ -1768,6 +1768,7 @@ async fn run<E: run_ports::Edge + 'static>(
     let mut handing_over = false;
     let mut staying = Staying::new();
     let mut leaving = false;
+    shared.loop_begins();
     loop {
         shared.tell(
             launcher.hosted_runs(),
@@ -2223,6 +2224,12 @@ impl Shared {
     /// What wakes the loop for a round: a drain, a stop, a child's word.
     fn wake(&self) -> Arc<tokio::sync::Notify> {
         Arc::clone(&self.wake)
+    }
+
+    /// The loop begins, its start-up (the catch-up and the sweep) done: from
+    /// here its beat is judged by the round's bound, not the start-up's.
+    fn loop_begins(&self) {
+        self.heartbeat.beat();
     }
 
     /// A round starts: its number.

@@ -277,7 +277,7 @@ impl Auth {
         needs(&config, &engines::engines_in_use(&config))
             .iter()
             .filter(|need| need.required && need.file.is_none())
-            .all(|need| self.held(&need).is_some())
+            .all(|need| self.held(need).is_some())
     }
 
     /// The engines the delegated agents use whose effective `auth` is a file

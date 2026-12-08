@@ -60,3 +60,22 @@ fn each_hold_has_its_own_id_so_a_watcher_can_tell_a_new_one_from_the_old() {
     assert_ne!(mine[0].id, mine[1].id);
     drop((a, b));
 }
+
+// A status read waits a moment for a lock a fold has for microseconds, so a
+// fold in flight is not reported as a stuck holder, and gives up at its limit
+// so a stuck holder never queues it.
+#[test]
+fn a_lock_free_within_the_limit_is_taken_and_one_held_past_it_is_not() {
+    use super::within;
+    let mut attempts = 0;
+    let got = within(Duration::from_secs(5), || {
+        attempts += 1;
+        (attempts == 3).then_some("taken")
+    });
+    assert_eq!((got, attempts), (Some("taken"), 3));
+    let started = std::time::Instant::now();
+    let never: Option<()> = within(Duration::from_millis(30), || None);
+    assert_eq!(never, None);
+    assert!(started.elapsed() >= Duration::from_millis(30));
+    assert!(started.elapsed() < Duration::from_secs(5), "bounded");
+}

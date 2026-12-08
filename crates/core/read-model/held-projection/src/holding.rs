@@ -88,6 +88,26 @@ pub fn longer_than(limit: Duration) -> Vec<Hold> {
     over
 }
 
+/// Try `attempt` until it gives a value or `limit` has passed: how a status
+/// read takes a lock. A fold holds a lock for microseconds, so a short wait
+/// takes it; a holder that does not let go in `limit` is a stuck one, and the
+/// read goes on without it rather than queue behind it.
+pub fn within<T>(limit: Duration, mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
+    let started = Instant::now();
+    loop {
+        if let Some(taken) = attempt() {
+            return Some(taken);
+        }
+        if started.elapsed() >= limit {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// How long a status read waits for one lock.
+pub const PATIENCE: Duration = Duration::from_millis(20);
+
 #[cfg(test)]
 #[path = "holding.test.rs"]
 mod tests;

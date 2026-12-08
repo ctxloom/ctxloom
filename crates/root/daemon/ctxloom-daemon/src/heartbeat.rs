@@ -333,6 +333,7 @@ pub struct HealthThread {
 // SYNC-REQUIRED: the beat precedes the thread's first look; the other way
 // round the first report can be NOT_SERVING for a loop that has only been
 // starting.
+#[cfg(test)]
 pub fn spawn(
     heartbeat: std::sync::Arc<Heartbeat>,
     cpu: Option<Box<dyn ThreadCpu>>,

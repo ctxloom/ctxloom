@@ -2384,11 +2384,13 @@ fn hosted_runs(
 impl Shared {
     /// The round state if its lock is free; none while it is held.
     fn try_round(&self) -> Option<std::sync::MutexGuard<'_, Round>> {
-        match self.state.try_lock() {
-            Ok(guard) => Some(guard),
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
-            Err(std::sync::TryLockError::WouldBlock) => None,
-        }
+        held_projection::holding::within(held_projection::holding::PATIENCE, || {
+            match self.state.try_lock() {
+                Ok(guard) => Some(guard),
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+                Err(std::sync::TryLockError::WouldBlock) => None,
+            }
+        })
     }
 
     /// The phase the round's flags say.
@@ -2459,12 +2461,18 @@ impl daemon_api::Hosting for Shared {
             (_, _, None) => glance.busy.push("index"),
             _ => {}
         }
-        match self.start_up.try_lock() {
-            Ok(why) => glance.start_up_failed = why.clone(),
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => {
-                glance.start_up_failed = poisoned.into_inner().clone();
+        let start_up = held_projection::holding::within(held_projection::holding::PATIENCE, || {
+            match self.start_up.try_lock() {
+                Ok(why) => Some(why.clone()),
+                Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                    Some(poisoned.into_inner().clone())
+                }
+                Err(std::sync::TryLockError::WouldBlock) => None,
             }
-            Err(std::sync::TryLockError::WouldBlock) => glance.busy.push("start-up"),
+        });
+        match start_up {
+            Some(why) => glance.start_up_failed = why,
+            None => glance.busy.push("start-up"),
         }
         let mut blind = false;
         for model in &self.behindness {

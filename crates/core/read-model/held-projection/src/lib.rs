@@ -356,18 +356,24 @@ impl<M: Model> Held<M> {
     pub fn try_lock(&self) -> Option<Lock<'_, M>> {
         #[cfg(debug_assertions)]
         let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
+        let guard = holding::within(holding::PATIENCE, || self.try_guard())?;
+        Some(Lock {
+            guard,
+            #[cfg(debug_assertions)]
+            _entry: entry,
+        })
+    }
+
+    /// The state's lock, if it is free this instant.
+    fn try_guard(&self) -> Option<Guard<'_, M>> {
         let guard = match self.inner.guarded.try_lock() {
             Ok(guard) => guard,
             Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return None,
         };
-        Some(Lock {
-            guard: Guard {
-                guard,
-                _holding: holding::held(M::NAME),
-            },
-            #[cfg(debug_assertions)]
-            _entry: entry,
+        Some(Guard {
+            guard,
+            _holding: holding::held(M::NAME),
         })
     }
 
@@ -425,18 +431,11 @@ impl<M: Model> Held<M> {
         Self::behind_of(&self.guarded())
     }
 
-    /// [`Held::behind`], or none when the model's lock is held: a status
-    /// read answers without queueing behind a fold or a long hold.
+    /// [`Held::behind`], or none when the model's lock stays held for
+    /// [`holding::PATIENCE`]: a status read answers without queueing behind
+    /// a long hold.
     pub fn try_behind(&self) -> Option<Vec<Behind>> {
-        let guard = match self.inner.guarded.try_lock() {
-            Ok(guard) => guard,
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
-        let guarded = Guard {
-            guard,
-            _holding: holding::held(M::NAME),
-        };
+        let guarded = holding::within(holding::PATIENCE, || self.try_guard())?;
         Some(Self::behind_of(&guarded))
     }
 

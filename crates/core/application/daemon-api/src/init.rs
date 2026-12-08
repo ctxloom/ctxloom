@@ -379,12 +379,7 @@ impl<E: Edge + 'static> Api<E> {
         }
         if !initialized.missing.is_empty() {
             return self
-                .completed_in_place(
-                    request,
-                    (engine, &site.at),
-                    &answered,
-                    (initialized, notices),
-                )
+                .completed_in_place(request, (engine, &site), &answered, (initialized, notices))
                 .await;
         }
         let pending = match known.as_ref() {
@@ -422,7 +417,7 @@ impl<E: Edge + 'static> Api<E> {
                 let (tree, project_id) = self.named_before(known).await?;
                 (tree, project_id)
             }
-            None => self.name_new(observations, &root, request).await?,
+            None => self.name_new(observations, &site, request).await?,
         };
         let shape = with_checkout(shape, tree.checkout_harp());
         let made = self
@@ -451,14 +446,14 @@ impl<E: Edge + 'static> Api<E> {
     async fn completed_in_place(
         &self,
         request: &v1::InitProjectRequest,
-        (engine, root): (&str, &str),
+        (engine, site): (&str, &crate::library_reads::ReadSite<'_>),
         answered: &Answered,
         (initialized, notices): (ProjectInitialized, Vec<v1::Notice>),
     ) -> Result<(v1::InitProjectResponse, Option<String>), ApiError> {
         let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
             detail: "this daemon observes no library".to_string(),
         })?;
-        let (tree, project_id) = self.name_new(observations, root, request).await?;
+        let (tree, project_id) = self.name_new(observations, site, request).await?;
         let parent = project_of(&tree);
         self.complete_scaffold(request, (&parent, engine), answered, &initialized.missing)
             .await?;
@@ -546,8 +541,7 @@ impl<E: Edge + 'static> Api<E> {
                 request.caller_globals(),
             )
             .await?;
-        let root = site.at.clone();
-        let (tree, project_id) = self.name_new(observations, &root, request).await?;
+        let (tree, project_id) = self.name_new(observations, &site, request).await?;
         done.project_id = project_id;
         Ok(project_of(&tree))
     }
@@ -686,26 +680,43 @@ impl<E: Edge + 'static> Api<E> {
         Ok(companion_offers(rust, |name| on_path.contains(&name)))
     }
 
-    /// A new project named: its id minted, the project registered at
-    /// `root` under it (as a client's registration names it), and its
+    /// A new project named: its id the one the root's marker records, else
+    /// minted, the project registered at `root` under it unless the registry
+    /// already holds that id (as a client's registration names it), and its
     /// checkout's harp minted; the tree it is recorded on, and the id.
     async fn name_new(
         &self,
         observations: &library_api::Observations<E>,
-        root: &str,
+        site: &crate::library_reads::ReadSite<'_>,
         request: &v1::InitProjectRequest,
     ) -> Result<(TreeName, String), ApiError> {
-        let project_id = observations.fresh_harp();
-        let project = self
-            .resolve_project(v1::ResolveProjectRequest {
-                project_id: project_id.clone(),
-                root: root.to_string(),
-                caller: request.caller.clone(),
-                ..v1::ResolveProjectRequest::default()
-            })
-            .await?;
-        let name = ProjectName::parse(&project.name)
-            .map_err(|rejection| crate::server::invalid(&project.name, &rejection))?;
+        let root = site.at.as_str();
+        let recorded = site.libraries.recorded_project(root, &site.env);
+        let project_id = recorded
+            .clone()
+            .unwrap_or_else(|| observations.fresh_harp());
+        // A project the registry already holds is kept as registered: its
+        // identity was judged when it was, and a re-registration without
+        // the caller's git identity would be refused against it.
+        let known = match recorded {
+            Some(_) => self.project(&project_id).await?.harp,
+            None => String::new(),
+        };
+        let project_name = match known.is_empty() {
+            false => format!("projects/{known}"),
+            true => {
+                self.resolve_project(v1::ResolveProjectRequest {
+                    project_id: project_id.clone(),
+                    root: root.to_string(),
+                    caller: request.caller.clone(),
+                    ..v1::ResolveProjectRequest::default()
+                })
+                .await?
+                .name
+            }
+        };
+        let name = ProjectName::parse(&project_name)
+            .map_err(|rejection| crate::server::invalid(&project_name, &rejection))?;
         let checkout = observations.fresh_harp();
         let tree = TreeName::checkout(name, &checkout)
             .map_err(|rejection| crate::server::invalid(&checkout, &rejection))?;

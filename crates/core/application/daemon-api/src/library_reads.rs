@@ -47,6 +47,12 @@ pub trait Libraries: Send + Sync {
         Vec::new()
     }
 
+    /// The project id the marker at `root` records, if it records one.
+    /// A library that cannot look records none.
+    fn recorded_project(&self, _root: &str, _env: &[(String, String)]) -> Option<String> {
+        None
+    }
+
     /// `read` over the library a process at `dir`, in `env`, opens.
     fn read(
         &self,

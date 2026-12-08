@@ -616,7 +616,33 @@ const PERMISSION_ASKED: &str = "Do you want to proceed?";
 
 /// The foot of Claude Code's question form (its AskUserQuestion tool): a
 /// turn that shows it waits on her, and ends no turn until she answers.
-const QUESTION_FORM: &str = "Esc to cancel";
+/// Its own words, not "Esc to cancel", which a permission prompt's foot
+/// says too (as the passing live run's cast drew them, 2026-12-07:
+/// `Enter to select · Tab/Arrow keys to navigate · Esc to cancel`).
+const QUESTION_FORM: &str = "Tab/Arrow keys to navigate";
+
+/// What Claude Code's screen is waiting on her for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// A permission prompt ([`PERMISSION_ASKED`]).
+    Permission,
+    /// Its question form ([`QUESTION_FORM`]).
+    Question,
+    /// Neither.
+    Neither,
+}
+
+/// What `screen` shows: a screen holding [`PERMISSION_ASKED`] is a
+/// permission prompt, whatever else it holds.
+fn shown(screen: &str) -> Shown {
+    if screen.contains(PERMISSION_ASKED) {
+        Shown::Permission
+    } else if screen.contains(QUESTION_FORM) {
+        Shown::Question
+    } else {
+        Shown::Neither
+    }
+}
 
 /// What a wait on the agent came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -636,9 +662,15 @@ fn approve_until(w: &mut World, stop_at_a_question: bool) -> Waited {
     let deadline = Instant::now() + turn_limit();
     let mut last_look: Option<Instant> = None;
     let waited = loop {
-        let screen = term(w).screen();
-        if screen.contains(PERMISSION_ASKED) {
+        // A marker seen decides nothing until the screen has fallen quiet
+        // and been read again: a read taken mid-redraw may hold a prompt's
+        // foot without its head.
+        let mut seen = shown(&term(w).screen());
+        if seen != Shown::Neither {
             term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
+            seen = shown(&term(w).screen());
+        }
+        if seen == Shown::Permission {
             term(w).enter();
             // Until the question is gone, so one ask is answered once.
             term(w).wait_for(
@@ -648,7 +680,7 @@ fn approve_until(w: &mut World, stop_at_a_question: bool) -> Waited {
             );
             continue;
         }
-        if screen.contains(QUESTION_FORM) {
+        if seen == Shown::Question {
             if stop_at_a_question {
                 break Waited::Asked;
             }
@@ -861,6 +893,68 @@ mod tests {
         assert!(is_question("Keep it? [Y/n] "));
         assert!(!is_question("Cloning ctxloom-default..."));
         assert!(!is_question(""));
+    }
+
+    /// The foot of a permission prompt, as the failed live run's screen
+    /// showed it (2026-12-07), and as the passing run's cast drew it.
+    const PERMISSION_FOOT: &str =
+        " Esc to cancel \u{b7} Tab to amend \u{b7} ctrl+x r to report unwanted prompt";
+
+    /// A permission prompt, whole: from the failed live run's screen
+    /// (2026-12-07).
+    const PERMISSION_SCREEN: &str = "\
+\u{25cf} Inspecting remote, searching and bundle command help and bundle list
+ Bash command
+ Inspect remote, search and bundle command help and bundle list
+
+ Do you want to proceed?
+ \u{276f} 1. Yes
+   2. Yes, and don't ask again for ctxloom remote *, ctxloom search *, and ctxloom bundle *
+   3. Yes, and switch to auto mode \u{b7} auto mode handles these prompts for you
+   4. No
+
+ Esc to cancel \u{b7} Tab to amend \u{b7} ctrl+x r to report unwanted prompt
+";
+
+    /// The question form (Claude Code's AskUserQuestion), from the passing
+    /// live run's cast, rendered (2026-12-07), its options shortened.
+    const QUESTION_SCREEN: &str = "\
+\u{2190}  \u{2610} Stack  \u{2610} Models  \u{2610} Env model  \u{2610} Companions  \u{2714} Submit  \u{2192}
+
+\u{2502} What stack will this project use? The directory has no code yet, so I can't detect it.
+
+\u{276f} 1. Not decided yet (Recommended)
+  2. Go
+  5. Type something.
+  6. Chat about this
+
+Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
+";
+
+    #[test]
+    fn a_permission_prompt_is_one_whatever_its_foot_says() {
+        assert_eq!(shown(PERMISSION_SCREEN), Shown::Permission);
+    }
+
+    #[test]
+    fn the_question_form_is_a_question() {
+        assert_eq!(shown(QUESTION_SCREEN), Shown::Question);
+    }
+
+    /// A read taken mid-redraw: the permission prompt's foot drawn, its
+    /// head not yet. It is no question form.
+    #[test]
+    fn a_half_drawn_permission_prompt_is_no_question() {
+        let half = format!("\u{25cf} Inspecting remote\n\n{PERMISSION_FOOT}\n");
+        assert_eq!(shown(&half), Shown::Neither);
+    }
+
+    #[test]
+    fn a_screen_with_neither_shows_neither() {
+        assert_eq!(
+            shown("\u{25cf} Web Search(\"x\")\n  \u{23bf}  Did 1 search in 7s\n"),
+            Shown::Neither
+        );
     }
 
     #[test]

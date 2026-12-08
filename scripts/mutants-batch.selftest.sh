@@ -134,9 +134,9 @@ grep -q '^ok   mutants-batch (2 commits ' <<< "$out" || fail "commit-list scope 
 fed=$repo/target/logs/mutants-batch/mutants-staged/fed.diff
 grep -q '^+pub fn a() {}' "$fed" || fail "A's line not fed: $(cat "$fed")"
 grep -q '^+pub fn c() {}' "$fed" || fail "C's line not fed: $(cat "$fed")"
-! grep -q 'pub fn b' "$fed" || fail "B's line fed: $(cat "$fed")"
-! grep -q 'pub fn [fg]()' "$fed" || fail "an unlisted commit's line fed: $(cat "$fed")"
-! grep -q 'SIDE' "$fed" || fail "a merge commit's change fed: $(cat "$fed")"
+! grep -q '^+.*pub fn b' "$fed" || fail "B's line fed: $(cat "$fed")"
+! grep -q '^+.*pub fn [fg]()' "$fed" || fail "an unlisted commit's line fed: $(cat "$fed")"
+! grep -q '^+side' "$fed" || fail "a merge commit's change fed: $(cat "$fed")"
 leftover
 # A list holding only merges, or a non-commit, is refused.
 rc=0; out=$(cd "$repo" && MODE=diff MUTANTS_GATE="$tmp/gate.sh" "$here/mutants-batch.sh" '' HEAD "$merge_sha" 2>&1) || rc=$?

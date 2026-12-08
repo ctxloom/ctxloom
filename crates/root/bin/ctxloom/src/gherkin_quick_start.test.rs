@@ -18,8 +18,10 @@
 //! a cast nor a screen dump can show it. Every session runs on Haiku: the
 //! home's config gives the engine `ANTHROPIC_MODEL` before init runs.
 //!
-//! Recorded: the whole terminal, as one command, under the step that started
-//! `ctxloom init` (`gherkin_cast::terminal`), and each check run after it.
+//! Recorded: the whole terminal, in popcorn-pickle's session mode
+//! (`gherkin_cast::session`): every read of its output and every key sent,
+//! at its real time with long waits cut short, under the step running when
+//! it happened; then each check run after it.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -52,8 +54,6 @@ const CONFIGURED_TITLE: &str = "init: configured";
 pub(super) struct State {
     size: (u16, u16),
     term: Option<Term>,
-    /// The line of the step that started the terminal, and what was typed.
-    started: Option<(usize, String)>,
     /// The questions init asked, as the screen showed them.
     questions: Vec<String>,
     /// The session Claude Code is running now, and the turns of it already
@@ -423,7 +423,6 @@ fn runs_at_terminal(w: &mut World, step: &Step, line: String) {
         .collect();
     term.secrets(&secrets);
     w.quick_start.term = Some(term);
-    w.quick_start.started = Some((step.position.line, line));
 }
 
 /// Whether a screen row is one of init's questions: it ends with the
@@ -660,16 +659,12 @@ fn init_exits(w: &mut World, step: &Step, code: i32) {
         !term(w).leaked(),
         "a declared secret was drawn on the screen"
     );
-    // The terminal, recorded as the command that started it.
-    let (line, typed) = w
-        .quick_start
-        .started
-        .clone()
-        .expect("a terminal was started");
-    let raw = term(w).raw();
+    // The terminal's session, on its own timeline.
+    let (started, log) = term(w).session();
+    let size = term(w).size();
     let dir = w.common.project.dir().display().to_string();
     let home = w.common.project.home().display().to_string();
-    gherkin_cast::terminal(line, &typed, &raw, &dir, &home);
+    gherkin_cast::session(started, &log, size, &dir, &home);
 }
 
 // ---------------------------------------------------------------- the checks

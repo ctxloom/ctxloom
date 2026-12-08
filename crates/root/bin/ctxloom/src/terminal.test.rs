@@ -52,11 +52,23 @@ pub(crate) fn unavailable() -> Option<String> {
     })
 }
 
+/// One thing that passed through the terminal, for a recording: what it
+/// printed, as read, or what was typed to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Io {
+    Output(Vec<u8>),
+    Input(String),
+}
+
 /// What the reader has seen, shared with the steps.
 struct Seen {
     screen: vt100::Parser,
     /// Every chunk, in order, with its time since the spawn.
     raw: Vec<Chunk>,
+    /// Every chunk read and every key sent, in order, each with when it
+    /// happened on one clock, since [`Seen::started`] (the chunks' own
+    /// times are the adapter's, from a moment of its own).
+    log: Vec<(Duration, Io)>,
     started: Instant,
     /// When the last chunk came (the start, before any).
     last: Instant,
@@ -107,6 +119,8 @@ impl Term {
                 .get_envs()
                 .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned()))),
         );
+        // The log's clock starts before the spawn, so nothing is before it.
+        let started = Instant::now();
         let spawn = Spawn {
             program: program.get_program().to_owned(),
             args: program.get_args().map(ToOwned::to_owned).collect(),
@@ -127,7 +141,8 @@ impl Term {
             Mutex::new(Seen {
                 screen: vt100::Parser::new(nonzero(rows), nonzero(columns), 0),
                 raw: Vec::new(),
-                started: now,
+                log: Vec::new(),
+                started,
                 last: now,
                 keyed: now,
                 closed: false,
@@ -159,7 +174,10 @@ impl Term {
         self.term
             .write(text.as_bytes())
             .unwrap_or_else(|e| panic!("typing {text:?}: {e}\n{}", self.dump("the keys")));
-        self.lock().keyed = Instant::now();
+        let mut seen = self.lock();
+        seen.keyed = Instant::now();
+        let at = seen.started.elapsed();
+        seen.log.push((at, Io::Input(text.to_string())));
     }
 
     /// Press Enter: `\r`, by itself.
@@ -202,6 +220,19 @@ impl Term {
             .iter()
             .flat_map(|chunk| chunk.bytes.iter().copied())
             .collect()
+    }
+
+    /// The session as it ran, for a recording: when the log's clock started
+    /// (just before the spawn), and every chunk read and key sent, in
+    /// order, each with its time on that clock.
+    pub(crate) fn session(&self) -> (Instant, Vec<(Duration, Io)>) {
+        let seen = self.lock();
+        (seen.started, seen.log.clone())
+    }
+
+    /// The terminal's size: columns, rows.
+    pub(crate) fn size(&self) -> (u16, u16) {
+        (self.columns, self.rows)
     }
 
     /// Wait, at most `within`, until `until` holds of the screen; panic
@@ -377,6 +408,8 @@ fn read_all(mut out: Box<dyn Output>, seen: &(Mutex<Seen>, Condvar)) {
             Ok(Some(chunk)) => {
                 state.screen.process(&chunk.bytes);
                 state.last = Instant::now();
+                let at = state.started.elapsed();
+                state.log.push((at, Io::Output(chunk.bytes.clone())));
                 state.raw.push(chunk);
                 if !state.secrets.is_empty() {
                     let text = state.screen.screen().contents();
@@ -530,6 +563,44 @@ mod tests {
             term.quiet(SECOND, Duration::from_millis(500));
         }));
         assert!(failed.is_err());
+    }
+
+    #[test]
+    fn the_session_logs_output_and_keys_in_order_on_one_clock() {
+        if !here() {
+            return;
+        }
+        let mut term = Term::start(
+            &sh("printf 'name? '; read name; echo \"hi $name\"; sleep 5"),
+            SIZE,
+        );
+        term.expect("name?", 10 * SECOND);
+        term.send("alice");
+        term.enter();
+        term.expect("hi alice", 10 * SECOND);
+        let (_, log) = term.session();
+        let times: Vec<Duration> = log.iter().map(|(at, _)| *at).collect();
+        assert!(times.windows(2).all(|w| w[0] <= w[1]), "{log:?}");
+        let typed = log
+            .iter()
+            .position(|(_, io)| *io == Io::Input("alice".into()))
+            .expect("the keys are logged");
+        assert_eq!(log[typed + 1].1, Io::Input("\r".into()), "{log:?}");
+        let asked = log
+            .iter()
+            .position(|(_, io)| matches!(io, Io::Output(b) if String::from_utf8_lossy(b).contains("name?")))
+            .expect("the question is logged");
+        assert!(asked < typed, "{log:?}");
+        let printed: Vec<u8> = log
+            .iter()
+            .filter_map(|(_, io)| match io {
+                Io::Output(bytes) => Some(bytes.clone()),
+                Io::Input(_) => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(printed, term.raw(), "every chunk is logged as read");
+        assert_eq!(term.size(), SIZE);
     }
 
     #[test]

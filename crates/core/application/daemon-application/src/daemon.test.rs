@@ -21,6 +21,7 @@ use crate::{
 
 const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
+const LATER_CHILD: &str = "5f0c7a52-3333-5333-8333-000000000003";
 /// This daemon as a lease holder, its start, and how long its leases last.
 pub(crate) const HOLDER: &str = "daemon:1";
 pub(crate) const LEASE_SECONDS: u32 = 30;
@@ -771,6 +772,114 @@ async fn the_runner_reads_the_launches_the_kernel_folded_and_walks_no_store() {
     assert_eq!(daemon.live_run_count(), 0);
 }
 
+/// A clock that moves on 5 ms each time it is read, so a step timed by two
+/// reads took 5 ms.
+#[derive(Default)]
+struct Ticking(Mutex<std::time::Duration>);
+
+impl crate::Monotonic for Ticking {
+    fn now(&self) -> std::time::Duration {
+        let mut now = self.0.lock().unwrap();
+        *now += std::time::Duration::from_millis(5);
+        *now
+    }
+}
+
+// Each catch-up of the start, and the sweep after them, is said with how long
+// it took on the daemon's clock, in the order they run: what a slow start is
+// read from (the log is the only place a daemon's phases show).
+#[tokio::test]
+async fn test_start_up_says_how_long_each_step_took() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    )
+    .clocked(Arc::new(Ticking::default()));
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    let timed: Vec<String> = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.starts_with("start-up: "))
+        .cloned()
+        .collect();
+    assert_eq!(
+        timed,
+        [
+            "start-up: the board's catch-up took 5 ms",
+            "start-up: the pending messages' catch-up took 5 ms",
+            "start-up: the session index's catch-up took 5 ms",
+            "start-up: the trust index's catch-up took 5 ms",
+            "start-up: the pending approvals' catch-up took 5 ms",
+            "start-up: the session timelines' catch-up took 5 ms",
+            "start-up: the library checkouts' catch-up took 5 ms",
+            "start-up: the pending launches' catch-up took 5 ms",
+            "start-up: the feed buffer's migration took 5 ms",
+            "start-up: the sweep took 5 ms",
+            "start-up: the unrun titles' record took 5 ms",
+        ]
+    );
+}
+
+// The first round after the start-up is the one that finds what the start left
+// owed (the plan's re-hosts, the owed contexts), so how long it took is said;
+// the rounds after it, every half second, are not.
+#[tokio::test]
+async fn test_the_first_round_says_how_long_it_took_and_no_other_does() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    )
+    .clocked(Arc::new(Ticking::default()));
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    let rounds: Vec<String> = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.contains("round"))
+        .cloned()
+        .collect();
+    assert_eq!(rounds.len(), 1, "{rounds:?}");
+    assert!(
+        rounds[0].starts_with("start-up: the launcher's first round took ")
+            && rounds[0].ends_with(" ms"),
+        "{rounds:?}"
+    );
+}
+
+// A daemon with no clock says nothing of how long a step took.
+#[tokio::test]
+async fn test_start_up_without_a_clock_says_no_timing() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    );
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(said
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|line| !line.starts_with("start-up: ")));
+}
+
 /// A clock a test moves by hand.
 #[derive(Clone, Default)]
 struct Passing(Arc<Mutex<std::time::Duration>>);
@@ -1097,6 +1206,93 @@ fn refusals(said: &Mutex<Vec<String>>) -> usize {
         .iter()
         .filter(|line| line.starts_with(&refused))
         .count()
+}
+
+/// `OWNER` launches `child` (a child on a claude-code engine, its first
+/// incarnation over, so none is started) with a first task.
+async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
+    mint(edge, child, harp, "claude-code", Some(OWNER)).await;
+    runs_application::Facts::new(Arc::clone(edge))
+        .incarnation_ended(child, 1, "idle-reaped")
+        .await
+        .unwrap();
+    command(
+        edge,
+        OWNER,
+        sessions::SessionCommand::from(sessions::LaunchChild {
+            child_project_id: "calm-otter".to_string(),
+            child_session: child.to_string(),
+            child_root: "/work".to_string(),
+            harp: harp.to_string(),
+            engine: "claude-code".to_string(),
+            trust: sessions::TargetTrust {
+                same_project: true,
+                trusted: false,
+            },
+            delegation_limit: 4,
+            requester: None,
+            prompt: "port the parser".to_string(),
+            agent: String::new(),
+            client_program: Default::default(),
+            settings_places: Vec::new(),
+            env: Vec::new(),
+            title: None,
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
+        }),
+    )
+    .await;
+}
+
+/// The keys of the plan's sends, as the daemon would take them now.
+fn sends(daemon: &Daemon<TestEdge>) -> Vec<String> {
+    daemon
+        .plan()
+        .into_iter()
+        .filter_map(|(_, step)| match step {
+            session_policies::Step::Send(sent) => Some(sent.key),
+            _ => None,
+        })
+        .collect()
+}
+
+// A daemon started over a store whose messages were sent before it did not
+// send them again: the plan owes a message the store does not hold, never one
+// it holds (the first round of every start used to re-send every notice and
+// first task in the store's history, each a DUPLICATE the kernel answered after
+// loading the owner's stream). What is owed after the restart is still sent.
+#[tokio::test]
+async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    launched_with_a_task(&edge, CHILD, "kid").await;
+    let task = format!("launch:{CHILD}");
+    let mut first = daemon(&edge, Vec::new(), Plans::default());
+    first.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(sends(&first).contains(&task), "owed before it is sent");
+    assert!(first.tick(&edge.store, edge.catalog(), false).await, "sent");
+    // The daemon restarts: a new one over the same store, nothing remembered.
+    let mut second = daemon(&edge, Vec::new(), Plans::default());
+    second.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(
+        !sends(&second).contains(&task),
+        "already sent: {:?}",
+        sends(&second)
+    );
+    // A task owed after the restart is sent, once the daemon's models hold it.
+    launched_with_a_task(&edge, LATER_CHILD, "later").await;
+    let later = format!("launch:{LATER_CHILD}");
+    assert!(
+        second.tick(&edge.store, edge.catalog(), false).await,
+        "the owed task is sent"
+    );
+    let mut third = daemon(&edge, Vec::new(), Plans::default());
+    third.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(
+        !sends(&third).contains(&later) && !sends(&third).contains(&task),
+        "and each is recorded once sent: {:?}",
+        sends(&third)
+    );
 }
 
 // A step refused is not sent again while the store has not changed: a

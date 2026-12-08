@@ -58,7 +58,7 @@ where
 #[cfg(debug_assertions)]
 pub fn refuse_on_worker(lock: &'static str) {
     let marked = MARKED.with(|marked| marked.get() > 0);
-    if false && !marked && tokio::task::try_id().is_some() {
+    if !marked && tokio::task::try_id().is_some() {
         panic!(
             "held-projection: `{lock}` locked inside a task off the blocking side: a lock \
              waited on from an async worker parks it, and the daemon answers nothing once \

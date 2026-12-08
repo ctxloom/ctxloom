@@ -2843,6 +2843,7 @@ dependencies = [
  "coded-diagnostic",
  "hex",
  "mutants",
+ "tokio",
 ]
 
 [[package]]

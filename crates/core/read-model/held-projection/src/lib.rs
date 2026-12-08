@@ -235,20 +235,23 @@ impl<M: Model> Default for Held<M> {
 /// nor its own again. Two threads taking two of them in opposite orders
 /// deadlock for good (a daemon's loop and a `GetSession` once did), and no
 /// order is held anywhere, so the rule is the absence of nesting: copy what
-/// is needed out, drop the guard, then ask the next. A debug build
-/// (`debug_assertions`, tests among them) makes the rule a panic naming both
-/// models at the second `lock`, whatever the interleaving; a release build
-/// tracks nothing.
+/// is needed out, drop the guard, then ask the next. EVERY build, release
+/// included, makes the rule a panic naming both models at the second
+/// acquisition, whatever the interleaving: every taking of a model's mutex
+/// (`lock`, `try_lock`, a read, the projector fold) is tracked, so a nesting
+/// fails the one call that made it rather than deadlocking for good. The
+/// panic comes before the second mutex is touched, so nothing is poisoned.
 pub struct Lock<'h, M> {
     guard: Guard<'h, M>,
-    #[cfg(debug_assertions)]
-    _entry: nesting::Entry,
 }
 
-/// The model's state locked, and its registration as a hold.
+/// The model's state locked, its registration as a hold, and its place in
+/// this thread's nesting record. Field order is drop order: the mutex is let
+/// go before the record is cleared.
 struct Guard<'h, M> {
     guard: MutexGuard<'h, Guarded<M>>,
     _holding: holding::Holding,
+    _entry: nesting::Entry,
 }
 
 impl<M> Deref for Guard<'_, M> {
@@ -273,7 +276,6 @@ impl<M> Deref for Lock<'_, M> {
     }
 }
 
-#[cfg(debug_assertions)]
 mod nesting {
     use std::cell::RefCell;
 
@@ -326,8 +328,10 @@ impl<M: Model> Held<M> {
 
     /// The model's state, locked: every taking of the lock, a read model's
     /// own folds and reads included, is registered while it is held
-    /// ([`holding`]), so a hold that never ends names its holder.
+    /// ([`holding`]), so a hold that never ends names its holder, and is
+    /// refused while this thread holds another ([`nesting`]).
     fn guarded(&self) -> Guard<'_, M> {
+        let entry = nesting::enter(self.identity(), M::NAME);
         let guard = self
             .inner
             .guarded
@@ -336,35 +340,31 @@ impl<M: Model> Held<M> {
         Guard {
             guard,
             _holding: holding::held(M::NAME),
+            _entry: entry,
         }
+    }
+
+    fn identity(&self) -> usize {
+        Arc::as_ptr(&self.inner) as usize
     }
 
     /// The model, locked.
     pub fn lock(&self) -> Lock<'_, M> {
-        #[cfg(debug_assertions)]
-        let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
-        let guard = self.guarded();
         Lock {
-            guard,
-            #[cfg(debug_assertions)]
-            _entry: entry,
+            guard: self.guarded(),
         }
     }
 
     /// The model, locked if its lock is free; none while it is held. What a
     /// status read takes, so it never queues behind a fold or a long hold.
     pub fn try_lock(&self) -> Option<Lock<'_, M>> {
-        #[cfg(debug_assertions)]
-        let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
         let guard = holding::patiently(|| self.try_guard())?;
-        Some(Lock {
-            guard,
-            #[cfg(debug_assertions)]
-            _entry: entry,
-        })
+        Some(Lock { guard })
     }
 
-    /// The state's lock, if it is free this instant.
+    /// The state's lock, if it is free this instant. A try that finds it held
+    /// waits on nothing and so cannot deadlock: the nesting is refused only
+    /// when the lock is taken.
     fn try_guard(&self) -> Option<Guard<'_, M>> {
         let guard = match self.inner.guarded.try_lock() {
             Ok(guard) => guard,
@@ -372,6 +372,7 @@ impl<M: Model> Held<M> {
             Err(std::sync::TryLockError::WouldBlock) => return None,
         };
         Some(Guard {
+            _entry: nesting::enter(self.identity(), M::NAME),
             guard,
             _holding: holding::held(M::NAME),
         })

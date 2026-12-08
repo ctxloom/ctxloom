@@ -114,6 +114,8 @@ fn agent_of(cli: Cli, plan: MountPlan) -> Result<ContainerSpec, SpecRefusal> {
         cover: Some(PathBuf::from(format!("{HOME}/daemon/cover"))),
         interactive: true,
         tty: false,
+        network: Network::default(),
+        daemon_ports: vec![],
     })
 }
 
@@ -323,6 +325,8 @@ fn agent_fields(cli: Cli, plan: MountPlan) -> AgentSpec {
         cover: None,
         interactive: false,
         tty: false,
+        network: Network::default(),
+        daemon_ports: vec![],
     }
 }
 

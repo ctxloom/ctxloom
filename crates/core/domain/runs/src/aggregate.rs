@@ -29,7 +29,7 @@ use crate::{
     SummaryReportedRecorded, TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnFed,
     TurnInterrupted, TurnQueued, TurnStartedRecorded,
 };
-use crate::{lease_alarm, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
+use crate::{DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 
 /// What a cut nobody asked for is told as: a failure of the engine.
 const UNASKED_CUT: &str = "the engine cut a turn nobody asked it to";
@@ -40,8 +40,8 @@ use crate::{
 };
 use crate::{
     HolderNotified, InterruptRequested, LaunchFinding, LeaseGraced, LeaseReleased, LeaseRenewed,
-    LeaseTaken, MessagesJoined, NotifyHolder, RecordLeaseGraced, RecordLeaseReleased,
-    RecordLeaseRenewed, RecordLeaseTaken, TurnDelivery,
+    LeaseTaken, MessagesJoined, NotifyHolder, RecordLeaseLapsed, RecordLeaseReleased,
+    RecordLeaseTaken, TurnDelivery,
 };
 use scheduler::RecordAlarmReached;
 
@@ -916,20 +916,6 @@ impl RunAggregate {
         )
     }
 
-    /// The holder renewed it: for the lease's own time, never another
-    /// holder's, never after its release or the run's end.
-    #[handles_fact(RecordLeaseRenewed)]
-    fn lease_renewed(
-        &self,
-        fact: RecordLeaseRenewed,
-        ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
-        let _ = ctx;
-        recorded(self.held_by(&fact.holder).map(|lease| LeaseRenewed {
-            ttl_seconds: lease.ttl_seconds,
-        }))
-    }
-
     /// The holder let it go.
     #[handles_fact(RecordLeaseReleased)]
     fn lease_released(
@@ -941,49 +927,23 @@ impl RunAggregate {
         recorded(self.held_by(&fact.holder).map(|_| LeaseReleased {}))
     }
 
-    /// A started daemon granted every open lease one more period.
-    #[handles_fact(RecordLeaseGraced)]
-    fn lease_graced(&self, fact: RecordLeaseGraced, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
-        let _ = (fact, ctx);
-        recorded(
-            self.run
-                .lease
-                .as_ref()
-                .filter(|_| self.live())
-                .map(|lease| LeaseGraced {
-                    ttl_seconds: lease.ttl_seconds,
-                }),
-        )
-    }
-
-    /// The scheduler reached an alarm of this run: the lease's own alarm, at
-    /// the instant the lease last armed it, ends a run whose holder stopped
-    /// renewing (runner loss when its runner was started, orphaned when it
-    /// never was). Any other alarm, or an instant a renewal moved, ends
-    /// nothing.
-    #[handles_fact(RecordAlarmReached)]
-    fn alarm_reached(
-        &self,
-        fact: RecordAlarmReached,
-        ctx: &Context,
-    ) -> Result<FactEmit<Self>, Bug> {
+    /// The daemon's liveness watch found the holder of the lease silent for
+    /// longer than its time: ends a run whose holder stopped renewing
+    /// (runner loss when its runner was started, orphaned when it never was),
+    /// the turns still open failed first (S18: after the run's end it records
+    /// no turn's end), so their owner is told of each. A lease the daemon
+    /// holds is no lapse's to end: a daemon that died leaves it to the next
+    /// one's start (which holds `daemon.lock`).
+    #[handles_fact(RecordLeaseLapsed)]
+    fn lease_lapsed(&self, fact: RecordLeaseLapsed, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
         let _ = ctx;
-        let ours =
-            fact.alarm_id == lease_alarm(&run_root(&self.run.session, self.run.incarnation).value);
-        // A lease the daemon holds is no alarm's to end: a daemon that died
-        // leaves it to the next one's start (which holds `daemon.lock`), and
-        // one alive renews it on its own monotonic clock, which a jump of the
-        // scheduler's wall clock does not move.
-        let due = self.run.lease.as_ref().is_some_and(|lease| {
-            lease.expires == Some(fact.at) && !lease.holder.starts_with(DAEMON_HOLDERS)
-        });
+        if self.held_by(&fact.holder).is_none() || fact.holder.starts_with(DAEMON_HOLDERS) {
+            return Ok(FactEmit::of(None));
+        }
         let cause = match self.run.runner_started {
             Some(_) => EndCause::RunnerLoss,
             None => EndCause::LaunchOrphaned,
         };
-        if !(ours && due) {
-            return Ok(FactEmit::of(None));
-        }
         let Some(ended) = self.end(
             cause,
             None,
@@ -992,8 +952,6 @@ impl RunAggregate {
         ) else {
             return Ok(FactEmit::of(None));
         };
-        // The turns still open are failed first (S18: after the run's end it
-        // records no turn's end), so their owner is told of each.
         let failed = self.run.turns.iter().map(|open| {
             pack_message(&TurnFailedRecorded {
                 turn: open.turn,
@@ -1005,6 +963,19 @@ impl RunAggregate {
         Ok(FactEmit::of(
             failed.chain(std::iter::once(pack_message(&ended))),
         ))
+    }
+
+    /// An alarm an earlier store armed for this run's lease came due. Leases
+    /// no longer arm one (the daemon's liveness watch ends a lapsed run), so
+    /// it ends nothing and settles.
+    #[handles_fact(RecordAlarmReached)]
+    fn alarm_reached(
+        &self,
+        fact: RecordAlarmReached,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = (fact, ctx);
+        Ok(FactEmit::of(None))
     }
 
     #[applies(RunEnqueued)]

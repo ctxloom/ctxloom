@@ -599,3 +599,22 @@ fn test_a_tests_lifeline_reaches_every_engine_the_hooks_of_which_may_start_a_dae
         );
     }
 }
+
+// The plugin forwards no SessionStart, so nothing binds a native session
+// for the TUI: an ended interactive session has nothing to resume by.
+#[test]
+fn test_an_interactive_session_does_not_resume() {
+    assert!(!run_ports::Engine::resumes_interactive(&Opencode::calling(
+        "ctxloom"
+    )));
+}
+
+// opencode's TUI and plugin have no way to start a turn in an idle session
+// from outside: nothing is exported for a wake, so none is bound, whatever
+// another engine exported.
+#[test]
+fn test_a_terminal_session_has_no_wake() {
+    use run_ports::TerminalWake as _;
+    let exported = |_: &str| Some("/tmp/anything.sock".to_string());
+    assert!(crate::TerminalWake.bind(&exported).is_none());
+}

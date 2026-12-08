@@ -954,6 +954,12 @@ async fn start(
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
+    // Which frontends are alive: their renewals reach it over the API and
+    // the loop ends the run of one that went silent. It is the loop's own
+    // state, kept in memory and never recorded.
+    let liveness = Arc::new(daemon_application::Liveness::new(Arc::new(ProcessClock(
+        Instant::now(),
+    ))));
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
@@ -975,6 +981,7 @@ async fn start(
             .collect(),
     )))
     .watching(watches)
+    .renewing(Arc::clone(&liveness))
     // Each older session's MCP server it admits, said in its log.
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
@@ -1002,6 +1009,8 @@ async fn start(
     let listener = listening(&edge, files, &calls, (&bearer, &identity), say).await?;
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
+    // The one port the daemon listens on: no container is given a forward to it.
+    let daemon_port = listener.local_addr().port();
     shared.serving_at(&endpoint);
     let launcher = launcher(
         fs,
@@ -1009,10 +1018,16 @@ async fn start(
         &edge,
         kept,
         (engines, user_home.clone(), env),
-        (told(home, os, user_home), sealing, shared.wake()),
+        (
+            told(home, os, user_home),
+            sealing,
+            shared.wake(),
+            daemon_port,
+        ),
         Arc::clone(say),
     )
     .hosting_one_shots(Arc::clone(one_shots))
+    .keeping_liveness(liveness)
     .distilling(Arc::new(DistillWrites(distilling)))
     .titling(Arc::new(TitleHostings { calls: titling }))
     .dated(Arc::new(SystemClock));
@@ -1612,16 +1627,6 @@ fn told(home: &Path, os: String, user_home: Option<PathBuf>) -> Told {
     }
 }
 
-/// The id of this daemon's start: its pid and the millisecond it began.
-/// What its grace of the leases a start finds is keyed by, so a later start
-/// grants its own.
-fn start_id() -> String {
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis());
-    format!("{}-{millis}", std::process::id())
-}
-
 /// The launcher (T18), composed: its ports over this process's home, the
 /// core's `edge` (`home` and `temp` the process's), the folds `kept`
 /// registered in the kernel, the daemon's
@@ -1636,7 +1641,12 @@ fn launcher(
         Option<PathBuf>,
         &Arc<process_env::EnvSnapshot>,
     ),
-    (told, sealing, wake): (Told, &Arc<dyn run_ports::Sealing>, Arc<tokio::sync::Notify>),
+    (told, sealing, wake, daemon_port): (
+        Told,
+        &Arc<dyn run_ports::Sealing>,
+        Arc<tokio::sync::Notify>,
+        u16,
+    ),
     say: Say,
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
@@ -1656,7 +1666,6 @@ fn launcher(
             Arc::clone(&say),
         )),
         holder: format!("daemon:{}", std::process::id()),
-        start_id: start_id(),
         lease_seconds,
         place: told,
         folds: Folds {
@@ -1691,7 +1700,12 @@ fn launcher(
     }))
     // A container session's child starts in a container, or is refused: the
     // daemon never starts it on the host.
-    .containing(super::containers::container_launcher((home, temp), fs, env))
+    .containing(super::containers::container_launcher(
+        (home, temp),
+        fs,
+        env,
+        daemon_port,
+    ))
     // The containers of a lost run, removed by the sweep and the reaper
     // before a re-host can meet them.
     .removing(super::containers::container_releases(home, fs, env))

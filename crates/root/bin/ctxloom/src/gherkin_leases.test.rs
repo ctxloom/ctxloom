@@ -226,26 +226,19 @@ fn released_then_ended(w: &mut World) {
     assert_eq!(events[ended]["cause"], "RunnerExit", "{:?}", events[ended]);
 }
 
-#[then("the session's run records a grace granted by the daemon that started")]
-fn grace_recorded(w: &mut World) {
-    eventually("the grace", WAIT, || {
-        let record = record(w);
-        position(&run_events(&record, &harp_of(&record)), "LeaseGraced")
-    });
+#[then(expr = "the session's run is still not ended after {int} seconds")]
+fn not_ended_after(w: &mut World, seconds: u64) {
+    std::thread::sleep(Duration::from_secs(seconds));
+    not_ended(w);
 }
 
-#[then("the session's run records its frontend's renewal after that grace")]
-fn renewal_after_grace(w: &mut World) {
-    eventually("a renewal after the grace", WAIT, || {
-        let record = record(w);
-        let events = run_events(&record, &harp_of(&record));
-        let grace = position(&events, "LeaseGraced")?;
-        types(&events)
-            .iter()
-            .enumerate()
-            .any(|(at, t)| at > grace && t == "LeaseRenewed")
-            .then_some(())
-    });
+#[then("the session's run records no renewal and no grace")]
+fn no_renewal_or_grace(w: &mut World) {
+    let record = record(w);
+    let events = run_events(&record, &harp_of(&record));
+    for liveness in ["LeaseRenewed", "LeaseGraced"] {
+        assert_eq!(position(&events, liveness), None, "{:?}", types(&events));
+    }
 }
 
 #[then("the session's run has not ended")]

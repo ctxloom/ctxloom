@@ -443,9 +443,10 @@ fn test_a_call_that_starts_the_daemon_says_its_wait_and_is_answered() {
     assert!(err.contains("ctxloom-compose-daemon-waiting"), "{err}");
 }
 
-// S46: `session_list` and `session_show` answer the daemon's `ListSessions`
-// and `GetSession`, as their proto3 JSON (ruling 146), in the project the
-// session's name names (OD-2); `session_show` takes a harp of that project
+// S46: `session_list` answers the daemon's `ListSessions` as compact rows
+// (name, title, state, agent, engine, owner) and `session_show` its
+// `GetSession` without the tags, in the project the session's name names
+// (OD-2); `session_show` takes a harp of that project
 // or a full name.
 #[test]
 fn test_session_list_and_show_answer_the_daemons_sessions() {
@@ -470,6 +471,15 @@ fn test_session_list_and_show_answer_the_daemons_sessions() {
         ],
         "{listed}"
     );
+    const ROW: [&str; 6] = ["name", "title", "state", "agent", "engine", "owner"];
+    for row in listed["sessions"].as_array().unwrap() {
+        for key in row.as_object().unwrap().keys() {
+            assert!(
+                ROW.contains(&key.as_str()),
+                "{key} is not a row field: {row}"
+            );
+        }
+    }
     for asked in [
         "brisk-copper-moth".to_string(),
         world.session("brisk-copper-moth"),
@@ -480,6 +490,7 @@ fn test_session_list_and_show_answer_the_daemons_sessions() {
             shown["uid"].as_str().is_some_and(|uid| !uid.is_empty()),
             "{shown}"
         );
+        assert!(shown.get("tags").is_none(), "{shown}");
     }
     let missing = mcp.call("session_show", json!({"session": "no-such-harp"}));
     assert_eq!(missing["isError"], true, "{missing}");

@@ -1,0 +1,100 @@
+//! Which frontends are still alive, held in memory by the daemon's runner:
+//! what a renewal says, what a silence for more than a lease's time is, and
+//! what a restarted daemon knows (nothing, until it sees the open leases).
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::{Liveness, Open};
+use crate::Monotonic;
+
+#[derive(Default)]
+struct Moved(AtomicU64);
+
+impl Moved {
+    fn by(&self, seconds: u64) {
+        self.0.fetch_add(seconds, Ordering::SeqCst);
+    }
+}
+
+impl Monotonic for Moved {
+    fn now(&self) -> Duration {
+        Duration::from_secs(self.0.load(Ordering::SeqCst))
+    }
+}
+
+fn open(run: &str) -> Open {
+    Open {
+        run: run.to_string(),
+        holder: "frontend:7".to_string(),
+        ttl_seconds: 30,
+    }
+}
+
+fn liveness() -> (Arc<Moved>, Liveness) {
+    let clock = Arc::new(Moved::default());
+    (Arc::clone(&clock), Liveness::new(clock))
+}
+
+#[test]
+fn a_lease_seen_within_its_time_has_not_lapsed() {
+    let (clock, live) = liveness();
+    assert!(live.lapsed(&[open("a")]).is_empty());
+    clock.by(30);
+    assert!(live.lapsed(&[open("a")]).is_empty(), "exactly its time");
+}
+
+#[test]
+fn a_silent_holder_lapses_once_its_time_has_passed() {
+    let (clock, live) = liveness();
+    live.lapsed(&[open("a")]);
+    clock.by(31);
+    assert_eq!(
+        live.lapsed(&[open("a")]),
+        [("a".to_string(), "frontend:7".to_string())]
+    );
+}
+
+#[test]
+fn a_renewal_keeps_a_holder_alive_for_its_time_again() {
+    let (clock, live) = liveness();
+    live.lapsed(&[open("a")]);
+    clock.by(25);
+    live.renewed("a", "frontend:7");
+    clock.by(25);
+    assert!(live.lapsed(&[open("a")]).is_empty());
+    clock.by(6);
+    assert_eq!(live.lapsed(&[open("a")]).len(), 1);
+}
+
+#[test]
+fn a_restarted_daemon_gives_each_open_lease_its_time_from_first_sight() {
+    let (clock, live) = liveness();
+    clock.by(1000);
+    assert!(live.lapsed(&[open("a"), open("b")]).is_empty());
+    clock.by(20);
+    live.renewed("a", "frontend:7");
+    clock.by(15);
+    let lapsed = live.lapsed(&[open("a"), open("b")]);
+    assert_eq!(lapsed, [("b".to_string(), "frontend:7".to_string())]);
+}
+
+#[test]
+fn a_lease_no_longer_open_is_forgotten_and_a_new_one_starts_fresh() {
+    let (clock, live) = liveness();
+    live.lapsed(&[open("a")]);
+    clock.by(100);
+    assert!(live.lapsed(&[]).is_empty());
+    assert!(live.lapsed(&[open("a")]).is_empty(), "seen anew, not stale");
+}
+
+#[test]
+fn a_renewal_by_one_that_does_not_hold_the_lease_keeps_nothing_alive() {
+    let (clock, live) = liveness();
+    live.lapsed(&[open("a")]);
+    clock.by(25);
+    live.renewed("a", "frontend:99");
+    clock.by(25);
+    assert_eq!(live.lapsed(&[open("a")]).len(), 1);
+}

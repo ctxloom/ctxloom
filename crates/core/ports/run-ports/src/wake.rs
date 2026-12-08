@@ -4,6 +4,27 @@
 //! prompt was one. The line is a pure trigger carrying a nonce, never a
 //! message: the hook delivers the session's pending messages.
 
+use std::sync::Arc;
+
+use agent_feed_port::AgentFeed;
+
+/// An engine's way to wake its idle terminal session: what it exported to
+/// the ctxloom MCP server its session started (`exported` reads a variable
+/// of that server's environment), bound into the poster the wake's line goes
+/// to. An engine with no such way binds none.
+pub trait TerminalWake: Send + Sync {
+    fn bind(&self, exported: &dyn Fn(&str) -> Option<String>) -> Option<Arc<dyn AgentFeed>>;
+}
+
+/// The poster of the first of `engines` that binds one for what was
+/// `exported`; none when no engine's session exported a way.
+pub fn wake_of(
+    engines: &[&dyn TerminalWake],
+    exported: &dyn Fn(&str) -> Option<String>,
+) -> Option<Arc<dyn AgentFeed>> {
+    engines.iter().find_map(|engine| engine.bind(exported))
+}
+
 /// What a wake line starts with.
 const PREFIX: &str = "ctxloom: wake ";
 

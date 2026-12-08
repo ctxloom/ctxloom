@@ -62,6 +62,11 @@ impl Engine for Plain {
 // Ruling 113: an engine that keeps no state of its own in its home merges
 // into no file there (the launcher reads none for it).
 #[test]
+fn an_engine_that_says_nothing_does_not_resume_its_interactive_session() {
+    assert!(!Plain.resumes_interactive());
+}
+
+#[test]
 fn an_engine_that_says_nothing_merges_into_no_home_file() {
     assert!(Plain.merges().is_empty());
 }
@@ -95,7 +100,7 @@ fn a_turn_request_renders_its_env_keys_and_never_the_bearer() {
     };
     assert_eq!(
         format!("{request:?}"),
-        r#"TurnRequest { prompt: "p", home: "/h", context_path: "/h/c", resume: None, env: {"CTXLOOM_BEARER": "<redacted>", "PATH": "<redacted>"}, user_home: None, cwd: None, model: "", effort: "", settings: EngineSettings { command: "", session_home: Session, auth: Builtin, env: [], approval_timeout: 300s }, approval_prompt: true }"#
+        r#"TurnRequest { prompt: "p", home: "/h", context_path: "/h/c", resume: None, env: {"CTXLOOM_BEARER": "<redacted>", "PATH": "<redacted>"}, user_home: None, cwd: None, model: "", effort: "", settings: EngineSettings { command: "", session_home: Session, auth: Builtin, env: [], approval_timeout: 300s, host_ports: [] }, approval_prompt: true }"#
     );
 }
 

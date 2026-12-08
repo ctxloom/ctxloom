@@ -299,6 +299,7 @@ changed anything, and is served while the daemon drains.
 | `SendMessage` | `name` (the target session), `text`, `delivery` (`wake`, `steer`, `urgent` or `interrupt`; empty is `wake`), `in_reply_to`, `requester` (the sending session's full name; empty is the user), `request_id` | `SendMessageResponse{message_id, applied}` |
 | `CloseSession` | `name`, `requester` | `CloseSessionResponse{session, applied}` |
 | `StopSession` | `name` | `StopSessionResponse{session, applied}` |
+| `RenewLease` | `run` (the run's root, as UUID text), `holder` | `RenewLeaseResponse{}`; a frontend says it is alive: the daemon keeps it in memory and records nothing |
 | `AnswerApproval` | `name` (the ask's full name), `option`, `message` (a deny's text), `request_id` | `AnswerApprovalResponse{approval, applied}` |
 
 - **Idempotency.** `request_id` is the message's id (`SendMessage`) or the

@@ -1069,6 +1069,24 @@ fn a_reach_keeps_its_stamp_and_its_modes() {
     );
 }
 
+// A child's client (CTXLOOM_SESSION set) works with the ctxloom home
+// read-only (owner, 2026-12-03): taking a hold's flush lock and cutting its
+// delivered prefix write there, so a child's reach delivers no hold on its
+// way in. Any other command's still does.
+#[test]
+fn a_childs_reach_delivers_no_hold_on_its_way_in_and_a_commands_does() {
+    let mut child = crate::fixtures::World::new("reach-child-flush");
+    child.set(run_ports::SESSION_VARIABLE, "projects/p/sessions/s");
+    let wiring = child.wiring();
+    assert!(!super::Reach::new(&wiring, "v7").flushes_on_the_way_in());
+    let command = crate::fixtures::World::new("reach-command-flush");
+    let wiring = command.wiring();
+    assert!(super::Reach::new(&wiring, "v7").flushes_on_the_way_in());
+    assert!(!super::Reach::new(&wiring, "v7")
+        .observing()
+        .flushes_on_the_way_in());
+}
+
 #[test]
 fn the_log_is_said_under_the_home_when_it_is_below_it() {
     let world = crate::fixtures::World::new("reach-log");

@@ -101,6 +101,37 @@ mod dummy {
         assert_eq!(reach(&mut h, DEADLINE_ALARM, 100, "closed"), 0);
     }
 
+    // A snapshot of the folded dummy restores it whole: the deadline, and
+    // whether it was closed and had passed.
+    #[test]
+    fn a_dummy_restored_from_its_snapshot_is_the_dummy_the_fold_made() {
+        use angzarr_embedded::markup::Snapshots;
+        for (close, reach_it) in [(false, false), (false, true), (true, false)] {
+            let mut h = harness();
+            open(&mut h, 100);
+            if reach_it {
+                reach(&mut h, DEADLINE_ALARM, 100, "a");
+            }
+            if close {
+                h.when(Close {}).events();
+            }
+            let folded = h.state();
+            let anchor = folded.snapshot().expect("a dummy offers a snapshot");
+            let mut restored = DummyAggregate::default();
+            restored.restore(anchor).unwrap();
+            assert_eq!(
+                (restored.deadline, restored.closed, restored.passed),
+                (folded.deadline, folded.closed, folded.passed)
+            );
+            assert_eq!((restored.closed, restored.passed), (close, reach_it));
+        }
+        assert!(DummyAggregate::default()
+            .snapshot()
+            .unwrap()
+            .deadline
+            .is_none());
+    }
+
     #[test]
     fn the_state_follows_the_events() {
         let mut h = harness();

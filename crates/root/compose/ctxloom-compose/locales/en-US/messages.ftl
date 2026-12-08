@@ -35,6 +35,10 @@ ctxloom-compose-daemon-wait-expired = gave up waiting for the ctxloom daemon aft
    *[not-started] no daemon ever answered
 }
 ctxloom-compose-daemon-wait-expired-fix = look at the daemon's log (`ctxloom daemon status` names it), or stop the daemon with `ctxloom daemon stop`, then run the command again
+# DRAFT wording, the owner's to approve: a client that would start the daemon
+# finds the record its supervisor left on giving up on this build.
+ctxloom-compose-daemon-gave-up = no ctxloom daemon was started: its supervisor gave up on this build at { $at } ({ $why })
+ctxloom-compose-daemon-gave-up-fix = look at the daemon's log (`ctxloom daemon status` names it), then run `ctxloom daemon start` to try again; a newly installed ctxloom tries on its own
 # DRAFT wording, the owner's to approve: the variable that sets how long a
 # client waits for the daemon holds something other than whole seconds.
 ctxloom-compose-daemon-wait-invalid = { $variable } is "{ $value }", which is not a whole number of seconds above zero
@@ -65,3 +69,7 @@ ctxloom-compose-devcontainer-unreadable = the devcontainer at { $path } could no
 ctxloom-compose-daemon-config-unreadable = the daemon did not start: the home config at { $path } does not read: { $cause }
 ctxloom-compose-daemon-config-unreadable-fix = fix or remove the home config, then run the command again; `ctxloom doctor` names what is wrong with it
 ctxloom-compose-hook-input-too-large = a hook's input is longer than { $limit } bytes and was refused
+ctxloom-compose-container-guest-unusable = the container child has no ctxloom it can run: the guest binary { $path } is absent or is not a static executable, so the child's MCP server and hooks could not start
+ctxloom-compose-container-guest-unusable-fix = install ctxloom with `just install`, which builds the static guest binary from the same tree as the daemon and installs it beside the daemon's own
+ctxloom-compose-container-daemon-unreachable = the container child's endpoint for the daemon, { $endpoint }, is the host's loopback, which inside the container is the container's own: the child's MCP server and hooks could never reach the daemon
+ctxloom-compose-container-daemon-unreachable-fix = give the child a daemon endpoint it can reach from a container (a mounted run socket) before launching it in one

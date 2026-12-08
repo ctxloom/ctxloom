@@ -23,3 +23,4 @@ crates/core/ports/isolation-ports/src/sources.rs | G2 | SYSTEM_ROOTS lists the e
 docs/config/project-data.md | G2 | the page documents what a project's devcontainer.json dockerfile and context may point at, which is named by those words
 crates/root/compose/ctxloom-compose/tests/container_lane.rs | G2,G4 | test: the container lane runs real podman by name and asks for its rootless ownership; it proves the mount plan from inside a container
 crates/root/compose/ctxloom-compose/tests/container_child.rs | G2,G4 | test: the live container child starts a child in real rootless podman by name, as the container lane does
+docs/config/network.md | G2 | the page documents the host_ports network key, which only rootless podman (pasta) supports and docker refuses, so it names those runtimes

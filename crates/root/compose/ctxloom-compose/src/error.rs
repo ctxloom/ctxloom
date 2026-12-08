@@ -55,6 +55,20 @@ pub enum LibError {
     /// [`crate::daemon::Phase::key`] says it): a failure, for a retry may
     /// find it.
     DaemonWaitExpired { phase: String, seconds: u64 },
+    /// A contained child would start with no ctxloom it can run: the guest
+    /// binary at `path` is absent, or is not a static executable (a dynamic
+    /// one needs the host's libc, which the image does not carry). Refused
+    /// at the launch, never found out mid-turn when the engine cannot start
+    /// its MCP server.
+    ContainerGuestUnusable { path: String },
+    /// A contained child's endpoint for the daemon (`endpoint`) names the
+    /// host's loopback, which inside a container is the container's own: the
+    /// child's MCP server and hooks would never reach the daemon.
+    ContainerDaemonUnreachable { endpoint: String },
+    /// The daemon's supervisor gave up on this build (`why`, at `at`, a
+    /// time as a person reads it) and left a record: no client starts a
+    /// daemon of this build again until `ctxloom daemon start` clears it.
+    DaemonGaveUp { why: String, at: String },
     /// The variable that sets how long a client waits for the daemon
     /// ([`crate::daemon::WAIT_VARIABLE`]) holds `value`, which is not a whole
     /// number of seconds above zero.
@@ -126,7 +140,10 @@ impl Diagnostic for LibError {
             LibError::DevcontainerUnreadable { .. } => code!("devcontainer-unreadable"),
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
             LibError::DaemonWaitExpired { .. } => code!("daemon-wait-expired"),
+            LibError::ContainerGuestUnusable { .. } => code!("container-guest-unusable"),
+            LibError::ContainerDaemonUnreachable { .. } => code!("container-daemon-unreachable"),
             LibError::DaemonWaitInvalid { .. } => code!("daemon-wait-invalid"),
+            LibError::DaemonGaveUp { .. } => code!("daemon-gave-up"),
             LibError::DaemonConfigUnreadable { .. } => code!("daemon-config-unreadable"),
             LibError::HookInputTooLarge { .. } => code!("hook-input-too-large"),
         }
@@ -172,10 +189,17 @@ impl Diagnostic for LibError {
                 ("variable", variable.as_str().into()),
                 ("value", value.as_str().into()),
             ],
+            LibError::DaemonGaveUp { why, at } => {
+                vec![("why", why.as_str().into()), ("at", at.as_str().into())]
+            }
             LibError::DaemonWaitExpired { phase, seconds } => vec![
                 ("phase", phase.as_str().into()),
                 ("seconds", seconds.to_string().into()),
             ],
+            LibError::ContainerGuestUnusable { path } => vec![("path", path.as_str().into())],
+            LibError::ContainerDaemonUnreachable { endpoint } => {
+                vec![("endpoint", endpoint.as_str().into())]
+            }
         }
     }
 }
@@ -227,9 +251,20 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             path: "/home/u/.ctxloom/config.yaml".to_string(),
             cause: Report::new("library-application-config-unparsable"),
         }),
+        Box::new(LibError::ContainerGuestUnusable {
+            path: "/home/u/.local/lib/ctxloom/ctxloom-guest".to_string(),
+        }),
+        Box::new(LibError::ContainerDaemonUnreachable {
+            endpoint: "https://127.0.0.1:38831".to_string(),
+        }),
         Box::new(LibError::DaemonWaitExpired {
             phase: "warming".to_string(),
             seconds: 300,
+        }),
+        Box::new(LibError::DaemonGaveUp {
+            why: "5 crashes with no 10 minutes of healthy service between, the last: exit 32"
+                .to_string(),
+            at: "2026-12-07T10:15:00Z".to_string(),
         }),
         Box::new(LibError::DaemonWaitInvalid {
             variable: "CTXLOOM_DAEMON_WAIT".to_string(),

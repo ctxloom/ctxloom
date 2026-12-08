@@ -66,3 +66,18 @@ fn a_distill_handed_is_recorded_once_per_request() {
         "a resend is a DUPLICATE"
     );
 }
+
+#[test]
+fn a_distill_restored_from_its_snapshot_is_handed_as_the_fold_made_it() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut harness = harness("r-1");
+    harness
+        .when_book(book("r-1", &distill_run_key("r-1")))
+        .events();
+    let folded = harness.state();
+    assert!(folded.handed());
+    let mut restored = DistillRunAggregate::default();
+    restored.restore(folded.snapshot().unwrap()).unwrap();
+    assert!(restored.handed());
+    assert!(!DistillRunAggregate::default().snapshot().unwrap().handed);
+}

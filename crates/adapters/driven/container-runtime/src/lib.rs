@@ -21,8 +21,9 @@ pub use probe::ProbeSite;
 pub use releases::HostContainerReleases;
 pub use runtimes::{Engine, HostRuntimes, Unavailable, ENGINE_ENV};
 pub use spec::{
-    AgentSpec, CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Ownership, ProbeDir,
-    RenderedArgv, SpecKind, SpecRefusal, Violation, Why, LITERAL_ENV, PROBE_DST, PROBE_MARKER,
+    AgentSpec, CheckProbe, Cli, ContainerSpec, Flavour, Ids, Mount, MountKind, Network, Ownership,
+    ProbeDir, RenderedArgv, SpecKind, SpecRefusal, Violation, Why, LITERAL_ENV, PROBE_DST,
+    PROBE_MARKER,
 };
 
 /// This crate's en-US messages, its name first.

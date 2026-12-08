@@ -475,3 +475,59 @@ mod expiry {
         let _ = cover();
     }
 }
+
+// Every status survives its anchor, with the option an answer chose, and
+// the fields the anchor once lacked: the run, the alarm, the expiry.
+#[test]
+fn an_ask_in_every_status_is_the_ask_its_anchor_restores() {
+    for status in [
+        crate::Status::Unasked,
+        crate::Status::Waiting,
+        crate::Status::Answered("allow-once".to_string()),
+        crate::Status::Expired,
+        crate::Status::Withdrawn,
+    ] {
+        let ask = crate::Ask {
+            ask_id: ASK.to_string(),
+            child: Some(session("child")),
+            root: Some(session("root")),
+            run: "r-1".to_string(),
+            engine: "claude-code".to_string(),
+            tool_name: "Bash".to_string(),
+            options: bash(),
+            status,
+            alarm_id: "approval-expiry:ask".to_string(),
+            expires: Some(angzarr_embedded::Timestamp {
+                seconds: 1_700_000_300,
+                nanos: 9,
+            }),
+        };
+        let restored = crate::aggregate::ask_of(crate::aggregate::anchor_of(&ask));
+        assert_eq!(restored, ask);
+    }
+    let empty = crate::Ask::default();
+    assert_eq!(
+        crate::aggregate::ask_of(crate::aggregate::anchor_of(&empty)),
+        empty
+    );
+}
+
+// The snapshot of a folded ask restores the ask the fold made, and an
+// answered one stays answered.
+#[test]
+fn an_ask_restored_from_its_snapshot_is_the_ask_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut harness = ask();
+    fact(
+        &mut harness,
+        asked_with(300, bash()),
+        "approval:r-1:toolu_1",
+    );
+    answer(&mut harness, "deny", "not yet").unwrap();
+    let folded = harness.state();
+    assert!(matches!(folded.state().status, crate::Status::Answered(_)));
+    let anchor = folded.snapshot().expect("an ask offers a snapshot");
+    let mut restored = ApprovalAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

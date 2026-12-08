@@ -153,7 +153,7 @@ fn password() -> Result<String, ChildError> {
     getrandom::fill(&mut bytes).map_err(|error| FeedError::Io {
         ext_err_txt: error.to_string(),
     })?;
-    Ok(Token::from_bytes(bytes).to_text())
+    Ok(Token::from_bytes(bytes).to_text().to_string())
 }
 
 /// Where the child works: the worktree, else the session home.

@@ -446,6 +446,16 @@ pub trait Engine: Send + Sync {
         &NoFeed
     }
 
+    /// Whether the human's interactive session on this engine binds a native
+    /// session that `run --session` can resume. An engine that binds none
+    /// from its hooks says no, and its ended session is not told to be
+    /// resumable.
+    // `false` is the default itself: the mutant is equivalent.
+    #[cfg_attr(test, mutants::skip)]
+    fn resumes_interactive(&self) -> bool {
+        false
+    }
+
     /// The home files (relative to it) the engine merges its own keys into
     /// rather than writes whole, because the engine itself keeps state in
     /// them (claude's `.claude.json`, owner ruling 113): the launcher reads

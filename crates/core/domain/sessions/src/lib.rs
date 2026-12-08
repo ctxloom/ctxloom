@@ -689,5 +689,9 @@ pub fn bind_book(
 mod isolation_tests;
 
 #[cfg(test)]
+#[path = "snapshots.test.rs"]
+mod snapshots_tests;
+
+#[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

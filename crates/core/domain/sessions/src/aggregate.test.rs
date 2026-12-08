@@ -211,6 +211,16 @@ impl Session {
         self.harness.state().state().clone()
     }
 
+    /// The aggregate, replayed from the store as the next process would.
+    pub(crate) fn aggregate(&self) -> SessionAggregate {
+        self.harness.state()
+    }
+
+    /// The harness: its store and stream, for what a test reads of them.
+    pub(crate) fn harness(&self) -> &Harness<SessionAggregate> {
+        &self.harness
+    }
+
     /// The stream holds `events` already (stored before: a retired event).
     pub(crate) fn given<const N: usize>(&mut self, events: [SessionEvent; N]) {
         self.harness.given(events);

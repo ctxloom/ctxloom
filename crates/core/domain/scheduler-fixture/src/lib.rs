@@ -49,9 +49,24 @@ pub struct DummyAggregate {
     pub passed: bool,
 }
 
-/// Names the anchor, and takes no snapshots.
+/// Snapshots the folded dummy as its anchor, which holds every field of it.
 impl Snapshots for DummyAggregate {
     type Anchor = DummyState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        Some(DummyState {
+            deadline: self.deadline,
+            closed: self.closed,
+            passed: self.passed,
+        })
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), angzarr_embedded::markup::Report> {
+        self.deadline = anchor.deadline;
+        self.closed = anchor.closed;
+        self.passed = anchor.passed;
+        Ok(())
+    }
 }
 
 #[aggregate(domain = "dummy", command = DummyCommand, event = DummyEvent)]

@@ -7,7 +7,8 @@
 //! the user because a stream is.
 
 use angzarr_embedded::markup::{
-    pack_message, Bug, Context, Emit, FactEmit, Failed, PageContext, Refuses, Snapshots,
+    pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
+    Report, Snapshots,
 };
 use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
@@ -127,9 +128,21 @@ impl ProjectAggregate {
     }
 }
 
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Snapshots the folded state as its anchor, through the state's wire form:
+/// a state its anchor cannot hold (a required field not yet recorded) offers
+/// none, and the stream is replayed whole.
 impl Snapshots for ProjectAggregate {
     type Anchor = crate::generated::ProjectState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        <Self::Anchor as DomainMessage>::from_wire(self.project.clone().into()).ok()
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.project =
+            ProjectState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
+        Ok(())
+    }
 }
 
 #[aggregate(domain = "projects", command = ProjectCommand, event = ProjectEvent)]
@@ -422,9 +435,21 @@ impl ProjectNameAggregate {
     }
 }
 
-/// Names the anchor, and takes no snapshots: the stream is folded whole.
+/// Snapshots the folded state as its anchor, through the state's wire form:
+/// a state its anchor cannot hold (a required field not yet recorded) offers
+/// none, and the stream is replayed whole.
 impl Snapshots for ProjectNameAggregate {
     type Anchor = crate::generated::ProjectNameState;
+
+    fn snapshot(&self) -> Option<Self::Anchor> {
+        <Self::Anchor as DomainMessage>::from_wire(self.claim.clone().into()).ok()
+    }
+
+    fn restore(&mut self, anchor: Self::Anchor) -> Result<(), Report> {
+        self.claim =
+            ProjectNameState::try_from(anchor.to_wire()).map_err(|error| Report::of(&error))?;
+        Ok(())
+    }
 }
 
 #[aggregate(domain = "project-names", command = ProjectNameCommand, event = ProjectNameEvent)]

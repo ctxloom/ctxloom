@@ -9,12 +9,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use daemon_api::Hosting;
-use heartbeat::Heartbeat;
-use hook_listener::HealthStatus;
+use hook_listener::ServingStatus;
 
 use super::{Lifeline, Say};
 use crate::files::DaemonFiles;
-use crate::{fixtures, heartbeat, InProcessCore, Pace};
+use crate::{fixtures, InProcessCore, Pace};
 
 /// Longest a loop that must end is awaited.
 const ENDS_WITHIN: Duration = Duration::from_secs(8);
@@ -55,7 +54,7 @@ struct Loop {
     terminals: Arc<daemon_application::Terminals>,
     say: Say,
     /// Every status the loop told its readiness, in order.
-    readiness: Arc<Mutex<Vec<HealthStatus>>>,
+    readiness: Arc<Mutex<Vec<ServingStatus>>>,
 }
 
 impl Loop {
@@ -93,6 +92,7 @@ impl Loop {
                 super::told(&home, std::env::consts::OS.to_string(), None),
                 &sealing,
                 shared.wake(),
+                0,
             ),
             Arc::clone(&say),
         );
@@ -239,14 +239,14 @@ fn a_daemon_that_takes_a_plain_stop_or_a_drain_tells_its_readiness_not_serving_a
         let told = Arc::clone(&world.readiness);
         world.shared.stop(false);
         world.run(pace, &no_lifeline()).await.expect("exited");
-        assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+        assert_eq!(*told.lock().unwrap(), [ServingStatus::NotServing]);
 
         let (_kept, say) = lines();
         let world = Loop::new(pace, say).await;
         let told = Arc::clone(&world.readiness);
         world.shared.drain(None);
         world.run(pace, &no_lifeline()).await.expect("exited");
-        assert_eq!(*told.lock().unwrap(), [HealthStatus::NotServing]);
+        assert_eq!(*told.lock().unwrap(), [ServingStatus::NotServing]);
 
         let (_kept, say) = lines();
         let pace = super::Pace {
@@ -426,79 +426,4 @@ fn a_start_up_the_switch_fails_answers_its_why_and_succeeds_without_it() {
         drop(world.terminals);
         world.core.close().await.expect("closes");
     });
-}
-
-// What stops the health watch is gone, with what it held, before the call
-// returns: the listener's shutdown is not overtaken by a late look.
-#[tokio::test]
-async fn a_health_watch_is_stopped_and_has_dropped_what_it_held() {
-    let held = Arc::new(());
-    let (started, running) = tokio::sync::oneshot::channel();
-    let watch = {
-        let held = Arc::clone(&held);
-        tokio::spawn(async move {
-            let _held = held;
-            let _ = started.send(());
-            std::future::pending::<()>().await;
-        })
-    };
-    running.await.expect("the watch is running");
-    super::stop_watching_health(watch).await;
-    assert_eq!(Arc::strong_count(&held), 1, "the watch is still alive");
-}
-
-// The daemon's health watch tells the health service SERVING while the loop's
-// beat is young, as the heartbeat's own bound says.
-#[tokio::test]
-async fn the_health_watch_says_serving_while_the_loop_beats() {
-    let said: Arc<Mutex<Vec<HealthStatus>>> = Arc::default();
-    let beat = Arc::new(Heartbeat::new());
-    let sink = Arc::clone(&said);
-    let watch = tokio::spawn(super::health_watch(
-        Arc::clone(&beat),
-        heartbeat::stale_after(pace(Duration::ZERO).poll),
-        move |status| {
-            let sink = Arc::clone(&sink);
-            async move { sink.lock().unwrap().push(status) }
-        },
-    ));
-    while said.lock().unwrap().is_empty() {
-        tokio::task::yield_now().await;
-    }
-    heartbeat::stopped(watch).await;
-    assert_eq!(*said.lock().unwrap(), [HealthStatus::Serving]);
-}
-
-// The beat that `watching_health` makes comes BEFORE the watch's first look:
-// the heartbeat was made with `Shared`, a start-up ago, and is older than the
-// bound by now. FORCED, not waited for: the heartbeat is made already an hour
-// old (no sleep), the watch's reports are taken from a channel (its first
-// one, whenever the task runs), and the first look must find a beat of now.
-// With no beat, the first report is NOT_SERVING. (A beat moved AFTER the spawn
-// is not told apart here: a task spawned on this test's single-thread runtime
-// does not run until the caller yields, so the order of two sync calls is not
-// observable on it.)
-#[tokio::test]
-async fn the_health_watch_is_beaten_before_its_first_look() {
-    let beat = Arc::new(Heartbeat::aged(Duration::from_secs(3600)));
-    let bound = heartbeat::stale_after(pace(Duration::ZERO).poll);
-    assert_eq!(
-        heartbeat::status(beat.age(), bound),
-        HealthStatus::NotServing,
-        "the beat is stale before the watch starts"
-    );
-    let (said, mut reports) = tokio::sync::mpsc::unbounded_channel();
-    let watch = super::beaten_then_watched(&beat, bound, move |status| {
-        let said = said.clone();
-        async move {
-            let _ = said.send(status);
-        }
-    });
-    let first = reports.recv().await.expect("the watch reports");
-    heartbeat::stopped(watch).await;
-    assert_eq!(
-        first,
-        HealthStatus::Serving,
-        "its first look found a stale beat"
-    );
 }

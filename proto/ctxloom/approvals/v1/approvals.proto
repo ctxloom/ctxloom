@@ -69,6 +69,7 @@ syntax = "proto3";
 // tool's wait). All of them are served while the daemon drains (D6).
 package ctxloom.approvals.v1;
 
+import "google/protobuf/timestamp.proto";
 import "io/angzarr/v1/options.proto";
 
 // A session as the approvals domain names it: its project's id and its
@@ -124,14 +125,22 @@ message ApprovalState {
   };
 
   string ask_id = 1;
-  SessionRef child = 2;
-  SessionRef root = 3;
+  // Optional so an ask that names no session can be offered as a snapshot.
+  optional SessionRef child = 2;
+  optional SessionRef root = 3;
   string tool_name = 4;
   repeated ApprovalOption options = 5;
-  ApprovalStatus status = 6;
+  // Absent: nothing asked on the stream.
+  optional ApprovalStatus status = 6;
   // The option answered with, when ANSWERED.
   string answered_option = 7;
   string engine = 8;
+  // The run the ask was made in (a run's stream root, as text).
+  string run = 9;
+  // Its expiry alarm's id; empty for an ask with no time.
+  string alarm_id = 10;
+  // When it runs out: recorded plus its time; absent with no time.
+  optional google.protobuf.Timestamp expires = 11;
 }
 
 // region facts

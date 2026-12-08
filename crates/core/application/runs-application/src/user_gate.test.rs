@@ -49,7 +49,7 @@ async fn anything_but_the_minted_bearer_is_a_bare_unauthenticated() {
         (
             "another scheme",
             Some(Credential::peer_certificate(
-                bearer().to_text().into_bytes(),
+                bearer().to_text().as_bytes().to_vec(),
             )),
         ),
     ];
@@ -279,5 +279,5 @@ fn the_user_may_send_the_library_domains_commands_and_facts() {
 #[test]
 fn the_gate_shows_no_bearer() {
     let shown = format!("{:?}", UserGate::new(&bearer()));
-    assert!(!shown.contains(&bearer().to_text()), "{shown}");
+    assert!(!shown.contains(&*bearer().to_text()), "{shown}");
 }

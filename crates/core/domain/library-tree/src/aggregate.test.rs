@@ -1730,3 +1730,60 @@ fn test_only_a_changed_files_bytes_are_recorded_again() {
 }
 
 // endregion
+
+// Every field of the folded tree survives its anchor: the kind, the dirty
+// set, the intents pending, the trash slots (with the instant), the
+// resources, the foreign files, and whether a baseline was recorded.
+#[test]
+fn a_tree_with_every_field_set_is_the_tree_its_anchor_restores() {
+    let library = crate::Library {
+        name: TREE.to_string(),
+        kind: Some(TreeKind::Home),
+        head: "h-9".to_string(),
+        tree: "t-9".to_string(),
+        dirty: [("a.md".to_string(), "o1".to_string())].into(),
+        last_cause: "cause".to_string(),
+        pending: [(
+            "req-1".to_string(),
+            crate::Intent {
+                request_id: "req-1".to_string(),
+                verb: "deps pull".to_string(),
+                steps: vec![step_of(Some(replace("a.md", "o0")), None, None)],
+                base_cause: "base".to_string(),
+                done: 1,
+                foreign: Vec::new(),
+            },
+        )]
+        .into(),
+        trashed: [(
+            "req-2".to_string(),
+            crate::Slot {
+                paths: vec!["b.md".to_string()],
+                trashed_at: 1_700_000_000,
+                kept: true,
+            },
+        )]
+        .into(),
+        resources: [("a.md".to_string(), resource(4, "o1"))].into(),
+        baseline_sequence: 3,
+        baselined: true,
+        foreign: [("c.md".to_string(), resource(6, "o2"))].into(),
+    };
+    assert_eq!(crate::Library::from_anchor(library.anchor()), library);
+    let empty = crate::Library::default();
+    assert_eq!(crate::Library::from_anchor(empty.anchor()), empty);
+}
+
+// The snapshot of a folded tree restores the tree the fold made.
+#[test]
+fn a_tree_restored_from_its_snapshot_is_the_tree_the_fold_made() {
+    use angzarr_embedded::markup::Snapshots;
+    let mut tree = Tree::baselined();
+    tree.observe(edit(FILE, "f1"));
+    let folded = tree.harness.state();
+    assert!(folded.state().baselined);
+    let anchor = folded.snapshot().expect("a tree offers a snapshot");
+    let mut restored = LibraryAggregate::default();
+    restored.restore(anchor).unwrap();
+    assert_eq!(restored.state(), folded.state());
+}

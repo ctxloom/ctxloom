@@ -349,6 +349,11 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("StopSession")) })
     }
+    /// `RenewLease`; as `SendMessage`.
+    fn renew_lease(&self, request: v1::RenewLeaseRequest) -> Answer<'_, v1::RenewLeaseResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("RenewLease")) })
+    }
     /// `AnswerApproval`; as `SendMessage`.
     fn answer_approval(
         &self,
@@ -825,6 +830,10 @@ impl<E: Edge + 'static> Calls for Api<E> {
 
     fn stop_session(&self, request: v1::StopSessionRequest) -> Answer<'_, v1::StopSessionResponse> {
         Box::pin(Api::stop_session(self, request))
+    }
+
+    fn renew_lease(&self, request: v1::RenewLeaseRequest) -> Answer<'_, v1::RenewLeaseResponse> {
+        Box::pin(Api::renew_lease(self, request))
     }
 
     fn answer_approval(
@@ -1370,6 +1379,9 @@ pub struct Api<E> {
     /// The sessions watched for the terminal wake, shared with the daemon's
     /// loop; none, `WatchSession` fails and no session is wakeable.
     pub(crate) watches: Option<Arc<daemon_application::WatchPace>>,
+    /// Which frontends are alive, shared with the daemon's loop, which ends
+    /// the run of one that went silent; none, `RenewLease` fails.
+    pub(crate) liveness: Option<Arc<daemon_application::Liveness>>,
     /// The daemon's log, which says each older client it agreed to; none,
     /// nothing is said.
     pub(crate) log: Option<Arc<dyn DaemonLog>>,
@@ -1403,6 +1415,7 @@ impl<E: Edge + 'static> Api<E> {
             write_dies_at: None,
             caches: None,
             watches: None,
+            liveness: None,
             log: None,
             me: std::sync::OnceLock::new(),
             deliveries: None,

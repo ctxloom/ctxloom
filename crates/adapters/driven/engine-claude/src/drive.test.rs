@@ -2279,3 +2279,12 @@ fn test_ctxloom_server_entry_has_the_wake_poster_only_for_a_terminal_session() {
         surface_ports::Json::parse(r#"["mcp","serve","--no-wake"]"#).unwrap()
     );
 }
+
+// claude's SessionStart hook binds the native session, so an ended
+// interactive session resumes by it.
+#[test]
+fn test_an_interactive_session_resumes() {
+    assert!(run_ports::Engine::resumes_interactive(&Claude::calling(
+        "ctxloom"
+    )));
+}

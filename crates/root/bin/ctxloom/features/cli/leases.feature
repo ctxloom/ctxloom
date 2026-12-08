@@ -55,15 +55,14 @@ Feature: leases — a runner holds its run by recorded facts, its stop and notic
 
   Rule: A renewed lease keeps a run live across a daemon restart
 
-    Scenario: A daemon that starts grants the open lease a grace, and its live holder renews to it
+    Scenario: A daemon that starts adopts the open lease, and its live holder keeps the run past the lease's time without recording anything
       # new: P5 (replaces the start-up sweep's and the adoption's probe of the locks: `Sweeper`, `adopt.rs`).
       Given the lease of a run lasts 3 seconds
       And an interactive session "amber-swift-owl" whose assistant is running on its terminal
       And the session's run records a lease taken by its frontend
       When the daemon is killed and the next command starts another
-      Then the session's run records a grace granted by the daemon that started
-      And the session's run records its frontend's renewal after that grace
-      And the session's run has not ended
+      Then the session's run is still not ended after 7 seconds
+      And the session's run records no renewal and no grace
 
   Rule: A frontend is stopped and told by commands on its run's stream
 

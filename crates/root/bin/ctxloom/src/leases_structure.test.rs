@@ -136,19 +136,6 @@ fn test_no_removal_evidence_names_a_blocking_lock() {
     assert!(named.is_empty(), "blocking lock still a field: {named:?}");
 }
 
-/// Owner ruling 2026-11-27: a renewal is delivered or dropped, never held in
-/// the fact-spool, where flushed late it would extend a lease on stale
-/// evidence. The hold's decision names the renewal.
-#[test]
-fn test_a_lease_renewal_is_never_held() {
-    let hold = source("crates/core/application/runs-application/src/hold.rs");
-    let renewal = ["RecordLease", "Renewed"].concat();
-    assert!(
-        count(&hold, &renewal) > 0,
-        "hold.rs does not exempt a renewal"
-    );
-}
-
 /// What must NOT go: the one-daemon lock stays a file lock. A guard against
 /// deleting too much; green today and after.
 #[test]
@@ -160,17 +147,15 @@ fn test_the_one_daemon_lock_is_still_a_file_lock() {
     );
 }
 
-/// The runs' lease policy is one of the daemon's alarm consumers: without it
-/// no lease alarm is ever armed or delivered.
+/// The runs' lease delivery is one of the daemon's alarm consumers: without
+/// it an alarm an earlier store armed for a lease is never settled.
 #[test]
 fn test_the_runs_lease_is_an_alarm_consumer_of_the_daemons_core() {
     let core = source("crates/root/daemon/ctxloom-daemon/src/core_link.rs");
-    for word in ["ArmsLeaseExpiry", "DeliverToRuns"] {
-        assert!(
-            count(&core, word) > 0,
-            "core_link.rs does not register {word}"
-        );
-    }
+    assert!(
+        count(&core, "DeliverToRuns") > 0,
+        "core_link.rs does not register DeliverToRuns"
+    );
 }
 
 /// Row removed: watches.rs's `changed` (row 5): the daemon's in-memory count

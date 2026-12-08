@@ -233,6 +233,33 @@ impl From<String> for Box<NotSpawned> {
     }
 }
 
+/// The start-up's stopwatch: each lap is the time on the daemon's clock since
+/// the last one, said as `start-up: <step> took <n> ms`. A daemon with no
+/// clock says nothing: the core reads none of its own.
+struct Lap {
+    clock: Option<Arc<dyn Monotonic>>,
+    last: Option<std::time::Duration>,
+}
+
+impl Lap {
+    fn begin(clock: Option<Arc<dyn Monotonic>>) -> Lap {
+        let last = clock.as_ref().map(|clock| clock.now());
+        Lap { clock, last }
+    }
+
+    fn said(&mut self, say: &mut Box<dyn FnMut(&str) + Send>, step: &str) {
+        let (Some(clock), Some(last)) = (&self.clock, self.last) else {
+            return;
+        };
+        let now = clock.now();
+        say(&format!(
+            "start-up: {step} took {} ms",
+            now.saturating_sub(last).as_millis()
+        ));
+        self.last = Some(now);
+    }
+}
+
 /// The daemon's launcher over the one store's edge `E`.
 pub struct Daemon<E: Edge> {
     pub(crate) edge: Arc<E>,
@@ -241,15 +268,13 @@ pub struct Daemon<E: Edge> {
     sealing: Arc<dyn run_ports::Sealing>,
     pub(crate) homes: Box<dyn ChildHomes>,
     ears: Box<dyn Ears>,
-    /// This daemon as a lease holder (`daemon:<pid>`), the id of this start
-    /// (what its grace is keyed by) and how long its leases last.
+    /// This daemon as a lease holder (`daemon:<pid>`)
+    /// and how long its leases last.
     pub(crate) holder: String,
-    pub(crate) start_id: String,
     pub(crate) lease_seconds: u32,
-    /// When it last renewed its leases (on its clock), and how many
-    /// renewals it has made: each is keyed by its count.
-    pub(crate) renewed_at: Option<std::time::Duration>,
-    pub(crate) renewals: u64,
+    /// Which frontends are alive (their renewals reach it); none, no lease
+    /// is judged by it.
+    pub(crate) liveness: Option<Arc<crate::Liveness>>,
     place: Place,
     pub(crate) say: Box<dyn FnMut(&str) + Send>,
     pub(crate) board: CatchUp<Boards>,
@@ -313,6 +338,8 @@ pub struct Daemon<E: Edge> {
     /// Its clock (OD-54), which times a hand-over's period; none, a busy
     /// child is waited for until its turn ends.
     pub(crate) clock: Option<Arc<dyn Monotonic>>,
+    /// Whether a round has run since it started: the first is timed.
+    ticked: bool,
     /// The wall clock a titler's backoff is measured on; none, the epoch
     /// (no backoff passes).
     dated: Option<Arc<dyn crate::WallClock>>,
@@ -345,10 +372,9 @@ pub struct Ports<E: Edge> {
     pub sealing: Arc<dyn run_ports::Sealing>,
     pub homes: Box<dyn ChildHomes>,
     pub ears: Box<dyn Ears>,
-    /// The holder id of this daemon (`daemon:<pid>`), the id of this start
-    /// and the time its leases last.
+    /// The holder id of this daemon (`daemon:<pid>`) and the time its leases
+    /// last.
     pub holder: String,
-    pub start_id: String,
     pub lease_seconds: u32,
     pub place: Place,
     pub folds: Folds,
@@ -407,7 +433,6 @@ impl<E: Edge + 'static> Daemon<E> {
             homes,
             ears,
             holder,
-            start_id,
             lease_seconds,
             place,
             folds,
@@ -421,10 +446,8 @@ impl<E: Edge + 'static> Daemon<E> {
             homes,
             ears,
             holder,
-            start_id,
             lease_seconds,
-            renewed_at: None,
-            renewals: 0,
+            liveness: None,
             place,
             say,
             board: daemon_board::caught_up(folds.board),
@@ -453,6 +476,7 @@ impl<E: Edge + 'static> Daemon<E> {
             closing: BTreeSet::new(),
             restarting: BTreeSet::new(),
             clock: None,
+            ticked: false,
             dated: None,
             hand_over_period: HAND_OVER_PERIOD,
             hand_over_began: None,
@@ -689,6 +713,13 @@ impl<E: Edge + 'static> Daemon<E> {
         self
     }
 
+    /// The daemon, ending the run of each frontend `liveness` has not heard
+    /// from within its lease's time.
+    pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
+        self.liveness = Some(liveness);
+        self
+    }
+
     /// The daemon, timing a hand-over's period by `clock` (OD-54).
     pub fn clocked(mut self, clock: Arc<dyn Monotonic>) -> Daemon<E> {
         self.clock = Some(clock);
@@ -849,54 +880,68 @@ impl<E: Edge + 'static> Daemon<E> {
         // store's log (owner, s4-Q14 H3's condition): the board, the
         // pending messages and the session index the API reads are caught
         // up here, before the root publishes it; the first round's step
-        // then finds them current.
+        // then finds them current. Each step is said with how long it took
+        // on the daemon's clock, the start's phases a slow start is read
+        // from.
+        let mut lap = Lap::begin(self.clock.clone());
         self.board
             .step(store, catalog)
             .await
             .map_err(|e| format!("the board's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the board's catch-up");
         self.pending
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending messages' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending messages' catch-up");
         self.index
             .step(store, catalog)
             .await
             .map_err(|e| format!("the session index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the session index's catch-up");
         self.trusts
             .step(store, catalog)
             .await
             .map_err(|e| format!("the trust index's catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the trust index's catch-up");
         self.approvals
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending approvals' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending approvals' catch-up");
         self.timelines
             .step(store, catalog)
             .await
             .map_err(|e| format!("the session timelines' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the session timelines' catch-up");
         self.checkouts
             .step(store, catalog)
             .await
             .map_err(|e| format!("the library checkouts' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the library checkouts' catch-up");
         // The kernel folds the launches inline from here on; this walk is
         // the one that rebuilds what the store held before it started.
         self.launches
             .step(store, catalog)
             .await
             .map_err(|e| format!("the pending launches' catch-up: {e:?}"))?;
+        lap.said(&mut self.say, "the pending launches' catch-up");
         self.migrate_feed_buffer().await?;
+        lap.said(&mut self.say, "the feed buffer's migration");
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
+        lap.said(&mut self.say, "the sweep");
         self.record_unrun_titles().await;
+        lap.said(&mut self.say, "the unrun titles' record");
         Ok(swept)
     }
 
     /// The start's judgement of the runs the store holds, on their leases
     /// (P5): it holds `daemon.lock`, which proves every earlier daemon dead,
     /// so a run whose lease a daemon held, or that holds none, is lost and
-    /// ended at once; a run a frontend holds is given a grace (one more
-    /// period from this start) in which its live frontend renews to this
-    /// daemon, and is adopted, its end path this daemon's. Nothing probes a
+    /// ended at once; a run a frontend holds is adopted: its lease
+    /// is judged from this daemon's first sight of it, and its live frontend's
+    /// next renewal keeps it, its end path this daemon's. Nothing probes a
     /// lock file.
     async fn sweep(&mut self) -> Result<Vec<Swept>, String> {
         // One look at the fold: the flush below delivers held reports the
@@ -913,27 +958,20 @@ impl<E: Edge + 'static> Daemon<E> {
                     && lease.holder.starts_with(crate::FRONTEND_HOLDERS)
             })
         };
-        let (mut lost, mut graced) = (Vec::new(), Vec::new());
+        let (mut lost, mut adopted) = (Vec::new(), Vec::new());
         for launch in &owed {
             match held_by_a_frontend(&launch.session, launch.incarnation) {
-                true => graced.push(launch.run.clone()),
+                true => adopted.push(launch.run.clone()),
                 false => lost.push(LostRun::owed(launch)),
             }
         }
         for run in &started {
             match held_by_a_frontend(&run.session, run.incarnation) {
-                true => graced.push(run.run.clone()),
+                true => adopted.push(run.run.clone()),
                 false => lost.push(LostRun::started(run)),
             }
         }
         let swept = self.reaped(&lost).await?.swept;
-        let facts = Facts::new(Arc::clone(&self.edge));
-        for run in &graced {
-            let book = runs_application::lease_graced_book(run, &self.start_id);
-            if let Err(error) = facts.lease(book).await {
-                (self.say)(&format!("a lease's grace not recorded: {error:?}"));
-            }
-        }
         for run in &swept {
             if let Some(flushed) = holds.get(&run.session).filter(|f| !f.whole()) {
                 (self.say)(&format!(
@@ -951,7 +989,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .iter()
             .map(|l| (&l.session, &l.run))
             .chain(started.iter().map(|r| (&r.session, &r.run)))
-            .filter(|(_, run)| graced.contains(run))
+            .filter(|(_, run)| adopted.contains(run))
             .map(|(session, _)| session)
         {
             if let Some(flushed) = holds.get(session).filter(|f| !f.whole()) {
@@ -960,7 +998,7 @@ impl<E: Edge + 'static> Daemon<E> {
         }
         // What is left is another process's, its holder alive: at the start
         // nothing is this daemon's own.
-        let left = |run: &Uuid| graced.contains(run);
+        let left = |run: &Uuid| adopted.contains(run);
         let owed: Vec<PendingLaunch> = owed.into_iter().filter(|l| left(&l.run)).collect();
         let started: Vec<StartedRun> = started.into_iter().filter(|r| left(&r.run)).collect();
         self.adopt(&owed, &started);
@@ -1302,10 +1340,11 @@ impl<E: Edge + 'static> Daemon<E> {
         draining: bool,
     ) -> bool {
         let draining = draining || self.handing_over;
+        let began = self.clock.as_ref().map(|clock| clock.now());
         let mut busy = self.hear().await;
-        // The leases as the run streams say them: who is live, and which
-        // are due a renewal.
-        busy |= self.renew_leases().await;
+        // The leases as the run streams say them: whose holder has gone
+        // silent past its lease's time.
+        busy |= self.watch_leases().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;
@@ -1338,7 +1377,24 @@ impl<E: Edge + 'static> Daemon<E> {
             busy |= self.hand_over_the_overdue().await;
         }
         busy |= self.take_the_plan(draining).await;
+        self.said_if_first_round(began);
         busy
+    }
+
+    /// The first round after the start-up is the one that finds what the
+    /// start left owed (the plan's re-hosts, the owed contexts): how long it
+    /// took, on the daemon's clock from `began`, is said once.
+    fn said_if_first_round(&mut self, began: Option<std::time::Duration>) {
+        let (Some(clock), Some(began)) = (&self.clock, began) else {
+            return;
+        };
+        if std::mem::replace(&mut self.ticked, true) {
+            return;
+        }
+        let took = clock.now().saturating_sub(began).as_millis();
+        (self.say)(&format!(
+            "start-up: the launcher's first round took {took} ms"
+        ));
     }
 
     /// Take each step the plan owes, in order. Whether any took effect or was
@@ -1386,7 +1442,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// The steps owed now, for each project on the board (one store holds
     /// every project's, T14; a plan is one project's).
-    fn plan(&self) -> Vec<(String, Step)> {
+    pub(crate) fn plan(&self) -> Vec<(String, Step)> {
         let hosted: BTreeSet<String> = self.hosted.keys().cloned().collect();
         let skip: BTreeSet<String> = self.done.union(&self.refused).cloned().collect();
         // One projection's lock at a time (held-projection's `Lock`): what is
@@ -1422,7 +1478,29 @@ impl<E: Edge + 'static> Daemon<E> {
                 .map(|step| (project.clone(), step)),
             );
         }
+        // One projection's lock at a time: the board's is let go before the
+        // pending messages' is taken.
+        drop(board);
+        self.without_what_is_sent(steps)
+    }
+
+    /// `steps` less the sends of a message the store already holds. A
+    /// restart plans from nothing done, so every notice and first task in the
+    /// store's history would be planned again, and each would be sent (the
+    /// kernel answers it DUPLICATE, after loading its owner's whole stream,
+    /// hundreds of times before anything is hosted). One the pending
+    /// messages have not folded yet is kept, and answered DUPLICATE if it was.
+    fn without_what_is_sent(&self, steps: Vec<(String, Step)>) -> Vec<(String, Step)> {
+        let held = self.pending.projector().pending();
         steps
+            .into_iter()
+            .filter(|(_, step)| match step {
+                Step::Send(sent) => !sent
+                    .message()
+                    .is_some_and(|(session, id)| held.has_sent(&session, &id)),
+                _ => true,
+            })
+            .collect()
     }
 
     /// Send `sent` to the store.

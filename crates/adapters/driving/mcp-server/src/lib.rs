@@ -8,7 +8,8 @@
 //!
 //! - Translation only (a driving adapter): arguments are read here, the
 //!   call is the application's, and its answer is rendered as the
-//!   resource's proto3 JSON (ruling 146), text content.
+//!   resource's proto3 JSON (ruling 146), or for a session as the compact
+//!   view of `compact`, text content.
 //! - `initialize` and `tools/list` are answered from the static list
 //!   ([`tools`]), reaching no daemon: a call may wait for one to start
 //!   (S16's bound), the engine's startup must not.
@@ -29,6 +30,7 @@
 //!   watches its own session and posts a wake when a message would wake it.
 
 pub mod approval;
+mod compact;
 mod elicit;
 mod tools;
 pub mod wake;

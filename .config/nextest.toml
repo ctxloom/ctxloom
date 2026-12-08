@@ -122,6 +122,14 @@ leak-timeout = { period = "200ms", result = "fail" }
 ports = { max-threads = 1 }
 deps-windows = { max-threads = 1 }
 
+# The Quick Start journey (j003000): its @live scenario drives a real
+# Claude Code through init's interview and a restarted session, turns of a
+# few minutes each; unasked (no CTXLOOM_LIVE=1) it is skipped and the
+# feature takes seconds. First, so no broader override takes it.
+[[profile.default.overrides]]
+filter = 'package(ctxloom) & test(=tests::gherkin_features::features::journeys::j003000_quick_start)'
+slow-timeout = { period = "60s", terminate-after = 30, grace-period = "10s" }
+
 [[profile.default.overrides]]
 filter = '''
     package(hook-listener)

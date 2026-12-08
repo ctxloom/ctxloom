@@ -308,6 +308,15 @@ impl Pending {
             .any(|run| run.session == session && run.ids.contains(message_id))
     }
 
+    /// Whether `session` (its id text) was ever sent the message
+    /// `message_id`, whether a turn has carried it, it was delivered, or the
+    /// session has closed since: what its stream holds, not what is owed.
+    pub fn has_sent(&self, session: &str, message_id: &str) -> bool {
+        self.sessions
+            .get(session)
+            .is_some_and(|inbound| inbound.sent.iter().any(|m| m.message_id == message_id))
+    }
+
     /// The messages `session` (its id text) was sent and no turn has carried,
     /// in the order sent; none once it is closed.
     pub fn pending(&self, session: &str) -> Vec<PendingMessage> {

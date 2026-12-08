@@ -72,6 +72,7 @@ fn order() -> Order {
                 entry("RENAMED", "${env:MY_KEY}"),
             ],
             approval_timeout: std::time::Duration::from_secs(120),
+            host_ports: vec![11434, 8080],
         },
         dotenv: run_ports::ProjectDotenv::Read(
             [("MY_KEY".to_string(), "dotenv-value-not-real".to_string())].into(),
@@ -169,6 +170,33 @@ fn an_order_written_as_a_spec_reads_back_whole() {
         order_of(&launch(&order, Some(spec)), &TestSealing),
         Ok(order)
     );
+}
+
+#[test]
+fn a_spec_records_the_host_ports_in_order() {
+    let spec = spec_of(&order(), recording(), &TestSealing).unwrap();
+    assert_eq!(spec.host_ports, [11434, 8080]);
+}
+
+// A spec recorded before the field existed has none: proto3 reads an absent
+// repeated field as empty, which is the default of no forward, so the old
+// shape needs no upcaster.
+#[test]
+fn a_spec_recorded_without_host_ports_reads_back_as_no_forwards() {
+    let order = order();
+    let mut spec = spec_of(&order, recording(), &TestSealing).unwrap();
+    spec.host_ports.clear();
+    let read = order_of(&launch(&order, Some(spec)), &TestSealing).unwrap();
+    assert!(read.settings.host_ports.is_empty());
+}
+
+#[test]
+fn a_host_port_that_is_no_port_in_a_recorded_spec_is_dropped_never_forwarded_as_another() {
+    let order = order();
+    let mut spec = spec_of(&order, recording(), &TestSealing).unwrap();
+    spec.host_ports = vec![70000, 11434];
+    let read = order_of(&launch(&order, Some(spec)), &TestSealing).unwrap();
+    assert_eq!(read.settings.host_ports, [11434]);
 }
 
 #[test]

@@ -157,11 +157,17 @@ pub(crate) fn same_path(fs: &dyn Fs, a: &Path, b: &Path) -> bool {
     a == b || matches!((fs.canonicalize(a), fs.canonicalize(b)), (Ok(x), Ok(y)) if x == y)
 }
 
-/// Whether `dir` is inside a work tree. A git that hangs says nothing either
+/// Whether `dir` is in a repository a worktree can be added to: inside a work
+/// tree, or in a bare repository (git answers `false` to the first question
+/// there, yet `worktree add` works from it, and a bare `.git` beside its
+/// linked worktrees is a common layout). A git that hangs says nothing either
 /// way, so a timeout is an error and not "no".
 pub(crate) fn is_repo(git: &Git, dir: &Path) -> Result<bool, WorktreeError> {
-    match git.run(dir, &["rev-parse", "--is-inside-work-tree"]) {
-        Ok(out) => Ok(out.trim() == "true"),
+    match git.run(
+        dir,
+        &["rev-parse", "--is-inside-work-tree", "--is-bare-repository"],
+    ) {
+        Ok(out) => Ok(out.lines().any(|answer| answer.trim() == "true")),
         Err(e) => e.diagnostic().map_or(Ok(false), Err),
     }
 }

@@ -706,7 +706,7 @@ impl<'a> Reach<'a> {
     /// The daemon `found` names, reached: the home's holds delivered to it
     /// first (H3), the first time this process reaches it.
     fn reached(&self, found: &run_ports::Discovery) -> daemon_client::DaemonClient {
-        if self.flushes {
+        if self.flushes_on_the_way_in() {
             flush::on_the_way_in(self.wiring, &self.stamp, found);
         }
         self.client(found)
@@ -722,6 +722,25 @@ impl<'a> Reach<'a> {
             never_stops: true,
             ..self
         }
+    }
+
+    /// Whether this reach is a child's: a session's MCP server, or any
+    /// client run with `CTXLOOM_SESSION` set.
+    fn is_child(&self) -> bool {
+        self.never_stops
+            || self
+                .wiring
+                .env()
+                .non_empty(run_ports::SESSION_VARIABLE)
+                .is_some()
+    }
+
+    /// Whether reaching the daemon delivers the home's holds first
+    /// ([`flush::on_the_way_in`]). A child's reach does not: the flush takes
+    /// each hold's lock and cuts its delivered prefix, both writes under a
+    /// home a container child mounts read-only.
+    fn flushes_on_the_way_in(&self) -> bool {
+        self.flushes && !self.is_child()
     }
 
     /// The daemon log's path as a person reads it: under `~` when it is
@@ -1082,6 +1101,20 @@ pub fn library_client<'a>(
             let exit = e.exit();
             Failure::new(e, exit)
         })?;
+    Ok(client_for(wiring, stamp, registration))
+}
+
+/// [`library_client`] for a library read: a root with no `.ctxloom` is asked
+/// outside a project, and nothing is named, marked or registered for it
+/// ([`Wiring::read_registration`]).
+pub fn read_client<'a>(
+    wiring: &'a Wiring,
+    stamp: &str,
+) -> Result<daemon_api_client::Client<Reach<'a>>, Failure> {
+    let registration = wiring.read_registration().map_err(|e| {
+        let exit = e.exit();
+        Failure::new(e, exit)
+    })?;
     Ok(client_for(wiring, stamp, registration))
 }
 

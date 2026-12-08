@@ -770,6 +770,9 @@ fn child_of(w: &mut World, child: String, owner: String) {
 #[when(regex = r#"^the engine of "([^"]+)" asks to run "([^"]+)" with "([^"]*)"$"#)]
 fn engine_of_asks(w: &mut World, child: String, tool: String, input: String) {
     settle_mark(w);
+    // An ask made before a started screen has its snapshot is in the snapshot,
+    // which rings no bell; the ask here is news only to a screen that is open.
+    super::top_screen::wait_opened(w);
     daemon_spec::ask(w, &child, &tool, &input);
 }
 

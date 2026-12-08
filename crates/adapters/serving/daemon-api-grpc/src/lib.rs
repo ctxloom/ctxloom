@@ -908,6 +908,16 @@ impl Ctxloom for Served {
         .await
     }
 
+    async fn renew_lease(
+        &self,
+        request: Request<v1::RenewLeaseRequest>,
+    ) -> Result<Response<v1::RenewLeaseResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.renew_lease(message).await
+        })
+        .await
+    }
+
     async fn answer_approval(
         &self,
         request: Request<v1::AnswerApprovalRequest>,

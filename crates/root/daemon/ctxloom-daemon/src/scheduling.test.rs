@@ -642,12 +642,9 @@ mod approvals {
     }
 }
 
-// A run's lease (P5, pattern 3 of the messages-only design): production's
-// consumers, a run enqueued and leased through the core, the scheduler on a
-// fake clock. RED: the runs' lease policy is not one of `ALARM_CONSUMERS`
-// and the aggregate records no lease, so no alarm is ever armed and no
-// lapse ends a run. Replaces the sweep's probe of the run's and the
-// session's lock files.
+// A run's lease: production's consumers, a run enqueued and leased through
+// the core, the scheduler on a fake clock. The scheduler is no part of a
+// lease's life.
 mod leases {
     use std::sync::Arc;
     use std::time::Duration;
@@ -657,9 +654,8 @@ mod leases {
     use angzarr_embedded::{Any, CommandBookExt as _, Payload as _, StreamRef, Timestamp};
     use run_ports::Edge as _;
     use runs::{
-        run_root, CredentialEvidence, EndCause, EnqueueRun, RecordLeaseReleased,
-        RecordLeaseRenewed, RecordLeaseTaken, RecordRunnerStarted, RunCommand, RunEvent, RunMode,
-        LEASE_EXPIRED, RUN_DOMAIN,
+        run_root, CredentialEvidence, EndCause, EnqueueRun, RecordLeaseTaken, RecordRunnerStarted,
+        RunCommand, RunEvent, RunMode, RUN_DOMAIN,
     };
     use scheduler_ports::FakeClock;
 
@@ -787,127 +783,16 @@ mod leases {
         }
     }
 
-    // A holder that says nothing more ends its run, for runner loss, at the
-    // instant its lease ran out, and not a moment before; its time past
-    // again changes nothing.
+    // A lease arms no alarm: the daemon's liveness watch alone ends a run
+    // whose holder went silent, so the scheduler fires nothing for a lease
+    // however long it has run.
     #[test]
-    fn a_lease_nobody_renews_ends_its_run_for_runner_loss_at_its_time() {
+    fn a_lease_arms_no_alarm_and_its_time_passing_ends_nothing() {
         let (fs, runtime) = home();
         runtime.block_on(async {
             let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
             enqueue(&core).await;
             send(&core, fact(take(), "lease:r:frontend:4242:take")).await;
-            let taken = events(&core)
-                .await
-                .into_iter()
-                .find_map(|(e, at)| matches!(e, RunEvent::LeaseTaken(_)).then_some(at))
-                .expect("the lease was recorded");
-            let expires = runs_out(taken, 30);
-            let before = Timestamp {
-                seconds: expires.seconds - 1,
-                nanos: expires.nanos,
-            };
-            let clock = Arc::new(FakeClock::at(before.seconds));
-            clock.set(before);
-            let (said, say) = log();
-            let mut scheduler = scheduler(&core, dues, &clock, say);
-            scheduler.ticked_at(at(before)).await;
-            assert_eq!(ended(&core).await, vec![], "not yet");
-            clock.set(expires);
-            scheduler.wake();
-            scheduler.fired(1).await;
-            assert_eq!(
-                ended(&core).await,
-                vec![(EndCause::RunnerLoss, LEASE_EXPIRED.to_string())]
-            );
-            assert!(
-                said.lock()
-                    .unwrap()
-                    .iter()
-                    .any(|line| line.starts_with("alarm fired: ") && line.contains("run-lease:")),
-                "{:?}",
-                said.lock().unwrap()
-            );
-            assert!(scheduler.stop(Duration::from_secs(10)).await);
-            core.close().await.unwrap();
-        });
-    }
-
-    // A renewal moves the alarm: the instant the take armed passes and the
-    // run lives; the renewed instant passes and it ends, once.
-    #[test]
-    fn a_renewed_lease_ends_its_run_at_the_renewed_time_not_the_first() {
-        let (fs, runtime) = home();
-        runtime.block_on(async {
-            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
-            enqueue(&core).await;
-            send(&core, fact(take(), "lease:r:frontend:4242:take")).await;
-            send(
-                &core,
-                fact(
-                    RecordLeaseRenewed {
-                        holder: HOLDER.to_string(),
-                    },
-                    "lease:r:frontend:4242:1",
-                ),
-            )
-            .await;
-            let stamps: Vec<Timestamp> = events(&core)
-                .await
-                .into_iter()
-                .filter(|(e, _)| matches!(e, RunEvent::LeaseTaken(_) | RunEvent::LeaseRenewed(_)))
-                .map(|(_, at)| at)
-                .collect();
-            assert_eq!(stamps.len(), 2, "taken, then renewed");
-            let first = runs_out(stamps[0], 30);
-            let second = runs_out(stamps[1], 30);
-            let clock = Arc::new(FakeClock::at(first.seconds));
-            let (_said, say) = log();
-            let mut scheduler = scheduler(&core, dues, &clock, say);
-            clock.set(Timestamp {
-                seconds: first.seconds,
-                nanos: first.nanos,
-            });
-            scheduler.wake();
-            scheduler.ticked_at(at(first)).await;
-            if (second.seconds, second.nanos) > (first.seconds, first.nanos) {
-                assert_eq!(
-                    ended(&core).await,
-                    vec![],
-                    "the first instant is never reached"
-                );
-            }
-            clock.set(second);
-            scheduler.wake();
-            scheduler.fired(1).await;
-            assert_eq!(
-                ended(&core).await.len(),
-                1,
-                "ended once, at the renewed time"
-            );
-            assert!(scheduler.stop(Duration::from_secs(10)).await);
-            core.close().await.unwrap();
-        });
-    }
-
-    // A released lease is cancelled: its time passing ends nothing.
-    #[test]
-    fn a_released_lease_never_ends_its_run() {
-        let (fs, runtime) = home();
-        runtime.block_on(async {
-            let (core, dues) = core_over(&fs, ALARM_CONSUMERS).await;
-            enqueue(&core).await;
-            send(&core, fact(take(), "lease:r:frontend:4242:take")).await;
-            send(
-                &core,
-                fact(
-                    RecordLeaseReleased {
-                        holder: HOLDER.to_string(),
-                    },
-                    "lease:r:frontend:4242:release",
-                ),
-            )
-            .await;
             let taken = events(&core)
                 .await
                 .into_iter()

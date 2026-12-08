@@ -4,7 +4,7 @@
 use agent_feed_port::AgentFeed;
 use agent_feed_port::{Gate, Recorded};
 
-use crate::messaging::{messaging_wake, wire, SOCKET_VARIABLE, TOKEN_VARIABLE};
+use crate::messaging::{messaging_wake, wire, TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
 
 const LINE: &str = "ctxloom: wake 0123456789abcdef";
 
@@ -73,4 +73,38 @@ fn a_post_to_no_listener_fails_saying_where() {
         "{failed}"
     );
     assert!(!failed.contains("secret-token-value"), "{failed}");
+}
+
+// The port binds exactly what `messaging_wake` binds: claude's socket where
+// it exported one, none where it did not.
+#[test]
+fn the_terminal_wake_port_binds_where_claude_exported_its_socket() {
+    use run_ports::TerminalWake as _;
+    assert!(TerminalWake.bind(&exported(&[])).is_none());
+    assert!(TerminalWake
+        .bind(&exported(&[(SOCKET_VARIABLE, "/tmp/cc-socks/1.sock")]))
+        .is_some());
+}
+
+// What the port binds posts the way claude's own wake does: to its socket,
+// failing said where it is when none listens.
+#[test]
+fn the_terminal_wake_port_posts_on_claudes_socket() {
+    use run_ports::TerminalWake as _;
+    let wake = TerminalWake
+        .bind(&exported(&[(
+            SOCKET_VARIABLE,
+            "/nonexistent/ctxloom-wake-test.sock",
+        )]))
+        .unwrap();
+    let failed = wake
+        .post_wake(
+            Recorded::applied(Gate::WakeIssued, true).expect("a recorded wake"),
+            LINE,
+        )
+        .unwrap_err();
+    assert!(
+        failed.contains("/nonexistent/ctxloom-wake-test.sock"),
+        "{failed}"
+    );
 }

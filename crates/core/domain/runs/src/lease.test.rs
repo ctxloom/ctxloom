@@ -8,99 +8,21 @@
 //! The path through the kernel and the clock loop is the daemon's
 //! (`scheduling.test.rs`), as the approvals' expiry's is.
 
-use angzarr_embedded::markup::{pack_message, Commands, DomainMessage, Policy, PolicyContext};
-use angzarr_embedded::v1::{Cover, EventRef, Uuid};
-use angzarr_embedded::{Payload as _, Timestamp};
-use scheduler::{
-    stream_for, ArmAlarm, CancelAlarm, RecordAlarmReached, SchedulerAggregate, SchedulerCommand,
-    Stream,
-};
+use angzarr_embedded::Timestamp;
 
-use super::{lease_alarm, lease_expires, ArmsLeaseExpiry, DeliverToRuns, LEASE_EXPIRED};
+use super::{lease_expires, DeliverToRuns, LEASE_EXPIRED};
 use crate::aggregate::tests::Run;
+use crate::state::apply;
 use crate::{
-    EndCause, LeaseGraced, LeaseReleased, LeaseRenewed, LeaseTaken, RecordLeaseGraced,
-    RecordLeaseReleased, RecordLeaseRenewed, RecordLeaseTaken, RecordRunExited,
-    RecordRunnerStarted, RunEnded, RunEvent, RUN_DOMAIN,
+    EndCause, LeaseGraced, LeaseReleased, LeaseRenewed, LeaseTaken, RecordLeaseLapsed,
+    RecordLeaseReleased, RecordLeaseTaken, RecordRunExited, RecordRunnerStarted, RunEnded,
+    RunEvent, RunState,
 };
 
-const ROOT: [u8; 16] = [9; 16];
 const HOLDER: &str = "frontend:4242";
 
-fn ctx(recorded: i64) -> PolicyContext {
-    let trigger = EventRef {
-        stream: Some(Cover {
-            domain: RUN_DOMAIN.to_string(),
-            root: Some(Uuid::from_bytes(ROOT)),
-            edition: None,
-        }),
-        sequence: 0,
-    };
-    PolicyContext::new(
-        trigger,
-        Uuid::from_bytes([1; 16]),
-        Timestamp {
-            seconds: recorded,
-            nanos: 5,
-        },
-    )
-}
-
-/// What the policy sends the scheduler for `event`.
-fn sent(event: impl DomainMessage) -> Vec<(Uuid, SchedulerCommand)> {
-    let commands: Option<Commands<SchedulerAggregate>> = ArmsLeaseExpiry
-        .on_event(&pack_message(&event), &ctx(1000))
-        .expect("the policy never fails");
-    commands
-        .map(|c| {
-            c.orders()
-                .iter()
-                .enumerate()
-                .map(|(i, (root, any))| {
-                    assert!(!c.is_fact(i), "a command, not a fact");
-                    (root.clone(), SchedulerCommand::from_any(any).unwrap())
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn target() -> Stream {
-    Stream {
-        domain: RUN_DOMAIN.to_string(),
-        root: ROOT.to_vec(),
-        edition: None,
-    }
-}
-
-fn arm(seconds: i64) -> Vec<(Uuid, SchedulerCommand)> {
-    vec![(
-        stream_for(&target()),
-        SchedulerCommand::ArmAlarm(ArmAlarm {
-            target: target(),
-            alarm_id: lease_alarm(&ROOT),
-            at: Timestamp { seconds, nanos: 5 },
-        }),
-    )]
-}
-
-fn cancel() -> Vec<(Uuid, SchedulerCommand)> {
-    vec![(
-        stream_for(&target()),
-        SchedulerCommand::CancelAlarm(CancelAlarm {
-            alarm_id: lease_alarm(&ROOT),
-        }),
-    )]
-}
-
-// ---------------------------------------------------------------- the names
-
 #[test]
-fn a_lease_alarm_is_named_by_its_runs_stream() {
-    assert_eq!(
-        lease_alarm(&ROOT),
-        "run-lease:09090909-0909-0909-0909-090909090909"
-    );
+fn a_lease_runs_out_its_time_after_its_recording() {
     assert_eq!(
         lease_expires(
             Timestamp {
@@ -113,46 +35,6 @@ fn a_lease_alarm_is_named_by_its_runs_stream() {
             seconds: 40,
             nanos: 7
         }
-    );
-}
-
-// --------------------------------------------------------------- the policy
-
-// Replaces: a run's own lock, held "from before the enqueue is visible until
-// its runner is started", probed free by the sweep: now an alarm.
-#[test]
-fn a_take_arms_the_expiry_at_its_recording_plus_its_time() {
-    let taken = LeaseTaken {
-        holder: HOLDER.to_string(),
-        ttl_seconds: 30,
-    };
-    assert_eq!(sent(taken), arm(1030));
-}
-
-// Replaces: the session's lock held for the run's life: a renewal moves the
-// alarm (re-arming an armed id moves it), so the instant an earlier one
-// armed is never reached.
-#[test]
-fn a_renewal_and_a_grace_move_the_expiry_by_the_leases_own_time() {
-    assert_eq!(sent(LeaseRenewed { ttl_seconds: 30 }), arm(1030));
-    assert_eq!(sent(LeaseGraced { ttl_seconds: 45 }), arm(1045));
-}
-
-#[test]
-fn a_release_or_the_runs_end_cancels_the_expiry() {
-    assert_eq!(sent(LeaseReleased {}), cancel());
-    assert_eq!(
-        sent(RunEnded {
-            cause: EndCause::RunnerExit,
-            exit_code: Some(0),
-            detail: String::new(),
-            code: String::new(),
-            args: Vec::new(),
-            refusals: Vec::new(),
-            notices: Vec::new(),
-            exit_status: 0,
-        }),
-        cancel()
     );
 }
 
@@ -184,11 +66,9 @@ fn held(ttl: u32) -> Run {
     run
 }
 
-fn reached(run: &Run) -> RecordAlarmReached {
-    let lease = run.state().lease.expect("the run holds a lease");
-    RecordAlarmReached {
-        alarm_id: lease_alarm(&crate::run_root(&run.state().session, 1).value),
-        at: lease.expires.expect("the lease knows when it runs out"),
+fn lapsed() -> RecordLeaseLapsed {
+    RecordLeaseLapsed {
+        holder: HOLDER.to_string(),
     }
 }
 
@@ -234,26 +114,11 @@ fn a_take_on_a_run_that_never_was_or_has_ended_records_nothing() {
     assert!(run.fact(taken(30), "lease:r:a:take").is_empty());
 }
 
-#[test]
-fn a_renewal_by_the_holder_records_the_leases_own_time() {
-    let mut run = held(30);
-    let renewed = run.fact(
-        RecordLeaseRenewed {
-            holder: HOLDER.to_string(),
-        },
-        "lease:r:frontend:4242:1",
-    );
-    assert_eq!(
-        renewed,
-        [RunEvent::LeaseRenewed(LeaseRenewed { ttl_seconds: 30 })]
-    );
-}
-
 // The hand-over from the daemon that prepared a terminal run to the frontend
 // that runs it, and from a daemon to the one that re-hosts: the last take
 // holds, and the holder before it can no longer renew.
 #[test]
-fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_renewal_records_nothing() {
+fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_lapse_records_nothing() {
     let mut run = Run::enqueued();
     run.fact(
         RecordLeaseTaken {
@@ -270,30 +135,16 @@ fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_renewal_recor
             ttl_seconds: 60,
         })]
     );
-    let old = RecordLeaseRenewed {
+    let old = RecordLeaseLapsed {
         holder: "daemon:17".to_string(),
     };
-    assert!(run.fact(old, "lease:r:daemon:17:1").is_empty());
+    assert!(run.fact(old, "lease:r:daemon:17:lapsed").is_empty());
     let lease = run.state().lease.expect("held");
     assert_eq!((lease.holder.as_str(), lease.ttl_seconds), (HOLDER, 60));
 }
 
 #[test]
-fn a_renewal_by_another_holder_or_with_no_lease_records_nothing() {
-    let mut run = held(30);
-    let other = RecordLeaseRenewed {
-        holder: "daemon:1".to_string(),
-    };
-    assert!(run.fact(other, "lease:r:daemon:1:1").is_empty());
-    let mut bare = Run::enqueued();
-    let ours = RecordLeaseRenewed {
-        holder: HOLDER.to_string(),
-    };
-    assert!(bare.fact(ours, "lease:r:frontend:4242:1").is_empty());
-}
-
-#[test]
-fn a_release_by_the_holder_ends_the_lease_and_a_later_renewal_revives_nothing() {
+fn a_release_by_the_holder_ends_the_lease_and_a_later_lapse_ends_nothing() {
     let mut run = held(30);
     let released = run.fact(
         RecordLeaseReleased {
@@ -303,21 +154,8 @@ fn a_release_by_the_holder_ends_the_lease_and_a_later_renewal_revives_nothing() 
     );
     assert_eq!(released, [RunEvent::LeaseReleased(LeaseReleased {})]);
     assert_eq!(run.state().lease, None);
-    let late = RecordLeaseRenewed {
-        holder: HOLDER.to_string(),
-    };
-    assert!(run.fact(late, "lease:r:frontend:4242:2").is_empty());
-}
-
-#[test]
-fn a_grace_extends_a_held_lease_by_its_own_time_and_records_nothing_without_one() {
-    let mut run = held(30);
-    assert_eq!(
-        run.fact(RecordLeaseGraced {}, "lease:r:grace:d1"),
-        [RunEvent::LeaseGraced(LeaseGraced { ttl_seconds: 30 })]
-    );
-    assert!(Run::enqueued()
-        .fact(RecordLeaseGraced {}, "lease:r:grace:d1")
+    assert!(run
+        .fact(lapsed(), "lease:r:frontend:4242:lapsed")
         .is_empty());
 }
 
@@ -327,12 +165,12 @@ fn a_grace_extends_a_held_lease_by_its_own_time_and_records_nothing_without_one(
 fn a_lapsed_lease_ends_a_started_run_for_runner_loss_once() {
     let mut run = held(30);
     run.fact(started(), "started:r");
-    let alarm = reached(&run);
+    let lapse = lapsed();
     assert_eq!(
-        run.fact(alarm.clone(), "alarm:r:1"),
+        run.fact(lapse.clone(), "lapse:r:1"),
         ended(EndCause::RunnerLoss)
     );
-    assert!(run.fact(alarm, "alarm:r:2").is_empty(), "ended once");
+    assert!(run.fact(lapse, "lapse:r:2").is_empty(), "ended once");
 }
 
 // Replaces: `RecordLaunchOrphaned`, recorded by a sweep that probed the run's
@@ -340,30 +178,30 @@ fn a_lapsed_lease_ends_a_started_run_for_runner_loss_once() {
 #[test]
 fn a_lapsed_lease_ends_a_run_still_owed_a_runner_orphaned() {
     let mut run = held(30);
-    let alarm = reached(&run);
+    let lapse = lapsed();
     assert_eq!(
-        run.fact(alarm, "alarm:r:1"),
+        run.fact(lapse, "lapse:r:1"),
         ended(EndCause::LaunchOrphaned)
     );
 }
 
 // The end cause of a lapse is decided by what the run's stream holds when the
-// alarm is reached: the same lapse is RunnerLoss when the runner's start was
+// lapse is recorded: the same lapse is RunnerLoss when the runner's start was
 // recorded first and LaunchOrphaned when it was not, and a start reported
 // after the end changes nothing. (A frontend frozen between spawning its TUI
 // and reporting the start lapses as LaunchOrphaned; a scenario that wants
 // RunnerLoss waits for the start before it freezes.)
 #[test]
-fn a_lapses_cause_is_the_start_recorded_before_the_alarm_not_after() {
+fn a_lapses_cause_is_the_start_recorded_before_the_lapse_not_after() {
     let mut reported = held(30);
     reported.fact(started(), "started:r");
-    let alarm = reached(&reported);
-    assert_eq!(reported.fact(alarm, "alarm:r"), ended(EndCause::RunnerLoss));
+    let lapse = lapsed();
+    assert_eq!(reported.fact(lapse, "lapse:r"), ended(EndCause::RunnerLoss));
 
     let mut unreported = held(30);
-    let alarm = reached(&unreported);
+    let lapse = lapsed();
     assert_eq!(
-        unreported.fact(alarm, "alarm:r"),
+        unreported.fact(lapse, "lapse:r"),
         ended(EndCause::LaunchOrphaned)
     );
     assert!(
@@ -374,12 +212,10 @@ fn a_lapses_cause_is_the_start_recorded_before_the_alarm_not_after() {
 }
 
 // A lease the DAEMON holds is judged by `daemon.lock` at the next daemon's
-// start, never by its alarm: the alarm fires on the scheduler's wall clock,
-// and a jump of that clock (a suspend, a test's clock moved a day on) would
-// otherwise end every hosted child whose daemon is alive and renews within
-// the cadence of its own monotonic clock.
+// start, never by the liveness watch: a daemon that is alive needs no proof of
+// itself, and one that died leaves its leases to the next one's start.
 #[test]
-fn an_alarm_of_a_lease_the_daemon_holds_ends_nothing() {
+fn a_lapse_of_a_lease_the_daemon_holds_ends_nothing() {
     let mut run = Run::enqueued();
     run.fact(
         RecordLeaseTaken {
@@ -389,42 +225,35 @@ fn an_alarm_of_a_lease_the_daemon_holds_ends_nothing() {
         "lease:r:daemon:17:take",
     );
     run.fact(started(), "started:r");
-    let alarm = reached(&run);
-    assert_eq!(run.fact(alarm, "alarm:r:1"), Vec::<RunEvent>::new());
+    let lapse = RecordLeaseLapsed {
+        holder: "daemon:17".to_string(),
+    };
+    assert_eq!(run.fact(lapse, "lapse:r:1"), Vec::<RunEvent>::new());
 }
 
 #[test]
-fn an_alarm_of_a_renewed_released_or_another_lease_ends_nothing() {
+fn a_lapse_of_another_holder_or_a_released_lease_ends_nothing() {
     let mut run = held(30);
     run.fact(started(), "started:r");
-    let stale = reached(&run);
-    run.fact(
-        RecordLeaseRenewed {
-            holder: HOLDER.to_string(),
-        },
-        "lease:r:frontend:4242:1",
-    );
-    assert!(run.fact(stale, "alarm:r:old").is_empty(), "renewed since");
-    let foreign = RecordAlarmReached {
-        alarm_id: "approval-expiry:other".to_string(),
-        ..reached(&run)
+    let foreign = RecordLeaseLapsed {
+        holder: "frontend:1".to_string(),
     };
-    assert!(run.fact(foreign, "alarm:r:other").is_empty());
-    let before_release = reached(&run);
+    assert!(run.fact(foreign, "lapse:r:other").is_empty());
     run.fact(
         RecordLeaseReleased {
             holder: HOLDER.to_string(),
         },
         "lease:r:frontend:4242:release",
     );
-    assert!(run.fact(before_release, "alarm:r:released").is_empty());
+    assert!(run.fact(lapsed(), "lapse:r:released").is_empty());
+    assert!(Run::enqueued().fact(lapsed(), "lapse:r:bare").is_empty());
 }
 
 #[test]
 fn a_lapsed_lease_after_the_runs_own_end_records_nothing() {
     let mut run = held(30);
     run.fact(started(), "started:r");
-    let alarm = reached(&run);
+    let lapse = lapsed();
     run.fact(
         RecordRunExited {
             code: 0,
@@ -433,7 +262,7 @@ fn a_lapsed_lease_after_the_runs_own_end_records_nothing() {
         },
         "exit:r",
     );
-    assert!(run.fact(alarm, "alarm:r:late").is_empty());
+    assert!(run.fact(lapse, "lapse:r:late").is_empty());
 }
 
 // S18: the turns open when the lease lapses are failed runner-lost BEFORE the
@@ -450,8 +279,8 @@ fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
         requester: None,
     })
     .unwrap();
-    let alarm = reached(&run);
-    let events = run.fact(alarm, "alarm:r:1");
+    let lapse = lapsed();
+    let events = run.fact(lapse, "lapse:r:1");
     let [RunEvent::TurnFailedRecorded(failed), RunEvent::RunEnded(ended)] = events.as_slice()
     else {
         panic!("a failed turn then the end, got {events:?}");
@@ -488,4 +317,70 @@ fn a_holder_is_told_once_per_text_and_not_after_the_runs_end() {
     );
     assert!(run.command(told("late")).is_err());
     assert!(Run::new().command(told("none")).is_err());
+}
+
+// ------------------------------------------------------------ old stores
+
+fn leased_state() -> RunState {
+    let mut state = RunState::default();
+    let at = Some(Timestamp {
+        seconds: 100,
+        nanos: 0,
+    });
+    apply(
+        &mut state,
+        &RunEvent::LeaseTaken(LeaseTaken {
+            holder: HOLDER.to_string(),
+            ttl_seconds: 30,
+        }),
+        1,
+        at,
+    );
+    state
+}
+
+// Stores written before liveness left the event store hold a renewal per
+// holder per third of a lease: they still read, and move nothing.
+#[test]
+fn an_old_stores_renewals_and_graces_fold_as_no_ops() {
+    let before = leased_state();
+    let mut after = before.clone();
+    let later = Some(Timestamp {
+        seconds: 5000,
+        nanos: 0,
+    });
+    apply(
+        &mut after,
+        &RunEvent::LeaseRenewed(LeaseRenewed { ttl_seconds: 30 }),
+        2,
+        later,
+    );
+    apply(
+        &mut after,
+        &RunEvent::LeaseGraced(LeaseGraced { ttl_seconds: 30 }),
+        3,
+        later,
+    );
+    assert_eq!(after.lease, before.lease);
+    assert!(after.lease.is_some(), "the lease is still held");
+}
+
+// An alarm an old store armed for a lease comes due once and ends nothing: the
+// daemon's liveness watch alone ends a lapsed run.
+#[test]
+fn an_alarm_an_old_store_armed_reaches_a_run_and_ends_nothing() {
+    let mut run = held(30);
+    run.fact(started(), "started:r");
+    let due = scheduler::RecordAlarmReached {
+        alarm_id: format!(
+            "run-lease:{}",
+            uuid::Uuid::from_slice(&crate::run_root(&run.state().session, 1).value).unwrap()
+        ),
+        at: Timestamp {
+            seconds: 1,
+            nanos: 0,
+        },
+    };
+    assert!(run.fact(due, "alarm:r:old").is_empty());
+    assert_eq!(run.state().ended, None);
 }

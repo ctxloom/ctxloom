@@ -776,7 +776,7 @@ fn test_a_draining_daemon_stays_for_a_live_frontend_until_its_last_report() {
     wait(&rig.log(), "the drained daemon's exit", || !alive(daemon));
     assert_eq!(rig.holds(), Vec::<PathBuf>::new(), "nothing is held");
     assert_eq!(
-        rig.log().matches(" serving at ").count(),
+        rig.log().matches(" ready at ").count(),
         1,
         "no second daemon: {}",
         rig.log()

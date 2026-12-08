@@ -34,6 +34,7 @@ TOP := `git rev-parse --show-toplevel`
 import 'gates/gates.just'
 staged_tree := "../.{name}.staged"
 feature_rules := ""
+test_feature_rules := ""
 features_prepare := ""
 red_judge := ""
 staged_tests_filter := ""

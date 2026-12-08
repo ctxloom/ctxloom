@@ -179,6 +179,10 @@ struct Looks {
     busy_since: Option<Instant>,
     /// Whether a failed read has been said.
     said_unreadable: bool,
+    /// The loop thread's CPU used since the look before the last, when read.
+    last_delta: Option<Duration>,
+    /// The beat's age at the last look.
+    last_beat_age: Duration,
 }
 
 impl Looks {
@@ -189,7 +193,21 @@ impl Looks {
             advanced_at: now,
             busy_since: None,
             said_unreadable: false,
+            last_delta: None,
+            last_beat_age: Duration::ZERO,
         }
+    }
+
+    /// The CPU the loop thread used between the last two looks: what tells a
+    /// long round (it advances) from a park (it stands still). `None` when
+    /// the clock cannot be read.
+    pub(crate) fn cpu_delta(&self) -> Option<Duration> {
+        self.last_delta
+    }
+
+    /// The beat's age at the last look.
+    pub(crate) fn beat_age(&self) -> Duration {
+        self.last_beat_age
     }
 
     /// One look at `now`: the judgement. A CPU time that cannot be read
@@ -204,6 +222,7 @@ impl Looks {
     ) -> Liveness {
         match self.cpu.as_ref().map(|cpu| cpu.cpu_time()) {
             Some(Ok(time)) => {
+                self.last_delta = Some(time.saturating_sub(self.last_cpu.unwrap_or(time)));
                 if self.last_cpu.is_none_or(|last| time > last) {
                     self.advanced_at = now;
                 }
@@ -218,6 +237,7 @@ impl Looks {
             _ => {}
         }
         let beat_age = heartbeat.age();
+        self.last_beat_age = beat_age;
         let readable = self.last_cpu.is_some() && self.cpu.is_some();
         let advanced = readable && now.duration_since(self.advanced_at) <= timing.idle_grace;
         let stale_busy = beat_age > timing.bound && advanced;
@@ -230,6 +250,29 @@ impl Looks {
         let stale_for = since.map(|at| now.duration_since(at));
         judge(beat_age, advanced, stale_for, timing.bound, timing.ceiling)
     }
+}
+
+/// The log line for a change of liveness from `from` (`None` at the first
+/// look) to `to`, with the beat's age and the loop thread's CPU delta over
+/// the last look.
+fn change_line(
+    from: Option<Liveness>,
+    to: Liveness,
+    beat_age: Duration,
+    cpu_delta: Option<Duration>,
+) -> String {
+    let change = match from {
+        Some(from) => format!("{from:?} -> {to:?}"),
+        None => format!("{to:?}"),
+    };
+    let cpu = match cpu_delta {
+        Some(delta) => format!("cpu +{}ms", delta.as_millis()),
+        None => "cpu unreadable".to_string(),
+    };
+    format!(
+        "loop health: {change} (beat age {:.1}s, loop thread {cpu} over the last look)",
+        beat_age.as_secs_f64()
+    )
 }
 
 /// The health thread, running until [`HealthThread::stop`].
@@ -261,10 +304,21 @@ pub fn spawn(
         .spawn(move || {
             let mut looks = Looks::new(cpu, Instant::now());
             let mut said = None;
+            let mut said_liveness = None;
             loop {
-                let now = looks
-                    .look(&heartbeat, timing, Instant::now(), &mut note)
-                    .status();
+                let liveness = looks.look(&heartbeat, timing, Instant::now(), &mut note);
+                // Every change of liveness is a line, so a wedge names its
+                // own onset: Busy and Beating share a status but not a cause.
+                if said_liveness != Some(liveness) {
+                    note(&change_line(
+                        said_liveness,
+                        liveness,
+                        looks.beat_age(),
+                        looks.cpu_delta(),
+                    ));
+                    said_liveness = Some(liveness);
+                }
+                let now = liveness.status();
                 if said != Some(now) {
                     publish(now);
                     said = Some(now);

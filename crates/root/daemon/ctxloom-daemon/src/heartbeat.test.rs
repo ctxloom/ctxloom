@@ -479,3 +479,81 @@ fn the_health_thread_is_named() {
     );
     thread.stop();
 }
+
+// The CPU the loop thread used since the look before is what tells a long
+// round (it advances) from a park (it does not) in the log.
+#[test]
+fn a_look_reports_the_cpu_the_loop_used_since_the_look_before() {
+    let cpu = FakeCpu::default();
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(cpu.clone())), t0);
+    let beat = Heartbeat::new();
+    looks.look(&beat, timing(), t0, &mut nothing);
+    assert_eq!(
+        looks.cpu_delta(),
+        Some(Duration::ZERO),
+        "first look: no use"
+    );
+    cpu.runs.store(true, Ordering::SeqCst);
+    looks.look(&beat, timing(), t0 + Duration::from_secs(1), &mut nothing);
+    assert_eq!(looks.cpu_delta(), Some(Duration::from_millis(1)));
+    assert!(looks.beat_age() < Duration::from_secs(1));
+}
+
+#[test]
+fn no_readable_clock_has_no_cpu_delta() {
+    let t0 = Instant::now();
+    let mut looks = Looks::new(None, t0);
+    looks.look(&Heartbeat::new(), timing(), t0, &mut nothing);
+    assert_eq!(looks.cpu_delta(), None);
+}
+
+// Every change of the loop's liveness is a line of the log, naming the old
+// and the new state, the beat's age and the loop thread's CPU delta; an
+// unchanged state says nothing.
+#[test]
+fn every_change_of_liveness_is_said_with_the_beat_age_and_the_cpu_delta() {
+    let beat = Arc::new(Heartbeat::new());
+    let (publish, rx) = publishing();
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let note = {
+        let said = Arc::clone(&said);
+        move |line: &str| said.lock().unwrap().push(line.to_string())
+    };
+    let thread = spawn(
+        Arc::clone(&beat),
+        Some(Box::new(FakeCpu::default())),
+        fast(),
+        publish,
+        note,
+    )
+    .expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::NotServing);
+    beat.beat();
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    thread.stop();
+    let said = said.lock().unwrap();
+    let health: Vec<&String> = said.iter().filter(|l| l.contains("loop health")).collect();
+    assert!(health[0].contains("Beating"), "{health:?}");
+    // A stale loop is Busy through the idle grace, then Stuck.
+    let stuck = health
+        .iter()
+        .find(|l| l.contains("-> Stuck"))
+        .unwrap_or_else(|| panic!("a Stuck change: {health:?}"));
+    assert!(
+        stuck.contains("beat age") && stuck.contains("cpu +0"),
+        "{stuck}"
+    );
+    assert!(
+        health.iter().any(|l| l.contains("Stuck -> Beating")),
+        "back: {health:?}"
+    );
+    for pair in health.windows(2) {
+        assert_ne!(
+            pair[0].split('(').next(),
+            pair[1].split('(').next(),
+            "a repeated state is not said again: {health:?}"
+        );
+    }
+}

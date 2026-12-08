@@ -386,7 +386,8 @@ fn the_production_core_registers_the_scheduler_and_the_system_clock_reads_now() 
         let dues = kept.due.clone().unwrap();
         arm(&core, "a", 5).await;
         let due =
-            scheduler_due::ReadsDue::read_due(&dues, |due| due.due_at_or_before(&at(5)).len());
+            scheduler_due::ReadsDue::read_due(&dues, |due| due.due_at_or_before(&at(5)).len())
+                .await;
         assert_eq!(due, 1, "the kernel folded the arming inline");
         drop((dues, kept));
         core.close().await.unwrap();
@@ -453,7 +454,8 @@ fn an_arming_after_another_processs_reads_what_that_one_wrote() {
                 .into_iter()
                 .map(|alarm| alarm.alarm_id)
                 .collect::<Vec<_>>()
-        });
+        })
+        .await;
         assert_eq!(ids, vec!["first".to_string(), "second".to_string()]);
         drop(dues);
         other.close().await.unwrap();

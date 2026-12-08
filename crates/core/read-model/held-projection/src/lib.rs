@@ -517,8 +517,14 @@ impl<M: Model> ProjectorHandler for Held<M> {
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
         let book = request.events.clone().unwrap_or_default();
         let cover = book.cover.clone().unwrap_or_default();
-        let before = self.guarded().folds;
-        let admitted = self.guarded().admit(&book).map_err(|e| bug(&e))?;
+        let owed = book.clone();
+        let (before, admitted) = self
+            .off_worker(move |held| {
+                let mut guarded = held.guarded();
+                (guarded.folds, guarded.admit(&owed))
+            })
+            .await;
+        let admitted = admitted.map_err(|e| bug(&e))?;
         if let (Admitted::Gap { from, to }, Some(fill)) = (admitted, &self.inner.fill) {
             // A gap the store cannot fill is SAID, as the handler's error: the
             // kernel reports it and dead-letters the book, as any fold that
@@ -528,10 +534,16 @@ impl<M: Model> ProjectorHandler for Held<M> {
                 Ok(mut pages) => {
                     pages.extend(book.pages.iter().cloned());
                     let whole = EventBook { pages, ..book };
-                    self.guarded().admit(&whole).map_err(|e| bug(&e))?;
+                    self.off_worker(move |held| held.guarded().admit(&whole))
+                        .await
+                        .map_err(|e| bug(&e))?;
                 }
                 Err(error) => {
-                    self.guarded().behind.insert(key(&cover), (from, to));
+                    let behind = key(&cover);
+                    self.off_worker(move |held| {
+                        held.guarded().behind.insert(behind, (from, to));
+                    })
+                    .await;
                     return Err(GapUnfilled {
                         projector: M::NAME,
                         domain: cover.domain.clone(),
@@ -544,14 +556,51 @@ impl<M: Model> ProjectorHandler for Held<M> {
                 }
             }
         }
-        let (folded, projection) = {
-            let guarded = self.guarded();
-            (guarded.folds != before, guarded.model.view(&cover))
-        };
+        let viewed = cover.clone();
+        let (folded, projection) = self
+            .off_worker(move |held| {
+                let guarded = held.guarded();
+                (guarded.folds != before, guarded.model.view(&viewed))
+            })
+            .await;
         if folded {
             self.wake();
         }
         Ok(ProjectResponse { projection })
+    }
+}
+
+impl<M: Model> Held<M> {
+    /// `read` given the model, locked on the blocking side ([`Held::lock`]
+    /// there), for a caller that is a task: it waits on the lock off the
+    /// async workers.
+    pub async fn read_off_worker<R: Send + 'static>(
+        &self,
+        read: impl FnOnce(&M) -> R + Send + 'static,
+    ) -> R {
+        self.off_worker(move |held| read(&held.lock())).await
+    }
+
+    /// `section` run with the model's lock taken on the blocking side: the
+    /// kernel hands a commit to the projector from whatever task made it, and
+    /// a lock waited on from an async worker parks it. A thread already on
+    /// the blocking side, and one outside any runtime, run it in place.
+    async fn off_worker<R: Send + 'static>(
+        &self,
+        section: impl FnOnce(&Held<M>) -> R + Send + 'static,
+    ) -> R {
+        if blocking_side::on_blocking_side() || tokio::runtime::Handle::try_current().is_err() {
+            return section(self);
+        }
+        let held = self.clone();
+        match blocking_side::spawn_blocking(move || section(&held)).await {
+            Ok(done) => done,
+            Err(joined) => match joined.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                // The runtime is shutting down: this task is dropped with it.
+                Err(_) => std::future::pending().await,
+            },
+        }
     }
 }
 

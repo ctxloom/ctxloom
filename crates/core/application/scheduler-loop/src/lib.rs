@@ -131,14 +131,19 @@ impl<M: ProjectorHandler + ReadsDue> SchedulerLoop<M> {
         let due = self
             .due
             .projector()
-            .read_due(|due| due.due_at_or_before(&now));
+            .read_due(move |due| due.due_at_or_before(&now))
+            .await;
         for alarm in due {
             match fire(kernel, store, &alarm, now).await {
                 Ok(sent) => tick.sent.push((alarm, sent)),
                 Err(code) => tick.failed.push((alarm, code)),
             }
         }
-        tick.next = self.due.projector().read_due(|due| due.next_after(&now));
+        tick.next = self
+            .due
+            .projector()
+            .read_due(move |due| due.next_after(&now))
+            .await;
         Ok(tick)
     }
 

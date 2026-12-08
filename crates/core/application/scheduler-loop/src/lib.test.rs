@@ -612,8 +612,11 @@ impl ProjectorHandler for Shared {
 }
 
 impl ReadsDue for Shared {
-    fn read_due<R>(&self, read: impl FnOnce(&scheduler_due::Due) -> R) -> R {
-        self.0.read_due(read)
+    async fn read_due<R: Send + 'static>(
+        &self,
+        read: impl FnOnce(&scheduler_due::Due) -> R + Send + 'static,
+    ) -> R {
+        self.0.read_due(read).await
     }
 }
 

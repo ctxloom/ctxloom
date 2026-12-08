@@ -2288,6 +2288,7 @@ impl Shared {
     /// The round state, locked. Registered as a hold while it is kept, so a
     /// round held too long is said with its holder.
     fn round(&self) -> RoundGuard<'_> {
+        held_projection::blocking_side::refuse_on_worker("daemon-round");
         let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         RoundGuard {
             guard,
@@ -2423,6 +2424,7 @@ fn hosted_runs(
 impl Shared {
     /// The round state if its lock is free; none while it is held.
     fn try_round(&self) -> Option<std::sync::MutexGuard<'_, Round>> {
+        held_projection::blocking_side::refuse_on_worker("daemon-round");
         held_projection::holding::patiently(|| match self.state.try_lock() {
             Ok(guard) => Some(guard),
             Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),

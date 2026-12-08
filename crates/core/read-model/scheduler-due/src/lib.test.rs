@@ -444,11 +444,11 @@ fn the_model_reads_as_what_it_folded() {
         events: Some(book(vec![page(0, armed("a", 100), 1)], 1)),
     }))
     .unwrap();
-    let ids = model.read_due(|due| {
+    let ids = ready(model.read_due(|due| {
         due.due_at_or_before(&at(100))
             .into_iter()
             .map(|alarm| alarm.alarm_id)
             .collect::<Vec<_>>()
-    });
+    }));
     assert_eq!(ids, vec!["a".to_string()]);
 }

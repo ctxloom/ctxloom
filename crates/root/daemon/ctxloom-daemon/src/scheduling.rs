@@ -97,8 +97,11 @@ impl ProjectorHandler for SchedulerDues {
 }
 
 impl ReadsDue for SchedulerDues {
-    fn read_due<R>(&self, read: impl FnOnce(&Due) -> R) -> R {
-        read(&self.held.lock().0)
+    async fn read_due<R: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Due) -> R + Send + 'static,
+    ) -> R {
+        self.held.read_off_worker(move |fold| read(&fold.0)).await
     }
 }
 

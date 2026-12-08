@@ -154,8 +154,13 @@ fn fold(held: &mut (Option<Stream>, Armed), event: SchedulerEvent, correlation: 
 /// an application's handle on one it shares with its kernel, which folds
 /// each commit inline beside the loop's own catch-up (each page once).
 pub trait ReadsDue {
-    /// `read` given the model as it stands.
-    fn read_due<R>(&self, read: impl FnOnce(&Due) -> R) -> R;
+    /// `read` given the model as it stands. Awaited: a holder whose lock a
+    /// long reader may keep reads it on the blocking side, off the loop's
+    /// async worker.
+    fn read_due<R: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Due) -> R + Send + 'static,
+    ) -> impl std::future::Future<Output = R> + Send;
 }
 
 /// The due model on angzarr-embedded's projector port.
@@ -170,7 +175,10 @@ impl DueModel {
 }
 
 impl ReadsDue for DueModel {
-    fn read_due<R>(&self, read: impl FnOnce(&Due) -> R) -> R {
+    async fn read_due<R: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Due) -> R + Send + 'static,
+    ) -> R {
         read(&self.due())
     }
 }

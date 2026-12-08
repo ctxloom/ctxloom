@@ -126,3 +126,37 @@ fn test_marks_nest() {
         })
         .unwrap();
 }
+
+// viewless-porridge: the kernel hands a commit to the projector from whatever
+// task made it, so the fold's own lock is taken on the blocking side too,
+// whatever thread dispatch was called on.
+#[test]
+fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::v1::Uuid;
+    use angzarr_embedded::ProjectorHandler;
+
+    let held: Held<Probed> = Held::default();
+    let runtime = runtime();
+    let book = EventBook {
+        cover: Some(Cover {
+            domain: "d".to_string(),
+            root: Some(Uuid::from_bytes([1; 16])),
+            edition: None,
+        }),
+        pages: Vec::new(),
+        snapshot: None,
+        next_sequence: 0,
+    };
+    let folding = held.clone();
+    let folded = runtime.block_on(async move {
+        tokio::spawn(async move {
+            folding
+                .dispatch(&ProjectRequest { events: Some(book) })
+                .await
+                .map(|_| ())
+        })
+        .await
+    });
+    folded.expect("the fold did not panic").expect("it folded");
+}

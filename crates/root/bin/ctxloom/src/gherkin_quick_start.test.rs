@@ -16,9 +16,11 @@
 //!
 //! THE LIVE LANE. The first scenario runs a real Claude Code, so it runs
 //! only on demand: `CTXLOOM_LIVE=1`, and a token, `CLAUDE_CODE_OAUTH_TOKEN`
-//! or else the lanes' token file ([`live_token`]). Without both its first
-//! step panics with `files::UNSUPPORTED`, and the
-//! feature runner prints `SKIP <scenario>: <why>` and passes it unrun. The
+//! or else the lanes' token file ([`live_token`]). Not asked for, its first
+//! step panics with `files::UNSUPPORTED`, and the feature runner prints
+//! `SKIP <scenario>: <why>` and leaves it unrun. Asked for with no token, the
+//! step FAILS, naming the token file it tried: a run that was asked for
+//! never passes unrun. The
 //! token is declared to the cast's recorder and to the terminal, so neither
 //! a cast nor a screen dump can show it. Every session runs on Haiku: the
 //! home's config gives the engine `ANTHROPIC_MODEL` before init runs.
@@ -182,22 +184,56 @@ enum TokenSource {
 
 /// The live run's token: `CLAUDE_CODE_OAUTH_TOKEN` when it is set, else the
 /// file [`TOKEN_FILE_VARIABLE`] names, else
-/// `~/.config/secrets/claude-oauth-token`; none when neither has one.
-fn live_token() -> Option<TokenSource> {
-    if let Some(set) = host_var("CLAUDE_CODE_OAUTH_TOKEN")
-        .and_then(|v| v.into_string().ok())
-        .filter(|t| !t.trim().is_empty())
-    {
-        return Some(TokenSource::Env(set));
+/// `~/.config/secrets/claude-oauth-token`; when neither has one, why, naming
+/// the file it tried ([`token_from`]).
+fn live_token() -> Result<TokenSource, String> {
+    token_from(
+        host_var("CLAUDE_CODE_OAUTH_TOKEN").and_then(|v| v.into_string().ok()),
+        host_var(TOKEN_FILE_VARIABLE).map(PathBuf::from),
+        host_var("HOME").map(PathBuf::from),
+        |path| files::read(path).map_err(|e| e.to_string()),
+    )
+}
+
+/// [`live_token`] from what the host holds: the variable's value, the file
+/// [`TOKEN_FILE_VARIABLE`] names, the HOME, and how a file is read. Its
+/// error names the file it tried and where that path came from (under a
+/// ctxloom session HOME is remapped, so the default one may be missed).
+fn token_from(
+    env: Option<String>,
+    named: Option<PathBuf>,
+    home: Option<PathBuf>,
+    read: impl Fn(&std::path::Path) -> Result<String, String>,
+) -> Result<TokenSource, String> {
+    if let Some(set) = env.filter(|t| !t.trim().is_empty()) {
+        return Ok(TokenSource::Env(set));
     }
-    let file = host_var(TOKEN_FILE_VARIABLE)
-        .map(PathBuf::from)
-        .or_else(|| {
-            host_var("HOME")
-                .map(|home| PathBuf::from(home).join(".config/secrets/claude-oauth-token"))
-        })?;
-    let value = files::read(&file).ok()?.trim().to_string();
-    (!value.is_empty()).then_some(TokenSource::File(file, value))
+    let (file, from) = match (named, home) {
+        (Some(file), _) => (file, format!("named by {TOKEN_FILE_VARIABLE}")),
+        (None, Some(home)) => (
+            home.join(".config/secrets/claude-oauth-token"),
+            format!(
+                "the default, under HOME={}; set {TOKEN_FILE_VARIABLE} if that is not your own home",
+                home.display()
+            ),
+        ),
+        (None, None) => {
+            return Err(format!(
+                "CLAUDE_CODE_OAUTH_TOKEN is not set, and neither {TOKEN_FILE_VARIABLE} nor HOME is, so no token file was tried"
+            ))
+        }
+    };
+    let said = |why: &str| {
+        format!(
+            "CLAUDE_CODE_OAUTH_TOKEN is not set, and the token file {} ({from}) {why}",
+            file.display()
+        )
+    };
+    match read(&file) {
+        Err(e) => Err(said(&format!("could not be read: {e}"))),
+        Ok(text) if text.trim().is_empty() => Err(said("is empty")),
+        Ok(text) => Ok(TokenSource::File(file, text.trim().to_string())),
+    }
 }
 
 /// Her home config: the claude-code engine's token by ctxloom's own auth
@@ -224,12 +260,12 @@ fn live(w: &mut World, step: &Step) {
             files::UNSUPPORTED
         );
     }
-    let Some(token) = live_token() else {
+    // Asked for, the live run is a failure without its token, never a skip.
+    let token = live_token().unwrap_or_else(|why| {
         panic!(
-            "{}the @live lane has no Claude Code token: set CLAUDE_CODE_OAUTH_TOKEN, or keep one in the file {TOKEN_FILE_VARIABLE} names (else ~/.config/secrets/claude-oauth-token, mode 0600, from `claude setup-token`)",
-            files::UNSUPPORTED
-        );
-    };
+            "the @live lane was asked for ({LIVE_VARIABLE}=1) and has no Claude Code token: {why}. Set CLAUDE_CODE_OAUTH_TOKEN, or keep one in a file (mode 0600, from `claude setup-token`) that {TOKEN_FILE_VARIABLE} names"
+        )
+    });
     // Declared to the recorder (and, at the start, to the terminal) before
     // anything runs; it reaches Claude Code through ctxloom's own auth
     // mapping, never through a file of the test's.
@@ -774,6 +810,50 @@ fn lists_both(w: &mut World, step: &Step, script: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn no_file(_: &std::path::Path) -> Result<String, String> {
+        Err("No such file or directory".to_string())
+    }
+
+    #[test]
+    fn the_token_variable_comes_first() {
+        let got = token_from(Some("t".into()), None, Some("/h".into()), no_file);
+        assert!(matches!(got, Ok(TokenSource::Env(t)) if t == "t"));
+    }
+
+    #[test]
+    fn a_missing_default_token_file_is_named_with_the_home_it_was_under() {
+        let Err(why) = token_from(Some("  ".into()), None, Some("/remapped".into()), no_file)
+        else {
+            panic!("no token, yet one was found");
+        };
+        assert!(
+            why.contains("/remapped/.config/secrets/claude-oauth-token"),
+            "{why}"
+        );
+        assert!(why.contains("HOME=/remapped"), "{why}");
+        assert!(why.contains("No such file"), "{why}");
+    }
+
+    #[test]
+    fn an_empty_named_token_file_is_named_and_said_empty() {
+        let Err(why) = token_from(None, Some("/x/token".into()), Some("/h".into()), |_| {
+            Ok("\n".to_string())
+        }) else {
+            panic!("an empty file is no token");
+        };
+        assert!(why.contains("/x/token"), "{why}");
+        assert!(why.contains(TOKEN_FILE_VARIABLE), "{why}");
+        assert!(why.contains("is empty"), "{why}");
+    }
+
+    #[test]
+    fn a_token_file_gives_its_trimmed_value() {
+        let got = token_from(None, Some("/x/token".into()), None, |_| Ok("abc\n".into()));
+        assert!(
+            matches!(got, Ok(TokenSource::File(p, v)) if p == PathBuf::from("/x/token") && v == "abc")
+        );
+    }
 
     #[test]
     fn a_question_ends_with_its_suggestion() {

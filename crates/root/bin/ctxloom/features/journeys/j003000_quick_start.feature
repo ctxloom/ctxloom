@@ -10,8 +10,9 @@
 # for a turn's end in ctxloom's own session transcript. The first runs a real
 # Claude Code on Haiku, only when CTXLOOM_LIVE=1 asks for it, on the token
 # CLAUDE_CODE_OAUTH_TOKEN holds, else the lanes' token file
-# (CTXLOOM_LANE_CLAUDE_TOKEN_FILE, else ~/.config/secrets/claude-oauth-token);
-# otherwise it is skipped, said `SKIP` on the run's output. The second runs
+# (CTXLOOM_LANE_CLAUDE_TOKEN_FILE, else ~/.config/secrets/claude-oauth-token).
+# Not asked for, it is skipped, said `SKIP` on the run's output; asked for
+# with no token, it FAILS, naming the token file it tried. The second runs
 # the same terminal mechanics with a stand-in for Claude Code, and needs no
 # token.
 

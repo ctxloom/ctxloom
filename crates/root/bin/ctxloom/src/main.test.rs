@@ -510,6 +510,9 @@ pub(crate) mod files;
 #[path = "procs.test.rs"]
 pub(crate) mod procs;
 
+#[path = "terminal.test.rs"]
+pub(crate) mod terminal;
+
 #[path = "catalog.test.rs"]
 mod catalog;
 

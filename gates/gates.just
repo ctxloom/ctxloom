@@ -34,6 +34,16 @@
 #                        `mutants-staged` refuses a non-empty one (a crate
 #                        turns its own features on for its tests through a
 #                        dev-dependency on itself).
+#   test_feature_rules   "<package>=<package>/<feature> ...": as
+#                        `feature_rules`, a feature turned on whenever that
+#                        package is tested by the test gates (`_tests`), but
+#                        never in the mutation run, which refuses only
+#                        `feature_rules`: for a feature no dev-dependency can
+#                        turn on, as one a host's build cannot have (it may
+#                        be `if os() == ...`). Name it by its package, as
+#                        cargo takes it under --workspace too. A test that
+#                        needs it, in a run without it, is to be ignored
+#                        (nextest's SKIP), never passed unrun.
 #   features_prepare     a recipe of the justfile's, run before the tests
 #                        whenever a feature rule turns a feature on.
 #   red_judge            a recipe of the justfile's that `test-commit` asks,
@@ -537,8 +547,9 @@ _test-affected scope:
 # `--filter=<set>` when one is given (`test-staged`'s, from
 # `staged_tests_filter`; doc tests are not narrowed), each test in its own process, without stopping at
 # the first failure; then the doc tests of those with a library, which nextest
-# cannot run, once the rest pass. `feature_rules` turns on the features of the
-# packages selected (all of them for --workspace), after `features_prepare`.
+# cannot run, once the rest pass. `feature_rules` and `test_feature_rules`
+# turn on the features of the packages selected (all of them for
+# --workspace), after `features_prepare`.
 # The tests are built first by cargo, whose short messages nextest has no
 # form of. Its exit is its own, never nextest's passed through (nextest's
 # codes, https://docs.rs/nextest-metadata/latest/nextest_metadata/enum.NextestExitCode.html,
@@ -632,7 +643,7 @@ _tests-capped +packages:
         terse=(--status-level pass --final-status-level flaky --success-output never --failure-output immediate)
         cargo_terse=()
     fi
-    read -ra rules <<< "{{feature_rules}}"
+    read -ra rules <<< "{{feature_rules}} {{test_feature_rules}}"
     features=() narrow=()
     # `--filter=<set>` first: the nextest filterset the run is held to.
     if [[ $1 == --filter=* ]]; then

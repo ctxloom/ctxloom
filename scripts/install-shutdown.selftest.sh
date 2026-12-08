@@ -163,7 +163,7 @@ grep -q "own terminal.*\`!\`" "$tmp/gerr" || fail "guard fix: $(cat "$tmp/gerr")
 env -u CTXLOOM_SESSION "$guard" || fail "outside a session the guard refused"
 CTXLOOM_SESSION= "$guard" || fail "an empty CTXLOOM_SESSION refused"
 # Both recipes call it before anything is built.
-for r in "^install:" "^install-windows:"; do
+for r in "^install[ :]" "^install-windows:"; do
     sed -n "/$r/,/install-guard.sh/p" "$here/../justfile" | grep -q 'install-guard.sh' || fail "recipe $r does not call the guard"
     sed -n "/$r/,/install-guard.sh/p" "$here/../justfile" | grep -q 'cargo build\|install-build' && fail "recipe $r builds before the guard"
 done
@@ -173,7 +173,7 @@ done
 # binary's daemon (`daemon ensure`), which replaces any older idle one a
 # surviving session started between the stop and the rename.
 line_of() { grep -n -- "$1" <<< "$body" | head -n "${2:-1}" | tail -n 1 | cut -d: -f1 || true; }
-for r in "^install:" "^install-windows:"; do
+for r in "^install[ :]" "^install-windows:"; do
     body=$(sed -n "/$r/,/^    user_var()\|^    text=/p" "$here/../justfile")
     beside=$(line_of '\.new"')
     stop=$(line_of 'install-shutdown.sh')

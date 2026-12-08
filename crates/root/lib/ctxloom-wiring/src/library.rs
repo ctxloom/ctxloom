@@ -227,7 +227,7 @@ impl library_cli::Served for DaemonServed {
     ) -> Result<daemon_proto::v1::AssembledContext, Failure> {
         use daemon_api_client::LibraryReads;
         let wiring = self.wiring()?;
-        let client = crate::daemon::library_client(&wiring, &self.version)?;
+        let client = crate::daemon::read_client(&wiring, &self.version)?;
         crate::daemon::answered(client.assemble_context(request))
     }
 
@@ -270,7 +270,7 @@ macro_rules! served_read {
             > {
                 use daemon_api_client::LibraryReads;
                 let wiring = self.wiring()?;
-                let client = crate::daemon::library_client(&wiring, &self.version)?;
+                let client = crate::daemon::read_client(&wiring, &self.version)?;
                 let read = crate::daemon::answered(client.$method(under, request))?;
                 Ok((read.answer, read.notices))
             }

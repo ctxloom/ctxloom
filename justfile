@@ -57,6 +57,14 @@ staged_tree := "../.{name}.staged"
 feature_rules := ""
 features_prepare := ""
 
+# The test gates' own features (never the mutation run's, nor the shipped
+# binary's): on Linux, the pseudo-terminal, so the terminal journeys
+# (j003000, the Quick Start) and the pty contract tests run in every `just
+# test` and `test-pkg`. Off it, they are ignored, and nextest lists them so.
+# pty-process builds on no Windows, and a target-specific dependency is
+# refused by `lint-os`, so no manifest can turn it on by OS.
+test_feature_rules := if os() == "linux" { "ctxloom=ctxloom/pty-unix pty-unix=pty-unix/pty-process" } else { "" }
+
 # No judge of a red commit (owner ruling of 2026-11-13, fast hooks): a red
 # commit off the default branch goes through, and the landing gate's ratchet
 # (`land-ratchet`, `closeout-ratchet`) refuses red scenarios the branch added
@@ -125,8 +133,9 @@ workspace_wide := "Cargo.toml Cargo.lock rust-toolchain.toml proto/* .cargo/conf
 
 # The cargo arguments `check-windows` (gates/os-gates.just) compiles for a
 # Windows target: driven adapters that use the platform seams, without C
-# dependencies (those need a mingw C compiler).
-windows_packages := "-p content-fs -p config-files -p cache-files -p surface-files -p remote-git -p liveness -p thread-cpu -p session-files -p deps-files -p editor-process"
+# dependencies (those need a mingw C compiler). pty-unix is compiled as a
+# Windows build has it: without its `pty-process` feature, refusing spawns.
+windows_packages := "-p content-fs -p config-files -p cache-files -p surface-files -p remote-git -p liveness -p thread-cpu -p session-files -p deps-files -p editor-process -p pty-ports -p pty-unix"
 
 # Where this machine's checkout of rust-support's templates/clippy-disallowed.toml
 # is, the canonical OS and filesystem list `lint-clippy-sync` compares
@@ -605,9 +614,9 @@ lint-arch-staged:
 # threshold and every method the root's disallows (the file I/O the
 # file-system seam holds); refuse to lint if they differ.
 [group('check')]
-[doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
+[doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check, after the gate scripts' own self-tests")]
 [no-exit-message]
-lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment
+lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment selftest
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)

@@ -44,6 +44,10 @@ pub enum LibError {
     /// refused and writes nothing. (A command that must name its project
     /// mints the id at its root instead.)
     ProjectUnnamed { root: String },
+    /// A run in a project root (named by `--root` or `CTXLOOM_ROOT`) that has
+    /// no `.ctxloom` directory: only `init` makes the project, and a run
+    /// writes none of it first.
+    ProjectNotMade { root: String },
     /// No project root: no `.ctxloom` of its own, no git root, and no
     /// `--root` or `CTXLOOM_ROOT` (the user's home is never taken for one).
     ProjectRootNeeded { cwd: String },
@@ -102,6 +106,7 @@ impl cli_support::ExitClass for LibError {
     fn exit(&self) -> cli_support::Exit {
         match self {
             LibError::ProjectUnnamed { .. }
+            | LibError::ProjectNotMade { .. }
             | LibError::ProjectRootNeeded { .. }
             | LibError::DaemonInstanceHeld { .. }
             | LibError::DevcontainerAmbiguous { .. }
@@ -133,6 +138,7 @@ impl Diagnostic for LibError {
             LibError::DaemonOtherHome { .. } => code!("daemon-other-home"),
             LibError::DaemonNewer { .. } => code!("daemon-newer"),
             LibError::ProjectUnnamed { .. } => code!("project-unnamed"),
+            LibError::ProjectNotMade { .. } => code!("project-not-made"),
             LibError::ProjectRootNeeded { .. } => code!("project-root-needed"),
             LibError::Checkout { .. } => code!("checkout"),
             LibError::Scan { .. } => code!("scan"),
@@ -170,7 +176,9 @@ impl Diagnostic for LibError {
                 ("found", found.to_string().into()),
                 ("current", current.to_string().into()),
             ],
-            LibError::ProjectUnnamed { root } => vec![("root", root.as_str().into())],
+            LibError::ProjectUnnamed { root } | LibError::ProjectNotMade { root } => {
+                vec![("root", root.as_str().into())]
+            }
             LibError::ProjectRootNeeded { cwd } => vec![("cwd", cwd.as_str().into())],
             LibError::DevcontainerAmbiguous { paths } => vec![("paths", paths.as_str().into())],
             LibError::Checkout { path, detail }
@@ -240,6 +248,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(LibError::ProjectRootNeeded {
             cwd: "/home/u/newproj".to_string(),
+        }),
+        Box::new(LibError::ProjectNotMade {
+            root: "/home/u/newproj".to_string(),
         }),
         Box::new(LibError::ProjectUnnamed {
             root: "/work/app".to_string(),

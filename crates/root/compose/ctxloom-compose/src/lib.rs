@@ -412,6 +412,18 @@ impl Wiring {
         (at != self.home).then_some(at)
     }
 
+    /// [`Wiring::ctxloom_project`], where its `.ctxloom` directory is on disk.
+    /// A `--root` or `CTXLOOM_ROOT` that names a directory with none is a
+    /// project to be made, and only `init` makes it: a read or a failed run
+    /// names, registers and writes nothing there.
+    pub fn made_project(&self) -> Option<PathBuf> {
+        let root = self.ctxloom_project()?;
+        self.fs
+            .metadata(&root.join(config_files::APP_DIR_NAME))
+            .is_ok_and(|meta| meta.kind == file_system::Kind::Dir)
+            .then_some(root)
+    }
+
     /// Refused where there is no project root to work in (a run's need):
     /// no `CTXLOOM_ROOT` or `--root`, no `.ctxloom` of a project found by
     /// the walk, and no git root above the working directory. The user's
@@ -437,12 +449,18 @@ impl Wiring {
     /// neither is the root the registry's own (the git top, else the working
     /// directory). The home, and the project id the process was given.
     pub fn environment(&self) -> Environment {
+        // An inherited `CTXLOOM_ROOT` that gave way to the working
+        // directory's repository ([`Wiring::root_overridden`]) names no
+        // project here: the one the command acts on is the one the notice
+        // names.
+        let given_way = self.root_overridden().is_some();
         Environment {
             home: self.user_home.clone(),
             data_dir: Some(self.home.clone()),
             root: self
                 .env
                 .non_empty(run_ports::ROOT_VARIABLE)
+                .filter(|_| !given_way)
                 .map(PathBuf::from)
                 .or_else(|| self.ctxloom_project()),
             project_id: self
@@ -567,6 +585,20 @@ impl Wiring {
         match minting {
             Minting::AtRoot => self.naming_registration(),
             Minting::Never => self.registration(),
+        }
+    }
+
+    /// [`Wiring::library_registration`] for a read: where a root is named and
+    /// holds no `.ctxloom` ([`Wiring::made_project`]) there is no project to
+    /// name, so none is registered or marked and the read is asked outside
+    /// one. A write that needs the project names it
+    /// ([`Wiring::library_registration`]); a read never makes one.
+    pub fn read_registration(
+        &self,
+    ) -> Result<Option<daemon_proto::v1::ResolveProjectRequest>, LibError> {
+        match self.made_project() {
+            Some(_) => self.library_registration(Minting::AtRoot),
+            None => Ok(None),
         }
     }
 

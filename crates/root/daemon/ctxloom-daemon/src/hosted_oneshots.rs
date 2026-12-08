@@ -197,6 +197,15 @@ pub(crate) async fn hosted_setup<E: run_ports::Edge>(
         }
         None => Vec::new(),
     };
+    // A run names its project's id, which writes into the project's
+    // `.ctxloom`: where a root is named and has none, that is no project to
+    // run in, and nothing is written for it.
+    if let (Some(root), None) = (wiring.ctxloom_project(), wiring.made_project()) {
+        let refused = ctxloom_compose::LibError::ProjectNotMade {
+            root: root.display().to_string(),
+        };
+        return Err((RunError::Project(Report::of(&refused)), synced));
+    }
     let project = match tell_project(wiring.fs(), wiring.environment(), HarpNames) {
         Ok(project) => project,
         Err(e) => return Err((RunError::Project(e), synced)),

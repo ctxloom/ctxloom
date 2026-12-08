@@ -1096,6 +1096,20 @@ pub fn library_client<'a>(
     Ok(client_for(wiring, stamp, registration))
 }
 
+/// [`library_client`] for a library read: a root with no `.ctxloom` is asked
+/// outside a project, and nothing is named, marked or registered for it
+/// ([`Wiring::read_registration`]).
+pub fn read_client<'a>(
+    wiring: &'a Wiring,
+    stamp: &str,
+) -> Result<daemon_api_client::Client<Reach<'a>>, Failure> {
+    let registration = wiring.read_registration().map_err(|e| {
+        let exit = e.exit();
+        Failure::new(e, exit)
+    })?;
+    Ok(client_for(wiring, stamp, registration))
+}
+
 /// This command's client of the daemon for a read of the home's alone
 /// (`loadout`, step 10a U2): asked under `users/me`, wherever it is run,
 /// so no project is registered, minted or observed for it.

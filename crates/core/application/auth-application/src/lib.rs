@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use coded_diagnostic::{Arg, Diagnostic};
 pub use ctxloom_ports::ExportedVars;
+use env_template::{Ctx, Entry, Lookup};
 pub use library::config::declared::{Declared, DeclaredEngine};
 use library::config::engines;
 use library::config::evaluated::{self, Evaluated};
@@ -131,6 +132,10 @@ impl Diagnostic for FileOnly {
 struct Need {
     engine: String,
     vars: Vec<String>,
+    /// The entries a run resolves into the child's environment
+    /// (`engines.<engine>.auth.<type>.env`, the engine's `env`): a variable
+    /// among `vars` with an entry is given what its template yields.
+    entries: Vec<Entry>,
     required: bool,
     builtin: bool,
     /// The file of a source that is a file alone, which serves the primary
@@ -212,7 +217,7 @@ impl Auth {
                     usable_by: PRIMARY.to_string(),
                 };
             }
-            let found = self.held(&need.vars);
+            let found = self.held(&need);
             if found.is_none() && !need.required {
                 return Row {
                     engine: need.engine.clone(),
@@ -248,8 +253,20 @@ impl Auth {
     /// its carrier (`CTXLOOM_CHILD_<name>`, which a child's launch applies as the
     /// name; a session carries its token so, claude withholding its own).
     /// A name, never a value.
-    fn held(&self, vars: &[String]) -> Option<String> {
-        run_ports::credential_set(vars, |name| self.env.is_exported(name))
+    ///
+    /// A variable the config gives an entry is judged as a run resolves it
+    /// (`env_template::Template::resolve` over [`Configured`]): an entry that
+    /// does not resolve removes the variable from the child's environment
+    /// whatever the starter exports under its name, and one that does gives
+    /// it with nothing exported at all (`${file:}`, `${env:OTHER}`).
+    fn held(&self, need: &Need) -> Option<String> {
+        let world = Configured(&*self.env);
+        run_ports::credential_set(&need.vars, |name| {
+            match need.entries.iter().find(|entry| entry.variable == name) {
+                Some(entry) => entry.template.resolve(&world).is_ok(),
+                None => self.env.is_exported(name),
+            }
+        })
     }
 
     /// Whether the credential the delegated agents authenticate with is
@@ -260,7 +277,7 @@ impl Auth {
         needs(&config, &engines::engines_in_use(&config))
             .iter()
             .filter(|need| need.required && need.file.is_none())
-            .all(|need| self.held(&need.vars).is_some())
+            .all(|need| self.held(need).is_some())
     }
 
     /// The engines the delegated agents use whose effective `auth` is a file
@@ -285,7 +302,7 @@ impl Auth {
         needs(&config, engines)
             .into_iter()
             .map(|need| {
-                let exported = self.held(&need.vars).is_some();
+                let exported = self.held(&need).is_some();
                 let keyless = need.file.is_none() && !need.required && !exported;
                 let ready = need.file.is_some() || !need.required || exported;
                 let signs_in = (!ready).then_some(need.login).flatten();
@@ -316,6 +333,35 @@ impl Auth {
             .collect()
     }
 }
+
+/// What a run's templates are resolved over, as far as init can know it with no
+/// value in hand: an exported variable counts as set, a `${file:}` as a file a
+/// run reads (its absence refuses the run, by path, rather than silently
+/// leaving the child without), and what ctxloom provides as provided. The
+/// project's `.env` counts as unread: it is held back until the project is
+/// trusted, so a credential only it carries is not promised.
+struct Configured<'a>(&'a (dyn ExportedVars + Send + Sync));
+
+impl Lookup for Configured<'_> {
+    fn env(&self, name: &str) -> Option<String> {
+        self.0.is_exported(name).then(|| PRESENT.to_string())
+    }
+
+    fn dotenv(&self, _: &str) -> Option<String> {
+        None
+    }
+
+    fn file(&self, _: &str) -> Option<String> {
+        Some(PRESENT.to_string())
+    }
+
+    fn ctxloom(&self, _: Ctx) -> Option<String> {
+        Some(PRESENT.to_string())
+    }
+}
+
+/// A stand-in for a value: only whether one is there is ever asked.
+const PRESENT: &str = "present";
 
 /// The engines among `wanted` (each once, in name order) whose source is
 /// variables, with what it takes to satisfy each.
@@ -352,6 +398,7 @@ fn needs(config: &Evaluated, wanted: &[String]) -> Vec<Need> {
                     engine: engine.clone(),
                     required: true,
                     vars: Vec::new(),
+                    entries: Vec::new(),
                     builtin,
                     file: Some(file),
                     login: None,
@@ -361,6 +408,7 @@ fn needs(config: &Evaluated, wanted: &[String]) -> Vec<Need> {
                 engine: engine.clone(),
                 required: !builtin || engines::AuthSource::required(engine),
                 vars: env,
+                entries: settings.env_entries,
                 builtin,
                 file: None,
                 login,

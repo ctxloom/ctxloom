@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 coded-diagnostic.workspace = true
 ctxloom-ports.workspace = true
+env-template.workspace = true
 library.workspace = true
 run-ports.workspace = true
 runs.workspace = true

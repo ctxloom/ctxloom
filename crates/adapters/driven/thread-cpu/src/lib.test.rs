@@ -11,17 +11,48 @@ fn spin(for_: Duration) {
     }
 }
 
+/// The CPU a spinning worker burns before it reports.
+const SPUN: Duration = Duration::from_millis(100);
+
+/// How long a test waits for a worker before failing: a bound that says the
+/// worker is stuck, not a guess at how long the work takes.
+const GIVE_UP: Duration = Duration::from_secs(60);
+
+/// Burn CPU on the calling thread until `clock` (this thread's own) has
+/// advanced by `cpu`, failing past [`GIVE_UP`] of wall time.
+fn spin_cpu(clock: &dyn super::ThreadCpu, cpu: Duration) {
+    let start = clock.cpu_time().expect("reads");
+    let began = Instant::now();
+    let mut x = 0u64;
+    while clock.cpu_time().expect("reads").saturating_sub(start) < cpu {
+        assert!(
+            began.elapsed() < GIVE_UP,
+            "spun {GIVE_UP:?} without {cpu:?} of CPU"
+        );
+        for _ in 0..10_000 {
+            x = std::hint::black_box(x.wrapping_add(1));
+        }
+    }
+}
+
 // A reader made on one thread and read from another sees that thread's CPU
 // time grow while it spins, and stand still while it sleeps.
 #[test]
 fn another_threads_cpu_time_grows_while_it_spins_and_stands_still_asleep() {
     let (reader_tx, reader_rx) = std::sync::mpsc::channel();
     let (go_tx, go_rx) = std::sync::mpsc::channel::<bool>();
+    let (spun_tx, spun_rx) = std::sync::mpsc::channel::<()>();
     let worker = std::thread::spawn(move || {
+        let mine = this_thread_cpu().expect("a clock");
         reader_tx.send(this_thread_cpu().expect("a clock")).unwrap();
         // true: spin; false: finish.
         while let Ok(true) = go_rx.recv() {
-            spin(Duration::from_millis(200));
+            // Spin until this thread's OWN clock has advanced by SPUN of CPU,
+            // however long a loaded machine takes to schedule it, then say so:
+            // the test reads after the work is done, never after a wall-clock
+            // guess at it.
+            spin_cpu(mine.as_ref(), SPUN);
+            spun_tx.send(()).unwrap();
         }
     });
     let reader = reader_rx.recv().unwrap();
@@ -34,12 +65,15 @@ fn another_threads_cpu_time_grows_while_it_spins_and_stands_still_asleep() {
         "a blocked thread used {:?}",
         asleep.saturating_sub(before)
     );
-    // Spinning: it moves by about what it spun.
+    // Spinning: once the worker has spun SPUN of its own CPU, another
+    // thread's reader sees at least that.
     go_tx.send(true).unwrap();
-    std::thread::sleep(Duration::from_millis(400));
+    spun_rx
+        .recv_timeout(GIVE_UP)
+        .expect("the worker finished spinning");
     let spun = reader.cpu_time().expect("reads");
     assert!(
-        spun.saturating_sub(asleep) >= Duration::from_millis(100),
+        spun.saturating_sub(asleep) >= SPUN,
         "a spinning thread used {:?}",
         spun.saturating_sub(asleep)
     );

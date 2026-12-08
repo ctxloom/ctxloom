@@ -342,8 +342,17 @@ where
         let mut inner = std::mem::replace(&mut self.inner, fresh);
         Box::pin(async move {
             let mut response = inner.call(request).await?;
-            warn(response.headers_mut(), &calls.warnings());
-            name_release(response.headers_mut(), &calls.version());
+            // The warnings read the round and the read models' locks: on the
+            // blocking pool, never on this async worker.
+            let (warnings, version) =
+                tokio::task::spawn_blocking(move || (calls.warnings(), calls.version()))
+                    .await
+                    .unwrap_or_else(|joined| match joined.try_into_panic() {
+                        Ok(panic) => std::panic::resume_unwind(panic),
+                        Err(_) => (Vec::new(), String::new()),
+                    });
+            warn(response.headers_mut(), &warnings);
+            name_release(response.headers_mut(), &version);
             Ok(response)
         })
     }
@@ -718,11 +727,14 @@ impl Served {
 
     /// [`Served::answer`], the answer's `NOTICE_METADATA` carrying how
     /// current it is when a projection it reads (`reads`, by name) is behind
-    /// ([`Calls::as_of`]), and nothing otherwise.
+    /// ([`Calls::as_of`]), and nothing otherwise. The notice is worked out on
+    /// the blocking pool beside the use case, never on an async worker: it
+    /// reads the projections' locks, and a lock waited on from a worker
+    /// parks it.
     async fn answer_as_of<T, R, F, Fut>(
         &self,
         request: Request<T>,
-        reads: &[&str],
+        reads: &'static [&'static str],
         call: F,
     ) -> Result<Response<R>, Status>
     where
@@ -731,8 +743,11 @@ impl Served {
         F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
         Fut: Future<Output = Result<R, ApiError>> + Send,
     {
-        let mut response = self.answer(request, call).await?;
-        noticed(response.metadata_mut(), &self.calls.as_of(reads));
+        let (answered, notices) = self
+            .run(request, call, move |calls| calls.as_of(reads))
+            .await?;
+        let mut response = answered.map(Response::new).map_err(status_of_error)?;
+        noticed(response.metadata_mut(), &notices);
         Ok(response)
     }
 
@@ -750,13 +765,40 @@ impl Served {
         F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
         Fut: Future<Output = Result<R, ApiError>> + Send,
     {
+        let (answered, _) = self.run(request, call, |_| Vec::new()).await?;
+        answered.map(Response::new).map_err(status_of_error)
+    }
+
+    /// `call`'s use case on the blocking pool, and `notices` (what the answer
+    /// says of itself) worked out there too, once the use case answered
+    /// without a refusal: everything that may wait on a lock stays off the
+    /// async workers.
+    async fn run<T, R, F, Fut>(
+        &self,
+        request: Request<T>,
+        call: F,
+        notices: impl FnOnce(&dyn Calls) -> Vec<v1::Notice> + Send + 'static,
+    ) -> Result<(Result<R, ApiError>, Vec<v1::Notice>), Status>
+    where
+        T: Send + 'static,
+        R: Send + 'static,
+        F: FnOnce(Arc<dyn Calls>, T) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<R, ApiError>> + Send,
+    {
         let calls = Arc::clone(&self.calls);
         let message = request.into_inner();
         let runtime = tokio::runtime::Handle::current();
-        let answered = tokio::task::spawn_blocking(move || runtime.block_on(call(calls, message)))
-            .await
-            .map_err(|joined| infrastructure(Infrastructure::Failed, joined.to_string()))?;
-        answered.map(Response::new).map_err(status_of_error)
+        tokio::task::spawn_blocking(move || {
+            let answered = runtime.block_on(call(Arc::clone(&calls), message));
+            let said = if answered.is_ok() {
+                notices(calls.as_ref())
+            } else {
+                Vec::new()
+            };
+            (answered, said)
+        })
+        .await
+        .map_err(|joined| infrastructure(Infrastructure::Failed, joined.to_string()))
     }
 }
 

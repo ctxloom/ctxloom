@@ -261,12 +261,20 @@ fn bare_line_feed(text: &str) -> Option<usize> {
         .map(|(at, _)| at)
 }
 
-/// The scenario ended: write its cast if it passed.
+/// The scenario ended (or was skipped, said as not passed): write its cast
+/// if it passed.
 pub(crate) fn end(passed: bool) {
     end_into(&cast_dir(), passed);
 }
 
+/// popcorn-pickle builds a cast of a failed run too, marked failed, and
+/// returns it in `Error::ScenarioFailed`; it is dropped here, since the
+/// casts are the site's and a failed scenario writes none
+/// (scripts/record-casts.sh). Every other error fails the scenario, a
+/// failed one included: above all `Error::SecretInCast`, a recording that
+/// could have shown a secret.
 fn end_into(dir: &Path, passed: bool) {
+    use popcorn_pickle::capture::Error;
     let Some(active) = ACTIVE.with(|active| active.borrow_mut().take()) else {
         return;
     };
@@ -276,11 +284,12 @@ fn end_into(dir: &Path, passed: bool) {
         Outcome::Failed
     };
     match active.recorder.finish(outcome) {
-        Ok(Some(cast)) => {
+        Ok(cast) if passed => {
             cast.write_under(dir).expect("the cast is written");
         }
-        Ok(None) => {}
-        Err(e) => panic!("a passed @cast scenario has no cast: {e:?}"),
+        Ok(_) => panic!("a failed @cast scenario's recording called it a pass"),
+        Err(Error::ScenarioFailed(_)) if !passed => {}
+        Err(e) => panic!("the @cast scenario's recording failed: {e:?}"),
     }
 }
 
@@ -358,6 +367,28 @@ Feature: Init
         let (_root, dir) = casts();
         play(TAGGED, &dir, false);
         assert!(!files::exists(&dir), "a failed scenario left {dir:?}");
+    }
+
+    #[test]
+    fn test_a_failed_scenario_that_drew_a_secret_is_refused_not_dropped() {
+        let (_root, dir) = casts();
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        in_step(&scenario.steps[0]);
+        // Token-shaped, so no declaration is needed for the check to see it.
+        let said = Ran {
+            code: 1,
+            stdout: format!("sk-ant-{}\n", "x".repeat(24)), // gitleaks:allow
+            stderr: String::new(),
+        };
+        command("ctxloom x", &said, PROJECT, HOME);
+        let refused = std::panic::catch_unwind(|| end_into(&dir, false));
+        assert!(
+            refused.is_err(),
+            "a recording that could show a secret is an error"
+        );
+        assert!(!files::exists(&dir));
     }
 
     #[test]

@@ -4427,9 +4427,10 @@ dependencies = [
 [[package]]
 name = "popcorn-pickle"
 version = "0.1.0"
-source = "git+https://github.com/benjaminabbitt/popcorn-pickle?rev=c8403c8396b091ca88d474a3387f3efa5166a889#c8403c8396b091ca88d474a3387f3efa5166a889"
+source = "git+https://github.com/benjaminabbitt/popcorn-pickle?rev=df0e76ab23d2ee57985121d55f07061c2a08e5fd#df0e76ab23d2ee57985121d55f07061c2a08e5fd"
 dependencies = [
  "serde_json",
+ "vt100",
 ]
 
 [[package]]

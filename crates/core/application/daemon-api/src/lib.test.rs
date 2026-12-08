@@ -10,6 +10,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
         codes,
         [
             "daemon-api-start-up-incomplete",
+            "daemon-api-locks-busy",
             "daemon-api-handing-over",
             "daemon-api-projection-behind",
             "daemon-api-as-of",

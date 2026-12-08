@@ -94,7 +94,7 @@ done
 for v in CTXLOOM_ENDPOINT CTXLOOM_BEARER CTXLOOM_TLS_CERT; do
   eval "[ -z \"\${$v:-}\" ]" || echo "$v" >> "$here/engine-had"
 done
-[ "${HOME:-}" = "$(cygpath -u "$CLAUDE_CONFIG_DIR" 2>/dev/null || printf %s "$CLAUDE_CONFIG_DIR")" ] || echo "HOME" >> "$here/engine-had"
+[ -n "${HOME:-}" ] && [ "$HOME" != "$(cygpath -u "$CLAUDE_CONFIG_DIR" 2>/dev/null || printf %s "$CLAUDE_CONFIG_DIR")" ] || echo "HOME" >> "$here/engine-had"
 env | grep -E '^(CTXLOOM_|CLAUDE_CONFIG_DIR=|PATH=)' > "$here/engine-env"
 pwd > "$here/engine-cwd"
 settings=""
@@ -144,7 +144,7 @@ done
 for v in CTXLOOM_ENDPOINT CTXLOOM_BEARER CTXLOOM_TLS_CERT; do
   eval "[ -z \"\${$v:-}\" ]" || echo "$v" >> "$here/engine-had"
 done
-[ "${HOME:-}" = "$(cygpath -u "$CLAUDE_CONFIG_DIR" 2>/dev/null || printf %s "$CLAUDE_CONFIG_DIR")" ] || echo "HOME" >> "$here/engine-had"
+[ -n "${HOME:-}" ] && [ "$HOME" != "$(cygpath -u "$CLAUDE_CONFIG_DIR" 2>/dev/null || printf %s "$CLAUDE_CONFIG_DIR")" ] || echo "HOME" >> "$here/engine-had"
 [ -z "${ANTHROPIC_AUTH_TOKEN:-}" ] || echo "ANTHROPIC_AUTH_TOKEN" >> "$here/engine-had"
 env | grep -E '^(CTXLOOM_|CLAUDE_CONFIG_DIR=|PATH=)' > "$here/engine-env"
 n=0

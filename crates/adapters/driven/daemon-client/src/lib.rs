@@ -763,6 +763,13 @@ impl DaemonApi for DaemonClient {
         call!(self, stop_session, "StopSession", request)
     }
 
+    async fn renew_lease(
+        &self,
+        request: v1::RenewLeaseRequest,
+    ) -> Result<v1::RenewLeaseResponse, Called> {
+        call!(self, renew_lease, "RenewLease", request)
+    }
+
     async fn answer_approval(
         &self,
         request: v1::AnswerApprovalRequest,

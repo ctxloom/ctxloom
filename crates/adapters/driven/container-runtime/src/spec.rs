@@ -4,9 +4,9 @@
 //! No other code assembles a container argv (containment gate G10).
 //!
 //! A spec is a closed value. A field that is not there cannot be widened:
-//! there is no `cap_add`, `device`, `pid`, `ipc`, `uts`, `network`, `volume`,
+//! there is no `cap_add`, `device`, `pid`, `ipc`, `uts`, `volume`,
 //! `sysctl`, `group_add`, `volumes_from`, `cgroupns` or free `security_opt`
-//! field, and the argv parser refuses every flag outside the list below.
+//! field, and its one network value is a list of host ports, never a mode, and the argv parser refuses every flag outside the list below.
 //!
 //! The forms the parser accepts, and nothing else (a podman or docker `create`):
 //! `--pull=never`, `--init`, `--name N`, `--label K=V` (keys `ctxloom.run`,
@@ -18,7 +18,8 @@
 //! `-w P`, `--mount type=bind,src=S,dst=D[,ro]`, `--mount type=tmpfs,dst=D`
 //! with `notmpcopyup` on podman (its tmpfs otherwise copies the image's
 //! directory up under a mask) or `readonly` on docker (each destination once),
-//! `-e NAME` (no value), then the image, program and arguments.
+//! `--network pasta[:-T,PORT,..]` (rootless podman only; exactly the spec's
+//! own network value), `-e NAME` (no value), then the image, program and arguments.
 //!
 //! S2 builds the check probe's spec and the `Probe` mount kind; the agent and
 //! route-probe kinds and the other mount kinds arrive with the launcher.
@@ -30,11 +31,13 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 use isolation_ports::{Access, Chosen, Mask, MaskShape, PlannedMount, Protected};
 
 mod agent;
+mod network;
 mod proofs;
 
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use agent::diagnostic_samples as agent_diagnostic_samples;
 pub use agent::{AgentSpec, SpecRefusal};
+pub use network::Network;
 use proofs::Mounted;
 
 /// The engine command line that renders and runs a spec.
@@ -187,6 +190,9 @@ pub struct ContainerSpec {
     mounts: Vec<Mount>,
     /// The plan's masks: podman's `mask=` list, docker's tmpfs for a directory.
     masks: Vec<Mask>,
+    network: Network,
+    /// Ports the daemon listens on: `validate` refuses to forward one.
+    daemon_ports: Vec<u16>,
     env: Vec<String>,
     /// Path variables given as literals; each name is in [`LITERAL_ENV`].
     literal_env: Vec<(String, String)>,
@@ -225,6 +231,8 @@ impl ContainerSpec {
             labels: vec![("ctxloom.home", probe.home)],
             mounts: vec![Mount::Probe(probe.probe)],
             masks: Vec::new(),
+            network: Network::default(),
+            daemon_ports: Vec::new(),
             env: Vec::new(),
             literal_env: Vec::new(),
             interactive: false,
@@ -287,6 +295,9 @@ impl ContainerSpec {
             "-w".to_string(),
             self.workdir.clone(),
         ]);
+        if let Some(mode) = self.network.argument(self.cli, self.ownership) {
+            argv.extend(["--network".to_string(), mode]);
+        }
         for mount in &self.mounts {
             let ro = if mount.read_only() { ",ro" } else { "" };
             argv.extend([
@@ -328,6 +339,7 @@ impl ContainerSpec {
                 Why::UserNotNumericNonRoot,
             ));
         }
+        self.network.check(&self.daemon_ports)?;
         self.validate_argv(self.argv(Flavour::Linux).as_slice(), chosen, protected)
     }
 
@@ -372,6 +384,9 @@ pub enum Why {
     AnchorMissing,
     AncestorAfterDescendant,
     SourceNotDerived,
+    NetworkNotThePlans,
+    HostPortInvalid,
+    HostPortIsTheDaemons,
 }
 
 impl Why {
@@ -402,6 +417,9 @@ impl Why {
             Why::AnchorMissing => "anchor-missing",
             Why::AncestorAfterDescendant => "ancestor-after-descendant",
             Why::SourceNotDerived => "source-not-derived",
+            Why::NetworkNotThePlans => "network-not-the-plans",
+            Why::HostPortInvalid => "host-port-invalid",
+            Why::HostPortIsTheDaemons => "host-port-is-the-daemons",
         }
     }
 }
@@ -459,6 +477,7 @@ struct Parse<'a> {
     cap_dropped: bool,
     no_new_privs: bool,
     user_given: bool,
+    network_given: bool,
     destinations: Vec<String>,
     mounted: Vec<Mounted>,
     mask_list: Vec<String>,
@@ -477,6 +496,7 @@ impl<'a> Parse<'a> {
             cap_dropped: false,
             no_new_privs: false,
             user_given: false,
+            network_given: false,
             destinations: Vec::new(),
         }
     }
@@ -503,7 +523,8 @@ impl<'a> Parse<'a> {
                 "--init" | "-i" | "-t" => {}
                 "--cap-drop=ALL" => self.cap_dropped = true,
                 "--userns=keep-id" if self.spec.keep_id => {}
-                "--name" | "--label" | "--security-opt" | "--user" | "-w" | "--mount" | "-e" => {
+                "--name" | "--label" | "--security-opt" | "--user" | "-w" | "--mount" | "-e"
+                | "--network" => {
                     let value = words
                         .next()
                         .ok_or_else(|| Violation::new(word.as_str(), Why::FlagNotAllowed))?;
@@ -518,6 +539,7 @@ impl<'a> Parse<'a> {
             None => return Err(Violation::new("image", Why::ImageNotTheSpecs)),
         }
         self.require_root_flags()?;
+        self.require_network()?;
         proofs::prove(&self.mounted, &self.mask_list, self.chosen, self.protected)
     }
 
@@ -545,7 +567,33 @@ impl<'a> Parse<'a> {
             "--security-opt" => self.security_opt(value),
             "--mount" => self.mount(value),
             "-e" => env_name(value),
+            "--network" => self.network(value),
             _ => Err(Violation::new(value, Why::FlagNotAllowed)),
+        }
+    }
+
+    fn network(&mut self, value: &str) -> Result<(), Violation> {
+        let expected = self
+            .spec
+            .network
+            .argument(self.spec.cli, self.spec.ownership);
+        if self.network_given || expected.as_deref() != Some(value) {
+            return Err(Violation::new(value, Why::NetworkNotThePlans));
+        }
+        self.network_given = true;
+        Ok(())
+    }
+
+    /// The stated mode is there when the spec states one.
+    fn require_network(&self) -> Result<(), Violation> {
+        let stated = self
+            .spec
+            .network
+            .argument(self.spec.cli, self.spec.ownership)
+            .is_some();
+        match stated && !self.network_given {
+            true => Err(Violation::new("--network", Why::NetworkNotThePlans)),
+            false => Ok(()),
         }
     }
 

@@ -16,10 +16,12 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 use crate::{Access, HostTree, WalkRefusal};
 
 pub(crate) mod git;
+pub(crate) mod guest;
 pub(crate) mod secrets;
 pub(crate) mod session;
 
 pub use git::{git_dirs, GitDirs, GitLayer};
+pub use guest::{GuestBinaryLayer, GUEST_TARGET};
 pub use secrets::SecretFilesLayer;
 pub use session::SessionHomeLayer;
 
@@ -177,6 +179,9 @@ pub enum LayerRefusal {
     /// A secret file a contained child's environment is read from is not a
     /// plain file.
     SecretFileUnavailable { path: String },
+    /// The guest binary a contained child runs ctxloom from is not a plain
+    /// file.
+    GuestUnavailable { path: String },
 }
 
 impl From<WalkRefusal> for LayerRefusal {
@@ -200,6 +205,7 @@ impl Diagnostic for LayerRefusal {
             LayerRefusal::GitDirUnresolved { .. } => code!("git-dir-unresolved"),
             LayerRefusal::SessionHomeUnavailable { .. } => code!("session-home-unavailable"),
             LayerRefusal::SecretFileUnavailable { .. } => code!("secret-file-unavailable"),
+            LayerRefusal::GuestUnavailable { .. } => code!("guest-unavailable"),
         }
     }
 
@@ -211,7 +217,8 @@ impl Diagnostic for LayerRefusal {
                 ("path", path.as_str().into()),
             ],
             LayerRefusal::SessionHomeUnavailable { path }
-            | LayerRefusal::SecretFileUnavailable { path } => vec![("path", path.as_str().into())],
+            | LayerRefusal::SecretFileUnavailable { path }
+            | LayerRefusal::GuestUnavailable { path } => vec![("path", path.as_str().into())],
         }
     }
 }
@@ -229,6 +236,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(LayerRefusal::SecretFileUnavailable {
             path: "/h/.config/secrets/token".to_string(),
+        }),
+        Box::new(LayerRefusal::GuestUnavailable {
+            path: "/h/.local/lib/ctxloom/ctxloom-guest".to_string(),
         }),
     ]
 }

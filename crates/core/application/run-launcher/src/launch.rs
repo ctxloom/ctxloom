@@ -220,6 +220,7 @@ pub fn launch_of(
     let launch = Launch {
         at: request.at.clone(),
         secret_files,
+        host_ports: request.settings.host_ports.clone(),
         session_home: set_up.home.home.clone(),
         session_lock: request.session_lock.clone(),
         ignored,

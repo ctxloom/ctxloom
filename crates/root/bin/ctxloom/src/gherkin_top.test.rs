@@ -208,7 +208,7 @@ fn spawn_stream(w: &mut World, line: &str) -> Stream {
     // The stream is the daemon's once its watch is called: an action the
     // scenario takes next (a removal, an ask) is then news to it, not
     // something that happened before it looked.
-    if w.top.elsewhere.is_none() && daemon_spec::daemon_log_text(w).contains("serving at") {
+    if w.top.elsewhere.is_none() && daemon_spec::daemon_log_text(w).contains("ready at") {
         let deadline = Instant::now() + Duration::from_secs(10);
         while watches_served(w) <= watches_before && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
@@ -770,6 +770,9 @@ fn child_of(w: &mut World, child: String, owner: String) {
 #[when(regex = r#"^the engine of "([^"]+)" asks to run "([^"]+)" with "([^"]*)"$"#)]
 fn engine_of_asks(w: &mut World, child: String, tool: String, input: String) {
     settle_mark(w);
+    // An ask made before a started screen has its snapshot is in the snapshot,
+    // which rings no bell; the ask here is news only to a screen that is open.
+    super::top_screen::wait_opened(w);
     daemon_spec::ask(w, &child, &tool, &input);
 }
 

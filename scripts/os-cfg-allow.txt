@@ -1,9 +1,8 @@
-# The allowed exceptions to `just lint-os` (scripts/os-cfg-check.sh): code
-# in this workspace that names an OS. One per line:
-#   <file> | <text on the line> | <why>
-# Keep it short: an exception is code the os crate cannot hold.
-crates/adapters/driven/ctxloom-sealing/src/lib.test.rs | #[cfg(unix)] | test-only: a FIFO (mkfifo) and a device (/dev/zero) exist only on unix; the os crate holds no such fixture
-crates/adapters/driven/thread-cpu/src/lib.rs | #[cfg(target_os = "linux")] | a thread's CPU clock differs per host and the os crate holds none
-crates/adapters/driven/thread-cpu/src/lib.rs | #[cfg(target_os = "macos")] | a thread's CPU clock differs per host and the os crate holds none
-crates/adapters/driven/thread-cpu/src/lib.rs | #[cfg(windows)] | a thread's CPU clock differs per host and the os crate holds none
-crates/adapters/driven/thread-cpu/src/lib.rs | #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))] | a thread's CPU clock differs per host and the os crate holds none
+# The platform-adapter crates allowed to hold OS-specific code, for
+# `just lint-os` (scripts/os-cfg-check.sh). One crate per line:
+#   <crate dir> | <why>
+# The whole crate is covered (sources, tests, manifest); the entry never
+# widens past it. It must sit under an adapters/ ring, behind a port the
+# rest of the workspace depends on.
+crates/adapters/driven/thread-cpu | a thread's CPU clock is read differently on Linux, macOS and Windows; this crate is the only one that reads it, one module per host
+crates/adapters/driven/ctxloom-sealing | the sealing adapter's tests need a FIFO (mkfifo) and a device (/dev/zero), which exist only on unix; the os crate holds no such fixture

@@ -63,18 +63,30 @@ pub(crate) struct Time<'a> {
     pub wall: &'a dyn Fn() -> i64,
     /// The health and phase of the server with this pid.
     pub look: &'a dyn Fn(u32) -> Seen,
+    /// The per-thread capture of the server with this pid, taken before a
+    /// wedged one is killed.
+    pub capture: &'a dyn Fn(u32) -> Vec<String>,
 }
 
 /// The server's health and phase as `files`' discovery file names them for
 /// the server with this pid; a discovery of another process's is no answer.
 fn seen(files: &DaemonFiles, server: u32) -> Seen {
+    seen_by(files, server, &daemon::health_within)
+}
+
+/// [`seen`], the health asked by `ask` (within the time it is given).
+fn seen_by(
+    files: &DaemonFiles,
+    server: u32,
+    ask: &dyn Fn(&run_ports::Discovery, Duration) -> Health,
+) -> Seen {
     let Some(found) = files.discovery().filter(|found| found.pid == server) else {
         return Seen {
             health: Health::Down,
             phase: None,
         };
     };
-    let health = daemon::health(&found);
+    let health = ask(&found, daemon::SUPERVISED_HEALTH_WAIT);
     let phase = match health {
         Health::Down => None,
         _ => daemon::status_of(&found).and_then(|status| phase_of(status.phase)),
@@ -154,6 +166,7 @@ pub(crate) fn supervise(
         asked_to_stop: &asked,
         terminate: &terminate,
         kill: &kill,
+        capture: time.capture,
         replaced: &replaced,
         record: &record,
         say: &said,
@@ -285,6 +298,15 @@ pub(crate) fn command(
     let now = machine_time(started);
     let fs = wiring.fs();
     let look = |server: u32| seen(&files, server);
+    let capture = |server: u32| {
+        super::stacks::capture(
+            fs.as_ref(),
+            Path::new("/proc"),
+            server,
+            super::stacks::LIMITS,
+            &|| std::thread::sleep(super::stacks::PAUSE),
+        )
+    };
     let configured = || daemon::home_config(&fs, &home).map(drop).map_err(misread);
     let ended = supervise(
         &files,
@@ -299,6 +321,7 @@ pub(crate) fn command(
             now: &now,
             wall: &machine_wall,
             look: &look,
+            capture: &capture,
         },
         LOCK_WAIT,
         lifeline(env).as_deref(),

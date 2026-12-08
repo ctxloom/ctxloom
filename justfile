@@ -57,6 +57,14 @@ staged_tree := "../.{name}.staged"
 feature_rules := ""
 features_prepare := ""
 
+# The test gates' own features (never the mutation run's, nor the shipped
+# binary's): on Linux, the pseudo-terminal, so the terminal journeys
+# (j003000, the Quick Start) and the pty contract tests run in every `just
+# test` and `test-pkg`. Off it, they are ignored, and nextest lists them so.
+# pty-process builds on no Windows, and a target-specific dependency is
+# refused by `lint-os`, so no manifest can turn it on by OS.
+test_feature_rules := if os() == "linux" { "ctxloom=ctxloom/pty-unix pty-unix=pty-unix/pty-process" } else { "" }
+
 # No judge of a red commit (owner ruling of 2026-11-13, fast hooks): a red
 # commit off the default branch goes through, and the landing gate's ratchet
 # (`land-ratchet`, `closeout-ratchet`) refuses red scenarios the branch added
@@ -125,8 +133,9 @@ workspace_wide := "Cargo.toml Cargo.lock rust-toolchain.toml proto/* .cargo/conf
 
 # The cargo arguments `check-windows` (gates/os-gates.just) compiles for a
 # Windows target: driven adapters that use the platform seams, without C
-# dependencies (those need a mingw C compiler).
-windows_packages := "-p content-fs -p config-files -p cache-files -p surface-files -p remote-git -p liveness -p thread-cpu -p session-files -p deps-files -p editor-process"
+# dependencies (those need a mingw C compiler). pty-unix is compiled as a
+# Windows build has it: without its `pty-process` feature, refusing spawns.
+windows_packages := "-p content-fs -p config-files -p cache-files -p surface-files -p remote-git -p liveness -p thread-cpu -p session-files -p deps-files -p editor-process -p pty-ports -p pty-unix"
 
 # Where this machine's checkout of rust-support's templates/clippy-disallowed.toml
 # is, the canonical OS and filesystem list `lint-clippy-sync` compares
@@ -235,18 +244,20 @@ _extract-plain-binary log rc:
 # installed binary stays (scripts/install-shutdown.sh, its self-test in
 # `just selftest`).
 [group('install')]
-[doc("Build the purge-flavour binary and install it as ~/.local/bin/ctxloom (home ~/.ctxloom)")]
+[doc("Build the purge-flavour binary and the static guest ctxloom, install them as ~/.local/lib/ctxloom/{ctxloom,ctxloom-guest} behind ~/.local/bin/ctxloom (home ~/.ctxloom)")]
 [no-exit-message]
-install:
+install profile="dev":
     #!/usr/bin/env bash
     set -euo pipefail
     "{{TOP}}/scripts/install-guard.sh"
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     target=${CARGO_TARGET_DIR:-{{TOP}}/target}
-    built="$target/debug/ctxloom"
+    # cargo puts the dev profile in target/debug, any other in target/<profile>.
+    dir={{ if profile == "dev" { "debug" } else { profile } }}
+    built="$target/$dir/ctxloom"
     just --justfile {{TOP}}/justfile _run install-build ctxloom cargo \
-        bash -c 'cargo build "${@:4}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom --features purge &&
+        bash -c 'cargo build --profile {{profile}} "${@:4}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom --features purge &&
             "$1/scripts/plain-engines-check.sh" "$2" &&
             "$1/scripts/purge-present-check.sh" "$2"' install {{TOP}} "$built" "${terse[@]}"
     lib="$HOME/.local/lib/ctxloom"
@@ -256,6 +267,11 @@ install:
     # The daemon's binary leads every child's PATH: nobody but its owner may
     # write its directory, whatever umask made it (a 002 umask makes 775).
     chmod 0755 "$lib"
+    # The static guest every container child runs, built from this same tree
+    # and installed beside the daemon's own binary BEFORE the daemon is
+    # replaced: a guest that cannot be built stops the install with nothing
+    # replaced.
+    just --justfile {{TOP}}/justfile install-guest "$built" "$lib"
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
     else
@@ -292,6 +308,11 @@ install:
         # command hash, which may still map ctxloom to Go's binary.
         echo "note run 'rehash' (zsh) or 'hash -r' (bash) in shells that ran ctxloom before"
     fi
+
+[group('install')]
+[doc("`just install` with the release profile: an optimised daemon binary, same guard, guest and wrapper")]
+[no-exit-message]
+install-release: (install "release")
 
 # Install the Rust ctxloom on Windows (owner ruling: the exe on PATH and a
 # user CTXLOOM_DATA_DIR), under Git Bash: the PLAIN binary (`cargo build` of the
@@ -442,6 +463,56 @@ build-static profile="release" flavour="plain":
     {{TOP}}/scripts/static-binary-check.sh "$built" >&2
     echo "$built"
 
+# The static guest ctxloom a container child runs: the one binary the container
+# launcher mounts read-only at /usr/local/bin/ctxloom in each child (the agent
+# image has no ctxloom, and the host's dynamic binary needs a newer libc than
+# it). Built with the host's musl-gcc when there is one, else in the dev
+# container. Prints the binary's path.
+[group('install')]
+[doc("Build the static guest ctxloom a container child runs and print its path")]
+[no-exit-message]
+guest-binary:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v musl-gcc >/dev/null 2>&1; then
+        just --justfile {{TOP}}/justfile build-static release plain | tail -n 1
+    else
+        just --justfile {{TOP}}/justfile devcontainer build-static release plain >&2
+        echo "{{TOP}}/target/devcontainer/x86_64-unknown-linux-musl/release/ctxloom"
+    fi
+
+# Install the guest binary as `ctxloom-guest` in `lib`, beside the daemon's
+# binary (ctxloom-compose's `container_guest::GUEST_FILE`, where the daemon
+# looks), when it is built from the same tree as `built`, the daemon's own
+# binary: the same VERSION and commit. (A dirty tree stamps each build with its
+# own time, so the stamps are compared without it.) A child's `ctxloom version`
+# is then the daemon's. `lib` is the install's, so a test installs to a scratch
+# one.
+[group('install')]
+[doc("Build and install the static guest ctxloom beside the daemon's: install-guest <daemon binary> <lib dir>")]
+[no-exit-message]
+install-guest built lib:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    guest=$(just --justfile {{TOP}}/justfile guest-binary)
+    stamp() { "$1" version --format json | jq -r .value.version | tr -d '\r' | sed -E 's/-[0-9]{8}T[0-9]{6}$//'; }
+    daemon_stamp=$(stamp '{{built}}')
+    guest_stamp=$(stamp "$guest")
+    if [ "$daemon_stamp" != "$guest_stamp" ]; then
+        echo "FAIL install-guest: the guest is $guest_stamp and the daemon's binary is $daemon_stamp: they were not built from the same tree" >&2
+        echo "  fix: build both again from one checkout (\`just install\` does)" >&2
+        exit 1
+    fi
+    mkdir -p '{{lib}}'
+    target='{{lib}}/ctxloom-guest'
+    if cmp -s "$guest" "$target"; then
+        echo "ok   unchanged $target ($guest_stamp)"
+    else
+        install -m 0755 "$guest" "$target.new"
+        mv -f "$target.new" "$target"
+        echo "ok   installed $target ($guest_stamp)"
+    fi
+
 # A just recipe run in the dev container (.devcontainer/Containerfile, built and
 # tagged ctxloom-dev:local first), for a build the host lacks the tools for:
 # `just devcontainer build-static` needs musl-gcc, which only the image carries.
@@ -462,8 +533,20 @@ devcontainer +args:
     mkdir -p "$out/cargo-registry" "$out/cargo-git"
     "$engine" build -q -t ctxloom-dev:local -f {{TOP}}/.devcontainer/Containerfile {{TOP}}/.devcontainer >&2
     userns=(); [ "$engine" = podman ] && userns=(--userns=keep-id)
+    # A checkout that points a dependency at a local checkout of another
+    # repository (.cargo/local-pins.toml, which the build reads from the
+    # checkout) needs that checkout where the pin names it: each repository a
+    # pin names is mounted read-only at its own path.
+    pinned=()
+    if [ -f {{TOP}}/.cargo/local-pins.toml ]; then
+        while read -r repo; do
+            pinned+=(-v "$repo:$repo:ro")
+        done < <(sed -n 's/^[^#]*path = "\([^"]*\)".*/\1/p' {{TOP}}/.cargo/local-pins.toml |
+            while read -r dir; do git -C "$dir" rev-parse --show-toplevel; done | sort -u)
+    fi
     exec "$engine" run --rm "${userns[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -e CARGO_TARGET_DIR="$out" -v "$out/cargo-registry:/usr/local/cargo/registry" -v "$out/cargo-git:/usr/local/cargo/git" \
+        ${pinned[@]+"${pinned[@]}"} \
         -v {{TOP}}:{{TOP}} -v "$common:$common" -w {{TOP}} \
         ctxloom-dev:local just {{args}}
 
@@ -531,9 +614,9 @@ lint-arch-staged:
 # threshold and every method the root's disallows (the file I/O the
 # file-system seam holds); refuse to lint if they differ.
 [group('check')]
-[doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
+[doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check, after the gate scripts' own self-tests")]
 [no-exit-message]
-lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment
+lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment selftest
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -853,14 +936,15 @@ test-container: (_require-nextest "test-container")
     exit "$rc"
 
 # Mutation-test a batch (base..head; base defaults to the merge-base with main,
-# head to HEAD) in a throwaway worktree: scripts/mutants-batch.sh. Nothing else
+# head to HEAD; an optional commit list limits it to the lines those commits
+# changed) in a throwaway worktree: scripts/mutants-batch.sh. Nothing else
 # runs Cherenkov but the `mutants-staged` gate recipe it drives, and the
 # nightly's whole-workspace scoring (`mutants-shard`, `mutants-score`).
 [group('closeout')]
-[doc("Mutation-test a batch: mutants-batch [base] [head]")]
+[doc("Mutation-test a batch: mutants-batch [base] [head] [commits]; commits (SHAs, or @file) limits it to the lines those commits changed")]
 [no-exit-message]
-mutants-batch base="" head="HEAD":
-    @{{TOP}}/scripts/mutants-batch.sh '{{base}}' '{{head}}'
+mutants-batch base="" head="HEAD" commits="":
+    @{{TOP}}/scripts/mutants-batch.sh '{{base}}' '{{head}}' '{{commits}}'
 
 # One shard of a mutation run over the WHOLE workspace (owner ruling
 # 2026-11-12: the nightly's full mutation run, scored by tier), by Cherenkov
@@ -1002,10 +1086,10 @@ mutants-score out +shards:
 # The whole mechanical close-out: build, lint, lint-deps, test, lint-os,
 # proto-breaking and mutants-batch, one summary line each (scripts/closeout.sh).
 [group('closeout')]
-[doc("Close-out gates in one run: closeout [base]")]
+[doc("Close-out gates in one run: closeout [base] [commits]; commits (SHAs, or @file) limits mutation to the lines those commits changed")]
 [no-exit-message]
-closeout base="":
-    @{{TOP}}/scripts/closeout.sh '{{base}}'
+closeout base="" commits="":
+    @{{TOP}}/scripts/closeout.sh '{{base}}' '{{commits}}'
 
 # The close-out of a slice landing on an integration branch that carries a
 # red spec (owner ruling 165): closeout's gates, but the feature runner may

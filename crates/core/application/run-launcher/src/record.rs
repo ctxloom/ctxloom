@@ -335,6 +335,7 @@ pub fn spec_of(
         }
         .to_string(),
         approval_timeout_seconds: u32::try_from(settings.approval_timeout.as_secs()).ok(),
+        host_ports: settings.host_ports.iter().map(|p| u32::from(*p)).collect(),
         engine_command: settings.command.clone(),
         auth_variables,
         auth_file,
@@ -433,6 +434,11 @@ pub fn order_of(launch: &PendingLaunch, sealing: &dyn Sealing) -> Result<Order, 
                 .map_or(APPROVAL_TIMEOUT_DEFAULT, |s| {
                     Duration::from_secs(u64::from(s))
                 }),
+            host_ports: spec
+                .host_ports
+                .iter()
+                .filter_map(|p| u16::try_from(*p).ok())
+                .collect(),
         },
         dotenv: {
             let read = opened(keyed, "dotenv:", &spec.dotenv)?;

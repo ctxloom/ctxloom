@@ -479,3 +479,172 @@ fn the_health_thread_is_named() {
     );
     thread.stop();
 }
+
+// The CPU the loop thread used since the look before is what tells a long
+// round (it advances) from a park (it does not) in the log.
+#[test]
+fn a_look_reports_the_cpu_the_loop_used_since_the_look_before() {
+    let cpu = FakeCpu::default();
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(cpu.clone())), t0);
+    let beat = Heartbeat::new();
+    looks.look(&beat, timing(), t0, &mut nothing);
+    assert_eq!(
+        looks.cpu_delta(),
+        Some(Duration::ZERO),
+        "first look: no use"
+    );
+    cpu.runs.store(true, Ordering::SeqCst);
+    looks.look(&beat, timing(), t0 + Duration::from_secs(1), &mut nothing);
+    assert_eq!(looks.cpu_delta(), Some(Duration::from_millis(1)));
+    assert!(looks.beat_age() < Duration::from_secs(1));
+}
+
+#[test]
+fn no_readable_clock_has_no_cpu_delta() {
+    let t0 = Instant::now();
+    let mut looks = Looks::new(None, t0);
+    looks.look(&Heartbeat::new(), timing(), t0, &mut nothing);
+    assert_eq!(looks.cpu_delta(), None);
+}
+
+// Every change of the loop's liveness is a line of the log, naming the old
+// and the new state, the beat's age and the loop thread's CPU delta; an
+// unchanged state says nothing.
+#[test]
+fn every_change_of_liveness_is_said_with_the_beat_age_and_the_cpu_delta() {
+    let beat = Arc::new(Heartbeat::new());
+    let (publish, rx) = publishing();
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let note = {
+        let said = Arc::clone(&said);
+        move |line: &str| said.lock().unwrap().push(line.to_string())
+    };
+    let thread = spawn(
+        Arc::clone(&beat),
+        Some(Box::new(FakeCpu::default())),
+        fast(),
+        publish,
+        note,
+    )
+    .expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    assert_eq!(next(&rx), ServingStatus::NotServing);
+    beat.beat();
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    thread.stop();
+    let said = said.lock().unwrap();
+    let health: Vec<&String> = said.iter().filter(|l| l.contains("loop health")).collect();
+    assert!(health[0].contains("Beating"), "{health:?}");
+    // A stale loop is Busy through the idle grace, then Stuck.
+    let stuck = health
+        .iter()
+        .find(|l| l.contains("-> Stuck"))
+        .unwrap_or_else(|| panic!("a Stuck change: {health:?}"));
+    assert!(
+        stuck.contains("beat age") && stuck.contains("cpu +0"),
+        "{stuck}"
+    );
+    assert!(
+        health.iter().any(|l| l.contains("Stuck -> Beating")),
+        "back: {health:?}"
+    );
+    for pair in health.windows(2) {
+        assert_ne!(
+            pair[0].split('(').next(),
+            pair[1].split('(').next(),
+            "a repeated state is not said again: {health:?}"
+        );
+    }
+}
+
+// The loop's first beat comes after its start-up (the catch-up replays every
+// read model from the start of the log, tens of seconds). A start-up that
+// outlasts the stale bound, its thread parked on the blocking pool, is not
+// a stuck loop: killing it only restarts the same start-up.
+#[test]
+fn a_start_up_longer_than_the_stale_bound_is_not_stuck() {
+    let beat = Heartbeat::starting();
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(FakeCpu::default())), t0);
+    let late = Heartbeat::starting_aged(timing().bound * 10);
+    looks.look(&late, timing(), t0, &mut nothing);
+    assert_eq!(
+        looks.look(&late, timing(), t0 + Duration::from_secs(10), &mut nothing),
+        Liveness::Beating,
+        "a start-up ten bounds long, parked, is still starting"
+    );
+    assert!(beat.is_starting());
+}
+
+// A start-up that never ends is still caught: past the ceiling it is stuck.
+#[test]
+fn a_start_up_past_the_ceiling_is_stuck() {
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(FakeCpu::default())), t0);
+    let late = Heartbeat::starting_aged(timing().ceiling + Duration::from_secs(1));
+    looks.look(&late, timing(), t0, &mut nothing);
+    assert_eq!(
+        looks.look(&late, timing(), t0 + Duration::from_secs(10), &mut nothing),
+        Liveness::Stuck
+    );
+}
+
+// The loop's first beat ends the start-up: from then on the plain bound holds.
+#[test]
+fn the_first_beat_ends_the_start_up_and_the_plain_bound_holds() {
+    let beat = Heartbeat::starting_aged(Duration::from_secs(3600));
+    beat.beat();
+    assert!(!beat.is_starting());
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(FakeCpu::default())), t0);
+    let stale = Heartbeat::aged(timing().bound * 2);
+    looks.look(&stale, timing(), t0, &mut nothing);
+    assert_eq!(
+        looks.look(&stale, timing(), t0 + Duration::from_secs(10), &mut nothing),
+        Liveness::Stuck
+    );
+}
+
+// `spawn`'s own first beat is not the loop's: a heartbeat still starting
+// stays starting through it.
+#[test]
+fn spawning_the_health_thread_does_not_end_the_start_up() {
+    let beat = Arc::new(Heartbeat::starting());
+    let (publish, rx) = publishing();
+    let thread = spawn(Arc::clone(&beat), None, fast(), publish, nothing).expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    assert!(beat.is_starting());
+    thread.stop();
+}
+
+// The health thread makes a further look each time round, for what else the
+// daemon would say of a stall (the locks held too long).
+#[test]
+fn the_health_thread_makes_the_extra_look_each_time_round_and_can_say() {
+    let beat = Arc::new(Heartbeat::new());
+    let (publish, _rx) = publishing();
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let note = {
+        let said = Arc::clone(&said);
+        move |line: &str| said.lock().unwrap().push(line.to_string())
+    };
+    let thread = super::spawn_with(
+        Arc::clone(&beat),
+        None,
+        fast(),
+        publish,
+        note,
+        |say: &mut dyn FnMut(&str)| say("extra look"),
+    )
+    .expect("spawns");
+    std::thread::sleep(Duration::from_millis(100));
+    thread.stop();
+    let count = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|l| l.contains("extra look"))
+        .count();
+    assert!(count >= 2, "every look, not once: {count}");
+}

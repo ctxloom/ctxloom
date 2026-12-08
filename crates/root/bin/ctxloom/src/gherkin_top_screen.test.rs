@@ -184,6 +184,26 @@ fn drain(w: &mut World) {
     }
 }
 
+/// Any frame of `screen`, waited for: the screen draws only once it has heard
+/// its snapshot, so a frame says it is watching, and an ask made after is
+/// news to it (one made before is in its snapshot).
+fn opened(screen: &mut Screen, deadline: Instant) -> Result<Parts, Vec<String>> {
+    find(screen, false, &|_| true, deadline)
+}
+
+/// Wait for the screen the scenario started, if it started one, to open.
+pub(super) fn wait_opened(w: &mut World) {
+    if w.top_screen.screen.is_some() {
+        let deadline = Instant::now() + WAIT;
+        opened(screen(w), deadline).unwrap_or_else(|_| {
+            panic!(
+                "the screen never opened:\n{}",
+                daemon_spec::daemon_log_text(w)
+            )
+        });
+    }
+}
+
 /// The first frame, waited for.
 fn first(w: &mut World) -> Vec<String> {
     if screen(w).seen.is_empty() {
@@ -1273,6 +1293,24 @@ fn test_a_frame_that_had_the_bell_is_found_after_a_later_frame_replaced_it() {
     let soon = Instant::now() + Duration::from_secs(2);
     let has_bell = |p: &Parts| p.status.iter().any(|l| l == "bell");
     assert!(find(&mut screen, false, &has_bell, soon).is_ok());
+}
+
+/// The interleaving that failed a landing: a step asked for an ask the moment
+/// the screen's process started, before the screen had heard its snapshot.
+/// The ask then sat in the snapshot, which is what the person finds, not
+/// news, so no frame rang. A screen that has drawn nothing has not opened.
+#[test]
+fn test_a_screen_that_has_drawn_nothing_has_not_opened() {
+    let mut screen = screen_of(vec![]);
+    let soon = Instant::now() + Duration::from_millis(300);
+    assert!(opened(&mut screen, soon).is_err());
+}
+
+#[test]
+fn test_a_screen_that_has_drawn_a_frame_has_opened() {
+    let mut screen = screen_of(vec![drawn(&[])]);
+    let soon = Instant::now() + Duration::from_secs(2);
+    assert!(opened(&mut screen, soon).is_ok());
 }
 
 #[test]

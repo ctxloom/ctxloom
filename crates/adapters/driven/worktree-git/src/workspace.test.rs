@@ -245,6 +245,76 @@ fn a_worktree_in_a_non_git_project_is_refused_not_degraded() {
 
 // j002200 "A worktree run leaves the project tree clean": the config the run
 // writes is hidden by the shared exclude, in the project and in the checkout.
+/// A project laid out as `layout` names it, built by real git from the
+/// fixture's own repository: a bare repository, a directory holding a bare
+/// `.git` (the `<proj>` + `<proj>/.git` layout, with a linked worktree beside
+/// it), the bare `.git` itself, and a work tree whose git directory is
+/// elsewhere (a `.git` file).
+fn project_laid_out(f: &Fixture, layout: &str) -> PathBuf {
+    let base = f.home.join(format!("layout-{layout}"));
+    mkdirs(&base);
+    let source = f.project.display().to_string();
+    match layout {
+        "bare" => {
+            let bare = base.join("proj.git");
+            git(&base, &["clone", "-q", "--bare", &source, "proj.git"]);
+            bare
+        }
+        "bare-dot-git" | "bare-dot-git-inside" => {
+            git(&base, &["clone", "-q", "--bare", &source, "proj/.git"]);
+            let dot_git = base.join("proj").join(".git");
+            git(&dot_git, &["worktree", "add", "-q", "../main", "main"]);
+            if layout == "bare-dot-git" {
+                base.join("proj")
+            } else {
+                dot_git
+            }
+        }
+        "git-dir-file" => {
+            git(
+                &base,
+                &[
+                    "clone",
+                    "-q",
+                    "--separate-git-dir",
+                    "gitdir",
+                    &source,
+                    "work",
+                ],
+            );
+            base.join("work")
+        }
+        other => panic!("no layout {other}"),
+    }
+}
+
+// A project that is a bare repository, a directory holding a bare `.git`, or
+// that bare `.git` itself is still a repository git can add a worktree to;
+// a work tree behind a `.git` file always was.
+#[test]
+fn a_worktree_is_prepared_for_every_repository_layout_git_can_add_one_to() {
+    for layout in [
+        "bare",
+        "bare-dot-git",
+        "bare-dot-git-inside",
+        "git-dir-file",
+    ] {
+        let f = Fixture::new();
+        let project = project_laid_out(&f, layout);
+        let mut request = f.request("amber-quiet-heron", "reviewer");
+        request.project_dir = project.display().to_string();
+        let checkout = match f.adapter().prepare(&request) {
+            Ok(checkout) => checkout,
+            Err(refused) => panic!("{layout}: {refused}"),
+        };
+        assert!(
+            exists(Path::new(&checkout.path).join("README.md")),
+            "{layout}"
+        );
+        assert!(registered(&project, &checkout.path), "{layout}");
+    }
+}
+
 #[test]
 fn the_per_agent_config_never_appears_in_the_projects_git_status() {
     let f = Fixture::new();

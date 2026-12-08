@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use container_runtime::{Cli, Ids, Ownership};
+use file_system::Fs as _;
 use isolation_ports::FakeTree;
 use library::write::scaffold::PRIVATE_STATE_PATTERNS;
 use run_ports::{
@@ -125,6 +126,13 @@ fn launcher(inner: &Arc<Recording>) -> ContainerLauncher {
 }
 
 fn launcher_over(inner: Arc<dyn RunnerLauncher>) -> ContainerLauncher {
+    launcher_with_tree(inner, |tree| tree)
+}
+
+fn launcher_with_tree(
+    inner: Arc<dyn RunnerLauncher>,
+    more: impl FnOnce(FakeTree) -> FakeTree,
+) -> ContainerLauncher {
     let mut tree = FakeTree::new()
         .dir("/w/p/.git/hooks")
         .dir("/w/p/.ctxloom")
@@ -137,6 +145,7 @@ fn launcher_over(inner: Arc<dyn RunnerLauncher>) -> ContainerLauncher {
             None => tree.file("/w/p/.ctxloom/x.lock", ""),
         };
     }
+    let tree = more(tree);
     ContainerLauncher::new(
         inner,
         MountSelection::new(
@@ -223,16 +232,6 @@ fn an_environment_value_is_given_to_the_engine_and_never_to_the_argv() {
         .args
         .iter()
         .all(|arg| !arg.contains("do-not-argv")));
-}
-
-#[test]
-fn flags_a_test_adds_come_after_the_verb_and_after_validation() {
-    let inner = Arc::new(Recording::default());
-    let _ = launcher(&inner)
-        .with_unvalidated_flags(vec!["--network=host".to_string()])
-        .start_child(&child(Some("/w/p")));
-    let create = inner.0.lock().unwrap()[0].args.clone();
-    assert_eq!(create[..2], ["create", "--network=host"]);
 }
 
 struct NoEngine;
@@ -491,6 +490,22 @@ fn a_childs_prepared_home_is_mounted_in_its_container() {
     assert!(create[at].contains(SESSION_HOME), "{}", create[at]);
 }
 
+// Owner ruling 2026-12-08: an engine's HOME on the host is the user's own, and
+// that directory does not exist in the container. The container's HOME is its
+// own: the session home, mounted where the host has it.
+#[test]
+fn a_childs_container_home_is_the_mounted_session_home_not_the_hosts() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = with_session_home(SESSION_HOME);
+    launch
+        .env
+        .insert("HOME".to_string(), "/home/alice".to_string());
+    launcher(&inner).start_child(&launch).ok();
+    let create = inner.0.lock().unwrap()[0].args.clone();
+    let homes: Vec<&String> = create.iter().filter(|a| a.starts_with("HOME=")).collect();
+    assert_eq!(homes, vec![&format!("HOME={SESSION_HOME}")], "{create:?}");
+}
+
 // What is not under the ctxloom home is not ctxloom's own session home (the
 // user's real home, under `session_home: host`) and is never mounted.
 #[test]
@@ -512,4 +527,161 @@ fn a_child_with_no_prepared_home_mounts_none() {
         create.iter().all(|arg| !arg.contains("/projects/")),
         "{create:?}"
     );
+}
+
+const GUEST: &str = "/g/ctxloom-guest";
+
+/// A launcher given the guest binary `bytes` at [`GUEST`], on a real file the
+/// preflight reads and in the tree the mount plan walks.
+fn guest_launcher(inner: &Arc<Recording>, bytes: Option<&[u8]>) -> ContainerLauncher {
+    let fs = Arc::new(file_system::Rooted::temp().expect("a root"));
+    if let Some(bytes) = bytes {
+        fs.create_dir_all(Path::new("/g"), os::Mode::DIR)
+            .expect("dir");
+        fs.write_atomic(
+            Path::new(GUEST),
+            bytes,
+            file_system::Perms::Exact(os::Mode::from_bits(0o644)),
+        )
+        .expect("the guest");
+    }
+    launcher_with_tree(inner.clone(), |tree| tree.dir("/g").file(GUEST, "x"))
+        .with_guest(fs, Path::new(GUEST))
+}
+
+fn with_endpoint(endpoint: &str) -> Launch {
+    let mut launch = child(Some("/w/p"));
+    launch.env.insert(
+        run_ports::ENDPOINT_VARIABLE.to_string(),
+        endpoint.to_string(),
+    );
+    launch
+}
+
+#[test]
+fn the_installed_static_ctxloom_is_mounted_read_only_where_the_images_path_finds_it() {
+    let inner = Arc::new(Recording::default());
+    guest_launcher(&inner, Some(&crate::container_guest::static_elf()))
+        .start_child(&child(Some("/w/p")))
+        .ok();
+    let create = inner.0.lock().unwrap()[0].clone();
+    assert!(
+        create.args.contains(&format!(
+            "type=bind,src={GUEST},dst=/usr/local/bin/ctxloom,ro"
+        )),
+        "{:?}",
+        create.args
+    );
+}
+
+#[test]
+fn a_child_with_no_runnable_guest_is_refused_at_the_launch_and_nothing_is_created() {
+    let inner = Arc::new(Recording::default());
+    for bytes in [None, Some(b"#!/bin/sh\n".as_slice())] {
+        let refused = guest_launcher(&inner, bytes)
+            .start_child(&child(Some("/w/p")))
+            .unwrap_err();
+        assert!(refused.deterministic);
+        assert!(refused.detail.contains(GUEST), "{}", refused.detail);
+        assert!(
+            refused
+                .detail
+                .contains("ctxloom-compose-container-guest-unusable"),
+            "{}",
+            refused.detail
+        );
+    }
+    assert!(
+        inner.0.lock().unwrap().is_empty(),
+        "a container was created"
+    );
+}
+
+#[test]
+fn a_child_whose_daemon_endpoint_is_the_hosts_loopback_is_refused_at_the_launch() {
+    let inner = Arc::new(Recording::default());
+    let guest = crate::container_guest::static_elf();
+    let refused = guest_launcher(&inner, Some(&guest))
+        .start_child(&with_endpoint("https://127.0.0.1:38831"))
+        .unwrap_err();
+    assert!(refused.deterministic);
+    assert!(
+        refused
+            .detail
+            .contains("ctxloom-compose-container-daemon-unreachable")
+            && refused.detail.contains("https://127.0.0.1:38831"),
+        "{}",
+        refused.detail
+    );
+    assert!(
+        inner.0.lock().unwrap().is_empty(),
+        "a container was created"
+    );
+}
+
+#[test]
+fn a_child_whose_daemon_endpoint_is_a_socket_passes_the_reach_check() {
+    let inner = Arc::new(Recording::default());
+    let guest = crate::container_guest::static_elf();
+    guest_launcher(&inner, Some(&guest))
+        .start_child(&with_endpoint("unix:///run/ctxloom/s"))
+        .ok();
+    assert!(!inner.0.lock().unwrap().is_empty(), "it was created");
+}
+
+#[test]
+fn a_launcher_given_no_guest_mounts_no_ctxloom_and_still_refuses_an_unreachable_daemon() {
+    let inner = Arc::new(Recording::default());
+    let refused = launcher(&inner).start_child(&with_endpoint("https://127.0.0.1:38831"));
+    assert!(refused.unwrap_err().detail.contains("daemon-unreachable"));
+    assert!(inner.0.lock().unwrap().is_empty());
+    let started = launcher(&inner).start_child(&child(Some("/w/p")));
+    assert_eq!(started.unwrap_err().detail, "recorded");
+    let create = inner.0.lock().unwrap()[0].clone();
+    assert!(create
+        .args
+        .iter()
+        .all(|a| !a.contains("/usr/local/bin/ctxloom")));
+}
+
+fn network_of(inner: &Arc<Recording>) -> String {
+    let create = inner.0.lock().unwrap()[0].args.clone();
+    let at = create
+        .iter()
+        .position(|a| a == "--network")
+        .expect("--network");
+    create[at + 1].clone()
+}
+
+#[test]
+fn a_child_with_no_host_ports_states_pasta_and_forwards_nothing() {
+    let inner = Arc::new(Recording::default());
+    let _ = launcher(&inner).start_child(&child(Some("/w/p")));
+    assert_eq!(network_of(&inner), "pasta");
+}
+
+#[test]
+fn a_childs_host_ports_are_forwarded_one_pasta_forward_each() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = child(Some("/w/p"));
+    launch.host_ports = vec![11434, 8080];
+    let _ = launcher(&inner).start_child(&launch);
+    assert_eq!(network_of(&inner), "pasta:-T,11434,-T,8080");
+}
+
+#[test]
+fn a_host_port_that_is_the_daemons_own_starts_nothing() {
+    let inner = Arc::new(Recording::default());
+    let mut launch = child(Some("/w/p"));
+    launch.host_ports = vec![11434, 42657];
+    let refused = launcher(&inner)
+        .with_daemon_ports(vec![42657])
+        .start_child(&launch)
+        .unwrap_err();
+    assert!(
+        refused.detail.contains("host-port-is-the-daemons"),
+        "{}",
+        refused.detail
+    );
+    assert!(inner.0.lock().unwrap().is_empty());
 }

@@ -127,6 +127,10 @@ pub(crate) struct Means<'a> {
     pub terminate: &'a dyn Fn(u32) -> Result<(), String>,
     /// Kill the process with this id.
     pub kill: &'a dyn Fn(u32) -> Result<(), String>,
+    /// The per-thread capture of the process with this id, as log lines,
+    /// taken before it is killed so a wedge leaves its own cause. Bounded by
+    /// the caller: it runs inside the kill's grace.
+    pub capture: &'a dyn Fn(u32) -> Vec<String>,
     /// Whether the executable this supervisor runs was replaced.
     pub replaced: &'a dyn Fn() -> bool,
     /// The server's pid, recorded while it runs and cleared when it is gone.
@@ -291,6 +295,8 @@ struct Watch {
     /// When the unbroken run of looks that found it Ready began, while the
     /// last look did.
     ready_since: Option<Duration>,
+    /// The last look.
+    last: Option<Seen>,
 }
 
 impl Watch {
@@ -321,6 +327,7 @@ impl Watch {
             true => Phase::Serving,
             false => Phase::Starting,
         });
+        self.last = Some(seen);
         let past_start = now.saturating_sub(self.started) >= START_BOUND;
         let suspect = match (seen.health, phase) {
             // A stop in progress is never a wedge, nor is the silence of a
@@ -358,6 +365,7 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
         left: false,
         suspect_since: None,
         ready_since: None,
+        last: None,
     };
     let mut looked: Option<Duration> = None;
     loop {
@@ -379,11 +387,27 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
         let now = (means.now)();
         if looked.is_none_or(|at| now.saturating_sub(at) >= HEALTH_EVERY) {
             looked = Some(now);
-            if seen.judged((means.look)(server.id()), now) {
+            let was_suspect = seen.suspect_since.is_some();
+            let wedged = seen.judged((means.look)(server.id()), now);
+            if !was_suspect && seen.suspect_since.is_some() {
                 (means.say)(&format!(
-                    "the server (pid {}) is wedged: killing it",
-                    server.id()
+                    "the server (pid {}) looks wedged: {} (killed if it stays so for {}s)",
+                    server.id(),
+                    describing(seen.last),
+                    GRACE.as_secs()
                 ));
+            }
+            if wedged {
+                (means.say)(&format!(
+                    "the server (pid {}) is wedged: killing it ({}, suspect for {}s)",
+                    server.id(),
+                    describing(seen.last),
+                    seen.suspect_since
+                        .map_or(0, |since| now.saturating_sub(since).as_secs())
+                ));
+                for line in (means.capture)(server.id()) {
+                    (means.say)(&line);
+                }
                 if (means.kill)(server.id()).is_ok() && gone(means, server) {
                     return Watched::Wedged {
                         why: "the server did not serve and was killed".to_string(),
@@ -396,6 +420,14 @@ fn watch(means: &Means<'_>, server: &mut dyn Server) -> Watched {
             }
         }
         (means.wait)(LOOK_EVERY);
+    }
+}
+
+/// The look that is the evidence, for the log.
+fn describing(seen: Option<Seen>) -> String {
+    match seen {
+        Some(seen) => format!("health {:?}, phase {:?}", seen.health, seen.phase),
+        None => "no look".to_string(),
     }
 }
 

@@ -44,6 +44,10 @@ pub enum LibError {
     /// refused and writes nothing. (A command that must name its project
     /// mints the id at its root instead.)
     ProjectUnnamed { root: String },
+    /// A run in a project root (named by `--root` or `CTXLOOM_ROOT`) that has
+    /// no `.ctxloom` directory: only `init` makes the project, and a run
+    /// writes none of it first.
+    ProjectNotMade { root: String },
     /// No project root: no `.ctxloom` of its own, no git root, and no
     /// `--root` or `CTXLOOM_ROOT` (the user's home is never taken for one).
     ProjectRootNeeded { cwd: String },
@@ -55,6 +59,16 @@ pub enum LibError {
     /// [`crate::daemon::Phase::key`] says it): a failure, for a retry may
     /// find it.
     DaemonWaitExpired { phase: String, seconds: u64 },
+    /// A contained child would start with no ctxloom it can run: the guest
+    /// binary at `path` is absent, or is not a static executable (a dynamic
+    /// one needs the host's libc, which the image does not carry). Refused
+    /// at the launch, never found out mid-turn when the engine cannot start
+    /// its MCP server.
+    ContainerGuestUnusable { path: String },
+    /// A contained child's endpoint for the daemon (`endpoint`) names the
+    /// host's loopback, which inside a container is the container's own: the
+    /// child's MCP server and hooks would never reach the daemon.
+    ContainerDaemonUnreachable { endpoint: String },
     /// The daemon's supervisor gave up on this build (`why`, at `at`, a
     /// time as a person reads it) and left a record: no client starts a
     /// daemon of this build again until `ctxloom daemon start` clears it.
@@ -92,6 +106,7 @@ impl cli_support::ExitClass for LibError {
     fn exit(&self) -> cli_support::Exit {
         match self {
             LibError::ProjectUnnamed { .. }
+            | LibError::ProjectNotMade { .. }
             | LibError::ProjectRootNeeded { .. }
             | LibError::DaemonInstanceHeld { .. }
             | LibError::DevcontainerAmbiguous { .. }
@@ -123,6 +138,7 @@ impl Diagnostic for LibError {
             LibError::DaemonOtherHome { .. } => code!("daemon-other-home"),
             LibError::DaemonNewer { .. } => code!("daemon-newer"),
             LibError::ProjectUnnamed { .. } => code!("project-unnamed"),
+            LibError::ProjectNotMade { .. } => code!("project-not-made"),
             LibError::ProjectRootNeeded { .. } => code!("project-root-needed"),
             LibError::Checkout { .. } => code!("checkout"),
             LibError::Scan { .. } => code!("scan"),
@@ -130,6 +146,8 @@ impl Diagnostic for LibError {
             LibError::DevcontainerUnreadable { .. } => code!("devcontainer-unreadable"),
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
             LibError::DaemonWaitExpired { .. } => code!("daemon-wait-expired"),
+            LibError::ContainerGuestUnusable { .. } => code!("container-guest-unusable"),
+            LibError::ContainerDaemonUnreachable { .. } => code!("container-daemon-unreachable"),
             LibError::DaemonWaitInvalid { .. } => code!("daemon-wait-invalid"),
             LibError::DaemonGaveUp { .. } => code!("daemon-gave-up"),
             LibError::DaemonConfigUnreadable { .. } => code!("daemon-config-unreadable"),
@@ -158,7 +176,9 @@ impl Diagnostic for LibError {
                 ("found", found.to_string().into()),
                 ("current", current.to_string().into()),
             ],
-            LibError::ProjectUnnamed { root } => vec![("root", root.as_str().into())],
+            LibError::ProjectUnnamed { root } | LibError::ProjectNotMade { root } => {
+                vec![("root", root.as_str().into())]
+            }
             LibError::ProjectRootNeeded { cwd } => vec![("cwd", cwd.as_str().into())],
             LibError::DevcontainerAmbiguous { paths } => vec![("paths", paths.as_str().into())],
             LibError::Checkout { path, detail }
@@ -184,6 +204,10 @@ impl Diagnostic for LibError {
                 ("phase", phase.as_str().into()),
                 ("seconds", seconds.to_string().into()),
             ],
+            LibError::ContainerGuestUnusable { path } => vec![("path", path.as_str().into())],
+            LibError::ContainerDaemonUnreachable { endpoint } => {
+                vec![("endpoint", endpoint.as_str().into())]
+            }
         }
     }
 }
@@ -225,6 +249,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LibError::ProjectRootNeeded {
             cwd: "/home/u/newproj".to_string(),
         }),
+        Box::new(LibError::ProjectNotMade {
+            root: "/home/u/newproj".to_string(),
+        }),
         Box::new(LibError::ProjectUnnamed {
             root: "/work/app".to_string(),
         }),
@@ -234,6 +261,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(LibError::DaemonConfigUnreadable {
             path: "/home/u/.ctxloom/config.yaml".to_string(),
             cause: Report::new("library-application-config-unparsable"),
+        }),
+        Box::new(LibError::ContainerGuestUnusable {
+            path: "/home/u/.local/lib/ctxloom/ctxloom-guest".to_string(),
+        }),
+        Box::new(LibError::ContainerDaemonUnreachable {
+            endpoint: "https://127.0.0.1:38831".to_string(),
         }),
         Box::new(LibError::DaemonWaitExpired {
             phase: "warming".to_string(),

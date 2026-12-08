@@ -160,24 +160,12 @@ fn fold(
                 expires: recorded.map(|at| crate::lease_expires(at, taken.ttl_seconds)),
             });
         }
-        RunEvent::LeaseRenewed(renewed) => lease_extended(state, renewed.ttl_seconds, recorded),
-        RunEvent::LeaseGraced(graced) => lease_extended(state, graced.ttl_seconds, recorded),
+        // A renewal and a grace are no longer recorded: stores written before
+        // that hold them, and they move nothing (liveness is the daemon's).
+        RunEvent::LeaseRenewed(_) | RunEvent::LeaseGraced(_) => {}
         RunEvent::LeaseReleased(_) => state.lease = None,
         RunEvent::HolderNotified(told) => state.told = Some(told.text.clone()),
         RunEvent::RunNoticed(_) => state.noticed = true,
-    }
-}
-
-/// The held lease lasts `ttl_seconds` from the instant a renewal or a grace
-/// was recorded.
-fn lease_extended(
-    state: &mut RunState,
-    ttl_seconds: u32,
-    recorded: Option<angzarr_embedded::Timestamp>,
-) {
-    if let Some(lease) = state.lease.as_mut() {
-        lease.ttl_seconds = ttl_seconds;
-        lease.expires = recorded.map(|at| crate::lease_expires(at, ttl_seconds));
     }
 }
 

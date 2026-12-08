@@ -603,11 +603,9 @@ async fn hear() -> bool {
 /// The daemon's lease holder in these tests, its start's id and how long its
 /// leases last.
 const HOLDER: &str = "daemon:1";
-const START: &str = "start-1";
 const LEASE_SECONDS: u32 = 30;
 /// The daemon started after it was killed.
 const NEXT_HOLDER: &str = "daemon:2";
-const NEXT_START: &str = "start-2";
 
 struct World {
     edge: Arc<TestEdge>,
@@ -682,7 +680,6 @@ impl World {
             homes: Box::new(homes.clone()),
             ears: Box::new(Listening),
             holder: HOLDER.to_string(),
-            start_id: START.to_string(),
             lease_seconds: LEASE_SECONDS,
             place: Place {
                 home: "/home/u".to_string(),
@@ -940,7 +937,6 @@ async fn started_on(os: &str, path: &str, user_home: Option<&str>) -> run_ports:
         homes: Box::new(Homes::default()),
         ears: Box::new(Listening),
         holder: HOLDER.to_string(),
-        start_id: START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
@@ -1036,7 +1032,6 @@ async fn a_hosted_childs_launch_has_its_program_found_and_its_entries_applied() 
         homes: Box::new(Homes::default()),
         ears: Box::new(Listening),
         holder: HOLDER.to_string(),
-        start_id: START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
@@ -1135,7 +1130,6 @@ async fn a_hosted_child_that_cannot_be_prepared_ends_its_run_with_the_causes_cod
         homes: Box::new(Homes::default()),
         ears: Box::new(Listening),
         holder: HOLDER.to_string(),
-        start_id: START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
@@ -1375,7 +1369,6 @@ async fn each_launch_is_composed_from_its_launchers_places() {
         homes: Box::new(world.homes.clone()),
         ears: Box::new(Listening),
         holder: HOLDER.to_string(),
-        start_id: START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
@@ -1446,7 +1439,6 @@ async fn launched_running(
         homes: Box::new(world.homes.clone()),
         ears: Box::new(Listening),
         holder: HOLDER.to_string(),
-        start_id: START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
@@ -2356,7 +2348,7 @@ async fn a_hosted_childs_run_asked_to_stop_is_ended_and_the_child_stays_open() {
 // ---------------------------------------------------------------- U6
 
 /// The lease events the child's first run holds, in order: who took it, and
-/// each renewal.
+/// when it was let go.
 async fn lease_events(world: &World) -> Vec<String> {
     world
         .run_events()
@@ -2366,7 +2358,6 @@ async fn lease_events(world: &World) -> Vec<String> {
             RunEvent::LeaseTaken(taken) => {
                 Some(format!("taken {} {}", taken.holder, taken.ttl_seconds))
             }
-            RunEvent::LeaseRenewed(renewed) => Some(format!("renewed {}", renewed.ttl_seconds)),
             RunEvent::LeaseReleased(_) => Some("released".to_string()),
             _ => None,
         })
@@ -2374,37 +2365,25 @@ async fn lease_events(world: &World) -> Vec<String> {
 }
 
 // A hosted child's run is held by its daemon's lease from its enqueue, and
-// the daemon renews it each cadence of its own clock (never before), so the
-// run is not taken for lost while it is hosted, whatever else a process
-// does to the session's files.
+// the daemon records no renewal of it, however long it hosts the run: the
+// lease it holds is no lapse's to end, and the daemon needs no proof of
+// itself.
 #[tokio::test]
-async fn test_a_hosted_childs_lease_is_the_daemons_and_renewed_each_cadence() {
+async fn test_a_hosted_childs_lease_is_the_daemons_and_never_renewed() {
     let mut world = World::hosting().await;
     assert_eq!(
         lease_events(&world).await,
         [format!("taken {HOLDER} {LEASE_SECONDS}")]
     );
     let cadence = run_ports::renew_every(LEASE_SECONDS);
-    world
-        .clock
-        .pass(cadence - std::time::Duration::from_millis(1));
-    world.tick().await;
-    assert_eq!(
-        lease_events(&world).await.len(),
-        1,
-        "not before its cadence"
-    );
-    world.clock.pass(std::time::Duration::from_millis(1));
-    assert!(world.tick().await, "renewing is something done");
+    for _ in 0..4 {
+        world.clock.pass(cadence);
+        world.tick().await;
+    }
     assert_eq!(
         lease_events(&world).await,
-        [
-            format!("taken {HOLDER} {LEASE_SECONDS}"),
-            format!("renewed {LEASE_SECONDS}")
-        ]
+        [format!("taken {HOLDER} {LEASE_SECONDS}")]
     );
-    world.tick().await;
-    assert_eq!(lease_events(&world).await.len(), 2, "once a cadence");
     assert!(
         !world
             .run_events()
@@ -2686,7 +2665,6 @@ async fn in_a_worktree(removal: isolation_ports::Removal) -> (World, Arc<Checkou
         homes: Box::new(world.homes.clone()),
         ears: Box::new(Listening),
         holder: HOLDER.to_string(),
-        start_id: START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u/.ctxloom".to_string(),
@@ -2830,7 +2808,6 @@ async fn the_starts_sweep_releases_a_lost_childs_checkout_and_never_the_project(
         homes: Box::new(Homes::default()),
         ears: Box::new(Listening),
         holder: NEXT_HOLDER.to_string(),
-        start_id: NEXT_START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u/.ctxloom".to_string(),
@@ -2880,7 +2857,6 @@ fn restarted_on(world: &World, plans: Box<dyn ChildPlans>) -> Daemon<TestEdge> {
         homes: Box::new(world.homes.clone()),
         ears: Box::new(Listening),
         holder: NEXT_HOLDER.to_string(),
-        start_id: NEXT_START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u/.ctxloom".to_string(),
@@ -3173,7 +3149,6 @@ fn flawed_daemon(world: &World, edge: Arc<Flawed>) -> Daemon<Flawed> {
         homes: Box::new(world.homes.clone()),
         ears: Box::new(Listening),
         holder: NEXT_HOLDER.to_string(),
-        start_id: NEXT_START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u/.ctxloom".to_string(),
@@ -5541,7 +5516,6 @@ async fn hosting_in(runtime: &str, contained: Option<Arc<dyn run_ports::RunnerLa
         homes: Box::new(Homes::default()),
         ears: Box::new(Listening),
         holder: HOLDER.to_string(),
-        start_id: START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),

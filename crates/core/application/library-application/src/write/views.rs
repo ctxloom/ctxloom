@@ -395,6 +395,10 @@ pub struct GitignoreInstalled {
 pub struct ProjectInitialized {
     /// The project's `.ctxloom`.
     pub app_dir: String,
-    /// It was there already: nothing was written.
+    /// It was there already with its config: nothing was written.
     pub existed: bool,
+    /// The files of the scaffold a directory that is there lacks, its
+    /// config among them: init makes the project in what a failed command
+    /// left, one file a call. Empty for a new directory and for a project.
+    pub missing: Vec<String>,
 }

@@ -235,18 +235,20 @@ _extract-plain-binary log rc:
 # installed binary stays (scripts/install-shutdown.sh, its self-test in
 # `just selftest`).
 [group('install')]
-[doc("Build the purge-flavour binary and install it as ~/.local/bin/ctxloom (home ~/.ctxloom)")]
+[doc("Build the purge-flavour binary and the static guest ctxloom, install them as ~/.local/lib/ctxloom/{ctxloom,ctxloom-guest} behind ~/.local/bin/ctxloom (home ~/.ctxloom)")]
 [no-exit-message]
-install:
+install profile="dev":
     #!/usr/bin/env bash
     set -euo pipefail
     "{{TOP}}/scripts/install-guard.sh"
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     target=${CARGO_TARGET_DIR:-{{TOP}}/target}
-    built="$target/debug/ctxloom"
+    # cargo puts the dev profile in target/debug, any other in target/<profile>.
+    dir={{ if profile == "dev" { "debug" } else { profile } }}
+    built="$target/$dir/ctxloom"
     just --justfile {{TOP}}/justfile _run install-build ctxloom cargo \
-        bash -c 'cargo build "${@:4}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom --features purge &&
+        bash -c 'cargo build --profile {{profile}} "${@:4}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom --features purge &&
             "$1/scripts/plain-engines-check.sh" "$2" &&
             "$1/scripts/purge-present-check.sh" "$2"' install {{TOP}} "$built" "${terse[@]}"
     lib="$HOME/.local/lib/ctxloom"
@@ -256,6 +258,11 @@ install:
     # The daemon's binary leads every child's PATH: nobody but its owner may
     # write its directory, whatever umask made it (a 002 umask makes 775).
     chmod 0755 "$lib"
+    # The static guest every container child runs, built from this same tree
+    # and installed beside the daemon's own binary BEFORE the daemon is
+    # replaced: a guest that cannot be built stops the install with nothing
+    # replaced.
+    just --justfile {{TOP}}/justfile install-guest "$built" "$lib"
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
     else
@@ -292,6 +299,11 @@ install:
         # command hash, which may still map ctxloom to Go's binary.
         echo "note run 'rehash' (zsh) or 'hash -r' (bash) in shells that ran ctxloom before"
     fi
+
+[group('install')]
+[doc("`just install` with the release profile: an optimised daemon binary, same guard, guest and wrapper")]
+[no-exit-message]
+install-release: (install "release")
 
 # Install the Rust ctxloom on Windows (owner ruling: the exe on PATH and a
 # user CTXLOOM_DATA_DIR), under Git Bash: the PLAIN binary (`cargo build` of the
@@ -442,6 +454,56 @@ build-static profile="release" flavour="plain":
     {{TOP}}/scripts/static-binary-check.sh "$built" >&2
     echo "$built"
 
+# The static guest ctxloom a container child runs: the one binary the container
+# launcher mounts read-only at /usr/local/bin/ctxloom in each child (the agent
+# image has no ctxloom, and the host's dynamic binary needs a newer libc than
+# it). Built with the host's musl-gcc when there is one, else in the dev
+# container. Prints the binary's path.
+[group('install')]
+[doc("Build the static guest ctxloom a container child runs and print its path")]
+[no-exit-message]
+guest-binary:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v musl-gcc >/dev/null 2>&1; then
+        just --justfile {{TOP}}/justfile build-static release plain | tail -n 1
+    else
+        just --justfile {{TOP}}/justfile devcontainer build-static release plain >&2
+        echo "{{TOP}}/target/devcontainer/x86_64-unknown-linux-musl/release/ctxloom"
+    fi
+
+# Install the guest binary as `ctxloom-guest` in `lib`, beside the daemon's
+# binary (ctxloom-compose's `container_guest::GUEST_FILE`, where the daemon
+# looks), when it is built from the same tree as `built`, the daemon's own
+# binary: the same VERSION and commit. (A dirty tree stamps each build with its
+# own time, so the stamps are compared without it.) A child's `ctxloom version`
+# is then the daemon's. `lib` is the install's, so a test installs to a scratch
+# one.
+[group('install')]
+[doc("Build and install the static guest ctxloom beside the daemon's: install-guest <daemon binary> <lib dir>")]
+[no-exit-message]
+install-guest built lib:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    guest=$(just --justfile {{TOP}}/justfile guest-binary)
+    stamp() { "$1" version --format json | jq -r .value.version | tr -d '\r' | sed -E 's/-[0-9]{8}T[0-9]{6}$//'; }
+    daemon_stamp=$(stamp '{{built}}')
+    guest_stamp=$(stamp "$guest")
+    if [ "$daemon_stamp" != "$guest_stamp" ]; then
+        echo "FAIL install-guest: the guest is $guest_stamp and the daemon's binary is $daemon_stamp: they were not built from the same tree" >&2
+        echo "  fix: build both again from one checkout (\`just install\` does)" >&2
+        exit 1
+    fi
+    mkdir -p '{{lib}}'
+    target='{{lib}}/ctxloom-guest'
+    if cmp -s "$guest" "$target"; then
+        echo "ok   unchanged $target ($guest_stamp)"
+    else
+        install -m 0755 "$guest" "$target.new"
+        mv -f "$target.new" "$target"
+        echo "ok   installed $target ($guest_stamp)"
+    fi
+
 # A just recipe run in the dev container (.devcontainer/Containerfile, built and
 # tagged ctxloom-dev:local first), for a build the host lacks the tools for:
 # `just devcontainer build-static` needs musl-gcc, which only the image carries.
@@ -462,8 +524,20 @@ devcontainer +args:
     mkdir -p "$out/cargo-registry" "$out/cargo-git"
     "$engine" build -q -t ctxloom-dev:local -f {{TOP}}/.devcontainer/Containerfile {{TOP}}/.devcontainer >&2
     userns=(); [ "$engine" = podman ] && userns=(--userns=keep-id)
+    # A checkout that points a dependency at a local checkout of another
+    # repository (.cargo/local-pins.toml, which the build reads from the
+    # checkout) needs that checkout where the pin names it: each repository a
+    # pin names is mounted read-only at its own path.
+    pinned=()
+    if [ -f {{TOP}}/.cargo/local-pins.toml ]; then
+        while read -r repo; do
+            pinned+=(-v "$repo:$repo:ro")
+        done < <(sed -n 's/^[^#]*path = "\([^"]*\)".*/\1/p' {{TOP}}/.cargo/local-pins.toml |
+            while read -r dir; do git -C "$dir" rev-parse --show-toplevel; done | sort -u)
+    fi
     exec "$engine" run --rm "${userns[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -e CARGO_TARGET_DIR="$out" -v "$out/cargo-registry:/usr/local/cargo/registry" -v "$out/cargo-git:/usr/local/cargo/git" \
+        ${pinned[@]+"${pinned[@]}"} \
         -v {{TOP}}:{{TOP}} -v "$common:$common" -w {{TOP}} \
         ctxloom-dev:local just {{args}}
 

@@ -27,14 +27,16 @@
 //!
 //! The run's LEASE (P5): the frontend takes it before its TUI starts
 //! ([`Report::LeaseTaken`], replacing the daemon's launch-phase lease: the
-//! last take holds), renews it while the TUI runs (the composition root's
-//! timer, [`Report::LeaseRenewed`], delivered or dropped, never held) and
+//! last take holds), renews it to the daemon while the TUI runs (the
+//! composition root's timer, `RenewLease`, which records nothing) and
 //! lets it go once its exit is reported. A frontend that dies, or is frozen,
-//! stops renewing, and the scheduler's alarm ends the run.
+//! stops renewing, and the daemon's liveness watch ends the run.
 //!
 //! The concurrency (the TUI waited for while the daemon's watch is read for
 //! a stop) is the composition root's: this is the order of the steps, over
 //! ports, so a test forces each race it is about.
+
+use std::sync::Arc;
 
 use library_application::Notice;
 use run_ports::{
@@ -59,12 +61,8 @@ pub enum Report {
     /// the same way.
     NotStarted { deterministic: bool, detail: String },
     /// The frontend takes the run's lease: it is the run's holder from
-    /// here, in the daemon's stead, for `seconds` from each renewal.
+    /// here, in the daemon's stead, for `seconds` from its take.
     LeaseTaken { holder: String, seconds: u32 },
-    /// The `n`th renewal of the lease: delivered to the daemon serving or
-    /// dropped, never held (a renewal flushed late would extend a lease on
-    /// stale evidence).
-    LeaseRenewed { holder: String, n: u64 },
 }
 
 /// What the daemon prepared: the session's run, its resource names, and the
@@ -118,6 +116,9 @@ pub struct Frontend<'a> {
     /// long the lease it takes lasts, in seconds.
     pub holder: String,
     pub lease_seconds: u32,
+    /// The engines a launch may name, asked what each can do
+    /// ([`run_ports::Engine::resumes_interactive`]).
+    pub engines: &'a [Arc<dyn run_ports::Engine>],
 }
 
 /// What the TUI came to, before the daemon's last word: its end, and what the
@@ -151,7 +152,7 @@ impl Frontend<'_> {
             }
         };
         // The frontend holds the run from here: the lease it takes replaces
-        // the daemon's launch-phase one, and the daemon renews no more of it.
+        // the daemon's launch-phase one.
         let leased = Report::LeaseTaken {
             holder: self.holder.clone(),
             seconds: self.lease_seconds,
@@ -174,7 +175,7 @@ impl Frontend<'_> {
         self.report(launch, &exited, notices).await;
         // Let go only now: the session reads live until its exit is known.
         drop(lock);
-        if resumable(&launch.engine) {
+        if resumable(self.engines, &launch.engine) {
             notices.push(Notice::SessionEnded {
                 harp: launch.at.harp.clone(),
             });
@@ -237,10 +238,14 @@ impl Frontend<'_> {
 }
 
 /// Whether an interactive session on `engine` binds a native session its
-/// `run --session` can resume: opencode binds none from its hooks, so its
-/// interactive session cannot be resumed and is not told to be.
-fn resumable(engine: &str) -> bool {
-    engine != "opencode"
+/// `run --session` can resume: the engine's own word
+/// ([`run_ports::Engine::resumes_interactive`]). One that is not among
+/// `engines` (a test engine) is told as resumable.
+fn resumable(engines: &[Arc<dyn run_ports::Engine>], engine: &str) -> bool {
+    engines
+        .iter()
+        .find(|known| known.name() == engine)
+        .is_none_or(|known| known.resumes_interactive())
 }
 
 /// What a report tells, as a notice names it.
@@ -250,7 +255,6 @@ fn what(report: &Report) -> &'static str {
         Report::Exited { .. } => "the session's exit",
         Report::NotStarted { .. } => "that the session never started",
         Report::LeaseTaken { .. } => "that it holds the session's run",
-        Report::LeaseRenewed { .. } => "that it still holds the session's run",
     }
 }
 

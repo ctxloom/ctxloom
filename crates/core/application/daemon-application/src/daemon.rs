@@ -268,15 +268,13 @@ pub struct Daemon<E: Edge> {
     sealing: Arc<dyn run_ports::Sealing>,
     pub(crate) homes: Box<dyn ChildHomes>,
     ears: Box<dyn Ears>,
-    /// This daemon as a lease holder (`daemon:<pid>`), the id of this start
-    /// (what its grace is keyed by) and how long its leases last.
+    /// This daemon as a lease holder (`daemon:<pid>`)
+    /// and how long its leases last.
     pub(crate) holder: String,
-    pub(crate) start_id: String,
     pub(crate) lease_seconds: u32,
-    /// When it last renewed its leases (on its clock), and how many
-    /// renewals it has made: each is keyed by its count.
-    pub(crate) renewed_at: Option<std::time::Duration>,
-    pub(crate) renewals: u64,
+    /// Which frontends are alive (their renewals reach it); none, no lease
+    /// is judged by it.
+    pub(crate) liveness: Option<Arc<crate::Liveness>>,
     place: Place,
     pub(crate) say: Box<dyn FnMut(&str) + Send>,
     pub(crate) board: CatchUp<Boards>,
@@ -374,10 +372,9 @@ pub struct Ports<E: Edge> {
     pub sealing: Arc<dyn run_ports::Sealing>,
     pub homes: Box<dyn ChildHomes>,
     pub ears: Box<dyn Ears>,
-    /// The holder id of this daemon (`daemon:<pid>`), the id of this start
-    /// and the time its leases last.
+    /// The holder id of this daemon (`daemon:<pid>`) and the time its leases
+    /// last.
     pub holder: String,
-    pub start_id: String,
     pub lease_seconds: u32,
     pub place: Place,
     pub folds: Folds,
@@ -436,7 +433,6 @@ impl<E: Edge + 'static> Daemon<E> {
             homes,
             ears,
             holder,
-            start_id,
             lease_seconds,
             place,
             folds,
@@ -450,10 +446,8 @@ impl<E: Edge + 'static> Daemon<E> {
             homes,
             ears,
             holder,
-            start_id,
             lease_seconds,
-            renewed_at: None,
-            renewals: 0,
+            liveness: None,
             place,
             say,
             board: daemon_board::caught_up(folds.board),
@@ -719,6 +713,13 @@ impl<E: Edge + 'static> Daemon<E> {
         self
     }
 
+    /// The daemon, ending the run of each frontend `liveness` has not heard
+    /// from within its lease's time.
+    pub fn keeping_liveness(mut self, liveness: Arc<crate::Liveness>) -> Daemon<E> {
+        self.liveness = Some(liveness);
+        self
+    }
+
     /// The daemon, timing a hand-over's period by `clock` (OD-54).
     pub fn clocked(mut self, clock: Arc<dyn Monotonic>) -> Daemon<E> {
         self.clock = Some(clock);
@@ -938,9 +939,9 @@ impl<E: Edge + 'static> Daemon<E> {
     /// The start's judgement of the runs the store holds, on their leases
     /// (P5): it holds `daemon.lock`, which proves every earlier daemon dead,
     /// so a run whose lease a daemon held, or that holds none, is lost and
-    /// ended at once; a run a frontend holds is given a grace (one more
-    /// period from this start) in which its live frontend renews to this
-    /// daemon, and is adopted, its end path this daemon's. Nothing probes a
+    /// ended at once; a run a frontend holds is adopted: its lease
+    /// is judged from this daemon's first sight of it, and its live frontend's
+    /// next renewal keeps it, its end path this daemon's. Nothing probes a
     /// lock file.
     async fn sweep(&mut self) -> Result<Vec<Swept>, String> {
         // One look at the fold: the flush below delivers held reports the
@@ -957,27 +958,20 @@ impl<E: Edge + 'static> Daemon<E> {
                     && lease.holder.starts_with(crate::FRONTEND_HOLDERS)
             })
         };
-        let (mut lost, mut graced) = (Vec::new(), Vec::new());
+        let (mut lost, mut adopted) = (Vec::new(), Vec::new());
         for launch in &owed {
             match held_by_a_frontend(&launch.session, launch.incarnation) {
-                true => graced.push(launch.run.clone()),
+                true => adopted.push(launch.run.clone()),
                 false => lost.push(LostRun::owed(launch)),
             }
         }
         for run in &started {
             match held_by_a_frontend(&run.session, run.incarnation) {
-                true => graced.push(run.run.clone()),
+                true => adopted.push(run.run.clone()),
                 false => lost.push(LostRun::started(run)),
             }
         }
         let swept = self.reaped(&lost).await?.swept;
-        let facts = Facts::new(Arc::clone(&self.edge));
-        for run in &graced {
-            let book = runs_application::lease_graced_book(run, &self.start_id);
-            if let Err(error) = facts.lease(book).await {
-                (self.say)(&format!("a lease's grace not recorded: {error:?}"));
-            }
-        }
         for run in &swept {
             if let Some(flushed) = holds.get(&run.session).filter(|f| !f.whole()) {
                 (self.say)(&format!(
@@ -995,7 +989,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .iter()
             .map(|l| (&l.session, &l.run))
             .chain(started.iter().map(|r| (&r.session, &r.run)))
-            .filter(|(_, run)| graced.contains(run))
+            .filter(|(_, run)| adopted.contains(run))
             .map(|(session, _)| session)
         {
             if let Some(flushed) = holds.get(session).filter(|f| !f.whole()) {
@@ -1004,7 +998,7 @@ impl<E: Edge + 'static> Daemon<E> {
         }
         // What is left is another process's, its holder alive: at the start
         // nothing is this daemon's own.
-        let left = |run: &Uuid| graced.contains(run);
+        let left = |run: &Uuid| adopted.contains(run);
         let owed: Vec<PendingLaunch> = owed.into_iter().filter(|l| left(&l.run)).collect();
         let started: Vec<StartedRun> = started.into_iter().filter(|r| left(&r.run)).collect();
         self.adopt(&owed, &started);
@@ -1348,9 +1342,9 @@ impl<E: Edge + 'static> Daemon<E> {
         let draining = draining || self.handing_over;
         let began = self.clock.as_ref().map(|clock| clock.now());
         let mut busy = self.hear().await;
-        // The leases as the run streams say them: who is live, and which
-        // are due a renewal.
-        busy |= self.renew_leases().await;
+        // The leases as the run streams say them: whose holder has gone
+        // silent past its lease's time.
+        busy |= self.watch_leases().await;
         busy |= self.end_the_adopted().await;
         let board = self.board.step_if_changed(store, catalog).await;
         let pending = self.pending.step_if_changed(store, catalog).await;

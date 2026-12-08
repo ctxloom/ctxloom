@@ -47,7 +47,6 @@ expect_clean() { # name, line
 
 expect_rule anthropic-oauth apparent-anthropic-key "t = \"sk${A:--}ant-oat01-fixture\""
 expect_rule anthropic-api apparent-anthropic-key "t = \"sk${A:--}ant-api03-fixture-not-real\""
-expect_rule anthropic-short apparent-anthropic-key "t = \"sk${A:--}ant-secret\""
 expect_rule openai apparent-openai-key "t = \"sk${A:--}planted-value\""
 expect_rule openai-project apparent-openai-key "t = \"sk${A:--}proj-Zx9Qw3Lm7Rt2\""
 expect_rule github-pat apparent-github-token "t = \"ghp${A:-_}sekrit0123456789\""
@@ -64,6 +63,9 @@ expect_rule private-key-rsa apparent-private-key "-----BEGIN RSA PRI${A:-V}ATE K
 
 expect_clean allowed "t = \"sk${A:--}ant-oat01-fixture\" # gitleaks:allow"
 expect_clean prose "the sk${A:--}ant- prefix, the ghp${A:-_} prefix and AKI${A:-A} keys"
+# The shared rule (rust-support templates/gitleaks-apparent.toml) wants 8+
+# characters after sk-ant-: a shorter tail is no key.
+expect_clean anthropic-short "t = \"sk${A:--}ant-secret\""
 expect_clean words "a risk-free task-based disk-backed ASIAN market"
 
 # Pre-push range: the commits reachable from the pushed sha and from no ref of

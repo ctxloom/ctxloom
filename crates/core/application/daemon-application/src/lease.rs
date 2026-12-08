@@ -1,9 +1,10 @@
 //! The daemon's side of a run's lease (P5, pattern 3 of the messages-only
-//! design): it takes the lease of a child it enqueues, renews every lease it
-//! holds at the shared cadence ([`run_ports::renew_every`], on its own
-//! monotonic clock, so a test moves the clock and forces each renewal), and
-//! follows up a run the scheduler\'s alarm ended for want of a renewal.
-//! Nothing here probes a lock, a process or a file.
+//! design): it takes the lease of a child it enqueues, watches the leases
+//! frontends hold (a holder it has not heard from within its lease's time has
+//! its lapse recorded, which ends its run), and follows up a run so ended.
+//! A holder's being alive is the liveness's, in memory, never an event; the
+//! daemon renews no lease of its own. Nothing here probes a lock, a process
+//! or a file.
 
 use std::sync::Arc;
 
@@ -17,6 +18,15 @@ use crate::daemon::Daemon;
 /// What a lease a frontend holds begins with: the daemon gives such a run a
 /// grace at its start, and judges it by its lease alone.
 pub(crate) const FRONTEND_HOLDERS: &str = "frontend:";
+
+/// The text of the root of `session`'s run of `incarnation`: what the
+/// liveness names a lease by.
+pub(crate) fn run_text(session: &str, incarnation: u32) -> String {
+    let root = runs::run_root(session, incarnation);
+    uuid::Uuid::from_slice(&root.value)
+        .map(|id| id.hyphenated().to_string())
+        .unwrap_or_default()
+}
 
 /// A run root's text as its stream's root; [`sessions::IdInvalid`] for a text
 /// that is none.
@@ -42,44 +52,37 @@ impl<E: Edge + 'static> Daemon<E> {
         }
     }
 
-    /// Renew each lease this daemon holds, once per cadence of its clock.
-    /// Whether it renewed any.
-    pub(crate) async fn renew_leases(&mut self) -> bool {
-        let Some(clock) = self.clock.as_ref() else {
+    /// Record the lapse of each lease a frontend holds whose holder the
+    /// liveness has not heard from within the lease's time. Nothing is
+    /// recorded for a holder that is alive: its renewals reach the liveness
+    /// (`RenewLease`) and no further. Whether it recorded any.
+    pub(crate) async fn watch_leases(&mut self) -> bool {
+        let Some(liveness) = self.liveness.as_ref() else {
             return false;
         };
-        let now = clock.now();
-        let every = run_ports::renew_every(self.lease_seconds);
-        if self
-            .renewed_at
-            .is_some_and(|at| now.saturating_sub(at) < every)
-        {
-            return false;
-        }
-        self.renewed_at = Some(now);
-        let mine: Vec<(String, u32)> = self
+        let open: Vec<crate::Open> = self
             .launches
             .projector()
             .pending()
             .leases()
             .into_iter()
-            .filter(|lease| lease.holder == self.holder)
-            .map(|lease| (lease.session, lease.incarnation))
+            .filter(|lease| lease.holder.starts_with(FRONTEND_HOLDERS))
+            .map(|lease| crate::Open {
+                run: run_text(&lease.session, lease.incarnation),
+                holder: lease.holder,
+                ttl_seconds: lease.ttl_seconds,
+            })
             .collect();
+        let lapsed = liveness.lapsed(&open);
         let facts = Facts::new(Arc::clone(&self.edge));
-        for (session, incarnation) in &mine {
-            self.renewals += 1;
-            let key = format!("{}-{}", self.start_id, self.renewals);
-            let book = runs_application::lease_renewed_book(
-                &runs::run_root(session, *incarnation),
-                &self.holder,
-                key,
-            );
+        for (run, holder) in &lapsed {
+            let Ok(root) = root_of(run) else { continue };
+            let book = runs_application::lease_lapsed_book(&root, holder);
             if let Err(error) = facts.lease(book).await {
-                (self.say)(&format!("{session}: its lease not renewed: {error:?}"));
+                (self.say)(&format!("{run}: its lapse not recorded: {error:?}"));
             }
         }
-        !mine.is_empty()
+        !lapsed.is_empty()
     }
 
     /// What follows each run the scheduler\'s alarm ended for want of a

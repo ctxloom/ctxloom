@@ -69,3 +69,7 @@ ctxloom-compose-devcontainer-unreadable = the devcontainer at { $path } could no
 ctxloom-compose-daemon-config-unreadable = the daemon did not start: the home config at { $path } does not read: { $cause }
 ctxloom-compose-daemon-config-unreadable-fix = fix or remove the home config, then run the command again; `ctxloom doctor` names what is wrong with it
 ctxloom-compose-hook-input-too-large = a hook's input is longer than { $limit } bytes and was refused
+ctxloom-compose-container-guest-unusable = the container child has no ctxloom it can run: the guest binary { $path } is absent or is not a static executable, so the child's MCP server and hooks could not start
+ctxloom-compose-container-guest-unusable-fix = install ctxloom with `just install`, which builds the static guest binary from the same tree as the daemon and installs it beside the daemon's own
+ctxloom-compose-container-daemon-unreachable = the container child's endpoint for the daemon, { $endpoint }, is the host's loopback, which inside the container is the container's own: the child's MCP server and hooks could never reach the daemon
+ctxloom-compose-container-daemon-unreachable-fix = give the child a daemon endpoint it can reach from a container (a mounted run socket) before launching it in one

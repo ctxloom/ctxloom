@@ -12,7 +12,7 @@
 //! at `/run/secrets/<NAME>` and the container reads it, so the value is in
 //! neither the argv nor the engine CLI's environment.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,12 +20,15 @@ use std::time::Duration;
 use container_runtime::{
     AgentSpec, Cli, ContainerSpec, Flavour, Ids, Network, Ownership, LITERAL_ENV,
 };
+use file_system::Fs;
 use isolation_ports::{ProjectMaps, RunShape};
 use run_ports::{
     Launch, LaunchFailure, LaunchKind, Limits, PipedProcess, ProcessControl, ProcessError,
     RunnerLauncher, Running, TurnCommand, Waited,
 };
 
+use crate::container_guest;
+use crate::error::LibError;
 use crate::mount_selection::MountSelection;
 
 /// How long the container's creation may take.
@@ -100,6 +103,9 @@ pub struct ContainerLauncher {
     /// The ports the daemon listens on: a child is never given a forward to
     /// one of them.
     daemon_ports: Vec<u16>,
+    /// The static ctxloom every child is given, and the file system it is
+    /// judged on at each launch.
+    guest: Option<(Arc<dyn Fs>, PathBuf)>,
 }
 
 impl ContainerLauncher {
@@ -117,6 +123,41 @@ impl ContainerLauncher {
             hosts: Box::new(hosts),
             home: home.display().to_string(),
             daemon_ports: Vec::new(),
+            guest: None,
+        }
+    }
+
+    /// Gives every child the static ctxloom at `path`, read-only at
+    /// `/usr/local/bin/ctxloom`, and refuses at the launch a child whose
+    /// guest binary is not a static executable or whose endpoint for the
+    /// daemon is the host's loopback (see [`Self::preflight`]).
+    #[must_use]
+    pub fn with_guest(mut self, fs: Arc<dyn Fs>, path: &Path) -> ContainerLauncher {
+        self.selection = self.selection.with_guest(path);
+        self.guest = Some((fs, path.to_path_buf()));
+        self
+    }
+
+    /// What the child needs of ctxloom, judged before anything is created: a
+    /// ctxloom it can run, and a daemon it can reach. A child that lacks
+    /// either would only find out when its engine cannot start the MCP
+    /// server, mid-turn.
+    fn preflight(&self, launch: &Launch) -> Result<(), LaunchFailure> {
+        if let Some((fs, path)) = &self.guest {
+            container_guest::check(&**fs, path).map_err(|e| refused(e.to_string()))?;
+        }
+        let endpoint = launch.env.get(run_ports::ENDPOINT_VARIABLE);
+        // The daemon's own ports are never forwarded into a container, and
+        // host networking is never produced, so a loopback endpoint is
+        // unreachable whatever the child's `host_ports` say.
+        match endpoint {
+            Some(endpoint) if container_guest::daemon_unreachable_from(endpoint) => Err(refused(
+                LibError::ContainerDaemonUnreachable {
+                    endpoint: endpoint.clone(),
+                }
+                .to_string(),
+            )),
+            _ => Ok(()),
         }
     }
 
@@ -312,6 +353,7 @@ impl RunnerLauncher for ContainerLauncher {
             .hosts
             .host_for(&launch.engine, project)
             .map_err(refused)?;
+        self.preflight(launch)?;
         let name = Self::name_of(launch);
         let spec = self.spec_of(&host, launch, project, &name)?;
         let create = spec.argv(Flavour::Linux).as_slice().to_vec();

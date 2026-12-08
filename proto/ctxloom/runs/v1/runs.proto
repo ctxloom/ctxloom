@@ -731,15 +731,13 @@ message RecordFinalReported {
   string text_ref = 2;
 }
 
-// A run's LEASE (P5, pattern 3 of the messages-only design): the claim that
-// its runner, or the launcher that owes it one, is alive, recorded as facts
-// instead of an advisory file lock other processes probe. The holder takes
-// it, renews it before it runs out and releases it when it is done; the
-// scheduler's alarm `run-lease:<run>`, armed at the instant a take or a
-// renewal was recorded plus the lease's time, is what ENDS a run whose lease
-// ran out (a started run: runner loss; one still owed a runner: orphaned),
-// by the aggregate's own re-check of the alarm against its state. Nothing
-// probes a process, a pid or a file.
+// A run's LEASE: the claim that its runner, or the launcher that owes it one,
+// is alive. Only the changes of state are recorded as facts: the holder takes
+// it and releases it when it is done, and the daemon records its lapse. That
+// the holder is still alive is never recorded: the daemon's liveness watch
+// holds it in memory (a holder renews to the daemon over `RenewLease`, and a
+// restarted daemon adopts the open leases of live holders from their next
+// renewal). Nothing probes a process, a pid or a file.
 //
 // The holder takes it with the first facts after the enqueue, keyed
 // `lease:<run>:<holder>:take`. Recorded only on a run that is live.
@@ -756,19 +754,6 @@ message RecordLeaseTaken {
   uint32 ttl_seconds = 2;
 }
 
-// The holder is alive: the lease lasts its time again from the instant this
-// is recorded. Keyed `lease:<run>:<holder>:<n>`. Records nothing for a
-// holder that is not the lease's, on a run with no lease or an ended run
-// (a renewal that comes after the lease ran out cannot revive it).
-message RecordLeaseRenewed {
-  option (io.angzarr.v1.fact) = {
-    component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.LeaseRenewed"]
-  };
-
-  string holder = 1;
-}
-
 // The holder is done with the lease (its runner's exit was reported, or its
 // launcher started the runner and a runner's lease follows): it cancels the
 // expiry. Records nothing for another holder or no lease.
@@ -781,18 +766,20 @@ message RecordLeaseReleased {
   string holder = 1;
 }
 
-// A daemon that has just started GRANTS every open lease one more period
-// from its own start (keyed `lease:<run>:grace:<daemon start id>`): while no
-// daemon served, no holder's renewal could be recorded and no alarm could
-// fire, so an alarm that came due meanwhile must not end a run whose holder
-// is alive and will renew to this daemon. The grace is the lease's own time,
-// once per daemon start. This is what takes the place of the start-up
-// sweep's and the adoption's probe of the locks.
-message RecordLeaseGraced {
+// The daemon's liveness watch found the lease's holder silent for longer
+// than the lease's time: the run is ended for runner loss (its runner was
+// started) or orphaned (it never was), its open turns failed first. Keyed
+// `lease:<run>:<holder>:lapsed`. Recorded by the daemon only; liveness itself
+// (a renewal, a restart's adoption) is never recorded. Records nothing for a
+// holder that is not the lease's, for a lease a daemon holds, for a released
+// lease or an ended run.
+message RecordLeaseLapsed {
   option (io.angzarr.v1.fact) = {
     component: "ctxloom.runs.v1.RunState"
-    emits: ["ctxloom.runs.v1.LeaseGraced"]
+    emits: ["ctxloom.runs.v1.TurnFailedRecorded", "ctxloom.runs.v1.RunEnded"]
   };
+
+  string holder = 1;
 }
 
 // endregion facts
@@ -1088,9 +1075,8 @@ message LeaseTaken {
   uint32 ttl_seconds = 2;
 }
 
-// The lease was renewed: it lasts `ttl_seconds` (the lease's own, decided by
-// the aggregate from what it holds, never restated by the holder) from the
-// instant this is recorded.
+// No longer recorded: a renewal is the daemon's in-memory liveness, never an
+// event. Stores written before that hold it; it folds as a no-op.
 message LeaseRenewed {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
@@ -1102,8 +1088,8 @@ message LeaseReleased {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 }
 
-// A started daemon granted the lease one more period from the instant this
-// is recorded: `ttl_seconds` is the lease's own.
+// No longer recorded: a restarted daemon's grace is in-memory liveness. Stores
+// written before that hold it; it folds as a no-op.
 message LeaseGraced {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 

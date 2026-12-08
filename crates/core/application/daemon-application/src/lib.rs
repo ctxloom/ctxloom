@@ -6,8 +6,8 @@
 //!   ([`Daemon::start_up`], P5): it holds `daemon.lock`, which proves every
 //!   earlier daemon dead, so a run one held (a killed daemon's children) ends
 //!   `RecordRunnerLost` (or orphaned, never started) through `run-launcher`'s
-//!   [`Reaper`], before anything is hosted; a run a frontend holds is given a
-//!   grace and adopted.
+//!   [`Reaper`], before anything is hosted; a run a frontend holds is adopted: its
+//!   lease is judged from the daemon's first sight of it.
 //! - Each [`Daemon::tick`]: the read models catch up (the same folds the
 //!   kernel runs inline, S32), the policy plan is made for each project on
 //!   the board (`session-policies`), and its steps are taken: a launch
@@ -37,6 +37,7 @@ mod adopt;
 mod daemon;
 mod feed;
 mod lease;
+mod liveness;
 mod one_shot;
 pub mod owed;
 mod ports;
@@ -52,6 +53,7 @@ mod watches;
 
 pub use daemon::{Daemon, Folds, Place, Ports, Taken};
 pub(crate) use lease::FRONTEND_HOLDERS;
+pub use liveness::{Liveness, Open};
 pub use one_shot::{
     Created, HostProject, HostRequest, OneShotHost, OneShots, Told, STOP_GRACE_MS, STOP_SIGNAL,
 };

@@ -205,6 +205,8 @@ pub(crate) struct Loop {
     pub(crate) behind: Mutex<Vec<held_projection::Behind>>,
     /// The daemon's home's ctxloom directory, once a test removed it.
     pub(crate) home_gone: Mutex<Option<String>>,
+    /// Whether the daemon is still starting up, as a test sets it.
+    pub(crate) starting: Mutex<bool>,
 }
 
 impl Hosting for Loop {
@@ -234,6 +236,9 @@ impl Hosting for Loop {
     }
 
     fn phase(&self) -> v1::daemon::Phase {
+        if *self.starting.lock().unwrap() {
+            return v1::daemon::Phase::Starting;
+        }
         match self.draining() {
             true => v1::daemon::Phase::Draining,
             false => v1::daemon::Phase::Serving,

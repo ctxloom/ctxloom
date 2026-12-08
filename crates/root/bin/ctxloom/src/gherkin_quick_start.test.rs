@@ -239,14 +239,23 @@ fn token_from(
 /// Her home config: the claude-code engine's token by ctxloom's own auth
 /// mapping (`engines.claude-code.auth`, the `subscription` type's
 /// `CLAUDE_CODE_OAUTH_TOKEN`, from `source`: a `${file:...}` or `${env:...}`
-/// template), and, when `model` names one, `ANTHROPIC_MODEL` in the
-/// engine's environment, which every session of every agent carries.
+/// template), and the engine's environment, which every session of every
+/// agent carries (the interview's and, after the restart, the configured
+/// session's): `ANTHROPIC_MODEL` when `model` names one, and always
+/// `DISABLE_AUTOUPDATER=1`.
+///
+/// The agent under test does not change itself during the test: Claude
+/// Code's auto-updater is off (`DISABLE_AUTOUPDATER`, "Set to `1` to disable
+/// automatic background updates", https://code.claude.com/docs/en/env-vars).
+/// A live run once had it install an update mid-scenario, the same run
+/// whose message was typed and never sent (2026-12-07).
 fn home_config(source: &str, model: Option<&str>) -> String {
     let mut config = format!(
         "schema_version: 11\nengines:\n  claude-code:\n    auth:\n      use: subscription\n      subscription:\n        env:\n          CLAUDE_CODE_OAUTH_TOKEN: \"{source}\"\n"
     );
+    config.push_str("    env:\n      DISABLE_AUTOUPDATER: \"1\"\n");
     if let Some(model) = model {
-        config.push_str(&format!("    env:\n      ANTHROPIC_MODEL: \"{model}\"\n"));
+        config.push_str(&format!("      ANTHROPIC_MODEL: \"{model}\"\n"));
     }
     config
 }
@@ -644,6 +653,36 @@ fn shown(screen: &str) -> Shown {
     }
 }
 
+/// The text of Claude Code's input box: the rows between the screen's
+/// last two rules (rows of `\u{2500}` alone), its `\u{276f}` taken off and
+/// its rows joined by single spaces; none when the screen has no two rules.
+fn input_box(screen: &str) -> Option<String> {
+    let rows: Vec<&str> = screen.lines().collect();
+    let rules: Vec<usize> = (0..rows.len()).filter(|&i| is_rule(rows[i])).collect();
+    let [.., top, bottom] = rules[..] else {
+        return None;
+    };
+    let text = rows[top + 1..bottom].join(" ");
+    let text = text.trim_start();
+    let text = text.strip_prefix('\u{276f}').unwrap_or(text);
+    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// A rule of Claude Code's screen: a row of `\u{2500}` alone, as wide as a
+/// box is (the input box's are the terminal's width).
+fn is_rule(row: &str) -> bool {
+    let row = row.trim();
+    row.chars().count() >= 20 && row.chars().all(|c| c == '\u{2500}')
+}
+
+/// Whether Claude Code's input box still holds `message`, typed and not yet
+/// sent: the box ([`input_box`]) holds its first words. A message sent
+/// leaves the box (Claude Code shows it above, in the conversation).
+fn holds_message(screen: &str, message: &str) -> bool {
+    let first: Vec<&str> = message.split_whitespace().take(5).collect();
+    !first.is_empty() && input_box(screen).is_some_and(|text| text.contains(&first.join(" ")))
+}
+
 /// What a wait on the agent came to.
 #[derive(Debug, PartialEq, Eq)]
 enum Waited {
@@ -757,6 +796,20 @@ fn sends(w: &mut World, step: &Step) {
     term(w).send(&message);
     term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
     term(w).enter();
+    // Sent when it has left the input box ([`holds_message`]). One Enter
+    // only: a lost one is reported here, never hidden by a second.
+    let limit = Duration::from_secs(30);
+    let deadline = Instant::now() + limit;
+    while holds_message(&term(w).screen(), &message) {
+        if Instant::now() >= deadline {
+            let dump = term(w).dump("the message to leave the input box");
+            panic!(
+                "the message was typed and Enter pressed, but it was never sent: Claude Code's input box still holds it after {}s\n{dump}",
+                limit.as_secs()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 #[when(expr = "she types {string} and presses Enter")]
@@ -954,6 +1007,94 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
         assert_eq!(
             shown("\u{25cf} Web Search(\"x\")\n  \u{23bf}  Did 1 search in 7s\n"),
             Shown::Neither
+        );
+    }
+
+    /// The message of j003000's configured session.
+    const HELLO: &str = "Create a hello-world Rust project in the directory hello whose src/main.rs has the line use std::collections::HashMap; and never uses it, so that cargo build prints a warning. Build it, then fix the warning and build it again.";
+
+    /// Typed, its Enter lost: the screen of the failed live run of
+    /// 2026-12-07 (live2.log), its blank rows dropped.
+    const TYPED_SCREEN: &str = "\
+ \u{2590}\u{259b}\u{2588}\u{2588}\u{2588}\u{259b}\u{2588}   Claude Code v2.1.337
+\u{259d}\u{259c}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2580}  Haiku 5.5 \u{b7} Claude API
+ \u{259d}\u{259d}   \u{259d}\u{259d}   /tmp/.tmpsQMEyU/project
+
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus
+  5.5. Switch with /model.
+
+                                                            \u{2714} Update installed \u{b7} Restart to update
+\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+\u{276f} Create a hello-world Rust project in the directory hello whose src/main.rs has the line use
+  std::collections::HashMap; and never uses it, so that cargo build prints a warning. Build it,
+  then fix the warning and build it again.
+\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+  Haiku 5.5 \u{2502} \u{2301} tidal-dingy-tanning
+  \u{23f5}\u{23f5} accept edits on (shift+tab to cycle)
+";
+
+    /// Sent: the passing live run's cast, rendered 0.4 s after its Enter
+    /// (2026-12-07). The message is above, in the conversation; the box is
+    /// empty.
+    const SENT_SCREEN: &str = "\
+ \u{2590}\u{259b}\u{2588}\u{2588}\u{2588}\u{259b}\u{2588}   Claude Code v2.1.337
+\u{259d}\u{259c}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2580}  Haiku 5.5 \u{b7} Claude API
+ \u{259d}\u{259d}   \u{259d}\u{259d}   /home/you/project
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus
+  5.5. Switch with /model.
+\u{276f} Create a hello-world Rust project in the directory hello whose src/main.rs has the line use
+  std::collections::HashMap; and never uses it, so that cargo build prints a warning. Build it,
+  then fix the warning and build it again.
+\u{273b} Topsy-turvying\u{2026}
+                                                                                \u{25d0} medium \u{b7} /effort
+\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+\u{276f}
+\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+  Haiku 5.5 \u{2502} $0.00 \u{2502} \u{2301} unguided-rectal-grazing
+  \u{23f5}\u{23f5} accept edits on (shift+tab to cycle) \u{b7} esc to interrupt \u{b7} \u{2190} for agents
+";
+
+    #[test]
+    fn a_message_typed_and_not_sent_is_still_in_the_box() {
+        assert!(holds_message(TYPED_SCREEN, HELLO));
+    }
+
+    #[test]
+    fn a_sent_message_is_not_in_the_box_though_it_is_on_the_screen() {
+        assert!(SENT_SCREEN.contains("Create a hello-world Rust project"));
+        assert!(!holds_message(SENT_SCREEN, HELLO));
+    }
+
+    #[test]
+    fn the_box_is_the_text_between_the_last_two_rules() {
+        assert_eq!(input_box(SENT_SCREEN).as_deref(), Some(""));
+        let typed = input_box(TYPED_SCREEN).expect("a box");
+        assert!(
+            typed.starts_with("Create a hello-world Rust project"),
+            "{typed}"
+        );
+        assert!(typed.ends_with("build it again."), "{typed}");
+    }
+
+    #[test]
+    fn a_screen_with_no_box_holds_no_message() {
+        assert_eq!(input_box("no rules here\n"), None);
+        assert!(!holds_message("no rules here\n", HELLO));
+    }
+
+    #[test]
+    fn every_claude_code_launch_has_its_auto_updater_off() {
+        for model in [None, Some(LIVE_MODEL)] {
+            let config = home_config("${env:CLAUDE_CODE_OAUTH_TOKEN}", model);
+            assert!(
+                config.contains("\n    env:\n      DISABLE_AUTOUPDATER: \"1\"\n"),
+                "{config}"
+            );
+        }
+        let config = home_config("x", Some(LIVE_MODEL));
+        assert!(
+            config.contains(&format!("      ANTHROPIC_MODEL: \"{LIVE_MODEL}\"\n")),
+            "{config}"
         );
     }
 

@@ -8,7 +8,9 @@
 #   - a dependency declared for one platform (a `[target.` table in a
 #     manifest).
 # A hit belongs to the nearest crate above its file (the one whose Cargo.toml
-# is closest). It passes only if that crate is allowlisted. Tests are not
+# is closest). An OS word inside a string (a cargo feature named "pty-unix")
+# is no OS: a hit counts only if it still matches with its strings emptied.
+# It passes only if that crate is allowlisted. Tests are not
 # exempt: a test file is part of its crate. An entry never widens: it names
 # one crate directory, never a pattern, a parent directory or a file.
 #
@@ -73,8 +75,12 @@ judge() {
 }
 
 if [ -d crates ]; then
-  while IFS= read -r hit; do judge "$hit"; done \
-    < <(grep -rnE --include='*.rs' "$pattern" crates || true)
+  while IFS= read -r hit; do
+    text=${hit#*:}; text=${text#*:}
+    emptied=$(printf '%s' "$text" | sed -E 's/"([^"\\]|\\.)*"/""/g')
+    printf '%s' "$emptied" | grep -qE "$pattern" || continue
+    judge "$hit"
+  done < <(grep -rnE --include='*.rs' "$pattern" crates || true)
   while IFS= read -r hit; do judge "$hit"; done \
     < <(find crates -name Cargo.toml -not -path '*/target/*' -print0 | xargs -0 -r grep -HnE '^\[target\.' || true)
 fi

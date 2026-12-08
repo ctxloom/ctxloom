@@ -131,7 +131,7 @@ fn only_the_allowlisted_environment_is_passed_on() {
     ]);
     let command = Claude::new().drive_turn(&asked).unwrap();
     let names: Vec<&str> = command.env.keys().map(String::as_str).collect();
-    // HOME is the session home (owner ruling 112), never the caller's.
+    // HOME is the caller's own (owner ruling 2026-12-08, withdrawing 112).
     assert_eq!(
         names,
         vec![
@@ -142,7 +142,7 @@ fn only_the_allowlisted_environment_is_passed_on() {
             "PATH"
         ]
     );
-    assert_eq!(command.env["HOME"], "/p/.ctxloom/sessions/h/home");
+    assert_eq!(command.env["HOME"], "/home/alice");
 }
 
 #[test]
@@ -177,6 +177,7 @@ fn the_interactive_run_is_the_terminal_command_with_the_context_and_no_print_mod
     asked.prompt = String::new();
     asked.env = env(&[("PATH", "/usr/bin"), ("HOME", "/home/alice")]);
     let command = Claude::new().drive_interactive(&asked).unwrap();
+    assert_eq!(command.env["HOME"], "/home/alice");
     assert_eq!(command.program, "claude");
     assert_eq!(
         command.args,
@@ -214,19 +215,17 @@ fn the_run_engine_is_named_claude_code() {
     assert_eq!(Engine::name(&Claude::new()), "claude-code");
 }
 
-// Owner ruling 112 (2026-11-10): the engine's HOME is its session home, the
-// terminal's and a child's turn alike (parity with opencode, ruling 58), so
-// what its tools write under `~` lands in the session's own directory and
-// never in the project (the hand test found gh's `.local/state` there, made
-// relative to the working directory with no HOME). ctxloom's own home still
-// reaches the hook processes by name, as CTXLOOM_DATA_DIR.
+// Owner ruling 2026-12-08 (withdrawing ruling 112 for HOME): the engine's HOME
+// is the caller's own, the terminal's and a child's turn alike. Only
+// CLAUDE_CONFIG_DIR, the session home, isolates claude's own state. ctxloom's
+// own home still reaches the hook processes by name, as CTXLOOM_DATA_DIR.
 #[test]
-fn the_engines_home_is_the_session_home_and_ctxlooms_home_is_named() {
+fn the_engines_home_is_the_callers_and_its_config_dir_is_the_session_home() {
     let mut asked = request();
     asked.env = env(&[
         ("PATH", "/usr/bin"),
         ("HOME", "/home/alice"),
-        ("CTXLOOM_DATA_DIR", "/home/alice"),
+        ("CTXLOOM_DATA_DIR", "/home/alice/.ctxloom"),
     ]);
     for command in [
         Claude::new().drive_interactive(&asked).unwrap(),
@@ -237,9 +236,22 @@ fn the_engines_home_is_the_session_home_and_ctxlooms_home_is_named() {
             names,
             vec!["CLAUDE_CONFIG_DIR", "CTXLOOM_DATA_DIR", "HOME", "PATH"]
         );
-        assert_eq!(command.env["HOME"], "/p/.ctxloom/sessions/h/home");
-        assert_eq!(command.env["CTXLOOM_DATA_DIR"], "/home/alice");
+        assert_eq!(command.env["HOME"], "/home/alice");
+        assert_eq!(
+            command.env["CLAUDE_CONFIG_DIR"],
+            "/p/.ctxloom/sessions/h/home"
+        );
+        assert_eq!(command.env["CTXLOOM_DATA_DIR"], "/home/alice/.ctxloom");
     }
+}
+
+// A caller with no HOME is given none: claude is not handed a made-up one.
+#[test]
+fn a_caller_without_a_home_gives_the_engine_none() {
+    let mut asked = request();
+    asked.env = env(&[("PATH", "/usr/bin")]);
+    let command = Claude::new().drive_turn(&asked).unwrap();
+    assert!(!command.env.contains_key("HOME"));
 }
 
 fn prepared(interactive: bool) -> run_ports::Prepared {
@@ -1593,21 +1605,19 @@ fn every_windows_startup_and_profile_variable_is_on_both_allowlists() {
     }
 }
 
-// Ruling 112 on Windows: the session home is the engine's USERPROFILE as it is
-// its HOME, and APPDATA and LOCALAPPDATA are where Windows puts them under it;
-// the system's variables pass on as they are.
+// On Windows the engine's profile is the caller's own (USERPROFILE, APPDATA,
+// LOCALAPPDATA pass on as they are), as is the system's.
 #[test]
-fn on_windows_the_profile_is_the_session_home_and_the_system_passes_on() {
+fn on_windows_the_profile_and_the_system_pass_on_as_the_caller_has_them() {
     let mut asked = request();
     asked.env = windows_caller();
     for command in [
         Claude::new().drive_turn(&asked).unwrap(),
         Claude::new().drive_interactive(&asked).unwrap(),
     ] {
-        let home = asked.home.as_str();
-        assert_eq!(command.env["USERPROFILE"], home);
-        assert_eq!(command.env["APPDATA"], format!("{home}/AppData/Roaming"));
-        assert_eq!(command.env["LOCALAPPDATA"], format!("{home}/AppData/Local"));
+        for (name, _) in run_ports::WINDOWS_PROFILE_VARIABLES {
+            assert_eq!(command.env[*name], asked.env[*name], "{name}");
+        }
         for name in run_ports::WINDOWS_STARTUP_VARIABLES {
             assert_eq!(command.env[*name], asked.env[*name], "{name}");
         }

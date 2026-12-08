@@ -25,10 +25,7 @@ pub type RunEvent = RunStateEvent;
 
 pub use aggregate::{pre_launch_refusal, RunAggregate};
 pub use generated::*;
-pub use lease::{
-    lease_alarm, lease_expires, ArmsLeaseExpiry, DeliverToRuns, Lease, DAEMON_HOLDERS,
-    LEASE_ALARM_PREFIX, LEASE_EXPIRED, LOST_TURN,
-};
+pub use lease::{lease_expires, DeliverToRuns, Lease, DAEMON_HOLDERS, LEASE_EXPIRED, LOST_TURN};
 pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;

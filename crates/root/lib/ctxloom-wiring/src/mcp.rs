@@ -92,7 +92,7 @@ pub fn serve(
     } else {
         server.without_message_notes()
     };
-    // The terminal wake: where claude exported its messaging socket to this
+    // The terminal wake: where its engine exported a way to wake it to this
     // server (its engine started it), the server keeps its session awake.
     let exported = |name: &str| {
         env.non_empty(name)
@@ -100,10 +100,14 @@ pub fn serve(
     };
     // Only a server constructed with the poster (a terminal session's) has
     // one; a hosted child's deliveries are the daemon's.
-    let socket = engine_claude::messaging_wake(&exported).filter(|_| wakes);
-    let server = match socket {
-        Some(socket) => server.waking(mcp_server::wake::Wakes {
-            post: Arc::new(socket),
+    let poster = run_ports::wake_of(
+        &[&engine_claude::TerminalWake, &engine_opencode::TerminalWake],
+        &exported,
+    )
+    .filter(|_| wakes);
+    let server = match poster {
+        Some(post) => server.waking(mcp_server::wake::Wakes {
+            post,
             mint: Box::new(nonce),
             backoff,
         }),

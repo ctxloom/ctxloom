@@ -14,6 +14,7 @@
 //! on Windows, whose endpoint is not measured, a post fails, said.
 
 use std::fmt;
+use std::sync::Arc;
 
 use agent_feed_port::AgentFeed;
 use agent_feed_port::Recorded;
@@ -29,7 +30,7 @@ pub const TOKEN_VARIABLE: &str = "CLAUDE_CODE_MESSAGING_TOKEN";
 const WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// One session's messaging socket, bound from what claude exported.
-pub struct MessagingWake {
+struct MessagingWake {
     socket: String,
     token: String,
 }
@@ -42,12 +43,21 @@ impl fmt::Debug for MessagingWake {
 
 /// The wake claude exported to this process (`exported` reads a variable);
 /// none where it exported no socket.
-pub fn messaging_wake(exported: &dyn Fn(&str) -> Option<String>) -> Option<MessagingWake> {
+fn messaging_wake(exported: &dyn Fn(&str) -> Option<String>) -> Option<MessagingWake> {
     let socket = exported(SOCKET_VARIABLE).filter(|socket| !socket.is_empty())?;
     Some(MessagingWake {
         socket,
         token: exported(TOKEN_VARIABLE).unwrap_or_default(),
     })
+}
+
+/// claude's terminal wake: its messaging socket, where it exported one.
+pub struct TerminalWake;
+
+impl run_ports::TerminalWake for TerminalWake {
+    fn bind(&self, exported: &dyn Fn(&str) -> Option<String>) -> Option<Arc<dyn AgentFeed>> {
+        messaging_wake(exported).map(|wake| Arc::new(wake) as Arc<dyn AgentFeed>)
+    }
 }
 
 /// The post of `line`: the auth line with `token` (none when it is empty),

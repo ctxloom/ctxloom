@@ -70,7 +70,6 @@ pub fn user_allowlist() -> Allowlist {
         url::<runs::RecordRunExited>(),
         url::<runs::RecordLaunchFailed>(),
         url::<runs::RecordLeaseTaken>(),
-        url::<runs::RecordLeaseRenewed>(),
         url::<runs::RecordLeaseReleased>(),
     ]
     .into_iter()

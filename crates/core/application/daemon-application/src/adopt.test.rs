@@ -261,23 +261,19 @@ async fn test_a_new_daemon_adopts_a_live_tuis_run_and_its_exit_ends_the_incarnat
     assert!(said.contains("adopted"), "{said}");
 }
 
-// The adopted run's lease is given a grace by the start (one more period, in
-// which its live frontend renews to the new daemon), recorded once.
+// The adopted run's lease is judged from the new daemon's first sight of it,
+// and the start records nothing for it: a grace is in memory, not an event.
 #[tokio::test]
-async fn test_a_new_daemon_gives_an_adopted_runs_lease_a_grace() {
+async fn test_a_new_daemon_adopts_a_runs_lease_and_records_nothing() {
     let rig = Rig::new();
     rig.prepared(true).await;
+    let before = events(&rig.edge, &rig.run()).await.len();
     let mut daemon = rig.daemon();
     daemon
         .start_up(&rig.edge.store, rig.edge.catalog())
         .await
         .unwrap();
-    let graced = events(&rig.edge, &rig.run())
-        .await
-        .into_iter()
-        .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::LeaseGraced(_))))
-        .count();
-    assert_eq!(graced, 1);
+    assert_eq!(events(&rig.edge, &rig.run()).await.len(), before);
 }
 
 // U5's start-report race, forced: the daemon is killed between the

@@ -102,9 +102,6 @@ pub enum NotHeld {
     Failed(HoldError),
     /// A held record that is not a fact of this session: set aside (H3).
     Foreign,
-    /// A lease renewal: delivered or dropped, never held, since flushed
-    /// late it would extend a lease on stale evidence.
-    Renewal,
 }
 
 /// What became of one fact.
@@ -376,13 +373,6 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
     /// `observation` appended to the hold: `held` when it was kept.
     fn hold_one(&self, root: &uuid::Uuid, observation: &Item, held: Outcome) -> Kept {
         let external_id = observation.external_id.clone();
-        // `RecordLeaseRenewed` is never held.
-        if is_renewal(&observation.book) {
-            return Kept {
-                external_id,
-                outcome: Outcome::NotHeld(NotHeld::Renewal),
-            };
-        }
         let fact = HeldFact::of_book(
             self.own,
             self.session,
@@ -405,17 +395,6 @@ impl<'a, H: HeldFacts + ?Sized, C: HookClock + ?Sized> Holding<'a, H, C> {
             outcome,
         }
     }
-}
-
-/// Whether `book` is a `RecordLeaseRenewed` fact.
-fn is_renewal(book: &CommandBook) -> bool {
-    use angzarr_embedded::v1::command_page::Body;
-    let Some(Body::Fact(fact)) = book.page.as_ref().and_then(|page| page.body.as_ref()) else {
-        return false;
-    };
-    fact.payload
-        .as_ref()
-        .is_some_and(|payload| payload.type_url.ends_with(".RecordLeaseRenewed"))
 }
 
 /// Whether a ctxloom command of stamp `own` delivers holds to a daemon of

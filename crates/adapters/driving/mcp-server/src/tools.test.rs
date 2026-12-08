@@ -139,8 +139,8 @@ fn each_argument_error_reports_its_args() {
 #[test]
 fn every_tool_offered_is_described_in_the_approved_words() {
     let approved = [
-        ("session_list", "List sessions: this project's, or with `all` every project's. Each has its full name, title, agent and state; give a full name to session_show or message_send to reach a session of another project."),
-        ("session_show", "Show one session as the daemon has it: its state, owner, children and pending messages."),
+        ("session_list", "List sessions: this project's, or with `all` every project's. Each has its name, title, state, agent, engine and owner; give a full name to session_show or message_send to reach a session of another project."),
+        ("session_show", "Show one session as the daemon has it: its state, owner, children and pending messages. Its tags come only when `tags` is true."),
         ("transcript_show", "Show a session's transcript, its lines as its hooks have delivered them so far."),
         ("context_assemble", "Load the fragments you chose from this project's premise index, by the names it lists."),
         ("child_launch", "Launch a child of yours: a session of its own, run by the user's daemon, that takes its task as its first turn and stays open between tasks until you close it. Give it its task when you launch it, or send it one after: a child with no task sits idle. To have it work in another ctxloom project, give that project's directory as `project` (relative to your own project's root); it runs there on that project's own config, and only once the user has trusted that project. Prefer children launched this way to your engine's own subagents; each is a recorded, resumable session of its own that the user can see and steer. A child has neither its engine's own subagents nor its engine's own message tool: it delegates by launching children of its own, and reaches you, as you reach it, with message_send. Give it a `title` saying in a few words what it is for; without one, the titler names it from its task. Give it an `agent`, chosen by its purpose from the project's agent list; a launch that names none is refused, and the refusal names the agents."),
@@ -294,6 +294,10 @@ impl daemon_api_client::DaemonApi for Launching {
             }
         });
         Ok(daemon_proto::v1::Session {
+            tags: vec!["a-tag".to_string()],
+            profiles: vec!["a-profile".to_string()],
+            uid: "a-uid".to_string(),
+            title: "a title".to_string(),
             last_interruption,
             owner: if hosted {
                 "projects/calm-quiet-heron/sessions/amber-quiet-heron".to_string()
@@ -318,7 +322,18 @@ impl daemon_api_client::DaemonApi for Launching {
             .lock()
             .unwrap()
             .push(format!("list {} ended={}", r.parent, r.ended));
-        Ok(daemon_proto::v1::ListSessionsResponse::default())
+        Ok(daemon_proto::v1::ListSessionsResponse {
+            sessions: vec![daemon_proto::v1::Session {
+                name: "projects/calm-quiet-heron/sessions/old-one".to_string(),
+                title: "t".to_string(),
+                agent: "coder".to_string(),
+                uid: "a-uid".to_string(),
+                profiles: vec!["a-profile".to_string()],
+                project_root: "/r".to_string(),
+                ..daemon_proto::v1::Session::default()
+            }],
+            ..daemon_proto::v1::ListSessionsResponse::default()
+        })
     }
     async fn search_sessions(
         &self,
@@ -1159,4 +1174,68 @@ fn a_queued_write_is_answered_queued_with_its_key_and_notice() {
             "notice": {"code": daemon_api_client::HELD_QUEUED, "text": "the message is queued"},
         })
     );
+}
+
+async fn answered(tool: &str, given: serde_json::Value) -> Vec<serde_json::Value> {
+    let daemons = Launching::default();
+    super::dispatch(
+        &session_caller(&daemons),
+        &Engine::default(),
+        tool,
+        &args(given),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("answered"))
+    .iter()
+    .map(|part| serde_json::from_str(part).unwrap())
+    .collect()
+}
+
+// session_list answers six fields per session and nothing of the record.
+#[tokio::test]
+async fn test_session_list_answers_the_compact_rows() {
+    let rows = answered("session_list", json!({})).await;
+    assert_eq!(
+        rows[0],
+        json!({"sessions": [{
+            "name": "projects/calm-quiet-heron/sessions/old-one",
+            "title": "t",
+            "agent": "coder"
+        }]})
+    );
+}
+
+// session_show leaves its tags out unless asked, and keeps the rest.
+#[tokio::test]
+async fn test_session_show_leaves_tags_out_unless_asked() {
+    let plain = answered("session_show", json!({"session": "x"})).await;
+    assert!(plain[0].get("tags").is_none(), "{}", plain[0]);
+    assert_eq!(plain[0]["uid"], "a-uid");
+    let asked = answered("session_show", json!({"session": "x", "tags": true})).await;
+    assert_eq!(asked[0]["tags"], json!(["a-tag"]));
+}
+
+// child_close answers name, state and closed alone.
+#[tokio::test]
+async fn test_child_close_answers_name_state_and_closed_only() {
+    let done = answered("child_close", json!({"child": "olive-quiet-finch"})).await;
+    let keys: Vec<&String> = done[0].as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["name", "state", "closed"], "{}", done[0]);
+}
+
+// The other writes name the session and its state beside their id.
+#[tokio::test]
+async fn test_writes_answer_name_and_state_beside_their_id() {
+    for (tool, given) in [
+        ("child_clear", json!({"child": "olive-quiet-finch"})),
+        ("child_retitle", json!({"child": "olive-quiet-finch"})),
+        (
+            "message_send",
+            json!({"to": "olive-quiet-finch", "text": "hi"}),
+        ),
+    ] {
+        let done = answered(tool, given).await;
+        let keys: Vec<&String> = done[0].as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["name", "state"], "{tool}: {}", done[0]);
+    }
 }

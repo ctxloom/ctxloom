@@ -16,6 +16,8 @@ ctxloom-compose-daemon-newer = the user's ctxloom daemon is newer than this ctxl
 ctxloom-compose-daemon-newer-fix = run the newer ctxloom (the one that started the daemon), or stop the daemon (`ctxloom daemon stop`) so this one can start its own
 ctxloom-compose-project-unnamed = the project at { $root } has no project id yet, and a dry run never makes one
 ctxloom-compose-project-unnamed-fix = run `ctxloom init` in { $root } to give the project its id
+ctxloom-compose-project-not-made = no ctxloom project at { $root }: it has no .ctxloom directory, and a run makes none
+ctxloom-compose-project-not-made-fix = run `ctxloom init` in { $root } to make the project, then run again
 # A DRAFT: no project root outside git (the user's home is never taken for one).
 ctxloom-compose-project-root-needed = no project root: { $cwd } has no .ctxloom of its own, is not in a git repository, and no root was named
 ctxloom-compose-project-root-needed-fix = name the project root with `--root=<dir>` (or CTXLOOM_ROOT), `--root` alone for your home directory, or run `ctxloom init` in { $cwd } to make it one

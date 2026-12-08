@@ -794,3 +794,30 @@ fn test_a_name_needing_read_mints_at_the_root_and_a_dry_run_never_does() {
         .expect("named now");
     assert_eq!(read.project_id, named.project_id);
 }
+
+// A `--root` or `CTXLOOM_ROOT` naming a directory with no `.ctxloom` is a
+// project nobody has made: no read names it, registers it or marks it, and a
+// run is refused it; only `init` makes it.
+#[test]
+fn test_a_root_with_no_ctxloom_directory_is_named_and_marked_by_no_read() {
+    let mut world = crate::fixtures::world_without_programs("unmade-root");
+    let bare = world.dir().join("bare");
+    crate::fixtures::mkdirs(&bare);
+    world.set("CTXLOOM_ROOT", bare.clone());
+    let wiring = world.wiring();
+    assert!(wiring.ctxloom_project().is_some(), "the root is named");
+    assert!(wiring.made_project().is_none(), "and it holds no project");
+    assert!(
+        wiring.read_registration().unwrap().is_none(),
+        "a read registered a project that was never made"
+    );
+    assert!(!exists(bare.join(".ctxloom")), "a read made `.ctxloom`");
+}
+
+#[test]
+fn test_a_root_with_a_ctxloom_directory_is_a_made_project() {
+    let world = crate::fixtures::world_without_programs("made-root");
+    let wiring = world.wiring();
+    assert_eq!(wiring.made_project(), Some(world.work()));
+    assert!(wiring.read_registration().unwrap().is_some());
+}

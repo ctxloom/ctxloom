@@ -71,6 +71,11 @@ Feature: init — the setup interview, and what it does to a project that alread
   and what only an answer would write is not written. The interview is a
   terminal run the daemon plans, as every `ctxloom run`.
 
+  A `.ctxloom` that is there WITHOUT a config.yaml (ctxloom's own state is all
+  it holds, as a command that failed before init leaves it) is no project:
+  init finishes it, writing each file it lacks (config, remotes, the project
+  bundle and its seed profile, the ignore rules) and leaving each it has.
+
   The interactive interview needs a terminal too. Off one, init resolves the
   engine and returns without launching anything, which is precisely what makes
   these scenarios hermetic. Before that it checks for the token every agent
@@ -587,6 +592,62 @@ Feature: init — the setup interview, and what it does to a project that alread
       When I run "ctxloom --format text init --bare --no-pull"
       Then the command succeeds
       And the output contains "Dependencies were not pulled (--no-pull)"
+
+  Rule: Init finishes a .ctxloom that holds ctxloom's own state and no config, and keeps what is there
+
+    # A `.ctxloom` with a project id and a checkout name but no config.yaml is
+    # no project yet: nothing in it says what the project is. Init is the
+    # command that makes it one, and what it finds there is the project's.
+    Scenario: Init writes the config, remotes and project content a half-made .ctxloom lacks
+      Given an empty project directory that is a git repository
+      And the project already has the file ".ctxloom/project-id":
+        """
+        deflected-sultry-viability
+        """
+      And the project already has the file ".ctxloom/state/checkout":
+        """
+        quiet-brisk-harbor
+        """
+      When I run "ctxloom init --bare --format text"
+      Then the command succeeds
+      And the output does not contain "already exists"
+      And the file ".ctxloom/config.yaml" exists
+      And the file ".ctxloom/remotes.yaml" exists
+      And the file ".ctxloom/content/bundles/v2/project/bundle.yaml" exists
+      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" exists
+      And the file ".ctxloom/state/checkout" contains "quiet-brisk-harbor"
+
+    Scenario: Finishing a half-made .ctxloom leaves a remotes registry and a profile that were there as they were
+      Given an empty project directory that is a git repository
+      And the project already has the file ".ctxloom/state/checkout":
+        """
+        quiet-brisk-harbor
+        """
+      And the project already has the file ".ctxloom/remotes.yaml":
+        """
+        schema_version: 2
+        remotes:
+          mine:
+            url: https://example.invalid/mine
+        """
+      And the project already has the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml":
+        """
+        description: hers
+        """
+      When I run "ctxloom init --bare --format text"
+      Then the command succeeds
+      And the file ".ctxloom/config.yaml" exists
+      And the file ".ctxloom/remotes.yaml" contains "https://example.invalid/mine"
+      And the file ".ctxloom/content/bundles/v2/project/profiles/default.yaml" contains "description: hers"
+
+    # `CTXLOOM_ROOT` names the project's directory in these scenarios, as an
+    # engine session does: a root with no `.ctxloom` is a project to be made
+    # by init, so a read there registers none and writes nothing.
+    Scenario: A read of the profiles in a root with no .ctxloom leaves none behind
+      Given an empty project directory that is a git repository
+      When I run "ctxloom profile list --format json"
+      Then the command succeeds
+      And the file ".ctxloom" does not exist
 
   Rule: The interview body is available on its own, for a shell or a script
 

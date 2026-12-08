@@ -207,6 +207,8 @@ pub(crate) struct Loop {
     pub(crate) home_gone: Mutex<Option<String>>,
     /// The locks a status read finds held, while a test holds them.
     pub(crate) busy: Mutex<Vec<&'static str>>,
+    /// Whether the daemon is still starting up, as a test sets it.
+    pub(crate) starting: Mutex<bool>,
 }
 
 impl Hosting for Loop {
@@ -246,6 +248,9 @@ impl Hosting for Loop {
     }
 
     fn phase(&self) -> v1::daemon::Phase {
+        if *self.starting.lock().unwrap() {
+            return v1::daemon::Phase::Starting;
+        }
         match self.draining() {
             true => v1::daemon::Phase::Draining,
             false => v1::daemon::Phase::Serving,

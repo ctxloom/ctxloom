@@ -851,7 +851,7 @@ mod tests {
     fn a_token_file_gives_its_trimmed_value() {
         let got = token_from(None, Some("/x/token".into()), None, |_| Ok("abc\n".into()));
         assert!(
-            matches!(got, Ok(TokenSource::File(p, v)) if p == PathBuf::from("/x/token") && v == "abc")
+            matches!(got, Ok(TokenSource::File(p, v)) if p == std::path::Path::new("/x/token") && v == "abc")
         );
     }
 

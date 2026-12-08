@@ -20,7 +20,7 @@ use session_index::{SessionIndexes, SessionRecord};
 use session_timeline::{Entry, SessionTimelines};
 use sessions::{ProjectName, SessionName};
 
-use crate::server::{invalid, state_resource, Api, SessionStates, EVERY_PROJECT};
+use crate::server::{invalid, probe_state, Api, SessionStates, EVERY_PROJECT};
 use daemon_api_contract::{ApiError, ApiRefusal};
 
 /// How long after a wake the watch waits before each look again.
@@ -178,18 +178,26 @@ impl Scene {
                 .collect();
             let known = records.iter().map(|record| index.name_of(record)).collect();
             let scoped = self.scoped(&records);
-            let resources: Vec<(String, v1::Session)> = records
-                .iter()
+            let resources: Vec<(SessionRecord, v1::Session)> = records
+                .into_iter()
                 .filter(|record| scoped.contains(&record.id))
                 .map(|record| {
-                    let mut session = state_resource(self.states.as_ref(), &index, record).0;
-                    apply_outbox(&mut session, record.outbox.as_ref());
-                    (record.id.clone(), session)
+                    let session = index.resource(&record);
+                    (record, session)
                 })
                 .collect();
             (resources, known)
         };
-        let mut resources = resources;
+        // The states are lock files, read from disk: with the index's lock
+        // let go, so no commit's fold waits on a probe.
+        let mut resources: Vec<(String, v1::Session)> = resources
+            .into_iter()
+            .map(|(record, mut session)| {
+                probe_state(self.states.as_ref(), &record, &mut session);
+                apply_outbox(&mut session, record.outbox.as_ref());
+                (record.id, session)
+            })
+            .collect();
         if let Some(titling) = &self.titling {
             titling.mark(resources.iter_mut().map(|(_, session)| session));
         }
@@ -611,20 +619,7 @@ impl TopStream {
             let moved = watching.scene.moved(watching.seen);
             match watching.settle.front().copied() {
                 Some(wait) => {
-                    let woken = {
-                        let mut moved = std::pin::pin!(moved);
-                        let mut slept = timer.sleep(wait);
-                        std::future::poll_fn(|cx| {
-                            if moved.as_mut().poll(cx).is_ready() {
-                                return std::task::Poll::Ready(true);
-                            }
-                            match slept.as_mut().poll(cx) {
-                                std::task::Poll::Ready(()) => std::task::Poll::Ready(false),
-                                std::task::Poll::Pending => std::task::Poll::Pending,
-                            }
-                        })
-                        .await
-                    };
+                    let woken = woken_within(moved, timer.sleep(wait)).await;
                     let watching = self.state();
                     match woken {
                         true => watching.settle = SETTLE.into_iter().collect(),
@@ -661,6 +656,24 @@ impl TopStream {
             },
         }
     }
+}
+
+/// Whether `moved` resolved before `slept` did.
+async fn woken_within(
+    moved: impl Future<Output = ()>,
+    mut slept: Pin<Box<dyn Future<Output = ()> + Send>>,
+) -> bool {
+    let mut moved = std::pin::pin!(moved);
+    std::future::poll_fn(|cx| {
+        if moved.as_mut().poll(cx).is_ready() {
+            return std::task::Poll::Ready(true);
+        }
+        match slept.as_mut().poll(cx) {
+            std::task::Poll::Ready(()) => std::task::Poll::Ready(false),
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    })
+    .await
 }
 
 impl Scene {

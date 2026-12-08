@@ -1080,3 +1080,46 @@ fn test_a_draining_and_a_clear_outbox_are_said_as_they_are() {
 fn test_a_session_with_no_outbox_fact_says_no_outbox() {
     assert_eq!(with_outbox(None), None);
 }
+
+// viewless-porridge: a session's state is its lock file, read from disk. A
+// reader that probes it while holding the session index's lock blocks every
+// commit's fold (the fold needs that lock) for as many probes as there are
+// sessions: the index is copied out, let go, and only then are the states
+// probed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_top_snapshot_probes_no_lock_file_while_it_holds_the_session_index() {
+    let f = opened(&["amber-swift-owl", "kind-quiet-owl"]).await;
+    *f.locks.2.lock().unwrap() = Some(f.index.clone());
+    f.api.watch_top(request()).await.expect("a watch opens");
+    let probes = f.locks.3.lock().unwrap().clone();
+    assert!(!probes.is_empty(), "the states were probed");
+    assert!(
+        probes.iter().all(|free| *free),
+        "the index lock was held during a probe: {probes:?}"
+    );
+}
+
+// The same for the listing and for one session: neither probes a lock file
+// with the session index held.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listing_and_a_get_probe_no_lock_file_while_they_hold_the_session_index() {
+    let f = opened(&["amber-swift-owl", "kind-quiet-owl"]).await;
+    *f.locks.2.lock().unwrap() = Some(f.index.clone());
+    f.api
+        .list_sessions(v1::ListSessionsRequest {
+            parent: PROJECT.to_string(),
+            ..v1::ListSessionsRequest::default()
+        })
+        .await
+        .expect("listed");
+    f.api
+        .get_session(v1::GetSessionRequest {
+            name: session_name("amber-swift-owl"),
+            ..v1::GetSessionRequest::default()
+        })
+        .await
+        .expect("got");
+    let probes = f.locks.3.lock().unwrap().clone();
+    assert!(probes.len() >= 3, "{probes:?}");
+    assert!(probes.iter().all(|free| *free), "{probes:?}");
+}

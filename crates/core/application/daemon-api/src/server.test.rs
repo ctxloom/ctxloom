@@ -285,6 +285,11 @@ pub(crate) struct Locks(
     pub(crate) Mutex<std::collections::BTreeMap<String, State>>,
     /// The projects each state was asked of, in order.
     pub(crate) Mutex<Vec<String>>,
+    /// A session index a test has each probe look at: whether its lock is
+    /// free while the lock's state is read (a probe is I/O in the daemon).
+    pub(crate) Mutex<Option<session_index::SessionIndexes>>,
+    /// What each probe found: the index's lock free (true) or held.
+    pub(crate) Mutex<Vec<bool>>,
 );
 
 impl SessionStates for Locks {
@@ -294,6 +299,9 @@ impl SessionStates for Locks {
 
     fn state(&self, project_id: &str, harp: &str) -> State {
         self.1.lock().unwrap().push(project_id.to_string());
+        if let Some(index) = &*self.2.lock().unwrap() {
+            self.3.lock().unwrap().push(index.try_index().is_some());
+        }
         if let Some(state) = self.0.lock().unwrap().get(harp) {
             return *state;
         }

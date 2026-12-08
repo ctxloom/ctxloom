@@ -160,3 +160,25 @@ fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
     });
     folded.expect("the fold did not panic").expect("it folded");
 }
+
+// Every reader goes through the one entry path the guard sits on.
+#[test]
+fn test_every_reader_of_a_model_is_refused_in_a_task() {
+    let held: Held<Probed> = Held::default();
+    let runtime = runtime();
+    let readers: [fn(&Held<Probed>); 3] = [
+        |held| drop(held.behind()),
+        |held| {
+            let _ = held.next_of("d", &[1; 16]);
+        },
+        |held| {
+            let _ = held.last_recorded("d", &[1; 16]);
+        },
+    ];
+    for reader in readers {
+        let held = held.clone();
+        let joined =
+            runtime.block_on(async move { tokio::spawn(async move { reader(&held) }).await });
+        assert!(panic_text(joined).contains("`probed` locked inside a task"));
+    }
+}

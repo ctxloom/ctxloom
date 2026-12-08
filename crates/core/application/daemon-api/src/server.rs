@@ -2012,16 +2012,17 @@ impl<E: Edge + 'static> Api<E> {
         // One projection's lock at a time (held-projection's `Lock`): the
         // index, then the pending messages, then the index again for the
         // senders' names, then the board, each copied out and let go.
-        let (record, mut session) = {
+        let (record, shaped) = {
             let index = self.parts.index.index();
             let record = index.find_by_id(&name.uid()).ok_or_else(|| {
                 ApiError::from(ApiRefusal::of(&v1::SessionNotFound {
                     name: request.name.clone(),
                 }))
             })?;
-            let session = self.resource(&index, &record).0;
-            (record, session)
+            let shaped = self.shape(&index, &record);
+            (record, shaped)
         };
+        let mut session = self.settle(shaped).0;
         // When the session's stream last changed as the index folded it (the
         // index's lock let go first: it is the fold's own).
         session.state_change_time = self.parts.index.last_recorded(&record.id).map(Into::into);
@@ -2068,22 +2069,42 @@ impl<E: Edge + 'static> Api<E> {
         Ok(session)
     }
 
-    /// The session `record` as its resource, with its state, and as the
-    /// view a search matches.
-    fn resource(&self, index: &SessionIndex, record: &SessionRecord) -> (v1::Session, View) {
-        let (session, state) = state_resource(self.parts.states.as_ref(), index, record);
+    /// What the index says of the session `record`, taken under the index's
+    /// lock: the resource without its state, and what a search matches.
+    /// The state is its lock file, read from disk: [`Self::settle`] reads it
+    /// once the lock is let go, so no commit's fold waits on a probe.
+    fn shape(&self, index: &SessionIndex, record: &SessionRecord) -> Shaped {
+        let session = index.resource(record);
         let transcript = index.transcript(&record.id);
         let title = match record.title.is_empty() {
             false => Some(record.title.clone()),
             true => transcript.as_deref().and_then(title_of),
         };
-        let view = View {
+        Shaped {
+            session,
             record: record.clone(),
-            state,
             title,
             captured: transcript.map(|entries| Captured {
                 bytes: session_index::printed_bytes(&entries),
             }),
+        }
+    }
+
+    /// `shaped` with its state read: the session as its resource, and as the
+    /// view a search matches.
+    fn settle(&self, shaped: Shaped) -> (v1::Session, View) {
+        let Shaped {
+            mut session,
+            record,
+            title,
+            captured,
+        } = shaped;
+        let state = probe_state(self.parts.states.as_ref(), &record, &mut session);
+        let view = View {
+            record,
+            state,
+            title,
+            captured,
             pending: Vec::new(),
         };
         (session, view)
@@ -2101,7 +2122,7 @@ impl<E: Edge + 'static> Api<E> {
                     .to_string(),
             ),
         };
-        let mut found: Vec<(v1::Session, View)> = {
+        let shaped: Vec<Shaped> = {
             let index = self.parts.index.index();
             index
                 .records()
@@ -2110,9 +2131,13 @@ impl<E: Edge + 'static> Api<E> {
                     None => true,
                     Some(harp) => index.project_harp(&record.project_id) == Some(harp.as_str()),
                 })
-                .map(|record| self.resource(&index, &record))
+                .map(|record| self.shape(&index, &record))
                 .collect()
         };
+        let mut found: Vec<(v1::Session, View)> = shaped
+            .into_iter()
+            .map(|shaped| self.settle(shaped))
+            .collect();
         // When each session's stream last changed as the index folded it.
         for (session, _) in &mut found {
             session.state_change_time =
@@ -2173,21 +2198,29 @@ impl<E: Edge + 'static> Api<E> {
     }
 }
 
-/// The session `record` as its resource with its state, which is its lock's
-/// (the index knows none); a live session's end is blank: a resumed one keeps
-/// its last run's stamp, which is no end of the run in progress.
-pub(crate) fn state_resource(
+/// What the index says of a session, before its state is read ([`Api::shape`]).
+struct Shaped {
+    session: v1::Session,
+    record: SessionRecord,
+    title: Option<String>,
+    captured: Option<Captured>,
+}
+
+/// `session`'s state, which is its lock's (the index knows none), set on it,
+/// and returned; a live session's end is blank: a resumed one keeps its last
+/// run's stamp, which is no end of the run in progress. Reads the lock file:
+/// never call it with a read model's lock held.
+pub(crate) fn probe_state(
     states: &dyn SessionStates,
-    index: &SessionIndex,
     record: &SessionRecord,
-) -> (v1::Session, State) {
+    session: &mut v1::Session,
+) -> State {
     let state = states.state(&record.project_id, &record.harp);
-    let mut session = index.resource(record);
     session.state = state_of(state) as i32;
     if state == State::Live {
         session.end_time = None;
     }
-    (session, state)
+    state
 }
 
 /// A project's own stream, rooted on its id (S54).

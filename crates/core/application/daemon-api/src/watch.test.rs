@@ -9,6 +9,8 @@ use daemon_proto::v1;
 use run_ports::Edge;
 
 use crate::server::tests::{fixture, refused, resolve, Fixture, COMMIT};
+use crate::watch::WATCH_BEFORE_START_UP;
+use daemon_api_contract::ApiError;
 
 const NAME: &str = "projects/calm-quiet-heron/sessions/amber-swift-owl";
 const NONCE: &str = "0123456789abcdef";
@@ -106,6 +108,29 @@ async fn test_a_watch_opens_with_the_ids_already_woken_for() {
     f.catch_up().await;
     let mut stream = f.api.watch_session(watch_of(NAME)).await.unwrap();
     assert_eq!(stream.next_change().await.woken, ["m1"]);
+}
+
+// A restarted daemon closes the watches its store holds open once its
+// start-up has caught up (`close_stale_watches`), and it is advertised
+// before that. A watch opened in between would be recorded, then closed by
+// that sweep while its stream stays open: the session reads unwakeable for
+// as long as its MCP server holds the stream. The watch waits for the
+// start-up (its caller opens it again), so none is recorded before.
+#[tokio::test]
+async fn test_a_watch_is_refused_and_not_recorded_while_the_daemon_starts_up() {
+    let (f, _watches) = watched().await;
+    *f.hosting.starting.lock().unwrap() = true;
+    let opened = f.api.watch_session(watch_of(NAME)).await;
+    let Err(ApiError::Failed { detail }) = opened else {
+        panic!("a watch of a starting daemon is refused");
+    };
+    assert_eq!(detail, WATCH_BEFORE_START_UP);
+    f.catch_up().await;
+    assert!(!shown(&f).await.wakeable, "no watch was recorded");
+    *f.hosting.starting.lock().unwrap() = false;
+    let _stream = f.api.watch_session(watch_of(NAME)).await.unwrap();
+    f.catch_up().await;
+    assert!(shown(&f).await.wakeable, "once started up, it is watched");
 }
 
 #[tokio::test]

@@ -21,9 +21,9 @@ use crate::{
 
 const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
+const LATER_CHILD: &str = "5f0c7a52-3333-5333-8333-000000000003";
 /// This daemon as a lease holder, its start, and how long its leases last.
 pub(crate) const HOLDER: &str = "daemon:1";
-pub(crate) const START: &str = "start-1";
 pub(crate) const LEASE_SECONDS: u32 = 30;
 /// A daemon that was killed, and a frontend of another process.
 const KILLED: &str = "daemon:9";
@@ -196,7 +196,6 @@ pub(crate) fn ports(
         homes: Box::new(NoHomes),
         ears: Box::new(Deaf),
         holder: HOLDER.to_string(),
-        start_id: START.to_string(),
         lease_seconds: LEASE_SECONDS,
         place: Place {
             home: "/home/u".to_string(),
@@ -238,9 +237,8 @@ pub(crate) async fn take_lease(edge: &TestEdge, session: &str, holder: &str) {
     .unwrap();
 }
 
-/// The lease of `session`'s first run runs out: the scheduler's alarm, at the
-/// instant the lease last armed it, is delivered to the run as the fact the
-/// scheduler's delivery policy hands it.
+/// The lease of `session`'s first run runs out: the daemon's liveness watch
+/// records its holder's lapse, as it does for a holder silent past its time.
 pub(crate) async fn lapse(edge: &TestEdge, session: &str) {
     let root = runs::run_root(session, 1);
     let cover = Cover {
@@ -248,32 +246,18 @@ pub(crate) async fn lapse(edge: &TestEdge, session: &str) {
         root: Some(root.clone()),
         edition: None,
     };
-    let mut at = None;
+    let mut holder = None;
     for page in edge.events(&cover, 0).await.unwrap() {
         let Some(event_page::Body::Event(any)) = &page.body else {
             continue;
         };
-        let ttl = match RunEvent::from_any(any) {
-            Ok(RunEvent::LeaseTaken(taken)) => taken.ttl_seconds,
-            Ok(RunEvent::LeaseRenewed(renewed)) => renewed.ttl_seconds,
-            Ok(RunEvent::LeaseGraced(graced)) => graced.ttl_seconds,
-            _ => continue,
-        };
-        let recorded = page
-            .meta
-            .as_ref()
-            .and_then(|meta| meta.recorded_at)
-            .unwrap();
-        at = Some(runs::lease_expires(recorded, ttl));
+        if let Ok(RunEvent::LeaseTaken(taken)) = RunEvent::from_any(any) {
+            holder = Some(taken.holder);
+        }
     }
-    let alarm = scheduler::RecordAlarmReached {
-        alarm_id: runs::lease_alarm(&root.value),
-        at: at.expect("the run holds a lease"),
-    };
-    edge.handle(runs_application::lease_book(
+    edge.handle(runs_application::lease_lapsed_book(
         &root,
-        &alarm,
-        &format!("alarm:{}", runs::lease_alarm(&root.value)),
+        &holder.expect("the run holds a lease"),
     ))
     .await
     .unwrap();
@@ -788,6 +772,114 @@ async fn the_runner_reads_the_launches_the_kernel_folded_and_walks_no_store() {
     assert_eq!(daemon.live_run_count(), 0);
 }
 
+/// A clock that moves on 5 ms each time it is read, so a step timed by two
+/// reads took 5 ms.
+#[derive(Default)]
+struct Ticking(Mutex<std::time::Duration>);
+
+impl crate::Monotonic for Ticking {
+    fn now(&self) -> std::time::Duration {
+        let mut now = self.0.lock().unwrap();
+        *now += std::time::Duration::from_millis(5);
+        *now
+    }
+}
+
+// Each catch-up of the start, and the sweep after them, is said with how long
+// it took on the daemon's clock, in the order they run: what a slow start is
+// read from (the log is the only place a daemon's phases show).
+#[tokio::test]
+async fn test_start_up_says_how_long_each_step_took() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    )
+    .clocked(Arc::new(Ticking::default()));
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    let timed: Vec<String> = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.starts_with("start-up: "))
+        .cloned()
+        .collect();
+    assert_eq!(
+        timed,
+        [
+            "start-up: the board's catch-up took 5 ms",
+            "start-up: the pending messages' catch-up took 5 ms",
+            "start-up: the session index's catch-up took 5 ms",
+            "start-up: the trust index's catch-up took 5 ms",
+            "start-up: the pending approvals' catch-up took 5 ms",
+            "start-up: the session timelines' catch-up took 5 ms",
+            "start-up: the library checkouts' catch-up took 5 ms",
+            "start-up: the pending launches' catch-up took 5 ms",
+            "start-up: the feed buffer's migration took 5 ms",
+            "start-up: the sweep took 5 ms",
+            "start-up: the unrun titles' record took 5 ms",
+        ]
+    );
+}
+
+// The first round after the start-up is the one that finds what the start left
+// owed (the plan's re-hosts, the owed contexts), so how long it took is said;
+// the rounds after it, every half second, are not.
+#[tokio::test]
+async fn test_the_first_round_says_how_long_it_took_and_no_other_does() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    )
+    .clocked(Arc::new(Ticking::default()));
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    for _ in 0..3 {
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    let rounds: Vec<String> = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|line| line.contains("round"))
+        .cloned()
+        .collect();
+    assert_eq!(rounds.len(), 1, "{rounds:?}");
+    assert!(
+        rounds[0].starts_with("start-up: the launcher's first round took ")
+            && rounds[0].ends_with(" ms"),
+        "{rounds:?}"
+    );
+}
+
+// A daemon with no clock says nothing of how long a step took.
+#[tokio::test]
+async fn test_start_up_without_a_clock_says_no_timing() {
+    let edge = Arc::new(TestEdge::new());
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&said);
+    let mut daemon = daemon_saying(
+        &edge,
+        vec![hosted("claude-code")],
+        Plans::default(),
+        Box::new(move |line| log.lock().unwrap().push(line.to_string())),
+    );
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(said
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|line| !line.starts_with("start-up: ")));
+}
+
 /// A clock a test moves by hand.
 #[derive(Clone, Default)]
 struct Passing(Arc<Mutex<std::time::Duration>>);
@@ -798,63 +890,129 @@ impl crate::Monotonic for Passing {
     }
 }
 
-/// How many renewals `CHILD`'s first run holds.
-async fn renewals(edge: &TestEdge) -> usize {
+/// How many lease events (taken, renewed, graced, released) `CHILD`'s first
+/// run holds beyond its take.
+async fn lease_events(edge: &TestEdge) -> usize {
     events(edge, &run_cover())
         .await
         .iter()
-        .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::LeaseRenewed(_))))
+        .filter(|any| {
+            matches!(
+                RunEvent::from_any(any),
+                Ok(RunEvent::LeaseRenewed(_)
+                    | RunEvent::LeaseGraced(_)
+                    | RunEvent::LeaseReleased(_))
+            )
+        })
         .count()
 }
 
-// A round renews the leases the held fold says this daemon holds, and
-// walks no store to find them: a lease the store holds that the fold has not
-// been handed is not renewed, and is once the kernel's fold has it.
-#[tokio::test]
-async fn a_round_renews_the_leases_the_fold_holds_and_walks_no_store() {
-    let edge = Arc::new(TestEdge::new());
-    a_run(&edge, false).await;
-    take_lease(&edge, CHILD, HOLDER).await;
-    let folds = Folds::default();
-    let clock = Passing::default();
-    let mut daemon = Daemon::new(Ports {
-        folds: folds.clone(),
-        ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
-    })
-    .clocked(Arc::new(clock.clone()));
-    daemon.tick(&edge.store, edge.catalog(), false).await;
-    assert_eq!(renewals(&edge).await, 0, "the fold holds no lease");
-    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
-    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
-    *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS);
-    daemon.tick(&edge.store, edge.catalog(), false).await;
-    assert_eq!(renewals(&edge).await, 1, "renewed from the fold");
+/// How many events `CHILD`'s first run holds.
+async fn run_event_count(edge: &TestEdge) -> usize {
+    events(edge, &run_cover()).await.len()
 }
 
-// Each renewal is its own fact: a second cadence renews again, and is not
-// taken for the first renewal's retry.
-#[tokio::test]
-async fn each_cadence_renews_the_lease_again() {
-    let edge = Arc::new(TestEdge::new());
-    a_run(&edge, false).await;
-    take_lease(&edge, CHILD, HOLDER).await;
+/// The root of `CHILD`'s first run, as text: what liveness names it by.
+fn run_text() -> String {
+    uuid::Uuid::from_slice(&runs::run_root(CHILD, 1).value)
+        .unwrap()
+        .hyphenated()
+        .to_string()
+}
+
+/// A daemon over a frontend-held `CHILD` run (started when `started`), its
+/// fold handed what the kernel folded, its liveness on a clock the test
+/// moves.
+async fn watching_a_frontend(
+    edge: &Arc<TestEdge>,
+    started: bool,
+) -> (Daemon<TestEdge>, Passing, Arc<crate::Liveness>) {
+    a_run(edge, started).await;
     let folds = Folds::default();
     let clock = Passing::default();
+    let liveness = Arc::new(crate::Liveness::new(Arc::new(clock.clone())));
     let mut daemon = Daemon::new(Ports {
         folds: folds.clone(),
-        ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+        ..ports(edge, Vec::new(), Plans::default(), Box::new(|_| {}))
     })
-    .clocked(Arc::new(clock.clone()));
-    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
-    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
-    for round in 1..=2 {
+    .clocked(Arc::new(clock.clone()))
+    .keeping_liveness(Arc::clone(&liveness));
+    folded_by_the_kernel(&folds.launches, edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.launches, edge, run_cover()).await;
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    (daemon, clock, liveness)
+}
+
+// An idle session adds no events: rounds across many lease times, a frontend
+// that renews to the daemon each third of its time, record nothing.
+#[tokio::test]
+async fn a_live_frontends_renewals_add_no_events() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, liveness) = watching_a_frontend(&edge, true).await;
+    let before = run_event_count(&edge).await;
+    for _ in 0..20 {
         *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS);
+        liveness.renewed(&run_text(), FRONTEND);
         daemon.tick(&edge.store, edge.catalog(), false).await;
-        assert_eq!(renewals(&edge).await, round, "renewed once per cadence");
     }
+    assert_eq!(run_event_count(&edge).await, before);
+    assert!(run_ends(&edge).await.is_empty());
 }
 
-// M9: one whose lease lapsed is ended by the scheduler's alarm, its incarnation
+// The daemon renews no lease of its own: it needs no proof of itself, and a
+// lease it holds is never ended by a lapse.
+#[tokio::test]
+async fn the_daemon_renews_no_lease_it_holds() {
+    let edge = Arc::new(TestEdge::new());
+    a_run(&edge, false).await;
+    take_lease(&edge, CHILD, HOLDER).await;
+    let folds = Folds::default();
+    let clock = Passing::default();
+    let mut daemon = Daemon::new(Ports {
+        folds: folds.clone(),
+        ..ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {}))
+    })
+    .clocked(Arc::new(clock.clone()))
+    .keeping_liveness(Arc::new(crate::Liveness::new(Arc::new(clock.clone()))));
+    folded_by_the_kernel(&folds.launches, &edge, session_cover(CHILD)).await;
+    folded_by_the_kernel(&folds.launches, &edge, run_cover()).await;
+    let before = run_event_count(&edge).await;
+    for _ in 0..4 {
+        *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS) * 3;
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert_eq!(run_event_count(&edge).await, before);
+    assert_eq!(lease_events(&edge).await, 0);
+}
+
+// A dead holder is still declared dead on time: a frontend that stops
+// renewing has its run ended once its lease's time has passed, not before.
+#[tokio::test]
+async fn a_silent_frontends_run_is_ended_once_its_time_has_passed() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, _) = watching_a_frontend(&edge, true).await;
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(u64::from(LEASE_SECONDS));
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert!(run_ends(&edge).await.is_empty(), "not before its time");
+    *clock.0.lock().unwrap() += std::time::Duration::from_secs(1);
+    daemon.tick(&edge.store, edge.catalog(), false).await;
+    assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
+}
+
+// A renewal reaches the daemon only: it holds the run alive past its time.
+#[tokio::test]
+async fn a_renewed_frontends_run_outlives_its_first_lease_time() {
+    let edge = Arc::new(TestEdge::new());
+    let (mut daemon, clock, liveness) = watching_a_frontend(&edge, true).await;
+    for _ in 0..3 {
+        *clock.0.lock().unwrap() += std::time::Duration::from_secs(20);
+        liveness.renewed(&run_text(), FRONTEND);
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+    }
+    assert!(run_ends(&edge).await.is_empty());
+}
+
+// M9: one whose lease lapsed is ended by its recorded lapse, its incarnation
 // ended once the daemon follows it up, and keeps nobody busy.
 #[tokio::test]
 async fn test_a_run_whose_lease_lapsed_is_ended_and_is_not_live() {
@@ -885,11 +1043,13 @@ async fn a_run_not_started_is_not_live() {
 }
 
 // A run a live frontend holds the lease of is not lost at the start: it is
-// given a grace, and adopted.
+// adopted, and records nothing (its time starts at the daemon's first sight,
+// and its next renewal keeps it).
 #[tokio::test]
-async fn test_the_start_gives_a_frontends_run_a_grace_and_ends_nothing() {
+async fn test_the_start_adopts_a_frontends_run_and_records_nothing() {
     let edge = Arc::new(TestEdge::new());
     a_run(&edge, false).await;
+    let before = run_event_count(&edge).await;
     let mut daemon = daemon(&edge, Vec::new(), Plans::default());
     assert!(daemon
         .start_up(&edge.store, edge.catalog())
@@ -897,12 +1057,7 @@ async fn test_the_start_gives_a_frontends_run_a_grace_and_ends_nothing() {
         .unwrap()
         .is_empty());
     assert!(run_ends(&edge).await.is_empty());
-    let graced = events(&edge, &run_cover())
-        .await
-        .into_iter()
-        .filter(|any| matches!(RunEvent::from_any(any), Ok(RunEvent::LeaseGraced(_))))
-        .count();
-    assert_eq!(graced, 1);
+    assert_eq!(run_event_count(&edge).await, before);
 }
 
 // A run that holds no lease has no holder to say it is looked after: the
@@ -1051,6 +1206,93 @@ fn refusals(said: &Mutex<Vec<String>>) -> usize {
         .iter()
         .filter(|line| line.starts_with(&refused))
         .count()
+}
+
+/// `OWNER` launches `child` (a child on a claude-code engine, its first
+/// incarnation over, so none is started) with a first task.
+async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
+    mint(edge, child, harp, "claude-code", Some(OWNER)).await;
+    runs_application::Facts::new(Arc::clone(edge))
+        .incarnation_ended(child, 1, "idle-reaped")
+        .await
+        .unwrap();
+    command(
+        edge,
+        OWNER,
+        sessions::SessionCommand::from(sessions::LaunchChild {
+            child_project_id: "calm-otter".to_string(),
+            child_session: child.to_string(),
+            child_root: "/work".to_string(),
+            harp: harp.to_string(),
+            engine: "claude-code".to_string(),
+            trust: sessions::TargetTrust {
+                same_project: true,
+                trusted: false,
+            },
+            delegation_limit: 4,
+            requester: None,
+            prompt: "port the parser".to_string(),
+            agent: String::new(),
+            client_program: Default::default(),
+            settings_places: Vec::new(),
+            env: Vec::new(),
+            title: None,
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
+        }),
+    )
+    .await;
+}
+
+/// The keys of the plan's sends, as the daemon would take them now.
+fn sends(daemon: &Daemon<TestEdge>) -> Vec<String> {
+    daemon
+        .plan()
+        .into_iter()
+        .filter_map(|(_, step)| match step {
+            session_policies::Step::Send(sent) => Some(sent.key),
+            _ => None,
+        })
+        .collect()
+}
+
+// A daemon started over a store whose messages were sent before it did not
+// send them again: the plan owes a message the store does not hold, never one
+// it holds (the first round of every start used to re-send every notice and
+// first task in the store's history, each a DUPLICATE the kernel answered after
+// loading the owner's stream). What is owed after the restart is still sent.
+#[tokio::test]
+async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
+    let edge = Arc::new(TestEdge::new());
+    mint(&edge, OWNER, "boss", "claude-code", None).await;
+    launched_with_a_task(&edge, CHILD, "kid").await;
+    let task = format!("launch:{CHILD}");
+    let mut first = daemon(&edge, Vec::new(), Plans::default());
+    first.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(sends(&first).contains(&task), "owed before it is sent");
+    assert!(first.tick(&edge.store, edge.catalog(), false).await, "sent");
+    // The daemon restarts: a new one over the same store, nothing remembered.
+    let mut second = daemon(&edge, Vec::new(), Plans::default());
+    second.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(
+        !sends(&second).contains(&task),
+        "already sent: {:?}",
+        sends(&second)
+    );
+    // A task owed after the restart is sent, once the daemon's models hold it.
+    launched_with_a_task(&edge, LATER_CHILD, "later").await;
+    let later = format!("launch:{LATER_CHILD}");
+    assert!(
+        second.tick(&edge.store, edge.catalog(), false).await,
+        "the owed task is sent"
+    );
+    let mut third = daemon(&edge, Vec::new(), Plans::default());
+    third.start_up(&edge.store, edge.catalog()).await.unwrap();
+    assert!(
+        !sends(&third).contains(&later) && !sends(&third).contains(&task),
+        "and each is recorded once sent: {:?}",
+        sends(&third)
+    );
 }
 
 // A step refused is not sent again while the store has not changed: a

@@ -512,16 +512,15 @@ fn assistant_env_ctxlooms(w: &mut World, name: String, value: String) {
     assert_ne!(env.get(&name), Some(&value), "{name}");
 }
 
-/// Owner ruling 112: claude's HOME is its session home, its config dir.
-#[then("the assistant's HOME was its session home")]
-fn assistant_home_is_session_home(w: &mut World) {
+/// Owner ruling 2026-12-08: claude's config dir is its session home, and its
+/// HOME is the caller's, not the session home.
+#[then("the assistant's config dir was its session home, not its HOME")]
+fn assistant_config_dir_is_session_home(w: &mut World) {
     let env = assistant_env(w);
+    let config = env.get("CLAUDE_CONFIG_DIR").expect("a config dir");
+    assert!(files::path_key(config).contains("/sessions/"), "{config}");
     let home = env.get("HOME").expect("a HOME");
-    assert_eq!(
-        Some(files::path_key(home)),
-        env.get("CLAUDE_CONFIG_DIR").map(|dir| files::path_key(dir))
-    );
-    assert!(files::path_key(home).contains("/sessions/"), "{home}");
+    assert_ne!(files::path_key(home), files::path_key(config));
 }
 
 #[then("an assistant was launched")]

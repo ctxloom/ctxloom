@@ -604,3 +604,105 @@ fn a_projector_behind_says_the_instant_it_folded_to() {
     assert_eq!(behind.len(), 1);
     assert_eq!(behind[0].as_of, at(2));
 }
+
+// A model's lock is a registered hold while its guard lives: a watcher names
+// the model and the thread that holds it, and the hold ends with the guard.
+#[test]
+fn a_locked_model_is_a_live_hold_until_its_guard_drops() {
+    let held: Held<Pages> = Held::default();
+    let me = format!("{:?}", std::thread::current().id());
+    let mine = || {
+        super::holding::live()
+            .into_iter()
+            .filter(|h| h.thread.contains(&me) && h.what == "pages")
+            .count()
+    };
+    assert_eq!(mine(), 0);
+    let guard = held.lock();
+    assert_eq!(mine(), 1);
+    drop(guard);
+    assert_eq!(mine(), 0);
+}
+
+/// A model that records whether, while it folds, its own lock is a live hold.
+#[derive(Default)]
+struct Watching;
+
+static FOLD_SAW_ITS_HOLD: AtomicBool = AtomicBool::new(false);
+
+impl Model for Watching {
+    const NAME: &'static str = "watching-fold";
+
+    fn project(&mut self, _: &EventBook) -> Result<(), PayloadError> {
+        let me = format!("{:?}", std::thread::current().id());
+        let held = super::holding::live()
+            .into_iter()
+            .any(|h| h.thread.contains(&me) && h.what == "watching-fold");
+        FOLD_SAW_ITS_HOLD.store(held, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn view(&self, _: &Cover) -> Option<Any> {
+        None
+    }
+}
+
+// The fold a kernel dispatch makes holds the model's lock, which can be the
+// long hold of a wedge: it is registered like a `lock()`.
+#[test]
+fn the_fold_of_a_dispatch_is_a_live_hold() {
+    let held = Held::<Watching>::default();
+    block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 0..1, "a")),
+    }))
+    .unwrap();
+    assert!(FOLD_SAW_ITS_HOLD.load(Ordering::SeqCst));
+}
+
+// A status read must never queue behind a fold or a long hold: with the
+// model's lock held, `try_behind` answers at once that it cannot say.
+#[test]
+fn try_behind_does_not_wait_for_a_held_lock() {
+    use super::Behindness;
+    let held = Held::<Pages>::default();
+    assert_eq!(held.try_behind(), Some(Vec::new()), "free: it says");
+    let guard = held.lock();
+    assert_eq!(held.try_behind(), None, "held: it does not wait");
+    assert_eq!(Behindness::try_behind(&held), None, "through the trait too");
+    drop(guard);
+    assert_eq!(held.try_behind(), Some(Vec::new()));
+}
+
+// viewless-porridge: `behind` takes the model's lock with no limit, so a read
+// of how current a model is waits for as long as the model is held. The
+// daemon's `as_of` reaches it through `projections_behind`, from an async
+// worker; this is the wait that thread is in. It answers once the lock is let go.
+#[test]
+fn behind_waits_for_a_held_model_lock_and_answers_once_it_is_let_go() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let held = Held::<Pages>::default();
+    let (locked, holding) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let (answered, answers) = mpsc::channel();
+    let held = &held;
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _lock = held.lock();
+            locked.send(()).unwrap();
+            released.recv_timeout(Duration::from_secs(30)).unwrap();
+        });
+        holding
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the model is held");
+        scope.spawn(move || answered.send(held.behind()).unwrap());
+        let queued = answers.recv_timeout(Duration::from_millis(500)).is_err();
+        release.send(()).unwrap();
+        assert!(queued, "behind queued on the held lock");
+        assert!(answers
+            .recv_timeout(Duration::from_secs(10))
+            .expect("answered once the lock was let go")
+            .is_empty());
+    });
+}

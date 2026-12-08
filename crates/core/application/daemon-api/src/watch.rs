@@ -17,6 +17,10 @@ use sessions::{SessionName, SessionState};
 use crate::server::{invalid, Api};
 use daemon_api_contract::{ApiError, ApiRefusal};
 
+/// Why a watch asked of a daemon still starting up is refused.
+pub(crate) const WATCH_BEFORE_START_UP: &str =
+    "the daemon is starting up: its start-up closes the watches the store holds, so a watch is opened after it";
+
 /// A watched session's signals, as `WatchSession` streams them: the one it
 /// opened with, then each change, awaited as a future (the API's edge drives
 /// it on a task, so a watch parks no thread). Its session is watched until
@@ -141,6 +145,14 @@ impl<E: Edge + 'static> Api<E> {
         let watches = self.watches.as_ref().ok_or_else(|| ApiError::Failed {
             detail: "this daemon watches no session".to_string(),
         })?;
+        // Its start-up closes every watch the board holds, this daemon's own
+        // included, so a watch recorded before it is done reads closed while
+        // its stream stays open; the caller opens it again.
+        if self.parts.hosting.phase() == v1::daemon::Phase::Starting {
+            return Err(ApiError::Failed {
+                detail: WATCH_BEFORE_START_UP.to_string(),
+            });
+        }
         let name = SessionName::parse(&request.name)
             .map_err(|rejection| invalid(&request.name, &rejection))?;
         let session = name.uid();

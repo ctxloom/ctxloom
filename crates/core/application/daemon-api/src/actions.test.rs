@@ -290,3 +290,67 @@ async fn a_send_to_a_primary_nobody_watches_is_refused_not_wakeable() {
         refused(f.api.send_message(send(ROOT_NAME, "wake", "i-1")).await);
     assert_eq!(refusal.harp, "amber-quiet-heron");
 }
+
+// ---------------------------------------------------------------- RenewLease
+
+struct Still(std::sync::atomic::AtomicU64);
+
+impl daemon_application::Monotonic for Still {
+    fn now(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+fn renewal(run: &str, holder: &str) -> v1::RenewLeaseRequest {
+    v1::RenewLeaseRequest {
+        run: run.to_string(),
+        holder: holder.to_string(),
+        caller: caller(),
+    }
+}
+
+// A frontend's renewal reaches the daemon's liveness and goes no further: the
+// daemon records nothing for it.
+#[tokio::test]
+async fn a_renewal_reaches_the_liveness_and_records_nothing() {
+    let f = fixture_folding(vec![]);
+    let clock = std::sync::Arc::new(Still(0.into()));
+    let liveness = std::sync::Arc::new(daemon_application::Liveness::new(clock.clone()));
+    let api = f.api.renewing(std::sync::Arc::clone(&liveness));
+    let open = daemon_application::Open {
+        run: "run-1".to_string(),
+        holder: "frontend:7".to_string(),
+        ttl_seconds: 30,
+    };
+    liveness.lapsed(std::slice::from_ref(&open));
+    clock.0.store(25, std::sync::atomic::Ordering::SeqCst);
+    api.renew_lease(renewal("run-1", "frontend:7"))
+        .await
+        .unwrap();
+    clock.0.store(50, std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        liveness.lapsed(std::slice::from_ref(&open)).is_empty(),
+        "kept alive by the renewal"
+    );
+}
+
+#[tokio::test]
+async fn a_renewal_with_no_run_or_holder_is_refused() {
+    let f = fixture_folding(vec![]);
+    let liveness = std::sync::Arc::new(daemon_application::Liveness::new(std::sync::Arc::new(
+        Still(0.into()),
+    )));
+    let api = f.api.renewing(liveness);
+    assert!(api.renew_lease(renewal("", "frontend:7")).await.is_err());
+    assert!(api.renew_lease(renewal("run-1", "")).await.is_err());
+}
+
+#[tokio::test]
+async fn a_renewal_to_a_daemon_with_no_liveness_is_not_served() {
+    let f = fixture_folding(vec![]);
+    assert!(f
+        .api
+        .renew_lease(renewal("run-1", "frontend:7"))
+        .await
+        .is_err());
+}

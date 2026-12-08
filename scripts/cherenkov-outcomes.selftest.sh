@@ -82,7 +82,10 @@ stream garbled "$A:killed"; echo "mutants-staged: memory peak 3.7G" >> "$tmp/gar
 
 # No cherenkov on PATH: the recipe fails rather than skipping.
 mkdir -p "$tmp/bin"
-for tool in just bash sh git; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+# The stub PATH holds every tool the justfile itself needs to load (its
+# top-level backticks, such as arch_lint_rev, run grep and sort on every
+# invocation), and only cherenkov is missing.
+for tool in just bash sh git grep sort; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
 if said=$(PATH="$tmp/bin" just --justfile "$top/justfile" _require-cherenkov selftest 2>&1); then
     fail "passed without cherenkov: $said"
 fi

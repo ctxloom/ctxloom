@@ -12,17 +12,18 @@
 #                     templates/clippy-disallowed.toml is, e.g.
 #                     "../rust-support/templates/clippy-disallowed.toml".
 #
-# and has scripts/os-cfg-check.sh, scripts/os-cfg-allow.txt and
+# and has scripts/os-cfg-check.sh, scripts/os-cfg-allow.txt (its own
+# crate list) and
 # scripts/clippy-sync-check.sh from this repository's scripts/ (copied; the
-# copies are independent).
+# copies are independent). The self-tests (scripts/*.selftest.sh) stay here.
 
-# Nothing in this workspace names an operating system: what differs between
-# them is rust-support's os crate's alone. No cfg naming one, `cfg!(`,
-# `std::os::`, `split_paths` or target-specific dependency, tests included,
-# but the allowlist's (scripts/os-cfg-allow.txt).
+# OS-specific code is a layer: a cfg naming an OS or `cfg!(`, a platform-only
+# API (`std::os::`, `split_paths`), or a dependency declared for one platform
+# (a `[target.` manifest table). It is allowed only in the platform-adapter
+# crates scripts/os-cfg-allow.txt lists, one crate per entry with its reason
+# (`<crate dir> | <why>`), each under an adapters/ ring behind a port and
+# chosen by a cargo feature. Everywhere else, tests included, it fails.
 [no-exit-message]
-[group('check')]
-[doc("No OS-naming cfg outside the allowlist")]
 lint-os:
     @{{TOP}}/scripts/os-cfg-check.sh
 
@@ -30,8 +31,6 @@ lint-os:
 # filesystem list (templates/clippy-disallowed.toml in rust-support): run it
 # after a change to either. It may disallow more, never less.
 [no-exit-message]
-[group('check')]
-[doc("clippy.toml holds every entry of rust-support's canonical list")]
 lint-clippy-sync:
     @{{TOP}}/scripts/clippy-sync-check.sh {{TOP}}/clippy.toml {{clippy_template}}
 
@@ -42,8 +41,6 @@ lint-clippy-sync:
 # add`); no linker, since nothing is linked. Crates with C dependencies need a
 # mingw C compiler, so name only the ones without in `windows_packages`.
 [no-exit-message]
-[group('check')]
-[doc("Compile the platform-seam crates for Windows (not run)")]
 check-windows:
     #!/usr/bin/env bash
     set -euo pipefail

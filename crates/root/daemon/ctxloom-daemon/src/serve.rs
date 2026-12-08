@@ -39,6 +39,7 @@ use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
 use super::snapshots::snapshots_for_this_build;
+use crate::phases::Phases;
 use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
 /// How long a daemon starting waits for the single-instance lock.
@@ -171,18 +172,9 @@ pub(crate) fn serve(
     let lifeline = Arc::new(Lifeline::of(&fs, &env));
     let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
+    let phases = Phases::begin();
     let served = runtime.block_on(async move {
-        let store = opened_for_this_build(&fs, home, (&files, &stamp), &say).await?;
-        // The read models are registered in the kernel (S32), so a SIMPLE
-        // request waits for them; the launcher catches the same folds up
-        // for what other processes commit.
-        let mut kept = Projectors::default();
-        let core = InProcessCore::start_with(store, |store| {
-            kept = Projectors::filled(store);
-            kept.clone()
-        })
-        .await;
-        says_failed_projectors(&core.edge(), &say);
+        let (core, kept) = opened_core(&fs, home, (&files, &stamp), (&say, &phases)).await?;
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
@@ -206,7 +198,7 @@ pub(crate) fn serve(
             &kept,
             (os, user_home, stamp, pace, engines),
             (&files, &shared, &one_shots, &terminals),
-            (&say, &env, &sealing),
+            (&say, &env, &sealing, &phases),
         )
         .await;
         let (listener, mut launcher, own) = match started {
@@ -225,13 +217,15 @@ pub(crate) fn serve(
             }
         };
         let endpoint = own.endpoint.clone();
-        said(&say, &format!("serving at {endpoint}"));
+        said(&say, &format!("ready at {endpoint}"));
         let health = watching_health(&shared.heartbeat, &listener, (&files, pace), &say);
         let readiness = Readiness::of(&listener);
         held_at(&files, "serving", &say);
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
         // A SIGTERM is a drain (owner, 2026-11-15), a second one the plain
         // stop (`--even-if-live`); heard for the daemon's life.
+        // The start-up is done: the loop's beat is judged by the round's bound.
+        shared.loop_begins();
         let result = run(
             &mut launcher,
             &core,
@@ -290,6 +284,32 @@ pub(crate) fn serve(
     // ends with the process.
     runtime.shutdown_timeout(RUNTIME_END);
     served.map_err(Unserved::Failed)
+}
+
+/// The store opened and its snapshots held to this build, then the core
+/// started over it with the read models registered in its kernel (S32), so a
+/// SIMPLE request waits for them; the launcher catches the same folds up for
+/// what other processes commit. Each is said with how long it took.
+async fn opened_core(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    (files, stamp): (&DaemonFiles, &str),
+    (say, phases): (&Say, &Phases),
+) -> Result<(InProcessCore<SqliteStore>, Projectors), String> {
+    let store = opened_for_this_build(fs, home, (files, stamp), say).await?;
+    said(say, &phases.lap("the store's open and snapshot purge"));
+    let mut kept = Projectors::default();
+    let core = InProcessCore::start_with(store, |store| {
+        kept = Projectors::filled(store);
+        kept.clone()
+    })
+    .await;
+    said(
+        say,
+        &phases.lap("the core's start (read models registered)"),
+    );
+    says_failed_projectors(&core.edge(), say);
+    Ok((core, kept))
 }
 
 #[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
@@ -456,7 +476,8 @@ fn watching_health(
             None
         }
     };
-    let started = heartbeat::spawn(
+    let mut holds = crate::hold_watch::HoldWatch::default();
+    let started = heartbeat::spawn_with(
         Arc::clone(heartbeat),
         cpu,
         heartbeat::Timing::of(bound),
@@ -466,6 +487,9 @@ fn watching_health(
         // worker to complete.
         move |status| runtime.block_on(health.set_service_status("", status)),
         note,
+        move |say| {
+            holds.look(held_projection::holding::live(), Instant::now(), say);
+        },
     );
     match started {
         Ok(thread) => Some(thread),
@@ -940,10 +964,11 @@ async fn start(
         Vec<daemon_application::HostedEngine>,
     ),
     (files, shared, one_shots, terminals): Hosts<'_>,
-    (say, env, sealing): (
+    (say, env, sealing, phases): (
         &Say,
         &Arc<process_env::EnvSnapshot>,
         &Arc<dyn run_ports::Sealing>,
+        &Phases,
     ),
 ) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
     let edge = core.edge();
@@ -954,6 +979,12 @@ async fn start(
     // The sessions their ctxloom MCP server watches (the terminal wake):
     // the API's `WatchSession` watches, the loop publishes each round.
     let watches = daemon_application::WatchPace::new(daemon_application::KEEPALIVE);
+    // Which frontends are alive: their renewals reach it over the API and
+    // the loop ends the run of one that went silent. It is the loop's own
+    // state, kept in memory and never recorded.
+    let liveness = Arc::new(daemon_application::Liveness::new(Arc::new(ProcessClock(
+        Instant::now(),
+    ))));
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
@@ -975,6 +1006,7 @@ async fn start(
             .collect(),
     )))
     .watching(watches)
+    .renewing(Arc::clone(&liveness))
     // Each older session's MCP server it admits, said in its log.
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
@@ -1000,8 +1032,11 @@ async fn start(
     let distilling = Arc::clone(&calls);
     let titling = Arc::clone(&calls);
     let listener = listening(&edge, files, &calls, (&bearer, &identity), say).await?;
+    said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
+    // The one port the daemon listens on: no container is given a forward to it.
+    let daemon_port = listener.local_addr().port();
     shared.serving_at(&endpoint);
     let launcher = launcher(
         fs,
@@ -1009,10 +1044,16 @@ async fn start(
         &edge,
         kept,
         (engines, user_home.clone(), env),
-        (told(home, os, user_home), sealing, shared.wake()),
+        (
+            told(home, os, user_home),
+            sealing,
+            shared.wake(),
+            daemon_port,
+        ),
         Arc::clone(say),
     )
     .hosting_one_shots(Arc::clone(one_shots))
+    .keeping_liveness(liveness)
     .distilling(Arc::new(DistillWrites(distilling)))
     .titling(Arc::new(TitleHostings { calls: titling }))
     .dated(Arc::new(SystemClock));
@@ -1033,7 +1074,7 @@ async fn start(
         core,
         (files, shared.as_ref()),
         (&own, &readiness),
-        say,
+        (say, phases),
     )
     .await
     {
@@ -1096,7 +1137,7 @@ async fn advertised_and_swept(
     core: &InProcessCore<SqliteStore>,
     (files, shared): (&DaemonFiles, &Shared),
     (own, readiness): (&Discovery, &Readiness),
-    say: &Say,
+    (say, phases): (&Say, &Phases),
 ) -> Result<Daemon<CoreEdge>, String> {
     // The services it will probe, shown while it starts: computed once.
     let probes = probes::Probes::computed();
@@ -1108,6 +1149,8 @@ async fn advertised_and_swept(
         drop(launcher);
         return Err(format!("the discovery file cannot be written: {e}"));
     }
+    said(say, &format!("bound at {}", own.endpoint));
+    said(say, &phases.lap("the discovery file published"));
     // Under test-support, held while `test-hold-at` names `warming`.
     #[cfg(feature = "test-support")]
     files.hold_at("warming");
@@ -1115,7 +1158,12 @@ async fn advertised_and_swept(
         said(say, &incomplete_line(&detail));
         shared.start_up_failed_with(Some(detail));
     }
+    said(
+        say,
+        &phases.lap("the launcher's start-up (catch-ups and sweep)"),
+    );
     become_ready(&probes, core.store(), shared, readiness, say).await;
+    said(say, &phases.lap("the readiness probes"));
     Ok(launcher)
 }
 
@@ -1612,16 +1660,6 @@ fn told(home: &Path, os: String, user_home: Option<PathBuf>) -> Told {
     }
 }
 
-/// The id of this daemon's start: its pid and the millisecond it began.
-/// What its grace of the leases a start finds is keyed by, so a later start
-/// grants its own.
-fn start_id() -> String {
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis());
-    format!("{}-{millis}", std::process::id())
-}
-
 /// The launcher (T18), composed: its ports over this process's home, the
 /// core's `edge` (`home` and `temp` the process's), the folds `kept`
 /// registered in the kernel, the daemon's
@@ -1636,7 +1674,12 @@ fn launcher(
         Option<PathBuf>,
         &Arc<process_env::EnvSnapshot>,
     ),
-    (told, sealing, wake): (Told, &Arc<dyn run_ports::Sealing>, Arc<tokio::sync::Notify>),
+    (told, sealing, wake, daemon_port): (
+        Told,
+        &Arc<dyn run_ports::Sealing>,
+        Arc<tokio::sync::Notify>,
+        u16,
+    ),
     say: Say,
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
@@ -1656,7 +1699,6 @@ fn launcher(
             Arc::clone(&say),
         )),
         holder: format!("daemon:{}", std::process::id()),
-        start_id: start_id(),
         lease_seconds,
         place: told,
         folds: Folds {
@@ -1691,7 +1733,12 @@ fn launcher(
     }))
     // A container session's child starts in a container, or is refused: the
     // daemon never starts it on the host.
-    .containing(super::containers::container_launcher((home, temp), fs, env))
+    .containing(super::containers::container_launcher(
+        (home, temp),
+        fs,
+        env,
+        daemon_port,
+    ))
     // The containers of a lost run, removed by the sweep and the reaper
     // before a re-host can meet them.
     .removing(super::containers::container_releases(home, fs, env))
@@ -2121,6 +2168,25 @@ struct Shared {
 /// Where [`Shared`] looks for its home: none while it is there.
 type HomeGone = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
+/// [`Shared::round`]'s guard: the round state, and its registration as a hold.
+struct RoundGuard<'a> {
+    guard: std::sync::MutexGuard<'a, Round>,
+    _holding: held_projection::holding::Holding,
+}
+
+impl std::ops::Deref for RoundGuard<'_> {
+    type Target = Round;
+    fn deref(&self) -> &Round {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for RoundGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Round {
+        &mut self.guard
+    }
+}
+
 #[derive(Default)]
 struct Round {
     endpoint: String,
@@ -2171,7 +2237,7 @@ impl Shared {
             started: std::sync::atomic::AtomicU64::new(0),
             done: std::sync::atomic::AtomicU64::new(0),
             wake: Arc::new(tokio::sync::Notify::new()),
-            heartbeat: Arc::default(),
+            heartbeat: Arc::new(crate::heartbeat::Heartbeat::starting()),
             start_up: Mutex::new(None),
             behindness: Vec::new(),
             home_gone: Box::new(|| None),
@@ -2199,6 +2265,12 @@ impl Shared {
         Arc::clone(&self.wake)
     }
 
+    /// The loop begins, its start-up (the catch-up and the sweep) done: from
+    /// here its beat is judged by the round's bound, not the start-up's.
+    fn loop_begins(&self) {
+        self.heartbeat.beat();
+    }
+
     /// A round starts: its number.
     fn round_starts(&self) -> u64 {
         self.heartbeat.beat();
@@ -2213,8 +2285,14 @@ impl Shared {
         self.done.store(round, std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn round(&self) -> std::sync::MutexGuard<'_, Round> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The round state, locked. Registered as a hold while it is kept, so a
+    /// round held too long is said with its holder.
+    fn round(&self) -> RoundGuard<'_> {
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        RoundGuard {
+            guard,
+            _holding: held_projection::holding::held("daemon-round"),
+        }
     }
 
     fn serving_at(&self, endpoint: &str) {
@@ -2313,36 +2391,145 @@ impl Shared {
     }
 }
 
+/// What the daemon hosts: its children and the live one-shots, each with its
+/// session's name from `index`.
+fn hosted_runs(
+    children: Vec<(String, String)>,
+    one_shots: Vec<(String, String)>,
+    index: &session_index::SessionIndex,
+) -> Vec<daemon_proto::v1::HostedRun> {
+    use daemon_proto::v1::hosted_run::Kind;
+    children
+        .into_iter()
+        .map(|(session, run)| (session, run, Kind::Child))
+        .chain(
+            one_shots
+                .into_iter()
+                .map(|(session, run)| (session, run, Kind::OneShot)),
+        )
+        .map(|(session, run, kind)| {
+            let record = index.find_by_id(&session).unwrap_or_default();
+            let project = index.project_harp(&record.project_id).unwrap_or_default();
+            daemon_proto::v1::HostedRun {
+                session: index.name_of(&record),
+                harp: record.harp,
+                run: format!("projects/{project}/runs/{run}"),
+                kind: kind as i32,
+            }
+        })
+        .collect()
+}
+
+impl Shared {
+    /// The round state if its lock is free; none while it is held.
+    fn try_round(&self) -> Option<std::sync::MutexGuard<'_, Round>> {
+        held_projection::holding::patiently(|| match self.state.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        })
+    }
+
+    /// The phase the round's flags say.
+    fn phase_of(round: &Round) -> daemon_proto::v1::daemon::Phase {
+        use daemon_proto::v1::daemon::Phase;
+        if round.leaving {
+            Phase::Stopping
+        } else if round.drain {
+            Phase::Draining
+        } else if round.up {
+            Phase::Serving
+        } else {
+            Phase::Starting
+        }
+    }
+
+    /// How long is left of the drain at `now`, from the round's own fields.
+    fn hand_over_left_in(&self, round: &Round, now: Instant) -> Duration {
+        let began = round.drain_at.unwrap_or(now);
+        let period = match round.drain_ends {
+            Some(ends) => ends.saturating_duration_since(began),
+            None => self.configured_period(),
+        };
+        (began + period).saturating_duration_since(now)
+    }
+}
+
 impl daemon_api::Hosting for Shared {
+    // Every lock is TAKEN IF FREE: a status read never queues behind a lock
+    // the loop or a fold holds (a wedge's stuck holder), and names the one
+    // it found held ([`daemon_api::Glance::busy`]).
+    fn glance(&self) -> daemon_api::Glance {
+        let mut glance = daemon_api::Glance::default();
+        let children = match self.try_round() {
+            Some(round) => {
+                glance.endpoint = round.endpoint.clone();
+                glance.frontends = round.frontends.clone();
+                glance.idle_seconds = round
+                    .quiet_since
+                    .map_or(0, |since| since.elapsed().as_secs());
+                glance.phase = Self::phase_of(&round) as i32;
+                glance.readiness = round.probes.clone();
+                glance.draining = round.drain;
+                if round.drain {
+                    glance.hand_over_seconds = self
+                        .hand_over_left_in(&round, Instant::now())
+                        .as_secs_f64()
+                        .round() as u64;
+                }
+                Some(round.children.clone())
+            }
+            None => {
+                glance.busy.push("round");
+                None
+            }
+        };
+        let one_shots = match self.board.try_board() {
+            Some(board) => Some(board.live_runs(runs::RunMode::OneShot)),
+            None => {
+                glance.busy.push("board");
+                None
+            }
+        };
+        match (children, one_shots, self.index.try_index()) {
+            (Some(children), Some(one_shots), Some(index)) => {
+                glance.hosted = hosted_runs(children, one_shots, &index);
+            }
+            (_, _, None) => glance.busy.push("index"),
+            _ => {}
+        }
+        let start_up = held_projection::holding::patiently(|| match self.start_up.try_lock() {
+            Ok(why) => Some(why.clone()),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().clone()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        });
+        match start_up {
+            Some(why) => glance.start_up_failed = why,
+            None => glance.busy.push("start-up"),
+        }
+        let mut blind = false;
+        for model in &self.behindness {
+            match model.try_behind() {
+                Some(behind) => glance.behind.extend(behind),
+                None => blind = true,
+            }
+        }
+        if blind {
+            glance.busy.push("projection");
+        }
+        glance
+    }
+
     fn endpoint(&self) -> String {
         self.round().endpoint.clone()
     }
 
     fn hosted(&self) -> Vec<daemon_proto::v1::HostedRun> {
-        use daemon_proto::v1::hosted_run::Kind;
         let children = self.round().children.clone();
-        let one_shots = self
-            .board
-            .board()
-            .live_runs(runs::RunMode::OneShot)
-            .into_iter()
-            .map(|(session, run)| (session, run, Kind::OneShot));
-        let index = self.index.index();
-        children
-            .into_iter()
-            .map(|(session, run)| (session, run, Kind::Child))
-            .chain(one_shots)
-            .map(|(session, run, kind)| {
-                let record = index.find_by_id(&session).unwrap_or_default();
-                let project = index.project_harp(&record.project_id).unwrap_or_default();
-                daemon_proto::v1::HostedRun {
-                    session: index.name_of(&record),
-                    harp: record.harp,
-                    run: format!("projects/{project}/runs/{run}"),
-                    kind: kind as i32,
-                }
-            })
-            .collect()
+        let board = self.board.board();
+        let one_shots = board.live_runs(runs::RunMode::OneShot);
+        drop(board);
+        hosted_runs(children, one_shots, &self.index.index())
     }
 
     fn frontends(&self) -> Vec<u32> {
@@ -2382,17 +2569,7 @@ impl daemon_api::Hosting for Shared {
     }
 
     fn phase(&self) -> daemon_proto::v1::daemon::Phase {
-        use daemon_proto::v1::daemon::Phase;
-        let round = self.round();
-        if round.leaving {
-            Phase::Stopping
-        } else if round.drain {
-            Phase::Draining
-        } else if round.up {
-            Phase::Serving
-        } else {
-            Phase::Starting
-        }
+        Self::phase_of(&self.round())
     }
 
     fn home_gone(&self) -> Option<String> {

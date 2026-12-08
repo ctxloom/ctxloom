@@ -3,8 +3,9 @@
 //! [`Pending`] messages (owed state, never an event's arrival) and what this
 //! daemon hosts now. Pure: the daemon sends what [`plan`] answers, and marks a
 //! step's key done once it took effect, so a step is not tried again in this
-//! process; a restart plans from 0 and every keyed command it sends again is
-//! DUPLICATE.
+//! process; a restart plans from 0, and the daemon drops from the plan each
+//! message the store already holds ([`Sent::message`]), which would only be
+//! answered DUPLICATE after loading its owner's stream.
 //!
 //! The steps, in the order planned:
 //!
@@ -77,6 +78,26 @@ pub struct Sent {
     pub key: String,
     pub project_id: String,
     pub book: CommandBook,
+}
+
+impl Sent {
+    /// The message this sends and the session (its id text) it is sent to,
+    /// when it is a `SendMessage`: what the store holds once it is sent.
+    pub fn message(&self) -> Option<(String, String)> {
+        use angzarr_embedded::v1::command_page::Body;
+        use angzarr_embedded::Payload as _;
+        let Some(Body::Command(command)) = self.book.page.as_ref()?.body.as_ref() else {
+            return None;
+        };
+        let sessions::SessionCommand::SendMessage(send) =
+            sessions::SessionCommand::from_any(command.payload.as_ref()?).ok()?
+        else {
+            return None;
+        };
+        let root = self.book.cover.as_ref()?.root.as_ref()?;
+        let session = uuid::Uuid::from_slice(&root.value).ok()?;
+        Some((session.hyphenated().to_string(), send.message_id))
+    }
 }
 
 impl<C: angzarr_embedded::markup::DomainMessage> From<Keyed<C>> for Sent {

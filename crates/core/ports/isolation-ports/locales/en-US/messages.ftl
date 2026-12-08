@@ -38,3 +38,5 @@ isolation-ports-protected-leaf-not-directory-fix = remove { $path } by hand so c
 isolation-ports-protected-leaf-create-failed = ctxloom could not make the directory { $path } it protects inside the container: { $error }
 isolation-ports-ensure-did-not-settle = after ctxloom made the directories it protects, { $leaves } more were still to make, so the project changed under the launch
 isolation-ports-ensure-did-not-settle-fix = start the run again once nothing else is changing the project
+isolation-ports-guest-unavailable = the guest binary { $path } is not a plain file (it is absent, a directory or a link), so no ctxloom can be mounted into the container for its MCP server and hooks
+isolation-ports-guest-unavailable-fix = install ctxloom with `just install`, which builds and installs the static guest binary beside the daemon's own

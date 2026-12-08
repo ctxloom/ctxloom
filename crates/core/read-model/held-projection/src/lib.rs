@@ -25,6 +25,8 @@
 //! projection (`Projection.projection`): the resource message a `Get` of it
 //! returns (daemon.proto's header).
 
+pub mod holding;
+
 use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -238,9 +240,29 @@ impl<M: Model> Default for Held<M> {
 /// models at the second `lock`, whatever the interleaving; a release build
 /// tracks nothing.
 pub struct Lock<'h, M> {
-    guard: MutexGuard<'h, Guarded<M>>,
+    guard: Guard<'h, M>,
     #[cfg(debug_assertions)]
     _entry: nesting::Entry,
+}
+
+/// The model's state locked, and its registration as a hold.
+struct Guard<'h, M> {
+    guard: MutexGuard<'h, Guarded<M>>,
+    _holding: holding::Holding,
+}
+
+impl<M> Deref for Guard<'_, M> {
+    type Target = Guarded<M>;
+
+    fn deref(&self) -> &Guarded<M> {
+        &self.guard
+    }
+}
+
+impl<M> std::ops::DerefMut for Guard<'_, M> {
+    fn deref_mut(&mut self) -> &mut Guarded<M> {
+        &mut self.guard
+    }
 }
 
 impl<M> Deref for Lock<'_, M> {
@@ -302,22 +324,57 @@ impl<M: Model> Held<M> {
         }
     }
 
-    fn guarded(&self) -> MutexGuard<'_, Guarded<M>> {
-        self.inner
+    /// The model's state, locked: every taking of the lock, a read model's
+    /// own folds and reads included, is registered while it is held
+    /// ([`holding`]), so a hold that never ends names its holder.
+    fn guarded(&self) -> Guard<'_, M> {
+        let guard = self
+            .inner
             .guarded
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner);
+        Guard {
+            guard,
+            _holding: holding::held(M::NAME),
+        }
     }
 
     /// The model, locked.
     pub fn lock(&self) -> Lock<'_, M> {
         #[cfg(debug_assertions)]
         let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
+        let guard = self.guarded();
         Lock {
-            guard: self.guarded(),
+            guard,
             #[cfg(debug_assertions)]
             _entry: entry,
         }
+    }
+
+    /// The model, locked if its lock is free; none while it is held. What a
+    /// status read takes, so it never queues behind a fold or a long hold.
+    pub fn try_lock(&self) -> Option<Lock<'_, M>> {
+        #[cfg(debug_assertions)]
+        let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
+        let guard = holding::patiently(|| self.try_guard())?;
+        Some(Lock {
+            guard,
+            #[cfg(debug_assertions)]
+            _entry: entry,
+        })
+    }
+
+    /// The state's lock, if it is free this instant.
+    fn try_guard(&self) -> Option<Guard<'_, M>> {
+        let guard = match self.inner.guarded.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        Some(Guard {
+            guard,
+            _holding: holding::held(M::NAME),
+        })
     }
 
     /// Announce a change without a fold: what the model reads from beyond its
@@ -371,7 +428,18 @@ impl<M: Model> Held<M> {
     /// is caught up as far as it knows. Derived from the fold, so a read
     /// answered from the model can say the model may be out of date.
     pub fn behind(&self) -> Vec<Behind> {
-        let guarded = self.guarded();
+        Self::behind_of(&self.guarded())
+    }
+
+    /// [`Held::behind`], or none when the model's lock stays held for
+    /// [`holding::PATIENCE`] tries: a status read answers without queueing behind
+    /// a long hold.
+    pub fn try_behind(&self) -> Option<Vec<Behind>> {
+        let guarded = holding::patiently(|| self.try_guard())?;
+        Some(Self::behind_of(&guarded))
+    }
+
+    fn behind_of(guarded: &Guarded<M>) -> Vec<Behind> {
         guarded
             .behind
             .iter()
@@ -508,11 +576,18 @@ pub struct Behind {
 pub trait Behindness: Send + Sync {
     /// Where the projector is behind, as [`Held::behind`] says.
     fn behind(&self) -> Vec<Behind>;
+    /// [`Behindness::behind`], or none when the model's lock is held: what a
+    /// status read asks, so it never queues behind a fold.
+    fn try_behind(&self) -> Option<Vec<Behind>>;
 }
 
 impl<M: Model> Behindness for Held<M> {
     fn behind(&self) -> Vec<Behind> {
         Held::behind(self)
+    }
+
+    fn try_behind(&self) -> Option<Vec<Behind>> {
+        Held::try_behind(self)
     }
 }
 

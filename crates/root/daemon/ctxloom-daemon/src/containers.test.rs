@@ -45,7 +45,7 @@ fn a_container_child_on_a_machine_with_no_engine_is_refused_and_started_nowhere(
     let empty = rooted.root().display().to_string();
     let fs: Arc<dyn file_system::Fs> = Arc::new(rooted);
     let env = Arc::new(process_env::EnvSnapshot::of([("PATH", empty.as_str())]));
-    let launcher = super::container_launcher((Path::new(HOME), Path::new(HOME)), &fs, &env);
+    let launcher = super::container_launcher((Path::new(HOME), Path::new(HOME)), &fs, &env, 0);
     let launch = Launch::new(
         LaunchKind::Child,
         "opencode",

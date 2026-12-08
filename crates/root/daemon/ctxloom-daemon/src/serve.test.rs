@@ -818,6 +818,61 @@ fn deep(depth: usize) -> usize {
     }
 }
 
+// The log says what each moment is: `bound at <endpoint>` when the discovery
+// file is published (clients may find it and wait), and `ready at <endpoint>`
+// once the start-up has caught the read models up and the probes passed
+// (clients are served). The line that was `serving at` named the second as the
+// first, so a start that took a minute read as one that had served all along.
+#[test]
+fn the_log_says_bound_at_the_publish_and_ready_at_the_end_of_the_start_up() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    let temp = root.root().join("tmp");
+    fixtures::mkdirs(&temp);
+    let home_text = home.display().to_string();
+    let place = super::Place {
+        stamp: "v0.0.0-test".to_string(),
+        home: home.clone(),
+        instance_lock: root.root().join("instance.lock"),
+        temp,
+        os: std::env::consts::OS.to_string(),
+        user_home: None,
+        engines: Vec::new(),
+        env: Arc::new(process_env::EnvSnapshot::of([("HOME", home_text.as_str())])),
+    };
+    let pace = super::Pace {
+        idle: Duration::from_millis(300),
+        poll: Duration::from_millis(20),
+        hand_over: Duration::from_secs(1),
+        supervised: false,
+    };
+    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&lines);
+    let say: Box<dyn FnMut(&str) + Send> =
+        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
+    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
+    let lines = lines.lock().unwrap();
+    let at = |prefix: &str| lines.iter().position(|line| line.starts_with(prefix));
+    let (bound, started, ready) = (
+        at("bound at "),
+        at("start-up: the launcher's start-up"),
+        at("ready at "),
+    );
+    assert!(
+        bound.is_some() && started.is_some() && ready.is_some(),
+        "{lines:?}"
+    );
+    assert!(bound < started && started < ready, "{lines:?}");
+    let endpoint = |line: &Option<usize>, prefix: &str| {
+        lines[line.unwrap()]
+            .strip_prefix(prefix)
+            .map(str::to_string)
+    };
+    assert_eq!(endpoint(&bound, "bound at "), endpoint(&ready, "ready at "));
+    assert!(at("serving at ").is_none(), "{lines:?}");
+}
+
 // The daemon serves on the runtime `build(workers())` makes: its workers
 // (never fewer than the minimum) are what keep messages flowing beside the
 // turns parked, and its blocking pool has the daemon's stack, which a deep
@@ -850,7 +905,7 @@ fn the_daemon_serves_on_a_runtime_of_its_workers() {
     let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
     let log = Arc::clone(&seen);
     let say: Box<dyn FnMut(&str) + Send> = Box::new(move |line: &str| {
-        if line.starts_with("serving at ") {
+        if line.starts_with("ready at ") {
             let runtime = tokio::runtime::Handle::current();
             let depth = 6 * 1024;
             let (done, deeply) = std::sync::mpsc::channel();
@@ -1015,6 +1070,10 @@ struct Behindly(Mutex<Vec<held_projection::Behind>>);
 impl held_projection::Behindness for Behindly {
     fn behind(&self) -> Vec<held_projection::Behind> {
         self.0.lock().unwrap().clone()
+    }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        Some(self.behind())
     }
 }
 
@@ -1260,19 +1319,15 @@ fn a_write_point_no_switch_names_goes_by_and_leaves_the_switches() {
     );
 }
 
-// A start-up that failed is said with its why and the promise to try again;
-// each start has an id of its pid and its time.
+// A start-up that failed is said with its why and the promise to try again.
 #[test]
-fn a_failed_start_up_line_names_its_why_and_a_start_has_an_id() {
+fn a_failed_start_up_line_names_its_why() {
     let line = super::incomplete_line("disk on fire");
     assert!(
         line.starts_with("WARNING: the start-up catch-up failed: disk on fire;"),
         "{line}"
     );
     assert!(line.contains("tried again each round"), "{line}");
-    let id = super::start_id();
-    assert!(id.starts_with(&format!("{}-", std::process::id())), "{id}");
-    assert!(id.len() > std::process::id().to_string().len() + 1, "{id}");
 }
 
 // The deaf and wedge switches are the daemon's own files', each its own.
@@ -1560,8 +1615,129 @@ fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
             .lock()
             .unwrap()
             .iter()
-            .any(|l| l.starts_with("serving at ")),
+            .any(|l| l.starts_with("ready at ")),
         "it served: {:?}",
         said.lock().unwrap()
     );
+}
+
+// The round state's lock is a registered hold while it is kept, so a round
+// held too long is said with its holder.
+#[test]
+fn the_round_state_is_a_live_hold_while_its_guard_lives() {
+    let shared = super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    );
+    let me = format!("{:?}", std::thread::current().id());
+    let mine = || {
+        held_projection::holding::live()
+            .into_iter()
+            .filter(|h| h.thread.contains(&me) && h.what == "daemon-round")
+            .count()
+    };
+    assert_eq!(mine(), 0);
+    let guard = shared.round();
+    assert_eq!(mine(), 1);
+    drop(guard);
+    assert_eq!(mine(), 0);
+}
+
+/// A glance of `shared`, asked on a thread of its own: a read that queued
+/// behind a held lock would never come back, so the wait is bounded.
+fn glanced(shared: &Arc<super::Shared>) -> daemon_api::Glance {
+    use daemon_api::Hosting;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = Arc::clone(shared);
+    std::thread::spawn(move || {
+        let _ = tx.send(asked.glance());
+    });
+    rx.recv_timeout(Duration::from_secs(5))
+        .expect("a status read must answer while a lock is held, not queue behind it")
+}
+
+fn shared_with_a_child() -> (
+    Arc<super::Shared>,
+    daemon_board::Boards,
+    session_index::SessionIndexes,
+) {
+    let board = daemon_board::Boards::default();
+    let index = session_index::SessionIndexes::default();
+    let shared = Arc::new(super::Shared::new(index.clone(), board.clone(), unsaid()));
+    shared.serving_at("https://127.0.0.1:5000");
+    shared.tell(
+        vec![("a-session".to_string(), "a-run".to_string())],
+        vec![7],
+        Instant::now(),
+    );
+    (shared, board, index)
+}
+
+// The wedge's lesson: GetDaemon read the board under the loop's locks, and a
+// holder that never let go queued the status behind it. With nothing held the
+// glance is the whole status; with the board held it answers at once, the
+// board's part left out and named.
+#[test]
+fn a_glance_with_the_board_held_answers_at_once_and_names_the_board() {
+    let (shared, board, _index) = shared_with_a_child();
+    let free = glanced(&shared);
+    assert!(free.busy.is_empty(), "{:?}", free.busy);
+    assert_eq!(free.hosted.len(), 1, "the child is hosted");
+    let held = board.board();
+    let busy = glanced(&shared);
+    drop(held);
+    assert_eq!(busy.busy, ["board"]);
+    assert!(busy.hosted.is_empty(), "what the board guards is left out");
+    assert_eq!(
+        busy.endpoint, "https://127.0.0.1:5000",
+        "the round's part is answered"
+    );
+    assert_eq!(busy.frontends, [7]);
+}
+
+#[test]
+fn a_glance_with_the_index_held_names_the_index() {
+    let (shared, _board, index) = shared_with_a_child();
+    let held = index.index();
+    let busy = glanced(&shared);
+    drop(held);
+    assert_eq!(busy.busy, ["index"]);
+    assert!(busy.hosted.is_empty());
+}
+
+#[test]
+fn a_glance_with_the_round_held_names_the_round_and_still_answers() {
+    let (shared, _board, _index) = shared_with_a_child();
+    let held = shared.round();
+    let busy = glanced(&shared);
+    drop(held);
+    assert!(busy.busy.contains(&"round"), "{:?}", busy.busy);
+    assert!(busy.endpoint.is_empty() && busy.hosted.is_empty());
+}
+
+// A projection whose lock is held cannot say where it is behind; the glance
+// says so rather than waiting.
+#[test]
+fn a_glance_with_a_projection_held_names_it_and_does_not_wait_for_it() {
+    let board = daemon_board::Boards::default();
+    let index = session_index::SessionIndexes::default();
+    let shared = Arc::new(
+        super::Shared::new(index, board.clone(), unsaid())
+            .looking_behind(vec![Arc::new(board.clone())]),
+    );
+    let held = board.board();
+    let busy = glanced(&shared);
+    drop(held);
+    assert!(busy.busy.contains(&"projection"), "{:?}", busy.busy);
+}
+
+// The start-up's allowance ends when the loop begins, not at its first round:
+// a loop that wedges before its first round is not a start-up and is caught.
+#[test]
+fn the_loop_beginning_ends_the_start_up_allowance() {
+    let shared = unsaid_shared();
+    assert!(shared.heartbeat.is_starting());
+    shared.loop_begins();
+    assert!(!shared.heartbeat.is_starting());
 }

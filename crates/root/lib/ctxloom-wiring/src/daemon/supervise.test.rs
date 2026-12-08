@@ -80,6 +80,12 @@ struct World {
     recorded: RefCell<Vec<Option<u32>>>,
     killed: RefCell<Vec<u32>>,
     terminated: RefCell<Vec<u32>>,
+    /// The pids captured, and what was done to the server, in order.
+    captured: RefCell<Vec<u32>>,
+    order: RefCell<Vec<&'static str>>,
+    /// How long one look takes (a health check that times out costs its
+    /// whole bound); the clock moves by it.
+    look_cost: Cell<Duration>,
     /// A kill that leaves the process there.
     kill_fails: Cell<bool>,
     /// A server that does not stop when asked.
@@ -125,6 +131,9 @@ impl World {
             recorded: RefCell::new(Vec::new()),
             killed: RefCell::new(Vec::new()),
             terminated: RefCell::new(Vec::new()),
+            captured: RefCell::new(Vec::new()),
+            order: RefCell::new(Vec::new()),
+            look_cost: Cell::new(Duration::ZERO),
             kill_fails: Cell::new(false),
             deaf: Cell::new(false),
             misread: RefCell::new(None),
@@ -165,6 +174,7 @@ impl World {
             }))
         };
         let look = |pid: u32| {
+            self.clock.set(self.clock.get() + self.look_cost.get());
             let states = self.states.borrow();
             let state = &states[usize::try_from(pid - 100).expect("a pid of ours")];
             (state.life.looks)(self.clock.get() - state.spawned_at)
@@ -179,7 +189,16 @@ impl World {
                 false => self.end_process(pid, Exited::Clean),
             }
         };
+        let capture = |pid: u32| {
+            self.captured.borrow_mut().push(pid);
+            self.order.borrow_mut().push("capture");
+            vec![
+                format!("thread of {pid}: parked"),
+                "second thread".to_string(),
+            ]
+        };
         let kill = |pid: u32| {
+            self.order.borrow_mut().push("kill");
             self.killed.borrow_mut().push(pid);
             match self.kill_fails.get() {
                 true => Err("not permitted".to_string()),
@@ -202,6 +221,7 @@ impl World {
             asked_to_stop: &asked,
             terminate: &terminate,
             kill: &kill,
+            capture: &capture,
             replaced: &replaced,
             record: &record,
             say: &say,
@@ -718,4 +738,96 @@ fn a_later_server_that_never_served_is_restarted() {
     ]);
     assert_eq!(world.run(), Ended::Clean);
     assert_eq!(world.spawns(), 3);
+}
+
+// The next wedge names its own cause: the look that made the supervisor
+// suspect is in the log, with its health and phase, when the suspicion began.
+#[test]
+fn the_look_that_made_it_suspect_is_said() {
+    let world = World::new(vec![
+        forever(|since| match since < secs(5) {
+            true => ready(),
+            false => answers(Health::Down, None),
+        }),
+        serving(secs(1), Exited::Clean),
+    ]);
+    assert_eq!(world.run(), Ended::Clean);
+    let said = world.said.borrow();
+    let suspect = said
+        .iter()
+        .find(|l| l.contains("looks wedged"))
+        .unwrap_or_else(|| panic!("the suspicion is said: {said:?}"));
+    assert!(
+        suspect.contains("pid 100") && suspect.contains("Down") && suspect.contains("phase"),
+        "{suspect}"
+    );
+    let killing = said
+        .iter()
+        .find(|l| l.contains("is wedged: killing it"))
+        .expect("the kill is said");
+    assert!(
+        killing.contains("Down"),
+        "the look is with the kill: {killing}"
+    );
+}
+
+// The capture is taken while the server is still there: before the kill,
+// once, and each of its lines is in the log.
+#[test]
+fn a_wedged_server_is_captured_before_it_is_killed_and_the_capture_is_said() {
+    let world = World::new(vec![
+        forever(|since| match since < secs(5) {
+            true => ready(),
+            false => answers(Health::Down, None),
+        }),
+        serving(secs(1), Exited::Clean),
+    ]);
+    assert_eq!(world.run(), Ended::Clean);
+    assert_eq!(*world.captured.borrow(), vec![100]);
+    assert_eq!(*world.order.borrow(), vec!["capture", "kill"]);
+    let said = world.said.borrow();
+    assert!(
+        said.iter().any(|l| l.contains("thread of 100: parked")),
+        "{said:?}"
+    );
+    assert!(said.iter().any(|l| l.contains("second thread")), "{said:?}");
+}
+
+// A server that is not wedged is never captured.
+#[test]
+fn a_healthy_server_is_not_captured() {
+    let world = World::new(vec![serving(secs(60), Exited::Clean)]);
+    assert_eq!(world.run(), Ended::Clean);
+    assert!(world.captured.borrow().is_empty());
+    assert!(world
+        .said
+        .borrow()
+        .iter()
+        .all(|l| !l.contains("looks wedged")));
+}
+
+// A genuinely stuck loop is still killed when each look costs the supervisor's
+// full health bound: the longer bound delays the kill by looks, not for ever.
+#[test]
+fn a_stuck_server_is_killed_though_every_look_takes_the_whole_health_bound() {
+    let world = World::new(vec![
+        forever(|since| match since < secs(30) {
+            true => ready(),
+            false => answers(Health::Down, None),
+        }),
+        serving(secs(1), Exited::Clean),
+    ]);
+    world
+        .look_cost
+        .set(ctxloom_compose::daemon::SUPERVISED_HEALTH_WAIT);
+    assert_eq!(world.run(), Ended::Clean);
+    assert_eq!(*world.killed.borrow(), vec![100]);
+    // Down from 30 s; the kill, then the backoff, then the restart.
+    let restarted = world.spawned_at(1);
+    let bound = secs(30)
+        + GRACE
+        + HEALTH_EVERY
+        + ctxloom_compose::daemon::SUPERVISED_HEALTH_WAIT * 3
+        + backoff(1);
+    assert!(restarted <= bound, "{restarted:?} vs {bound:?}");
 }

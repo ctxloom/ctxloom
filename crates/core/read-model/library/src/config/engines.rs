@@ -277,6 +277,10 @@ pub struct Effective {
     /// or `now`): the default layer's unless another says.
     /// [`span_of`] reads it.
     pub approval_timeout: Sourced<String>,
+    /// The host loopback ports a containerised run may reach
+    /// (`network.host_ports`, the agent's else its engine block's); none is
+    /// the default: the host's loopback stays closed.
+    pub host_ports: Sourced<Vec<u16>>,
 }
 
 /// The settings agent `agent` runs with on its own engine, over the
@@ -357,6 +361,7 @@ fn resolve(config: &Evaluated, agent: &str, on: Option<&str>) -> Result<Effectiv
     let (runtime, runtime_at, runtime_override) = runtime_of(&cfg, agent, &name)?;
     let (env, env_keys, env_entries) = env_of(&cfg, agent)?;
     let approval_timeout = required(&cfg, agent, "approval_timeout")?;
+    let host_ports = host_ports_of(&cfg, agent)?;
     let auth_use = non_empty(
         cfg.optional(&path!("agents.{agent}.#engine.auth.use"))?
             .map(|said| said_of(&cfg, &said)),
@@ -382,9 +387,37 @@ fn resolve(config: &Evaluated, agent: &str, on: Option<&str>) -> Result<Effectiv
         auth,
         auth_use,
         approval_timeout,
+        host_ports,
         engine,
     })
 }
+
+/// The agent's `network.host_ports`, each a port number.
+fn host_ports_of(cfg: &Evaluated, agent: &str) -> Result<Sourced<Vec<u16>>, EngineError> {
+    let at = path!("agents.{agent}.#engine.network.host_ports");
+    let refused = |reason: &str| EngineError::Setting {
+        path: format!("agents.{agent}.#engine.network.host_ports"),
+        reason: reason.to_string(),
+    };
+    let Some(Value::Seq(items)) = cfg.value_at(&at) else {
+        return Ok(Sourced::of(Vec::new(), LAYER_DEFAULT));
+    };
+    let ports = items
+        .iter()
+        .map(|item| {
+            item.text()
+                .and_then(|text| text.parse::<u16>().ok())
+                .ok_or_else(|| refused(PORT_RANGE))
+        })
+        .collect::<Result<Vec<u16>, EngineError>>()?;
+    let layer = cfg
+        .top_layer(&at)
+        .unwrap_or_else(|| LAYER_DEFAULT.to_string());
+    Ok(Sourced::of(ports, &layer))
+}
+
+/// Why a host port is refused where it is read.
+const PORT_RANGE: &str = "a port is a whole number from 1 to 65535";
 
 /// `engine` is one an adapter declares.
 fn declared(config: &Evaluated, engine: &str) -> Result<(), EngineError> {
@@ -551,6 +584,8 @@ pub struct Drive {
     /// How long an ask of the engine waits for an answer (OD-41); zero is
     /// `now`, every ask denied at once (D16).
     pub approval_timeout: Duration,
+    /// The host loopback ports a containerised run may reach.
+    pub host_ports: Vec<u16>,
 }
 
 impl Default for Drive {
@@ -561,6 +596,7 @@ impl Default for Drive {
             auth: Sourced::of(AuthSource::None, LAYER_DEFAULT),
             env: Vec::new(),
             approval_timeout: APPROVAL_TIMEOUT_DEFAULT,
+            host_ports: Vec::new(),
         }
     }
 }
@@ -575,6 +611,7 @@ impl From<&Effective> for Drive {
             auth: effective.auth.clone(),
             env: with_defaults(effective.env_entries.clone()),
             approval_timeout: span_of(&effective.approval_timeout.value),
+            host_ports: effective.host_ports.value.clone(),
         }
     }
 }
@@ -665,7 +702,7 @@ pub fn span_of(text: &str) -> Duration {
 /// Ruling 46: what a PROJECT layer may not say. `command` (of an engine block
 /// and of an agent) and `auth.login.file` are honoured only from the home-layer
 /// config, `session_home: host` only through a trust check no layer reading
-/// can make, and every `env` (an engine's, an agent's, a credential type's) is
+/// can make, every `network` (it opens the host's loopback to the agent), and every `env` (an engine's, an agent's, a credential type's) is
 /// held back until the user trusts the project: each is taken out of `layer`
 /// and its dotted path returned with what it said (a value that is no text, as
 /// empty), so the loader can warn and a trust's preview can show it (step 8
@@ -697,6 +734,7 @@ fn strip_block(block: &mut Value, place: &str, removed: &mut Vec<(String, String
         remove(block, "session_home");
         removed.push((at("session_home"), "host".to_string()));
     }
+    removed.extend(take_ports(block, place));
     removed.extend(take_env(block, place));
     let Some(auth @ Value::Map(_)) = entry_mut(block, "auth") else {
         return;
@@ -716,6 +754,25 @@ fn strip_block(block: &mut Value, place: &str, removed: &mut Vec<(String, String
     if matches!(auth, Value::Map(entries) if entries.is_empty()) {
         remove(block, "auth");
     }
+}
+
+/// A project may not open the host's loopback to its own agents: its
+/// `network` is taken out, and the ports it asked for returned as
+/// `<place>.network.host_ports` saying them, comma separated.
+fn take_ports(block: &mut Value, place: &str) -> Vec<(String, String)> {
+    let Some(network) = block.entry("network") else {
+        return Vec::new();
+    };
+    let ports = match network.entry("host_ports") {
+        Some(Value::Seq(items)) => items
+            .iter()
+            .filter_map(Value::text)
+            .collect::<Vec<_>>()
+            .join(","),
+        _ => String::new(),
+    };
+    remove(block, "network");
+    vec![(format!("{place}.network.host_ports"), ports)]
 }
 
 /// An engine block's, an agent's or a credential type's `env` entries, taken

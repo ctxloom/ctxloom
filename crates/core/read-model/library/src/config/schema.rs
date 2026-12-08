@@ -279,6 +279,13 @@ const RUNTIMES: &[&str] = &isolation_axes::Runtime::WORDS;
 /// Whose home an engine runs on: a session home of its own, or the user's.
 const SESSION_HOMES: &[&str] = &["host", "session"];
 
+/// The host loopback ports a containerised agent may reach (pasta `-T`). A
+/// port above 65535 is refused where the settings are read, which a bound on
+/// the integer node cannot say. Optional, so no generation changes.
+fn network_node() -> Node {
+    object(vec![("host_ports", list(int(Some(1))))])
+}
+
 /// One `engines.<engine>` block: what its agents share. `model`, `effort` and
 /// `permissions` are the agent's, never here; `approval_timeout` is the
 /// engine's alone (no agent overrides it).
@@ -288,6 +295,7 @@ fn engine_block() -> Node {
         ("session_home", choice(SESSION_HOMES)),
         ("auth", auth_node()),
         ("runtime", runtime_node()),
+        ("network", network_node()),
         ("env", Node::EnvMap),
         // OD-41 (D16): how long an ask of the engine's child waits for an
         // answer, a span or `now` (every ask denied at once); 300 s unsaid
@@ -508,6 +516,7 @@ fn binding() -> Node {
             // chooses an agent by. Optional, so no generation changes.
             ("description", non_empty()),
             ("runtime", runtime_node()),
+            ("network", network_node()),
             // Owner ruling of 2026-11-13 (superseding 44(b) for this key):
             // the agent's own, the engine block's its default.
             ("session_home", choice(SESSION_HOMES)),

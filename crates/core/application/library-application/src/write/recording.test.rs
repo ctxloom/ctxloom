@@ -364,6 +364,7 @@ fn test_a_first_init_is_planned_as_one_new_tree_and_writes_nothing() {
 #[test]
 fn test_init_of_a_project_there_plans_nothing() {
     let (library, mem) = world();
+    mem.set_scaffold_for_test("config.yaml", "schema_version: 9\n");
     let (recording, recorder) = library.recording();
     let init = recording
         .project_init("", &library::write::scaffold::Answered::default())

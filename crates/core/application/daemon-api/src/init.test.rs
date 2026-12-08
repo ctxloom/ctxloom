@@ -6,6 +6,9 @@ use daemon_proto::v1;
 use init_application::needs::{self, Given};
 use library_api::writes::Shape;
 use library_tree::TreeName;
+use sessions::ProjectState;
+
+use crate::library_reads::ReadSite;
 
 use super::{
     companion_answers, companion_refused, derived_id, error_notice, given_of, need_of, project_of,
@@ -362,4 +365,132 @@ fn test_with_everything_installed_there_is_no_lead_in_and_no_hint() {
     let (offered, notices) = offers(true, &["ltk", "taskloom", "reprise", "local-pins"]);
     assert_eq!(offered.len(), 4);
     assert!(notices.is_empty(), "{notices:?}");
+}
+
+/// A library whose root records `id` as its project's (the marker).
+struct Marked(Option<&'static str>);
+
+impl crate::library_reads::Libraries for Marked {
+    fn root(&self, dir: &str, _: &[(String, String)]) -> Option<String> {
+        Some(dir.to_string())
+    }
+
+    fn recorded_project(&self, _: &str, _: &[(String, String)]) -> Option<String> {
+        self.0.map(str::to_string)
+    }
+
+    fn read(
+        &self,
+        _: &str,
+        _: &[(String, String)],
+        _: &mut dyn FnMut(&library_application::Library),
+    ) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    fn read_deps(
+        &self,
+        _: &str,
+        _: &[(String, String)],
+        _: &mut dyn FnMut(&deps_application::Deps),
+    ) -> Result<(), ApiError> {
+        Ok(())
+    }
+}
+
+/// The project `name_new` names for an init at the root whose marker is
+/// `marked`, in a daemon that already knows `known` (by its id).
+async fn named_for(marked: Option<&'static str>, known: Option<&str>) -> (String, ProjectState) {
+    named_by(marked, known, false).await
+}
+
+/// `named_for`, the project named by `name_new` or, when `completing`, by
+/// the completion of a half-made `.ctxloom` (nothing of it missing here, so
+/// only the naming is exercised).
+async fn named_by(
+    marked: Option<&'static str>,
+    known: Option<&str>,
+    completing: bool,
+) -> (String, ProjectState) {
+    use crate::server::tests::{fixture, observing, resolve, Gits, COMMIT, ROOT};
+    let mut f = fixture(vec!["calm-quiet-heron", "far-heron"]);
+    if let Some(id) = known {
+        let request = v1::ResolveProjectRequest {
+            project_id: id.to_string(),
+            ..resolve(COMMIT, "")
+        };
+        f.api.resolve_project(request).await.unwrap();
+    }
+    let gits = std::sync::Arc::new(Gits::default());
+    let api = std::mem::replace(&mut f.api, fixture(vec![]).api);
+    let api = api
+        .reading(std::sync::Arc::new(Marked(marked)))
+        .observing(observing(&f.world, &gits));
+    let libraries = Marked(marked);
+    let site = ReadSite {
+        libraries: &libraries,
+        parent: String::new(),
+        at: ROOT.to_string(),
+        env: Vec::new(),
+        flags: crate::library_reads::flags_of(None),
+        said: Vec::new(),
+    };
+    let request = v1::InitProjectRequest {
+        caller: Some(v1::Caller {
+            cwd: ROOT.to_string(),
+            ..v1::Caller::default()
+        }),
+        ..v1::InitProjectRequest::default()
+    };
+    let (observations, _) = api.observing.as_ref().expect("observing");
+    let id = match completing {
+        false => api.name_new(observations, &site, &request).await.unwrap().1,
+        true => {
+            let initialized = library_application::ProjectInitialized {
+                app_dir: format!("{ROOT}/.ctxloom"),
+                existed: false,
+                missing: Vec::new(),
+            };
+            let (done, _) = api
+                .completed_in_place(
+                    &request,
+                    ("claude", &site),
+                    &library::write::scaffold::Answered::default(),
+                    (initialized, Vec::new()),
+                )
+                .await
+                .unwrap();
+            done.project_id
+        }
+    };
+    let state = api.project(&id).await.unwrap();
+    (id, state)
+}
+
+#[tokio::test]
+async fn test_init_with_no_marker_mints_a_new_project_id() {
+    let (id, state) = named_for(None, None).await;
+    assert_eq!(id, "brisk-copper-moth");
+    assert_eq!(state.root, crate::server::tests::ROOT);
+}
+
+#[tokio::test]
+async fn test_init_keeps_the_id_its_marker_records_when_the_registry_knows_it() {
+    let (id, state) = named_for(Some("calm-otter"), Some("calm-otter")).await;
+    assert_eq!(id, "calm-otter");
+    assert_eq!(state.harp, "calm-quiet-heron", "the project keeps its name");
+}
+
+#[tokio::test]
+async fn test_init_registers_the_id_its_marker_records_when_the_registry_does_not_know_it() {
+    let (id, state) = named_for(Some("deflected-sultry-viability"), None).await;
+    assert_eq!(id, "deflected-sultry-viability");
+    assert_eq!(state.root, crate::server::tests::ROOT);
+}
+
+#[tokio::test]
+async fn test_completing_a_half_made_ctxloom_keeps_the_id_its_marker_records() {
+    let (id, state) = named_by(Some("calm-otter"), Some("calm-otter"), true).await;
+    assert_eq!(id, "calm-otter");
+    assert_eq!(state.harp, "calm-quiet-heron", "the project keeps its name");
 }

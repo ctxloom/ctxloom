@@ -246,6 +246,12 @@ service CtxloomService {
   rpc StopSession(StopSessionRequest) returns (StopSessionResponse) {
     option (google.api.method_signature) = "name";
   }
+  // A frontend says it is still alive: the daemon keeps it in memory and
+  // records nothing. A holder the daemon has not heard from within its lease's
+  // time has its lapse recorded, which ends its run.
+  rpc RenewLease(RenewLeaseRequest) returns (RenewLeaseResponse) {
+    option (google.api.method_signature) = "run,holder";
+  }
   // `session transcript show`; `transcript list` is `ListSessions` with
   // `has_transcript`.
   rpc GetTranscript(GetTranscriptRequest) returns (GetTranscriptResponse) {
@@ -1688,6 +1694,20 @@ message StopSessionResponse {
   // Whether this call asked the stop: false when it was asked before.
   optional bool applied = 2;
 }
+
+// A frontend's renewal of the lease it holds on its run.
+message RenewLeaseRequest {
+  // The run whose lease is renewed: its stream's root, as UUID text.
+  string run = 1 [(google.api.field_behavior) = REQUIRED];
+  // Who holds the lease, as the holder named itself when it took it
+  // (`frontend:<pid>`).
+  string holder = 2 [(google.api.field_behavior) = REQUIRED];
+  // The client's working context (needs.proto).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What a renewal came to: nothing is answered, and nothing is recorded.
+message RenewLeaseResponse {}
 
 // A stop or restart of a terminal session: its own `ctxloom run` process
 // holds its engine, not the daemon.

@@ -98,6 +98,9 @@ pub fn from_wire(wire: &v1::Launch) -> Option<Launch> {
         // A container's mounts are the daemon's own; a launch read from the
         // wire is handed its secrets as its environment says.
         secret_files: Vec::new(),
+        // Only the daemon starts a container, from its own record: no wire
+        // launch carries a port forward.
+        host_ports: Vec::new(),
         ignored: Vec::new(),
         left_out: Vec::new(),
     })

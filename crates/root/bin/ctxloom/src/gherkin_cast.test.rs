@@ -5,7 +5,10 @@
 //! (`Common::run_lines_at`), as does each check a Given or Then step makes
 //! in the terminal (`Common::run_shell`: `ls`, `cat`, `printenv`, `ctxloom
 //! daemon status`), and the step that ran it is named by the step itself
-//! (`in_step`).
+//! (`in_step`). A program on a terminal (`terminal::Term`) is recorded
+//! in popcorn-pickle's session mode instead ([`session`]): every read of
+//! its output and every key sent, at its real time (pauses capped at the
+//! recorder's idle limit), each under the step running when it happened.
 //!
 //! The recording is per thread: a scenario's hooks and its steps run on one
 //! thread (a cucumber run blocks its one executor thread), and a run of
@@ -21,6 +24,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use cucumber::gherkin::{Feature, Rule, Scenario, Step};
 use popcorn_pickle::capture::{Outcome, Recorder, Step as CastStep};
@@ -28,6 +32,7 @@ use popcorn_pickle::cast::Scenario as CastScenario;
 
 use super::Ran;
 use crate::tests::files;
+use crate::tests::terminal::Io;
 
 /// The tag that opts a scenario in.
 pub(crate) const TAG: &str = "cast";
@@ -40,6 +45,9 @@ struct Active {
     recorder: Recorder,
     /// The step now running, by line (its key in the recorder).
     step: Option<usize>,
+    /// When each step began (named itself, `in_step`), in order: a
+    /// terminal's session is put under the step running at each moment.
+    began: Vec<(Instant, usize)>,
 }
 
 /// What a scenario's temporary project directory is called in a cast: the
@@ -112,6 +120,7 @@ pub(crate) fn begin(
         *active = Some(Active {
             recorder: Recorder::new(identity, steps),
             step: None,
+            began: Vec::new(),
         });
     });
 }
@@ -121,6 +130,7 @@ pub(crate) fn in_step(step: &Step) {
     ACTIVE.with(|active| {
         if let Some(active) = active.borrow_mut().as_mut() {
             active.step = Some(step.position.line);
+            active.began.push((Instant::now(), step.position.line));
         }
     });
 }
@@ -183,12 +193,222 @@ pub(crate) fn command(line: &str, ran: &Ran, project_dir: &str, home_dir: &str) 
     });
 }
 
-/// The scenario ended: write its cast if it passed.
+/// The scenario wrote a credentials file (`text`, JSON, e.g. a
+/// `.credentials.json`): each string in it under a key that names a
+/// credential ([`names_a_credential`]: `accessToken`, `refreshToken`) is
+/// declared a secret, as [`env_set`] declares one set in the environment.
+/// A file that is not a JSON object fails the scenario rather than be
+/// recorded with its secrets unknown.
+pub(crate) fn credential_file(text: &str) {
+    fn walk(value: &serde_json::Value, found: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(members) => {
+                for (key, member) in members {
+                    match member {
+                        serde_json::Value::String(s) if names_a_credential(key) => {
+                            found.push(s.clone());
+                        }
+                        other => walk(other, found),
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|i| walk(i, found)),
+            _ => {}
+        }
+    }
+    let parsed: serde_json::Value = serde_json::from_str(text).unwrap_or_else(|e| {
+        panic!("a credentials file that is not JSON cannot be kept out of the cast: {e}")
+    });
+    assert!(
+        parsed.is_object(),
+        "a credentials file that is not a JSON object cannot be kept out of the cast"
+    );
+    let mut found = Vec::new();
+    walk(&parsed, &mut found);
+    for value in found {
+        env_set("CREDENTIAL", &value);
+    }
+}
+
+/// A program ran on a terminal (`terminal::Term`) of `size` (columns,
+/// rows): its session, `log` (every read of its output and every key sent,
+/// each at its time since `started`), recorded in popcorn-pickle's session
+/// mode, so the cast plays it on its real timeline, each pause cut to the
+/// recorder's idle limit. Each read and key goes under the step that was
+/// running when it happened ([`step_at`]). The scenario's temporary
+/// directories are shown as [`command`] shows them, even where a read
+/// split one ([`shown_reads`]). Output that is not UTF-8 fails the
+/// scenario: the cast would show it changed.
+pub(crate) fn session(
+    started: Instant,
+    log: &[(Duration, Io)],
+    size: (u16, u16),
+    project_dir: &str,
+    home_dir: &str,
+) {
+    ACTIVE.with(|active| {
+        let mut active = active.borrow_mut();
+        let Some(active) = active.as_mut() else {
+            return;
+        };
+        let printed: Vec<u8> = log
+            .iter()
+            .filter_map(|(_, io)| match io {
+                Io::Output(bytes) => Some(bytes.as_slice()),
+                Io::Input(_) => None,
+            })
+            .flatten()
+            .copied()
+            .collect();
+        if let Err(e) = std::str::from_utf8(&printed) {
+            panic!("the terminal printed bytes that are not UTF-8 ({e}): not recorded");
+        }
+        // Invariant: real I/O, except redaction of declared secrets and
+        // this one approved rewrite of the temp project dir and HOME.
+        let rewrites = [(project_dir, SHOWN_PROJECT), (home_dir, SHOWN_HOME)];
+        let reads: Vec<(Duration, Vec<u8>)> = log
+            .iter()
+            .filter_map(|(at, io)| match io {
+                Io::Output(bytes) => Some((*at, bytes.clone())),
+                Io::Input(_) => None,
+            })
+            .collect();
+        let mut reads = shown_reads(reads, &rewrites).into_iter().peekable();
+        let first = active.step;
+        let step_of = |at: Duration| {
+            step_at(&active.began, started + at)
+                .or(first)
+                .expect("a terminal ran in a @cast scenario outside any step that named itself (cast::in_step)")
+        };
+        let mut events: Vec<(Duration, usize, Io)> = Vec::new();
+        for (at, io) in log {
+            match io {
+                Io::Output(_) => {}
+                Io::Input(text) => {
+                    // The reads before this key, in order.
+                    while let Some((read_at, _)) = reads.peek() {
+                        if read_at > at {
+                            break;
+                        }
+                        let (read_at, bytes) = reads.next().expect("peeked");
+                        events.push((read_at, step_of(read_at), Io::Output(bytes)));
+                    }
+                    let mut shown = text.clone();
+                    for (from, to) in rewrites {
+                        shown = shown.replace(from, to);
+                    }
+                    events.push((*at, step_of(*at), Io::Input(shown)));
+                }
+            }
+        }
+        for (read_at, bytes) in reads {
+            events.push((read_at, step_of(read_at), Io::Output(bytes)));
+        }
+        active.recorder.terminal_size(size.0, size.1);
+        for (at, step, io) in events {
+            let recorded = match io {
+                Io::Output(bytes) => active.recorder.session_output(step, at, &bytes),
+                Io::Input(text) => active.recorder.session_input(step, at, &text),
+            };
+            recorded.unwrap_or_else(|e| panic!("the terminal is not recorded: {e:?}"));
+        }
+    });
+}
+
+/// The step running at `at`: the last of `began` to begin at or before it.
+fn step_at(began: &[(Instant, usize)], at: Instant) -> Option<usize> {
+    began
+        .iter()
+        .rev()
+        .find(|(when, _)| *when <= at)
+        .map(|(_, step)| *step)
+}
+
+/// The terminal's reads, each `(from, to)` of `rewrites` replaced in turn.
+/// A read that ends inside an occurrence of `from` takes the rest of it
+/// from the reads after (so it is replaced whole, at the time of the read
+/// it began in); a read left empty is dropped.
+fn shown_reads(
+    mut reads: Vec<(Duration, Vec<u8>)>,
+    rewrites: &[(&str, &str)],
+) -> Vec<(Duration, Vec<u8>)> {
+    for (from, to) in rewrites {
+        let from = from.as_bytes();
+        if from.is_empty() {
+            continue;
+        }
+        let whole: Vec<u8> = reads.iter().flat_map(|(_, b)| b.iter().copied()).collect();
+        let found: Vec<(usize, usize)> = occurrences(&whole, from)
+            .into_iter()
+            .map(|at| (at, at + from.len()))
+            .collect();
+        // Each read's end, moved past any occurrence it falls inside.
+        let mut ends = Vec::with_capacity(reads.len());
+        let mut end = 0;
+        for (_, bytes) in &reads {
+            end += bytes.len();
+            let moved = found
+                .iter()
+                .find(|(s, e)| *s < end && end < *e)
+                .map_or(end, |(_, e)| *e);
+            ends.push(moved);
+        }
+        let mut start = 0;
+        let mut next = Vec::with_capacity(reads.len());
+        for ((at, _), end) in reads.iter().zip(ends) {
+            let end = end.max(start);
+            if end > start {
+                next.push((*at, replace(&whole[start..end], from, to.as_bytes())));
+            }
+            start = end;
+        }
+        reads = next;
+    }
+    reads
+}
+
+/// Where `needle` starts in `hay`, each occurrence after the last's end.
+fn occurrences(hay: &[u8], needle: &[u8]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at + needle.len() <= hay.len() {
+        if hay[at..].starts_with(needle) {
+            found.push(at);
+            at += needle.len();
+        } else {
+            at += 1;
+        }
+    }
+    found
+}
+
+/// `hay` with every occurrence of `from` replaced by `to`.
+fn replace(hay: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(hay.len());
+    let mut last = 0;
+    for at in occurrences(hay, from) {
+        out.extend_from_slice(&hay[last..at]);
+        out.extend_from_slice(to);
+        last = at + from.len();
+    }
+    out.extend_from_slice(&hay[last..]);
+    out
+}
+
+/// The scenario ended (or was skipped, said as not passed): write its cast
+/// if it passed.
 pub(crate) fn end(passed: bool) {
     end_into(&cast_dir(), passed);
 }
 
+/// popcorn-pickle builds a cast of a failed run too, marked failed, and
+/// returns it in `Error::ScenarioFailed`; it is dropped here, since the
+/// casts are the site's and a failed scenario writes none
+/// (scripts/record-casts.sh). Every other error fails the scenario, a
+/// failed one included: above all `Error::SecretInCast`, a recording that
+/// could have shown a secret.
 fn end_into(dir: &Path, passed: bool) {
+    use popcorn_pickle::capture::Error;
     let Some(active) = ACTIVE.with(|active| active.borrow_mut().take()) else {
         return;
     };
@@ -198,11 +418,12 @@ fn end_into(dir: &Path, passed: bool) {
         Outcome::Failed
     };
     match active.recorder.finish(outcome) {
-        Ok(Some(cast)) => {
+        Ok(cast) if passed => {
             cast.write_under(dir).expect("the cast is written");
         }
-        Ok(None) => {}
-        Err(e) => panic!("a passed @cast scenario has no cast: {e:?}"),
+        Ok(_) => panic!("a failed @cast scenario's recording called it a pass"),
+        Err(Error::ScenarioFailed(_)) if !passed => {}
+        Err(e) => panic!("the @cast scenario's recording failed: {e:?}"),
     }
 }
 
@@ -280,6 +501,28 @@ Feature: Init
         let (_root, dir) = casts();
         play(TAGGED, &dir, false);
         assert!(!files::exists(&dir), "a failed scenario left {dir:?}");
+    }
+
+    #[test]
+    fn test_a_failed_scenario_that_drew_a_secret_is_refused_not_dropped() {
+        let (_root, dir) = casts();
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        in_step(&scenario.steps[0]);
+        // Token-shaped, so no declaration is needed for the check to see it.
+        let said = Ran {
+            code: 1,
+            stdout: format!("sk-ant-{}\n", "x".repeat(24)), // gitleaks:allow
+            stderr: String::new(),
+        };
+        command("ctxloom x", &said, PROJECT, HOME);
+        let refused = std::panic::catch_unwind(|| end_into(&dir, false));
+        assert!(
+            refused.is_err(),
+            "a recording that could show a secret is an error"
+        );
+        assert!(!files::exists(&dir));
     }
 
     #[test]
@@ -488,6 +731,245 @@ Feature: Init
             .filter_map(|e| e[2].as_str().map(str::to_string))
             .collect();
         assert!(screen.contains(&format!("{SHOWN_PROJECT}/sub")), "{screen}");
+    }
+
+    /// Begin [`TAGGED`], its `When` begun at `started` and its `Then` at
+    /// `then_at` after it, and record `log` as a terminal's session of
+    /// 100 by 40 begun at `started`; the cast, if written.
+    fn on_terminal(dir: &Path, then_at: Duration, log: &[(Duration, Io)]) -> Option<String> {
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        let started = Instant::now();
+        let (when, then) = (
+            scenario.steps[0].position.line,
+            scenario.steps[1].position.line,
+        );
+        ACTIVE.with(|a| {
+            let mut a = a.borrow_mut();
+            let a = a.as_mut().expect("recording");
+            a.step = Some(when);
+            a.began = vec![(started, when), (started + then_at, then)];
+        });
+        let recorded = std::panic::catch_unwind(|| {
+            session(started, log, (100, 40), PROJECT, HOME);
+        });
+        if recorded.is_err() {
+            ACTIVE.with(|a| a.borrow_mut().take());
+            return None;
+        }
+        end_into(dir, true);
+        files::read(dir.join("cli/init/a-first-init.cast")).ok()
+    }
+
+    fn read(at_ms: u64, text: &str) -> (Duration, Io) {
+        (
+            Duration::from_millis(at_ms),
+            Io::Output(text.as_bytes().to_vec()),
+        )
+    }
+
+    /// The cast's events: time, kind (`o`, `m`), text.
+    fn events(cast: &str) -> Vec<(f64, String, String)> {
+        cast.lines()
+            .skip(1)
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .map(|e| {
+                (
+                    e[0].as_f64().unwrap_or_default(),
+                    e[1].as_str().unwrap_or_default().to_string(),
+                    e[2].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// The time of the first output event that holds `text`.
+    fn shown_at(events: &[(f64, String, String)], text: &str) -> f64 {
+        events
+            .iter()
+            .find(|(_, kind, t)| kind == "o" && t.contains(text))
+            .unwrap_or_else(|| panic!("{text:?} is not in {events:?}"))
+            .0
+    }
+
+    #[test]
+    fn test_a_terminals_output_is_recorded_as_printed_its_dirs_shown_stable() {
+        let (_root, dir) = casts();
+        let raw = format!("\x1b[1mWhere do outputs go?\x1b[0m [{PROJECT}/ctxloom] ");
+        let cast = on_terminal(&dir, Duration::from_secs(60), &[read(10, &raw)]).expect("a cast");
+        assert!(cast.contains("Where do outputs go?"), "{cast}");
+        assert!(
+            cast.contains("\\u001b[1m"),
+            "the escapes reach the cast: {cast}"
+        );
+        assert!(!cast.contains(".tmpAbC123"), "{cast}");
+        assert!(cast.contains(SHOWN_PROJECT), "{cast}");
+    }
+
+    #[test]
+    fn test_a_terminals_cast_is_its_size() {
+        let (_root, dir) = casts();
+        let cast =
+            on_terminal(&dir, Duration::from_secs(60), &[read(10, "hello")]).expect("a cast");
+        let header: serde_json::Value = serde_json::from_str(cast.lines().next().unwrap()).unwrap();
+        assert_eq!(
+            (header["width"].as_u64(), header["height"].as_u64()),
+            (Some(100), Some(40)),
+            "{header}"
+        );
+    }
+
+    #[test]
+    fn test_a_terminals_reads_keep_their_real_gaps_a_long_wait_cut_short() {
+        let (_root, dir) = casts();
+        let log = [read(100, "one "), read(600, "two "), read(30_600, "three")];
+        let cast = on_terminal(&dir, Duration::from_secs(60), &log).expect("a cast");
+        let events = events(&cast);
+        let (one, two, three) = (
+            shown_at(&events, "one"),
+            shown_at(&events, "two"),
+            shown_at(&events, "three"),
+        );
+        assert!(
+            ((two - one) - 0.5).abs() < 0.01,
+            "a half-second gap is kept: {events:?}"
+        );
+        let cut = popcorn_pickle::capture::DEFAULT_IDLE_LIMIT.as_secs_f64();
+        assert!(
+            ((three - two) - cut).abs() < 0.01,
+            "a 30 s wait plays as the limit: {events:?}"
+        );
+    }
+
+    #[test]
+    fn test_a_terminals_reads_go_under_the_step_running_when_they_came() {
+        let (_root, dir) = casts();
+        let log = [read(100, "asked "), read(1_500, "answered")];
+        let cast = on_terminal(&dir, Duration::from_secs(1), &log).expect("a cast");
+        let events = events(&cast);
+        let position = |pick: &dyn Fn(&(f64, String, String)) -> bool| {
+            events
+                .iter()
+                .position(pick)
+                .unwrap_or_else(|| panic!("{events:?}"))
+        };
+        let when = position(&|(_, k, t)| k == "m" && t.starts_with("When"));
+        let then = position(&|(_, k, t)| k == "m" && t.starts_with("Then"));
+        let asked = position(&|(_, k, t)| k == "o" && t.contains("asked"));
+        let answered = position(&|(_, k, t)| k == "o" && t.contains("answered"));
+        assert!(
+            when < asked && asked < then && then < answered,
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn test_a_directory_split_across_two_reads_is_still_shown_stable() {
+        let (_root, dir) = casts();
+        let (head, tail) = PROJECT.split_at(8);
+        let log = [
+            read(10, &format!("at {head}")),
+            read(20, &format!("{tail}/x\r\n")),
+        ];
+        let cast = on_terminal(&dir, Duration::from_secs(60), &log).expect("a cast");
+        assert!(!cast.contains("tmpAbC"), "{cast}");
+        let screen: String = events(&cast)
+            .into_iter()
+            .filter(|(_, kind, _)| kind == "o")
+            .map(|(_, _, text)| text)
+            .collect();
+        assert!(screen.contains(&format!("at {SHOWN_PROJECT}/x")), "{cast}");
+    }
+
+    #[test]
+    fn test_what_is_typed_and_echoed_reaches_the_cast_with_the_reply() {
+        let (_root, dir) = casts();
+        let log = [
+            read(10, "name? "),
+            (Duration::from_millis(500), Io::Input("alice".into())),
+            read(510, "alice"),
+            (Duration::from_millis(600), Io::Input("\r".into())),
+            read(610, "\r\nhi alice\r\n"),
+        ];
+        let cast = on_terminal(&dir, Duration::from_secs(60), &log).expect("a cast");
+        assert!(cast.contains("hi alice"), "{cast}");
+    }
+
+    #[test]
+    fn test_a_terminals_bytes_that_are_not_utf8_are_not_recorded() {
+        let (_root, dir) = casts();
+        let log = [(
+            Duration::from_millis(10),
+            Io::Output(b"bad \xff byte".to_vec()),
+        )];
+        assert!(on_terminal(&dir, Duration::from_secs(60), &log).is_none());
+    }
+
+    #[test]
+    fn test_an_occurrence_across_three_reads_goes_whole_into_the_first() {
+        let at = |ms| Duration::from_millis(ms);
+        let reads = vec![
+            (at(1), b"a /tm".to_vec()),
+            (at(2), b"p/x".to_vec()),
+            (at(3), b"y/z b".to_vec()),
+            (at(4), b" c".to_vec()),
+        ];
+        let shown = shown_reads(reads, &[("/tmp/xy/z", "/home/you")]);
+        assert_eq!(
+            shown,
+            vec![
+                (at(1), b"a /home/you".to_vec()),
+                (at(3), b" b".to_vec()),
+                (at(4), b" c".to_vec())
+            ]
+        );
+    }
+
+    #[test]
+    fn test_the_step_running_is_the_last_begun() {
+        let base = Instant::now();
+        let began = [(base, 3), (base + Duration::from_secs(2), 5)];
+        assert_eq!(step_at(&began, base - Duration::from_millis(1)), None);
+        assert_eq!(step_at(&began, base), Some(3));
+        assert_eq!(step_at(&began, base + Duration::from_secs(1)), Some(3));
+        assert_eq!(step_at(&began, base + Duration::from_secs(9)), Some(5));
+    }
+
+    /// A fixture credentials file, shaped as claude's `.credentials.json`.
+    const CREDENTIALS: &str = r#"{"claudeAiOauth":{"accessToken":"fixture-access-not-real","refreshToken":"fixture-refresh-not-real","expiresAt":1,"scopes":["user:inference"]}}"#; // gitleaks:allow
+
+    #[test]
+    fn test_the_credentials_a_scenario_writes_to_a_file_are_redacted_in_its_cast() {
+        let (_root, dir) = casts();
+        let feature = parse(TAGGED);
+        let scenario = &feature.scenarios[0];
+        begin("cli/init.feature", &feature, None, scenario);
+        in_step(&scenario.steps[0]);
+        credential_file(CREDENTIALS);
+        let said = Ran {
+            code: 0,
+            stdout: format!("{CREDENTIALS}\n"),
+            stderr: String::new(),
+        };
+        command("cat .claude/.credentials.json", &said, PROJECT, HOME);
+        end_into(&dir, true);
+        let cast = files::read(dir.join("cli/init/a-first-init.cast")).expect("a cast");
+        assert!(!cast.contains("fixture-access-not-real"), "{cast}");
+        assert!(!cast.contains("fixture-refresh-not-real"), "{cast}");
+        assert!(
+            cast.contains("user:inference"),
+            "what is no credential is shown: {cast}"
+        );
+    }
+
+    #[test]
+    fn test_a_credentials_file_that_is_not_json_is_refused() {
+        let feature = parse(TAGGED);
+        begin("cli/init.feature", &feature, None, &feature.scenarios[0]);
+        let refused = std::panic::catch_unwind(|| credential_file("token=abc"));
+        ACTIVE.with(|a| a.borrow_mut().take());
+        assert!(refused.is_err());
     }
 
     #[test]

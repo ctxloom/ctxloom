@@ -55,8 +55,8 @@ agents:
     engines:
       opencode:
         model: ollama/qwen3.5:9b-16k-nothink
-    profiles:
-      - default
+    # Smoke test for a non-Claude engine in a container, on a 16k local
+    # model: no profile, so its start context stays far under the window.
     runtime: container-rootless
   distiller:
     engine: claude-code

@@ -406,6 +406,10 @@ impl held_projection::Behindness for LibraryCheckouts {
     fn behind(&self) -> Vec<held_projection::Behind> {
         self.0.behind()
     }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        self.0.try_behind()
+    }
 }
 
 impl ProjectorHandler for LibraryCheckouts {

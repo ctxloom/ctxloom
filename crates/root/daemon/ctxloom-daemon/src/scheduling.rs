@@ -78,6 +78,10 @@ impl held_projection::Behindness for SchedulerDues {
     fn behind(&self) -> Vec<held_projection::Behind> {
         self.held.behind()
     }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        self.held.try_behind()
+    }
 }
 
 impl ProjectorHandler for SchedulerDues {
@@ -209,9 +213,18 @@ async fn looped<S>(
     let wait = Woken(Arc::clone(&dues.woken));
     let kernel = core.kernel();
     let mut scheduler = SchedulerLoop::sharing(dues);
+    // The first tick is the one that folds every scheduler stream from its
+    // start, so how long it took is said: a slow start is read from it.
+    let mut first_tick = Some(std::time::Instant::now());
     loop {
         let ran = scheduler
             .run(&kernel, core.store(), &clock, &wait, every, |tick| {
+                if let Some(began) = first_tick.take() {
+                    say(&format!(
+                        "start-up: the scheduler's first tick took {} ms (its model folded from the store's start)",
+                        began.elapsed().as_millis()
+                    ));
+                }
                 said_of(tick, say.as_ref());
                 told.send_modify(|ticked| {
                     ticked.at = Some(clock.last());

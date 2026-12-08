@@ -706,3 +706,78 @@ fn behind_waits_for_a_held_model_lock_and_answers_once_it_is_let_go() {
             .is_empty());
     });
 }
+
+fn dispatch_other(held: &Held<Other>) {
+    block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 0..1, "a")),
+    }))
+    .unwrap();
+}
+
+// viewless-porridge: the fold path takes the model's mutex too, so it is a
+// nesting like `lock`: another model's fold under this thread's lock is
+// refused, not left to deadlock with a thread that takes them the other way.
+#[test]
+fn test_a_fold_under_another_projections_lock_is_refused() {
+    let pages: Held<Pages> = Held::new(None);
+    let other: Held<Other> = Held::new(None);
+    let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _first = pages.lock();
+        dispatch_other(&other);
+    }));
+    let text = panic_text(nested);
+    assert!(
+        text.contains("`other` locked while this thread holds `pages`"),
+        "{text}"
+    );
+}
+
+/// A model whose fold reaches for another projection's lock: the nesting a
+/// fold section can hide.
+#[derive(Default)]
+struct Reaching;
+
+thread_local! {
+    static REACHED: std::cell::RefCell<Option<Held<Other>>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Model for Reaching {
+    const NAME: &'static str = "reaching";
+
+    fn project(&mut self, _book: &EventBook) -> Result<(), PayloadError> {
+        REACHED.with(|reached| drop(reached.borrow().as_ref().unwrap().lock()));
+        Ok(())
+    }
+
+    fn view(&self, _cover: &Cover) -> Option<Any> {
+        None
+    }
+}
+
+#[test]
+fn test_a_lock_taken_inside_a_fold_is_refused() {
+    let reaching: Held<Reaching> = Held::new(None);
+    REACHED.with(|reached| *reached.borrow_mut() = Some(Held::new(None)));
+    let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        block_on_ready(reaching.dispatch(&ProjectRequest {
+            events: Some(book(1, 0..1, "a")),
+        }))
+        .unwrap();
+    }));
+    let text = panic_text(nested);
+    assert!(
+        text.contains("`other` locked while this thread holds `reaching`"),
+        "{text}"
+    );
+    REACHED.with(|reached| *reached.borrow_mut() = None);
+}
+
+// The tracking has no build gate: it is the same in a release build.
+#[test]
+fn test_the_tracking_itself_refuses_a_second_entry_in_any_build() {
+    let first = super::nesting::enter(1, "a");
+    let second = std::panic::catch_unwind(|| drop(super::nesting::enter(2, "b")));
+    assert!(panic_text(second).contains("`b` locked while this thread holds `a`"));
+    drop(first);
+    drop(super::nesting::enter(2, "b"));
+}

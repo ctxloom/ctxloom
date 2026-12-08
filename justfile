@@ -246,16 +246,18 @@ _extract-plain-binary log rc:
 [group('install')]
 [doc("Build the purge-flavour binary and the static guest ctxloom, install them as ~/.local/lib/ctxloom/{ctxloom,ctxloom-guest} behind ~/.local/bin/ctxloom (home ~/.ctxloom)")]
 [no-exit-message]
-install:
+install profile="dev":
     #!/usr/bin/env bash
     set -euo pipefail
     "{{TOP}}/scripts/install-guard.sh"
     terse=(-q --message-format=short)
     [ "${VERBOSE:-}" = 1 ] && terse=()
     target=${CARGO_TARGET_DIR:-{{TOP}}/target}
-    built="$target/debug/ctxloom"
+    # cargo puts the dev profile in target/debug, any other in target/<profile>.
+    dir={{ if profile == "dev" { "debug" } else { profile } }}
+    built="$target/$dir/ctxloom"
     just --justfile {{TOP}}/justfile _run install-build ctxloom cargo \
-        bash -c 'cargo build "${@:4}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom --features purge &&
+        bash -c 'cargo build --profile {{profile}} "${@:4}" --manifest-path "$1/Cargo.toml" --package ctxloom --bin ctxloom --features purge &&
             "$1/scripts/plain-engines-check.sh" "$2" &&
             "$1/scripts/purge-present-check.sh" "$2"' install {{TOP}} "$built" "${terse[@]}"
     lib="$HOME/.local/lib/ctxloom"
@@ -306,6 +308,11 @@ install:
         # command hash, which may still map ctxloom to Go's binary.
         echo "note run 'rehash' (zsh) or 'hash -r' (bash) in shells that ran ctxloom before"
     fi
+
+[group('install')]
+[doc("`just install` with the release profile: an optimised daemon binary, same guard, guest and wrapper")]
+[no-exit-message]
+install-release: (install "release")
 
 # Install the Rust ctxloom on Windows (owner ruling: the exe on PATH and a
 # user CTXLOOM_DATA_DIR), under Git Bash: the PLAIN binary (`cargo build` of the

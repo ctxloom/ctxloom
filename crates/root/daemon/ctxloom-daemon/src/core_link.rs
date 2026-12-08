@@ -86,14 +86,11 @@ pub type AlarmConsumer = fn(&mut Registry);
 /// expiry (step 8 U5, D12). A CLI command's core registers none.
 pub const ALARM_CONSUMERS: &[AlarmConsumer] = &[approvals_expiry, runs_lease, sessions_title_retry];
 
-/// A run's lease (P5): a take, renewal or grace arms `run-lease:<run>` at
-/// its instant plus the lease's time, a release or the run's end cancels it,
-/// and the alarm reached is delivered to the run, which ends if its holder
-/// stopped renewing.
+/// A run's lease: no alarm is armed for it (the daemon's liveness watch ends a
+/// lapsed run), but the alarms an earlier store armed are still delivered to
+/// the run, which settles them.
 fn runs_lease(registry: &mut Registry) {
     registry
-        .policy(runs::ArmsLeaseExpiry)
-        .expect("the runs' lease arming registers")
         .policy(runs::DeliverToRuns)
         .expect("the runs' lease delivery registers");
 }

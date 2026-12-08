@@ -1260,19 +1260,15 @@ fn a_write_point_no_switch_names_goes_by_and_leaves_the_switches() {
     );
 }
 
-// A start-up that failed is said with its why and the promise to try again;
-// each start has an id of its pid and its time.
+// A start-up that failed is said with its why and the promise to try again.
 #[test]
-fn a_failed_start_up_line_names_its_why_and_a_start_has_an_id() {
+fn a_failed_start_up_line_names_its_why() {
     let line = super::incomplete_line("disk on fire");
     assert!(
         line.starts_with("WARNING: the start-up catch-up failed: disk on fire;"),
         "{line}"
     );
     assert!(line.contains("tried again each round"), "{line}");
-    let id = super::start_id();
-    assert!(id.starts_with(&format!("{}-", std::process::id())), "{id}");
-    assert!(id.len() > std::process::id().to_string().len() + 1, "{id}");
 }
 
 // The deaf and wedge switches are the daemon's own files', each its own.

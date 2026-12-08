@@ -116,7 +116,6 @@ impl Reports for Daemon {
     fn deliver<'a>(&'a self, _: &'a Launch, report: &'a Report) -> BoxFuture<'a, Reported> {
         let lease = match report {
             Report::LeaseTaken { holder, seconds } => Some(format!("taken {holder} {seconds}")),
-            Report::LeaseRenewed { holder, n } => Some(format!("renewed {holder} {n}")),
             _ => None,
         };
         if let Some(lease) = lease {
@@ -144,7 +143,6 @@ fn name(report: &Report) -> &'static str {
         Report::Exited { .. } => "exited",
         Report::NotStarted { .. } => "not-started",
         Report::LeaseTaken { .. } => "lease-taken",
-        Report::LeaseRenewed { .. } => "lease-renewed",
     }
 }
 

@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
-# What differs between operating systems lives in rust-support's os crate
-# alone. Fail on a cfg (or cfg_attr) naming an OS, `cfg!(`, `std::os::` or
-# `split_paths` anywhere under crates/, tests included (an OS word inside a
-# string, such as a cargo feature's name, is not one), and on a crate with
-# target-specific dependencies. The exceptions (the seam) are the allowlist,
-# scripts/os-cfg-allow.txt (one per line: `<file> | <text on the line> |
-# <why>`), so each carries its reason and a new one is seen in review; an
-# entry that no longer matches anything fails too, so the list stays true.
+# OS-specific code is a layer: it lives only in platform-adapter crates the
+# allowlist (scripts/os-cfg-allow.txt) names, one crate per entry, each with
+# its reason. OS-specific means three things, found under crates/:
+#   - an OS in a cfg or cfg_attr (unix, windows, target_os, target_family)
+#     or `cfg!(`;
+#   - a platform-only API: `std::os::`, `split_paths`;
+#   - a dependency declared for one platform (a `[target.` table in a
+#     manifest).
+# A hit belongs to the nearest crate above its file (the one whose Cargo.toml
+# is closest). An OS word inside a string (a cargo feature named "pty-unix")
+# is no OS: a hit counts only if it still matches with its strings emptied.
+# It passes only if that crate is allowlisted. Tests are not
+# exempt: a test file is part of its crate. An entry never widens: it names
+# one crate directory, never a pattern, a parent directory or a file.
+#
+# Allowlist, one per line:   <crate dir> | <why>
+# The crate dir is relative to the root, has a Cargo.toml, and sits under an
+# `adapters/` ring. An entry whose crate holds no OS code any more fails, so
+# the list stays true.
 #
 # Usage: os-cfg-check.sh [root]   (root defaults to the repository)
 set -euo pipefail
@@ -15,67 +26,79 @@ cd "$top"
 allow_file=scripts/os-cfg-allow.txt
 pattern='cfg(_attr)?\((all\(|any\(|not\()*[^)]*\b(unix|windows|target_os|target_family)\b|cfg!\(|std::os::|split_paths'
 
-files=() fragments=()
+trim() { local s=$1; s=${s#"${s%%[![:space:]]*}"}; s=${s%"${s##*[![:space:]]}"}; printf '%s' "$s"; }
+fail_entry() { echo "FAIL lint-os: $allow_file: $1: $2" >&2; exit 1; }
+
+crates=()
 if [ -f "$allow_file" ]; then
   while IFS= read -r entry; do
     [[ -z ${entry//[[:space:]]/} || $entry == \#* ]] && continue
-    IFS='|' read -r file fragment _ <<< "$entry"
-    file=$(echo "$file" | xargs)
-    fragment=${fragment#"${fragment%%[![:space:]]*}"}
-    fragment=${fragment%"${fragment##*[![:space:]]}"}
-    if [ -z "$file" ] || [ -z "$fragment" ]; then
-      echo "FAIL lint-os: $allow_file: an entry needs a file and the text on its line: $entry" >&2
-      exit 1
-    fi
-    files+=("$file") fragments+=("$fragment")
+    dir=$(trim "${entry%%|*}")
+    why=""
+    [[ $entry == *'|'* ]] && why=$(trim "${entry#*|}")
+    dir=${dir%/}
+    [ -n "$why" ] || fail_entry "$entry" "an entry needs a reason: <crate dir> | <why>"
+    [[ $why != *'|'* ]] || fail_entry "$entry" "one crate per entry: <crate dir> | <why>"
+    [[ $dir != *[\*\?\[]* && $dir != */ ]] || fail_entry "$entry" "a crate directory, not a pattern"
+    [ -f "$dir/Cargo.toml" ] || fail_entry "$entry" "$dir is not a crate (no Cargo.toml)"
+    [[ /$dir/ == */adapters/* ]] || fail_entry "$entry" "OS code is for platform-adapter crates, under an adapters/ ring"
+    for seen in "${crates[@]+"${crates[@]}"}"; do
+      [ "$seen" != "$dir" ] || fail_entry "$entry" "$dir is listed twice"
+    done
+    crates+=("$dir")
   done < "$allow_file"
 fi
 used=()
-for _ in "${files[@]+"${files[@]}"}"; do used+=(0); done
+for _ in "${crates[@]+"${crates[@]}"}"; do used+=(0); done
 
+# The crate a file belongs to: the nearest directory up with a Cargo.toml.
+owner() {
+  local d
+  d=$(dirname "$1")
+  while [ "$d" != . ] && [ "$d" != / ]; do
+    [ -f "$d/Cargo.toml" ] && { echo "$d"; return; }
+    d=$(dirname "$d")
+  done
+}
+
+# Judge one hit (`<file>:<line>:<text>`): allowed only inside a listed crate.
 found=0
+judge() {
+  local hit=$1 file crate i
+  file=${hit%%:*}
+  crate=$(owner "$file")
+  for i in "${!crates[@]}"; do
+    if [ "$crate" = "${crates[$i]}" ]; then used[i]=1; return; fi
+  done
+  echo "$hit"
+  found=$((found + 1))
+}
+
 if [ -d crates ]; then
   while IFS= read -r hit; do
-    file=${hit%%:*}
-    rest=${hit#*:}
-    line=${rest#*:}
-    # An OS named only inside a string is no OS cfg: a cargo feature such
-    # as `feature = "pty-unix"` matches the pattern's `\bunix\b`.
-    unquoted=$(printf '%s' "$line" | sed -E 's/"([^"\\]|\\.)*"/""/g')
-    printf '%s' "$unquoted" | grep -qE "$pattern" || continue
-    allowed=0
-    for i in "${!files[@]}"; do
-      if [[ $file == "${files[$i]}" && $line == *"${fragments[$i]}"* ]]; then
-        allowed=1 used[i]=1
-      fi
-    done
-    [ "$allowed" = 1 ] && continue
-    echo "$hit"
-    found=$((found + 1))
+    text=${hit#*:}; text=${text#*:}
+    emptied=$(printf '%s' "$text" | sed -E 's/"([^"\\]|\\.)*"/""/g')
+    printf '%s' "$emptied" | grep -qE "$pattern" || continue
+    judge "$hit"
   done < <(grep -rnE --include='*.rs' "$pattern" crates || true)
-
-  # A manifest at any depth (crates/<ring>/<role>/<crate>/Cargo.toml, or the
-  # core's nesting).
-  while IFS= read -r hit; do
-    echo "$hit"
-    found=$((found + 1))
-  done < <(find crates -name Cargo.toml -not -path '*/target/*' -print0 | xargs -0 -r grep -nE '^\[target\.' || true)
+  while IFS= read -r hit; do judge "$hit"; done \
+    < <(find crates -name Cargo.toml -not -path '*/target/*' -print0 | xargs -0 -r grep -HnE '^\[target\.' || true)
 fi
 
 stale=0
-for i in "${!files[@]}"; do
+for i in "${!crates[@]}"; do
   if [ "${used[$i]}" = 0 ]; then
-    echo "$allow_file: matches nothing now: ${files[$i]} | ${fragments[$i]}" >&2
+    echo "$allow_file: ${crates[$i]} holds no OS-specific code now" >&2
     stale=$((stale + 1))
   fi
 done
 
 if [ "$found" -gt 0 ]; then
-  echo "FAIL lint-os: $found OS-specific lines: move them onto rust-support's os crate (its Flavor or Os), or list an allowed one in $allow_file with why" >&2
+  echo "FAIL lint-os: $found OS-specific lines outside an allowed platform-adapter crate: put them in one (behind a port, chosen by a cargo feature) and list that crate in $allow_file with why" >&2
   exit 1
 fi
 if [ "$stale" -gt 0 ]; then
-  echo "FAIL lint-os: $stale entries of $allow_file match nothing: remove them" >&2
+  echo "FAIL lint-os: $stale entries of $allow_file hold no OS code: remove them" >&2
   exit 1
 fi
 echo "ok   lint-os (workspace)"

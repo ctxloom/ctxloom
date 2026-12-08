@@ -287,8 +287,13 @@ impl daemon_api::Libraries for ProjectLibraries {
     }
 
     fn recorded_project(&self, root: &str, env: &[(String, String)]) -> Option<String> {
-        let project = self.at(root, env).project().ok().flatten()?;
-        Some(project.id)
+        // The marker file alone: `Wiring::project` also answers from the
+        // home's index, which still binds a root whose repository was
+        // deleted and made again, and that old id must not be reused.
+        let fs = self.at(root, env).fs();
+        let marker = std::path::Path::new(root).join(ctxloom_compose::PROJECT_MARKER);
+        let id = fs.read_to_string(&marker).ok()?;
+        Some(id.trim().to_string()).filter(|id| !id.is_empty())
     }
 
     fn present_files(&self, root: &str, env: &[(String, String)], names: &[&str]) -> Vec<String> {

@@ -11,7 +11,7 @@ use angzarr_embedded::{Any, Payload, ProjectorHandler};
 use runs::{run_root, RunEnqueued, RunEvent, RunMode, TurnDelivery, TurnQueued, RUN_DOMAIN};
 use sessions::{
     Delivery, MessageSent, MessagesDelivered, SessionClosed, SessionEvent, SessionRef,
-    SESSION_DOMAIN,
+    SessionReopened, SESSION_DOMAIN,
 };
 
 use crate::{catch_up, Buffered, Pending, PendingMessage, PendingMessages, Unfed};
@@ -228,6 +228,40 @@ fn a_closed_session_has_nothing_pending() {
         .unwrap();
     assert!(pending.pending(&session(1).1).is_empty());
     assert!(pending.owed().is_empty());
+}
+
+// D1: a session resumed after its close takes work again, as the aggregate
+// folds it: what it is sent after the reopen is pending.
+#[test]
+fn a_reopened_session_has_its_later_messages_pending() {
+    let (m1, m2) = (
+        message("m1", Delivery::Steer),
+        message("m2", Delivery::Steer),
+    );
+    let mut pending = Pending::new();
+    pending
+        .project(&on_session(
+            1,
+            0,
+            vec![
+                sent(&m1),
+                SessionEvent::SessionClosed(SessionClosed {
+                    cause: "done".to_string(),
+                    requester: None,
+                }),
+                SessionEvent::SessionReopened(SessionReopened {
+                    cause: "resumed".to_string(),
+                }),
+                sent(&m2),
+            ],
+        ))
+        .unwrap();
+    let ids: Vec<String> = pending
+        .pending(&session(1).1)
+        .into_iter()
+        .map(|message| message.message_id)
+        .collect();
+    assert_eq!(ids, ["m1", "m2"]);
 }
 
 // A tombstone closes a stream: the session folded afresh after it holds only

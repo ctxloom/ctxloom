@@ -290,6 +290,11 @@ impl Pending {
             SessionEvent::SessionClosed(_) => {
                 self.sessions.entry(session.to_string()).or_default().closed = true;
             }
+            // An explicit resume reopened it: it takes work again, as the
+            // aggregate folds it.
+            SessionEvent::SessionReopened(_) => {
+                self.sessions.entry(session.to_string()).or_default().closed = false;
+            }
             SessionEvent::MessagesDelivered(delivered) => {
                 self.sessions
                     .entry(session.to_string())

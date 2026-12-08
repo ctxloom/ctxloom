@@ -585,3 +585,21 @@ async fn an_answer_to_an_ask_nobody_asked_is_refused_unknown() {
     );
     assert!(!unknown.ask_id.is_empty());
 }
+
+// viewless-porridge: `WaitApproval` is awaited on the edge's own task (the
+// wait lasts as long as the user takes), so its reads of the approval index
+// take the lock on the blocking side, never on the async worker.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_on_an_approval_reads_the_index_on_the_blocking_side() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let api = Arc::new(api);
+    let waiting = tokio::spawn(async move {
+        api.wait_approval(v1::WaitApprovalRequest {
+            name: "projects/calm-quiet-heron/approvals/ask-none".to_string(),
+        })
+        .await
+    });
+    let answered = waiting.await.expect("the read took no lock on a worker");
+    assert!(answered.is_err(), "an ask nobody asked is unknown");
+}

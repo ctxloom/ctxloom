@@ -373,7 +373,11 @@ impl<E: Edge + 'static> Api<E> {
             // The position is read before the row, so a settle in between is
             // awaited, not lost.
             let position = approving.index.position();
-            let row = approving.index.index().named(&name.to_string());
+            let asked = name.to_string();
+            let row = approving
+                .index
+                .read_off_worker(move |index| index.named(&asked))
+                .await;
             let row = row.ok_or_else(|| unknown(&name.ask))?;
             if row.state != pending_approvals::State::Waiting {
                 return Ok(row.resource());

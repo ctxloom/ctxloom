@@ -285,6 +285,15 @@ impl PendingApprovals {
         self.0.lock()
     }
 
+    /// `read` given the index, locked on the blocking side: for a caller that
+    /// is a task, which must not wait on the lock from an async worker.
+    pub async fn read_off_worker<R: Send + 'static>(
+        &self,
+        read: impl FnOnce(&ApprovalIndex) -> R + Send + 'static,
+    ) -> R {
+        self.0.read_off_worker(read).await
+    }
+
     /// The model's position: it moves each time a change is announced, so a
     /// reader that read the model at a position awaits [`Self::changed`]
     /// from it and loses no change in between.

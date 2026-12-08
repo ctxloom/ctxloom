@@ -72,10 +72,11 @@ impl LibraryTail {
             // The position is read before the log, so a change recorded in
             // between is awaited, not lost.
             let position = self.checkouts.position();
-            let (gapped, told) = {
-                let model = self.checkouts.checkouts();
-                (model.gapped(self.cursor), model.since(self.cursor))
-            };
+            let cursor = self.cursor;
+            let (gapped, told) = self
+                .checkouts
+                .read_off_worker(move |model| (model.gapped(cursor), model.since(cursor)))
+                .await;
             if gapped {
                 return Err(ApiError::diagnosed(&crate::LibraryWatchGap {
                     cursor: self.cursor,

@@ -500,3 +500,25 @@ async fn test_a_watcher_is_told_each_change_its_trees_record() {
         .unwrap();
     assert_eq!(told.len(), 1, "{told:?}");
 }
+
+// viewless-porridge: a watch is awaited on a task of the edge's, so the read
+// it makes of the checkout model each time it wakes takes the model's lock on
+// the blocking side, never on the async worker that polls it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_library_watch_reads_the_checkout_model_on_the_blocking_side() {
+    let mut tail = super::LibraryTail {
+        checkouts: library_checkout::LibraryCheckouts::default(),
+        parent: "users/me".to_string(),
+        cursor: 0,
+    };
+    let joined = tokio::spawn(async move {
+        tokio::time::timeout(std::time::Duration::from_millis(100), tail.next_changes())
+            .await
+            .is_err()
+    })
+    .await;
+    assert!(
+        joined.expect("the read took no lock on a worker"),
+        "no change: it waits"
+    );
+}

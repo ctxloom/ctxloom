@@ -19,6 +19,7 @@ mod hosted_oneshots;
 mod hosted_terminals;
 mod key_files;
 mod launch_plans;
+mod phases;
 mod places;
 mod probes;
 mod project_secrets;

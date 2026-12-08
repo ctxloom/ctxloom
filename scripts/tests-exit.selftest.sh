@@ -53,6 +53,7 @@ TOP := `git rev-parse --show-toplevel`
 import 'gates/gates.just'
 staged_tree := "../.{name}.staged"
 feature_rules := ""
+test_feature_rules := ""
 features_prepare := ""
 mutation_families := ""
 mutation_thresholds := "crates=90"

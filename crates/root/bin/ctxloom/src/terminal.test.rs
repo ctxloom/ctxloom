@@ -276,6 +276,16 @@ impl Term {
         });
     }
 
+    /// Wait, at most `within`, until the cursor's row reads `row` exactly
+    /// (trailing blanks trimmed): a shell's prompt, waiting on its user.
+    pub(crate) fn expect_cursor_row(&self, row: &str, within: Duration) {
+        self.wait_for(
+            &format!("the cursor's row to read {row:?}"),
+            within,
+            |screen| cursor_row(screen) == row,
+        );
+    }
+
     /// Wait, at most `within`, until nothing has been printed for `still`
     /// (the program is waiting on its user, or done drawing); a terminal
     /// that closed is quiet.
@@ -504,6 +514,23 @@ mod tests {
         term.expect("[Y/n]", 10 * SECOND);
         term.quiet(Duration::from_millis(300), 10 * SECOND);
         assert_eq!(term.cursor_row(), "Keep it? [Y/n]");
+    }
+
+    #[test]
+    fn a_prompt_is_waited_for_on_the_cursors_row() {
+        if !here() {
+            return;
+        }
+        let term = Term::start(
+            &sh("echo '$ not this one'; sleep 0.5; printf '$ '; sleep 5"),
+            SIZE,
+        );
+        term.expect_cursor_row("$", 10 * SECOND);
+        assert!(
+            term.screen().contains("$ not this one"),
+            "{}",
+            term.screen()
+        );
     }
 
     #[test]

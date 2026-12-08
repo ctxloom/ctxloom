@@ -2,9 +2,11 @@
 # NOT ported: nothing; the journey is new (task clammy-shame, owner rulings of
 #   2026-12-06): the Quick Start advert, recorded as a cast for the site.
 #
-# Both scenarios run `ctxloom init` on a real pseudo-terminal (the pty port,
-# read through vt100; a build without the `pty-unix` feature has none, and
-# skips them, said `SKIP`), answer what the screen asks, and wait
+# Both scenarios type `ctxloom init` at the prompt of a shell (`sh -i`, a
+# plain `$ ` prompt, a clean environment) on a real pseudo-terminal (the pty
+# port, read through vt100; a build without the `pty-unix` feature has none,
+# and skips them, said `SKIP`), answer
+# what the screen asks, close the shell with `exit`, and wait
 # for a turn's end in ctxloom's own session transcript. The first runs a real
 # Claude Code on Haiku, only when CTXLOOM_LIVE=1 asks for it, on the token
 # CLAUDE_CODE_OAUTH_TOKEN holds, else the lanes' token file
@@ -61,7 +63,9 @@ Feature: Quick Start: take ctxloom's defaults, then let a real agent work
       """
     And she approves each permission Claude Code asks for, until its turn ends
     And she types "/exit" and presses Enter
-    Then init exits with code 0
+    Then init exits, and her shell's prompt is back
+    When she types "exit" and presses Enter
+    Then her shell exits with init's exit code, 0
     And "cd hello && cargo build" succeeds and prints no "warning"
     And "grep -rn 'use std::collections::HashMap' hello/src" prints nothing
     And "grep -rn allow hello/src" prints nothing
@@ -76,7 +80,9 @@ Feature: Quick Start: take ctxloom's defaults, then let a real agent work
     And she presses Enter at each of init's questions
     Then init asks "Restart into your configured session? [Y/n]"
     When she presses Enter
-    Then init exits with code 0
+    Then init exits, and her shell's prompt is back
+    When she types "exit" and presses Enter
+    Then her shell exits with init's exit code, 0
     And the stand-in was started twice: for the interview, then for her configured session
     And each launch was given the token from that file
     And "ctxloom session list --ended --format text" lists the interview and her configured session

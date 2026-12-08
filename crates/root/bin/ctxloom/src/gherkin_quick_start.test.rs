@@ -9,6 +9,11 @@
 //! quiet ([`settle`]) before anything else is typed. The session is found by
 //! the title init gives it (`init: interview`, `init: configured`).
 //!
+//! The terminal runs Alice's shell, `sh -i` with a fixed prompt and a clean
+//! environment ([`shell`]); the command is typed at its prompt, and the
+//! terminal's session ends when she types `exit` there, her shell exiting
+//! with init's code.
+//!
 //! THE LIVE LANE. The first scenario runs a real Claude Code, so it runs
 //! only on demand: `CTXLOOM_LIVE=1`, and a token, `CLAUDE_CODE_OAUTH_TOKEN`
 //! or else the lanes' token file ([`live_token`]). Without both its first
@@ -403,16 +408,65 @@ fn stand_in_started_twice(w: &mut World, step: &Step) {
 
 // ---------------------------------------------------------------- the terminal
 
+/// Her shell's prompt: fixed and plain, so no path or name of the machine
+/// running the test is drawn.
+const PROMPT: &str = "$ ";
+
+/// How long her shell may take to come back to its prompt after init.
+fn prompt_limit() -> Duration {
+    seconds("CTXLOOM_INIT_SECS", 180)
+}
+
+/// Her shell: `sh -i` in her project, with the environment her `ctxloom`
+/// would get (her temporary HOME, the scenario's variables), the directory
+/// of the `ctxloom` under test first on its `PATH`, and [`PROMPT`]. Nothing
+/// of the real user's shell reaches it: the terminal passes on no variable
+/// it is not given, `ENV` (the file an interactive `sh` reads) is not among
+/// them, and an `sh` that is not a login shell reads no profile.
+fn shell(w: &World) -> std::process::Command {
+    let env = env_of(w);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let ctxloom = w.common.project.command_with(&env, &[]);
+    let program = PathBuf::from(ctxloom.get_program());
+    let dir = program.parent().expect("ctxloom's directory").to_path_buf();
+    let mut command = std::process::Command::new("sh");
+    command.arg("-i");
+    for (name, value) in ctxloom.get_envs() {
+        if let Some(value) = value {
+            command.env(name, value);
+        }
+    }
+    let path = ctxloom
+        .get_envs()
+        .find(|(name, _)| *name == "PATH")
+        .and_then(|(_, value)| value.map(ToOwned::to_owned))
+        .unwrap_or_default();
+    let mut paths = vec![dir];
+    paths.extend(files::search_path(&path));
+    command
+        .env("PATH", std::env::join_paths(paths).expect("a PATH"))
+        .env("PS1", PROMPT)
+        .env_remove("ENV");
+    if let Some(cwd) = ctxloom.get_current_dir() {
+        command.current_dir(cwd);
+    }
+    command
+}
+
+/// Wait for her shell's prompt, with nothing typed after it.
+fn at_the_prompt(w: &mut World, within: Duration) {
+    term(w).expect_cursor_row(PROMPT.trim_end(), within);
+}
+
+/// Her shell is started on the terminal, and at its prompt she types the
+/// line and presses Enter: the command runs as one typed at a terminal
+/// does, its own `$ <line>` on the screen.
 #[when(expr = "Alice runs {string} at the terminal")]
 fn runs_at_terminal(w: &mut World, step: &Step, line: String) {
     in_step(step);
     let words = crate::tests::gherkin_common::split(&line);
     assert_eq!(words.first().map(String::as_str), Some("ctxloom"), "{line}");
-    let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
-    let env = env_of(w);
-    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let command = w.common.project.command_with(&env, &args);
-    let term = Term::start(&command, w.quick_start.size);
+    let started = Term::start(&shell(w), w.quick_start.size);
     let secrets: Vec<String> = w
         .common
         .env
@@ -421,8 +475,14 @@ fn runs_at_terminal(w: &mut World, step: &Step, line: String) {
         .map(|(_, value)| value.clone())
         .chain(w.quick_start.secrets.iter().cloned())
         .collect();
-    term.secrets(&secrets);
-    w.quick_start.term = Some(term);
+    started.secrets(&secrets);
+    w.quick_start.term = Some(started);
+    at_the_prompt(w, Duration::from_secs(30));
+    term(w).send(&line);
+    // Her keys, echoed by the terminal after the prompt, before Enter.
+    term(w).expect(&format!("{PROMPT}{line}"), Duration::from_secs(30));
+    term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
+    term(w).enter();
 }
 
 /// Whether a screen row is one of init's questions: it ends with the
@@ -649,10 +709,19 @@ fn presses_enter(w: &mut World, step: &Step) {
     term(w).enter();
 }
 
-#[then(expr = "init exits with code {int}")]
-fn init_exits(w: &mut World, step: &Step, code: i32) {
+/// init has ended when her shell draws its prompt again.
+#[then("init exits, and her shell's prompt is back")]
+fn init_exits(w: &mut World, step: &Step) {
     in_step(step);
-    let exited = term(w).exit(Duration::from_secs(300));
+    at_the_prompt(w, prompt_limit());
+}
+
+/// She has typed `exit`: a shell's `exit` with no code exits with the last
+/// command's, init's. The terminal's session ends here, and is recorded.
+#[then(expr = "her shell exits with init's exit code, {int}")]
+fn shell_exits(w: &mut World, step: &Step, code: i32) {
+    in_step(step);
+    let exited = term(w).exit(Duration::from_secs(60));
     let dump = term(w).dump("its end");
     assert_eq!(exited, Some(code), "{dump}");
     assert!(

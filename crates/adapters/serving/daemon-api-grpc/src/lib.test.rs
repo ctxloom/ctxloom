@@ -26,6 +26,9 @@ struct Scripted {
     /// Every `as_of` parks on this latch, after saying it entered: a read of
     /// a model whose lock is held, which `Held::behind` waits on without limit.
     as_of_parked: Option<Parked>,
+    /// The first `n` `warnings` park on this latch, after saying they
+    /// entered: the standing warnings read a lock that is held.
+    warnings_parked: Option<(Parked, std::sync::atomic::AtomicUsize)>,
     /// The daemon's standing warnings (OD-55).
     warnings: Vec<v1::Notice>,
     /// The daemon's own version, which it names.
@@ -78,6 +81,15 @@ impl Calls for Scripted {
     }
 
     fn warnings(&self) -> Vec<v1::Notice> {
+        if let Some((parked, left)) = &self.warnings_parked {
+            use std::sync::atomic::Ordering::SeqCst;
+            if left
+                .fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1))
+                .is_ok()
+            {
+                parked.wait();
+            }
+        }
         self.warnings.clone()
     }
 
@@ -967,15 +979,18 @@ fn a_call_beyond_a_full_pool_is_answered_or_refused_in_time() {
 }
 
 /// `workers` async workers and a roomy blocking pool; `workers` session
-/// reads, each parked inside `Calls::as_of` (known: each said it entered), the
-/// call that `Served::answer_as_of` makes on an async worker once the use case
-/// is done. Then `GetDaemon`. Returns whether it answered within `patience`,
-/// and whether it answered once the latch opened.
+/// reads, each held inside the call `hold` scripted to park (known: each said
+/// it entered). Then `GetDaemon`. Returns whether it answered within
+/// `patience`, and checks it answers once the latch opens.
 ///
 /// Nothing here awaits on the runtime under test: the test thread waits on
 /// std channels, so a runtime whose workers are all held cannot hold the
 /// test's own timeout.
-fn get_daemon_while_every_worker_reads(workers: usize, patience: Duration) -> (bool, bool) {
+fn get_daemon_while_every_worker_reads(
+    workers: usize,
+    patience: Duration,
+    hold: impl FnOnce(Parked) -> Scripted,
+) -> bool {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(workers)
         .max_blocking_threads(64)
@@ -984,13 +999,10 @@ fn get_daemon_while_every_worker_reads(workers: usize, patience: Duration) -> (b
         .unwrap();
     let (entered, entries) = mpsc::channel();
     let open = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
-    let calls = Arc::new(Scripted {
-        as_of_parked: Some(Parked {
-            entered: Mutex::new(entered),
-            open: Arc::clone(&open),
-        }),
-        ..Scripted::default()
-    });
+    let calls = Arc::new(hold(Parked {
+        entered: Mutex::new(entered),
+        open: Arc::clone(&open),
+    }));
     let channel = runtime.block_on(serve(calls));
     let reads: Vec<_> = (0..workers)
         .map(|_| {
@@ -1019,34 +1031,42 @@ fn get_daemon_while_every_worker_reads(workers: usize, patience: Duration) -> (b
     let (latch, opened) = &*open;
     *latch.lock().unwrap() = true;
     opened.notify_all();
-    let after = in_time || answers.recv_timeout(Duration::from_secs(10)) == Ok(true);
+    assert!(
+        in_time || answers.recv_timeout(Duration::from_secs(10)) == Ok(true),
+        "it was answered once the latch opened"
+    );
     for read in reads {
         assert!(runtime.block_on(read).unwrap().is_ok());
     }
-    (in_time, after)
-}
-
-// viewless-porridge: with every async worker held inside `Calls::as_of`, the
-// listener answers nothing, GetDaemon included, though the blocking pool is
-// empty: the request cannot even be polled. It is answered once the readers
-// let go.
-#[test]
-fn a_get_daemon_waits_while_every_async_worker_is_held_in_as_of_and_is_then_answered() {
-    let (in_time, after) = get_daemon_while_every_worker_reads(2, Duration::from_millis(500));
-    assert!(!in_time, "it queued: no async worker was free to serve it");
-    assert!(after, "it was answered once the workers were free");
+    in_time
 }
 
 // viewless-porridge: one stuck read-model lock must not wedge the listener.
-// Red today: `Served::answer_as_of` runs the use case on the blocking pool,
-// then calls `Calls::as_of` on an async worker, and the daemon's `as_of`
-// reaches `Held::behind`, which takes the model's mutex with no limit. As
-// many readers as the runtime has workers, each on a held model, leave
-// nothing to poll GetDaemon on.
+// `Calls::as_of` reaches `Held::behind`, which takes the model's mutex with
+// no limit, so it runs on the blocking pool beside the use case: as many
+// readers as the runtime has workers, each on a held model, leave every
+// worker free to poll GetDaemon.
 #[test]
-#[ignore = "viewless-porridge: as_of blocks async workers (Held::behind takes the model lock unbounded on a worker), so one held lock wedges the listener, GetDaemon included"]
 fn a_get_daemon_is_answered_while_every_async_worker_is_held_in_as_of() {
-    let (in_time, _) = get_daemon_while_every_worker_reads(2, Duration::from_secs(2));
+    let in_time =
+        get_daemon_while_every_worker_reads(2, Duration::from_secs(2), |parked| Scripted {
+            as_of_parked: Some(parked),
+            ..Scripted::default()
+        });
+    assert!(in_time, "answered while the workers are held");
+}
+
+// viewless-porridge: the warnings every answer carries read the round and the
+// read models' locks. As many answers as the runtime has workers, each parked
+// reading them, leave the listener free: they are read on the blocking pool,
+// not on the worker that serves the answer.
+#[test]
+fn a_get_daemon_is_answered_while_every_answer_is_held_reading_the_warnings() {
+    let in_time =
+        get_daemon_while_every_worker_reads(2, Duration::from_secs(2), |parked| Scripted {
+            warnings_parked: Some((parked, std::sync::atomic::AtomicUsize::new(2))),
+            ..Scripted::default()
+        });
     assert!(in_time, "answered while the workers are held");
 }
 

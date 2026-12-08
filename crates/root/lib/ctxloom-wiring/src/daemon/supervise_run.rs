@@ -63,6 +63,9 @@ pub(crate) struct Time<'a> {
     pub wall: &'a dyn Fn() -> i64,
     /// The health and phase of the server with this pid.
     pub look: &'a dyn Fn(u32) -> Seen,
+    /// The per-thread capture of the server with this pid, taken before a
+    /// wedged one is killed.
+    pub capture: &'a dyn Fn(u32) -> Vec<String>,
 }
 
 /// The server's health and phase as `files`' discovery file names them for
@@ -154,6 +157,7 @@ pub(crate) fn supervise(
         asked_to_stop: &asked,
         terminate: &terminate,
         kill: &kill,
+        capture: time.capture,
         replaced: &replaced,
         record: &record,
         say: &said,
@@ -285,6 +289,15 @@ pub(crate) fn command(
     let now = machine_time(started);
     let fs = wiring.fs();
     let look = |server: u32| seen(&files, server);
+    let capture = |server: u32| {
+        super::stacks::capture(
+            fs.as_ref(),
+            Path::new("/proc"),
+            server,
+            super::stacks::LIMITS,
+            &|| std::thread::sleep(super::stacks::PAUSE),
+        )
+    };
     let configured = || daemon::home_config(&fs, &home).map(drop).map_err(misread);
     let ended = supervise(
         &files,
@@ -299,6 +312,7 @@ pub(crate) fn command(
             now: &now,
             wall: &machine_wall,
             look: &look,
+            capture: &capture,
         },
         LOCK_WAIT,
         lifeline(env).as_deref(),

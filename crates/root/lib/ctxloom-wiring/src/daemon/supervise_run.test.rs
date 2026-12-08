@@ -128,6 +128,7 @@ impl World {
                 now: &now,
                 wall: &|| WALL,
                 look: &look,
+                capture: &|_| Vec::new(),
             },
             Duration::ZERO,
             lifeline,

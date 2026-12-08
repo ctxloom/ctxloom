@@ -80,6 +80,9 @@ struct World {
     recorded: RefCell<Vec<Option<u32>>>,
     killed: RefCell<Vec<u32>>,
     terminated: RefCell<Vec<u32>>,
+    /// The pids captured, and what was done to the server, in order.
+    captured: RefCell<Vec<u32>>,
+    order: RefCell<Vec<&'static str>>,
     /// A kill that leaves the process there.
     kill_fails: Cell<bool>,
     /// A server that does not stop when asked.
@@ -125,6 +128,8 @@ impl World {
             recorded: RefCell::new(Vec::new()),
             killed: RefCell::new(Vec::new()),
             terminated: RefCell::new(Vec::new()),
+            captured: RefCell::new(Vec::new()),
+            order: RefCell::new(Vec::new()),
             kill_fails: Cell::new(false),
             deaf: Cell::new(false),
             misread: RefCell::new(None),
@@ -179,7 +184,16 @@ impl World {
                 false => self.end_process(pid, Exited::Clean),
             }
         };
+        let capture = |pid: u32| {
+            self.captured.borrow_mut().push(pid);
+            self.order.borrow_mut().push("capture");
+            vec![
+                format!("thread of {pid}: parked"),
+                "second thread".to_string(),
+            ]
+        };
         let kill = |pid: u32| {
+            self.order.borrow_mut().push("kill");
             self.killed.borrow_mut().push(pid);
             match self.kill_fails.get() {
                 true => Err("not permitted".to_string()),
@@ -202,6 +216,7 @@ impl World {
             asked_to_stop: &asked,
             terminate: &terminate,
             kill: &kill,
+            capture: &capture,
             replaced: &replaced,
             record: &record,
             say: &say,
@@ -718,4 +733,70 @@ fn a_later_server_that_never_served_is_restarted() {
     ]);
     assert_eq!(world.run(), Ended::Clean);
     assert_eq!(world.spawns(), 3);
+}
+
+// The next wedge names its own cause: the look that made the supervisor
+// suspect is in the log, with its health and phase, when the suspicion began.
+#[test]
+fn the_look_that_made_it_suspect_is_said() {
+    let world = World::new(vec![
+        forever(|since| match since < secs(5) {
+            true => ready(),
+            false => answers(Health::Down, None),
+        }),
+        serving(secs(1), Exited::Clean),
+    ]);
+    assert_eq!(world.run(), Ended::Clean);
+    let said = world.said.borrow();
+    let suspect = said
+        .iter()
+        .find(|l| l.contains("looks wedged"))
+        .unwrap_or_else(|| panic!("the suspicion is said: {said:?}"));
+    assert!(
+        suspect.contains("pid 100") && suspect.contains("Down") && suspect.contains("phase"),
+        "{suspect}"
+    );
+    let killing = said
+        .iter()
+        .find(|l| l.contains("is wedged: killing it"))
+        .expect("the kill is said");
+    assert!(
+        killing.contains("Down"),
+        "the look is with the kill: {killing}"
+    );
+}
+
+// The capture is taken while the server is still there: before the kill,
+// once, and each of its lines is in the log.
+#[test]
+fn a_wedged_server_is_captured_before_it_is_killed_and_the_capture_is_said() {
+    let world = World::new(vec![
+        forever(|since| match since < secs(5) {
+            true => ready(),
+            false => answers(Health::Down, None),
+        }),
+        serving(secs(1), Exited::Clean),
+    ]);
+    assert_eq!(world.run(), Ended::Clean);
+    assert_eq!(*world.captured.borrow(), vec![100]);
+    assert_eq!(*world.order.borrow(), vec!["capture", "kill"]);
+    let said = world.said.borrow();
+    assert!(
+        said.iter().any(|l| l.contains("thread of 100: parked")),
+        "{said:?}"
+    );
+    assert!(said.iter().any(|l| l.contains("second thread")), "{said:?}");
+}
+
+// A server that is not wedged is never captured.
+#[test]
+fn a_healthy_server_is_not_captured() {
+    let world = World::new(vec![serving(secs(60), Exited::Clean)]);
+    assert_eq!(world.run(), Ended::Clean);
+    assert!(world.captured.borrow().is_empty());
+    assert!(world
+        .said
+        .borrow()
+        .iter()
+        .all(|l| !l.contains("looks wedged")));
 }

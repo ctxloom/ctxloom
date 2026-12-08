@@ -557,3 +557,63 @@ fn every_change_of_liveness_is_said_with_the_beat_age_and_the_cpu_delta() {
         );
     }
 }
+
+// The loop's first beat comes after its start-up (the catch-up replays every
+// read model from the start of the log, tens of seconds). A start-up that
+// outlasts the stale bound, its thread parked on the blocking pool, is not
+// a stuck loop: killing it only restarts the same start-up.
+#[test]
+fn a_start_up_longer_than_the_stale_bound_is_not_stuck() {
+    let beat = Heartbeat::starting();
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(FakeCpu::default())), t0);
+    let late = Heartbeat::starting_aged(timing().bound * 10);
+    looks.look(&late, timing(), t0, &mut nothing);
+    assert_eq!(
+        looks.look(&late, timing(), t0 + Duration::from_secs(10), &mut nothing),
+        Liveness::Beating,
+        "a start-up ten bounds long, parked, is still starting"
+    );
+    assert!(beat.is_starting());
+}
+
+// A start-up that never ends is still caught: past the ceiling it is stuck.
+#[test]
+fn a_start_up_past_the_ceiling_is_stuck() {
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(FakeCpu::default())), t0);
+    let late = Heartbeat::starting_aged(timing().ceiling + Duration::from_secs(1));
+    looks.look(&late, timing(), t0, &mut nothing);
+    assert_eq!(
+        looks.look(&late, timing(), t0 + Duration::from_secs(10), &mut nothing),
+        Liveness::Stuck
+    );
+}
+
+// The loop's first beat ends the start-up: from then on the plain bound holds.
+#[test]
+fn the_first_beat_ends_the_start_up_and_the_plain_bound_holds() {
+    let beat = Heartbeat::starting_aged(Duration::from_secs(3600));
+    beat.beat();
+    assert!(!beat.is_starting());
+    let t0 = Instant::now();
+    let mut looks = Looks::new(Some(Box::new(FakeCpu::default())), t0);
+    let stale = Heartbeat::aged(timing().bound * 2);
+    looks.look(&stale, timing(), t0, &mut nothing);
+    assert_eq!(
+        looks.look(&stale, timing(), t0 + Duration::from_secs(10), &mut nothing),
+        Liveness::Stuck
+    );
+}
+
+// `spawn`'s own first beat is not the loop's: a heartbeat still starting
+// stays starting through it.
+#[test]
+fn spawning_the_health_thread_does_not_end_the_start_up() {
+    let beat = Arc::new(Heartbeat::starting());
+    let (publish, rx) = publishing();
+    let thread = spawn(Arc::clone(&beat), None, fast(), publish, nothing).expect("spawns");
+    assert_eq!(next(&rx), ServingStatus::Serving);
+    assert!(beat.is_starting());
+    thread.stop();
+}

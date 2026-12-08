@@ -10,7 +10,7 @@
 //! A loop busy past [`SPIN_CEILING`] is [`Liveness::Spinning`]: a livelock is
 //! still caught. Busy is SERVING; Stuck and Spinning are NOT_SERVING.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -54,6 +54,10 @@ pub struct Heartbeat {
     origin: Instant,
     /// Milliseconds after `origin` of the last beat.
     last: AtomicU64,
+    /// Set until the loop's first beat: its start-up (a catch-up that
+    /// replays every read model from the start of the log) is longer than
+    /// any round and beats nothing.
+    starting: AtomicBool,
 }
 
 impl Heartbeat {
@@ -62,7 +66,31 @@ impl Heartbeat {
         Heartbeat {
             origin: Instant::now(),
             last: AtomicU64::new(0),
+            starting: AtomicBool::new(false),
         }
+    }
+
+    /// A heartbeat of a loop that has not yet begun its rounds: judged by
+    /// the start-up's allowance until the first [`Heartbeat::beat`].
+    pub fn starting() -> Heartbeat {
+        Heartbeat {
+            starting: AtomicBool::new(true),
+            ..Heartbeat::new()
+        }
+    }
+
+    /// A starting heartbeat whose start-up began `by` ago.
+    #[cfg(test)]
+    pub fn starting_aged(by: Duration) -> Heartbeat {
+        Heartbeat {
+            starting: AtomicBool::new(true),
+            ..Heartbeat::aged(by)
+        }
+    }
+
+    /// Whether the loop has yet to make its first round.
+    pub fn is_starting(&self) -> bool {
+        self.starting.load(Ordering::Acquire)
     }
 
     /// A heartbeat whose last beat is `by` old: a loop that has been
@@ -74,11 +102,19 @@ impl Heartbeat {
                 .checked_sub(by)
                 .expect("an age the clock can go back"),
             last: AtomicU64::new(0),
+            starting: AtomicBool::new(false),
         }
     }
 
-    /// The loop made progress.
+    /// The loop made progress; its start-up, if any, is over.
     pub fn beat(&self) {
+        self.starting.store(false, Ordering::Release);
+        self.stamp();
+    }
+
+    /// The time is now, whatever the loop's state: the health thread's own
+    /// first look is of a start-up that begins now.
+    fn stamp(&self) {
         let now = u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.last.store(now, Ordering::Release);
     }
@@ -238,9 +274,16 @@ impl Looks {
         }
         let beat_age = heartbeat.age();
         self.last_beat_age = beat_age;
+        // A start-up is allowed as long as the ceiling, not the round's
+        // bound: past it, a start-up that never ends is still caught.
+        let bound = if heartbeat.is_starting() {
+            timing.bound.max(timing.ceiling)
+        } else {
+            timing.bound
+        };
         let readable = self.last_cpu.is_some() && self.cpu.is_some();
         let advanced = readable && now.duration_since(self.advanced_at) <= timing.idle_grace;
-        let stale_busy = beat_age > timing.bound && advanced;
+        let stale_busy = beat_age > bound && advanced;
         let since = match (stale_busy, self.busy_since) {
             (false, _) => None,
             (true, None) => Some(now),
@@ -248,7 +291,7 @@ impl Looks {
         };
         self.busy_since = since;
         let stale_for = since.map(|at| now.duration_since(at));
-        judge(beat_age, advanced, stale_for, timing.bound, timing.ceiling)
+        judge(beat_age, advanced, stale_for, bound, timing.ceiling)
     }
 }
 
@@ -297,7 +340,7 @@ pub fn spawn(
     mut publish: impl FnMut(ServingStatus) + Send + 'static,
     mut note: impl FnMut(&str) + Send + 'static,
 ) -> std::io::Result<HealthThread> {
-    heartbeat.beat();
+    heartbeat.stamp();
     let (stop, stopped) = mpsc::channel::<()>();
     let join = std::thread::Builder::new()
         .name("ctxloom-health".to_string())

@@ -2171,7 +2171,7 @@ impl Shared {
             started: std::sync::atomic::AtomicU64::new(0),
             done: std::sync::atomic::AtomicU64::new(0),
             wake: Arc::new(tokio::sync::Notify::new()),
-            heartbeat: Arc::default(),
+            heartbeat: Arc::new(crate::heartbeat::Heartbeat::starting()),
             start_up: Mutex::new(None),
             behindness: Vec::new(),
             home_gone: Box::new(|| None),

@@ -44,6 +44,8 @@ struct Seen {
     duplicate_writes: Vec<&'static str>,
     /// Whether a sent message is answered as already recorded.
     duplicate_send: bool,
+    /// Whether every write is applied and then not answered in time.
+    unanswered: bool,
     /// Each call, `<daemon>:<what>`.
     asked: Vec<String>,
     /// Each write's book.
@@ -487,6 +489,11 @@ impl DaemonApi for Fake {
                 detail: "killed after the apply".to_string(),
             });
         }
+        if self.seen.lock().unwrap().unanswered {
+            return Err(Called::Unanswered {
+                detail: "no answer within the deadline".to_string(),
+            });
+        }
         let closed = *self.closed.lock().unwrap();
         Ok(v1::CloseSessionResponse {
             session: Some(v1::Session {
@@ -592,6 +599,11 @@ impl DaemonApi for Fake {
         if self.dying.lock().unwrap().contains(&self.n) {
             return Err(Called::Unreachable {
                 detail: "killed after the apply".to_string(),
+            });
+        }
+        if self.seen.lock().unwrap().unanswered {
+            return Err(Called::Unanswered {
+                detail: "no answer within the deadline".to_string(),
             });
         }
         let projections = match self.projecting {
@@ -915,6 +927,23 @@ async fn a_write_whose_daemon_dies_is_sent_once_more_to_the_next_daemon() {
             format!("2:close {CHILD} [{ME}]")
         ]
     );
+}
+
+// T14: a daemon that was reached and did not answer in time may have applied
+// the write: it is asked once, never again on the next daemon (whose
+// DUPLICATE answer would read as "not mine"), and the caller is told it was
+// not answered.
+#[tokio::test]
+async fn a_write_not_answered_in_time_is_sent_once_and_fails_unanswered() {
+    let world = World::new();
+    world.seen.lock().unwrap().unanswered = true;
+    let caller = world.caller(false);
+    let failed = caller.close("brisk-copper-moth").await.unwrap_err();
+    assert!(
+        matches!(failed, CallError::Call(Called::Unanswered { .. })),
+        "{failed:?}"
+    );
+    assert_eq!(world.asked(), [format!("1:close {CHILD} [{ME}]")]);
 }
 
 #[tokio::test]

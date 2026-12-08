@@ -19,6 +19,7 @@ fn the_samples_hold_a_value_of_every_outcome() {
             "daemon-ports-unauthenticated",
             "daemon-ports-unimplemented",
             "daemon-ports-unreachable",
+            "daemon-ports-unanswered",
             "daemon-ports-failed",
             "daemon-ports-not-started",
             "daemon-ports-exited",

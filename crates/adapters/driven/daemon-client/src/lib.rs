@@ -344,7 +344,8 @@ fn answered<R>(answer: Result<R, Called>, applied: impl Fn(&R) -> Option<bool>) 
 /// agent's act, never dropped for it.
 pub(crate) fn delivery_of_called(called: &Called) -> Delivery {
     match called {
-        Called::Unreachable { detail } => Delivery::Unavailable {
+        // Held either way: a command's key makes its redelivery a DUPLICATE.
+        Called::Unreachable { detail } | Called::Unanswered { detail } => Delivery::Unavailable {
             detail: detail.clone(),
         },
         Called::Unauthenticated => Delivery::Unavailable {
@@ -545,7 +546,10 @@ pub fn called(method: &str, status: &Status) -> Called {
         Some(Infrastructure::Unimplemented) => Called::Unimplemented {
             method: format!("{SERVICE}{method}"),
         },
-        Some(Infrastructure::Unavailable | Infrastructure::TimedOut) => Called::Unreachable {
+        Some(Infrastructure::Unavailable) => Called::Unreachable {
+            detail: status.message().to_string(),
+        },
+        Some(Infrastructure::TimedOut) => Called::Unanswered {
             detail: status.message().to_string(),
         },
         _ => Called::Failed {
@@ -633,7 +637,7 @@ macro_rules! call {
                 $self.heard(status.metadata());
                 Err(came_to($name, &status))
             }
-            Err(_) => Err(Called::Unreachable {
+            Err(_) => Err(Called::Unanswered {
                 detail: format!("no answer within {within:?}"),
             }),
         }
@@ -1050,7 +1054,7 @@ macro_rules! library_write_calls {
                         self.heard(status.metadata());
                         Err(came_to(stringify!($rpc), &status))
                     }
-                    Err(_) => Err(Called::Unreachable {
+                    Err(_) => Err(Called::Unanswered {
                         detail: format!("no answer within {within:?}"),
                     }),
                 }
@@ -1084,7 +1088,7 @@ macro_rules! library_read_calls {
                         self.heard(status.metadata());
                         Err(came_to(stringify!($rpc), &status))
                     }
-                    Err(_) => Err(Called::Unreachable {
+                    Err(_) => Err(Called::Unanswered {
                         detail: format!("no answer within {within:?}"),
                     }),
                 }

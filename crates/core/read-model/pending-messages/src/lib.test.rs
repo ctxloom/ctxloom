@@ -121,6 +121,50 @@ fn a_message_sent_is_pending_in_the_order_sent() {
     assert!(pending.pending(&session(2).1).is_empty());
 }
 
+// A message was sent whether it is owed or not: delivered, carried by a turn
+// and a closed session's alike; only a message the session never was sent is
+// not.
+#[test]
+fn a_message_once_sent_is_sent_however_it_ended() {
+    let (carried, delivered, owed) = (
+        message("m1", Delivery::Wake),
+        message("m2", Delivery::Wake),
+        message("m3", Delivery::Wake),
+    );
+    let mut pending = Pending::new();
+    pending
+        .project(&on_session(
+            1,
+            0,
+            vec![
+                sent(&carried),
+                sent(&delivered),
+                sent(&owed),
+                SessionEvent::MessagesDelivered(MessagesDelivered {
+                    message_ids: vec!["m2".to_string()],
+                }),
+            ],
+        ))
+        .unwrap();
+    pending.project(&on_run(1, 1, 0, &[&["m1"]])).unwrap();
+    pending
+        .project(&on_session(
+            1,
+            4,
+            vec![SessionEvent::SessionClosed(SessionClosed::default())],
+        ))
+        .unwrap();
+    let (_, text) = session(1);
+    for id in ["m1", "m2", "m3"] {
+        assert!(pending.has_sent(&text, id), "{id}");
+    }
+    assert!(!pending.has_sent(&text, "m4"), "never sent");
+    assert!(
+        !pending.has_sent(&session(2).1, "m1"),
+        "sent to another session"
+    );
+}
+
 // One messaging system: the id a message answers is held with it.
 #[test]
 fn a_message_holds_the_id_it_answers() {

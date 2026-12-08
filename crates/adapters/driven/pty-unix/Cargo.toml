@@ -1,0 +1,24 @@
+[package]
+name = "pty-unix"
+version = "0.1.0"
+description = "The pseudo-terminal port on a Unix pty (pty-process, blocking), compiled in by its `pty-process` feature; without it every spawn is refused as unsupported"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pty-ports.workspace = true
+# Optional, so a build that does not ask for it (Windows', and every build
+# but the one that turns `pty-process` on) never compiles it: pty-process
+# names Unix types and does not build elsewhere, and a target-specific
+# dependency is refused by `just lint-os`.
+pty-process = { version = "0.5.4", optional = true }
+
+[features]
+# The Unix pty itself. Off, the adapter refuses every spawn as unsupported,
+# saying this feature is what it lacks.
+pty-process = ["dep:pty-process"]
+
+[lints]
+workspace = true

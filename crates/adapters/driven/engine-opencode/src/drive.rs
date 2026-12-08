@@ -168,6 +168,12 @@ impl Engine for Opencode {
         run_ports::DeclaredEngine::new(NAME, &["provider-keys", "login", "none"])
     }
 
+    /// The plugin forwards no SessionStart, so nothing binds a native
+    /// session for the TUI: an ended interactive session has none to resume.
+    fn resumes_interactive(&self) -> bool {
+        false
+    }
+
     fn prepare(&self, request: &PrepareRequest) -> Result<Prepared, EngineError> {
         let permissions = match &request.permissions {
             Some(document) => {

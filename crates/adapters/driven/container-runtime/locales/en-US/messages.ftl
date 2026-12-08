@@ -22,3 +22,5 @@ container-runtime-literal-env-not-allowed-fix = give it by name, so its value tr
 container-runtime-mask-path-unrenderable = podman cannot hide { $path } inside the container: its mask list is separated by colons and the path holds one
 container-runtime-mask-path-unrenderable-fix = rename the path so it holds no colon, or run the container on docker
 container-runtime-mask-cover-missing = docker hides the file { $path } by binding the daemon's cover file over it, and no cover file was given
+container-runtime-host-ports-need-rootless-podman = host ports can be forwarded into a container only on rootless podman, whose pasta network does it
+container-runtime-host-ports-need-rootless-podman-fix = run the agent on rootless podman, or remove network.host_ports from its binding

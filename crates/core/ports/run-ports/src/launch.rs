@@ -130,6 +130,10 @@ pub struct Launch {
     /// The variables of `env` whose value is a whole secret file, with their
     /// files: a container mounts each instead of being given the value.
     pub secret_files: Vec<SecretFile>,
+    /// The host loopback ports a container may reach (`network.host_ports`);
+    /// none, the default, leaves the host's loopback closed. A container is
+    /// only ever started by the daemon: never on the wire.
+    pub host_ports: Vec<u16>,
     /// What the launch said of the environment it made (an entry unset or
     /// not applied, the project's `.env` held back, a retired permit), by
     /// names alone: the caller says them. Never on the wire.
@@ -157,6 +161,7 @@ impl Launch {
             stdio,
             stop: StopPolicy::of(kind),
             secret_files: Vec::new(),
+            host_ports: Vec::new(),
             ignored: Vec::new(),
             left_out: Vec::new(),
         }
@@ -193,6 +198,7 @@ impl fmt::Debug for Launch {
             .field("stdio", &self.stdio)
             .field("stop", &self.stop)
             .field("secret_files", &self.secret_files)
+            .field("host_ports", &self.host_ports)
             .field("ignored", &self.ignored)
             .field("left_out", &self.left_out)
             .finish()

@@ -327,16 +327,20 @@ impl<E: Edge, L: RunnerLauncher, R: SessionRecords> Launcher<E, L, R> {
                 ext_err_txt: failure.to_string(),
             });
         }
-        let (owed, launchable, mine) = {
-            let pending = self.pending.projector().pending();
-            let mine: Vec<(String, u32)> = pending
-                .leases()
-                .into_iter()
-                .filter(|lease| lease.holder == self.holder)
-                .map(|lease| (lease.session, lease.incarnation))
-                .collect();
-            (pending.launches(), pending.launchable(), mine)
-        };
+        let holder = self.holder.clone();
+        let (owed, launchable, mine) = self
+            .pending
+            .projector()
+            .read_off_worker(move |pending| {
+                let mine: Vec<(String, u32)> = pending
+                    .leases()
+                    .into_iter()
+                    .filter(|lease| lease.holder == holder)
+                    .map(|lease| (lease.session, lease.incarnation))
+                    .collect();
+                (pending.launches(), pending.launchable(), mine)
+            })
+            .await;
         let mut launched = Vec::new();
         for launch in owed {
             // Ours when this process holds its lease; any other's is its

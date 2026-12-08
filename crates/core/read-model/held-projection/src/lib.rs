@@ -25,6 +25,7 @@
 //! projection (`Projection.projection`): the resource message a `Get` of it
 //! returns (daemon.proto's header).
 
+pub mod blocking_side;
 pub mod holding;
 
 use std::collections::BTreeMap;
@@ -331,6 +332,7 @@ impl<M: Model> Held<M> {
     /// ([`holding`]), so a hold that never ends names its holder, and is
     /// refused while this thread holds another ([`nesting`]).
     fn guarded(&self) -> Guard<'_, M> {
+        blocking_side::refuse_on_worker(M::NAME);
         let entry = nesting::enter(self.identity(), M::NAME);
         let guard = self
             .inner
@@ -366,6 +368,7 @@ impl<M: Model> Held<M> {
     /// waits on nothing and so cannot deadlock: the nesting is refused only
     /// when the lock is taken.
     fn try_guard(&self) -> Option<Guard<'_, M>> {
+        blocking_side::refuse_on_worker(M::NAME);
         let guard = match self.inner.guarded.try_lock() {
             Ok(guard) => guard,
             Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),

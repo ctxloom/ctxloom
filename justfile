@@ -605,9 +605,9 @@ lint-arch-staged:
 # threshold and every method the root's disallows (the file I/O the
 # file-system seam holds); refuse to lint if they differ.
 [group('check')]
-[doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
+[doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check, after the gate scripts' own self-tests")]
 [no-exit-message]
-lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment
+lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment selftest
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)

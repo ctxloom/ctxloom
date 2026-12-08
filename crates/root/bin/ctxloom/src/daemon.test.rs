@@ -1768,6 +1768,110 @@ fn a_daemon_a_client_starts_serves_on_after_that_client_has_exited() {
     let _ = world.run(&["daemon", "stop"]);
 }
 
+/// A server this test's own supervisor spawned, killed outright when the
+/// test ends (the pid is one the test saw its own supervisor start).
+struct OwnServer(u32);
+
+impl Drop for OwnServer {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("kill")
+            .args(["-KILL", &self.0.to_string()])
+            .status();
+    }
+}
+
+// Review T7: the single-instance lock lives as long as EITHER the supervisor
+// or its server. The supervisor killed outright leaves the server serving,
+// and the lock must stay held: a client that finds the lock free starts a
+// second supervisor and server on the same store (two writers). Linux alone:
+// procfs finds the supervisor.
+#[test]
+fn a_server_orphaned_by_its_killed_supervisor_still_holds_the_instance_lock() {
+    if !files::runs_scripts() || !files::exists("/proc/self/stat") {
+        return;
+    }
+    let world = World::new();
+    repository(&world, "first");
+    let ran = world.run(&["daemon", "resolve"]);
+    assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+    let bytes = files::read_bytes(
+        world
+            .project
+            .home()
+            .join(".ctxloom/daemon/daemon.discovery"),
+    )
+    .unwrap();
+    let server = run_ports::Discovery::decode(&bytes).unwrap().pid;
+    let _own = OwnServer(server);
+    let supervisor = detached_supervisor(server);
+    let lock = world.project.home().join(".ctxloom/daemon/daemon.lock");
+    assert!(
+        super::procs::lock_held(&lock),
+        "held while the supervisor lives"
+    );
+    signal(supervisor, "-KILL");
+    until_gone(supervisor, &world);
+    assert!(
+        super::procs::alive(u64::from(server)),
+        "the server outlives its supervisor"
+    );
+    assert!(
+        super::procs::lock_held(&lock),
+        "the orphaned server still holds the instance lock; log:\n{}",
+        world.log()
+    );
+}
+
+// Review T7, the newer-stamp hand-over: the server holds the instance lock,
+// so a newer client that stops an older SUPERVISED daemon starts a supervisor
+// whose server waits for the old server to drain and let go. It sequences:
+// the old server ends (and its supervisor with it), THEN the new server holds
+// the lock and advertises. At no point do two servers hold the store.
+#[test]
+fn a_newer_servers_waits_for_the_older_one_to_let_go_of_the_instance_lock() {
+    if !files::runs_scripts() || !files::exists("/proc/self/stat") {
+        return;
+    }
+    let world = World::new();
+    repository(&world, "first");
+    let path = world
+        .project
+        .home()
+        .join(".ctxloom/daemon/daemon.discovery");
+    let older = [("CTXLOOM_TEST_STAMP", OLDER_STAMP)];
+    let ran = world.run_also(&older, &["daemon", "resolve"]);
+    assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+    let old = run_ports::Discovery::decode(&files::read_bytes(&path).unwrap()).unwrap();
+    assert_eq!(old.stamp, OLDER_STAMP, "the older build serves");
+    let _old_server = OwnServer(old.pid);
+    let old_supervisor = detached_supervisor(old.pid);
+    let lock = world.project.home().join(".ctxloom/daemon/daemon.lock");
+    assert!(super::procs::lock_held(&lock), "the older server holds it");
+
+    let ran = world.run(&["daemon", "resolve"]);
+    assert_eq!(ran.code, 0, "{}\n{}", ran.said(), world.log());
+    let new = run_ports::Discovery::decode(&files::read_bytes(&path).unwrap()).unwrap();
+    let _new_server = OwnServer(new.pid);
+    assert_ne!(new.pid, old.pid, "another daemon serves");
+    assert_ne!(new.stamp, OLDER_STAMP, "the newer build serves");
+    assert!(
+        !super::procs::alive(u64::from(old.pid)),
+        "the older server had let go before the newer one advertised"
+    );
+    until_gone(old_supervisor, &world);
+    assert!(
+        super::procs::lock_held(&lock),
+        "the newer server holds the instance lock"
+    );
+}
+
+/// Wait (bounded) for `pid`, a process this test killed, to be gone.
+fn until_gone(pid: u32, world: &World) {
+    world.until("the killed process's end", |_| {
+        (!super::procs::alive(u64::from(pid))).then_some(())
+    });
+}
+
 // One session-setup path (owner, 2026-11-12): a hosted child's session home
 // is set up by the same code as a CLI run's: her git identity in the project
 // is its `.gitconfig`, claude's own state is seeded (`.claude.json`, ruling

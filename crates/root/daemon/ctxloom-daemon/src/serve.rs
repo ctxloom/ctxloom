@@ -837,11 +837,21 @@ fn hear_terminate(
     Some(tokio::spawn(async move {
         let _ = signals.recv().await;
         said(&say, "SIGTERM: asked to drain");
-        daemon_api::Hosting::drain(shared.as_ref(), None);
+        // Draining and stopping take the round's lock: on the blocking side,
+        // never on this async worker.
+        let asked = Arc::clone(&shared);
+        let _ = held_projection::blocking_side::spawn_blocking(move || {
+            daemon_api::Hosting::drain(asked.as_ref(), None);
+        })
+        .await;
         shared.wake.notify_one();
         let _ = signals.recv().await;
         said(&say, "SIGTERM again: asked to stop even if live");
-        daemon_api::Hosting::stop(shared.as_ref(), true);
+        let asked = Arc::clone(&shared);
+        let _ = held_projection::blocking_side::spawn_blocking(move || {
+            daemon_api::Hosting::stop(asked.as_ref(), true);
+        })
+        .await;
         shared.wake.notify_one();
     }))
 }

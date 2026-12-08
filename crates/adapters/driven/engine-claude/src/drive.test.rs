@@ -982,7 +982,7 @@ fn a_host_session_home_is_the_users_own_claude_directory() {
         Claude::new().drive_interactive(&asked).unwrap(),
     ] {
         assert_eq!(command.env["CLAUDE_CONFIG_DIR"], "/home/alice/.claude");
-        // The user's own home is the engine's, as opencode's is (ruling 112).
+        // The user's own home is the engine's.
         assert_eq!(command.env["HOME"], "/home/alice");
     }
 }

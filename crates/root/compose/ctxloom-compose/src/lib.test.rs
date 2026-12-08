@@ -264,9 +264,9 @@ fn test_without_home_the_home_is_the_ctxloom_home_variable() {
     assert_eq!(wiring.home(), env.dir.join("elsewhere"));
 }
 
-// Owner ruling 112: an engine's HOME is its session home, so a hook process
-// (and any ctxloom its tools run) sees HOME set to the session's directory;
-// ctxloom's own home is CTXLOOM_DATA_DIR, which the run names, and it wins.
+// An engine's HOME is not ctxloom's home (opencode's and a container's is the
+// session's directory); ctxloom's own home is CTXLOOM_DATA_DIR, which the run
+// names, and it wins.
 #[test]
 fn test_the_ctxloom_home_variable_wins_over_home() {
     let mut env = Env::new("ctxloomwins");

@@ -102,14 +102,35 @@ keep user data must add its own `<TOOL>_HOME` naming the data directory.
 
 ## The session environment
 
-A ctxloom session (terminal or child) runs the engine with `HOME` set to
-its session home, `<ctxloom home>/sessions/<harp>/home/` (owner ruling 112).
-The justification: what the engine's tools keep under `~` must land in the
-session, never in the project or the user's own dotfiles. It is a
-relocation, not confinement; the engine runs as the user and reaches her
-files by absolute path. Under `session_home: host` `HOME` is the user's own.
-On Windows `USERPROFILE`, `APPDATA` and `LOCALAPPDATA` are relocated the
-same way (`run_ports::WINDOWS_PROFILE_VARIABLES`).
+OWNER RULING 2026-12-08 (supersedes ruling 112 for `HOME`): claude's
+`HOME` is not relocated on the host. A ctxloom session (terminal or
+child) runs claude with the caller's own `HOME`; only `CLAUDE_CONFIG_DIR`,
+set to the session home `<ctxloom home>/sessions/<harp>/home/`, isolates
+claude's own state (settings, skills, commands, transcripts, `.claude.json`).
+A session home hides the user's configuration only where that is the one way
+to harness the engine, and for claude it is not needed for `HOME`.
+
+Accepted cost: what the engine's tools keep under `~` (gh's `.local/state`,
+and the like) lands in the user's real home again, not in the session's. Revisit
+if stray writes into real dotfiles become a problem.
+
+- Under `session_home: host` `HOME` is the user's own, as before, and
+  `CLAUDE_CONFIG_DIR` is her `~/.claude`.
+- On Windows the profile variables (`USERPROFILE`, `APPDATA`, `LOCALAPPDATA`)
+  pass on as the caller has them.
+- A container launch sets the container's own `HOME`: the session home, the
+  one directory mounted into it, at the path the host has it
+  (`ctxloom_compose::container_launcher`). The user's host home does not
+  exist there.
+- opencode still relocates `HOME`, every `XDG_*` and `OPENCODE_CONFIG_DIR`
+  into its session home (`engine_opencode::drive`). Whether
+  `OPENCODE_CONFIG_DIR` and the `XDG_*` directories alone isolate it is
+  unverified: `opencode debug paths` puts its data, cache, config and state
+  under the `XDG_*` variables, but its `home` and the `~/.claude` files it
+  reads for compatibility follow `HOME`. So for opencode the tool-home
+  variables, the Windows profile relocation, the git identity seed and the
+  `TASKLOOM_HOME` default below still hold: they exist because `HOME` is
+  relocated. Claude is given them too, redundantly.
 
 The environment is a curated allowlist of the caller's variables
 (`engine_claude::drive::ENV_ALLOWLIST`, `INTERACTIVE_ENV_ALLOWLIST`; opencode
@@ -117,13 +138,13 @@ has its own in `engine_opencode::drive`) plus what the launch sets:
 
 | Variable | Set by | Purpose |
 |---|---|---|
-| `HOME` | the engine adapter | the session home |
-| `CTXLOOM_DATA_DIR` | the launch (`run_ports::DATA_DIR_VARIABLE`) | the real ctxloom home, because the engine's `HOME` is not it; hook processes and the agent's own `ctxloom` calls find the store through it |
+| `HOME` | the engine adapter | the caller's own (claude); the session home (opencode, a container) |
+| `CTXLOOM_DATA_DIR` | the launch (`run_ports::DATA_DIR_VARIABLE`) | the real ctxloom home, because the engine's `HOME` is not necessarily it; hook processes and the agent's own `ctxloom` calls find the store through it |
 | `CTXLOOM_ROOT` | `run_launcher::set_up_launch` (`run_ports::ROOT_VARIABLE`) | the live project's root, whatever the workspace (a scratch checkout holds only the tracked `.ctxloom`); owned, so no config entry replaces it |
 | `CTXLOOM_SESSION` | `run_ports::name_the_run` (`run_ports::SESSION_VARIABLE`) | the run's session resource name, `projects/{p}/sessions/{s}`; the one session variable (`CTXLOOM_SESSION_HARP` is retired) |
 | `CTXLOOM_RUN` | `name_the_run` (`run_ports::RUN_VARIABLE`) | the run's id (UUID), not a secret |
-| `TASKLOOM_HOME` | the engine env's lowest layer, `library::config::engines::DEFAULT_ENV` = `${ctxloom:taskloom_home}` (`env_template::World`) | the user's real taskloom store, because `HOME` is relocated; a config entry of the same name replaces it |
-| `RUSTUP_HOME`, `CARGO_HOME`, `npm_config_cache` | `run_ports::tool_homes` | the user's real toolchain data; owned |
+| `TASKLOOM_HOME` | the engine env's lowest layer, `library::config::engines::DEFAULT_ENV` = `${ctxloom:taskloom_home}` (`env_template::World`) | the user's real taskloom store, because `HOME` is relocated (opencode); a config entry of the same name replaces it |
+| `RUSTUP_HOME`, `CARGO_HOME`, `npm_config_cache` | `run_ports::tool_homes` | the user's real toolchain data, because `HOME` is relocated (opencode); owned |
 | engine credential (the variables of the credential type `auth.use` selects: `CLAUDE_CODE_OAUTH_TOKEN` for `subscription`, `ANTHROPIC_API_KEY` for `api-key`; interactive: `ANTHROPIC_AUTH_TOKEN`) | passed from the caller, allowlisted | authenticates the engine |
 
 (Observed in a live session of this repo: `CTXLOOM_DATA_DIR`, `CTXLOOM_ROOT`,

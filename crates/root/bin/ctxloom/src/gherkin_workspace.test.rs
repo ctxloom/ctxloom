@@ -270,7 +270,9 @@ fn no_isolation_finding(w: &mut World) {
 fn ran_from_session_home(w: &mut World) {
     let (home, config) = w.one_turn_home();
     let expected = spy::session_home(&w.common);
-    assert_eq!(resolved(&home), expected);
+    // Owner ruling 2026-12-08: only claude's config dir is the session home;
+    // its HOME is the caller's own.
+    assert_ne!(resolved(&home), expected);
     assert_eq!(resolved(&config), expected);
 }
 

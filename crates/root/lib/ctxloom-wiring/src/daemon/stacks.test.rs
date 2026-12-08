@@ -96,6 +96,17 @@ fn the_capture_tells_a_parked_thread_from_one_using_cpu() {
     );
 }
 
+// A capture that read every thread inside its bounds says nothing about
+// threads left unread: the note is for a cut-short capture only.
+#[test]
+fn a_capture_that_read_every_thread_notes_none_unread() {
+    let fs = Rooted::temp().expect("root");
+    thread(&fs, 42, "ctxloom", 'S', 100, "futex_wait_queue\n", "");
+    let lines = capture(&fs, Path::new("/proc"), 42, limits(), &|| {});
+    assert!(lines.iter().any(|l| l.contains("tid 42")), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains("not read")), "{lines:?}");
+}
+
 #[test]
 fn a_stack_that_cannot_be_read_is_left_out_not_an_error() {
     let fs = Rooted::temp().expect("root");

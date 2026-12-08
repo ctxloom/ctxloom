@@ -240,11 +240,29 @@ impl<M: Model> Default for Held<M> {
 /// models at the second `lock`, whatever the interleaving; a release build
 /// tracks nothing.
 pub struct Lock<'h, M> {
-    guard: MutexGuard<'h, Guarded<M>>,
-    /// Registered while the guard lives: who holds the lock, for how long.
-    _holding: holding::Holding,
+    guard: Guard<'h, M>,
     #[cfg(debug_assertions)]
     _entry: nesting::Entry,
+}
+
+/// The model's state locked, and its registration as a hold.
+struct Guard<'h, M> {
+    guard: MutexGuard<'h, Guarded<M>>,
+    _holding: holding::Holding,
+}
+
+impl<M> Deref for Guard<'_, M> {
+    type Target = Guarded<M>;
+
+    fn deref(&self) -> &Guarded<M> {
+        &self.guard
+    }
+}
+
+impl<M> std::ops::DerefMut for Guard<'_, M> {
+    fn deref_mut(&mut self) -> &mut Guarded<M> {
+        &mut self.guard
+    }
 }
 
 impl<M> Deref for Lock<'_, M> {
@@ -306,11 +324,19 @@ impl<M: Model> Held<M> {
         }
     }
 
-    fn guarded(&self) -> MutexGuard<'_, Guarded<M>> {
-        self.inner
+    /// The model's state, locked: every taking of the lock, a read model's
+    /// own folds and reads included, is registered while it is held
+    /// ([`holding`]), so a hold that never ends names its holder.
+    fn guarded(&self) -> Guard<'_, M> {
+        let guard = self
+            .inner
             .guarded
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner);
+        Guard {
+            guard,
+            _holding: holding::held(M::NAME),
+        }
     }
 
     /// The model, locked.
@@ -320,7 +346,6 @@ impl<M: Model> Held<M> {
         let guard = self.guarded();
         Lock {
             guard,
-            _holding: holding::held(M::NAME),
             #[cfg(debug_assertions)]
             _entry: entry,
         }

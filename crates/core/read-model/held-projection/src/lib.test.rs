@@ -623,3 +623,38 @@ fn a_locked_model_is_a_live_hold_until_its_guard_drops() {
     drop(guard);
     assert_eq!(mine(), 0);
 }
+
+/// A model that records whether, while it folds, its own lock is a live hold.
+#[derive(Default)]
+struct Watching;
+
+static FOLD_SAW_ITS_HOLD: AtomicBool = AtomicBool::new(false);
+
+impl Model for Watching {
+    const NAME: &'static str = "watching-fold";
+
+    fn project(&mut self, _: &EventBook) -> Result<(), PayloadError> {
+        let me = format!("{:?}", std::thread::current().id());
+        let held = super::holding::longer_than(std::time::Duration::ZERO)
+            .into_iter()
+            .any(|h| h.thread.contains(&me) && h.what == "watching-fold");
+        FOLD_SAW_ITS_HOLD.store(held, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn view(&self, _: &Cover) -> Option<Any> {
+        None
+    }
+}
+
+// The fold a kernel dispatch makes holds the model's lock, which can be the
+// long hold of a wedge: it is registered like a `lock()`.
+#[test]
+fn the_fold_of_a_dispatch_is_a_live_hold() {
+    let held = Held::<Watching>::default();
+    block_on_ready(held.dispatch(&ProjectRequest {
+        events: Some(book(1, 0..1, "a")),
+    }))
+    .unwrap();
+    assert!(FOLD_SAW_ITS_HOLD.load(Ordering::SeqCst));
+}

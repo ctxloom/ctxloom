@@ -43,6 +43,8 @@
 //! - [`StartUpIncomplete`]: a daemon whose start-up catch-up or sweep
 //!   failed serves anyway and says so (OD-52), in `GetDaemon`'s
 //!   `Daemon.warnings`;
+//! - [`LocksBusy`]: a status read does not wait for a lock the loop holds,
+//!   and says which it left out;
 //! - [`HandingOver`]: a daemon asked to drain while it hosts children
 //!   warns at once what it does with them (OD-54), in the same
 //!   `Daemon.warnings`;
@@ -75,6 +77,7 @@ mod init_setup;
 mod keys;
 mod library_reads;
 pub mod library_writes;
+mod locks_busy;
 mod program;
 mod projection_behind;
 mod reactions;
@@ -112,6 +115,7 @@ pub use hand_over::HandingOver;
 pub use keys::Keys;
 pub use library_api::premise::{render_premise_index, Shown};
 pub use library_reads::{Libraries, LibraryRequest};
+pub use locks_busy::LocksBusy;
 pub use program::program_of;
 pub use projection_behind::ProjectionBehind;
 pub use reactions::{Deliveries, LibraryTail};
@@ -122,7 +126,7 @@ pub use run_ports::{wake_line, wake_nonce};
 pub use run_ports::{Infrastructure, DIAGNOSED};
 pub use run_scope::{run_scoped, OutsideRunScope, RUN_SCOPED};
 pub use server::{
-    About, Answer, Api, Calls, DaemonLog, Harps, Hosting, Observing, Parts, SessionStates,
+    About, Answer, Api, Calls, DaemonLog, Glance, Harps, Hosting, Observing, Parts, SessionStates,
 };
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).
@@ -152,6 +156,7 @@ pub const EN_US: (&str, &str) = (
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut all = start_up::samples();
+    all.extend(locks_busy::samples());
     all.extend(hand_over::samples());
     all.extend(projection_behind::samples());
     all.extend(as_of::samples());

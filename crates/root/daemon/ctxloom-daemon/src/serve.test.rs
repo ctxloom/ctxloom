@@ -1071,6 +1071,10 @@ impl held_projection::Behindness for Behindly {
     fn behind(&self) -> Vec<held_projection::Behind> {
         self.0.lock().unwrap().clone()
     }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        Some(self.behind())
+    }
 }
 
 // The daemon says each stream a read model is behind on, as the models say it
@@ -1615,4 +1619,125 @@ fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
         "it served: {:?}",
         said.lock().unwrap()
     );
+}
+
+// The round state's lock is a registered hold while it is kept, so a round
+// held too long is said with its holder.
+#[test]
+fn the_round_state_is_a_live_hold_while_its_guard_lives() {
+    let shared = super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    );
+    let me = format!("{:?}", std::thread::current().id());
+    let mine = || {
+        held_projection::holding::live()
+            .into_iter()
+            .filter(|h| h.thread.contains(&me) && h.what == "daemon-round")
+            .count()
+    };
+    assert_eq!(mine(), 0);
+    let guard = shared.round();
+    assert_eq!(mine(), 1);
+    drop(guard);
+    assert_eq!(mine(), 0);
+}
+
+/// A glance of `shared`, asked on a thread of its own: a read that queued
+/// behind a held lock would never come back, so the wait is bounded.
+fn glanced(shared: &Arc<super::Shared>) -> daemon_api::Glance {
+    use daemon_api::Hosting;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = Arc::clone(shared);
+    std::thread::spawn(move || {
+        let _ = tx.send(asked.glance());
+    });
+    rx.recv_timeout(Duration::from_secs(5))
+        .expect("a status read must answer while a lock is held, not queue behind it")
+}
+
+fn shared_with_a_child() -> (
+    Arc<super::Shared>,
+    daemon_board::Boards,
+    session_index::SessionIndexes,
+) {
+    let board = daemon_board::Boards::default();
+    let index = session_index::SessionIndexes::default();
+    let shared = Arc::new(super::Shared::new(index.clone(), board.clone(), unsaid()));
+    shared.serving_at("https://127.0.0.1:5000");
+    shared.tell(
+        vec![("a-session".to_string(), "a-run".to_string())],
+        vec![7],
+        Instant::now(),
+    );
+    (shared, board, index)
+}
+
+// The wedge's lesson: GetDaemon read the board under the loop's locks, and a
+// holder that never let go queued the status behind it. With nothing held the
+// glance is the whole status; with the board held it answers at once, the
+// board's part left out and named.
+#[test]
+fn a_glance_with_the_board_held_answers_at_once_and_names_the_board() {
+    let (shared, board, _index) = shared_with_a_child();
+    let free = glanced(&shared);
+    assert!(free.busy.is_empty(), "{:?}", free.busy);
+    assert_eq!(free.hosted.len(), 1, "the child is hosted");
+    let held = board.board();
+    let busy = glanced(&shared);
+    drop(held);
+    assert_eq!(busy.busy, ["board"]);
+    assert!(busy.hosted.is_empty(), "what the board guards is left out");
+    assert_eq!(
+        busy.endpoint, "https://127.0.0.1:5000",
+        "the round's part is answered"
+    );
+    assert_eq!(busy.frontends, [7]);
+}
+
+#[test]
+fn a_glance_with_the_index_held_names_the_index() {
+    let (shared, _board, index) = shared_with_a_child();
+    let held = index.index();
+    let busy = glanced(&shared);
+    drop(held);
+    assert_eq!(busy.busy, ["index"]);
+    assert!(busy.hosted.is_empty());
+}
+
+#[test]
+fn a_glance_with_the_round_held_names_the_round_and_still_answers() {
+    let (shared, _board, _index) = shared_with_a_child();
+    let held = shared.round();
+    let busy = glanced(&shared);
+    drop(held);
+    assert!(busy.busy.contains(&"round"), "{:?}", busy.busy);
+    assert!(busy.endpoint.is_empty() && busy.hosted.is_empty());
+}
+
+// A projection whose lock is held cannot say where it is behind; the glance
+// says so rather than waiting.
+#[test]
+fn a_glance_with_a_projection_held_names_it_and_does_not_wait_for_it() {
+    let board = daemon_board::Boards::default();
+    let index = session_index::SessionIndexes::default();
+    let shared = Arc::new(
+        super::Shared::new(index, board.clone(), unsaid())
+            .looking_behind(vec![Arc::new(board.clone())]),
+    );
+    let held = board.board();
+    let busy = glanced(&shared);
+    drop(held);
+    assert!(busy.busy.contains(&"projection"), "{:?}", busy.busy);
+}
+
+// The start-up's allowance ends when the loop begins, not at its first round:
+// a loop that wedges before its first round is not a start-up and is caught.
+#[test]
+fn the_loop_beginning_ends_the_start_up_allowance() {
+    let shared = unsaid_shared();
+    assert!(shared.heartbeat.is_starting());
+    shared.loop_begins();
+    assert!(!shared.heartbeat.is_starting());
 }

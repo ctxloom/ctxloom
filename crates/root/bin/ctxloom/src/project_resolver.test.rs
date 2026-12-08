@@ -537,6 +537,41 @@ fn test_an_init_where_another_repository_was_registered_rebinds_the_root() {
     assert_eq!(listed.code, 0, "and it is usable: {}", listed.said());
 }
 
+// PROJECT_MARKER's contract: a project that already has taskloom's root
+// `.project-id` keeps that id, adopted into `.ctxloom/project-id`, the root
+// marker left in place.
+#[test]
+fn test_an_init_on_a_root_with_only_a_legacy_project_id_keeps_and_adopts_it() {
+    let project = Project::bare_in_git();
+    project.write(".project-id", "calm-otter\n");
+    let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
+    assert_eq!(init.code, 0, "init: {}", init.said());
+    assert_eq!(
+        project
+            .read(".ctxloom/project-id")
+            .map(|id| id.trim().to_string()),
+        Some("calm-otter".to_string()),
+        "the legacy id is adopted into ctxloom's marker"
+    );
+    assert_eq!(
+        project.read(".project-id").map(|id| id.trim().to_string()),
+        Some("calm-otter".to_string()),
+        "the root marker stays"
+    );
+}
+
+// Markers that disagree are refused (`marker-conflict`), as the registry
+// refuses them; init does not pick one.
+#[test]
+fn test_an_init_where_the_legacy_and_ctxloom_markers_disagree_is_refused() {
+    let project = Project::bare_in_git();
+    project.write(".project-id", "calm-otter\n");
+    project.write(".ctxloom/project-id", "bold-heron\n");
+    let init = project.run_in(project.dir(), &["init", "--bare", "--format", "json"]);
+    assert_ne!(init.code, 0, "init must refuse: {}", init.said());
+    assert!(init.said().contains("marker-conflict"), "{}", init.said());
+}
+
 // Owner ruling 2026-11-19 (init answers one message): a `.ctxloom` that is
 // there and has no project named yet (a fresh clone's: no `project-id`, no
 // binding in the home's index) still has its `--remote` registered by the

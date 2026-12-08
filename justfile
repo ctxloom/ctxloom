@@ -614,9 +614,9 @@ lint-arch-staged:
 # threshold and every method the root's disallows (the file I/O the
 # file-system seam holds); refuse to lint if they differ.
 [group('check')]
-[doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check")]
+[doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check, after the gate scripts' own self-tests")]
 [no-exit-message]
-lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment
+lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment selftest
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -936,14 +936,15 @@ test-container: (_require-nextest "test-container")
     exit "$rc"
 
 # Mutation-test a batch (base..head; base defaults to the merge-base with main,
-# head to HEAD) in a throwaway worktree: scripts/mutants-batch.sh. Nothing else
+# head to HEAD; an optional commit list limits it to the lines those commits
+# changed) in a throwaway worktree: scripts/mutants-batch.sh. Nothing else
 # runs Cherenkov but the `mutants-staged` gate recipe it drives, and the
 # nightly's whole-workspace scoring (`mutants-shard`, `mutants-score`).
 [group('closeout')]
-[doc("Mutation-test a batch: mutants-batch [base] [head]")]
+[doc("Mutation-test a batch: mutants-batch [base] [head] [commits]; commits (SHAs, or @file) limits it to the lines those commits changed")]
 [no-exit-message]
-mutants-batch base="" head="HEAD":
-    @{{TOP}}/scripts/mutants-batch.sh '{{base}}' '{{head}}'
+mutants-batch base="" head="HEAD" commits="":
+    @{{TOP}}/scripts/mutants-batch.sh '{{base}}' '{{head}}' '{{commits}}'
 
 # One shard of a mutation run over the WHOLE workspace (owner ruling
 # 2026-11-12: the nightly's full mutation run, scored by tier), by Cherenkov
@@ -1085,10 +1086,10 @@ mutants-score out +shards:
 # The whole mechanical close-out: build, lint, lint-deps, test, lint-os,
 # proto-breaking and mutants-batch, one summary line each (scripts/closeout.sh).
 [group('closeout')]
-[doc("Close-out gates in one run: closeout [base]")]
+[doc("Close-out gates in one run: closeout [base] [commits]; commits (SHAs, or @file) limits mutation to the lines those commits changed")]
 [no-exit-message]
-closeout base="":
-    @{{TOP}}/scripts/closeout.sh '{{base}}'
+closeout base="" commits="":
+    @{{TOP}}/scripts/closeout.sh '{{base}}' '{{commits}}'
 
 # The close-out of a slice landing on an integration branch that carries a
 # red spec (owner ruling 165): closeout's gates, but the feature runner may

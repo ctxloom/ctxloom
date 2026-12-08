@@ -10,7 +10,7 @@
 //! A loop busy past [`SPIN_CEILING`] is [`Liveness::Spinning`]: a livelock is
 //! still caught. Busy is SERVING; Stuck and Spinning are NOT_SERVING.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -54,6 +54,10 @@ pub struct Heartbeat {
     origin: Instant,
     /// Milliseconds after `origin` of the last beat.
     last: AtomicU64,
+    /// Set until the loop's first beat: its start-up (a catch-up that
+    /// replays every read model from the start of the log) is longer than
+    /// any round and beats nothing.
+    starting: AtomicBool,
 }
 
 impl Heartbeat {
@@ -62,7 +66,31 @@ impl Heartbeat {
         Heartbeat {
             origin: Instant::now(),
             last: AtomicU64::new(0),
+            starting: AtomicBool::new(false),
         }
+    }
+
+    /// A heartbeat of a loop that has not yet begun its rounds: judged by
+    /// the start-up's allowance until the first [`Heartbeat::beat`].
+    pub fn starting() -> Heartbeat {
+        Heartbeat {
+            starting: AtomicBool::new(true),
+            ..Heartbeat::new()
+        }
+    }
+
+    /// A starting heartbeat whose start-up began `by` ago.
+    #[cfg(test)]
+    pub fn starting_aged(by: Duration) -> Heartbeat {
+        Heartbeat {
+            starting: AtomicBool::new(true),
+            ..Heartbeat::aged(by)
+        }
+    }
+
+    /// Whether the loop has yet to make its first round.
+    pub fn is_starting(&self) -> bool {
+        self.starting.load(Ordering::Acquire)
     }
 
     /// A heartbeat whose last beat is `by` old: a loop that has been
@@ -74,11 +102,19 @@ impl Heartbeat {
                 .checked_sub(by)
                 .expect("an age the clock can go back"),
             last: AtomicU64::new(0),
+            starting: AtomicBool::new(false),
         }
     }
 
-    /// The loop made progress.
+    /// The loop made progress; its start-up, if any, is over.
     pub fn beat(&self) {
+        self.starting.store(false, Ordering::Release);
+        self.stamp();
+    }
+
+    /// The time is now, whatever the loop's state: the health thread's own
+    /// first look is of a start-up that begins now.
+    fn stamp(&self) {
         let now = u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.last.store(now, Ordering::Release);
     }
@@ -179,6 +215,10 @@ struct Looks {
     busy_since: Option<Instant>,
     /// Whether a failed read has been said.
     said_unreadable: bool,
+    /// The loop thread's CPU used since the look before the last, when read.
+    last_delta: Option<Duration>,
+    /// The beat's age at the last look.
+    last_beat_age: Duration,
 }
 
 impl Looks {
@@ -189,7 +229,21 @@ impl Looks {
             advanced_at: now,
             busy_since: None,
             said_unreadable: false,
+            last_delta: None,
+            last_beat_age: Duration::ZERO,
         }
+    }
+
+    /// The CPU the loop thread used between the last two looks: what tells a
+    /// long round (it advances) from a park (it stands still). `None` when
+    /// the clock cannot be read.
+    pub(crate) fn cpu_delta(&self) -> Option<Duration> {
+        self.last_delta
+    }
+
+    /// The beat's age at the last look.
+    pub(crate) fn beat_age(&self) -> Duration {
+        self.last_beat_age
     }
 
     /// One look at `now`: the judgement. A CPU time that cannot be read
@@ -204,6 +258,7 @@ impl Looks {
     ) -> Liveness {
         match self.cpu.as_ref().map(|cpu| cpu.cpu_time()) {
             Some(Ok(time)) => {
+                self.last_delta = Some(time.saturating_sub(self.last_cpu.unwrap_or(time)));
                 if self.last_cpu.is_none_or(|last| time > last) {
                     self.advanced_at = now;
                 }
@@ -218,9 +273,17 @@ impl Looks {
             _ => {}
         }
         let beat_age = heartbeat.age();
+        self.last_beat_age = beat_age;
+        // A start-up is allowed as long as the ceiling, not the round's
+        // bound: past it, a start-up that never ends is still caught.
+        let bound = if heartbeat.is_starting() {
+            timing.bound.max(timing.ceiling)
+        } else {
+            timing.bound
+        };
         let readable = self.last_cpu.is_some() && self.cpu.is_some();
         let advanced = readable && now.duration_since(self.advanced_at) <= timing.idle_grace;
-        let stale_busy = beat_age > timing.bound && advanced;
+        let stale_busy = beat_age > bound && advanced;
         let since = match (stale_busy, self.busy_since) {
             (false, _) => None,
             (true, None) => Some(now),
@@ -228,8 +291,31 @@ impl Looks {
         };
         self.busy_since = since;
         let stale_for = since.map(|at| now.duration_since(at));
-        judge(beat_age, advanced, stale_for, timing.bound, timing.ceiling)
+        judge(beat_age, advanced, stale_for, bound, timing.ceiling)
     }
+}
+
+/// The log line for a change of liveness from `from` (`None` at the first
+/// look) to `to`, with the beat's age and the loop thread's CPU delta over
+/// the last look.
+fn change_line(
+    from: Option<Liveness>,
+    to: Liveness,
+    beat_age: Duration,
+    cpu_delta: Option<Duration>,
+) -> String {
+    let change = match from {
+        Some(from) => format!("{from:?} -> {to:?}"),
+        None => format!("{to:?}"),
+    };
+    let cpu = match cpu_delta {
+        Some(delta) => format!("cpu +{}ms", delta.as_millis()),
+        None => "cpu unreadable".to_string(),
+    };
+    format!(
+        "loop health: {change} (beat age {:.1}s, loop thread {cpu} over the last look)",
+        beat_age.as_secs_f64()
+    )
 }
 
 /// The health thread, running until [`HealthThread::stop`].
@@ -247,24 +333,58 @@ pub struct HealthThread {
 // SYNC-REQUIRED: the beat precedes the thread's first look; the other way
 // round the first report can be NOT_SERVING for a loop that has only been
 // starting.
+#[cfg(test)]
 pub fn spawn(
+    heartbeat: std::sync::Arc<Heartbeat>,
+    cpu: Option<Box<dyn ThreadCpu>>,
+    timing: Timing,
+    publish: impl FnMut(ServingStatus) + Send + 'static,
+    note: impl FnMut(&str) + Send + 'static,
+) -> std::io::Result<HealthThread> {
+    spawn_with(
+        heartbeat,
+        cpu,
+        timing,
+        publish,
+        note,
+        |_: &mut dyn FnMut(&str)| {},
+    )
+}
+
+/// [`spawn`], and at every look also `each_look`, which may say a line of
+/// the log (through the callback it is handed): what the daemon watches
+/// besides the beat, on the one thread a busy runtime cannot starve.
+pub fn spawn_with(
     heartbeat: std::sync::Arc<Heartbeat>,
     cpu: Option<Box<dyn ThreadCpu>>,
     timing: Timing,
     mut publish: impl FnMut(ServingStatus) + Send + 'static,
     mut note: impl FnMut(&str) + Send + 'static,
+    mut each_look: impl FnMut(&mut dyn FnMut(&str)) + Send + 'static,
 ) -> std::io::Result<HealthThread> {
-    heartbeat.beat();
+    heartbeat.stamp();
     let (stop, stopped) = mpsc::channel::<()>();
     let join = std::thread::Builder::new()
         .name("ctxloom-health".to_string())
         .spawn(move || {
             let mut looks = Looks::new(cpu, Instant::now());
             let mut said = None;
+            let mut said_liveness = None;
             loop {
-                let now = looks
-                    .look(&heartbeat, timing, Instant::now(), &mut note)
-                    .status();
+                let liveness = looks.look(&heartbeat, timing, Instant::now(), &mut note);
+                // Every change of liveness is a line, so a wedge names its
+                // own onset: Busy and Beating share a status but not a cause.
+                if said_liveness != Some(liveness) {
+                    note(&change_line(
+                        said_liveness,
+                        liveness,
+                        looks.beat_age(),
+                        looks.cpu_delta(),
+                    ));
+                    said_liveness = Some(liveness);
+                }
+                each_look(&mut note);
+                let now = liveness.status();
                 if said != Some(now) {
                     publish(now);
                     said = Some(now);

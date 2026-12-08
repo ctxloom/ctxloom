@@ -224,6 +224,8 @@ pub(crate) fn serve(
         let scheduler = scheduler_over(&core, &kept, (pace, &files), &say);
         // A SIGTERM is a drain (owner, 2026-11-15), a second one the plain
         // stop (`--even-if-live`); heard for the daemon's life.
+        // The start-up is done: the loop's beat is judged by the round's bound.
+        shared.loop_begins();
         let result = run(
             &mut launcher,
             &core,
@@ -474,7 +476,8 @@ fn watching_health(
             None
         }
     };
-    let started = heartbeat::spawn(
+    let mut holds = crate::hold_watch::HoldWatch::default();
+    let started = heartbeat::spawn_with(
         Arc::clone(heartbeat),
         cpu,
         heartbeat::Timing::of(bound),
@@ -484,6 +487,9 @@ fn watching_health(
         // worker to complete.
         move |status| runtime.block_on(health.set_service_status("", status)),
         note,
+        move |say| {
+            holds.look(held_projection::holding::live(), Instant::now(), say);
+        },
     );
     match started {
         Ok(thread) => Some(thread),
@@ -2162,6 +2168,25 @@ struct Shared {
 /// Where [`Shared`] looks for its home: none while it is there.
 type HomeGone = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
+/// [`Shared::round`]'s guard: the round state, and its registration as a hold.
+struct RoundGuard<'a> {
+    guard: std::sync::MutexGuard<'a, Round>,
+    _holding: held_projection::holding::Holding,
+}
+
+impl std::ops::Deref for RoundGuard<'_> {
+    type Target = Round;
+    fn deref(&self) -> &Round {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for RoundGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Round {
+        &mut self.guard
+    }
+}
+
 #[derive(Default)]
 struct Round {
     endpoint: String,
@@ -2212,7 +2237,7 @@ impl Shared {
             started: std::sync::atomic::AtomicU64::new(0),
             done: std::sync::atomic::AtomicU64::new(0),
             wake: Arc::new(tokio::sync::Notify::new()),
-            heartbeat: Arc::default(),
+            heartbeat: Arc::new(crate::heartbeat::Heartbeat::starting()),
             start_up: Mutex::new(None),
             behindness: Vec::new(),
             home_gone: Box::new(|| None),
@@ -2240,6 +2265,12 @@ impl Shared {
         Arc::clone(&self.wake)
     }
 
+    /// The loop begins, its start-up (the catch-up and the sweep) done: from
+    /// here its beat is judged by the round's bound, not the start-up's.
+    fn loop_begins(&self) {
+        self.heartbeat.beat();
+    }
+
     /// A round starts: its number.
     fn round_starts(&self) -> u64 {
         self.heartbeat.beat();
@@ -2254,8 +2285,14 @@ impl Shared {
         self.done.store(round, std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn round(&self) -> std::sync::MutexGuard<'_, Round> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The round state, locked. Registered as a hold while it is kept, so a
+    /// round held too long is said with its holder.
+    fn round(&self) -> RoundGuard<'_> {
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        RoundGuard {
+            guard,
+            _holding: held_projection::holding::held("daemon-round"),
+        }
     }
 
     fn serving_at(&self, endpoint: &str) {
@@ -2354,36 +2391,145 @@ impl Shared {
     }
 }
 
+/// What the daemon hosts: its children and the live one-shots, each with its
+/// session's name from `index`.
+fn hosted_runs(
+    children: Vec<(String, String)>,
+    one_shots: Vec<(String, String)>,
+    index: &session_index::SessionIndex,
+) -> Vec<daemon_proto::v1::HostedRun> {
+    use daemon_proto::v1::hosted_run::Kind;
+    children
+        .into_iter()
+        .map(|(session, run)| (session, run, Kind::Child))
+        .chain(
+            one_shots
+                .into_iter()
+                .map(|(session, run)| (session, run, Kind::OneShot)),
+        )
+        .map(|(session, run, kind)| {
+            let record = index.find_by_id(&session).unwrap_or_default();
+            let project = index.project_harp(&record.project_id).unwrap_or_default();
+            daemon_proto::v1::HostedRun {
+                session: index.name_of(&record),
+                harp: record.harp,
+                run: format!("projects/{project}/runs/{run}"),
+                kind: kind as i32,
+            }
+        })
+        .collect()
+}
+
+impl Shared {
+    /// The round state if its lock is free; none while it is held.
+    fn try_round(&self) -> Option<std::sync::MutexGuard<'_, Round>> {
+        held_projection::holding::patiently(|| match self.state.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        })
+    }
+
+    /// The phase the round's flags say.
+    fn phase_of(round: &Round) -> daemon_proto::v1::daemon::Phase {
+        use daemon_proto::v1::daemon::Phase;
+        if round.leaving {
+            Phase::Stopping
+        } else if round.drain {
+            Phase::Draining
+        } else if round.up {
+            Phase::Serving
+        } else {
+            Phase::Starting
+        }
+    }
+
+    /// How long is left of the drain at `now`, from the round's own fields.
+    fn hand_over_left_in(&self, round: &Round, now: Instant) -> Duration {
+        let began = round.drain_at.unwrap_or(now);
+        let period = match round.drain_ends {
+            Some(ends) => ends.saturating_duration_since(began),
+            None => self.configured_period(),
+        };
+        (began + period).saturating_duration_since(now)
+    }
+}
+
 impl daemon_api::Hosting for Shared {
+    // Every lock is TAKEN IF FREE: a status read never queues behind a lock
+    // the loop or a fold holds (a wedge's stuck holder), and names the one
+    // it found held ([`daemon_api::Glance::busy`]).
+    fn glance(&self) -> daemon_api::Glance {
+        let mut glance = daemon_api::Glance::default();
+        let children = match self.try_round() {
+            Some(round) => {
+                glance.endpoint = round.endpoint.clone();
+                glance.frontends = round.frontends.clone();
+                glance.idle_seconds = round
+                    .quiet_since
+                    .map_or(0, |since| since.elapsed().as_secs());
+                glance.phase = Self::phase_of(&round) as i32;
+                glance.readiness = round.probes.clone();
+                glance.draining = round.drain;
+                if round.drain {
+                    glance.hand_over_seconds = self
+                        .hand_over_left_in(&round, Instant::now())
+                        .as_secs_f64()
+                        .round() as u64;
+                }
+                Some(round.children.clone())
+            }
+            None => {
+                glance.busy.push("round");
+                None
+            }
+        };
+        let one_shots = match self.board.try_board() {
+            Some(board) => Some(board.live_runs(runs::RunMode::OneShot)),
+            None => {
+                glance.busy.push("board");
+                None
+            }
+        };
+        match (children, one_shots, self.index.try_index()) {
+            (Some(children), Some(one_shots), Some(index)) => {
+                glance.hosted = hosted_runs(children, one_shots, &index);
+            }
+            (_, _, None) => glance.busy.push("index"),
+            _ => {}
+        }
+        let start_up = held_projection::holding::patiently(|| match self.start_up.try_lock() {
+            Ok(why) => Some(why.clone()),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner().clone()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        });
+        match start_up {
+            Some(why) => glance.start_up_failed = why,
+            None => glance.busy.push("start-up"),
+        }
+        let mut blind = false;
+        for model in &self.behindness {
+            match model.try_behind() {
+                Some(behind) => glance.behind.extend(behind),
+                None => blind = true,
+            }
+        }
+        if blind {
+            glance.busy.push("projection");
+        }
+        glance
+    }
+
     fn endpoint(&self) -> String {
         self.round().endpoint.clone()
     }
 
     fn hosted(&self) -> Vec<daemon_proto::v1::HostedRun> {
-        use daemon_proto::v1::hosted_run::Kind;
         let children = self.round().children.clone();
-        let one_shots = self
-            .board
-            .board()
-            .live_runs(runs::RunMode::OneShot)
-            .into_iter()
-            .map(|(session, run)| (session, run, Kind::OneShot));
-        let index = self.index.index();
-        children
-            .into_iter()
-            .map(|(session, run)| (session, run, Kind::Child))
-            .chain(one_shots)
-            .map(|(session, run, kind)| {
-                let record = index.find_by_id(&session).unwrap_or_default();
-                let project = index.project_harp(&record.project_id).unwrap_or_default();
-                daemon_proto::v1::HostedRun {
-                    session: index.name_of(&record),
-                    harp: record.harp,
-                    run: format!("projects/{project}/runs/{run}"),
-                    kind: kind as i32,
-                }
-            })
-            .collect()
+        let board = self.board.board();
+        let one_shots = board.live_runs(runs::RunMode::OneShot);
+        drop(board);
+        hosted_runs(children, one_shots, &self.index.index())
     }
 
     fn frontends(&self) -> Vec<u32> {
@@ -2423,17 +2569,7 @@ impl daemon_api::Hosting for Shared {
     }
 
     fn phase(&self) -> daemon_proto::v1::daemon::Phase {
-        use daemon_proto::v1::daemon::Phase;
-        let round = self.round();
-        if round.leaving {
-            Phase::Stopping
-        } else if round.drain {
-            Phase::Draining
-        } else if round.up {
-            Phase::Serving
-        } else {
-            Phase::Starting
-        }
+        Self::phase_of(&self.round())
     }
 
     fn home_gone(&self) -> Option<String> {

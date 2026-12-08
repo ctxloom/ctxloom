@@ -4,6 +4,7 @@
 
 pub mod cli;
 pub(crate) mod pid;
+pub(crate) mod stacks;
 pub(crate) mod stalled;
 pub mod stop_error;
 pub(crate) mod supervise;

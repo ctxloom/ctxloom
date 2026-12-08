@@ -701,6 +701,11 @@ impl Boards {
         self.0.lock()
     }
 
+    /// The board, locked if its lock is free; none while it is held.
+    pub fn try_board(&self) -> Option<Lock<'_, Board>> {
+        self.0.try_lock()
+    }
+
     /// The model's position: it moves each time a change is announced, so a
     /// reader that read the model at a position awaits [`Self::changed`]
     /// from it and loses no change in between.
@@ -723,6 +728,10 @@ impl Boards {
 impl held_projection::Behindness for Boards {
     fn behind(&self) -> Vec<held_projection::Behind> {
         self.0.behind()
+    }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        self.0.try_behind()
     }
 }
 

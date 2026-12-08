@@ -18,3 +18,5 @@ daemon-api-run-launch-failed = could not start the session's engine: { $cause }
 daemon-api-library-watch-gap = this watch fell behind the library change log (it was last told change { $cursor }), so changes were dropped before it could be told them
 daemon-api-library-watch-gap-fix = list the library again to see its current state, then watch again
 daemon-api-outside-run-scope = a session's run may not call { $rpc } of the daemon
+daemon-api-locks-busy = the daemon's { $locks } lock was held when it was asked, so what it guards (what the daemon hosts, where a projection is behind, its endpoint and phase) is unavailable in this answer
+daemon-api-locks-busy-fix = ask again: a lock is held for microseconds, so one found busy answer after answer means the daemon's loop is stuck holding it, and the daemon's log (daemon/daemon.log under ctxloom's home) names the holder

@@ -205,9 +205,23 @@ pub(crate) struct Loop {
     pub(crate) behind: Mutex<Vec<held_projection::Behind>>,
     /// The daemon's home's ctxloom directory, once a test removed it.
     pub(crate) home_gone: Mutex<Option<String>>,
+    /// The locks a status read finds held, while a test holds them.
+    pub(crate) busy: Mutex<Vec<&'static str>>,
+    /// Whether the daemon is still starting up, as a test sets it.
+    pub(crate) starting: Mutex<bool>,
 }
 
 impl Hosting for Loop {
+    fn glance(&self) -> crate::Glance {
+        let mut glance = crate::Glance::of(self);
+        let busy = self.busy.lock().unwrap().clone();
+        if !busy.is_empty() {
+            glance.hosted.clear();
+            glance.busy = busy;
+        }
+        glance
+    }
+
     fn endpoint(&self) -> String {
         "https://127.0.0.1:5000".to_string()
     }
@@ -234,6 +248,9 @@ impl Hosting for Loop {
     }
 
     fn phase(&self) -> v1::daemon::Phase {
+        if *self.starting.lock().unwrap() {
+            return v1::daemon::Phase::Starting;
+        }
         match self.draining() {
             true => v1::daemon::Phase::Draining,
             false => v1::daemon::Phase::Serving,
@@ -685,6 +702,49 @@ async fn get_daemon_says_what_it_hosts_and_how_long_it_has_been_idle() {
     assert_eq!(daemon.accepts, daemon_api_contract::accepts());
     // The edge names the same release on every answer.
     assert_eq!(Calls::version(&f.api), daemon.version);
+}
+
+// A status read never queues behind a lock the loop holds: with one held, it
+// answers at once with what it could read, and says which it left out.
+#[tokio::test]
+async fn get_daemon_answers_without_a_busy_lock_and_says_which_it_left_out() {
+    let f = fixture(vec![]);
+    f.hosting.hosted.lock().unwrap().push(v1::HostedRun {
+        session: "projects/calm-quiet-heron/sessions/brisk-copper-moth".to_string(),
+        harp: "brisk-copper-moth".to_string(),
+        run: String::new(),
+        kind: v1::hosted_run::Kind::Child as i32,
+    });
+    *f.hosting.busy.lock().unwrap() = vec!["board"];
+    let daemon = f.api.get_daemon().await.unwrap();
+    assert!(
+        daemon.runs.is_empty(),
+        "what the busy lock guards is left out"
+    );
+    assert_eq!(daemon.pid, 4242, "what needs no lock is answered");
+    let marker = daemon
+        .warnings
+        .iter()
+        .find(|w| w.code == "daemon-api-locks-busy")
+        .unwrap_or_else(|| panic!("the busy marker: {:?}", daemon.warnings));
+    assert_eq!(marker.args[0].value, "board");
+    // The warnings every answer carries say it too.
+    assert!(f
+        .api
+        .warnings()
+        .iter()
+        .any(|w| w.code == "daemon-api-locks-busy"));
+}
+
+// With nothing busy there is no marker.
+#[tokio::test]
+async fn get_daemon_has_no_busy_marker_when_no_lock_is_held() {
+    let f = fixture(vec![]);
+    let daemon = f.api.get_daemon().await.unwrap();
+    assert!(daemon
+        .warnings
+        .iter()
+        .all(|w| w.code != "daemon-api-locks-busy"));
 }
 
 // GetDaemon tells the daemon's lifecycle phase from its hosting, so a

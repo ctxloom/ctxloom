@@ -159,7 +159,7 @@ async fn a_watch_of_a_session_nobody_holds_or_of_no_name_is_refused() {
 async fn a_watch_awaits_a_change_without_a_thread_and_yields_it() {
     let (f, _watches) = watched().await;
     let mut stream = f.api.watch_session(watch_of(NAME)).await.unwrap();
-    assert_eq!(stream.next_change().await, stream.current());
+    assert_eq!(stream.next_change().await, stream.current().await);
     let waiting = tokio::time::timeout(Duration::from_millis(100), stream.next_change()).await;
     assert!(waiting.is_err(), "nothing changed: the watch waits");
     on_session(
@@ -305,6 +305,6 @@ async fn a_watch_does_not_signal_the_report_of_a_child_still_working() {
         .await;
     f.catch_up().await;
     f.catch_up_pending().await;
-    let signal = stream.current();
+    let signal = stream.current().await;
     assert!(signal.wakes.is_empty(), "{signal:?}");
 }

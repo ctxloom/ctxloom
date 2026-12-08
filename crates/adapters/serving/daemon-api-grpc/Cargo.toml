@@ -12,6 +12,7 @@ angzarr-coordinator.workspace = true
 angzarr-coordinator-grpc = { workspace = true, default-features = false }
 daemon-api.workspace = true
 daemon-proto = { workspace = true, features = ["server"] }
+held-projection.workspace = true
 prost.workspace = true
 prost-types.workspace = true
 runs-application.workspace = true

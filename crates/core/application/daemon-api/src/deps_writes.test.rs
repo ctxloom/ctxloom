@@ -557,7 +557,7 @@ async fn a_plan_that_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
     f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api)
         .writing_deps(std::sync::Arc::new(OwnsRuntime));
     let handle = tokio::runtime::Handle::current();
-    let answered = tokio::task::spawn_blocking(move || {
+    let answered = held_projection::blocking_side::spawn_blocking(move || {
         handle.block_on(f.api.check_dependencies(v1::CheckDependenciesRequest {
             parent: PARENT.to_string(),
             caller: the_caller(),
@@ -579,7 +579,7 @@ async fn a_write_whose_plan_owns_a_runtime_is_served_where_dropping_one_is_allow
     f.api = std::mem::replace(&mut f.api, crate::server::tests::fixture(vec![]).api)
         .writing_deps(std::sync::Arc::new(OwnsRuntime));
     let handle = tokio::runtime::Handle::current();
-    let answered = tokio::task::spawn_blocking(move || {
+    let answered = held_projection::blocking_side::spawn_blocking(move || {
         handle.block_on(f.api.create_remote(v1::CreateRemoteRequest {
             parent: PARENT.to_string(),
             remote_id: "upstream".to_string(),

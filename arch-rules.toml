@@ -178,6 +178,11 @@ rule = "the CLI's composition is a client of the daemon: no store adapter (adapt
 # kind = "dev"
 # reason = "why this stands"
 
+[[exception]]
+from = "daemon-api-grpc"
+to = "held-projection"
+reason = "owner ruling 2026-12-08: the edge runs everything that takes a read-model lock on the blocking side (held_projection::blocking_side), which marks the thread the lock guard checks"
+
 # RULE 6: the whole set of crates that may depend on agent-feed-port. Each is
 # a crate that mints the token from an answer that recorded a gate's fact, or
 # implements or takes the feed it opens. A new one is an owner's decision, not

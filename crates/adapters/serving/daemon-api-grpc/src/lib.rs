@@ -344,13 +344,14 @@ where
             let mut response = inner.call(request).await?;
             // The warnings read the round and the read models' locks: on the
             // blocking pool, never on this async worker.
-            let (warnings, version) =
-                tokio::task::spawn_blocking(move || (calls.warnings(), calls.version()))
-                    .await
-                    .unwrap_or_else(|joined| match joined.try_into_panic() {
-                        Ok(panic) => std::panic::resume_unwind(panic),
-                        Err(_) => (Vec::new(), String::new()),
-                    });
+            let (warnings, version) = held_projection::blocking_side::spawn_blocking(move || {
+                (calls.warnings(), calls.version())
+            })
+            .await
+            .unwrap_or_else(|joined| match joined.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                Err(_) => (Vec::new(), String::new()),
+            });
             warn(response.headers_mut(), &warnings);
             name_release(response.headers_mut(), &version);
             Ok(response)
@@ -788,7 +789,7 @@ impl Served {
         let calls = Arc::clone(&self.calls);
         let message = request.into_inner();
         let runtime = tokio::runtime::Handle::current();
-        tokio::task::spawn_blocking(move || {
+        held_projection::blocking_side::spawn_blocking(move || {
             let answered = runtime.block_on(call(Arc::clone(&calls), message));
             let said = if answered.is_ok() {
                 notices(calls.as_ref())
@@ -1171,7 +1172,10 @@ impl Ctxloom for Served {
                 let keepalive = tail.keepalive();
                 let signal = tokio::select! {
                     changed = tokio::time::timeout(keepalive, tail.next_change()) => {
-                        changed.unwrap_or_else(|_| tail.current())
+                        match changed {
+                            Ok(signal) => signal,
+                            Err(_) => tail.current().await,
+                        }
                     }
                     () = tell.closed() => return,
                 };

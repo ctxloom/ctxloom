@@ -70,6 +70,9 @@ impl Parked {
 
 impl Calls for Scripted {
     fn as_of(&self, projectors: &[&str]) -> Vec<v1::Notice> {
+        // The daemon's `as_of` takes read-model locks: it runs on the
+        // blocking side, or this panics.
+        held_projection::blocking_side::refuse_on_worker("scripted-as-of");
         if let Some(parked) = &self.as_of_parked {
             parked.wait();
         }
@@ -81,6 +84,7 @@ impl Calls for Scripted {
     }
 
     fn warnings(&self) -> Vec<v1::Notice> {
+        held_projection::blocking_side::refuse_on_worker("scripted-warnings");
         if let Some((parked, left)) = &self.warnings_parked {
             use std::sync::atomic::Ordering::SeqCst;
             if left

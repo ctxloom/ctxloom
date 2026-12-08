@@ -853,7 +853,7 @@ async fn test_a_config_write_over_a_file_changed_after_it_was_intended_is_refuse
 }
 
 // Two writes of the one file planned on the same read, each on its own
-// task: whichever the writer takes first is made, the other is refused
+// blocking thread: whichever the writer takes first is made, the other is refused
 // stale, and the file holds exactly the first's, never a blend.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_two_concurrent_writes_of_one_file_are_serialised_and_the_second_is_refused() {
@@ -861,7 +861,11 @@ async fn test_two_concurrent_writes_of_one_file_are_serialised_and_the_second_is
     let w = std::sync::Arc::new(super::harness::writing().await);
     let call = |id: &'static str| {
         let w = std::sync::Arc::clone(&w);
-        tokio::spawn(async move { w.api.update_config(config_set(id, false, "")).await })
+        let handle = tokio::runtime::Handle::current();
+        // As the gRPC layer runs a use case: on the blocking side.
+        held_projection::blocking_side::spawn_blocking(move || {
+            handle.block_on(w.api.update_config(config_set(id, false, "")))
+        })
     };
     // Both are started before either is awaited: the two run at once.
     let first = call("7a1f3c52-0d4e-4b6a-9f10-0123456789b1");

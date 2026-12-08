@@ -352,6 +352,12 @@ struct Positions {
 /// task). What it last said, and what it is owed. The watch ends when it is
 /// dropped, or when the one session it is scoped to is destroyed.
 pub struct TopStream {
+    /// Out only while a refresh reads the models on the blocking pool.
+    watching: Option<Watching>,
+}
+
+/// A watch's state: what it reads, what it last said and what it owes.
+struct Watching {
     scene: Scene,
     seen: Positions,
     said_sessions: BTreeMap<String, v1::Session>,
@@ -444,8 +450,8 @@ fn event(event: v1::top_event::Event) -> v1::TopEvent {
     v1::TopEvent { event: Some(event) }
 }
 
-impl TopStream {
-    fn open(scene: Scene) -> TopStream {
+impl Watching {
+    fn open(scene: Scene) -> Watching {
         let seen = scene.positions();
         let view = scene.view();
         let snapshot = v1::TopSnapshot {
@@ -459,7 +465,7 @@ impl TopStream {
             told.into_iter()
                 .map(|log| event(v1::top_event::Event::Log(log))),
         );
-        TopStream {
+        Watching {
             scene,
             seen,
             said_sessions: view.sessions,
@@ -578,6 +584,16 @@ impl TopStream {
 }
 
 impl TopStream {
+    fn open(scene: Scene) -> TopStream {
+        TopStream {
+            watching: Some(Watching::open(scene)),
+        }
+    }
+
+    fn state(&mut self) -> &mut Watching {
+        self.watching.as_mut().expect("held between refreshes")
+    }
+
     /// The next event, awaited: what is owed, else the next change of a
     /// model it reads. A session's lock is let go just after the fold that
     /// says its run ended, and nothing folds that: after a wake the watch
@@ -585,40 +601,64 @@ impl TopStream {
     /// once the session scoped to is destroyed and its last event is read.
     pub async fn next_event(&mut self, timer: &dyn Timer) -> Option<v1::TopEvent> {
         loop {
-            if let Some(next) = self.owed.pop_front() {
+            let watching = self.state();
+            if let Some(next) = watching.owed.pop_front() {
                 return Some(next);
             }
-            if self.ended {
+            if watching.ended {
                 return None;
             }
-            let moved = self.scene.moved(self.seen);
-            match self.settle.front().copied() {
+            let moved = watching.scene.moved(watching.seen);
+            match watching.settle.front().copied() {
                 Some(wait) => {
-                    let mut moved = std::pin::pin!(moved);
-                    let mut slept = timer.sleep(wait);
-                    let woken = std::future::poll_fn(|cx| {
-                        if moved.as_mut().poll(cx).is_ready() {
-                            return std::task::Poll::Ready(true);
-                        }
-                        match slept.as_mut().poll(cx) {
-                            std::task::Poll::Ready(()) => std::task::Poll::Ready(false),
-                            std::task::Poll::Pending => std::task::Poll::Pending,
-                        }
-                    })
-                    .await;
+                    let woken = {
+                        let mut moved = std::pin::pin!(moved);
+                        let mut slept = timer.sleep(wait);
+                        std::future::poll_fn(|cx| {
+                            if moved.as_mut().poll(cx).is_ready() {
+                                return std::task::Poll::Ready(true);
+                            }
+                            match slept.as_mut().poll(cx) {
+                                std::task::Poll::Ready(()) => std::task::Poll::Ready(false),
+                                std::task::Poll::Pending => std::task::Poll::Pending,
+                            }
+                        })
+                        .await
+                    };
+                    let watching = self.state();
                     match woken {
-                        true => self.settle = SETTLE.into_iter().collect(),
+                        true => watching.settle = SETTLE.into_iter().collect(),
                         false => {
-                            self.settle.pop_front();
+                            watching.settle.pop_front();
                         }
                     }
                 }
                 None => {
                     moved.await;
-                    self.settle = SETTLE.into_iter().collect();
+                    self.state().settle = SETTLE.into_iter().collect();
                 }
             }
-            self.refresh();
+            self.refresh().await;
+        }
+    }
+
+    /// [`Watching::refresh`] on the blocking pool: it takes the read models'
+    /// locks, and a lock waited on from the task that awaits a watch parks an
+    /// async worker.
+    async fn refresh(&mut self) {
+        let mut watching = self.watching.take().expect("held between refreshes");
+        let refreshed = held_projection::blocking_side::spawn_blocking(move || {
+            watching.refresh();
+            watching
+        })
+        .await;
+        match refreshed {
+            Ok(watching) => self.watching = Some(watching),
+            Err(joined) => match joined.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                // The runtime is shutting down: this task is dropped with it.
+                Err(_) => std::future::pending().await,
+            },
         }
     }
 }

@@ -57,12 +57,28 @@ impl SessionTail {
         self.keepalive
     }
 
-    /// The session's signal as the projections stand now.
-    pub fn current(&self) -> v1::SessionSignal {
-        let owed = self.pending.pending().pending(&self.session);
-        let board = self.board.board();
-        let pending = session_policies::unheld(&board, &self.session, &owed);
-        daemon_application::signal_of(&pending, board.session(&self.session))
+    /// The session's signal as the projections stand now, read on the
+    /// blocking pool: it takes the read
+    /// models' locks, and a lock waited on from the task that awaits a watch
+    /// parks an async worker.
+    pub async fn current(&self) -> v1::SessionSignal {
+        let (pending, board, session) = (
+            self.pending.clone(),
+            self.board.clone(),
+            self.session.clone(),
+        );
+        match held_projection::blocking_side::spawn_blocking(move || {
+            signal_now(&pending, &board, &session)
+        })
+        .await
+        {
+            Ok(signal) => signal,
+            Err(joined) => match joined.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                // The runtime is shutting down: this task is dropped with it.
+                Err(_) => std::future::pending().await,
+            },
+        }
     }
 
     /// The next signal: the first at once, then the next that differs from
@@ -72,7 +88,7 @@ impl SessionTail {
     pub async fn next_change(&mut self) -> v1::SessionSignal {
         loop {
             let (pending_at, board_at) = (self.pending.position(), self.board.position());
-            let signal = self.current();
+            let signal = self.current().await;
             if self.last.as_ref() != Some(&signal) {
                 self.last = Some(signal.clone());
                 return signal;
@@ -90,6 +106,14 @@ impl SessionTail {
             .await;
         }
     }
+}
+
+/// `session`'s signal as the projections stand now.
+fn signal_now(pending: &PendingMessages, board: &Boards, session: &str) -> v1::SessionSignal {
+    let owed = pending.pending().pending(session);
+    let board = board.board();
+    let pending = session_policies::unheld(&board, session, &owed);
+    daemon_application::signal_of(&pending, board.session(session))
 }
 
 /// What `session show` says of a session's wake: `outstanding`, `not

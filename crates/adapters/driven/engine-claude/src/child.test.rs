@@ -286,9 +286,11 @@ fn a_childs_command_applies_no_entry_of_its_own() {
         command.env.get("PATH").map(String::as_str),
         Some("/usr/bin:/bin")
     );
-    // HOME is the session home (ruling 112).
+    // HOME is the caller's (ruling 2026-12-08), and this spec's caller has
+    // none; the session home is claude's config dir.
+    assert_eq!(command.env.get("HOME"), None);
     assert_eq!(
-        command.env.get("HOME").map(String::as_str),
+        command.env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
         Some("/nowhere/home")
     );
     assert!(

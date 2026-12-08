@@ -205,9 +205,8 @@ impl ContainerLauncher {
             program,
             args,
             env: by_name(launch).map(|(name, _)| name.clone()).collect(),
-            literal_env: literal(launch)
-                .map(|(name, value)| (name.clone(), value.clone()))
-                .collect(),
+            literal_env: literal(launch, session_home),
+
             plan: planned.plan.clone(),
             cover: None,
             interactive: true,
@@ -284,12 +283,21 @@ fn started_as(launch: &Launch) -> (String, Vec<String>) {
 
 /// The child's path variables: each reaches the container as a literal, and
 /// the engine CLI never sees them, since its own `HOME` and `XDG_*` find its
-/// image storage.
-fn literal(launch: &Launch) -> impl Iterator<Item = (&String, &String)> {
-    launch
+/// image storage. The container's `HOME` is its own (owner ruling
+/// 2026-12-08): the session home, mounted where the host has it, whatever the
+/// engine set (a host engine's is the user's, which the container lacks).
+fn literal(launch: &Launch, session_home: Option<&Path>) -> Vec<(String, String)> {
+    let mut literals: Vec<(String, String)> = launch
         .env
         .iter()
         .filter(|(name, _)| LITERAL_ENV.contains(&name.as_str()))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    if let Some(home) = session_home {
+        literals.retain(|(name, _)| name != "HOME");
+        literals.push(("HOME".to_string(), home.display().to_string()));
+    }
+    literals
 }
 
 /// The child's variables that name places on the HOST and mean nothing in the

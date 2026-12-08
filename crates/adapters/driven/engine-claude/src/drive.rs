@@ -12,9 +12,9 @@
 //! outcome.
 //!
 //! The command's environment is built here and is all it gets: the session
-//! home as `CLAUDE_CONFIG_DIR` and as `HOME` (owner ruling 112; the user's
-//! `~/.claude` is never named), and the caller's variables that are on
-//! [`ENV_ALLOWLIST`].
+//! home as `CLAUDE_CONFIG_DIR` (the user's `~/.claude` is never named), the
+//! caller's own `HOME` (owner ruling 2026-12-08), and the caller's variables
+//! that are on [`ENV_ALLOWLIST`].
 
 use std::collections::BTreeMap;
 
@@ -93,15 +93,15 @@ const PROGRAM: &str = "claude";
 /// programs, locale and temp space, the proxy and certificate settings a
 /// network needs, the two ways claude is handed a credential, and what the
 /// turn's hook processes need (owner ruling 51): ctxloom's home by name (their
-/// `HOME` is the session home, ruling 112), the live project's root
+/// `HOME` is the caller's, not ctxloom's), the live project's root
 /// (`CTXLOOM_ROOT`: the engine may work in a checkout), the run and its
 /// session, and the env-named arrival's endpoint, bearer and certificate,
 /// which no host run sets (slice 4 U7) and which are kept for M10b's
 /// container arrival (OD-13). On Windows,
 /// what a program needs to start (`run_ports::WINDOWS_STARTUP_VARIABLES`) and
 /// the user's profile directories (`run_ports::WINDOWS_PROFILE_VARIABLES`),
-/// relocated into the session home as `HOME` is; none of them is set on
-/// unix. The user's `HOME` and every other variable stay behind.
+/// passed on as they are; none of them is set on unix. Every other variable
+/// stays behind.
 pub const ENV_ALLOWLIST: &[&str] = &[
     "PATH",
     "LANG",
@@ -794,8 +794,9 @@ pub(crate) fn child_may_have(
 /// allowlist, on the engine block's `env` and on the configured credential
 /// source: a bounded, enumerable set (the container runtime reads it), never
 /// the whole environment, and
-/// `CLAUDE_CONFIG_DIR` and `HOME` set to the session's home, or to the user's
-/// own directory and home when the engine block says `session_home: host`. A
+/// `CLAUDE_CONFIG_DIR` set to the session's home, or to the user's own
+/// directory when the engine block says `session_home: host`, and `HOME` the
+/// caller's own (the resolved home under `host`). A
 /// child is never given the primary's token.
 pub(crate) fn environment(
     engine: &Claude,
@@ -821,17 +822,20 @@ pub(crate) fn environment(
         .filter(|(name, _)| passes(name))
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
-    // HOME is the session home (owner ruling 112, parity with opencode): what
-    // the engine's tools keep under `~` lands in the session's own directory,
-    // never in the project. Under `session_home: host` it is the user's own.
-    // On Windows its profile variables are relocated with it (node's
-    // `os.homedir()` reads USERPROFILE there); under `host` they are passed
-    // on as they are. Her home is the one the composition root resolved.
+    // HOME is the caller's own (owner ruling 2026-12-08): claude's state is
+    // isolated by CLAUDE_CONFIG_DIR alone, so nothing else of the engine's is
+    // relocated, and on Windows the profile variables pass on as they are
+    // (the allowlist holds them). Under `session_home: host` her home is the
+    // one the composition root resolved, and claude's directory is her own.
     let (home, config_dir) = match settings.session_home {
-        SessionHome::Session => {
-            env.extend(run_ports::session_profile(&request.home, &request.env));
-            (request.home.clone(), request.home.clone())
-        }
+        SessionHome::Session => (
+            request
+                .env
+                .get("HOME")
+                .filter(|home| !home.is_empty())
+                .cloned(),
+            request.home.clone(),
+        ),
         SessionHome::Host => {
             let home = request
                 .user_home
@@ -840,10 +844,12 @@ pub(crate) fn environment(
                 .ok_or_else(|| EngineError::NoHostHome {
                     engine: NAME.to_string(),
                 })?;
-            (home.clone(), format!("{home}/{}", LOGIN_DIR))
+            (Some(home.clone()), format!("{home}/{}", LOGIN_DIR))
         }
     };
-    env.insert("HOME".to_string(), home);
+    if let Some(home) = home {
+        env.insert("HOME".to_string(), home);
+    }
     env.insert("CLAUDE_CONFIG_DIR".to_string(), config_dir);
     // A child's asks wait on ctxloom's approval prompt tool (step 8): one
     // that may wait past claude's own MCP call limit is given a limit past

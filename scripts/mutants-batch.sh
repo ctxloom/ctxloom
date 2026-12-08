@@ -18,6 +18,16 @@
 # (trap), whatever ends this script. Exit: 0 on a pass, the gate's code (1 if
 # it died or its code was 0 with no verdict) on a failure, 124 on a timeout.
 #
+# A third argument scopes the pass to chosen commits (whitespace-separated
+# SHAs, or `@file` naming a file of them) instead of the whole range: the
+# base is then not used, and the tree under test is the head's. Merge
+# commits in the list are dropped. The staged diff becomes exactly the lines
+# at the head that `git blame` attributes to a listed commit (each commit's
+# own change against its first parent, as later commits left it), so others'
+# commits touching the same files are not mutated. To get that, the worktree
+# holds the head and its HEAD is a synthetic commit of the head's tree with
+# those lines removed.
+#
 # Environment: MUTANTS_TIMEOUT seconds to wait (default 3600), MUTANTS_POLL
 # seconds between polls (default 5), MUTANTS_SURVIVORS_MAX survivors listed
 # (default 15), MUTANTS_GATE the command run in the worktree (default
@@ -40,7 +50,18 @@ top=$(g rev-parse --show-toplevel)
 head=${2:-HEAD}
 [ -n "$head" ] || head=HEAD
 head_sha=$(g -C "$top" rev-parse --verify --quiet "$head^{commit}") || { echo "FAIL mutants-batch: $head is not a commit" >&2; exit 1; }
-if [ -n "${1:-}" ]; then
+commits_arg=${3:-}
+listed=()
+if [ -n "$commits_arg" ]; then
+    [ "${commits_arg:0:1}" != @ ] || commits_arg=$(cat "${commits_arg:1}") || { echo "FAIL mutants-batch: cannot read the commit list" >&2; exit 1; }
+    for c in $commits_arg; do
+        sha=$(g -C "$top" rev-parse --verify --quiet "$c^{commit}") || { echo "FAIL mutants-batch: $c is not a commit" >&2; exit 1; }
+        [ "$(g -C "$top" rev-list --parents -n1 "$sha" | wc -w)" -le 2 ] && listed+=("$sha")
+    done
+    [ "${#listed[@]}" -gt 0 ] || { echo "FAIL mutants-batch: no non-merge commit in the list" >&2; exit 1; }
+    base_sha=$head_sha
+    scope="${#listed[@]} commits ..${head_sha:0:7}"
+elif [ -n "${1:-}" ]; then
     base_sha=$(g -C "$top" rev-parse --verify --quiet "$1^{commit}") || { echo "FAIL mutants-batch: $1 is not a commit" >&2; exit 1; }
 else
     for trunk in main origin/main; do
@@ -50,7 +71,7 @@ else
     [ -n "$trunk" ] || { echo "FAIL mutants-batch: no base given and no main to take the merge-base with" >&2; exit 1; }
     base_sha=$(g -C "$top" merge-base "$trunk" "$head_sha") || { echo "FAIL mutants-batch: no merge-base of $trunk and $head" >&2; exit 1; }
 fi
-scope="${base_sha:0:7}..${head_sha:0:7}"
+[ -n "${scope:-}" ] || scope="${base_sha:0:7}..${head_sha:0:7}"
 
 logs=$top/target/logs/mutants-batch
 mkdir -p "$top/target" "$logs"
@@ -106,10 +127,42 @@ trap 'exit 130' INT TERM HUP
 remove_tree
 g -C "$top" worktree add --quiet --detach --no-checkout "$wt" "$base_sha"
 g -C "$wt" read-tree -u --reset HEAD
-g -C "$top" diff --binary --full-index --no-color --no-ext-diff --no-textconv --no-renames \
-    --src-prefix=a/ --dst-prefix=b/ "$base_sha" "$head_sha" > "$work/batch.patch"
-if [ -s "$work/batch.patch" ]; then
-    g -C "$wt" apply --index --binary --whitespace=nowarn "$work/batch.patch"
+if [ "${#listed[@]}" -gt 0 ]; then
+    # blame_lines FILE: the head's line numbers of FILE blamed to a listed commit.
+    blame_lines() {
+        g -C "$wt" blame --line-porcelain "$head_sha" -- "$1" 2>/dev/null | awk -v want="$(printf '%s ' "${listed[@]}")" '
+            BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) ours[w[i]] = 1 }
+            !/^\t/ && length($1) == 40 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { if ($1 in ours) print $3 }'
+    }
+    idx=$work/synthetic.index
+    # g unsets GIT_INDEX_FILE; gi sets it after, for the synthetic index.
+    gi() { "${scrub[@]}" GIT_INDEX_FILE="$idx" git "$@"; }
+    gi -C "$wt" read-tree "$head_sha"
+    # The files the listed commits touched, as they stand at the head.
+    files=$(for c in "${listed[@]}"; do g -C "$top" diff-tree --no-commit-id --name-only -r --no-renames "$c^!"; done | sort -u)
+    while IFS= read -r f; do
+        [ -n "$f" ] && g -C "$wt" cat-file -e "$head_sha:$f" 2>/dev/null || continue
+        lines=$(blame_lines "$f")
+        [ -n "$lines" ] || continue
+        kept=$(g -C "$wt" show "$head_sha:$f" | awk -v lines="$(tr '\n' ' ' <<< "$lines")" '
+            BEGIN { n = split(lines, l, " "); for (i = 1; i <= n; i++) drop[l[i]] = 1 }
+            !(NR in drop) { print }' | { g -C "$wt" hash-object -w --stdin; })
+        total=$(g -C "$wt" show "$head_sha:$f" | wc -l)
+        if [ "$(wc -l <<< "$lines")" -ge "$total" ]; then
+            gi -C "$wt" update-index --force-remove -- "$f"
+        else
+            mode=$(g -C "$wt" ls-tree "$head_sha" -- "$f" | cut -d' ' -f1)
+            gi -C "$wt" update-index --add --cacheinfo "$mode,$kept,$f"
+        fi
+    done <<< "$files"
+    synthetic=$(g -C "$wt" commit-tree -p "$head_sha" -m "mutants-batch: the head without the listed commits' lines" "$(gi -C "$wt" write-tree)")
+    g -C "$wt" reset --soft "$synthetic"
+else
+    g -C "$top" diff --binary --full-index --no-color --no-ext-diff --no-textconv --no-renames \
+        --src-prefix=a/ --dst-prefix=b/ "$base_sha" "$head_sha" > "$work/batch.patch"
+    if [ -s "$work/batch.patch" ]; then
+        g -C "$wt" apply --index --binary --whitespace=nowarn "$work/batch.patch"
+    fi
 fi
 
 start=$(date +%s)

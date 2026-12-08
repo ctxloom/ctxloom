@@ -642,7 +642,13 @@ mod tests {
             .iter()
             .position(|(_, io)| *io == Io::Input("alice".into()))
             .expect("the keys are logged");
-        assert_eq!(log[typed + 1].1, Io::Input("\r".into()), "{log:?}");
+        // The tty echoes "alice" as it arrives, so its echo may be logged
+        // before or after the Enter: only the keys' own order is fixed.
+        let next_key = log[typed + 1..]
+            .iter()
+            .find(|(_, io)| matches!(io, Io::Input(_)))
+            .map(|(_, io)| io);
+        assert_eq!(next_key, Some(&Io::Input("\r".into())), "{log:?}");
         let asked = log
             .iter()
             .position(|(_, io)| matches!(io, Io::Output(b) if String::from_utf8_lossy(b).contains("name?")))

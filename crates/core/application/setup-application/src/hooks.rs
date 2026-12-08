@@ -148,6 +148,7 @@ impl Setup {
                 let mut response = self.mates_response(codec, &event);
                 let owed = self
                     .carried(native, &[], "", remaining(&[&response.context]))
+                    .unwrap_or_default()
                     .context;
                 response.context = compose_context(&[&response.context, &owed]);
                 Ok(HookAnswer {

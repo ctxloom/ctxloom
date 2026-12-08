@@ -13,7 +13,7 @@ use std::time::Instant;
 use daemon_api_client::Caller;
 use hook_relay::Offered;
 use process_env::EnvSnapshot;
-use setup_application::{HookCarried, HookContexts};
+use setup_application::{HookCarried, HookContexts, Unanswered};
 
 use crate::hook_library::HookDaemons;
 
@@ -114,8 +114,12 @@ impl HookContexts for DaemonHookContexts {
         urgencies: &[&str],
         wake: &str,
         budget: usize,
-    ) -> Option<HookCarried> {
-        let (caller, cwd, spool) = self.caller()?;
+    ) -> Result<HookCarried, Unanswered> {
+        // No session named: nothing waits for it, which is an answer.
+        if self.env.non_empty(run_ports::SESSION_VARIABLE).is_none() {
+            return Ok(HookCarried::default());
+        }
+        let (caller, cwd, spool) = self.caller().ok_or(Unanswered)?;
         // A printed delivery still waiting for a daemon: ask for no messages
         // (R4); the wake and what is owed go on as ever.
         let waiting = caller
@@ -123,9 +127,10 @@ impl HookContexts for DaemonHookContexts {
             .is_some_and(|session| printed_waits(&*spool, session));
         let urgencies = deliveries_asked(waiting, urgencies);
         let answered = self
-            .within(caller.hook_context(hook, (urgencies, wake), budget, &cwd))?
-            .ok()?;
-        Some(HookCarried {
+            .within(caller.hook_context(hook, (urgencies, wake), budget, &cwd))
+            .ok_or(Unanswered)?
+            .map_err(|_| Unanswered)?;
+        Ok(HookCarried {
             context: answered.context,
             offered: answered.offered,
         })

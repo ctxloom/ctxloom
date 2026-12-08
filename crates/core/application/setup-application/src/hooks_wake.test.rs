@@ -223,3 +223,15 @@ fn a_tool_call_asks_for_no_messages_and_delivers_none() {
         "one call per hook"
     );
 }
+
+// T14: a daemon that did not answer in time is not a daemon that said nothing
+// waits. The wake line is held back, but its wake is not redeemed: only an
+// answered "none" is stale.
+#[test]
+fn an_unanswered_wake_line_is_not_redeemed() {
+    let (setup, delivered) = hooked(None, false);
+    let answered = answer(&setup, &run_ports::wake_line(NONCE));
+    assert!(answered.offered.is_empty(), "{:?}", answered.offered);
+    setup.acknowledge(&answered.offered);
+    assert!(delivered.lock().unwrap().is_empty());
+}

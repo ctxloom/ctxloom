@@ -122,7 +122,7 @@ trap 'kill "$daemon" 2>/dev/null || true; rm -rf "$home"' EXIT
 log="$home/.ctxloom/daemon/daemon.log"
 endpoint=""
 for _ in $(seq 1 200); do
-    endpoint=$( { sed -n 's/.*serving at \(https:[^ ]*\).*/\1/p' "$log" 2>/dev/null || true; } | tail -1)
+    endpoint=$( { sed -n 's/.*ready at \(https:[^ ]*\).*/\1/p' "$log" 2>/dev/null || true; } | tail -1)
     [ -n "$endpoint" ] && break
     kill -0 "$daemon" 2>/dev/null || break
     sleep 0.05

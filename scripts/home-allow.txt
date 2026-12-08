@@ -11,5 +11,6 @@ justfile|lib="$HOME/.local/lib/ctxloom"|the install's own target: the installing
 justfile|wrapper="$HOME/.local/bin/ctxloom"|the install's own target (as above)
 justfile|mkdir -p "$lib" "$HOME/.local/bin"|the install's own target (as above)
 justfile|exec "$HOME/.local/lib/ctxloom/ctxloom" "$@"'|the installed wrapper's own script (as above)
+justfile|CTXLOOM_DATA_DIR="$HOME/.ctxloom" "$program" daemon ensure|the install starts its own daemon on the installing user's data dir (as above)
 justfile|"$built" "$HOME/.ctxloom"|`just install` refuses inside a session (scripts/install-guard.sh), so $HOME is the user's real home in her own terminal; shutdown stops that home's ctxloom
 justfile|export CTXLOOM_DATA_DIR="$HOME/.ctxloom"|literal text written into the installed wrapper and evaluated when the wrapper runs, in the user's shell: the default home named (owner 2026-11-30)

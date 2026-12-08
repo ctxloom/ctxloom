@@ -818,6 +818,61 @@ fn deep(depth: usize) -> usize {
     }
 }
 
+// The log says what each moment is: `bound at <endpoint>` when the discovery
+// file is published (clients may find it and wait), and `ready at <endpoint>`
+// once the start-up has caught the read models up and the probes passed
+// (clients are served). The line that was `serving at` named the second as the
+// first, so a start that took a minute read as one that had served all along.
+#[test]
+fn the_log_says_bound_at_the_publish_and_ready_at_the_end_of_the_start_up() {
+    let root = fixtures::root();
+    let home = root.root().join("home");
+    fixtures::mkdirs(&home);
+    let temp = root.root().join("tmp");
+    fixtures::mkdirs(&temp);
+    let home_text = home.display().to_string();
+    let place = super::Place {
+        stamp: "v0.0.0-test".to_string(),
+        home: home.clone(),
+        instance_lock: root.root().join("instance.lock"),
+        temp,
+        os: std::env::consts::OS.to_string(),
+        user_home: None,
+        engines: Vec::new(),
+        env: Arc::new(process_env::EnvSnapshot::of([("HOME", home_text.as_str())])),
+    };
+    let pace = super::Pace {
+        idle: Duration::from_millis(300),
+        poll: Duration::from_millis(20),
+        hand_over: Duration::from_secs(1),
+        supervised: false,
+    };
+    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&lines);
+    let say: Box<dyn FnMut(&str) + Send> =
+        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
+    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
+    let lines = lines.lock().unwrap();
+    let at = |prefix: &str| lines.iter().position(|line| line.starts_with(prefix));
+    let (bound, started, ready) = (
+        at("bound at "),
+        at("start-up: the launcher's start-up"),
+        at("ready at "),
+    );
+    assert!(
+        bound.is_some() && started.is_some() && ready.is_some(),
+        "{lines:?}"
+    );
+    assert!(bound < started && started < ready, "{lines:?}");
+    let endpoint = |line: &Option<usize>, prefix: &str| {
+        lines[line.unwrap()]
+            .strip_prefix(prefix)
+            .map(str::to_string)
+    };
+    assert_eq!(endpoint(&bound, "bound at "), endpoint(&ready, "ready at "));
+    assert!(at("serving at ").is_none(), "{lines:?}");
+}
+
 // The daemon serves on the runtime `build(workers())` makes: its workers
 // (never fewer than the minimum) are what keep messages flowing beside the
 // turns parked, and its blocking pool has the daemon's stack, which a deep
@@ -850,7 +905,7 @@ fn the_daemon_serves_on_a_runtime_of_its_workers() {
     let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
     let log = Arc::clone(&seen);
     let say: Box<dyn FnMut(&str) + Send> = Box::new(move |line: &str| {
-        if line.starts_with("serving at ") {
+        if line.starts_with("ready at ") {
             let runtime = tokio::runtime::Handle::current();
             let depth = 6 * 1024;
             let (done, deeply) = std::sync::mpsc::channel();
@@ -1556,7 +1611,7 @@ fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
             .lock()
             .unwrap()
             .iter()
-            .any(|l| l.starts_with("serving at ")),
+            .any(|l| l.starts_with("ready at ")),
         "it served: {:?}",
         said.lock().unwrap()
     );

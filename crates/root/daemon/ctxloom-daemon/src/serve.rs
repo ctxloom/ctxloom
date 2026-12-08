@@ -39,6 +39,7 @@ use session_files::SessionDirs;
 
 use super::files::{DaemonFiles, Instance, Unheld};
 use super::snapshots::snapshots_for_this_build;
+use crate::phases::Phases;
 use crate::{heartbeat, probes, InProcessCore, Pace, Projectors};
 
 /// How long a daemon starting waits for the single-instance lock.
@@ -171,18 +172,9 @@ pub(crate) fn serve(
     let lifeline = Arc::new(Lifeline::of(&fs, &env));
     let _watch = lifeline.watching(&say);
     let runtime = super::runtime::build(super::runtime::workers()).map_err(|e| e.to_string())?;
+    let phases = Phases::begin();
     let served = runtime.block_on(async move {
-        let store = opened_for_this_build(&fs, home, (&files, &stamp), &say).await?;
-        // The read models are registered in the kernel (S32), so a SIMPLE
-        // request waits for them; the launcher catches the same folds up
-        // for what other processes commit.
-        let mut kept = Projectors::default();
-        let core = InProcessCore::start_with(store, |store| {
-            kept = Projectors::filled(store);
-            kept.clone()
-        })
-        .await;
-        says_failed_projectors(&core.edge(), &say);
+        let (core, kept) = opened_core(&fs, home, (&files, &stamp), (&say, &phases)).await?;
         // Under test-support, the kill switch at a step (U6), on every book
         // the core applies: the launcher's, its one-shots', its clients'.
         #[cfg(feature = "test-support")]
@@ -206,7 +198,7 @@ pub(crate) fn serve(
             &kept,
             (os, user_home, stamp, pace, engines),
             (&files, &shared, &one_shots, &terminals),
-            (&say, &env, &sealing),
+            (&say, &env, &sealing, &phases),
         )
         .await;
         let (listener, mut launcher, own) = match started {
@@ -225,7 +217,7 @@ pub(crate) fn serve(
             }
         };
         let endpoint = own.endpoint.clone();
-        said(&say, &format!("serving at {endpoint}"));
+        said(&say, &format!("ready at {endpoint}"));
         let health = watching_health(&shared.heartbeat, &listener, (&files, pace), &say);
         let readiness = Readiness::of(&listener);
         held_at(&files, "serving", &say);
@@ -290,6 +282,32 @@ pub(crate) fn serve(
     // ends with the process.
     runtime.shutdown_timeout(RUNTIME_END);
     served.map_err(Unserved::Failed)
+}
+
+/// The store opened and its snapshots held to this build, then the core
+/// started over it with the read models registered in its kernel (S32), so a
+/// SIMPLE request waits for them; the launcher catches the same folds up for
+/// what other processes commit. Each is said with how long it took.
+async fn opened_core(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    (files, stamp): (&DaemonFiles, &str),
+    (say, phases): (&Say, &Phases),
+) -> Result<(InProcessCore<SqliteStore>, Projectors), String> {
+    let store = opened_for_this_build(fs, home, (files, stamp), say).await?;
+    said(say, &phases.lap("the store's open and snapshot purge"));
+    let mut kept = Projectors::default();
+    let core = InProcessCore::start_with(store, |store| {
+        kept = Projectors::filled(store);
+        kept.clone()
+    })
+    .await;
+    said(
+        say,
+        &phases.lap("the core's start (read models registered)"),
+    );
+    says_failed_projectors(&core.edge(), say);
+    Ok((core, kept))
 }
 
 #[expect(clippy::disallowed_methods, reason = "the daemon is the one writer")]
@@ -940,10 +958,11 @@ async fn start(
         Vec<daemon_application::HostedEngine>,
     ),
     (files, shared, one_shots, terminals): Hosts<'_>,
-    (say, env, sealing): (
+    (say, env, sealing, phases): (
         &Say,
         &Arc<process_env::EnvSnapshot>,
         &Arc<dyn run_ports::Sealing>,
+        &Phases,
     ),
 ) -> Result<(HookListener, Daemon<CoreEdge>, Discovery), String> {
     let edge = core.edge();
@@ -1007,6 +1026,7 @@ async fn start(
     let distilling = Arc::clone(&calls);
     let titling = Arc::clone(&calls);
     let listener = listening(&edge, files, &calls, (&bearer, &identity), say).await?;
+    said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
     // The one port the daemon listens on: no container is given a forward to it.
@@ -1048,7 +1068,7 @@ async fn start(
         core,
         (files, shared.as_ref()),
         (&own, &readiness),
-        say,
+        (say, phases),
     )
     .await
     {
@@ -1111,7 +1131,7 @@ async fn advertised_and_swept(
     core: &InProcessCore<SqliteStore>,
     (files, shared): (&DaemonFiles, &Shared),
     (own, readiness): (&Discovery, &Readiness),
-    say: &Say,
+    (say, phases): (&Say, &Phases),
 ) -> Result<Daemon<CoreEdge>, String> {
     // The services it will probe, shown while it starts: computed once.
     let probes = probes::Probes::computed();
@@ -1123,6 +1143,8 @@ async fn advertised_and_swept(
         drop(launcher);
         return Err(format!("the discovery file cannot be written: {e}"));
     }
+    said(say, &format!("bound at {}", own.endpoint));
+    said(say, &phases.lap("the discovery file published"));
     // Under test-support, held while `test-hold-at` names `warming`.
     #[cfg(feature = "test-support")]
     files.hold_at("warming");
@@ -1130,7 +1152,12 @@ async fn advertised_and_swept(
         said(say, &incomplete_line(&detail));
         shared.start_up_failed_with(Some(detail));
     }
+    said(
+        say,
+        &phases.lap("the launcher's start-up (catch-ups and sweep)"),
+    );
     become_ready(&probes, core.store(), shared, readiness, say).await;
+    said(say, &phases.lap("the readiness probes"));
     Ok(launcher)
 }
 

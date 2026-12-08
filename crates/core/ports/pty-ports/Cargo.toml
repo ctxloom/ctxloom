@@ -1,0 +1,13 @@
+[package]
+name = "pty-ports"
+version = "0.1.0"
+description = "The pseudo-terminal port: spawn a program on a terminal of a fixed size, read what it prints as timed chunks, type to it, resize it, wait for it or kill it. Adapters (pty-unix; a ConPTY one later) implement it"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

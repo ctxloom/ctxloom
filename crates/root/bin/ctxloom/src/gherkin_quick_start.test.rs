@@ -7,7 +7,9 @@
 //! one fails the step), read by `ctxloom session transcript show` as
 //! `capture::read_transcript` reads it; then the screen is given a short
 //! quiet ([`settle`]) before anything else is typed. The session is found by
-//! the title init gives it (`init: interview`, `init: configured`).
+//! the title init gives it (`init: interview`, `init: configured`). A
+//! message she sends is sent when that transcript records it as a `prompt`
+//! entry, never when the screen looks so.
 //!
 //! The terminal runs Alice's shell, `sh -i` with a fixed prompt and a clean
 //! environment ([`shell`]); the command is typed at its prompt, and the
@@ -239,14 +241,23 @@ fn token_from(
 /// Her home config: the claude-code engine's token by ctxloom's own auth
 /// mapping (`engines.claude-code.auth`, the `subscription` type's
 /// `CLAUDE_CODE_OAUTH_TOKEN`, from `source`: a `${file:...}` or `${env:...}`
-/// template), and, when `model` names one, `ANTHROPIC_MODEL` in the
-/// engine's environment, which every session of every agent carries.
+/// template), and the engine's environment, which every session of every
+/// agent carries (the interview's and, after the restart, the configured
+/// session's): `ANTHROPIC_MODEL` when `model` names one, and always
+/// `DISABLE_AUTOUPDATER=1`.
+///
+/// The agent under test does not change itself during the test: Claude
+/// Code's auto-updater is off (`DISABLE_AUTOUPDATER`, "Set to `1` to disable
+/// automatic background updates", https://code.claude.com/docs/en/env-vars).
+/// A live run once had it install an update mid-scenario, the same run
+/// whose message was typed and never sent (2026-12-07).
 fn home_config(source: &str, model: Option<&str>) -> String {
     let mut config = format!(
         "schema_version: 11\nengines:\n  claude-code:\n    auth:\n      use: subscription\n      subscription:\n        env:\n          CLAUDE_CODE_OAUTH_TOKEN: \"{source}\"\n"
     );
+    config.push_str("    env:\n      DISABLE_AUTOUPDATER: \"1\"\n");
     if let Some(model) = model {
-        config.push_str(&format!("    env:\n      ANTHROPIC_MODEL: \"{model}\"\n"));
+        config.push_str(&format!("      ANTHROPIC_MODEL: \"{model}\"\n"));
     }
     config
 }
@@ -605,7 +616,17 @@ fn interview_opens(w: &mut World, step: &Step) {
 fn configured_opens(w: &mut World, step: &Step) {
     in_step(step);
     opened(w, CONFIGURED_TITLE);
-    // No prompt opens it: it is ready when it has drawn and fallen quiet.
+    // No prompt opens it: it is ready when it has drawn its input box
+    // ([`has_opened`]) and fallen quiet. Quiet alone is no opening: the
+    // session is listed before Claude Code draws anything, and the
+    // terminal can be silent for longer than the settle in between, so a
+    // message was once typed before Claude Code read keys, its Enter lost
+    // (live3.log, 2026-12-07).
+    term(w).wait_for(
+        "Claude Code's input box",
+        Duration::from_secs(120),
+        has_opened,
+    );
     let settle = settle();
     term(w).quiet(settle, Duration::from_secs(120));
 }
@@ -616,7 +637,81 @@ const PERMISSION_ASKED: &str = "Do you want to proceed?";
 
 /// The foot of Claude Code's question form (its AskUserQuestion tool): a
 /// turn that shows it waits on her, and ends no turn until she answers.
-const QUESTION_FORM: &str = "Esc to cancel";
+/// Its own words, not "Esc to cancel", which a permission prompt's foot
+/// says too (as the passing live run's cast drew them, 2026-12-07:
+/// `Enter to select · Tab/Arrow keys to navigate · Esc to cancel`).
+const QUESTION_FORM: &str = "Tab/Arrow keys to navigate";
+
+/// What Claude Code's screen is waiting on her for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// A permission prompt ([`PERMISSION_ASKED`]).
+    Permission,
+    /// Its question form ([`QUESTION_FORM`]).
+    Question,
+    /// Neither.
+    Neither,
+}
+
+/// What `screen` shows: a screen holding [`PERMISSION_ASKED`] is a
+/// permission prompt, whatever else it holds.
+fn shown(screen: &str) -> Shown {
+    if screen.contains(PERMISSION_ASKED) {
+        Shown::Permission
+    } else if screen.contains(QUESTION_FORM) {
+        Shown::Question
+    } else {
+        Shown::Neither
+    }
+}
+
+/// The text of Claude Code's input box: the rows between the screen's
+/// last two rules (rows of `\u{2500}` alone), its `\u{276f}` taken off and
+/// its rows joined by single spaces; none when the screen has no two rules.
+fn input_box(screen: &str) -> Option<String> {
+    let rows: Vec<&str> = screen.lines().collect();
+    let rules: Vec<usize> = (0..rows.len()).filter(|&i| is_rule(rows[i])).collect();
+    let [.., top, bottom] = rules[..] else {
+        return None;
+    };
+    let text = rows[top + 1..bottom].join(" ");
+    let text = text.trim_start();
+    let text = text.strip_prefix('\u{276f}').unwrap_or(text);
+    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// A rule of Claude Code's screen: a row of `\u{2500}` alone, as wide as a
+/// box is (the input box's are the terminal's width).
+fn is_rule(row: &str) -> bool {
+    let row = row.trim();
+    row.chars().count() >= 20 && row.chars().all(|c| c == '\u{2500}')
+}
+
+/// Whether Claude Code has opened on the screen: its own (alternate)
+/// screen is up and its input box ([`input_box`]) is drawn on it. Its
+/// first frames, the banner alone, are not yet an opening; nor is a box on
+/// her shell's screen, left by a Claude Code that has exited.
+fn has_opened(screen: &vt100::Screen) -> bool {
+    if !screen.alternate_screen() {
+        return false;
+    }
+    let (_, columns) = screen.size();
+    let text = screen.rows(0, columns.get()).collect::<Vec<_>>().join("\n");
+    input_box(&text).is_some()
+}
+
+/// How many of the transcript's `prompt` entries are `message`, its
+/// whitespace aside: a message Claude Code took (its UserPromptSubmit,
+/// which ctxloom records), whatever the screen shows.
+fn prompts_of(lines: &[Value], message: &str) -> usize {
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let message = words(message);
+    lines
+        .iter()
+        .filter_map(|line| line.get("prompt")?.get("text")?.as_str())
+        .filter(|text| words(text) == message)
+        .count()
+}
 
 /// What a wait on the agent came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -636,9 +731,15 @@ fn approve_until(w: &mut World, stop_at_a_question: bool) -> Waited {
     let deadline = Instant::now() + turn_limit();
     let mut last_look: Option<Instant> = None;
     let waited = loop {
-        let screen = term(w).screen();
-        if screen.contains(PERMISSION_ASKED) {
+        // A marker seen decides nothing until the screen has fallen quiet
+        // and been read again: a read taken mid-redraw may hold a prompt's
+        // foot without its head.
+        let mut seen = shown(&term(w).screen());
+        if seen != Shown::Neither {
             term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
+            seen = shown(&term(w).screen());
+        }
+        if seen == Shown::Permission {
             term(w).enter();
             // Until the question is gone, so one ask is answered once.
             term(w).wait_for(
@@ -648,7 +749,7 @@ fn approve_until(w: &mut World, stop_at_a_question: bool) -> Waited {
             );
             continue;
         }
-        if screen.contains(QUESTION_FORM) {
+        if seen == Shown::Question {
             if stop_at_a_question {
                 break Waited::Asked;
             }
@@ -722,9 +823,33 @@ fn sends(w: &mut World, step: &Step) {
     in_step(step);
     let text = doc(step);
     let message = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let harp = w.quick_start.session.clone().expect("a session is open");
+    let before = prompts_of(&super::capture::read_transcript(w, &harp), &message);
     term(w).send(&message);
     term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
     term(w).enter();
+    // Sent when the session's transcript records it as a prompt
+    // ([`prompts_of`]): Claude Code took it and its turn began. No read of
+    // the screen says so: a box read empty while Claude Code was still
+    // starting once passed a message that was never sent (live3.log,
+    // 2026-12-07). One Enter only: a lost one is reported here, never
+    // hidden by a second.
+    let limit = Duration::from_secs(30);
+    let deadline = Instant::now() + limit;
+    loop {
+        let lines = super::capture::read_transcript(w, &harp);
+        if prompts_of(&lines, &message) > before {
+            break;
+        }
+        if Instant::now() >= deadline {
+            let dump = term(w).dump("the message to be sent");
+            panic!(
+                "the message was typed and Enter pressed, but it was never sent: the session's transcript records no such prompt after {}s: {lines:#?}\n{dump}",
+                limit.as_secs()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
 }
 
 #[when(expr = "she types {string} and presses Enter")]
@@ -861,6 +986,219 @@ mod tests {
         assert!(is_question("Keep it? [Y/n] "));
         assert!(!is_question("Cloning ctxloom-default..."));
         assert!(!is_question(""));
+    }
+
+    /// The foot of a permission prompt, as the failed live run's screen
+    /// showed it (2026-12-07), and as the passing run's cast drew it.
+    const PERMISSION_FOOT: &str =
+        " Esc to cancel \u{b7} Tab to amend \u{b7} ctrl+x r to report unwanted prompt";
+
+    /// A permission prompt, whole: from the failed live run's screen
+    /// (2026-12-07).
+    const PERMISSION_SCREEN: &str = "\
+\u{25cf} Inspecting remote, searching and bundle command help and bundle list
+ Bash command
+ Inspect remote, search and bundle command help and bundle list
+
+ Do you want to proceed?
+ \u{276f} 1. Yes
+   2. Yes, and don't ask again for ctxloom remote *, ctxloom search *, and ctxloom bundle *
+   3. Yes, and switch to auto mode \u{b7} auto mode handles these prompts for you
+   4. No
+
+ Esc to cancel \u{b7} Tab to amend \u{b7} ctrl+x r to report unwanted prompt
+";
+
+    /// The question form (Claude Code's AskUserQuestion), from the passing
+    /// live run's cast, rendered (2026-12-07), its options shortened.
+    const QUESTION_SCREEN: &str = "\
+\u{2190}  \u{2610} Stack  \u{2610} Models  \u{2610} Env model  \u{2610} Companions  \u{2714} Submit  \u{2192}
+
+\u{2502} What stack will this project use? The directory has no code yet, so I can't detect it.
+
+\u{276f} 1. Not decided yet (Recommended)
+  2. Go
+  5. Type something.
+  6. Chat about this
+
+Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
+";
+
+    #[test]
+    fn a_permission_prompt_is_one_whatever_its_foot_says() {
+        assert_eq!(shown(PERMISSION_SCREEN), Shown::Permission);
+    }
+
+    #[test]
+    fn the_question_form_is_a_question() {
+        assert_eq!(shown(QUESTION_SCREEN), Shown::Question);
+    }
+
+    /// A read taken mid-redraw: the permission prompt's foot drawn, its
+    /// head not yet. It is no question form.
+    #[test]
+    fn a_half_drawn_permission_prompt_is_no_question() {
+        let half = format!("\u{25cf} Inspecting remote\n\n{PERMISSION_FOOT}\n");
+        assert_eq!(shown(&half), Shown::Neither);
+    }
+
+    #[test]
+    fn a_screen_with_neither_shows_neither() {
+        assert_eq!(
+            shown("\u{25cf} Web Search(\"x\")\n  \u{23bf}  Did 1 search in 7s\n"),
+            Shown::Neither
+        );
+    }
+
+    /// The message of j003000's configured session.
+    const HELLO: &str = "Create a hello-world Rust project in the directory hello whose src/main.rs has the line use std::collections::HashMap; and never uses it, so that cargo build prints a warning. Build it, then fix the warning and build it again.";
+
+    /// Typed, its Enter lost: the screen of the failed live run of
+    /// 2026-12-07 (live2.log), its blank rows dropped.
+    const TYPED_SCREEN: &str = "\
+ \u{2590}\u{259b}\u{2588}\u{2588}\u{2588}\u{259b}\u{2588}   Claude Code v2.1.337
+\u{259d}\u{259c}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2580}  Haiku 5.5 \u{b7} Claude API
+ \u{259d}\u{259d}   \u{259d}\u{259d}   /tmp/.tmpsQMEyU/project
+
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus
+  5.5. Switch with /model.
+
+                                                            \u{2714} Update installed \u{b7} Restart to update
+\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+\u{276f} Create a hello-world Rust project in the directory hello whose src/main.rs has the line use
+  std::collections::HashMap; and never uses it, so that cargo build prints a warning. Build it,
+  then fix the warning and build it again.
+\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+  Haiku 5.5 \u{2502} \u{2301} tidal-dingy-tanning
+  \u{23f5}\u{23f5} accept edits on (shift+tab to cycle)
+";
+
+    /// Sent: the passing live run's cast, rendered 0.4 s after its Enter
+    /// (2026-12-07). The message is above, in the conversation; the box is
+    /// empty.
+    const SENT_SCREEN: &str = "\
+ \u{2590}\u{259b}\u{2588}\u{2588}\u{2588}\u{259b}\u{2588}   Claude Code v2.1.337
+\u{259d}\u{259c}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2580}  Haiku 5.5 \u{b7} Claude API
+ \u{259d}\u{259d}   \u{259d}\u{259d}   /home/you/project
+  Fable 5.2 is here for your longest and toughest coding tasks. It draws down usage faster than Opus
+  5.5. Switch with /model.
+\u{276f} Create a hello-world Rust project in the directory hello whose src/main.rs has the line use
+  std::collections::HashMap; and never uses it, so that cargo build prints a warning. Build it,
+  then fix the warning and build it again.
+\u{273b} Topsy-turvying\u{2026}
+                                                                                \u{25d0} medium \u{b7} /effort
+\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+\u{276f}
+\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}
+  Haiku 5.5 \u{2502} $0.00 \u{2502} \u{2301} unguided-rectal-grazing
+  \u{23f5}\u{23f5} accept edits on (shift+tab to cycle) \u{b7} esc to interrupt \u{b7} \u{2190} for agents
+";
+
+    /// `screen`'s rows drawn on a terminal of j003000's size, as Claude
+    /// Code draws them: on its alternate screen when `alternate`.
+    fn drawn(screen: &str, alternate: bool) -> vt100::Parser {
+        let size = |n: u16| std::num::NonZeroU16::new(n).expect("a size");
+        let mut parser = vt100::Parser::new(size(40), size(100), 0);
+        if alternate {
+            parser.process(b"\x1b[?1049h\x1b[H");
+        }
+        parser.process(screen.replace('\n', "\r\n").as_bytes());
+        parser
+    }
+
+    #[test]
+    fn claude_code_has_opened_when_its_input_box_is_drawn() {
+        assert!(has_opened(drawn(SENT_SCREEN, true).screen()));
+        assert!(has_opened(drawn(TYPED_SCREEN, true).screen()));
+    }
+
+    /// Its first frames: the banner, no input box yet. A key typed now is
+    /// typed before Claude Code reads keys (live3.log, 2026-12-07).
+    #[test]
+    fn claude_code_starting_has_not_opened() {
+        let banner =
+            "\n \u{2590}\u{259b}\u{2588}\u{2588}\u{2588}\u{259b}\u{2588}   Claude Code v2.1.337\n";
+        assert!(!has_opened(drawn(banner, true).screen()));
+        assert!(!has_opened(drawn("", true).screen()));
+    }
+
+    /// Before the restart's Claude Code draws, the terminal shows her
+    /// shell's screen (init's own output): whatever it holds, no Claude
+    /// Code has opened on it; nor once Claude Code has left its screen.
+    #[test]
+    fn a_box_off_claude_codes_screen_is_not_an_opening() {
+        assert!(!has_opened(drawn(SENT_SCREEN, false).screen()));
+        let mut left = drawn(SENT_SCREEN, true);
+        left.process(b"\x1b[?1049l");
+        assert!(!has_opened(left.screen()));
+    }
+
+    /// A prompt entry of a session's transcript, as `read_transcript`
+    /// gives it.
+    fn prompt(text: &str) -> Value {
+        serde_json::json!({"prompt": {"prompt_id": "p1", "text": text}})
+    }
+
+    #[test]
+    fn a_message_sent_is_a_prompt_of_the_transcript() {
+        let lines = vec![
+            prompt("Take every default"),
+            serde_json::json!({"turn_end": {"prompt_id": "p1"}}),
+            prompt(HELLO),
+        ];
+        assert_eq!(prompts_of(&lines, HELLO), 1);
+    }
+
+    /// Claude Code keeps the message as typed; it is the same message
+    /// however its whitespace runs.
+    #[test]
+    fn a_prompt_is_the_message_whatever_its_whitespace() {
+        let wrapped = HELLO.replacen(' ', "\n", 3) + "\n";
+        assert_eq!(prompts_of(&[prompt(&wrapped)], HELLO), 1);
+    }
+
+    /// Typed and never sent (live2.log, live3.log): no prompt recorded,
+    /// whatever the screen showed.
+    #[test]
+    fn a_message_not_sent_is_no_prompt() {
+        assert_eq!(prompts_of(&[], HELLO), 0);
+        assert_eq!(prompts_of(&[prompt("Take every default")], HELLO), 0);
+        assert_eq!(
+            prompts_of(&[serde_json::json!({"words": {"text": HELLO}})], HELLO),
+            0
+        );
+    }
+
+    #[test]
+    fn the_box_is_the_text_between_the_last_two_rules() {
+        assert_eq!(input_box(SENT_SCREEN).as_deref(), Some(""));
+        let typed = input_box(TYPED_SCREEN).expect("a box");
+        assert!(
+            typed.starts_with("Create a hello-world Rust project"),
+            "{typed}"
+        );
+        assert!(typed.ends_with("build it again."), "{typed}");
+    }
+
+    #[test]
+    fn a_screen_with_no_box_has_none() {
+        assert_eq!(input_box("no rules here\n"), None);
+    }
+
+    #[test]
+    fn every_claude_code_launch_has_its_auto_updater_off() {
+        for model in [None, Some(LIVE_MODEL)] {
+            let config = home_config("${env:CLAUDE_CODE_OAUTH_TOKEN}", model);
+            assert!(
+                config.contains("\n    env:\n      DISABLE_AUTOUPDATER: \"1\"\n"),
+                "{config}"
+            );
+        }
+        let config = home_config("x", Some(LIVE_MODEL));
+        assert!(
+            config.contains(&format!("      ANTHROPIC_MODEL: \"{LIVE_MODEL}\"\n")),
+            "{config}"
+        );
     }
 
     #[test]

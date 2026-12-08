@@ -7,7 +7,9 @@
 //! one fails the step), read by `ctxloom session transcript show` as
 //! `capture::read_transcript` reads it; then the screen is given a short
 //! quiet ([`settle`]) before anything else is typed. The session is found by
-//! the title init gives it (`init: interview`, `init: configured`).
+//! the title init gives it (`init: interview`, `init: configured`). A
+//! message she sends is sent when that transcript records it as a `prompt`
+//! entry, never when the screen looks so.
 //!
 //! The terminal runs Alice's shell, `sh -i` with a fixed prompt and a clean
 //! environment ([`shell`]); the command is typed at its prompt, and the
@@ -614,7 +616,17 @@ fn interview_opens(w: &mut World, step: &Step) {
 fn configured_opens(w: &mut World, step: &Step) {
     in_step(step);
     opened(w, CONFIGURED_TITLE);
-    // No prompt opens it: it is ready when it has drawn and fallen quiet.
+    // No prompt opens it: it is ready when it has drawn its input box
+    // ([`has_opened`]) and fallen quiet. Quiet alone is no opening: the
+    // session is listed before Claude Code draws anything, and the
+    // terminal can be silent for longer than the settle in between, so a
+    // message was once typed before Claude Code read keys, its Enter lost
+    // (live3.log, 2026-12-07).
+    term(w).wait_for(
+        "Claude Code's input box",
+        Duration::from_secs(120),
+        has_opened,
+    );
     let settle = settle();
     term(w).quiet(settle, Duration::from_secs(120));
 }
@@ -675,12 +687,30 @@ fn is_rule(row: &str) -> bool {
     row.chars().count() >= 20 && row.chars().all(|c| c == '\u{2500}')
 }
 
-/// Whether Claude Code's input box still holds `message`, typed and not yet
-/// sent: the box ([`input_box`]) holds its first words. A message sent
-/// leaves the box (Claude Code shows it above, in the conversation).
-fn holds_message(screen: &str, message: &str) -> bool {
-    let first: Vec<&str> = message.split_whitespace().take(5).collect();
-    !first.is_empty() && input_box(screen).is_some_and(|text| text.contains(&first.join(" ")))
+/// Whether Claude Code has opened on the screen: its own (alternate)
+/// screen is up and its input box ([`input_box`]) is drawn on it. Its
+/// first frames, the banner alone, are not yet an opening; nor is a box on
+/// her shell's screen, left by a Claude Code that has exited.
+fn has_opened(screen: &vt100::Screen) -> bool {
+    if !screen.alternate_screen() {
+        return false;
+    }
+    let (_, columns) = screen.size();
+    let text = screen.rows(0, columns.get()).collect::<Vec<_>>().join("\n");
+    input_box(&text).is_some()
+}
+
+/// How many of the transcript's `prompt` entries are `message`, its
+/// whitespace aside: a message Claude Code took (its UserPromptSubmit,
+/// which ctxloom records), whatever the screen shows.
+fn prompts_of(lines: &[Value], message: &str) -> usize {
+    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let message = words(message);
+    lines
+        .iter()
+        .filter_map(|line| line.get("prompt")?.get("text")?.as_str())
+        .filter(|text| words(text) == message)
+        .count()
 }
 
 /// What a wait on the agent came to.
@@ -793,22 +823,32 @@ fn sends(w: &mut World, step: &Step) {
     in_step(step);
     let text = doc(step);
     let message = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let harp = w.quick_start.session.clone().expect("a session is open");
+    let before = prompts_of(&super::capture::read_transcript(w, &harp), &message);
     term(w).send(&message);
     term(w).quiet(Duration::from_millis(300), Duration::from_secs(30));
     term(w).enter();
-    // Sent when it has left the input box ([`holds_message`]). One Enter
-    // only: a lost one is reported here, never hidden by a second.
+    // Sent when the session's transcript records it as a prompt
+    // ([`prompts_of`]): Claude Code took it and its turn began. No read of
+    // the screen says so: a box read empty while Claude Code was still
+    // starting once passed a message that was never sent (live3.log,
+    // 2026-12-07). One Enter only: a lost one is reported here, never
+    // hidden by a second.
     let limit = Duration::from_secs(30);
     let deadline = Instant::now() + limit;
-    while holds_message(&term(w).screen(), &message) {
+    loop {
+        let lines = super::capture::read_transcript(w, &harp);
+        if prompts_of(&lines, &message) > before {
+            break;
+        }
         if Instant::now() >= deadline {
-            let dump = term(w).dump("the message to leave the input box");
+            let dump = term(w).dump("the message to be sent");
             panic!(
-                "the message was typed and Enter pressed, but it was never sent: Claude Code's input box still holds it after {}s\n{dump}",
+                "the message was typed and Enter pressed, but it was never sent: the session's transcript records no such prompt after {}s: {lines:#?}\n{dump}",
                 limit.as_secs()
             );
         }
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 
@@ -1054,15 +1094,79 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
   \u{23f5}\u{23f5} accept edits on (shift+tab to cycle) \u{b7} esc to interrupt \u{b7} \u{2190} for agents
 ";
 
-    #[test]
-    fn a_message_typed_and_not_sent_is_still_in_the_box() {
-        assert!(holds_message(TYPED_SCREEN, HELLO));
+    /// `screen`'s rows drawn on a terminal of j003000's size, as Claude
+    /// Code draws them: on its alternate screen when `alternate`.
+    fn drawn(screen: &str, alternate: bool) -> vt100::Parser {
+        let size = |n: u16| std::num::NonZeroU16::new(n).expect("a size");
+        let mut parser = vt100::Parser::new(size(40), size(100), 0);
+        if alternate {
+            parser.process(b"\x1b[?1049h\x1b[H");
+        }
+        parser.process(screen.replace('\n', "\r\n").as_bytes());
+        parser
     }
 
     #[test]
-    fn a_sent_message_is_not_in_the_box_though_it_is_on_the_screen() {
-        assert!(SENT_SCREEN.contains("Create a hello-world Rust project"));
-        assert!(!holds_message(SENT_SCREEN, HELLO));
+    fn claude_code_has_opened_when_its_input_box_is_drawn() {
+        assert!(has_opened(drawn(SENT_SCREEN, true).screen()));
+        assert!(has_opened(drawn(TYPED_SCREEN, true).screen()));
+    }
+
+    /// Its first frames: the banner, no input box yet. A key typed now is
+    /// typed before Claude Code reads keys (live3.log, 2026-12-07).
+    #[test]
+    fn claude_code_starting_has_not_opened() {
+        let banner =
+            "\n \u{2590}\u{259b}\u{2588}\u{2588}\u{2588}\u{259b}\u{2588}   Claude Code v2.1.337\n";
+        assert!(!has_opened(drawn(banner, true).screen()));
+        assert!(!has_opened(drawn("", true).screen()));
+    }
+
+    /// Before the restart's Claude Code draws, the terminal shows her
+    /// shell's screen (init's own output): whatever it holds, no Claude
+    /// Code has opened on it; nor once Claude Code has left its screen.
+    #[test]
+    fn a_box_off_claude_codes_screen_is_not_an_opening() {
+        assert!(!has_opened(drawn(SENT_SCREEN, false).screen()));
+        let mut left = drawn(SENT_SCREEN, true);
+        left.process(b"\x1b[?1049l");
+        assert!(!has_opened(left.screen()));
+    }
+
+    /// A prompt entry of a session's transcript, as `read_transcript`
+    /// gives it.
+    fn prompt(text: &str) -> Value {
+        serde_json::json!({"prompt": {"prompt_id": "p1", "text": text}})
+    }
+
+    #[test]
+    fn a_message_sent_is_a_prompt_of_the_transcript() {
+        let lines = vec![
+            prompt("Take every default"),
+            serde_json::json!({"turn_end": {"prompt_id": "p1"}}),
+            prompt(HELLO),
+        ];
+        assert_eq!(prompts_of(&lines, HELLO), 1);
+    }
+
+    /// Claude Code keeps the message as typed; it is the same message
+    /// however its whitespace runs.
+    #[test]
+    fn a_prompt_is_the_message_whatever_its_whitespace() {
+        let wrapped = HELLO.replacen(' ', "\n", 3) + "\n";
+        assert_eq!(prompts_of(&[prompt(&wrapped)], HELLO), 1);
+    }
+
+    /// Typed and never sent (live2.log, live3.log): no prompt recorded,
+    /// whatever the screen showed.
+    #[test]
+    fn a_message_not_sent_is_no_prompt() {
+        assert_eq!(prompts_of(&[], HELLO), 0);
+        assert_eq!(prompts_of(&[prompt("Take every default")], HELLO), 0);
+        assert_eq!(
+            prompts_of(&[serde_json::json!({"words": {"text": HELLO}})], HELLO),
+            0
+        );
     }
 
     #[test]
@@ -1077,9 +1181,8 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
     }
 
     #[test]
-    fn a_screen_with_no_box_holds_no_message() {
+    fn a_screen_with_no_box_has_none() {
         assert_eq!(input_box("no rules here\n"), None);
-        assert!(!holds_message("no rules here\n", HELLO));
     }
 
     #[test]

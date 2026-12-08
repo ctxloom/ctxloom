@@ -683,8 +683,13 @@ pub enum Called {
     Unauthenticated,
     /// The daemon does not serve the method (`/<service>/<method>`).
     Unimplemented { method: String },
-    /// No daemon answered at the endpoint.
+    /// No daemon answered at the endpoint: nothing was sent, or the
+    /// connection was gone. Safe to try again on another daemon.
     Unreachable { detail: String },
+    /// A daemon was reached and did not answer in time. It may have applied
+    /// the call: a caller neither retries nor holds it as one no daemon
+    /// served, and reads the state back before it acts again.
+    Unanswered { detail: String },
     /// Any other status: its gRPC code and the text it carried.
     Failed { code: i32, detail: String },
     /// A failure the daemon said in a diagnostic of its own (step 10a U2:
@@ -721,6 +726,7 @@ impl Diagnostic for Called {
             Called::Unauthenticated => code!("unauthenticated"),
             Called::Unimplemented { .. } => code!("unimplemented"),
             Called::Unreachable { .. } => code!("unreachable"),
+            Called::Unanswered { .. } => code!("unanswered"),
             Called::Failed { .. } => code!("failed"),
             Called::Diagnosed { code, .. } => code,
         }
@@ -731,7 +737,9 @@ impl Diagnostic for Called {
             Called::Refused { refusal, .. } => vec![("code", refusal.type_url.as_str().into())],
             Called::Unauthenticated => Vec::new(),
             Called::Unimplemented { method } => vec![("method", method.as_str().into())],
-            Called::Unreachable { detail } => vec![("ext_err_txt", detail.as_str().into())],
+            Called::Unreachable { detail } | Called::Unanswered { detail } => {
+                vec![("ext_err_txt", detail.as_str().into())]
+            }
             Called::Failed { code, detail } => vec![
                 ("code", i64::from(*code).into()),
                 ("ext_err_txt", detail.as_str().into()),
@@ -818,6 +826,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(Called::Unreachable {
             detail: "connection refused".to_string(),
+        }),
+        Box::new(Called::Unanswered {
+            detail: "no answer within 5s".to_string(),
         }),
         Box::new(Called::Failed {
             code: 13,

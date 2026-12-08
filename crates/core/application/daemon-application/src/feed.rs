@@ -26,7 +26,10 @@
 //! its token back ([`Unsent`]): the messages fed so far are recorded fed, as
 //! a range of their own (`runs::turn_fed_key`), and the rest stays buffered
 //! for the next round. A conversation that already took an id answers
-//! [`Queued::Already`], which counts as fed.
+//! [`Queued::Already`], which counts as fed. A message the engine only holds
+//! ([`Queued::Held`]) is not fed: it earns no fed record, and the engine's
+//! own turn start records it fed; an engine that exits holding it leaves it
+//! in the buffer, and the run's end gives it back to the next run.
 
 use agent_feed_port::{ChildMessage, Gate, MessageDelivery, Queued, Recorded, Unsent};
 use angzarr_embedded::v1::{event_page, Cover, DeliveryOutcome, EventBook, Uuid};
@@ -61,28 +64,49 @@ impl Right {
     }
 }
 
-/// How many messages of `entry`, from the front, `hosted`'s child took. The
-/// first has its turn's delivery unless the entry is a join or the rest of a
-/// turn (its first was fed already); the others are steers.
-fn hand(hosted: &Hosted, entry: &Unfed, right: Right) -> usize {
+/// What `hosted`'s child did with an entry's messages.
+struct Handed {
+    /// How many of them, from the front, it took: written, or held.
+    taken: usize,
+    /// The ids it wrote: fed.
+    written: Vec<String>,
+}
+
+/// Hand `entry`'s messages to `hosted`'s child, from the front. The first has
+/// its turn's delivery unless the entry is a join or the rest of a turn (its
+/// first was fed already); the others are steers. A message the engine only
+/// held is taken but not fed: it is noted held, not sent again, and left
+/// unrecorded so an engine that exits with it gives it back.
+fn hand(hosted: &mut Hosted, entry: &Unfed, right: Right) -> Handed {
+    let mut written = Vec::new();
     for (at, message) in entry.messages.iter().enumerate() {
+        if hosted.held.contains(&message.message_id) {
+            continue;
+        }
         let delivery = match (at, entry.steers) {
             (0, false) => child_delivery(message.delivery),
             _ => MessageDelivery::Steer,
         };
         let Some(token) = right.token() else {
-            return at;
+            return Handed { taken: at, written };
         };
         let sent: Result<Queued, Unsent> = hosted.control.send(
             token,
             ChildMessage::new(message.message_id.clone(), message.text.clone()),
             delivery,
         );
-        if sent.is_err() {
-            return at;
+        match sent {
+            Err(_) => return Handed { taken: at, written },
+            Ok(Queued::Held) => {
+                hosted.held.insert(message.message_id.clone());
+            }
+            Ok(_) => written.push(message.message_id.clone()),
         }
     }
-    entry.messages.len()
+    Handed {
+        taken: entry.messages.len(),
+        written,
+    }
 }
 
 /// The page, in `books`, that recorded the turn the delivery queued: its
@@ -174,15 +198,12 @@ impl<E: Edge + 'static> Daemon<E> {
     /// it was fed and recorded.
     async fn hand_entry(&mut self, at: &RunAt, entry: &Unfed, right: Right) -> bool {
         let run = at.run();
-        let Some(hosted) = self.hosted.get(&run) else {
+        let Some(hosted) = self.hosted.get_mut(&run) else {
             return false;
         };
-        let fed = hand(hosted, entry, right);
-        if fed > 0 {
-            let ids: Vec<String> = entry.messages[..fed]
-                .iter()
-                .map(|message| message.message_id.clone())
-                .collect();
+        let handed = hand(hosted, entry, right);
+        if !handed.written.is_empty() {
+            let ids = handed.written;
             let book = turn_fed_book(
                 &runs::run_root(&at.session, at.incarnation),
                 entry.turn,
@@ -199,7 +220,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 }
             }
         }
-        if fed < entry.messages.len() {
+        if handed.taken < entry.messages.len() {
             return false;
         }
         self.done.insert(fed_key(at, entry));

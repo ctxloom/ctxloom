@@ -416,9 +416,9 @@ impl crate::HookContexts for Owes {
         _: &[&str],
         _: &str,
         budget: usize,
-    ) -> Option<crate::HookCarried> {
+    ) -> Result<crate::HookCarried, crate::Unanswered> {
         self.0.lock().unwrap().push(format!("{hook} {budget}"));
-        Some(crate::HookCarried {
+        Ok(crate::HookCarried {
             context: "re-assembled".to_string(),
             ..crate::HookCarried::default()
         })
@@ -440,7 +440,7 @@ fn test_a_prompt_or_a_tool_result_carries_the_context_its_session_is_owed() {
             deliveries: &[&str],
             wake: &str,
             budget: usize,
-        ) -> Option<crate::HookCarried> {
+        ) -> Result<crate::HookCarried, crate::Unanswered> {
             self.0.hook_context(hook, deliveries, wake, budget)
         }
     }
@@ -492,9 +492,9 @@ fn test_a_skills_mates_and_an_owed_context_are_carried_together() {
             _: &[&str],
             _: &str,
             budget: usize,
-        ) -> Option<crate::HookCarried> {
+        ) -> Result<crate::HookCarried, crate::Unanswered> {
             assert!(budget < 10_000, "what the mates line left: {budget}");
-            Some(crate::HookCarried {
+            Ok(crate::HookCarried {
                 context: "re-assembled".to_string(),
                 ..crate::HookCarried::default()
             })

@@ -118,7 +118,11 @@ fn a_wake_whose_time_ran_out_is_disarmed_and_its_messages_wait() {
     assert_eq!(waker.expired(N1), Some(WakeAct::Disarm(N1.to_string())));
     assert_eq!(waker.armed(), None);
     assert_eq!(waker.expired(N1), None, "once");
-    assert_eq!(waker.heard(&signal(&["m1"], N1), never()), None, "lagging");
+    assert_eq!(
+        waker.heard(&signal(&["m1"], N1), never()),
+        Some(WakeAct::Disarm(N1.to_string())),
+        "lagging: disarmed again, which is idempotent"
+    );
     assert_eq!(waker.heard(&signal(&["m1"], ""), never()), None, "m1 waits");
     assert_eq!(
         waker.heard(&signal(&["m1", "m2"], ""), mint(N2)),
@@ -153,13 +157,46 @@ fn a_wake_outstanding_at_the_first_signal_is_disarmed() {
     assert_eq!(waker.heard(&signal(&["m1"], ""), never()), None, "m1 waits");
 }
 
-// After the first signal, a wake outstanding that is not this poster's is
-// waited out, never disarmed or doubled.
+// A session has one poster, so a wake outstanding at a later signal that is
+// not the armed one is an orphan too: disarmed, never waited out.
 #[test]
-fn a_wake_outstanding_later_that_is_not_ours_is_waited_out() {
+fn a_wake_outstanding_later_that_is_not_ours_is_disarmed() {
     let mut waker = Waker::new();
     assert_eq!(waker.heard(&signal(&[], ""), never()), None);
-    assert_eq!(waker.heard(&signal(&["m1"], N2), never()), None);
+    assert_eq!(
+        waker.heard(&signal(&["m1"], N2), never()),
+        Some(WakeAct::Disarm(N2.to_string()))
+    );
+}
+
+// T14: the daemon applied the issue, but its answer was lost: the poster
+// forgot the wake (`not_issued`) while the daemon still holds it outstanding.
+// The next signal shows it, and the poster disarms it, so the session can be
+// woken again.
+#[test]
+fn a_wake_issued_but_unconfirmed_is_disarmed_when_a_signal_shows_it() {
+    let mut waker = Waker::new();
+    assert_eq!(
+        waker.heard(&signal(&["m1"], ""), mint(N1)),
+        Some(WakeAct::Wake(N1.to_string()))
+    );
+    waker.not_issued(N1);
+    assert_eq!(
+        waker.heard(&signal(&["m1"], N1), never()),
+        Some(WakeAct::Disarm(N1.to_string()))
+    );
+}
+
+// The armed wake's own nonce is never an orphan, and another nonce beside it
+// is.
+#[test]
+fn an_outstanding_wake_beside_the_armed_one_is_disarmed() {
+    let mut waker = woken();
+    assert_eq!(waker.heard(&signal(&["m1"], N1), never()), None);
+    assert_eq!(
+        waker.heard(&signal(&["m1"], N2), never()),
+        Some(WakeAct::Disarm(N2.to_string()))
+    );
 }
 
 // A wake the daemon could not issue (not reached in time) is tried again at

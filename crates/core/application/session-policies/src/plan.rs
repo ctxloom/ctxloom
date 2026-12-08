@@ -678,7 +678,11 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 .filter_map(|id| owed.iter().find(|m| &m.message_id == id).cloned())
                 .collect();
             steps.push(Step::Deliver {
-                key: keyed.key.clone(),
+                // The daemon notes a taken step by this key for its whole
+                // process: a run's own, or a message given back by it would
+                // be filtered from every later run's plan. The command's
+                // key stays the policy's, so a resend is a DUPLICATE.
+                key: format!("{run_key}/{}", keyed.key),
                 at: at.clone(),
                 queue: keyed.into(),
                 messages,

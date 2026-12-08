@@ -1375,6 +1375,27 @@ fn init_gives_the_token_guide_the_daemon_says_is_needed() {
     );
 }
 
+// A token the config reads from a file (`${file:}`) is given to every child's
+// run, so init, which says what a run would meet, does not say none is
+// exported although nothing is exported as the variable's own name.
+#[test]
+fn init_does_not_guide_when_the_config_gives_the_token_from_a_file() {
+    for format in [Format::Text, Format::Json] {
+        let r = go(&["init"], format, |world, _| {
+            world.config.lock().unwrap().push(
+                "schema_version: 10\nengines:\n  claude-code:\n    auth:\n      subscription:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${file:~/.config/secrets/claude-oauth-token}\"}\n"
+                    .to_string(),
+            );
+        });
+        assert_eq!(*r.exit.as_ref().unwrap(), Exit::OK);
+        assert!(
+            !r.said(format).contains("delegated agents need a token"),
+            "{}",
+            r.said(format)
+        );
+    }
+}
+
 // Ruling 64: an engine in use whose source is a file alone authenticates no
 // child, so init warns of it, in the words a child's run is refused with, and
 // still exits 0. A file is no token, so the token guide is not given too.

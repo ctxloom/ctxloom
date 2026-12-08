@@ -439,15 +439,20 @@ impl crate::HookContexts for Inbox {
         deliveries: &[&str],
         _wake: &str,
         budget: usize,
-    ) -> Option<crate::HookCarried> {
+    ) -> Result<crate::HookCarried, crate::Unanswered> {
         self.asked.lock().unwrap().push((
             hook.to_string(),
             deliveries.iter().map(ToString::to_string).collect(),
             budget,
         ));
-        let pending = self.pending.lock().unwrap().clone()?;
+        let pending = self
+            .pending
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(crate::Unanswered)?;
         let offered = crate::messages_context(&pending, deliveries, "amber-quiet-heron", budget);
-        Some(crate::HookCarried {
+        Ok(crate::HookCarried {
             context: crate::compose_context(&[&offered.context, &self.owed]),
             offered: offered.ids,
         })

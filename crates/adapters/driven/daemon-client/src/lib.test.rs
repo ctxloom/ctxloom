@@ -872,7 +872,8 @@ fn a_refusal_the_coordinator_names_by_its_type_reads_back_as_that_refusal() {
 
 // A destroy has a deadline of its own, longer than a read's: one that takes
 // longer than `within` is still answered within `destroying`, and one that
-// outlasts that too is unreachable.
+// outlasts that too is unanswered (a daemon was reached, so it is not
+// unreachable and the call is not tried again as one).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_destroy_is_bounded_by_its_own_deadline_not_a_reads() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -897,12 +898,12 @@ async fn a_destroy_is_bounded_by_its_own_deadline_not_a_reads() {
         .delete_session(v1::DeleteSessionRequest::default())
         .await
         .unwrap_err();
-    assert!(matches!(late, Called::Unreachable { .. }), "{late:?}");
+    assert!(matches!(late, Called::Unanswered { .. }), "{late:?}");
     let late = short
         .sweep_sessions(v1::SweepSessionsRequest::default())
         .await
         .unwrap_err();
-    assert!(matches!(late, Called::Unreachable { .. }), "{late:?}");
+    assert!(matches!(late, Called::Unanswered { .. }), "{late:?}");
 }
 
 // A daemon gone mid-call (its connection dropped unanswered, a transport
@@ -1272,7 +1273,14 @@ fn each_infrastructure_error_the_daemon_answers_is_read_back() {
                     method: format!("{}GetDaemon", super::SERVICE)
                 }
             ),
-            Infrastructure::Unavailable | Infrastructure::TimedOut => assert_eq!(
+            Infrastructure::TimedOut => assert_eq!(
+                called,
+                Called::Unanswered {
+                    detail: "said".to_string()
+                },
+                "{error:?}"
+            ),
+            Infrastructure::Unavailable => assert_eq!(
                 called,
                 Called::Unreachable {
                     detail: "said".to_string()

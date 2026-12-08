@@ -14,8 +14,10 @@
 //!   outstanding.
 //! - A wake the daemon did not issue is tried again at the next signal; one
 //!   whose post failed is not.
-//! - A wake outstanding at the first signal is a gone poster's (a session
-//!   has one, its MCP server, started again): disarmed.
+//! - A wake outstanding that is not the armed one is an orphan (a session
+//!   has one poster, its MCP server): a gone poster's, or one whose issue or
+//!   disarm was never confirmed. Every signal reconciles it by a disarm,
+//!   which is idempotent.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -48,7 +50,6 @@ struct Armed {
 pub struct Waker {
     armed: Option<Armed>,
     woken_for: BTreeSet<String>,
-    heard_once: bool,
 }
 
 impl Waker {
@@ -76,25 +77,29 @@ impl Waker {
         signal: &SessionSignal,
         mint: impl FnOnce() -> String,
     ) -> Option<WakeAct> {
-        let first = !self.heard_once;
-        self.heard_once = true;
         let outstanding = signal.outstanding_wake.as_str();
         // What the daemon folded as already woken for, whichever poster
         // issued it: a restarted poster starts from it.
         self.woken_for.extend(signal.woken.iter().cloned());
         if let Some(armed) = self.armed.as_mut() {
+            let armed_nonce = armed.nonce.clone();
             match outstanding == armed.nonce {
                 true => armed.seen = true,
                 // Shown outstanding before, now not: its turn redeemed it.
                 false if armed.seen => self.armed = None,
                 false => {}
             }
-            return None;
+            // Another's wake beside the armed one is an orphan too.
+            return (!outstanding.is_empty() && outstanding != armed_nonce)
+                .then(|| WakeAct::Disarm(outstanding.to_string()));
         }
         if !outstanding.is_empty() {
-            // A gone poster's, at the first signal; else waited out.
+            // A session has one poster, and none of this one's is armed: the
+            // outstanding wake is an orphan (a gone poster's, or one whose
+            // issue or disarm was never confirmed), and disarming it is
+            // idempotent.
             self.woken_for.extend(signal.wakes.iter().cloned());
-            return first.then(|| WakeAct::Disarm(outstanding.to_string()));
+            return Some(WakeAct::Disarm(outstanding.to_string()));
         }
         let due = signal.wakes.iter().any(|id| !self.woken_for.contains(id));
         if !due {

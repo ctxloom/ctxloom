@@ -81,6 +81,11 @@ pub(crate) struct Hosted {
     _session_lock: Option<HeldLock>,
     /// The checkout it works in, let go WIP-safe once it exits (s4-Q11).
     checkout: Option<Placed>,
+    /// The ids its engine took and only HELD behind a turn in flight: not
+    /// fed (no fed record), and not sent again while held. The engine
+    /// writing one says so itself (its turn starts); the engine exiting with
+    /// one held leaves it unfed, so the run's end gives it back.
+    pub(crate) held: BTreeSet<String>,
 }
 
 /// A hosted child's checkout: where the launch placed it, what it wrote
@@ -2029,6 +2034,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 control: child.control,
                 _session_lock: locks.session,
                 checkout: locks.checkout,
+                held: BTreeSet::new(),
             },
         );
     }

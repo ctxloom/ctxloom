@@ -272,6 +272,37 @@ fn a_configured_source_is_what_the_agent_token_is() {
     assert!(!auth(&["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]).agent_token_exported(&acme));
 }
 
+// A configured entry is resolved as a run resolves it: the variable a child is
+// given is what its template yields, not what the starter happens to export
+// under the variable's own name. A token read from a file, or under another
+// name, reaches the child with nothing exported as the credential's name.
+const FILE_TOKEN: &str = "engines:\n  claude-code:\n    auth:\n      subscription:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${file:~/.config/secrets/claude-oauth-token}\"}\n";
+
+#[test]
+fn a_token_the_config_reads_from_a_file_is_one_the_children_are_given() {
+    let layers = layer(FILE_TOKEN);
+    assert!(auth(&[]).agent_token_exported(&layers));
+    assert!(auth(&[]).needed(&["claude-code".to_string()], &layers)[0].ready);
+    let rows = auth(&[]).status(&layers);
+    assert_eq!(rows[0].present, Some(true));
+    assert_eq!(rows[0].via, "CLAUDE_CODE_OAUTH_TOKEN");
+}
+
+#[test]
+fn a_token_the_config_renames_is_judged_by_the_variable_it_reads() {
+    let renamed = layer("engines:\n  claude-code:\n    auth:\n      subscription:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${env:WORK_TOKEN}\"}\n");
+    assert!(auth(&["WORK_TOKEN"]).agent_token_exported(&renamed));
+    // a run removes the variable when its reference is unset, whatever the
+    // starter exports under the variable's own name
+    assert!(!auth(&["CLAUDE_CODE_OAUTH_TOKEN"]).agent_token_exported(&renamed));
+}
+
+#[test]
+fn a_token_the_config_reads_from_the_project_dotenv_is_not_taken_as_given() {
+    let dotenv = layer("engines:\n  claude-code:\n    auth:\n      subscription:\n        env: {CLAUDE_CODE_OAUTH_TOKEN: \"${dotenv:TOKEN}\"}\n");
+    assert!(!auth(&[]).agent_token_exported(&dotenv));
+}
+
 #[test]
 fn an_engine_that_reads_no_variable_has_nothing_to_guide() {
     for text in [

@@ -37,22 +37,28 @@ pub struct HookCarried {
     pub offered: Vec<String>,
 }
 
+/// The daemon did not answer within the hook's bound. Not an answer of
+/// "nothing waits": a wake line it was asked about is not redeemed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unanswered;
+
 /// What a live session's hooks carry, THROUGH THE DAEMON, within the
 /// hook's bound, as the library reads are.
 pub trait HookContexts {
     /// ONE call for the hook `hook` (the engine's native name): the
     /// pending messages of `deliveries` (none: no message), offered (nothing
     /// marked delivered), then what the session is owed, within `budget`
-    /// characters. `wake` is the wake the prompt is (empty: none). None
-    /// when no session is named or no daemon answered in time (nothing
-    /// offered; owed stays owed).
+    /// characters. `wake` is the wake the prompt is (empty: none). Nothing
+    /// carried (no session named, nothing waiting) is an answer, `Ok` of an
+    /// empty [`HookCarried`]; no daemon answering in time is [`Unanswered`]
+    /// (nothing offered; owed stays owed).
     fn hook_context(
         &self,
         hook: &str,
         deliveries: &[&str],
         wake: &str,
         budget: usize,
-    ) -> Option<HookCarried>;
+    ) -> Result<HookCarried, Unanswered>;
 
     /// The ack: `offered` was printed and flushed, so record it delivered
     /// (and redeem its wake). Idempotent on the daemon. Whether the daemon
@@ -76,24 +82,27 @@ impl Setup {
 
     /// What the hook `native` carries: the messages of `deliveries` (with
     /// the wake `wake`) and the owed context, within `budget`; nothing
-    /// with no daemon in time.
+    /// with no daemon in time ([`Unanswered`]). A setup with no daemon wired
+    /// has nothing to ask: nothing carried, answered.
     pub(crate) fn carried(
         &self,
         native: &str,
         deliveries: &[&str],
         wake: &str,
         budget: usize,
-    ) -> HookCarried {
-        self.hook_contexts
-            .as_deref()
-            .and_then(|contexts| contexts.hook_context(native, deliveries, wake, budget))
-            .unwrap_or_default()
+    ) -> Result<HookCarried, Unanswered> {
+        match self.hook_contexts.as_deref() {
+            Some(contexts) => contexts.hook_context(native, deliveries, wake, budget),
+            None => Ok(HookCarried::default()),
+        }
     }
 
     /// A prompt's answer: its informs and wakes and its owed context, what
     /// the hook is to acknowledge once it printed them, and whether the
-    /// prompt is to be blocked (a wake line with no message offered: stale;
-    /// its wake is still acknowledged, so it is redeemed).
+    /// prompt is to be blocked (a wake line with no message offered). A
+    /// stale wake (the daemon answered, nothing waits) is still
+    /// acknowledged, so it is redeemed; one the daemon did not answer is
+    /// not: its wake stays outstanding.
     pub(crate) fn prompt_delivery(
         &self,
         prompt: &str,
@@ -101,11 +110,13 @@ impl Setup {
         budget: usize,
     ) -> (String, Offered, bool) {
         let wake = run_ports::wake_nonce(prompt);
-        let carried = self.carried(native, AT_A_PROMPT, wake.unwrap_or_default(), budget);
+        let answered = self.carried(native, AT_A_PROMPT, wake.unwrap_or_default(), budget);
+        let redeems = if answered.is_ok() { wake } else { None };
+        let carried = answered.unwrap_or_default();
         let block = wake.is_some() && carried.offered.is_empty();
         let offered = Offered {
             ids: carried.offered,
-            wake: wake.unwrap_or_default().to_string(),
+            wake: redeems.unwrap_or_default().to_string(),
         };
         (carried.context, offered, block)
     }

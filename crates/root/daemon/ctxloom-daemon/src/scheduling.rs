@@ -78,6 +78,10 @@ impl held_projection::Behindness for SchedulerDues {
     fn behind(&self) -> Vec<held_projection::Behind> {
         self.held.behind()
     }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        self.held.try_behind()
+    }
 }
 
 impl ProjectorHandler for SchedulerDues {

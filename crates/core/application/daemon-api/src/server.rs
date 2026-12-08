@@ -43,8 +43,54 @@ pub trait DaemonLog: Send + Sync {
     fn say(&self, line: &str);
 }
 
+/// What a status read took of the daemon's loop without waiting for any lock:
+/// a part whose lock was held is left at its empty value and its lock named
+/// in `busy`.
+#[derive(Clone, Debug, Default)]
+pub struct Glance {
+    pub endpoint: String,
+    pub hosted: Vec<v1::HostedRun>,
+    pub idle_seconds: u64,
+    pub frontends: Vec<u32>,
+    pub phase: i32,
+    pub readiness: Vec<v1::ReadinessProbe>,
+    pub draining: bool,
+    pub hand_over_seconds: u64,
+    pub start_up_failed: Option<String>,
+    pub behind: Vec<held_projection::Behind>,
+    /// The locks found held, by name.
+    pub busy: Vec<&'static str>,
+}
+
+impl Glance {
+    /// The glance a hosting gives by asking each part in turn, waiting for
+    /// each: for a hosting with no lock a stuck holder could keep.
+    pub fn of(hosting: &(impl Hosting + ?Sized)) -> Glance {
+        Glance {
+            endpoint: hosting.endpoint(),
+            hosted: hosting.hosted(),
+            idle_seconds: hosting.idle_seconds(),
+            frontends: hosting.frontends(),
+            phase: hosting.phase() as i32,
+            readiness: hosting.readiness(),
+            draining: hosting.draining(),
+            hand_over_seconds: hosting.hand_over_seconds(),
+            start_up_failed: hosting.start_up_failed(),
+            behind: hosting.projections_behind(),
+            busy: Vec::new(),
+        }
+    }
+}
+
 /// What the daemon's loop knows of itself.
 pub trait Hosting: Send + Sync {
+    /// Everything a status read (`GetDaemon`, the warnings every answer
+    /// carries) needs, taken WITHOUT waiting for a lock: a held one is left
+    /// out and named in [`Glance::busy`], so a stuck holder cannot stall the
+    /// status that would tell of it.
+    fn glance(&self) -> Glance {
+        Glance::of(self)
+    }
     /// Where it serves (`https://127.0.0.1:<port>`), once its port is bound.
     fn endpoint(&self) -> String;
     /// The runs it hosts now (live), each with its session's name.
@@ -1651,23 +1697,24 @@ impl<E: Edge + 'static> Api<E> {
 
     fn daemon(&self) -> v1::Daemon {
         let about = &self.parts.about;
+        let glance = self.parts.hosting.glance();
         v1::Daemon {
             name: DAEMON.to_string(),
             pid: about.pid,
-            endpoint: self.parts.hosting.endpoint(),
+            endpoint: glance.endpoint.clone(),
             start_time: Some(about.start_time.into()),
             version: about.version.clone(),
-            runs: self.parts.hosting.hosted(),
+            runs: glance.hosted.clone(),
             clients: 0,
-            idle_seconds: self.parts.hosting.idle_seconds(),
+            idle_seconds: glance.idle_seconds,
             idle_limit_seconds: about.idle_limit_seconds,
-            warnings: self.warnings(),
+            warnings: self.warnings_of(&glance),
             rounds: self.parts.hosting.rounds(),
             health: v1::daemon::Health::Unspecified as i32,
-            frontends: self.parts.hosting.frontends(),
+            frontends: glance.frontends.clone(),
             accepts: daemon_api_contract::accepts(),
-            phase: self.parts.hosting.phase() as i32,
-            readiness: self.parts.hosting.readiness(),
+            phase: glance.phase,
+            readiness: glance.readiness.clone(),
         }
     }
 
@@ -1676,35 +1723,41 @@ impl<E: Edge + 'static> Api<E> {
     /// them as `Daemon.warnings`, and the edge attaches them to every
     /// answer (OD-55, [`Calls::warnings`]).
     pub fn warnings(&self) -> Vec<v1::Notice> {
-        self.parts
-            .hosting
-            .start_up_failed()
+        self.warnings_of(&self.parts.hosting.glance())
+    }
+
+    /// [`Self::warnings`] over a glance already taken, so one answer reads
+    /// the loop once and waits for no lock.
+    fn warnings_of(&self, glance: &Glance) -> Vec<v1::Notice> {
+        glance
+            .start_up_failed
+            .clone()
             .map(|why| crate::StartUpIncomplete { why }.notice())
             .into_iter()
             .chain(
-                self.parts
-                    .hosting
-                    .projections_behind()
-                    .into_iter()
+                glance
+                    .behind
+                    .iter()
+                    .cloned()
                     .map(|behind| crate::ProjectionBehind::from(behind).notice()),
             )
-            .chain(self.handing_over())
+            .chain(self.handing_over(glance))
+            .chain((!glance.busy.is_empty()).then(|| {
+                crate::LocksBusy {
+                    locks: glance.busy.join(", "),
+                }
+                .notice()
+            }))
             .collect()
     }
 
     /// The drain's warning (OD-54), while it drains and hosts anything:
     /// what it hands over, and within how long a busy child.
-    fn handing_over(&self) -> Option<v1::Notice> {
-        if !self.parts.hosting.draining() {
+    fn handing_over(&self, glance: &Glance) -> Option<v1::Notice> {
+        if !glance.draining {
             return None;
         }
-        let harps: Vec<String> = self
-            .parts
-            .hosting
-            .hosted()
-            .into_iter()
-            .map(|run| run.harp)
-            .collect();
+        let harps: Vec<String> = glance.hosted.iter().map(|run| run.harp.clone()).collect();
         if harps.is_empty() {
             return None;
         }
@@ -1712,7 +1765,7 @@ impl<E: Edge + 'static> Api<E> {
             crate::HandingOver {
                 daemon: self.parts.about.version.clone(),
                 harps,
-                seconds: self.parts.hosting.hand_over_seconds(),
+                seconds: glance.hand_over_seconds,
             }
             .notice(),
         )

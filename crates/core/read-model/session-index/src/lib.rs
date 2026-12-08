@@ -670,6 +670,11 @@ impl SessionIndexes {
         self.0.lock()
     }
 
+    /// The index, locked if its lock is free; none while it is held.
+    pub fn try_index(&self) -> Option<Lock<'_, SessionIndex>> {
+        self.0.try_lock()
+    }
+
     /// The newest instant the index folded an event of the session `id`
     /// (its stable id, as a record carries it): when the session's stream
     /// last changed as the index has it. None for one it folded nothing of.
@@ -709,6 +714,10 @@ impl SessionIndexes {
 impl held_projection::Behindness for SessionIndexes {
     fn behind(&self) -> Vec<held_projection::Behind> {
         self.0.behind()
+    }
+
+    fn try_behind(&self) -> Option<Vec<held_projection::Behind>> {
+        self.0.try_behind()
     }
 }
 

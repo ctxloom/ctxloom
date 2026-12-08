@@ -351,6 +351,26 @@ impl<M: Model> Held<M> {
         }
     }
 
+    /// The model, locked if its lock is free; none while it is held. What a
+    /// status read takes, so it never queues behind a fold or a long hold.
+    pub fn try_lock(&self) -> Option<Lock<'_, M>> {
+        #[cfg(debug_assertions)]
+        let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
+        let guard = match self.inner.guarded.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        Some(Lock {
+            guard: Guard {
+                guard,
+                _holding: holding::held(M::NAME),
+            },
+            #[cfg(debug_assertions)]
+            _entry: entry,
+        })
+    }
+
     /// Announce a change without a fold: what the model reads from beyond its
     /// events (a lock let go) has changed.
     pub fn notify(&self) {
@@ -402,7 +422,25 @@ impl<M: Model> Held<M> {
     /// is caught up as far as it knows. Derived from the fold, so a read
     /// answered from the model can say the model may be out of date.
     pub fn behind(&self) -> Vec<Behind> {
-        let guarded = self.guarded();
+        Self::behind_of(&self.guarded())
+    }
+
+    /// [`Held::behind`], or none when the model's lock is held: a status
+    /// read answers without queueing behind a fold or a long hold.
+    pub fn try_behind(&self) -> Option<Vec<Behind>> {
+        let guard = match self.inner.guarded.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        let guarded = Guard {
+            guard,
+            _holding: holding::held(M::NAME),
+        };
+        Some(Self::behind_of(&guarded))
+    }
+
+    fn behind_of(guarded: &Guarded<M>) -> Vec<Behind> {
         guarded
             .behind
             .iter()
@@ -539,11 +577,18 @@ pub struct Behind {
 pub trait Behindness: Send + Sync {
     /// Where the projector is behind, as [`Held::behind`] says.
     fn behind(&self) -> Vec<Behind>;
+    /// [`Behindness::behind`], or none when the model's lock is held: what a
+    /// status read asks, so it never queues behind a fold.
+    fn try_behind(&self) -> Option<Vec<Behind>>;
 }
 
 impl<M: Model> Behindness for Held<M> {
     fn behind(&self) -> Vec<Behind> {
         Held::behind(self)
+    }
+
+    fn try_behind(&self) -> Option<Vec<Behind>> {
+        Held::try_behind(self)
     }
 }
 

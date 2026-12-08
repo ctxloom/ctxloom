@@ -658,3 +658,17 @@ fn the_fold_of_a_dispatch_is_a_live_hold() {
     .unwrap();
     assert!(FOLD_SAW_ITS_HOLD.load(Ordering::SeqCst));
 }
+
+// A status read must never queue behind a fold or a long hold: with the
+// model's lock held, `try_behind` answers at once that it cannot say.
+#[test]
+fn try_behind_does_not_wait_for_a_held_lock() {
+    use super::Behindness;
+    let held = Held::<Pages>::default();
+    assert_eq!(held.try_behind(), Some(Vec::new()), "free: it says");
+    let guard = held.lock();
+    assert_eq!(held.try_behind(), None, "held: it does not wait");
+    assert_eq!(Behindness::try_behind(&held), None, "through the trait too");
+    drop(guard);
+    assert_eq!(held.try_behind(), Some(Vec::new()));
+}

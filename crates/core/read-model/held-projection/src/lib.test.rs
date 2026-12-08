@@ -672,3 +672,37 @@ fn try_behind_does_not_wait_for_a_held_lock() {
     drop(guard);
     assert_eq!(held.try_behind(), Some(Vec::new()));
 }
+
+// viewless-porridge: `behind` takes the model's lock with no limit, so a read
+// of how current a model is waits for as long as the model is held. The
+// daemon's `as_of` reaches it through `projections_behind`, from an async
+// worker; this is the wait that thread is in. It answers once the lock is let go.
+#[test]
+fn behind_waits_for_a_held_model_lock_and_answers_once_it_is_let_go() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let held = Held::<Pages>::default();
+    let (locked, holding) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let (answered, answers) = mpsc::channel();
+    let held = &held;
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _lock = held.lock();
+            locked.send(()).unwrap();
+            released.recv_timeout(Duration::from_secs(30)).unwrap();
+        });
+        holding
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the model is held");
+        scope.spawn(move || answered.send(held.behind()).unwrap());
+        let queued = answers.recv_timeout(Duration::from_millis(500)).is_err();
+        release.send(()).unwrap();
+        assert!(queued, "behind queued on the held lock");
+        assert!(answers
+            .recv_timeout(Duration::from_secs(10))
+            .expect("answered once the lock was let go")
+            .is_empty());
+    });
+}

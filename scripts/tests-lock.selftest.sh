@@ -117,6 +117,9 @@ exit 0
 S
 chmod +x "$tmp/bin/cargo"
 export PATH=$tmp/bin:$PATH
+# The fixture's runs claim no token from the machine's jobserver (steve):
+# this test times its own runs, and a busy machine must not decide them.
+export STEVE_JOBSERVER=$tmp/no-steve
 git -C "$fx" init -q -b main
 git -C "$fx" -c user.email=t@e -c user.name=t commit -q --allow-empty -m init
 

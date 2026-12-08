@@ -112,6 +112,71 @@ fn test_init_does_not_replace_a_project_bundle_or_seed_profile_that_is_there() {
     assert!(mem.scaffold_text("config.yaml").is_some());
 }
 
+// A directory that is there without its config (ctxloom's own state is all it
+// holds) is no project: init names what it lacks, the config last, and writes
+// nothing in the plan; what is there is not named.
+#[test]
+fn test_init_of_a_directory_without_its_config_names_the_files_it_lacks() {
+    let (library, mem) = world();
+    mem.set_scaffold_for_test("state/checkout", "quiet-brisk-harbor\n");
+    mem.set_scaffold_for_test("remotes.yaml", "MINE");
+    let done = library
+        .project_init("", &Answered::default())
+        .result
+        .unwrap();
+    assert!(!done.existed);
+    assert_eq!(
+        done.missing,
+        [
+            "content/bundles/v2/project/bundle.yaml",
+            ".gitignore",
+            "content/bundles/v2/project/profiles/default.yaml",
+            "config.yaml",
+        ]
+    );
+    assert!(mem.log().is_empty(), "the plan wrote: {:?}", mem.log());
+}
+
+// Each missing file is written alone, and one that is there is left as it is.
+#[test]
+fn test_a_missing_scaffold_file_is_written_alone_and_one_that_is_there_is_kept() {
+    let (library, mem) = world();
+    mem.set_scaffold_for_test("state/checkout", "quiet-brisk-harbor\n");
+    mem.set_scaffold_for_test("remotes.yaml", "MINE");
+    let answered = Answered::default();
+    assert!(library
+        .scaffold_file("", &answered, "config.yaml")
+        .result
+        .unwrap());
+    assert_eq!(
+        mem.scaffold_text("config.yaml").unwrap(),
+        library::write::scaffold::initial_config("claude-code")
+    );
+    assert!(mem.scaffold_text(".gitignore").is_none(), "only the one");
+    assert!(!library
+        .scaffold_file("", &answered, "remotes.yaml")
+        .result
+        .unwrap());
+    assert_eq!(mem.scaffold_text("remotes.yaml").unwrap(), "MINE");
+    assert_eq!(
+        mem.scaffold_text("state/checkout").unwrap(),
+        "quiet-brisk-harbor\n"
+    );
+}
+
+// A directory with its config is a project, however little else it holds.
+#[test]
+fn test_init_of_a_directory_with_its_config_is_a_re_run_that_names_nothing_missing() {
+    let (library, mem) = world();
+    mem.set_scaffold_for_test("config.yaml", "schema_version: 9\n");
+    let done = library
+        .project_init("", &Answered::default())
+        .result
+        .unwrap();
+    assert!(done.existed);
+    assert!(done.missing.is_empty());
+}
+
 // Step 10b U3: `config edit` served is an editor round trip: the layer's
 // text handed to the editor as `config.yaml`, what it leaves written back
 // whole (unparsed: a config that does not load is the very thing it is

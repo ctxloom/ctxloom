@@ -49,12 +49,3 @@ check-windows:
     exec just --justfile {{TOP}}/justfile _run check-windows platform cargo \
         cargo check "${terse[@]}" --manifest-path {{TOP}}/Cargo.toml --target x86_64-pc-windows-gnu \
         {{windows_packages}} --all-targets
-
-# The self-tests of the gate-kit's scripts against fixture trees (this
-# repository's; a consumer copies the scripts, not these).
-[no-exit-message]
-selftest-gate-kit:
-    @{{TOP}}/scripts/os-cfg-check.selftest.sh
-    @{{TOP}}/scripts/clippy-sync-check.selftest.sh
-    @{{TOP}}/scripts/clippy-disallowed.selftest.sh
-    @{{TOP}}/scripts/exec-mode-check.selftest.sh

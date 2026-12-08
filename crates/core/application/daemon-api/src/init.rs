@@ -132,6 +132,16 @@ pub(crate) fn with_checkout(shape: Shape, harp: &str) -> Shape {
     }
 }
 
+/// What a plan shaped for the scaffold: its one create, if it made one.
+type PlannedShape = Result<Option<library_api::writes::Shaped>, library_tree::LibraryTreeRejection>;
+
+/// An init's plan: its notices, what the scaffold came to, and what it shaped.
+type InitPlan = (
+    Vec<v1::Notice>,
+    Result<ProjectInitialized, ApiError>,
+    PlannedShape,
+);
+
 /// The tree an init tried before under the same request id is recorded on:
 /// its intent's one create names it.
 pub(crate) fn tree_of(known: &library_checkout::Known) -> Option<TreeName> {
@@ -306,6 +316,30 @@ impl<E: Edge + 'static> Api<E> {
         self.registered_after(&request, done, project).await
     }
 
+    /// The scaffold's plan at `site`, taken out of the plan before anything
+    /// is awaited: what it says is not `Send`.
+    fn init_planned(
+        &self,
+        site: &crate::library_reads::ReadSite<'_>,
+        request: &v1::InitProjectRequest,
+        (engine, answered): (&str, &Answered),
+    ) -> Result<InitPlan, ApiError> {
+        let planned = self.planned(site, !request.validate_only, &|library, _, _| {
+            library.project_init(engine, answered)
+        })?;
+        let notices = planned
+            .outcome
+            .notices
+            .iter()
+            .map(run_control::client::notice_of)
+            .collect();
+        let initialized = planned
+            .outcome
+            .result
+            .map_err(|error| crate::library_reads::read_error(&error));
+        Ok((notices, initialized, planned.shaped))
+    }
+
     /// The project's `.ctxloom` as the apply (or the preview) leaves it,
     /// and the project it is of when this call named or found it.
     async fn init_applied(
@@ -337,27 +371,21 @@ impl<E: Edge + 'static> Api<E> {
         let known = (!request_id.is_empty())
             .then(|| observations.known(&request_id))
             .flatten();
-        // Taken out of the plan before anything is awaited: what it says
-        // is not `Send`.
-        let (mut notices, initialized, shaped) = {
-            let planned = self.planned(&site, !request.validate_only, &|library, _, _| {
-                library.project_init(engine, &answered)
-            })?;
-            let notices: Vec<v1::Notice> = planned
-                .outcome
-                .notices
-                .iter()
-                .map(run_control::client::notice_of)
-                .collect();
-            let initialized = planned
-                .outcome
-                .result
-                .map_err(|error| crate::library_reads::read_error(&error));
-            (notices, initialized, planned.shaped)
-        };
+        let (mut notices, initialized, shaped) =
+            self.init_planned(&site, request, (engine, &answered))?;
         let initialized = initialized?;
         if request.validate_only {
             return Ok((self.previewed(&site, initialized, notices, request)?, None));
+        }
+        if !initialized.missing.is_empty() {
+            return self
+                .completed_in_place(
+                    request,
+                    (engine, &site.at),
+                    &answered,
+                    (initialized, notices),
+                )
+                .await;
         }
         let pending = match known.as_ref() {
             Some(known) => match known.end {
@@ -415,6 +443,50 @@ impl<E: Edge + 'static> Api<E> {
             answered_init(&initialized, &project_id, &answered, notices),
             Some(project_of(&tree)),
         ))
+    }
+
+    /// The project made in the `.ctxloom` a failed command left (its files
+    /// `initialized.missing`): named as a clone's is, first, so its files are
+    /// written below the project's own tree, never the home's.
+    async fn completed_in_place(
+        &self,
+        request: &v1::InitProjectRequest,
+        (engine, root): (&str, &str),
+        answered: &Answered,
+        (initialized, notices): (ProjectInitialized, Vec<v1::Notice>),
+    ) -> Result<(v1::InitProjectResponse, Option<String>), ApiError> {
+        let (observations, _) = self.observing.as_ref().ok_or_else(|| ApiError::Failed {
+            detail: "this daemon observes no library".to_string(),
+        })?;
+        let (tree, project_id) = self.name_new(observations, root, request).await?;
+        let parent = project_of(&tree);
+        self.complete_scaffold(request, (&parent, engine), answered, &initialized.missing)
+            .await?;
+        Ok((
+            answered_init(&initialized, &project_id, answered, notices),
+            Some(parent),
+        ))
+    }
+
+    /// Each file of `missing`, written below the `.ctxloom` a failed command
+    /// left, under a request id of its own derived from the init's.
+    async fn complete_scaffold(
+        &self,
+        request: &v1::InitProjectRequest,
+        (parent, engine): (&str, &str),
+        answered: &Answered,
+        missing: &[String],
+    ) -> Result<(), ApiError> {
+        for path in missing {
+            let mut one = request.clone();
+            one.set_target(parent.to_string());
+            one.request_id = derived_id(&request.request_id, &format!("scaffold:{path}"));
+            self.library_write(&one, "init complete", |library, _, _| {
+                library.scaffold_file(engine, answered, path)
+            })
+            .await?;
+        }
+        Ok(())
     }
 
     /// `done` with what the request registered beside the project (module

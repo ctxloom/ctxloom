@@ -660,6 +660,43 @@ fn test_the_root_variable_makes_the_work_root_and_the_project_is_marked_there() 
     );
 }
 
+/// Two git repositories under the test's directory, each with a `.ctxloom`
+/// of its own: `(inherited, here)`, the working directory inside `here`.
+fn two_repositories(env: &Env) -> (PathBuf, PathBuf) {
+    let (inherited, here) = (env.dir.join("inherited"), env.dir.join("here"));
+    for repository in [&inherited, &here] {
+        mkdirs(repository.join(".git"));
+        mkdirs(repository.join(".ctxloom"));
+    }
+    mkdirs(here.join("sub"));
+    std::env::set_current_dir(here.join("sub")).unwrap();
+    (inherited, here)
+}
+
+#[test]
+fn test_an_inherited_root_in_another_repository_gives_way_to_the_projects_the_commands_name() {
+    let mut env = Env::new("inherited-root");
+    let (inherited, here) = two_repositories(&env);
+    env.set("CTXLOOM_ROOT", &inherited);
+    let wiring = from_process().ok().unwrap();
+    assert!(
+        wiring.root_overridden().is_some(),
+        "the notice says it gave way"
+    );
+    let mut identity = crate::registry(wiring.fs(), wiring.environment(), harp_names::HarpNames);
+    let project = identity.for_write(None).unwrap();
+    assert_eq!(
+        project.root.as_deref().map(Path::new),
+        Some(canonical(&here).as_path()),
+        "the project named is the working directory's, as the notice said"
+    );
+    assert!(exists(here.join(".ctxloom/project-id")));
+    assert!(
+        !exists(inherited.join(".ctxloom/project-id")),
+        "the inherited root's project was not touched"
+    );
+}
+
 #[test]
 fn test_the_libraries_environment_is_the_whole_process_environment_at_the_time_of_wiring() {
     let mut env = Env::new("library-env");
@@ -793,4 +830,31 @@ fn test_a_name_needing_read_mints_at_the_root_and_a_dry_run_never_does() {
         .unwrap()
         .expect("named now");
     assert_eq!(read.project_id, named.project_id);
+}
+
+// A `--root` or `CTXLOOM_ROOT` naming a directory with no `.ctxloom` is a
+// project nobody has made: no read names it, registers it or marks it, and a
+// run is refused it; only `init` makes it.
+#[test]
+fn test_a_root_with_no_ctxloom_directory_is_named_and_marked_by_no_read() {
+    let mut world = crate::fixtures::world_without_programs("unmade-root");
+    let bare = world.dir().join("bare");
+    crate::fixtures::mkdirs(&bare);
+    world.set("CTXLOOM_ROOT", bare.clone());
+    let wiring = world.wiring();
+    assert!(wiring.ctxloom_project().is_some(), "the root is named");
+    assert!(wiring.made_project().is_none(), "and it holds no project");
+    assert!(
+        wiring.read_registration().unwrap().is_none(),
+        "a read registered a project that was never made"
+    );
+    assert!(!exists(bare.join(".ctxloom")), "a read made `.ctxloom`");
+}
+
+#[test]
+fn test_a_root_with_a_ctxloom_directory_is_a_made_project() {
+    let world = crate::fixtures::world_without_programs("made-root");
+    let wiring = world.wiring();
+    assert_eq!(wiring.made_project(), Some(world.work()));
+    assert!(wiring.read_registration().unwrap().is_some());
 }

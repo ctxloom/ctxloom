@@ -21,6 +21,8 @@ const BEARER: &str = "1111111111111111111111111111111111111111111111111111111111
 #[derive(Default)]
 struct Scripted {
     release: Mutex<Option<mpsc::Receiver<()>>>,
+    /// Every `get_daemon` parks on this latch, after saying it entered.
+    parked: Option<Parked>,
     /// The daemon's standing warnings (OD-55).
     warnings: Vec<v1::Notice>,
     /// The daemon's own version, which it names.
@@ -38,6 +40,26 @@ struct Scripted {
     /// The requester each `SendMessage` and `CloseSession` reached the use
     /// case with, and the owner each `CreateHandOff` did.
     requesters: Mutex<Vec<String>>,
+}
+
+/// A latch every parked use case waits on, and the channel each says it
+/// entered on, so a test knows a thread is held without sleeping.
+struct Parked {
+    entered: Mutex<mpsc::Sender<()>>,
+    open: Arc<(Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl Parked {
+    fn wait(&self) {
+        self.entered.lock().unwrap().send(()).unwrap();
+        let (latch, opened) = &*self.open;
+        let held = opened
+            .wait_timeout_while(latch.lock().unwrap(), Duration::from_secs(30), |open| {
+                !*open
+            })
+            .unwrap();
+        assert!(*held.0, "the latch was opened");
+    }
 }
 
 impl Calls for Scripted {
@@ -64,6 +86,9 @@ impl Calls for Scripted {
     fn get_daemon(&self) -> Answer<'_, v1::Daemon> {
         let waiting = self.release.lock().unwrap().take();
         Box::pin(async move {
+            if let Some(parked) = &self.parked {
+                parked.wait();
+            }
             if let Some(release) = waiting {
                 // Blocks this thread: a worker's, were it run on one.
                 release
@@ -853,6 +878,86 @@ async fn a_blocked_use_case_holds_no_async_worker() {
     assert!(answered.is_ok());
     release.send(()).unwrap();
     assert_eq!(waiting.await.unwrap().unwrap().into_inner().pid, 7);
+}
+
+/// `pool` blocking threads, each held by a parked `GetDaemon` (known held:
+/// each said it entered), then one more call, `GetSession`. Returns how that
+/// call fared within `patience`, and whether it answered once the latch
+/// opened.
+fn one_call_beyond_a_full_pool(pool: usize, patience: Duration) -> (bool, bool) {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(pool)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async move {
+        let (entered, entries) = mpsc::channel();
+        let open = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let calls = Arc::new(Scripted {
+            parked: Some(Parked {
+                entered: Mutex::new(entered),
+                open: Arc::clone(&open),
+            }),
+            ..Scripted::default()
+        });
+        let channel = serve(calls).await;
+        let parked: Vec<_> = (0..pool)
+            .map(|_| {
+                let mut client = CtxloomClient::new(channel.clone());
+                tokio::spawn(async move {
+                    client
+                        .get_daemon(with_bearer(v1::GetDaemonRequest::default(), BEARER))
+                        .await
+                })
+            })
+            .collect();
+        for _ in 0..pool {
+            tokio::task::block_in_place(|| entries.recv_timeout(Duration::from_secs(10)))
+                .expect("every pool thread is held by a parked call");
+        }
+        let mut client = CtxloomClient::new(channel);
+        let beyond = tokio::spawn(async move {
+            client
+                .get_session(with_bearer(v1::GetSessionRequest::default(), BEARER))
+                .await
+        });
+        tokio::pin!(beyond);
+        let in_time = tokio::time::timeout(patience, &mut beyond).await.is_ok();
+        let (latch, opened) = &*open;
+        *latch.lock().unwrap() = true;
+        opened.notify_all();
+        let after = in_time || beyond.await.unwrap().is_ok();
+        for call in parked {
+            call.await.unwrap().unwrap();
+        }
+        (in_time, after)
+    })
+}
+
+// viewless-porridge: with every blocking-pool thread held by a stuck call,
+// the next call queues behind them and is answered only once one finishes:
+// the pool's size (not set by the daemon, so tokio's 512) is the whole bound
+// on stuck calls, and a call past it waits, unanswered, for as long as they
+// stay stuck.
+#[test]
+fn a_call_beyond_a_full_pool_waits_for_a_thread_and_is_then_answered() {
+    let (in_time, after) = one_call_beyond_a_full_pool(4, Duration::from_millis(500));
+    assert!(!in_time, "it queued: no thread was free to answer it");
+    assert!(after, "it was answered once a thread was free");
+}
+
+// viewless-porridge: a call must not wait on stuck ones forever. Red today:
+// `Served::answer` queues every RPC on the blocking pool with no cap on
+// calls in flight and no deadline, so `pool` stuck calls (a lock wait, a
+// fold that never ends) hold the daemon's RPCs, GetDaemon among them, until
+// one lets go: the 2026-12-07 wedge's signature, 'accepted but finished
+// nothing'. The fix is a shed or a deadline, a serving-model choice.
+#[test]
+#[ignore = "viewless-porridge: Served::answer queues behind a full blocking pool with no cap or deadline; the fix is a serving-model decision"]
+fn a_call_beyond_a_full_pool_is_answered_or_refused_in_time() {
+    let (in_time, _) = one_call_beyond_a_full_pool(4, Duration::from_secs(2));
+    assert!(in_time, "answered or refused while the pool is held");
 }
 
 // M5: a `purge` build serves DeleteSession and SweepSessions; a

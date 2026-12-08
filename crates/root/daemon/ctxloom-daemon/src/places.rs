@@ -286,6 +286,11 @@ impl daemon_api::Libraries for ProjectLibraries {
         app.path.parent().map(|root| root.display().to_string())
     }
 
+    fn recorded_project(&self, root: &str, env: &[(String, String)]) -> Option<String> {
+        let project = self.at(root, env).project().ok().flatten()?;
+        Some(project.id)
+    }
+
     fn present_files(&self, root: &str, env: &[(String, String)], names: &[&str]) -> Vec<String> {
         let wiring = self.at(root, env);
         let fs = wiring.fs();

@@ -343,3 +343,30 @@ fn a_fresh_checkout_harp_is_minted_each_time() {
     let (one, two) = (harps.fresh(), harps.fresh());
     assert!(!one.is_empty() && one != two, "{one} {two}");
 }
+
+// A root's marker is the project's id as init reads it: the id it records,
+// none where no marker is written.
+#[test]
+fn a_roots_recorded_project_is_the_id_its_marker_holds() {
+    use daemon_api::Libraries;
+    let root = fixtures::root();
+    let project = root.root().join("work/calm");
+    fixtures::mkdirs(project.join(".ctxloom"));
+    fixtures::mkdirs(root.root().join("home"));
+    fixtures::mkdirs(root.root().join("tmp"));
+    let libraries = super::ProjectLibraries {
+        home: root.root().join("home"),
+        temp: root.root().join("tmp"),
+    };
+    let at = project.display().to_string();
+    assert_eq!(libraries.recorded_project(&at, &[]), None);
+    fixtures::put_mode(
+        project.join(".ctxloom/project-id"),
+        "deflected-sultry-viability\n",
+        0o644,
+    );
+    assert_eq!(
+        libraries.recorded_project(&at, &[]),
+        Some("deflected-sultry-viability".to_string())
+    );
+}

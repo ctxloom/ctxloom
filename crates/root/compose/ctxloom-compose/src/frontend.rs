@@ -253,6 +253,7 @@ async fn terminal(
     let mut locks = liveness::LockAt::new(wiring.fs(), &prepared.launch.session_lock);
     let over = Over::default();
     let followed = Mutex::new(Followed::default());
+    let engines = crate::library_build::advising_engines();
     let session = async {
         let mut frontend = Frontend {
             locks: &mut locks,
@@ -261,6 +262,7 @@ async fn terminal(
             limits: Limits::new(crate::oneshot::TURN_DEADLINE),
             holder: holder.clone(),
             lease_seconds,
+            engines: &engines,
         };
         let done = frontend.run(&prepared).await;
         over.set();

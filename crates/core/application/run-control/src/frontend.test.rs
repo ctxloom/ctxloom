@@ -188,6 +188,44 @@ struct Rig {
     locks: Locks,
     tty: Tty,
     daemon: Daemon,
+    engines: Vec<Arc<dyn run_ports::Engine>>,
+}
+
+/// An engine of a made-up name, that does or does not resume its
+/// interactive session: what it says, not what it is called, decides.
+struct Stub {
+    name: &'static str,
+    resumes: bool,
+}
+
+impl run_ports::Engine for Stub {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn resumes_interactive(&self) -> bool {
+        self.resumes
+    }
+    fn prepare(
+        &self,
+        _: &run_ports::PrepareRequest,
+    ) -> Result<run_ports::Prepared, run_ports::EngineError> {
+        unreachable!()
+    }
+    fn drive_turn(
+        &self,
+        _: &run_ports::TurnRequest,
+    ) -> Result<TurnCommand, run_ports::EngineError> {
+        unreachable!()
+    }
+    fn finish_turn(&self, _: &TurnOutput) -> run_ports::TurnOutcome {
+        unreachable!()
+    }
+    fn drive_interactive(
+        &self,
+        _: &run_ports::TurnRequest,
+    ) -> Result<TurnCommand, run_ports::EngineError> {
+        unreachable!()
+    }
 }
 
 fn rig(script: Vec<Reported>) -> Rig {
@@ -212,6 +250,20 @@ fn rig(script: Vec<Reported>) -> Rig {
             leases: Mutex::new(Vec::new()),
         },
         timeline,
+        engines: vec![
+            Arc::new(Stub {
+                name: "resuming",
+                resumes: true,
+            }),
+            Arc::new(Stub {
+                name: "opencode",
+                resumes: true,
+            }),
+            Arc::new(Stub {
+                name: "binding-none",
+                resumes: false,
+            }),
+        ],
     }
 }
 
@@ -223,6 +275,7 @@ async fn run(rig: &mut Rig) -> super::Started {
         limits: Limits::new(Duration::from_secs(1)),
         holder: HOLDER.to_string(),
         lease_seconds: 60,
+        engines: &rig.engines,
     };
     frontend.run(&prepared()).await
 }
@@ -488,7 +541,27 @@ async fn test_a_launch_that_never_started_is_not_told_to_resume() {
 }
 
 #[tokio::test]
-async fn test_a_session_that_binds_no_native_session_is_not_told_to_resume() {
+async fn test_an_engine_that_binds_no_native_session_is_not_told_to_resume() {
+    let mut rig = rig(Vec::new());
+    let mut prepared = prepared();
+    prepared.launch.engine = "binding-none".to_string();
+    let mut frontend = Frontend {
+        locks: &mut rig.locks,
+        terminal: &rig.tty,
+        reports: &rig.daemon,
+        limits: Limits::new(Duration::from_secs(1)),
+        holder: HOLDER.to_string(),
+        lease_seconds: 60,
+        engines: &rig.engines,
+    };
+    let started = frontend.run(&prepared).await;
+    assert!(ended_notices(&started).is_empty());
+}
+
+// The engine's own word decides, never its name: one called "opencode" that
+// resumes is told to be resumable.
+#[tokio::test]
+async fn test_an_engine_that_resumes_is_told_so_whatever_it_is_called() {
     let mut rig = rig(Vec::new());
     let mut prepared = prepared();
     prepared.launch.engine = "opencode".to_string();
@@ -499,7 +572,34 @@ async fn test_a_session_that_binds_no_native_session_is_not_told_to_resume() {
         limits: Limits::new(Duration::from_secs(1)),
         holder: HOLDER.to_string(),
         lease_seconds: 60,
+        engines: &rig.engines,
     };
     let started = frontend.run(&prepared).await;
-    assert!(ended_notices(&started).is_empty());
+    assert_eq!(
+        ended_notices(&started),
+        vec!["amber-quiet-heron".to_string()]
+    );
+}
+
+// An engine the composition does not know as a real one (a test engine) is
+// told as before: resumable.
+#[tokio::test]
+async fn test_an_engine_no_one_declares_is_told_to_resume() {
+    let mut rig = rig(Vec::new());
+    let mut prepared = prepared();
+    prepared.launch.engine = "undeclared".to_string();
+    let mut frontend = Frontend {
+        locks: &mut rig.locks,
+        terminal: &rig.tty,
+        reports: &rig.daemon,
+        limits: Limits::new(Duration::from_secs(1)),
+        holder: HOLDER.to_string(),
+        lease_seconds: 60,
+        engines: &rig.engines,
+    };
+    let started = frontend.run(&prepared).await;
+    assert_eq!(
+        ended_notices(&started),
+        vec!["amber-quiet-heron".to_string()]
+    );
 }

@@ -48,8 +48,10 @@ impl Library {
 
     /// `init`'s scaffold (step 10c U6): a project's `.ctxloom` written whole
     /// through the scaffold when its directory is not there, the config
-    /// holding what init was `answered`; a directory that is there is init's
-    /// re-run, and nothing is written. No git: the library is git-free.
+    /// holding what init was `answered`; a directory that is there with its
+    /// config is init's re-run, and nothing is written. A directory without
+    /// its config (ctxloom's own state is all it holds, say) is finished: each
+    /// file it lacks is written and each it has is left as it is. No git: the library is git-free.
     /// The default agent's engine is `engine` (`init --engine`),
     /// claude-code where it is empty; an engine this build does not know
     /// is refused, nothing written.
@@ -60,7 +62,9 @@ impl Library {
     ) -> Outcome<ProjectInitialized> {
         let result = (|| {
             let scaffold = &self.write_side()?.scaffold;
-            let existed = !scaffold.is_new().map_err(AppError::Cause)?;
+            let there = !scaffold.is_new().map_err(AppError::Cause)?;
+            let existed = there && scaffold.exists("config.yaml").map_err(AppError::Cause)?;
+            let mut missing = Vec::new();
             if !existed {
                 let engine = if engine.is_empty() {
                     "claude-code"
@@ -76,12 +80,52 @@ impl Library {
                 }
                 let config = scaffold::initial_config_with(engine, answered);
                 let files = scaffold_files(scaffold.as_ref(), config)?;
-                scaffold.write(&files).map_err(AppError::Cause)?;
+                if there {
+                    // One file a call, as every other write of an existing
+                    // tree is ([`Library::scaffold_file`]), the config last:
+                    // it is what makes the directory a project, so an init
+                    // cut short before it is finished by the next.
+                    missing = files.into_iter().map(|put| put.path).collect();
+                    missing.sort_by_key(|path| path == "config.yaml");
+                } else {
+                    scaffold.write(&files).map_err(AppError::Cause)?;
+                }
             }
             Ok(ProjectInitialized {
                 app_dir: scaffold.app_dir(),
                 existed,
+                missing,
             })
+        })();
+        Outcome {
+            result,
+            notices: Vec::new(),
+        }
+    }
+
+    /// The one file `path` of init's scaffold, written where the directory
+    /// has none ([`Library::project_init`]'s `missing`, one a call); whether
+    /// it was written.
+    pub fn scaffold_file(
+        &self,
+        engine: &str,
+        answered: &scaffold::Answered,
+        path: &str,
+    ) -> Outcome<bool> {
+        let result = (|| {
+            let scaffold = &self.write_side()?.scaffold;
+            let engine = if engine.is_empty() {
+                "claude-code"
+            } else {
+                engine
+            };
+            let config = scaffold::initial_config_with(engine, answered);
+            let files = scaffold_files(scaffold.as_ref(), config)?;
+            let Some(put) = files.into_iter().find(|put| put.path == path) else {
+                return Ok(false);
+            };
+            scaffold.write(&[put]).map_err(AppError::Cause)?;
+            Ok(true)
         })();
         Outcome {
             result,
@@ -130,17 +174,19 @@ impl Library {
 /// What a new project's `.ctxloom` holds: `config`, the default remotes
 /// registry, the project bundle's manifest, the nested `.gitignore` of
 /// ctxloom's private state and the seeded default profile, each but the
-/// first two only where `scaffold` has none (one that is there is the
-/// project's).
+/// only where `scaffold` has none (one that is there is the project's).
 fn scaffold_files(
     scaffold: &dyn ctxloom_ports::Scaffold,
     config: String,
 ) -> Result<Vec<Put>, AppError> {
     let bundle = format!("content/bundles/v2/{PROJECT_BUNDLE}");
-    let mut files = vec![
-        Put::file("config.yaml", config),
-        Put::file("remotes.yaml", DEFAULT_REMOTES),
-    ];
+    let mut files = Vec::new();
+    if !scaffold.exists("config.yaml").map_err(AppError::Cause)? {
+        files.push(Put::file("config.yaml", config));
+    }
+    if !scaffold.exists("remotes.yaml").map_err(AppError::Cause)? {
+        files.push(Put::file("remotes.yaml", DEFAULT_REMOTES));
+    }
     let manifest = format!("{bundle}/bundle.yaml");
     if !scaffold.exists(&manifest).map_err(AppError::Cause)? {
         files.push(Put::file(manifest, new_envelope("1.0.0", "")));

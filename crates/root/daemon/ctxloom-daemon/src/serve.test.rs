@@ -845,7 +845,6 @@ fn the_daemon_serves_on_a_runtime_of_its_workers() {
         idle: Duration::from_millis(300),
         poll: Duration::from_millis(20),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
     let log = Arc::clone(&seen);
@@ -887,7 +886,6 @@ fn said_serving(root: &file_system::Rooted, home: &std::path::Path, stamp: &str)
         idle: Duration::from_millis(300),
         poll: Duration::from_millis(20),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let lines: Arc<Mutex<Vec<String>>> = Arc::default();
     let log = Arc::clone(&lines);
@@ -1537,7 +1535,6 @@ fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
         idle: Duration::from_millis(300),
         poll: Duration::from_millis(20),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let said: Arc<Mutex<Vec<String>>> = Arc::default();
     let log = Arc::clone(&said);

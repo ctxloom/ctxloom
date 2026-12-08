@@ -1,4 +1,4 @@
-//! `daemon supervise` over the real thing: the lock, the child process, the
+//! `daemon supervise` over the real thing: the supervisor lock, the child process, the
 //! server's health and the signals of the machine. The decisions are
 //! [`supervise::run`]'s; this hands it its means.
 
@@ -15,14 +15,14 @@ use ctxloom_compose::daemon::{self, Health};
 use super::pid;
 use super::supervise::{self, classify, Ended, Exited, Means, Misread, Phase, Seen, Server};
 
-/// How long the supervisor waits for the lock another still holds (an
-/// older supervisor letting go as it ends).
+/// How long the supervisor waits for the supervisor lock another still holds
+/// (an older supervisor letting go as it ends).
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// Why supervision could not begin.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unsupervised {
-    /// Another process holds the single-instance lock.
+    /// Another supervisor holds the supervisor lock.
     Held { lock: String },
     /// The lock could not be taken, or the pids not recorded.
     Failed(String),
@@ -101,8 +101,9 @@ fn said(line: &str) {
     );
 }
 
-/// Supervise the server `start` names, under the single-instance lock of
-/// `files` (waited for `lock_wait`), until supervision ends; `stop` is raised
+/// Supervise the server `start` names, under the supervisor lock of `files`
+/// (waited for `lock_wait`; the server takes the single-instance lock
+/// itself), until supervision ends; `stop` is raised
 /// by the signal that asks the supervisor to stop, and `configured` says
 /// whether the home config reads, before every start.
 pub(crate) fn supervise(
@@ -114,7 +115,7 @@ pub(crate) fn supervise(
     lifeline: Option<&Path>,
     configured: &dyn Fn() -> Result<(), Misread>,
 ) -> Result<Ended, Unsupervised> {
-    let _lock = files.take_instance(lock_wait).map_err(|e| match e {
+    let _lock = files.take_supervision(lock_wait).map_err(|e| match e {
         Unheld::Held { lock } => Unsupervised::Held { lock },
         Unheld::Failed {
             ext_err_txt: why, ..
@@ -273,9 +274,7 @@ pub(crate) fn command(
             detail: format!("the executable cannot be named: {e}"),
         })
     })?;
-    let mut args: Vec<String> = ["daemon", "serve", "--supervised"]
-        .map(str::to_string)
-        .into();
+    let mut args: Vec<String> = ["daemon", "serve"].map(str::to_string).into();
     if let Some(idle) = idle_seconds {
         args.extend(["--idle-seconds".to_string(), idle.to_string()]);
     }

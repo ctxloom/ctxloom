@@ -604,3 +604,22 @@ fn a_projector_behind_says_the_instant_it_folded_to() {
     assert_eq!(behind.len(), 1);
     assert_eq!(behind[0].as_of, at(2));
 }
+
+// A model's lock is a registered hold while its guard lives: a watcher names
+// the model and the thread that holds it, and the hold ends with the guard.
+#[test]
+fn a_locked_model_is_a_live_hold_until_its_guard_drops() {
+    let held: Held<Pages> = Held::default();
+    let me = format!("{:?}", std::thread::current().id());
+    let mine = || {
+        super::holding::longer_than(std::time::Duration::ZERO)
+            .into_iter()
+            .filter(|h| h.thread.contains(&me) && h.what == "pages")
+            .count()
+    };
+    assert_eq!(mine(), 0);
+    let guard = held.lock();
+    assert_eq!(mine(), 1);
+    drop(guard);
+    assert_eq!(mine(), 0);
+}

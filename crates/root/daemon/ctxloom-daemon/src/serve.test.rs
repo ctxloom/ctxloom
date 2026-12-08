@@ -1565,3 +1565,26 @@ fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
         said.lock().unwrap()
     );
 }
+
+// The round state's lock is a registered hold while it is kept, so a round
+// held too long is said with its holder.
+#[test]
+fn the_round_state_is_a_live_hold_while_its_guard_lives() {
+    let shared = super::Shared::new(
+        session_index::SessionIndexes::default(),
+        daemon_board::Boards::default(),
+        unsaid(),
+    );
+    let me = format!("{:?}", std::thread::current().id());
+    let mine = || {
+        held_projection::holding::longer_than(std::time::Duration::ZERO)
+            .into_iter()
+            .filter(|h| h.thread.contains(&me) && h.what == "daemon-round")
+            .count()
+    };
+    assert_eq!(mine(), 0);
+    let guard = shared.round();
+    assert_eq!(mine(), 1);
+    drop(guard);
+    assert_eq!(mine(), 0);
+}

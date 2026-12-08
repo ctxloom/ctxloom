@@ -25,6 +25,8 @@
 //! projection (`Projection.projection`): the resource message a `Get` of it
 //! returns (daemon.proto's header).
 
+pub mod holding;
+
 use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -239,6 +241,8 @@ impl<M: Model> Default for Held<M> {
 /// tracks nothing.
 pub struct Lock<'h, M> {
     guard: MutexGuard<'h, Guarded<M>>,
+    /// Registered while the guard lives: who holds the lock, for how long.
+    _holding: holding::Holding,
     #[cfg(debug_assertions)]
     _entry: nesting::Entry,
 }
@@ -313,8 +317,10 @@ impl<M: Model> Held<M> {
     pub fn lock(&self) -> Lock<'_, M> {
         #[cfg(debug_assertions)]
         let entry = nesting::enter(Arc::as_ptr(&self.inner) as usize, M::NAME);
+        let guard = self.guarded();
         Lock {
-            guard: self.guarded(),
+            guard,
+            _holding: holding::held(M::NAME),
             #[cfg(debug_assertions)]
             _entry: entry,
         }

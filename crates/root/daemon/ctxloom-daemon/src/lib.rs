@@ -15,6 +15,7 @@ mod edge_dispatch;
 pub use edge_dispatch::EdgeDispatch;
 mod foreign;
 mod heartbeat;
+mod hold_watch;
 mod hosted_oneshots;
 mod hosted_terminals;
 mod key_files;

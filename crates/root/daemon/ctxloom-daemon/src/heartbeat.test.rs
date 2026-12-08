@@ -617,3 +617,34 @@ fn spawning_the_health_thread_does_not_end_the_start_up() {
     assert!(beat.is_starting());
     thread.stop();
 }
+
+// The health thread makes a further look each time round, for what else the
+// daemon would say of a stall (the locks held too long).
+#[test]
+fn the_health_thread_makes_the_extra_look_each_time_round_and_can_say() {
+    let beat = Arc::new(Heartbeat::new());
+    let (publish, _rx) = publishing();
+    let said: Arc<Mutex<Vec<String>>> = Arc::default();
+    let note = {
+        let said = Arc::clone(&said);
+        move |line: &str| said.lock().unwrap().push(line.to_string())
+    };
+    let thread = super::spawn_with(
+        Arc::clone(&beat),
+        None,
+        fast(),
+        publish,
+        note,
+        |say: &mut dyn FnMut(&str)| say("extra look"),
+    )
+    .expect("spawns");
+    std::thread::sleep(Duration::from_millis(100));
+    thread.stop();
+    let count = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|l| l.contains("extra look"))
+        .count();
+    assert!(count >= 2, "every look, not once: {count}");
+}

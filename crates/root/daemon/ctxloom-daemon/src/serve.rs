@@ -456,7 +456,8 @@ fn watching_health(
             None
         }
     };
-    let started = heartbeat::spawn(
+    let mut holds = crate::hold_watch::HoldWatch::default();
+    let started = heartbeat::spawn_with(
         Arc::clone(heartbeat),
         cpu,
         heartbeat::Timing::of(bound),
@@ -466,6 +467,12 @@ fn watching_health(
         // worker to complete.
         move |status| runtime.block_on(health.set_service_status("", status)),
         note,
+        move |say| {
+            holds.look(
+                held_projection::holding::longer_than(crate::hold_watch::HOLD_LIMIT),
+                say,
+            );
+        },
     );
     match started {
         Ok(thread) => Some(thread),
@@ -2121,6 +2128,25 @@ struct Shared {
 /// Where [`Shared`] looks for its home: none while it is there.
 type HomeGone = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
+/// [`Shared::round`]'s guard: the round state, and its registration as a hold.
+struct RoundGuard<'a> {
+    guard: std::sync::MutexGuard<'a, Round>,
+    _holding: held_projection::holding::Holding,
+}
+
+impl std::ops::Deref for RoundGuard<'_> {
+    type Target = Round;
+    fn deref(&self) -> &Round {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for RoundGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Round {
+        &mut self.guard
+    }
+}
+
 #[derive(Default)]
 struct Round {
     endpoint: String,
@@ -2213,8 +2239,14 @@ impl Shared {
         self.done.store(round, std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn round(&self) -> std::sync::MutexGuard<'_, Round> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The round state, locked. Registered as a hold while it is kept, so a
+    /// round held too long is said with its holder.
+    fn round(&self) -> RoundGuard<'_> {
+        let guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        RoundGuard {
+            guard,
+            _holding: held_projection::holding::held("daemon-round"),
+        }
     }
 
     fn serving_at(&self, endpoint: &str) {

@@ -337,8 +337,29 @@ pub fn spawn(
     heartbeat: std::sync::Arc<Heartbeat>,
     cpu: Option<Box<dyn ThreadCpu>>,
     timing: Timing,
+    publish: impl FnMut(ServingStatus) + Send + 'static,
+    note: impl FnMut(&str) + Send + 'static,
+) -> std::io::Result<HealthThread> {
+    spawn_with(
+        heartbeat,
+        cpu,
+        timing,
+        publish,
+        note,
+        |_: &mut dyn FnMut(&str)| {},
+    )
+}
+
+/// [`spawn`], and at every look also `each_look`, which may say a line of
+/// the log (through the callback it is handed): what the daemon watches
+/// besides the beat, on the one thread a busy runtime cannot starve.
+pub fn spawn_with(
+    heartbeat: std::sync::Arc<Heartbeat>,
+    cpu: Option<Box<dyn ThreadCpu>>,
+    timing: Timing,
     mut publish: impl FnMut(ServingStatus) + Send + 'static,
     mut note: impl FnMut(&str) + Send + 'static,
+    mut each_look: impl FnMut(&mut dyn FnMut(&str)) + Send + 'static,
 ) -> std::io::Result<HealthThread> {
     heartbeat.stamp();
     let (stop, stopped) = mpsc::channel::<()>();
@@ -361,6 +382,7 @@ pub fn spawn(
                     ));
                     said_liveness = Some(liveness);
                 }
+                each_look(&mut note);
                 let now = liveness.status();
                 if said != Some(now) {
                     publish(now);

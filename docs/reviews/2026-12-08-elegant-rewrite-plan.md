@@ -6116,7 +6116,7 @@ Rulings before 2026-11-20 predate this history and live in comments only.
 | 11-28 | `fa5ba74f1` | Side tables and `RecordRunReported` replaced by one `RunEnded` | none admitted |
 | 11-30 | `5fdd215ff` | `<pid>.stop` and `.notice` files replaced by commands; leases as facts | reversed in part on 12-07 (`9612300f8`) |
 | 11-23 | `47ad5cc0e` | Socket wake only for primary terminals; hosted sessions get `--no-wake` | "one mechanism a session" |
-| 11-23 to 12-04 | `fa312b518`, `83bcf2677`, `b76cc9cfe` | `CTXLOOM_HOME`, then `CTXLOOM_DAEMON_ROOT`, then `CTXLOOM_HOME`, then `CTXLOOM_DATA_DIR` | night D12: "do not install without a cutover" |
+| 11-23 to 12-04 | `fa312b518`, `83bcf2677`, `b76cc9cfe` | `CTXLOOM_HOME`, then `the retired daemon-root variable (CTXLOOM_ DAEMON _ROOT)`, then `CTXLOOM_HOME`, then `CTXLOOM_DATA_DIR` | night D12: "do not install without a cutover" |
 | 12-02 | `e1af3b500` | Urgency inform/wake/steer replaced by four delivery modes | one-time upcast; the owner accepted "the one-time wake" |
 | 12-02 | `9814dcd7a`, `97fdb68bf` | `.env` seal-key override removed three days after it landed | values sealed under an override key cannot be opened |
 | 12-03 | `f640608ec` | Sessions move from the project to the home | old directories "left in place (release notes)" |

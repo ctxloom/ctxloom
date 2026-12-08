@@ -79,6 +79,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-daemon-other-home",
             "ctxloom-compose-daemon-newer",
             "ctxloom-compose-project-root-needed",
+            "ctxloom-compose-project-not-made",
             "ctxloom-compose-project-unnamed",
             "ctxloom-compose-daemon-instance-held",
             "ctxloom-compose-daemon-config-unreadable",
@@ -116,6 +117,17 @@ fn a_dry_runs_names_in_an_unnamed_project_are_a_decline_naming_its_root() {
         detail: "why".to_string(),
     };
     assert_eq!(other.exit(), Exit::FAILED);
+}
+
+// A run in a named root with no `.ctxloom` is a decline (48) naming the root.
+#[test]
+fn a_run_in_a_root_with_no_project_is_a_decline_naming_its_root() {
+    use cli_support::{Exit, ExitClass};
+    let unmade = LibError::ProjectNotMade {
+        root: "/work/app".to_string(),
+    };
+    assert_eq!(unmade.exit(), Exit::REFUSED);
+    assert!(text(unmade.args()).contains("/work/app"));
 }
 
 // An ambiguous devcontainer is a decline (48): the project's state forbids

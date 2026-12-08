@@ -3,9 +3,11 @@
 //! traits only, so another adapter's tests can hold it to the same.
 //!
 //! In a build without the pty (the `pty-process` feature off) the adapter
-//! refuses every spawn as unsupported; each contract test then says `SKIP
-//! <test>: <why>` and checks nothing, and
-//! `a_build_without_the_pty_refuses_as_unsupported` checks the refusal.
+//! refuses every spawn as unsupported; each contract test is then IGNORED
+//! (nextest lists it as not run; run anyway, it fails at its first spawn),
+//! and `a_build_without_the_pty_refuses_as_unsupported` checks the refusal.
+//! The test gates turn the feature on, on Linux (the justfile's
+//! `test_feature_rules`).
 
 use std::ffi::OsString;
 use std::io;
@@ -33,16 +35,9 @@ fn sh(script: &str) -> Spawn {
     }
 }
 
-/// The adapter, when this build can spawn on it; says SKIP when not.
-fn adapter() -> Option<UnixTerminals> {
-    match UnixTerminals.spawn(&sh("exit 0")) {
-        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
-            let test = std::thread::current();
-            eprintln!("SKIP {}: {e}", test.name().unwrap_or("a test"));
-            None
-        }
-        _ => Some(UnixTerminals),
-    }
+/// The adapter under test.
+fn adapter() -> UnixTerminals {
+    UnixTerminals
 }
 
 /// A started program, its output read on a thread of its own into a
@@ -121,15 +116,23 @@ fn a_build_without_the_pty_refuses_as_unsupported() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn the_terminal_is_the_size_it_was_spawned_at() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut run = start(&adapter, &sh("stty size"));
     run.expect("40 100");
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn the_program_gets_its_arguments_its_environment_alone_and_its_directory() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut spawn = sh(r#"printf '<%s|%s|%s|%s>' "$1" "$GREETING" "${HOME-none}" "$(pwd)""#);
     spawn
         .args
@@ -146,8 +149,12 @@ fn the_program_gets_its_arguments_its_environment_alone_and_its_directory() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn a_later_variable_of_the_same_name_wins() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut spawn = sh(r#"printf '<%s>' "$WHO""#);
     spawn.env.push(("WHO".into(), "first".into()));
     spawn.env.push(("WHO".into(), "second".into()));
@@ -156,8 +163,12 @@ fn a_later_variable_of_the_same_name_wins() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn what_is_typed_reaches_the_program_as_keys() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut run = start(
         &adapter,
         &sh(r#"printf 'name? '; read name; printf '<hi %s>' "$name""#),
@@ -168,8 +179,12 @@ fn what_is_typed_reaches_the_program_as_keys() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn each_chunk_carries_when_it_came() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut run = start(&adapter, &sh("printf one; sleep 0.5; printf two"));
     run.expect("two");
     let at = |text: &str| {
@@ -189,8 +204,12 @@ fn each_chunk_carries_when_it_came() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn a_resize_reaches_the_program() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut run = start(
         &adapter,
         &sh("trap 'stty size' WINCH; echo ready; i=0; while [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done"),
@@ -206,8 +225,12 @@ fn a_resize_reaches_the_program() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn the_exit_code_is_the_programs_own_and_the_terminal_then_closes() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut run = start(&adapter, &sh("echo bye; exit 7"));
     assert_eq!(
         run.term.wait(LIMIT).expect("waited"),
@@ -218,8 +241,12 @@ fn the_exit_code_is_the_programs_own_and_the_terminal_then_closes() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn a_wait_on_a_running_program_ends_at_its_limit() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut run = start(&adapter, &sh("sleep 5"));
     let started = Instant::now();
     assert_eq!(
@@ -230,8 +257,12 @@ fn a_wait_on_a_running_program_ends_at_its_limit() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn a_killed_program_ends_with_no_code_and_its_terminal_closes() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut run = start(&adapter, &sh("echo up; sleep 30"));
     run.expect("up");
     run.term.kill().expect("killed");
@@ -246,16 +277,24 @@ fn a_killed_program_ends_with_no_code_and_its_terminal_closes() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn the_output_is_taken_once() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut term = adapter.spawn(&sh("exit 0")).expect("spawned");
     assert!(term.output().is_some());
     assert!(term.output().is_none());
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn a_closed_terminal_stays_closed() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut term = adapter.spawn(&sh("exit 0")).expect("spawned");
     let mut output = term.output().expect("the output");
     let deadline = Instant::now() + LIMIT;
@@ -266,8 +305,12 @@ fn a_closed_terminal_stays_closed() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "pty-process"),
+    ignore = "needs the pty: this crate's `pty-process` feature"
+)]
 fn a_program_that_is_not_there_is_an_error_not_unsupported() {
-    let Some(adapter) = adapter() else { return };
+    let adapter = adapter();
     let mut spawn = sh("");
     spawn.program = "/nonexistent/program".into();
     let failed = adapter.spawn(&spawn).err().expect("not started");

@@ -57,6 +57,14 @@ staged_tree := "../.{name}.staged"
 feature_rules := ""
 features_prepare := ""
 
+# The test gates' own features (never the mutation run's, nor the shipped
+# binary's): on Linux, the pseudo-terminal, so the terminal journeys
+# (j003000, the Quick Start) and the pty contract tests run in every `just
+# test` and `test-pkg`. Off it, they are ignored, and nextest lists them so.
+# pty-process builds on no Windows, and a target-specific dependency is
+# refused by `lint-os`, so no manifest can turn it on by OS.
+test_feature_rules := if os() == "linux" { "ctxloom=ctxloom/pty-unix pty-unix=pty-unix/pty-process" } else { "" }
+
 # No judge of a red commit (owner ruling of 2026-11-13, fast hooks): a red
 # commit off the default branch goes through, and the landing gate's ratchet
 # (`land-ratchet`, `closeout-ratchet`) refuses red scenarios the branch added

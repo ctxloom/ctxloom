@@ -67,9 +67,10 @@ pty-unix = { workspace = true, optional = true }
 
 [features]
 # A pseudo-terminal for the acceptance tests' terminal steps
-# (terminal.test.rs): the Unix adapter, on pty-process. Off, those steps
-# say SKIP. It cannot be on in a Windows build: pty-process does not build
-# there.
+# (terminal.test.rs): the Unix adapter, on pty-process. Off, the tests that
+# need it are ignored (nextest lists them as not run). It cannot be on in a
+# Windows build: pty-process does not build there. Never a default: the test
+# gates turn it on, on Linux (the justfile's `test_feature_rules`).
 pty-unix = ["dep:pty-unix", "pty-unix/pty-process"]
 # `session remove` (and `sweep`), the destroy of a whole session (owner
 # rulings 94, 94b, 98): off in a plain build, where the verbs are unknown (scripts/plain-destroy-check.sh,

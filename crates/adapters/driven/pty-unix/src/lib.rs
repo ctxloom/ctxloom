@@ -4,8 +4,9 @@
 //! The pty is compiled in by this crate's `pty-process` feature (the
 //! binary's `pty-unix` feature turns it on). Without it this adapter still
 //! builds, everywhere, and refuses every spawn as
-//! [`std::io::ErrorKind::Unsupported`], naming the feature: a terminal step
-//! then skips, and says why, instead of passing unrun.
+//! [`std::io::ErrorKind::Unsupported`], naming the feature: a terminal test
+//! is ignored in such a build, and one run anyway fails, saying why;
+//! neither passes unrun.
 //!
 //! The program is the session leader of the pty's session, the pty its
 //! controlling terminal; it sees only the environment it is given. The

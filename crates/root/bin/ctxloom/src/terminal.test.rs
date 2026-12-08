@@ -13,10 +13,12 @@
 //! The terminal is the pseudo-terminal port's (`pty_ports`): this file
 //! depends on the port alone, and the adapter is picked by cargo feature
 //! ([`adapter`]): `pty-unix`, a Unix pty (the `pty-unix` crate, on
-//! `pty-process`). A build with no pty feature has no terminal: [`Term::start`]
-//! panics with [`files::UNSUPPORTED`] and why ([`unavailable`]), and the
-//! feature runner calls the scenario skipped (`SKIP <scenario>: <why>`), as
-//! it does when the adapter says it cannot make a terminal here.
+//! `pty-process`). A build with no pty feature has no terminal, and a test
+//! that needs one is IGNORED there (`#[cfg_attr(not(feature = "pty-unix"),
+//! ignore = ...)]`, on j003000's feature test and on the tests below), so
+//! nextest lists it as not run. Run anyway (`--run-ignored`), or on an
+//! adapter that cannot make a terminal, [`Term::start`] FAILS, saying why
+//! ([`unavailable`]): a terminal test never passes unrun.
 //!
 //! A secret the run must not show (a token) is given to the terminal
 //! ([`Term::secrets`]): the reader looks for it on every screen it draws, so
@@ -99,11 +101,7 @@ impl Term {
     /// terminal of `columns` by `rows`.
     pub(crate) fn start(program: &Command, (columns, rows): (u16, u16)) -> Term {
         let Some(adapter) = adapter() else {
-            panic!(
-                "{}{}",
-                files::UNSUPPORTED,
-                unavailable().unwrap_or_default()
-            );
+            panic!("{}", unavailable().unwrap_or_default());
         };
         // The test's temporary root and lifeline, as every spawn hands them
         // on; the program's own environment, after, may say them.
@@ -128,13 +126,9 @@ impl Term {
             cwd: program.get_current_dir().map(ToOwned::to_owned),
             size: Size { columns, rows },
         };
-        let mut term = match adapter.spawn(&spawn) {
-            Ok(term) => term,
-            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
-                panic!("{}{e}", files::UNSUPPORTED)
-            }
-            Err(e) => panic!("starting {:?} on a pseudo-terminal: {e}", spawn.program),
-        };
+        let mut term = adapter
+            .spawn(&spawn)
+            .unwrap_or_else(|e| panic!("starting {:?} on a pseudo-terminal: {e}", spawn.program));
         let out = term.output().expect("a new terminal's output");
         let now = Instant::now();
         let seen = Arc::new((
@@ -448,18 +442,18 @@ mod tests {
     const SIZE: (u16, u16) = (100, 40);
     const SECOND: Duration = Duration::from_secs(1);
 
-    /// Whether this build has a pseudo-terminal to test on, and a host
-    /// whose fake programs are sh scripts; says SKIP when not.
+    /// Whether the host's fake programs are sh scripts; says SKIP when not.
+    /// A build without a pseudo-terminal ignores these tests instead (their
+    /// `cfg_attr`), and one run anyway fails at [`Term::start`].
     fn here() -> bool {
-        if let Some(why) = unavailable() {
-            let test = std::thread::current();
-            eprintln!("SKIP {}: {why}", test.name().unwrap_or("a test"));
-            return false;
-        }
         files::unix_only()
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn the_terminal_is_the_size_it_was_given() {
         if !here() {
             return;
@@ -469,6 +463,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn the_screen_is_read_as_a_terminal_draws_it() {
         if !here() {
             return;
@@ -488,6 +486,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn keys_reach_the_program_and_enter_is_a_carriage_return() {
         if !here() {
             return;
@@ -503,6 +505,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn the_cursor_row_is_the_question_being_asked() {
         if !here() {
             return;
@@ -517,6 +523,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn a_prompt_is_waited_for_on_the_cursors_row() {
         if !here() {
             return;
@@ -534,6 +544,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn a_wait_that_runs_out_panics_with_the_screen() {
         if !here() {
             return;
@@ -551,6 +565,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn a_wait_on_a_terminal_that_closed_fails_at_once() {
         if !here() {
             return;
@@ -566,6 +584,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn quiet_waits_for_the_output_to_stop() {
         if !here() {
             return;
@@ -580,6 +602,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn quiet_that_never_comes_panics_with_the_screen() {
         if !here() {
             return;
@@ -593,6 +619,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn the_session_logs_output_and_keys_in_order_on_one_clock() {
         if !here() {
             return;
@@ -631,6 +661,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn the_programs_exit_code_is_its_own() {
         if !here() {
             return;
@@ -640,6 +674,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn a_secret_assembled_on_the_screen_is_caught_and_never_dumped() {
         if !here() {
             return;
@@ -662,6 +700,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "pty-unix"),
+        ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+    )]
     fn a_screen_without_a_secret_has_not_leaked() {
         if !here() {
             return;

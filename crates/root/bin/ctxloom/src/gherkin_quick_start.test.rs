@@ -139,8 +139,10 @@ fn counted(lines: &[Value], arm: &str) -> usize {
 #[given(expr = "a pseudo-terminal of {int} columns and {int} rows")]
 fn pseudo_terminal(w: &mut World, step: &Step, columns: u16, rows: u16) {
     in_step(step);
+    // Not a skip: a build without a terminal ignores this feature's test,
+    // and one run anyway has failed to run it.
     if let Some(why) = crate::tests::terminal::unavailable() {
-        panic!("{}{why}", files::UNSUPPORTED);
+        panic!("{why}");
     }
     w.quick_start.size = (columns, rows);
 }

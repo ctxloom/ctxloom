@@ -5,7 +5,7 @@
 # Both scenarios type `ctxloom init` at the prompt of a shell (`sh -i`, a
 # plain `$ ` prompt, a clean environment) on a real pseudo-terminal (the pty
 # port, read through vt100; a build without the `pty-unix` feature has none,
-# and skips them, said `SKIP`), answer
+# and nextest lists this feature's test as ignored, never as passed), answer
 # what the screen asks, close the shell with `exit`, and wait
 # for a turn's end in ctxloom's own session transcript. The first runs a real
 # Claude Code on Haiku, only when CTXLOOM_LIVE=1 asks for it, on the token

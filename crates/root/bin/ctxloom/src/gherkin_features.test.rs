@@ -450,15 +450,18 @@ fn new_red(base: &str, outcomes: &[(String, bool)]) -> Vec<String> {
 /// owner's ruling of 2026-11-14), named by its path ([`feature_of_test`]),
 /// so nextest runs every feature at once, each in a process of its own,
 /// and a filterset selects one (`test(=tests::gherkin_features::features::cli::agent)`).
-/// `.config/nextest.toml` gives a slow feature its limit by that name. A new
+/// `.config/nextest.toml` gives a slow feature its limit by that name. A
+/// feature this build cannot run (no pseudo-terminal) carries its test's
+/// `ignore` attribute beside its name, so nextest says it did not run. A new
 /// feature file is listed in the module of its directory (a new directory
 /// is a module of its own, added to [`listed`]);
 /// `every_feature_file_has_a_test_of_its_own` refuses one left out.
 mod features {
     macro_rules! features {
-        ($($name:ident),* $(,)?) => {
+        ($($(#[$attr:meta])* $name:ident),* $(,)?) => {
             $(
                 #[test]
+                $(#[$attr])*
                 fn $name() {
                     crate::tests::gherkin_features::run_listed(
                         &crate::tests::gherkin_features::feature_of_test(module_path!(), stringify!($name)),
@@ -555,6 +558,13 @@ mod features {
             j002700_user_daemon,
             j002800_trusting_a_project,
             j002900_watching_children,
+            // Its terminal is a real pseudo-terminal: a build without one
+            // (the `pty-unix` feature; `just test` turns it on on Linux)
+            // cannot run it, and nextest lists it as ignored, never passed.
+            #[cfg_attr(
+                not(feature = "pty-unix"),
+                ignore = "needs a pseudo-terminal: the ctxloom crate's `pty-unix` feature"
+            )]
             j003000_quick_start,
         );
     }

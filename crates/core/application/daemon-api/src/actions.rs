@@ -8,6 +8,8 @@
 //! coded it, and a check made here is the one a client made before. Which
 //! deliveries a target takes is its aggregate's decision, never made here.
 
+use std::sync::Arc;
+
 use angzarr_embedded::v1::{CommandBook, Cover, DeliveryOutcome, Uuid};
 use approvals::{AnswerApproval, ApprovalName, APPROVALS_DOMAIN};
 use daemon_proto::v1;
@@ -15,6 +17,9 @@ use run_ports::Edge;
 use sessions::{CloseSession, Delivery, SendMessage, SessionName, SessionRef};
 
 use crate::server::{invalid, Api};
+
+/// What a renewal that names no run or no holder is refused with.
+pub(crate) const RENEWAL_NAMES_NOTHING: &str = "a renewal names its run and its holder";
 use daemon_api_contract::{ApiError, ApiRefusal};
 
 /// The cause a close from a session is recorded with.
@@ -218,6 +223,35 @@ impl<E: Edge + 'static> Api<E> {
             ),
             applied: Some(applied),
         })
+    }
+
+    /// The API, its `RenewLease` kept in `liveness` (the daemon's loop ends
+    /// the run of a frontend it has not heard from within its lease's time).
+    pub fn renewing(self, liveness: Arc<daemon_application::Liveness>) -> Api<E> {
+        Api {
+            liveness: Some(liveness),
+            ..self
+        }
+    }
+
+    /// `RenewLease`: a frontend says it is alive. It is kept in the daemon's
+    /// liveness and recorded nowhere.
+    pub async fn renew_lease(
+        &self,
+        request: v1::RenewLeaseRequest,
+    ) -> Result<v1::RenewLeaseResponse, ApiError> {
+        let Some(liveness) = self.liveness.as_ref() else {
+            return Err(ApiError::Unimplemented {
+                method: "RenewLease".to_string(),
+            });
+        };
+        if request.run.is_empty() || request.holder.is_empty() {
+            return Err(ApiError::Failed {
+                detail: RENEWAL_NAMES_NOTHING.to_string(),
+            });
+        }
+        liveness.renewed(&request.run, &request.holder);
+        Ok(v1::RenewLeaseResponse {})
     }
 
     /// `AnswerApproval`: the approvals domain's `AnswerApproval` to the ask's

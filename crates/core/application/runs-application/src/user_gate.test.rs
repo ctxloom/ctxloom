@@ -156,15 +156,14 @@ fn the_user_may_report_a_terminal_s_start_and_exit_and_no_other_runner_fact() {
 }
 
 // P5 (pattern 3 of the messages-only design): a run's holder, a frontend a
-// process of the user, takes, renews and releases the lease of its run as
-// facts; the daemon's grace is its own and never sent; a frontend's stop and
+// process of the user, takes and releases the lease of its run as
+// facts; the daemon's lapse is its own and never sent; a frontend's stop and
 // notice are commands. RED: nothing admits them yet.
 #[test]
-fn the_user_may_take_renew_and_release_a_runs_lease_as_facts_and_never_grant_its_grace() {
+fn the_user_may_take_and_release_a_runs_lease_as_facts_and_never_record_its_lapse() {
     let list = user_allowlist();
     for type_url in [
         url::<runs::RecordLeaseTaken>(),
-        url::<runs::RecordLeaseRenewed>(),
         url::<runs::RecordLeaseReleased>(),
     ] {
         assert!(
@@ -177,7 +176,7 @@ fn the_user_may_take_renew_and_release_a_runs_lease_as_facts_and_never_grant_its
         );
     }
     assert!(list
-        .permits_body(BodyKind::Fact, &url::<runs::RecordLeaseGraced>())
+        .permits_body(BodyKind::Fact, &url::<runs::RecordLeaseLapsed>())
         .is_err());
 }
 

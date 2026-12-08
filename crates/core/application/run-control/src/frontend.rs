@@ -27,10 +27,10 @@
 //!
 //! The run's LEASE (P5): the frontend takes it before its TUI starts
 //! ([`Report::LeaseTaken`], replacing the daemon's launch-phase lease: the
-//! last take holds), renews it while the TUI runs (the composition root's
-//! timer, [`Report::LeaseRenewed`], delivered or dropped, never held) and
+//! last take holds), renews it to the daemon while the TUI runs (the
+//! composition root's timer, `RenewLease`, which records nothing) and
 //! lets it go once its exit is reported. A frontend that dies, or is frozen,
-//! stops renewing, and the scheduler's alarm ends the run.
+//! stops renewing, and the daemon's liveness watch ends the run.
 //!
 //! The concurrency (the TUI waited for while the daemon's watch is read for
 //! a stop) is the composition root's: this is the order of the steps, over
@@ -59,12 +59,8 @@ pub enum Report {
     /// the same way.
     NotStarted { deterministic: bool, detail: String },
     /// The frontend takes the run's lease: it is the run's holder from
-    /// here, in the daemon's stead, for `seconds` from each renewal.
+    /// here, in the daemon's stead, for `seconds` from its take.
     LeaseTaken { holder: String, seconds: u32 },
-    /// The `n`th renewal of the lease: delivered to the daemon serving or
-    /// dropped, never held (a renewal flushed late would extend a lease on
-    /// stale evidence).
-    LeaseRenewed { holder: String, n: u64 },
 }
 
 /// What the daemon prepared: the session's run, its resource names, and the
@@ -151,7 +147,7 @@ impl Frontend<'_> {
             }
         };
         // The frontend holds the run from here: the lease it takes replaces
-        // the daemon's launch-phase one, and the daemon renews no more of it.
+        // the daemon's launch-phase one.
         let leased = Report::LeaseTaken {
             holder: self.holder.clone(),
             seconds: self.lease_seconds,
@@ -250,7 +246,6 @@ fn what(report: &Report) -> &'static str {
         Report::Exited { .. } => "the session's exit",
         Report::NotStarted { .. } => "that the session never started",
         Report::LeaseTaken { .. } => "that it holds the session's run",
-        Report::LeaseRenewed { .. } => "that it still holds the session's run",
     }
 }
 

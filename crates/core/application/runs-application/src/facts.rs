@@ -130,20 +130,13 @@ pub fn lease_taken_book(run: &Uuid, holder: &str, ttl_seconds: u32) -> CommandBo
     lease_book(run, &fact, &format!("{holder}:take"))
 }
 
-/// The `n`th renewal of `run`'s lease by `holder`
-/// (`lease:<run>:<holder>:<n>`; `n` is the holder's own count, so each
-/// renewal is its own fact).
-pub fn lease_renewed_book(run: &Uuid, holder: &str, n: impl std::fmt::Display) -> CommandBook {
-    let fact = runs::RecordLeaseRenewed {
+/// The lapse of `holder`'s lease on `run`, which the daemon's liveness watch
+/// found silent (`lease:<run>:<holder>:lapsed`).
+pub fn lease_lapsed_book(run: &Uuid, holder: &str) -> CommandBook {
+    let fact = runs::RecordLeaseLapsed {
         holder: holder.to_string(),
     };
-    lease_book(run, &fact, &format!("{holder}:{n}"))
-}
-
-/// The grace a daemon that started (`start`, its own id) gives `run`'s lease
-/// (`lease:<run>:grace:<start>`).
-pub fn lease_graced_book(run: &Uuid, start: &str) -> CommandBook {
-    lease_book(run, &runs::RecordLeaseGraced {}, &format!("grace:{start}"))
+    lease_book(run, &fact, &format!("{holder}:lapsed"))
 }
 
 /// The book of the daemon's fact that `message_ids` of `run` were fed to the

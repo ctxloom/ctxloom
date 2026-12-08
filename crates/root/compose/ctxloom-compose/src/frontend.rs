@@ -271,7 +271,7 @@ async fn terminal(
             follow(&reach, &run.name, (stop, stopped), &over, &followed),
             tell_of_asks(&reach, &run.session, &over, wiring),
         ),
-        renew(&reports, &prepared.launch, (&holder, lease_seconds), &over),
+        renew(&reach, &prepared.launch, (&holder, lease_seconds), &over),
     );
     let (mut done, _) = both(session, watched).await;
     // H3: once the exit is reported, what the session's hooks held is
@@ -355,13 +355,10 @@ impl Reports for DaemonReports {
             }
         };
         let (root, incarnation) = (launch.at.session.clone(), launch.at.incarnation);
-        // A take or a renewal is delivered to the daemon serving, or dropped: held in
+        // A take is delivered to the daemon serving, or dropped: held in
         // the session's hold and flushed late it would extend a lease on
         // stale evidence.
-        if matches!(
-            report,
-            Report::LeaseRenewed { .. } | Report::LeaseTaken { .. }
-        ) {
+        if matches!(report, Report::LeaseTaken { .. }) {
             return Box::pin(async move {
                 tokio::task::spawn_blocking(move || renewed(&env, book))
                     .await
@@ -515,7 +512,6 @@ fn not_held_why(not: &runs_application::NotHeld) -> String {
         NotHeld::Full(_) => "the session's hold is full".to_string(),
         NotHeld::Failed(error) => error.to_string(),
         NotHeld::Foreign => "it is not a fact of this session".to_string(),
-        NotHeld::Renewal => "a lease renewal is never held".to_string(),
     }
 }
 
@@ -583,9 +579,6 @@ fn report_book(launch: &Launch, report: &Report) -> Result<CommandBook, sessions
         } => runs_application::launch_failed_book(&who.run, *deterministic, detail),
         Report::LeaseTaken { holder, seconds } => {
             runs_application::lease_taken_book(&who.run, holder, *seconds)
-        }
-        Report::LeaseRenewed { holder, n } => {
-            runs_application::lease_renewed_book(&who.run, holder, n)
         }
     })
 }
@@ -728,32 +721,31 @@ async fn heard_out(
     }
 }
 
-/// For the TUI's life, renew the run's lease every
-/// [`run_ports::renew_every`] of its time (P5): each renewal delivered to the
-/// daemon serving, or dropped, never held ([`Report::LeaseRenewed`]). It
-/// stops once the TUI is over, whose exit report lets the lease go. A frontend
-/// that is frozen, or dead, renews nothing, and the scheduler's alarm ends
-/// the run.
-async fn renew(
-    reports: &DaemonReports,
-    launch: &Launch,
-    (holder, seconds): (&str, u32),
-    over: &Over,
-) {
+/// For the TUI's life, renew the run's lease to the daemon serving every
+/// [`run_ports::renew_every`] of its time: `RenewLease`, which the daemon
+/// keeps in memory and records nowhere. A renewal the daemon did not take is
+/// dropped, never held: the next is a third of the lease's time away. It
+/// stops once the TUI is over, whose exit report lets the lease go. A
+/// frontend that is frozen, or dead, renews nothing, and the daemon's
+/// liveness watch ends the run.
+async fn renew(reach: &Reach<'_>, launch: &Launch, (holder, seconds): (&str, u32), over: &Over) {
     let every = run_ports::renew_every(seconds);
     let mut ended: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.ended());
-    let mut n = 0u64;
+    let request = v1::RenewLeaseRequest {
+        run: launch.at.run.clone(),
+        holder: holder.to_string(),
+        ..v1::RenewLeaseRequest::default()
+    };
     loop {
         if let First::Right(()) = first(Box::pin(tokio::time::sleep(every)), &mut ended).await {
             return;
         }
-        n += 1;
-        let report = Report::LeaseRenewed {
-            holder: holder.to_string(),
-            n,
+        let sent = async {
+            if let Some(api) = reach.serving().await.ok().flatten() {
+                let _ = api.renew_lease(request.clone()).await;
+            }
         };
-        let sent = reports.deliver(launch, &report);
-        if let First::Right(()) = first(sent, &mut ended).await {
+        if let First::Right(()) = first(Box::pin(sent), &mut ended).await {
             return;
         }
     }

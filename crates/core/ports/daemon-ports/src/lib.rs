@@ -174,6 +174,16 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("StopSession")) }
     }
 
+    /// `RenewLease`: a frontend says it is alive. As
+    /// [`DaemonApi::send_message`].
+    fn renew_lease(
+        &self,
+        request: v1::RenewLeaseRequest,
+    ) -> impl Future<Output = Result<v1::RenewLeaseResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("RenewLease")) }
+    }
+
     /// `AnswerApproval`: an ask answered. As [`DaemonApi::send_message`].
     fn answer_approval(
         &self,

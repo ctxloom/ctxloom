@@ -294,7 +294,11 @@ start-up sweep (`Daemon::start_up`, `sweep`) judges each run on that alone.
 
 - **A terminal session is adopted.** Its engine runs under the user's
   `ctxloom run` frontend, not the daemon, and the frontend holds the lease. The
-  sweep leaves the run (`LeaseGraced`), the frontend renews to the new daemon,
+  sweep leaves the run and records nothing: the daemon's liveness (in memory) gives
+  the lease its time from the daemon's first sight of it, and the frontend's
+  next `RenewLease` keeps it. A frontend that stays silent past its lease's
+  time has its lapse recorded (`RecordLeaseLapsed`), which ends the run. The
+  frontend renews to the new daemon,
   the engine's hooks reach it (a hook that finds no daemon starts one), the
   MCP server's watch reopens, and messages sent after are delivered by the next
   hook, once. The run is never ended `RunnerLost` while its frontend lives
@@ -302,7 +306,7 @@ start-up sweep (`Daemon::start_up`, `sweep`) judges each run on that alone.
 - **A hosted child is re-hosted, never adopted.** Its engine runs on pipes the
   daemon owns, so it ends with them (its input ends with the daemon; claude
   exits on it) and no later daemon can reattach. A lease the daemon held is
-  not graced: the sweep ends the run `RunnerLost`, fails its turn in flight
+  not adopted: the sweep ends the run `RunnerLost`, fails its turn in flight
   with class `RunnerLost`, and re-hosts the child as the session's next
   incarnation (cause `rehost`, `rehost.rs`), within the re-host budget (past
   it the child stays ended and its owner is told). The turn the lost run owed is

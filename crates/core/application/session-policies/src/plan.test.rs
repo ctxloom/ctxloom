@@ -266,6 +266,13 @@ fn watched() -> SessionEvent {
     })
 }
 
+/// The key of the delivery step of the child's run of `incarnation` that
+/// `trigger` starts: the run's, so a message given back by it is planned
+/// again for the next run.
+fn deliver_key(incarnation: u32, trigger: &str) -> String {
+    format!("{}/send:{trigger}", run_text(CHILD, incarnation))
+}
+
 fn keys(steps: &[Step]) -> Vec<&str> {
     steps.iter().map(Step::key).collect()
 }
@@ -447,7 +454,7 @@ fn a_hosted_child_with_a_wake_pending_is_given_its_turn() {
     assert!(world.plan().is_empty(), "nothing pending, nothing given");
     world.child.push(sent("m1", Delivery::Wake, "go"));
     let steps = world.plan();
-    assert_eq!(keys(&steps), ["send:m1"]);
+    assert_eq!(keys(&steps), [deliver_key(1, "m1").as_str()]);
     let turn: QueueTurn = command(&steps[0]);
     assert_eq!(turn.message_ids, ["m1"]);
     assert_eq!(turn.delivery, TurnDelivery::Wake);
@@ -559,7 +566,7 @@ fn a_wake_waits_for_the_turn_in_flight_and_a_steer_does_not() {
     world.child.push(sent("m2", Delivery::Wake, "two"));
     assert!(world.plan().is_empty());
     world.child.push(sent("m3", Delivery::Steer, "stop"));
-    assert_eq!(keys(&world.plan()), ["send:m3"]);
+    assert_eq!(keys(&world.plan()), [deliver_key(1, "m3").as_str()]);
 }
 
 // A turn whose message is not folded yet (the streams are caught up in no
@@ -611,7 +618,10 @@ fn a_clear_is_planned_before_the_message_sent_after_it() {
     let steps = world.plan();
     assert_eq!(
         keys(&steps),
-        [&format!("clear-child:{CHILD}:c1")[..], "send:m1"]
+        [
+            &format!("clear-child:{CHILD}:c1")[..],
+            deliver_key(1, "m1").as_str()
+        ]
     );
 }
 
@@ -655,7 +665,7 @@ fn a_clear_then_the_buffer_then_a_new_delivery_is_the_order_of_a_plan() {
         [
             format!("clear-child:{CHILD}:c1").as_str(),
             fed_key(1, &["m1"]).as_str(),
-            "send:m2"
+            deliver_key(1, "m2").as_str()
         ]
     );
 }
@@ -670,7 +680,7 @@ fn a_closed_hosted_child_is_ended() {
     let steps = world.plan();
     let end = format!("end:{}", run_text(CHILD, 1));
     assert!(keys(&steps).contains(&end.as_str()), "{steps:?}");
-    assert!(!keys(&steps).iter().any(|k| k.starts_with("send:")));
+    assert!(!keys(&steps).iter().any(|k| k.contains("send:")));
     // An ended run is nothing to end.
     let mut ended = World::with_child().hosting(vec![
         enqueued(),
@@ -1460,7 +1470,7 @@ fn a_restart_waiting_for_the_turn_lets_a_steer_through_and_holds_the_rest() {
     world.child.push(sent("m2", Delivery::Wake, "two"));
     assert!(world.plan().is_empty(), "{:?}", keys(&world.plan()));
     world.child.push(sent("m3", Delivery::Steer, "stop"));
-    assert_eq!(keys(&world.plan()), ["send:m3"]);
+    assert_eq!(keys(&world.plan()), [deliver_key(1, "m3").as_str()]);
 }
 
 // Idle with a restart owed, a wake is not given a turn: the restart is at
@@ -1470,7 +1480,7 @@ fn an_idle_agent_with_a_restart_owed_is_given_no_turn() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
     world.child.push(bound());
     world.child.push(sent("m1", Delivery::Wake, "go"));
-    assert_eq!(keys(&world.plan()), ["send:m1"]);
+    assert_eq!(keys(&world.plan()), [deliver_key(1, "m1").as_str()]);
     world.child.push(restart_owed());
     assert!(world.plan().is_empty(), "{:?}", keys(&world.plan()));
 }
@@ -1707,4 +1717,15 @@ fn only_a_childs_wake_to_its_own_owner_is_held() {
         report("held", Delivery::Wake, Some(CHILD)),
     ]);
     assert_eq!(delivered_to_owner(&world), ids_of(&["user", "sibling"]));
+}
+
+// A message given back by an ended run is planned for the next run: the
+// delivery step of one run is not the delivery step of another.
+#[test]
+fn the_delivery_step_of_one_run_is_not_that_of_the_next() {
+    let mut world = World::with_child().hosting(vec![enqueued()]);
+    world.child.push(sent("m1", Delivery::Wake, "go"));
+    let first = world.plan();
+    assert_ne!(keys(&first), [deliver_key(2, "m1").as_str()]);
+    assert_eq!(keys(&first), [deliver_key(1, "m1").as_str()]);
 }

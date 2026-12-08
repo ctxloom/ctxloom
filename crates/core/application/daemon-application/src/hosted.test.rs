@@ -5584,3 +5584,34 @@ async fn a_child_on_a_container_runtime_is_never_started_on_the_host() {
     assert!(world.engine.launchers.lock().unwrap().is_empty());
     assert!(world.engine.started.lock().unwrap().is_empty());
 }
+
+// A message the first run queued and never fed is given back when that run
+// ends, and the next run of the same daemon process carries it: "was it
+// delivered" is the projection's answer, not a process-local note that
+// outlives the run.
+#[tokio::test]
+async fn a_message_given_back_by_an_ended_run_is_queued_again_to_the_next_run() {
+    let mut world = idle_bound_child().await;
+    world.engine.asked.lock().unwrap().send_refused = Some("m1".to_string());
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    world.tick().await;
+    world.handle(CHILD, restart_request()).await;
+    world.engine.asked.lock().unwrap().send_refused = None;
+    world.say(exited());
+    world
+        .handle(CHILD, message_to_child("w2", Delivery::Wake))
+        .await;
+    settle(&mut world).await;
+    let queued: Vec<Vec<String>> = world
+        .events_of_run(2)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::TurnQueued(queued) => Some(queued.message_ids),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(queued, vec![ids(&["m1", "w2"])]);
+}

@@ -2,9 +2,9 @@
 //! and is named in the runner's package: a runner and a daemon of the same
 //! revision read each other's messages back as they were sent.
 
-use super::v1;
+use crate::google::protobuf::{Duration, Timestamp};
+use crate::runner as v1;
 use prost::{Message, Name};
-use prost_types::{Duration, Timestamp};
 
 fn round_trips<M: Message + Default + PartialEq + std::fmt::Debug>(sent: M) {
     let read = M::decode(sent.encode_to_vec().as_slice()).expect("decodes");
@@ -77,6 +77,19 @@ fn launch_context() -> v1::LaunchContext {
         outage: Some(outage_settings()),
         resume_note_path: "/home/u/.ctxloom/s/resume.md".to_string(),
         hold_path: "/home/u/.ctxloom/s/outbox".to_string(),
+        launch: Some(launch()),
+    }
+}
+
+/// The daemon API's own launch, `ctxloom.v2.Launch`.
+fn launch() -> crate::v2::Launch {
+    crate::v2::Launch {
+        engine: "claude-code".to_string(),
+        program: "/usr/bin/claude".to_string(),
+        args: vec!["--settings".to_string(), "/h/hooks.json".to_string()],
+        cwd: "/work".to_string(),
+        session_home: "/work/.ctxloom/sessions/amber-swift-owl/home".to_string(),
+        ..Default::default()
     }
 }
 
@@ -269,4 +282,15 @@ fn every_message_is_in_the_runner_package() {
     ] {
         assert!(url.starts_with("/ctxloom.runner.v1."), "{url}");
     }
+}
+
+#[test]
+fn the_launch_context_holds_the_daemon_apis_own_launch_not_a_copy_of_it() {
+    let context = launch_context();
+
+    let launch: &crate::v2::Launch = context.launch.as_ref().expect("a launch");
+
+    assert_eq!(launch.program, "/usr/bin/claude");
+    assert_eq!(crate::v2::Launch::type_url(), "/ctxloom.v2.Launch");
+    round_trips(context);
 }

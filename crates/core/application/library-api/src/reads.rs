@@ -444,6 +444,17 @@ pub fn get_bundle(
     })
 }
 
+/// Whether `request` comes from a launched session: its own MCP server
+/// (`Client.kind` `MCP`), which is offered only on a launch with context
+/// (OD-38). A CLI's or a hook's call is answered the whole context.
+pub(crate) fn held_launch(request: &v1::AssembleContextRequest) -> bool {
+    request
+        .caller
+        .as_ref()
+        .and_then(|caller| caller.client.as_ref())
+        .is_some_and(|client| client.kind == v1::client::Kind::Mcp as i32)
+}
+
 /// `AssembleContext`: the context of the profiles, fragments and tags
 /// asked (none: the default profile's), without its premise index, which
 /// is answered as data for the edge that shows it to render (E2).
@@ -458,6 +469,7 @@ pub fn assemble_context(
         fragments: request.fragments.clone(),
         tags: request.tags.clone(),
         surface: None,
+        held_launch: held_launch(request),
     };
     mapped(library.assemble(flags, &asked), |assembled| {
         resources::assembled(parent, &assembled)

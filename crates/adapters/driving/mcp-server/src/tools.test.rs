@@ -74,6 +74,28 @@ fn the_tools_offered_are_the_built_ones_each_with_an_object_schema() {
     assert_eq!(prompt.input_schema["properties"]["input"]["type"], "object");
 }
 
+// Every launched child reaches its owner (ungraded-appetite): claude defers
+// an MCP tool behind tool search unless the tool's `_meta` says
+// `anthropic/alwaysLoad`, and a child that never searched reported it had no
+// `message_send`. That tool alone is always loaded; the rest stay deferred.
+#[test]
+fn message_send_alone_is_always_loaded_not_deferred() {
+    let loaded: Vec<String> = tools()
+        .into_iter()
+        .filter(|tool| {
+            tool.meta
+                .as_ref()
+                .and_then(|meta| meta.get("anthropic/alwaysLoad"))
+                == Some(&json!(true))
+        })
+        .map(|tool| tool.name.to_string())
+        .collect();
+    assert_eq!(loaded, ["message_send"]);
+    let listed =
+        serde_json::to_value(tools().into_iter().find(|t| t.name == "message_send")).unwrap();
+    assert_eq!(listed["_meta"]["anthropic/alwaysLoad"], json!(true));
+}
+
 #[test]
 fn a_text_argument_is_read_or_said_missing() {
     let given = args(json!({"child": "brisk-copper-moth", "n": 3}));

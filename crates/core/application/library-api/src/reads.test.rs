@@ -305,3 +305,25 @@ fn test_no_stale_notice_says_no_count_line() {
     assert_eq!(said.len(), 1);
     assert_eq!(said[0].code(), "library-application-mcp-server-shadowed");
 }
+
+// Only a session's own MCP server holds a launch's context: its
+// `context_assemble` is assembled without the companions' fragments again; a
+// CLI's `context assemble` is the whole context (ungraded-appetite).
+#[test]
+fn only_a_sessions_mcp_server_asks_as_a_launched_session() {
+    use daemon_proto::v1;
+    let asked = |kind: Option<v1::client::Kind>| v1::AssembleContextRequest {
+        caller: Some(v1::Caller {
+            client: kind.map(|kind| v1::Client {
+                kind: kind as i32,
+                ..v1::Client::default()
+            }),
+            ..v1::Caller::default()
+        }),
+        ..v1::AssembleContextRequest::default()
+    };
+    assert!(super::held_launch(&asked(Some(v1::client::Kind::Mcp))));
+    assert!(!super::held_launch(&asked(Some(v1::client::Kind::Cli))));
+    assert!(!super::held_launch(&asked(None)));
+    assert!(!super::held_launch(&v1::AssembleContextRequest::default()));
+}

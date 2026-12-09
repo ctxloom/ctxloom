@@ -247,11 +247,21 @@ impl World {
             true => [run_text(CHILD, 1)].into(),
             false => BTreeSet::new(),
         };
+        let told = board
+            .sessions()
+            .flat_map(|(id, _)| {
+                crate::awaited_notices(&board, id)
+                    .into_iter()
+                    .filter(|key| pending.has_sent(id, key))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         plan(&Scene {
             project_id: project,
             board: &board,
             pending: &pending.owed().into_iter().collect(),
             unfed: &pending.unfed_runs(),
+            told: &told,
             hosted: &hosted,
             done: &self.done,
             now: Timestamp::default(),
@@ -1623,7 +1633,13 @@ fn report(id: &str, delivery: Delivery, sender: Option<&str>) -> SessionEvent {
 fn delivered_to_owner(world: &World) -> Vec<String> {
     let (board, pending) = world.projections();
     let owed = pending.pending(OWNER);
-    crate::unheld(&board, OWNER, &owed)
+    // As the daemon reads it: the notices the hold waits on, from the board,
+    // then which of them the owner's stream holds, from the pending messages.
+    let told = crate::awaited_notices(&board, OWNER)
+        .into_iter()
+        .filter(|key| pending.has_sent(OWNER, key))
+        .collect();
+    crate::unheld(&board, OWNER, &owed, &told)
         .into_iter()
         .map(|message| message.message_id)
         .collect()
@@ -1648,10 +1664,9 @@ fn a_childs_wake_to_its_owner_is_held_while_its_turn_is_in_flight() {
     assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
 }
 
-// The turn's end releases what was held, in the order sent.
-#[test]
-fn the_turns_end_releases_the_held_reports_in_the_order_sent() {
-    let mut world = World::with_child().hosting(vec![
+/// The child's turn 1, for `m1`, completed.
+fn child_finished() -> World {
+    World::with_child().hosting(vec![
         enqueued(),
         queued(&["m1"], TurnDelivery::Wake),
         RunEvent::TurnCompletedRecorded(TurnCompletedRecorded {
@@ -1659,12 +1674,68 @@ fn the_turns_end_releases_the_held_reports_in_the_order_sent() {
             message_ids: ids_of(&["m1"]),
             ..Default::default()
         }),
-    ]);
+    ])
+}
+
+/// The key of the notice of the child's turn `turn` of its first run.
+fn turn_notice_key(turn: u64) -> String {
+    format!("{}{CHILD}:1:{turn}", crate::NOTICE_PREFIX)
+}
+
+// The turn's end and its notice release what was held, in the order sent,
+// with the notice.
+#[test]
+fn the_turns_notice_releases_the_held_reports_in_the_order_sent() {
+    let mut world = child_finished();
     world.owner.extend([
         report("r1", Delivery::Wake, Some(CHILD)),
         report("r2", Delivery::Wake, Some(CHILD)),
+        report(&turn_notice_key(1), Delivery::Wake, None),
     ]);
-    assert_eq!(delivered_to_owner(&world), ids_of(&["r1", "r2"]));
+    assert_eq!(
+        delivered_to_owner(&world),
+        ids_of(&["r1", "r2", &turn_notice_key(1)])
+    );
+}
+
+// One child event is one owner turn (ungraded-appetite): a report stays held
+// between its turn's end and the recording of that turn's notice, so the owner
+// is never woken for the report and then again for the notice.
+#[test]
+fn a_report_waits_for_its_turns_notice_after_the_turn_ends() {
+    let mut world = child_finished();
+    world.owner.push(report("r1", Delivery::Wake, Some(CHILD)));
+    assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
+}
+
+// The hold waits only on a notice the plan owes: a turn its own owner cut
+// tells nothing, so its end releases the report at once.
+#[test]
+fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
+    let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
+        turn: 1,
+        message_ids: ids_of(&["m1"]),
+        cause: crate::plan::INTERRUPTED.to_string(),
+        requester: Some(runs::Requester {
+            project_id: PROJECT.to_string(),
+            session: OWNER.to_string(),
+        }),
+        output: String::new(),
+    });
+    let mut world =
+        World::with_child().hosting(vec![enqueued(), queued(&["m1"], TurnDelivery::Wake), cut]);
+    world.owner.push(report("r1", Delivery::Wake, Some(CHILD)));
+    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
+}
+
+// The notice the hold waits on is the one the plan sends.
+#[test]
+fn the_awaited_notice_is_the_one_the_plan_sends() {
+    let world = child_finished();
+    let (board, _) = world.projections();
+    let awaited = crate::awaited_notices(&board, OWNER);
+    assert_eq!(awaited, [turn_notice_key(1)]);
+    assert!(keys(&world.plan()).contains(&awaited[0].as_str()));
 }
 
 // A turn that ends abnormally delivers its held reports with that end: a
@@ -1682,8 +1753,14 @@ fn an_abnormal_end_still_delivers_the_held_reports() {
         queued(&["m1"], TurnDelivery::Wake),
         failed,
     ]);
-    world.owner.push(report("r1", Delivery::Wake, Some(CHILD)));
-    assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
+    world.owner.extend([
+        report("r1", Delivery::Wake, Some(CHILD)),
+        report(&turn_notice_key(1), Delivery::Wake, None),
+    ]);
+    assert_eq!(
+        delivered_to_owner(&world),
+        ids_of(&["r1", &turn_notice_key(1)])
+    );
     // The run was lost with its turn open.
     let mut lost = child_working(vec![report("r1", Delivery::Wake, Some(CHILD))]);
     lost.child.push(closed());

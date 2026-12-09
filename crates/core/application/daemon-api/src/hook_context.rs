@@ -169,8 +169,7 @@ impl<E: Edge + 'static> Api<E> {
         }
         // The pending messages are copied out before the index is locked for
         // the senders' names: one projection's lock at a time.
-        let owed = self.parts.pending.pending().pending(&record.id);
-        let owed = session_policies::unheld(&self.parts.board.board(), &record.id, &owed);
+        let owed = crate::watch::released(&self.parts.pending, &self.parts.board, &record.id);
         let pending: Vec<HookMessage> = {
             let index = self.parts.index.index();
             owed.into_iter()

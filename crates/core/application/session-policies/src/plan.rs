@@ -244,6 +244,10 @@ pub struct Scene<'a> {
     /// copied out of the pending messages likewise (`Pending::unfed_runs`);
     /// a run with none is absent.
     pub unfed: &'a BTreeMap<String, Vec<Unfed>>,
+    /// The keys of the notices the holds of the children's reports wait on
+    /// ([`awaited_notices`]) that their owners' streams hold, copied out of
+    /// the pending messages likewise.
+    pub told: &'a BTreeSet<String>,
     /// The runs (their roots' text) this daemon hosts now.
     pub hosted: &'a BTreeSet<String>,
     /// The keys of the steps already taken in this process.
@@ -394,7 +398,7 @@ fn closes(scene: &Scene<'_>, steps: &mut Vec<Step>) {
 /// interrupt is no news, and a close, stop or drain is told as the run's end.
 /// The engine's output is never in it.
 fn interrupted_line(
-    scene: &Scene<'_>,
+    board: &Board,
     cut: &daemon_board::Interruption,
     owner: &SessionRef,
     child: &str,
@@ -404,8 +408,7 @@ fn interrupted_line(
         return None;
     }
     let who = cut.by.as_ref().map_or("the user".to_string(), |(_, by)| {
-        scene
-            .board
+        board
             .session(by)
             .map_or_else(|| by.clone(), |session| session.harp.clone())
     });
@@ -449,21 +452,11 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
                 continue;
             };
             for ended in &run.ended_turns {
-                let key = format!("{}{id}:{incarnation}:{}", crate::NOTICE_PREFIX, ended.turn);
-                // A turn cut on purpose is no failure: told only when
-                // someone else cut it, as one line.
-                let text = match &ended.interruption {
-                    Some(cut) => interrupted_line(scene, cut, owner_ref, &child.harp),
-                    None => {
-                        let how = if ended.failed { "failed" } else { "finished" };
-                        Some(format!(
-                            "child {} {how} its turn for {}",
-                            child.harp,
-                            ended.message_ids.join(", ")
-                        ))
-                    }
+                let Some((key, text)) =
+                    turn_notice(scene.board, id, &child.harp, owner_ref, incarnation, ended)
+                else {
+                    continue;
                 };
-                let Some(text) = text else { continue };
                 steps.push(Step::Send(
                     Keyed {
                         project_id: owner_ref.project_id.clone(),
@@ -507,6 +500,71 @@ fn notices(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             ));
         }
     }
+}
+
+/// The notice `owner` is told of `child`'s (harp `harp`) turn `ended` of its
+/// run `incarnation`: its key, `notice:<child>:<incarnation>:<turn>`, and its
+/// line; none when the turn tells the owner nothing. A turn cut on purpose is
+/// no failure: told only when someone else cut it, as one line.
+fn turn_notice(
+    board: &Board,
+    child: &str,
+    harp: &str,
+    owner: &SessionRef,
+    incarnation: u32,
+    ended: &daemon_board::EndedTurn,
+) -> Option<(String, String)> {
+    let key = format!(
+        "{}{child}:{incarnation}:{}",
+        crate::NOTICE_PREFIX,
+        ended.turn
+    );
+    let text = match &ended.interruption {
+        Some(cut) => interrupted_line(board, cut, owner, harp)?,
+        None => {
+            let how = if ended.failed { "failed" } else { "finished" };
+            format!(
+                "child {harp} {how} its turn for {}",
+                ended.message_ids.join(", ")
+            )
+        }
+    };
+    Some((key, text))
+}
+
+/// The key of the notice the last turn `child` (its state `session`) ended
+/// owes its owner, none when it ended none or that turn tells nothing: what
+/// the hold on its reports waits for ([`crate::unheld`]).
+pub(crate) fn last_turn_notice(
+    board: &Board,
+    child: &str,
+    session: &SessionState,
+) -> Option<String> {
+    let owner = session.owner.as_ref()?;
+    let (incarnation, ended) = (1..=session.incarnation).rev().find_map(|incarnation| {
+        let last = board.run(child, incarnation)?.ended_turns.last()?;
+        Some((incarnation, last))
+    })?;
+    turn_notice(board, child, &session.harp, owner, incarnation, ended).map(|(key, _)| key)
+}
+
+/// The keys of the notices `owner`'s children's reports wait on: for each
+/// child it holds, the notice its last ended turn owes it, when one does
+/// ([`crate::unheld`]). Read from the board; which of them the owner's
+/// stream holds is the pending messages' to say.
+pub fn awaited_notices(board: &Board, owner: &str) -> Vec<String> {
+    let Some(state) = board.session(owner) else {
+        return Vec::new();
+    };
+    state
+        .children
+        .iter()
+        .filter_map(|held| held.session.as_ref())
+        .filter_map(|child| {
+            let session = board.session(&child.session)?;
+            last_turn_notice(board, &child.session, session)
+        })
+        .collect()
 }
 
 /// Why a run's incarnation ends when its owner (its host) was lost.
@@ -649,6 +707,7 @@ fn runs(scene: &Scene<'_>, steps: &mut Vec<Step>) {
             scene.board,
             id,
             scene.pending.get(id).map_or(&[][..], Vec::as_slice),
+            scene.told,
         );
         // What the run recorded and no fed record has dropped goes first, in
         // the order recorded, then the turn this plan records: the child's one

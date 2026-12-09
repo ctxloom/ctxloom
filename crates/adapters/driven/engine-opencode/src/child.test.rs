@@ -193,7 +193,12 @@ impl Running {
     fn send(&self, id: &str, text: &str, delivery: MessageDelivery) -> Queued {
         self.child
             .control
-            .send(token(), message(id, text), delivery)
+            .send(
+                token(),
+                &agent_feed_port::Cause::default(),
+                message(id, text),
+                delivery,
+            )
             .expect("the child takes it")
     }
 }
@@ -419,7 +424,11 @@ fn a_child_carries_many_turns_in_one_process() {
             && input[2].contains("\"modelId\":\"opencode/big-pickle\""),
         "{input:?}"
     );
-    let ended = running.child.control.end(Duration::from_secs(10)).unwrap();
+    let ended = running
+        .child
+        .control
+        .end(Duration::from_secs(10), None)
+        .unwrap();
     assert_eq!(
         ended.exit,
         Exit {
@@ -441,10 +450,12 @@ fn a_child_carries_many_turns_in_one_process() {
     // The end-of-input marker is never written.
     assert!(!running.input().iter().any(|l| l.contains("_ctxloom")));
     assert_eq!(
-        running
-            .child
-            .control
-            .send(token(), message("m-3", "third"), MessageDelivery::Wake),
+        running.child.control.send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-3", "third"),
+            MessageDelivery::Wake
+        ),
         Err(Unsent {
             error: FeedError::Closed,
             recorded: token()
@@ -494,7 +505,11 @@ fn an_interrupt_cancels_the_turn_and_is_the_next_turn() {
     }
     let mut running = run(STUB);
     running.next();
-    assert!(!running.child.control.interrupt().unwrap());
+    assert!(!running
+        .child
+        .control
+        .interrupt(&agent_feed_port::Cause::default())
+        .unwrap());
     running.send("m-1", "LONG work", MessageDelivery::Wake);
     assert_eq!(running.next(), started(&["m-1"]));
     running.send("m-2", "held", MessageDelivery::Wake);
@@ -502,7 +517,11 @@ fn an_interrupt_cancels_the_turn_and_is_the_next_turn() {
         running.send("m-3", "instead", MessageDelivery::Interrupt),
         Queued::Interrupting
     );
-    assert!(!running.child.control.interrupt().unwrap());
+    assert!(!running
+        .child
+        .control
+        .interrupt(&agent_feed_port::Cause::default())
+        .unwrap());
     assert_eq!(
         running.until(ended(&["m-2"])),
         vec![
@@ -541,7 +560,11 @@ fn a_clear_makes_a_new_session_on_the_same_process() {
     running.until(ended(&["m-1"]));
     let pid = running.child.control.pid();
     assert_eq!(
-        running.child.control.clear(token()).unwrap(),
+        running
+            .child
+            .control
+            .clear(token(), &agent_feed_port::Clearing::default())
+            .unwrap(),
         Queued::Written
     );
     assert_eq!(
@@ -618,7 +641,11 @@ fn an_end_mid_turn_cancels_it_and_answers_what_was_held() {
     running.send("m-1", "LONG work", MessageDelivery::Wake);
     assert_eq!(running.next(), started(&["m-1"]));
     running.send("m-2", "later", MessageDelivery::Wake);
-    let ended = running.child.control.end(Duration::from_secs(10)).unwrap();
+    let ended = running
+        .child
+        .control
+        .end(Duration::from_secs(10), None)
+        .unwrap();
     assert_eq!(ended.undelivered, vec!["m-2".to_string()]);
     assert_eq!(ended.exit.code, Some(0));
     let rest: Vec<ChildObservation> = running.child.observations.by_ref().collect();
@@ -642,7 +669,7 @@ fn an_end_mid_turn_cancels_it_and_answers_what_was_held() {
         "{input:?}"
     );
     assert_eq!(
-        running.child.control.end(Duration::from_secs(1)),
+        running.child.control.end(Duration::from_secs(1), None),
         Err(ChildError::Feed(FeedError::Closed))
     );
 }
@@ -678,10 +705,12 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     );
     assert!(running.child.observations.next().is_none());
     assert_eq!(
-        running
-            .child
-            .control
-            .send(token(), message("m-2", "again"), MessageDelivery::Wake),
+        running.child.control.send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-2", "again"),
+            MessageDelivery::Wake
+        ),
         Err(Unsent {
             error: FeedError::Closed,
             recorded: token()
@@ -699,7 +728,7 @@ fn an_engine_deaf_to_its_input_end_is_stopped_after_the_grace() {
     let ended = running
         .child
         .control
-        .end(Duration::from_millis(200))
+        .end(Duration::from_millis(200), None)
         .unwrap();
     assert_eq!(ended.exit.code, None, "{ended:?}");
     assert!(ended.exit.signal.is_some(), "{ended:?}");
@@ -811,7 +840,7 @@ fn an_opencode_child_ends_its_input_through_the_handed_stdin() {
 
     // A zero grace goes straight to the handle's `terminate`; the input is
     // closed by the end regardless, and the far end sees that as its EOF.
-    let ended = child.control.end(Duration::ZERO).unwrap();
+    let ended = child.control.end(Duration::ZERO, None).unwrap();
     assert_eq!(ended.exit.signal, Some(15));
     while peer.heard().is_some() {}
 }

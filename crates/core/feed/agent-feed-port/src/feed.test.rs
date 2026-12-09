@@ -1,7 +1,10 @@
 //! The port a medium feeds an agent's LLM through (owner ruling 2026-12-04,
 //! rule 6); the token it takes is this crate's.
 
-use crate::{AgentFeed, ChildMessage, FeedError, Gate, MessageDelivery, NoFeed, Recorded, Unsent};
+use crate::{
+    AgentFeed, Cause, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, NoFeed, Recorded,
+    Unsent,
+};
 
 // A medium implements what it takes; a feed it does not take is refused
 // and puts nothing anywhere.
@@ -11,13 +14,21 @@ fn a_feed_takes_only_the_inputs_it_implements() {
     let token = || Recorded::applied(Gate::TurnQueued, true).expect("a recorded turn");
     // A send that reaches nothing hands the unspent token back.
     assert_eq!(
-        feed.send(token(), ChildMessage::new("m", "t"), MessageDelivery::Wake),
+        feed.send(
+            token(),
+            &Cause::default(),
+            ChildMessage::new("m", "t"),
+            MessageDelivery::Wake
+        ),
         Err(Unsent {
             error: FeedError::Closed,
             recorded: token()
         })
     );
-    assert!(matches!(feed.clear(token()), Err(FeedError::Closed)));
+    assert!(matches!(
+        feed.clear(token(), &Clearing::default()),
+        Err(FeedError::Closed)
+    ));
     assert!(feed.post_wake(token(), "line").is_err());
     assert!(!feed.carries_context("UserPromptSubmit"));
     assert_eq!(feed.hand_context(token(), "UserPromptSubmit", "c"), None);

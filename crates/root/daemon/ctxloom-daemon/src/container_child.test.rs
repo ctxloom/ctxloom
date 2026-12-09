@@ -84,6 +84,7 @@ impl agent_feed_port::AgentFeed for Done {
     fn send(
         &self,
         recorded: agent_feed_port::Recorded,
+        _: &agent_feed_port::Cause,
         _: ChildMessage,
         _: MessageDelivery,
     ) -> Result<Queued, agent_feed_port::Unsent> {
@@ -93,7 +94,11 @@ impl agent_feed_port::AgentFeed for Done {
         })
     }
 
-    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, FeedError> {
+    fn clear(
+        &self,
+        _: agent_feed_port::Recorded,
+        _: &agent_feed_port::Clearing,
+    ) -> Result<Queued, FeedError> {
         Err(FeedError::Closed)
     }
 }
@@ -103,11 +108,11 @@ impl ChildControl for Done {
         0
     }
 
-    fn interrupt(&self) -> Result<bool, ChildError> {
+    fn interrupt(&self, _: &agent_feed_port::Cause) -> Result<bool, ChildError> {
         Ok(false)
     }
 
-    fn end(&self, _: Duration) -> Result<Ended, ChildError> {
+    fn end(&self, _: Duration, _: Option<&agent_feed_port::Cause>) -> Result<Ended, ChildError> {
         Ok(Ended {
             exit: Exit {
                 code: Some(0),

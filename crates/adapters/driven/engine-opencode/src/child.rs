@@ -52,7 +52,7 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{Client, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, Lines};
 use agent_feed_port::Recorded;
-use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued, Unsent};
+use agent_feed_port::{AgentFeed, Cause, ChildMessage, Clearing, MessageDelivery, Queued, Unsent};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::{FutureExt, StreamExt};
 use run_ports::{
@@ -625,6 +625,7 @@ impl AgentFeed for Control {
     fn send(
         &self,
         recorded: Recorded,
+        _: &Cause,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {
@@ -638,7 +639,7 @@ impl AgentFeed for Control {
         }
     }
 
-    fn clear(&self, _: Recorded) -> Result<Queued, FeedError> {
+    fn clear(&self, _: Recorded, _: &Clearing) -> Result<Queued, FeedError> {
         let mut shared = lock(&self.shared);
         let (queued, acts) = shared.conversation.clear()?;
         shared.post(acts);
@@ -651,7 +652,7 @@ impl ChildControl for Control {
         self.process.pid()
     }
 
-    fn interrupt(&self) -> Result<bool, ChildError> {
+    fn interrupt(&self, _: &Cause) -> Result<bool, ChildError> {
         let mut shared = lock(&self.shared);
         let (asked, acts) = shared.conversation.interrupt()?;
         shared.post(acts);
@@ -661,7 +662,7 @@ impl ChildControl for Control {
     /// The turn in flight is cancelled and the input ended (opencode exits
     /// on it); only an engine still there after `grace` is stopped, so a
     /// busy server is never signalled first.
-    fn end(&self, grace: Duration) -> Result<Ended, ChildError> {
+    fn end(&self, grace: Duration, _: Option<&Cause>) -> Result<Ended, ChildError> {
         let undelivered = {
             let mut shared = lock(&self.shared);
             let (undelivered, acts) = shared.conversation.end()?;

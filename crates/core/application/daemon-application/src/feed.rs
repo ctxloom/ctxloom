@@ -31,7 +31,7 @@
 //! own turn start records it fed; an engine that exits holding it leaves it
 //! in the buffer, and the run's end gives it back to the next run.
 
-use agent_feed_port::{ChildMessage, Gate, MessageDelivery, Queued, Recorded, Unsent};
+use agent_feed_port::{Cause, ChildMessage, Gate, MessageDelivery, Queued, Recorded, Unsent};
 use angzarr_embedded::v1::{event_page, Cover, DeliveryOutcome, EventBook, Uuid};
 use angzarr_embedded::{Failure, Payload};
 use pending_messages::{PendingMessage, Unfed};
@@ -80,7 +80,7 @@ struct Handed {
 fn hand(hosted: &mut Hosted, entry: &Unfed, right: Right) -> Handed {
     let mut written = Vec::new();
     for (at, message) in entry.messages.iter().enumerate() {
-        if hosted.held.contains(&message.message_id) {
+        if hosted.held.contains_key(&message.message_id) {
             continue;
         }
         let delivery = match (at, entry.steers) {
@@ -90,15 +90,19 @@ fn hand(hosted: &mut Hosted, entry: &Unfed, right: Right) -> Handed {
         let Some(token) = right.token() else {
             return Handed { taken: at, written };
         };
+        let cause = Cause::on(runs::RUN_DOMAIN, &hosted.at.run(), entry.turn);
         let sent: Result<Queued, Unsent> = hosted.control.send(
             token,
+            &cause,
             ChildMessage::new(message.message_id.clone(), message.text.clone()),
             delivery,
         );
         match sent {
             Err(_) => return Handed { taken: at, written },
             Ok(Queued::Held) => {
-                hosted.held.insert(message.message_id.clone());
+                hosted
+                    .held
+                    .insert(message.message_id.clone(), fed_key(&hosted.at, entry));
             }
             Ok(_) => written.push(message.message_id.clone()),
         }

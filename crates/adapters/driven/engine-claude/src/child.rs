@@ -26,7 +26,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use agent_feed_port::Recorded;
-use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued, Unsent};
+use agent_feed_port::{AgentFeed, Cause, ChildMessage, Clearing, MessageDelivery, Queued, Unsent};
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildSpec, Ended, EngineError, Exit, Launch,
     PipedProcess, ProcessControl, ProcessError, RunnerLauncher, StartedChild, Stdio, TurnCommand,
@@ -353,6 +353,7 @@ impl AgentFeed for Control {
     fn send(
         &self,
         recorded: Recorded,
+        _: &Cause,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {
@@ -368,7 +369,7 @@ impl AgentFeed for Control {
         }
     }
 
-    fn clear(&self, _: Recorded) -> Result<Queued, FeedError> {
+    fn clear(&self, _: Recorded, _: &Clearing) -> Result<Queued, FeedError> {
         let mut shared = lock(&self.shared);
         let (queued, writes) = shared.conversation.clear()?;
         shared.write(&writes)?;
@@ -381,14 +382,14 @@ impl ChildControl for Control {
         self.process.pid()
     }
 
-    fn interrupt(&self) -> Result<bool, ChildError> {
+    fn interrupt(&self, _: &Cause) -> Result<bool, ChildError> {
         let mut shared = lock(&self.shared);
         let (asked, writes) = shared.conversation.interrupt()?;
         shared.write(&writes)?;
         Ok(asked)
     }
 
-    fn end(&self, grace: Duration) -> Result<Ended, ChildError> {
+    fn end(&self, grace: Duration, _: Option<&Cause>) -> Result<Ended, ChildError> {
         let undelivered = {
             let mut shared = lock(&self.shared);
             let (undelivered, writes) = shared.conversation.end()?;

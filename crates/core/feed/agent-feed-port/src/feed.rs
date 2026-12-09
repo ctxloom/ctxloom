@@ -120,6 +120,35 @@ impl Diagnostic for FeedError {
     }
 }
 
+/// The recorded page an input acts on (design 3.2, 3.5): the stream it is on
+/// and its sequence there. A host that keeps the causes it has acted on (a
+/// runner) does nothing for one cited again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Cause {
+    /// The stream, as `<domain>/<root>`.
+    pub stream: String,
+    pub sequence: u64,
+}
+
+impl Cause {
+    /// The page `sequence` of the stream of `domain` rooted at `root` (its
+    /// UUID text).
+    pub fn on(domain: &str, root: &str, sequence: u64) -> Cause {
+        Cause {
+            stream: format!("{domain}/{root}"),
+            sequence,
+        }
+    }
+}
+
+/// A clear handed to a child: its id, and the `ClearHanded` page that
+/// recorded it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Clearing {
+    pub clear_id: String,
+    pub cause: Cause,
+}
+
 /// A send that did not reach the child: why, and the token it did not spend,
 /// handed back so a retry (the next round's feed) still holds the right.
 #[derive(Debug, PartialEq, Eq)]
@@ -133,25 +162,27 @@ pub struct Unsent {
 /// terminal session's messaging socket, an engine's hook context. A medium
 /// implements the inputs it takes; the rest refuse.
 pub trait AgentFeed: Send + Sync {
-    /// Send `message` into the child's conversation with `delivery`. A send
-    /// that fails hands the token back ([`Unsent`]).
+    /// Send `message` into the child's conversation with `delivery`, as the
+    /// page `cause` recorded it (its turn's queueing or joining). A send that
+    /// fails hands the token back ([`Unsent`]).
     fn send(
         &self,
         recorded: Recorded,
+        cause: &Cause,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {
-        let _ = (message, delivery);
+        let _ = (cause, message, delivery);
         Err(Unsent {
             error: FeedError::Closed,
             recorded,
         })
     }
 
-    /// Clear the child's conversation: now when idle, else after the turn in
-    /// flight and whatever waits for it.
-    fn clear(&self, recorded: Recorded) -> Result<Queued, FeedError> {
-        let _ = recorded;
+    /// Clear the child's conversation, the clear `clearing` names: now when
+    /// idle, else after the turn in flight and whatever waits for it.
+    fn clear(&self, recorded: Recorded, clearing: &Clearing) -> Result<Queued, FeedError> {
+        let _ = (recorded, clearing);
         Err(FeedError::Closed)
     }
 

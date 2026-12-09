@@ -12,27 +12,33 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_feed_port::{
-    AgentFeed, ChildMessage, FeedError, MessageDelivery, Queued, Recorded, Unsent,
+    AgentFeed, Cause, ChildMessage, Clearing, FeedError, MessageDelivery, Queued, Recorded, Unsent,
 };
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildSpec, Ended, Exit, Launch, RunnerLauncher, Token,
 };
 use runs_application::Identity;
 
-/// What the daemon tells a runner about its child.
+/// What the daemon tells a runner about its child, each citing the recorded
+/// page that asks it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Down {
-    /// Give the engine `message` with `delivery`.
+    /// Give the engine `message` with `delivery`, as `cause` queued it.
     Feed {
+        cause: Cause,
         message: ChildMessage,
         delivery: MessageDelivery,
     },
     /// Clear the engine's conversation.
-    Clear,
+    Clear { clearing: Clearing },
     /// Cut the turn in flight.
-    Interrupt,
-    /// End the engine gracefully within `grace`.
-    Close { grace: Duration },
+    Interrupt { cause: Cause },
+    /// End the engine gracefully within `grace`; `cause` is none when
+    /// nothing recorded asks it (the daemon's own drain or exit).
+    Close {
+        grace: Duration,
+        cause: Option<Cause>,
+    },
 }
 
 /// The streams of the runners attached to this daemon, by run: the serving
@@ -41,6 +47,12 @@ pub enum Down {
 /// ([`FeedError::RunnerDetached`], [`FeedError::RunnerBacklogged`]).
 pub trait RunnerStreams: Send + Sync {
     fn tell(&self, run: &str, down: Down) -> Result<(), FeedError>;
+
+    /// The ids `run`'s runner refused (`Refused` up its Turn stream) since
+    /// last asked, each answered once: its engine would not take them, so
+    /// the daemon, whose plan it is, sends them again. The runner retries
+    /// nothing of its own.
+    fn refused(&self, run: &str) -> Vec<String>;
 }
 
 /// One child a runner is spawned to host, as the daemon planned its launch:
@@ -100,21 +112,25 @@ impl AgentFeed for RunnerChild {
     fn send(
         &self,
         recorded: Recorded,
+        cause: &Cause,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {
-        match self
-            .streams
-            .tell(&self.run, Down::Feed { message, delivery })
-        {
+        let feed = Down::Feed {
+            cause: cause.clone(),
+            message,
+            delivery,
+        };
+        match self.streams.tell(&self.run, feed) {
             Ok(()) => Ok(Queued::Held),
             Err(error) => Err(Unsent { error, recorded }),
         }
     }
 
-    fn clear(&self, recorded: Recorded) -> Result<Queued, FeedError> {
+    fn clear(&self, recorded: Recorded, clearing: &Clearing) -> Result<Queued, FeedError> {
         let _ = recorded;
-        self.streams.tell(&self.run, Down::Clear)?;
+        let clearing = clearing.clone();
+        self.streams.tell(&self.run, Down::Clear { clearing })?;
         Ok(Queued::Written)
     }
 }
@@ -124,15 +140,17 @@ impl ChildControl for RunnerChild {
         self.pid
     }
 
-    fn interrupt(&self) -> Result<bool, ChildError> {
-        self.streams.tell(&self.run, Down::Interrupt)?;
+    fn interrupt(&self, cause: &Cause) -> Result<bool, ChildError> {
+        let cause = cause.clone();
+        self.streams.tell(&self.run, Down::Interrupt { cause })?;
         Ok(true)
     }
 
     /// The close is told and answered at once: the engine's exit is the
     /// runner's to record when it comes, so none is known here.
-    fn end(&self, grace: Duration) -> Result<Ended, ChildError> {
-        self.streams.tell(&self.run, Down::Close { grace })?;
+    fn end(&self, grace: Duration, cause: Option<&Cause>) -> Result<Ended, ChildError> {
+        let cause = cause.cloned();
+        self.streams.tell(&self.run, Down::Close { grace, cause })?;
         Ok(Ended {
             exit: Exit {
                 code: None,

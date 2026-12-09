@@ -22,7 +22,9 @@
 use angzarr_embedded::v1::DeliveryOutcome;
 mod feed;
 
-pub use feed::{AgentFeed, ChildMessage, FeedError, MessageDelivery, NoFeed, Queued, Unsent};
+pub use feed::{
+    AgentFeed, Cause, ChildMessage, Clearing, FeedError, MessageDelivery, NoFeed, Queued, Unsent,
+};
 
 /// The fact an input is gated by (the table of design 6.13.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

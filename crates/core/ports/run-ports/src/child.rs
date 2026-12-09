@@ -29,7 +29,7 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 use crate::engine::{EngineError, TurnOutcome};
 use crate::launch::{Launch, Stdio};
 use crate::launcher::{Exit, LaunchFailure, RunnerLauncher, TurnCommand};
-use agent_feed_port::{AgentFeed, FeedError, MessageDelivery};
+use agent_feed_port::{AgentFeed, Cause, FeedError, MessageDelivery};
 
 /// How a child's requests for permission are answered (an engine that asks
 /// over its protocol, as opencode's ACP `session/request_permission`): no
@@ -136,14 +136,17 @@ pub trait ChildControl: AgentFeed {
     /// The engine process's id, from the spawn.
     fn pid(&self) -> u32;
 
-    /// Ask the turn in flight to stop. False when there was none to ask (or
-    /// it was already asked).
-    fn interrupt(&self) -> Result<bool, ChildError>;
+    /// Ask the turn in flight to stop, as the page `cause` asked it (a
+    /// `StopRequested`). False when there was none to ask (or it was already
+    /// asked).
+    fn interrupt(&self, cause: &Cause) -> Result<bool, ChildError>;
 
     /// End the child: a turn in flight is interrupted, the engine's input is
     /// closed, and it gets `grace` to exit before its whole tree is stopped.
-    /// Later calls refuse [`FeedError::Closed`].
-    fn end(&self, grace: Duration) -> Result<Ended, ChildError>;
+    /// `cause` is the recorded page that asked it (a `StopRequested`, a
+    /// `RestartOwed`, the run's end); none when nothing recorded asks it (the
+    /// daemon's own drain or exit). Later calls refuse [`FeedError::Closed`].
+    fn end(&self, grace: Duration, cause: Option<&Cause>) -> Result<Ended, ChildError>;
 }
 
 /// A started child: its control, and what it says, until it exits.

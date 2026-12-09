@@ -324,7 +324,7 @@ fn a_child_starts_its_launch_as_it_is() {
     let child = Claude::new()
         .start(&asked, &launch, &Spawning)
         .expect("the found program starts");
-    let ended = child.control.end(Duration::from_secs(5)).unwrap();
+    let ended = child.control.end(Duration::from_secs(5), None).unwrap();
     assert_eq!(ended.exit.code, Some(0));
     assert_eq!(Claude::new().stdio(), Stdio::StreamJson);
 }
@@ -430,7 +430,12 @@ fn a_child_carries_many_turns_in_one_process() {
     let control = &running.child.control;
     assert_eq!(
         control
-            .send(token(), message("m-1", "first"), MessageDelivery::Wake)
+            .send(
+                token(),
+                &agent_feed_port::Cause::default(),
+                message("m-1", "first"),
+                MessageDelivery::Wake
+            )
             .unwrap(),
         Queued::Written
     );
@@ -442,7 +447,12 @@ fn a_child_carries_many_turns_in_one_process() {
     running
         .child
         .control
-        .send(token(), message("m-2", "second"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-2", "second"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     let seen = running.until(ended(&["m-2"]));
     assert_eq!(
@@ -451,7 +461,11 @@ fn a_child_carries_many_turns_in_one_process() {
     );
     let pid = running.child.control.pid();
     assert!(pid > 0);
-    let ended = running.child.control.end(Duration::from_secs(10)).unwrap();
+    let ended = running
+        .child
+        .control
+        .end(Duration::from_secs(10), None)
+        .unwrap();
     assert_eq!(
         ended.exit,
         Exit {
@@ -471,10 +485,12 @@ fn a_child_carries_many_turns_in_one_process() {
     ));
     assert!(running.child.observations.next().is_none());
     assert_eq!(
-        running
-            .child
-            .control
-            .send(token(), message("m-3", "third"), MessageDelivery::Wake),
+        running.child.control.send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-3", "third"),
+            MessageDelivery::Wake
+        ),
         Err(Unsent {
             error: FeedError::Closed,
             recorded: token()
@@ -492,7 +508,12 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
     running
         .child
         .control
-        .send(token(), message("m-1", "LONG count"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-1", "LONG count"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     // The turn is in flight: its echo is heard, and the fake claude is
     // waiting on its input after streaming a delta.
@@ -501,7 +522,12 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
         running
             .child
             .control
-            .send(token(), message("m-2", "held"), MessageDelivery::Wake)
+            .send(
+                token(),
+                &agent_feed_port::Cause::default(),
+                message("m-2", "held"),
+                MessageDelivery::Wake
+            )
             .unwrap(),
         Queued::Held
     );
@@ -511,6 +537,7 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
             .control
             .send(
                 token(),
+                &agent_feed_port::Cause::default(),
                 message("m-3", "steered"),
                 MessageDelivery::Interrupt
             )
@@ -555,11 +582,20 @@ fn a_clear_rotates_the_native_id() {
     running
         .child
         .control
-        .send(token(), message("m-1", "remember"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-1", "remember"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     running.until(ended(&["m-1"]));
     assert_eq!(
-        running.child.control.clear(token()).unwrap(),
+        running
+            .child
+            .control
+            .clear(token(), &agent_feed_port::Clearing::default())
+            .unwrap(),
         Queued::Written
     );
     assert_eq!(
@@ -571,7 +607,12 @@ fn a_clear_rotates_the_native_id() {
     running
         .child
         .control
-        .send(token(), message("m-2", "recall"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-2", "recall"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     assert_eq!(
         running.until(ended(&["m-2"])),
@@ -589,15 +630,29 @@ fn an_end_mid_turn_interrupts_it_and_answers_what_was_held() {
     running
         .child
         .control
-        .send(token(), message("m-1", "LONG work"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-1", "LONG work"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     assert_eq!(running.next(), started("m-1"));
     running
         .child
         .control
-        .send(token(), message("m-2", "later"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-2", "later"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
-    let ended = running.child.control.end(Duration::from_secs(10)).unwrap();
+    let ended = running
+        .child
+        .control
+        .end(Duration::from_secs(10), None)
+        .unwrap();
     assert_eq!(ended.undelivered, vec!["m-2".to_string()]);
     assert_eq!(ended.exit.code, Some(0));
     let rest: Vec<ChildObservation> = running.child.observations.by_ref().collect();
@@ -613,7 +668,7 @@ fn an_end_mid_turn_interrupts_it_and_answers_what_was_held() {
     );
     assert!(matches!(rest.last(), Some(ChildObservation::Exited { .. })));
     assert_eq!(
-        running.child.control.end(Duration::from_secs(1)),
+        running.child.control.end(Duration::from_secs(1), None),
         Err(ChildError::Feed(FeedError::Closed))
     );
 }
@@ -628,7 +683,12 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     running
         .child
         .control
-        .send(token(), message("m-1", "EXIT now"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-1", "EXIT now"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     assert_eq!(running.next(), started("m-1"));
     let seen = running.until(|o| matches!(o, ChildObservation::Exited { .. }));
@@ -654,10 +714,12 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     );
     assert!(running.child.observations.next().is_none());
     assert_eq!(
-        running
-            .child
-            .control
-            .send(token(), message("m-2", "again"), MessageDelivery::Wake),
+        running.child.control.send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-2", "again"),
+            MessageDelivery::Wake
+        ),
         Err(Unsent {
             error: FeedError::Closed,
             recorded: token()
@@ -680,7 +742,7 @@ fn an_engine_deaf_to_its_input_end_is_stopped_after_the_grace() {
     let ended = running
         .child
         .control
-        .end(Duration::from_millis(200))
+        .end(Duration::from_millis(200), None)
         .unwrap();
     assert_eq!(ended.exit.code, None, "{ended:?}");
     assert!(ended.exit.signal.is_some(), "{ended:?}");
@@ -761,15 +823,32 @@ fn an_interrupt_asks_a_turn_in_flight_and_nothing_when_idle() {
     }
     let mut running = run(STUB);
     running.next();
-    assert!(!running.child.control.interrupt().unwrap());
+    assert!(!running
+        .child
+        .control
+        .interrupt(&agent_feed_port::Cause::default())
+        .unwrap());
     running
         .child
         .control
-        .send(token(), message("m-1", "LONG count"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-1", "LONG count"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     assert_eq!(running.next(), started("m-1"));
-    assert!(running.child.control.interrupt().unwrap());
-    assert!(!running.child.control.interrupt().unwrap());
+    assert!(running
+        .child
+        .control
+        .interrupt(&agent_feed_port::Cause::default())
+        .unwrap());
+    assert!(!running
+        .child
+        .control
+        .interrupt(&agent_feed_port::Cause::default())
+        .unwrap());
     let seen = running.until(ended(&["m-1"]));
     assert_eq!(
         seen[0],
@@ -808,7 +887,12 @@ fn a_claude_child_converses_over_handed_pipes() {
     );
     child
         .control
-        .send(token(), message("m-1", "hello"), MessageDelivery::Wake)
+        .send(
+            token(),
+            &agent_feed_port::Cause::default(),
+            message("m-1", "hello"),
+            MessageDelivery::Wake,
+        )
         .unwrap();
     let written = peer.heard().expect("the message was written to stdin");
     assert!(written.contains("hello"), "{written}");
@@ -830,7 +914,7 @@ fn a_claude_child_converses_over_handed_pipes() {
     };
     let control = &child.control;
     let ended = std::thread::scope(|scope| {
-        let ending = scope.spawn(|| control.end(Duration::from_secs(10)));
+        let ending = scope.spawn(|| control.end(Duration::from_secs(10), None));
         assert_eq!(peer.heard(), None, "end closes the engine's input");
         peer.exit(gone);
         ending.join().expect("end does not panic")
@@ -864,7 +948,7 @@ fn an_end_after_the_engines_exit_was_seen_is_closed() {
         Some(ChildObservation::Exited { exit, .. }) if exit == gone
     ));
     assert_eq!(
-        child.control.end(Duration::from_secs(10)).err(),
+        child.control.end(Duration::from_secs(10), None).err(),
         Some(ChildError::Feed(FeedError::Closed))
     );
 }

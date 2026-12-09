@@ -43,7 +43,7 @@ pub(crate) struct Asked {
     clear_refused: bool,
     /// The id of a message its engine refuses to take, as one that fails
     /// partway through a turn's feed does.
-    send_refused: Option<String>,
+    pub(crate) send_refused: Option<String>,
     /// Its engine holds every message it is sent behind a turn in flight,
     /// as one with a turn running does.
     send_held: bool,
@@ -56,6 +56,7 @@ impl agent_feed_port::AgentFeed for Control {
     fn send(
         &self,
         recorded: agent_feed_port::Recorded,
+        _: &agent_feed_port::Cause,
         message: ChildMessage,
         delivery: ChildDelivery,
     ) -> Result<Queued, agent_feed_port::Unsent> {
@@ -73,7 +74,11 @@ impl agent_feed_port::AgentFeed for Control {
         })
     }
 
-    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, FeedError> {
+    fn clear(
+        &self,
+        _: agent_feed_port::Recorded,
+        _: &agent_feed_port::Clearing,
+    ) -> Result<Queued, FeedError> {
         let mut asked = self.0.lock().unwrap();
         asked.clear_attempts += 1;
         if asked.clear_refused {
@@ -89,11 +94,15 @@ impl ChildControl for Control {
         4242
     }
 
-    fn interrupt(&self) -> Result<bool, ChildError> {
+    fn interrupt(&self, _: &agent_feed_port::Cause) -> Result<bool, ChildError> {
         Ok(false)
     }
 
-    fn end(&self, _: std::time::Duration) -> Result<Ended, ChildError> {
+    fn end(
+        &self,
+        _: std::time::Duration,
+        _: Option<&agent_feed_port::Cause>,
+    ) -> Result<Ended, ChildError> {
         self.0.lock().unwrap().ends += 1;
         Ok(Ended {
             exit: Exit {
@@ -597,7 +606,9 @@ pub(crate) async fn hear() -> bool {
         listened.append(&mut kept);
         *kept = listened;
     });
-    heard
+    // A runner's records of what its engine took are written as its outbox
+    // drains, like what its engine says.
+    crate::hosted_runner::drain().await || heard
 }
 
 /// The daemon's lease holder in these tests, its start's id and how long its
@@ -1645,7 +1656,7 @@ pub(crate) fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMe
 }
 
 /// The sequences of the `TurnQueued` pages of the child's first run.
-async fn queued_turns(world: &World) -> Vec<u64> {
+pub(crate) async fn queued_turns(world: &World) -> Vec<u64> {
     let cover = Cover {
         domain: runs::RUN_DOMAIN.to_string(),
         root: Some(runs::run_root(CHILD, 1)),
@@ -1671,6 +1682,14 @@ async fn queued_turns(world: &World) -> Vec<u64> {
 /// What the child's first run recorded fed: each record's turn and ids.
 async fn fed_records(world: &World) -> Vec<(u64, Vec<String>)> {
     fed_records_of(world, 1).await
+}
+
+/// What the child's first run recorded fed once its runner's outbox drained:
+/// under a runner the runner records what its engine took, as it drains;
+/// hosted by the daemon, what [`fed_records`] reads.
+async fn fed_records_drained(world: &World) -> Vec<(u64, Vec<String>)> {
+    crate::hosted_runner::drain().await;
+    fed_records(world).await
 }
 
 /// What the child's run of `incarnation` recorded fed.
@@ -1736,7 +1755,10 @@ async fn a_turn_is_fed_in_the_round_its_queueing_is_recorded() {
         [("m1".to_string(), ChildDelivery::Wake)]
     );
     let queued = queued_turns(&world).await;
-    assert_eq!(fed_records(&world).await, [(queued[0], ids(&["m1"]))]);
+    assert_eq!(
+        fed_records_drained(&world).await,
+        [(queued[0], ids(&["m1"]))]
+    );
 }
 
 // A resent QueueTurn is a DUPLICATE and feeds nothing again: the turn was
@@ -1774,7 +1796,11 @@ async fn a_duplicate_queue_turn_feeds_nothing_twice() {
     };
     world.daemon.deliver(&at, &again, &[message]).await;
     assert_eq!(world.engine.asked.lock().unwrap().sent.len(), 1, "fed once");
-    assert_eq!(fed_records(&world).await.len(), 1, "recorded fed once");
+    assert_eq!(
+        fed_records_drained(&world).await.len(),
+        1,
+        "recorded fed once"
+    );
 }
 
 // A turn recorded and not fed (its process died between the two) is fed on a
@@ -1856,9 +1882,16 @@ async fn a_partial_feed_records_the_prefix_it_fed_and_later_the_rest() {
     for _ in 0..3 {
         world.tick().await;
     }
+    // The daemon records the rest it fed as one range; a runner records
+    // each message its engine took on its own.
+    let rest = if crate::hosted_runner::under_runner() {
+        vec![(queued[0], ids(&["m2"])), (queued[0], ids(&["m3"]))]
+    } else {
+        vec![(queued[0], ids(&["m2", "m3"]))]
+    };
     assert_eq!(
         fed_records(&world).await,
-        [(queued[0], ids(&["m1"])), (queued[0], ids(&["m2", "m3"]))]
+        [vec![(queued[0], ids(&["m1"]))], rest].concat()
     );
     assert_eq!(
         world.engine.asked.lock().unwrap().sent,
@@ -2930,7 +2963,7 @@ async fn a_killed_daemons_child_is_rehosted_resuming_its_own_conversation() {
 }
 
 /// A clear asked of `CHILD`, as its owner's `child_clear` asks it.
-async fn ask_clear(world: &World, clear_id: &str) {
+pub(crate) async fn ask_clear(world: &World, clear_id: &str) {
     world
         .handle(
             CHILD,

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use agent_feed_port::{Gate, Recorded};
 use angzarr_embedded::v1::{Cover, DeliveryOutcome, Uuid};
-use angzarr_embedded::{Catalog, CatchUp, Failure, Processed, ReadStore, Store, Watch};
+use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store, Watch};
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
@@ -13,11 +13,11 @@ use run_ports::{ChildControl, Edge, HeldLock, RunnerLauncher};
 
 use crate::lease::root_of;
 use crate::unlaunched::Unlaunched;
-use runs::RunMode;
+use runs::{RunEvent, RunMode};
 use runs_application::{EnqueueError, EnqueueRequest, Enqueuer, Facts, Identity, RunnerFact};
 use session_index::SessionIndexes;
 use session_policies::{plan, RunAt, Scene, Sent, Step};
-use sessions::Delivery;
+use sessions::{Delivery, SessionEvent};
 
 use crate::one_shot::{OneShots, STOP_SIGNAL};
 use crate::ports::{
@@ -84,8 +84,10 @@ pub(crate) struct Hosted {
     /// The ids its engine took and only HELD behind a turn in flight: not
     /// fed (no fed record), and not sent again while held. The engine
     /// writing one says so itself (its turn starts); the engine exiting with
-    /// one held leaves it unfed, so the run's end gives it back.
-    pub(crate) held: BTreeSet<String>,
+    /// one held leaves it unfed, so the run's end gives it back. Each by the
+    /// done key of the buffered turn it was held in, which its runner's
+    /// refusal undoes.
+    pub(crate) held: BTreeMap<String, String>,
 }
 
 /// A hosted child's checkout: where the launch placed it, what it wrote
@@ -1157,7 +1159,8 @@ impl<E: Edge + 'static> Daemon<E> {
                     "{}: no turn in flight: ended, to be handed over",
                     hosted.who.harp
                 ));
-                let _ = hosted.control.end(END_GRACE);
+                // The daemon's own drain: nothing recorded asks it.
+                let _ = hosted.control.end(END_GRACE, None);
             }
         }
         !idle.is_empty()
@@ -1268,7 +1271,8 @@ impl<E: Edge + 'static> Daemon<E> {
                     hosted.who.harp,
                     duration_text::format_exact(self.hand_over_period)
                 ));
-                let _ = hosted.control.end(END_GRACE);
+                // The daemon's own drain: nothing recorded asks it.
+                let _ = hosted.control.end(END_GRACE, None);
             }
         }
         let stopped = self.stop_the_overdue_one_shots().await;
@@ -1282,7 +1286,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// re-hosts it for the cause `restart`, resuming its conversation. An
     /// agent parked behind its turn is passed over, and no other is held up.
     /// Whether it ended any (`caught_up`: the board was caught up this round).
-    fn restart_the_due(&mut self, caught_up: bool) -> bool {
+    async fn restart_the_due(&mut self, caught_up: bool) -> bool {
         // Only on a board that caught up, and never while handing over: a
         // draining daemon hands the child over, the restart still owed.
         if !caught_up || self.handing_over {
@@ -1302,7 +1306,13 @@ impl<E: Edge + 'static> Daemon<E> {
                 "{}: a restart owed ({:?}): ended, to be resumed",
                 hosted.who.harp, restart.reason
             ));
-            let _ = hosted.control.end(END_GRACE);
+            let owed = self.restart_owed(&restart.session).await;
+            if let Some(hosted) = self
+                .hosted
+                .get(&run_text(&restart.session, restart.incarnation))
+            {
+                let _ = hosted.control.end(END_GRACE, owed.as_ref());
+            }
             ended = true;
         }
         ended
@@ -1420,7 +1430,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // The Active to Idle edge of an agent owed a restart (step 10e Stage
         // 2a): its engine is ended, and its next incarnation resumed by the
         // plan's re-host once it has exited.
-        busy |= self.restart_the_due(board.is_ok());
+        busy |= self.restart_the_due(board.is_ok()).await;
         busy |= self.write_distills().await;
         busy |= self.write_titles().await;
         if self.handing_over {
@@ -1457,6 +1467,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // is given none of them until the buffer is, so the child's one queue
         // keeps the order things were recorded in.
         let mut behind: BTreeSet<String> = BTreeSet::new();
+        self.unhold_the_refused();
         for (project_id, step) in self.plan() {
             // Draining, it starts no child and gives none a turn but the
             // drain's guidance: what is pending is the next daemon's to
@@ -1673,13 +1684,16 @@ impl<E: Edge + 'static> Daemon<E> {
             // Its run asked to stop (S19): its engine ended, the child left
             // open, its hand-off kept for its next run.
             Step::Title { owed, .. } => self.host_title(&owed).await,
-            Step::Stop { at, .. } => match self.hosted.get(&at.run()) {
-                Some(hosted) => {
+            Step::Stop { at, .. } => match self.hosted.contains_key(&at.run()) {
+                true => {
                     self.stopping.insert(at.run());
-                    let _ = hosted.control.end(END_GRACE);
+                    let cause = self.stop_requested(&at.run()).await;
+                    if let Some(hosted) = self.hosted.get(&at.run()) {
+                        let _ = hosted.control.end(END_GRACE, cause.as_ref());
+                    }
                     Taken::Done
                 }
-                None => Taken::Again,
+                false => Taken::Again,
             },
             Step::End { at, closed_by, .. } => self.end_closed(&at, closed_by).await,
         }
@@ -1733,8 +1747,22 @@ impl<E: Edge + 'static> Daemon<E> {
         let Some(token) = Recorded::answered(Gate::ClearHanded, outcome) else {
             return Taken::Done;
         };
+        let cover = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes(*root.as_bytes())),
+            edition: None,
+        };
+        let handed_page = self
+            .page_of(&cover, |any| {
+                matches!(SessionEvent::from_any(any), Ok(SessionEvent::ClearHanded(h)) if h.clear_id == clear_id)
+            })
+            .await;
         if let Some(hosted) = self.hosted.get(&at.run()) {
-            let _ = hosted.control.clear(token);
+            let clearing = agent_feed_port::Clearing {
+                clear_id: clear_id.to_string(),
+                cause: handed_page.unwrap_or_default(),
+            };
+            let _ = hosted.control.clear(token, &clearing);
         }
         Taken::Done
     }
@@ -1751,8 +1779,9 @@ impl<E: Edge + 'static> Daemon<E> {
             self.request_stop(&at.run(), "closed", requester, "closed")
                 .await;
             self.closing.insert(at.run());
+            let cause = self.stop_requested(&at.run()).await;
             if let Some(hosted) = self.hosted.get(&at.run()) {
-                let _ = hosted.control.end(END_GRACE);
+                let _ = hosted.control.end(END_GRACE, cause.as_ref());
             }
         }
         Taken::Done
@@ -2115,7 +2144,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 control,
                 _session_lock: locks.session,
                 checkout: locks.checkout,
-                held: BTreeSet::new(),
+                held: BTreeMap::new(),
             },
         );
     }
@@ -2435,6 +2464,86 @@ impl<E: Edge + 'static> Daemon<E> {
         Ok((started, transcripts, made.placed))
     }
 
+    /// The last page of the stream `cover` whose event `matches`, as the
+    /// cause a child's control cites; none when the stream holds none or does
+    /// not read.
+    async fn page_of(
+        &self,
+        cover: &Cover,
+        matches: impl Fn(&angzarr_embedded::Any) -> bool,
+    ) -> Option<agent_feed_port::Cause> {
+        let root = cover.root.as_ref()?;
+        let root = uuid::Uuid::from_slice(&root.value)
+            .ok()?
+            .hyphenated()
+            .to_string();
+        let pages = self.edge.events(cover, 0).await.ok()?;
+        pages
+            .iter()
+            .rev()
+            .find(|page| {
+                matches!(&page.body, Some(angzarr_embedded::v1::event_page::Body::Event(any)) if matches(any))
+            })
+            .map(|page| agent_feed_port::Cause::on(&cover.domain, &root, page.sequence))
+    }
+
+    /// The last page of the run `run` (UUID text) whose event `matches`.
+    async fn run_page(
+        &self,
+        run: &str,
+        matches: impl Fn(&RunEvent) -> bool,
+    ) -> Option<agent_feed_port::Cause> {
+        let cover = Cover {
+            domain: runs::RUN_DOMAIN.to_string(),
+            root: Some(root_of(run).ok()?),
+            edition: None,
+        };
+        self.page_of(&cover, |any| {
+            RunEvent::from_any(any).is_ok_and(|event| matches(&event))
+        })
+        .await
+    }
+
+    /// The `StopRequested` page of the run `run`: what asks its engine's end.
+    async fn stop_requested(&self, run: &str) -> Option<agent_feed_port::Cause> {
+        self.run_page(run, |event| matches!(event, RunEvent::StopRequested(_)))
+            .await
+    }
+
+    /// The `RestartOwed` page of `session` (its stable id): what asks its
+    /// engine's end to restart it.
+    async fn restart_owed(&self, session: &str) -> Option<agent_feed_port::Cause> {
+        let cover = Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(root_of(session).ok()?),
+            edition: None,
+        };
+        self.page_of(&cover, |any| {
+            matches!(
+                SessionEvent::from_any(any),
+                Ok(SessionEvent::RestartOwed(_))
+            )
+        })
+        .await
+    }
+
+    /// What each hosted child's runner refused since last asked is no
+    /// longer held, and the turn it was held in is owed again: the daemon,
+    /// whose plan it is, sends it again.
+    fn unhold_the_refused(&mut self) {
+        let Some(runners) = &self.runners else {
+            return;
+        };
+        let streams = runners.hosts.streams();
+        for (run, hosted) in &mut self.hosted {
+            for id in streams.refused(run) {
+                if let Some(key) = hosted.held.remove(&id) {
+                    self.done.remove(&key);
+                }
+            }
+        }
+    }
+
     /// The runner `launch` is for, spawned by `runners`.
     fn spawn_runner(
         runners: &RunnerHosting,
@@ -2572,8 +2681,11 @@ impl<E: Edge + 'static> Daemon<E> {
         // exited by itself is gone and this is a no-op; one whose run was
         // ended under it (a destroy of its session) is ended now.
         if cause == "runner-exit" {
+            let ended = self
+                .run_page(run, |event| matches!(event, RunEvent::RunEnded(_)))
+                .await;
             if let Some(hosted) = self.hosted.get(run) {
-                let _ = hosted.control.end(END_GRACE);
+                let _ = hosted.control.end(END_GRACE, ended.as_ref());
             }
         }
         let _ = facts
@@ -2609,8 +2721,9 @@ impl<E: Edge + 'static> Daemon<E> {
     /// grace, and ask every one-shot it hosts to stop (`RequestStop` on its
     /// run's stream).
     pub async fn end_all(&mut self) {
+        // The daemon's own exit: nothing recorded asks it.
         for hosted in self.hosted.values() {
-            let _ = hosted.control.end(END_GRACE);
+            let _ = hosted.control.end(END_GRACE, None);
         }
         for (_, run) in self.hosted_one_shots() {
             self.ask_stop(&run, STOP_SIGNAL).await;

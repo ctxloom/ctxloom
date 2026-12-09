@@ -60,6 +60,7 @@ impl agent_feed_port::AgentFeed for Steered {
     fn send(
         &self,
         _: agent_feed_port::Recorded,
+        _: &agent_feed_port::Cause,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, agent_feed_port::Unsent> {
@@ -67,7 +68,11 @@ impl agent_feed_port::AgentFeed for Steered {
         Ok(Queued::Written)
     }
 
-    fn clear(&self, _: agent_feed_port::Recorded) -> Result<Queued, FeedError> {
+    fn clear(
+        &self,
+        _: agent_feed_port::Recorded,
+        _: &agent_feed_port::Clearing,
+    ) -> Result<Queued, FeedError> {
         Ok(Queued::Written)
     }
 }
@@ -77,11 +82,11 @@ impl ChildControl for Steered {
         2
     }
 
-    fn interrupt(&self) -> Result<bool, ChildError> {
+    fn interrupt(&self, _: &agent_feed_port::Cause) -> Result<bool, ChildError> {
         Ok(true)
     }
 
-    fn end(&self, _: Duration) -> Result<Ended, ChildError> {
+    fn end(&self, _: Duration, _: Option<&agent_feed_port::Cause>) -> Result<Ended, ChildError> {
         Err(ChildError::Feed(FeedError::Closed))
     }
 }
@@ -132,6 +137,7 @@ fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_p
                 .send(
                     agent_feed_port::Recorded::applied(agent_feed_port::Gate::TurnQueued, true)
                         .expect("a recorded turn"),
+                    &agent_feed_port::Cause::default(),
                     ChildMessage::new("m-1", "stop"),
                     MessageDelivery::Steer,
                 )

@@ -285,7 +285,7 @@ async fn started_through_the_daemon() {
             shared.wake(),
             0,
         ),
-        say,
+        (say, daemon_api::Holders::default()),
     );
     owner_launches_child(&core.edge(), &project, &path).await;
     for _ in 0..40 {

@@ -65,6 +65,11 @@ async fn shown(f: &Fixture) -> v1::Session {
 #[tokio::test]
 async fn a_watch_opens_with_the_sessions_signal_and_makes_it_wakeable_while_open() {
     let (f, _watches) = watched().await;
+    let holders = crate::Holders::default();
+    let f = Fixture {
+        api: f.api.holding(holders.clone()),
+        ..f
+    };
     assert!(!shown(&f).await.wakeable);
     on_session(
         &f,
@@ -82,11 +87,10 @@ async fn a_watch_opens_with_the_sessions_signal_and_makes_it_wakeable_while_open
     f.catch_up().await;
     assert!(shown(&f).await.wakeable, "its watch is recorded open");
     drop(stream);
-    // The close is a fact recorded as the stream goes: its task runs on the
-    // runtime, then the projections fold it.
-    for _ in 0..10 {
-        tokio::task::yield_now().await;
-    }
+    // The close is a fact recorded as the stream goes, by a task registered
+    // with the holders: the daemon's exit waits for it, and so does this.
+    assert_eq!(holders.open(), 1, "the close's write is registered");
+    holders.end().await;
     f.catch_up().await;
     assert!(!shown(&f).await.wakeable, "its watch is recorded closed");
 }

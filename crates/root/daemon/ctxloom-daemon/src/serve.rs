@@ -177,6 +177,8 @@ pub(crate) fn serve(
         let one_shots = one_shots_over(&core, &kept, (home, &temp), &sealing);
         let shared = shared_over(&kept, (&fs, home), pace);
         let terminals = terminals_over(&core, home, &temp, &sealing);
+        // Everything detached that holds the store: the exit ends it and waits.
+        let holders = daemon_api::Holders::default();
         // Listening for SIGTERM BEFORE it advertises: a signal sent as the
         // advertisement is seen must not meet the default disposition.
         let terminated = hear_terminate(&fs, &shared, &say);
@@ -186,7 +188,7 @@ pub(crate) fn serve(
             &core,
             &kept,
             (os, user_home, stamp, pace, engines),
-            (&files, &shared, &one_shots, &terminals),
+            (&files, &shared, &one_shots, &terminals, &holders),
             (&say, &env, &sealing, &phases),
         )
         .await;
@@ -196,6 +198,7 @@ pub(crate) fn serve(
                 // A start that fails before it serves closes its store as
                 // every exit does (ruling 131): what holds it is let go first.
                 cut(terminated).await;
+                holders_ended(&holders, &say).await;
                 drop((shared, kept, one_shots, terminals, sealing));
                 said(&say, &format!("the start failed: {detail}"));
                 match core.close().await {
@@ -250,6 +253,7 @@ pub(crate) fn serve(
         }
         drop(launcher);
         let _ = listener.stop().await;
+        holders_ended(&holders, &say).await;
         drop(shared);
         drop(kept);
         drop(one_shots);
@@ -919,6 +923,7 @@ type Hosts<'a> = (
     &'a Arc<Shared>,
     &'a Arc<OneShots>,
     &'a Arc<daemon_application::Terminals>,
+    &'a daemon_api::Holders,
 );
 
 /// The interactive sessions the daemon prepares (U5), each over `core`
@@ -962,7 +967,7 @@ async fn start(
         Pace,
         Vec<daemon_application::HostedEngine>,
     ),
-    (files, shared, one_shots, terminals): Hosts<'_>,
+    (files, shared, one_shots, terminals, holders): Hosts<'_>,
     (say, env, sealing, phases): (
         &Say,
         &Arc<process_env::EnvSnapshot>,
@@ -1005,6 +1010,7 @@ async fn start(
             .collect(),
     )))
     .watching(watches)
+    .holding(holders.clone())
     .renewing(Arc::clone(&liveness))
     // Each older session's MCP server it admits, said in its log.
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
@@ -1028,9 +1034,8 @@ async fn start(
         (home, temp, &stamp),
         (&engines, terminals, kept, sealing),
     );
-    let distilling = Arc::clone(&calls);
-    let titling = Arc::clone(&calls);
-    let listener = listening(&edge, files, &calls, (&bearer, &identity), say).await?;
+    let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
+    let listener = listening(&edge, files, &calls, holders, (&bearer, &identity), say).await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1049,7 +1054,7 @@ async fn start(
             shared.wake(),
             daemon_port,
         ),
-        Arc::clone(say),
+        (Arc::clone(say), holders.clone()),
     )
     .hosting_one_shots(Arc::clone(one_shots))
     .keeping_liveness(liveness)
@@ -1430,10 +1435,12 @@ async fn listening(
     edge: &Arc<CoreEdge>,
     files: &DaemonFiles,
     calls: &Arc<dyn daemon_api::Calls>,
+    holders: &daemon_api::Holders,
     (bearer, identity): (&run_ports::Token, &local_record::TlsIdentity),
     say: &Say,
 ) -> Result<HookListener, String> {
-    let (first, second) = daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer));
+    let (first, second) =
+        daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer), holders.clone());
     HookListener::serve_tcp_beside(
         coordinated(edge, files),
         UserGate::new(bearer),
@@ -1679,7 +1686,7 @@ fn launcher(
         Arc<tokio::sync::Notify>,
         u16,
     ),
-    say: Say,
+    (say, holders): (Say, daemon_api::Holders),
 ) -> Daemon<CoreEdge> {
     let lease_seconds = ctxloom_compose::daemon::lease_seconds(env);
     Daemon::new(Ports {
@@ -1696,6 +1703,7 @@ fn launcher(
             tokio::runtime::Handle::current(),
             wake,
             Arc::clone(&say),
+            holders,
         )),
         holder: format!("daemon:{}", std::process::id()),
         lease_seconds,
@@ -2910,11 +2918,24 @@ struct Pumps {
     /// anything else commits or is asked.
     wake: Arc<tokio::sync::Notify>,
     say: Say,
+    /// Each pump thread registers here for as long as it holds a recording
+    /// (and so the store): the exit waits for them before it closes the store.
+    holders: daemon_api::Holders,
 }
 
 impl Pumps {
-    fn new(runtime: tokio::runtime::Handle, wake: Arc<tokio::sync::Notify>, say: Say) -> Pumps {
-        Pumps { runtime, wake, say }
+    fn new(
+        runtime: tokio::runtime::Handle,
+        wake: Arc<tokio::sync::Notify>,
+        say: Say,
+        holders: daemon_api::Holders,
+    ) -> Pumps {
+        Pumps {
+            runtime,
+            wake,
+            say,
+            holders,
+        }
     }
 }
 
@@ -2928,14 +2949,47 @@ impl Ears for Pumps {
         let runtime = self.runtime.clone();
         let wake = Arc::clone(&self.wake);
         let say = Arc::clone(&self.say);
-        std::thread::spawn(move || {
-            for observation in observations {
-                if let Some(line) = runtime.block_on(recording.record(observation)) {
-                    said(&say, &line);
+        let held = self.holders.hold();
+        let spawned = std::thread::Builder::new()
+            .name("ctxloom-pump".to_string())
+            // It drives the recording's writes, as every other thread that
+            // writes the store does.
+            .stack_size(ctxloom_compose::frontend::SESSION_STACK)
+            .spawn(move || {
+                for observation in observations {
+                    if let Some(line) = runtime.block_on(recording.record(observation)) {
+                        said(&say, &line);
+                    }
+                    wake.notify_one();
                 }
-                wake.notify_one();
-            }
-        });
+                // What it held is let go before its registration is.
+                drop(recording);
+                drop(held);
+            });
+        if let Err(e) = spawned {
+            said(&self.say, &format!("no thread for a child's pump: {e}"));
+        }
+    }
+}
+
+/// How long the exit waits for the store's detached holders (the pumps of
+/// the children it hosted, the watch streams' tasks) to let go.
+const HOLDERS_END_WAIT: Duration = Duration::from_secs(10);
+
+/// End what holds the store past the listener's stop, and wait for it, said
+/// when something outlasts the wait: a holder left is the close's error.
+async fn holders_ended(holders: &daemon_api::Holders, say: &Say) {
+    if tokio::time::timeout(HOLDERS_END_WAIT, holders.end())
+        .await
+        .is_err()
+    {
+        said(
+            say,
+            &format!(
+                "{} holders of the store did not end in time",
+                holders.open()
+            ),
+        );
     }
 }
 

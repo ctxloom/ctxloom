@@ -130,6 +130,7 @@ pub(crate) fn wake_of(state: Option<&SessionState>) -> &'static str {
 /// watcher's `WatchSession` ended, whoever ended it.
 struct Recorded<E: Edge + 'static> {
     edge: Arc<E>,
+    holders: crate::Holders,
     session: String,
     watcher: String,
 }
@@ -143,8 +144,13 @@ impl<E: Edge + 'static> Drop for Recorded<E> {
         let Ok(book) = sessions::watch_closed_book(&self.session, &self.watcher, "dropped") else {
             return;
         };
+        // Registered before it is spawned, and let go after the write's edge:
+        // the daemon's exit waits for it, so the store closes with it done.
+        let held = self.holders.hold();
         runtime.spawn(async move {
             let _ = edge.handle(book).await;
+            drop(edge);
+            drop(held);
         });
     }
 }
@@ -198,6 +204,7 @@ impl<E: Edge + 'static> Api<E> {
             })?;
         let recorded = Recorded {
             edge: Arc::clone(&self.parts.edge),
+            holders: self.holders.clone(),
             session: session.clone(),
             watcher,
         };

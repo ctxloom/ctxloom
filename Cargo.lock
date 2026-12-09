@@ -1728,6 +1728,7 @@ dependencies = [
  "angzarr-coordinator",
  "angzarr-coordinator-grpc",
  "angzarr-embedded",
+ "coded-diagnostic",
  "daemon-api",
  "daemon-api-grpc",
  "daemon-proto",
@@ -1741,6 +1742,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
+ "uuid",
 ]
 
 [[package]]

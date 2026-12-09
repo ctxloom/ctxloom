@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 angzarr-coordinator.workspace = true
 angzarr-coordinator-grpc = { workspace = true, default-features = false }
+coded-diagnostic.workspace = true
 daemon-api.workspace = true
 daemon-proto = { workspace = true, features = ["server"] }
 held-projection.workspace = true
@@ -27,6 +28,7 @@ tonic = { version = "0.14", default-features = false, features = ["codegen"] }
 daemon-api-grpc = { path = ".", features = ["purge"] }
 daemon-proto = { workspace = true, features = ["server", "client"] }
 angzarr-embedded.workspace = true
+uuid.workspace = true
 mutants.workspace = true
 run-ports.workspace = true
 sessions.workspace = true

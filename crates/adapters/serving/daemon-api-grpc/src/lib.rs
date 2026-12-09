@@ -52,6 +52,9 @@ use tonic::metadata::{MetadataMap, MetadataValue};
 use tonic::server::NamedService;
 use tonic::{Code, Request, Response, Status};
 
+mod runner;
+pub use runner::{Attachment, ControlEvents, Registry, RunnerServer, Unsent};
+
 /// How many of a watched run's events wait for its caller to read them.
 const WATCH_BUFFER: usize = 16;
 

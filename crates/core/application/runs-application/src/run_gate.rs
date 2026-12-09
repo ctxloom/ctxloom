@@ -144,6 +144,16 @@ impl Runner {
         &self.facts.identity
     }
 
+    /// The run's id as UUID text: what the records and the bearer name it by.
+    pub fn run_id(&self) -> String {
+        uuid_text(&self.facts.identity.run.value)
+    }
+
+    /// The session's stable id as UUID text.
+    pub fn session_id(&self) -> String {
+        uuid_text(&self.facts.identity.session.value)
+    }
+
     /// The session the runner speaks for, by resource name
     /// (`projects/{project}/sessions/{harp}`): what the daemon API takes a
     /// requester or an owner from.
@@ -314,6 +324,12 @@ impl Gate for RunGate {
         command.payload = Some(stamped.to_any());
         book
     }
+}
+
+fn uuid_text(bytes: &[u8]) -> String {
+    uuid::Uuid::from_slice(bytes)
+        .map(|id| id.hyphenated().to_string())
+        .unwrap_or_default()
 }
 
 /// A fact's cover as the runner's own stream of the domain it names; a

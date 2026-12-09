@@ -73,7 +73,9 @@ pub(crate) enum MoveError {
     Io { path: String, detail: String },
     /// A moved checkout could not be reconnected with its repository.
     Repair { checkout: String, detail: String },
-    /// A test build asked to move the account's own home.
+    /// A test build asked to move the account's own home. Only a test
+    /// build refuses it: a release's home IS the account's.
+    #[cfg(any(test, feature = "test-support"))]
     OwnHome { home: String },
 }
 
@@ -90,6 +92,7 @@ impl Diagnostic for MoveError {
             MoveError::Rename { .. } => code!("project-move-rename"),
             MoveError::Io { .. } => code!("project-move-io"),
             MoveError::Repair { .. } => code!("project-move-repair"),
+            #[cfg(any(test, feature = "test-support"))]
             MoveError::OwnHome { .. } => code!("project-move-own-home"),
         }
     }
@@ -116,6 +119,7 @@ impl Diagnostic for MoveError {
                 ("checkout", checkout.as_str().into()),
                 ("detail", detail.as_str().into()),
             ],
+            #[cfg(any(test, feature = "test-support"))]
             MoveError::OwnHome { home } => vec![("home", home.as_str().into())],
         }
     }

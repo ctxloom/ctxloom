@@ -134,6 +134,10 @@ fn instance(files: &DaemonFiles) -> Result<Instance, Unserved> {
         })
 }
 
+/// How long the exit waits for what the listener's stop cut (the tasks that
+/// pump a watch's stream) to drop its copy of the store before it closes it.
+const STORE_HOLDERS_WAIT: Duration = Duration::from_secs(5);
+
 /// Run the daemon in this process until it exits: the instance held, served,
 /// advertised at bind, swept (not ready until then), then ticking. `say` is its log.
 pub(crate) fn serve(
@@ -198,7 +202,7 @@ pub(crate) fn serve(
                 cut(terminated).await;
                 drop((shared, kept, one_shots, terminals, sealing));
                 said(&say, &format!("the start failed: {detail}"));
-                match core.close().await {
+                match core.close_within(STORE_HOLDERS_WAIT).await {
                     Ok(()) => said(&say, "the store is closed"),
                     Err(unclosed) => said(&say, &format!("the store did not close: {unclosed}")),
                 }
@@ -261,7 +265,12 @@ pub(crate) fn serve(
         drop(sealing);
         said(&say, "exited");
         // Closed, not dropped (ruling 131).
-        store_closed(core.close().await, (&fs, home), &say).await;
+        store_closed(
+            core.close_within(STORE_HOLDERS_WAIT).await,
+            (&fs, home),
+            &say,
+        )
+        .await;
         result
     });
     // Its runtime let go within a bound, never waited on for good: a live

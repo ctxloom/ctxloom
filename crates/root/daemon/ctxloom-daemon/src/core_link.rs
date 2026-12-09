@@ -342,6 +342,9 @@ impl<S: Store + Send + Sync> held_projection::Fill for StoreFill<S> {
     }
 }
 
+/// How often a close waiting on a holder looks again.
+const HOLDER_LOOK: Duration = Duration::from_millis(10);
+
 /// The in-process core over one store.
 pub struct InProcessCore<S>
 where
@@ -395,12 +398,35 @@ impl InProcessCore<SqliteStore> {
     /// shut down for it: nothing it runs may still hold the store. A holder
     /// that does is [`Unclosed::StillHeld`], an error.
     pub async fn close(self) -> Result<(), Unclosed> {
+        self.close_within(Duration::ZERO).await
+    }
+
+    /// [`close`](Self::close), a holder that is letting go waited for up to
+    /// `grace`. A task the server's stop cut (a watch stream's pump, holding
+    /// its tail, and so the store, until it sees its connection gone) drops
+    /// its copy a moment after the stop returns, so a close made at once
+    /// finds the store held by what is already ending. A holder still there
+    /// at `grace` is [`Unclosed::StillHeld`], as ever.
+    pub async fn close_within(self, grace: Duration) -> Result<(), Unclosed> {
         let InProcessCore { app, edge, store } = self;
         drop(edge);
         drop(app);
-        let store = Arc::try_unwrap(store).map_err(|still| Unclosed::StillHeld {
-            holders: Arc::strong_count(&still),
-        })?;
+        let until = tokio::time::Instant::now() + grace;
+        let mut store = store;
+        let store = loop {
+            match Arc::try_unwrap(store) {
+                Ok(store) => break store,
+                Err(still) if tokio::time::Instant::now() >= until => {
+                    return Err(Unclosed::StillHeld {
+                        holders: Arc::strong_count(&still),
+                    })
+                }
+                Err(still) => {
+                    store = still;
+                    tokio::time::sleep(HOLDER_LOOK).await;
+                }
+            }
+        };
         store.close().await.map_err(Unclosed::Failed)
     }
 }

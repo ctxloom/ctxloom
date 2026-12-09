@@ -26,7 +26,7 @@ use crate::{
 };
 
 const OWNER: &str = "5f0c7a52-1111-5111-8111-000000000001";
-const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
+pub(crate) const CHILD: &str = "5f0c7a52-2222-5222-8222-000000000002";
 /// The child's resource name: its project's harp (named in `hosting`) and
 /// its own.
 const CHILD_NAME: &str = "projects/calm-quiet-heron/sessions/kid";
@@ -34,8 +34,8 @@ const ENGINE: &str = "claude-code";
 
 /// What the child's control was asked.
 #[derive(Default)]
-struct Asked {
-    sent: Vec<(String, ChildDelivery)>,
+pub(crate) struct Asked {
+    pub(crate) sent: Vec<(String, ChildDelivery)>,
     clears: usize,
     /// Every clear it was handed, the refused ones too.
     clear_attempts: usize,
@@ -119,8 +119,8 @@ impl Iterator for Said {
 
 /// An engine that prepares one file and starts the scripted child.
 #[derive(Default)]
-struct Scripted {
-    asked: Arc<Mutex<Asked>>,
+pub(crate) struct Scripted {
+    pub(crate) asked: Arc<Mutex<Asked>>,
     /// What the latest child started will say: each start has a queue of its
     /// own (a restart's second incarnation hears none of the first's).
     said: Mutex<Arc<Mutex<VecDeque<ChildObservation>>>>,
@@ -568,7 +568,7 @@ thread_local! {
 /// Ears that keep each child's observations and its recording, until the
 /// test's round hears them ([`hear`]), as the root's pump hears them as they
 /// come.
-struct Listening;
+pub(crate) struct Listening;
 
 impl Ears for Listening {
     fn listen(
@@ -583,7 +583,7 @@ impl Ears for Listening {
 
 /// Hand every observation the children have said so far to its recording.
 /// Whether there was one.
-async fn hear() -> bool {
+pub(crate) async fn hear() -> bool {
     let mut listened = LISTENED.with(|listened| std::mem::take(&mut *listened.borrow_mut()));
     let mut heard = false;
     for (_, observations, recording) in &mut listened {
@@ -607,9 +607,9 @@ const LEASE_SECONDS: u32 = 30;
 /// The daemon started after it was killed.
 const NEXT_HOLDER: &str = "daemon:2";
 
-struct World {
-    edge: Arc<TestEdge>,
-    engine: Arc<Scripted>,
+pub(crate) struct World {
+    pub(crate) edge: Arc<TestEdge>,
+    pub(crate) engine: Arc<Scripted>,
     homes: Homes,
     daemon: Daemon<TestEdge>,
     /// The daemon's clock, which a test moves (OD-54).
@@ -698,6 +698,7 @@ impl World {
             edge: Arc::clone(&edge),
             asked: Arc::clone(&distilled),
         }));
+        let daemon = crate::hosted_runner::hosting_of(daemon, &edge);
         let daemon = match period {
             Some(period) => daemon.handing_over_within(period),
             None => daemon,
@@ -717,7 +718,7 @@ impl World {
     /// One round: what the children said is recorded first, as their pumps
     /// record it as it comes, then the daemon's round. Whether either did
     /// anything.
-    async fn tick(&mut self) -> bool {
+    pub(crate) async fn tick(&mut self) -> bool {
         let heard = hear().await;
         let mut did = self
             .daemon
@@ -750,7 +751,7 @@ impl World {
             .unwrap();
     }
 
-    async fn handle(&self, session: &str, command: impl Into<sessions::SessionCommand>) {
+    pub(crate) async fn handle(&self, session: &str, command: impl Into<sessions::SessionCommand>) {
         let book = CommandBook::command_of(session_cover(session), &command.into());
         self.edge.handle(book).await.unwrap();
     }
@@ -792,7 +793,7 @@ impl World {
     }
 
     /// A child of the owner, hosted.
-    async fn hosting() -> World {
+    pub(crate) async fn hosting() -> World {
         let mut world = World::new(Box::new(Plans));
         world.name_project().await;
         world.mint(OWNER, "boss", None).await;
@@ -820,7 +821,7 @@ impl World {
             .collect()
     }
 
-    async fn run_events(&self) -> Vec<RunEvent> {
+    pub(crate) async fn run_events(&self) -> Vec<RunEvent> {
         self.events_of_run(1).await
     }
 
@@ -1632,7 +1633,7 @@ async fn a_partial_feed_resumes_from_the_first_unsent_message() {
 }
 
 /// A message to the child, with `delivery`.
-fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMessage {
+pub(crate) fn message_to_child(id: &str, delivery: Delivery) -> sessions::SendMessage {
     sessions::SendMessage {
         message_id: id.to_string(),
         delivery,

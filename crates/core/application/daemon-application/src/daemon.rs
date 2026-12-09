@@ -220,6 +220,29 @@ impl Releases for LostCheckouts {
 pub(crate) mod errmsg {
     pub const NO_CONTAINER_LAUNCHER: &str =
         "its session runs in a container and this daemon starts none";
+    pub const BOOTSTRAP_UNRECORDED: &str =
+        "its runner's bootstrap token could not be recorded on its run";
+}
+
+/// A child's start: its engine, started in this process, or the runner
+/// spawned to host it.
+enum Spawned {
+    Engine(run_ports::StartedChild),
+    /// A runner, told what the daemon has for its child down `streams`.
+    Runner {
+        pid: u32,
+        streams: Arc<dyn crate::RunnerStreams>,
+    },
+}
+
+impl Spawned {
+    /// The process its engine runs under.
+    fn pid(&self) -> u32 {
+        match self {
+            Spawned::Engine(started) => started.control.pid(),
+            Spawned::Runner { pid, .. } => *pid,
+        }
+    }
 }
 
 /// A child that was not started: its words, and the cause as a code and args
@@ -365,6 +388,16 @@ pub struct Daemon<E: Edge> {
     /// the sweep judges it (OD-59 (2), the named exception,
     /// [`crate::StartHolds`]); none, nothing is delivered.
     start_holds: Option<Arc<dyn crate::StartHolds>>,
+    /// What hosts its driven children under runners (`hosting: runner`);
+    /// none, it hosts them itself.
+    runners: Option<RunnerHosting>,
+}
+
+/// The daemon's driven children hosted under runners: what spawns them, and
+/// what mints each runner's bootstrap token.
+struct RunnerHosting {
+    hosts: Arc<dyn crate::RunnerHosts>,
+    tokens: Arc<dyn run_ports::TokenSource>,
 }
 
 /// The ports a [`Daemon`] is built over.
@@ -489,9 +522,23 @@ impl<E: Edge + 'static> Daemon<E> {
             guided: BTreeMap::new(),
             adopted: BTreeMap::new(),
             start_holds: None,
+            runners: None,
             distilling: None,
             titling: None,
         }
+    }
+
+    /// The daemon, hosting its driven children under runners (`hosting:
+    /// runner`): each child's runner spawned by `hosts` with a bootstrap token
+    /// `tokens` mints, its control a [`crate::RunnerChild`] over their
+    /// streams. Without it, the daemon starts each child's engine itself.
+    pub fn hosting_runners(
+        mut self,
+        hosts: Arc<dyn crate::RunnerHosts>,
+        tokens: Arc<dyn run_ports::TokenSource>,
+    ) -> Daemon<E> {
+        self.runners = Some(RunnerHosting { hosts, tokens });
+        self
     }
 
     /// The daemon, writing each distill run's recorded answer through
@@ -1908,6 +1955,7 @@ impl<E: Edge + 'static> Daemon<E> {
             .as_ref()
             .map(|of| of.of(project_id, project_dir, Some(&handed.env)));
         let workspace = self.workspace_of(project_id, &at, harp, &planned, &handed);
+        let bootstrap = self.bootstrap_of(&who).await;
         let started = self.spawn_child(
             &hosted_engine,
             Spawn {
@@ -1924,6 +1972,7 @@ impl<E: Edge + 'static> Daemon<E> {
             },
             &planned,
             &handed,
+            bootstrap.map(|bootstrap| bootstrap.map(|token| (token, &who))),
         );
         let (child, transcripts, placed) = match started {
             Ok(started) => started,
@@ -1939,7 +1988,7 @@ impl<E: Edge + 'static> Daemon<E> {
                 return Taken::Done;
             }
         };
-        let pid = child.control.pid();
+        let pid = child.pid();
         // Where it works: its checkout, else the project.
         let cwd = placed
             .as_ref()
@@ -2035,26 +2084,35 @@ impl<E: Edge + 'static> Daemon<E> {
     /// its control and its run's lock kept for its life.
     fn host(
         &mut self,
-        child: run_ports::StartedChild,
+        child: Spawned,
         transcripts: Option<String>,
         at: RunAt,
         who: Identity,
         locks: Locks,
     ) {
         let run = at.run();
-        let recording = crate::recorder::Recorder {
-            edge: Arc::clone(&self.edge),
-            who: who.clone(),
-            transcripts,
+        let control: Box<dyn ChildControl> = match child {
+            Spawned::Engine(started) => {
+                let recording = crate::recorder::Recorder {
+                    edge: Arc::clone(&self.edge),
+                    who: who.clone(),
+                    transcripts,
+                };
+                self.ears
+                    .listen(run.clone(), started.observations, Box::new(recording));
+                started.control
+            }
+            // What its engine says, its runner records.
+            Spawned::Runner { pid, streams } => {
+                Box::new(crate::RunnerChild::new(&run, pid, streams))
+            }
         };
-        self.ears
-            .listen(run.clone(), child.observations, Box::new(recording));
         self.hosted.insert(
             run,
             Hosted {
                 at,
                 who,
-                control: child.control,
+                control,
                 _session_lock: locks.session,
                 checkout: locks.checkout,
                 held: BTreeSet::new(),
@@ -2250,14 +2308,8 @@ impl<E: Edge + 'static> Daemon<E> {
         spawn: Spawn<'_>,
         child: &Planned,
         handed: &ChildInputs,
-    ) -> Result<
-        (
-            run_ports::StartedChild,
-            Option<String>,
-            Option<run_launcher::Placement>,
-        ),
-        Box<NotSpawned>,
-    > {
+        bootstrap: Option<Result<(run_ports::Token, &Identity), String>>,
+    ) -> Result<(Spawned, Option<String>, Option<run_launcher::Placement>), Box<NotSpawned>> {
         let Spawn {
             project_id,
             at,
@@ -2352,7 +2404,27 @@ impl<E: Edge + 'static> Daemon<E> {
             .child
             .ok_or_else(|| format!("{harp}: no child was planned"))?;
         let launcher = self.launcher_of(&at.session)?;
-        let started = starts.start(&spec, &made.launch, launcher).map_err(|e| {
+        let transcripts = (engine.transcripts)(&spec);
+        let started = match (&self.runners, bootstrap.transpose()?) {
+            (Some(runners), Some((bootstrap, who))) => Self::spawn_runner(
+                runners,
+                crate::RunnerLaunch {
+                    who,
+                    run: &at.run(),
+                    engine: engine.name(),
+                    child: Arc::clone(&starts),
+                    spec: &spec,
+                    launch: &made.launch,
+                    launcher,
+                    transcripts: transcripts.clone(),
+                    bootstrap,
+                },
+            ),
+            _ => starts
+                .start(&spec, &made.launch, launcher)
+                .map(Spawned::Engine),
+        }
+        .map_err(|e| {
             // The cause keeps its code and args: the run's end records
             // them, so the catalog says it where it is read.
             Box::new(NotSpawned {
@@ -2360,7 +2432,37 @@ impl<E: Edge + 'static> Daemon<E> {
                 diagnosis: runs_application::diagnosis_of_cause(&e),
             })
         })?;
-        Ok((started, (engine.transcripts)(&spec), made.placed))
+        Ok((started, transcripts, made.placed))
+    }
+
+    /// The runner `launch` is for, spawned by `runners`.
+    fn spawn_runner(
+        runners: &RunnerHosting,
+        launch: crate::RunnerLaunch<'_>,
+    ) -> Result<Spawned, run_ports::ChildError> {
+        let pid = runners.hosts.spawn(launch)?;
+        Ok(Spawned::Runner {
+            pid,
+            streams: runners.hosts.streams(),
+        })
+    }
+
+    /// The bootstrap token of `who`'s runner when the daemon hosts its
+    /// children under runners, its digest recorded on the run first, so the
+    /// runner gate admits the runner's exchange whenever it dials; none when
+    /// the daemon hosts them itself.
+    async fn bootstrap_of(&self, who: &Identity) -> Option<Result<run_ports::Token, String>> {
+        let runners = self.runners.as_ref()?;
+        let token = runners.tokens.mint();
+        let book = runs_application::credential_book(
+            &who.run,
+            runs::CredentialKind::Bootstrap,
+            token.digest().as_bytes(),
+        );
+        Some(match self.edge.handle(book).await {
+            Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => Ok(token),
+            Err(other) => Err(format!("{}: {other:?}", errmsg::BOOTSTRAP_UNRECORDED)),
+        })
     }
 
     /// What starts the child of `session`: the container launcher when its

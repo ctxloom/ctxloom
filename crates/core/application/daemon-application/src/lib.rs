@@ -65,7 +65,7 @@ pub use ports::{
 };
 pub use reports::RunRecord;
 pub use run_launcher::{LostRun, Reaper, Swept};
-pub use runner_child::{Down, RunnerChild, RunnerStreams};
+pub use runner_child::{Down, RunnerChild, RunnerHosts, RunnerLaunch, RunnerStreams};
 pub use tail::{stop_requested, BoxFuture, Logged, RunLog, RunTail};
 pub use terminal::{
     Created as TerminalCreated, FrontendReports, Frontended, Placed as TerminalPlaced,
@@ -81,3 +81,7 @@ mod tests;
 #[cfg(test)]
 #[path = "hosted.test.rs"]
 mod hosted;
+
+#[cfg(test)]
+#[path = "hosted_runner.test.rs"]
+mod hosted_runner;

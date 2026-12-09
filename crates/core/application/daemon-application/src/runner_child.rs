@@ -14,7 +14,10 @@ use std::time::Duration;
 use agent_feed_port::{
     AgentFeed, ChildMessage, FeedError, MessageDelivery, Queued, Recorded, Unsent,
 };
-use run_ports::{ChildControl, ChildError, Ended, Exit};
+use run_ports::{
+    ChildControl, ChildEngine, ChildError, ChildSpec, Ended, Exit, Launch, RunnerLauncher, Token,
+};
+use runs_application::Identity;
 
 /// What the daemon tells a runner about its child.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +41,38 @@ pub enum Down {
 /// ([`FeedError::RunnerDetached`], [`FeedError::RunnerBacklogged`]).
 pub trait RunnerStreams: Send + Sync {
     fn tell(&self, run: &str, down: Down) -> Result<(), FeedError>;
+}
+
+/// One child a runner is spawned to host, as the daemon planned its launch:
+/// whom it speaks for, its engine and launch, and the bootstrap token it
+/// exchanges for its attach key.
+pub struct RunnerLaunch<'a> {
+    pub who: &'a Identity,
+    /// The run, as UUID text: what its streams are known by.
+    pub run: &'a str,
+    pub engine: &'a str,
+    /// The child engine the launch was composed with: a runner in this
+    /// process starts it, a runner process starts its own of `engine`.
+    pub child: Arc<dyn ChildEngine>,
+    pub spec: &'a ChildSpec,
+    pub launch: &'a Launch,
+    pub launcher: &'a dyn RunnerLauncher,
+    /// Where the engine writes its transcripts: a bind names its
+    /// conversation's there.
+    pub transcripts: Option<String>,
+    pub bootstrap: Token,
+}
+
+/// What hosts the daemon's driven children under runners (`hosting: runner`):
+/// it spawns each child's runner, and its streams carry what the daemon tells
+/// them.
+pub trait RunnerHosts: Send + Sync {
+    /// Spawn the runner of `launch`; the pid its engine runs under. An `Err`
+    /// started nothing.
+    fn spawn(&self, launch: RunnerLaunch<'_>) -> Result<u32, ChildError>;
+
+    /// The streams of the runners it spawned.
+    fn streams(&self) -> Arc<dyn RunnerStreams>;
 }
 
 /// A child hosted by the runner of `run`.

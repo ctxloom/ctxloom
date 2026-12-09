@@ -49,6 +49,8 @@ store-migrations.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# The hosted suite's switch to runner hosting, read from the test's environment.
+process-env.workspace = true
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 run-launcher = { workspace = true, features = ["test-support"] }
 run-ports = { workspace = true, features = ["test-support"] }

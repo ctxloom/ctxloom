@@ -5161,6 +5161,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "runner-core"
+version = "0.1.0"
+dependencies = [
+ "coded-diagnostic",
+ "mutants",
+ "run-ports",
+]
+
+[[package]]
 name = "runs"
 version = "0.1.0"
 dependencies = [

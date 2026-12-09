@@ -80,3 +80,43 @@ fn a_child_refuses_what_it_is_asked_unless_allowed() {
     assert_eq!(ChildPermissions::default(), ChildPermissions::Refuse);
     assert!(format!("{:?}", spec()).contains("permissions: Refuse"));
 }
+
+/// An engine that overrides nothing of a child's permissions.
+struct Bare;
+
+impl crate::ChildEngine for Bare {
+    fn command(&self, _: &ChildSpec) -> Result<crate::TurnCommand, ChildError> {
+        unreachable!("not started")
+    }
+
+    fn stdio(&self) -> crate::Stdio {
+        crate::Stdio::StreamJson
+    }
+
+    fn deliveries(&self) -> &'static [agent_feed_port::MessageDelivery] {
+        &[agent_feed_port::MessageDelivery::Wake]
+    }
+
+    fn start(
+        &self,
+        _: &ChildSpec,
+        _: &crate::Launch,
+        _: &dyn crate::RunnerLauncher,
+    ) -> Result<crate::StartedChild, ChildError> {
+        unreachable!("not started")
+    }
+}
+
+// An engine that has no tool of its own to deny hands the agent's document on
+// as it is, whatever its grant denies.
+#[test]
+fn an_engine_with_no_tools_to_deny_hands_the_document_on_as_it_is() {
+    use crate::{ChildEngine as _, NativeTool};
+    let denied = [NativeTool::Subagents, NativeTool::NativeMessaging];
+    assert_eq!(Bare.permissions_document(None, &denied), None);
+    assert_eq!(
+        Bare.permissions_document(Some(r#"{"deny":["Bash"]}"#), &denied)
+            .as_deref(),
+        Some(r#"{"deny":["Bash"]}"#)
+    );
+}

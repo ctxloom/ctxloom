@@ -1860,3 +1860,84 @@ fn a_pump_still_recording_an_exit_is_waited_for_before_the_store_closes() {
         core.close().await.expect("the store closes");
     });
 }
+
+// R9: the delegation limit the gate stamps on a launch is the grant its
+// owner's launch recorded, read off the board by the stream's root: the
+// recorded limit, and none for a session with no grant or none at all.
+#[test]
+fn the_board_limits_are_the_grants_the_launches_recorded() {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::testing::block_on_ready as ready;
+    use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
+    use angzarr_embedded::{Payload as _, ProjectorHandler as _};
+    use runs_application::DelegationLimits as _;
+    use sessions::{AgentLaunch, AgentLaunched, Grant, SessionEvent, SessionMinted};
+
+    let minted = |harp: &str| {
+        SessionEvent::SessionMinted(SessionMinted {
+            harp: harp.to_string(),
+            project_id: "calm-otter".to_string(),
+            project_dir: "/work".to_string(),
+            output_dir: "/work/out".to_string(),
+            engine: "claude-code".to_string(),
+            origin: sessions::Origin::Agent,
+            started_at: None,
+            depth: 0,
+            owner: None,
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        })
+    };
+    let launched = |grant: Option<Grant>| {
+        SessionEvent::AgentLaunched(AgentLaunched {
+            launch: Some(AgentLaunch {
+                grant,
+                ..AgentLaunch::default()
+            }),
+        })
+    };
+    let boards = daemon_board::Boards::default();
+    let project = |root: Uuid, events: Vec<SessionEvent>| {
+        let pages: Vec<EventPage> = events
+            .iter()
+            .enumerate()
+            .map(|(sequence, event)| EventPage {
+                sequence: sequence as u64,
+                body: Some(event_page::Body::Event(event.to_any())),
+                meta: None,
+            })
+            .collect();
+        let book = EventBook {
+            cover: Some(Cover {
+                domain: sessions::SESSION_DOMAIN.to_string(),
+                root: Some(root),
+                edition: None,
+            }),
+            next_sequence: pages.len() as u64,
+            pages,
+            snapshot: None,
+        };
+        ready(boards.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+    };
+    let (granted, bare) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
+    project(
+        granted.clone(),
+        vec![
+            launched(Some(Grant {
+                delegation_limit: 3,
+                native_denied: Vec::new(),
+            })),
+            minted("granted"),
+        ],
+    );
+    project(bare.clone(), vec![launched(None), minted("bare")]);
+    let limits = super::BoardLimits(boards);
+    assert_eq!(limits.limit_of(&granted), Some(3));
+    assert_eq!(limits.limit_of(&bare), None, "no grant recorded");
+    assert_eq!(
+        limits.limit_of(&Uuid::from_bytes([9; 16])),
+        None,
+        "no session"
+    );
+}

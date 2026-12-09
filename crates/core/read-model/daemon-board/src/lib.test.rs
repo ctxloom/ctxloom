@@ -1695,3 +1695,76 @@ fn the_excerpt_never_splits_a_character_at_the_bound() {
     assert_eq!(cut.len(), crate::TITLE_EXCERPT_BYTES - 1);
     assert!(cut.starts_with("a\u{e9}"));
 }
+
+// R9: what a migration records on the children's own streams is the launch of
+// each child of a store recorded the old way that holds none of its own and
+// is minted or still held: not one that has its own, and not one that is
+// neither (its launch failed; it ended without being minted here).
+#[test]
+fn the_launches_a_migration_records_are_the_legacy_ones_a_child_can_still_use() {
+    let id = |n: u8| {
+        format!(
+            "{n:02x}{n:02x}{n:02x}{n:02x}-{n:02x}{n:02x}-{n:02x}{n:02x}-{n:02x}{n:02x}-{}",
+            format!("{n:02x}").repeat(6)
+        )
+    };
+    let kid = |n: u8| SessionRef {
+        project_id: "calm-otter".to_string(),
+        session: id(n),
+    };
+    let legacy = |n: u8| {
+        SessionEvent::ChildLaunched(ChildLaunched {
+            child: Some(kid(n)),
+            harp: format!("kid-{n}"),
+            agent: format!("agent-{n}"),
+            ..Default::default()
+        })
+        .to_any()
+    };
+    let mut owner = minted(None);
+    // 0x11 minted and held; 0x12 held, never minted; 0x13 has its own launch;
+    // 0x14 failed to launch; 0x15 ended but was minted.
+    owner.extend((0x11..=0x15).map(legacy));
+    owner.push(
+        SessionEvent::ChildLaunchFailed(sessions::ChildLaunchFailed {
+            child: Some(kid(0x14)),
+            reason: "x".to_string(),
+        })
+        .to_any(),
+    );
+    owner.push(
+        SessionEvent::ChildEnded(sessions::ChildEnded {
+            child: Some(kid(0x15)),
+            cause: "closed".to_string(),
+        })
+        .to_any(),
+    );
+    let mut board = Board::new();
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, owner))
+        .unwrap();
+    for n in [0x11u8, 0x13, 0x15] {
+        let mut own = Vec::new();
+        if n == 0x13 {
+            own.push(agent_launched("own"));
+        }
+        own.extend(minted(Some(ID)));
+        board
+            .project(&book(SESSION_DOMAIN, Uuid::from_bytes([n; 16]), 0, own))
+            .unwrap();
+    }
+    let owed = board.unrecorded_launches();
+    let ids: Vec<&str> = owed.iter().map(|(child, _)| child.as_str()).collect();
+    assert_eq!(
+        ids,
+        [id(0x11), id(0x12), id(0x15)],
+        "the held and the minted"
+    );
+    let (_, launch) = &owed[0];
+    assert_eq!(launch.agent, "agent-17");
+    assert_eq!(launch.harp, "kid-17");
+    assert_eq!(
+        launch.owner.as_ref().map(|owner| owner.session.as_str()),
+        Some(ID)
+    );
+}

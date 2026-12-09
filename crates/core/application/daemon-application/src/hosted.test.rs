@@ -5940,3 +5940,39 @@ async fn a_hosted_child_whose_launch_names_no_grant_is_denied_as_an_owned_child_
         Some(child_document(Some(DOCUMENT)))
     );
 }
+
+// R9: a child not yet minted has its environment opened with the key of the
+// project ITS admission names, never another child's of the same owner.
+#[tokio::test]
+async fn an_unminted_childs_inputs_are_opened_for_the_project_its_own_admission_names() {
+    let mut world = World::new(Box::new(Plans));
+    world.mint(OWNER, "boss", None).await;
+    for (child, harp, project) in [
+        (CHILD, "kid", "far-heron"),
+        (CHILD_TWO, "kid-two", "near-owl"),
+    ] {
+        world
+            .record_launch(child, world.inputs.launch(child, harp))
+            .await;
+        world
+            .handle(
+                OWNER,
+                sessions::LaunchChild {
+                    child_project_id: project.to_string(),
+                    trust: sessions::TargetTrust {
+                        same_project: false,
+                        trusted: true,
+                    },
+                    ..world.inputs.command(child)
+                },
+            )
+            .await;
+    }
+    start_up(&mut world).await;
+    for (child, project) in [(CHILD, "far-heron"), (CHILD_TWO, "near-owl")] {
+        let read = world.daemon.child_inputs(child, Some(OWNER)).unwrap();
+        assert_eq!(read.project, project, "{child}");
+    }
+    let none = world.daemon.child_inputs(CHILD_TWO, None).unwrap();
+    assert_eq!(none.project, "", "no owner named, none minted: no project");
+}

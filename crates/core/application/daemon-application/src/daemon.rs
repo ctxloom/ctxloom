@@ -2185,7 +2185,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// start after a daemon restart, a re-host included, reads it too), its
     /// sealed environment opened here; none at all for a child no launch
     /// recorded one for (judged with no credential).
-    fn child_inputs(
+    pub(crate) fn child_inputs(
         &self,
         session: &str,
         owner: Option<&str>,

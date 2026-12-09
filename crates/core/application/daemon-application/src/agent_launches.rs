@@ -4,7 +4,7 @@
 //! the child's launch; this records it where the launch now lives, so every
 //! start reads one place.
 
-use angzarr_embedded::v1::{Cover, DeliveryOutcome};
+use angzarr_embedded::v1::Cover;
 use angzarr_embedded::Failure;
 use run_ports::Edge;
 
@@ -40,8 +40,9 @@ impl<E: Edge + 'static> Daemon<E> {
         for (child, launch) in owed {
             let book = sessions::agent_launch_book(&child, launch)
                 .map_err(|e| format!("the {name} migration, {child}: {e:?}"))?;
+            // A DUPLICATE answer (a rerun) and a recorded one are the same to
+            // it: the launch is on the child's stream either way.
             match self.edge.handle(book).await {
-                Ok(answered) if answered.delivery == DeliveryOutcome::Duplicate => {}
                 Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => {}
                 Err(other) => return Err(format!("the {name} migration, {child}: {other:?}")),
             }

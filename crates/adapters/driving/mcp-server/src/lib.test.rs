@@ -733,3 +733,56 @@ fn test_serve_takes_no_wake_to_start_without_the_wake_poster() {
         .unwrap();
     assert!(!super::posts_wakes(&hosted));
 }
+
+// R9: a server granted no children is listed no `child_launch` and a call of
+// it is refused as an unknown tool, reaching no daemon; every other tool is
+// still listed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_granted_no_children_lists_and_serves_no_child_launch() {
+    use rmcp::ServiceExt;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let (client, server_side) = tokio::io::duplex(1 << 16);
+    let (server_read, server_write) = tokio::io::split(server_side);
+    let server = server().granted(Some(0));
+    let running = tokio::spawn(async move {
+        let running = server.serve((server_read, server_write)).await.unwrap();
+        running.waiting().await.unwrap();
+    });
+    let (client_read, mut client_write) = tokio::io::split(client);
+    let mut lines = BufReader::new(client_read).lines();
+    client_write
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"0\"}}}\n")
+        .await
+        .unwrap();
+    lines.next_line().await.unwrap().unwrap();
+    client_write
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"child_launch\",\"arguments\":{}}}\n")
+        .await
+        .unwrap();
+    let mut answers = std::collections::BTreeMap::new();
+    for _ in 0..2 {
+        let answer: serde_json::Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        answers.insert(answer["id"].as_u64().unwrap(), answer);
+    }
+    let names: Vec<&str> = answers[&2]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), crate::TOOL_NAMES.len() - 1, "{names:?}");
+    assert!(!names.contains(&"child_launch"), "{names:?}");
+    let refused = &answers[&3];
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(
+        refused["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("mcp-server-unknown-tool: "),
+        "{refused}"
+    );
+    drop(client_write);
+    drop(lines);
+    running.await.unwrap();
+}

@@ -279,6 +279,7 @@ fn the_user_may_send_the_library_domains_commands_and_facts() {
 fn the_gate_shows_no_bearer() {
     let shown = format!("{:?}", UserGate::new(&bearer()));
     assert!(!shown.contains(&*bearer().to_text()), "{shown}");
+    assert!(shown.starts_with("UserGate"), "{shown}");
 }
 
 fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {

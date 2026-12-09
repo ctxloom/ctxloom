@@ -131,7 +131,7 @@ Write, Edit, MultiEdit and NotebookEdit):
 - `allow-always`: run it, and the same call again, unasked, from now on. claude
   itself stores the rule, in the repo's `.claude/settings.local.json`
   (repo-wide, not per agent), from the answer ctxloom gives it; ctxloom writes
-  no config and asks nothing before it answers, in `ctxloom top` (key `3`) or
+  no config and asks nothing before it answers, in `ctxloom deck` (key `3`) or
   in `session answer`. opencode has no `allow-always`.
 - `deny`: do not run it. A message, when you give one, is said to the model.
 

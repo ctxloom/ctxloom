@@ -291,9 +291,9 @@ impl Extension for Commands {
         let below = call.matches.subcommand_matches(noun);
         let verb = below.and_then(|m| m.subcommand_name()).unwrap_or_default();
         match (noun, verb) {
-            // `top`, a transcript and a build's or a prune's events are
+            // `deck`, a transcript and a build's or a prune's events are
             // streams: one document a line.
-            (sessions::TOP_NOUN, _) | ("container", "build" | "prune") => Answering::Stream,
+            (sessions::DECK_NOUN, _) | ("container", "build" | "prune") => Answering::Stream,
             ("session", "transcript") => {
                 let show = below
                     .and_then(|m| m.subcommand_matches("transcript"))
@@ -498,8 +498,8 @@ impl Commands {
         if noun == PROJECT_NOUN {
             return self.project(call, speaker, out, err);
         }
-        if noun == sessions::TOP_NOUN {
-            return self.top(call, speaker, out, err);
+        if noun == sessions::DECK_NOUN {
+            return self.deck(call, speaker, out, err);
         }
         if route == Route::Sessions {
             if noun == "session" {

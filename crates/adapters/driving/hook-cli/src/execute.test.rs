@@ -265,7 +265,7 @@ fn the_statusline_entry_says_the_waiting_asks_and_records_nothing() {
     let out = statusline(HUD_PAYLOAD, "brisk-copper-moth", 2, 0);
     assert!(out.stdout.contains("Opus 5"), "{}", out.stdout);
     assert!(
-        out.stdout.contains("2 asks waiting: ctxloom top"),
+        out.stdout.contains("2 asks waiting: ctxloom deck"),
         "{}",
         out.stdout
     );

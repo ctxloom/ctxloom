@@ -1,4 +1,4 @@
-# `ctxloom top`: layout and legibility cleanups (PROPOSAL)
+# `ctxloom deck`: layout and legibility cleanups (PROPOSAL)
 
 Status: a PROPOSAL for the owner. Nothing here is built except the colour
 (Part 1, on `feat/top-colour`). Scope, as the owner set it: make the screen
@@ -12,7 +12,7 @@ is, and the text seam that scenarios read does not change.
 draws the same lines):
 
 ```
-ctxloom top  scope: this project  filter: none  sort: tree
+ctxloom deck  scope: this project  filter: none  sort: tree
   NAME                STATE      AGENT    PROFILES ENGINE      OWNER
   amber-quiet-heron   live 4m             default  claude-code
 > brisk-copper-moth   ! ASK 12s  reviewer          claude-code amber-quiet-heron
@@ -231,14 +231,14 @@ and `asks_section_empty` (a step) needs to read the placeholder.
 BEFORE:
 
 ```
-ctxloom top  scope: this project  filter: none  sort: tree
+ctxloom deck  scope: this project  filter: none  sort: tree
 ```
 
 AFTER: bold name on the left, the facts dim on the right, the count of
 sessions and of asks waiting in the middle:
 
 ```
-ctxloom top      3 sessions, 1 ask waiting          scope: this project  filter: none  sort: tree
+ctxloom deck      3 sessions, 1 ask waiting          scope: this project  filter: none  sort: tree
 ```
 
 - Cost: the counts come from `rows.len()` and `alerts.len()`, both in the

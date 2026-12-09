@@ -1193,7 +1193,8 @@ impl Ctxloom for Served {
 
     /// The project's asks (`ctxloom run`'s bell): the list as it stands,
     /// then each change as the daemon folds it, awaited on a task of its own
-    /// (no thread parked, no timer) until the caller is gone. Dropping the
+    /// (no thread parked, no timer), registered with the holders, until the
+    /// caller is gone or the daemon's exit ends it. Dropping the
     /// response stream ends it.
     async fn watch_approvals(
         &self,
@@ -1207,8 +1208,7 @@ impl Ctxloom for Served {
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        tokio::spawn(async move {
-            let _place = place;
+        pump(&self.holders, place, async move {
             loop {
                 let asks = tokio::select! {
                     asks = tail.next_change() => asks,
@@ -1222,7 +1222,7 @@ impl Ctxloom for Served {
         Ok(Response::new(Box::pin(ReceiverStream::new(heard))))
     }
 
-    /// `ctxloom top`'s watch (DRAFT): the snapshot, then each change as the
+    /// `ctxloom deck`'s watch (DRAFT): the snapshot, then each change as the
     /// daemon's models push it, awaited on a task of its own (no thread
     /// parked) until the caller is gone or the watch ends (its one session
     /// destroyed). Dropping the response stream ends it.

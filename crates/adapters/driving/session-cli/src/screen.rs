@@ -1,4 +1,4 @@
-//! `ctxloom top`'s screen as a model: what the watch said, what the person
+//! `ctxloom deck`'s screen as a model: what the watch said, what the person
 //! selected, filtered and sorted, and the FRAME those make. The frame is the
 //! one thing drawn: the text seam writes it as plain lines, and the terminal
 //! UI paints the same lines with ratatui, so what a test reads is what the
@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use daemon_proto::v1;
 
+use crate::deck::Sort;
 use crate::log_text::{text_of, tone_of, Of};
-use crate::top::Sort;
 
 /// How many settled asks the asks section keeps in view under the waiting ones.
 const SETTLED_SHOWN: usize = 3;
@@ -1124,7 +1124,7 @@ impl Screen {
         };
         let sort = self.sort.as_ref().map_or("tree".to_string(), Sort::word);
         format!(
-            "ctxloom top  scope: {}  filter: {filter}  sort: {sort}",
+            "ctxloom deck  scope: {}  filter: {filter}  sort: {sort}",
             self.scope
         )
     }

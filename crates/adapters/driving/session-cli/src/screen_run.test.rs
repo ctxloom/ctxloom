@@ -9,18 +9,18 @@ use clap::{FromArgMatches, Parser};
 use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
-use super::{drive, Display, Input, Looks, TopAnswers, BATCH};
+use super::{drive, DeckAnswers, Display, Input, Looks, BATCH};
+use crate::deck::{Deck, DeckFeed, DeckSource, Within};
 use crate::screen::{Frame, Key};
-use crate::top::{Top, TopFeed, TopSource, Within};
 use crate::Failure;
 
-fn command(line: &[&str]) -> Top {
+fn command(line: &[&str]) -> Deck {
     #[derive(Parser)]
     struct Cli {
         #[command(flatten)]
-        top: Top,
+        deck: Deck,
     }
-    Cli::parse_from(std::iter::once("top").chain(line.iter().copied())).top
+    Cli::parse_from(std::iter::once("deck").chain(line.iter().copied())).deck
 }
 
 fn session(harp: &str, agent: &str) -> v1::Session {
@@ -69,7 +69,7 @@ struct Feed(Option<v1::TopEvent>);
 /// A watch that says each event in turn, a `None` being a tick of silence.
 struct Paced(std::collections::VecDeque<Option<v1::TopEvent>>);
 
-impl TopFeed for Paced {
+impl DeckFeed for Paced {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         None
     }
@@ -82,7 +82,7 @@ impl TopFeed for Paced {
     }
 }
 
-impl TopFeed for Feed {
+impl DeckFeed for Feed {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         self.0.take().map(Ok)
     }
@@ -103,12 +103,12 @@ struct Source {
     ended: RefCell<Vec<bool>>,
 }
 
-impl TopSource for Source {
+impl DeckSource for Source {
     fn open(
         &self,
         _: bool,
         make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
         let request = make("projects/p", "projects/p")?;
         self.logs.borrow_mut().push(request.all_logs);
         self.ended.borrow_mut().push(request.ended);
@@ -128,7 +128,7 @@ struct Answers {
     acted: RefCell<Vec<String>>,
 }
 
-impl TopAnswers for Answers {
+impl DeckAnswers for Answers {
     fn answer(&self, _: &v1::Approval, option: &str) -> Result<String, String> {
         self.answered.borrow_mut().push(option.to_string());
         Ok(format!("answered {option}"))
@@ -341,18 +341,18 @@ fn a_filter_typed_on_a_line_narrows_the_table() {
 #[test]
 fn a_watch_that_ends_ends_the_screen() {
     struct Ends;
-    impl TopFeed for Ends {
+    impl DeckFeed for Ends {
         fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
             None
         }
     }
     struct Gone;
-    impl TopSource for Gone {
+    impl DeckSource for Gone {
         fn open(
             &self,
             _: bool,
             _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-        ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+        ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
             Ok(Some(Box::new(Ends)))
         }
         fn wait(&self) {}
@@ -378,21 +378,21 @@ fn a_watch_that_ends_ends_the_screen() {
 
 #[test]
 fn from_arg_matches_is_how_the_command_is_built() {
-    // `command` builds the same `Top` the binary does.
-    let top = command(&["--agent", "reviewer"]);
-    assert_eq!(top.agent, ["reviewer"]);
-    let _ = <Top as FromArgMatches>::from_arg_matches;
+    // `command` builds the same `Deck` the binary does.
+    let deck = command(&["--agent", "reviewer"]);
+    assert_eq!(deck.agent, ["reviewer"]);
+    let _ = <Deck as FromArgMatches>::from_arg_matches;
 }
 
 #[test]
 fn test_a_new_ask_is_drawn_with_the_bell_once_and_no_other_frame_rings() {
     struct Asked;
-    impl TopSource for Asked {
+    impl DeckSource for Asked {
         fn open(
             &self,
             _: bool,
             _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-        ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+        ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
             let mut second = ask();
             second.name = "projects/p/approvals/ask-b".to_string();
             let asked = v1::TopEvent {
@@ -464,12 +464,12 @@ impl Display for Clocked {
 /// A daemon whose one session changed state at second 1000.
 struct Aged;
 
-impl TopSource for Aged {
+impl DeckSource for Aged {
     fn open(
         &self,
         _: bool,
         _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
         let mut aged = session("amber-quiet-heron", "");
         aged.state_change_time = Some(daemon_proto::google::protobuf::Timestamp {
             seconds: 1_000,
@@ -517,7 +517,7 @@ struct Backlog {
     taken: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
-impl TopFeed for Backlog {
+impl DeckFeed for Backlog {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         None
     }
@@ -545,12 +545,12 @@ struct Backlogged {
     taken: std::rc::Rc<std::cell::Cell<usize>>,
 }
 
-impl TopSource for Backlogged {
+impl DeckSource for Backlogged {
     fn open(
         &self,
         _: bool,
         _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
         Ok(Some(Box::new(Backlog {
             snapshot: Some(snapshot()),
             left: self.left,
@@ -688,7 +688,7 @@ fn the_text_seam_says_in_every_frame_how_many_input_lines_were_consumed() {
 /// Answers that are all refused, so what the screen says of a refusal is seen.
 struct Refusing;
 
-impl TopAnswers for Refusing {
+impl DeckAnswers for Refusing {
     fn answer(&self, _: &v1::Approval, _: &str) -> Result<String, String> {
         Err("ask-a is not answerable here".to_string())
     }
@@ -838,9 +838,9 @@ fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
 }
 
 // With the details open the screen reads the agent's description from the
-// daemon (`TopAnswers::agent_descriptions`), shows it, and `a` writes the
+// daemon (`DeckAnswers::agent_descriptions`), shows it, and `a` writes the
 // one typed through the call `agent edit --description` makes
-// (`TopAnswers::describe_agent`); the description is then read again.
+// (`DeckAnswers::describe_agent`); the description is then read again.
 #[test]
 fn test_the_agent_description_is_read_shown_and_written_from_the_details() {
     let script = vec![
@@ -870,8 +870,8 @@ fn test_the_agent_description_is_read_shown_and_written_from_the_details() {
     );
 }
 
-// Top's title edit and retitle go to the same client calls `session title`
-// and `session title` make (`TopAnswers::title`, `retitle`); Esc writes none.
+// Deck's title edit and retitle go to the same client calls `session title`
+// and `session title` make (`DeckAnswers::title`, `retitle`); Esc writes none.
 #[test]
 fn test_title_and_retitle_are_asked_of_the_daemon_and_cancelled_by_esc() {
     let script = vec![
@@ -994,7 +994,7 @@ fn test_the_default_clock_is_the_systems_and_the_seams_runs_ahead_by_its_offset(
 #[test]
 fn test_the_default_answers_refuse_a_message_a_close_and_a_stop() {
     struct Bare;
-    impl TopAnswers for Bare {
+    impl DeckAnswers for Bare {
         fn answer(&self, _: &v1::Approval, _: &str) -> Result<String, String> {
             Ok(String::new())
         }
@@ -1008,7 +1008,7 @@ struct Silent {
     reopens: bool,
 }
 
-impl TopFeed for Silent {
+impl DeckFeed for Silent {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         None
     }
@@ -1038,7 +1038,7 @@ fn test_an_idle_watch_counts_ticks_and_is_reopened_only_when_it_asks_after_ten()
 #[test]
 fn test_an_idle_after_an_event_in_one_pass_is_the_backlogs_end_not_idleness() {
     struct OneThenIdle(Option<v1::TopEvent>);
-    impl TopFeed for OneThenIdle {
+    impl DeckFeed for OneThenIdle {
         fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
             None
         }
@@ -1062,12 +1062,12 @@ fn test_an_idle_after_an_event_in_one_pass_is_the_backlogs_end_not_idleness() {
 #[test]
 fn test_with_no_daemon_serving_it_looks_again_only_every_half_second() {
     struct Absent(std::cell::Cell<usize>);
-    impl TopSource for Absent {
+    impl DeckSource for Absent {
         fn open(
             &self,
             _: bool,
             _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-        ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+        ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
             self.0.set(self.0.get() + 1);
             Ok(None)
         }

@@ -16,16 +16,16 @@ pub enum CliFault {
     Output { ext_err_txt: String },
     /// A sweep that acted had actions that failed; its report says which.
     SweepFailed { count: u64 },
-    /// `top --sort` named a column it has none of (DRAFT).
-    TopSortColumn { value: String, columns: String },
-    /// `top --tree` with no session to root it (DRAFT).
-    TopTreeWithoutSession,
-    /// `top --all` with a session to watch, which names one project's (DRAFT).
-    TopAllWithSession,
-    /// `top --format text` off a terminal: a screen needs one (DRAFT).
-    TopNeedsTerminal,
-    /// `top` was asked to watch a session the project does not have (DRAFT).
-    TopSessionUnknown { name: String },
+    /// `deck --sort` named a column it has none of (DRAFT).
+    DeckSortColumn { value: String, columns: String },
+    /// `deck --tree` with no session to root it (DRAFT).
+    DeckTreeWithoutSession,
+    /// `deck --all` with a session to watch, which names one project's (DRAFT).
+    DeckAllWithSession,
+    /// `deck --format text` off a terminal: a screen needs one (DRAFT).
+    DeckNeedsTerminal,
+    /// `deck` was asked to watch a session the project does not have (DRAFT).
+    DeckSessionUnknown { name: String },
 }
 
 impl ExitClass for CliFault {
@@ -34,11 +34,11 @@ impl ExitClass for CliFault {
     fn exit(&self) -> Exit {
         match self {
             CliFault::BadState { .. }
-            | CliFault::TopSortColumn { .. }
-            | CliFault::TopTreeWithoutSession
-            | CliFault::TopAllWithSession
-            | CliFault::TopNeedsTerminal
-            | CliFault::TopSessionUnknown { .. } => Exit::REFUSED,
+            | CliFault::DeckSortColumn { .. }
+            | CliFault::DeckTreeWithoutSession
+            | CliFault::DeckAllWithSession
+            | CliFault::DeckNeedsTerminal
+            | CliFault::DeckSessionUnknown { .. } => Exit::REFUSED,
             CliFault::Runtime { .. } | CliFault::Output { .. } | CliFault::SweepFailed { .. } => {
                 Exit::FAILED
             }
@@ -59,11 +59,11 @@ impl Diagnostic for CliFault {
             CliFault::Runtime { .. } => code!("runtime"),
             CliFault::Output { .. } => code!("output"),
             CliFault::SweepFailed { .. } => code!("sweep-failed"),
-            CliFault::TopSortColumn { .. } => code!("top-unknown-sort-column"),
-            CliFault::TopTreeWithoutSession => code!("top-tree-without-session"),
-            CliFault::TopAllWithSession => code!("top-all-with-session"),
-            CliFault::TopNeedsTerminal => code!("top-needs-terminal"),
-            CliFault::TopSessionUnknown { .. } => code!("top-session-unknown"),
+            CliFault::DeckSortColumn { .. } => code!("deck-unknown-sort-column"),
+            CliFault::DeckTreeWithoutSession => code!("deck-tree-without-session"),
+            CliFault::DeckAllWithSession => code!("deck-all-with-session"),
+            CliFault::DeckNeedsTerminal => code!("deck-needs-terminal"),
+            CliFault::DeckSessionUnknown { .. } => code!("deck-session-unknown"),
         }
     }
 
@@ -77,14 +77,14 @@ impl Diagnostic for CliFault {
                 vec![("ext_err_txt", ext_err_txt.as_str().into())]
             }
             CliFault::SweepFailed { count } => vec![("count", (*count).into())],
-            CliFault::TopSortColumn { value, columns } => vec![
+            CliFault::DeckSortColumn { value, columns } => vec![
                 ("value", value.as_str().into()),
                 ("columns", columns.as_str().into()),
             ],
-            CliFault::TopSessionUnknown { name } => vec![("name", name.as_str().into())],
-            CliFault::TopTreeWithoutSession
-            | CliFault::TopAllWithSession
-            | CliFault::TopNeedsTerminal => Vec::new(),
+            CliFault::DeckSessionUnknown { name } => vec![("name", name.as_str().into())],
+            CliFault::DeckTreeWithoutSession
+            | CliFault::DeckAllWithSession
+            | CliFault::DeckNeedsTerminal => Vec::new(),
         }
     }
 }
@@ -133,14 +133,14 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             ext_err_txt: "broken pipe".to_string(),
         }),
         Box::new(CliFault::SweepFailed { count: 2 }),
-        Box::new(CliFault::TopSortColumn {
+        Box::new(CliFault::DeckSortColumn {
             value: "mood".to_string(),
             columns: "name, state, agent, profile, engine, owner, started".to_string(),
         }),
-        Box::new(CliFault::TopTreeWithoutSession),
-        Box::new(CliFault::TopAllWithSession),
-        Box::new(CliFault::TopNeedsTerminal),
-        Box::new(CliFault::TopSessionUnknown {
+        Box::new(CliFault::DeckTreeWithoutSession),
+        Box::new(CliFault::DeckAllWithSession),
+        Box::new(CliFault::DeckNeedsTerminal),
+        Box::new(CliFault::DeckSessionUnknown {
             name: "projects/p/sessions/amber-swift-owl".to_string(),
         }),
         Box::new(AlreadyClosed {

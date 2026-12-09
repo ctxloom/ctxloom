@@ -18,12 +18,12 @@ use std::time::{Duration, Instant};
 use daemon_api_client::Backoff;
 use daemon_proto::v1;
 
+use crate::deck::{Deck, DeckFeed, DeckSource, Sort, Within};
 use crate::error::CliFault;
 #[cfg(any(test, feature = "test-support"))]
 use crate::run::wrote;
 use crate::run::{fault, Done, Failure};
 use crate::screen::{Effect, Frame, Key, Screen};
-use crate::top::{Sort, Top, TopFeed, TopSource, Within};
 
 /// How long the loop waits on the watch before it looks at the keys again.
 pub(crate) const TICK: Duration = Duration::from_millis(50);
@@ -122,7 +122,7 @@ pub trait Display {
 }
 
 /// Answering an ask, as the person at the screen: the `session answer` of it (the root composes it).
-pub trait TopAnswers {
+pub trait DeckAnswers {
     /// `ask` answered with `option` at once, its rule written first when
     /// the option is an `allow-always`'s; what to say of it (the rule and
     /// the file written, then), or why not.
@@ -201,7 +201,7 @@ impl Display for Frames<'_> {
     }
 }
 
-fn scope_of(command: &Top) -> String {
+fn scope_of(command: &Deck) -> String {
     match (&command.session, command.every()) {
         (Some(session), _) => session.rsplit('/').next().unwrap_or(session).to_string(),
         (None, true) => "every project".to_string(),
@@ -211,9 +211,9 @@ fn scope_of(command: &Top) -> String {
 
 /// Run the screen of `command` over `source` until `q`, or the watch ends.
 pub fn drive(
-    command: &Top,
-    source: &dyn TopSource,
-    answers: &dyn TopAnswers,
+    command: &Deck,
+    source: &dyn DeckSource,
+    answers: &dyn DeckAnswers,
     keys: &Receiver<Input>,
     display: &mut dyn Display,
 ) -> Result<Done, Failure> {
@@ -228,7 +228,7 @@ pub fn drive(
     if let Some((width, height)) = display.size() {
         screen.resize(width, height);
     }
-    let mut feed: Option<Box<dyn TopFeed>> = None;
+    let mut feed: Option<Box<dyn DeckFeed>> = None;
     let mut looks = Looks::new(source.backoff());
     let mut idle = 0;
     let mut drawn = String::new();
@@ -361,7 +361,7 @@ enum Drained {
 
 /// One pass over the watch: wait a tick for its first event, then apply
 /// what it already holds, up to [`BATCH`], so one frame is drawn for them.
-fn drained(open: &mut dyn TopFeed, screen: &mut Screen, idle: &mut u32) -> Drained {
+fn drained(open: &mut dyn DeckFeed, screen: &mut Screen, idle: &mut u32) -> Drained {
     let mut wait = TICK;
     for _ in 0..BATCH {
         match open.within(wait) {
@@ -391,7 +391,7 @@ fn drained(open: &mut dyn TopFeed, screen: &mut Screen, idle: &mut u32) -> Drain
 
 /// What a key's effect asks of the daemon, and whether the screen should
 /// draw what came of it before reading more keys; none: the person quit.
-fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn TopAnswers) -> Option<bool> {
+fn acted(effect: Option<Effect>, screen: &mut Screen, answers: &dyn DeckAnswers) -> Option<bool> {
     Some(match effect {
         Some(Effect::Quit) => return None,
         Some(Effect::Choose { ask, option }) => {
@@ -447,7 +447,7 @@ fn parent_of(short: &str) -> String {
 
 /// The agents the details need, read once for the project they are of; one
 /// that cannot be read is said, and not asked for again until a write.
-fn heard_agents(screen: &mut Screen, answers: &dyn TopAnswers) {
+fn heard_agents(screen: &mut Screen, answers: &dyn DeckAnswers) {
     let Some(project) = screen.agents_wanted() else {
         return;
     };

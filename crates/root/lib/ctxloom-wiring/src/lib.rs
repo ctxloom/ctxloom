@@ -3,10 +3,11 @@
 //! their default adapters, the daemon contract) is `ctxloom-compose`'s, below
 //! both halves and re-exported here, so a path through `ctxloom_wiring` still
 //! names it; what is the command line's (the nouns, their services,
-//! `top`) is here.
+//! `deck`) is here.
 
 pub mod commands;
 pub mod daemon;
+pub mod deck;
 pub mod interview;
 pub mod isolation;
 pub mod keys;
@@ -16,7 +17,6 @@ pub(crate) mod routing;
 pub mod sessions;
 #[cfg(feature = "test-support")]
 pub mod test_commands;
-pub mod top;
 
 pub use ctxloom_compose::{
     capture, checkout, compose, error, frontend, frontend_asks, hook_asks, hook_input,

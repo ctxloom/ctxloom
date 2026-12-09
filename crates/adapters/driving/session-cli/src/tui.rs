@@ -443,7 +443,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 /// and how many of them ask, then the scope, filter and sort the model says.
 fn header_of(frame: &Frame, colour: bool) -> Line<'static> {
     let quiet = style_of(Tone::Quiet, colour);
-    let Some(rest) = frame.header.strip_prefix("ctxloom top") else {
+    let Some(rest) = frame.header.strip_prefix("ctxloom deck") else {
         return Line::styled(
             frame.header.clone(),
             Style::default().add_modifier(Modifier::BOLD),
@@ -455,7 +455,10 @@ fn header_of(frame: &Frame, colour: bool) -> Line<'static> {
         if sessions == 1 { "session" } else { "sessions" }
     );
     let mut spans = vec![
-        Span::styled("ctxloom top", Style::default().add_modifier(Modifier::BOLD)),
+        Span::styled(
+            "ctxloom deck",
+            Style::default().add_modifier(Modifier::BOLD),
+        ),
         Span::styled(counted, quiet),
     ];
     if !frame.alerts.is_empty() {

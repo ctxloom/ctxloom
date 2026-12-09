@@ -101,10 +101,10 @@ struct World {
     writes: writes::State,
     /// What step 10c's reaction steps keep.
     reactions: reactions::State,
-    /// What `ctxloom top`'s steps keep.
-    top: top::State,
-    /// What `ctxloom top`'s screen steps keep.
-    top_screen: top_screen::State,
+    /// What `ctxloom deck`'s steps keep.
+    deck: deck::State,
+    /// What `ctxloom deck`'s screen steps keep.
+    deck_screen: deck_screen::State,
     /// What the CLI contract features' steps keep.
     cli: cli::State,
     /// What j003000's terminal steps keep.
@@ -185,8 +185,8 @@ impl World {
             init_companions: init_companions::State::default(),
             writes: writes::State::default(),
             reactions: reactions::State::default(),
-            top: top::State::default(),
-            top_screen: top_screen::State::default(),
+            deck: deck::State::default(),
+            deck_screen: deck_screen::State::default(),
             cli: cli::State::default(),
             quick_start: quick_start::State::default(),
         }
@@ -489,16 +489,16 @@ mod launch_spec;
 
 #[path = "gherkin_cli.test.rs"]
 mod cli;
+#[path = "gherkin_deck.test.rs"]
+mod deck;
+#[path = "gherkin_deck_screen.test.rs"]
+mod deck_screen;
 #[path = "gherkin_leases.test.rs"]
 mod leases;
 #[path = "gherkin_quick_start.test.rs"]
 mod quick_start;
 #[path = "gherkin_reactions.test.rs"]
 mod reactions;
-#[path = "gherkin_top.test.rs"]
-mod top;
-#[path = "gherkin_top_screen.test.rs"]
-mod top_screen;
 
 // ------------------------------------------------------------------ given
 

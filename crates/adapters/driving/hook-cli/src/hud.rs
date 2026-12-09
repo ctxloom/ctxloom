@@ -99,7 +99,7 @@ pub fn context_bar(pct: f64) -> String {
 /// the one place a person at a TUI learns an ask is waiting.
 pub fn asks_waiting(asks: u32) -> Option<String> {
     let noun = if asks == 1 { "ask" } else { "asks" };
-    (asks > 0).then(|| format!("{YELLOW}\u{26a0} {asks} {noun} waiting: ctxloom top{RESET}"))
+    (asks > 0).then(|| format!("{YELLOW}\u{26a0} {asks} {noun} waiting: ctxloom deck{RESET}"))
 }
 
 /// What the statusline says of `held` records (facts and commands) a session

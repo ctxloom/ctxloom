@@ -1,7 +1,7 @@
 # Writing a client of the ctxloom daemon
 
 This is for a program other than the `ctxloom` CLI (an editor extension, for
-one) that wants what `ctxloom top` has: sessions, asks, messages. It speaks
+one) that wants what `ctxloom deck` has: sessions, asks, messages. It speaks
 gRPC to the user's daemon. Every statement below is read from the repository's
 protos and code; what could not be checked is marked **unverified**.
 
@@ -230,7 +230,7 @@ four session actions of section 4 and the hooks' facts (CLAUDE.md, DRAIN).
 - `WatchTop(WatchTopRequest)` is a server stream of `TopEvent`: a `snapshot`,
   then `session_changed`, `session_removed`, `approval_asked`,
   `approval_settled` and `log`. Scope, filters and log options are the
-  request's; this is what `ctxloom top` is built on
+  request's; this is what `ctxloom deck` is built on
   (`proto/ctxloom/v1/daemon.proto`, `WatchTopRequest`). It is pushed, not
   polled; drop the stream to end the watch.
 - `ListSessions`, `GetSession`, `SearchSessions`, `GetTranscript`,
@@ -442,7 +442,7 @@ prose (the waiting word of section 1, for one):
 
 A preview is an answer whose notes hold an `INFO` line coded
 `ctxloom-previewed`, with the arg `apply_command`: what was printed is what
-that command would apply. A stream (`top`, `session transcript show`,
+that command would apply. A stream (`deck`, `session transcript show`,
 `container build` and `prune`) prints one such document a line, `value` one
 event, and a failure ends it with a line carrying `error`. A command that owns
 stdout for a protocol (`hook`, `mcp serve`), or whose stderr is a log

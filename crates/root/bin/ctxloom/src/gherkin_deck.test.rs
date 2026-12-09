@@ -1,5 +1,5 @@
-//! The steps of `cli/top.feature` and `journeys/j002900_watching_children.feature`
-//! (`ctxloom top`, DRAFT): a stream of JSON lines started beside the
+//! The steps of `cli/deck.feature` and `journeys/j002900_watching_children.feature`
+//! (`ctxloom deck`, DRAFT): a stream of JSON lines started beside the
 //! scenario's commands, read as it comes. Every step drives the real binary.
 //! A step this file does not define is red by being undefined.
 
@@ -34,7 +34,7 @@ impl Drop for Stream {
     }
 }
 
-/// What the `top` steps keep.
+/// What the `deck` steps keep.
 #[derive(Default)]
 pub(super) struct State {
     stream: Option<Stream>,
@@ -60,7 +60,7 @@ pub(super) struct State {
     /// them, each with the lines read from it.
     named: std::collections::BTreeMap<String, (Stream, Vec<Value>)>,
     /// What Alice's orchestrator has been said to launch (owner, child,
-    /// agent), made when her first look at `top` needs it: a scenario that
+    /// agent), made when her first look at `deck` needs it: a scenario that
     /// says no daemon serves must not find one the Background started.
     pending: Vec<(String, String, String)>,
 }
@@ -68,12 +68,12 @@ pub(super) struct State {
 /// The Background's launches are forgotten: no daemon serves, so nothing was
 /// launched yet.
 pub(super) fn forget_pending(w: &mut World) {
-    w.top.pending.clear();
+    w.deck.pending.clear();
 }
 
 /// The launches the journey has said, made now.
 pub(super) fn launch_pending(w: &mut World) {
-    for (owner, child, agent) in std::mem::take(&mut w.top.pending) {
+    for (owner, child, agent) in std::mem::take(&mut w.deck.pending) {
         daemon_spec::child_on_agent(w, &child, &owner, &agent, None, "claude-code");
     }
 }
@@ -89,13 +89,13 @@ fn alice_has_launched_two(
     second: String,
     second_agent: String,
 ) {
-    w.top.pending.push((owner.clone(), first, first_agent));
-    w.top.pending.push((owner, second, second_agent));
+    w.deck.pending.push((owner.clone(), first, first_agent));
+    w.deck.pending.push((owner, second, second_agent));
 }
 
 #[when(regex = r#"^Alice's orchestrator "([^"]+)" has launched "([^"]+)" on "([^"]+)"$"#)]
 fn alice_has_launched(w: &mut World, owner: String, child: String, agent: String) {
-    w.top.pending.push((owner.clone(), child, agent));
+    w.deck.pending.push((owner.clone(), child, agent));
     launch_pending(w);
     // Her orchestrator's engine is running: its row is live, as the
     // screen's own start makes it where a daemon already serves.
@@ -188,17 +188,17 @@ fn the_ask_was_answered(w: &mut World, option: String) {
 #[when(expr = "I start {string} and read its output as it streams")]
 fn started(w: &mut World, line: String) {
     let stream = spawn_stream(w, &line);
-    w.top.read.clear();
-    w.top.mark = 0;
-    w.top.that = None;
-    w.top.stream = Some(stream);
+    w.deck.read.clear();
+    w.deck.mark = 0;
+    w.deck.that = None;
+    w.deck.stream = Some(stream);
 }
 
 #[given(expr = "I start {string} and read its output as it streams, calling it {string}")]
 #[when(expr = "I start {string} and read its output as it streams, calling it {string}")]
 fn started_named(w: &mut World, line: String, name: String) {
     let stream = spawn_stream(w, &line);
-    w.top.named.insert(name, (stream, Vec::new()));
+    w.deck.named.insert(name, (stream, Vec::new()));
 }
 
 /// `line`'s command started, its stdout read on a thread of its own.
@@ -208,7 +208,7 @@ fn spawn_stream(w: &mut World, line: &str) -> Stream {
     // The stream is the daemon's once its watch is called: an action the
     // scenario takes next (a removal, an ask) is then news to it, not
     // something that happened before it looked.
-    if w.top.elsewhere.is_none() && daemon_spec::daemon_log_text(w).contains("ready at") {
+    if w.deck.elsewhere.is_none() && daemon_spec::daemon_log_text(w).contains("ready at") {
         let deadline = Instant::now() + Duration::from_secs(10);
         while watches_served(w) <= watches_before && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
@@ -231,7 +231,7 @@ fn spawn_command(w: &mut World, line: &str) -> Stream {
     let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
     let env = daemon_spec::env_of(w);
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let mut child = match w.top.elsewhere.clone() {
+    let mut child = match w.deck.elsewhere.clone() {
         Some(dir) => w.common.project.start_in_with(&dir, &env, &args),
         None => {
             daemon_spec::hold_owner_live(w, "amber-quiet-heron");
@@ -265,25 +265,25 @@ fn started_off_a_terminal(w: &mut World, line: String) {
 
 /// The next line, parsed, within `within`; none if it did not come.
 fn next_line(w: &mut World, within: Duration) -> Option<Value> {
-    let stream = w.top.stream.as_ref().expect("a stream was started");
+    let stream = w.deck.stream.as_ref().expect("a stream was started");
     let line = stream.lines.recv_timeout(within).ok()?;
     let parsed: Value = serde_json::from_str(&line)
         .unwrap_or_else(|e| panic!("a line that is no JSON object ({e}): {line:?}"));
-    w.top.documents.push(parsed.clone());
+    w.deck.documents.push(parsed.clone());
     // One document a line: its value is the served `WatchTopResponse`, whose
     // one field is the event.
     let event = parsed["value"]["top_event"].clone();
-    w.top.read.push(event.clone());
+    w.deck.read.push(event.clone());
     Some(event)
 }
 
 /// The first line, read if it has not been.
 fn first_line(w: &mut World) -> Value {
-    if w.top.read.is_empty() {
+    if w.deck.read.is_empty() {
         next_line(w, WAIT)
             .unwrap_or_else(|| panic!("no first line came: {}", daemon_spec::daemon_log_text(w)));
     }
-    w.top.read[0].clone()
+    w.deck.read[0].clone()
 }
 
 /// A value, as the other steps compare it: a string bare, else as JSON.
@@ -299,7 +299,7 @@ fn first_has_only(w: &mut World, field: String) {
     let line = first_line(w);
     let keys: Vec<&String> = line.as_object().expect("an object").keys().collect();
     assert_eq!(keys, [&field], "{line}");
-    w.top.that = Some(line);
+    w.deck.that = Some(line);
 }
 
 #[then(expr = "its first line is exactly {string}")]
@@ -349,7 +349,7 @@ fn first_holds(w: &mut World, path: String, count: usize) {
 #[then("the command is still running a second later")]
 fn still_running(w: &mut World) {
     std::thread::sleep(Duration::from_secs(1));
-    let stream = w.top.stream.as_mut().expect("a stream was started");
+    let stream = w.deck.stream.as_mut().expect("a stream was started");
     assert!(
         stream.child.try_wait().expect("waitable").is_none(),
         "it ended"
@@ -362,9 +362,9 @@ fn still_running_and_quiet(w: &mut World) {
     assert!(
         next_line(w, Duration::from_secs(2)).is_none(),
         "it printed another line: {:?}",
-        w.top.read
+        w.deck.read
     );
-    let stream = w.top.stream.as_mut().expect("a stream was started");
+    let stream = w.deck.stream.as_mut().expect("a stream was started");
     assert!(
         stream.child.try_wait().expect("waitable").is_none(),
         "it ended"
@@ -374,10 +374,10 @@ fn still_running_and_quiet(w: &mut World) {
 /// Lines are read until `found` says one is the one, within `seconds`.
 fn until_line(w: &mut World, seconds: u64, found: impl Fn(&Value) -> bool) -> Value {
     let deadline = Instant::now() + Duration::from_secs(seconds);
-    let mut seen: Vec<Value> = w.top.read.clone();
+    let mut seen: Vec<Value> = w.deck.read.clone();
     // Lines already read count: a step may name a line that came earlier,
     // unless an action since marked where the news begins.
-    let from = w.top.mark.max(1);
+    let from = w.deck.mark.max(1);
     if let Some(line) = seen.iter().skip(from).find(|line| found(line)) {
         return line.clone();
     }
@@ -385,13 +385,13 @@ fn until_line(w: &mut World, seconds: u64, found: impl Fn(&Value) -> bool) -> Va
         let left = deadline.saturating_duration_since(Instant::now());
         match next_line(w, left) {
             Some(line) if found(&line) => {
-                w.top.that = Some(line.clone());
+                w.deck.that = Some(line.clone());
                 return line;
             }
             Some(line) => seen.push(line),
             None => {
                 // Why it said nothing, when it has ended.
-                let said = w.top.stream.as_mut().map_or(String::new(), |stream| {
+                let said = w.deck.stream.as_mut().map_or(String::new(), |stream| {
                     match stream.child.try_wait() {
                         Ok(Some(status)) => {
                             let mut err = String::new();
@@ -415,9 +415,9 @@ fn until_line(w: &mut World, seconds: u64, found: impl Fn(&Value) -> bool) -> Va
 #[then(expr = "within {int} seconds a line has {string} set")]
 fn line_has(w: &mut World, seconds: u64, field: String) {
     let line = until_line(w, seconds, |line| line.get(&field).is_some());
-    w.top.wanted.clear();
-    w.top.that_from = None;
-    w.top.that = Some(line);
+    w.deck.wanted.clear();
+    w.deck.that_from = None;
+    w.deck.that = Some(line);
 }
 
 #[then(expr = "within {int} seconds a line has {string} containing {string}")]
@@ -425,9 +425,9 @@ fn line_has_containing(w: &mut World, seconds: u64, path: String, text: String) 
     let line = until_line(w, seconds, |line| {
         at(line, &path).is_some_and(|got| said(got).contains(&text))
     });
-    w.top.wanted = vec![(path, text, false)];
-    w.top.that_from = None;
-    w.top.that = Some(line);
+    w.deck.wanted = vec![(path, text, false)];
+    w.deck.that_from = None;
+    w.deck.that = Some(line);
 }
 
 /// Whether `got`, a resource name or a word, is `want`: whole, or its last
@@ -460,7 +460,7 @@ fn line_reports_session(w: &mut World, seconds: u64, harp: String, state: String
     // The line the step before found may be the snapshot that holds it, and
     // `until_line` reads on from the lines after the first: it is asked first.
     let found = w
-        .top
+        .deck
         .that
         .clone()
         .filter(|line| reports_session_state(line, &harp, &state));
@@ -469,9 +469,9 @@ fn line_reports_session(w: &mut World, seconds: u64, harp: String, state: String
             reports_session_state(line, &harp, &state)
         })
     });
-    w.top.wanted.clear();
-    w.top.that_from = None;
-    w.top.that = Some(line);
+    w.deck.wanted.clear();
+    w.deck.that_from = None;
+    w.deck.that = Some(line);
 }
 
 #[cfg(test)]
@@ -545,9 +545,9 @@ fn line_has_as(w: &mut World, seconds: u64, path: String, want: String) {
     let line = until_line(w, seconds, |line| {
         at(line, &path).is_some_and(|got| is(got, &want))
     });
-    w.top.wanted = vec![(path, want, true)];
-    w.top.that_from = None;
-    w.top.that = Some(line);
+    w.deck.wanted = vec![(path, want, true)];
+    w.deck.that_from = None;
+    w.deck.that = Some(line);
 }
 
 /// Whether `line` satisfies every check.
@@ -564,34 +564,34 @@ fn satisfies(line: &Value, checks: &[(String, String, bool)]) -> bool {
 /// action that is what the steps before and this one say together (a
 /// step's "a line" is no one line when the log holds several of its kind).
 fn that_line_is(w: &mut World, check: (String, String, bool)) {
-    w.top.wanted.push(check);
+    w.deck.wanted.push(check);
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         // The line found says it itself, or one read since the action does.
-        let from = w.top.mark;
-        let named = w.top.that_from.clone();
+        let from = w.deck.mark;
+        let named = w.deck.that_from.clone();
         let read = match &named {
-            Some(name) => w.top.named.get(name).map(|(_, read)| read.clone()),
-            None => Some(w.top.read.clone()),
+            Some(name) => w.deck.named.get(name).map(|(_, read)| read.clone()),
+            None => Some(w.deck.read.clone()),
         }
         .unwrap_or_default();
         let found = w
-            .top
+            .deck
             .that
             .iter()
             .chain(read.iter().skip(from))
-            .find(|line| satisfies(line, &w.top.wanted))
+            .find(|line| satisfies(line, &w.deck.wanted))
             .cloned();
         if let Some(line) = found {
-            w.top.that = Some(line);
+            w.deck.that = Some(line);
             return;
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            let that = w.top.that.clone().expect("a step found a line");
+            let that = w.deck.that.clone().expect("a step found a line");
             panic!(
                 "no line is {:?}: the line found was {that}; read: {:?}",
-                w.top.wanted, w.top.read
+                w.deck.wanted, w.deck.read
             );
         }
         match &named {
@@ -616,14 +616,14 @@ fn later_reports_containing(w: &mut World, path: String, text: String) {
     let line = until_line(w, 30, |line| {
         at(line, &path).is_some_and(|got| said(got).contains(&text))
     });
-    w.top.wanted = vec![(path, text, false)];
-    w.top.that_from = None;
-    w.top.that = Some(line);
+    w.deck.wanted = vec![(path, text, false)];
+    w.deck.that_from = None;
+    w.deck.that = Some(line);
 }
 
 #[then("the stream then ends and the command exits with code 0")]
 fn stream_ends(w: &mut World) {
-    let mut stream = w.top.stream.take().expect("a stream was started");
+    let mut stream = w.deck.stream.take().expect("a stream was started");
     let deadline = Instant::now() + Duration::from_secs(15);
     let status = loop {
         match stream.child.try_wait().expect("the stream is waited for") {
@@ -653,15 +653,19 @@ fn read_what_comes(w: &mut World, seconds: u64) {
 #[then("every line it printed is one whole JSON object")]
 fn every_line_is_an_object(w: &mut World) {
     read_what_comes(w, 4);
-    assert!(!w.top.read.is_empty(), "no line was read");
-    assert!(w.top.read.iter().all(Value::is_object), "{:?}", w.top.read);
+    assert!(!w.deck.read.is_empty(), "no line was read");
+    assert!(
+        w.deck.read.iter().all(Value::is_object),
+        "{:?}",
+        w.deck.read
+    );
 }
 
 #[then(expr = "every line read is an envelope of {string}")]
 fn every_line_is_an_envelope(w: &mut World, type_name: String) {
     read_what_comes(w, 4);
-    assert!(!w.top.documents.is_empty(), "no line was read");
-    for line in &w.top.documents {
+    assert!(!w.deck.documents.is_empty(), "no line was read");
+    for line in &w.deck.documents {
         let keys: Vec<&str> = line
             .as_object()
             .unwrap_or_else(|| panic!("not an object: {line}"))
@@ -682,7 +686,7 @@ fn every_line_is_an_envelope(w: &mut World, type_name: String) {
 #[then("no line read holds an escape character, whatever colour the terminal has")]
 fn no_line_is_coloured(w: &mut World) {
     read_what_comes(w, 1);
-    for line in &w.top.read {
+    for line in &w.deck.read {
         let text = line.to_string();
         assert!(
             !text.contains('\u{1b}') && !text.contains("\\u001b"),
@@ -698,7 +702,7 @@ fn each_has_one_of(w: &mut World, fields: String) {
         .split(", ")
         .map(|f| f.trim_matches('"').to_string())
         .collect();
-    for line in &w.top.read {
+    for line in &w.deck.read {
         let set: Vec<&String> = line.as_object().expect("an object").keys().collect();
         assert!(
             set.len() == 1 && fields.contains(set[0]),
@@ -716,11 +720,11 @@ fn serving_nothing(w: &mut World) {
     expr = "a ctxloom daemon starts serving for this home, hosting a child {string} of {string}"
 )]
 fn daemon_starts_hosting(w: &mut World, child: String, owner: String) {
-    // The daemon is found by `top` as soon as it advertises itself, and it
-    // advertises before the child is launched into it, so a `top` left running
+    // The daemon is found by `deck` as soon as it advertises itself, and it
+    // advertises before the child is launched into it, so a `deck` left running
     // can take its snapshot in between (an empty one is then the truth at that
     // instant, and the child arrives as `session_changed`). The step says the
-    // daemon starts serving WITH the child: a `top` already running is held
+    // daemon starts serving WITH the child: a `deck` already running is held
     // (SIGSTOP) until the child is hosted, then let go to look.
     let held = hold_top(w);
     if (child.as_str(), owner.as_str()) == ("brisk-copper-moth", "amber-quiet-heron") {
@@ -733,9 +737,9 @@ fn daemon_starts_hosting(w: &mut World, child: String, owner: String) {
     }
 }
 
-/// Hold the running `top` (if one was started) with SIGSTOP, answering its pid.
+/// Hold the running `deck` (if one was started) with SIGSTOP, answering its pid.
 fn hold_top(w: &World) -> Option<String> {
-    let pid = w.top.stream.as_ref()?.child.id().to_string();
+    let pid = w.deck.stream.as_ref()?.child.id().to_string();
     signal_top(&pid, "-STOP");
     Some(pid)
 }
@@ -772,7 +776,7 @@ fn engine_of_asks(w: &mut World, child: String, tool: String, input: String) {
     settle_mark(w);
     // An ask made before a started screen has its snapshot is in the snapshot,
     // which rings no bell; the ask here is news only to a screen that is open.
-    super::top_screen::wait_opened(w);
+    super::deck_screen::wait_opened(w);
     daemon_spec::ask(w, &child, &tool, &input);
 }
 
@@ -800,7 +804,7 @@ fn sent_sigint(w: &mut World) {
     // Its first line says it listens: a signal sent while it starts is still
     // taken by the default, as any command's is.
     first_line(w);
-    let mut stream = w.top.stream.take().expect("a stream was started");
+    let mut stream = w.deck.stream.take().expect("a stream was started");
     let pid = stream.child.id().to_string();
     let sent = std::process::Command::new("kill")
         .args(["-INT", &pid])
@@ -821,7 +825,7 @@ fn sent_sigint(w: &mut World) {
 
 #[then("the daemon is still serving")]
 fn daemon_still_serving(w: &mut World) {
-    // `top` starts no daemon: where the scenario had none, it has none.
+    // `deck` starts no daemon: where the scenario had none, it has none.
     if !daemon_spec::started_a_daemon(w) {
         daemon_spec::nothing_started(w);
         return;
@@ -925,7 +929,7 @@ fn child_started(w: &mut World, child: String, owner: String, when: String) {
 fn started_three(w: &mut World, a: String, b: String, c: String) {
     for (at, line) in [a, b, c].into_iter().enumerate() {
         let stream = spawn_stream(w, &line);
-        w.top
+        w.deck
             .named
             .insert(format!("watch {}", at + 1), (stream, Vec::new()));
     }
@@ -1021,7 +1025,7 @@ fn the_turn_ends(w: &mut World, harp: String) {
 
 /// The time of the first `log` line read whose prompt or words hold `text`.
 fn log_time_holding(w: &World, text: &str) -> Option<Value> {
-    w.top.read.iter().find_map(|line| {
+    w.deck.read.iter().find_map(|line| {
         let entry = line.get("log")?.get("entry")?;
         let said = entry
             .get("prompt")
@@ -1036,7 +1040,7 @@ fn log_time_holding(w: &World, text: &str) -> Option<Value> {
     expr = "the change time of {string} in that line is the time of the log line holding {string}"
 )]
 fn change_time_is_log_time(w: &mut World, harp: String, text: String) {
-    let line = w.top.that.clone().expect("a line was found");
+    let line = w.deck.that.clone().expect("a line was found");
     let session = &line["session_changed"]["session"];
     assert!(
         session["name"]
@@ -1206,7 +1210,7 @@ fn ask_answered(w: &mut World, option: String) {
 
 /// The log entries read so far, in the order they came.
 fn log_lines(w: &World) -> Vec<Value> {
-    w.top
+    w.deck
         .read
         .iter()
         .filter_map(|line| line.get("log").cloned())
@@ -1292,7 +1296,7 @@ fn next_reports_containing(w: &mut World, path: String, text: String) {
     let line = next_line(w, WAIT).unwrap_or_else(|| panic!("no next line came"));
     let got = at(&line, &path).unwrap_or_else(|| panic!("no {path} in {line}"));
     assert!(said(got).contains(&text), "{path} is {got}: {line}");
-    w.top.that = Some(line);
+    w.deck.that = Some(line);
 }
 
 #[then(expr = "a later line reports {string} as {string}")]
@@ -1300,21 +1304,21 @@ fn later_reports(w: &mut World, path: String, want: String) {
     let found = until_line(w, 30, |line| {
         at(line, &path).is_some_and(|got| is(got, &want))
     });
-    w.top.wanted = vec![(path, want, true)];
-    w.top.that_from = None;
-    w.top.that = Some(found);
+    w.deck.wanted = vec![(path, want, true)];
+    w.deck.that_from = None;
+    w.deck.that = Some(found);
 }
 
 #[then(expr = "that line's {string} holds {string}")]
 fn that_holds(w: &mut World, path: String, text: String) {
-    let line = w.top.that.clone().expect("a step found a line");
+    let line = w.deck.that.clone().expect("a step found a line");
     let got = at(&line, &path).unwrap_or_else(|| panic!("no {path} in {line}"));
     assert!(said(got).contains(&text), "{path} is {got}: {line}");
 }
 
 #[then(expr = "that line has no {string}, {string} or {string}")]
 fn that_has_none(w: &mut World, one: String, two: String, three: String) {
-    let line = w.top.that.clone().expect("a step found a line");
+    let line = w.deck.that.clone().expect("a step found a line");
     for path in [one, two, three] {
         assert!(at(&line, &path).is_none(), "{path} is in {line}");
     }
@@ -1322,7 +1326,7 @@ fn that_has_none(w: &mut World, one: String, two: String, three: String) {
 
 /// The next line of the stream called `name`, within `within`.
 fn next_named(w: &mut World, name: &str, within: Duration) -> Option<Value> {
-    let (stream, read) = w.top.named.get_mut(name).expect("a stream of that name");
+    let (stream, read) = w.deck.named.get_mut(name).expect("a stream of that name");
     let line = stream.lines.recv_timeout(within).ok()?;
     let parsed: Value = serde_json::from_str(&line)
         .unwrap_or_else(|e| panic!("a line that is no JSON object ({e}): {line:?}"));
@@ -1338,7 +1342,7 @@ fn named_line_has(w: &mut World, seconds: u64, name: String, path: String, text:
     let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
         let read = w
-            .top
+            .deck
             .named
             .get(&name)
             .expect("a stream of that name")
@@ -1348,9 +1352,9 @@ fn named_line_has(w: &mut World, seconds: u64, name: String, path: String, text:
             .iter()
             .find(|line| at(line, &path).is_some_and(|got| said(got).contains(&text)))
         {
-            w.top.that = Some(found.clone());
-            w.top.wanted = vec![(path, text, false)];
-            w.top.that_from = Some(name);
+            w.deck.that = Some(found.clone());
+            w.deck.wanted = vec![(path, text, false)];
+            w.deck.that_from = Some(name);
             return;
         }
         let left = deadline.saturating_duration_since(Instant::now());
@@ -1364,7 +1368,7 @@ fn named_line_has(w: &mut World, seconds: u64, name: String, path: String, text:
 
 #[then(expr = "no line read names {string}")]
 fn no_line_names(w: &mut World, text: String) {
-    for line in &w.top.read {
+    for line in &w.deck.read {
         assert!(!names_a_session(line, &text), "a line names {text}: {line}");
     }
 }
@@ -1388,10 +1392,10 @@ fn names_a_session(value: &Value, text: &str) -> bool {
 /// first, and a line "within N seconds" of the next step is one that comes
 /// after.
 fn settle_mark(w: &mut World) {
-    if w.top.stream.is_some() {
+    if w.deck.stream.is_some() {
         while next_line(w, Duration::from_millis(300)).is_some() {}
     }
-    w.top.mark = w.top.read.len();
+    w.deck.mark = w.deck.read.len();
 }
 
 #[then(expr = "within {int} seconds no line names {string}")]
@@ -1409,7 +1413,7 @@ fn within_no_line_names(w: &mut World, seconds: u64, text: String) {
 
 #[then(expr = "no line read has {string} containing {string}")]
 fn no_line_has_containing(w: &mut World, path: String, text: String) {
-    for line in &w.top.read {
+    for line in &w.deck.read {
         if let Some(got) = at(line, &path) {
             assert!(!said(got).contains(&text), "{path} is {got}: {line}");
         }
@@ -1419,7 +1423,7 @@ fn no_line_has_containing(w: &mut World, path: String, text: String) {
 #[when(expr = "I write {string} to its input")]
 fn wrote_to_input(w: &mut World, text: String) {
     use std::io::Write;
-    let stream = w.top.stream.as_mut().expect("a stream was started");
+    let stream = w.deck.stream.as_mut().expect("a stream was started");
     let input = stream.input.as_mut().expect("its input is open");
     // The stream ignores what it is told; a broken pipe is the same.
     let _ = writeln!(input, "{text}").and_then(|()| input.flush());
@@ -1478,11 +1482,11 @@ fn directory_in_no_project(w: &mut World) {
     let dir = w.adopt_scratch().join("elsewhere");
     crate::tests::files::mkdirs(&dir);
     w.common.elsewhere = Some(dir.clone());
-    w.top.elsewhere = Some(dir);
+    w.deck.elsewhere = Some(dir);
 }
 
 #[when(regex = r#"^Alice sets ctxloom up in that directory and a session "([^"]+)" starts there$"#)]
 fn alice_sets_up_there(w: &mut World, harp: String) {
-    let dir = w.top.elsewhere.clone().expect("a directory in no project");
+    let dir = w.deck.elsewhere.clone().expect("a directory in no project");
     daemon_spec::set_up_and_running(w, &dir, &harp);
 }

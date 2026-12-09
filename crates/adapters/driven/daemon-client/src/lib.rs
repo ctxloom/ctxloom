@@ -1185,7 +1185,7 @@ impl daemon_ports::ApprovalSnapshots for ApprovalsWatching {
     }
 }
 
-/// A `ctxloom top` watch's events as `WatchTop` streams them: a status that
+/// A `ctxloom deck` watch's events as `WatchTop` streams them: a status that
 /// ends the stream (the daemon gone) is what it came to.
 struct TopWatching(daemon_proto::LiftedStream<daemon_proto::v2::WatchTopResponse, v1::TopEvent>);
 

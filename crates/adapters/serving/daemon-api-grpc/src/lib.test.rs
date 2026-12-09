@@ -1400,6 +1400,52 @@ async fn a_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holders_ending()
     while stream.message().await.unwrap().is_some() {}
 }
 
+// The approvals watch is a store holder like every other watch: open at the
+// daemon's exit, it is registered, and the holders' ending ends it and lets
+// go of its tail before the store closes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_approvals_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holders_ending() {
+    let token = run_token();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let holders = daemon_api::Holders::default();
+    let (service, _) = crate::services_accepting(
+        Arc::<Scripted>::default(),
+        UserGate::new(&token),
+        daemon_api::accepts(),
+        holders.clone(),
+    );
+    tokio::spawn(
+        Server::builder()
+            .add_service(service)
+            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener)),
+    );
+    let channel = Channel::from_shared(format!("http://{addr}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+    let mut client = CtxloomClient::new(channel);
+    let request = v1::WatchApprovalsRequest {
+        parent: "projects/calm-otter".to_string(),
+        waiting: true,
+        ..v1::WatchApprovalsRequest::default()
+    };
+    let mut stream = client
+        .watch_approvals(with_bearer(request, BEARER))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(
+        holders.open(),
+        1,
+        "the open approvals watch's pump is registered"
+    );
+    holders.end().await;
+    assert_eq!(holders.open(), 0, "its pump has let go");
+    while stream.message().await.unwrap().is_some() {}
+}
+
 // Calls that are not watches are never counted against the cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_call_that_is_no_watch_is_answered_while_the_watches_are_full() {

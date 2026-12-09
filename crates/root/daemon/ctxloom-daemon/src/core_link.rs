@@ -171,7 +171,7 @@ pub struct Projectors {
     pub trusts: Option<trust_index::TrustIndexes>,
     /// The permission asks (step 8 U4).
     pub approvals: Option<pending_approvals::PendingApprovals>,
-    /// Each session's timeline, `ctxloom top`'s log.
+    /// Each session's timeline, `ctxloom deck`'s log.
     pub timelines: Option<session_timeline::SessionTimelines>,
     /// The alarms armed, which the daemon's scheduler reads (step 8 U5a).
     pub due: Option<crate::scheduling::SchedulerDues>,

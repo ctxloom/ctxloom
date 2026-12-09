@@ -25,7 +25,7 @@ envelope, whatever the verb:
   produced no answer has no `value`. A command whose answer holds the problems
   it fails for (a doctor's findings) prints one document carrying both.
 
-A stream (`top`, a transcript followed, a build's events) prints one envelope
+A stream (`deck`, a transcript followed, a build's events) prints one envelope
 per line, and a failure ends it with a line carrying `error`. The daemon's log,
 `daemon.log`, is a stream in the same way: every line of it is an envelope.
 Text mode is unchanged: the answer on stdout, notes and failures as words on
@@ -79,7 +79,7 @@ Every verb answers with one document unless its command line is one of these
 - `("daemon", "serve" | "supervise")`: its error stream is `daemon.log`: one envelope per line
 - `("hook", _)`: owns standard output for a protocol; its notes and failure are entries of the error stream
 - `(noun, verb) if crate::mcp::is_serve(noun, verb)`: owns standard output for a protocol; its notes and failure are entries of the error stream
-- `(sessions::TOP_NOUN, _) | ("container", "build" | "prune")`: a stream: one envelope per line
+- `(sessions::DECK_NOUN, _) | ("container", "build" | "prune")`: a stream: one envelope per line
 - `Some("show") in ("session", "transcript")`: a stream: one envelope per line
 
 ## Answers that are also failures

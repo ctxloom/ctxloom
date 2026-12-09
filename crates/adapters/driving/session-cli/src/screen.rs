@@ -1370,6 +1370,8 @@ impl Screen {
 
     /// The frame of the screen as it stands.
     pub fn frame(&self) -> Frame {
+        #[cfg(test)]
+        FRAMES_BUILT.with(|built| built.set(built.get() + 1));
         let rows = self.rows();
         let table: Vec<Vec<String>> = rows
             .iter()
@@ -1693,6 +1695,13 @@ fn log_lines(log: &v1::TopLog, of: &Of<'_>, fault_icon: &str) -> Vec<(String, Ve
             )
         }))
         .collect()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many frames this thread's screens built: what an idle loop must
+    /// not keep building.
+    pub(crate) static FRAMES_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

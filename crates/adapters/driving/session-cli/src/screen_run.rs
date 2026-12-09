@@ -234,11 +234,19 @@ pub fn drive(
     let mut drawn = String::new();
     let mut taken = 0usize;
     let mut told = 0usize;
+    // What was last built a frame for: a loop that nothing has moved since
+    // builds no frame, so an idle screen does no work as the ticks pass.
+    let mut built_at: Option<i64> = None;
+    let mut dirty = true;
     loop {
         if let Some(stop) = source.stopped() {
             return Err(stop);
         }
-        screen.tick(display.now());
+        let now = display.now();
+        screen.tick(now);
+        if built_at != Some(now) {
+            dirty = true;
+        }
         while let Ok(input) = keys.try_recv() {
             taken += 1;
             let Some(key) = key_of(input, &mut screen) else {
@@ -263,30 +271,25 @@ pub fn drive(
         }
         match feed.as_mut() {
             Some(open) => match drained(open.as_mut(), &mut screen, &mut idle) {
-                Drained::Open => {}
+                Drained::Idle => {}
+                Drained::Open => dirty = true,
                 Drained::Reopen => {
                     feed = None;
                     looks.at_once();
+                    dirty = true;
                 }
                 Drained::Broke => {
                     feed = None;
                     screen.wait();
+                    dirty = true;
                 }
                 Drained::Ended => return Ok(Done::default()),
             },
             None => {
                 if looks.due(Instant::now()) {
                     looks.took(Instant::now());
-                    // One watch carries every session's log, so the person
-                    // moves between sessions without it being opened again.
-                    let ended = screen.shows_ended();
-                    let make = |scope: &str, here: &str| {
-                        let mut request = command.request(scope, here)?;
-                        request.all_logs = true;
-                        request.ended = ended;
-                        Ok(request)
-                    };
-                    match source.open(command.every(), &make)? {
+                    dirty = true;
+                    match open_watch(command, source, &screen)? {
                         Some(open) => {
                             looks.found();
                             feed = Some(open);
@@ -298,6 +301,11 @@ pub fn drive(
                 }
             }
         }
+        if !dirty && taken == told {
+            continue;
+        }
+        dirty = false;
+        built_at = Some(now);
         let mut frame = screen.frame();
         // The bell is news, not state: the text compared is the frame's
         // without it, so a bell never makes a frame that changed nothing
@@ -316,6 +324,24 @@ pub fn drive(
             }
         }
     }
+}
+
+/// A watch opened on the daemon, or none while no daemon serves.
+fn open_watch(
+    command: &Deck,
+    source: &dyn DeckSource,
+    screen: &Screen,
+) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
+    // One watch carries every session's log, so the person moves between
+    // sessions without it being opened again.
+    let ended = screen.shows_ended();
+    let make = |scope: &str, here: &str| {
+        let mut request = command.request(scope, here)?;
+        request.all_logs = true;
+        request.ended = ended;
+        Ok(request)
+    };
+    source.open(command.every(), &make)
 }
 
 /// The key an input is, or none when it is no key: a resize (a terminal's
@@ -352,6 +378,9 @@ fn resized(line: &str) -> Option<(u16, u16)> {
 
 /// How a pass over the watch left it.
 enum Drained {
+    /// Nothing came: the screen is as it was.
+    Idle,
+    /// Events were applied.
     Open,
     /// An idle watch to be opened again.
     Reopen,
@@ -379,7 +408,7 @@ fn drained(open: &mut dyn DeckFeed, screen: &mut Screen, idle: &mut u32) -> Drai
                     *idle = 0;
                     return Drained::Reopen;
                 }
-                return Drained::Open;
+                return Drained::Idle;
             }
             Within::Idle => return Drained::Open,
             Within::Broke(_) => return Drained::Broke,

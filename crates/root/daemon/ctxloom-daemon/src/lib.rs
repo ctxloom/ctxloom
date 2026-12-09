@@ -23,6 +23,7 @@ mod launch_plans;
 mod phases;
 mod places;
 mod probes;
+mod project_move;
 mod project_secrets;
 mod run_record;
 mod scheduling;
@@ -85,12 +86,14 @@ pub fn entry() -> DaemonEntry {
     }
 }
 
-/// Every catalog the store and the kernel host add to the binary's.
+/// Every catalog the store, the kernel host and the daemon's own project
+/// move add to the binary's.
 pub fn catalog_sources() -> Vec<presentation::Source> {
     vec![
         ctxloom_store_sqlite::EN_US,
         ctxloom_store_sqlite::OPENER_EN_US,
         daemon_api::EN_US,
+        project_move::EN_US,
     ]
 }
 
@@ -98,7 +101,9 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
 /// binary's catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
-    ctxloom_store_sqlite::diagnostic_samples()
+    let mut samples = ctxloom_store_sqlite::diagnostic_samples();
+    samples.extend(project_move::diagnostic_samples());
+    samples
 }
 
 /// `daemon serve`: be the user's daemon until it exits.

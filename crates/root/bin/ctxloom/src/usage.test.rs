@@ -151,11 +151,7 @@ fn test_shutdown_is_not_a_command_and_daemon_shows_only_status_and_stop() {
 fn test_deck_is_a_command_and_top_is_an_unknown_verb() {
     let deck = run(&["deck", "--help"]);
     assert_eq!(deck.code, 0, "{}", deck.said());
-    assert!(
-        deck.said_words().contains("ctxloom deck"),
-        "{}",
-        deck.said()
-    );
+    assert!(deck.said().contains("ctxloom deck"), "{}", deck.said());
     let gone = run(&["top"]);
     assert_eq!(gone.code, 48, "{}", gone.said());
     assert!(

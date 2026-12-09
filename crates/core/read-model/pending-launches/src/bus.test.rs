@@ -287,6 +287,10 @@ fn clock() -> Timestamp {
 struct Shared {
     model: Arc<PendingLaunches>,
     handled: Arc<AtomicUsize>,
+    /// Per stream (domain, root), the sequence after the last page the model
+    /// was handed: what tells a model that has folded a stream to its head
+    /// from one whose answers only happen to equal it.
+    folded: Arc<std::sync::Mutex<std::collections::BTreeMap<(String, Vec<u8>), u64>>>,
     pause: Option<(usize, Arc<Notify>)>,
     /// After the `at`th event: say so on `parked`, and hold the handler
     /// until `release` (a commit lands meanwhile, with the bus busy).
@@ -305,6 +309,7 @@ impl Shared {
         Shared {
             model: Arc::clone(model),
             handled: Arc::new(AtomicUsize::new(0)),
+            folded: Arc::default(),
             pause: None,
             park: None,
         }
@@ -312,6 +317,30 @@ impl Shared {
 
     fn handled(&self) -> usize {
         self.handled.load(Ordering::SeqCst)
+    }
+
+    /// Whether the model has been handed every page of `books`. Its answers
+    /// alone cannot say so: a session's `IncarnationOwed` folded after its
+    /// run changes no answer, yet the order is what a purge of the run makes
+    /// visible.
+    fn holds(&self, books: &[EventBook]) -> bool {
+        let folded = self.folded.lock().expect("the record is whole");
+        books.iter().all(|book| {
+            let head = book.pages.last().map_or(0, |page| page.sequence + 1);
+            folded
+                .get(&stream_key(book))
+                .is_some_and(|next| *next >= head)
+        })
+    }
+
+    /// Record that the model was handed `book`.
+    fn record(&self, book: &EventBook) {
+        let Some(last) = book.pages.last() else {
+            return;
+        };
+        let mut folded = self.folded.lock().expect("the record is whole");
+        let next = folded.entry(stream_key(book)).or_default();
+        *next = (*next).max(last.sequence + 1);
     }
 }
 
@@ -322,6 +351,11 @@ impl ProjectorHandler for Shared {
 
     async fn dispatch(&self, request: &ProjectRequest) -> Result<ProjectResponse, CodedError> {
         let answered = ProjectorHandler::dispatch(&*self.model, request).await;
+        if answered.is_ok() {
+            if let Some(book) = &request.events {
+                self.record(book);
+            }
+        }
         let handled = self.handled.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(park) = &self.park {
             if handled == park.at {
@@ -339,6 +373,13 @@ impl ProjectorHandler for Shared {
         }
         answered
     }
+}
+
+/// A book's stream as [`Shared::holds`] tells streams apart.
+fn stream_key(book: &EventBook) -> (String, Vec<u8>) {
+    let cover = book.cover.as_ref().expect("a cover");
+    let root = cover.root.as_ref().map(|root| root.value.to_vec());
+    (cover.domain.clone(), root.unwrap_or_default())
 }
 
 /// `shared` on `bus`: an ephemeral projector subscription over both
@@ -572,11 +613,23 @@ async fn purge_live_on<S: Backend>(store: &S, writer: &S, rig: Rig) {
     assert_eq!(before.owed.len(), 1);
     let model = Arc::new(PendingLaunches::default());
     let shared = Shared::new(&model);
+    let history = initial();
+    let delivered = shared.clone();
+    let whole = (true, before);
     live(store, rig, &shared, 2, |idles| async move {
-        idles.until("the history", || snap(&model), &before).await;
+        let before = &whole.1;
+        // The whole history handed, not merely answers equal to it: a page
+        // still in flight when its run is purged folds as a rebuild would.
+        idles
+            .until(
+                "the history",
+                || (delivered.holds(&history), snap(&model)),
+                &whole,
+            )
+            .await;
         purge_those(writer).await;
         let after = oracle.step(store).await;
-        assert_ne!(after, before, "the purge changes what is pending");
+        assert_ne!(after, *before, "the purge changes what is pending");
         assert!(
             after.started.is_empty() && after.owed.is_empty(),
             "{after:?}"
@@ -845,4 +898,42 @@ async fn a_commit_while_the_bus_is_busy_reaches_the_model_on_sqlite() {
         commit_while_busy_on(&db.store, rig).await;
         db.close().await;
     }
+}
+
+/// `book` handed to `shared` as the bus hands it.
+fn hand(shared: &Shared, book: &EventBook) {
+    angzarr_embedded::testing::block_on_ready(ProjectorHandler::dispatch(
+        shared,
+        &ProjectRequest {
+            events: Some(book.clone()),
+        },
+    ))
+    .expect("the model folds it");
+}
+
+// The live purge waits for the history before it purges. The model's answers
+// cannot say the history is in: with session 1's `IncarnationOwed` still
+// undelivered they already equal the whole history's (its run is known, so
+// it would owe nothing), yet a purge of that run before it lands leaves the
+// session owing. The wait asks whether every page was handed.
+#[test]
+fn a_model_whose_answers_equal_the_history_may_still_be_owed_a_page_of_it() {
+    let whole = Shared::new(&Arc::new(PendingLaunches::default()));
+    for book in initial() {
+        hand(&whole, &book);
+    }
+    let late = owed_at(1, 1, 1);
+    let partial = Shared::new(&Arc::new(PendingLaunches::default()));
+    for book in initial().iter().filter(|book| **book != late) {
+        hand(&partial, book);
+    }
+    assert_eq!(
+        snap(&partial.model),
+        snap(&whole.model),
+        "the answers agree"
+    );
+    assert!(!partial.holds(&initial()), "yet a page is still owed");
+    hand(&partial, &late);
+    assert!(partial.holds(&initial()));
+    assert!(whole.holds(&initial()));
 }

@@ -25,10 +25,7 @@ fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes {
-        fs: fixtures::fs(),
-        home: project.clone(),
-    };
+    let homes = Homes::new(&fixtures::fs(), &project);
     let mut records = homes.records("p-1");
     // Joined as the platform joins (`\` on Windows), as the records join it.
     assert_eq!(
@@ -183,10 +180,7 @@ fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes {
-        fs: fixtures::fs(),
-        home: project.clone(),
-    };
+    let homes = Homes::new(&fixtures::fs(), &project);
     let held = homes.hold_session("p-1", "kid").unwrap();
     assert_eq!(
         held.path(),
@@ -697,6 +691,7 @@ fn a_childs_checkout_is_made_with_git_in_its_launchers_environment() {
         fs: fixtures::fs(),
         home: home.clone(),
         env: daemon_env,
+        dirs: Arc::new(session_ports::SameDirs),
     };
     let launcher = BTreeMap::from([
         (
@@ -1859,4 +1854,33 @@ fn a_pump_still_recording_an_exit_is_waited_for_before_the_store_closes() {
         assert!(!written.is_empty(), "the exit fact is in the store");
         core.close().await.expect("the store closes");
     });
+}
+
+// One project, one id (owner ruling 2026-12-09): once taskloom renamed a
+// project's directory to its harp, the daemon's lock paths (and every path
+// factory's, through the one resolver) name the harp, never the uid its
+// streams are keyed by.
+#[test]
+fn a_moved_projects_session_paths_are_under_its_harp() {
+    use daemon_api::SessionStates as _;
+    let root = fixtures::root();
+    let fs = fixtures::fs();
+    let home = fs.canonicalize(root.root()).unwrap().join(".ctxloom");
+    fixtures::mkdirs(home.join("projects/high-tight-gulf/locks"));
+    let lock = |locks: &super::Locks| locks.lock("high-tight-gulf", "kid");
+    assert!(lock(&super::Locks::new(&fs, &home)).contains("/projects/high-tight-gulf/locks/"));
+    let environment = project_registry::Environment {
+        home: None,
+        data_dir: Some(home.clone()),
+        root: None,
+        project_id: None,
+    };
+    ctxloom_compose::registry(Arc::clone(&fs), environment, harp_names::HarpNames)
+        .rename_project("high-tight-gulf", "crushing-unhappy-switch", true)
+        .unwrap();
+    let after = lock(&super::Locks::new(&fs, &home));
+    assert!(
+        after.contains("/projects/crushing-unhappy-switch/locks/kid.lock"),
+        "{after}"
+    );
 }

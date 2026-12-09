@@ -49,6 +49,30 @@ pub trait ProjectStores {
     ) -> impl Future<Output = Result<Option<&Self::Store>, StoreError>> + Send;
 }
 
+/// The id a project's directories are named by, for the id its streams are
+/// keyed by (its uid): the same id until the project's directories are
+/// moved to its harp (owner rulings 2026-12-08 and 2026-12-09), the harp
+/// after.
+///
+/// Directory naming is taskloom's; identity is the id-moved fact. An
+/// implementation asks taskloom's registry, which renamed the directory and
+/// keeps the old id as an alias of the new; it never decides which project
+/// a client means (that is the project stream's `ProjectIdMoved`).
+pub trait ProjectDirs: Send + Sync {
+    /// The id `project_id`'s directories are named by now.
+    fn dir_of(&self, project_id: &str) -> String;
+}
+
+/// Directories named by the id given, unmoved: where no registry is asked.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SameDirs;
+
+impl ProjectDirs for SameDirs {
+    fn dir_of(&self, project_id: &str) -> String {
+        project_id.to_string()
+    }
+}
+
 /// A project's entry in the ctxloom home: `<home>/projects/<project id>`.
 fn project_entry(home: &std::path::Path, project_id: &str) -> std::path::PathBuf {
     home.join("projects").join(project_id)

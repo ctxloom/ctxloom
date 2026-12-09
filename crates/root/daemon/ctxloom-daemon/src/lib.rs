@@ -23,6 +23,7 @@ mod launch_plans;
 mod phases;
 mod places;
 mod probes;
+mod project_dirs;
 mod project_move;
 mod project_secrets;
 mod run_record;

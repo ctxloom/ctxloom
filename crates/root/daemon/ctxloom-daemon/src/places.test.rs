@@ -7,11 +7,11 @@ use super::{ProjectPlaces, ProjectScratches};
 use crate::fixtures;
 
 fn places(root: &file_system::Rooted) -> ProjectPlaces {
-    ProjectPlaces {
-        fs: fixtures::fs(),
-        home: root.root().join("home"),
-        temp: root.root().join("tmp"),
-    }
+    ProjectPlaces::at(
+        &fixtures::fs(),
+        &root.root().join("home"),
+        &root.root().join("tmp"),
+    )
 }
 
 // The configuration is read from the project's registered root (owner,
@@ -58,11 +58,11 @@ fn now_is_the_clocks() {
 }
 
 fn scratches(root: &file_system::Rooted) -> ProjectScratches {
-    ProjectScratches {
-        fs: fixtures::fs(),
-        home: root.root().join("home"),
-        temp: root.root().join("tmp"),
-    }
+    ProjectScratches::at(
+        &fixtures::fs(),
+        &root.root().join("home"),
+        &root.root().join("tmp"),
+    )
 }
 
 /// git in `dir` with a clean identity and none of the caller's environment.
@@ -320,10 +320,7 @@ fn a_sessions_trees_are_its_checkouts_then_the_homes() {
         fixtures::mkdirs(dir.join(".ctxloom/state"));
         fixtures::put_mode(dir.join(".ctxloom/state/checkout"), harp, 0o644);
     }
-    let trees = super::LibraryTrees {
-        fs: fixtures::fs(),
-        home,
-    };
+    let trees = super::LibraryTrees::at(&fixtures::fs(), &home);
     assert_eq!(
         trees.trees(&session, Some("proj")),
         [

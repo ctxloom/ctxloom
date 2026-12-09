@@ -6,7 +6,7 @@
 # (`tests::gherkin_features::features::*`, gherkin_features.test.rs), and of
 # those only the ones whose feature file the commit stages: a commit whose
 # change merely reaches the binary runs none of its features, and the whole
-# suite is the landing gate's (`land-ratchet`, `closeout-ratchet`).
+# suite is the landing gate's (`closeout-ratchet`).
 #
 # A feature's test is named by its path under the binary's `features/`:
 # its directories are modules, its file name (without `.feature`) the test,

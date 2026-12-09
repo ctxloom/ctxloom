@@ -13,10 +13,9 @@
 # mutants-batch gets merge-base(base, HEAD) and GHERKIN_RATCHET_BASE (the
 # base's list) when the base has red, and neither ratchet variable on main.
 #
-# The landing gate (`just land-ratchet <base>`: closeout-ratchet.sh
-# --no-mutation <base>): the same gates and judge with no mutants-batch, even
-# one RATCHET_GATES names, said as `land-ratchet`; a subset passes, a new red
-# fails exactly as the closeout's does.
+# The default gates (no mutants-batch) are the landing gate too: a subset
+# passes, a new red fails, a no-red run stamps its tree. `--no-mutation` is
+# not an option: it is a usage error.
 #
 # The re-confirmation cache (target/ratchet/<sha>.reconfirm): a reproduced
 # re-confirmation is cached and a later land on the same base runs it no
@@ -286,41 +285,38 @@ rc=0; out=$( (cd "$r" && "$here/closeout-ratchet.sh" 2>&1) ) || rc=$?
 
 # The landing gate: no mutation, the ratchet judged as the closeout judges it.
 land() { (cd "$r" && env RATCHET_BASE_LIST="$tmp/base.list" STUB_LIST="$tmp/slice.list" "$@" \
-    "$here/closeout-ratchet.sh" --no-mutation integration 2>&1); }
+    "$here/closeout-ratchet.sh" integration 2>&1); }
 list "$tmp/base.list" "red:f/a.feature :: one" "red:f/a.feature :: two" "green:f/b.feature :: three"
 list "$tmp/slice.list" "red:f/a.feature :: one" "green:f/a.feature :: two" "green:f/b.feature :: three"
 rc=0; out=$(land) || rc=$?
-[ "$rc" -eq 0 ] || fail "land-ratchet of a subset exited $rc: $out"
-! grep -q 'mutants-batch' <<< "$out" || fail "land-ratchet ran mutation: $out"
-grep -q '^ok   lint-deps ' <<< "$out" || fail "land-ratchet skipped lint-deps: $out"
-grep -q '^ok   lint-os ' <<< "$out" || fail "land-ratchet skipped lint-os: $out"
-grep -q '^ok   lint-proto ' <<< "$out" || fail "land-ratchet skipped lint-proto: $out"
-grep -q "^ok   proto-breaking (base=\\[$fork\\])" <<< "$out" || fail "land-ratchet did not judge the protos against the fork point: $out"
-grep -q '^ok   ratchet (base 2 red; here 1 red, 1 turned green)' <<< "$out" || fail "land-ratchet: no ratchet line: $out"
-grep -q '^ok   land-ratchet (7 gates; base [0-9a-f]\{7\}: 2 red, 1 turned green) ' <<< "$out" || fail "land-ratchet summary: $out"
+[ "$rc" -eq 0 ] || fail "closeout-ratchet of a subset exited $rc: $out"
+! grep -q 'mutants-batch' <<< "$out" || fail "closeout-ratchet ran mutation: $out"
+grep -q '^ok   lint-deps ' <<< "$out" || fail "closeout-ratchet skipped lint-deps: $out"
+grep -q '^ok   lint-os ' <<< "$out" || fail "closeout-ratchet skipped lint-os: $out"
+grep -q '^ok   lint-proto ' <<< "$out" || fail "closeout-ratchet skipped lint-proto: $out"
+grep -q "^ok   proto-breaking (base=\\[$fork\\])" <<< "$out" || fail "closeout-ratchet did not judge the protos against the fork point: $out"
+grep -q '^ok   ratchet (base 2 red; here 1 red, 1 turned green)' <<< "$out" || fail "closeout-ratchet: no ratchet line: $out"
+grep -q '^ok   closeout-ratchet (7 gates; base [0-9a-f]\{7\}: 2 red, 1 turned green) ' <<< "$out" || fail "closeout-ratchet summary: $out"
 # A breaking proto change fails it, and the other gates still run.
 rc=0; out=$(land STUB_PROTO=1) || rc=$?
-[ "$rc" -eq 1 ] || fail "land-ratchet with a breaking proto passed ($rc): $out"
-grep -q '^FAIL land-ratchet: 1 failed: proto-breaking ' <<< "$out" || fail "land-ratchet summary of a breaking proto: $out"
+[ "$rc" -eq 1 ] || fail "closeout-ratchet with a breaking proto passed ($rc): $out"
+grep -q '^FAIL closeout-ratchet: 1 failed: proto-breaking ' <<< "$out" || fail "closeout-ratchet summary of a breaking proto: $out"
 # A protos' lint finding fails it too, and the other gates still run.
 rc=0; out=$(land STUB_LINT_PROTO=1) || rc=$?
-[ "$rc" -eq 1 ] || fail "land-ratchet with a lint finding in the protos passed ($rc): $out"
-grep -q '^FAIL land-ratchet: 1 failed: lint-proto ' <<< "$out" || fail "land-ratchet summary of a proto lint finding: $out"
-# Even a gate list naming mutants-batch runs none.
-rc=0; out=$(land RATCHET_GATES="build test mutants-batch") || rc=$?
-[ "$rc" -eq 0 ] || fail "land-ratchet with mutants-batch named exited $rc: $out"
-! grep -q 'mutants-batch' <<< "$out" || fail "land-ratchet ran a named mutants-batch: $out"
-grep -q '^ok   land-ratchet (2 gates; ' <<< "$out" || fail "land-ratchet summary of a named list: $out"
+[ "$rc" -eq 1 ] || fail "closeout-ratchet with a lint finding in the protos passed ($rc): $out"
+grep -q '^FAIL closeout-ratchet: 1 failed: lint-proto ' <<< "$out" || fail "closeout-ratchet summary of a proto lint finding: $out"
 # A new red fails it, as it fails the closeout.
 list "$tmp/slice.list" "red:f/a.feature :: one" "red:f/b.feature :: three"
 rc=0; out=$(land) || rc=$?
-[ "$rc" -eq 1 ] || fail "land-ratchet with a broken green passed: $out"
-grep -q '^FAIL ratchet: 1 new red scenarios: 1 broke green, 0 added red ' <<< "$out" || fail "land-ratchet new red line: $out"
-grep -q '^FAIL land-ratchet: 1 failed: ratchet ' <<< "$out" || fail "land-ratchet summary of a new red: $out"
-# Its usage is its own.
+[ "$rc" -eq 1 ] || fail "closeout-ratchet with a broken green passed: $out"
+grep -q '^FAIL ratchet: 1 new red scenarios: 1 broke green, 0 added red ' <<< "$out" || fail "closeout-ratchet new red line: $out"
+grep -q '^FAIL closeout-ratchet: 1 failed: ratchet ' <<< "$out" || fail "closeout-ratchet summary of a new red: $out"
+# The removed landing flag is a usage error, with or without a base.
+rc=0; out=$( (cd "$r" && "$here/closeout-ratchet.sh" --no-mutation integration 2>&1) ) || rc=$?
+[ "$rc" -eq 2 ] || fail "--no-mutation exited $rc: $out"
+grep -q '^FAIL closeout-ratchet: usage: closeout-ratchet <base>' <<< "$out" || fail "--no-mutation usage: $out"
 rc=0; out=$( (cd "$r" && "$here/closeout-ratchet.sh" --no-mutation 2>&1) ) || rc=$?
-[ "$rc" -eq 2 ] || fail "land-ratchet with no base exited $rc: $out"
-grep -q '^FAIL land-ratchet: usage: land-ratchet <base>' <<< "$out" || fail "land-ratchet usage: $out"
+[ "$rc" -eq 2 ] || fail "--no-mutation with no base exited $rc: $out"
 # The base's list is made only when the branch's own run has red (cut B), and
 # the tree that passed is stamped for the hooks after it (cut A, C). RATCHET_BASE_LIST
 # is unset here: the fixture's `ratchet-base` stands in for the real one and
@@ -334,7 +330,7 @@ while IFS= read -r id; do printf 'green\tgreen\t%s\n' "$id"; done < "$2" > "$3"
 R
 chmod +x "$tmp/reproduce"
 lazy() { rm -f "$mark"; (cd "$r" && env RATCHET_RECONFIRM="$tmp/reproduce" STUB_LIST="$tmp/slice.list" STUB_BASE="$tmp/base.list" BASE_MARK="$mark" "$@" \
-    "$here/closeout-ratchet.sh" --no-mutation integration 2>&1); }
+    "$here/closeout-ratchet.sh" integration 2>&1); }
 lazyfull() { rm -f "$mark"; (cd "$r" && env RATCHET_GATES="build lint test mutants-batch" STUB_LIST="$tmp/slice.list" \
     STUB_BASE="$tmp/base.list" BASE_MARK="$mark" "$@" "$here/closeout-ratchet.sh" integration 2>&1); }
 stamps=$(git -C "$r" rev-parse --absolute-git-dir)/ctxloom-passed-trees
@@ -346,9 +342,9 @@ rc=0; out=$(lazy) || rc=$?
 [ "$rc" -eq 0 ] || fail "a landing with no red exited $rc: $out"
 [ ! -e "$mark" ] || fail "a landing with no red built the base's list"
 grep -q "^ok   ratchet (no red scenario here; the base's list is not needed)" <<< "$out" || fail "no-red ratchet line: $out"
-grep -q '^ok   land-ratchet (7 gates; base [0-9a-f]\{7\}: list not needed, no red here) ' <<< "$out" || fail "no-red summary: $out"
+grep -q '^ok   closeout-ratchet (7 gates; base [0-9a-f]\{7\}: list not needed, no red here) ' <<< "$out" || fail "no-red summary: $out"
 head_tree=$(git -C "$r" rev-parse 'HEAD^{tree}')
-"$here/../gates/tree-stamp.sh" check "$r" "$head_tree" | grep -q "^tree $head_tree passed land-ratchet at " \
+"$here/../gates/tree-stamp.sh" check "$r" "$head_tree" | grep -q "^tree $head_tree passed closeout-ratchet at " \
     || fail "a passed landing stamped no tree: $(ls "$stamps" 2>&1)"
 # The full closeout with no red builds no base list either, and judges nothing against one.
 rm -rf "$stamps"

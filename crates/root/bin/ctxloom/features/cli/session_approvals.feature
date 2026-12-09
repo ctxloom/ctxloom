@@ -452,7 +452,7 @@ Feature: session asks — a child's permission ask, answered by the user
       # changed: no ask, no bell, no line and no count.
       Given an initialized ctxloom project
       And an interactive session "amber-swift-owl" is running in a terminal, with a child "brisk-copper-moth" of it
-      Then the session's frontend has looked for asks 2 more times
+      Then the session's frontend has been told the asks waiting
       And the session's statusline says nothing of asks
       When the session's terminal is released and the session ends
       Then the session's terminal rang the bell 0 times

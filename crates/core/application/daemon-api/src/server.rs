@@ -413,6 +413,15 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("WatchSession")) })
     }
+    /// `WatchApprovals` (`ctxloom run`'s bell): the asks, a stream the edge
+    /// pumps from a task.
+    fn watch_approvals(
+        &self,
+        request: v1::WatchApprovalsRequest,
+    ) -> Answer<'_, crate::ApprovalTail> {
+        let _ = request;
+        Box::pin(async { Err(not_served("WatchApprovals")) })
+    }
     /// `WatchTop` (`ctxloom top`, DRAFT); as `GetTranscript`.
     fn watch_top(&self, request: v1::WatchTopRequest) -> Answer<'_, crate::TopStream> {
         let _ = request;
@@ -591,6 +600,13 @@ impl<E: Edge + 'static> Calls for Api<E> {
             self.open()?;
             Api::watch_session(self, request).await
         })
+    }
+
+    fn watch_approvals(
+        &self,
+        request: v1::WatchApprovalsRequest,
+    ) -> Answer<'_, crate::ApprovalTail> {
+        Box::pin(async move { Api::watch_approvals(self, request).await })
     }
 
     fn watch_top(&self, request: v1::WatchTopRequest) -> Answer<'_, crate::TopStream> {

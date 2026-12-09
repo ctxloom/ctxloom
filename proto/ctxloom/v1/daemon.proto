@@ -324,6 +324,13 @@ service Ctxloom {
   rpc ListApprovals(ListApprovalsRequest) returns (ListApprovalsResponse) {
     option (google.api.method_signature) = "parent";
   }
+  // A project's asks, pushed (`ctxloom run`'s bell): the asks `ListApprovals`
+  // would answer now, sent when the watch opens and again whenever the
+  // approvals the daemon folds change, never on a timer. Each message is the
+  // whole list (the caller tells the news itself).
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: a daemon-folded stream of the resource's lines or events (S44). --)
+  rpc WatchApprovals(WatchApprovalsRequest) returns (stream ListApprovalsResponse);
   // ctxloom's MCP approval tool waits here (S27): answered once the approval
   // is settled (answered, expired or withdrawn). The caller's deadline is
   // the approval's `expire_time` plus a margin, never `within`'s read
@@ -2969,6 +2976,16 @@ message ListApprovalsResponse {
   // The token of the next page (AIP-158); empty on the last. Every page is
   // the whole list today, so it is always empty.
   string next_page_token = 80;
+}
+
+// `WatchApprovals`: the asks to watch, as `ListApprovals` lists them.
+message WatchApprovalsRequest {
+  // The parent whose Approval resources to watch.
+  string parent = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).child_type = "ctxloom.dev/Approval"];
+  // Only those under this root session's tree.
+  string root = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only those still waiting for an answer.
+  bool waiting = 3 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // `WaitApproval`: an approval, answered once it is settled.

@@ -94,7 +94,7 @@ struct Asking {
 
 impl<E: Edge + 'static> Api<E> {
     /// Where its asks are; none, the approvals calls fail.
-    fn approving_ports(&self) -> Result<&Approving, ApiError> {
+    pub(crate) fn approving_ports(&self) -> Result<&Approving, ApiError> {
         self.approving.as_ref().ok_or_else(|| ApiError::Failed {
             detail: "this daemon records no ask".to_string(),
         })

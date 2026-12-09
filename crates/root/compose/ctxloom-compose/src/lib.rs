@@ -20,6 +20,7 @@ pub mod devcontainer;
 pub mod error;
 pub mod frontend;
 pub mod frontend_asks;
+mod frontend_asks_watch;
 pub mod hook_asks;
 pub mod hook_input;
 pub mod hook_library;

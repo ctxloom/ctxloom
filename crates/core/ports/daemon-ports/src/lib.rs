@@ -307,6 +307,18 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("WatchSession")) }
     }
 
+    /// `WatchApprovals` (`ctxloom run`'s bell): the asks the request lists,
+    /// the whole list when the watch opens and again each time the asks
+    /// change, until the caller drops it or the daemon goes. The default is
+    /// a daemon that does not serve it.
+    fn watch_approvals(
+        &self,
+        request: v1::WatchApprovalsRequest,
+    ) -> impl Future<Output = Result<Box<dyn ApprovalSnapshots>, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("WatchApprovals")) }
+    }
+
     /// `WatchTop` (`ctxloom top`, DRAFT): the watch's snapshot, then each
     /// change as the daemon pushes it, until the caller drops it, the watch
     /// ends or the daemon goes. The default is a daemon that does not serve it.
@@ -529,6 +541,18 @@ pub trait SessionSignals: Send {
 /// A watched session's next signal, as [`SessionSignals::next`] answers it.
 pub type NextSignal<'a> =
     std::pin::Pin<Box<dyn Future<Output = Option<Result<v1::SessionSignal, Called>>> + Send + 'a>>;
+
+/// A watched project's asks as `WatchApprovals` streams them: the whole list
+/// each time it changes, none once the stream ended, or what broke it (the
+/// daemon gone).
+pub trait ApprovalSnapshots: Send {
+    fn next(&mut self) -> NextApprovals<'_>;
+}
+
+/// A watch's next list of asks, as [`ApprovalSnapshots::next`] answers it.
+pub type NextApprovals<'a> = std::pin::Pin<
+    Box<dyn Future<Output = Option<Result<v1::ListApprovalsResponse, Called>>> + Send + 'a>,
+>;
 
 /// A `ctxloom top` watch's events as `WatchTop` streams them: each as it
 /// comes, none once the watch ended, or what broke it (the daemon gone).

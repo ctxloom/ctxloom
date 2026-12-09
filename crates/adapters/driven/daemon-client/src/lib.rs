@@ -858,6 +858,16 @@ impl DaemonApi for DaemonClient {
         Ok(Box::new(Signals(streaming)))
     }
 
+    async fn watch_approvals(
+        &self,
+        request: v1::WatchApprovalsRequest,
+    ) -> Result<Box<dyn daemon_ports::ApprovalSnapshots>, Called> {
+        // Answered within the read's deadline; its lists come for as long as
+        // the watch is held, unbounded.
+        let streaming = call!(self, watch_approvals, "WatchApprovals", request)?;
+        Ok(Box::new(ApprovalsWatching(streaming)))
+    }
+
     async fn watch_top(
         &self,
         request: v1::WatchTopRequest,
@@ -1152,6 +1162,24 @@ impl SessionSignals for Signals {
                 Ok(Some(signal)) => Some(Ok(signal)),
                 Ok(None) => None,
                 Err(status) => Some(Err(came_to("WatchSession", &status))),
+            }
+        })
+    }
+}
+
+/// A project's asks as `WatchApprovals` streams them: a status that ends
+/// the stream (the daemon gone) is what it came to.
+struct ApprovalsWatching(
+    daemon_proto::LiftedStream<daemon_proto::v2::WatchApprovalsResponse, v1::ListApprovalsResponse>,
+);
+
+impl daemon_ports::ApprovalSnapshots for ApprovalsWatching {
+    fn next(&mut self) -> daemon_ports::NextApprovals<'_> {
+        Box::pin(async move {
+            match self.0.message().await {
+                Ok(Some(listing)) => Some(Ok(listing)),
+                Ok(None) => None,
+                Err(status) => Some(Err(came_to("WatchApprovals", &status))),
             }
         })
     }

@@ -215,7 +215,7 @@ reports and the CLI's hand-over; it decides nothing).
 `GetDaemon`, `StopDaemon`, `GetProject`, `GetSession`, `ListSessions`,
 `SearchSessions`, `GetTranscript`, `WatchSession`, `WatchTop`,
 `GetRun`, `WatchRun`, `CreateApproval`, `GetApproval`,
-`ListApprovals`, `WaitApproval`, `GetTrust`, `ListTrusts` (the list is
+`ListApprovals`, `WatchApprovals`, `WaitApproval`, `GetTrust`, `ListTrusts` (the list is
 `CALLERLESS_RPCS` in `workspace.test.rs`, which fails any other RPC that lacks
 `caller = 98`). Everything else (the library, dependency, remote, container,
 config, run, init and setup RPCs, `ListWorktrees` among them) needs the

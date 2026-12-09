@@ -1,0 +1,272 @@
+//! Every message of the runner protocol survives its wire form unchanged,
+//! and is named in the runner's package: a runner and a daemon of the same
+//! revision read each other's messages back as they were sent.
+
+use super::v1;
+use prost::{Message, Name};
+use prost_types::{Duration, Timestamp};
+
+fn round_trips<M: Message + Default + PartialEq + std::fmt::Debug>(sent: M) {
+    let read = M::decode(sent.encode_to_vec().as_slice()).expect("decodes");
+    assert_eq!(read, sent);
+}
+
+fn cause() -> v1::Cause {
+    v1::Cause {
+        stream: "session/0b9f".to_string(),
+        sequence: 41,
+    }
+}
+
+fn seconds(seconds: i64) -> Option<Duration> {
+    Some(Duration { seconds, nanos: 0 })
+}
+
+fn up(kind: v1::attach_request::Kind) -> v1::AttachRequest {
+    v1::AttachRequest { kind: Some(kind) }
+}
+
+fn down(number: u64, kind: v1::attach_response::Kind) -> v1::AttachResponse {
+    v1::AttachResponse {
+        number,
+        kind: Some(kind),
+    }
+}
+
+fn hello(engine: v1::runner_state::Engine, outage: v1::runner_state::Outage) -> v1::Hello {
+    v1::Hello {
+        runner_id: "runner-7".to_string(),
+        pid: 4242,
+        session: "rapid-sly-otter".to_string(),
+        version: "0.42.0+abc".to_string(),
+        mcp_url: "http://127.0.0.1:40111/mcp".to_string(),
+        state: Some(v1::RunnerState {
+            incarnation: "3".to_string(),
+            engine: Some(engine),
+            turn: Some(v1::TurnRef {
+                run: "run-9".to_string(),
+                turn: "turn-2".to_string(),
+            }),
+            outbox_records: 5,
+            last_applied: 17,
+            outage: Some(outage),
+        }),
+    }
+}
+
+fn launch_context() -> v1::LaunchContext {
+    v1::LaunchContext {
+        cause: Some(cause()),
+        incarnation: "3".to_string(),
+        run_root: "run-9".to_string(),
+        face: v1::Face::Driven.into(),
+        one_turn: true,
+        grant: Some(grant()),
+        restart: Some(v1::RestartPolicy {
+            mode: v1::RestartMode::OnCrash.into(),
+            max: 3,
+            window: seconds(600),
+            backoff_first: seconds(1),
+            backoff_max: seconds(30),
+            healthy_after: seconds(120),
+            not_after: vec![
+                v1::RestartFailureClass::CredentialRefused.into(),
+                v1::RestartFailureClass::RateLimited.into(),
+            ],
+        }),
+        outage: Some(outage_settings()),
+        resume_note_path: "/home/u/.ctxloom/s/resume.md".to_string(),
+        hold_path: "/home/u/.ctxloom/s/outbox".to_string(),
+    }
+}
+
+fn grant() -> v1::PermissionGrant {
+    v1::PermissionGrant {
+        delegation_limit: 16,
+        control: vec![
+            v1::ControlCapability::Launch.into(),
+            v1::ControlCapability::ReadTranscripts.into(),
+        ],
+        native_denied: vec![v1::NativeTool::Subagents.into()],
+    }
+}
+
+fn outage_settings() -> v1::OutageSettings {
+    v1::OutageSettings {
+        notice_after: seconds(30),
+        grace: seconds(300),
+    }
+}
+
+#[test]
+fn every_control_message_up_round_trips() {
+    use v1::attach_request::Kind;
+    use v1::runner_state::{Engine, Outage};
+    let since = Timestamp {
+        seconds: 1_765_000_000,
+        nanos: 5,
+    };
+    for sent in [
+        up(Kind::Hello(hello(
+            Engine::None(v1::EngineNone {}),
+            Outage::None(v1::OutageNone {}),
+        ))),
+        up(Kind::Hello(hello(
+            Engine::Running(v1::EngineRunning {
+                pid: 99,
+                native_id: "a1b2".to_string(),
+            }),
+            Outage::Detached(v1::OutageDetached {}),
+        ))),
+        up(Kind::Hello(hello(
+            Engine::Ended(v1::EngineEnded { exit_code: -9 }),
+            Outage::Grace(v1::OutageGrace { since: Some(since) }),
+        ))),
+        up(Kind::Alive(v1::Alive {})),
+        up(Kind::Applied(v1::Applied {
+            number: 17,
+            outcome: v1::AppliedOutcome::Refused.into(),
+            why: "no engine to stop".to_string(),
+        })),
+        up(Kind::Flushed(v1::Flushed {})),
+    ] {
+        round_trips(sent);
+    }
+}
+
+#[test]
+fn every_control_message_down_round_trips() {
+    use v1::attach_response::Kind;
+    for sent in [
+        down(1, Kind::Welcome(v1::Welcome { resume_after: 0 })),
+        down(
+            2,
+            Kind::Dismiss(v1::Dismiss {
+                why: v1::DismissReason::Unliftable.into(),
+            }),
+        ),
+        down(3, Kind::LaunchContext(launch_context())),
+        down(
+            4,
+            Kind::Start(v1::Start {
+                cause: Some(cause()),
+            }),
+        ),
+        down(
+            5,
+            Kind::Close(v1::Close {
+                cause: Some(cause()),
+                grace: seconds(10),
+            }),
+        ),
+        down(
+            6,
+            Kind::Stop(v1::Stop {
+                cause: Some(cause()),
+                mode: v1::StopMode::Kill.into(),
+            }),
+        ),
+        down(
+            7,
+            Kind::Restart(v1::Restart {
+                cause: Some(cause()),
+            }),
+        ),
+        down(
+            8,
+            Kind::Clear(v1::Clear {
+                clear_id: "clear-1".to_string(),
+                cause: Some(cause()),
+            }),
+        ),
+        down(
+            9,
+            Kind::TurnReady(v1::TurnReady {
+                turn: Some(v1::TurnRef {
+                    run: "run-9".to_string(),
+                    turn: "turn-3".to_string(),
+                }),
+            }),
+        ),
+        down(
+            10,
+            Kind::Leaving(v1::Leaving {
+                back_within: seconds(20),
+            }),
+        ),
+        down(
+            11,
+            Kind::Policy(v1::Policy {
+                cause: Some(cause()),
+                grant: Some(grant()),
+                restart: None,
+                outage: Some(outage_settings()),
+            }),
+        ),
+    ] {
+        round_trips(sent);
+    }
+}
+
+#[test]
+fn every_turn_message_round_trips() {
+    use v1::turn_request::Kind as Up;
+    use v1::turn_response::Kind as Down;
+    for sent in [
+        Up::Open(v1::Open {
+            turn: Some(v1::TurnRef {
+                run: "run-9".to_string(),
+                turn: "turn-3".to_string(),
+            }),
+        }),
+        Up::Took(v1::Took {
+            message_id: "m-1".to_string(),
+            queued: v1::Queued::Already.into(),
+        }),
+        Up::Refused(v1::Refused {
+            message_id: "m-2".to_string(),
+            why: "the engine cannot steer".to_string(),
+        }),
+        Up::Output(v1::Output {
+            bytes: vec![0, 159, 146, 150, b'\n'],
+        }),
+        Up::Closing(v1::Closing {
+            summary: "completed".to_string(),
+        }),
+    ] {
+        round_trips(v1::TurnRequest { kind: Some(sent) });
+    }
+    for sent in [
+        Down::Feed(v1::Feed {
+            message_id: "m-1".to_string(),
+            text: "carry on".to_string(),
+            delivery: v1::FeedDelivery::Steer.into(),
+            cause: Some(cause()),
+        }),
+        Down::Interrupt(v1::Interrupt {}),
+    ] {
+        round_trips(v1::TurnResponse { kind: Some(sent) });
+    }
+}
+
+#[test]
+fn a_kind_this_build_does_not_know_reads_as_no_kind_not_an_error() {
+    // Field 15 of a control message down: a kind a newer daemon might send.
+    let newer = [0x08, 0x01, 0x7a, 0x00];
+    let read = v1::AttachResponse::decode(newer.as_slice()).expect("an unknown field is skipped");
+    assert_eq!(read.number, 1);
+    assert_eq!(read.kind, None);
+}
+
+#[test]
+fn every_message_is_in_the_runner_package() {
+    for url in [
+        v1::AttachRequest::type_url(),
+        v1::AttachResponse::type_url(),
+        v1::TurnRequest::type_url(),
+        v1::TurnResponse::type_url(),
+        v1::LaunchContext::type_url(),
+    ] {
+        assert!(url.starts_with("/ctxloom.runner.v1."), "{url}");
+    }
+}

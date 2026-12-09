@@ -1,7 +1,15 @@
 # The nightly on main (owner ruling 2026-11-12): the WHOLE suite on every OS
 # (linux, windows, macOS arm64 on macos-15 and macOS x86_64 on
-# macos-15-intel, the last Intel runner), and a FULL mutation run over the
-# whole workspace with mutation SCORING by tier.
+# macos-15-intel, the last Intel runner), daily at 03:17 UTC; and, WEEKLY, a
+# FULL mutation run over the whole workspace with mutation SCORING by tier.
+#
+# Mutation runs weekly, Sunday 03:17 UTC (owner ruling 2026-12-09), and on
+# workflow_dispatch, and nowhere else: not locally (it ate the memory of a
+# shared machine; `just mutants-batch` stays for a human chasing a survivor
+# by hand), not in close-out. Two schedule entries, told apart by
+# `github.event.schedule`: the daily one runs the suites; the weekly one runs
+# the mutation shards and `score`, not the suites again (the daily entry
+# fires at the same minute on a Sunday, so the suites run once that day too).
 #
 # The mutation run is Cherenkov's (debugger-driven; needs `cherenkov` on PATH
 # and gdb 14 or later, which the shared setup-cherenkov action installs and
@@ -39,6 +47,7 @@ name: nightly
 on:
   schedule:
     - cron: "17 3 * * *"
+    - cron: "17 3 * * 0"
   workflow_dispatch:
     inputs:
       suites:
@@ -84,7 +93,7 @@ jobs:
         env:
           N: ${{ inputs.shards || 10 }}
           ONLY: ${{ inputs.only-shard }}
-          SUITES: ${{ github.event_name != 'workflow_dispatch' || inputs.suites }}
+          SUITES: ${{ github.event_name == 'workflow_dispatch' && inputs.suites || github.event.schedule == '17 3 * * *' }}
         run: |
           set -euo pipefail
           [[ "$N" =~ ^[1-9][0-9]*$ ]] || { echo "::error::shards must be a positive number, not $N"; exit 1; }
@@ -158,6 +167,8 @@ jobs:
   mutants:
     name: mutants (shard ${{ matrix.shard }} of ${{ needs.plan.outputs.n }})
     needs: plan
+    # Weekly (the second cron entry above, owner ruling 2026-12-09) and on dispatch.
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 3 * * 0'
     runs-on: ubuntu-24.04
     # Under the 6-hour cap of a hosted job, with room for setup and upload.
     timeout-minutes: 330
@@ -218,7 +229,7 @@ jobs:
   score:
     name: mutation scores
     needs: [plan, mutants]
-    if: always() && needs.plan.result == 'success'
+    if: always() && needs.plan.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 3 * * 0')
     runs-on: ubuntu-24.04
     defaults:
       run:

@@ -25,6 +25,7 @@ t() { # allow|deny <command> [text the suggestion must contain]
 t allow 'just test'
 t allow 'just test-pkg ctxloom-ports'
 t allow 'just mutants-batch main'
+t allow 'just mutants-pr origin/main'
 t allow 'just closeout'
 t allow 'just clean-target'
 t allow 'git commit -m x'
@@ -64,14 +65,14 @@ t deny 'lefthook run pre-commit' 'just hooks-install'
 t deny 'gitleaks detect' 'just secrets-scan-staged'
 
 # Mutation testing: every raw spelling, including through wrappers.
-t deny 'cargo mutants' 'just mutants-batch'
-t deny 'cargo mutants --in-diff x.patch' 'just mutants-batch'
-t deny 'cargo-mutants mutants --list' 'just mutants-batch'
-t deny 'cargo +nightly mutants' 'just mutants-batch'
-t deny "bash -c 'cargo mutants --in-diff p'" 'just mutants-batch'
-t deny 'setsid nohup cargo mutants --in-place > log 2>&1 &' 'just mutants-batch'
-t deny 'env RUST_LOG=x cargo mutants' 'just mutants-batch'
-t deny '/home/u/.cargo/bin/cargo-mutants' 'just mutants-batch'
+t deny 'cargo mutants' 'just mutants-pr'
+t deny 'cargo mutants --in-diff x.patch' 'just mutants-pr'
+t deny 'cargo-mutants mutants --list' 'just mutants-pr'
+t deny 'cargo +nightly mutants' 'just mutants-pr'
+t deny "bash -c 'cargo mutants --in-diff p'" 'just mutants-pr'
+t deny 'setsid nohup cargo mutants --in-place > log 2>&1 &' 'just mutants-pr'
+t deny 'env RUST_LOG=x cargo mutants' 'just mutants-pr'
+t deny '/home/u/.cargo/bin/cargo-mutants' 'just mutants-pr'
 
 # Skipping the hooks. (ltk cannot see a bare `LEFTHOOK=0 git commit` assignment
 # prefix, `export`, or what `sudo` runs; only `env` is unwrapped.)

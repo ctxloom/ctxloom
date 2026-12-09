@@ -57,7 +57,7 @@ pre-commit:
     tests:
       # The own tests of the crates the commit changes, over the STAGED tree
       # (`just test-staged` says how); on the default branch their workspace
-      # dependents' too. Every test runs at landing (`just land-ratchet`).
+      # dependents' too. Every test runs at landing (`just closeout-ratchet`).
       # Red tests are committed on a branch other than the default one, with
       # a warning, and refused on the default branch (`just test-commit`).
       priority: 7

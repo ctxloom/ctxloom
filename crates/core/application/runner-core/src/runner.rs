@@ -59,7 +59,8 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
     turn_open: bool,
     /// The engine's own conversation, resumed by a restart.
     native_id: Option<String>,
-    /// Every cause acted on, kept across the engine's restarts.
+    /// Every cause acted on, kept across the engine's restarts and, for the
+    /// turns fed, seeded from the outbox at construction.
     applied: BTreeSet<Cause>,
     /// When each restart inside the policy's window was made.
     restarts: Vec<Duration>,
@@ -72,7 +73,16 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
 
 impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
     /// A runner attached to its daemon, its engine not yet started.
-    pub fn new(context: LaunchContext, engine: E, link: L, clock: C) -> Self {
+    /// `outbox` is what its outbox still holds from an earlier run of this
+    /// session's runner: the causes of its `TurnFed` records are applied
+    /// already, so a `Feed` the daemon sends again answers [`Took::Already`].
+    pub fn new(
+        context: LaunchContext,
+        engine: E,
+        link: L,
+        clock: C,
+        outbox: impl IntoIterator<Item = Fact>,
+    ) -> Self {
         let filter = Filter::new(context.grant.clone());
         Runner {
             context,
@@ -84,7 +94,13 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
             intended: false,
             turn_open: false,
             native_id: None,
-            applied: BTreeSet::new(),
+            applied: outbox
+                .into_iter()
+                .filter_map(|fact| match fact {
+                    Fact::TurnFed { cause, .. } => Some(cause),
+                    _ => None,
+                })
+                .collect(),
             restarts: Vec::new(),
             attached: true,
             absence: None,

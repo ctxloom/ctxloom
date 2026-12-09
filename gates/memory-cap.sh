@@ -5,7 +5,7 @@
 #
 # Its callers: every mutation (Cherenkov) run (`mutants_memory_max`) and every
 # test gate's run (`_tests`, so `test`, `test-pkg`, `test-staged` and the
-# test leg of `closeout`, `closeout-ratchet` and `land-ratchet`:
+# test leg of `closeout` and `closeout-ratchet`:
 # `tests_memory_max`, owner ruling of 2026-11-16). A cap bounds one run;
 # gates/tests-lock.sh keeps two whole-workspace runs from overlapping.
 #

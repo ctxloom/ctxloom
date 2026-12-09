@@ -52,12 +52,8 @@
 # workspace's tests on the same content again. It records nothing when the
 # tree has red, the working tree differs from the index, or a gate failed.
 #
-# `--no-mutation` before the base is the landing gate, `just land-ratchet
-# <base>` (owner ruling of 2026-11-13): the gates above, mutants-batch dropped
-# even from a RATCHET_GATES that names it, the ratchet judged the same, every
-# line said as `land-ratchet`. It runs at each branch's landing on the
-# integration branch; the full closeout-ratchet runs once per batch and before
-# main.
+# It is also the landing gate of each branch on the integration branch: with
+# no mutation in its default gates, there is one recipe for both.
 #
 # However it ends (pass, fail, or the base's list not made), it sweeps what
 # the run grew that a later build does not need (owner ruling 2026-11-24),
@@ -81,12 +77,8 @@
 set -uo pipefail
 top=$(git rev-parse --show-toplevel)
 here=$(cd "$(dirname "$0")" && pwd)
-name=closeout-ratchet mutation=1
-if [ "${1:-}" = --no-mutation ]; then
-    name=land-ratchet mutation=
-    shift
-fi
-if [ -z "${1:-}" ]; then
+name=closeout-ratchet
+if [ -z "${1:-}" ] || [ "$#" -ne 1 ] || [[ $1 == -* ]]; then
     echo "FAIL $name: usage: $name <base> (the integration branch the slice lands on)" >&2
     exit 2
 fi
@@ -94,11 +86,7 @@ base=$1
 base_sha=$(git -C "$top" rev-parse --verify --quiet "$base^{commit}") || { echo "FAIL $name: $base is not a commit" >&2; exit 2; }
 fork=$(git -C "$top" merge-base "$base_sha" HEAD) || { echo "FAIL $name: $base and HEAD have no merge-base" >&2; exit 2; }
 read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-os lint-proto proto-breaking}"
-gates=()
-for gate in "${listed[@]}"; do
-    [ -z "$mutation" ] && [ "$gate" = mutants-batch ] && continue
-    gates+=("$gate")
-done
+gates=("${listed[@]}")
 start=$(date +%s)
 # The sweep runs at every exit from here on and never changes the status.
 sweep_caches() { "${RATCHET_SWEEP:-$here/land-sweep.sh}" "$top" 2>&1 || echo "FAIL sweep: land-sweep.sh exited $?"; }

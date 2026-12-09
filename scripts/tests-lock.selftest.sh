@@ -151,7 +151,7 @@ done
 xargs kill -0 < "$tmp/sleepers" 2>/dev/null || fail "the sleepers did not outlive the runs"
 flock -n "$lock" true || fail "what the runs left running holds the lock"
 
-# Nested in an explicit outer holder (as land-ratchet's test leg under a
+# Nested in an explicit outer holder (as closeout-ratchet's test leg under a
 # caller that holds it): no deadlock, no wait.
 rc=0
 (cd "$fx" && RUN=C timeout 60 "$fx/gates/tests-lock.sh" outer just test > "$tmp/C.out" 2> "$tmp/C.err") || rc=$?

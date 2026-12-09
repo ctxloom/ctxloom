@@ -195,7 +195,7 @@ fn one_waiting_ask_is_said_in_the_singular_after_the_rest() {
     );
     assert!(
         out.ends_with(&format!(
-            "{YELLOW}\u{26a0} 1 ask waiting: ctxloom top{RESET}"
+            "{YELLOW}\u{26a0} 1 ask waiting: ctxloom deck{RESET}"
         )),
         "{out:?}"
     );
@@ -206,7 +206,7 @@ fn several_waiting_asks_are_said_in_the_plural() {
     let out = hud("{}", "", 3, 0);
     assert_eq!(
         out,
-        format!("{YELLOW}\u{26a0} 3 asks waiting: ctxloom top{RESET}")
+        format!("{YELLOW}\u{26a0} 3 asks waiting: ctxloom deck{RESET}")
     );
 }
 
@@ -220,7 +220,7 @@ fn no_waiting_ask_adds_nothing() {
 fn a_payload_that_is_not_json_still_says_the_waiting_asks() {
     assert_eq!(
         hud("not json", "", 2, 0),
-        format!("{YELLOW}\u{26a0} 2 asks waiting: ctxloom top{RESET}")
+        format!("{YELLOW}\u{26a0} 2 asks waiting: ctxloom deck{RESET}")
     );
 }
 

@@ -1868,7 +1868,7 @@ fn listed_in(w: &World, dir: &std::path::Path) -> Vec<String> {
 
 #[given("no ctxloom daemon is serving for Alice")]
 fn none_serving_for_alice(w: &mut World) {
-    super::top::forget_pending(w);
+    super::deck::forget_pending(w);
     none_serving(w);
 }
 

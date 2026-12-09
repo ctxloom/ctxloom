@@ -20,7 +20,7 @@ fn look(colour: bool) -> Look {
 
 fn frame() -> Frame {
     Frame {
-        header: "ctxloom top  scope: this project  filter: none  sort: tree".to_string(),
+        header: "ctxloom deck  scope: this project  filter: none  sort: tree".to_string(),
         status: vec![],
         columns: "NAME STATE".to_string(),
         rows: vec!["amber live".to_string(), "brisk live".to_string()],
@@ -768,7 +768,7 @@ fn test_the_header_counts_the_sessions_in_view() {
     let lines = painted_rows(&frame(), 100);
     assert_eq!(
         lines[0],
-        "ctxloom top  2 sessions  scope: this project  filter: none  sort: tree"
+        "ctxloom deck  2 sessions  scope: this project  filter: none  sort: tree"
     );
 }
 
@@ -782,7 +782,7 @@ fn test_the_header_says_how_many_sessions_ask_and_a_lone_session_is_singular() {
     };
     let lines = painted_rows(&one, 100);
     assert!(
-        lines[0].starts_with("ctxloom top  1 session, 1 asking  scope:"),
+        lines[0].starts_with("ctxloom deck  1 session, 1 asking  scope:"),
         "{:?}",
         lines[0]
     );
@@ -810,7 +810,7 @@ fn test_the_header_is_bold_for_the_name_dim_for_the_facts_and_red_for_the_asking
 
 #[test]
 fn test_the_seam_header_is_the_models_alone() {
-    assert!(frame().text().starts_with("ctxloom top  scope:"));
+    assert!(frame().text().starts_with("ctxloom deck  scope:"));
 }
 
 #[test]

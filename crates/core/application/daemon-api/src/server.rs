@@ -413,7 +413,7 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("WatchSession")) })
     }
-    /// `WatchTop` (`ctxloom top`, DRAFT); as `GetTranscript`.
+    /// `WatchTop` (`ctxloom deck`, DRAFT); as `GetTranscript`.
     fn watch_top(&self, request: v1::WatchTopRequest) -> Answer<'_, crate::TopStream> {
         let _ = request;
         Box::pin(async { Err(not_served("WatchTop")) })
@@ -1336,7 +1336,7 @@ pub struct Api<E> {
     /// Where an ask is recorded and read (step 8 U4); none, the approvals
     /// calls fail.
     pub(crate) approving: Option<crate::Approving>,
-    /// Each session's timeline (`ctxloom top`'s log); none, a watch carries
+    /// Each session's timeline (`ctxloom deck`'s log); none, a watch carries
     /// no log.
     pub(crate) timelines: Option<session_timeline::SessionTimelines>,
     /// Where a library read is answered from (step 10a U2); none, every

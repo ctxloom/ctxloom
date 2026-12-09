@@ -1,4 +1,4 @@
-//! `WatchTop` (`ctxloom top`, DRAFT): what the daemon hosts, live. A watch
+//! `WatchTop` (`ctxloom deck`, DRAFT): what the daemon hosts, live. A watch
 //! is a snapshot of its scope, then the changes the daemon's read models
 //! make, PUSHED: it awaits the models' own positions (`SessionIndexes::
 //! changed`, `PendingApprovals::changed`, moved when a fold changes them)

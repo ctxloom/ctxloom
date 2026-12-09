@@ -350,7 +350,7 @@ pub(crate) fn removal_worktrees_text(
 ///
 /// The assistant's pieces are joined into messages and each message is
 /// placed under the prompt of its own turn, by the one joiner and placer
-/// `ctxloom top` shares (`daemon_api_client::conversation`): arrival order is not
+/// `ctxloom deck` shares (`daemon_api_client::conversation`): arrival order is not
 /// turn order, since the engine's Stop and MessageDisplay hooks are separate
 /// processes.
 pub(crate) fn conversation_text(entries: &[v1::LogEntry], out: &mut dyn Write) -> io::Result<()> {

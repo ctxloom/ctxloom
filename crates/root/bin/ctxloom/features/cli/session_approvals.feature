@@ -400,11 +400,11 @@ Feature: session asks — a child's permission ask, answered by the user
     bell once. It writes NO line: the TUI owns the terminal and a line
     written under it lands in its input box. The count of the project's
     waiting asks is in ctxloom's statusline instead (`ctxloom hook claude-code
-    execute statusline`), `⚠ <n> ask(s) waiting: ctxloom top`, after
+    execute statusline`), `⚠ <n> ask(s) waiting: ctxloom deck`, after
     the rest of it and absent when none wait; the statusline asks a daemon
     that is already serving and never starts one, and shows nothing of
     asks when it cannot ask in time. An ask answered, expired or withdrawn
-    is told no more and no longer counted. Answering stays in `ctxloom top`
+    is told no more and no longer counted. Answering stays in `ctxloom deck`
     and `ctxloom session answer`. The statusline's words are a draft.
 
     Scenario: An ask arriving under a running session rings the bell once and is counted in the statusline
@@ -413,7 +413,7 @@ Feature: session asks — a child's permission ask, answered by the user
       And an interactive session "amber-swift-owl" is running in a terminal, with a child "brisk-copper-moth" of it
       When "brisk-copper-moth"'s engine asks to run "Bash" with "rm -rf build/"
       Then the session's frontend has told its human of 1 ask
-      And the session's statusline says "1 ask waiting: ctxloom top"
+      And the session's statusline says "1 ask waiting: ctxloom deck"
       When the session's terminal is released and the session ends
       Then the session's terminal rang the bell 1 time
       And the session's terminal was shown no line about an ask
@@ -426,7 +426,7 @@ Feature: session asks — a child's permission ask, answered by the user
       Then the session's frontend has told its human of 1 ask
       When "brisk-copper-moth"'s engine asks to run "Bash" with "make release"
       Then the session's frontend has told its human of 2 asks
-      And the session's statusline says "2 asks waiting: ctxloom top"
+      And the session's statusline says "2 asks waiting: ctxloom deck"
       When the session's terminal is released and the session ends
       Then the session's terminal rang the bell 2 times
       And the session's terminal was shown no line about an ask
@@ -437,13 +437,13 @@ Feature: session asks — a child's permission ask, answered by the user
       And an interactive session "amber-swift-owl" is running in a terminal, with a child "brisk-copper-moth" of it
       When "brisk-copper-moth"'s engine asks to run "Bash" with "rm -rf build/"
       Then the session's frontend has told its human of 1 ask
-      And the session's statusline says "1 ask waiting: ctxloom top"
+      And the session's statusline says "1 ask waiting: ctxloom deck"
       When I run "ctxloom session answer --session brisk-copper-moth allow-once"
       Then the command succeeds
       And the session's statusline says nothing of asks
       When "brisk-copper-moth"'s engine asks to run "Bash" with "make release"
       Then the session's frontend has told its human of 2 asks
-      And the session's statusline says "1 ask waiting: ctxloom top"
+      And the session's statusline says "1 ask waiting: ctxloom deck"
       When the session's terminal is released and the session ends
       Then the session's terminal rang the bell 2 times
       And the session's terminal was shown no line about an ask

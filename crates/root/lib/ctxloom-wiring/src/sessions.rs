@@ -15,22 +15,22 @@ use presentation::Catalog;
 use crate::capture::DaemonReach;
 use crate::{Commands, HoldingRecording, HookRecording, HookSink, RunIds, Wiring};
 
-/// The top noun (DRAFT): a client of the daemon's `WatchTop`.
-pub const TOP_NOUN: &str = "top";
+/// The deck noun (DRAFT): a client of the daemon's `WatchTop`.
+pub const DECK_NOUN: &str = "deck";
 
 /// The nouns, shaped like the command line's own.
 pub fn nouns() -> Vec<Command> {
     vec![
         shaped(session_cli::noun()),
         shaped(hook_cli::noun()),
-        shaped(session_cli::top_noun()),
+        shaped(session_cli::deck_noun()),
     ]
 }
 
-/// The person at `ctxloom top`'s screen answering an ask: what `session
+/// The person at `ctxloom deck`'s screen answering an ask: what `session
 /// answer` does.
-struct TopAnswering<'a, A> {
-    /// The daemon's caller, made when the first answer is given: `top`
+struct DeckAnswering<'a, A> {
+    /// The daemon's caller, made when the first answer is given: `deck`
     /// starts no daemon and makes no project, so nothing reaches one before.
     answers: std::cell::OnceCell<Result<A, String>>,
     make: &'a dyn Fn() -> Result<A, String>,
@@ -42,7 +42,7 @@ impl<
         A: daemon_api_client::ApprovalAnswers
             + daemon_api_client::ChildWrites
             + daemon_api_client::AgentDescriptions,
-    > TopAnswering<'_, A>
+    > DeckAnswering<'_, A>
 {
     /// The daemon's caller, made at the first answer.
     fn answers_of(&self) -> Result<&A, String> {
@@ -57,7 +57,7 @@ impl<
         A: daemon_api_client::ApprovalAnswers
             + daemon_api_client::ChildWrites
             + daemon_api_client::AgentDescriptions,
-    > session_cli::TopAnswers for TopAnswering<'_, A>
+    > session_cli::DeckAnswers for DeckAnswering<'_, A>
 {
     fn agent_descriptions(&self, project: &str) -> Result<Vec<(String, String)>, String> {
         let answers = self.answers_of()?;
@@ -260,7 +260,7 @@ impl Commands {
         said(ran)
     }
 
-    /// How `top` draws: the caller's environment decides colour and glyphs;
+    /// How `deck` draws: the caller's environment decides colour and glyphs;
     /// the screen's clock is ahead of the system's by the span
     /// `CTXLOOM_TEST_CLOCK_OFFSET` names (under `test-support`, as every
     /// ctxloom clock is), so a scenario reads a timer of hours with no
@@ -277,21 +277,21 @@ impl Commands {
         Ok(look)
     }
 
-    /// `top ...` (DRAFT): what the daemon hosts, live, through her daemon's
+    /// `deck ...` (DRAFT): what the daemon hosts, live, through her daemon's
     /// `WatchTop`; it starts no daemon and waits for one.
-    pub fn top(
+    pub fn deck(
         &mut self,
         call: &Call<'_>,
         speaker: &Speaker<'_>,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> Result<Exit, Failure> {
-        let command = session_cli::Top::from_arg_matches(matches_of(call, TOP_NOUN))
+        let command = session_cli::Deck::from_arg_matches(matches_of(call, DECK_NOUN))
             .unwrap_or_else(|e| unreachable!("clap parsed it: {e}"));
         let format = speaker.format();
         let wiring = Wiring::new(Arc::clone(&self.env)).map_err(|e| failed(Box::new(e)))?;
         let terminal = crate::interview::StdTerminal::new(&self.env);
-        let source = crate::top::DaemonTop::new(&wiring, &self.version).map_err(failed)?;
+        let source = crate::deck::DaemonDeck::new(&wiring, &self.version).map_err(failed)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -304,7 +304,7 @@ impl Commands {
             crate::daemon::approvals_caller(&wiring, &self.version)
                 .map_err(|failure| speaker.message(&*failure.cause))
         };
-        let answering = TopAnswering {
+        let answering = DeckAnswering {
             answers: std::cell::OnceCell::new(),
             make: &make,
             catalog: speaker,
@@ -316,14 +316,14 @@ impl Commands {
         if let Err(refusal) = session_cli::needs_terminal(format, on_terminal) {
             return Err(Failure::new(refusal, Exit::REFUSED));
         }
-        let ran = session_cli::top(
+        let ran = session_cli::deck(
             &command,
             &source,
             &answering,
             speaker,
             (
                 session_cli::Asking::is_terminal(&terminal),
-                crate::interview::top_terminal(&self.env),
+                crate::interview::deck_terminal(&self.env),
                 self.look()?,
             ),
             out,

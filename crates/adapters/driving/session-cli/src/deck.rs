@@ -1,7 +1,7 @@
-//! The `top` noun (DRAFT): what the user's daemon hosts, live.
+//! The `deck` noun (DRAFT): what the user's daemon hosts, live.
 //!
 //! ```text
-//! ctxloom top [<session> [--tree]] [--here] [--format json|text]
+//! ctxloom deck [<session> [--tree]] [--here] [--format json|text]
 //!             [--state <s>]... [--agent <a>]... [--profile <p>]... [--tag <t>]...
 //!             [--engine <e>]... [--owner <harp>]... [--sort <column>[:asc|desc]]
 //!             [--log <harp>]
@@ -35,18 +35,18 @@ const COLUMNS: [&str; 7] = [
 /// no project is yet is opened again.
 const REOPEN_AFTER_TICKS: usize = 10;
 
-/// The `top` noun, shaped for mounting on the command line.
-pub fn top_noun() -> Command {
-    Top::augment_args(Command::new("top"))
+/// The `deck` noun, shaped for mounting on the command line.
+pub fn deck_noun() -> Command {
+    Deck::augment_args(Command::new("deck"))
         .about("Watch your sessions live: their state, their permission asks and their log")
         .after_help(
-            "Examples:\n  ctxloom top\n  ctxloom top --format json --agent reviewer\n  ctxloom top brisk-copper-moth --format json\n  ctxloom top amber-quiet-heron --tree --format json",
+            "Examples:\n  ctxloom deck\n  ctxloom deck --format json --agent reviewer\n  ctxloom deck brisk-copper-moth --format json\n  ctxloom deck amber-quiet-heron --tree --format json",
         )
 }
 
-/// The `top` command.
+/// The `deck` command.
 #[derive(Args, Clone, Debug)]
-pub struct Top {
+pub struct Deck {
     /// A session to watch, by its harp or its full name; none, every session of every project
     #[arg(value_name = "SESSION")]
     pub session: Option<String>,
@@ -104,7 +104,7 @@ pub enum Within {
 }
 
 /// An open watch's events, as the daemon pushes them.
-pub trait TopFeed {
+pub trait DeckFeed {
     /// The next event; `None` once the watch ended, an error once it broke
     /// (the daemon gone).
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>>;
@@ -130,7 +130,7 @@ pub trait TopFeed {
 }
 
 /// Where a watch is opened.
-pub trait TopSource {
+pub trait DeckSource {
     /// Open the watch `make` builds, given the scope's parent (every
     /// project's under `all`) and the project the command is in, which
     /// names a session given by its harp alone (empty where it is in none);
@@ -140,7 +140,7 @@ pub trait TopSource {
         &self,
         all: bool,
         make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-    ) -> Result<Option<Box<dyn TopFeed>>, Failure>;
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure>;
 
     /// Wait a little for a daemon to serve.
     fn wait(&self);
@@ -155,7 +155,7 @@ pub trait TopSource {
     }
 }
 
-impl Top {
+impl Deck {
     /// Whether the watch is of every project's sessions: it is, unless it
     /// names a session (which names its own project) or asks for `--here`.
     pub fn every(&self) -> bool {
@@ -166,10 +166,10 @@ impl Top {
     /// asked.
     fn usage(&self) -> Result<(), Failure> {
         if self.tree && self.session.is_none() {
-            return Err(fault(CliFault::TopTreeWithoutSession));
+            return Err(fault(CliFault::DeckTreeWithoutSession));
         }
         if (self.all || self.here) && self.session.is_some() {
-            return Err(fault(CliFault::TopAllWithSession));
+            return Err(fault(CliFault::DeckAllWithSession));
         }
         self.states()?;
         Sort::of(self.sort.as_deref()).map(|_| ())
@@ -233,14 +233,14 @@ impl Top {
     }
 }
 
-/// The terminal `top` draws on.
+/// The terminal `deck` draws on.
 ///
 /// The person's own is always there. The scripted one, a terminal a test
 /// stands in (frames as plain text, keys named a line each on stdin), is
 /// compiled only into a test build: the shipped binary cannot reach it
 /// (`seam_is_compiled_only_for_tests` holds each item of it behind the gate).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TopTerminal {
+pub enum DeckTerminal {
     Real,
     /// Frames as plain text on the output, keys named a line each on stdin.
     #[cfg(any(test, feature = "test-support"))]
@@ -251,9 +251,9 @@ pub enum TopTerminal {
 /// each on stdin.
 #[cfg(any(test, feature = "test-support"))]
 fn scripted(
-    command: &Top,
-    source: &dyn TopSource,
-    answers: &dyn crate::screen_run::TopAnswers,
+    command: &Deck,
+    source: &dyn DeckSource,
+    answers: &dyn crate::screen_run::DeckAnswers,
     look: crate::tui::Look,
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
@@ -282,9 +282,9 @@ fn scripted(
 
 /// The screen on the person's own terminal.
 fn on_terminal(
-    command: &Top,
-    source: &dyn TopSource,
-    answers: &dyn crate::screen_run::TopAnswers,
+    command: &Deck,
+    source: &dyn DeckSource,
+    answers: &dyn crate::screen_run::DeckAnswers,
     look: crate::tui::Look,
 ) -> Result<Done, Failure> {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -328,7 +328,7 @@ impl Sort {
         };
         match (column, direction) {
             (Some(column), None | Some("asc" | "desc")) => Ok(Sort { column, descending }),
-            _ => Err(fault(CliFault::TopSortColumn {
+            _ => Err(fault(CliFault::DeckSortColumn {
                 value: word.to_string(),
                 columns: COLUMNS.join(", "),
             })),
@@ -412,11 +412,11 @@ fn emit(event: &v1::TopEvent, speaker: &Speaker<'_>, out: &mut dyn Write) -> Res
     )
 }
 
-/// Whether a screen can be drawn where `top` is run: `--format text` is a
+/// Whether a screen can be drawn where `deck` is run: `--format text` is a
 /// screen, and wants a terminal.
 pub fn needs_terminal(format: Format, terminal: bool) -> Result<(), CliFault> {
     match (format, terminal) {
-        (Format::Text, false) => Err(CliFault::TopNeedsTerminal),
+        (Format::Text, false) => Err(CliFault::DeckNeedsTerminal),
         _ => Ok(()),
     }
 }
@@ -454,17 +454,17 @@ fn said_as_changes(
     Ok(())
 }
 
-/// Run `top` on `source`: its lines to `out`, until the watch ends; at a
+/// Run `deck` on `source`: its lines to `out`, until the watch ends; at a
 /// terminal, the screen. A person at the screen answers asks through
 /// `answers`; `terminal` is the terminal drawn on (a test may stand one in);
 /// `look` is how a real terminal is drawn
 /// (colour, icon; the json stream and the seam never use it).
-pub fn top(
-    command: &Top,
-    source: &dyn TopSource,
-    answers: &dyn crate::screen_run::TopAnswers,
+pub fn deck(
+    command: &Deck,
+    source: &dyn DeckSource,
+    answers: &dyn crate::screen_run::DeckAnswers,
     speaker: &Speaker<'_>,
-    (at_terminal, terminal, look): (bool, TopTerminal, crate::tui::Look),
+    (at_terminal, terminal, look): (bool, DeckTerminal, crate::tui::Look),
     out: &mut dyn Write,
 ) -> Result<Done, Failure> {
     let format = speaker.format();
@@ -472,9 +472,9 @@ pub fn top(
         needs_terminal(format, at_terminal).map_err(fault)?;
         command.usage()?;
         return match terminal {
-            TopTerminal::Real => on_terminal(command, source, answers, look),
+            DeckTerminal::Real => on_terminal(command, source, answers, look),
             #[cfg(any(test, feature = "test-support"))]
-            TopTerminal::Scripted => scripted(command, source, answers, look, out),
+            DeckTerminal::Scripted => scripted(command, source, answers, look, out),
         };
     }
     command.usage()?;
@@ -539,5 +539,5 @@ pub fn top(
 }
 
 #[cfg(test)]
-#[path = "top.test.rs"]
+#[path = "deck.test.rs"]
 mod tests;

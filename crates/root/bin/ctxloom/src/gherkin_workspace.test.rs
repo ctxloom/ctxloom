@@ -174,7 +174,7 @@ impl World {
     }
 }
 
-/// Every file below `dir`, by its path relative to `top`, with its text.
+/// Every file below `dir`, by its path relative to `deck`, with its text.
 fn collect(dir: &Path, top: &Path, out: &mut Vec<(String, String)>) {
     for path in files::children(dir) {
         if files::is_dir(&path) {

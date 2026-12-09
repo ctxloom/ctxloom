@@ -1,4 +1,4 @@
-//! `ctxloom top`'s source (DRAFT): the user's daemon, reached if it serves,
+//! `ctxloom deck`'s source (DRAFT): the user's daemon, reached if it serves,
 //! never started, and its `WatchTop` followed.
 
 use std::sync::{Arc, Mutex};
@@ -11,25 +11,25 @@ use daemon_proto::v1;
 use crate::daemon::Reach;
 use crate::Wiring;
 
-/// The daemon `top` watches through.
-pub struct DaemonTop<'a> {
+/// The daemon `deck` watches through.
+pub struct DaemonDeck<'a> {
     wiring: &'a Wiring,
     stamp: String,
     runtime: Arc<tokio::runtime::Runtime>,
     /// The signals heard for the command's whole life (ruling 114): none
     /// ends it by its default, and the first stops it.
     stops: crate::signals::CommandStops,
-    /// How long `top` waits between looks for a daemon to serve: nothing can
+    /// How long `deck` waits between looks for a daemon to serve: nothing can
     /// be pushed before one exists, so this is the one thing looked for on a
     /// timer. The shared backoff, restarted by each daemon found.
     looks: Mutex<Backoff>,
 }
 
-impl<'a> DaemonTop<'a> {
+impl<'a> DaemonDeck<'a> {
     pub fn new(
         wiring: &'a Wiring,
         stamp: &str,
-    ) -> Result<DaemonTop<'a>, Box<dyn coded_diagnostic::Diagnostic>> {
+    ) -> Result<DaemonDeck<'a>, Box<dyn coded_diagnostic::Diagnostic>> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -41,7 +41,7 @@ impl<'a> DaemonTop<'a> {
         let fs = wiring.fs();
         let stops =
             crate::signals::CommandStops::hearing(move || fs.os().signals(&crate::signals::HEARD));
-        Ok(DaemonTop {
+        Ok(DaemonDeck {
             wiring,
             stamp: stamp.to_string(),
             runtime: Arc::new(runtime),
@@ -52,28 +52,28 @@ impl<'a> DaemonTop<'a> {
 }
 
 /// A draining daemon refuses every new call: it is none to watch through,
-/// and `top` waits for the next.
+/// and `deck` waits for the next.
 fn is_draining(called: &daemon_ports::Called) -> bool {
     called.refusal::<v1::DaemonDraining>().is_some()
 }
 
 /// A call that came to nothing as the command's failure.
 fn failure(called: daemon_ports::Called) -> session_cli::Failure {
-    // A session the project does not have is `top`'s own refusal, said so.
+    // A session the project does not have is `deck`'s own refusal, said so.
     if let Some(missing) = called.refusal::<v1::SessionNotFound>() {
-        return session_cli::Failure::of(session_cli::CliFault::TopSessionUnknown {
+        return session_cli::Failure::of(session_cli::CliFault::DeckSessionUnknown {
             name: missing.name,
         });
     }
     session_cli::Failure::of(daemon_api_client::CallError::from(called))
 }
 
-impl session_cli::TopSource for DaemonTop<'_> {
+impl session_cli::DeckSource for DaemonDeck<'_> {
     fn open(
         &self,
         all: bool,
         make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, session_cli::Failure>,
-    ) -> Result<Option<Box<dyn session_cli::TopFeed>>, session_cli::Failure> {
+    ) -> Result<Option<Box<dyn session_cli::DeckFeed>>, session_cli::Failure> {
         // A session named by its harp alone is a session of the project the
         // command is in: where there is none, it is refused (as `session
         // show` refuses it), before any daemon is looked for.
@@ -145,7 +145,7 @@ impl session_cli::TopSource for DaemonTop<'_> {
         Reach::new(self.wiring, &self.stamp).backoff()
     }
 
-    // A timer: the only thing `top` looks for rather than is told.
+    // A timer: the only thing `deck` looks for rather than is told.
     #[cfg_attr(test, mutants::skip)]
     fn wait(&self) {
         let look = self
@@ -163,7 +163,7 @@ struct Watching {
     runtime: Arc<tokio::runtime::Runtime>,
 }
 
-impl session_cli::TopFeed for Watching {
+impl session_cli::DeckFeed for Watching {
     fn next(&mut self) -> Option<Result<v1::TopEvent, session_cli::Failure>> {
         self.runtime
             .block_on(self.events.next())
@@ -190,7 +190,7 @@ struct Nothing {
     said: bool,
 }
 
-impl session_cli::TopFeed for Nothing {
+impl session_cli::DeckFeed for Nothing {
     // A project made here later is found by opening the watch again.
     fn reopened_when_idle(&self) -> bool {
         true

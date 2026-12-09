@@ -785,7 +785,7 @@ fn session_caller(daemons: &Launching) -> daemon_api_client::Caller<Launching> {
 }
 
 // `session_list` leaves the ended sessions out unless `ended` asks for them,
-// the rule of `session list` and `ctxloom top`, carried on the request.
+// the rule of `session list` and `ctxloom deck`, carried on the request.
 #[tokio::test]
 async fn session_list_asks_for_the_ended_sessions_only_with_the_flag() {
     let daemons = Launching::default();

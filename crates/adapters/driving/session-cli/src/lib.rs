@@ -53,6 +53,7 @@
 
 mod approvals;
 mod bindings;
+mod deck;
 mod error;
 mod log_text;
 mod render;
@@ -60,13 +61,15 @@ mod run;
 mod screen;
 mod screen_run;
 mod text;
-mod top;
 mod trust;
 mod tui;
 
 use clap::{Args, Command, Subcommand};
 
 pub use approvals::{asks, is_asks};
+pub use deck::{
+    deck, deck_noun, needs_terminal, Deck, DeckFeed, DeckSource, DeckTerminal, Sort, Within,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{CliFault, EN_US};
@@ -76,8 +79,7 @@ pub use run::{child, is_child, is_destroy, is_read, read, Done, Failure};
 pub use screen::{Effect, Frame, Key, Screen};
 #[cfg(any(test, feature = "test-support"))]
 pub use screen_run::Frames;
-pub use screen_run::{drive, Display, Input, TopAnswers};
-pub use top::{needs_terminal, top, top_noun, Sort, Top, TopFeed, TopSource, TopTerminal, Within};
+pub use screen_run::{drive, DeckAnswers, Display, Input};
 pub use trust::{project_verbs, trust, trusted, Asking, Trust};
 pub use tui::{colour_wanted, utf8_wanted, Look};
 

@@ -1,4 +1,4 @@
-//! `ctxloom top`'s command line (DRAFT): the request it builds, the order of
+//! `ctxloom deck`'s command line (DRAFT): the request it builds, the order of
 //! its snapshot, and its loop over a daemon that comes and goes.
 
 use std::cell::RefCell;
@@ -11,11 +11,11 @@ use presentation::Format;
 use super::*;
 use crate::tui::Look;
 
-fn args(line: &[&str]) -> Top {
-    let matches = top_noun()
+fn args(line: &[&str]) -> Deck {
+    let matches = deck_noun()
         .try_get_matches_from(line)
         .expect("clap parses it");
-    Top::from_arg_matches(&matches).expect("it is a top")
+    Deck::from_arg_matches(&matches).expect("it is a deck")
 }
 
 fn session(name: &str, agent: &str, engine: &str, started: i64) -> v1::Session {
@@ -40,13 +40,13 @@ fn names(sessions: &[v1::Session]) -> Vec<String> {
 
 #[test]
 fn a_scope_by_harp_is_that_session_of_the_project_and_by_full_name_is_as_named() {
-    let top = args(&["top", "brisk-copper-moth"]);
-    let request = top.request("projects/calm", "projects/calm").unwrap();
+    let deck = args(&["deck", "brisk-copper-moth"]);
+    let request = deck.request("projects/calm", "projects/calm").unwrap();
     assert_eq!(request.parent, "projects/calm");
     assert_eq!(request.session, "projects/calm/sessions/brisk-copper-moth");
     assert!(!request.subtree);
-    let top = args(&["top", "projects/api/sessions/steady-lunar-pike", "--tree"]);
-    let request = top.request("projects/calm", "projects/calm").unwrap();
+    let deck = args(&["deck", "projects/api/sessions/steady-lunar-pike", "--tree"]);
+    let request = deck.request("projects/calm", "projects/calm").unwrap();
     assert_eq!(request.session, "projects/api/sessions/steady-lunar-pike");
     assert_eq!(request.parent, "projects/api");
     assert!(request.subtree);
@@ -54,8 +54,8 @@ fn a_scope_by_harp_is_that_session_of_the_project_and_by_full_name_is_as_named()
 
 #[test]
 fn filters_become_the_requests_and_states_are_words_of_the_listing() {
-    let top = args(&[
-        "top",
+    let deck = args(&[
+        "deck",
         "--state",
         "live",
         "--state",
@@ -73,7 +73,7 @@ fn filters_become_the_requests_and_states_are_words_of_the_listing() {
         "--owner",
         "amber-quiet-heron",
     ]);
-    let request = top.request("projects/calm", "projects/calm").unwrap();
+    let request = deck.request("projects/calm", "projects/calm").unwrap();
     assert_eq!(
         request.states,
         vec![
@@ -97,13 +97,13 @@ fn the_ended_flag_reaches_the_request_and_is_off_by_default() {
             .unwrap()
             .ended
     };
-    assert!(!asked(&["top"]));
-    assert!(asked(&["top", "--ended"]));
+    assert!(!asked(&["deck"]));
+    assert!(asked(&["deck", "--ended"]));
 }
 
 #[test]
 fn a_state_that_is_none_is_refused_naming_the_states() {
-    let failure = args(&["top", "--state", "running"])
+    let failure = args(&["deck", "--state", "running"])
         .request("projects/calm", "projects/calm")
         .unwrap_err();
     assert_eq!(failure.failure.cause.code(), "session-cli-bad-state");
@@ -116,14 +116,14 @@ fn a_state_that_is_none_is_refused_naming_the_states() {
 
 #[test]
 fn one_session_watches_carry_their_log_and_other_scopes_the_log_asked_for() {
-    let one = args(&["top", "brisk-copper-moth"])
+    let one = args(&["deck", "brisk-copper-moth"])
         .request("projects/calm", "projects/calm")
         .unwrap();
     assert!(
         one.log_session.is_empty(),
         "the daemon logs a one-session scope itself"
     );
-    let logged = args(&["top", "--log", "brisk-copper-moth"])
+    let logged = args(&["deck", "--log", "brisk-copper-moth"])
         .request("projects/calm", "projects/calm")
         .unwrap();
     assert_eq!(
@@ -136,16 +136,16 @@ fn one_session_watches_carry_their_log_and_other_scopes_the_log_asked_for() {
 fn usage_that_names_no_scope_is_refused_before_a_daemon_is_asked() {
     for (line, code) in [
         (
-            vec!["top", "--tree"],
-            "session-cli-top-tree-without-session",
+            vec!["deck", "--tree"],
+            "session-cli-deck-tree-without-session",
         ),
         (
-            vec!["top", "brisk-copper-moth", "--all"],
-            "session-cli-top-all-with-session",
+            vec!["deck", "brisk-copper-moth", "--all"],
+            "session-cli-deck-all-with-session",
         ),
         (
-            vec!["top", "--sort", "mood"],
-            "session-cli-top-unknown-sort-column",
+            vec!["deck", "--sort", "mood"],
+            "session-cli-deck-unknown-sort-column",
         ),
     ] {
         let refused = args(&line).usage().unwrap_err();
@@ -199,7 +199,7 @@ fn the_snapshot_is_ordered_by_the_sort_and_defaults_to_the_latest_started() {
 /// serves each feed in turn.
 struct NoAnswers;
 
-impl crate::TopAnswers for NoAnswers {
+impl crate::DeckAnswers for NoAnswers {
     fn answer(&self, _: &v1::Approval, _: &str) -> Result<String, String> {
         Ok(String::new())
     }
@@ -213,7 +213,7 @@ struct Source {
 
 struct Feed(VecDeque<Result<v1::TopEvent, ()>>);
 
-impl TopFeed for Feed {
+impl DeckFeed for Feed {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         self.0.pop_front().map(|event| {
             event.map_err(|()| {
@@ -225,12 +225,12 @@ impl TopFeed for Feed {
     }
 }
 
-impl TopSource for Source {
+impl DeckSource for Source {
     fn open(
         &self,
         _all: bool,
         make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
         make("projects/calm", "projects/calm")?;
         if *self.absent.borrow() > 0 {
             *self.absent.borrow_mut() -= 1;
@@ -240,7 +240,7 @@ impl TopSource for Source {
             .feeds
             .borrow_mut()
             .pop_front()
-            .map(|events| Box::new(Feed(events.into())) as Box<dyn TopFeed>))
+            .map(|events| Box::new(Feed(events.into())) as Box<dyn DeckFeed>))
     }
 
     fn wait(&self) {
@@ -285,12 +285,12 @@ fn with_no_daemon_it_says_waiting_once_and_waits_until_one_serves() {
         waits: RefCell::new(0),
     };
     let mut out = Vec::new();
-    top(
-        &args(&["top"]),
+    deck(
+        &args(&["deck"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
-        (true, TopTerminal::Real, Look::default()),
+        (true, DeckTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();
@@ -312,12 +312,12 @@ fn a_daemon_lost_under_the_stream_puts_it_back_to_waiting_and_the_next_snapshot_
         waits: RefCell::new(0),
     };
     let mut out = Vec::new();
-    top(
-        &args(&["top"]),
+    deck(
+        &args(&["deck"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
-        (true, TopTerminal::Real, Look::default()),
+        (true, DeckTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();
@@ -340,12 +340,12 @@ fn only_a_snapshot_of_neither_sessions_nor_approvals_is_nothing_said_once() {
             waits: RefCell::new(0),
         };
         let mut out = Vec::new();
-        top(
-            &args(&["top"]),
+        deck(
+            &args(&["deck"]),
             &source,
             &NoAnswers,
             &crate::streaming_speaker(Format::Json),
-            (true, TopTerminal::Real, Look::default()),
+            (true, DeckTerminal::Real, Look::default()),
             &mut out,
         )
         .unwrap();
@@ -371,12 +371,12 @@ fn a_watch_that_ends_ends_the_command() {
         waits: RefCell::new(0),
     };
     let mut out = Vec::new();
-    top(
-        &args(&["top", "calm-dusty-wren"]),
+    deck(
+        &args(&["deck", "calm-dusty-wren"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
-        (true, TopTerminal::Real, Look::default()),
+        (true, DeckTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();
@@ -394,12 +394,12 @@ fn the_snapshot_is_printed_in_the_sorted_order() {
         waits: RefCell::new(0),
     };
     let mut out = Vec::new();
-    top(
-        &args(&["top", "--sort", "started:asc"]),
+    deck(
+        &args(&["deck", "--sort", "started:asc"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
-        (true, TopTerminal::Real, Look::default()),
+        (true, DeckTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();
@@ -417,18 +417,18 @@ fn text_off_a_terminal_is_refused_naming_json() {
         feeds: RefCell::new(VecDeque::new()),
         waits: RefCell::new(0),
     };
-    let refused = top(
-        &args(&["top"]),
+    let refused = deck(
+        &args(&["deck"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Text),
-        (false, TopTerminal::Real, Look::default()),
+        (false, DeckTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
     .unwrap_err();
     assert_eq!(
         refused.failure.cause.code(),
-        "session-cli-top-needs-terminal"
+        "session-cli-deck-needs-terminal"
     );
 }
 
@@ -440,7 +440,7 @@ struct Silent {
 
 struct Quiet;
 
-impl TopFeed for Quiet {
+impl DeckFeed for Quiet {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         None
     }
@@ -450,12 +450,12 @@ impl TopFeed for Quiet {
     }
 }
 
-impl TopSource for Silent {
+impl DeckSource for Silent {
     fn open(
         &self,
         _all: bool,
         _make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
         *self.asked.borrow_mut() = true;
         Ok(Some(Box::new(Quiet)))
     }
@@ -479,12 +479,12 @@ fn a_command_asked_to_stop_ends_though_its_watch_says_nothing() {
     let source = Silent {
         asked: RefCell::new(false),
     };
-    let ended = top(
-        &args(&["top"]),
+    let ended = deck(
+        &args(&["deck"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
-        (true, TopTerminal::Real, Look::default()),
+        (true, DeckTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
     .unwrap_err();
@@ -505,7 +505,7 @@ struct Mute(std::rc::Rc<RefCell<usize>>);
 /// A watch that never speaks and asks to be opened again once idle.
 struct Restless(std::rc::Rc<RefCell<usize>>);
 
-impl TopFeed for Restless {
+impl DeckFeed for Restless {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         None
     }
@@ -523,12 +523,12 @@ impl TopFeed for Restless {
 /// A source whose every watch asks to be opened again once idle.
 struct Reopening(Counting);
 
-impl TopSource for Reopening {
+impl DeckSource for Reopening {
     fn open(
         &self,
         _all: bool,
         _make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
         *self.0.opens.borrow_mut() += 1;
         Ok(Some(Box::new(Restless(std::rc::Rc::clone(&self.0.ticks)))))
     }
@@ -543,7 +543,7 @@ impl TopSource for Reopening {
     }
 }
 
-impl TopFeed for Mute {
+impl DeckFeed for Mute {
     fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
         None
     }
@@ -554,12 +554,12 @@ impl TopFeed for Mute {
     }
 }
 
-impl TopSource for Counting {
+impl DeckSource for Counting {
     fn open(
         &self,
         _all: bool,
         _make: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
-    ) -> Result<Option<Box<dyn TopFeed>>, Failure> {
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
         *self.opens.borrow_mut() += 1;
         Ok(Some(Box::new(Mute(std::rc::Rc::clone(&self.ticks)))))
     }
@@ -587,12 +587,12 @@ fn a_watch_that_does_not_ask_to_be_reopened_is_never_opened_again_when_idle() {
         ticks: std::rc::Rc::default(),
         after: REOPEN_AFTER_TICKS * 3,
     };
-    top(
-        &args(&["top"]),
+    deck(
+        &args(&["deck"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
-        (true, TopTerminal::Real, Look::default()),
+        (true, DeckTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
     .unwrap_err();
@@ -608,12 +608,12 @@ fn a_watch_that_asks_to_be_reopened_is_opened_again_after_each_silence() {
         ticks: std::rc::Rc::default(),
         after: REOPEN_AFTER_TICKS * 3,
     });
-    top(
-        &args(&["top"]),
+    deck(
+        &args(&["deck"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
-        (true, TopTerminal::Real, Look::default()),
+        (true, DeckTerminal::Real, Look::default()),
         &mut Vec::new(),
     )
     .unwrap_err();
@@ -628,14 +628,14 @@ fn test_the_json_stream_is_colour_free_even_where_the_terminal_has_colour() {
         waits: RefCell::new(0),
     };
     let mut out = Vec::new();
-    top(
-        &args(&["top"]),
+    deck(
+        &args(&["deck"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
         (
             true,
-            TopTerminal::Real,
+            DeckTerminal::Real,
             Look {
                 colour: true,
                 utf8: true,
@@ -650,21 +650,21 @@ fn test_the_json_stream_is_colour_free_even_where_the_terminal_has_colour() {
 
 #[test]
 fn test_top_watches_every_project_unless_asked_for_the_one_it_is_in_or_one_session() {
-    assert!(args(&["top"]).every());
-    assert!(args(&["top", "--all"]).every(), "--all stays accepted");
-    assert!(!args(&["top", "--here"]).every());
-    assert!(!args(&["top", "brisk-copper-moth"]).every());
-    assert!(!args(&["top", "projects/web/sessions/tidy-green-otter"]).every());
+    assert!(args(&["deck"]).every());
+    assert!(args(&["deck", "--all"]).every(), "--all stays accepted");
+    assert!(!args(&["deck", "--here"]).every());
+    assert!(!args(&["deck", "brisk-copper-moth"]).every());
+    assert!(!args(&["deck", "projects/web/sessions/tidy-green-otter"]).every());
 }
 
 #[test]
 fn test_here_with_a_session_is_a_usage_error() {
-    let named = args(&["top", "tidy-green-otter", "--here"])
+    let named = args(&["deck", "tidy-green-otter", "--here"])
         .usage()
         .unwrap_err();
     assert_eq!(
         named.failure.cause.code(),
-        "session-cli-top-all-with-session"
+        "session-cli-deck-all-with-session"
     );
 }
 
@@ -681,8 +681,8 @@ fn test_the_scripted_terminal_seam_is_compiled_only_for_tests() {
     const GATE: &str = "#[cfg(any(test, feature = \"test-support\"))]";
     let seam: [(&str, &str, &[&str]); 3] = [
         (
-            "top.rs",
-            include_str!("top.rs"),
+            "deck.rs",
+            include_str!("deck.rs"),
             &["Scripted,", "fn scripted("],
         ),
         (
@@ -730,12 +730,12 @@ fn each_line_is_the_served_event_as_a_v2_message() {
         waits: RefCell::new(0),
     };
     let mut out = Vec::new();
-    top(
-        &args(&["top"]),
+    deck(
+        &args(&["deck"]),
         &source,
         &NoAnswers,
         &crate::streaming_speaker(Format::Json),
-        (true, TopTerminal::Real, Look::default()),
+        (true, DeckTerminal::Real, Look::default()),
         &mut out,
     )
     .unwrap();

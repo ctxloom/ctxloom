@@ -25,7 +25,7 @@ envelope, whatever the verb:
   produced no answer has no `value`. A command whose answer holds the problems
   it fails for (a doctor's findings) prints one document carrying both.
 
-A stream (`top`, a transcript followed, a build's events) prints one envelope
+A stream (`deck`, a transcript followed, a build's events) prints one envelope
 per line, and a failure ends it with a line carrying `error`. The daemon's log,
 `daemon.log`, is a stream in the same way: every line of it is an envelope.
 Text mode is unchanged: the answer on stdout, notes and failures as words on

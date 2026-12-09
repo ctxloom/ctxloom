@@ -1187,7 +1187,7 @@ impl Ctxloom for Served {
         Ok(Response::new(Box::pin(ReceiverStream::new(heard))))
     }
 
-    /// `ctxloom top`'s watch (DRAFT): the snapshot, then each change as the
+    /// `ctxloom deck`'s watch (DRAFT): the snapshot, then each change as the
     /// daemon's models push it, awaited on a task of its own (no thread
     /// parked) until the caller is gone or the watch ends (its one session
     /// destroyed). Dropping the response stream ends it.

@@ -54,21 +54,21 @@ pub fn stood_in(_: &EnvSnapshot) -> bool {
     false
 }
 
-/// The terminal `top` draws on: the tests' stand-in where one is asked for,
+/// The terminal `deck` draws on: the tests' stand-in where one is asked for,
 /// else the person's own.
 #[cfg(feature = "test-support")]
-pub fn top_terminal(env: &EnvSnapshot) -> session_cli::TopTerminal {
+pub fn deck_terminal(env: &EnvSnapshot) -> session_cli::DeckTerminal {
     if stood_in(env) {
-        session_cli::TopTerminal::Scripted
+        session_cli::DeckTerminal::Scripted
     } else {
-        session_cli::TopTerminal::Real
+        session_cli::DeckTerminal::Real
     }
 }
 
 /// The shipped binary draws on the person's own terminal only.
 #[cfg(not(feature = "test-support"))]
-pub fn top_terminal(_: &EnvSnapshot) -> session_cli::TopTerminal {
-    session_cli::TopTerminal::Real
+pub fn deck_terminal(_: &EnvSnapshot) -> session_cli::DeckTerminal {
+    session_cli::DeckTerminal::Real
 }
 
 impl StdTerminal {

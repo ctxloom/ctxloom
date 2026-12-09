@@ -1,4 +1,4 @@
-//! The steps of `cli/top.feature`'s screen rule: `ctxloom top --format text`
+//! The steps of `cli/deck.feature`'s screen rule: `ctxloom deck --format text`
 //! on a stood-in terminal (`CTXLOOM_TEST_TERMINAL`) draws each frame as
 //! plain lines ended by a line `---` and takes its keys one name a line on
 //! stdin. Every step drives the real binary.
@@ -173,7 +173,7 @@ fn row_of<'a>(parts: &'a Parts, harp: &str) -> &'a str {
 }
 
 fn screen(w: &mut World) -> &mut Screen {
-    w.top_screen.screen.as_mut().expect("a screen was started")
+    w.deck_screen.screen.as_mut().expect("a screen was started")
 }
 
 /// Read the frames that came, without waiting.
@@ -193,7 +193,7 @@ fn opened(screen: &mut Screen, deadline: Instant) -> Result<Parts, Vec<String>> 
 
 /// Wait for the screen the scenario started, if it started one, to open.
 pub(super) fn wait_opened(w: &mut World) {
-    if w.top_screen.screen.is_some() {
+    if w.deck_screen.screen.is_some() {
         let deadline = Instant::now() + WAIT;
         opened(screen(w), deadline).unwrap_or_else(|_| {
             panic!(
@@ -346,7 +346,7 @@ fn started(w: &mut World, line: String) {
             }
         }
     });
-    w.top_screen.screen = Some(Screen {
+    w.deck_screen.screen = Some(Screen {
         child,
         keys,
         frames,
@@ -379,7 +379,7 @@ fn pressed(w: &mut World, key: String) {
         }
     }
     if key == "q" {
-        let mut screen = w.top_screen.screen.take().expect("a screen was started");
+        let mut screen = w.deck_screen.screen.take().expect("a screen was started");
         let status = screen.child.wait().expect("ctxloom finishes");
         let mut stderr = String::new();
         if let Some(mut pipe) = screen.child.stderr.take() {
@@ -790,24 +790,24 @@ fn above(w: &mut World, upper: String, lower: String) {
 
 // ------------------------------------------------- the journey's screen
 
-/// Alice's `ctxloom top`, at her terminal, once her orchestrator's launches
+/// Alice's `ctxloom deck`, at her terminal, once her orchestrator's launches
 /// are made.
 fn alice_opens(w: &mut World) {
-    super::top::launch_pending(w);
-    started(w, "ctxloom top --format text".to_string());
+    super::deck::launch_pending(w);
+    started(w, "ctxloom deck --format text".to_string());
 }
 
-#[when("Alice opens `ctxloom top` at her terminal")]
+#[when("Alice opens `ctxloom deck` at her terminal")]
 fn alice_opens_top(w: &mut World) {
     alice_opens(w);
 }
 
-#[given("Alice has `ctxloom top` open at her terminal")]
+#[given("Alice has `ctxloom deck` open at her terminal")]
 fn alice_has_top_open(w: &mut World) {
     alice_opens(w);
 }
 
-#[given(expr = "Alice has `ctxloom top` open at her terminal, with {string} selected")]
+#[given(expr = "Alice has `ctxloom deck` open at her terminal, with {string} selected")]
 fn alice_has_top_open_selected(w: &mut World, harp: String) {
     alice_opens(w);
     pressed_until(w, "down".to_string(), harp);
@@ -1101,7 +1101,7 @@ fn started_on_pty(w: &mut World, line: String, columns: String, rows: String) {
         (&columns, &rows),
     );
     let keys = child.stdin.take().expect("stdin is piped");
-    w.top_screen.pty = Some(Pty {
+    w.deck_screen.pty = Some(Pty {
         child,
         keys,
         out,
@@ -1115,7 +1115,7 @@ fn started_on_pty(w: &mut World, line: String, columns: String, rows: String) {
 fn terminal_shows(w: &mut World, seconds: u64, row: String, line: String) {
     let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
-        let pty = w.top_screen.pty.as_ref().expect("a terminal was started");
+        let pty = w.deck_screen.pty.as_ref().expect("a terminal was started");
         let text = shown(pty);
         if text.contains(&row) && text.contains(&line) {
             return;
@@ -1130,7 +1130,7 @@ fn terminal_shows(w: &mut World, seconds: u64, row: String, line: String) {
 
 #[then("the terminal is on its alternate screen")]
 fn on_alternate(w: &mut World) {
-    let text = shown(w.top_screen.pty.as_ref().expect("a terminal was started"));
+    let text = shown(w.deck_screen.pty.as_ref().expect("a terminal was started"));
     let entered = text
         .rfind(ENTER_ALTERNATE)
         .expect("it entered the alternate screen");
@@ -1143,7 +1143,7 @@ fn on_alternate(w: &mut World) {
 
 #[when(expr = "I type {string} on it")]
 fn typed_on_pty(w: &mut World, text: String) {
-    let pty = w.top_screen.pty.as_mut().expect("a terminal was started");
+    let pty = w.deck_screen.pty.as_mut().expect("a terminal was started");
     pty.keys
         .write_all(text.as_bytes())
         .and_then(|()| pty.keys.flush())
@@ -1177,7 +1177,7 @@ fn key_bytes(name: &str) -> &'static str {
 
 #[when(expr = "I type the keys {string} on it")]
 fn typed_keys_on_pty(w: &mut World, names: String) {
-    let pty = w.top_screen.pty.as_mut().expect("a terminal was started");
+    let pty = w.deck_screen.pty.as_mut().expect("a terminal was started");
     for name in names.split_whitespace() {
         pty.keys
             .write_all(key_bytes(name).as_bytes())
@@ -1190,7 +1190,7 @@ fn typed_keys_on_pty(w: &mut World, names: String) {
 
 #[then("the terminal drew nothing but by cursor addressing while the screen was up")]
 fn drew_only_by_addressing(w: &mut World) {
-    let text = shown(w.top_screen.pty.as_ref().expect("a terminal was started"));
+    let text = shown(w.deck_screen.pty.as_ref().expect("a terminal was started"));
     let entered = text
         .rfind(ENTER_ALTERNATE)
         .expect("it entered the alternate screen");
@@ -1209,7 +1209,7 @@ fn drew_only_by_addressing(w: &mut World) {
 
 /// The run's end: its status file, waited for.
 fn ended(w: &mut World) -> serde_json::Value {
-    let pty = w.top_screen.pty.as_mut().expect("a terminal was started");
+    let pty = w.deck_screen.pty.as_mut().expect("a terminal was started");
     let deadline = Instant::now() + WAIT;
     loop {
         if let Ok(text) = files::read(&pty.status) {
@@ -1229,7 +1229,7 @@ fn ended(w: &mut World) -> serde_json::Value {
 #[then("the terminal is back on its main screen, its modes as they were before")]
 fn back_on_main(w: &mut World) {
     let done = ended(w);
-    let text = shown(w.top_screen.pty.as_ref().expect("a terminal was started"));
+    let text = shown(w.deck_screen.pty.as_ref().expect("a terminal was started"));
     let entered = text
         .rfind(ENTER_ALTERNATE)
         .expect("it entered the alternate screen");
@@ -1271,7 +1271,7 @@ fn screen_of(frames: Vec<Vec<String>>) -> Screen {
 }
 
 fn drawn(status: &[&str]) -> Vec<String> {
-    let mut frame = vec!["ctxloom top  scope: this project  filter: none  sort: tree".to_string()];
+    let mut frame = vec!["ctxloom deck  scope: this project  filter: none  sort: tree".to_string()];
     frame.extend(status.iter().map(|l| l.to_string()));
     frame.extend(
         [

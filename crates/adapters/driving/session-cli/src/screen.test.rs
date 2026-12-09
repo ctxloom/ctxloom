@@ -5,7 +5,7 @@ use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
 use super::{Effect, Group, Key, Mark, Screen, Tone, FAULT_UTF8, ICON_ASCII, ICON_UTF8, WAITING};
-use crate::top::Sort;
+use crate::deck::Sort;
 
 fn session(harp: &str, owner: &str, agent: &str, started: i64) -> v1::Session {
     v1::Session {
@@ -1673,7 +1673,7 @@ fn test_m_asks_for_the_text_then_the_delivery_and_defaults_to_wake() {
     assert!(!screen.prompting());
 }
 
-// Top's `t` asks for a title, and Enter sends it as `session title` does.
+// Deck's `t` asks for a title, and Enter sends it as `session title` does.
 #[test]
 fn test_t_asks_for_a_title_and_enter_sets_it() {
     let mut screen = selected_moth();

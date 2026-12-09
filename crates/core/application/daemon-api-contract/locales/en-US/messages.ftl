@@ -48,4 +48,4 @@ daemon-api-contract-approval-ambiguous-fix = Name the ask itself: `ctxloom sessi
 daemon-api-contract-approval-none-waiting = { $harp } has no ask waiting, so nothing was answered.
 daemon-api-contract-approval-none-waiting-fix = List what waits with `ctxloom session asks`, and name the ask (`ask-...`) to answer one that is settled or another session's.
 daemon-api-contract-approval-needs-project = { $word } names an ask or a session of the project the command is in, and it is in none.
-daemon-api-contract-approval-needs-project-fix = Name the ask in full, projects/<project>/approvals/<ask> (`ctxloom session asks` lists them, or run `ctxloom top`), or run the command from inside the project.
+daemon-api-contract-approval-needs-project-fix = Name the ask in full, projects/<project>/approvals/<ask> (`ctxloom session asks` lists them, or run `ctxloom deck`), or run the command from inside the project.

@@ -165,7 +165,7 @@ Feature: session — the record of what your assistant did, and the tools to pru
         | list seeded    | ended   | STATE_ENDED   | brisk-copper-moth | amber-swift-owl   | calm-dusty-wren   |
 
     # One rule across `session list` (with or without words), the MCP `session_list`
-    # and `ctxloom top` (cli/top.feature): a session whose lock proves it
+    # and `ctxloom deck` (cli/top.feature): a session whose lock proves it
     # ended is left out unless `--ended` asks for it; `--state ended` names it
     # too. `--ended` and `--oneshots` are independent filters. `session
     # transcript list` is the transcript inventory and names them all.

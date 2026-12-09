@@ -7,6 +7,10 @@
 /// The generated package, nested as its proto package is.
 pub mod ctxloom {
     pub mod runner {
+        // Generated: a control message down carries its kind inline, the
+        // launch context beside a bare verb; `angzarr_build::wire` has no
+        // setting to box a oneof's field.
+        #[allow(clippy::large_enum_variant)]
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.runner.v1.rs"));
         }

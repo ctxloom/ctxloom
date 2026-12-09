@@ -67,3 +67,50 @@ fn a_record_command_stored_with_the_dropped_agent_field_still_decodes_without_it
     assert_eq!(read, current);
     assert_eq!(read.encode_to_vec(), current.encode_to_vec());
 }
+
+#[test]
+fn the_generated_session_ref_is_type_protos() {
+    use prost::Message;
+    let session = v1::SessionRef {
+        project_id: "p".to_string(),
+        session: "s".to_string(),
+    };
+
+    crate::type_pin_support::assert_string_message_matches_proto(
+        "SessionRef",
+        &session.encode_to_vec(),
+    );
+}
+
+// Stored facts are prost bytes: an ask recorded when the session reference
+// was `ctxloom.approvals.v1.SessionRef` (the same two string fields) still
+// decodes to the shared reference.
+#[test]
+fn a_record_approval_asked_written_with_the_old_session_ref_decodes_to_the_shared_one() {
+    use prost::Message;
+    // ask_id = "a", child (field 2) = { project_id = "p", session = "s" }.
+    let old = [
+        0x0a, 0x01, b'a', 0x12, 0x06, 0x0a, 0x01, b'p', 0x12, 0x01, b's',
+    ];
+
+    let fact = v1::RecordApprovalAsked::decode(old.as_slice()).expect("decodes");
+
+    let child = fact.child.expect("a child");
+    assert_eq!(
+        (child.project_id.as_str(), child.session.as_str()),
+        ("p", "s")
+    );
+}
+
+#[test]
+fn the_generated_delivery_and_failure_class_are_type_protos() {
+    use crate::ctxloom::r#type::v1::{Delivery, TurnFailureClass};
+    crate::type_pin_support::assert_matches_proto("Delivery", |number| {
+        Delivery::try_from(number).ok().map(|d| d.as_str_name())
+    });
+    crate::type_pin_support::assert_matches_proto("TurnFailureClass", |number| {
+        TurnFailureClass::try_from(number)
+            .ok()
+            .map(|d| d.as_str_name())
+    });
+}

@@ -19,6 +19,7 @@ syntax = "proto3";
 // package it does not serve.
 package ctxloom.runner.v1;
 
+import "ctxloom/type/v1/type.proto";
 import "ctxloom/v2/launch.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
@@ -254,16 +255,6 @@ enum RestartMode {
   RESTART_MODE_ON_CRASH = 2;
 }
 
-// A turn's failure that a restart cannot help, as the runs domain classes
-// it (`ctxloom.runs.v1.TurnFailureClass`); its own enum, so this package
-// imports no domain's.
-enum RestartFailureClass {
-  RESTART_FAILURE_CLASS_UNSPECIFIED = 0;
-  RESTART_FAILURE_CLASS_RATE_LIMITED = 1;
-  RESTART_FAILURE_CLASS_CREDENTIAL_REFUSED = 2;
-  RESTART_FAILURE_CLASS_ENGINE_ERROR = 3;
-}
-
 // The runner's own restart policy: at most `max` restarts within `window`,
 // each after a backoff doubling from `backoff_first` to `backoff_max`, reset
 // by an engine up `healthy_after`.
@@ -274,7 +265,7 @@ message RestartPolicy {
   google.protobuf.Duration backoff_first = 4;
   google.protobuf.Duration backoff_max = 5;
   google.protobuf.Duration healthy_after = 6;
-  repeated RestartFailureClass not_after = 7;
+  repeated ctxloom.type.v1.TurnFailureClass not_after = 7;
 }
 
 // How a runner meets the daemon's absence.
@@ -399,22 +390,11 @@ message TurnResponse {
   }
 }
 
-// How a fed message reaches the turn, as the session's message delivery
-// (`ctxloom.sessions.v1.Delivery`); its own enum, so this package imports
-// no domain's.
-enum FeedDelivery {
-  FEED_DELIVERY_UNSPECIFIED = 0;
-  FEED_DELIVERY_WAKE = 1;
-  FEED_DELIVERY_STEER = 2;
-  FEED_DELIVERY_INTERRUPT = 3;
-  FEED_DELIVERY_URGENT = 4;
-}
-
 // One message of the turn, citing the recorded page that queued it.
 message Feed {
   string message_id = 1;
   string text = 2;
-  FeedDelivery delivery = 3;
+  ctxloom.type.v1.Delivery delivery = 3;
   Cause cause = 4;
 }
 

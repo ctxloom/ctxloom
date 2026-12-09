@@ -23,6 +23,18 @@ breaking:
     - RPC_SAME_RESPONSE_TYPE
     - RPC_SAME_CLIENT_STREAMING
     - RPC_SAME_SERVER_STREAMING
+  # One-time waivers, owner ruling 2026-12-09 (docs: .plan/proto-grouping.review.md):
+  # a field moved onto a type of `ctxloom.type.v1`. Each is scoped to its file
+  # and removed once the new shapes are the base's. The bytes of a stored
+  # record are unchanged (old-bytes tests in the crate of each file).
+  ignore_only:
+    FIELD_WIRE_JSON_COMPATIBLE_TYPE:
+      # SessionRef: approvals.v1.SessionRef -> type.v1.SessionRef.
+      - ctxloom/approvals/v1/approvals.proto
+      # The runner wire: FeedDelivery 1..4 renumbered to type.v1.Delivery's
+      # 2..5, RestartFailureClass to type.v1.TurnFailureClass; no runner is
+      # deployed.
+      - ctxloom/runner/v1/runner.proto
 # buf's STANDARD ruleset over ctxloom's own protos (owner ruling 2026-12-05,
 # D23). ctxloom.v2 is held to it with nothing excused. What is excused is
 # frozen: `ctxloom.v1` (the daemon API's first package, kept served beside v2

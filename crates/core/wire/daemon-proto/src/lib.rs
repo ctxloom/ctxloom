@@ -46,6 +46,13 @@ pub mod ctxloom {
             include!(concat!(env!("OUT_DIR"), "/json/ctxloom.runner.v1.rs"));
         }
     }
+    /// The shared value types of `ctxloom.type.v1`
+    /// (`proto/ctxloom/type/v1`), generated here for the runner's messages.
+    pub mod r#type {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/json/ctxloom.r#type.v1.rs"));
+        }
+    }
 
     // Generated: the request oneofs carry whole messages (a launch beside a
     // word), as the drafts define them.
@@ -456,3 +463,11 @@ mod tests;
 #[cfg(test)]
 #[path = "runner.test.rs"]
 mod runner_tests;
+
+#[cfg(test)]
+#[path = "type_pin_support.rs"]
+mod type_pin_support;
+
+#[cfg(test)]
+#[path = "type.test.rs"]
+mod type_tests;

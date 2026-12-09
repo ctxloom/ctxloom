@@ -11,11 +11,12 @@ use runs::{
     TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
-    ChildLaunched, ClearHanded, ClearRequested, Delivery, IncarnationOwed, MessageSent, Origin,
-    SessionClosed, SessionEvent, SessionMinted, SessionRef, SESSION_DOMAIN,
+    AgentLaunch, AgentLaunched, ChildAdmitted, ChildLaunched, ClearHanded, ClearRequested,
+    Delivery, IncarnationOwed, MessageSent, Origin, SessionClosed, SessionEvent, SessionMinted,
+    SessionRef, SESSION_DOMAIN,
 };
 
-use crate::{catch_up, run_text, Board, Boards, EndedTurn, Interruption, TurnFailure};
+use crate::{catch_up, run_text, Admission, Board, Boards, EndedTurn, Interruption, TurnFailure};
 
 pub(crate) const ID: &str = "0b0b0b0b-0b0b-0b0b-0b0b-0b0b0b0b0b0b";
 
@@ -398,22 +399,28 @@ fn a_clear_handed_is_retired_and_a_later_clear_is_still_owed() {
 }
 
 #[test]
-fn a_session_keeps_its_launches_and_clears() {
-    let launched = ChildLaunched {
+fn a_session_keeps_its_admissions_and_clears() {
+    let admitted = ChildAdmitted {
         child: Some(SessionRef {
             project_id: "calm-otter".to_string(),
             session: "kid".to_string(),
         }),
         child_root: "/work".to_string(),
-        harp: "kid-harp".to_string(),
-        engine: "claude-code".to_string(),
         depth: 1,
-        prompt: "port it".to_string(),
+    };
+    let legacy = ChildLaunched {
+        child: Some(SessionRef {
+            project_id: "calm-otter".to_string(),
+            session: "old-kid".to_string(),
+        }),
+        child_root: "/old".to_string(),
+        depth: 1,
         ..Default::default()
     };
     let mut events = minted(None);
     events.extend([
-        SessionEvent::ChildLaunched(launched.clone()).to_any(),
+        SessionEvent::ChildAdmitted(admitted.clone()).to_any(),
+        SessionEvent::ChildLaunched(legacy.clone()).to_any(),
         SessionEvent::MessageSent(MessageSent {
             message_id: "m1".to_string(),
             delivery: Delivery::Wake,
@@ -431,15 +438,30 @@ fn a_session_keeps_its_launches_and_clears() {
     board
         .project(&book(SESSION_DOMAIN, root(), 0, events))
         .unwrap();
-    assert_eq!(board.launched(ID), [launched]);
+    assert_eq!(
+        board.admitted(ID),
+        [
+            Admission {
+                child: admitted.child.clone().unwrap(),
+                child_root: "/work".to_string(),
+                depth: 1
+            },
+            Admission {
+                child: legacy.child.clone().unwrap(),
+                child_root: "/old".to_string(),
+                depth: 1
+            },
+        ],
+        "an admission, then the legacy launch of an old store, in order"
+    );
     assert_eq!(board.clears(ID), ["c1".to_string()]);
     assert!(board.clears("nobody").is_empty());
-    assert!(board.launched("nobody").is_empty());
+    assert!(board.admitted("nobody").is_empty());
     board
         .project(&after_tombstone(SESSION_DOMAIN, root(), 9, minted(None)))
         .unwrap();
     assert!(
-        board.launched(ID).is_empty(),
+        board.admitted(ID).is_empty(),
         "folded afresh after the tombstone"
     );
 }
@@ -611,8 +633,10 @@ fn a_run_keeps_how_its_last_turn_failed_until_one_completes_and_its_ends_words()
     assert_eq!(fold.end_detail, "program not found: claude");
 }
 
-// A child's launch inputs are its owner's `ChildLaunched`: the board finds the
-// latest one recorded for a child through the owner its mint names.
+// A child of a store recorded the old way has its launch inputs on its
+// owner's `ChildLaunched`: the board finds the latest one recorded for a child
+// through the owner its mint names, as the launch a child's own
+// `AgentLaunched` records now.
 #[test]
 fn a_childs_launch_is_the_latest_one_its_owner_recorded_for_it() {
     const KID: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
@@ -643,12 +667,108 @@ fn a_childs_launch_is_the_latest_one_its_owner_recorded_for_it() {
             minted(Some(ID)),
         ))
         .unwrap();
+    let lifted = board.launch_of(KID).expect("the legacy launch, lifted");
+    assert_eq!(lifted.agent, "second");
+    assert_eq!(lifted.harp, "kid-harp");
     assert_eq!(
-        board.launch_of(KID).map(|l| l.agent.as_str()),
-        Some("second")
+        lifted.owner.map(|owner| owner.session),
+        Some(ID.to_string())
     );
     assert!(board.launch_of(ID).is_none(), "an owner of nobody's");
     assert!(board.launch_of("nobody").is_none());
+}
+
+const KID: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
+
+fn kid_root() -> Uuid {
+    Uuid::from_bytes([0x0c; 16])
+}
+
+fn agent_launched(agent: &str) -> Any {
+    SessionEvent::AgentLaunched(AgentLaunched {
+        launch: Some(AgentLaunch {
+            harp: "kid-harp".to_string(),
+            agent: agent.to_string(),
+            ..AgentLaunch::default()
+        }),
+    })
+    .to_any()
+}
+
+// R9: a session's launch is its own stream's `AgentLaunched`, owned or not,
+// and it wins over the one a legacy owner record carries.
+#[test]
+fn a_sessions_launch_is_the_one_its_own_stream_recorded() {
+    let mut board = Board::new();
+    let mut owner = minted(None);
+    owner.push(
+        SessionEvent::ChildLaunched(ChildLaunched {
+            child: Some(SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: KID.to_string(),
+            }),
+            agent: "legacy".to_string(),
+            ..Default::default()
+        })
+        .to_any(),
+    );
+    board
+        .project(&book(SESSION_DOMAIN, root(), 0, owner))
+        .unwrap();
+    let mut own = vec![agent_launched("own")];
+    own.extend(minted(Some(ID)));
+    board
+        .project(&book(SESSION_DOMAIN, kid_root(), 0, own))
+        .unwrap();
+    assert_eq!(
+        board.launch_of(KID).map(|l| l.agent),
+        Some("own".to_string())
+    );
+    let ownerless = {
+        let mut events = vec![agent_launched("alone")];
+        events.extend(minted(None));
+        events
+    };
+    board
+        .project(&book(
+            SESSION_DOMAIN,
+            Uuid::from_bytes([0x0d; 16]),
+            0,
+            ownerless,
+        ))
+        .unwrap();
+    assert_eq!(
+        board
+            .launch_of("0d0d0d0d-0d0d-0d0d-0d0d-0d0d0d0d0d0d")
+            .map(|l| l.agent),
+        Some("alone".to_string()),
+        "an ownerless session has its launch too"
+    );
+}
+
+// R9: a hand-off records the launch before the owner admits and before the
+// mint: a stream holding only its launch is no session, and becomes one when
+// it is minted.
+#[test]
+fn a_stream_holding_only_its_launch_is_no_session() {
+    let mut board = Board::new();
+    board
+        .project(&book(
+            SESSION_DOMAIN,
+            kid_root(),
+            0,
+            vec![agent_launched("x")],
+        ))
+        .unwrap();
+    assert!(board.session(KID).is_none());
+    assert_eq!(board.sessions().count(), 0);
+    assert!(board.find("kid-harp").is_none());
+    assert!(board.launch_from(ID, KID).is_some(), "the launch is known");
+    board
+        .project(&book(SESSION_DOMAIN, kid_root(), 1, minted(Some(ID))))
+        .unwrap();
+    assert!(board.session(KID).is_some());
+    assert_eq!(board.sessions().count(), 1);
 }
 
 fn distilling(answer: Option<&str>, written: bool) -> Board {

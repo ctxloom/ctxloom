@@ -12,9 +12,9 @@ use runs::{
     TurnFailedRecorded, TurnFailureClass, TurnQueued, RUN_DOMAIN,
 };
 use sessions::{
-    ChildLaunched, ClearRequested, CloseSession, Delivery, EndChild, IncarnationOwed, MessageSent,
-    Origin, SendMessage, SessionClosed, SessionEvent, SessionMinted, SessionRef, StopOrdered,
-    SESSION_DOMAIN,
+    AgentLaunch, AgentLaunched, ChildAdmitted, ChildLaunched, ClearRequested, CloseSession,
+    Delivery, EndChild, IncarnationOwed, MessageSent, Origin, SendMessage, SessionClosed,
+    SessionEvent, SessionMinted, SessionRef, StopOrdered, SESSION_DOMAIN,
 };
 
 use pending_messages::{PendingMessage, Unfed};
@@ -171,6 +171,31 @@ impl World {
         owner.push(launched(prompt));
         World {
             owner,
+            ..World::default()
+        }
+    }
+
+    /// A child its owner ADMITTED, whose own stream holds its launch: what
+    /// the daemon records at the hand-off and the owner's admission follows.
+    fn admitted(prompt: &str) -> World {
+        let mut owner = minted("boss", None);
+        owner.push(SessionEvent::ChildAdmitted(ChildAdmitted {
+            child: Some(at(CHILD)),
+            child_root: "/work".to_string(),
+            depth: 1,
+        }));
+        World {
+            owner,
+            child: vec![SessionEvent::AgentLaunched(AgentLaunched {
+                launch: Some(AgentLaunch {
+                    owner: Some(at(OWNER)),
+                    harp: "kid".to_string(),
+                    engine: CHILD_ENGINE.to_string(),
+                    prompt: prompt.to_string(),
+                    title: Some("a title".to_string()),
+                    ..AgentLaunch::default()
+                }),
+            })],
             ..World::default()
         }
     }
@@ -1805,4 +1830,48 @@ fn the_delivery_step_of_one_run_is_not_that_of_the_next() {
     let first = world.plan();
     assert_ne!(keys(&first), [deliver_key(2, "m1").as_str()]);
     assert_eq!(keys(&first), [deliver_key(1, "m1").as_str()]);
+}
+
+// R9: an admitted child is minted from its OWN stream's launch, the owner's
+// admission giving its root and depth: its name, engine and title are the
+// launch's.
+#[test]
+fn an_admitted_child_is_minted_from_its_own_launch() {
+    let world = World::admitted("port it");
+    let steps = world.plan();
+    assert_eq!(keys(&steps), [format!("mint:{OWNER}:{CHILD}")]);
+    let Step::Launch { mint, .. } = &steps[0] else {
+        panic!("a launch step, got {steps:?}");
+    };
+    let command = &mint.mint.command;
+    assert_eq!(command.harp, "kid");
+    assert_eq!(command.project_dir, "/work");
+    assert_eq!(command.depth, 1);
+    assert_eq!(command.owner, Some(at(OWNER)));
+    assert_eq!(command.title.as_deref(), Some("a title"));
+}
+
+// R9: an admission whose launch is not folded yet mints nothing: the child
+// is minted from what it was launched with or not at all.
+#[test]
+fn an_admitted_child_with_no_launch_folded_is_not_minted() {
+    let mut world = World::admitted("port it");
+    world.child.clear();
+    assert!(world.plan().is_empty());
+}
+
+// R9: once minted, the child's first task is its launch's prompt.
+#[test]
+fn a_minted_admitted_childs_first_task_is_its_launchs_prompt() {
+    let mut world = World::admitted("port it");
+    world.child.extend(minted("kid", Some(OWNER)));
+    let steps = world.plan();
+    let sent: Vec<_> = steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Send(sent) => Some(sent.key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sent, [format!("launch:{CHILD}")]);
 }

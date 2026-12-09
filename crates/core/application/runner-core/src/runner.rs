@@ -72,7 +72,13 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
 
 impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
     /// A runner attached to its daemon, its engine not yet started.
-    pub fn new(context: LaunchContext, engine: E, link: L, clock: C) -> Self {
+    pub fn new(
+        context: LaunchContext,
+        engine: E,
+        link: L,
+        clock: C,
+        _outbox: impl IntoIterator<Item = Fact>,
+    ) -> Self {
         let filter = Filter::new(context.grant.clone());
         Runner {
             context,

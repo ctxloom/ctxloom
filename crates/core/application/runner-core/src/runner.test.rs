@@ -161,6 +161,35 @@ fn the_same_cause_fed_twice_feeds_once_even_across_a_local_restart() {
     assert_eq!(fed, 1);
 }
 
+#[test]
+fn a_feed_resent_after_a_runner_restart_answers_already_when_the_outbox_holds_its_turn_fed() {
+    let outbox = vec![Fact::TurnFed {
+        cause: cause("queued-1"),
+        message_ids: ids(&["m1"]),
+    }];
+    let mut rig = Rig::restarted(driven(), outbox);
+    rig.runner.start();
+
+    let resent = rig.runner.feed(cause("queued-1"), vec![message("m1")]);
+    let new = rig.runner.feed(cause("queued-2"), vec![message("m2")]);
+
+    assert_eq!((resent, new), (Took::Already, Took::Fed));
+    assert_eq!(rig.engine.told(), ids(&["m2"]));
+}
+
+#[test]
+fn an_outbox_fact_that_is_not_a_turn_fed_seeds_no_cause() {
+    let outbox = vec![Fact::TurnStarted {
+        message_ids: ids(&["m1"]),
+    }];
+    let mut rig = Rig::restarted(driven(), outbox);
+    rig.runner.start();
+
+    let took = rig.runner.feed(cause("queued-1"), vec![message("m1")]);
+
+    assert_eq!(took, Took::Fed);
+}
+
 // 4. one-turn
 
 #[test]

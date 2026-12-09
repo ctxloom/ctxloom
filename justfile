@@ -67,7 +67,7 @@ test_feature_rules := if os() == "linux" { "ctxloom=ctxloom/pty-unix pty-unix=pt
 
 # No judge of a red commit (owner ruling of 2026-11-13, fast hooks): a red
 # commit off the default branch goes through, and the landing gate's ratchet
-# (`land-ratchet`, `closeout-ratchet`) refuses red scenarios the branch added
+# (`closeout-ratchet`) refuses red scenarios the branch added
 # or green ones it broke.
 red_judge := ""
 
@@ -94,7 +94,7 @@ mutants_memory_max := env("MUTANTS_MEMORY_MAX", "16G")
 mutants_swap_max := env("MUTANTS_SWAP_MAX", "2G")
 # The test gates' memory cap, the same scope (owner ruling of 2026-11-16):
 # every run of the gates' `_tests` (`test`, `test-pkg`, `test-staged`, and
-# the test leg of `closeout`, `closeout-ratchet` and `land-ratchet`) and the
+# the test leg of `closeout` and `closeout-ratchet`) and the
 # ratchet base's feature runner (scripts/ratchet-base.sh); the whole-workspace
 # ones of them also under the machine-wide test lock (gates/tests-lock.sh,
 # one at a time per machine; `test-pkg` takes none). TESTS_MEMORY_MAX=none
@@ -748,7 +748,7 @@ lint-unused-deps:
 # `buf lint` of ctxloom's own protos (proto/buf.yaml, scripts/lint-proto.sh):
 # buf's STANDARD ruleset, the vendored third_party protos the only thing left
 # out (owner ruling 2026-12-05, D23). A finding is fixed, never ignored.
-# `closeout`, `closeout-ratchet` and `land-ratchet` run it with
+# `closeout` and `closeout-ratchet` run it with
 # `proto-breaking`; lefthook's pre-push and post-merge steps run it beside it.
 [group('check')]
 [doc("buf lint (STANDARD) of ctxloom's own protos")]
@@ -759,7 +759,7 @@ lint-proto:
 # `buf breaking` of the protos against a base commit (proto/buf.yaml,
 # scripts/proto-breaking.sh): a change a client or daemon speaking the base's
 # protos would not survive fails. A base with no buf module is said and
-# skipped. `closeout`, `closeout-ratchet` and `land-ratchet` judge the slice
+# skipped. `closeout` and `closeout-ratchet` judge the slice
 # against their base; `push-check` the pushed commit against what the remote
 # holds; `merge-check` a fast-forward against where the branch was.
 [group('check')]
@@ -1090,32 +1090,21 @@ mutants-score out +shards:
 # No mutation: it runs weekly on CI (.github/workflows/nightly.yml, owner
 # ruling 2026-12-09); `mutants-batch` is a human's, by hand.
 [group('closeout')]
-[doc("Close-out gates in one run, no mutation (weekly on CI): closeout [base] [commits]; commits is passed only to a mutants-batch named in CLOSEOUT_GATES")]
+[doc("Close-out gates in one run, no mutation (weekly on CI): closeout [base]")]
 [no-exit-message]
-closeout base="" commits="":
-    @{{TOP}}/scripts/closeout.sh '{{base}}' '{{commits}}'
+closeout base="":
+    @{{TOP}}/scripts/closeout.sh '{{base}}'
 
 # The close-out of a slice landing on an integration branch that carries a
 # red spec (owner ruling 165): closeout's gates, but the feature runner may
 # fail where the base's does, and nowhere else (scripts/closeout-ratchet.sh;
-# the verdict is scripts/ratchet-judge.sh).
+# the verdict is scripts/ratchet-judge.sh). It is also each branch's landing
+# gate on the integration branch.
 [group('closeout')]
 [doc("Close-out on an integration branch with a red spec: closeout-ratchet <base>")]
 [no-exit-message]
 closeout-ratchet base:
     @STAGED_TARGET_CAP='{{staged_target_cap}}' {{TOP}}/scripts/closeout-ratchet.sh '{{base}}'
-
-# The landing gate of a branch on an integration branch (owner ruling of
-# 2026-11-13): closeout-ratchet's gates and ratchet, and no mutation even from
-# a RATCHET_GATES that names it (scripts/closeout-ratchet.sh --no-mutation).
-# Each branch landing on the integration branch runs it; closeout-ratchet runs
-# once per batch and before main. Neither runs mutation by default: it is
-# weekly on CI (owner ruling 2026-12-09).
-[group('closeout')]
-[doc("Landing gate on an integration branch, no mutation: land-ratchet <base>")]
-[no-exit-message]
-land-ratchet base:
-    @STAGED_TARGET_CAP='{{staged_target_cap}}' {{TOP}}/scripts/closeout-ratchet.sh --no-mutation '{{base}}'
 
 # The base's scenario list for the ratchet, cached by its sha
 # (scripts/ratchet-base.sh): the feature runner on the base's tip in a

@@ -19,7 +19,7 @@ pre-commit:
       priority: -1
       run: if command -v cargo-local-pins >/dev/null 2>&1; then cargo local-pins repin --stage; else echo "cargo-local-pins is not installed, pins not repinned"; fi
     # Owner ruling 2026-12-05: a commit hook stays FAST. Clippy, the purge
-    # binary and the tests run once, at landing (`just land-ratchet`), and an
+    # binary and the tests run once, at landing (`just closeout-ratchet`), and an
     # implementer runs the tests its change needs; here they ran on every
     # commit and cost 10-20 minutes each. What stays is cheap: fmt, secrets,
     # path-deps, deps, the pins, and the architecture rules (seconds).

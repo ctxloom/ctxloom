@@ -2,7 +2,7 @@
 # Self-test of closeout.sh: a fixture repository whose justfile has stub gates.
 # Every gate runs even after one fails; the summary names the failures; the
 # exit code follows; mutants-batch, when a gate list names it, gets the base
-# and commit-list arguments; the default gate list does not include it (owner
+# and head arguments; the default gate list does not include it (owner
 # ruling 2026-12-09: mutation runs weekly on CI, never in close-out).
 set -euo pipefail
 # Under a git hook, git exports variables naming the real repository; the
@@ -51,9 +51,11 @@ out=$(CLOSEOUT_GATES="one three mutants-batch" run env) || rc=$?
 [ "$rc" -eq 0 ] || fail "green run exited $rc: $out"
 grep -q 'base=\[abc123\]' <<< "$out" || fail "base not passed to mutants-batch: $out"
 grep -q '^ok   closeout (3 gates) ' <<< "$out" || fail "summary wrong: $out"
-# The second argument is the commit list the mutation gate is scoped to.
+# There is no commit-list argument: a second argument is a usage error.
+rc=0
 out=$(cd "$tmp/r" && CLOSEOUT_GATES="mutants-batch" "$here/closeout.sh" abc123 'c1 c2' 2>&1) || rc=$?
-grep -q 'commits=\[c1 c2\]' <<< "$out" || fail "commit list not passed to mutants-batch: $out"
+[ "$rc" -eq 2 ] || fail "a commit list exited $rc: $out"
+grep -q '^FAIL closeout: usage: closeout \[base\]' <<< "$out" || fail "commit list usage: $out"
 # The default gates run no mutation.
 git -C "$tmp/r" checkout -q -b main
 git -C "$tmp/r" add justfile

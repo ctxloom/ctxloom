@@ -371,7 +371,7 @@ test: (_require-nextest "test")
 # Test what the commit changes: lefthook's pre-commit step. Runs the OWN
 # tests of every crate with a staged change, and no dependent's (owner ruling
 # of 2026-11-13, fast hooks: a library's change does not run the binary's
-# acceptance suite; the landing gate, `land-ratchet`, runs every test).
+# acceptance suite; the landing gate, `closeout-ratchet`, runs every test).
 # `scope` `dependents` adds the workspace crates depending on them, as
 # `test-commit` asks on the default branch, where no red may be committed. A
 # staged workspace-wide file (`workspace_wide`), or crate source no crate
@@ -440,7 +440,7 @@ test-commit:
     #!/usr/bin/env bash
     set -euo pipefail
     # The staged tree already passed the landing gate's whole workspace run
-    # (gates/tree-stamp.sh, recorded by land-ratchet before the commit): the
+    # (gates/tree-stamp.sh, recorded by closeout-ratchet before the commit): the
     # same content is not tested twice. Any other tree tests as ever.
     if stamp=$('{{gates_root}}/gates/tree-stamp.sh' check '{{gates_root}}' "$(git -C '{{gates_root}}' write-tree 2>/dev/null)" 2>/dev/null); then
         echo "ok   test-commit ($stamp)"

@@ -23,5 +23,9 @@ release, and the data behind them may be lost then. That is accepted. Until
 then, every break of a persisted shape carries its upcaster and a test that
 reads the old shape.
 
+One exception: a persisted projection (a read model's own file) is derived
+data, not a source of truth. When its shape breaks, ship a clearing migration
+that empties it so it refolds from the events. It gets no upcaster.
+
 Prototype mode still governs code: APIs, signatures and CLI surfaces break
 cleanly, with no shims.

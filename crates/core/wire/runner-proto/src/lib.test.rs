@@ -108,8 +108,8 @@ fn every_control_message_up_round_trips() {
     };
     for sent in [
         up(Kind::Hello(hello(
-            Engine::None(v1::EngineNone {}),
-            Outage::None(v1::OutageNone {}),
+            Engine::NotStarted(v1::EngineNotStarted {}),
+            Outage::Attached(v1::OutageAttached {}),
         ))),
         up(Kind::Hello(hello(
             Engine::Running(v1::EngineRunning {

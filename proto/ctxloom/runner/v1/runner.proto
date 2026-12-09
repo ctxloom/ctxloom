@@ -1,0 +1,419 @@
+syntax = "proto3";
+
+// The runner protocol: what a session's RUNNER (the one process per LLM
+// session that owns the engine, its MCP endpoint and its hooks) and the
+// daemon say to each other that is neither an angzarr fact or command (those
+// go through the coordinator's remote writer) nor a read (the daemon API's
+// run-scoped calls). Two streams, both dialled by the runner: a CONTROL
+// stream per session, open for the runner's life and re-opened after every
+// break, and a TURN stream per turn of a driven session.
+//
+// Nothing here is recorded by receiving it. What the daemon must learn
+// durably, the runner writes as a fact; what the daemon tells the runner to
+// do cites the recorded fact that authorises it (`Cause`), so a command sent
+// again after a reconnect is recognised as already applied.
+//
+// A runner offers this package in its `ctxloom-api` header beside the
+// daemon API's and the domains' it speaks; the shared client offer never
+// names it, so a daemon that predates it refuses only runners, as a newer
+// package it does not serve.
+package ctxloom.runner.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// The daemon's side of the runner protocol.
+service RunnerService {
+  // The control stream of one session: liveness, the launch context,
+  // supervision verbs and the daemon's leaving notice. The first message up
+  // on every (re)attach is a `Hello`; the first down answers it.
+  rpc Attach(stream AttachRequest) returns (stream AttachResponse);
+  // One turn of a driven session, dialled on `TurnReady`: the turn's
+  // messages down, the engine's answers and live output up. The first
+  // message up is an `Open`.
+  rpc Turn(stream TurnRequest) returns (stream TurnResponse);
+}
+
+// The recorded fact a message down acts on: its stream and its sequence on
+// it. A runner keeps the causes it has applied; one cited again does
+// nothing.
+message Cause {
+  string stream = 1;
+  uint64 sequence = 2;
+}
+
+// A turn: the run (the runner's incarnation) and the turn within it.
+message TurnRef {
+  string run = 1;
+  string turn = 2;
+}
+
+// A message up the control stream.
+message AttachRequest {
+  oneof kind {
+    Hello hello = 1;
+    Alive alive = 2;
+    Applied applied = 3;
+    Flushed flushed = 4;
+  }
+}
+
+// First on every (re)attach: who the runner is and what it holds.
+message Hello {
+  string runner_id = 1;
+  uint32 pid = 2;
+  // The session it runs.
+  string session = 3;
+  // The runner's build stamp; the packages it speaks are its offer, in the
+  // request header.
+  string version = 4;
+  // The MCP endpoint it bound for its engine; empty before it bound one.
+  string mcp_url = 5;
+  RunnerState state = 6;
+}
+
+// What a runner holds, as it tells a daemon it (re)attaches to.
+message RunnerState {
+  // The incarnation whose launch context it holds; empty when it holds none.
+  string incarnation = 1;
+  oneof engine {
+    EngineNotStarted not_started = 2;
+    EngineRunning running = 3;
+    EngineEnded ended = 4;
+  }
+  // The turn in flight; absent when none is.
+  TurnRef turn = 5;
+  // How many records its outbox holds, not yet admitted.
+  uint64 outbox_records = 6;
+  // The number of the last control message down it applied.
+  uint64 last_applied = 7;
+  oneof outage {
+    OutageAttached attached = 8;
+    OutageDetached detached = 9;
+    OutageGrace grace = 10;
+  }
+}
+
+// No engine has been started.
+message EngineNotStarted {}
+
+// The engine is up.
+message EngineRunning {
+  uint32 pid = 1;
+  // The engine's own id of its conversation, what `--resume` names.
+  string native_id = 2;
+}
+
+// The engine exited.
+message EngineEnded {
+  int32 exit_code = 1;
+}
+
+// The runner is attached: no outage.
+message OutageAttached {}
+
+// The runner lost the daemon and has given its engine no warning yet.
+message OutageDetached {}
+
+// The runner gave its engine the grace warning, at `since`.
+message OutageGrace {
+  google.protobuf.Timestamp since = 1;
+}
+
+// The lease renewal, every health interval. It carries nothing.
+message Alive {}
+
+// How a runner acted on a control message down.
+enum AppliedOutcome {
+  APPLIED_OUTCOME_UNSPECIFIED = 0;
+  APPLIED_OUTCOME_DONE = 1;
+  APPLIED_OUTCOME_REFUSED = 2;
+  // Its cause was applied already, or the verb does not apply to the
+  // engine's state.
+  APPLIED_OUTCOME_NOT_APPLICABLE = 3;
+}
+
+// The acknowledgement of control message `number`: a transport message, not
+// a fact.
+message Applied {
+  uint64 number = 1;
+  AppliedOutcome outcome = 2;
+  // Why it was refused; empty otherwise.
+  string why = 3;
+}
+
+// The runner's outbox emptied after a (re)attach: the daemon may judge the
+// run on a complete record.
+message Flushed {}
+
+// A message down the control stream, numbered from 1 per session per
+// daemon life.
+message AttachResponse {
+  uint64 number = 1;
+  oneof kind {
+    Welcome welcome = 2;
+    Dismiss dismiss = 3;
+    LaunchContext launch_context = 4;
+    Start start = 5;
+    Close close = 6;
+    Stop stop = 7;
+    Restart restart = 8;
+    Clear clear = 9;
+    TurnReady turn_ready = 10;
+    Leaving leaving = 11;
+    Policy policy = 12;
+  }
+}
+
+// The answer to a `Hello` the daemon takes.
+message Welcome {
+  // The number of the last control message down the store shows applied.
+  uint64 resume_after = 1;
+}
+
+// Why a runner is dismissed.
+enum DismissReason {
+  DISMISS_REASON_UNSPECIFIED = 0;
+  DISMISS_REASON_CLOSED = 1;
+  DISMISS_REASON_REHOSTED = 2;
+  DISMISS_REASON_DESTROYED = 3;
+  DISMISS_REASON_UNKNOWN_SESSION = 4;
+  // The daemon cannot lift the runner's offer.
+  DISMISS_REASON_UNLIFTABLE = 5;
+}
+
+// The answer to a `Hello` the daemon refuses: the session is not the
+// runner's to run. The runner closes its engine and exits.
+message Dismiss {
+  DismissReason why = 1;
+}
+
+// How the engine is faced: driven by ctxloom over its stdio, or a TUI the
+// human uses.
+enum Face {
+  FACE_UNSPECIFIED = 0;
+  FACE_DRIVEN = 1;
+  FACE_USER_FACING = 2;
+}
+
+// What a runner needs to start, restart and resume its engine without the
+// daemon, for one incarnation. Sent once per incarnation, again only when a
+// `Hello` says the runner holds none. It carries secrets: a runner keeps it
+// in memory only.
+message LaunchContext {
+  Cause cause = 1;
+  string incarnation = 2;
+  string run_root = 3;
+  Face face = 4;
+  // End the engine after one turn.
+  bool one_turn = 5;
+  PermissionGrant grant = 6;
+  RestartPolicy restart = 7;
+  OutageSettings outage = 8;
+  // Where the engine writes its resume note in the grace path.
+  string resume_note_path = 9;
+  // The runner's outbox file.
+  string hold_path = 10;
+}
+
+// What ctxloom's control surface lets a session do.
+enum ControlCapability {
+  CONTROL_CAPABILITY_UNSPECIFIED = 0;
+  CONTROL_CAPABILITY_LAUNCH = 1;
+  CONTROL_CAPABILITY_MESSAGE = 2;
+  CONTROL_CAPABILITY_CLOSE = 3;
+  CONTROL_CAPABILITY_CLEAR = 4;
+  CONTROL_CAPABILITY_RETITLE = 5;
+  CONTROL_CAPABILITY_READ_SESSIONS = 6;
+  CONTROL_CAPABILITY_READ_TRANSCRIPTS = 7;
+  CONTROL_CAPABILITY_ASSEMBLE_CONTEXT = 8;
+  CONTROL_CAPABILITY_APPROVAL_PROMPT = 9;
+}
+
+// An engine's own tool, named engine-neutrally.
+enum NativeTool {
+  NATIVE_TOOL_UNSPECIFIED = 0;
+  NATIVE_TOOL_SUBAGENTS = 1;
+  NATIVE_TOOL_NATIVE_MESSAGING = 2;
+}
+
+// The session's permission set, as its launch recorded it.
+message PermissionGrant {
+  uint32 delegation_limit = 1;
+  repeated ControlCapability control = 2;
+  repeated NativeTool native_denied = 3;
+}
+
+// When a runner restarts a crashed engine.
+enum RestartMode {
+  RESTART_MODE_UNSPECIFIED = 0;
+  RESTART_MODE_NEVER = 1;
+  RESTART_MODE_ON_CRASH = 2;
+}
+
+// A turn's failure that a restart cannot help, as the runs domain classes
+// it (`ctxloom.runs.v1.TurnFailureClass`); its own enum, so this package
+// imports no domain's.
+enum RestartFailureClass {
+  RESTART_FAILURE_CLASS_UNSPECIFIED = 0;
+  RESTART_FAILURE_CLASS_RATE_LIMITED = 1;
+  RESTART_FAILURE_CLASS_CREDENTIAL_REFUSED = 2;
+  RESTART_FAILURE_CLASS_ENGINE_ERROR = 3;
+}
+
+// The runner's own restart policy: at most `max` restarts within `window`,
+// each after a backoff doubling from `backoff_first` to `backoff_max`, reset
+// by an engine up `healthy_after`.
+message RestartPolicy {
+  RestartMode mode = 1;
+  uint32 max = 2;
+  google.protobuf.Duration window = 3;
+  google.protobuf.Duration backoff_first = 4;
+  google.protobuf.Duration backoff_max = 5;
+  google.protobuf.Duration healthy_after = 6;
+  repeated RestartFailureClass not_after = 7;
+}
+
+// How a runner meets the daemon's absence.
+message OutageSettings {
+  // How long an unannounced outage lasts before the engine hears of it.
+  google.protobuf.Duration notice_after = 1;
+  // How long after the warning the engine has to write its note and end.
+  google.protobuf.Duration grace = 2;
+}
+
+// Start the engine from the launch context.
+message Start {
+  Cause cause = 1;
+}
+
+// End the engine gracefully: interrupt a turn in flight, close its input,
+// wait `grace`, then end its process tree.
+message Close {
+  Cause cause = 1;
+  google.protobuf.Duration grace = 2;
+}
+
+// How a `Stop` stops.
+enum StopMode {
+  STOP_MODE_UNSPECIFIED = 0;
+  // Cut the turn in flight; the engine lives.
+  STOP_MODE_INTERRUPT = 1;
+  STOP_MODE_KILL = 2;
+}
+
+// Stop the engine, or its turn.
+message Stop {
+  Cause cause = 1;
+  StopMode mode = 2;
+}
+
+// Close the engine, then start it resuming its conversation.
+message Restart {
+  Cause cause = 1;
+}
+
+// Hand the engine the clear `clear_id`.
+message Clear {
+  string clear_id = 1;
+  Cause cause = 2;
+}
+
+// A turn is queued: dial the Turn stream for it.
+message TurnReady {
+  TurnRef turn = 1;
+}
+
+// The daemon is leaving (a drain, a stop, a replace) and expects to be back
+// within `back_within`: no outage notice before then.
+message Leaving {
+  google.protobuf.Duration back_within = 1;
+}
+
+// A change to what the launch context carried; an absent part is
+// unchanged.
+message Policy {
+  Cause cause = 1;
+  PermissionGrant grant = 2;
+  RestartPolicy restart = 3;
+  OutageSettings outage = 4;
+}
+
+// A message up a Turn stream.
+message TurnRequest {
+  oneof kind {
+    Open open = 1;
+    Took took = 2;
+    Refused refused = 3;
+    Output output = 4;
+    Closing closing = 5;
+  }
+}
+
+// First on a Turn stream: the turn it is for.
+message Open {
+  TurnRef turn = 1;
+}
+
+// How the engine took a fed message.
+enum Queued {
+  QUEUED_UNSPECIFIED = 0;
+  QUEUED_WRITTEN = 1;
+  QUEUED_HELD = 2;
+  QUEUED_INTERRUPTING = 3;
+  // Fed before: nothing was fed again.
+  QUEUED_ALREADY = 4;
+}
+
+// The engine took message `message_id`.
+message Took {
+  string message_id = 1;
+  Queued queued = 2;
+}
+
+// The engine could not take message `message_id`.
+message Refused {
+  string message_id = 1;
+  string why = 2;
+}
+
+// The engine's live output: opaque, lossy, never a record.
+message Output {
+  bytes bytes = 1;
+}
+
+// The turn ended; the stream closes after it. The record is the runner's
+// fact.
+message Closing {
+  string summary = 1;
+}
+
+// A message down a Turn stream.
+message TurnResponse {
+  oneof kind {
+    Feed feed = 1;
+    Interrupt interrupt = 2;
+  }
+}
+
+// How a fed message reaches the turn, as the session's message delivery
+// (`ctxloom.sessions.v1.Delivery`); its own enum, so this package imports
+// no domain's.
+enum FeedDelivery {
+  FEED_DELIVERY_UNSPECIFIED = 0;
+  FEED_DELIVERY_WAKE = 1;
+  FEED_DELIVERY_STEER = 2;
+  FEED_DELIVERY_INTERRUPT = 3;
+  FEED_DELIVERY_URGENT = 4;
+}
+
+// One message of the turn, citing the recorded page that queued it.
+message Feed {
+  string message_id = 1;
+  string text = 2;
+  FeedDelivery delivery = 3;
+  Cause cause = 4;
+}
+
+// Cut the turn.
+message Interrupt {}

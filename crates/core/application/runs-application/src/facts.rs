@@ -520,6 +520,24 @@ impl<E: Edge> Facts<E> {
     /// Say `book`, a lease fact of the core's own (a daemon's: it is no
     /// principal's), through the unexposed path.
     pub async fn lease(&self, book: CommandBook) -> Result<Recorded, AppError> {
+        self.unexposed(book).await
+    }
+
+    /// The record that `message_ids` of `run`, queued by its page `turn`,
+    /// were fed to the child's LLM ([`turn_fed_book`]), through the unexposed
+    /// path: a runner's record of what its engine took is the daemon's own
+    /// fact, under the same key.
+    pub async fn turn_fed(
+        &self,
+        run: &Uuid,
+        turn: u64,
+        message_ids: &[String],
+    ) -> Result<Recorded, AppError> {
+        self.unexposed(turn_fed_book(run, turn, message_ids)).await
+    }
+
+    /// Say `book`, a fact of the core's own, through the unexposed path.
+    async fn unexposed(&self, book: CommandBook) -> Result<Recorded, AppError> {
         match self.edge.handle(book).await {
             Ok(answered) => Recorded::of(&answered).ok_or_else(|| AppError::Failed {
                 reason: "the kernel gave no delivery outcome".to_string(),

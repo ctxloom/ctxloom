@@ -541,6 +541,23 @@ fn a_turn_fed_is_a_fact_on_the_runs_stream_keyed_by_its_range() {
     assert!(fact.payload.unwrap().type_url.ends_with("RecordTurnFed"));
 }
 
+// A runner's record that a message was fed is the daemon's own book, through
+// the unexposed path: recorded once, and a resend of it is the same fact.
+#[tokio::test]
+async fn a_turn_fed_is_recorded_once_through_the_unexposed_path() {
+    let world = World::new().await;
+    let facts = Facts::new(Arc::clone(&world.edge));
+    let run = &world.me.identity.run;
+    let fed = ["m-1".to_string()];
+    assert_eq!(facts.turn_fed(run, 3, &fed).await, Ok(Recorded::Applied));
+    let pages = world.edge.pages(&world.me.identity.run_cover()).await.len();
+    assert_eq!(facts.turn_fed(run, 3, &fed).await, Ok(Recorded::Duplicate));
+    assert_eq!(
+        world.edge.pages(&world.me.identity.run_cover()).await.len(),
+        pages
+    );
+}
+
 // A credential's record is one fact on the run's stream, keyed by its kind: a
 // second issue of a kind is the same key.
 #[test]

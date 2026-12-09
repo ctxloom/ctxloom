@@ -4,7 +4,7 @@
 use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
 use runs_application::{Observation, RunnerFact};
 
-use crate::{fact_of, written, Fact, Written};
+use crate::{fact_of, written, Cause, Fact, Written};
 
 fn ids(of: &[&str]) -> Vec<String> {
     of.iter().map(|id| id.to_string()).collect()
@@ -127,6 +127,27 @@ fn a_turns_start_and_end_are_the_runs() {
 }
 
 // Each failure class of a turn is the run's class of the same name.
+// A message the runner fed is the run's fed record, the turn it names the
+// page that queued it, so the daemon's buffer drops it as it would its own.
+#[test]
+fn a_fed_message_is_the_runs_fed_record_of_its_queueing_page() {
+    let fact = Fact::TurnFed {
+        cause: Cause {
+            stream: "runs/run-1".to_string(),
+            sequence: 4,
+        },
+        message_ids: ids(&["m2"]),
+    };
+
+    assert_eq!(
+        written(&fact, None),
+        [Written::Fed(runs::RecordTurnFed {
+            turn: 4,
+            message_ids: ids(&["m2"]),
+        })]
+    );
+}
+
 #[test]
 fn each_failure_class_is_the_runs_of_its_name() {
     let classes = [

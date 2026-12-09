@@ -7,18 +7,36 @@ use std::time::Duration;
 use run_ports::{ChildError, ChildObservation, Exit, TurnOutcome};
 
 use crate::fakes::{crashed, driven, granting, launch, quit, secs, Did, Rig};
-use crate::{Applied, Cause, Face, Fact, Killed, Message, NativeTool, RunnerError, Took, Up};
+use crate::{
+    Applied, Cause, Delivery, Face, Fact, Killed, Message, NativeTool, Queued, RunnerError, Took,
+    Up,
+};
 
-fn cause(name: &str) -> Cause {
-    Cause(name.to_string())
+/// The page of the run's stream that recorded an order.
+fn cause(sequence: u64) -> Cause {
+    Cause {
+        stream: "runs/run-1".to_string(),
+        sequence,
+    }
 }
 
 fn message(id: &str) -> Message {
     Message {
         id: id.to_string(),
         text: format!("text of {id}"),
+        delivery: Delivery::Wake,
     }
 }
+
+fn steer(id: &str) -> Message {
+    Message {
+        delivery: Delivery::Steer,
+        ..message(id)
+    }
+}
+
+const FED: Took = Took::Queued(Queued::Written);
+const ALREADY: Took = Took::Queued(Queued::Already);
 
 fn ids(ids: &[&str]) -> Vec<String> {
     ids.iter().map(|id| id.to_string()).collect()
@@ -107,17 +125,17 @@ fn an_engine_that_will_not_start_is_reported_and_ends_the_runner() {
 fn a_feed_with_a_cited_cause_feeds_the_engine_once_and_reports_the_turn() {
     let mut rig = running(driven());
 
-    let took = rig.runner.feed(cause("queued-1"), vec![message("m1")]);
+    let took = rig.runner.feed(cause(1), message("m1"));
     rig.runner.observe(turn_started(&["m1"]));
     rig.runner.observe(turn_answered(&["m1"]));
 
-    assert_eq!(took, Took::Fed);
+    assert_eq!(took, FED);
     assert_eq!(rig.engine.told(), ids(&["m1"]));
     assert_eq!(
         rig.link.facts(),
         vec![
             Fact::TurnFed {
-                cause: cause("queued-1"),
+                cause: cause(1),
                 message_ids: ids(&["m1"])
             },
             Fact::TurnStarted {
@@ -131,22 +149,19 @@ fn a_feed_with_a_cited_cause_feeds_the_engine_once_and_reports_the_turn() {
     );
 }
 
-// 3. the same cause fed twice feeds once, across a local restart too
+// 3. the same message of a cause fed twice feeds once, across a local restart too
 
 #[test]
-fn the_same_cause_fed_twice_feeds_once_even_across_a_local_restart() {
+fn the_same_message_of_a_cause_fed_twice_feeds_once_even_across_a_local_restart() {
     let mut rig = running(driven());
 
-    let first = rig.runner.feed(cause("queued-1"), vec![message("m1")]);
-    let again = rig.runner.feed(cause("queued-1"), vec![message("m1")]);
+    let first = rig.runner.feed(cause(1), message("m1"));
+    let again = rig.runner.feed(cause(1), message("m1"));
     rig.runner.observe(exited(crashed()));
     rig.wait(secs(1));
-    let after_restart = rig.runner.feed(cause("queued-1"), vec![message("m1")]);
+    let after_restart = rig.runner.feed(cause(1), message("m1"));
 
-    assert_eq!(
-        (first, again, after_restart),
-        (Took::Fed, Took::Already, Took::Already)
-    );
+    assert_eq!((first, again, after_restart), (FED, ALREADY, ALREADY));
     assert_eq!(
         rig.engine.starts(),
         vec![None, Some("native-1".to_string())]
@@ -164,16 +179,16 @@ fn the_same_cause_fed_twice_feeds_once_even_across_a_local_restart() {
 #[test]
 fn a_feed_resent_after_a_runner_restart_answers_already_when_the_outbox_holds_its_turn_fed() {
     let outbox = vec![Fact::TurnFed {
-        cause: cause("queued-1"),
+        cause: cause(1),
         message_ids: ids(&["m1"]),
     }];
     let mut rig = Rig::restarted(driven(), outbox);
     rig.runner.start();
 
-    let resent = rig.runner.feed(cause("queued-1"), vec![message("m1")]);
-    let new = rig.runner.feed(cause("queued-2"), vec![message("m2")]);
+    let resent = rig.runner.feed(cause(1), message("m1"));
+    let new = rig.runner.feed(cause(2), message("m2"));
 
-    assert_eq!((resent, new), (Took::Already, Took::Fed));
+    assert_eq!((resent, new), (ALREADY, FED));
     assert_eq!(rig.engine.told(), ids(&["m2"]));
 }
 
@@ -185,9 +200,127 @@ fn an_outbox_fact_that_is_not_a_turn_fed_seeds_no_cause() {
     let mut rig = Rig::restarted(driven(), outbox);
     rig.runner.start();
 
-    let took = rig.runner.feed(cause("queued-1"), vec![message("m1")]);
+    let took = rig.runner.feed(cause(1), message("m1"));
 
-    assert_eq!(took, Took::Fed);
+    assert_eq!(took, FED);
+}
+
+// A turn's messages come one feed each, and each the engine takes is
+// recorded fed on its own: a turn fed in part is recorded in part.
+#[test]
+fn each_message_of_a_turn_is_fed_and_recorded_fed_on_its_own() {
+    let mut rig = running(driven());
+
+    let took = (
+        rig.runner.feed(cause(1), message("m1")),
+        rig.runner.feed(cause(1), steer("m2")),
+    );
+
+    assert_eq!(took, (FED, FED));
+    assert_eq!(rig.engine.told(), ids(&["m1", "m2"]));
+    assert_eq!(
+        rig.link.facts(),
+        vec![
+            Fact::TurnFed {
+                cause: cause(1),
+                message_ids: ids(&["m1"])
+            },
+            Fact::TurnFed {
+                cause: cause(1),
+                message_ids: ids(&["m2"])
+            },
+        ]
+    );
+}
+
+// A turn fed in part before the runner restarted is resent whole; the
+// runner feeds only what its outbox does not record fed.
+#[test]
+fn a_resent_turn_feeds_only_the_messages_its_outbox_does_not_record_fed() {
+    let outbox = vec![Fact::TurnFed {
+        cause: cause(1),
+        message_ids: ids(&["m1"]),
+    }];
+    let mut rig = Rig::restarted(driven(), outbox);
+    rig.runner.start();
+
+    let took = (
+        rig.runner.feed(cause(1), message("m1")),
+        rig.runner.feed(cause(1), steer("m2")),
+    );
+
+    assert_eq!(took, (ALREADY, FED));
+    assert_eq!(rig.engine.told(), ids(&["m2"]));
+}
+
+// What the engine refuses goes back up for the daemon to send again, and
+// every later message of its turn waits behind it, refused without reaching
+// the engine, so none overtakes it. The runner retries nothing itself.
+#[test]
+fn a_refused_message_holds_back_the_rest_of_its_turn_until_the_engine_takes_it() {
+    let mut rig = running(driven());
+    rig.engine
+        .answer("m2", Err("agent-feed-port-closed".to_string()));
+
+    let first = (
+        rig.runner.feed(cause(1), message("m1")),
+        rig.runner.feed(cause(1), steer("m2")),
+        rig.runner.feed(cause(1), steer("m3")),
+    );
+    rig.engine.answer("m2", Ok(Queued::Written));
+    let again = (
+        rig.runner.feed(cause(1), steer("m2")),
+        rig.runner.feed(cause(1), steer("m3")),
+    );
+
+    assert_eq!(
+        first,
+        (
+            FED,
+            Took::Refused {
+                why: "agent-feed-port-closed".to_string()
+            },
+            Took::Refused {
+                why: "runner-core-feed-behind-refused".to_string()
+            }
+        )
+    );
+    assert_eq!(again, (FED, FED));
+    assert_eq!(rig.engine.told(), ids(&["m1", "m2", "m2", "m3"]));
+    let fed: Vec<Vec<String>> = rig
+        .link
+        .facts()
+        .into_iter()
+        .filter_map(|fact| match fact {
+            Fact::TurnFed { message_ids, .. } => Some(message_ids),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fed, [ids(&["m1"]), ids(&["m2"]), ids(&["m3"])]);
+}
+
+// A message the engine only holds behind the turn in flight is not fed: its
+// record is the engine's own turn start. One its conversation already took
+// is fed, and recorded so.
+#[test]
+fn a_held_message_is_not_recorded_fed_and_one_already_taken_is() {
+    let mut rig = running(driven());
+    rig.engine.answer("m1", Ok(Queued::Held));
+    rig.engine.answer("m2", Ok(Queued::Already));
+
+    let took = (
+        rig.runner.feed(cause(1), message("m1")),
+        rig.runner.feed(cause(2), message("m2")),
+    );
+
+    assert_eq!(took, (Took::Queued(Queued::Held), ALREADY));
+    assert_eq!(
+        rig.link.facts(),
+        vec![Fact::TurnFed {
+            cause: cause(2),
+            message_ids: ids(&["m2"])
+        }]
+    );
 }
 
 // 4. one-turn
@@ -198,13 +331,12 @@ fn a_one_turn_engine_has_its_input_closed_at_the_result_and_not_before() {
     context.one_turn = true;
     let mut rig = running(context);
 
-    rig.runner.feed(cause("queued-1"), vec![message("m1")]);
+    rig.runner.feed(cause(1), message("m1"));
     rig.runner.observe(turn_started(&["m1"]));
-    let steer = rig.runner.feed(cause("queued-2"), vec![message("m2")]);
+    let steer = rig.runner.feed(cause(2), steer("m2"));
 
     assert_eq!(
-        steer,
-        Took::Fed,
+        steer, FED,
         "a steer while the turn is open reaches the engine"
     );
     assert_eq!(rig.engine.told(), ids(&["m1", "m2"]));
@@ -299,7 +431,7 @@ fn never_restarted(mut rig: Rig, exit: Exit) {
 #[test]
 fn an_exit_after_close_is_never_restarted() {
     let mut rig = running(driven());
-    assert_eq!(rig.runner.close(cause("close-1")), Applied::Done);
+    assert_eq!(rig.runner.close(cause(11)), Applied::Done);
     assert_eq!(rig.engine.did().last(), Some(&Did::End));
     never_restarted(rig, crashed());
 }
@@ -307,7 +439,7 @@ fn an_exit_after_close_is_never_restarted() {
 #[test]
 fn an_exit_after_stop_is_never_restarted() {
     let mut rig = running(driven());
-    assert_eq!(rig.runner.stop(cause("stop-1")), Applied::Done);
+    assert_eq!(rig.runner.stop(cause(12)), Applied::Done);
     assert_eq!(rig.engine.did().last(), Some(&Did::Kill));
     never_restarted(rig, crashed());
 }
@@ -333,8 +465,8 @@ fn a_stop_delivered_during_the_backoff_prevents_the_restart() {
 
     rig.runner.observe(exited(crashed()));
     rig.wait(Duration::from_millis(500));
-    let stopped = rig.runner.stop(cause("stop-1"));
-    let again = rig.runner.stop(cause("stop-1"));
+    let stopped = rig.runner.stop(cause(12));
+    let again = rig.runner.stop(cause(12));
     rig.wait(secs(60));
 
     assert_eq!((stopped, again), (Applied::Done, Applied::NotApplicable));
@@ -460,7 +592,7 @@ fn a_crash_before_the_warning_restarts_by_policy_and_holds_the_report() {
 #[test]
 fn a_link_restored_inside_the_grace_flushes_in_order_and_withdraws_the_warning() {
     let mut rig = running(driven());
-    rig.runner.feed(cause("queued-1"), vec![message("m1")]);
+    rig.runner.feed(cause(1), message("m1"));
     rig.link.forget();
 
     rig.runner.severed();
@@ -483,10 +615,7 @@ fn a_link_restored_inside_the_grace_flushes_in_order_and_withdraws_the_warning()
             Up::Flushed,
         ]
     );
-    assert_eq!(
-        rig.runner.feed(cause("queued-1"), vec![message("m1")]),
-        Took::Already
-    );
+    assert_eq!(rig.runner.feed(cause(1), message("m1")), ALREADY);
     assert_eq!(
         rig.engine.told(),
         ids(&["m1", "grace-warning:1", "grace-withdrawn:1"])

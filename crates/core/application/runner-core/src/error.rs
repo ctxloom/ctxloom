@@ -8,6 +8,9 @@ use coded_diagnostic::{code, Arg, Diagnostic};
 pub enum RunnerError {
     /// The agent called a tool its grant does not hold.
     ToolNotGranted { tool: String },
+    /// A message of a turn was not fed: an earlier message of the same turn,
+    /// `refused`, was refused by the engine and has not been taken since.
+    FeedBehindRefused { refused: String },
 }
 
 impl fmt::Display for RunnerError {
@@ -22,12 +25,16 @@ impl Diagnostic for RunnerError {
     fn code(&self) -> &str {
         match self {
             RunnerError::ToolNotGranted { .. } => code!("tool-not-granted"),
+            RunnerError::FeedBehindRefused { .. } => code!("feed-behind-refused"),
         }
     }
 
     fn args(&self) -> Vec<(&str, Arg)> {
         match self {
             RunnerError::ToolNotGranted { tool } => vec![("tool", tool.as_str().into())],
+            RunnerError::FeedBehindRefused { refused } => {
+                vec![("refused", refused.as_str().into())]
+            }
         }
     }
 }
@@ -41,9 +48,14 @@ pub const EN_US: (&str, &str) = (
 /// One value of every error that is this crate's own, for the catalog test.
 #[cfg(any(test, feature = "test-support"))]
 pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
-    vec![Box::new(RunnerError::ToolNotGranted {
-        tool: "launch_child".to_string(),
-    })]
+    vec![
+        Box::new(RunnerError::ToolNotGranted {
+            tool: "launch_child".to_string(),
+        }),
+        Box::new(RunnerError::FeedBehindRefused {
+            refused: "m2".to_string(),
+        }),
+    ]
 }
 
 #[cfg(test)]

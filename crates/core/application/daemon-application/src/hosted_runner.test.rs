@@ -14,11 +14,12 @@ use std::sync::{Arc, Mutex};
 
 use agent_feed_port::{Cause, Clearing, FeedError, Gate, Queued, Recorded};
 use angzarr_embedded::v1::{event_page, CommandBook, Cover, Uuid};
-use angzarr_embedded::{CommandBookExt, Failure, Payload};
+use angzarr_embedded::{CommandBookExt, Payload};
 use run_launcher::fakes::{session_cover, TestEdge};
 use run_ports::{ChildControl, ChildError, Edge, Token, TokenSource};
+use runner_core::Written;
 use runs::RunEvent;
-use runs_application::turn_fed_book;
+use runs_application::Facts;
 use sessions::Delivery;
 
 use crate::{Daemon, Down, Ears, RunnerHosts, RunnerLaunch, RunnerStreams};
@@ -46,8 +47,9 @@ struct Runners {
     detached: Mutex<BTreeSet<String>>,
     /// Each runner spawned: its run and its bootstrap token.
     spawned: Mutex<Vec<(String, Token)>>,
-    /// What the runners recorded and have not yet written: their outboxes.
-    outbox: Mutex<Vec<CommandBook>>,
+    /// What the runners recorded and have not yet written, by run: their
+    /// outboxes.
+    outbox: Mutex<Vec<(String, runner_core::Fact)>>,
     /// What the runners sent up as `Refused` and the daemon has not asked
     /// for: each refused id, by run.
     refused: Mutex<Vec<(String, String)>>,
@@ -132,8 +134,14 @@ impl RunnerStreams for Runners {
                 match control.send(cited(Gate::TurnQueued), &cause, message, delivery) {
                     Ok(Queued::Written | Queued::Interrupting | Queued::Already) => {
                         refusing.remove(&turn);
-                        let fed = turn_fed_book(&root_of(run), cause.sequence, &[id]);
-                        self.outbox.lock().unwrap().push(fed);
+                        let fed = runner_core::Fact::TurnFed {
+                            cause: runner_core::Cause {
+                                stream: cause.stream.clone(),
+                                sequence: cause.sequence,
+                            },
+                            message_ids: vec![id],
+                        };
+                        self.outbox.lock().unwrap().push((run.to_string(), fed));
                     }
                     Ok(Queued::Held) => {
                         refusing.remove(&turn);
@@ -181,12 +189,19 @@ pub(crate) async fn drain() -> bool {
     let Some(runners) = RUNNERS.with(|runners| runners.borrow().clone()) else {
         return false;
     };
-    let books = std::mem::take(&mut *runners.outbox.lock().unwrap());
-    let drained = !books.is_empty();
-    for book in books {
-        match runners.edge.handle(book).await {
-            Ok(_) | Err(Failure::Projection { .. } | Failure::Downstream { .. }) => {}
-            Err(other) => panic!("a runner's record: {other:?}"),
+    let held = std::mem::take(&mut *runners.outbox.lock().unwrap());
+    let drained = !held.is_empty();
+    let facts = Facts::new(Arc::clone(&runners.edge));
+    // As a runner's records are written: what runner-core writes each fact as.
+    for (run, fact) in held {
+        for record in runner_core::written(&fact, None) {
+            let Written::Fed(fed) = record else {
+                panic!("a runner's fed record, not {record:?}");
+            };
+            facts
+                .turn_fed(&root_of(&run), fed.turn, &fed.message_ids)
+                .await
+                .expect("a runner's fed record");
         }
     }
     drained

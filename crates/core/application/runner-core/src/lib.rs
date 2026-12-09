@@ -26,7 +26,7 @@ pub use context::{Face, Grant, LaunchContext, Outage, RestartMode, RestartPolicy
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{RunnerError, EN_US};
-pub use fact::{Applied, Cause, Fact, Killed, Message, Took, Up};
+pub use fact::{Applied, Cause, Delivery, Fact, Killed, Message, Queued, Took, Up};
 pub use filter::{Filter, NativeTool};
 pub use ports::{Clock, Engine, Link};
 pub use record::{fact_of, written, Written};

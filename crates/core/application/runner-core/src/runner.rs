@@ -7,13 +7,14 @@
 //! the engine was already warned of an outage: then the restart waits for the
 //! link to come back inside the grace, or never happens.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
 use run_ports::{ChildError, ChildObservation, Exit};
 
 use crate::context::{Face, LaunchContext, RestartMode};
-use crate::fact::{Applied, Cause, Fact, Killed, Message, Took, Up};
+use crate::error::RunnerError;
+use crate::fact::{Applied, Cause, Fact, Killed, Message, Queued, Took, Up};
 use crate::filter::Filter;
 use crate::ports::{Clock, Engine, Link};
 use crate::warning;
@@ -59,9 +60,15 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
     turn_open: bool,
     /// The engine's own conversation, resumed by a restart.
     native_id: Option<String>,
-    /// Every cause acted on, kept across the engine's restarts and, for the
-    /// turns fed, seeded from the outbox at construction.
+    /// Every close and stop acted on, by cause, kept across the engine's
+    /// restarts.
     applied: BTreeSet<Cause>,
+    /// Every message fed, by its turn's cause and its id, kept across the
+    /// engine's restarts and seeded from the outbox at construction.
+    fed: BTreeSet<(Cause, String)>,
+    /// Each turn whose engine refused a message not taken since: that
+    /// message, which every later one of the turn waits behind.
+    refusing: BTreeMap<Cause, String>,
     /// When each restart inside the policy's window was made.
     restarts: Vec<Duration>,
     attached: bool,
@@ -74,8 +81,8 @@ pub struct Runner<E: Engine, L: Link, C: Clock> {
 impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
     /// A runner attached to its daemon, its engine not yet started.
     /// `outbox` is what its outbox still holds from an earlier run of this
-    /// session's runner: the causes of its `TurnFed` records are applied
-    /// already, so a `Feed` the daemon sends again answers [`Took::Already`].
+    /// session's runner: the messages of its `TurnFed` records are fed
+    /// already, so a `Feed` the daemon sends again answers [`Queued::Already`].
     pub fn new(
         context: LaunchContext,
         engine: E,
@@ -94,13 +101,18 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
             intended: false,
             turn_open: false,
             native_id: None,
-            applied: outbox
+            applied: BTreeSet::new(),
+            fed: outbox
                 .into_iter()
-                .filter_map(|fact| match fact {
-                    Fact::TurnFed { cause, .. } => Some(cause),
-                    _ => None,
+                .flat_map(|fact| match fact {
+                    Fact::TurnFed { cause, message_ids } => message_ids
+                        .into_iter()
+                        .map(|id| (cause.clone(), id))
+                        .collect(),
+                    _ => Vec::new(),
                 })
                 .collect(),
+            refusing: BTreeMap::new(),
             restarts: Vec::new(),
             attached: true,
             absence: None,
@@ -123,25 +135,47 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         }
     }
 
-    /// Give the engine the messages of `cause`, once: a turn when it is
-    /// idle, a steer of the turn in flight when it is not.
-    pub fn feed(&mut self, cause: Cause, messages: Vec<Message>) -> Took {
-        if self.applied.contains(&cause) {
-            return Took::Already;
+    /// Give the engine `message` of the turn `cause` queued, once, as its
+    /// delivery says; what it took is recorded fed, message by message. A
+    /// message behind one of its turn the engine refused is refused too, so
+    /// none overtakes it: the daemon sends them again, in order.
+    pub fn feed(&mut self, cause: Cause, message: Message) -> Took {
+        let key = (cause, message.id.clone());
+        if self.fed.contains(&key) {
+            return Took::Queued(Queued::Already);
         }
+        let (cause, id) = key;
         if self.phase != Phase::Running || self.intended {
             return Took::NoEngine;
         }
-        for message in &messages {
-            self.engine.tell(message);
+        if let Some(refused) = self.refusing.get(&cause).filter(|first| **first != id) {
+            let behind = RunnerError::FeedBehindRefused {
+                refused: refused.clone(),
+            };
+            return Took::Refused {
+                why: coded_diagnostic::Diagnostic::code(&behind).to_string(),
+            };
         }
-        self.applied.insert(cause.clone());
-        self.turn_open = true;
-        self.emit(Fact::TurnFed {
-            cause,
-            message_ids: messages.into_iter().map(|message| message.id).collect(),
-        });
-        Took::Fed
+        match self.engine.tell(&message) {
+            Err(why) => {
+                self.refusing.insert(cause, id);
+                Took::Refused { why }
+            }
+            Ok(queued) => {
+                self.refusing.remove(&cause);
+                if matches!(queued, Queued::Written | Queued::Interrupting) {
+                    self.turn_open = true;
+                }
+                if queued != Queued::Held {
+                    self.fed.insert((cause.clone(), id.clone()));
+                    self.emit(Fact::TurnFed {
+                        cause,
+                        message_ids: vec![id],
+                    });
+                }
+                Took::Queued(queued)
+            }
+        }
     }
 
     /// End the engine gracefully, for good.
@@ -216,7 +250,9 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         self.link.send(Up::Flushed);
         let warned = absence.is_some_and(|absence| absence.warned_at.is_some());
         if warned && self.phase == Phase::Running && !self.intended {
-            self.engine.tell(&warning::withdrawn(self.outages));
+            // Nobody is told what the engine made of a warning: it is not a
+            // feed, and the daemon is not the one asking.
+            let _ = self.engine.tell(&warning::withdrawn(self.outages));
         }
         if let Phase::Declined { exit } = self.phase.clone() {
             self.crashed(exit, Duration::ZERO);
@@ -381,7 +417,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         if self.phase == Phase::Running && !self.intended {
             let context = &self.context;
             let message = warning::grace(self.outages, context.outage.grace, &context.resume_note);
-            self.engine.tell(&message);
+            let _ = self.engine.tell(&message);
             self.emit(Fact::GraceWarned);
         }
     }

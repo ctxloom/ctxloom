@@ -13,6 +13,9 @@ use crate::fact::Fact;
 pub enum Written {
     Runner(RunnerFact),
     Observed(Observation),
+    /// The run's record that messages were fed (`runs::turn_fed_key`): the
+    /// turn is the page that queued them.
+    Fed(runs::RecordTurnFed),
 }
 
 /// The records `fact` is written as. `transcripts` is where the engine writes
@@ -63,10 +66,13 @@ pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
                 diagnosis: Default::default(),
             },
         ))],
+        Fact::TurnFed { cause, message_ids } => vec![Written::Fed(runs::RecordTurnFed {
+            turn: cause.sequence,
+            message_ids: message_ids.clone(),
+        })],
         Fact::ConversationCleared { native_id: None }
         | Fact::RunnerStarted { .. }
         | Fact::LaunchFailed { .. }
-        | Fact::TurnFed { .. }
         | Fact::AgentRestarted { .. }
         | Fact::AgentCrashLoop { .. }
         | Fact::GraceWarned

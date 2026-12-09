@@ -5,15 +5,33 @@ use std::time::Duration;
 use run_ports::{ChildError, Exit, TurnOutcome};
 
 /// The recorded order a daemon's command cites (a `TurnQueued`, a
-/// `StopRequested`): the runner acts on each cause at most once.
+/// `StopRequested`): the page of `stream` (`<domain>/<root>`) at `sequence`.
+/// The runner acts on each cause at most once.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Cause(pub String);
+pub struct Cause {
+    pub stream: String,
+    pub sequence: u64,
+}
+
+/// How a message reaches the engine's turn, as the session's delivery says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// A turn when the engine is idle; mid-turn, it waits for the turn to end.
+    Wake,
+    /// Joined to the turn in flight without cutting it.
+    Steer,
+    /// The turn in flight ends at its next point; this message starts the next.
+    Urgent,
+    /// The turn in flight is cut now; this message starts the next.
+    Interrupt,
+}
 
 /// One input for the engine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     pub id: String,
     pub text: String,
+    pub delivery: Delivery,
 }
 
 /// What the runner sends up its link.
@@ -43,7 +61,8 @@ pub enum Fact {
     ConversationCleared {
         native_id: Option<String>,
     },
-    /// The messages of `cause` were given to the engine.
+    /// Messages of `cause` were given to the engine: each one is its own
+    /// record, a turn fed in part recorded in part.
     TurnFed {
         cause: Cause,
         message_ids: Vec<String>,
@@ -87,14 +106,32 @@ pub enum Killed {
     GraceEnded,
 }
 
-/// The answer to a feed.
+/// How the engine took a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Took {
-    Fed,
-    /// Its cause was fed before: nothing reached the engine.
+pub enum Queued {
+    /// Handed to the engine: it is the turn, or joined to the one in flight.
+    Written,
+    /// Held behind the turn in flight: not fed yet, and recorded fed by the
+    /// engine's own turn start.
+    Held,
+    /// The turn in flight was asked to stop; this message is the next turn.
+    Interrupting,
+    /// Taken before: nothing was fed again.
     Already,
+}
+
+/// The answer to a feed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Took {
+    Queued(Queued),
     /// No engine is running to take it.
     NoEngine,
+    /// It did not reach the engine, for `why` (a diagnostic's code): the
+    /// engine refused it, or an earlier message of its turn was refused and
+    /// it waits behind that one. The daemon sends it again.
+    Refused {
+        why: String,
+    },
 }
 
 /// The answer to a close or a stop.

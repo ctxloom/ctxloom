@@ -10,7 +10,7 @@ use std::time::Duration;
 use run_ports::{ChildError, Exit, Launch, LaunchKind, Stdio, TurnCommand};
 
 use crate::{
-    Clock, Engine, Face, Fact, Grant, LaunchContext, Link, Message, Outage, RestartMode,
+    Clock, Engine, Face, Fact, Grant, LaunchContext, Link, Message, Outage, Queued, RestartMode,
     RestartPolicy, Runner, Up,
 };
 
@@ -32,6 +32,8 @@ struct EngineState {
     did: Vec<Did>,
     refuse: Option<ChildError>,
     next_pid: u32,
+    /// How it answers a message, by id; one not named is written.
+    answers: BTreeMap<String, Result<Queued, String>>,
 }
 
 #[derive(Clone, Default)]
@@ -64,6 +66,11 @@ impl FakeEngine {
             .collect()
     }
 
+    /// Answer message `id` with `answer` from now on.
+    pub(crate) fn answer(&self, id: &str, answer: Result<Queued, String>) {
+        self.0.borrow_mut().answers.insert(id.to_string(), answer);
+    }
+
     pub(crate) fn refuse_to_start(&self, error: ChildError) {
         self.0.borrow_mut().refuse = Some(error);
     }
@@ -83,8 +90,14 @@ impl Engine for FakeEngine {
         Ok(4000 + state.next_pid)
     }
 
-    fn tell(&mut self, message: &Message) {
-        self.0.borrow_mut().did.push(Did::Tell(message.clone()));
+    fn tell(&mut self, message: &Message) -> Result<Queued, String> {
+        let mut state = self.0.borrow_mut();
+        state.did.push(Did::Tell(message.clone()));
+        state
+            .answers
+            .get(&message.id)
+            .cloned()
+            .unwrap_or(Ok(Queued::Written))
     }
 
     fn close_input(&mut self) {

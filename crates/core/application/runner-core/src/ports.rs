@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use run_ports::{ChildError, Launch};
 
-use crate::fact::{Message, Up};
+use crate::fact::{Message, Queued, Up};
 
 /// The one engine process a runner supervises. Its observations come back
 /// through [`crate::Runner::observe`]; a write that fails shows there as the
@@ -14,10 +14,10 @@ pub trait Engine {
     /// started process's id.
     fn start(&mut self, launch: &Launch, resume: Option<&str>) -> Result<u32, ChildError>;
 
-    /// Give the engine `message`: a new turn when it is idle, a steer of the
-    /// turn in flight when it is not. A user-facing engine is woken and told
-    /// it through its prompt hook.
-    fn tell(&mut self, message: &Message);
+    /// Give the engine `message`, as its delivery says. A user-facing engine
+    /// is woken and told it through its prompt hook. How the engine took it,
+    /// or why it would not (a diagnostic's code).
+    fn tell(&mut self, message: &Message) -> Result<Queued, String>;
 
     /// Close the engine's input, so it exits after the turn in flight.
     fn close_input(&mut self);

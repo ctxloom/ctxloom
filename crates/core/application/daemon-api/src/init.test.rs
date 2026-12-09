@@ -400,7 +400,10 @@ impl crate::library_reads::Libraries for Marked {
 
 /// The project `name_new` names for an init at the root whose marker is
 /// `marked`, in a daemon that already knows `known` (by its id).
-async fn named_for(marked: Option<&'static str>, known: Option<&str>) -> (String, ProjectState) {
+async fn named_for(
+    marked: Option<&'static str>,
+    known: Option<&'static str>,
+) -> (String, ProjectState) {
     named_by(marked, known, false).await
 }
 
@@ -409,11 +412,16 @@ async fn named_for(marked: Option<&'static str>, known: Option<&str>) -> (String
 /// only the naming is exercised).
 async fn named_by(
     marked: Option<&'static str>,
-    known: Option<&str>,
+    known: Option<&'static str>,
     completing: bool,
 ) -> (String, ProjectState) {
-    use crate::server::tests::{fixture, observing, resolve, Gits, COMMIT, ROOT};
-    let mut f = fixture(vec!["calm-quiet-heron", "far-heron"]);
+    use crate::server::tests::{fixture, named_apart, observing, resolve, Gits, COMMIT, ROOT};
+    // A known project was named before one project, one id: apart from its
+    // id, so keeping its name is told from naming it anew.
+    let mut f = match known {
+        Some(id) => named_apart(id, "calm-quiet-heron").await,
+        None => fixture(vec!["calm-quiet-heron", "far-heron"]),
+    };
     if let Some(id) = known {
         let request = v1::ResolveProjectRequest {
             project_id: id.to_string(),

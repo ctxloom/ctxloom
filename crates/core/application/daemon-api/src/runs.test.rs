@@ -10,7 +10,7 @@ use run_application::{Done, Placement, RunError};
 use run_control::Answer;
 use run_ports::Edge as _;
 
-use crate::server::tests::{fixture, refused};
+use crate::server::tests::{fixture, named_apart, refused};
 use crate::ApiError;
 
 const ROOT: &str = "0195f0a4-7b1e-7000-8000-000000000001";
@@ -87,7 +87,7 @@ fn one_shot(parent: &str) -> v1::CreateRunRequest {
 
 #[tokio::test]
 async fn a_one_shot_is_hosted_in_its_project_and_answered_once_placed() {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = named_apart("calm", "calm-quiet-heron").await;
     f.api
         .resolve_project(v1::ResolveProjectRequest {
             caller: Some(v1::Caller {

@@ -1912,10 +1912,14 @@ impl<E: Edge + 'static> Api<E> {
         })
     }
 
-    /// Name the project `id` with the first harp offered that no other
-    /// project holds (its claim first, then the name).
+    /// Name the project `id` with the first harp that no other project
+    /// holds (its claim first, then the name): its own id first, so a
+    /// project's session names and the id its marker, homes, locks,
+    /// worktrees and task log are keyed by are one id; then the harps
+    /// offered.
     async fn name(&self, id: &str) -> Result<(), ApiError> {
-        for harp in self.parts.harps.fresh() {
+        let candidates = std::iter::once(id.to_string()).chain(self.parts.harps.fresh());
+        for harp in candidates {
             let Ok(name) = ProjectName::new(&harp) else {
                 continue;
             };

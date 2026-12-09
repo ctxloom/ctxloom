@@ -20,7 +20,7 @@ use super::{About, Api, Calls, DaemonLog, Harps, Hosting, Parts, SessionStates};
 pub(crate) use crate::destroy::tests::FakePlaces;
 use crate::{ApiError, ApiRefusal};
 
-pub(crate) const PROJECT: &str = "calm-otter";
+pub(crate) const PROJECT: &str = "calm-quiet-heron";
 pub(crate) const ROOT: &str = "/work/calm";
 const COMMON: &str = "/work/calm/.git";
 pub(crate) const COMMIT: &str = "1111111111111111111111111111111111111111";
@@ -397,6 +397,21 @@ fn fixture_over(harps: Vec<&'static str>, inline: bool) -> Fixture {
         timelines,
         api,
     }
+}
+
+/// A fixture where the project `id`, once resolved, is named `harp`, apart
+/// from its id, as a project named before one project, one id was: another
+/// project (its id no harp) already holds `id` as its name.
+pub(crate) async fn named_apart(id: &'static str, harp: &'static str) -> Fixture {
+    let f = fixture(vec![id, harp]);
+    f.api
+        .resolve_project(v1::ResolveProjectRequest {
+            project_id: format!("squatter:{id}"),
+            ..resolve(COMMIT, "")
+        })
+        .await
+        .unwrap();
+    f
 }
 
 impl Fixture {
@@ -1200,17 +1215,33 @@ async fn resolve_project_names_and_registers_on_first_sight() {
     assert_eq!(f.api.resolve_project(again).await.unwrap(), project);
 }
 
-// A harp another project holds is passed over for the next.
+// One project, one id (owner ruling 2026-12-08): a new
+// project is named by its own id where that id is free, so its session
+// names and its marker (which keys its homes, locks, worktrees and task
+// log) say the same project.
+#[tokio::test]
+async fn resolve_project_names_a_new_project_by_its_own_id() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    assert_eq!(project.name, format!("projects/{PROJECT}"));
+    assert_eq!(project.uid, PROJECT);
+}
+
+// A harp another project holds is passed over for the next: an id that is
+// no harp takes the first harp offered, and a project whose own id another
+// project holds as its name takes the next.
 #[tokio::test]
 async fn resolve_project_passes_over_a_taken_harp() {
-    let f = fixture(vec!["calm-quiet-heron", "far-heron"]);
-    f.api
+    let f = fixture(vec![PROJECT, "far-heron"]);
+    let other = f
+        .api
         .resolve_project(v1::ResolveProjectRequest {
-            project_id: "other-project".to_string(),
+            project_id: "other:project".to_string(),
             ..resolve(COMMIT, "")
         })
         .await
         .unwrap();
+    assert_eq!(other.name, format!("projects/{PROJECT}"));
     let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
     assert_eq!(project.name, "projects/far-heron");
 }

@@ -19,6 +19,7 @@ syntax = "proto3";
 // package it does not serve.
 package ctxloom.runner.v1;
 
+import "ctxloom/v2/launch.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -214,6 +215,8 @@ message LaunchContext {
   string resume_note_path = 9;
   // The runner's outbox file.
   string hold_path = 10;
+  // What the engine is started with, as the daemon API's launch says it.
+  ctxloom.v2.Launch launch = 11;
 }
 
 // What ctxloom's control surface lets a session do.

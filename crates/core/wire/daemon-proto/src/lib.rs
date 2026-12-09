@@ -36,6 +36,17 @@ pub mod ctxloom {
         }
     }
 
+    pub mod runner {
+        // Generated: the runner protocol (`ctxloom.runner.v1`), prost types
+        // only. A control message down carries its kind inline, the launch
+        // context beside a bare verb; `angzarr_build::wire` has no setting
+        // to box a oneof's field.
+        #[allow(clippy::large_enum_variant)]
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/json/ctxloom.runner.v1.rs"));
+        }
+    }
+
     // Generated: the request oneofs carry whole messages (a launch beside a
     // word), as the drafts define them.
     #[allow(clippy::large_enum_variant)]
@@ -101,6 +112,12 @@ pub use ctxloom::v1;
 
 /// `ctxloom.v2`.
 pub use ctxloom::v2;
+
+/// `ctxloom.runner.v1`: the runner protocol, the messages of the per-session
+/// control stream (`Attach`) and the per-turn stream (`Turn`) a session's
+/// runner dials the daemon on. The wire form only: the runner and the
+/// daemon convert at their edges.
+pub use ctxloom::runner::v1 as runner;
 
 mod bridge;
 pub use bridge::{lift, Lifted, Lifts};
@@ -435,3 +452,7 @@ pub mod service {
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "runner.test.rs"]
+mod runner_tests;

@@ -40,6 +40,11 @@ const PACKAGE: &str = "ctxloom.v1";
 /// prost types and its stubs are generated; the core speaks `PACKAGE`'s.
 const NEXT: &str = "ctxloom.v2";
 
+/// The runner protocol's package: its prost types are generated here, in the
+/// JSON pass's compile, so its `LaunchContext` holds the real `NEXT` `Launch`.
+/// No serde, no bridge: a runner and the daemon speak it in binary.
+const RUNNER: &str = "ctxloom.runner.v1";
+
 /// angzarr's `refusal_status` extension of `MessageOptions`.
 const STATUS_EXTENSION: u64 = 50104;
 
@@ -53,6 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "ctxloom/v1/launch.proto",
             "ctxloom/v1/needs.proto",
             "ctxloom/v2/daemon.proto",
+            "ctxloom/runner/v1/runner.proto",
         ],
         // The vendored root: angzarr's protos (`io/angzarr/v1/*`, the copy
         // protoc reads) and, under the same root, googleapis' resource,
@@ -98,6 +104,7 @@ const IMPORTED: &[&str] = &[
 /// crate (`google::protobuf`) so that they can carry proto3 JSON.
 const WELL_KNOWN: &[&str] = &[
     "google/protobuf/any.proto",
+    "google/protobuf/duration.proto",
     "google/protobuf/field_mask.proto",
     "google/protobuf/struct.proto",
     "google/protobuf/timestamp.proto",
@@ -114,7 +121,10 @@ fn json(out: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     // Only the package's own files and the well-known types they use:
     // angzarr's options and protobuf's descriptor are options, not fields.
     fds.file.retain(|file| {
-        file.package() == PACKAGE || file.package() == NEXT || WELL_KNOWN.contains(&file.name())
+        file.package() == PACKAGE
+            || file.package() == NEXT
+            || file.package() == RUNNER
+            || WELL_KNOWN.contains(&file.name())
     });
     let filtered = fds.encode_to_vec();
     prost_build::Config::new()

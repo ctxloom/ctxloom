@@ -155,12 +155,17 @@ pub(crate) struct Rig {
 
 impl Rig {
     pub(crate) fn new(context: LaunchContext) -> Rig {
+        Rig::restarted(context, Vec::new())
+    }
+
+    /// A runner started again over the facts its outbox still holds.
+    pub(crate) fn restarted(context: LaunchContext, outbox: Vec<Fact>) -> Rig {
         let (engine, link, clock) = (
             FakeEngine::default(),
             FakeLink::default(),
             FakeClock::default(),
         );
-        let runner = Runner::new(context, engine.clone(), link.clone(), clock.clone());
+        let runner = Runner::new(context, engine.clone(), link.clone(), clock.clone(), outbox);
         Rig {
             runner,
             engine,

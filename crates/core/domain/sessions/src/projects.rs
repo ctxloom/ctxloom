@@ -6,6 +6,11 @@
 //! owner 2026-11-12, slice 2 B3/re-root), so a project harp is unique for
 //! the user because a stream is.
 
+// The `#[aggregate]` macro generates the project's fact enum from its
+// handlers, and every fact is `Record*` (the naming rule, OD-53), so its
+// variants share the prefix by design (clippy::enum_variant_names).
+#![allow(clippy::enum_variant_names)]
+
 use angzarr_embedded::markup::{
     pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
     Report, Snapshots,

@@ -34,7 +34,9 @@ fn the_feed_errors_have_codes_of_their_own() {
         vec![
             "agent-feed-port-closed",
             "agent-feed-port-delivery-unsupported",
-            "agent-feed-port-io"
+            "agent-feed-port-io",
+            "agent-feed-port-runner-detached",
+            "agent-feed-port-runner-backlogged"
         ]
     );
 }

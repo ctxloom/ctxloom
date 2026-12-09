@@ -112,6 +112,12 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
         Box::new(FeedError::Io {
             ext_err_txt: "Broken pipe (os error 32)".to_string(),
         }),
+        Box::new(FeedError::RunnerDetached {
+            run: "5f0c7a52-3333-5333-8333-000000000003".to_string(),
+        }),
+        Box::new(FeedError::RunnerBacklogged {
+            run: "5f0c7a52-3333-5333-8333-000000000003".to_string(),
+        }),
     ]
 }
 

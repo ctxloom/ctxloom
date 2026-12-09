@@ -83,6 +83,12 @@ pub enum FeedError {
     /// A delivery the engine cannot honour reached it: the send's capability
     /// evidence should have refused it first; it is never weakened.
     DeliveryUnsupported { delivery: &'static str },
+    /// The runner hosting the child of `run` is not attached to this daemon:
+    /// nothing was sent.
+    RunnerDetached { run: String },
+    /// The runner hosting the child of `run` has not read what it was sent
+    /// before: nothing more was sent.
+    RunnerBacklogged { run: String },
 }
 
 impl fmt::Display for FeedError {
@@ -97,6 +103,8 @@ impl Diagnostic for FeedError {
             FeedError::Closed => code!("closed"),
             FeedError::Io { .. } => code!("io"),
             FeedError::DeliveryUnsupported { .. } => code!("delivery-unsupported"),
+            FeedError::RunnerDetached { .. } => code!("runner-detached"),
+            FeedError::RunnerBacklogged { .. } => code!("runner-backlogged"),
         }
     }
 
@@ -105,6 +113,9 @@ impl Diagnostic for FeedError {
             FeedError::Closed => Vec::new(),
             FeedError::Io { ext_err_txt } => vec![("ext_err_txt", ext_err_txt.as_str().into())],
             FeedError::DeliveryUnsupported { delivery } => vec![("delivery", (*delivery).into())],
+            FeedError::RunnerDetached { run } | FeedError::RunnerBacklogged { run } => {
+                vec![("run", run.as_str().into())]
+            }
         }
     }
 }

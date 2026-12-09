@@ -46,6 +46,7 @@ pub mod reactions;
 mod recorder;
 mod rehost;
 mod reports;
+mod runner_child;
 mod tail;
 mod terminal;
 mod unlaunched;
@@ -64,6 +65,7 @@ pub use ports::{
 };
 pub use reports::RunRecord;
 pub use run_launcher::{LostRun, Reaper, Swept};
+pub use runner_child::{Down, RunnerChild, RunnerStreams};
 pub use tail::{stop_requested, BoxFuture, Logged, RunLog, RunTail};
 pub use terminal::{
     Created as TerminalCreated, FrontendReports, Frontended, Placed as TerminalPlaced,

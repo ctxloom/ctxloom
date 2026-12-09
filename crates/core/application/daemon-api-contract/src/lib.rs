@@ -25,7 +25,10 @@ pub use refusal::{
     app_error, deps_error, library_refusal, notice_report, rejection_of, rejection_of_parts,
     setup_error, ApiError, ApiRefusal, ApiRejection, Rejection, RemovalRejection,
 };
-pub use revision::{accepts, negotiate, negotiate_call, offer, Agreed};
+pub use revision::{
+    accepts, negotiate, negotiate_call, offer, runner_offer, runner_reads, Agreed, RunnerOfferRead,
+    RUNNER_FAMILY,
+};
 pub use write_request::LibraryWriteRequest;
 
 /// How long a draining daemon waits for a busy child, steered to end its

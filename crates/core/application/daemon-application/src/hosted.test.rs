@@ -228,8 +228,12 @@ impl ChildEngine for Scripted {
 
     /// The agent's document under the engine's mark for a child, so a test
     /// tells the child's document from the agent's.
-    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
-        Some(child_document(document))
+    fn permissions_document(
+        &self,
+        document: Option<&str>,
+        denied: &[run_ports::NativeTool],
+    ) -> Option<String> {
+        Some(child_document_denying(document, denied))
     }
 
     fn start(
@@ -333,6 +337,8 @@ struct Inputs {
     workspace: String,
     /// The runtime axis its launch names; empty, the host.
     runtime: String,
+    /// What its launch grants; none: what an owned child is granted.
+    grant: Option<sessions::Grant>,
 }
 
 impl Inputs {
@@ -351,6 +357,7 @@ impl Inputs {
             program,
             workspace: String::new(),
             runtime: String::new(),
+            grant: None,
         }
     }
 
@@ -362,6 +369,7 @@ impl Inputs {
             program: None,
             workspace: String::new(),
             runtime: String::new(),
+            grant: None,
         }
     }
 
@@ -412,7 +420,11 @@ impl Inputs {
             title: None,
             runtime: self.axis_runtime(),
             workspace: self.axis_workspace(),
-            grant: Some(sessions::owned_child_grant()),
+            grant: Some(
+                self.grant
+                    .clone()
+                    .unwrap_or_else(sessions::owned_child_grant),
+            ),
         }
     }
 
@@ -1211,9 +1223,26 @@ struct Permitted;
 /// The document `Permitted`'s agent wrote, as it wrote it.
 const DOCUMENT: &str = r#"{"defaultMode":"plan","allow":["Bash(ls)"]}"#;
 
+/// What an owned child's grant denies by default.
+const OWNED_DENIED: [run_ports::NativeTool; 2] = [
+    run_ports::NativeTool::Subagents,
+    run_ports::NativeTool::NativeMessaging,
+];
+
 /// What [`Scripted`] gives a hosted child of the agent's `document`.
 fn child_document(document: Option<&str>) -> String {
-    format!("child:{}", document.unwrap_or("none"))
+    child_document_denying(document, &OWNED_DENIED)
+}
+
+/// [`child_document`] for a grant denying `denied`: what an owned child is
+/// denied by default is left out of the mark, so the default reads as it
+/// always did.
+fn child_document_denying(document: Option<&str>, denied: &[run_ports::NativeTool]) -> String {
+    let mark = match denied == OWNED_DENIED {
+        true => String::new(),
+        false => format!("|denied={denied:?}"),
+    };
+    format!("child:{}{mark}", document.unwrap_or("none"))
 }
 
 impl ChildPlans for Permitted {
@@ -5860,4 +5889,47 @@ async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
         .filter(|event| matches!(event, SessionEvent::ChildAdmitted(_)))
         .count();
     assert_eq!(admitted, 1);
+}
+
+// R9: what a hosted child's engine denies it is what its LAUNCH's grant says:
+// a child launched with a grant denying nothing is given its agent's document
+// as the engine has it, not the denials every child used to get.
+#[tokio::test]
+async fn a_hosted_child_is_denied_what_its_grant_denies() {
+    let mut world = World::new(Box::new(Permitted));
+    world.inputs.grant = Some(sessions::Grant {
+        delegation_limit: 16,
+        native_denied: vec![],
+    });
+    world.mint(OWNER, "boss", None).await;
+    world.mint(CHILD, "kid", Some(OWNER)).await;
+    world.tick().await;
+    assert_eq!(world.daemon.hosting(), 1, "hosted");
+    assert_eq!(
+        world
+            .homes
+            .text("calm-otter", "kid", "home/permissions.json"),
+        Some(child_document_denying(Some(DOCUMENT), &[]))
+    );
+}
+
+// R9: a child whose launch recorded no grant (a store recorded the old way)
+// is granted what an owned child always was.
+#[tokio::test]
+async fn a_hosted_child_whose_launch_names_no_grant_is_denied_as_an_owned_child_is() {
+    let mut world = World::new(Box::new(Permitted));
+    world.mint(OWNER, "boss", None).await;
+    let mut launch = world.inputs.launch(CHILD, "kid");
+    launch.grant = None;
+    launch.owner = Some(here(OWNER));
+    world.record_launch(CHILD, launch).await;
+    world.handle(OWNER, world.inputs.command(CHILD)).await;
+    world.tick().await;
+    world.tick().await;
+    assert_eq!(
+        world
+            .homes
+            .text("calm-otter", "kid", "home/permissions.json"),
+        Some(child_document(Some(DOCUMENT)))
+    );
 }

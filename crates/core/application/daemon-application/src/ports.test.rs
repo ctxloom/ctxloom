@@ -18,6 +18,7 @@ fn test_a_childs_inputs_debug_names_its_variables_and_shows_no_value() {
         agent: "reviewer".to_string(),
         project: String::new(),
         program: None,
+        native_denied: Vec::new(),
     };
     let shown = format!("{handed:?}");
     assert!(
@@ -130,4 +131,41 @@ fn a_hold_is_whole_only_with_nothing_set_aside_and_nothing_left() {
         ..Default::default()
     };
     assert!(!left.whole());
+}
+
+// R9: what a child's engine denies it is its launch's grant; a launch with no
+// grant is an owned child's (denied its engine's subagents and messaging)
+// when an owner launched it, and a root's (denied nothing) when none did.
+#[test]
+fn a_launch_reads_back_the_native_tools_its_grant_denies() {
+    let granted = sessions::AgentLaunch {
+        grant: Some(sessions::Grant {
+            delegation_limit: 2,
+            native_denied: vec![sessions::NativeTool::Subagents],
+        }),
+        ..Default::default()
+    };
+    let read = ChildInputs::of_launched(&granted, "", &TestSealing).unwrap();
+    assert_eq!(read.native_denied, [run_ports::NativeTool::Subagents]);
+
+    let owner = sessions::SessionRef {
+        project_id: "p".to_string(),
+        session: "o".to_string(),
+    };
+    let owned = sessions::AgentLaunch {
+        owner: Some(owner),
+        ..Default::default()
+    };
+    let read = ChildInputs::of_launched(&owned, "", &TestSealing).unwrap();
+    assert_eq!(
+        read.native_denied,
+        [
+            run_ports::NativeTool::Subagents,
+            run_ports::NativeTool::NativeMessaging
+        ]
+    );
+
+    let root = sessions::AgentLaunch::default();
+    let read = ChildInputs::of_launched(&root, "", &TestSealing).unwrap();
+    assert!(read.native_denied.is_empty());
 }

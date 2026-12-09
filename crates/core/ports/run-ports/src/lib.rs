@@ -48,7 +48,7 @@ pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WIND
 pub use bind::BindPlan;
 pub use child::{
     ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, Ended,
-    StartedChild,
+    NativeTool, StartedChild,
 };
 pub use closed::{is_closed, since_closed};
 // What an engine declares for the config (`Engine::declared`), re-exported so a driven adapter names it without reaching the domain.

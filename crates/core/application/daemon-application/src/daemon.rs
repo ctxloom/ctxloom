@@ -1747,8 +1747,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // Where its project's trees are, read BEFORE it is planned (step 10c
         // U13 rework): a change recorded past them is owed to it.
         let covered = self.positions_of(project_id);
-        let child = match self.plan_child(&hosted_engine, &handed.agent, project_dir, &env, trusted)
-        {
+        let child = match self.plan_child(&hosted_engine, &handed, project_dir, &env, trusted) {
             Ok(child) => child,
             Err(code) => {
                 (self.say)(&format!("{harp}: not planned: {code}"));
@@ -2122,11 +2121,12 @@ impl<E: Edge + 'static> Daemon<E> {
     fn plan_child(
         &self,
         engine: &HostedEngine,
-        agent: &str,
+        handed: &ChildInputs,
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
     ) -> Result<Planned, String> {
+        let agent = handed.agent.as_str();
         let previewed = self
             .plans
             .preview(engine.name(), agent, project_dir, env, trusted)?;
@@ -2150,7 +2150,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // prepared with.
         hosted.permissions = engine
             .child
-            .permissions_document(hosted.permissions.as_deref());
+            .permissions_document(hosted.permissions.as_deref(), &handed.native_denied);
         Ok(Planned {
             hosted,
             axis: plan.axes.0.clone(),

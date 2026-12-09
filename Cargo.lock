@@ -2295,7 +2295,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2776,7 +2776,7 @@ dependencies = [
 [[package]]
 name = "harp-names"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "harp-core",
  "ports",
@@ -3537,7 +3537,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4454,7 +4454,7 @@ dependencies = [
 [[package]]
 name = "ports"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "angzarr-ports",
  "coded-diagnostic",
@@ -4564,7 +4564,7 @@ dependencies = [
 [[package]]
 name = "project-registry"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "coded-diagnostic",
  "file-lock",
@@ -4594,8 +4594,8 @@ version = "0.14.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
- "heck 0.5.0",
- "itertools 0.14.0",
+ "heck 0.4.1",
+ "itertools 0.13.0",
  "log",
  "multimap",
  "petgraph",
@@ -4614,7 +4614,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.13.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -5247,7 +5247,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5558,7 +5558,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -6441,7 +6441,7 @@ dependencies = [
 [[package]]
 name = "system"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "ports",
  "prost-types",
@@ -6491,7 +6491,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6501,7 +6501,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7330,7 +7330,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

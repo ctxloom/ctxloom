@@ -40,12 +40,13 @@ pub use plan::{
 use angzarr_embedded::markup::DomainMessage;
 use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Cover, Fact, FactOrigin, Uuid};
 use angzarr_embedded::Any;
+use daemon_board::Admission;
 use pending_messages::PendingMessage;
 use runs::{QueueTurn, Requester, TurnDelivery, RUN_DOMAIN};
 use sessions::{
-    Child, ChildLaunched, ClaimName, CloseSession, Delivery, EndChild, ForgetChild,
-    IncarnationEnded, MintSession, Origin, RecordChildLaunchFailed, SendMessage, SessionClosed,
-    SessionRef, NAMES_DOMAIN, SESSION_DOMAIN,
+    AgentLaunch, Child, ClaimName, CloseSession, Delivery, EndChild, ForgetChild, IncarnationEnded,
+    MintSession, Origin, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionRef,
+    NAMES_DOMAIN, SESSION_DOMAIN,
 };
 
 /// A command a policy sends: the project whose store holds its stream (owner
@@ -384,7 +385,7 @@ pub fn drain_guidance(
 
 // ----------------------------------------------------------------- launch
 
-/// What the launch policy sends the target store for one `ChildLaunched`:
+/// What the launch policy sends the target store for one admitted child:
 /// the child's name claim, then its mint.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mint {
@@ -392,15 +393,16 @@ pub struct Mint {
     pub mint: Keyed<MintSession>,
 }
 
-/// The launch (K2): the owner's `ChildLaunched` mints the child, for its
-/// owner, in the target store, its name claimed first (as every mint's is).
+/// The launch (K2): the owner's admission of a child mints it, for its
+/// owner, from its own `AgentLaunched` (`launched`), in the target store, its
+/// name claimed first (as every mint's is).
 /// Its output folder is left empty: every child keeps its outputs in its
 /// OWN folder, `<output.dir>/<its harp>` of the project it is minted in,
 /// its owner's project or another (owner ruling 2026-11-16), which the
 /// daemon reads from that project's config (step 8 U2b). Keyed
 /// `claim:<owner>:<child>` and `mint:<owner>:<child>`.
-pub fn launch(owner: &SessionRef, launched: &ChildLaunched) -> Option<Mint> {
-    let child = launched.child.as_ref()?;
+pub fn launch(owner: &SessionRef, admitted: &Admission, launched: &AgentLaunch) -> Option<Mint> {
+    let child = &admitted.child;
     let key = |what: &str| format!("{what}:{}:{}", owner.session, child.session);
     let session = session_cover(&child.session)?;
     Some(Mint {
@@ -426,12 +428,12 @@ pub fn launch(owner: &SessionRef, launched: &ChildLaunched) -> Option<Mint> {
             command: MintSession {
                 harp: launched.harp.clone(),
                 project_id: child.project_id.clone(),
-                project_dir: launched.child_root.clone(),
+                project_dir: admitted.child_root.clone(),
                 output_dir: String::new(),
                 engine: launched.engine.clone(),
                 origin: Origin::Agent,
                 started_at: None,
-                depth: launched.depth,
+                depth: admitted.depth,
                 owner: Some(owner.clone()),
                 // The axes its launch named, as given (empty: none named,
                 // which the daemon settles for the workspace and reads as the

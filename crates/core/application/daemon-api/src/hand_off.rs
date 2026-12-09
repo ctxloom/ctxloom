@@ -3,7 +3,7 @@
 //!
 //! A launch hands the daemon the environment its child is launched with
 //! BEFORE the owner's `LaunchChild` is recorded. The daemon checks, in
-//! order, and keeps NOTHING, so a refused launch leaves nothing:
+//! order, and writes NOTHING until all pass, so a refused launch leaves nothing:
 //!
 //! 1. the owner: a session its warm index holds in the project, else the
 //!    sessions domain's `SessionUnknown` ("there is no session named ...");
@@ -20,11 +20,11 @@
 //!    53, 73e), refused with the typed refusal the enqueue would answer
 //!    (`runs-no-credential`, `runs-file-only-credential`, ...).
 //!
-//! Then it answers the launch's inputs back, the secrets among them sealed to
-//! its own key (owner ruling 2026-11-25: the inputs of a launch ride the
-//! event that records it): the caller puts them on the owner's `LaunchChild`,
-//! which records them, and every start of the child reads them from the
-//! stream. No file, no table of the daemon's memory.
+//! Then it records the launch as the child's own `AgentLaunched` (owner
+//! answer D15; the secrets among its inputs sealed to its own key): every
+//! start of the child reads it from the stream. No file, no table of the
+//! daemon's memory. Only this record is written; the owner admits the child
+//! afterwards (`LaunchChild`). It also answers the inputs back.
 
 use std::collections::BTreeMap;
 
@@ -210,6 +210,31 @@ fn answered(
     Ok((env, launcher))
 }
 
+/// The values a launch answered, as the entries its `AgentLaunch` records.
+fn entries(values: &[v1::HandOffValue]) -> Vec<sessions::ChildEnvEntry> {
+    values
+        .iter()
+        .map(|value| sessions::ChildEnvEntry {
+            name: value.name.clone(),
+            sealed: value.sealed.clone(),
+            plain: value.plain.clone(),
+        })
+        .collect()
+}
+
+/// The program the launching client runs, as its `Caller` named it: what a
+/// child's hooks run and its engine's `PATH` leads with; none named, none.
+fn program_of(caller: Option<&v1::Caller>) -> sessions::ChildProgram {
+    caller
+        .and_then(|caller| caller.client.as_ref())
+        .filter(|client| !client.program.is_empty())
+        .map(|client| sessions::ChildProgram {
+            name: client.program.clone(),
+            directory: client.program_dir.clone(),
+        })
+        .unwrap_or_default()
+}
+
 fn failed(detail: String) -> ApiError {
     ApiError::Failed { detail }
 }
@@ -307,6 +332,32 @@ impl<E: run_ports::Edge + 'static> Api<E> {
         }
         let (env, launcher) =
             answered(&planned.content, (sealing.as_ref(), &target_row.project_id))?;
+        let launch = sessions::AgentLaunch {
+            owner: owner.map(|owner| sessions::SessionRef {
+                project_id: row.project_id.clone(),
+                session: owner.id,
+            }),
+            harp: request.harp.clone(),
+            engine: planned.engine.clone(),
+            agent: request.agent.clone(),
+            prompt: request.prompt.clone(),
+            env: entries(&env),
+            settings_places: entries(&launcher),
+            client_program: Some(program_of(request.caller.as_ref())),
+            title: request.title.clone(),
+            runtime: request.runtime.clone(),
+            workspace: request.workspace.clone(),
+            grant: Some(sessions::owned_child_grant()),
+        };
+        // RECORDED here, before the owner admits the child: an admitted child
+        // always has its launch, and one never admitted leaves a record on a
+        // stream nobody mints, which retention reaps. A resend is DUPLICATE.
+        let book = sessions::agent_launch_book(&child, launch).map_err(ApiError::failed)?;
+        self.parts
+            .edge
+            .handle(book)
+            .await
+            .map_err(ApiError::failed)?;
         Ok(v1::HandOff {
             name: format!("{project}{HAND_OFFS}{child}"),
             engine: planned.engine,

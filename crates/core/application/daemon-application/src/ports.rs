@@ -59,7 +59,7 @@ impl HostedEngine {
     }
 }
 
-/// What a child was launched with, as its `ChildLaunched` recorded it (T6,
+/// What a child was launched with, as its `AgentLaunched` recorded it (T6,
 /// S10; owner ruling 2026-11-25: the inputs of a launch ride the event the
 /// launch records, never a file or the daemon's memory): the environment the
 /// child may be given (its secrets sealed in the record, opened here), where
@@ -98,17 +98,15 @@ pub fn child_env_field(name: &str) -> String {
 }
 
 impl ChildInputs {
-    /// The inputs a `ChildLaunched` recorded, its sealed values opened with
+    /// The inputs an `AgentLaunched` recorded for a session of `project`
+    /// (its id: whose seal key opened them), its sealed values opened with
     /// `sealing`.
     pub fn of_launched(
-        launched: &sessions::ChildLaunched,
+        launched: &sessions::AgentLaunch,
+        project: &str,
         sealing: &dyn run_ports::Sealing,
     ) -> Result<ChildInputs, run_ports::SealingError> {
-        let project = launched
-            .child
-            .as_ref()
-            .map(|child| child.project_id.clone())
-            .unwrap_or_default();
+        let project = project.to_string();
         let value = |entry: &sessions::ChildEnvEntry| -> Result<String, run_ports::SealingError> {
             if entry.sealed.is_empty() {
                 return Ok(entry.plain.clone());

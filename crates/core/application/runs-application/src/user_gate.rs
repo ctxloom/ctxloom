@@ -19,10 +19,11 @@ use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{
     Allowlist, Arrival, BodyKind, Credential, Gate, Principal, Scheme, Unauthenticated,
 };
-use angzarr_embedded::v1::Cover;
+use angzarr_embedded::v1::{command_page, CommandBook, Cover};
 use angzarr_embedded::{Domain, Payload};
 
 use run_ports::{Token, TokenDigest};
+use sessions::{LaunchChild, SessionCommand};
 
 use crate::gate::url;
 
@@ -35,13 +36,27 @@ pub struct User;
 #[derive(Clone, Debug)]
 pub struct UserGate {
     digest: TokenDigest,
+    /// The delegation limit the gate stamps as the evidence of a
+    /// `LaunchChild`: the client names none.
+    delegation_limit: u32,
 }
 
 impl UserGate {
     /// The gate of the daemon that minted `bearer`; only its digest is kept.
+    /// A launch is stamped the default delegation limit.
     pub fn new(bearer: &Token) -> UserGate {
         UserGate {
             digest: bearer.digest(),
+            delegation_limit: sessions::DEFAULT_DELEGATION_LIMIT,
+        }
+    }
+
+    /// This gate stamping `limit` as the delegation limit of every
+    /// `LaunchChild` it admits.
+    pub fn with_delegation_limit(self, limit: u32) -> UserGate {
+        UserGate {
+            delegation_limit: limit,
+            ..self
         }
     }
 }
@@ -139,6 +154,29 @@ impl Gate for UserGate {
     fn owns(&self, identity: &User, cover: &Cover) -> bool {
         let _ = (identity, cover);
         true
+    }
+
+    /// A `LaunchChild`'s delegation limit is the daemon's evidence, not the
+    /// client's: whatever the command said, it is this gate's.
+    fn stamp(&self, identity: &User, mut book: CommandBook) -> CommandBook {
+        let _ = identity;
+        let Some(command_page::Body::Command(command)) =
+            book.page.as_mut().and_then(|page| page.body.as_mut())
+        else {
+            return book;
+        };
+        if let Some(Ok(SessionCommand::LaunchChild(asked))) =
+            command.payload.as_ref().map(SessionCommand::from_any)
+        {
+            command.payload = Some(
+                SessionCommand::from(LaunchChild {
+                    delegation_limit: self.delegation_limit,
+                    ..asked
+                })
+                .to_any(),
+            );
+        }
+        book
     }
 }
 

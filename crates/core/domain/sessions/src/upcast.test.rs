@@ -367,3 +367,51 @@ fn a_minted_with_a_workspace_keeps_it() {
         Some("worktree".to_string())
     );
 }
+
+// R9: an owner stream recorded the old way holds a `ChildLaunched` carrying
+// every input. Planted as the bytes the old daemon wrote, it loads (the
+// aggregate's own load) with the child held and counted against the owner's
+// delegation limit, exactly as an admission would be.
+#[test]
+fn a_legacy_child_launched_on_an_owner_stream_still_holds_the_child() {
+    const CHILD: &str = "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c";
+    const OTHER: &str = "0d0d0d0d-0d0d-0d0d-0d0d-0d0d0d0d0d0d";
+    let mut harness: Harness<SessionAggregate> =
+        Harness::new(registry(), cover()).with_samples(Samples::starting_at(100));
+    harness
+        .when(crate::aggregate::tests::mint(crate::aggregate::tests::HARP))
+        .result()
+        .unwrap();
+    let head = harness.pages().len() as u64;
+    let legacy = sessions_proto::v1::ChildLaunched {
+        child: Some(sessions_proto::v1::SessionRef {
+            project_id: "calm-otter".to_string(),
+            session: CHILD.to_string(),
+        }),
+        child_root: "/work/proj".to_string(),
+        harp: "old-child".to_string(),
+        engine: "claude-code".to_string(),
+        depth: 1,
+        prompt: "port the parser".to_string(),
+        ..Default::default()
+    };
+    plant(&harness, head, page(head, &legacy));
+    let launch = |child: &str| crate::LaunchChild {
+        child_project_id: "calm-otter".to_string(),
+        child_session: child.to_string(),
+        child_root: "/work/proj".to_string(),
+        trust: crate::TargetTrust {
+            same_project: true,
+            trusted: false,
+        },
+        delegation_limit: 1,
+        requester: None,
+        runtime: String::new(),
+        workspace: String::new(),
+    };
+    let refused = harness.when(launch(OTHER)).result();
+    assert!(
+        refused.is_err(),
+        "the legacy child is held: it counts against a limit of one"
+    );
+}

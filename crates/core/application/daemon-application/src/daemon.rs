@@ -2178,8 +2178,8 @@ impl<E: Edge + 'static> Daemon<E> {
         self.index.projector().notify();
     }
 
-    /// What the child `session` was launched with, as its owner's
-    /// `ChildLaunched` recorded it (T6: it lives as long as the stream, so a
+    /// What the child `session` was launched with, as its own
+    /// `AgentLaunched` recorded it (T6: it lives as long as the stream, so a
     /// start after a daemon restart, a re-host included, reads it too), its
     /// sealed environment opened here; none at all for a child no launch
     /// recorded one for (judged with no credential).
@@ -2194,15 +2194,30 @@ impl<E: Edge + 'static> Daemon<E> {
         // index holds that lock while it reads the board, so holding the
         // board's across it is a lock-order inversion between this loop and
         // any call (no read waits for a round to keep them apart).
-        let launched = {
+        let (launched, project) = {
             let board = self.board.projector().board();
-            match owner {
-                Some(owner) => board.launch_from(owner, session).cloned(),
-                None => board.launch_of(session).cloned(),
-            }
+            let launched = match owner {
+                Some(owner) => board.launch_from(owner, session),
+                None => board.launch_of(session),
+            };
+            // Whose seal key opened the environment: the project the child
+            // is minted in, or, before its mint, the one its owner admitted
+            // it into.
+            let project = board
+                .session(session)
+                .map(|state| state.project_id.clone())
+                .or_else(|| {
+                    board
+                        .admitted(owner?)
+                        .iter()
+                        .find(|admission| admission.child.session == session)
+                        .map(|admission| admission.child.project_id.clone())
+                })
+                .unwrap_or_default();
+            (launched, project)
         };
         match launched {
-            Some(launched) => ChildInputs::of_launched(&launched, self.sealing.as_ref()),
+            Some(launched) => ChildInputs::of_launched(&launched, &project, self.sealing.as_ref()),
             None => Ok(ChildInputs::default()),
         }
     }

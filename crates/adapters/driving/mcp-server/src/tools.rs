@@ -96,6 +96,18 @@ fn describe(markdown: &'static str) -> &'static str {
     markdown.trim_end_matches(['\n', '\r'])
 }
 
+/// The `_meta` that keeps a tool in the engine's prompt: claude defers an MCP
+/// server's tools behind its tool search unless a tool's `_meta` sets
+/// `anthropic/alwaysLoad` (claude 2.1.340), and a child that never searched
+/// believes it has no way to report. `message_send` is every child's one line
+/// to its owner, so it alone is always loaded; the rest stay deferred, which
+/// keeps each session's context small. Other engines ignore the key.
+fn always_loaded() -> rmcp::model::MetaObject {
+    let mut meta = JsonObject::new();
+    meta.insert("anthropic/alwaysLoad".to_string(), Value::Bool(true));
+    rmcp::model::MetaObject(meta)
+}
+
 /// The tools offered, each with its input schema.
 pub fn tools() -> Vec<Tool> {
     let mut offered = vec![
@@ -168,7 +180,8 @@ pub fn tools() -> Vec<Tool> {
                 }),
                 &["to", "text"],
             ),
-        ),
+        )
+        .with_meta(always_loaded()),
     ];
     offered.extend(child_tools());
     offered.push(

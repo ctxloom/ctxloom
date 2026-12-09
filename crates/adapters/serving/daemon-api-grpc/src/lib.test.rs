@@ -1955,7 +1955,6 @@ async fn serve_run(calls: Arc<Scripted>) -> Channel {
     let facts = runs_application::RunFacts {
         identity,
         project_id: "calm-otter".to_string(),
-        client_program: sessions::ChildProgram::default(),
     };
     let gate = runs_application::RunGate::new(&facts, RUN, &run_token(), 3, Arc::new(NoPlans));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

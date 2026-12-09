@@ -463,6 +463,36 @@ impl Board {
         Some(AgentLaunch::lift(legacy, owner))
     }
 
+    /// The launches a store recorded the old way keeps on its owners'
+    /// streams alone: each child's id with the launch its owner's legacy
+    /// `ChildLaunched` carried, for every child whose own stream records none
+    /// and that is minted or still held by its owner (the latest record
+    /// for a child). What a migration records on the children's own streams.
+    pub fn unrecorded_launches(&self) -> Vec<(String, AgentLaunch)> {
+        let mut found = BTreeMap::new();
+        for (owner, fold) in &self.sessions {
+            for (child, _) in &fold.lifted {
+                let own = self
+                    .sessions
+                    .get(child)
+                    .is_some_and(|f| f.own_launch.is_some());
+                let held = fold
+                    .aggregate
+                    .state()
+                    .children
+                    .iter()
+                    .any(|held| held.session.as_ref().is_some_and(|s| s.session == *child));
+                if own || !(held || self.session(child).is_some()) {
+                    continue;
+                }
+                if let Some(launch) = self.launch_from(owner, child) {
+                    found.insert(child.clone(), launch);
+                }
+            }
+        }
+        found.into_iter().collect()
+    }
+
     /// The clears `session` was asked and the daemon has not recorded handing,
     /// by id, in the order asked.
     pub fn clears(&self, session: &str) -> &[String] {

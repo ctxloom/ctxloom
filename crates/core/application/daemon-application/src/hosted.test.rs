@@ -5641,3 +5641,223 @@ async fn a_message_held_by_an_engine_that_exits_is_queued_again_to_the_next_run(
         .collect();
     assert_eq!(queued, vec![ids(&["m1"])]);
 }
+
+// ---------------------------------------------------- the agent-launch migration
+
+/// A legacy `ChildLaunched` for `CHILD` named `kid`, as the old daemon wrote it
+/// on its owner's stream.
+fn legacy_child_launched() -> sessions::ChildLaunched {
+    sessions::ChildLaunched {
+        child: Some(here(CHILD)),
+        child_root: "/work".to_string(),
+        harp: "kid".to_string(),
+        engine: ENGINE.to_string(),
+        depth: 1,
+        prompt: "port the parser".to_string(),
+        agent: "reviewer".to_string(),
+        env: vec![sessions::ChildEnvEntry {
+            name: "SECRET".to_string(),
+            sealed: b"sealed".to_vec(),
+            plain: String::new(),
+        }],
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
+        ..Default::default()
+    }
+}
+
+/// Plant `launched` on `OWNER`'s stream as the bytes an old daemon wrote.
+async fn plant_legacy_launch(world: &World, launched: &sessions::ChildLaunched) {
+    use angzarr_embedded::markup::DomainMessage as _;
+    use angzarr_embedded::{EventStore, StreamRef, Write};
+    let cover = session_cover(OWNER);
+    let head = events(&world.edge, &cover).await.len() as u64;
+    let page = angzarr_embedded::v1::EventPage {
+        sequence: head,
+        body: Some(angzarr_embedded::v1::event_page::Body::Event(
+            angzarr_embedded::Any::from_msg(&launched.to_wire()).unwrap(),
+        )),
+        meta: None,
+    };
+    world
+        .edge
+        .store
+        .write(Write::append(
+            StreamRef::try_from(&cover).unwrap(),
+            head,
+            &[page],
+        ))
+        .await
+        .unwrap();
+}
+
+/// A store recorded the old way: the owner holds `CHILD` by a legacy
+/// `ChildLaunched`, and `CHILD` is minted for it with no launch of its own.
+async fn legacy_store() -> World {
+    let mut world = World::new(Box::new(Plans));
+    world.mint(OWNER, "boss", None).await;
+    plant_legacy_launch(&world, &legacy_child_launched()).await;
+    world
+        .handle(
+            CHILD,
+            sessions::MintSession {
+                harp: "kid".to_string(),
+                project_id: "calm-otter".to_string(),
+                project_dir: "/work".to_string(),
+                output_dir: "/work/out".to_string(),
+                engine: ENGINE.to_string(),
+                origin: sessions::Origin::Agent,
+                started_at: None,
+                depth: 1,
+                owner: Some(here(OWNER)),
+                workspace: String::new(),
+                title: None,
+                runtime: String::new(),
+            },
+        )
+        .await;
+    world
+}
+
+async fn own_launches(world: &World, child: &str) -> Vec<sessions::AgentLaunch> {
+    world
+        .session_events(child)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            SessionEvent::AgentLaunched(launched) => launched.launch,
+            _ => None,
+        })
+        .collect()
+}
+
+async fn launch_migrations_applied(world: &World) -> usize {
+    let cover = Cover {
+        domain: store_migrations::STORE_MIGRATION_DOMAIN.to_string(),
+        root: Some(store_migrations::store_migration_root(
+            store_migrations::AGENT_LAUNCH_MIGRATION,
+        )),
+        edition: None,
+    };
+    events(&world.edge, &cover).await.len()
+}
+
+// R9: the first start of a daemon over a store recorded the old way records
+// each child's launch on its OWN stream, from the legacy record its owner
+// holds: the same inputs, launched by its owner.
+#[tokio::test]
+async fn the_migration_records_a_legacy_childs_launch_on_its_own_stream() {
+    let mut world = legacy_store().await;
+    assert!(own_launches(&world, CHILD).await.is_empty());
+    start_up(&mut world).await;
+    let [launch] = own_launches(&world, CHILD)
+        .await
+        .try_into()
+        .unwrap_or_else(|got: Vec<_>| panic!("one launch, got {got:?}"));
+    assert_eq!(launch.owner, Some(here(OWNER)));
+    assert_eq!(launch.harp, "kid");
+    assert_eq!(launch.agent, "reviewer");
+    assert_eq!(launch.prompt, "port the parser");
+    assert_eq!(launch.env.len(), 1);
+    assert_eq!(launch_migrations_applied(&world).await, 1, "the marker");
+}
+
+// R9: the migration run twice records once: a second start finds the marker,
+// and the keyed fact answers a resend DUPLICATE besides.
+#[tokio::test]
+async fn the_migration_run_twice_records_once() {
+    let mut world = legacy_store().await;
+    start_up(&mut world).await;
+    world.daemon = restarted(&world);
+    start_up(&mut world).await;
+    assert_eq!(own_launches(&world, CHILD).await.len(), 1);
+    assert_eq!(launch_migrations_applied(&world).await, 1);
+}
+
+// R9: a child that already holds its own launch is left alone, so a store
+// that is part new, part old migrates only the old part.
+#[tokio::test]
+async fn the_migration_leaves_a_child_with_its_own_launch_alone() {
+    let mut world = legacy_store().await;
+    world
+        .record_launch(
+            CHILD,
+            sessions::AgentLaunch {
+                harp: "kid".to_string(),
+                agent: "recorded-by-the-hand-off".to_string(),
+                ..sessions::AgentLaunch::default()
+            },
+        )
+        .await;
+    start_up(&mut world).await;
+    let launches = own_launches(&world, CHILD).await;
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0].agent, "recorded-by-the-hand-off");
+}
+
+// R9: a launch whose child was never minted and is held no more (the launch
+// failed) leaves no record on a stream that never was a session.
+#[tokio::test]
+async fn the_migration_records_nothing_for_a_launch_that_failed() {
+    let mut world = World::new(Box::new(Plans));
+    world.mint(OWNER, "boss", None).await;
+    plant_legacy_launch(&world, &legacy_child_launched()).await;
+    world
+        .edge
+        .handle(sessions::fact_book(
+            session_cover(OWNER),
+            &sessions::RecordChildLaunchFailed {
+                child: Some(here(CHILD)),
+                reason: "sessions-launch-refused".to_string(),
+            },
+            "launch-failed:test",
+        ))
+        .await
+        .unwrap();
+    start_up(&mut world).await;
+    assert!(own_launches(&world, CHILD).await.is_empty());
+}
+
+// R9: two concurrent launches at the limit admit exactly one: the owner's
+// own stream is the arbiter, whichever the scheduler runs first.
+#[tokio::test]
+async fn two_concurrent_launches_at_the_limit_admit_exactly_one() {
+    let world = World::new(Box::new(Plans));
+    let mut world = world;
+    world.mint(OWNER, "boss", None).await;
+    let launch = |child: &str| {
+        let book = CommandBook::command_of(
+            session_cover(OWNER),
+            &sessions::SessionCommand::from(sessions::LaunchChild {
+                child_project_id: "calm-otter".to_string(),
+                child_session: child.to_string(),
+                child_root: "/work".to_string(),
+                trust: sessions::TargetTrust {
+                    same_project: true,
+                    trusted: true,
+                },
+                delegation_limit: 1,
+                requester: None,
+                runtime: "host".to_string(),
+                workspace: "none".to_string(),
+            }),
+        );
+        world.edge.handle(book)
+    };
+    let (first, second) = tokio::join!(launch(CHILD), launch(CHILD_TWO));
+    assert_eq!(
+        [first.is_ok(), second.is_ok()]
+            .iter()
+            .filter(|ok| **ok)
+            .count(),
+        1,
+        "{first:?} / {second:?}"
+    );
+    let admitted = world
+        .session_events(OWNER)
+        .await
+        .into_iter()
+        .filter(|event| matches!(event, SessionEvent::ChildAdmitted(_)))
+        .count();
+    assert_eq!(admitted, 1);
+}

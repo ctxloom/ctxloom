@@ -9,9 +9,8 @@ use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cove
 use angzarr_embedded::{Domain, Payload};
 use run_ports::{Bearer, Token};
 use sessions::{
-    ChildEnvEntry, ChildProgram, ClearChild, CloseSession, DeliverMessages, Delivery, DisarmWake,
-    IssueWake, LaunchChild, RequestRetitle, SendMessage, SessionCommand, SessionRef, SetKept,
-    SetSessionTitle, TargetTrust,
+    ClearChild, CloseSession, DeliverMessages, Delivery, DisarmWake, IssueWake, LaunchChild,
+    RequestRetitle, SendMessage, SessionCommand, SessionRef, SetKept, SetSessionTitle, TargetTrust,
 };
 
 use crate::gate::url;

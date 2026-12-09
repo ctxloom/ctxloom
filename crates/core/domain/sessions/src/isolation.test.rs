@@ -5,9 +5,9 @@
 
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
-    BindEngineSession, ChildProgram, Delivery, IncarnationOwed, LaunchChild, MintSession,
-    RecordIncarnationEnded, RehostSession, RequestRetitle, ResumeSession, SendMessage,
-    SessionEvent, SessionRef, SetSessionTitle, TargetTrust,
+    BindEngineSession, Delivery, IncarnationOwed, LaunchChild, MintSession, RecordIncarnationEnded,
+    RehostSession, RequestRetitle, ResumeSession, SendMessage, SessionEvent, SessionRef,
+    SetSessionTitle, TargetTrust,
 };
 use angzarr_embedded::markup::DomainMessage;
 use prost::Message;

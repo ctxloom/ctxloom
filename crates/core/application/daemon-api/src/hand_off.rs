@@ -210,6 +210,34 @@ fn answered(
     Ok((env, launcher))
 }
 
+/// What the hand-off `request` records as its child's own launch: planned on
+/// `engine`, launched by the owner session `owner` (its id) of the project
+/// `project`, its environment (`env`, sealed) and settings places
+/// (`launcher`) as the daemon answered them, granted what an owned child is.
+fn launch_of(
+    request: &v1::CreateHandOffRequest,
+    (engine, owner): (&str, Option<String>),
+    (project, env, launcher): (&str, &[v1::HandOffValue], &[v1::HandOffValue]),
+) -> sessions::AgentLaunch {
+    sessions::AgentLaunch {
+        owner: owner.map(|session| sessions::SessionRef {
+            project_id: project.to_string(),
+            session,
+        }),
+        harp: request.harp.clone(),
+        engine: engine.to_string(),
+        agent: request.agent.clone(),
+        prompt: request.prompt.clone(),
+        env: entries(env),
+        settings_places: entries(launcher),
+        client_program: Some(program_of(request.caller.as_ref())),
+        title: request.title.clone(),
+        runtime: request.runtime.clone(),
+        workspace: request.workspace.clone(),
+        grant: Some(sessions::owned_child_grant()),
+    }
+}
+
 /// The values a launch answered, as the entries its `AgentLaunch` records.
 fn entries(values: &[v1::HandOffValue]) -> Vec<sessions::ChildEnvEntry> {
     values
@@ -240,6 +268,24 @@ fn failed(detail: String) -> ApiError {
 }
 
 impl<E: run_ports::Edge + 'static> Api<E> {
+    /// `launch` recorded on `child`'s own stream, before the owner admits the
+    /// child: an admitted child always has its launch, and one never admitted
+    /// leaves a record on a stream nobody mints, which retention reaps. A
+    /// resend is DUPLICATE.
+    async fn record_launch(
+        &self,
+        child: &str,
+        launch: sessions::AgentLaunch,
+    ) -> Result<(), ApiError> {
+        let book = sessions::agent_launch_book(child, launch).map_err(ApiError::failed)?;
+        self.parts
+            .edge
+            .handle(book)
+            .await
+            .map_err(ApiError::failed)?;
+        Ok(())
+    }
+
     /// `CreateHandOff`: the owner checked, the child planned and judged,
     /// then its hand-off written; refused, nothing is written.
     pub async fn create_hand_off(
@@ -332,32 +378,12 @@ impl<E: run_ports::Edge + 'static> Api<E> {
         }
         let (env, launcher) =
             answered(&planned.content, (sealing.as_ref(), &target_row.project_id))?;
-        let launch = sessions::AgentLaunch {
-            owner: owner.map(|owner| sessions::SessionRef {
-                project_id: row.project_id.clone(),
-                session: owner.id,
-            }),
-            harp: request.harp.clone(),
-            engine: planned.engine.clone(),
-            agent: request.agent.clone(),
-            prompt: request.prompt.clone(),
-            env: entries(&env),
-            settings_places: entries(&launcher),
-            client_program: Some(program_of(request.caller.as_ref())),
-            title: request.title.clone(),
-            runtime: request.runtime.clone(),
-            workspace: request.workspace.clone(),
-            grant: Some(sessions::owned_child_grant()),
-        };
-        // RECORDED here, before the owner admits the child: an admitted child
-        // always has its launch, and one never admitted leaves a record on a
-        // stream nobody mints, which retention reaps. A resend is DUPLICATE.
-        let book = sessions::agent_launch_book(&child, launch).map_err(ApiError::failed)?;
-        self.parts
-            .edge
-            .handle(book)
-            .await
-            .map_err(ApiError::failed)?;
+        let launch = launch_of(
+            &request,
+            (&planned.engine, owner.map(|owner| owner.id)),
+            (&row.project_id, &env, &launcher),
+        );
+        self.record_launch(&child, launch).await?;
         Ok(v1::HandOff {
             name: format!("{project}{HAND_OFFS}{child}"),
             engine: planned.engine,

@@ -689,18 +689,14 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
         child_project_id: "calm-otter".to_string(),
         child_session: id_text(n),
         child_root: format!("/w/{n}"),
-        harp: format!("kid-{n}"),
-        engine: "claude-code".to_string(),
         trust: sessions::TargetTrust {
             same_project: true,
             trusted: false,
         },
         delegation_limit: 4,
         requester: None,
-        prompt: String::new(),
         runtime: "host".to_string(),
         workspace: "none".to_string(),
-        ..Default::default()
     };
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
@@ -875,18 +871,14 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
             child_project_id: "calm-otter".to_string(),
             child_session: id_text(SECOND),
             child_root: "/work/proj".to_string(),
-            harp: "kid".to_string(),
-            engine: "claude-code".to_string(),
             trust: sessions::TargetTrust {
                 same_project: true,
                 trusted: true,
             },
             delegation_limit: 1,
             requester: None,
-            prompt: String::new(),
             runtime: "host".to_string(),
             workspace: "none".to_string(),
-            ..Default::default()
         },
     );
     project.run(
@@ -1496,18 +1488,14 @@ fn owned_sessions_in(n: u8) -> (Project, Index) {
                 child_project_id: "calm-otter".to_string(),
                 child_session: id_text(kid),
                 child_root: format!("/w/{kid}"),
-                harp: format!("kid-{kid}"),
-                engine: "claude-code".to_string(),
                 trust: sessions::TargetTrust {
                     same_project: true,
                     trusted: false,
                 },
                 delegation_limit: 255,
                 requester: None,
-                prompt: String::new(),
                 runtime: "host".to_string(),
                 workspace: "none".to_string(),
-                ..Default::default()
             },
         );
         project.run(
@@ -1634,18 +1622,14 @@ fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
             child_project_id: "calm-otter".to_string(),
             child_session: id_text(SECOND),
             child_root: "/work/proj".to_string(),
-            harp: "kid".to_string(),
-            engine: "claude-code".to_string(),
             trust: sessions::TargetTrust {
                 same_project: true,
                 trusted: true,
             },
             delegation_limit: 1,
             requester: None,
-            prompt: String::new(),
             runtime: "host".to_string(),
             workspace: "none".to_string(),
-            ..Default::default()
         },
     );
     assert_rows_fresh(&index);

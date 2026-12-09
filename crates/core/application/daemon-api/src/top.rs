@@ -16,7 +16,7 @@ use std::time::Duration;
 use daemon_proto::v1;
 use pending_approvals::{PendingApprovals, State as AskState};
 use run_ports::Edge;
-use session_index::{SessionIndexes, SessionRecord};
+use session_index::{SessionIndexes, SessionRecord, SessionRow};
 use session_timeline::{Entry, SessionTimelines};
 use sessions::{ProjectName, SessionName};
 
@@ -163,39 +163,32 @@ impl Scene {
     }
 
     fn sessions(&self) -> (BTreeMap<String, v1::Session>, BTreeSet<String>) {
-        // One projection's lock at a time (held-projection's `Lock`): the
-        // index is read and let go, then the timelines are asked once for
-        // every session in scope.
-        let (resources, known) = {
-            let index = self.index.index();
-            let records: Vec<SessionRecord> = index
-                .records()
-                .into_iter()
-                .filter(|record| match &self.project {
-                    None => true,
-                    Some(harp) => index.project_harp(&record.project_id) == Some(harp.as_str()),
-                })
-                .collect();
-            let known = records.iter().map(|record| index.name_of(record)).collect();
-            let scoped = self.scoped(&records);
-            let resources: Vec<(SessionRecord, v1::Session)> = records
-                .into_iter()
-                .filter(|record| scoped.contains(&record.id))
-                .map(|record| {
-                    let session = index.resource(&record);
-                    (record, session)
-                })
-                .collect();
-            (resources, known)
-        };
+        // The rows as the index's folds left them: the index's lock is held
+        // only to copy their handle, and everything here is read without it.
+        let rows = self.index.rows();
+        let rows: Vec<&SessionRow> = rows
+            .values()
+            .map(|row| row.as_ref())
+            .filter(|row| match &self.project {
+                None => true,
+                Some(harp) => row.project_harp.as_deref() == Some(harp.as_str()),
+            })
+            .collect();
+        let known = rows.iter().map(|row| row.resource.name.clone()).collect();
+        let scoped = self.scoped(rows.iter().map(|row| &row.record));
+        let resources: Vec<(&SessionRecord, v1::Session)> = rows
+            .iter()
+            .filter(|row| scoped.contains(&row.record.id))
+            .map(|row| (&row.record, row.resource.clone()))
+            .collect();
         // The states are lock files, read from disk: with the index's lock
         // let go, so no commit's fold waits on a probe.
         let mut resources: Vec<(String, v1::Session)> = resources
             .into_iter()
             .map(|(record, mut session)| {
-                probe_state(self.states.as_ref(), &record, &mut session);
+                probe_state(self.states.as_ref(), record, &mut session);
                 apply_outbox(&mut session, record.outbox.as_ref());
-                (record.id, session)
+                (record.id.clone(), session)
             })
             .collect();
         if let Some(titling) = &self.titling {
@@ -227,15 +220,18 @@ impl Scene {
 
     /// The ids of the sessions in scope: all, one, or one with its
     /// descendants (by owner, to a fixed point).
-    fn scoped(&self, records: &[SessionRecord]) -> BTreeSet<String> {
+    fn scoped<'r>(
+        &self,
+        records: impl Iterator<Item = &'r SessionRecord> + Clone,
+    ) -> BTreeSet<String> {
         let Some((root, subtree)) = &self.scope else {
-            return records.iter().map(|record| record.id.clone()).collect();
+            return records.map(|record| record.id.clone()).collect();
         };
         let mut scoped = BTreeSet::from([root.clone()]);
         let mut grown = *subtree;
         while grown {
             let before = scoped.len();
-            for record in records {
+            for record in records.clone() {
                 if record
                     .owner
                     .as_ref()
@@ -350,7 +346,9 @@ impl Scene {
 /// between a read and the wait.
 #[derive(Clone, Copy, Default)]
 struct Positions {
-    index: u64,
+    /// The session index's rows' position: a fold no row shows is no change
+    /// to a view of the sessions.
+    rows: u64,
     approvals: u64,
     timelines: u64,
 }
@@ -680,7 +678,7 @@ impl Scene {
     /// Where the models this scene reads are now.
     fn positions(&self) -> Positions {
         Positions {
-            index: self.index.position(),
+            rows: self.index.rows_position(),
             approvals: self
                 .approvals
                 .as_ref()
@@ -694,7 +692,7 @@ impl Scene {
 
     /// Resolves once a model the scene reads is past `seen`.
     async fn moved(&self, seen: Positions) {
-        let mut index = std::pin::pin!(self.index.changed(seen.index));
+        let mut index = std::pin::pin!(self.index.rows_changed(seen.rows));
         let mut approvals = self
             .approvals
             .as_ref()

@@ -53,6 +53,14 @@ pub trait Model: Default + Send + 'static {
     /// What the model answers for `cover`'s stream as it stands: the
     /// resource message, packed; `None` where it has none for it.
     fn view(&self, cover: &Cover) -> Option<Any>;
+
+    /// A count the model moves whenever its rows change: what a view of all
+    /// of them shows, as against every fold (a model may fold much that no
+    /// row shows). A fold that leaves it wakes [`Held::changed`] but not
+    /// [`Held::revised`]. A model that keeps no such count leaves it at 0.
+    fn revision(&self) -> u64 {
+        0
+    }
 }
 
 /// The pages of a stream between two sequences, read from the store: what a
@@ -205,6 +213,8 @@ struct Inner<M> {
     /// The model's position and who awaits its change: a future's waker, so
     /// a watch is a task, not a thread parked on a channel.
     following: Mutex<Following>,
+    /// The rows' position ([`Model::revision`]) and who awaits its change.
+    revised: Mutex<Following>,
 }
 
 /// The model's position (how many times a change was announced: a fold that
@@ -323,6 +333,7 @@ impl<M: Model> Held<M> {
                 guarded: Mutex::new(Guarded::default()),
                 fill,
                 following: Mutex::new(Following::default()),
+                revised: Mutex::new(Following::default()),
             }),
         }
     }
@@ -384,13 +395,14 @@ impl<M: Model> Held<M> {
     /// Announce a change without a fold: what the model reads from beyond its
     /// events (a lock let go) has changed.
     pub fn notify(&self) {
-        self.wake();
+        Self::wake(&self.inner.following);
+        Self::wake(&self.inner.revised);
     }
 
-    /// Move the position and wake every task awaiting [`Held::changed`].
-    fn wake(&self) {
+    /// Move `following`'s position and wake every task awaiting it.
+    fn wake(following: &Mutex<Following>) {
         let wakers = {
-            let mut following = self.following();
+            let mut following = Self::followed(following);
             following.position += 1;
             std::mem::take(&mut following.wakers)
         };
@@ -399,11 +411,12 @@ impl<M: Model> Held<M> {
         }
     }
 
+    fn followed(following: &Mutex<Following>) -> MutexGuard<'_, Following> {
+        following.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn following(&self) -> MutexGuard<'_, Following> {
-        self.inner
-            .following
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        Self::followed(&self.inner.following)
     }
 
     /// The model's position: it moves each time a change is announced, never
@@ -418,7 +431,20 @@ impl<M: Model> Held<M> {
     /// `since`: at once when it already is. A future: nothing parks a thread
     /// on it, and a dropped one leaves nothing behind.
     pub fn changed(&self, since: u64) -> Changed<'_, M> {
-        Changed { held: self, since }
+        Changed::of(&self.inner.following, since)
+    }
+
+    /// The rows' position: it moves each time a fold changes the model's
+    /// [`Model::revision`], or a change is announced ([`Held::notify`]),
+    /// never back.
+    pub fn revision_position(&self) -> u64 {
+        Self::followed(&self.inner.revised).position
+    }
+
+    /// Resolves, with the new rows' position, once it is past `since`: what
+    /// a view of the model's rows awaits, not woken by a fold that left them.
+    pub fn revised(&self, since: u64) -> Changed<'_, M> {
+        Changed::of(&self.inner.revised, since)
     }
 
     /// How many tasks await [`Held::changed`] now: what a test forces a
@@ -487,10 +513,21 @@ impl<M: Model> Held<M> {
     }
 }
 
-/// [`Held::changed`]'s future.
+/// [`Held::changed`]'s and [`Held::revised`]'s future.
 pub struct Changed<'h, M> {
-    held: &'h Held<M>,
+    following: &'h Mutex<Following>,
     since: u64,
+    model: std::marker::PhantomData<fn() -> M>,
+}
+
+impl<'h, M> Changed<'h, M> {
+    fn of(following: &'h Mutex<Following>, since: u64) -> Changed<'h, M> {
+        Changed {
+            following,
+            since,
+            model: std::marker::PhantomData,
+        }
+    }
 }
 
 impl<M: Model> std::future::Future for Changed<'_, M> {
@@ -500,7 +537,7 @@ impl<M: Model> std::future::Future for Changed<'_, M> {
         self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<u64> {
-        let mut following = self.held.following();
+        let mut following = Held::<M>::followed(self.following);
         if following.position > self.since {
             return std::task::Poll::Ready(following.position);
         }
@@ -518,10 +555,11 @@ impl<M: Model> ProjectorHandler for Held<M> {
         let book = request.events.clone().unwrap_or_default();
         let cover = book.cover.clone().unwrap_or_default();
         let owed = book.clone();
-        let (before, admitted) = self
+        let (before, revision, admitted) = self
             .off_worker(move |held| {
                 let mut guarded = held.guarded();
-                (guarded.folds, guarded.admit(&owed))
+                let revision = guarded.model.revision();
+                (guarded.folds, revision, guarded.admit(&owed))
             })
             .await;
         let admitted = admitted.map_err(|e| bug(&e))?;
@@ -557,14 +595,21 @@ impl<M: Model> ProjectorHandler for Held<M> {
             }
         }
         let viewed = cover.clone();
-        let (folded, projection) = self
+        let (folded, revised, projection) = self
             .off_worker(move |held| {
                 let guarded = held.guarded();
-                (guarded.folds != before, guarded.model.view(&viewed))
+                (
+                    guarded.folds != before,
+                    guarded.model.revision() != revision,
+                    guarded.model.view(&viewed),
+                )
             })
             .await;
         if folded {
-            self.wake();
+            Self::wake(&self.inner.following);
+        }
+        if revised {
+            Self::wake(&self.inner.revised);
         }
         Ok(ProjectResponse { projection })
     }

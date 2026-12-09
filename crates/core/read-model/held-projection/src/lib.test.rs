@@ -781,3 +781,77 @@ fn test_the_tracking_itself_refuses_a_second_entry_in_any_build() {
     drop(first);
     drop(super::nesting::enter(2, "b"));
 }
+
+/// A model whose rows change only for books of stream 2: what a view of its
+/// rows is woken by, apart from every fold.
+#[derive(Default)]
+struct Revised {
+    revision: u64,
+}
+
+impl Model for Revised {
+    const NAME: &'static str = "revised";
+
+    fn project(&mut self, book: &EventBook) -> Result<(), PayloadError> {
+        if book.cover.as_ref().unwrap().root.as_ref().unwrap().value[0] == 2 {
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
+    fn view(&self, _: &Cover) -> Option<Any> {
+        None
+    }
+
+    fn revision(&self) -> u64 {
+        self.revision
+    }
+}
+
+fn hand_revised(held: &Held<Revised>, book: EventBook) {
+    block_on_ready(held.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+}
+
+// A fold that leaves the model's rows as they were moves its position (every
+// watcher of the model is woken) but not its revision: a view of the rows is
+// not woken by it.
+#[test]
+fn test_a_fold_that_leaves_the_rows_wakes_no_view_of_them() {
+    let held: Held<Revised> = Held::default();
+    let counting = Arc::new(Counting(std::sync::atomic::AtomicUsize::new(0)));
+    let at = held.revision_position();
+    let mut revised = held.revised(at);
+    assert!(poll_once(&mut revised, &counting).is_pending());
+    let position = held.position();
+    hand_revised(&held, book(1, 0..1, "a"));
+    assert!(held.position() > position, "the fold is announced");
+    assert_eq!(held.revision_position(), at);
+    assert!(poll_once(&mut revised, &counting).is_pending());
+    assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+// A fold that changes the rows wakes a view of them.
+#[test]
+fn test_a_fold_that_changes_the_rows_wakes_a_view_of_them() {
+    let held: Held<Revised> = Held::default();
+    let counting = Arc::new(Counting(std::sync::atomic::AtomicUsize::new(0)));
+    let at = held.revision_position();
+    let mut revised = held.revised(at);
+    assert!(poll_once(&mut revised, &counting).is_pending());
+    hand_revised(&held, book(2, 0..1, "a"));
+    assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(poll_once(&mut revised, &counting).is_ready());
+    assert!(held.revision_position() > at);
+}
+
+// A notice (what the model reads from beyond its events changed) wakes a view
+// of the rows too: the rows may show it.
+#[test]
+fn test_a_notify_wakes_a_view_of_the_rows() {
+    let held: Held<Revised> = Held::default();
+    let counting = Arc::new(Counting(std::sync::atomic::AtomicUsize::new(0)));
+    let mut revised = held.revised(held.revision_position());
+    assert!(poll_once(&mut revised, &counting).is_pending());
+    held.notify();
+    assert!(poll_once(&mut revised, &counting).is_ready());
+}

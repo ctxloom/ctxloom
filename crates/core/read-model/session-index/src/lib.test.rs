@@ -1475,6 +1475,11 @@ fn test_a_session_resource_carries_the_agent_profiles_and_bundles_of_its_loadout
 
 /// An index of `n` sessions: the first owns the rest, and each holds a prompt.
 fn owned_sessions(n: u8) -> Index {
+    owned_sessions_in(n).1
+}
+
+/// [`owned_sessions`], with the project whose store it caught up from.
+fn owned_sessions_in(n: u8) -> (Project, Index) {
     let owner = sessions::SessionRef {
         project_id: "calm-otter".to_string(),
         session: id_text(FIRST),
@@ -1516,7 +1521,7 @@ fn owned_sessions(n: u8) -> Index {
         );
         project.run_book(&mut index, prompt(kid, "p1", "Work"));
     }
-    index
+    (project, index)
 }
 
 /// What resourcing every session of an index of `n` does.
@@ -1556,4 +1561,177 @@ fn resourcing_a_session_copies_no_transcript() {
     let resource = held.resource(&record);
     assert_eq!(resource.summary, "Lead");
     assert_eq!(super::tally::take().cloned, 0);
+}
+
+/// Every row of `index` is what its session derives to fresh: its record
+/// (bar the last capture, which no row carries), its resource and its
+/// project's harp; and there is a row for each session, none other.
+fn assert_rows_fresh(index: &Index) {
+    let held = index.projector().index();
+    let rows = held.rows();
+    let records = held.records();
+    assert_eq!(rows.len(), records.len(), "a row per session");
+    for record in records {
+        let row = rows.get(&record.id).expect("a row for every session");
+        assert_eq!(row.resource, held.resource(&record), "{}", record.harp);
+        assert_eq!(
+            row.project_harp.as_deref(),
+            held.project_harp(&record.project_id)
+        );
+        assert_eq!(
+            row.record,
+            SessionRecord {
+                last_captured: None,
+                ..record
+            }
+        );
+    }
+}
+
+// The deck reads every row under the index's lock: that read copies a handle,
+// building no record and rendering no id, however many sessions there are.
+#[test]
+fn reading_the_rows_builds_nothing_however_many_sessions() {
+    let index = owned_sessions(32);
+    let held = index.projector().index();
+    super::tally::take();
+    let rows = held.rows();
+    assert_eq!(super::tally::take(), super::tally::Work::default());
+    assert_eq!(rows.len(), 32);
+}
+
+/// The work a fold of one prompt on one session does in an index of `n`.
+fn work_of_one_fold(n: u8) -> super::tally::Work {
+    let (mut project, mut index) = owned_sessions_in(n);
+    super::tally::take();
+    project.run_book(&mut index, prompt(n, "p2", "Again"));
+    super::tally::take()
+}
+
+// A fold rebuilds the rows of the session it touched (and those naming it),
+// not every row: its work does not grow with the sessions.
+#[test]
+fn a_fold_does_work_independent_of_how_many_sessions_there_are() {
+    let few = work_of_one_fold(8);
+    let many = work_of_one_fold(32);
+    assert_eq!(few, many, "work for 8 sessions, then 32");
+    assert!(few.records > 0, "the touched row is rebuilt: {few:?}");
+}
+
+// Each row stays what its session derives to fresh through every kind of
+// change: a mint, an owner's launch, a child naming its owner, a prompt, a
+// close, the project's harp named, and a child's stream purged.
+#[test]
+fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("boss"));
+    assert_rows_fresh(&index);
+    project.run(
+        &mut index,
+        FIRST,
+        sessions::LaunchChild {
+            child_project_id: "calm-otter".to_string(),
+            child_session: id_text(SECOND),
+            child_root: "/work/proj".to_string(),
+            harp: "kid".to_string(),
+            engine: "claude-code".to_string(),
+            trust: sessions::TargetTrust {
+                same_project: true,
+                trusted: true,
+            },
+            delegation_limit: 1,
+            requester: None,
+            prompt: String::new(),
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
+            ..Default::default()
+        },
+    );
+    assert_rows_fresh(&index);
+    project.run(
+        &mut index,
+        SECOND,
+        MintSession {
+            depth: 1,
+            owner: Some(sessions::SessionRef {
+                project_id: "calm-otter".to_string(),
+                session: id_text(FIRST),
+            }),
+            ..mint("kid")
+        },
+    );
+    assert_rows_fresh(&index);
+    project.run_book(&mut index, prompt(SECOND, "p1", "Fix the build"));
+    assert_rows_fresh(&index);
+    project.run(
+        &mut index,
+        SECOND,
+        sessions::CloseSession {
+            cause: "done".to_string(),
+            requester: None,
+        },
+    );
+    assert_rows_fresh(&index);
+    hand(index.projector(), project_book(Some("calm-quiet-heron"), 1));
+    assert_rows_fresh(&index);
+    {
+        let held = index.projector().index();
+        let rows = held.rows();
+        assert_eq!(
+            rows[&id_text(FIRST)].resource.children,
+            ["projects/calm-quiet-heron/sessions/kid"],
+            "the owner's row names its child by the project's harp"
+        );
+    }
+    project.purge(SECOND);
+    project.catch_up(&mut index);
+    assert_rows_fresh(&index);
+}
+
+/// The index's rows revision now.
+fn revision(index: &Index) -> u64 {
+    use held_projection::Model as _;
+    index.projector().index().revision()
+}
+
+// A fold that changes no row (a transcript line past the first prompt) leaves
+// the rows' revision: a view of the rows is not woken by it.
+#[test]
+fn a_transcript_only_fold_leaves_the_rows_revision() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    project.run_book(&mut index, prompt(FIRST, "p1", "Lead"));
+    let at = revision(&index);
+    project.run_book(&mut index, words(FIRST, "p1", 0, "working on it"));
+    project.run_book(&mut index, prompt(FIRST, "p2", "And then"));
+    assert_eq!(revision(&index), at);
+}
+
+// A fold that changes a row moves the revision: the first prompt (the
+// session's summary), a session minted, a close.
+#[test]
+fn a_fold_that_changes_a_row_moves_the_rows_revision() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    let mut at = revision(&index);
+    let mut moved = |index: &Index, what: &str| {
+        let now = revision(index);
+        assert!(now > at, "{what} moved no revision");
+        at = now;
+    };
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    moved(&index, "a mint");
+    project.run_book(&mut index, prompt(FIRST, "p1", "Lead"));
+    moved(&index, "the first prompt");
+    project.run(
+        &mut index,
+        FIRST,
+        sessions::CloseSession {
+            cause: "done".to_string(),
+            requester: None,
+        },
+    );
+    moved(&index, "a close");
 }

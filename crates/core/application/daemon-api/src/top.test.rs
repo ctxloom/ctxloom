@@ -1123,3 +1123,77 @@ async fn a_listing_and_a_get_probe_no_lock_file_while_they_hold_the_session_inde
     assert!(probes.len() >= 3, "{probes:?}");
     assert!(probes.iter().all(|free| *free), "{probes:?}");
 }
+
+/// Whether the session view of `stream` is woken now: a model it reads moved
+/// past what it last read. Polled once, never waited on.
+fn woken(stream: &mut crate::TopStream) -> bool {
+    use std::future::Future as _;
+    let watching = stream.state();
+    let moved = std::pin::pin!(watching.scene.moved(watching.seen));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    moved.poll(&mut cx).is_ready()
+}
+
+/// A prompt past the session `harp`'s first: a transcript line and nothing
+/// any row shows.
+async fn prompt_again(f: &Fixture, harp: &str) {
+    use run_ports::Edge as _;
+    let name = session_name(harp);
+    let root = sessions::SessionName::parse(&name).unwrap().root();
+    let cover = angzarr_embedded::v1::Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(root),
+        edition: None,
+    };
+    let prompt = sessions::RecordPromptSubmitted {
+        prompt_id: "p2".to_string(),
+        prompt: "and the tests".to_string(),
+        ..Default::default()
+    };
+    let book = sessions::fact_book(cover, &prompt, &format!("prompt-again:{harp}"));
+    f.world.handle(book).await.unwrap();
+}
+
+/// The next event, which must be the session `harp` changed: its session.
+async fn changed_session(stream: &mut crate::TopStream, harp: &str) -> v1::Session {
+    match next_of(stream).await.unwrap().event {
+        Some(v1::top_event::Event::SessionChanged(changed)) => {
+            let session = changed.session.unwrap();
+            assert_eq!(session.name, session_name(harp));
+            session
+        }
+        other => panic!("not session_changed: {other:?}"),
+    }
+}
+
+// A transcript line that changes nothing a session's row shows (a prompt past
+// its first) folds into the session index but does not wake the session view:
+// a deck is not refreshed for every line an agent says.
+#[tokio::test]
+async fn a_transcript_only_fold_does_not_wake_the_session_view() {
+    let f = opened(&["amber-swift-owl"]).await;
+    f.prompt("amber-swift-owl").await;
+    f.catch_up().await;
+    let mut stream = f.api.watch_top(request()).await.unwrap();
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    assert!(!woken(&mut stream), "nothing changed yet");
+    let position = f.index.position();
+    prompt_again(&f, "amber-swift-owl").await;
+    f.catch_up().await;
+    assert!(f.index.position() > position, "the line was folded");
+    assert!(!woken(&mut stream), "a transcript-only fold woke the view");
+}
+
+// A change a row shows (the first prompt, the session's summary) wakes the
+// session view, and the change is told with the session's new row.
+#[tokio::test]
+async fn a_real_change_wakes_the_session_view_with_its_new_row() {
+    let f = opened(&["amber-swift-owl"]).await;
+    let mut stream = f.api.watch_top(request()).await.unwrap();
+    snapshot_of(next_of(&mut stream).await.unwrap());
+    f.prompt("amber-swift-owl").await;
+    f.catch_up().await;
+    assert!(woken(&mut stream), "a row's change did not wake the view");
+    let session = changed_session(&mut stream, "amber-swift-owl").await;
+    assert_eq!(session.summary, "fix the build");
+}

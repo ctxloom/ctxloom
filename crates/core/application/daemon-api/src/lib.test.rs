@@ -18,7 +18,7 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-runner-hello-missing",
             "daemon-api-runner-not-attached",
             "daemon-api-runner-backlogged",
-            "daemon-api-runner-turn-not-served",
+            "daemon-api-runner-open-missing",
             "daemon-api-library-watch-gap",
             "daemon-api-run-launch-failed-child",
             "daemon-api-run-launch-failed",

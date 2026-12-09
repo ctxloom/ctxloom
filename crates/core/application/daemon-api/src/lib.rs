@@ -130,7 +130,7 @@ pub use run_ports::{wake_line, wake_nonce};
 /// service, which answers an error that is no refusal through it.
 pub use run_ports::{Infrastructure, DIAGNOSED};
 pub use run_scope::{run_scoped, OutsideRunScope, RUN_SCOPED};
-pub use runner_attach::{Backlogged, HelloMissing, NotAttached, TurnNotServed};
+pub use runner_attach::{Backlogged, HelloMissing, NotAttached, OpenMissing};
 pub use server::{
     About, Answer, Api, Calls, DaemonLog, Glance, Harps, Hosting, Observing, Parts, SessionStates,
 };

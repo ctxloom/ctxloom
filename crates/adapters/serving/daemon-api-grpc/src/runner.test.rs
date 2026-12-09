@@ -21,8 +21,8 @@ use tonic::{Code, Request};
 
 use crate::runner::{ControlEvents, Registry, RunnerServer, Unsent};
 
-const RUN: &str = "5f0c7a52-1111-5111-8111-000000000001";
-const SESSION: &str = "5f0c7a52-2222-5222-8222-000000000002";
+pub(crate) const RUN: &str = "5f0c7a52-1111-5111-8111-000000000001";
+pub(crate) const SESSION: &str = "5f0c7a52-2222-5222-8222-000000000002";
 
 fn uuid_of(text: &str) -> Uuid {
     Uuid::from_bytes(*uuid::Uuid::parse_str(text).unwrap().as_bytes())
@@ -32,7 +32,7 @@ fn key() -> Token {
     Token::from_bytes([77; 32])
 }
 
-fn bootstrap() -> Token {
+pub(crate) fn bootstrap() -> Token {
     Token::from_bytes([42; 32])
 }
 
@@ -54,7 +54,7 @@ impl TokenSource for Mints {
 }
 
 /// A run whose attach key is issued.
-fn store() -> Arc<MemoryRunRecords> {
+pub(crate) fn store() -> Arc<MemoryRunRecords> {
     launched(Some(key().digest()))
 }
 
@@ -130,13 +130,13 @@ impl ControlEvents for Heard {
 
 /// A daemon over `store`: its gate and its registry are its own, and nothing
 /// else of it survives a stop.
-struct Daemon {
-    registry: Arc<Registry>,
+pub(crate) struct Daemon {
+    pub(crate) registry: Arc<Registry>,
     heard: Arc<Heard>,
-    channel: Channel,
+    pub(crate) channel: Channel,
 }
 
-async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
+pub(crate) async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
     let gate = RunGate::new(
         Arc::clone(store) as Arc<dyn RunRecords>,
         Arc::new(NoPlans),
@@ -168,7 +168,7 @@ async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
     }
 }
 
-fn hello(session: &str) -> AttachRequest {
+pub(crate) fn hello(session: &str) -> AttachRequest {
     AttachRequest {
         kind: Some(attach_request::Kind::Hello(Hello {
             runner_id: "runner-1".to_string(),
@@ -178,7 +178,7 @@ fn hello(session: &str) -> AttachRequest {
     }
 }
 
-fn with_key<T>(message: T, bearer: &Bearer) -> Request<T> {
+pub(crate) fn with_key<T>(message: T, bearer: &Bearer) -> Request<T> {
     let mut request = Request::new(message);
     request.metadata_mut().insert(
         "authorization",
@@ -188,12 +188,12 @@ fn with_key<T>(message: T, bearer: &Bearer) -> Request<T> {
 }
 
 /// A runner's side of one control stream: what it sends, and what comes down.
-struct Stream {
-    up: mpsc::Sender<AttachRequest>,
-    down: tonic::Streaming<AttachResponse>,
+pub(crate) struct Stream {
+    pub(crate) up: mpsc::Sender<AttachRequest>,
+    pub(crate) down: tonic::Streaming<AttachResponse>,
 }
 
-async fn dial(
+pub(crate) async fn dial(
     channel: &Channel,
     bearer: &Bearer,
     first: AttachRequest,
@@ -207,7 +207,7 @@ async fn dial(
     Ok(Stream { up, down })
 }
 
-fn attach_key() -> Bearer {
+pub(crate) fn attach_key() -> Bearer {
     Bearer::compose(RUN, &key())
 }
 
@@ -465,20 +465,4 @@ fn a_refusal_to_send_carries_the_run_it_names() {
         refused.to_string(),
         format!("daemon-api-runner-not-attached run={RUN}")
     );
-}
-
-// Each refusal of the runner service is the infrastructure tree's status with
-// the diagnostic's code as its message: a stream with no Hello is a malformed
-// request, an unsendable first Welcome is unavailable, and Turn is not served.
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn the_turn_stream_is_unimplemented_by_code() {
-    let daemon = daemon_over(&store()).await;
-    let (up, receiver) = mpsc::channel(1);
-    drop(up);
-    let refused = RunnerServiceClient::new(daemon.channel.clone())
-        .turn(with_key(ReceiverStream::new(receiver), &attach_key()))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), Code::Unimplemented);
-    assert_eq!(refused.message(), "daemon-api-runner-turn-not-served");
 }

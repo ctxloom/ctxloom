@@ -1,6 +1,6 @@
 //! The daemon's side of the runner protocol's control stream (design 3.2):
 //! the `RunnerService`'s `Attach`, and the registry of the runners attached
-//! to this daemon.
+//! to this daemon. Its Turn stream is [`turn`]'s.
 //!
 //! A runner is admitted by its attach key alone ([`RunGate`]): the key's
 //! digest is on the run's record, so a daemon built after a restart admits
@@ -16,10 +16,10 @@ use std::sync::{Arc, Mutex};
 use angzarr_coordinator::{Arrival, Credential, Gate, Unauthenticated};
 use angzarr_coordinator_grpc::{bearer, status_of};
 use coded_diagnostic::{Arg, Diagnostic};
-use daemon_api::{Backlogged, HelloMissing, Infrastructure, NotAttached, TurnNotServed};
+use daemon_api::{Backlogged, HelloMissing, Infrastructure, NotAttached, OpenMissing};
 use daemon_proto::runner::service::runner_service_server::RunnerService;
 use daemon_proto::runner::{
-    attach_request, attach_response, Applied, AttachRequest, AttachResponse, Dismiss,
+    attach_request, attach_response, turn_request, Applied, AttachRequest, AttachResponse, Dismiss,
     DismissReason, TurnRequest, TurnResponse, Welcome,
 };
 use runs_application::{RunGate, Runner};
@@ -31,6 +31,12 @@ use tonic::{Request, Response, Status, Streaming};
 /// How many control messages may wait unread by a runner before the daemon
 /// refuses to queue another: it never blocks on a runner.
 const CONTROL_BACKLOG: usize = 64;
+/// How many feeds of one turn may wait for its runner to open or read the
+/// turn before the daemon refuses to queue another.
+const TURN_BACKLOG: usize = 64;
+
+#[path = "runner_turn.rs"]
+mod turn;
 
 /// What a runner's control stream tells the daemon, after the daemon has
 /// admitted it. Nothing is recorded by receiving it; what the daemon learns
@@ -90,12 +96,45 @@ struct Entry {
 struct Table {
     next_epoch: u64,
     runs: BTreeMap<String, Entry>,
+    turns: turn::Turns,
 }
 
-/// The runners attached to this daemon, by run (UUID text).
+impl Table {
+    /// Send `kind` down the control stream of the runner of `run`, and the
+    /// number it was given.
+    fn send_down(&mut self, run: &str, kind: attach_response::Kind) -> Result<u64, Unsent> {
+        let entry = self.runs.get_mut(run).ok_or_else(|| {
+            Unsent::NotAttached(NotAttached {
+                run: run.to_string(),
+            })
+        })?;
+        let number = entry.sent + 1;
+        let message = AttachResponse {
+            number,
+            kind: Some(kind),
+        };
+        match entry.sender.try_send(message) {
+            Ok(()) => {
+                entry.sent = number;
+                Ok(number)
+            }
+            Err(mpsc::error::TrySendError::Full(_)) => Err(Unsent::Backlogged(Backlogged {
+                run: run.to_string(),
+            })),
+            Err(mpsc::error::TrySendError::Closed(_)) => Err(Unsent::NotAttached(NotAttached {
+                run: run.to_string(),
+            })),
+        }
+    }
+}
+
+/// The runners attached to this daemon, by run (UUID text), and their turns.
 #[derive(Default)]
 pub struct Registry {
     table: Mutex<Table>,
+    /// Woken when something is given back: the tests wait on it.
+    #[cfg(test)]
+    given_back: tokio::sync::Notify,
 }
 
 /// One runner's place in the registry: while it is held the runner is
@@ -119,6 +158,9 @@ impl Drop for Attachment {
             .is_some_and(|e| e.epoch == self.epoch)
         {
             table.runs.remove(&self.run);
+            table.turns.detached(&self.run);
+            drop(table);
+            self.registry.told_given_back();
         }
     }
 }
@@ -161,29 +203,10 @@ impl Registry {
     /// number it was given. Never waits: a runner that is not attached, or has
     /// not read what it was sent, is refused and the caller keeps the work.
     pub fn send(&self, run: &str, kind: attach_response::Kind) -> Result<u64, Unsent> {
-        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = table.runs.get_mut(run).ok_or_else(|| {
-            Unsent::NotAttached(NotAttached {
-                run: run.to_string(),
-            })
-        })?;
-        let number = entry.sent + 1;
-        let message = AttachResponse {
-            number,
-            kind: Some(kind),
-        };
-        match entry.sender.try_send(message) {
-            Ok(()) => {
-                entry.sent = number;
-                Ok(number)
-            }
-            Err(mpsc::error::TrySendError::Full(_)) => Err(Unsent::Backlogged(Backlogged {
-                run: run.to_string(),
-            })),
-            Err(mpsc::error::TrySendError::Closed(_)) => Err(Unsent::NotAttached(NotAttached {
-                run: run.to_string(),
-            })),
-        }
+        self.table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send_down(run, kind)
     }
 }
 
@@ -193,6 +216,16 @@ pub struct RunnerServer {
     gate: Arc<RunGate>,
     registry: Arc<Registry>,
     events: Arc<dyn ControlEvents>,
+}
+
+/// The attach key a request presents, as the gate's credential; none when
+/// it presents no bearer.
+fn presented(metadata: &tonic::metadata::MetadataMap) -> Result<Credential, Status> {
+    let presented = bearer(metadata)
+        .ok()
+        .flatten()
+        .ok_or_else(|| status_of(&Unauthenticated.coded()))?;
+    Ok(Credential::bearer(presented.secret().as_bytes()))
 }
 
 impl RunnerServer {
@@ -215,11 +248,7 @@ impl RunnerServer {
         request: &Request<Streaming<AttachRequest>>,
     ) -> Result<(Runner, Credential, bool), Status> {
         let unauthenticated = || status_of(&Unauthenticated.coded());
-        let presented = bearer(request.metadata())
-            .ok()
-            .flatten()
-            .ok_or_else(unauthenticated)?;
-        let credential = Credential::bearer(presented.secret().as_bytes());
+        let credential = presented(request.metadata())?;
         if let Ok(principal) = self
             .gate
             .identify(Arrival::Loopback, Some(&credential))
@@ -309,14 +338,44 @@ impl RunnerService for RunnerServer {
         )))
     }
 
+    /// A turn of the runner's own run, opened with its attach key alone:
+    /// the bootstrap token is exchanged on the control stream, never here.
     async fn turn(
         &self,
-        _request: Request<Streaming<TurnRequest>>,
+        request: Request<Streaming<TurnRequest>>,
     ) -> Result<Response<BoxStream<TurnResponse>>, Status> {
-        Err(crate::infrastructure(
-            Infrastructure::Unimplemented,
-            TurnNotServed.code(),
-        ))
+        let unauthenticated = || status_of(&Unauthenticated.coded());
+        let credential = presented(request.metadata())?;
+        let principal = self
+            .gate
+            .identify(Arrival::Loopback, Some(&credential))
+            .await
+            .map_err(|_| unauthenticated())?;
+        let run = principal.identity().run_id();
+        let mut incoming = request.into_inner();
+        let turn = match incoming.message().await {
+            Ok(Some(TurnRequest {
+                kind: Some(turn_request::Kind::Open(open)),
+            })) => open.turn.unwrap_or_default(),
+            _ => {
+                let missing = OpenMissing { run };
+                return Err(crate::infrastructure(
+                    Infrastructure::Malformed,
+                    missing.code(),
+                ));
+            }
+        };
+        if turn.run != run {
+            return Err(unauthenticated());
+        }
+        let (epoch, receiver) = self.registry.opened(&run, &turn.turn);
+        let registry = Arc::clone(&self.registry);
+        tokio::spawn(async move {
+            registry.answered(&run, &turn.turn, epoch, incoming).await;
+        });
+        Ok(Response::new(Box::pin(
+            ReceiverStream::new(receiver).map(Ok),
+        )))
     }
 }
 

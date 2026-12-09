@@ -1,6 +1,6 @@
-//! What the daemon says when a runner's control stream or the daemon's own
-//! send to one goes wrong (design 3.2). Each is a refusal of the stream, not
-//! a record: nothing here is a fact.
+//! What the daemon says when a runner's control or Turn stream, or the
+//! daemon's own send to one, goes wrong (design 3.2, 3.3). Each is a refusal
+//! of the stream, not a record: nothing here is a fact.
 
 use std::fmt;
 
@@ -53,28 +53,11 @@ runner_error!(
     "runner-backlogged"
 );
 
-/// The runner's Turn stream was dialled at a daemon that does not serve it
-/// yet.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TurnNotServed;
-
-impl fmt::Display for TurnNotServed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        coded_diagnostic::display(self, f)
-    }
-}
-
-impl std::error::Error for TurnNotServed {}
-
-impl Diagnostic for TurnNotServed {
-    fn code(&self) -> &str {
-        code!("runner-turn-not-served")
-    }
-
-    fn args(&self) -> Vec<(&str, Arg)> {
-        Vec::new()
-    }
-}
+runner_error!(
+    /// A runner's Turn stream opened without an `Open` as its first message.
+    OpenMissing,
+    "runner-open-missing"
+);
 
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
@@ -82,7 +65,7 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
     vec![
         Box::new(HelloMissing { run: run.clone() }),
         Box::new(NotAttached { run: run.clone() }),
-        Box::new(Backlogged { run }),
-        Box::new(TurnNotServed),
+        Box::new(Backlogged { run: run.clone() }),
+        Box::new(OpenMissing { run }),
     ]
 }

@@ -59,6 +59,7 @@
 //!   `pending-approvals`, and the MCP server's ask, wait and withdrawal.
 
 mod actions;
+mod approval_watch;
 mod approvals;
 mod as_of;
 mod clean;
@@ -97,6 +98,7 @@ mod watch_gap;
 mod worktrees;
 
 pub use ::runs::{LaunchFinding, RunRejection};
+pub use approval_watch::ApprovalTail;
 pub use approvals::{Approving, AskNames};
 pub use as_of::AsOf;
 pub use clean::Caches;

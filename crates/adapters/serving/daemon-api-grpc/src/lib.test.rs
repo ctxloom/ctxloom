@@ -225,6 +225,13 @@ impl Calls for Scripted {
         })
     }
 
+    fn watch_approvals(
+        &self,
+        _: v1::WatchApprovalsRequest,
+    ) -> Answer<'_, daemon_api::ApprovalTail> {
+        Box::pin(async { Ok(daemon_api::ApprovalTail::told(asks_told())) })
+    }
+
     fn get_transcript(&self, request: v1::GetTranscriptRequest) -> Answer<'_, v1::Transcript> {
         Box::pin(async move {
             Ok(v1::Transcript {
@@ -2312,4 +2319,45 @@ async fn a_refusal_of_the_judge_is_spelled_in_the_package_of_the_path() {
         .unwrap_err();
     let any = super::RpcStatus::decode(status.details()).unwrap().details[0].clone();
     assert_eq!(any.type_url, "/ctxloom.v1.ClientRevisionNewer");
+}
+
+/// The lists the scripted `WatchApprovals` tells: none waiting, then one.
+fn asks_told() -> Vec<v1::ListApprovalsResponse> {
+    vec![
+        v1::ListApprovalsResponse::default(),
+        v1::ListApprovalsResponse {
+            approvals: vec![v1::Approval {
+                name: "projects/calm-otter/approvals/ask-tidy-wren".to_string(),
+                state: "waiting".to_string(),
+                ..v1::Approval::default()
+            }],
+            ..v1::ListApprovalsResponse::default()
+        },
+    ]
+}
+
+// The terminal's bell: WatchApprovals streams its tail's lists, each as the
+// tail tells it, behind the user bearer, on a task; the stream then stays
+// open with nothing more said until the client ends it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_approvals_watch_streams_each_list_its_tail_tells_behind_the_bearer() {
+    let mut client = CtxloomClient::new(serve(Arc::default()).await);
+    let request = || v1::WatchApprovalsRequest {
+        parent: "projects/calm-otter".to_string(),
+        waiting: true,
+        ..v1::WatchApprovalsRequest::default()
+    };
+    let mut stream = client
+        .watch_approvals(with_bearer(request(), BEARER))
+        .await
+        .unwrap()
+        .into_inner();
+    for told in asks_told() {
+        assert_eq!(stream.message().await.unwrap(), Some(told));
+    }
+    let status = client
+        .watch_approvals(Request::new(request()))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::Unauthenticated);
 }

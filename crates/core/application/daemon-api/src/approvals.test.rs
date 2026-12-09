@@ -603,3 +603,78 @@ async fn a_wait_on_an_approval_reads_the_index_on_the_blocking_side() {
     let answered = waiting.await.expect("the read took no lock on a worker");
     assert!(answered.is_err(), "an ask nobody asked is unknown");
 }
+
+/// What the watch of the project's waiting asks is opened with.
+fn watch_of_project() -> v1::WatchApprovalsRequest {
+    v1::WatchApprovalsRequest {
+        parent: "projects/calm-quiet-heron".to_string(),
+        waiting: true,
+        ..v1::WatchApprovalsRequest::default()
+    }
+}
+
+/// Whether `future` is ready on one poll, with nothing to wake it: an idle
+/// watch is pending without any timer to bring it back.
+fn ready_now<F: std::future::Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match future.poll(&mut cx) {
+        std::task::Poll::Ready(value) => Some(value),
+        std::task::Poll::Pending => None,
+    }
+}
+
+#[tokio::test]
+async fn a_watch_of_asks_opens_with_the_list_and_is_idle_until_the_asks_change() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let (api, _) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let mut tail = api.watch_approvals(watch_of_project()).await.unwrap();
+    let opening = tail.next_change().await;
+    assert!(opening.approvals.is_empty(), "nothing asked yet");
+    let mut next = std::pin::pin!(tail.next_change());
+    assert!(
+        ready_now(next.as_mut()).is_none(),
+        "an idle watch has nothing to say and no timer to say it by"
+    );
+}
+
+#[tokio::test]
+async fn a_new_ask_reaches_the_watch_when_it_folds_with_no_poll() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let mut tail = api.watch_approvals(watch_of_project()).await.unwrap();
+    tail.next_change().await;
+    let made = api.create_approval(create("toolu_1")).await.unwrap();
+    {
+        let mut next = std::pin::pin!(tail.next_change());
+        assert!(
+            ready_now(next.as_mut()).is_none(),
+            "an ask recorded but not yet folded is not yet listed"
+        );
+    }
+    caught(&f, &index).await;
+    let told = tail.next_change().await;
+    assert_eq!(told.approvals, vec![made]);
+}
+
+#[tokio::test]
+async fn a_fold_that_leaves_the_listing_as_it_was_is_not_told_again() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    let (api, index) = asking(&f, 300, vec!["tidy-wren"]).await;
+    let mut tail = api.watch_approvals(watch_of_project()).await.unwrap();
+    tail.next_change().await;
+    api.create_approval(create("toolu_1")).await.unwrap();
+    caught(&f, &index).await;
+    tail.next_change().await;
+    // Folding what is already folded moves nothing the watch lists.
+    caught(&f, &index).await;
+    let mut next = std::pin::pin!(tail.next_change());
+    assert!(ready_now(next.as_mut()).is_none());
+}
+
+#[tokio::test]
+async fn a_watch_of_asks_is_refused_by_a_daemon_that_records_none() {
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    let refused = f.api.watch_approvals(watch_of_project()).await;
+    assert!(matches!(refused, Err(ApiError::Failed { .. })));
+}

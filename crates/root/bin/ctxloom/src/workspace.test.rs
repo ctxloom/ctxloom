@@ -717,6 +717,7 @@ const CALLERLESS_RPCS: &[&str] = &[
     "CreateApproval",
     "GetApproval",
     "ListApprovals",
+    "WatchApprovals",
     "WaitApproval",
     "GetTrust",
     "ListTrusts",

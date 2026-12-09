@@ -463,6 +463,29 @@ impl Ctxloom for Fake {
         Ok(Response::new(Box::pin(tokio_stream::iter(signals))))
     }
 
+    /// The project's asks as two lists, then the stream's end.
+    async fn watch_approvals(
+        &self,
+        request: Request<v1::WatchApprovalsRequest>,
+    ) -> Result<Response<tonic::codegen::BoxStream<v1::ListApprovalsResponse>>, Status> {
+        self.admit(&request)?;
+        let parent = request.into_inner().parent;
+        let listing = |asks: &[&str]| {
+            Ok(v1::ListApprovalsResponse {
+                approvals: asks
+                    .iter()
+                    .map(|ask| v1::Approval {
+                        name: format!("{parent}/approvals/{ask}"),
+                        ..v1::Approval::default()
+                    })
+                    .collect(),
+                ..v1::ListApprovalsResponse::default()
+            })
+        };
+        let lists = vec![listing(&[]), listing(&["ask-tidy-wren"])];
+        Ok(Response::new(Box::pin(tokio_stream::iter(lists))))
+    }
+
     async fn sweep_sessions(
         &self,
         request: Request<v1::SweepSessionsRequest>,
@@ -1152,6 +1175,28 @@ async fn a_session_is_watched_its_signals_as_they_come() {
     assert!(signals.next().await.unwrap().unwrap().wakes.is_empty());
     assert_eq!(signals.next().await.unwrap().unwrap().wakes, ["m1"]);
     assert!(signals.next().await.is_none(), "the stream ended");
+}
+
+// The terminal's bell: a project's asks watched stream as lists, the one it
+// opens with and each after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_projects_asks_are_watched_each_list_as_it_comes() {
+    let found = serve(&certificate(), &token(0xab)).await;
+    let mut asks = DaemonClient::new(&found, WITHIN, offer())
+        .watch_approvals(v1::WatchApprovalsRequest {
+            parent: "projects/calm-otter".to_string(),
+            waiting: true,
+            ..v1::WatchApprovalsRequest::default()
+        })
+        .await
+        .unwrap();
+    assert!(asks.next().await.unwrap().unwrap().approvals.is_empty());
+    let second = asks.next().await.unwrap().unwrap();
+    assert_eq!(
+        second.approvals[0].name,
+        "projects/calm-otter/approvals/ask-tidy-wren"
+    );
+    assert!(asks.next().await.is_none(), "the stream ended");
 }
 
 // U4: a one-shot's stop is the coordinator's `Handle`; a daemon that serves

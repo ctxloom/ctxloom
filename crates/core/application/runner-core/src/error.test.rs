@@ -1,8 +1,6 @@
 //! Each of the runner's errors has its crate's code and a catalog message
 //! that uses exactly its args.
 
-use coded_diagnostic::Diagnostic;
-
 use crate::{diagnostic_samples, EN_US};
 
 #[test]

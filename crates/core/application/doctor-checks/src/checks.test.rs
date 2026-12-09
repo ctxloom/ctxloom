@@ -152,6 +152,15 @@ fn an_agent_with_neither_an_engine_nor_profiles_resolves_to_nothing() {
 }
 
 #[test]
+fn an_agent_whose_engine_is_a_use_block_is_bound() {
+    let used = "schema_version: 11\nagents:\n  titler:\n    engine:\n      use: opencode\n      opencode:\n        model: m\n";
+    assert_eq!(checks::agents(Some(used), &[]).status, Status::Ok);
+    let unused =
+        "schema_version: 11\nagents:\n  titler:\n    engine:\n      opencode:\n        model: m\n";
+    assert_eq!(checks::agents(Some(unused), &[]).status, Status::Warn);
+}
+
+#[test]
 fn the_stale_hooks_row_names_the_event_the_subcommand_and_the_file_to_edit() {
     let stale = vec![(
         ".claude/settings.json".to_string(),

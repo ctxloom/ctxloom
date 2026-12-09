@@ -192,6 +192,12 @@ pub fn agents(config: Option<&str>, unresolved: &[library_application::AgentUnre
             let named = |key: &str| match agent.get(key) {
                 Some(angzarr_yaml::Value::Scalar(text)) => !text.is_empty(),
                 Some(angzarr_yaml::Value::Seq(items)) => !items.is_empty(),
+                // A differentiated engine (`engine: {use: KEY, KEY: {..}}`)
+                // binds the agent when it selects a variant.
+                Some(map @ angzarr_yaml::Value::Map(_)) => matches!(
+                    map.get("use"),
+                    Some(angzarr_yaml::Value::Scalar(text)) if !text.is_empty()
+                ),
                 _ => false,
             };
             !named("engine") && !named("profiles")

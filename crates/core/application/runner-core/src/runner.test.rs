@@ -78,7 +78,7 @@ fn start_asks_the_engine_to_start_exactly_the_launch_and_reports_its_pid() {
     assert_eq!(
         rig.engine.did(),
         vec![Did::Start {
-            launch: launch(),
+            launch: Box::new(launch()),
             resume: None
         }]
     );
@@ -260,7 +260,7 @@ fn the_backoff_doubles_and_the_budgets_last_crash_does_not_restart() {
 /// After `end`, the engine exits with `exit`: it is never restarted, and the
 /// runner ends.
 fn never_restarted(mut rig: Rig, exit: Exit) {
-    rig.runner.observe(exited(exit.clone()));
+    rig.runner.observe(exited(exit));
     rig.wait(secs(60));
     assert_eq!(rig.engine.starts().len(), 1);
     assert!(rig.runner.ended());
@@ -371,7 +371,7 @@ fn the_grace_ending_without_ready_to_die_kills_the_engine() {
         code: None,
         signal: Some(9),
     };
-    rig.runner.observe(exited(killed.clone()));
+    rig.runner.observe(exited(killed));
     rig.wait(secs(60));
     assert_eq!(rig.engine.starts().len(), 1);
     assert!(rig.runner.ended());

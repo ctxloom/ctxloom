@@ -18,7 +18,7 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Did {
     Start {
-        launch: Launch,
+        launch: Box<Launch>,
         resume: Option<String>,
     },
     Tell(Message),
@@ -73,7 +73,7 @@ impl Engine for FakeEngine {
     fn start(&mut self, launch: &Launch, resume: Option<&str>) -> Result<u32, ChildError> {
         let mut state = self.0.borrow_mut();
         state.did.push(Did::Start {
-            launch: launch.clone(),
+            launch: Box::new(launch.clone()),
             resume: resume.map(str::to_string),
         });
         if let Some(error) = state.refuse.clone() {

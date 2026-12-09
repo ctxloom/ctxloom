@@ -76,11 +76,16 @@ hand needs two builds.)
 
 A command that needs a daemon and finds none starts it under
 `ctxloom daemon supervise` (a hidden verb: nobody types it). The supervisor
-holds the single-instance lock, runs `daemon serve` as its child, and looks at
-the child's health and lifecycle phase every 2 seconds.
+holds its own lock (`supervisor.lock`, one supervisor per daemon directory),
+runs `daemon serve` as its child, and looks at the child's health and
+lifecycle phase every 2 seconds. The single-instance lock is the SERVER's: it
+takes it before it opens the store and holds it for as long as it runs, so a
+supervisor that dies leaves the server serving under the lock, and no second
+daemon can open the store. A newer build's server waits for the older one to
+drain and let go.
 
-- A clean exit of the server, or another process holding the lock, ends
-  supervision; so does the ctxloom executable being replaced (the next client
+- A clean exit of the server, or its finding the single-instance lock held by
+  another daemon, ends supervision; so does the ctxloom executable being replaced (the next client
   starts the new one).
 - The home config (`config.yaml` in ctxloom's home) is read before every start
   of the server, and a home config that does not read ends supervision with no
@@ -100,7 +105,7 @@ the child's health and lifecycle phase every 2 seconds.
   that has not yet become ready is given 120 seconds to start before that
   counts. A server that is draining or stopping is never killed for it.
 
-It writes `supervisor.pid` and `server.pid` beside the lock in the daemon's
+It writes `supervisor.pid` and `server.pid` beside the locks in the daemon's
 directory (`daemon/` under ctxloom's data directory); the server's pid is
 recorded while it runs and cleared when it is gone, and a supervisor clears
 only pids it wrote. `daemon.log` takes the supervisor's stderr, and a ctxloom daemon verb's

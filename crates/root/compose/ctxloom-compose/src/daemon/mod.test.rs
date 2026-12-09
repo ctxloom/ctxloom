@@ -1471,6 +1471,12 @@ fn a_holder_that_left_is_replaced_unless_it_gave_up() {
     assert_eq!(holder_left(&files, || None, start(true)), Holder::Stays);
     assert_eq!(started.get(), 0, "no start while the lock is held");
     drop(held);
+    let supervising = files
+        .take_supervision(Duration::ZERO)
+        .expect("a supervisor in its server's backoff");
+    assert_eq!(holder_left(&files, || None, start(true)), Holder::Stays);
+    assert_eq!(started.get(), 0, "no start while a supervisor runs");
+    drop(supervising);
     assert_eq!(holder_left(&files, refused, start(true)), Holder::GaveUp);
     assert_eq!(started.get(), 0, "no start after a give-up");
     assert_eq!(holder_left(&files, || None, start(true)), Holder::Replaced);

@@ -258,7 +258,6 @@ async fn started_through_the_daemon() {
         idle: Duration::from_secs(3600),
         poll: Duration::from_millis(5),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let shared = super::shared_over(&kept, (&fs, &home), pace);
     let engine = Arc::new(Shell::default());

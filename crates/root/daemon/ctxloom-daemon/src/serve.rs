@@ -106,13 +106,8 @@ impl From<String> for Unserved {
 /// the start, as the supervisor's own check does (owner, 2026-12-05). After
 /// the lock (a lost one still means "wait for the holder") and before
 /// anything is opened or advertised.
-fn admitted(
-    fs: &Arc<dyn Fs>,
-    files: &DaemonFiles,
-    home: &Path,
-    supervised: bool,
-) -> Result<Instance, Unserved> {
-    let held = instance(files, supervised)?;
+fn admitted(fs: &Arc<dyn Fs>, files: &DaemonFiles, home: &Path) -> Result<Instance, Unserved> {
+    let held = instance(files)?;
     ctxloom_compose::daemon::home_config(fs, home).map_err(|error| {
         Unserved::Misconfigured(ctxloom_compose::daemon::config_unreadable(
             home,
@@ -123,18 +118,12 @@ fn admitted(
 }
 
 /// The single-instance lock, waited for within [`INSTANCE_WAIT`]; held by
-/// another, the daemon declines ([`Unserved::Held`]).
-fn instance(files: &DaemonFiles, supervised: bool) -> Result<Instance, Unserved> {
-    // Under a supervisor, which holds the lock for both of them, the lock
-    // file is attended and nothing is taken.
-    if supervised {
-        return files.attend_instance().map_err(|unheld| match unheld {
-            Unheld::Held { lock } => Unserved::Held { lock },
-            Unheld::Failed {
-                ext_err_txt: why, ..
-            } => Unserved::Failed(why),
-        });
-    }
+/// another, the daemon declines ([`Unserved::Held`]). The server is the
+/// process that opens the store, so it takes the lock BEFORE it does and
+/// holds it for its whole life, whatever started it: a supervisor that dies
+/// leaves the server serving under the lock, and a replacement server (a
+/// newer build's) waits here for the old one to drain and let go.
+fn instance(files: &DaemonFiles) -> Result<Instance, Unserved> {
     files
         .take_instance(INSTANCE_WAIT)
         .map_err(|unheld| match unheld {
@@ -165,7 +154,7 @@ pub(crate) fn serve(
     } = place;
     let home = home.as_path();
     let files = DaemonFiles::with_instance(Arc::clone(&fs), home, instance_lock);
-    let held = admitted(&fs, &files, home, pace.supervised)?;
+    let held = admitted(&fs, &files, home)?;
     let say: Say = Arc::new(Mutex::new(say));
     // Watched from its own thread from the start, so a start-up or a loop
     // that is stuck does not outlive its test (test-support).

@@ -46,9 +46,6 @@ pub struct Pace {
     pub idle: Duration,
     pub poll: Duration,
     pub hand_over: Duration,
-    /// Run under a supervisor, which holds the single-instance lock: this
-    /// daemon takes none, and attends the lock file only.
-    pub supervised: bool,
 }
 
 /// What `ctxloom daemon serve` runs: the daemon's composition
@@ -1894,7 +1891,7 @@ fn write_waiting(phase: Phase, format: presentation::Format, err: &mut dyn std::
 }
 
 /// What became of the lock holder a client waited on, once nothing serves:
-/// it still holds the lock ([`Holder::Stays`]); it let go and its supervisor
+/// it still holds the lock, or its supervisor runs on ([`Holder::Stays`]); it let go and its supervisor
 /// left a give-up (`refusal`), so no daemon is started ([`Holder::GaveUp`]);
 /// or it let go and `start` started the next, which the client holds the
 /// lock for while it does ([`Holder::Replaced`]), `start` saying whether one
@@ -1907,6 +1904,13 @@ fn holder_left(
     let Ok(_lock) = files.take_instance(Duration::ZERO) else {
         return Holder::Stays;
     };
+    // A supervisor holds its own lock through its server's backoff, when no
+    // server holds the instance lock: its next server is the next daemon,
+    // and a second supervisor would only decline.
+    // (Let go at once: the supervisor this starts takes it.)
+    if files.take_supervision(Duration::ZERO).is_err() {
+        return Holder::Stays;
+    }
     if refusal().is_some() {
         return Holder::GaveUp;
     }

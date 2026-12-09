@@ -443,6 +443,24 @@ async fn the_bootstrap_token_works_once() {
         .is_ok());
 }
 
+// A stream checks the bootstrap token before it reads on, and the check spends
+// nothing: only the exchange does, and after it the check refuses too.
+#[tokio::test]
+async fn checking_the_bootstrap_token_spends_nothing_and_stops_at_the_exchange() {
+    let store = store(None);
+    let gate = gate_over(&store);
+    let boot = presented(Bearer::compose(RUN, &bootstrap()).expose());
+    assert_eq!(gate.bootstrap(&boot).await.unwrap().identity(), &who());
+    assert_eq!(gate.bootstrap(&boot).await.unwrap().identity(), &who());
+    assert!(store.get(RUN).unwrap().attach.is_none());
+    assert!(gate
+        .bootstrap(&presented(Bearer::compose(RUN, &key()).expose()))
+        .await
+        .is_err());
+    gate.exchange(&boot).await.unwrap();
+    assert!(gate.bootstrap(&boot).await.is_err());
+}
+
 // Two exchanges in flight with the one bootstrap token: the record admits
 // one key, the other is refused.
 #[tokio::test]

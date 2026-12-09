@@ -829,9 +829,14 @@ mod runners {
     use angzarr_coordinator::{Arrival, Coordinator, Credential};
     use runs_application::{
         ChildEvidence, ChildPlans, EdgeCommands, MemoryRunRecords, RunFacts, RunGate, RunRecord,
+        RunRecords,
     };
 
     use super::*;
+
+    fn request_with(book: CommandBook, authorization: &str) -> tonic::Request<CommandBook> {
+        request(book, Some(authorization))
+    }
 
     struct NoPlans;
 
@@ -935,6 +940,154 @@ mod runners {
             "{:?}",
             EdgeCommands::new(Arc::clone(&world.edge)).unknown_domain(domain)
         )
+    }
+
+    /// A run launched with its bootstrap token and nothing exchanged.
+    fn unexchanged(world: &World, boot: &Token) -> RunRecord {
+        RunRecord {
+            facts: RunFacts {
+                identity: runs_application::Identity {
+                    run: world.run.clone(),
+                    session: world.session.clone(),
+                    incarnation: 1,
+                    harp: "amber-swift-owl".to_string(),
+                    depth: 0,
+                },
+                project_id: "calm-otter".to_string(),
+                client_program: sessions::ChildProgram::default(),
+            },
+            delegation_limit: 3,
+            fact_urls: vec![runs_application::message_url::<runs::RecordRunnerStarted>()],
+            bootstrap: boot.digest(),
+            attach: None,
+        }
+    }
+
+    /// A client channel to `server`, served over an in-memory duplex.
+    async fn duplex_channel(server: tonic::transport::server::Router) -> Channel {
+        let (client_io, server_io) = tokio::io::duplex(1 << 16);
+        tokio::spawn(
+            server.serve_with_incoming(tokio_stream::once(Ok::<_, std::io::Error>(server_io))),
+        );
+        let client_io = Mutex::new(Some(client_io));
+        tonic::transport::Endpoint::try_from("http://runner.invalid")
+            .unwrap()
+            .connect_with_connector(tower::service_fn(move |_| {
+                let io = client_io.lock().unwrap().take().expect("one connection");
+                async move { Ok::<_, std::io::Error>(hyper_util::rt::TokioIo::new(io)) }
+            }))
+            .await
+            .unwrap()
+    }
+
+    // The runners' services as a listener would carry them, over an
+    // in-memory duplex (no socket, no transport bearer): the runner attaches
+    // with its bootstrap token, is answered the attach key, and writes a fact
+    // through the coordinator with it. A listener that leaves the bearer to
+    // the gate serves the same services unchanged.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_runner_attaches_by_bootstrap_and_writes_with_the_key_over_a_duplex() {
+        use daemon_api_grpc::{ControlEvents, Registry, RunnerServer};
+        use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
+        use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
+        use daemon_proto::runner::{attach_request, attach_response, AttachRequest, Hello};
+
+        struct Quiet;
+        impl ControlEvents for Quiet {
+            fn alive(&self, _: &str) {}
+            fn applied(&self, _: &str, _: &daemon_proto::runner::Applied) {}
+            fn flushed(&self, _: &str) {}
+        }
+        struct Mints;
+        impl run_ports::TokenSource for Mints {
+            fn mint(&self) -> Token {
+                key_of(SESSION)
+            }
+        }
+
+        let world = World::new().await;
+        let boot = Token::from_bytes([1; 32]);
+        let records = Arc::new(MemoryRunRecords::default());
+        records.launched(&text(&world.run), unexchanged(&world, &boot));
+        let gate = RunGate::new(
+            Arc::clone(&records) as Arc<dyn RunRecords>,
+            Arc::new(NoPlans),
+            Arc::new(Mints),
+        );
+        let registry = Arc::new(Registry::default());
+        let attach = RunnerServer::new(
+            Arc::new(gate.clone()),
+            Arc::clone(&registry),
+            Arc::new(Quiet),
+        );
+        let channel = duplex_channel(
+            tonic::transport::Server::builder()
+                .add_service(RunnerServiceServer::new(attach))
+                .add_service(crate::Arrived::new(crate::coordinator_service(
+                    Arc::clone(&world.edge),
+                    gate,
+                ))),
+        )
+        .await;
+        let run = text(&world.run);
+        let (up, receiver) = tokio::sync::mpsc::channel(4);
+        up.send(AttachRequest {
+            kind: Some(attach_request::Kind::Hello(Hello {
+                session: text(&world.session),
+                ..Hello::default()
+            })),
+        })
+        .await
+        .unwrap();
+        let mut request =
+            tonic::Request::new(tokio_stream::wrappers::ReceiverStream::new(receiver));
+        request.metadata_mut().insert(
+            "authorization",
+            format!("Bearer {}", Bearer::compose(&run, &boot).expose())
+                .parse()
+                .unwrap(),
+        );
+        let mut down = RunnerServiceClient::new(channel.clone())
+            .attach(request)
+            .await
+            .unwrap()
+            .into_inner();
+        let welcome = down.message().await.unwrap().unwrap();
+        let Some(attach_response::Kind::Welcome(welcome)) = welcome.kind else {
+            panic!("a welcome")
+        };
+        assert!(registry.is_attached(&run));
+
+        let before = world.pages(runs::RUN_DOMAIN, &world.run).await;
+        let book = fact(
+            cover(runs::RUN_DOMAIN, &world.run),
+            &started(),
+            "started:duplex",
+        );
+        let mut client = CommandHandlerCoordinatorServiceClient::new(channel);
+        let answered = client
+            .handle(request_with(
+                book,
+                &format!("Bearer {}", welcome.attach_key),
+            ))
+            .await
+            .expect("the attach key writes")
+            .into_inner();
+        assert_eq!(answered.delivery(), DeliveryOutcome::Applied);
+        assert_eq!(world.pages(runs::RUN_DOMAIN, &world.run).await, before + 1);
+        // The bootstrap token writes nothing.
+        let refused = client
+            .handle(request_with(
+                fact(
+                    cover(runs::RUN_DOMAIN, &world.run),
+                    &started(),
+                    "started:boot",
+                ),
+                &format!("Bearer {}", Bearer::compose(&run, &boot).expose()),
+            ))
+            .await
+            .expect_err("bootstrap admits no write");
+        assert_eq!(refused.code(), Code::Unauthenticated);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

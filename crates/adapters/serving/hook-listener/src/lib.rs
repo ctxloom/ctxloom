@@ -115,11 +115,7 @@ impl HookListener {
             + 'static,
         W::Future: Send + 'static,
     {
-        let coordinator = Coordinator::new(EdgeCommands::new(Arc::clone(&edge)), (), gate);
-        let service = front(
-            CommandHandlerCoordinatorServiceServer::new(Served::new(Arc::new(coordinator)))
-                .max_decoding_message_size(MAX_REQUEST_BYTES),
-        );
+        let service = front(coordinator_service(edge, gate));
         let limits = Limits {
             request_timeout: REQUEST_TIMEOUT,
             ..Limits::default()
@@ -154,6 +150,20 @@ impl HookListener {
     pub async fn stop(self) -> Result<(), ServeError> {
         self.server.stop().await
     }
+}
+
+/// The coordinator's `Handle` service over `edge`, every request admitted by
+/// `gate`: a tower service of its own, which a listener serves under whatever
+/// transport it has (the user daemon's TCP+TLS behind its bearer layer, or the
+/// runners' under a transport that leaves the bearer to the gate).
+pub fn coordinator_service<E, G>(edge: Arc<E>, gate: G) -> Coordinated<E, G>
+where
+    E: Edge + 'static,
+    G: Gate + 'static,
+{
+    let coordinator = Coordinator::new(EdgeCommands::new(edge), (), gate);
+    CommandHandlerCoordinatorServiceServer::new(Served::new(Arc::new(coordinator)))
+        .max_decoding_message_size(MAX_REQUEST_BYTES)
 }
 
 /// A service the listener serves beside the coordinator.

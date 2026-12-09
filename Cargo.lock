@@ -2905,7 +2905,10 @@ dependencies = [
  "angzarr-embedded-host",
  "angzarr-proto-transport-distributed",
  "bearer-token",
+ "daemon-api-grpc",
+ "daemon-proto",
  "embedded-edge",
+ "hyper-util",
  "local-dial",
  "local-record",
  "local-serve",
@@ -2917,8 +2920,10 @@ dependencies = [
  "runs-application",
  "sessions",
  "tokio",
+ "tokio-stream",
  "tonic",
  "tonic-health",
+ "tower",
  "uuid",
 ]
 

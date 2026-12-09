@@ -44,16 +44,26 @@ impl ChildPlans for NoPlans {
     }
 }
 
-struct NoTokens;
+/// Mints the attach key the tests know.
+struct Mints;
 
-impl TokenSource for NoTokens {
+impl TokenSource for Mints {
     fn mint(&self) -> Token {
-        Token::from_bytes([0; 32])
+        key()
     }
 }
 
 /// A run whose attach key is issued.
 fn store() -> Arc<MemoryRunRecords> {
+    launched(Some(key().digest()))
+}
+
+/// A run launched with its bootstrap token and nothing exchanged.
+fn unexchanged() -> Arc<MemoryRunRecords> {
+    launched(None)
+}
+
+fn launched(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
     let store = Arc::new(MemoryRunRecords::default());
     let identity = Identity {
         run: uuid_of(RUN),
@@ -73,7 +83,7 @@ fn store() -> Arc<MemoryRunRecords> {
             delegation_limit: 3,
             fact_urls: Vec::new(),
             bootstrap: bootstrap().digest(),
-            attach: Some(key().digest()),
+            attach,
         },
     );
     store
@@ -130,7 +140,7 @@ async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
     let gate = RunGate::new(
         Arc::clone(store) as Arc<dyn RunRecords>,
         Arc::new(NoPlans),
-        Arc::new(NoTokens),
+        Arc::new(Mints),
     );
     let registry = Arc::new(Registry::default());
     let heard = Arc::new(Heard::default());
@@ -220,7 +230,6 @@ async fn a_runner_with_its_attach_key_is_welcomed_and_registered() {
 async fn what_is_not_an_attach_key_is_unauthenticated() {
     let daemon = daemon_over(&store()).await;
     let cases = [
-        ("the bootstrap token", Bearer::compose(RUN, &bootstrap())),
         (
             "another key",
             Bearer::compose(RUN, &Token::from_bytes([1; 32])),
@@ -236,6 +245,59 @@ async fn what_is_not_an_attach_key_is_unauthenticated() {
         );
     }
     assert!(!daemon.registry.is_attached(RUN));
+}
+
+// The first attach is made with the bootstrap token and answered with the
+// attach key; the key is what the runner presents from then on, and the
+// bootstrap token is void.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_bootstrap_token_is_exchanged_once_for_the_attach_key() {
+    let store = unexchanged();
+    let daemon = daemon_over(&store).await;
+    let boot = Bearer::compose(RUN, &bootstrap());
+    let mut runner = dial(&daemon.channel, &boot, hello(SESSION)).await.unwrap();
+    let welcome = runner.down.message().await.unwrap().unwrap();
+    let Some(attach_response::Kind::Welcome(welcome)) = welcome.kind else {
+        panic!("a welcome")
+    };
+    assert_eq!(welcome.attach_key, attach_key().expose());
+    assert!(daemon.registry.is_attached(RUN));
+    assert_eq!(store.get(RUN).unwrap().attach, Some(key().digest()));
+    // Presented again, the bootstrap token is refused; the key is welcomed
+    // and is answered no second key.
+    let again = dial(&daemon.channel, &boot, hello(SESSION)).await.err();
+    assert_eq!(again.map(|s| s.code()), Some(Code::Unauthenticated));
+    let mut redial = dial(&daemon.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    let welcome = redial.down.message().await.unwrap().unwrap();
+    assert!(matches!(
+        welcome.kind,
+        Some(attach_response::Kind::Welcome(ref w)) if w.attach_key.is_empty()
+    ));
+}
+
+// The exchange is spent only by a stream that went on to be served: a stream
+// that never says Hello, or says it for another session, leaves the
+// bootstrap token good.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_bootstrap_attach_that_fails_before_the_exchange_spends_nothing() {
+    let store = unexchanged();
+    let daemon = daemon_over(&store).await;
+    let boot = Bearer::compose(RUN, &bootstrap());
+    let alive = AttachRequest {
+        kind: Some(attach_request::Kind::Alive(Alive {})),
+    };
+    assert!(dial(&daemon.channel, &boot, alive).await.is_err());
+    let mut wrong = dial(&daemon.channel, &boot, hello("not-its-session"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        wrong.down.message().await.unwrap().unwrap().kind,
+        Some(attach_response::Kind::Dismiss(_))
+    ));
+    assert_eq!(store.get(RUN).unwrap().attach, None);
+    assert!(dial(&daemon.channel, &boot, hello(SESSION)).await.is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

@@ -208,23 +208,31 @@ impl RunnerServer {
         }
     }
 
-    /// The runner whose attach key the request presents.
+    /// Who the request presents: the runner its attach key admits, or the
+    /// runner its not yet exchanged bootstrap token is of.
     async fn admitted(
         &self,
         request: &Request<Streaming<AttachRequest>>,
-    ) -> Result<Runner, Status> {
+    ) -> Result<(Runner, Credential, bool), Status> {
         let unauthenticated = || status_of(&Unauthenticated.coded());
         let presented = bearer(request.metadata())
             .ok()
             .flatten()
             .ok_or_else(unauthenticated)?;
         let credential = Credential::bearer(presented.secret().as_bytes());
-        let principal = self
+        if let Ok(principal) = self
             .gate
             .identify(Arrival::Loopback, Some(&credential))
             .await
+        {
+            return Ok((principal.identity().clone(), credential, false));
+        }
+        let runner = self
+            .gate
+            .bootstrap(&credential)
+            .await
             .map_err(|_| unauthenticated())?;
-        Ok(principal.identity().clone())
+        Ok((runner, credential, true))
     }
 }
 
@@ -242,7 +250,7 @@ impl RunnerService for RunnerServer {
         &self,
         request: Request<Streaming<AttachRequest>>,
     ) -> Result<Response<BoxStream<AttachResponse>>, Status> {
-        let runner = self.admitted(&request).await?;
+        let (runner, credential, first) = self.admitted(&request).await?;
         let run = runner.run_id();
         let mut incoming = request.into_inner();
         let hello = match incoming.message().await {
@@ -261,11 +269,24 @@ impl RunnerService for RunnerServer {
             let one = tonic::codegen::tokio_stream::once(Ok(dismissed));
             return Ok(Response::new(Box::pin(one)));
         }
+        let attach_key = match first {
+            true => self
+                .gate
+                .exchange(&credential)
+                .await
+                .map_err(|_| status_of(&Unauthenticated.coded()))?
+                .expose()
+                .to_string(),
+            false => String::new(),
+        };
         let (attachment, receiver) = self.registry.attach(&run);
         self.registry
             .send(
                 &run,
-                attach_response::Kind::Welcome(Welcome { resume_after: 0 }),
+                attach_response::Kind::Welcome(Welcome {
+                    resume_after: 0,
+                    attach_key,
+                }),
             )
             .map_err(|unsent| Status::new(Code::Unavailable, unsent.code()))?;
         let events = Arc::clone(&self.events);

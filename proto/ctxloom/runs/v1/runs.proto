@@ -49,6 +49,9 @@ message RunState {
   optional TitlePurpose title = 21;
   bool title_written = 22;
   bool noticed = 23;
+  // The digests of the run's two credentials, once issued: never a token.
+  optional bytes bootstrap_digest = 24;
+  optional bytes attach_digest = 25;
 }
 
 // A turn queued and not yet ended, as `RunState` holds it.
@@ -538,6 +541,30 @@ message RecordRunnerAttached {
   string protocol = 2;
 }
 
+// Which of a run's two credentials a digest is of (design 3.6). The bootstrap
+// token is minted at launch and buys one exchange; the attach key is what the
+// exchange answers with and what the runner's gate admits. Only the digest is
+// ever recorded.
+enum CredentialKind {
+  CREDENTIAL_KIND_UNSPECIFIED = 0;
+  CREDENTIAL_KIND_BOOTSTRAP = 1;
+  CREDENTIAL_KIND_ATTACH = 2;
+}
+
+// The daemon issued a credential of `kind` to the run's runner: the SHA-256
+// digest of it. Recorded once per kind while the run is live, keyed
+// `credential:<run>:<kind>`, so a restarted daemon admits the runner by the
+// record and a second issue is a DUPLICATE.
+message RecordRunCredential {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.runs.v1.RunState"
+    emits: ["ctxloom.runs.v1.RunCredentialIssued"]
+  };
+
+  CredentialKind kind = 1;
+  bytes digest = 2;
+}
+
 // The launcher made the runner's process: where (`runtime`: the engine or
 // container runtime it ran under; `workspace`: its working directory) and
 // which (`pid`, 0 when the launcher could not learn it). The sign that a
@@ -809,6 +836,13 @@ message RunEnqueued {
   // The plan's outputs (P3; `EnqueueRun.spec`, numbered alike). The grant is
   // recorded for a terminal session too, and the spec for every run.
   optional LaunchSpec spec = 17;
+}
+
+message RunCredentialIssued {
+  option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
+
+  CredentialKind kind = 1;
+  bytes digest = 2;
 }
 
 message RunnerAttachedRecorded {

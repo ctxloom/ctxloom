@@ -540,3 +540,29 @@ fn a_turn_fed_is_a_fact_on_the_runs_stream_keyed_by_its_range() {
     );
     assert!(fact.payload.unwrap().type_url.ends_with("RecordTurnFed"));
 }
+
+// A credential's record is one fact on the run's stream, keyed by its kind: a
+// second issue of a kind is the same key.
+#[test]
+fn a_credential_is_recorded_as_a_fact_keyed_by_run_and_kind() {
+    use angzarr_embedded::v1::command_page::Body;
+    let run = uuid(RUN_TEXT);
+    let key_of = |kind| {
+        let book = crate::credential_book(&run, kind, &[7; 32]);
+        assert_eq!(book.cover.as_ref().unwrap().domain, runs::RUN_DOMAIN);
+        match book.page.unwrap().body.unwrap() {
+            Body::Fact(fact) => fact.origin.unwrap().external_id,
+            Body::Command(_) => panic!("a fact"),
+        }
+    };
+    assert_eq!(
+        key_of(runs::CredentialKind::Bootstrap),
+        format!("credential:{RUN_TEXT}:bootstrap")
+    );
+    assert_eq!(
+        key_of(runs::CredentialKind::Attach),
+        format!("credential:{RUN_TEXT}:attach")
+    );
+}
+
+const RUN_TEXT: &str = "5f0c7a52-1111-5111-8111-000000000001";

@@ -205,6 +205,20 @@ impl RunGate {
         Some((run, token, record))
     }
 
+    /// The runner `credential` is the not yet exchanged bootstrap bearer of,
+    /// without spending it: what a stream checks before it reads on, and
+    /// [`RunGate::exchange`] then spends.
+    pub async fn bootstrap(&self, credential: &Credential) -> Result<Runner, Unauthenticated> {
+        let (_, token, record) = self.presented(credential).await.ok_or(Unauthenticated)?;
+        if record.attach.is_some() || !record.bootstrap.matches(&token) {
+            return Err(Unauthenticated);
+        }
+        Ok(Runner {
+            facts: record.facts,
+            delegation_limit: record.delegation_limit,
+        })
+    }
+
     /// The bootstrap exchange: `credential` is a run's bootstrap bearer, not
     /// yet exchanged; the answer is the attach bearer, shown to the runner
     /// once and kept by it in memory alone. The bootstrap token is void from

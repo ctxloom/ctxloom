@@ -42,7 +42,7 @@ fn entry(name: &str, sealed: &[u8], plain: &str) -> sessions::ChildEnvEntry {
 // program and the agent.
 #[test]
 fn a_launch_recorded_reads_back_as_the_childs_inputs() {
-    let launched = sessions::ChildLaunched {
+    let launched = sessions::AgentLaunch {
         agent: "reviewer".to_string(),
         client_program: Some(sessions::ChildProgram {
             name: "ctxloom".to_string(),
@@ -58,7 +58,7 @@ fn a_launch_recorded_reads_back_as_the_childs_inputs() {
         )],
         ..Default::default()
     };
-    let read = ChildInputs::of_launched(&launched, &TestSealing).unwrap();
+    let read = ChildInputs::of_launched(&launched, "", &TestSealing).unwrap();
     assert_eq!(read.env["TOKEN"], "sk-secret");
     assert_eq!(read.launcher["CLAUDE_CONFIG_DIR"], "/home/a/.claude");
     assert_eq!(read.agent, "reviewer");
@@ -78,17 +78,18 @@ fn a_value_sealed_for_another_variable_is_refused() {
     let moved = TestSealing
         .seal("", &child_env_field("OTHER"), b"sk-secret")
         .unwrap();
-    let launched = sessions::ChildLaunched {
+    let launched = sessions::AgentLaunch {
         env: vec![entry("TOKEN", &moved, "")],
         ..Default::default()
     };
-    assert!(ChildInputs::of_launched(&launched, &TestSealing).is_err());
+    assert!(ChildInputs::of_launched(&launched, "", &TestSealing).is_err());
 }
 
 // A launch that named no program and no places gives none.
 #[test]
 fn a_launch_recording_no_program_gives_none() {
-    let read = ChildInputs::of_launched(&sessions::ChildLaunched::default(), &TestSealing).unwrap();
+    let read =
+        ChildInputs::of_launched(&sessions::AgentLaunch::default(), "", &TestSealing).unwrap();
     assert_eq!(read, ChildInputs::default());
 }
 
@@ -96,14 +97,14 @@ fn a_launch_recording_no_program_gives_none() {
 // either part named is one.
 #[test]
 fn a_program_named_without_a_directory_is_still_the_program() {
-    let launched = sessions::ChildLaunched {
+    let launched = sessions::AgentLaunch {
         client_program: Some(sessions::ChildProgram {
             name: "ctxloom".to_string(),
             directory: String::new(),
         }),
         ..Default::default()
     };
-    let read = ChildInputs::of_launched(&launched, &TestSealing).unwrap();
+    let read = ChildInputs::of_launched(&launched, "", &TestSealing).unwrap();
     assert_eq!(
         read.program,
         Some(Program {

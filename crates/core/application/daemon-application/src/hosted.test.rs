@@ -374,9 +374,10 @@ impl Inputs {
         }
     }
 
-    /// The owner's `LaunchChild` that records these inputs, its secrets
-    /// sealed as a launch seals them.
-    fn command(&self, child: &str, harp: &str) -> sessions::LaunchChild {
+    /// The launch these inputs describe, as the daemon records it on the
+    /// child's own stream at its hand-off: its secrets sealed as a launch
+    /// seals them.
+    fn launch(&self, child: &str, harp: &str) -> sessions::AgentLaunch {
         use run_ports::Sealing as _;
         let sealed = |name: &String, value: &String| sessions::ChildEnvEntry {
             name: name.clone(),
@@ -390,39 +391,59 @@ impl Inputs {
             sealed: Vec::new(),
             plain: value.clone(),
         };
+        let _ = child;
+        sessions::AgentLaunch {
+            owner: None,
+            harp: harp.to_string(),
+            engine: ENGINE.to_string(),
+            agent: self.agent.clone(),
+            prompt: String::new(),
+            env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
+            settings_places: self.launcher.iter().map(|(n, v)| plain(n, v)).collect(),
+            client_program: Some(
+                self.program
+                    .as_ref()
+                    .map(|program| sessions::ChildProgram {
+                        name: program.name.clone(),
+                        directory: program.dir.clone(),
+                    })
+                    .unwrap_or_default(),
+            ),
+            title: None,
+            runtime: self.axis_runtime(),
+            workspace: self.axis_workspace(),
+            grant: Some(sessions::owned_child_grant()),
+        }
+    }
+
+    fn axis_runtime(&self) -> String {
+        match self.runtime.is_empty() {
+            true => "host".to_string(),
+            false => self.runtime.clone(),
+        }
+    }
+
+    fn axis_workspace(&self) -> String {
+        match self.workspace.is_empty() {
+            true => "none".to_string(),
+            false => self.workspace.clone(),
+        }
+    }
+
+    /// The owner's `LaunchChild` admitting the child.
+    fn command(&self, child: &str) -> sessions::LaunchChild {
         sessions::LaunchChild {
             child_project_id: "calm-otter".to_string(),
             child_session: child.to_string(),
             child_root: "/work".to_string(),
-            harp: harp.to_string(),
-            engine: ENGINE.to_string(),
             trust: sessions::TargetTrust {
                 same_project: true,
                 trusted: true,
             },
             delegation_limit: 16,
             requester: None,
-            prompt: String::new(),
-            agent: self.agent.clone(),
-            client_program: self
-                .program
-                .as_ref()
-                .map(|program| sessions::ChildProgram {
-                    name: program.name.clone(),
-                    directory: program.dir.clone(),
-                })
-                .unwrap_or_default(),
-            settings_places: self.launcher.iter().map(|(n, v)| plain(n, v)).collect(),
-            env: self.env.iter().map(|(n, v)| sealed(n, v)).collect(),
-            title: None,
-            runtime: match self.runtime.is_empty() {
-                true => "host".to_string(),
-                false => self.runtime.clone(),
-            },
-            workspace: match self.workspace.is_empty() {
-                true => "none".to_string(),
-                false => self.workspace.clone(),
-            },
+            runtime: self.axis_runtime(),
+            workspace: self.axis_workspace(),
         }
     }
 }
@@ -755,13 +776,28 @@ impl World {
         self.edge.handle(book).await.unwrap();
     }
 
+    /// The daemon's hand-off: `child`'s own launch recorded on its own
+    /// stream, before its owner admits it.
+    async fn record_launch(&self, child: &str, launch: sessions::AgentLaunch) {
+        let book = sessions::agent_launch_book(child, launch).unwrap();
+        self.edge.handle(book).await.unwrap();
+    }
+
+    /// What the daemon's launch does: the hand-off records the child's
+    /// launch, then `owner` admits the child.
+    async fn launch(&self, owner: &str, child: &str, harp: &str) {
+        self.record_launch(child, self.inputs.launch(child, harp))
+            .await;
+        self.handle(owner, self.inputs.command(child)).await;
+    }
+
     /// `session` named `harp`: a child of `owner` is LAUNCHED by it, as the
-    /// daemon's launch makes it (its inputs on the owner's `ChildLaunched`,
-    /// its mint by the launch policy on the next ticks); one with no owner is
-    /// minted.
+    /// daemon's launch makes it (its inputs on its own `AgentLaunched`, its
+    /// owner's admission, its mint by the launch policy on the next ticks);
+    /// one with no owner is minted.
     async fn mint(&mut self, session: &str, harp: &str, owner: Option<&str>) {
         if let Some(owner) = owner {
-            self.handle(owner, self.inputs.command(session, harp)).await;
+            self.launch(owner, session, harp).await;
             // The launch policy mints the child on the daemon's next round.
             self.tick().await;
             return;
@@ -2162,32 +2198,7 @@ async fn an_owner_is_told_its_childs_launch_failed() {
     }
     let mut world = World::new(Box::new(Failing));
     world.mint(OWNER, "boss", None).await;
-    world
-        .handle(
-            OWNER,
-            sessions::LaunchChild {
-                child_project_id: "calm-otter".to_string(),
-                child_session: CHILD.to_string(),
-                child_root: "/work".to_string(),
-                harp: "kid".to_string(),
-                engine: ENGINE.to_string(),
-                trust: sessions::TargetTrust {
-                    same_project: true,
-                    trusted: true,
-                },
-                delegation_limit: 1,
-                requester: None,
-                prompt: String::new(),
-                agent: String::new(),
-                client_program: Default::default(),
-                settings_places: Vec::new(),
-                env: Vec::new(),
-                title: None,
-                runtime: "host".to_string(),
-                workspace: "none".to_string(),
-            },
-        )
-        .await;
+    world.launch(OWNER, CHILD, "kid").await;
     for _ in 0..3 {
         world.tick().await;
     }
@@ -2681,9 +2692,7 @@ async fn in_a_worktree(removal: isolation_ports::Removal) -> (World, Arc<Checkou
     .placing(Arc::new(AllCheckouts(Arc::clone(&checkouts))));
     world.name_project().await;
     world.mint(OWNER, "boss", None).await;
-    world
-        .handle(OWNER, world.inputs.command(CHILD, "kid"))
-        .await;
+    world.launch(OWNER, CHILD, "kid").await;
     for _ in 0..3 {
         world.tick().await;
     }
@@ -3841,6 +3850,9 @@ async fn launched_into(outputs: Outputs, project: &str, root: &str, same_project
     world.name_project().await;
     world.mint(OWNER, "boss", None).await;
     world
+        .record_launch(CHILD, world.inputs.launch(CHILD, "kid"))
+        .await;
+    world
         .handle(
             OWNER,
             sessions::LaunchChild {
@@ -3851,7 +3863,7 @@ async fn launched_into(outputs: Outputs, project: &str, root: &str, same_project
                     trusted: true,
                 },
                 delegation_limit: 1,
-                ..world.inputs.command(CHILD, "kid")
+                ..world.inputs.command(CHILD)
             },
         )
         .await;
@@ -3930,7 +3942,14 @@ async fn a_child_whose_projects_output_folder_cannot_be_read_is_not_launched() {
         root: None,
     })
     .await;
-    assert!(world.session_events(CHILD).await.is_empty(), "not minted");
+    assert!(
+        !world
+            .session_events(CHILD)
+            .await
+            .iter()
+            .any(|event| matches!(event, SessionEvent::SessionMinted(_))),
+        "not minted"
+    );
     let failed = world
         .session_events(OWNER)
         .await

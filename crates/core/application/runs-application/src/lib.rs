@@ -60,7 +60,7 @@ pub use run_gate::{run_allowlist, ChildEvidence, ChildPlans, RunFacts, RunGate};
 /// that holds one without depending on the ports.
 pub use run_ports::Edge;
 pub use stamp::stamped;
-pub use user_gate::{user_allowlist, User, UserGate};
+pub use user_gate::{user_allowlist, DelegationLimits, User, UserGate};
 
 #[cfg(test)]
 #[path = "fakes.test.rs"]

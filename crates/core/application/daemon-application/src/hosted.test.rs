@@ -945,6 +945,13 @@ async fn a_child_is_started_with_its_launchers_environment_and_the_runs_hooks() 
     // Slice 4 U7: its hooks are told its run, and no listener (they find
     // the daemon by its discovery file, with the user bearer).
     assert!(spec.env.contains_key(run_ports::RUN_VARIABLE));
+    // R9: its MCP server is told the limit its launch's grant names.
+    assert_eq!(
+        spec.env
+            .get(run_ports::DELEGATION_LIMIT_VARIABLE)
+            .map(String::as_str),
+        Some("16")
+    );
     for name in run_ports::LISTENER_VARIABLES {
         assert!(!spec.env.contains_key(name), "{name}");
     }

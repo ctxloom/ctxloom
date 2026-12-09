@@ -370,6 +370,7 @@ fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
         ("CTXLOOM_TLS_CERT", "c"),
         ("CTXLOOM_SESSION", "s"),
         ("CTXLOOM_SESSION_HARP", "h"),
+        ("CTXLOOM_DELEGATION_LIMIT", "0"),
     ]
     .iter()
     .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

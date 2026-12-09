@@ -81,6 +81,10 @@ pub struct ChildInputs {
     /// (a launch that names none, the owned child's by default, a root's,
     /// none).
     pub native_denied: Vec<run_ports::NativeTool>,
+    /// How many open children its launch's grant lets it hold, told to its
+    /// MCP server; none where nothing says (a launch recording no grant and
+    /// no owner).
+    pub delegation_limit: Option<u32>,
 }
 
 impl std::fmt::Debug for ChildInputs {
@@ -139,8 +143,14 @@ impl ChildInputs {
             (None, None) => Vec::new(),
         };
         let native_denied = denied.into_iter().map(native_tool).collect();
+        let delegation_limit = match (&launched.grant, &launched.owner) {
+            (Some(grant), _) => Some(grant.delegation_limit),
+            (None, Some(_)) => Some(sessions::DEFAULT_DELEGATION_LIMIT),
+            (None, None) => None,
+        };
         Ok(ChildInputs {
             native_denied,
+            delegation_limit,
             env: map(&launched.env)?,
             launcher: map(&launched.settings_places)?,
             agent: launched.agent.clone(),

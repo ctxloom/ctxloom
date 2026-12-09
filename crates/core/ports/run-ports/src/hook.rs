@@ -56,6 +56,14 @@ pub const TLS_CERT_VARIABLE: &str = "CTXLOOM_TLS_CERT";
 /// names.
 pub const SESSION_VARIABLE: &str = "CTXLOOM_SESSION";
 
+/// The variable that tells a session's own MCP server how many open children
+/// its grant lets it hold (`AgentLaunch.grant.delegation_limit`), so it lists
+/// no `child_launch` for a session granted none without reaching the daemon
+/// (its tool list is static and its startup waits for nothing). Absent: no
+/// grant says otherwise and every tool is listed. Not a secret. The runner's
+/// launch context replaces this variable (R6).
+pub const DELEGATION_LIMIT_VARIABLE: &str = "CTXLOOM_DELEGATION_LIMIT";
+
 /// The five hook variables. A host run's engine is given its run's own
 /// session and run and none of the other three ([`name_the_run`]): an
 /// inherited value of any of the five is never passed on.
@@ -299,10 +307,23 @@ pub fn hook_environment(
 /// every inherited hook variable taken out (one from a session the caller
 /// was started inside is never passed on), then the run's own session, by
 /// its resource name, and run set. Nothing names an endpoint, a bearer or a
-/// certificate, so a hook delivers to the user's daemon (U2).
-pub fn name_the_run(env: &mut BTreeMap<String, String>, run: &str, session: &str) {
-    for name in HOOK_VARIABLES {
+/// certificate, so a hook delivers to the user's daemon (U2). The session's
+/// delegation limit, where its launch granted one, is told as
+/// [`DELEGATION_LIMIT_VARIABLE`]; an inherited value of it is never passed on.
+pub fn name_the_run(
+    env: &mut BTreeMap<String, String>,
+    run: &str,
+    session: &str,
+    delegation_limit: Option<u32>,
+) {
+    for name in HOOK_VARIABLES
+        .into_iter()
+        .chain([DELEGATION_LIMIT_VARIABLE])
+    {
         env.remove(name);
+    }
+    if let Some(limit) = delegation_limit {
+        env.insert(DELEGATION_LIMIT_VARIABLE.to_string(), limit.to_string());
     }
     env.insert(SESSION_VARIABLE.to_string(), session.to_string());
     env.insert(RUN_VARIABLE.to_string(), run.to_string());

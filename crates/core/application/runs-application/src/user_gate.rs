@@ -19,7 +19,7 @@ use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{
     Allowlist, Arrival, BodyKind, Credential, Gate, Principal, Scheme, Unauthenticated,
 };
-use angzarr_embedded::v1::{command_page, CommandBook, Cover};
+use angzarr_embedded::v1::{command_page, CommandBook, Cover, Uuid};
 use angzarr_embedded::{Domain, Payload};
 
 use run_ports::{Token, TokenDigest};
@@ -31,14 +31,32 @@ use crate::gate::url;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct User;
 
+/// What the daemon holds of the grants its sessions' launches recorded: where
+/// the gate reads the evidence a `LaunchChild` is decided on, so the aggregate
+/// itself reads no projection (rule 5).
+pub trait DelegationLimits: Send + Sync {
+    /// The delegation limit the session whose stream root is `session` was
+    /// granted; none: no grant is recorded for it (a primary's).
+    fn limit_of(&self, session: &Uuid) -> Option<u32>;
+}
+
 /// The gate over the user bearer's digest. Its `Debug` shows no secret: it
 /// holds none.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct UserGate {
     digest: TokenDigest,
     /// The delegation limit the gate stamps as the evidence of a
-    /// `LaunchChild`: the client names none.
+    /// `LaunchChild` whose owner holds no recorded grant: the client names
+    /// none.
     delegation_limit: u32,
+    /// The grants recorded, which the owner's own limit is read from.
+    limits: Option<std::sync::Arc<dyn DelegationLimits>>,
+}
+
+impl std::fmt::Debug for UserGate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserGate").finish_non_exhaustive()
+    }
 }
 
 impl UserGate {
@@ -48,6 +66,15 @@ impl UserGate {
         UserGate {
             digest: bearer.digest(),
             delegation_limit: sessions::DEFAULT_DELEGATION_LIMIT,
+            limits: None,
+        }
+    }
+
+    /// This gate stamping a launch with its owner's recorded grant's limit.
+    pub fn with_limits(self, limits: std::sync::Arc<dyn DelegationLimits>) -> UserGate {
+        UserGate {
+            limits: Some(limits),
+            ..self
         }
     }
 
@@ -157,9 +184,11 @@ impl Gate for UserGate {
     }
 
     /// A `LaunchChild`'s delegation limit is the daemon's evidence, not the
-    /// client's: whatever the command said, it is this gate's.
+    /// client's: whatever the command said, it is its owner's recorded grant's,
+    /// else this gate's.
     fn stamp(&self, identity: &User, mut book: CommandBook) -> CommandBook {
         let _ = identity;
+        let owner = book.cover.as_ref().and_then(|cover| cover.root.clone());
         let Some(command_page::Body::Command(command)) =
             book.page.as_mut().and_then(|page| page.body.as_mut())
         else {
@@ -168,9 +197,13 @@ impl Gate for UserGate {
         if let Some(Ok(SessionCommand::LaunchChild(asked))) =
             command.payload.as_ref().map(SessionCommand::from_any)
         {
+            let granted = owner
+                .as_ref()
+                .zip(self.limits.as_ref())
+                .and_then(|(owner, limits)| limits.limit_of(owner));
             command.payload = Some(
                 SessionCommand::from(LaunchChild {
-                    delegation_limit: self.delegation_limit,
+                    delegation_limit: granted.unwrap_or(self.delegation_limit),
                     ..asked
                 })
                 .to_any(),

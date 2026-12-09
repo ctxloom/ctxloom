@@ -345,3 +345,33 @@ fn the_user_gate_leaves_every_other_command_as_sent() {
     book.page.as_mut().unwrap().body = None;
     assert_eq!(gate.stamp(&User, book.clone()), book);
 }
+
+/// What the daemon holds of each session's recorded grant, scripted.
+struct Granted(Option<u32>);
+
+impl crate::DelegationLimits for Granted {
+    fn limit_of(&self, _session: &Uuid) -> Option<u32> {
+        self.0
+    }
+}
+
+// R9: the limit stamped on a launch is the OWNER's recorded grant: a session
+// granted none (limit 0) has every launch of its stamped 0, which its
+// aggregate refuses; one with no grant recorded gets the gate's default.
+#[test]
+fn the_user_gate_stamps_the_owners_recorded_grant() {
+    let granted = |limit| UserGate::new(&bearer()).with_limits(std::sync::Arc::new(Granted(limit)));
+    assert_eq!(
+        limit_of(&granted(Some(0)).stamp(&User, launch_book(1_000))),
+        0
+    );
+    assert_eq!(
+        limit_of(&granted(Some(3)).stamp(&User, launch_book(1_000))),
+        3
+    );
+    assert_eq!(
+        limit_of(&granted(None).stamp(&User, launch_book(1_000))),
+        sessions::DEFAULT_DELEGATION_LIMIT,
+        "no grant recorded: the gate's default"
+    );
+}

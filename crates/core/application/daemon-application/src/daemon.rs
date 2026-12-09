@@ -1837,7 +1837,7 @@ impl<E: Edge + 'static> Daemon<E> {
             engine: engine.name().to_string(),
             context: planned.context.clone(),
             prompt: String::new(),
-            env: self.child_environment(at, &name, &handed.env, program),
+            env: self.child_environment(at, &name, &handed.env, (program, handed.delegation_limit)),
             user_home: self.place.user_home.clone(),
             cwd: Some(start.project_dir.to_string()),
             workspace,
@@ -2323,7 +2323,12 @@ impl<E: Edge + 'static> Daemon<E> {
                 // Its agent's `workspace` (s4-Q11): the project, or a
                 // checkout of its session's own.
                 workspace: spawn.workspace.clone(),
-                env: self.child_environment(at, name, sent, handed.program.as_ref()),
+                env: self.child_environment(
+                    at,
+                    name,
+                    sent,
+                    (handed.program.as_ref(), handed.delegation_limit),
+                ),
                 // What the daemon sets for the child, which no permit
                 // replaces (ruling 78b): its HOME (the session home) and the
                 // PATH led by the program's directory.
@@ -2403,13 +2408,14 @@ impl<E: Edge + 'static> Daemon<E> {
     /// The environment a child's engine is started with: its launcher's,
     /// ctxloom's home, `PATH` led by the program's directory (its launcher's
     /// `program`, else the daemon's own), and its run and session (always the
-    /// run's own; no endpoint, bearer or certificate: slice 4 U7).
+    /// run's own; no endpoint, bearer or certificate: slice 4 U7), and the
+    /// delegation limit its grant names.
     fn child_environment(
         &self,
         at: &RunAt,
         name: &str,
         sent: &BTreeMap<String, String>,
-        program: Option<&crate::Program>,
+        (program, delegation_limit): (Option<&crate::Program>, Option<u32>),
     ) -> BTreeMap<String, String> {
         let mut env = sent.clone();
         env.insert(
@@ -2428,7 +2434,9 @@ impl<E: Edge + 'static> Daemon<E> {
             );
             env.insert("PATH".to_string(), path);
         }
-        run_ports::name_the_run(&mut env, &at.run(), name);
+        // The grant's limit reaches its MCP server in the environment until the
+        // runner's launch context replaces it (R6).
+        run_ports::name_the_run(&mut env, &at.run(), name, delegation_limit);
         env
     }
 

@@ -204,7 +204,10 @@ pub fn launcher_environment(
     let theirs: Vec<&str> = run_ports::HOOK_VARIABLES
         .iter()
         .copied()
-        .chain([run_ports::DATA_DIR_VARIABLE])
+        .chain([
+            run_ports::DATA_DIR_VARIABLE,
+            run_ports::DELEGATION_LIMIT_VARIABLE,
+        ])
         .collect();
     caller
         .iter()

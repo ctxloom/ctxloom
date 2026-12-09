@@ -1035,7 +1035,16 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
-    let listener = listening(&edge, files, &calls, holders, (&bearer, &identity), say).await?;
+    let limits: Arc<dyn runs_application::DelegationLimits> =
+        Arc::new(BoardLimits(kept.board.clone().unwrap_or_default()));
+    let listener = listening(
+        &edge,
+        files,
+        (&calls, holders),
+        (&bearer, &identity, limits),
+        say,
+    )
+    .await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1428,28 +1437,47 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
     )
 }
 
+/// The grants the board's sessions were launched with: where the gate reads
+/// the delegation limit a launch is decided on.
+struct BoardLimits(daemon_board::Boards);
+
+impl runs_application::DelegationLimits for BoardLimits {
+    fn limit_of(&self, session: &angzarr_embedded::v1::Uuid) -> Option<u32> {
+        let id = uuid::Uuid::from_slice(&session.value)
+            .ok()?
+            .hyphenated()
+            .to_string();
+        let board = self.0.board();
+        let grant = board.session(&id)?.grant.as_ref()?;
+        Some(grant.delegation_limit)
+    }
+}
+
 /// The listener: the coordinator and the `Ctxloom` service on one socket,
 /// each behind the user's bearer and then the judge of its calls' offers, as
 /// every RPC is judged (`daemon_api_grpc::Negotiated`).
 async fn listening(
     edge: &Arc<CoreEdge>,
     files: &DaemonFiles,
-    calls: &Arc<dyn daemon_api::Calls>,
-    holders: &daemon_api::Holders,
-    (bearer, identity): (&run_ports::Token, &local_record::TlsIdentity),
+    (calls, holders): (&Arc<dyn daemon_api::Calls>, &daemon_api::Holders),
+    (bearer, identity, limits): (
+        &run_ports::Token,
+        &local_record::TlsIdentity,
+        Arc<dyn runs_application::DelegationLimits>,
+    ),
     say: &Say,
 ) -> Result<HookListener, String> {
     let (first, second) =
         daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer), holders.clone());
     HookListener::serve_tcp_beside(
         coordinated(edge, files),
-        UserGate::new(bearer),
+        UserGate::new(bearer).with_limits(Arc::clone(&limits)),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         (identity.clone(), bearer.digest()),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
-                UserGate::new(bearer),
+                UserGate::new(bearer).with_limits(Arc::clone(&limits)),
             )
         },
         [

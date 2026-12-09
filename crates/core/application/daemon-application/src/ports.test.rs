@@ -19,6 +19,7 @@ fn test_a_childs_inputs_debug_names_its_variables_and_shows_no_value() {
         project: String::new(),
         program: None,
         native_denied: Vec::new(),
+        delegation_limit: None,
     };
     let shown = format!("{handed:?}");
     assert!(
@@ -147,6 +148,7 @@ fn a_launch_reads_back_the_native_tools_its_grant_denies() {
     };
     let read = ChildInputs::of_launched(&granted, "", &TestSealing).unwrap();
     assert_eq!(read.native_denied, [run_ports::NativeTool::Subagents]);
+    assert_eq!(read.delegation_limit, Some(2));
 
     let owner = sessions::SessionRef {
         project_id: "p".to_string(),
@@ -165,7 +167,13 @@ fn a_launch_reads_back_the_native_tools_its_grant_denies() {
         ]
     );
 
+    assert_eq!(
+        read.delegation_limit,
+        Some(sessions::DEFAULT_DELEGATION_LIMIT)
+    );
+
     let root = sessions::AgentLaunch::default();
     let read = ChildInputs::of_launched(&root, "", &TestSealing).unwrap();
     assert!(read.native_denied.is_empty());
+    assert_eq!(read.delegation_limit, None);
 }

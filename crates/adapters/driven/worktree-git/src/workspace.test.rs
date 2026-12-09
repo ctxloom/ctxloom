@@ -163,9 +163,9 @@ fn a_worktree_run_gets_its_own_branch_under_the_ctxloom_home() {
     let f = Fixture::new();
     let checkout = f.prepared("amber-quiet-heron", "reviewer");
     let expected = canonical(&f.home)
-        .join("worktrees")
+        .join("projects")
         .join(PROJECT_ID)
-        .join("amber-quiet-heron/reviewer");
+        .join("worktrees/amber-quiet-heron/reviewer");
     assert_eq!(Path::new(&checkout.path), expected);
     assert_eq!(checkout.branch, "ctxloom/amber-quiet-heron/reviewer");
     assert!(!checkout.reused);

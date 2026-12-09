@@ -63,7 +63,7 @@ impl SetupUseCases {
         // project's scratch checkouts being ctxloom's.
         .reporting_worktrees(Arc::new(worktree_git::GitForeignWorktrees::new(
             Arc::clone(&fs),
-            isolation_ports::scratch_root(&home),
+            home.clone(),
             Arc::clone(wiring.env()),
         )))
         // What each agent's engine cannot carry, as the library reports it.

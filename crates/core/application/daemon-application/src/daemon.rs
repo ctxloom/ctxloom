@@ -187,24 +187,18 @@ struct Locks {
 /// or anything else; WIP-safe through the project's workspaces.
 struct LostCheckouts {
     workspaces: Arc<dyn ChildWorkspaces>,
-    root: std::path::PathBuf,
+    /// ctxloom's home: a checkout of its own names its project
+    /// (`isolation_ports::checkout_project`).
+    home: std::path::PathBuf,
 }
 
 impl Releases for LostCheckouts {
     fn release(&self, swept: &Swept) -> Released {
         let path = std::path::Path::new(&swept.workspace);
-        let ours = path.starts_with(&self.root) && path != self.root;
-        if swept.workspace.is_empty() || swept.project_dir.is_empty() || !ours {
+        let project = isolation_ports::checkout_project(&self.home, path);
+        let (Some(project_id), false) = (project, swept.project_dir.is_empty()) else {
             return Released::Nothing;
-        }
-        // The project id is the checkouts directory's first segment under
-        // the root: `<root>/<project-id>/<harp>/<agent>`.
-        let project_id = path
-            .strip_prefix(&self.root)
-            .ok()
-            .and_then(|rel| rel.components().next())
-            .map(|first| first.as_os_str().to_string_lossy().into_owned())
-            .unwrap_or_default();
+        };
         let workspaces = self.workspaces.of(&project_id, &swept.project_dir, None);
         match workspaces.remove(&swept.project_dir, &swept.workspace) {
             isolation_ports::Removal::Removed => Released::Removed(swept.workspace.clone()),
@@ -1053,13 +1047,13 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// What lets a lost run's checkout go (OD-19): the project's workspaces,
-    /// for a run that worked in a checkout of ctxloom's own (under its
-    /// home's `worktrees`), never the project itself; none, nothing.
+    /// for a run that worked in a checkout of ctxloom's own (in its home's
+    /// checkouts' trees), never the project itself; none, nothing.
     pub(crate) fn releases(&self) -> Option<Arc<dyn Releases>> {
         let workspaces = Arc::clone(self.workspaces.as_ref()?);
         Some(Arc::new(LostCheckouts {
             workspaces,
-            root: std::path::Path::new(&self.place.home).join("worktrees"),
+            home: std::path::PathBuf::from(&self.place.home),
         }))
     }
 

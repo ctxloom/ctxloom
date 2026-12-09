@@ -2447,7 +2447,7 @@ async fn a_childs_session_lock_is_let_go_at_its_exit_and_one_held_elsewhere_star
 }
 
 /// The checkout a `worktree` child's workspaces make.
-const CHECKOUT: &str = "/home/u/.ctxloom/worktrees/calm-otter/kid/dev";
+const CHECKOUT: &str = "/home/u/.ctxloom/projects/calm-otter/worktrees/kid/dev";
 
 /// A project's workspaces: a checkout for each request, each removal
 /// answered `removal`, and what each was asked.
@@ -2741,7 +2741,7 @@ async fn a_worktree_agents_child_is_minted_on_its_axis_and_works_in_its_checkout
             .first()
             .map(|asked| asked.replace('\\', "/"))
             .as_deref(),
-        Some("prepare /work /home/u/.ctxloom/worktrees/calm-otter/kid dev")
+        Some("prepare /work /home/u/.ctxloom/projects/calm-otter/worktrees/kid dev")
     );
     let started = world.engine.started.lock().unwrap().clone();
     assert_eq!(started[0].cwd.as_deref(), Some(CHECKOUT));

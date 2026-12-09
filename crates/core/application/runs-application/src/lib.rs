@@ -35,6 +35,7 @@ mod identity;
 mod memory_records;
 mod run_gate;
 mod stamp;
+mod store_records;
 mod user_gate;
 
 pub use capture::{
@@ -69,6 +70,7 @@ pub use run_gate::{
 /// that holds one without depending on the ports.
 pub use run_ports::Edge;
 pub use stamp::stamped;
+pub use store_records::StoreRunRecords;
 pub use user_gate::{user_allowlist, User, UserGate};
 
 #[cfg(test)]

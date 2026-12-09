@@ -37,7 +37,7 @@ pub const DEFAULT_DELEGATION_LIMIT: u32 = 16;
 pub fn owned_child_grant() -> Grant {
     Grant {
         delegation_limit: DEFAULT_DELEGATION_LIMIT,
-        native_denied: vec![NativeTool::Subagents, NativeTool::NativeMessaging],
+        native_denied: vec![NativeTool::NativeMessaging, NativeTool::Subagents],
     }
 }
 

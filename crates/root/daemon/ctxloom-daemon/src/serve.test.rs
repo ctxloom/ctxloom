@@ -1941,3 +1941,67 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
         "no session"
     );
 }
+
+// R9: the gate stamps a launch on the coordinator's async path, where a read
+// model's lock is never taken (a worker that waits on one parks, and the daemon
+// answers nothing once all are): the board's limit is read on the blocking
+// side from inside a task too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
+    use angzarr_embedded::{Payload as _, ProjectorHandler as _};
+    use runs_application::DelegationLimits as _;
+    let launched = sessions::SessionEvent::AgentLaunched(sessions::AgentLaunched {
+        launch: Some(sessions::AgentLaunch {
+            grant: Some(sessions::Grant {
+                delegation_limit: 5,
+                native_denied: Vec::new(),
+            }),
+            ..sessions::AgentLaunch::default()
+        }),
+    });
+    let minted = sessions::SessionEvent::SessionMinted(sessions::SessionMinted {
+        harp: "granted".to_string(),
+        project_id: "calm-otter".to_string(),
+        project_dir: "/work".to_string(),
+        output_dir: "/work/out".to_string(),
+        engine: "claude-code".to_string(),
+        origin: sessions::Origin::Agent,
+        started_at: None,
+        depth: 0,
+        owner: None,
+        workspace: String::new(),
+        title: None,
+        runtime: String::new(),
+    });
+    let root = Uuid::from_bytes([1; 16]);
+    let boards = daemon_board::Boards::default();
+    boards
+        .dispatch(&ProjectRequest {
+            events: Some(EventBook {
+                cover: Some(Cover {
+                    domain: sessions::SESSION_DOMAIN.to_string(),
+                    root: Some(root.clone()),
+                    edition: None,
+                }),
+                pages: [launched, minted]
+                    .iter()
+                    .enumerate()
+                    .map(|(sequence, event)| EventPage {
+                        sequence: sequence as u64,
+                        body: Some(event_page::Body::Event(event.to_any())),
+                        meta: None,
+                    })
+                    .collect(),
+                next_sequence: 2,
+                snapshot: None,
+            }),
+        })
+        .await
+        .unwrap();
+    let limits = super::BoardLimits(boards);
+    // Inside a spawned task, as the coordinator's gate stamps.
+    let read = tokio::spawn(async move { limits.limit_of(&root) });
+    assert_eq!(read.await.unwrap(), Some(5));
+}

@@ -1433,14 +1433,32 @@ fn api_served<S>(service: S, say: &Say) -> daemon_api_grpc::Told<S> {
 struct BoardLimits(daemon_board::Boards);
 
 impl runs_application::DelegationLimits for BoardLimits {
+    /// Read on the blocking side: the gate stamps on the coordinator's async
+    /// path, where a read model's lock is never taken off the blocking side
+    /// (a worker that waits on one parks, and the daemon answers nothing once
+    /// all are). On a multi-thread runtime the worker hands its queue on while
+    /// it reads (`block_in_place`); a current-thread one has no other worker to
+    /// park, and the lock is held for microseconds.
     fn limit_of(&self, session: &angzarr_embedded::v1::Uuid) -> Option<u32> {
         let id = uuid::Uuid::from_slice(&session.value)
             .ok()?
             .hyphenated()
             .to_string();
-        let board = self.0.board();
-        let grant = board.session(&id)?.grant.as_ref()?;
-        Some(grant.delegation_limit)
+        let read = || {
+            held_projection::blocking_side::run(|| {
+                let board = self.0.board();
+                let grant = board.session(&id)?.grant.as_ref()?;
+                Some(grant.delegation_limit)
+            })
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime)
+                if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread =>
+            {
+                tokio::task::block_in_place(read)
+            }
+            _ => read(),
+        }
     }
 }
 

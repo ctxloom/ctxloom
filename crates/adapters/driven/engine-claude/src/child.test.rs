@@ -903,11 +903,11 @@ fn a_hosted_childs_document_denies_claudes_own_messaging_and_subagents() {
         claude
             .permissions_document(Some(r#"{"defaultMode":"bypassPermissions"}"#), &BOTH)
             .as_deref(),
-        Some(r#"{"defaultMode":"bypassPermissions","deny":["Agent","SendMessage"]}"#)
+        Some(r#"{"defaultMode":"bypassPermissions","deny":["SendMessage","Agent"]}"#)
     );
     assert_eq!(
         claude.permissions_document(None, &BOTH).as_deref(),
-        Some(r#"{"deny":["Agent","SendMessage"]}"#)
+        Some(r#"{"deny":["SendMessage","Agent"]}"#)
     );
     assert_eq!(
         claude
@@ -917,7 +917,7 @@ fn a_hosted_childs_document_denies_claudes_own_messaging_and_subagents() {
     );
 }
 
-const BOTH: [NativeTool; 2] = [NativeTool::Subagents, NativeTool::NativeMessaging];
+const BOTH: [NativeTool; 2] = [NativeTool::NativeMessaging, NativeTool::Subagents];
 
 // R9: what is denied is what the grant says, not what every child gets: a
 // grant denying only subagents lays only `Agent`, one denying nothing hands

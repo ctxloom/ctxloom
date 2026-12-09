@@ -1719,3 +1719,25 @@ fn a_fold_that_changes_a_row_moves_the_rows_revision() {
     );
     moved(&index, "a close");
 }
+
+// R9: a hand-off records a child's launch on its own stream before its owner
+// admits it and before its mint: a stream holding only its launch is no
+// session (it has no name, and a read of it is no session), and becomes one
+// when it is minted.
+#[test]
+fn a_stream_holding_only_its_launch_is_no_session() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run_book(
+        &mut index,
+        sessions::agent_launch_book(&id_text(FIRST), sessions::AgentLaunch::default()).unwrap(),
+    );
+    assert!(records(&index).is_empty());
+    assert!(index
+        .projector()
+        .index()
+        .find_by_id(&id_text(FIRST))
+        .is_none());
+    project.run(&mut index, FIRST, mint("kid"));
+    assert_eq!(harps(&index), ["kid"]);
+}

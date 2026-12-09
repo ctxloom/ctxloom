@@ -23,7 +23,8 @@ use run_ports::Edge;
 use session_index::{title_of, Captured, SessionIndex, SessionIndexes, SessionRecord, State, View};
 use sessions::{
     keyed_book, project_id_root, ClaimProjectName, NameProject, ProjectEvent, ProjectName,
-    RegisterProject, SessionName, SessionRejection, PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN,
+    ProjectNameEvent, RegisterProject, SessionName, SessionRejection, PROJECTS_DOMAIN,
+    PROJECT_NAMES_DOMAIN,
 };
 
 use daemon_api_contract::{ApiError, ApiRefusal};
@@ -1894,7 +1895,8 @@ impl<E: Edge + 'static> Api<E> {
                 .harp()
                 .to_string(),
         };
-        let id = request.project_id.as_str();
+        let id = self.uid_of(&request.project_id).await?;
+        let id = id.as_str();
         let before = self.project(id).await?;
         if before.harp.is_empty() {
             self.name(id).await?;
@@ -1930,6 +1932,61 @@ impl<E: Edge + 'static> Api<E> {
             git_common_dir: state.git_common_dir,
             root_commit: state.root_commit,
         })
+    }
+
+    /// The uid whose stream is the project a client names `id` (its
+    /// marker's id): `id` itself, unless `id` is a harp another project is
+    /// named with AND that project's directories moved to it (owner rulings
+    /// 2026-12-08 and 2026-12-09), when it is that project's. A harp held
+    /// by a project not moved is no evidence: the id is a project of its
+    /// own, as a new project whose id collides with an old harp is.
+    async fn uid_of(&self, id: &str) -> Result<String, ApiError> {
+        let Ok(name) = ProjectName::new(id) else {
+            return Ok(id.to_string());
+        };
+        let cover = Cover {
+            domain: PROJECT_NAMES_DOMAIN.to_string(),
+            root: Some(name.root()),
+            edition: None,
+        };
+        let pages = self
+            .parts
+            .edge
+            .events(&cover, 0)
+            .await
+            .map_err(ApiError::failed)?;
+        let mut holder = String::new();
+        for page in pages {
+            let Some(event_page::Body::Event(event)) = page.body else {
+                continue;
+            };
+            if let Ok(ProjectNameEvent::ProjectNameClaimed(claimed)) =
+                ProjectNameEvent::from_any(&event)
+            {
+                holder = claimed.project_id;
+            }
+        }
+        if holder.is_empty() || holder == id {
+            return Ok(id.to_string());
+        }
+        let held = self.project(&holder).await?;
+        Ok(match held.id_moved && held.harp == id {
+            true => holder,
+            false => id.to_string(),
+        })
+    }
+
+    /// Record that the project `uid`'s directories moved from its id to its
+    /// harp `harp` (the daemon-start move's last step): a fact on the
+    /// project's own stream, keyed `project-id-moved:<uid>:<harp>`, so a
+    /// resend is a DUPLICATE. The project records it only for its own harp.
+    pub async fn record_project_id_moved(&self, uid: &str, harp: &str) -> Result<(), ApiError> {
+        let fact = sessions::RecordProjectIdMoved {
+            harp: harp.to_string(),
+        };
+        let key = format!("project-id-moved:{uid}:{harp}");
+        self.send(sessions::fact_book(project_cover(uid), &fact, &key))
+            .await
     }
 
     /// Name the project `id` with the first harp that no other project

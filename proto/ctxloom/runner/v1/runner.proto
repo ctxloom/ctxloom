@@ -221,6 +221,96 @@ message LaunchContext {
   string hold_path = 10;
   // What the engine is started with, as the daemon API's launch says it.
   ctxloom.v2.Launch launch = 11;
+  // What the engine's child is started with, as the engine port takes it:
+  // the runner starts, restarts and resumes its engine from it. Additive: a
+  // context sent without it holds none.
+  ChildSpec child = 12;
+}
+
+// What an engine's child is started with (the engine port's `ChildSpec`):
+// a turn's settings, with no prompt, for the child is given its messages
+// later. Its environment carries values, secrets among them.
+message ChildSpec {
+  // The session home's absolute path.
+  string home = 1;
+  // The context file the engine's prepare named.
+  string context_path = 2;
+  // The caller's environment: the engine passes on only what it allows.
+  map<string, string> env = 3;
+  // The user's own home as the composition root resolved it once; none when
+  // unset.
+  optional string user_home = 4;
+  optional string cwd = 5;
+  // The model and the effort to run at; empty names none.
+  string model = 6;
+  string effort = 7;
+  EngineSettings settings = 8;
+  // The engine's own session to continue.
+  optional string resume = 9;
+  // The native session id to start a NEW conversation under; never with
+  // `resume`.
+  optional string session_id = 10;
+  ChildPermissions permissions = 11;
+}
+
+// How the engine's permission requests are answered. Unspecified is refused:
+// it fails closed.
+enum ChildPermissions {
+  CHILD_PERMISSIONS_UNSPECIFIED = 0;
+  CHILD_PERMISSIONS_REFUSE = 1;
+  CHILD_PERMISSIONS_ALLOW = 2;
+}
+
+// The resolved `engines.<engine>` settings of one launch.
+message EngineSettings {
+  // The program to run; empty is the engine's own.
+  string command = 1;
+  SessionHome session_home = 2;
+  EngineAuth auth = 3;
+  // The engine's environment as templates, each `VARIABLE=<template>` as the
+  // run's launch spec records it.
+  repeated string env = 4;
+  // How long an ask of the engine's child waits for an answer; zero is
+  // `now`, every ask denied at once.
+  google.protobuf.Duration approval_timeout = 5;
+  // The host loopback ports a containerised run may reach.
+  repeated uint32 host_ports = 6;
+}
+
+// Whose home the engine runs in. Unspecified is the session's own.
+enum SessionHome {
+  SESSION_HOME_UNSPECIFIED = 0;
+  // A directory of the session's own.
+  SESSION_HOME_SESSION = 1;
+  // The user's real directory (`session_home: host`).
+  SESSION_HOME_HOST = 2;
+}
+
+// Where the engine's credential comes from. None set is the engine's
+// built-in source.
+message EngineAuth {
+  oneof source {
+    AuthBuiltin builtin = 1;
+    AuthNone none = 2;
+    AuthLogin login = 3;
+    AuthNamed named = 4;
+  }
+}
+
+// The engine's built-in credential source.
+message AuthBuiltin {}
+
+// The engine needs no credential.
+message AuthNone {}
+
+// The human's own login, shared in place.
+message AuthLogin {}
+
+// Any one of the named variables, and/or a credentials file the human's
+// primary session alone may use. Names, never values.
+message AuthNamed {
+  repeated string env = 1;
+  optional string file = 2;
 }
 
 // What ctxloom's control surface lets a session do.

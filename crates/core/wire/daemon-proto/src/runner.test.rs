@@ -78,6 +78,41 @@ fn launch_context() -> v1::LaunchContext {
         resume_note_path: "/home/u/.ctxloom/s/resume.md".to_string(),
         hold_path: "/home/u/.ctxloom/s/outbox".to_string(),
         launch: Some(launch()),
+        child: Some(child_spec()),
+    }
+}
+
+/// The engine's child spec, every field set.
+fn child_spec() -> v1::ChildSpec {
+    v1::ChildSpec {
+        home: "/work/.ctxloom/sessions/amber-swift-owl/home".to_string(),
+        context_path: "/work/.ctxloom/sessions/amber-swift-owl/context.md".to_string(),
+        env: [
+            ("PATH".to_string(), "/usr/bin".to_string()),
+            ("LANG".to_string(), "C.UTF-8".to_string()),
+        ]
+        .into_iter()
+        .collect(),
+        user_home: Some("/home/u".to_string()),
+        cwd: Some("/work".to_string()),
+        model: "opus".to_string(),
+        effort: "high".to_string(),
+        settings: Some(v1::EngineSettings {
+            command: "/usr/bin/claude".to_string(),
+            session_home: v1::SessionHome::Host.into(),
+            auth: Some(v1::EngineAuth {
+                source: Some(v1::engine_auth::Source::Named(v1::AuthNamed {
+                    env: vec!["ANTHROPIC_API_KEY".to_string()],
+                    file: Some("/home/u/.claude/.credentials.json".to_string()),
+                })),
+            }),
+            env: vec!["TOKEN=${env:GH_TOKEN}".to_string()],
+            approval_timeout: seconds(300),
+            host_ports: vec![5432, 6379],
+        }),
+        resume: Some("a1b2".to_string()),
+        session_id: Some("c3d4".to_string()),
+        permissions: v1::ChildPermissions::Allow.into(),
     }
 }
 
@@ -306,4 +341,42 @@ fn the_launch_context_holds_the_daemon_apis_own_launch_not_a_copy_of_it() {
     assert_eq!(launch.program, "/usr/bin/claude");
     assert_eq!(crate::v2::Launch::type_url(), "/ctxloom.v2.Launch");
     round_trips(context);
+}
+
+// The engine's child spec rides in the launch context (additive), so a runner
+// starts, restarts and resumes its engine as the daemon planned it; every
+// credential source survives the wire.
+#[test]
+fn the_launch_context_carries_the_engines_child_spec() {
+    use v1::engine_auth::Source;
+    let context = launch_context();
+
+    let child = context.child.as_ref().expect("a child spec");
+
+    assert_eq!(child.permissions(), v1::ChildPermissions::Allow);
+    round_trips(context);
+    for source in [
+        Source::Builtin(v1::AuthBuiltin {}),
+        Source::None(v1::AuthNone {}),
+        Source::Login(v1::AuthLogin {}),
+        Source::Named(v1::AuthNamed {
+            env: vec!["OPENAI_API_KEY".to_string()],
+            file: None,
+        }),
+    ] {
+        round_trips(v1::EngineAuth {
+            source: Some(source),
+        });
+    }
+}
+
+// A launch context from a daemon before the child spec reads as one with none.
+#[test]
+fn a_launch_context_without_a_child_spec_reads_with_none() {
+    let mut old = launch_context();
+    old.child = None;
+
+    let read = v1::LaunchContext::decode(old.encode_to_vec().as_slice()).expect("decodes");
+
+    assert_eq!(read.child, None);
 }

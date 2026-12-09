@@ -359,11 +359,7 @@ pub fn spec_of(
         },
         user_settings_sequence: None,
         workspace_dir: workspace_dir.to_string(),
-        engine_env: settings
-            .env
-            .iter()
-            .map(|entry| format!("{}={}", entry.variable, entry.template.source()))
-            .collect(),
+        engine_env: settings.env.iter().map(env_template::Entry::line).collect(),
         dotenv: match order.dotenv.entries() {
             Some(entries) => sealed_map(keyed, "dotenv:", entries)?,
             None => Vec::new(),
@@ -374,19 +370,6 @@ pub fn spec_of(
         owned: order.owned.clone(),
         user_home: order.user_home.clone().unwrap_or_default(),
     })
-}
-
-/// One recorded environment entry, `VARIABLE=<template>`; a bare name (a
-/// record from before templates) is the pass-through of that name. One that
-/// does not parse is left out: this build wrote every line it reads.
-fn entry_of(line: &str) -> Option<env_template::Entry> {
-    match line.split_once('=') {
-        Some((variable, template)) => Some(env_template::Entry {
-            variable: variable.to_string(),
-            template: env_template::Template::parse(template).ok()?,
-        }),
-        None => Some(env_template::Entry::pass_through(line)),
-    }
 }
 
 /// The order a launch is made from: the run's recorded spec and what its
@@ -427,7 +410,7 @@ pub fn order_of(launch: &PendingLaunch, sealing: &dyn Sealing) -> Result<Order, 
             env: spec
                 .engine_env
                 .iter()
-                .filter_map(|line| entry_of(line))
+                .filter_map(|line| env_template::Entry::of_line(line))
                 .collect(),
             approval_timeout: spec
                 .approval_timeout_seconds

@@ -403,3 +403,23 @@ fn test_only_a_template_that_is_one_file_reference_names_a_sole_file() {
     assert_eq!(sole("${env:T}"), None);
     assert_eq!(sole("literal"), None);
 }
+
+// An entry's line, `VARIABLE=<template>`, as a launch records it and a runner
+// is told it, reads back as the entry.
+#[test]
+fn test_an_entrys_line_reads_back_as_the_entry() {
+    let entry = Entry {
+        variable: "TOKEN".to_string(),
+        template: Template::parse("${env:GH_TOKEN}-x").unwrap(),
+    };
+    assert_eq!(entry.line(), "TOKEN=${env:GH_TOKEN}-x");
+    assert_eq!(Entry::of_line(&entry.line()), Some(entry));
+}
+
+// A bare name is the pass-through of that name; a template that does not
+// parse is no entry.
+#[test]
+fn test_a_bare_line_passes_its_name_through_and_a_broken_one_is_none() {
+    assert_eq!(Entry::of_line("HOME"), Some(Entry::pass_through("HOME")));
+    assert_eq!(Entry::of_line("TOKEN=${env:GH_TOKEN"), None);
+}

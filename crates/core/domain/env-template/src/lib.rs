@@ -630,6 +630,25 @@ impl Entry {
             template: Template::pass_through(name),
         }
     }
+
+    /// The entry as one line, `VARIABLE=<template>`: how a launch records it
+    /// and a runner is told it.
+    pub fn line(&self) -> String {
+        format!("{}={}", self.variable, self.template.source())
+    }
+
+    /// The entry a line says; a bare name (a record from before templates)
+    /// is the pass-through of that name. None when its template does not
+    /// parse: every line read was written by [`Entry::line`].
+    pub fn of_line(line: &str) -> Option<Entry> {
+        match line.split_once('=') {
+            Some((variable, template)) => Some(Entry {
+                variable: variable.to_string(),
+                template: Template::parse(template).ok()?,
+            }),
+            None => Some(Entry::pass_through(line)),
+        }
+    }
 }
 
 #[cfg(test)]

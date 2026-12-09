@@ -102,6 +102,8 @@ daemon-application.workspace = true
 # The serving adapter's registry of attached runners, which the daemon's
 # runner streams speak through.
 daemon-api-grpc.workspace = true
+# An engine's environment entries in their line form, on the runner's wire.
+env-template.workspace = true
 daemon-api-client.workspace = true
 daemon-api-contract.workspace = true
 daemon-client.workspace = true

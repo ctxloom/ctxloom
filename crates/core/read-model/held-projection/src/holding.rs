@@ -22,12 +22,51 @@ pub struct Hold {
     pub what: &'static str,
     /// The holding thread's name and id.
     pub thread: String,
+    /// Where the holder runs: tokio names its async workers and its
+    /// blocking-pool threads alike, so the name alone cannot tell them apart.
+    pub side: Side,
+}
+
+/// Where a hold was taken: what tells a lock parking an async worker from
+/// one held long on the blocking side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// On the blocking side ([`crate::blocking_side::run`]).
+    Blocking,
+    /// Inside a tokio task off the blocking side: an async worker.
+    Task,
+    /// Outside any task: a plain thread or a `block_on` caller.
+    Outside,
+}
+
+impl Side {
+    /// The side the calling thread is on now.
+    fn here() -> Side {
+        if crate::blocking_side::on_blocking_side() {
+            Side::Blocking
+        } else if tokio::task::try_id().is_some() {
+            Side::Task
+        } else {
+            Side::Outside
+        }
+    }
+}
+
+impl std::fmt::Display for Side {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Side::Blocking => "on the blocking side",
+            Side::Task => "in a task on an async worker",
+            Side::Outside => "outside any task",
+        })
+    }
 }
 
 struct Entry {
     id: u64,
     what: &'static str,
     thread: String,
+    side: Side,
 }
 
 // Diagnostics only: the registry is read by the daemon's health thread to
@@ -50,6 +89,7 @@ pub fn held(what: &'static str) -> Holding {
         id,
         what,
         thread: format!("{} ({:?})", thread.name().unwrap_or("unnamed"), thread.id()),
+        side: Side::here(),
     };
     LIVE.lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -76,6 +116,7 @@ pub fn live() -> Vec<Hold> {
             id: entry.id,
             what: entry.what,
             thread: entry.thread.clone(),
+            side: entry.side,
         })
         .collect();
     live.sort_by_key(|hold| hold.id);

@@ -1,5 +1,6 @@
 //! Says in the daemon's log a lock held past [`HOLD_LIMIT`]: which lock, which
-//! thread holds it, for how long, and when it is let go. A deadlock or a
+//! thread holds it and on which side (tokio names async workers and
+//! blocking-pool threads alike), for how long, and when it is let go. A deadlock or a
 //! hold across a blocked await is otherwise silent: the stack of a wedged
 //! thread shows it parked, not what it holds.
 //!
@@ -48,10 +49,11 @@ impl HoldWatch {
             let held_for = now.saturating_duration_since(*since);
             if !*said && held_for > HOLD_LIMIT {
                 note(&format!(
-                    "lock {} held too long: {}s by {}",
+                    "lock {} held too long: {}s by {} {}",
                     hold.what,
                     held_for.as_secs(),
-                    hold.thread
+                    hold.thread,
+                    hold.side
                 ));
                 *said = true;
             }

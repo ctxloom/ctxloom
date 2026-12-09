@@ -65,3 +65,40 @@ fn a_lock_free_within_the_tries_is_taken_and_one_held_past_them_is_not() {
     assert_eq!(never, None);
     assert_eq!(tried, PATIENCE, "bounded: it stops after its tries");
 }
+
+/// The side recorded for a hold `f` takes on this thread.
+fn side_of(what: &'static str, f: impl FnOnce() -> super::Holding) -> super::Side {
+    let hold = f();
+    let me = format!("{:?}", std::thread::current().id());
+    let side = live()
+        .into_iter()
+        .find(|h| h.thread.contains(&me) && h.what == what)
+        .map(|h| h.side)
+        .expect("listed while it lasts");
+    drop(hold);
+    side
+}
+
+// tokio names its async workers and its blocking-pool threads alike
+// ("tokio-rt-worker"), so a hold says on which side it was taken: a long hold
+// on an async worker parks it, one on the blocking side does not.
+#[test]
+fn a_hold_says_whether_it_was_taken_on_the_blocking_side_in_a_task_or_outside() {
+    use super::Side;
+    assert_eq!(side_of("side-plain", || held("side-plain")), Side::Outside);
+    assert_eq!(
+        side_of("side-blocking", || crate::blocking_side::run(|| held(
+            "side-blocking"
+        ))),
+        Side::Blocking
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let in_task = runtime.block_on(async {
+        tokio::spawn(async { side_of("side-task", || held("side-task")) })
+            .await
+            .unwrap()
+    });
+    assert_eq!(in_task, Side::Task);
+}

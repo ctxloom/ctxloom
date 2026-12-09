@@ -77,7 +77,7 @@ stream errored "$A:killed" "$A:error"; run errored
 [ "$conv" = 6 ] || fail "an errored mutant was not refused: $conv"
 
 # A stream that is no JSON (jq's own exit 5 must not pass for a scope finding) is refused (exit 6).
-stream garbled "$A:killed"; echo "mutants-staged: memory peak 3.7G" >> "$tmp/garbled.jsonl"; run garbled
+stream garbled "$A:killed"; echo "mutants-staged: memory peak 3.7G" >> "$tmp/garbled.jsonl"; run garbled 2>/dev/null # the converter's jq says so on stderr; the exit code is the check
 [ "$conv" = 6 ] || fail "a garbled stream was not refused as 6: $conv"
 
 # No cherenkov on PATH: the recipe fails rather than skipping.

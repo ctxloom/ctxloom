@@ -1131,3 +1131,114 @@ fn the_screen_looks_for_a_daemon_at_growing_delays_and_starts_over_when_one_is_f
     looks.at_once();
     assert!(looks.due(t0 + ms(2000)));
 }
+
+/// A watch that says its snapshot, is silent for `idles` ticks, says
+/// `after` (if any), is silent again for `idles` ticks and then quits.
+struct Quiet {
+    snapshot: Option<v1::TopEvent>,
+    idles: usize,
+    after: Option<v1::TopEvent>,
+    quit: Sender<Input>,
+}
+
+impl DeckFeed for Quiet {
+    fn next(&mut self) -> Option<Result<v1::TopEvent, Failure>> {
+        None
+    }
+
+    fn within(&mut self, _: Duration) -> Within {
+        if let Some(event) = self.snapshot.take() {
+            return Within::Event(Box::new(event));
+        }
+        if self.idles == 0 {
+            match self.after.take() {
+                Some(event) => {
+                    self.idles = 100;
+                    return Within::Event(Box::new(event));
+                }
+                None => {
+                    let _ = self.quit.send(quit());
+                    return Within::Idle;
+                }
+            }
+        }
+        self.idles -= 1;
+        Within::Idle
+    }
+}
+
+struct Quietly {
+    feed: RefCell<Option<Quiet>>,
+}
+
+impl DeckSource for Quietly {
+    fn open(
+        &self,
+        _: bool,
+        _: &dyn Fn(&str, &str) -> Result<v1::WatchTopRequest, Failure>,
+    ) -> Result<Option<Box<dyn DeckFeed>>, Failure> {
+        Ok(self.feed.borrow_mut().take().map(|f| Box::new(f) as _))
+    }
+
+    fn wait(&self) {}
+    fn backoff(&self) -> daemon_api_client::Backoff {
+        daemon_api_client::Backoff::for_deadline(daemon_api_client::backoff::DEFAULT_WAIT)
+    }
+}
+
+/// A display on a paused clock that counts the frames drawn.
+struct Paused {
+    drawn: usize,
+}
+
+impl Display for Paused {
+    fn now(&self) -> i64 {
+        1_000
+    }
+
+    fn draw(&mut self, _: &Frame) -> Result<(), Failure> {
+        self.drawn += 1;
+        Ok(())
+    }
+}
+
+/// The frames built and drawn by a loop over `idles` silent ticks with the
+/// clock paused, and again when `after` arrives.
+fn built_over(idles: usize, after: Option<v1::TopEvent>) -> (usize, usize) {
+    let (send, keys) = channel();
+    let source = Quietly {
+        feed: RefCell::new(Some(Quiet {
+            snapshot: Some(snapshot()),
+            idles,
+            after,
+            quit: send,
+        })),
+    };
+    let mut display = Paused { drawn: 0 };
+    let before = crate::screen::FRAMES_BUILT.with(std::cell::Cell::get);
+    drive(
+        &command(&[]),
+        &source,
+        &Answers::default(),
+        &keys,
+        &mut display,
+    )
+    .unwrap();
+    let built = crate::screen::FRAMES_BUILT.with(std::cell::Cell::get) - before;
+    (built, display.drawn)
+}
+
+#[test]
+fn test_an_idle_loop_on_a_paused_clock_builds_no_frame_as_ticks_pass() {
+    let (few, _) = built_over(5, None);
+    let (many, _) = built_over(500, None);
+    assert_eq!(many, few, "idle ticks built frames: {few} then {many}");
+}
+
+#[test]
+fn test_a_change_after_idle_ticks_is_built_and_drawn() {
+    let (built, drawn) = built_over(50, Some(lifecycle_log("amber-quiet-heron", Kind::Started)));
+    let (idle_built, idle_drawn) = built_over(50, None);
+    assert!(built > idle_built, "the event built no frame");
+    assert!(drawn >= idle_drawn);
+}

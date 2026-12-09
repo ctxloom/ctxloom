@@ -9634,7 +9634,8 @@ fn records_hold_no_command(w: &mut World) {
 
 /// What a terminal session's frontend records of its watch for asks under
 /// test-support (`test-frontend-asks` in ctxloom's home): a line `look`
-/// after each look at the waiting asks, and `told <ask>` after each ask
+/// after each list of the waiting asks the daemon pushed, and `told <ask>`
+/// after each ask
 /// it showed. The scenarios wait on it: the interleavings they are about
 /// are forced, never waited for by the clock.
 fn frontend_asks_record(w: &World) -> String {
@@ -9696,11 +9697,10 @@ fn frontend_told(w: &mut World, count: usize) {
     assert_eq!(frontend_lines_starting(w, "told"), count);
 }
 
-#[then(regex = r"^the session's frontend has looked for asks (\d+) more times$")]
-fn frontend_looked(w: &mut World, more: usize) {
-    let before = frontend_lines_starting(w, "look");
-    until(w, "the frontend's looks", DAEMON_WAIT, |w| {
-        (frontend_lines_starting(w, "look") >= before + more).then_some(())
+#[then("the session's frontend has been told the asks waiting")]
+fn frontend_looked(w: &mut World) {
+    until(w, "the daemon's list of asks", DAEMON_WAIT, |w| {
+        (frontend_lines_starting(w, "look") >= 1).then_some(())
     });
 }
 

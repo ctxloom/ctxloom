@@ -56,14 +56,6 @@ use crate::Wiring;
 /// notices and its end are waited for.
 const LAST_WORD: Duration = Duration::from_secs(10);
 
-/// How often a frontend asks the daemon for the permission asks waiting
-/// under its session. An ask waits minutes (`approval_timeout`, five by
-/// default) for a human who is in another program, so a second's lateness
-/// costs nothing, and the daemon answers from its in-memory index; no
-/// stream of asks exists, and a look at five times a second would be five
-/// calls a second for the length of a session.
-const ASK_LOOK: Duration = Duration::from_secs(1);
-
 /// The stack of the thread a prepared session is driven on, as a main
 /// thread's is.
 pub const SESSION_STACK: usize = 16 * 1024 * 1024;
@@ -753,40 +745,40 @@ async fn renew(reach: &Reach<'_>, launch: &Launch, (holder, seconds): (&str, u32
     }
 }
 
-/// For the TUI's life, look every [`ASK_LOOK`] at the permission asks
-/// waiting in `session`'s whole project (whatever their root: a child's,
-/// a one-shot's or another session's), and tell the human of each new one, once: the bell
-/// ([`frontend_asks`]): the bell, and no line, for the TUI owns the terminal
-/// (the count is the statusline's). It runs in the command's main-thread
-/// future beside the TUI, never spawned, as the stop watch does: it writes
-/// to stderr, whose std lock that thread holds. It
-/// asks the daemon serving and starts none (a daemon that is not there has
-/// no asks to tell of), and says nothing of a look that failed: the next is
-/// a second away.
+/// For the TUI's life, hear from the daemon the permission asks waiting in
+/// `session`'s whole project (whatever their root: a child's, a one-shot's
+/// or another session's), and tell the human of each new one, once: the bell
+/// ([`frontend_asks`]), and no line, for the TUI owns the terminal (the count
+/// is the statusline's). The daemon pushes them on one `WatchApprovals`
+/// stream; a quiet terminal asks it for nothing, and the stream is opened
+/// again only when it breaks. It runs in the command's main-thread future
+/// beside the TUI, never spawned, as the stop watch does: it writes to
+/// stderr, whose std lock that thread holds. It asks the daemon serving and
+/// starts none (a daemon that is not there has no asks to tell of).
 async fn tell_of_asks(reach: &Reach<'_>, session: &str, over: &Over, wiring: &Wiring) {
     let Some(listing) = crate::frontend_asks::project_listing(session) else {
         return;
     };
-    let mut ended: Pin<Box<dyn Future<Output = ()> + Send + '_>> = Box::pin(over.ended());
+    let watching = v1::WatchApprovalsRequest {
+        parent: listing.parent,
+        root: listing.root,
+        waiting: listing.waiting,
+    };
+    let mut ended: crate::frontend_asks_watch::Until<'_> = Box::pin(over.ended());
     let mut told = crate::frontend_asks::AsksTold::default();
-    loop {
-        if let First::Right(()) = first(Box::pin(tokio::time::sleep(ASK_LOOK)), &mut ended).await {
-            return;
-        }
-        let look = async {
+    crate::frontend_asks_watch::tell_pushed(
+        || async {
             let api = reach.serving().await.ok()??;
-            api.list_approvals(listing.clone()).await.ok()
-        };
-        let listed = match first(Box::pin(look), &mut ended).await {
-            First::Right(()) => return,
-            First::Left(listed) => listed,
-        };
-        let Some(listed) = listed else { continue };
-        tell_news(&mut told, &listed.approvals, wiring, ring_bell);
-    }
+            Some(api.watch_approvals(watching.clone()).await)
+        },
+        &mut ended,
+        reach.backoff(),
+        |waiting| tell_news(&mut told, waiting, wiring, ring_bell),
+    )
+    .await;
 }
 
-/// One look's outcome: each ask in `waiting` not told of yet is rung (the
+/// One list's outcome: each ask in `waiting` not told of yet is rung (the
 /// bell, once) and recorded as told, then the look itself is recorded.
 fn tell_news(
     told: &mut crate::frontend_asks::AsksTold,
@@ -802,7 +794,7 @@ fn tell_news(
 }
 
 /// Under `test-support`, a line of the frontend's watch for asks appended to
-/// `<ctxloom home>/.ctxloom/test-frontend-asks` (`look` after each look,
+/// `<ctxloom home>/.ctxloom/test-frontend-asks` (`look` after each list the daemon pushed,
 /// `told <ask>` after each ask rung), which the acceptance tests wait on.
 /// Compiled out of the shipped binary.
 #[cfg(feature = "test-support")]
@@ -822,14 +814,14 @@ fn record_ask(wiring: &Wiring, line: &str) {
 fn record_ask(_wiring: &Wiring, _line: &str) {}
 
 /// Which of two futures was ready first.
-enum First<A, B> {
+pub(crate) enum First<A, B> {
     Left(A),
     Right(B),
 }
 
 /// Poll `left` and `right` until one is ready; `right` is left as it was,
 /// to be polled again.
-async fn first<A, B>(
+pub(crate) async fn first<A, B>(
     mut left: Pin<Box<dyn Future<Output = A> + Send + '_>>,
     right: &mut Pin<Box<dyn Future<Output = B> + Send + '_>>,
 ) -> First<A, B> {

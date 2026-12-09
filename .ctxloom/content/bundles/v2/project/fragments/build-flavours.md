@@ -31,5 +31,5 @@ Every delete or destroy action documented there carries a disclaimer: it is unsu
 
 ## Testing
 
-- The full suite and the mutation run are built WITH `purge`, so purge code is fully tested and mutated.
+- The full suite and the mutation run (weekly on CI) are built WITH `purge`, so purge code is fully tested and mutated.
 - The non-destructive build is tested only on the purge diff. That means what proves the exclusion: the plain-build checks, the compile_fail tests, and the scenarios a plain build answers differently (`CTXLOOM_TEST_FLAVOUR=plain`).

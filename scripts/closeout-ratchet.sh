@@ -2,7 +2,8 @@
 # The close-out of a slice landing on an integration branch that carries a red
 # spec on purpose (owner ruling 165): `just closeout-ratchet <base>`. The
 # gates of `just closeout` (build, lint, lint-deps, test, lint-os, lint-proto,
-# proto-breaking, mutants-batch), each as usual, but for one thing: the
+# proto-breaking; no mutation, which runs weekly on CI, owner ruling
+# 2026-12-09), each as usual, but for one thing: the
 # feature runner (its tests of one feature file each, `tests::gherkin_features::features::*`) may fail, so long
 # as the scenarios red on the slice are a SUBSET of those red on the base.
 # A slice may turn red green; it may never add a red scenario or break a
@@ -31,7 +32,8 @@
 #      re-runs only the ids not cached there. A flaky id is never cached,
 #      and the cache is renamed into place only once its re-confirmation
 #      succeeded, so an interrupted run's work does not count.
-#      `mutants-batch` mutation-tests
+#      `mutants-batch`, in no default list and run only when RATCHET_GATES
+#      names it (a manual run), mutation-tests
 #      merge-base(<base>, HEAD)..HEAD with GHERKIN_RATCHET_BASE naming the
 #      base's list when it has red: the feature runner judges every run
 #      against it in the test, so the base's red scenarios do not make the
@@ -51,11 +53,11 @@
 # tree has red, the working tree differs from the index, or a gate failed.
 #
 # `--no-mutation` before the base is the landing gate, `just land-ratchet
-# <base>` (owner ruling of 2026-11-13): every gate above but mutants-batch
-# (dropped even from a RATCHET_GATES that names it), the ratchet judged the
-# same, every line said as `land-ratchet`. It runs at each branch's landing on
-# the integration branch; the full closeout-ratchet runs once per batch and
-# before main.
+# <base>` (owner ruling of 2026-11-13): the gates above, mutants-batch dropped
+# even from a RATCHET_GATES that names it, the ratchet judged the same, every
+# line said as `land-ratchet`. It runs at each branch's landing on the
+# integration branch; the full closeout-ratchet runs once per batch and before
+# main.
 #
 # However it ends (pass, fail, or the base's list not made), it sweeps what
 # the run grew that a later build does not need (owner ruling 2026-11-24),
@@ -91,7 +93,7 @@ fi
 base=$1
 base_sha=$(git -C "$top" rev-parse --verify --quiet "$base^{commit}") || { echo "FAIL $name: $base is not a commit" >&2; exit 2; }
 fork=$(git -C "$top" merge-base "$base_sha" HEAD) || { echo "FAIL $name: $base and HEAD have no merge-base" >&2; exit 2; }
-read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-os lint-proto proto-breaking mutants-batch}"
+read -ra listed <<< "${RATCHET_GATES:-build lint lint-deps test lint-os lint-proto proto-breaking}"
 gates=()
 for gate in "${listed[@]}"; do
     [ -z "$mutation" ] && [ "$gate" = mutants-batch ] && continue

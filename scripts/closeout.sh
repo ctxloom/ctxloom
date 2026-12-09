@@ -6,17 +6,16 @@
 # `ok` line, a failure its FAIL line and extract), then a summary line. Exits
 # non-zero when any gate failed.
 #
-# `commits` (SHAs, or @file) scopes the mutation gate to the lines those
-# commits changed: an orchestrator's own commits, so the pass finishes and its
-# survivors are its own (see scripts/mutants-batch.sh). Empty: the whole range.
+# `commits` (SHAs, or @file) is handed to `mutants-batch` only when
+# CLOSEOUT_GATES names it (a manual run; see scripts/mutants-batch.sh).
 #
 # Environment: CLOSEOUT_GATES (space-separated recipe names; default the
-# gates above; the self-test's seam) and the mutants-batch variables.
+# gates above; the self-test's seam).
 set -uo pipefail
 top=$(git rev-parse --show-toplevel)
 base=${1:-}
 commits=${2:-}
-read -ra gates <<< "${CLOSEOUT_GATES:-build lint lint-deps test lint-os lint-proto proto-breaking mutants-batch}"
+read -ra gates <<< "${CLOSEOUT_GATES:-build lint lint-deps test lint-os lint-proto proto-breaking}"
 start=$(date +%s)
 failed=()
 for gate in "${gates[@]}"; do

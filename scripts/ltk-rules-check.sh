@@ -64,14 +64,14 @@ t deny 'lefthook run pre-commit' 'just hooks-install'
 t deny 'gitleaks detect' 'just secrets-scan-staged'
 
 # Mutation testing: every raw spelling, including through wrappers.
-t deny 'cargo mutants' 'just mutants-staged'
+t deny 'cargo mutants' 'just mutants-batch'
 t deny 'cargo mutants --in-diff x.patch' 'just mutants-batch'
-t deny 'cargo-mutants mutants --list' 'just mutants-staged'
-t deny 'cargo +nightly mutants' 'just mutants-staged'
-t deny "bash -c 'cargo mutants --in-diff p'" 'just mutants-staged'
-t deny 'setsid nohup cargo mutants --in-place > log 2>&1 &' 'just mutants-staged'
-t deny 'env RUST_LOG=x cargo mutants' 'just mutants-staged'
-t deny '/home/u/.cargo/bin/cargo-mutants' 'just mutants-staged'
+t deny 'cargo-mutants mutants --list' 'just mutants-batch'
+t deny 'cargo +nightly mutants' 'just mutants-batch'
+t deny "bash -c 'cargo mutants --in-diff p'" 'just mutants-batch'
+t deny 'setsid nohup cargo mutants --in-place > log 2>&1 &' 'just mutants-batch'
+t deny 'env RUST_LOG=x cargo mutants' 'just mutants-batch'
+t deny '/home/u/.cargo/bin/cargo-mutants' 'just mutants-batch'
 
 # Skipping the hooks. (ltk cannot see a bare `LEFTHOOK=0 git commit` assignment
 # prefix, `export`, or what `sudo` runs; only `env` is unwrapped.)

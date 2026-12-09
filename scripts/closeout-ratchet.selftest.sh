@@ -180,6 +180,12 @@ grep -q '^ok   ratchet (base 2 red; here 1 red, 1 turned green)' <<< "$out" || f
 grep -q "base=\[$fork\] ratchet=\[\] judged=\[$tmp/base.list\]" <<< "$out" || fail "mutants-batch args: $out"
 grep -q '^ok   closeout-ratchet (4 gates; base [0-9a-f]\{7\}: 2 red, 1 turned green) ' <<< "$out" || fail "summary: $out"
 
+# The default gates run no mutation (owner ruling 2026-12-09: weekly on CI).
+rc=0; out=$(closeout RATCHET_GATES=) || rc=$?
+[ "$rc" -eq 0 ] || fail "default gates exited $rc: $out"
+! grep -q 'mutants-batch' <<< "$out" || fail "default gates ran mutants-batch: $out"
+grep -q '^ok   closeout-ratchet (7 gates; ' <<< "$out" || fail "default gate count: $out"
+
 # A failure outside the feature runner fails, though the list is a subset:
 # another test (the test gate's own exit) ...
 rc=0; out=$(closeout STUB_TEST_RC=100) || rc=$?

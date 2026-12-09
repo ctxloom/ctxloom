@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Mutation-test a batch of commits: `just mutants-batch [base] [head]`.
 #
-# The close-out ceremony in one command. base defaults to the merge-base of
+# MANUAL ONLY (owner ruling 2026-12-09): a human chasing a survivor by hand
+# runs this. Agents and `just closeout` do not; mutation runs weekly on CI
+# (.github/workflows/nightly.yml).
+#
+# Mutation-test a batch in one command. base defaults to the merge-base of
 # `main` and head, head to HEAD. In a throwaway detached worktree at base the
 # batch's diff (base..head) is applied to the index, and `just mutants-staged`
 # is run there in a session of its own (setsid nohup, so a harness that

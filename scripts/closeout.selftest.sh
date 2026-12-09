@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Self-test of closeout.sh: a fixture repository whose justfile has stub gates.
 # Every gate runs even after one fails; the summary names the failures; the
-# exit code follows; mutants-batch gets the base and commit-list arguments.
+# exit code follows; mutants-batch, when a gate list names it, gets the base
+# and commit-list arguments; the default gate list does not include it (owner
+# ruling 2026-12-09: mutation runs weekly on CI, never in close-out).
 set -euo pipefail
 # Under a git hook, git exports variables naming the real repository; the
 # fixtures' own git commands must not inherit them.
@@ -18,6 +20,20 @@ two:
     @echo "FAIL two: broken (full log: x)" >&2; exit 3
 three:
     @echo "ok   three (stub) 0.1s"
+build:
+    @echo "ok   build (stub) 0.1s"
+lint:
+    @echo "ok   lint (stub) 0.1s"
+lint-deps:
+    @echo "ok   lint-deps (stub) 0.1s"
+test:
+    @echo "ok   test (stub) 0.1s"
+lint-os:
+    @echo "ok   lint-os (stub) 0.1s"
+lint-proto:
+    @echo "ok   lint-proto (stub) 0.1s"
+proto-breaking base:
+    @echo "ok   proto-breaking (stub) 0.1s"
 mutants-batch base="" head="HEAD" commits="":
     @echo "ok   mutants-batch (base=[{{base}}] head=[{{head}}] commits=[{{commits}}]) 0.1s"
 J
@@ -38,4 +54,13 @@ grep -q '^ok   closeout (3 gates) ' <<< "$out" || fail "summary wrong: $out"
 # The second argument is the commit list the mutation gate is scoped to.
 out=$(cd "$tmp/r" && CLOSEOUT_GATES="mutants-batch" "$here/closeout.sh" abc123 'c1 c2' 2>&1) || rc=$?
 grep -q 'commits=\[c1 c2\]' <<< "$out" || fail "commit list not passed to mutants-batch: $out"
+# The default gates run no mutation.
+git -C "$tmp/r" checkout -q -b main
+git -C "$tmp/r" add justfile
+git -C "$tmp/r" -c user.name=t -c user.email=t@t commit -qm fixture
+rc=0
+out=$(cd "$tmp/r" && env -u CLOSEOUT_GATES "$here/closeout.sh" 2>&1) || rc=$?
+[ "$rc" -eq 0 ] || fail "default gates exited $rc: $out"
+! grep -q 'mutants-batch' <<< "$out" || fail "default gates ran mutants-batch: $out"
+grep -q '^ok   closeout (7 gates) ' <<< "$out" || fail "default gate count wrong: $out"
 echo "ok   closeout.selftest"

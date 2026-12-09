@@ -706,8 +706,9 @@ _require-nextest gate:
     fi
 
 # Mutation-test what the commit changes, while tests are written and
-# judged; no git hook runs it, and nothing runs it by hand: `mutants-batch`
-# drives it at close-out. Cherenkov (debugger-driven mutation testing,
+# judged; no git hook runs it, and neither does close-out: `mutants-batch`
+# drives it, by hand, for a human chasing a survivor (owner ruling 2026-12-09;
+# CI runs mutation weekly, nightly.yml). Cherenkov (debugger-driven mutation testing,
 # `cherenkov run`) over the `.rs` source files (not `*.test.rs`) the staged
 # diff changes, in the STAGED tree (`_staged-tree`), judged by
 # `mutation_thresholds`; it fails with the per-tier verdict and the surviving
@@ -728,7 +729,7 @@ _require-nextest gate:
 [no-exit-message]
 [private]
 [group('hook')]
-[doc("Mutation-test the staged diff against the tier thresholds (closeout drives it)")]
+[doc("Mutation-test the staged diff against the tier thresholds (mutants-batch drives it, by hand)")]
 mutants-staged: _mutants-no-features
     #!/usr/bin/env bash
     set -euo pipefail

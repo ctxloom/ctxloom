@@ -62,8 +62,9 @@ pre-commit:
       # a warning, and refused on the default branch (`just test-commit`).
       priority: 7
       run: just test-commit
-    # No mutation testing in any hook: the closeout skill runs it, once per batch
-    # (`just mutants-batch`, from `just closeout`).
+    # No mutation testing in any hook, and none in close-out: it runs weekly on
+    # CI (nightly.yml; owner ruling 2026-12-09). `just mutants-batch` is a
+    # human's, by hand.
 
 # No attribution trailer in a commit message (owner ruling 170): a
 # `Co-Authored-By:` line, in any case, on any line, refuses the commit

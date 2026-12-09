@@ -1,7 +1,7 @@
 # The gates, on every push and pull request, as thin callers of the shared
 # setup actions of github.com/ctxloom/ci (owner rulings 2026-11-12), every
 # one pinned at one commit of its main. On Linux every gate but mutation
-# (closeout's and the nightly's): the justfile's build, lint (lint-arch and
+# (the weekly nightly's): the justfile's build, lint (lint-arch and
 # lint-path-deps with it), lint-os, check-windows and selftest, and
 # gates/gates.just's fmt-check, lint-deps and test, the whole suite. On
 # Windows and macOS (arm64), natively, build and test: the WHOLE suite on

@@ -3,7 +3,7 @@
 # mutants-staged, secrets-scan-staged, secrets-scan-push, push-check, merge-check; and the `_run`
 # machinery and extractors) are gates/gates.just, imported below; this file
 # gives them ctxloom's parameters and keeps its own recipes (`build`,
-# `lint`, `test-pkg`, `clean-target`, `mutants-batch`, `closeout`,
+# `lint`, `test-pkg`, `clean-target`, `mutants-batch` (manual), `closeout`,
 # `selftest`). `just --list` shows the public ones by group; the private ones
 # still run by name (`just test-staged`).
 # cargo-deny's duplicate-version warnings stay in target/logs/lint-deps.log,
@@ -935,13 +935,15 @@ test-container: (_require-nextest "test-container")
     if [ "$rc" -eq 0 ]; then echo "ok   test-container"; else echo "FAIL test-container: exit $rc (full log: target/logs/test-container.log)"; fi
     exit "$rc"
 
+# MANUAL ONLY (owner ruling 2026-12-09: mutation runs weekly on CI, nightly.yml;
+# agents and `closeout` do not run it): for a human chasing a survivor by hand.
 # Mutation-test a batch (base..head; base defaults to the merge-base with main,
 # head to HEAD; an optional commit list limits it to the lines those commits
 # changed) in a throwaway worktree: scripts/mutants-batch.sh. Nothing else
 # runs Cherenkov but the `mutants-staged` gate recipe it drives, and the
 # nightly's whole-workspace scoring (`mutants-shard`, `mutants-score`).
 [group('closeout')]
-[doc("Mutation-test a batch: mutants-batch [base] [head] [commits]; commits (SHAs, or @file) limits it to the lines those commits changed")]
+[doc("MANUAL ONLY, a human's (CI runs mutation weekly; agents and closeout do not): mutation-test a batch: mutants-batch [base] [head] [commits]; commits (SHAs, or @file) limits it to the lines those commits changed")]
 [no-exit-message]
 mutants-batch base="" head="HEAD" commits="":
     @{{TOP}}/scripts/mutants-batch.sh '{{base}}' '{{head}}' '{{commits}}'
@@ -1084,9 +1086,11 @@ mutants-score out +shards:
     exit "$vrc"
 
 # The whole mechanical close-out: build, lint, lint-deps, test, lint-os,
-# proto-breaking and mutants-batch, one summary line each (scripts/closeout.sh).
+# lint-proto and proto-breaking, one summary line each (scripts/closeout.sh).
+# No mutation: it runs weekly on CI (.github/workflows/nightly.yml, owner
+# ruling 2026-12-09); `mutants-batch` is a human's, by hand.
 [group('closeout')]
-[doc("Close-out gates in one run: closeout [base] [commits]; commits (SHAs, or @file) limits mutation to the lines those commits changed")]
+[doc("Close-out gates in one run, no mutation (weekly on CI): closeout [base] [commits]; commits is passed only to a mutants-batch named in CLOSEOUT_GATES")]
 [no-exit-message]
 closeout base="" commits="":
     @{{TOP}}/scripts/closeout.sh '{{base}}' '{{commits}}'
@@ -1102,10 +1106,11 @@ closeout-ratchet base:
     @STAGED_TARGET_CAP='{{staged_target_cap}}' {{TOP}}/scripts/closeout-ratchet.sh '{{base}}'
 
 # The landing gate of a branch on an integration branch (owner ruling of
-# 2026-11-13): closeout-ratchet's gates and ratchet without mutation
-# (scripts/closeout-ratchet.sh --no-mutation). Each branch landing on the
-# integration branch runs it; closeout-ratchet, mutation included, runs once
-# per batch and before main.
+# 2026-11-13): closeout-ratchet's gates and ratchet, and no mutation even from
+# a RATCHET_GATES that names it (scripts/closeout-ratchet.sh --no-mutation).
+# Each branch landing on the integration branch runs it; closeout-ratchet runs
+# once per batch and before main. Neither runs mutation by default: it is
+# weekly on CI (owner ruling 2026-12-09).
 [group('closeout')]
 [doc("Landing gate on an integration branch, no mutation: land-ratchet <base>")]
 [no-exit-message]

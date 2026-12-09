@@ -460,7 +460,7 @@ fn line_reports_session(w: &mut World, seconds: u64, harp: String, state: String
     // The line the step before found may be the snapshot that holds it, and
     // `until_line` reads on from the lines after the first: it is asked first.
     let found = w
-        .top
+        .deck
         .that
         .clone()
         .filter(|line| reports_session_state(line, &harp, &state));
@@ -576,7 +576,7 @@ fn that_line_is(w: &mut World, check: (String, String, bool)) {
         }
         .unwrap_or_default();
         let found = w
-            .top
+            .deck
             .that
             .iter()
             .chain(read.iter().skip(from))
@@ -1342,7 +1342,7 @@ fn named_line_has(w: &mut World, seconds: u64, name: String, path: String, text:
     let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
         let read = w
-            .top
+            .deck
             .named
             .get(&name)
             .expect("a stream of that name")

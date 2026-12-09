@@ -1,7 +1,7 @@
 # world: base
 # NOT ported: nothing; the noun is new, and Go had no daemon.
 
-Feature: top — what the user's daemon hosts, live: a table of sessions, and the asks and log of the one selected
+Feature: deck — what the user's daemon hosts, live: a table of sessions, and the asks and log of the one selected
 
   # DRAFT: this whole file, and every name, code and text in it, is a draft
   # for the owner's review. Its steps are new and undefined, so each scenario
@@ -106,23 +106,23 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
   a directory in no ctxloom project included; `--here` narrows it to the
   project the command runs in. `<harp>` may also be spelled as the
   session's full name, `projects/{p}/sessions/{s}`, which names its project.
-  An ask is answered through its own project, so `top` answers from any
+  An ask is answered through its own project, so `deck` answers from any
   directory.
 
-  NO DAEMON, NO PROJECT (owner rulings, DRAFT texts). `top` never starts a
+  NO DAEMON, NO PROJECT (owner rulings, DRAFT texts). `deck` never starts a
   daemon, and does not refuse when none is serving: it WAITS for one. While
   it waits, the JSON stream says it once, as a `waiting` line, and prints
   nothing more; the screen shows an empty inbox and a status line `waiting
   for a ctxloom daemon`. When a daemon is reached it streams as usual: the
   snapshot, then changes. A daemon lost under the stream puts it back to
-  waiting; the next daemon's snapshot is the truth. Outside a project `top`
+  waiting; the next daemon's snapshot is the truth. Outside a project `deck`
   lists nothing, as `session list` does, and stays open: it is a watch on the
   project of its directory, and receives what is pushed as that project's
   sessions are added, change or are removed.
 
   PUSHED, NEVER POLLED (the general flow, CLAUDE.md). The rows and asks are
   served from the read models the daemon already keeps, `session-index` and
-  `pending-approvals`, with no projector of `top`'s own (owner ruling
+  `pending-approvals`, with no projector of `deck`'s own (owner ruling
   2026-11-23): each watch registers a wake with them (`Held::watch_into`),
   is woken by the fold itself when either changes, reads them and says what
   differs from what it last said. The log is served from one more read
@@ -580,7 +580,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
 
   Rule: Scope is every project's, or with --here the one the command runs in
 
-    Scenario: By default top reaches past the current project
+    Scenario: By default deck reaches past the current project
       # new: DRAFT; the owner's ruling 2026-11-30.
       Given an initialized ctxloom project
       And a second project "api" with a session "steady-lunar-pike" running
@@ -615,8 +615,8 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When Alice sets ctxloom up in that directory and a session "amber-quiet-heron" starts there
       Then within 10 seconds a line has "session_changed.session.name" containing "/sessions/amber-quiet-heron"
 
-    Scenario: Outside a ctxloom project top shows every project's sessions
-      # new: DRAFT; the owner's ruling 2026-11-30, top refuses nothing for want of a project.
+    Scenario: Outside a ctxloom project deck shows every project's sessions
+      # new: DRAFT; the owner's ruling 2026-11-30, deck refuses nothing for want of a project.
       Given a directory that is in no ctxloom project
       And a second project "api" with a session "steady-lunar-pike" running
       When I start "ctxloom deck --format json" and read its output as it streams
@@ -644,9 +644,9 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       Then its first line has "snapshot.sessions" holding 1 entry
       And its first line reports "snapshot.sessions[0].name" containing "/sessions/steady-lunar-pike"
 
-  Rule: The daemon is the user's; top waits for one, never starts one, and is pushed from its projection
+  Rule: The daemon is the user's; deck waits for one, never starts one, and is pushed from its projection
 
-    Scenario: With no daemon serving, top waits and starts none, saying so once
+    Scenario: With no daemon serving, deck waits and starts none, saying so once
       # new: DRAFT; owner ruling: it waits.
       Given an initialized ctxloom project
       And no ctxloom daemon is serving for this home
@@ -675,8 +675,8 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       When a ctxloom daemon starts serving for this home, hosting a child "brisk-copper-moth" of "amber-quiet-heron"
       Then a later frame has a row for "brisk-copper-moth" and no line "waiting for a ctxloom daemon"
 
-    Scenario: A draining daemon is not top's to use: it waits for the next one
-      # new: DRAFT; a draining daemon refuses every new call, so top waits as if none served.
+    Scenario: A draining daemon is not deck's to use: it waits for the next one
+      # new: DRAFT; a draining daemon refuses every new call, so deck waits as if none served.
       Given a ctxloom daemon is serving for this home, draining, and hosting a child "brisk-copper-moth" that does not end its turn
       When I start "ctxloom deck --format json" and read its output as it streams
       Then its first line has "waiting" set, and no other field
@@ -732,7 +732,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     Everything below is what a TEST can observe. A real full-screen UI needs
     a pseudo-terminal, which these scenarios do not use (DRAFT; the owner's to
     rule): under `test-support`, with `CTXLOOM_TEST_TERMINAL` set, `ctxloom
-    top --format text` draws each FRAME as plain text on stdout (no screen
+    deck --format text` draws each FRAME as plain text on stdout (no screen
     control codes), a frame ended by a line holding only `---`, and takes its
     keys from stdin, one key name per line: `down`, `up`, `tab` (moves
     between the table and the asks), `1`..`9` (choose the nth option of the
@@ -1000,7 +1000,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the frame's row for "brisk-copper-moth" shows the state "idle"
 
     Scenario: allow-always answers at once, with no confirmation, and the engine is told to keep the rule in claude's local settings
-      # new: DRAFT (owner ruling 2026-12-02: on asks in top, drop the confirm; claude stores
+      # new: DRAFT (owner ruling 2026-12-02: on asks in deck, drop the confirm; claude stores
       # the rule, so ctxloom writes none: the answer carries updatedPermissions, destination
       # localSettings).
       Given an initialized ctxloom project
@@ -1013,7 +1013,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And the file ".ctxloom/config.yaml" does not contain "Bash(rm -rf build/)"
       And a later frame's asks section for "brisk-copper-moth" says the ask was answered "allow-always"
 
-    Scenario: An ask of another project's session is answered from top, through its own project
+    Scenario: An ask of another project's session is answered from deck, through its own project
       # new: DRAFT; the answer is `session answer`'s, made in the ask's own project.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
@@ -1099,7 +1099,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
       And I press "y"
       Then the status says "closed"
 
-    Scenario: top run from a directory in no ctxloom project answers an ask through its own project
+    Scenario: deck run from a directory in no ctxloom project answers an ask through its own project
       # new: DRAFT; the owner's ruling 2026-11-30: approvals work from any directory.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" in the project "api" whose engine has asked to run "Bash" with "rm -rf build/"
@@ -1247,7 +1247,7 @@ Feature: top — what the user's daemon hosts, live: a table of sessions, and th
     It runs the real binary on a pty (unix only; DRAFT: ruled by the owner as
     a smoke test beside the seam).
 
-    Scenario: On a real pseudo-terminal, top opens, draws, quits on q, and leaves the terminal as it found it
+    Scenario: On a real pseudo-terminal, deck opens, draws, quits on q, and leaves the terminal as it found it
       # new: DRAFT; the pty smoke test.
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle

@@ -79,7 +79,7 @@ Every verb answers with one document unless its command line is one of these
 - `("daemon", "serve" | "supervise")`: its error stream is `daemon.log`: one envelope per line
 - `("hook", _)`: owns standard output for a protocol; its notes and failure are entries of the error stream
 - `(noun, verb) if crate::mcp::is_serve(noun, verb)`: owns standard output for a protocol; its notes and failure are entries of the error stream
-- `(sessions::TOP_NOUN, _) | ("container", "build" | "prune")`: a stream: one envelope per line
+- `(sessions::DECK_NOUN, _) | ("container", "build" | "prune")`: a stream: one envelope per line
 - `Some("show") in ("session", "transcript")`: a stream: one envelope per line
 
 ## Answers that are also failures

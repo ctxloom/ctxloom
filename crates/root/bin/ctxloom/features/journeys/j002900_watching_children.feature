@@ -14,7 +14,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
 
   `ctxloom deck` is that place, and it works like her email client, with
   sessions for messages. At a terminal it is a full screen: an inbox on
-  top, one row per session, sortable and filterable, the selected row
+  deck, one row per session, sortable and filterable, the selected row
   highlighted; and below it the reading pane of that row: the permission
   asks waiting on her, which she answers there, and the session's log. Off a
   terminal, or with `--format json`, it prints the same news one JSON line
@@ -24,7 +24,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
 
   She answers as herself: the same answer `ctxloom session asks
   answer` gives, from the screen or from any other terminal. Nothing in
-  `top` sends, stops or closes a session; that stays with the session verbs.
+  `deck` sends, stops or closes a session; that stays with the session verbs.
 
   Background:
     # new: `ctxloom deck`, from Alice's side.
@@ -35,7 +35,7 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
 
   # Alice opens it and sees her orchestrator with its two children under it,
   # each with the agent, engine and state her daemon holds for it.
-  Scenario: Alice opens top and sees her sessions as a tree, one row each
+  Scenario: Alice opens deck and sees her sessions as a tree, one row each
     # new: the table, owner and children.
     When Alice opens `ctxloom deck` at her terminal
     Then the table's top part has a row for "amber-quiet-heron" with its children "brisk-copper-moth" and "quiet-silver-fern" under it
@@ -45,8 +45,8 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
   # A child's engine wants to run a command that its permissions say to ask
   # about. The ask shows up on the child's row and in its detail; Alice
   # answers it from a second terminal, and the first screen sees it settle.
-  Scenario: A child's ask appears in top, and Alice answers it from another terminal
-    # new: an ask seen in top, answered with `session answer`.
+  Scenario: A child's ask appears in deck, and Alice answers it from another terminal
+    # new: an ask seen in deck, answered with `session answer`.
     Given Alice has `ctxloom deck` open at her terminal
     When the engine of "brisk-copper-moth" asks to run "Bash" with "rm -rf build/"
     Then the row of "brisk-copper-moth" shows one ask waiting
@@ -61,8 +61,8 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
     And the child's engine was told to run the tool
 
   # She would rather not leave the screen: she answers there.
-  Scenario: Alice answers a child's ask on the top screen itself
-    # new: the answer from within top, as the user.
+  Scenario: Alice answers a child's ask on the deck screen itself
+    # new: the answer from within deck, as the user.
     Given Alice has `ctxloom deck` open at her terminal, with "brisk-copper-moth" selected
     And the engine of "brisk-copper-moth" has asked to run "Bash" with "make release"
     When Alice chooses "deny" for the ask on the screen
@@ -77,10 +77,10 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
     When "quiet-silver-fern" says "the migration is reversible" and its run then ends
     Then the log pane shows what it said, then that its run ended, in that order
 
-  # Nobody answers, so the ask runs out, and top says so rather than leaving
+  # Nobody answers, so the ask runs out, and deck says so rather than leaving
   # it on the screen.
   Scenario: An ask nobody answers expires on the screen
-    # new: an ask expiring seen in top.
+    # new: an ask expiring seen in deck.
     Given the engine "claude-code" is set to ask for at most 2 seconds
     And Alice has `ctxloom deck` open at her terminal
     And the engine of "brisk-copper-moth" has asked to run "Bash" with "rm -rf build/"
@@ -118,8 +118,8 @@ Feature: Alice watches what her daemon hosts, and answers a child's ask from ano
 
   # Alice opens it before her daemon is running. It waits instead of
   # refusing, and fills in the moment her work starts one.
-  Scenario: With no daemon serving, top waits for one and shows her sessions when it comes
-    # new: top waits; it never starts a daemon.
+  Scenario: With no daemon serving, deck waits for one and shows her sessions when it comes
+    # new: deck waits; it never starts a daemon.
     Given no ctxloom daemon is serving for Alice
     When Alice opens `ctxloom deck` at her terminal
     Then it says it is waiting for a ctxloom daemon, and no ctxloom daemon was started

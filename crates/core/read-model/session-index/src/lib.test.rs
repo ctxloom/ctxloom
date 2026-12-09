@@ -1442,7 +1442,7 @@ fn test_a_context_owes_past_its_position_else_after_its_loadout() {
     assert!(handed.owes("t", 5, at(0)));
 }
 
-// `ctxloom deck`'s columns: a session's agent, its profiles and the bundles
+// `ctxloom top`'s columns: a session's agent, its profiles and the bundles
 // its loadout loaded (its tags, owner ruling) are on its resource, from the
 // loadout its run recorded.
 #[test]

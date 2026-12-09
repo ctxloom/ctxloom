@@ -102,7 +102,7 @@ struct World {
     /// What step 10c's reaction steps keep.
     reactions: reactions::State,
     /// What `ctxloom deck`'s steps keep.
-    top: deck::State,
+    deck: deck::State,
     /// What `ctxloom deck`'s screen steps keep.
     deck_screen: deck_screen::State,
     /// What the CLI contract features' steps keep.
@@ -185,7 +185,7 @@ impl World {
             init_companions: init_companions::State::default(),
             writes: writes::State::default(),
             reactions: reactions::State::default(),
-            top: deck::State::default(),
+            deck: deck::State::default(),
             deck_screen: deck_screen::State::default(),
             cli: cli::State::default(),
             quick_start: quick_start::State::default(),

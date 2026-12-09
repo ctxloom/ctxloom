@@ -60,7 +60,7 @@ pub struct Folds {
     pub trusts: trust_index::TrustIndexes,
     /// The permission asks (step 8 U4): what the approvals calls read.
     pub approvals: pending_approvals::PendingApprovals,
-    /// Each session's timeline: what `ctxloom deck`'s log reads.
+    /// Each session's timeline: what `ctxloom top`'s log reads.
     pub timelines: session_timeline::SessionTimelines,
     /// The library trees as last observed (step 10a U0): what a read
     /// reconciles against and answers each resource's etag from (U2).

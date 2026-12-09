@@ -1,4 +1,4 @@
-//! `WatchTop` (`ctxloom deck`, DRAFT): a snapshot, then what changes, pushed
+//! `WatchTop` (`ctxloom top`, DRAFT): a snapshot, then what changes, pushed
 //! from the session index when it folds and never polled.
 
 use daemon_proto::v1;

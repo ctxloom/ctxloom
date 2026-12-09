@@ -1,4 +1,4 @@
-//! A session's timeline (`ctxloom deck`'s log): one time-ordered list per
+//! A session's timeline (`ctxloom top`'s log): one time-ordered list per
 //! session of what happened to it, folded from the streams that already
 //! record it, with nothing of its own persisted:
 //!

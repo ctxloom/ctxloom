@@ -140,6 +140,7 @@ pty-unix = { path = "crates/adapters/driven/pty-unix" }
 distill-runs = { path = "crates/core/domain/distill-runs" }
 store-migrations = { path = "crates/core/domain/store-migrations" }
 runs-application = { path = "crates/core/application/runs-application" }
+runner-core = { path = "crates/core/application/runner-core" }
 run-launcher = { path = "crates/core/application/run-launcher" }
 sealing-application = { path = "crates/core/application/sealing-application" }
 daemon-application = { path = "crates/core/application/daemon-application" }

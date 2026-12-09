@@ -18,6 +18,7 @@ mod error;
 mod fact;
 mod filter;
 mod ports;
+mod record;
 mod runner;
 mod warning;
 
@@ -28,6 +29,7 @@ pub use error::{RunnerError, EN_US};
 pub use fact::{Applied, Cause, Fact, Killed, Message, Took, Up};
 pub use filter::{Filter, NativeTool};
 pub use ports::{Clock, Engine, Link};
+pub use record::{fact_of, written, Written};
 pub use runner::Runner;
 
 #[cfg(test)]

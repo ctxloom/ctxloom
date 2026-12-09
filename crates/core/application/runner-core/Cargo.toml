@@ -11,6 +11,10 @@ publish.workspace = true
 coded-diagnostic.workspace = true
 # The engine's observations, its launch and its exit: what the engine port speaks.
 run-ports.workspace = true
+# The run's and session's facts a hosted child's are written as.
+runs.workspace = true
+runs-application.workspace = true
+sessions.workspace = true
 
 [dev-dependencies]
 mutants.workspace = true

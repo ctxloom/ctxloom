@@ -29,6 +29,8 @@ run-launcher.workspace = true
 run-ports.workspace = true
 runs.workspace = true
 runs-application.workspace = true
+# The facts a hosted child's observations are written as, shared with the runner.
+runner-core.workspace = true
 session-index.workspace = true
 # The trust index the API reads, caught up at the start and each round
 # (step 8 U1).

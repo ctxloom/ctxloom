@@ -1,0 +1,137 @@
+//! What a hosted child's facts are written as: the run's and session's facts
+//! of what its engine said, whether the daemon hosts the child or a runner
+//! does, so both write the same records under the same keys.
+
+use run_ports::{ChildObservation, FailureClass, TurnOutcome};
+use runs_application::{Observation, RunnerFact};
+
+use crate::fact::Fact;
+
+/// One record a fact is written as: the run's or session's own, or an
+/// observation of the session.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Written {
+    Runner(RunnerFact),
+    Observed(Observation),
+}
+
+/// The records `fact` is written as. `transcripts` is where the engine writes
+/// its transcripts: a bind names the transcript of its conversation there.
+pub fn written(fact: &Fact, transcripts: Option<&str>) -> Vec<Written> {
+    let bound = |native_id: &str| {
+        Written::Runner(RunnerFact::EngineSessionBound(
+            sessions::BindEngineSession {
+                transcript_path: transcripts
+                    .map(|dir| format!("{dir}/{native_id}.jsonl"))
+                    .unwrap_or_default(),
+                native_id: native_id.to_string(),
+                engine_version: None,
+            },
+        ))
+    };
+    match fact {
+        Fact::EngineSessionBound { native_id } => vec![bound(native_id)],
+        // A clear is in the session's record before the bind of the
+        // conversation after it, keyed by that conversation as the hook keys
+        // it, so the two reports of one clear are one fact.
+        Fact::ConversationCleared {
+            native_id: Some(native_id),
+        } => vec![
+            Written::Observed(Observation::Cleared(sessions::RecordConversationCleared {
+                native_session: native_id.clone(),
+                trigger: "clear".to_string(),
+                ..Default::default()
+            })),
+            bound(native_id),
+        ],
+        // The turn's number is the run's to resolve from the messages it
+        // queued.
+        Fact::TurnStarted { message_ids } => vec![Written::Runner(RunnerFact::TurnStarted(
+            runs::RecordTurnStarted {
+                turn: 0,
+                message_ids: message_ids.clone(),
+            },
+        ))],
+        Fact::TurnEnded {
+            message_ids,
+            outcome,
+        } => vec![Written::Runner(turn_ended(message_ids, outcome))],
+        Fact::RunExited { exit } => vec![Written::Runner(RunnerFact::RunExited(
+            runs::RecordRunExited {
+                code: exit.code.unwrap_or(-1),
+                signal: exit.signal.unwrap_or(0),
+                diagnosis: Default::default(),
+            },
+        ))],
+        Fact::ConversationCleared { native_id: None }
+        | Fact::RunnerStarted { .. }
+        | Fact::LaunchFailed { .. }
+        | Fact::TurnFed { .. }
+        | Fact::AgentRestarted { .. }
+        | Fact::AgentCrashLoop { .. }
+        | Fact::GraceWarned
+        | Fact::ReadyToDie
+        | Fact::AgentKilled { .. } => Vec::new(),
+    }
+}
+
+fn turn_ended(message_ids: &[String], outcome: &TurnOutcome) -> RunnerFact {
+    let message_ids = message_ids.to_vec();
+    match outcome {
+        TurnOutcome::Answered { native_id, .. } => {
+            RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
+                turn: 0,
+                native_key: native_id.clone().unwrap_or_default(),
+                exit_code: 0,
+                message_ids,
+                answer: String::new(),
+            })
+        }
+        TurnOutcome::Failed { class, detail, .. } => {
+            RunnerFact::TurnFailed(runs::RecordTurnFailed {
+                turn: 0,
+                class: failure_class(*class),
+                detail: detail.clone(),
+                message_ids,
+            })
+        }
+        TurnOutcome::Cut { output, exited, .. } => RunnerFact::TurnCut(runs::RecordTurnCut {
+            turn: 0,
+            message_ids,
+            output: output.clone(),
+            engine_exited: *exited,
+        }),
+    }
+}
+
+fn failure_class(class: FailureClass) -> runs::TurnFailureClass {
+    match class {
+        FailureClass::RateLimited => runs::TurnFailureClass::RateLimited,
+        FailureClass::CredentialRefused => runs::TurnFailureClass::CredentialRefused,
+        FailureClass::EngineError => runs::TurnFailureClass::EngineError,
+        FailureClass::Interrupted => runs::TurnFailureClass::Interrupted,
+    }
+}
+
+/// The fact of what the engine said, as one that hosts no restart policy
+/// writes it: an exit is the run's end. An interrupt's answer is none.
+pub fn fact_of(observation: ChildObservation) -> Option<Fact> {
+    match observation {
+        ChildObservation::Started { native_id } => Some(Fact::EngineSessionBound { native_id }),
+        ChildObservation::Cleared { native_id } => Some(Fact::ConversationCleared { native_id }),
+        ChildObservation::TurnStarted { message_ids } => Some(Fact::TurnStarted { message_ids }),
+        ChildObservation::TurnEnded {
+            message_ids,
+            outcome,
+        } => Some(Fact::TurnEnded {
+            message_ids,
+            outcome,
+        }),
+        ChildObservation::InterruptAnswered { .. } => None,
+        ChildObservation::Exited { exit, .. } => Some(Fact::RunExited { exit }),
+    }
+}
+
+#[cfg(test)]
+#[path = "record.test.rs"]
+mod tests;

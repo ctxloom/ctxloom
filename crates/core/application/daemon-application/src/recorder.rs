@@ -7,8 +7,9 @@
 
 use std::sync::Arc;
 
-use run_ports::{BoxFuture, ChildObservation, Edge, FailureClass, TurnOutcome};
-use runs_application::{Facts, Identity, RunnerFact};
+use run_ports::{BoxFuture, ChildObservation, Edge};
+use runner_core::Written;
+use runs_application::{Facts, Identity};
 
 use crate::ports::Recording;
 
@@ -21,112 +22,24 @@ pub(crate) struct Recorder<E: Edge> {
     pub transcripts: Option<String>,
 }
 
-fn failure_class(class: FailureClass) -> runs::TurnFailureClass {
-    match class {
-        FailureClass::RateLimited => runs::TurnFailureClass::RateLimited,
-        FailureClass::CredentialRefused => runs::TurnFailureClass::CredentialRefused,
-        FailureClass::EngineError => runs::TurnFailureClass::EngineError,
-        FailureClass::Interrupted => runs::TurnFailureClass::Interrupted,
-    }
-}
-
 impl<E: Edge> Recorder<E> {
     /// Record `observation`; what is worth saying in the log, if anything.
     async fn say(&self, observation: ChildObservation) -> Option<String> {
+        let fact = runner_core::fact_of(observation)?;
         let facts = Facts::new(Arc::clone(&self.edge));
         let who = &self.who;
         let mut said = Vec::new();
-        // A clear (owner 2026-11-15: clears captured, typed) is in the
-        // session's record before the bind of the conversation after it,
-        // keyed by that conversation as the hook keys it, so the two
-        // reports of one clear are one fact.
-        if let ChildObservation::Cleared {
-            native_id: Some(native_id),
-        } = &observation
-        {
-            let cleared =
-                runs_application::Observation::Cleared(sessions::RecordConversationCleared {
-                    native_session: native_id.clone(),
-                    trigger: "clear".to_string(),
-                    ..Default::default()
-                });
-            if let Err(error) = facts.observe(who, &cleared).await {
+        for record in runner_core::written(&fact, self.transcripts.as_deref()) {
+            let recorded = match record {
+                Written::Runner(fact) => facts.record(who, fact).await,
+                Written::Observed(observation) => facts.observe(who, &observation).await,
+            };
+            if let Err(error) = recorded {
                 said.push(format!("{}: not recorded: {error:?}", who.harp));
             }
         }
-        let fact = match observation {
-            ChildObservation::Started { native_id }
-            | ChildObservation::Cleared {
-                native_id: Some(native_id),
-            } => Some(RunnerFact::EngineSessionBound(
-                sessions::BindEngineSession {
-                    transcript_path: self
-                        .transcripts
-                        .as_ref()
-                        .map(|dir| format!("{dir}/{native_id}.jsonl"))
-                        .unwrap_or_default(),
-                    native_id,
-                    engine_version: None,
-                },
-            )),
-            // The turn's number is the run's to resolve from the messages it
-            // queued: the recorder reads no board.
-            ChildObservation::TurnStarted { message_ids } => {
-                Some(RunnerFact::TurnStarted(runs::RecordTurnStarted {
-                    turn: 0,
-                    message_ids,
-                }))
-            }
-            ChildObservation::TurnEnded {
-                message_ids,
-                outcome,
-            } => Some(match outcome {
-                TurnOutcome::Answered { native_id, .. } => {
-                    RunnerFact::TurnCompleted(runs::RecordTurnCompleted {
-                        turn: 0,
-                        native_key: native_id.unwrap_or_default(),
-                        exit_code: 0,
-                        message_ids,
-                        answer: String::new(),
-                    })
-                }
-                TurnOutcome::Failed { class, detail, .. } => {
-                    RunnerFact::TurnFailed(runs::RecordTurnFailed {
-                        turn: 0,
-                        class: failure_class(class),
-                        detail,
-                        message_ids,
-                    })
-                }
-                TurnOutcome::Cut { output, exited, .. } => {
-                    RunnerFact::TurnCut(runs::RecordTurnCut {
-                        turn: 0,
-                        message_ids,
-                        output,
-                        engine_exited: exited,
-                    })
-                }
-            }),
-            ChildObservation::Exited { exit, .. } => {
-                let _ = facts
-                    .record(
-                        who,
-                        RunnerFact::RunExited(runs::RecordRunExited {
-                            code: exit.code.unwrap_or(-1),
-                            signal: exit.signal.unwrap_or(0),
-                            diagnosis: Default::default(),
-                        }),
-                    )
-                    .await;
-                said.push(format!("{}: exited {exit:?}", who.harp));
-                None
-            }
-            ChildObservation::InterruptAnswered { .. } | ChildObservation::Cleared { .. } => None,
-        };
-        if let Some(fact) = fact {
-            if let Err(error) = facts.record(who, fact).await {
-                said.push(format!("{}: not recorded: {error:?}", who.harp));
-            }
+        if let runner_core::Fact::RunExited { exit } = fact {
+            said.push(format!("{}: exited {exit:?}", who.harp));
         }
         (!said.is_empty()).then(|| said.join("\n"))
     }

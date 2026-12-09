@@ -1770,6 +1770,7 @@ dependencies = [
  "run-control",
  "run-launcher",
  "run-ports",
+ "runner-core",
  "runs",
  "runs-application",
  "scheduler",
@@ -5174,6 +5175,9 @@ dependencies = [
  "coded-diagnostic",
  "mutants",
  "run-ports",
+ "runs",
+ "runs-application",
+ "sessions",
 ]
 
 [[package]]

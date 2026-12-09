@@ -1,0 +1,249 @@
+//! What a hosted child's facts are written as: one mapping, whether the
+//! daemon hosts the child or a runner does.
+
+use run_ports::{ChildObservation, Exit, FailureClass, TurnOutcome};
+use runs_application::{Observation, RunnerFact};
+
+use crate::{fact_of, written, Fact, Written};
+
+fn ids(of: &[&str]) -> Vec<String> {
+    of.iter().map(|id| id.to_string()).collect()
+}
+
+fn bound(native_id: &str, transcript_path: &str) -> Written {
+    Written::Runner(RunnerFact::EngineSessionBound(
+        sessions::BindEngineSession {
+            native_id: native_id.to_string(),
+            transcript_path: transcript_path.to_string(),
+            engine_version: None,
+        },
+    ))
+}
+
+// The engine naming its conversation is the session's bind, the transcript
+// named after it where the engine writes them; none named where it does not.
+#[test]
+fn a_bound_conversation_is_the_sessions_bind_of_its_transcript() {
+    let fact = Fact::EngineSessionBound {
+        native_id: "n1".to_string(),
+    };
+    assert_eq!(written(&fact, Some("/t")), [bound("n1", "/t/n1.jsonl")]);
+    assert_eq!(written(&fact, None), [bound("n1", "")]);
+}
+
+// A clear is the session's cleared conversation, keyed by the conversation
+// after it, then that conversation's bind; a clear naming none is neither.
+#[test]
+fn a_clear_is_recorded_then_the_bind_of_the_conversation_after_it() {
+    let cleared = Fact::ConversationCleared {
+        native_id: Some("n2".to_string()),
+    };
+    assert_eq!(
+        written(&cleared, Some("/t")),
+        [
+            Written::Observed(Observation::Cleared(sessions::RecordConversationCleared {
+                native_session: "n2".to_string(),
+                trigger: "clear".to_string(),
+                ..Default::default()
+            })),
+            bound("n2", "/t/n2.jsonl"),
+        ]
+    );
+    let unnamed = Fact::ConversationCleared { native_id: None };
+    assert_eq!(written(&unnamed, Some("/t")), []);
+}
+
+// A turn's start and its end are the run's, the turn's number left for the
+// run to resolve from the messages it queued.
+#[test]
+fn a_turns_start_and_end_are_the_runs() {
+    let started = Fact::TurnStarted {
+        message_ids: ids(&["m1"]),
+    };
+    assert_eq!(
+        written(&started, None),
+        [Written::Runner(RunnerFact::TurnStarted(
+            runs::RecordTurnStarted {
+                turn: 0,
+                message_ids: ids(&["m1"]),
+            }
+        ))]
+    );
+    let answered = Fact::TurnEnded {
+        message_ids: ids(&["m1"]),
+        outcome: TurnOutcome::Answered {
+            native_id: Some("n1".to_string()),
+            answer: "said".to_string(),
+        },
+    };
+    assert_eq!(
+        written(&answered, None),
+        [Written::Runner(RunnerFact::TurnCompleted(
+            runs::RecordTurnCompleted {
+                turn: 0,
+                native_key: "n1".to_string(),
+                exit_code: 0,
+                message_ids: ids(&["m1"]),
+                answer: String::new(),
+            }
+        ))]
+    );
+    let failed = Fact::TurnEnded {
+        message_ids: ids(&["m1"]),
+        outcome: TurnOutcome::Failed {
+            class: FailureClass::RateLimited,
+            detail: "slow down".to_string(),
+            native_id: None,
+        },
+    };
+    assert_eq!(
+        written(&failed, None),
+        [Written::Runner(RunnerFact::TurnFailed(
+            runs::RecordTurnFailed {
+                turn: 0,
+                class: runs::TurnFailureClass::RateLimited,
+                detail: "slow down".to_string(),
+                message_ids: ids(&["m1"]),
+            }
+        ))]
+    );
+    let cut = Fact::TurnEnded {
+        message_ids: ids(&["m1"]),
+        outcome: TurnOutcome::Cut {
+            output: "half".to_string(),
+            exited: true,
+            native_id: None,
+        },
+    };
+    assert_eq!(
+        written(&cut, None),
+        [Written::Runner(RunnerFact::TurnCut(runs::RecordTurnCut {
+            turn: 0,
+            message_ids: ids(&["m1"]),
+            output: "half".to_string(),
+            engine_exited: true,
+        }))]
+    );
+}
+
+// Each failure class of a turn is the run's class of the same name.
+#[test]
+fn each_failure_class_is_the_runs_of_its_name() {
+    let classes = [
+        (
+            FailureClass::RateLimited,
+            runs::TurnFailureClass::RateLimited,
+        ),
+        (
+            FailureClass::CredentialRefused,
+            runs::TurnFailureClass::CredentialRefused,
+        ),
+        (
+            FailureClass::EngineError,
+            runs::TurnFailureClass::EngineError,
+        ),
+        (
+            FailureClass::Interrupted,
+            runs::TurnFailureClass::Interrupted,
+        ),
+    ];
+    for (class, recorded) in classes {
+        let fact = Fact::TurnEnded {
+            message_ids: Vec::new(),
+            outcome: TurnOutcome::Failed {
+                class,
+                detail: String::new(),
+                native_id: None,
+            },
+        };
+        let records = written(&fact, None);
+        let [Written::Runner(RunnerFact::TurnFailed(failed))] = records.as_slice() else {
+            panic!("{class:?} is no failed turn");
+        };
+        assert_eq!(failed.class, recorded, "{class:?}");
+    }
+}
+
+// The engine's end is the run's exit: a signal with no code of its own is
+// recorded as code -1, a code with no signal as signal 0.
+#[test]
+fn an_exit_is_the_runs_with_what_it_lacks_filled() {
+    let signalled = Fact::RunExited {
+        exit: Exit {
+            code: None,
+            signal: Some(9),
+        },
+    };
+    let coded = Fact::RunExited {
+        exit: Exit {
+            code: Some(3),
+            signal: None,
+        },
+    };
+    let exited = |code, signal| {
+        Written::Runner(RunnerFact::RunExited(runs::RecordRunExited {
+            code,
+            signal,
+            diagnosis: Default::default(),
+        }))
+    };
+    assert_eq!(written(&signalled, None), [exited(-1, 9)]);
+    assert_eq!(written(&coded, None), [exited(3, 0)]);
+}
+
+// What the engine says is the fact a runner, or the daemon hosting it,
+// writes; an interrupt's answer is no fact.
+#[test]
+fn what_the_engine_says_is_its_fact() {
+    let exit = Exit {
+        code: Some(0),
+        signal: None,
+    };
+    let outcome = TurnOutcome::Answered {
+        native_id: None,
+        answer: String::new(),
+    };
+    let cases = [
+        (
+            ChildObservation::Started {
+                native_id: "n".to_string(),
+            },
+            Some(Fact::EngineSessionBound {
+                native_id: "n".to_string(),
+            }),
+        ),
+        (
+            ChildObservation::Cleared { native_id: None },
+            Some(Fact::ConversationCleared { native_id: None }),
+        ),
+        (
+            ChildObservation::TurnStarted {
+                message_ids: ids(&["m"]),
+            },
+            Some(Fact::TurnStarted {
+                message_ids: ids(&["m"]),
+            }),
+        ),
+        (
+            ChildObservation::TurnEnded {
+                message_ids: ids(&["m"]),
+                outcome: outcome.clone(),
+            },
+            Some(Fact::TurnEnded {
+                message_ids: ids(&["m"]),
+                outcome,
+            }),
+        ),
+        (ChildObservation::InterruptAnswered { accepted: true }, None),
+        (
+            ChildObservation::Exited {
+                exit,
+                detail: "bye".to_string(),
+            },
+            Some(Fact::RunExited { exit }),
+        ),
+    ];
+    for (observation, fact) in cases {
+        assert_eq!(fact_of(observation.clone()), fact, "{observation:?}");
+    }
+}

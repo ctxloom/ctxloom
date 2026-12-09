@@ -6,8 +6,9 @@ use crate::{AgentLaunch, ChildLaunched, Grant, NativeTool, SessionRef};
 
 impl AgentLaunch {
     /// The launch `legacy`, an owner's `ChildLaunched`, recorded for its
-    /// child: the same inputs, launched by `owner`, with no grant (the
-    /// defaults of its kind).
+    /// child: the same inputs, launched by `owner`, with the grant an owned
+    /// child has always been given (its engine's subagents and messaging
+    /// denied).
     pub fn lift(legacy: &ChildLaunched, owner: SessionRef) -> AgentLaunch {
         AgentLaunch {
             owner: Some(owner),
@@ -21,7 +22,7 @@ impl AgentLaunch {
             title: legacy.title.clone(),
             runtime: legacy.runtime.clone(),
             workspace: legacy.workspace.clone(),
-            grant: None,
+            grant: Some(owned_child_grant()),
         }
     }
 }

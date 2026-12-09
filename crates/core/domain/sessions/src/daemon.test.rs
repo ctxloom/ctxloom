@@ -868,7 +868,11 @@ fn a_legacy_child_launched_lifts_to_the_launch_its_child_records_now() {
         (lifted.runtime.as_str(), lifted.workspace.as_str()),
         ("host", "none")
     );
-    assert_eq!(lifted.grant, None, "no grant: the defaults of its kind");
+    assert_eq!(
+        lifted.grant,
+        Some(crate::owned_child_grant()),
+        "an owned child was always denied its engine's subagents"
+    );
 }
 
 fn timestamp() -> angzarr_embedded::Timestamp {

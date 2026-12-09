@@ -17,7 +17,9 @@ pub mod files;
 pub mod flush;
 pub mod giveup;
 pub mod heard;
+mod runner_streams;
 pub mod runtime;
+pub use runner_streams::RegistryStreams;
 
 use files::{instance_lock_path, DaemonFiles};
 

@@ -99,6 +99,9 @@ host-launcher.workspace = true
 # with its catch-ups, their gaps filled from the store.
 # The daemon's one launcher (T18), which the root only composes.
 daemon-application.workspace = true
+# The serving adapter's registry of attached runners, which the daemon's
+# runner streams speak through.
+daemon-api-grpc.workspace = true
 daemon-api-client.workspace = true
 daemon-api-contract.workspace = true
 daemon-client.workspace = true

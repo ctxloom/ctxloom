@@ -1221,6 +1221,7 @@ dependencies = [
  "daemon-api",
  "daemon-api-client",
  "daemon-api-contract",
+ "daemon-api-grpc",
  "daemon-application",
  "daemon-client",
  "daemon-ports",

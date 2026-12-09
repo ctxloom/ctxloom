@@ -1966,9 +1966,8 @@ impl<E: Edge + 'static> Api<E> {
                 holder = claimed.project_id;
             }
         }
-        if holder.is_empty() || holder == id {
-            return Ok(id.to_string());
-        }
+        // Unclaimed (no holder) or held by `id` itself, the read below
+        // answers `id`: an empty stream is a project not moved.
         let held = self.project(&holder).await?;
         Ok(match held.id_moved && held.harp == id {
             true => holder,

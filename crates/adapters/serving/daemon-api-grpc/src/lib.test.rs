@@ -1943,7 +1943,36 @@ fn run_bearer() -> String {
         .to_string()
 }
 
-/// `calls` on a run's own listener: the run `RUN`, whose session is `ME`.
+/// The store of the runs: `RUN` launched with `run_token()` as its attach key.
+struct Runs(runs_application::RunRecord);
+
+impl runs_application::RunRecords for Runs {
+    fn record<'a>(
+        &'a self,
+        run: &'a str,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<'a, Option<runs_application::RunRecord>>
+    {
+        Box::pin(async move { (run == RUN).then(|| self.0.clone()) })
+    }
+
+    fn issue<'a>(
+        &'a self,
+        _: &'a str,
+        _: run_ports::TokenDigest,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<'a, runs_application::Issued> {
+        Box::pin(async { runs_application::Issued::Already })
+    }
+}
+
+struct NoTokens;
+
+impl run_ports::TokenSource for NoTokens {
+    fn mint(&self) -> run_ports::Token {
+        run_ports::Token::from_bytes([0; 32])
+    }
+}
+
+/// `calls` on the runners' listener: the run `RUN`, whose session is `ME`.
 async fn serve_run(calls: Arc<Scripted>) -> Channel {
     let identity = runs_application::Identity {
         run: angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
@@ -1957,10 +1986,21 @@ async fn serve_run(calls: Arc<Scripted>) -> Channel {
         project_id: "calm-otter".to_string(),
         client_program: sessions::ChildProgram::default(),
     };
-    let gate = runs_application::RunGate::new(&facts, RUN, &run_token(), 3, Arc::new(NoPlans));
+    let record = runs_application::RunRecord {
+        facts,
+        delegation_limit: 3,
+        fact_urls: Vec::new(),
+        bootstrap: run_ports::Token::from_bytes([9; 32]).digest(),
+        attach: Some(run_token().digest()),
+    };
+    let gate = runs_application::RunGate::new(
+        Arc::new(Runs(record)),
+        Arc::new(NoPlans),
+        Arc::new(NoTokens),
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let service = crate::run_service(calls, gate, crate::RunScope::of(ME));
+    let service = crate::run_service(calls, gate);
     tokio::spawn(
         Server::builder()
             .add_service(service)

@@ -517,12 +517,12 @@ impl RunScope {
     }
 }
 
-/// The `Ctxloom` service of ONE container run: `calls` behind the run's own
-/// bearer, and only the RPCs of `daemon-api`'s run table.
+/// The `Ctxloom` service of every runner: `calls` behind the runners' own
+/// bearers, and only the RPCs of `daemon-api`'s run table. Each request is
+/// scoped to the session of the runner its bearer names.
 pub fn run_service(
     calls: Arc<dyn Calls>,
     gate: RunGate,
-    scope: RunScope,
 ) -> RunGated<Warned<Negotiated<CtxloomServer<Served>>>> {
     RunGated {
         inner: Warned {
@@ -538,19 +538,18 @@ pub fn run_service(
             calls,
         },
         gate: Arc::new(gate),
-        scope,
     }
 }
 
-/// A gRPC service `inner` behind a run's own bearer ([`RunGate`]): a request
-/// is handed on only when the gate admits its bearer AND its RPC is on the
-/// run table; the first failure is the bare UNAUTHENTICATED of [`Gated`],
-/// the second permission-denied status `daemon-api-outside-run-scope`.
+/// A gRPC service `inner` behind the runners' bearers ([`RunGate`]): a
+/// request is handed on only when the gate admits its bearer AND its RPC is
+/// on the run table; the first failure is the bare UNAUTHENTICATED of
+/// [`Gated`], the second permission-denied status
+/// `daemon-api-outside-run-scope`.
 #[derive(Clone)]
 pub struct RunGated<S> {
     inner: S,
     gate: Arc<RunGate>,
-    scope: RunScope,
 }
 
 impl<S: NamedService> NamedService for RunGated<S> {
@@ -575,33 +574,36 @@ where
 
     fn call(&mut self, mut request: http::Request<Body>) -> Self::Future {
         let gate = Arc::clone(&self.gate);
-        let scope = self.scope.clone();
         let fresh = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, fresh);
         Box::pin(async move {
             let metadata = MetadataMap::from_headers(request.headers().clone());
-            if !admitted_run(&gate, &metadata).await {
+            let Some(runner) = admitted_run(&gate, &metadata).await else {
                 return Ok(status_of(&Unauthenticated.coded()).into_http());
-            }
+            };
             let rpc = request.uri().path().to_string();
             if !daemon_api::run_scoped(&rpc) {
                 return Ok(outside_run_scope(&rpc).into_http());
             }
-            request.extensions_mut().insert(scope);
+            request
+                .extensions_mut()
+                .insert(RunScope::of(&runner.session_resource()));
             inner.call(request).await
         })
     }
 }
 
-/// Whether `metadata` presents the run's own bearer.
-async fn admitted_run(gate: &RunGate, metadata: &MetadataMap) -> bool {
+/// The runner whose attach key `metadata` presents.
+async fn admitted_run(gate: &RunGate, metadata: &MetadataMap) -> Option<runs_application::Runner> {
     let Ok(Some(presented)) = bearer(metadata) else {
-        return false;
+        return None;
     };
     let credential = Credential::bearer(presented.secret().as_bytes());
-    gate.identify(Arrival::Loopback, Some(&credential))
+    let principal = gate
+        .identify(Arrival::Loopback, Some(&credential))
         .await
-        .is_ok()
+        .ok()?;
+    Some(principal.identity().clone())
 }
 
 /// permission-denied status for the RPC `rpc` a run's bearer may not call.

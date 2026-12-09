@@ -29,6 +29,11 @@
 # plain`: the default build, whose acceptance binary has no deleting verb and
 # which leaves out the scenarios tagged @purge).
 #
+# Mutation on a pull request (`mutants-pr`): Cherenkov over ONLY the lines the
+# branch changes against its base (`just mutants-pr`, scripts/mutants-pr-scope.sh),
+# set up as nightly.yml's mutation shards are; any survivor in those lines
+# fails the job. A survivor elsewhere in a touched file is not judged.
+#
 # The binaries are binaries.yml's (a push to main) and release.yml's (a tag).
 # The nightly (full suites everywhere, macOS x86_64, mutation scoring) is
 # nightly.yml.
@@ -135,6 +140,49 @@ jobs:
         uses: ctxloom/ci/.github/actions/gate-logs@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
         with:
           name: linux
+
+  mutants-pr:
+    name: mutation (changed lines)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    # Under the 6-hour cap of a hosted job, with room for setup and upload.
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The whole history: the changed lines are `git diff -U0 <base>...HEAD`,
+      # which needs the merge-base of the base branch and this one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ctxloom/ci/.github/actions/setup-rust@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+        with:
+          tools: just@1.40.0,cargo-nextest@0.9.146
+          cache-key: mutants
+      - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: ctxloom/ci/.github/actions/setup-cherenkov@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Mutate the changed lines
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          # The mutation run's memory cap (gates/memory-cap.sh) is a systemd
+          # user scope. A hosted runner may have no user manager to make one;
+          # this runner's VM is the job's alone, so there the run is
+          # deliberately UNCAPPED, said in the summary, rather than failed.
+          if ! gates/memory-cap.sh mutants-pr "$(just --evaluate mutants_memory_max)" "$(just --evaluate mutants_swap_max)" --check; then
+              export MUTANTS_MEMORY_MAX=none
+              echo "mutants-pr: no systemd user scope on this runner: mutation run UNCAPPED (MUTANTS_MEMORY_MAX=none)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          just mutants-pr "$BASE"
+      - if: failure()
+        uses: ctxloom/ci/.github/actions/gate-logs@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+        with:
+          name: mutants-pr
 
   macos:
     name: build and test (macos)

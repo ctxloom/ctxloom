@@ -108,8 +108,25 @@ fn always_loaded() -> rmcp::model::MetaObject {
     rmcp::model::MetaObject(meta)
 }
 
+/// The tool that launches a child.
+pub const LAUNCH_TOOL: &str = "child_launch";
+
+/// Whether a session whose grant lets it hold `delegation_limit` open children
+/// (none known: no grant says otherwise) is offered the tool `name`: every
+/// tool but the one that launches a child, which a session granted none (a
+/// limit of 0) is never offered.
+pub fn offers(delegation_limit: Option<u32>, name: &str) -> bool {
+    !(name == LAUNCH_TOOL && delegation_limit == Some(0))
+}
+
 /// The tools offered, each with its input schema.
 pub fn tools() -> Vec<Tool> {
+    tools_offered(None)
+}
+
+/// The tools offered a session whose grant lets it hold `delegation_limit`
+/// open children ([`offers`]).
+pub fn tools_offered(delegation_limit: Option<u32>) -> Vec<Tool> {
     let mut offered = vec![
         Tool::new(
             "session_list",
@@ -198,6 +215,7 @@ Tool::new(
             ),
         ),
     );
+    offered.retain(|tool| offers(delegation_limit, &tool.name));
     offered
 }
 

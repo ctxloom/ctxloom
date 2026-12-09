@@ -1261,3 +1261,28 @@ async fn test_writes_answer_name_and_state_beside_their_id() {
         assert_eq!(keys, ["name", "state"], "{tool}: {}", done[0]);
     }
 }
+
+// R9: a session granted no children is never offered the tool that launches
+// one; every other tool stays, and a limit of one or none named lists all.
+#[test]
+fn a_session_granted_no_children_is_not_offered_child_launch() {
+    let names = |limit| {
+        super::tools_offered(limit)
+            .iter()
+            .map(|tool| tool.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    let all: Vec<String> = TOOL_NAMES.iter().map(|name| (*name).to_string()).collect();
+    assert_eq!(names(None), all);
+    assert_eq!(names(Some(1)), all);
+    let without: Vec<String> = all
+        .iter()
+        .filter(|name| *name != "child_launch")
+        .cloned()
+        .collect();
+    assert_eq!(names(Some(0)), without);
+    assert!(!super::offers(Some(0), "child_launch"));
+    assert!(super::offers(Some(0), "message_send"));
+    assert!(super::offers(Some(2), "child_launch"));
+    assert!(super::offers(None, "child_launch"));
+}

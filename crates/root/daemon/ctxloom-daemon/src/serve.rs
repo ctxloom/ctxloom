@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::places::ProjectScratches;
 use angzarr_embedded::angzarr_ports::CommitNotify;
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use credentials::OsTokenSource;
@@ -1016,9 +1017,7 @@ async fn start(
     .logging(Arc::new(DaemonSays(Arc::clone(say))))
     .running_containers(super::container_work::workers(home, temp, env))
     // `session worktrees`, in every build (a listing removes nothing).
-    .scratching(Arc::new(super::places::ProjectScratches::at(
-        fs, home, temp,
-    )));
+    .scratching(Arc::new(ProjectScratches::at(fs, home, temp)));
     #[cfg(feature = "purge")]
     let api = api.destroying(
         Arc::new(super::places::ProjectPlaces {
@@ -1035,16 +1034,8 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
-    let limits: Arc<dyn runs_application::DelegationLimits> =
-        Arc::new(BoardLimits(kept.board.clone().unwrap_or_default()));
-    let listener = listening(
-        &edge,
-        files,
-        (&calls, holders),
-        (&bearer, &identity, limits),
-        say,
-    )
-    .await?;
+    let served = (&calls, holders, kept);
+    let listener = listening(&edge, files, served, (&bearer, &identity), say).await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1459,14 +1450,16 @@ impl runs_application::DelegationLimits for BoardLimits {
 async fn listening(
     edge: &Arc<CoreEdge>,
     files: &DaemonFiles,
-    (calls, holders): (&Arc<dyn daemon_api::Calls>, &daemon_api::Holders),
-    (bearer, identity, limits): (
-        &run_ports::Token,
-        &local_record::TlsIdentity,
-        Arc<dyn runs_application::DelegationLimits>,
+    (calls, holders, kept): (
+        &Arc<dyn daemon_api::Calls>,
+        &daemon_api::Holders,
+        &Projectors,
     ),
+    (bearer, identity): (&run_ports::Token, &local_record::TlsIdentity),
     say: &Say,
 ) -> Result<HookListener, String> {
+    let limits: Arc<dyn runs_application::DelegationLimits> =
+        Arc::new(BoardLimits(kept.board.clone().unwrap_or_default()));
     let (first, second) =
         daemon_api_grpc::services(Arc::clone(calls), UserGate::new(bearer), holders.clone());
     HookListener::serve_tcp_beside(

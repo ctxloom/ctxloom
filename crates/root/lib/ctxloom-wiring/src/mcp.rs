@@ -84,8 +84,12 @@ pub fn serve(
             Exit::FAILED,
         )
     })?;
-    let server =
-        mcp_server::Server::new(caller, stamp).saying(Box::new(move |d| catalog.message(d)));
+    let told = env
+        .non_empty(run_ports::DELEGATION_LIMIT_VARIABLE)
+        .map(|value| value.to_string_lossy().into_owned());
+    let server = mcp_server::Server::new(caller, stamp)
+        .saying(Box::new(move |d| catalog.message(d)))
+        .granted(delegation_limit_of(told.as_deref()));
     // A hosted child is fed its messages as turns, never as elements.
     let server = if wakes {
         server
@@ -115,6 +119,14 @@ pub fn serve(
     };
     mcp_server::serve(server, out).map_err(|e| Failure::new(e, Exit::FAILED))?;
     Ok(Exit::OK)
+}
+
+/// The delegation limit the session's grant names, as the daemon told it in
+/// [`run_ports::DELEGATION_LIMIT_VARIABLE`]: none where nothing is told (no
+/// grant says otherwise, every tool is listed). A value that is no count fails
+/// CLOSED, as the aggregate's own limit does: it grants none.
+fn delegation_limit_of(told: Option<&str>) -> Option<u32> {
+    told.map(|text| text.trim().parse().unwrap_or(0))
 }
 
 /// Where this session's keyed writes wait when no daemon can be reached:

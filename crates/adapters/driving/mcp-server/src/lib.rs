@@ -47,7 +47,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 
-pub use tools::{tools, TOOL_NAMES};
+pub use tools::{offers, tools, tools_offered, TOOL_NAMES};
 
 /// How long the server's runtime is given, once its input ended, to let
 /// go of what its tasks hold.
@@ -105,6 +105,9 @@ pub struct Server<D> {
     wakes: Option<wake::Wakes>,
     /// Whether the server's instructions explain delivered messages.
     message_notes: bool,
+    /// How many open children the session's grant lets it hold; none: no
+    /// grant says otherwise ([`offers`]).
+    delegation_limit: Option<u32>,
 }
 
 impl<D: Daemons + 'static> Server<D> {
@@ -117,6 +120,18 @@ impl<D: Daemons + 'static> Server<D> {
             cancels: approval::Cancels::default(),
             wakes: None,
             message_notes: true,
+            delegation_limit: None,
+        }
+    }
+
+    /// This server for a session whose grant lets it hold `limit` open
+    /// children: a session granted none is offered no `child_launch`, and a
+    /// call of it is refused as an unknown tool.
+    #[must_use]
+    pub fn granted(self, limit: Option<u32>) -> Server<D> {
+        Server {
+            delegation_limit: limit,
+            ..self
         }
     }
 
@@ -174,7 +189,9 @@ where
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(tools()))
+        Ok(ListToolsResult::with_all_items(tools_offered(
+            self.delegation_limit,
+        )))
     }
 
     async fn call_tool(
@@ -184,6 +201,11 @@ where
     ) -> Result<CallToolResponse, ErrorData> {
         let arguments = request.arguments.unwrap_or_default();
         let answered = match request.name.as_ref() {
+            name if !offers(self.delegation_limit, name) => {
+                Err(Box::new(tools::ToolArgs::Unknown {
+                    tool: name.to_string(),
+                }) as Box<dyn Diagnostic + Send + Sync>)
+            }
             tools::APPROVAL_PROMPT => self.prompt(&arguments, &context).await,
             name => tools::dispatch(&self.caller, &Engine(&context), name, &arguments).await,
         };

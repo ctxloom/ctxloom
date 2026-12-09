@@ -143,3 +143,92 @@ async fn test_a_message_with_no_daemon_waits_in_the_sessions_hold_under_the_home
         uuid::Uuid::from_bytes(*sessions::SessionName::parse(NAMED).unwrap().id().as_bytes());
     assert_eq!(spool.count(&root).unwrap(), 1);
 }
+
+use angzarr_embedded::testing::{Harness, Samples};
+use angzarr_embedded::v1::{Cover, Uuid};
+use angzarr_embedded::Failure;
+
+/// One table drives both ends of a grant: each row is the limit a session's
+/// launch granted it, whether its aggregate then admits a child it launches,
+/// and whether its MCP server (told the limit as the daemon tells it) lists
+/// `child_launch`. A session granted none is refused at its aggregate AND is
+/// never offered the tool.
+const GRANTS: [(u32, bool, bool); 3] = [(0, false, false), (1, true, true), (16, true, true)];
+
+fn owner_launching(limit: u32) -> Result<(), String> {
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(Uuid::from_bytes([7; 16])),
+        edition: None,
+    };
+    let mut registry = angzarr_embedded::Registry::new();
+    registry
+        .aggregate::<sessions::SessionAggregate>(sessions::SessionAggregate::default)
+        .unwrap();
+    let mut owner: Harness<sessions::SessionAggregate> =
+        Harness::new(registry, cover).with_samples(Samples::starting_at(100));
+    owner
+        .when(sessions::MintSession {
+            harp: "boss".to_string(),
+            project_id: "calm-otter".to_string(),
+            project_dir: "/work".to_string(),
+            output_dir: "/work/out".to_string(),
+            engine: "claude-code".to_string(),
+            origin: sessions::Origin::Agent,
+            started_at: None,
+            depth: 0,
+            owner: None,
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        })
+        .result()
+        .unwrap();
+    match owner
+        .when(sessions::LaunchChild {
+            child_project_id: "calm-otter".to_string(),
+            child_session: "0c0c0c0c-0c0c-0c0c-0c0c-0c0c0c0c0c0c".to_string(),
+            child_root: "/work".to_string(),
+            trust: sessions::TargetTrust {
+                same_project: true,
+                trusted: false,
+            },
+            delegation_limit: limit,
+            requester: None,
+            runtime: "host".to_string(),
+            workspace: "none".to_string(),
+        })
+        .result()
+    {
+        Ok(_) => Ok(()),
+        Err(Failure::Rejected(_)) => Err("refused".to_string()),
+        Err(other) => panic!("not a rejection: {other:?}"),
+    }
+}
+
+#[test]
+fn a_session_granted_no_children_is_refused_its_launch_and_never_offered_the_tool() {
+    for (limit, admitted, listed) in GRANTS {
+        assert_eq!(
+            owner_launching(limit).is_ok(),
+            admitted,
+            "aggregate, {limit}"
+        );
+        let told = limit.to_string();
+        let offered = mcp_server::tools_offered(super::delegation_limit_of(Some(&told)));
+        assert_eq!(
+            offered.iter().any(|tool| tool.name == "child_launch"),
+            listed,
+            "tool list, {limit}"
+        );
+    }
+}
+
+// Nothing told lists every tool; a value that is no count grants none.
+#[test]
+fn the_limit_the_daemon_tells_is_read_and_a_bad_one_grants_none() {
+    assert_eq!(super::delegation_limit_of(None), None);
+    assert_eq!(super::delegation_limit_of(Some("3")), Some(3));
+    assert_eq!(super::delegation_limit_of(Some(" 0 ")), Some(0));
+    assert_eq!(super::delegation_limit_of(Some("many")), Some(0));
+}

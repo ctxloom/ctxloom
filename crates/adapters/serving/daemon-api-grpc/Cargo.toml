@@ -21,6 +21,7 @@ tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tonic = { version = "0.14", default-features = false, features = ["codegen"] }
 
 [dev-dependencies]
+runs-application = { workspace = true, features = ["test-support"] }
 # The crate's own tests hold the served destroy (M5), which only
 # `purge` compiles: it depends on itself with it, for its tests
 # alone; a plain build builds no dev-dependency (plain-destroy-check.sh

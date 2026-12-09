@@ -2,14 +2,12 @@
 //! list of commands, the requester and a launch's evidence stamped from the
 //! daemon's own records, never from the payload.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_coordinator::{Arrival, BodyKind, Credential, Gate};
 use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Cover, Uuid};
 use angzarr_embedded::{Domain, Payload};
-use run_ports::{Bearer, Token, TokenDigest, TokenSource};
+use run_ports::{Bearer, Token, TokenSource};
 use sessions::{
     ChildEnvEntry, ChildProgram, ClearChild, CloseSession, DeliverMessages, Delivery, DisarmWake,
     IssueWake, LaunchChild, RequestRetitle, SendMessage, SessionCommand, SessionRef, SetKept,
@@ -18,10 +16,10 @@ use sessions::{
 
 use crate::gate::url;
 use crate::run_gate::{
-    run_allowlist, ChildEvidence, ChildPlans, Issued, RunFacts, RunGate, RunRecord, RunRecords,
-    Runner,
+    run_allowlist, ChildEvidence, ChildPlans, RunFacts, RunGate, RunRecord, RunRecords, Runner,
 };
 use crate::Identity;
+use crate::MemoryRunRecords;
 
 const RUN: &str = "5f0c7a52-1111-5111-8111-000000000001";
 const PROJECT: &str = "calm-otter";
@@ -104,38 +102,6 @@ impl TokenSource for Fixed {
     }
 }
 
-/// The run records of the store: the digests and the grant by run, and the
-/// one write a gate makes, kept as the store keeps it.
-#[derive(Default)]
-struct Store {
-    runs: Mutex<BTreeMap<String, RunRecord>>,
-}
-
-impl Store {
-    fn launched(&self, run: &str, record: RunRecord) {
-        self.runs.lock().unwrap().insert(run.to_string(), record);
-    }
-}
-
-impl RunRecords for Store {
-    fn record<'a>(&'a self, run: &'a str) -> BoxFuture<'a, Option<RunRecord>> {
-        Box::pin(async move { self.runs.lock().unwrap().get(run).cloned() })
-    }
-
-    fn issue<'a>(&'a self, run: &'a str, digest: TokenDigest) -> BoxFuture<'a, Issued> {
-        Box::pin(async move {
-            let mut runs = self.runs.lock().unwrap();
-            match runs.get_mut(run) {
-                Some(record) if record.attach.is_none() => {
-                    record.attach = Some(digest);
-                    Issued::Recorded
-                }
-                _ => Issued::Already,
-            }
-        })
-    }
-}
-
 fn record(attach: Option<&Token>) -> RunRecord {
     RunRecord {
         facts: facts(),
@@ -147,13 +113,13 @@ fn record(attach: Option<&Token>) -> RunRecord {
 }
 
 /// A store holding `RUN` launched, with its attach key issued when `attach`.
-fn store(attach: Option<&Token>) -> Arc<Store> {
-    let store = Arc::new(Store::default());
+fn store(attach: Option<&Token>) -> Arc<MemoryRunRecords> {
+    let store = Arc::new(MemoryRunRecords::default());
     store.launched(RUN, record(attach));
     store
 }
 
-fn gate_over(store: &Arc<Store>) -> RunGate {
+fn gate_over(store: &Arc<MemoryRunRecords>) -> RunGate {
     RunGate::new(
         Arc::clone(store) as Arc<dyn RunRecords>,
         Arc::new(Registry),
@@ -494,7 +460,7 @@ async fn an_exchange_refuses_what_is_not_the_runs_bootstrap_token() {
         .await
         .is_err());
     // Nothing was issued by the refusals.
-    assert!(store.runs.lock().unwrap()[RUN].attach.is_none());
+    assert!(store.get(RUN).unwrap().attach.is_none());
 }
 
 // The attach key lives on the run's record, so a gate built after a daemon
@@ -679,6 +645,23 @@ fn stamp_overwrites_what_the_payload_may_not_say() {
     assert_eq!(stamped.client_program, program());
     assert_eq!(stamped.env, vec![entry("FROM_PLAN", "planned")]);
     assert_eq!(stamped.settings_places, vec![entry("PLACE", "planned")]);
+}
+
+// The limit is the one the run's record holds, whichever run sends and
+// whatever the payload says: two runs with two recorded limits are stamped
+// with their own. (The record's limit is what the launch's grant will carry.)
+#[test]
+fn a_launch_is_stamped_with_the_limit_the_senders_record_holds() {
+    for recorded in [0, 1, 5] {
+        let store = store(Some(&key()));
+        let mut limited = record(Some(&key()));
+        limited.delegation_limit = recorded;
+        store.launched(RUN, limited);
+        let gate = gate_over(&store);
+        let me = futures_identity(&gate);
+        let book = gate.stamp(&me, book_of(launch(), who().session_cover()));
+        assert_eq!(launched(&book).delegation_limit, recorded);
+    }
 }
 
 // What the payload does choose survives the stamp.

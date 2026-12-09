@@ -31,6 +31,8 @@ mod gate;
 mod hold;
 mod hook_commands;
 mod identity;
+#[cfg(any(test, feature = "test-support"))]
+mod memory_records;
 mod run_gate;
 mod stamp;
 mod user_gate;
@@ -49,12 +51,16 @@ pub use facts::{
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use gate::owns;
+/// A domain message's type URL: the form a run's allowed facts are listed in.
+pub use gate::url as message_url;
 pub use hold::{
     command_flushes, Flush, FlushSignal, HoldReport, Holding, HookClock, Kept, Left, NotHeld,
     Outcome, RunReport, Serving, SessionFlush, Why, TAKE_ROUNDS,
 };
 pub use hook_commands::{EdgeCommands, EdgeFailure};
 pub use identity::{Identity, Role};
+#[cfg(any(test, feature = "test-support"))]
+pub use memory_records::MemoryRunRecords;
 pub use run_gate::{
     run_allowlist, ChildEvidence, ChildPlans, Issued, RunFacts, RunGate, RunRecord, RunRecords,
     Runner,

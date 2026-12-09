@@ -1943,27 +1943,6 @@ fn run_bearer() -> String {
         .to_string()
 }
 
-/// The store of the runs: `RUN` launched with `run_token()` as its attach key.
-struct Runs(runs_application::RunRecord);
-
-impl runs_application::RunRecords for Runs {
-    fn record<'a>(
-        &'a self,
-        run: &'a str,
-    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<'a, Option<runs_application::RunRecord>>
-    {
-        Box::pin(async move { (run == RUN).then(|| self.0.clone()) })
-    }
-
-    fn issue<'a>(
-        &'a self,
-        _: &'a str,
-        _: run_ports::TokenDigest,
-    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<'a, runs_application::Issued> {
-        Box::pin(async { runs_application::Issued::Already })
-    }
-}
-
 struct NoTokens;
 
 impl run_ports::TokenSource for NoTokens {
@@ -1993,11 +1972,9 @@ async fn serve_run(calls: Arc<Scripted>) -> Channel {
         bootstrap: run_ports::Token::from_bytes([9; 32]).digest(),
         attach: Some(run_token().digest()),
     };
-    let gate = runs_application::RunGate::new(
-        Arc::new(Runs(record)),
-        Arc::new(NoPlans),
-        Arc::new(NoTokens),
-    );
+    let records = Arc::new(runs_application::MemoryRunRecords::default());
+    records.launched(RUN, record);
+    let gate = runs_application::RunGate::new(records, Arc::new(NoPlans), Arc::new(NoTokens));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let service = crate::run_service(calls, gate);

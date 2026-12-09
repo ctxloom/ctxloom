@@ -1,10 +1,8 @@
 //! The runner service's `Attach` and the registry of attached runners:
 //! driven over a real listener, as a runner dials it.
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use angzarr_coordinator::angzarr_ports::BoxFuture;
 use angzarr_embedded::v1::Uuid;
 use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
 use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
@@ -12,9 +10,9 @@ use daemon_proto::runner::{
     attach_request, attach_response, Alive, Applied, AttachRequest, AttachResponse, DismissReason,
     Flushed, Hello, Leaving,
 };
-use run_ports::{Bearer, Token, TokenDigest, TokenSource};
+use run_ports::{Bearer, Token, TokenSource};
 use runs_application::{
-    ChildEvidence, ChildPlans, Identity, Issued, RunFacts, RunGate, RunRecord, RunRecords,
+    ChildEvidence, ChildPlans, Identity, MemoryRunRecords, RunFacts, RunGate, RunRecord, RunRecords,
 };
 use tokio::sync::mpsc;
 use tonic::codegen::tokio_stream::wrappers::ReceiverStream;
@@ -38,22 +36,6 @@ fn bootstrap() -> Token {
     Token::from_bytes([42; 32])
 }
 
-/// The store: runs by id, kept across the gates built over it.
-#[derive(Default)]
-struct Store {
-    runs: Mutex<BTreeMap<String, RunRecord>>,
-}
-
-impl RunRecords for Store {
-    fn record<'a>(&'a self, run: &'a str) -> BoxFuture<'a, Option<RunRecord>> {
-        Box::pin(async move { self.runs.lock().unwrap().get(run).cloned() })
-    }
-
-    fn issue<'a>(&'a self, _: &'a str, _: TokenDigest) -> BoxFuture<'a, Issued> {
-        Box::pin(async { Issued::Already })
-    }
-}
-
 struct NoPlans;
 
 impl ChildPlans for NoPlans {
@@ -71,8 +53,8 @@ impl TokenSource for NoTokens {
 }
 
 /// A run whose attach key is issued.
-fn store() -> Arc<Store> {
-    let store = Arc::new(Store::default());
+fn store() -> Arc<MemoryRunRecords> {
+    let store = Arc::new(MemoryRunRecords::default());
     let identity = Identity {
         run: uuid_of(RUN),
         session: uuid_of(SESSION),
@@ -80,8 +62,8 @@ fn store() -> Arc<Store> {
         harp: "owl".to_string(),
         depth: 0,
     };
-    store.runs.lock().unwrap().insert(
-        RUN.to_string(),
+    store.launched(
+        RUN,
         RunRecord {
             facts: RunFacts {
                 identity,
@@ -144,7 +126,7 @@ struct Daemon {
     channel: Channel,
 }
 
-async fn daemon_over(store: &Arc<Store>) -> Daemon {
+async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
     let gate = RunGate::new(
         Arc::clone(store) as Arc<dyn RunRecords>,
         Arc::new(NoPlans),

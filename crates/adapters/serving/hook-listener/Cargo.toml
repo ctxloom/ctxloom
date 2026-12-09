@@ -18,6 +18,7 @@ runs-application.workspace = true
 tonic = { version = "0.14", default-features = false, features = ["codegen", "server"] }
 
 [dev-dependencies]
+runs-application = { workspace = true, features = ["test-support"] }
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 angzarr-embedded-host.workspace = true
 embedded-edge.workspace = true

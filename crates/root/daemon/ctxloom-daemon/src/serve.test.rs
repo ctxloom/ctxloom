@@ -1883,4 +1883,58 @@ fn a_moved_projects_session_paths_are_under_its_harp() {
         after.contains("/projects/crushing-unhappy-switch/locks/kid.lock"),
         "{after}"
     );
+    use daemon_application::ChildHomes as _;
+    super::Homes::new(&fs, &home)
+        .leave_session_lock("high-tight-gulf", "kid")
+        .unwrap();
+    let left = home.join("projects/crushing-unhappy-switch/locks/kid.lock");
+    assert!(fs.exists(&left).unwrap(), "the lock left is under the harp");
+    assert!(!fs.exists(&home.join("projects/high-tight-gulf")).unwrap());
+}
+
+// A daemon's start moves the split projects before it serves: its mover is
+// asked, and what it says is in the log ahead of `bound at`. Here the home
+// is under the account's own (`HOME/.ctxloom`), which a test build's mover
+// refuses, so what it says is that refusal, by its code.
+#[test]
+fn a_daemon_start_moves_split_projects_before_it_serves() {
+    let root = fixtures::root();
+    let account = root.root().join("account");
+    let home = account.join(".ctxloom");
+    fixtures::mkdirs(&home);
+    let temp = root.root().join("tmp");
+    fixtures::mkdirs(&temp);
+    let account_text = account.display().to_string();
+    let place = super::Place {
+        stamp: "v0.0.0-test".to_string(),
+        home: home.clone(),
+        instance_lock: root.root().join("instance.lock"),
+        temp,
+        os: std::env::consts::OS.to_string(),
+        user_home: None,
+        engines: Vec::new(),
+        env: Arc::new(process_env::EnvSnapshot::of([(
+            "HOME",
+            account_text.as_str(),
+        )])),
+    };
+    let pace = super::Pace {
+        idle: Duration::from_millis(300),
+        poll: Duration::from_millis(20),
+        hand_over: Duration::from_secs(1),
+    };
+    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&lines);
+    let say: Box<dyn FnMut(&str) + Send> =
+        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
+    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
+    let lines = lines.lock().unwrap();
+    let at = |prefix: &str| lines.iter().position(|line| line.starts_with(prefix));
+    let (moved, bound) = (at("no project moved: "), at("bound at "));
+    assert!(moved.is_some() && bound.is_some(), "{lines:?}");
+    assert!(moved < bound, "{lines:?}");
+    assert!(
+        lines[moved.unwrap()].contains("ctxloom-daemon-project-move-own-home"),
+        "{lines:?}"
+    );
 }

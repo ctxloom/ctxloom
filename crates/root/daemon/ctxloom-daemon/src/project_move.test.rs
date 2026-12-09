@@ -321,6 +321,108 @@ fn every_move_error_has_its_message_with_exactly_its_args() {
     }
 }
 
+// The samples are one of each error the move raises: a sample left out is a
+// message nothing checks.
+#[test]
+fn the_samples_are_one_of_every_move_error() {
+    let mut codes: Vec<String> = super::diagnostic_samples()
+        .iter()
+        .map(|sample| sample.code().to_string())
+        .collect();
+    codes.sort_unstable();
+    assert_eq!(
+        codes,
+        [
+            "ctxloom-daemon-project-move-io",
+            "ctxloom-daemon-project-move-live",
+            "ctxloom-daemon-project-move-own-home",
+            "ctxloom-daemon-project-move-rename",
+            "ctxloom-daemon-project-move-repair",
+        ]
+    );
+}
+
+// A split project whose checkouts are already in its entry (the layout new
+// sessions get) has no legacy checkouts: its entry is renamed all the same,
+// and the checkouts, transcripts and engine state inside it follow it.
+#[test]
+fn a_split_project_with_its_checkouts_in_its_entry_moves_them_with_it() {
+    let w = World::new(UID);
+    let (legacy, inside) = (w.legacy_checkout(), w.checkout(UID));
+    w.dir(inside.parent().unwrap());
+    let (from, to) = (legacy.display().to_string(), inside.display().to_string());
+    git(&w.project, &["worktree", "move", &from, &to]);
+    w.fs.remove_dir_all(&w.home.join("worktrees")).unwrap();
+    let home = w.session_home(UID);
+    w.fs.remove_dir_all(&home).unwrap();
+    let folder = engine_claude::transcripts_folder(&to);
+    w.put(&home.join("projects").join(&folder).join("t.jsonl"), "{}\n");
+    let state = format!(r#"{{"projects": {{"{to}": {{"allowedTools": ["Bash"]}}}}}}"#);
+    w.put(&home.join(".claude.json"), &state);
+
+    let moved = w.moved(HARP).unwrap();
+
+    assert_eq!(
+        moved,
+        Moved {
+            renamed: true,
+            checkouts: 1,
+            homes: 1,
+            marker: true,
+        }
+    );
+    let at = w.checkout(HARP).display().to_string();
+    let listed = git(&w.project, &["worktree", "list", "--porcelain"]);
+    assert!(listed.contains(&at), "{listed}");
+    let state = w.read(&w.session_home(HARP).join(".claude.json"));
+    assert!(state.contains(&at) && !state.contains(&to), "{state}");
+}
+
+// A live session refuses a move of legacy checkouts alone too, where there
+// is no rename for taskloom to refuse: the checkouts stay where its
+// engine works.
+#[test]
+fn a_live_session_refuses_even_a_move_of_legacy_checkouts_alone() {
+    let w = World::new(HARP);
+    let mut locks = liveness::LockFiles::new(Arc::clone(&w.fs), &w.home, HARP);
+    let _held = locks.hold(SESSION).unwrap();
+
+    let refused = w.moved(HARP).unwrap_err();
+
+    assert_eq!(
+        refused,
+        MoveError::Live {
+            project: HARP.to_string(),
+            lock: w.lock(HARP).display().to_string(),
+        }
+    );
+    assert!(w.exists(&w.legacy_checkout().join("README.md")));
+    assert!(!w.exists(&w.checkout(HARP)));
+}
+
+// A project no session has locked yet has no locks directory: nothing is
+// live, and it moves. One whose locks cannot be listed is no proof that none
+// is live: the move is refused, naming the place, and nothing moves.
+#[test]
+fn a_project_without_locks_moves_and_one_whose_locks_cannot_be_read_does_not() {
+    let w = World::new(UID);
+    let locks = w.lock(UID).parent().unwrap().to_path_buf();
+    w.fs.remove_dir_all(&locks).unwrap();
+    assert!(w.moved(HARP).unwrap().renamed);
+
+    let w = World::new(UID);
+    let locks = w.lock(UID).parent().unwrap().to_path_buf();
+    w.fs.remove_dir_all(&locks).unwrap();
+    w.put(&locks, "not a directory\n");
+    let refused = w.moved(HARP).unwrap_err();
+    assert!(
+        matches!(&refused, MoveError::Io { path, .. } if *path == locks.display().to_string()),
+        "{refused:?}"
+    );
+    assert!(w.exists(&w.legacy_checkout()));
+    assert!(!w.exists(&w.home.join("projects").join(HARP)));
+}
+
 // The marker follows the directory, never leads it: a project with no entry
 // under either id has moved nothing, so its marker still names its id (the
 // id its client's paths are made by), and it is not moved whole.

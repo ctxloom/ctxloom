@@ -719,7 +719,7 @@ async fn an_owner_filter_naming_a_session_of_another_project_is_refused_there_on
         .await
         .unwrap();
     f.mint("amber-swift-owl").await;
-    mint_elsewhere(&f, "far-heron", "other-project", "bright-fox").await;
+    mint_elsewhere(&f, "other-project", "other-project", "bright-fox").await;
     f.catch_up().await;
     let watched = |parent: &str| v1::WatchTopRequest {
         parent: parent.to_string(),
@@ -733,7 +733,11 @@ async fn an_owner_filter_naming_a_session_of_another_project_is_refused_there_on
         "{missing:?}"
     );
     // Its own project, and every project, have it.
-    assert!(f.api.watch_top(watched("projects/far-heron")).await.is_ok());
+    assert!(f
+        .api
+        .watch_top(watched("projects/other-project"))
+        .await
+        .is_ok());
     assert!(f.api.watch_top(watched("projects/-")).await.is_ok());
 }
 

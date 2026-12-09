@@ -10,7 +10,7 @@ use daemon_application::{
 use daemon_proto::v1;
 use run_ports::{Launch, LaunchKind, Stdio, TurnCommand};
 
-use crate::server::tests::fixture;
+use crate::server::tests::named_apart;
 
 const ROOT: &str = "0195f0a4-7b1e-7000-8000-000000000001";
 const SESSION: &str = "projects/calm-quiet-heron/sessions/amber-quiet-heron";
@@ -122,7 +122,7 @@ fn terminal(parent: &str) -> v1::CreateRunRequest {
 }
 
 async fn resolved() -> crate::server::tests::Fixture {
-    let f = fixture(vec!["calm-quiet-heron"]);
+    let f = named_apart("calm", "calm-quiet-heron").await;
     f.api
         .resolve_project(v1::ResolveProjectRequest {
             caller: Some(v1::Caller {

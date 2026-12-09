@@ -14,8 +14,9 @@
 //!    (`git worktree repair`);
 //! 5. each session home's engine state (claude's transcripts folders, state
 //!    file and plugin records, which name absolute paths) relocated;
-//! 6. the checkout's marker, when it still says the id, rewritten to the
-//!    harp.
+//! 6. the checkout's marker, when it still says the id and the move is
+//!    whole ([`Mover::moved_whole`]), rewritten to the harp: the marker
+//!    follows the directory, never leads it.
 //!
 //! Every move is a rename(2) on the one filesystem the home is on: nothing
 //! is copied. Each step is idempotent, so a move cut short is finished by
@@ -137,14 +138,15 @@ pub(crate) struct Mover {
 }
 
 impl Mover {
-    /// A mover of the projects under `home`. A test build refuses the
+    /// A mover of the projects under `home`. A test build (its unit tests,
+    /// or a `test-support` binary the acceptance tests drive) refuses the
     /// account's own home: its tests move temporary homes only.
     pub(crate) fn new(
         fs: Arc<dyn Fs>,
         home: &Path,
         env: Arc<process_env::EnvSnapshot>,
     ) -> Result<Mover, MoveError> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(own) = env.home().map(|h| Path::new(h).join(".ctxloom")) {
             if home.starts_with(&own) {
                 return Err(MoveError::OwnHome {
@@ -219,6 +221,45 @@ impl Mover {
             homes,
             marker: self.mark(project)?,
         })
+    }
+
+    /// Each of `projects` moved, at a daemon's start before it serves: a
+    /// move made or refused is said in one line (a refusal by its code and
+    /// args, tried again at the next start), one with nothing to move says
+    /// nothing. The projects moved whole, to be recorded on their streams
+    /// (`Api::record_project_id_moved`; a resend is a DUPLICATE).
+    pub(crate) fn move_all(&self, projects: &[Split], say: &mut dyn FnMut(&str)) -> Vec<Split> {
+        let mut whole = Vec::new();
+        for project in projects.iter().filter(|p| !p.harp.is_empty()) {
+            match self.move_project(project) {
+                Ok(moved) if moved != Moved::default() => say(&format!(
+                    "project {} moved to its one id {}: {} checkouts, {} session homes, marker {}",
+                    project.uid,
+                    project.harp,
+                    moved.checkouts,
+                    moved.homes,
+                    if moved.marker { "rewritten" } else { "left" }
+                )),
+                Ok(_) => {}
+                Err(refused) => say(&format!("project {} not moved: {refused}", project.uid)),
+            }
+            if self.moved_whole(project) {
+                whole.push(project.clone());
+            }
+        }
+        whole
+    }
+
+    /// Whether `project`'s directories are wholly its harp's: its entry
+    /// under the harp, none under its id, no legacy checkouts. Never for a
+    /// project whose id is its harp, which moves nothing to.
+    pub(crate) fn moved_whole(&self, project: &Split) -> bool {
+        let entries = self.home.join("projects");
+        let legacy = isolation_ports::legacy_worktrees_root(&self.home, &project.uid);
+        project.uid != project.harp
+            && !self.is_dir(&entries.join(&project.uid))
+            && self.is_dir(&entries.join(&project.harp))
+            && !self.is_dir(&legacy)
     }
 
     /// Refused while any lock under `entry`'s `locks` is held.
@@ -339,7 +380,7 @@ impl Mover {
     /// The marker at `project`'s root rewritten to its harp when it says its
     /// uid; a marker that says anything else, or none, is left as it is.
     fn mark(&self, project: &Split) -> Result<bool, MoveError> {
-        if project.uid == project.harp || project.root.is_empty() {
+        if !self.moved_whole(project) || project.root.is_empty() {
             return Ok(false);
         }
         let marker = Path::new(&project.root).join(MARKER);

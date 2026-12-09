@@ -288,6 +288,11 @@ impl SessionIndex {
             .map(|row| row.harp.as_str())
     }
 
+    /// Every project, as its stream says it.
+    pub fn projects(&self) -> Vec<ProjectRow> {
+        self.projects.values().cloned().collect()
+    }
+
     /// The project named `harp`, as its stream says it.
     pub fn project_named_by(&self, harp: &str) -> Option<ProjectRow> {
         self.projects.values().find(|row| row.harp == harp).cloned()

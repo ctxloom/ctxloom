@@ -1024,6 +1024,9 @@ async fn start(
         Arc::new(super::places::ProjectPlaces::at(fs, home, temp)),
         Arc::new(super::places::StorePurges(core.share())),
     );
+    // Before anything is served, so no session of this daemon starts
+    // meanwhile: each split project's directories moved to its one id.
+    move_split_projects(fs, home, env, kept, &api, say).await;
     let calls = served(
         api,
         (fs, files, trash_clock(env)?),
@@ -1082,6 +1085,50 @@ async fn start(
         Err(detail) => {
             let _ = listener.stop().await;
             Err(detail)
+        }
+    }
+}
+
+/// The move of each split project's directories to its one id (owner
+/// rulings 2026-12-08 and 2026-12-09, `project_move`), from the projects the
+/// kept session index holds: each move said in the log, each refusal by its
+/// code (tried again at the next start), each move made whole recorded on
+/// the project's stream, which is what lets a client name it by its harp.
+async fn move_split_projects<E: run_ports::Edge + 'static>(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    env: &Arc<process_env::EnvSnapshot>,
+    kept: &Projectors,
+    api: &daemon_api::Api<E>,
+    say: &Say,
+) {
+    use super::project_move::{Mover, Split};
+    let Some(index) = &kept.index else {
+        return;
+    };
+    let projects: Vec<Split> = index
+        .index()
+        .projects()
+        .into_iter()
+        .map(|row| Split {
+            uid: row.project_id,
+            harp: row.harp,
+            root: row.root,
+        })
+        .collect();
+    let mover = match Mover::new(Arc::clone(fs), home, Arc::clone(env)) {
+        Ok(mover) => mover,
+        Err(refused) => return said(say, &format!("no project moved: {refused}")),
+    };
+    for whole in mover.move_all(&projects, &mut |line| said(say, line)) {
+        if let Err(failed) = api.record_project_id_moved(&whole.uid, &whole.harp).await {
+            said(
+                say,
+                &format!(
+                    "project {} moved, its move not recorded: {failed}",
+                    whole.uid
+                ),
+            );
         }
     }
 }

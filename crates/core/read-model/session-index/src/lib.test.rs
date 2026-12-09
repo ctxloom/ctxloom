@@ -1129,6 +1129,18 @@ fn a_project_is_found_by_its_harp_with_its_registration() {
     assert!(index.index().project_named_by("far-heron").is_none());
 }
 
+// Every project the index holds, as a daemon's start walks them (the move
+// of a split project's directories, owner ruling 2026-12-09).
+#[test]
+fn every_project_is_listed_with_its_row() {
+    let index = SessionIndexes::default();
+    assert!(index.index().projects().is_empty());
+    hand(&index, project_book(Some("calm-quiet-heron"), 2));
+    let listed = index.index().projects();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].harp, "calm-quiet-heron");
+}
+
 // Owner, 2026-11-12 (after step 5): a project registered outside git that
 // adopted its first VCS identity is found with it; its root stays.
 #[test]

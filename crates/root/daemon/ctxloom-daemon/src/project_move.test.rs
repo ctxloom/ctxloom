@@ -321,3 +321,71 @@ fn every_move_error_has_its_message_with_exactly_its_args() {
         assert_eq!(names, used, "{}", sample.code());
     }
 }
+
+// The marker follows the directory, never leads it: a project with no entry
+// under either id has moved nothing, so its marker still names its id (the
+// id its client's paths are made by), and it is not moved whole.
+#[test]
+fn a_project_with_no_entry_keeps_its_marker_and_is_not_moved_whole() {
+    let w = World::new(UID);
+    w.fs.remove_dir_all(&w.home.join("projects").join(UID))
+        .unwrap();
+    w.fs.remove_dir_all(&w.home.join("worktrees")).unwrap();
+    let moved = w.moved(HARP).unwrap();
+    assert_eq!(moved, Moved::default());
+    assert_eq!(w.read(&w.marker()).trim(), UID);
+    assert!(!w.mover().moved_whole(&w.split(HARP)));
+}
+
+// Moved whole: the entry under the harp, nothing under the id, no legacy
+// checkouts. Only then is the move recorded on the project's stream.
+#[test]
+fn a_project_is_moved_whole_only_once_nothing_is_left_under_its_id() {
+    let w = World::new(UID);
+    assert!(!w.mover().moved_whole(&w.split(HARP)));
+    w.moved(HARP).unwrap();
+    assert!(w.mover().moved_whole(&w.split(HARP)));
+    let own = World::new(HARP);
+    own.moved(HARP).unwrap();
+    assert!(
+        !own.mover().moved_whole(&own.split(HARP)),
+        "its id is its harp"
+    );
+}
+
+// A daemon's start: each project moved, each refusal said with its code and
+// left for the next start, and the moves made whole handed back to be
+// recorded on their streams; a project with nothing to move says nothing.
+#[test]
+fn a_start_moves_every_project_and_says_each_refusal_by_its_code() {
+    let w = World::new(UID);
+    let mut lines = Vec::new();
+    let mut locks = liveness::LockFiles::new(Arc::clone(&w.fs), &w.home, UID);
+    let held = locks.hold(SESSION).unwrap();
+    let recorded = w
+        .mover()
+        .move_all(&[w.split(HARP)], &mut |l| lines.push(l.to_string()));
+    assert!(recorded.is_empty());
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("ctxloom-daemon-project-move-live"),
+        "{lines:?}"
+    );
+    drop(held);
+    lines.clear();
+    let recorded = w
+        .mover()
+        .move_all(&[w.split(HARP)], &mut |l| lines.push(l.to_string()));
+    assert_eq!(recorded, [w.split(HARP)]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    lines.clear();
+    let again = w
+        .mover()
+        .move_all(&[w.split(HARP)], &mut |l| lines.push(l.to_string()));
+    assert_eq!(
+        again,
+        [w.split(HARP)],
+        "recorded again: a resend is a DUPLICATE"
+    );
+    assert!(lines.is_empty(), "nothing moved, nothing said: {lines:?}");
+}

@@ -54,10 +54,33 @@ never by review alone.
      process is the daemon's client.
    - A CLI command, a hook or a frontend that needs a write sends it. One that
      needs a read asks a projection the daemon serves.
-5. **The write side never reads a projection.**
+5. **An aggregate never depends on a projection** (owner ruling 2026-12-04).
    - An aggregate decides on its own state and on the evidence in the
-     command.
-   - The caller gathers that evidence before it sends the command.
+     command. It holds no read model and reads none.
+   - Everything around the aggregate MAY read projections: application
+     handlers, runners and policies. The daemon's command handler can look up
+     what a decision needs and put it in the command as evidence.
+   - Rule 2 still binds projectors: a projector folds events and never reads
+     another projector's read model.
+
+6. **Replay never feeds an LLM** (owner ruling 2026-12-04).
+   - An agent's LLM context is a lossy, non-rebuildable, per-session
+     projection, and every input to it costs tokens. It is not a read
+     model: it is never caught up, refolded or replayed into. The same holds
+     for ctxloom's own one-shot LLM calls, such as the titler and the
+     distiller.
+   - Every input into an LLM is a side effect, at most once per item per
+     context: a message, a wake, hook context, a clear, a task or a one-shot
+     call. It is gated by a keyed fact on the session's stream, recorded
+     through the coordinator. A DUPLICATE answer does nothing.
+   - A restart, a catch-up, a refold, an outbox drain or a resend rebuilds
+     state only. A re-send after a context reset (clear, compaction,
+     repurpose, a fresh conversation) is a NEW delivery that a command or a
+     policy decides, under a new key. It is never a replay.
+   - Enforcement: only the engine-feed layer holds the `AgentFeed` port. Its
+     methods take a token built from a non-DUPLICATE gate answer, and no
+     projector handler or catch-up reaches it (an ast-grep rule with a
+     violating fixture).
 
 ## Events carry the change; the state is the fold
 
@@ -67,9 +90,6 @@ produces over the life of the stream, not the content of any one message.
   does not repeat the whole state, re-send what an earlier event said, or
   carry what the fold already holds.
 - A reader that needs the whole picture folds the stream.
-- Large or sensitive payloads are recorded by size and digest, not as text.
-  The tool-call input is the precedent: it was two thirds of a store's event
-  bytes.
 
 ## Enforcement: hard fail
 

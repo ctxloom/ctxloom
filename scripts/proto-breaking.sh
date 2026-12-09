@@ -3,7 +3,7 @@
 # rules): `just proto-breaking <base> [<head>]`. A change that breaks what an
 # older client or daemon speaks (a renumbered or retyped field, a removed
 # field or rpc, a renamed json name) fails; the base is the SAME commit the
-# landing gate (`land-ratchet`, `closeout`), `push-check` and `merge-check`
+# landing gate (`closeout-ratchet`, `closeout`), `push-check` and `merge-check`
 # judge against. <head> is a commit to judge (push-check judges the pushed
 # commit, not the checkout); without it, the working tree.
 #

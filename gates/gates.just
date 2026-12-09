@@ -371,7 +371,7 @@ test: (_require-nextest "test")
 # Test what the commit changes: lefthook's pre-commit step. Runs the OWN
 # tests of every crate with a staged change, and no dependent's (owner ruling
 # of 2026-11-13, fast hooks: a library's change does not run the binary's
-# acceptance suite; the landing gate, `land-ratchet`, runs every test).
+# acceptance suite; the landing gate, `closeout-ratchet`, runs every test).
 # `scope` `dependents` adds the workspace crates depending on them, as
 # `test-commit` asks on the default branch, where no red may be committed. A
 # staged workspace-wide file (`workspace_wide`), or crate source no crate
@@ -440,7 +440,7 @@ test-commit:
     #!/usr/bin/env bash
     set -euo pipefail
     # The staged tree already passed the landing gate's whole workspace run
-    # (gates/tree-stamp.sh, recorded by land-ratchet before the commit): the
+    # (gates/tree-stamp.sh, recorded by closeout-ratchet before the commit): the
     # same content is not tested twice. Any other tree tests as ever.
     if stamp=$('{{gates_root}}/gates/tree-stamp.sh' check '{{gates_root}}' "$(git -C '{{gates_root}}' write-tree 2>/dev/null)" 2>/dev/null); then
         echo "ok   test-commit ($stamp)"
@@ -743,6 +743,82 @@ mutants-staged: _mutants-no-features
     '{{gates_root}}/gates/memory-cap.sh' mutants-staged '{{mutants_memory_max}}' '{{mutants_swap_max}}' --check
     exec just --justfile '{{gates_root}}/justfile' _staged-tree _mutants-affected
 
+# Mutation-test what a branch changes against its base, on CI's pull requests
+# (.github/workflows/ci.yml), in place in the checkout (a CI checkout is
+# throwaway): ONLY the lines `git diff -U0 <base>...HEAD` adds or changes
+# (scripts/mutants-pr-scope.sh; `_cherenkov-judge`'s `at`), with every guard
+# of that judge. The verdict is `_mutants-pr-verdict`: any surviving mutant
+# in those lines fails, whatever the tier's threshold; a survivor elsewhere in
+# a touched file is not judged. Its self-test is scripts/mutants-pr.selftest.sh.
+[no-exit-message]
+[group('closeout')]
+[doc("CI's PR mutation gate: mutate only the lines changed against <base>; any survivor fails: mutants-pr <base>")]
+mutants-pr base: _mutants-no-features
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just --justfile '{{gates_root}}/justfile' _require-cherenkov mutants-pr
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    cd '{{gates_root}}'
+    scripts/mutants-pr-scope.sh '{{base}}' "$work/files" "$work/at" > "$work/said"
+    if [ ! -s "$work/at" ]; then
+        echo "ok   mutants-pr (no mutants: the branch changes no Rust source line)"
+        exit 0
+    fi
+    '{{gates_root}}/gates/memory-cap.sh' mutants-pr '{{mutants_memory_max}}' '{{mutants_swap_max}}' --check
+    just --justfile '{{gates_root}}/justfile' _run mutants-pr "$(cat "$work/said")" mutants \
+        just --justfile '{{gates_root}}/justfile' _mutants-pr-run "$work/files" "$work/at"
+
+# `_cherenkov-judge` over the changed lines, then `_mutants-pr-verdict`.
+[no-exit-message]
+_mutants-pr-run files at:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=${GATE_LOG_DIR:-{{gates_root}}/target/logs}/mutants-pr
+    just --justfile '{{gates_root}}/justfile' _cherenkov-judge mutants-pr '{{files}}' "$out" no '{{at}}'
+    just --justfile '{{gates_root}}/justfile' _mutants-pr-verdict "$out" 0
+
+# The PR gate's verdict from the mutants.out `_cherenkov-judge` converted: a
+# red baseline (`rc` 4) is the gate's exit too, a run that ended before a
+# verdict fails, no mutant in the changed lines passes, and otherwise every
+# mutant judged must be killed (caught or timed out). A mutant found but never
+# tested, or a run that found mutants and judged none (all unviable), fails: a
+# gate that passes by not judging has shown nothing. The failure goes to
+# <out>/verdict.txt, for `_extract-mutants`.
+[no-exit-message]
+_mutants-pr-verdict out rc:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out='{{out}}' rc='{{rc}}'
+    outcomes=$out/mutants.out/outcomes.json
+    verdict() { mkdir -p "$out"; printf '%s\n' "$@" | tee -a "$out/verdict.txt"; }
+    case "$rc" in
+        0|2|3) ;;
+        4) verdict "the tree's tests fail unmutated (the mutation baseline); fix them first"; exit 4 ;;
+        *) verdict "the mutation run failed before a verdict (exit $rc)"; exit 1 ;;
+    esac
+    if [ ! -f "$outcomes" ] || [ "$(jq '.total_mutants // 0' "$outcomes")" -eq 0 ]; then
+        echo "mutants-pr: no mutants: the changed lines hold no mutable code."
+        exit 0
+    fi
+    found=$(jq '.total_mutants' "$outcomes")
+    tested=$(jq '[.outcomes[] | select(.scenario | type == "object")] | length' "$outcomes")
+    missed=$(jq '[.outcomes[] | select(.summary == "MissedMutant")] | length' "$outcomes")
+    killed=$(jq '[.outcomes[] | select(.summary == "CaughtMutant" or .summary == "Timeout")] | length' "$outcomes")
+    if [ "$tested" -ne "$found" ]; then
+        verdict "$found mutants found but $tested tested; nothing is judged until every one is"
+        exit 1
+    fi
+    if [ "$missed" -gt 0 ]; then
+        verdict "$missed surviving mutant(s) in the lines this branch changes (no test failed with the change applied); $killed killed"
+        exit 1
+    fi
+    if [ "$killed" -eq 0 ]; then
+        verdict "the run judged nothing: $found mutants found and none judged (every one unviable)"
+        exit 1
+    fi
+    echo "mutants-pr: $killed mutants in the changed lines, all killed."
+
 # Fail, never skip, when cherenkov is missing (the debugger-driven mutation
 # tester, on PATH; it needs gdb 14 or later).
 [positional-arguments]
@@ -807,6 +883,10 @@ _mutants-affected:
 # A Cherenkov that fails before a verdict (no program run, no event stream) is
 # exit 1.
 #
+# `at` (a file of `FILE:FIRST-LAST` places, scripts/mutants-pr-scope.sh) narrows
+# the run to the mutants whose span touches those lines of the listed files
+# (`--at`, beside each `-f`); the scope and tree guards hold unchanged.
+#
 # `verdict` "no" (the nightly's shards) stops after the conversion: the
 # shards' mutants.out are scored together by `mutants-score`.
 #
@@ -824,10 +904,10 @@ _mutants-affected:
 # tree's lock either: fd 9 is closed for the run.
 [positional-arguments]
 [no-exit-message]
-_cherenkov-judge gate files out="" verdict="yes": _mutants-no-features
+_cherenkov-judge gate files out="" verdict="yes" at="": _mutants-no-features
     #!/usr/bin/env bash
     set -euo pipefail
-    gate=$1 files=$2 out=${3:-} judge=${4:-yes}
+    gate=$1 files=$2 out=${3:-} judge=${4:-yes} at=${5:-}
     root='{{gates_root}}'
     [ -n "$out" ] || out=${GATE_LOG_DIR:-$root/target/logs}/$gate
     rm -rf "$out"
@@ -876,16 +956,30 @@ _cherenkov-judge gate files out="" verdict="yes": _mutants-no-features
     # never runs: give them the same guard (every inherited home is a file,
     # CTXLOOM_TEST_HARNESS=1) from the one source of that list.
     mapfile -t guard_env < <(cd "$root" && scripts/nextest-guard-homes.sh --print)
+    # The line scope (`at`: a file of FILE:FIRST-LAST places): one --at for
+    # each place of a file this run's family holds, so only the mutants whose
+    # span touches a listed line are run, and the unbuilt-file guard below
+    # plans the same set. With no `at` the run is the files' whole.
+    at_scope=()
+    line_scope() {
+        at_scope=()
+        [ -n "$at" ] || return 0
+        local place
+        while IFS= read -r place; do
+            [ -z "$place" ] || ! grep -qxF -- "${place%:*}" <<< "$1" || at_scope+=(--at "$place")
+        done < "$at"
+    }
     config_of() { if [ "$1" = default ]; then echo "$root/.cargo/mutants.toml"; else echo "$root/.cargo/mutants.$1.toml"; fi; }
     rc=0
     for fam in "${!files_of[@]}"; do
         config=$(config_of "$fam")
         scope=()
         while IFS= read -r file; do [ -z "$file" ] || scope+=(-f "$file"); done <<< "${files_of[$fam]}"
+        line_scope "${files_of[$fam]}"
         fam_rc=0
         setsid --wait bash -c 'echo $$ > "$1"; shift; exec "$@"' cherenkov-session "$session" \
             env MEMORY_CAP_REAP=3 "${guard_env[@]}" "$root/gates/memory-cap.sh" "$gate" '{{mutants_memory_max}}' '{{mutants_swap_max}}' \
-            cherenkov run --format json --ephemeral --config "$config" --test-workspace false "${scope[@]}" "$root" \
+            cherenkov run --format json --ephemeral --config "$config" --test-workspace false "${scope[@]}" "${at_scope[@]}" "$root" \
             > "$out/events/$fam.jsonl" 2> "$out/events/$fam.stderr" 9>&- &
         wait "$!" || fam_rc=$?
         reap
@@ -925,7 +1019,8 @@ _cherenkov-judge gate files out="" verdict="yes": _mutants-no-features
             config=$(config_of "$fam")
             scope=()
             while IFS= read -r file; do [ -z "$file" ] || scope+=(-f "$file"); done <<< "${files_of[$fam]}"
-            cherenkov plan --names --config "$config" --exclude '*.test.rs' "${scope[@]}" "$root" 2>/dev/null | grep -E '^[^ ]+\.rs:[0-9]+:[0-9]+: replace ' | cut -d: -f1 | sort -u > "$work/expected" || true
+            line_scope "${files_of[$fam]}"
+            cherenkov plan --names --config "$config" --exclude '*.test.rs' "${scope[@]}" "${at_scope[@]}" "$root" 2>/dev/null | grep -E '^[^ ]+\.rs:[0-9]+:[0-9]+: replace ' | cut -d: -f1 | sort -u > "$work/expected" || true
             jq -r 'select(.event == "mutant.planned") | .file' "$out/events/$fam.jsonl" | sort -u > "$work/got"
             comm -23 "$work/expected" "$work/got" >> "$out/unbuilt.txt"
         done

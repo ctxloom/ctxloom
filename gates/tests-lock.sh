@@ -11,7 +11,7 @@
 # staged, and took no lock. Now every whole-workspace run takes this one:
 # `test`, the workspace leg of `test-staged` (`_test-workspace`, and
 # `push-check`'s and `merge-check`'s through it), `_tests --workspace` run by
-# itself, so `closeout`'s, `closeout-ratchet`'s and `land-ratchet`'s test
+# itself, so `closeout`'s and `closeout-ratchet`'s test
 # legs, and scripts/ratchet-base.sh's feature runner. A per-crate run
 # (`_tests <packages>`, `test-pkg`, `test-staged`'s changed crates) does not.
 #
@@ -45,7 +45,7 @@
 # command, and a run that finds it naming its lock file is inside the
 # holder's run and takes nothing (flock would block on its own ancestor:
 # the lock is per open file description, and the descriptor is not passed
-# down, below). So `land-ratchet` -> `test` -> `_test-workspace` ->
+# down, below). So `closeout-ratchet` -> `test` -> `_test-workspace` ->
 # `_tests --workspace` takes it once, at the outermost.
 #
 # The descriptor (8) is this script's alone: the command runs with `8>&-`.

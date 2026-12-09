@@ -148,6 +148,59 @@ fn asking_for_a_premised_companion_fragment_by_name_delivers_it() {
     assert!(assembled.missing_fragments.is_empty());
 }
 
+// A session's own `context_assemble` (ungraded-appetite): its launch carried
+// the companions' fragments and the index of their premises, so an assembly
+// for a caller that holds a launch adds neither again, only what it asked.
+#[test]
+fn an_assembly_for_a_launched_session_adds_no_companion_fragment_again() {
+    let companions = only_reprise(Loaded(LOADOUT.to_string()));
+    let (library, _) = setup(&[CONFIG_WITH], &companions, &[]);
+    let assembled = library
+        .assemble(
+            &plain(),
+            &AssembleRequest {
+                fragments: vec!["own".to_string()],
+                held_launch: true,
+                ..AssembleRequest::default()
+            },
+        )
+        .result
+        .unwrap();
+    assert_eq!(
+        assembled.fragments_loaded,
+        ["ctxloom+local:own#fragments/own"]
+    );
+    assert!(assembled.premised.is_empty(), "{:?}", assembled.premised);
+    assert!(
+        !assembled.context.contains("COMPANION-MARKER"),
+        "{}",
+        assembled.context
+    );
+}
+
+// What it asks of a companion by name it is still given.
+#[test]
+fn a_launched_session_is_given_the_companion_fragment_it_names() {
+    let companions = only_reprise(Loaded(LOADOUT.to_string()));
+    let (library, _) = setup(&[CONFIG_WITH], &companions, &[]);
+    let assembled = library
+        .assemble(
+            &plain(),
+            &AssembleRequest {
+                fragments: vec!["ctxloom+companion:reprise#fragments/later".to_string()],
+                held_launch: true,
+                ..AssembleRequest::default()
+            },
+        )
+        .result
+        .unwrap();
+    assert_eq!(
+        assembled.fragments_loaded,
+        ["ctxloom+companion:reprise#fragments/later"]
+    );
+    assert!(assembled.context.contains("LATER-BODY"));
+}
+
 #[test]
 fn only_a_registered_companion_is_asked() {
     let companions = [("ltk", Loaded(LOADOUT.to_string()))];

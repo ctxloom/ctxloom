@@ -30,6 +30,10 @@ pub struct AssembleRequest {
     /// 2026-11-17: the daemon answers it as data, `Assembled::premised`,
     /// and the driving edge renders it).
     pub surface: Option<library::premise::Surface>,
+    /// The caller is a launched session, which already holds what its launch
+    /// carried: the companions' fragments and the index of their premises.
+    /// Its assembly is what it asked for alone, so none of it is sent twice.
+    pub held_launch: bool,
 }
 
 /// Nothing asked, at rest: the index rendered for the CLI.
@@ -40,6 +44,7 @@ impl Default for AssembleRequest {
             fragments: Vec::new(),
             tags: Vec::new(),
             surface: Some(library::premise::Surface::AtRest),
+            held_launch: false,
         }
     }
 }
@@ -245,6 +250,21 @@ impl Project {
         surface: Option<Surface>,
         findings: &mut Vec<Finding>,
     ) -> Package {
+        self.assemble_selected(set, fragments, tags, surface, true, findings)
+    }
+
+    /// [`Project::assemble_set`], the companions' fragments asked after the
+    /// selected ones only with `companions`: a launched session holds them
+    /// already, and is given only what it names.
+    fn assemble_selected(
+        &mut self,
+        set: &[ResolvedProfile],
+        fragments: &[String],
+        tags: &[String],
+        surface: Option<Surface>,
+        companions: bool,
+        findings: &mut Vec<Finding>,
+    ) -> Package {
         let request = SelectRequest {
             fragments: fragments.to_vec(),
             tags: tags.to_vec(),
@@ -256,9 +276,13 @@ impl Project {
             surface,
         };
         // The registered companions' fragments follow the selected ones, and
-        // are read from a catalog that holds their loadouts.
+        // are read from a catalog that holds their loadouts (a companion's
+        // fragment named outright is found there too).
         let catalog = self.catalog_with_companions();
-        let selection = compose::with_companion_asks(selection, &catalog);
+        let selection = match companions {
+            true => compose::with_companion_asks(selection, &catalog),
+            false => selection,
+        };
         let package = compose::assemble(&catalog, &selection, &options);
         findings.extend(package.findings.iter().cloned());
         package
@@ -617,13 +641,26 @@ impl Project {
         surface: Option<Surface>,
         findings: &mut Vec<Finding>,
     ) -> Result<Package, AppError> {
+        self.compose_with(selection, surface, true, findings)
+    }
+
+    /// [`Project::compose`], the companions' fragments added only with
+    /// `companions` (see [`AssembleRequest::held_launch`]).
+    fn compose_with(
+        &mut self,
+        selection: &Selection,
+        surface: Option<Surface>,
+        companions: bool,
+        findings: &mut Vec<Finding>,
+    ) -> Result<Package, AppError> {
         if selection.profiles.is_empty()
             && selection.fragments.is_empty()
             && selection.tags.is_empty()
-            && self
-                .catalog_with_companions()
-                .companion_fragments()
-                .is_empty()
+            && (!companions
+                || self
+                    .catalog_with_companions()
+                    .companion_fragments()
+                    .is_empty())
         {
             // Nothing selected and no companion to add to it. (With one, the
             // assembly goes on: Go assembles the companions' fragments
@@ -632,11 +669,12 @@ impl Project {
         }
         let set = self.resolve_profiles(&selection.profiles, findings)?;
         self.served(&set, findings);
-        let package = self.assemble_set(
+        let package = self.assemble_selected(
             &set,
             &selection.fragments,
             &selection.tags,
             surface,
+            companions,
             findings,
         );
         refuse_empty(selection, &package)?;
@@ -675,7 +713,12 @@ impl Project {
         } else {
             selection
         };
-        let package = self.compose(&selection, request.surface, &mut findings)?;
+        let package = self.compose_with(
+            &selection,
+            request.surface,
+            !request.held_launch,
+            &mut findings,
+        )?;
         for finding in library::findings::said(&findings) {
             self.notices.push(Notice::finding(finding));
         }

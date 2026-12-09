@@ -1,0 +1,18 @@
+[package]
+name = "runner-proto"
+version = "0.1.0"
+description = "Wire types of the session runner's protocol with the daemon, generated from proto/ctxloom/runner"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost.workspace = true
+prost-types.workspace = true
+
+[build-dependencies]
+angzarr-build.workspace = true
+
+[lints]
+workspace = true

@@ -10,7 +10,22 @@
 
 use daemon_proto::{v1, Packages, API_FAMILY};
 
-use crate::ApiRefusal;
+use crate::{ApiRefusal, ApiRejection, Rejection};
+
+/// The runner protocol's family (`ctxloom.runner.v1`): what a session's
+/// runner and the daemon speak on the runner's own streams. Accepted like
+/// every family, but offered only by a runner ([`runner_offer`]), never in
+/// the shared [`offer`]: a daemon that predates it would refuse every client
+/// whose offer named it.
+pub const RUNNER_FAMILY: &str = "ctxloom.runner";
+
+/// The families a runner speaks besides its own: the daemon API (its reads
+/// and use cases) and the domains whose facts and commands it writes.
+const RUNNER_SPEAKS: [&str; 3] = [API_FAMILY, "ctxloom.runs", "ctxloom.sessions"];
+
+/// The families whose services a call's path is held to: a call on one is
+/// refused unless the offer named the package of the service it calls.
+const PATH_FAMILIES: [&str; 2] = [API_FAMILY, RUNNER_FAMILY];
 
 /// One family of proto packages, and the range of its versions.
 struct Family {
@@ -21,7 +36,7 @@ struct Family {
 
 /// Every family under `proto/ctxloom/`: the daemon API and the domains'.
 /// `floor == current` until a family has a second package.
-const FAMILIES: [Family; 7] = [
+const FAMILIES: [Family; 8] = [
     Family {
         name: "ctxloom",
         floor: 1,
@@ -34,6 +49,11 @@ const FAMILIES: [Family; 7] = [
     },
     Family {
         name: "ctxloom.library",
+        floor: 1,
+        current: 1,
+    },
+    Family {
+        name: RUNNER_FAMILY,
         floor: 1,
         current: 1,
     },
@@ -59,11 +79,24 @@ const FAMILIES: [Family; 7] = [
     },
 ];
 
-/// The package of every family this build sends, at its current version.
+/// The package of every family this build's clients send, at its current
+/// version: every family but the runner's.
 pub fn offer() -> Packages {
+    offer_of(|name| name != RUNNER_FAMILY)
+}
+
+/// What a runner offers: its own family's package and those of the
+/// families it speaks, at their current versions, in the family table's
+/// order.
+pub fn runner_offer() -> Packages {
+    offer_of(|name| name == RUNNER_FAMILY || RUNNER_SPEAKS.contains(&name))
+}
+
+fn offer_of(offered: impl Fn(&str) -> bool) -> Packages {
     Packages::of(
         FAMILIES
             .iter()
+            .filter(|family| offered(family.name))
             .map(|family| format!("{}.v{}", family.name, family.current)),
     )
 }
@@ -176,39 +209,71 @@ pub fn negotiate(
     })
 }
 
-/// The package of the daemon API's service a call's `path`
-/// (`/ctxloom.v2.CtxloomService/GetDaemon`) is made on; none for a path of
-/// another service (the coordinator's) or of another family.
-fn path_package(path: &str) -> Option<&str> {
+/// The family and package of the service a call's `path`
+/// (`/ctxloom.v2.CtxloomService/GetDaemon`,
+/// `/ctxloom.runner.v1.RunnerService/Attach`) is made on, when that family
+/// is one of [`PATH_FAMILIES`]; none for a path of another service (the
+/// coordinator's) or of another family.
+fn path_package(path: &str) -> Option<(&str, &str)> {
     let service = path.strip_prefix('/')?.split('/').next()?;
     let (package, _) = service.rsplit_once('.')?;
-    (split(package)?.0 == API_FAMILY).then_some(package)
+    let (family, _) = split(package)?;
+    PATH_FAMILIES.contains(&family).then_some((family, package))
 }
 
 /// [`negotiate`] for the call made on `path`: the offer is agreed as there,
 /// and the package of the service the path names, when it is the daemon
-/// API's, is one the offer agreed. A call on the service of a package it did
-/// not name is refused `CallPackageUnoffered`, whatever else is right with
-/// it. A lifecycle call (`GetDaemon`, `StopDaemon`) offers the first package
-/// alone and calls its service, which this holds.
+/// API's or the runner protocol's, is one the offer agreed of that family.
+/// A call on the service of a package it did not name is refused
+/// `CallPackageUnoffered` (`agreed`: what was agreed of that family),
+/// whatever else is right with it. A lifecycle call (`GetDaemon`,
+/// `StopDaemon`) offers the first package alone and calls its service, which
+/// this holds; so does a runner, offering [`runner_offer`] and calling its
+/// own protocol.
 pub fn negotiate_call(
     accepts: &[v1::PackageRange],
     offered: Option<&str>,
     path: &str,
 ) -> Result<Agreed, ApiRefusal> {
     let agreed = negotiate(accepts, offered)?;
-    let Some(package) = path_package(path) else {
+    let Some((family, package)) = path_package(path) else {
         return Ok(agreed);
     };
-    let of_api = agreed.packages.of_family(API_FAMILY);
-    if of_api.iter().any(|named| named == package) {
+    let of_family = agreed.packages.of_family(family);
+    if of_family.iter().any(|named| named == package) {
         return Ok(agreed);
     }
     Err(ApiRefusal::of(&v1::CallPackageUnoffered {
         package: package.to_string(),
-        agreed: of_api.iter().map(str::to_string).collect(),
+        agreed: of_family.iter().map(str::to_string).collect(),
         accepts: accepts.to_vec(),
     }))
+}
+
+/// What a runner makes of a daemon's refusal of its offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunnerOfferRead {
+    /// The daemon is older than the runner (`ClientRevisionNewer`): it does
+    /// not serve the runner protocol yet. The runner keeps what it holds and
+    /// tries again, as it does with a daemon that is down.
+    NotYet,
+    /// The runner is older than the daemon's floor
+    /// (`ClientRevisionUnliftable`): no daemon of this revision will take
+    /// it. The runner ends its session cleanly.
+    Unliftable,
+}
+
+/// How a runner reads `rejection`, the typed refusal a daemon answered its
+/// call with: none for a refusal that is not about the revision of its
+/// offer.
+pub fn runner_reads(rejection: &Rejection) -> Option<RunnerOfferRead> {
+    match rejection {
+        Rejection::Api(ApiRejection::ClientRevisionNewer { .. }) => Some(RunnerOfferRead::NotYet),
+        Rejection::Api(ApiRejection::ClientRevisionUnliftable { .. }) => {
+            Some(RunnerOfferRead::Unliftable)
+        }
+        _ => None,
+    }
 }
 
 fn newer(accepts: &[v1::PackageRange], package: &str, current: u32) -> ApiRefusal {

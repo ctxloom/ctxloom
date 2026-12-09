@@ -193,6 +193,14 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // A clear is the read side's (the clear policy): no state of the
         // session.
         SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {}
+        // A session's own launch: it is driven, with what its launch granted.
+        SessionEvent::AgentLaunched(launched) => {
+            state.driven = true;
+            state.grant = launched
+                .launch
+                .as_ref()
+                .and_then(|launch| launch.grant.clone());
+        }
         // A titler launch handed is the read side's, as a clear handed is.
         SessionEvent::OneShotHanded(_) => {}
         // Where its outbox stands: a flusher's draining and flushed facts.
@@ -210,6 +218,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::MessagesDelivered(_) => wake::apply(state, event),
         SessionEvent::SessionClosed(_)
         | SessionEvent::SessionReopened(_)
+        | SessionEvent::ChildAdmitted(_)
         | SessionEvent::ChildLaunched(_)
         | SessionEvent::ChildLaunchFailed(_)
         | SessionEvent::ChildEnded(_)

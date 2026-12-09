@@ -40,7 +40,7 @@ pub use approvals::{ask_of, settled_of, AnswerTarget, Answered, ApprovalAnswers}
 pub use backoff::Backoff;
 pub use caller::{
     delivery_of, AgentDescriptions, Caller, ChildWrites, Launch, Outbox, ProjectResolver, Queued,
-    Written, DELEGATION_LIMIT, HELD_QUEUED,
+    Written, HELD_QUEUED,
 };
 pub use client::{reconcile, reconcile_session, resolve, stop, CallError, Reconciled, SkewError};
 pub use daemon_api_contract::{

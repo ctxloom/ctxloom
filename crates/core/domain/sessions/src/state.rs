@@ -112,6 +112,12 @@ pub struct SessionState {
     /// Where its outbox stands, as its last recorded outbox fact said; none
     /// until one is recorded.
     pub outbox: Option<crate::OutboxState>,
+    /// The session has its own launch recorded (`AgentLaunched`): it is a
+    /// driven session, hosted from that record whether an owner launched it
+    /// or not.
+    pub driven: bool,
+    /// What its launch granted it; none: the defaults of its kind.
+    pub grant: Option<crate::Grant>,
 }
 
 impl From<SessionState> for sessions_proto::v1::SessionState {
@@ -170,6 +176,8 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             rehosted_at: value.rehosted_at,
             incarnation_lost_at: value.incarnation_lost_at,
             outbox: value.outbox.map(sessions_proto::v1::OutboxState::from),
+            driven: value.driven,
+            grant: value.grant.map(sessions_proto::v1::Grant::from),
         }
     }
 }
@@ -249,6 +257,8 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             rehosted_at: value.rehosted_at,
             incarnation_lost_at: value.incarnation_lost_at,
             outbox: value.outbox.map(crate::OutboxState::try_from).transpose()?,
+            driven: value.driven,
+            grant: value.grant.map(crate::Grant::try_from).transpose()?,
         })
     }
 }

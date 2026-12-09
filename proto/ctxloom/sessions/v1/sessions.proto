@@ -148,6 +148,12 @@ message SessionState {
   // woken, folded from `WakeIssued.woken` and dropped when delivered: what a
   // restarted poster starts from. Additive.
   repeated string woken = 48;
+  // The session has its own `AgentLaunched`: the daemon hosts it from that
+  // record, owned or not. Folded from `AgentLaunched`. Additive.
+  bool driven = 49;
+  // What its launch granted it (`AgentLaunch.grant`); absent: the defaults of
+  // its kind. Additive.
+  optional Grant grant = 50;
 }
 
 // What a titler failure says about trying again.

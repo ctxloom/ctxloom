@@ -13,10 +13,10 @@ use isolation_axes::{no_less_contained, Runtime, Workspace};
 
 use crate::wake::wakeable;
 use crate::{
-    live, takes, Child, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
-    ClearRequested, CloseSession, Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild,
-    MessageSent, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionEvent, SessionRef,
-    SessionRejection, SessionState,
+    live, takes, Child, ChildAdmitted, ChildEnded, ChildForgotten, ChildLaunchFailed,
+    ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild, ForgetChild,
+    IncarnationOwed, LaunchChild, MessageSent, RecordChildLaunchFailed, SendMessage, SessionClosed,
+    SessionEvent, SessionRef, SessionRejection, SessionState,
 };
 
 /// The namespace every keyed command id is derived in:
@@ -187,15 +187,15 @@ pub(crate) fn clear_requested(
     })
 }
 
-/// What a launch records on the owner `held`, whose own stream root is
-/// `me` (its id text): refused from any session but the owner itself (D25),
+/// What an owner `held`, whose own stream root is `me` (its id text),
+/// admits of a launch: refused from any session but the owner itself (D25),
 /// on a closed owner, with no incarnation open, past the delegation limit
 /// (fail closed), and into another repository that is not trusted (D26).
 pub(crate) fn child_launched(
     held: &SessionState,
     me: &str,
     launch: &LaunchChild,
-) -> Result<ChildLaunched, SessionRejection> {
+) -> Result<ChildAdmitted, SessionRejection> {
     let held = live(held)?;
     if let Some(requester) = &launch.requester {
         if requester.session != me || requester.project_id != held.project_id {
@@ -252,23 +252,13 @@ pub(crate) fn child_launched(
             root: launch.child_root.clone(),
         });
     }
-    Ok(ChildLaunched {
+    Ok(ChildAdmitted {
         child: Some(SessionRef {
             project_id: launch.child_project_id.clone(),
             session: launch.child_session.clone(),
         }),
         child_root: launch.child_root.clone(),
-        harp: launch.harp.clone(),
-        engine: launch.engine.clone(),
         depth: held.depth + 1,
-        prompt: launch.prompt.clone(),
-        agent: launch.agent.clone(),
-        client_program: Some(launch.client_program.clone()),
-        settings_places: launch.settings_places.clone(),
-        env: launch.env.clone(),
-        title: launch.title.clone(),
-        runtime: launch.runtime.clone(),
-        workspace: launch.workspace.clone(),
     })
 }
 
@@ -345,11 +335,18 @@ pub(crate) fn apply(state: &mut SessionState, event: &SessionEvent) {
             state.closed_cause.clear();
             state.closed_by = None;
         }
-        SessionEvent::ChildLaunched(launched) => {
-            if !holds(state, launched.child.as_ref()) {
+        // The owner's admission, and the legacy record of a launch that
+        // carried every input (still folded: it holds the child as well).
+        SessionEvent::ChildAdmitted(ChildAdmitted {
+            child, child_root, ..
+        })
+        | SessionEvent::ChildLaunched(ChildLaunched {
+            child, child_root, ..
+        }) => {
+            if !holds(state, child.as_ref()) {
                 state.children.push(Child {
-                    session: launched.child.clone(),
-                    root: launched.child_root.clone(),
+                    session: child.clone(),
+                    root: child_root.clone(),
                 });
             }
         }

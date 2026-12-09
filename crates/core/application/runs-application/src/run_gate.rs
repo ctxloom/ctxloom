@@ -13,9 +13,9 @@
 //! overwrites the requester of every guarded command with the run's own
 //! session, addresses a delivery at the run's own session, and, on a
 //! `LaunchChild`, replaces everything evidential: the child's project, root
-//! and session, its trust, its environment and settings places, the
-//! delegation limit and the launching program. The payload names only which
-//! registered project, which harp, engine and agent. A launch the daemon can
+//! and session, its trust and the delegation limit. What the launch IS
+//! (harp, engine, agent, environment, program) rides the child's own
+//! `AgentLaunched`, which the daemon recorded at the hand-off. A launch the daemon can
 //! derive nothing for carries the EMPTY target and is refused by the
 //! aggregate (`sessions-child-target-missing`).
 
@@ -28,9 +28,7 @@ use angzarr_coordinator::{
 use angzarr_embedded::v1::{command_page, CommandBook, Cover};
 use angzarr_embedded::Payload;
 use run_ports::{Bearer, Token, TokenDigest};
-use sessions::{
-    ChildEnvEntry, ChildProgram, DeliverMessages, LaunchChild, SessionCommand, TargetTrust,
-};
+use sessions::{DeliverMessages, LaunchChild, SessionCommand, TargetTrust};
 
 use crate::gate::url;
 use crate::identity::Identity;
@@ -43,9 +41,6 @@ pub struct RunFacts {
     pub identity: Identity,
     /// The project whose store the listener serves.
     pub project_id: String,
-    /// The program that launched the run, in host terms: what a child's
-    /// hooks run.
-    pub client_program: ChildProgram,
 }
 
 /// What the daemon derives for one child launch from its registry, its
@@ -58,8 +53,6 @@ pub struct ChildEvidence {
     /// The child's stable session id, derived from its project and harp.
     pub session: String,
     pub trust: TargetTrust,
-    pub env: Vec<ChildEnvEntry>,
-    pub settings_places: Vec<ChildEnvEntry>,
 }
 
 /// The daemon's records a launch's evidence is read from. Synchronous: a
@@ -134,15 +127,8 @@ impl RunGate {
     /// `asked` with its evidence replaced by what the daemon derives.
     fn evidenced(&self, asked: LaunchChild) -> LaunchChild {
         let derived = self.plans.plan(&self.facts, &asked);
-        let (project_id, root, session, trust, env, settings_places) = match derived {
-            Some(found) => (
-                found.project_id,
-                found.root,
-                found.session,
-                found.trust,
-                found.env,
-                found.settings_places,
-            ),
+        let (project_id, root, session, trust) = match derived {
+            Some(found) => (found.project_id, found.root, found.session, found.trust),
             None => Default::default(),
         };
         LaunchChild {
@@ -150,10 +136,7 @@ impl RunGate {
             child_root: root,
             child_session: session,
             trust,
-            env,
-            settings_places,
             delegation_limit: self.delegation_limit,
-            client_program: self.facts.client_program.clone(),
             ..asked
         }
     }

@@ -1060,6 +1060,33 @@ async fn test_the_start_adopts_a_frontends_run_and_records_nothing() {
     assert_eq!(run_event_count(&edge).await, before);
 }
 
+// The daemon swap: a new daemon adopts a started frontend run at its start,
+// and the frontend's renewals (every third of the lease's time, to the new
+// daemon's own liveness) keep the run alive across many lease times, still
+// counted live so the daemon does not idle out under it.
+#[tokio::test]
+async fn test_a_renewing_frontend_stays_live_across_a_daemon_swap() {
+    let edge = Arc::new(TestEdge::new());
+    a_run(&edge, true).await;
+    let clock = Passing::default();
+    let liveness = Arc::new(crate::Liveness::new(Arc::new(clock.clone())));
+    let mut daemon = Daemon::new(ports(&edge, Vec::new(), Plans::default(), Box::new(|_| {})))
+        .clocked(Arc::new(clock.clone()))
+        .keeping_liveness(Arc::clone(&liveness));
+    daemon.start_up(&edge.store, edge.catalog()).await.unwrap();
+    for _ in 0..30 {
+        *clock.0.lock().unwrap() += run_ports::renew_every(LEASE_SECONDS);
+        liveness.renewed(&run_text(), FRONTEND);
+        daemon.tick(&edge.store, edge.catalog(), false).await;
+        assert_eq!(
+            daemon.live_run_count(),
+            1,
+            "it keeps the daemon from idling"
+        );
+    }
+    assert!(run_ends(&edge).await.is_empty());
+}
+
 // A run that holds no lease has no holder to say it is looked after: the
 // start ends it (the daemon's lock proves any earlier daemon dead).
 #[tokio::test]

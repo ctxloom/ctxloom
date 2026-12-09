@@ -80,16 +80,20 @@ fn seen_by(
     server: u32,
     ask: &dyn Fn(&run_ports::Discovery, Duration) -> Health,
 ) -> Seen {
-    let Some(found) = files.discovery().filter(|found| found.pid == server) else {
+    let advertised = files.discovery();
+    let Some(found) = advertised.as_ref().filter(|found| found.pid == server) else {
+        // No advertisement at all is a server that withdrew it (it does so
+        // only as it exits); another process's is no answer.
+        let phase = advertised.is_none().then_some(Phase::Withdrawn);
         return Seen {
             health: Health::Down,
-            phase: None,
+            phase,
         };
     };
-    let health = ask(&found, daemon::SUPERVISED_HEALTH_WAIT);
+    let health = ask(found, daemon::SUPERVISED_HEALTH_WAIT);
     let phase = match health {
         Health::Down => None,
-        _ => daemon::status_of(&found).and_then(|status| phase_of(status.phase)),
+        _ => daemon::status_of(found).and_then(|status| phase_of(status.phase)),
     };
     Seen { health, phase }
 }

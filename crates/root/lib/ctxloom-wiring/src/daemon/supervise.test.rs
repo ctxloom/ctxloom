@@ -771,6 +771,37 @@ fn the_look_that_made_it_suspect_is_said() {
     );
 }
 
+// A server that exits on its own (its idle exit) withdraws its advertisement
+// before its process is gone: a supervisor that looks in between finds no
+// advertisement, which is a server leaving, not one wedged. Nothing is said of
+// a wedge and nothing killed.
+#[test]
+fn a_server_that_withdrew_its_advertisement_after_serving_is_not_called_wedged() {
+    let world = World::new(vec![Life {
+        lasts: Some(secs(9)),
+        how: Exited::Clean,
+        looks: Box::new(|since| match since < secs(5) {
+            true => ready(),
+            false => answers(Health::Down, Some(Phase::Withdrawn)),
+        }),
+    }]);
+    assert_eq!(world.run(), Ended::Clean);
+    let said = world.said.borrow();
+    assert!(said.iter().all(|l| !l.contains("wedged")), "{said:?}");
+    assert!(world.killed.borrow().is_empty());
+}
+
+// A server that has never been seen serving has no advertisement either, and
+// is judged by its start's bound as before: withdrawn is no licence to hang.
+#[test]
+fn a_server_never_seen_serving_with_no_advertisement_is_still_killed_past_its_start() {
+    let world = World::new(vec![forever(|_| {
+        answers(Health::Down, Some(Phase::Withdrawn))
+    })]);
+    assert!(matches!(world.run(), Ended::NeverServed(_)));
+    assert_eq!(*world.killed.borrow(), vec![100]);
+}
+
 // The capture is taken while the server is still there: before the kill,
 // once, and each of its lines is in the log.
 #[test]

@@ -32,7 +32,7 @@ use reclaim_application::SweepConfig;
 #[cfg(feature = "purge")]
 use session_files::SessionDirs;
 #[cfg(feature = "purge")]
-use session_ports::{ProjectDirs as _, SessionFiles};
+use session_ports::SessionFiles;
 use worktree_git::GitWorkspaces;
 
 use crate::Wiring;

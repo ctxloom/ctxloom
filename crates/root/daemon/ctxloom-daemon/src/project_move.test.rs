@@ -298,7 +298,6 @@ fn a_test_build_refuses_the_accounts_own_home() {
 // its args.
 #[test]
 fn every_move_error_has_its_message_with_exactly_its_args() {
-    use coded_diagnostic::Diagnostic;
     let catalog = super::EN_US.1;
     for sample in super::diagnostic_samples() {
         let line = catalog

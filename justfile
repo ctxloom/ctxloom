@@ -297,9 +297,10 @@ install profile="dev":
         # the install not failed); the script checks what it left and says
         # so in one line. The main checkout is named for its marker.
         main=$(dirname "$(git -C "{{TOP}}" rev-parse --path-format=absolute --git-common-dir)")
-        "{{TOP}}/scripts/project-move-once.py" "$HOME/.ctxloom" "$main" -- \
+        data="$HOME/.ctxloom"
+        "{{TOP}}/scripts/project-move-once.py" "$data" "$main" -- \
             bash -c 'set -o pipefail; CTXLOOM_DATA_DIR="$1" "$2" daemon ensure --format text | sed "s/^/ok   daemon ensure: /"' \
-            ensure "$HOME/.ctxloom" "$program" ||
+            ensure "$data" "$program" ||
             echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     text='#!/bin/sh

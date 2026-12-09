@@ -374,15 +374,33 @@ fn a_runner_that_does_not_read_is_refused_not_waited_for() {
     let registry = Arc::new(Registry::default());
     let (_attachment, _down) = registry.attach(RUN);
     let kind = || attach_response::Kind::Leaving(Leaving { back_within: None });
-    let sent = (0..)
-        .map(|_| registry.send(RUN, kind()))
-        .take_while(Result::is_ok)
-        .count();
-    assert_eq!(sent, crate::runner::CONTROL_BACKLOG);
+    for number in 1..=crate::runner::CONTROL_BACKLOG as u64 {
+        assert_eq!(registry.send(RUN, kind()), Ok(number));
+    }
     let refused = registry.send(RUN, kind()).unwrap_err();
     assert!(matches!(refused, Unsent::Backlogged(_)));
     assert_eq!(
         coded_diagnostic::Diagnostic::code(&refused),
         "daemon-api-runner-backlogged"
+    );
+}
+
+// A refusal to send is its inner diagnostic, whole: its code, its args and
+// its rendering name the run.
+#[test]
+fn a_refusal_to_send_carries_the_run_it_names() {
+    let registry = Registry::default();
+    let refused = registry
+        .send(
+            RUN,
+            attach_response::Kind::Leaving(Leaving { back_within: None }),
+        )
+        .unwrap_err();
+    let args = coded_diagnostic::Diagnostic::args(&refused);
+    assert_eq!(args.len(), 1);
+    assert_eq!(args[0].0, "run");
+    assert_eq!(
+        refused.to_string(),
+        format!("daemon-api-runner-not-attached run={RUN}")
     );
 }

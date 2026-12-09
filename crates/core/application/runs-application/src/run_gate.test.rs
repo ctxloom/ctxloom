@@ -277,6 +277,25 @@ async fn refuses_every_bearer_that_is_not_a_recorded_attach_key() {
     }
 }
 
+// What the daemon names a runner by: the ids its records and bearer use, and
+// the resource name its API takes.
+#[test]
+fn a_runner_names_its_run_session_and_resource_as_the_records_do() {
+    let me = futures_identity(&gate());
+    assert_eq!(me.run_id(), "01010101-0101-0101-0101-010101010101");
+    assert_eq!(me.session_id(), "02020202-0202-0202-0202-020202020202");
+    assert_eq!(me.session_resource(), "projects/calm-otter/sessions/owl");
+    assert_eq!(me.identity(), &who());
+}
+
+// A gate's debug text names it and holds nothing of what it admits.
+#[test]
+fn a_gates_debug_text_names_no_credential() {
+    let shown = format!("{:?}", gate());
+    assert!(shown.starts_with("RunGate"));
+    assert!(!shown.contains(&*key().to_text()));
+}
+
 // The user's gate admits only the user bearer; a run's bearer is not it.
 #[tokio::test]
 async fn a_runs_bearer_is_not_the_users() {

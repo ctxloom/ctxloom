@@ -33,8 +33,8 @@ pub use title::{
 };
 
 pub use plan::{
-    fed_key, plan, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES, ENDED_CLOSED,
-    ENDED_DRAINED, ENDED_RESTARTED,
+    awaited_notices, fed_key, plan, RunAt, Scene, Sent, Step, CHILD_ENGINE, CHILD_ENGINES,
+    ENDED_CLOSED, ENDED_DRAINED, ENDED_RESTARTED,
 };
 
 use angzarr_embedded::markup::DomainMessage;
@@ -153,17 +153,23 @@ fn requester_of(sender: &Option<SessionRef>) -> Option<Requester> {
 
 /// The messages of `pending`, an owner's, in the order sent, that are not held
 /// back. A child's wake to its owner is recorded at send but held while the
-/// child's turn is in flight, so the owner reads it in one bundle with the
-/// turn's outcome (the notice its end tells) instead of a message and then a
-/// notice. Only a wake from a child to its own owner is held: an urgent, a
-/// steer and an interrupt bypass the hold; a message from the user, the
-/// daemon or any other session is delivered at once; and a child with no
-/// turn in flight, or closed, holds nothing.
+/// child's turn is in flight, and after the turn ends until the notice that
+/// end owes the owner is recorded (`told`, of [`awaited_notices`]), so the
+/// owner reads it in one bundle with the turn's outcome and is woken once,
+/// never for the message and then again for the notice. Only a wake from a
+/// child to its own owner is held: an urgent, a steer and an interrupt bypass
+/// the hold; a message from the user, the daemon or any other session is
+/// delivered at once; and a closed child, or one whose last turn owes no
+/// notice or has had it recorded, holds nothing.
+///
+/// `told` is the keys of [`awaited_notices`] the owner's stream holds,
+/// copied out of the pending messages (one projection's lock at a time).
 /// Deterministic: it reads no clock.
 pub fn unheld(
     board: &daemon_board::Board,
     owner: &str,
     pending: &[PendingMessage],
+    told: &std::collections::BTreeSet<String>,
 ) -> Vec<PendingMessage> {
     let busy = |child: &str| {
         let Some(session) = board.session(child) else {
@@ -177,7 +183,9 @@ pub fn unheld(
             .open_incarnation
             .and_then(|incarnation| board.run(child, incarnation))
             .is_some_and(|run| run.live() && !run.state.turns.is_empty());
-        held_by_owner && in_flight && !session.closed
+        let untold =
+            plan::last_turn_notice(board, child, session).is_some_and(|key| !told.contains(&key));
+        held_by_owner && (in_flight || untold) && !session.closed
     };
     pending
         .iter()

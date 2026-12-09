@@ -1450,12 +1450,34 @@ impl<E: Edge + 'static> Daemon<E> {
     pub(crate) fn plan(&self) -> Vec<(String, Step)> {
         let hosted: BTreeSet<String> = self.hosted.keys().cloned().collect();
         let skip: BTreeSet<String> = self.done.union(&self.refused).cloned().collect();
-        // One projection's lock at a time (held-projection's `Lock`): what is
-        // owed is copied out of the pending messages, and the sessions
-        // watched out of the board, before the board is locked to plan.
-        let (pending, unfed): (BTreeMap<String, Vec<pending_messages::PendingMessage>>, _) = {
+        // One projection's lock at a time (held-projection's `Lock`): the
+        // notices the holds on children's reports wait on are read off the
+        // board, then what is owed, and which of those notices each owner's
+        // stream holds, are copied out of the pending messages, before the
+        // board is locked again to plan.
+        let awaited: Vec<(String, String)> = {
+            let board = self.board.projector().board();
+            board
+                .sessions()
+                .flat_map(|(owner, _)| {
+                    session_policies::awaited_notices(&board, owner)
+                        .into_iter()
+                        .map(move |key| (owner.to_string(), key))
+                })
+                .collect()
+        };
+        let (pending, unfed, told): (
+            BTreeMap<String, Vec<pending_messages::PendingMessage>>,
+            _,
+            _,
+        ) = {
             let held = self.pending.projector().pending();
-            (held.owed().into_iter().collect(), held.unfed_runs())
+            let told: BTreeSet<String> = awaited
+                .into_iter()
+                .filter(|(owner, key)| held.has_sent(owner, key))
+                .map(|(_, key)| key)
+                .collect();
+            (held.owed().into_iter().collect(), held.unfed_runs(), told)
         };
         let now = self
             .dated
@@ -1475,6 +1497,7 @@ impl<E: Edge + 'static> Daemon<E> {
                     board: &board,
                     pending: &pending,
                     unfed: &unfed,
+                    told: &told,
                     hosted: &hosted,
                     done: &skip,
                     now,

@@ -280,3 +280,68 @@ fn the_gate_shows_no_bearer() {
     let shown = format!("{:?}", UserGate::new(&bearer()));
     assert!(!shown.contains(&*bearer().to_text()), "{shown}");
 }
+
+fn launch_book(limit: u32) -> angzarr_embedded::v1::CommandBook {
+    use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage};
+    let command: sessions::SessionCommand = sessions::LaunchChild {
+        child_project_id: "calm-otter".to_string(),
+        child_session: "child".to_string(),
+        child_root: "/work".to_string(),
+        trust: sessions::TargetTrust::default(),
+        delegation_limit: limit,
+        requester: None,
+        runtime: String::new(),
+        workspace: String::new(),
+    }
+    .into();
+    CommandBook {
+        cover: Some(Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(Uuid::from_bytes([1; 16])),
+            edition: None,
+        }),
+        page: Some(CommandPage {
+            body: Some(command_page::Body::Command(Command {
+                payload: Some(command.to_any()),
+                handling: None,
+            })),
+            ..CommandPage::default()
+        }),
+    }
+}
+
+fn limit_of(book: &angzarr_embedded::v1::CommandBook) -> u32 {
+    use angzarr_embedded::v1::command_page;
+    let Some(command_page::Body::Command(command)) =
+        book.page.as_ref().and_then(|page| page.body.as_ref())
+    else {
+        panic!("a command");
+    };
+    match sessions::SessionCommand::from_any(command.payload.as_ref().unwrap()).unwrap() {
+        sessions::SessionCommand::LaunchChild(launch) => launch.delegation_limit,
+        other => panic!("not a launch: {other:?}"),
+    }
+}
+
+// R9 (a3): the delegation limit is the gate's evidence, never the client's:
+// whatever the launch said, it leaves the gate with the gate's own.
+#[test]
+fn the_user_gate_stamps_the_delegation_limit_of_a_launch() {
+    let gate = UserGate::new(&bearer());
+    assert_eq!(
+        limit_of(&gate.stamp(&User, launch_book(1_000))),
+        sessions::DEFAULT_DELEGATION_LIMIT
+    );
+    assert_eq!(limit_of(&gate.stamp(&User, launch_book(0))), 16);
+    let tight = UserGate::new(&bearer()).with_delegation_limit(2);
+    assert_eq!(limit_of(&tight.stamp(&User, launch_book(1_000))), 2);
+}
+
+// Any command but a launch passes the user's gate as it was sent.
+#[test]
+fn the_user_gate_leaves_every_other_command_as_sent() {
+    let gate = UserGate::new(&bearer());
+    let mut book = launch_book(1);
+    book.page.as_mut().unwrap().body = None;
+    assert_eq!(gate.stamp(&User, book.clone()), book);
+}

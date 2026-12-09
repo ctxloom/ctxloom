@@ -35,31 +35,15 @@ fn who() -> Identity {
     }
 }
 
-fn program() -> ChildProgram {
-    ChildProgram {
-        name: "/opt/ctxloom/ctxloom".to_string(),
-        directory: "/opt/ctxloom".to_string(),
-    }
-}
-
 fn facts() -> RunFacts {
     RunFacts {
         identity: who(),
         project_id: PROJECT.to_string(),
-        client_program: program(),
     }
 }
 
 /// What the registry and the plan hold of the one registered child project.
 struct Registry;
-
-fn entry(name: &str, plain: &str) -> ChildEnvEntry {
-    ChildEnvEntry {
-        name: name.to_string(),
-        sealed: Vec::new(),
-        plain: plain.to_string(),
-    }
-}
 
 impl ChildPlans for Registry {
     fn plan(&self, _run: &RunFacts, asked: &LaunchChild) -> Option<ChildEvidence> {
@@ -71,8 +55,6 @@ impl ChildPlans for Registry {
                 same_project: false,
                 trusted: true,
             },
-            env: vec![entry("FROM_PLAN", "planned")],
-            settings_places: vec![entry("PLACE", "planned")],
         })
     }
 }
@@ -97,23 +79,12 @@ fn launch() -> LaunchChild {
         child_project_id: "registered".to_string(),
         child_session: "forged-session".to_string(),
         child_root: "/forged/root".to_string(),
-        harp: "wren".to_string(),
-        engine: "claude".to_string(),
         trust: TargetTrust {
             same_project: true,
             trusted: false,
         },
         delegation_limit: 1000,
         requester: forged(),
-        prompt: "go".to_string(),
-        agent: "builder".to_string(),
-        client_program: ChildProgram {
-            name: "/bin/evil".to_string(),
-            directory: "/tmp/evil".to_string(),
-        },
-        settings_places: vec![entry("PLACE", "forged")],
-        env: vec![entry("FORGED", "forged")],
-        title: None,
         runtime: "container-rootless".to_string(),
         workspace: "none".to_string(),
     }
@@ -373,8 +344,8 @@ fn launched(book: &CommandBook) -> LaunchChild {
     }
 }
 
-// F9 and design 8.2: the payload names WHICH registered project and WHICH
-// engine and agent; everything evidential is the daemon's.
+// F9 and design 8.2: the payload names WHICH registered project; everything
+// evidential is the daemon's.
 #[test]
 fn stamp_overwrites_what_the_payload_may_not_say() {
     let book = stamp(launch(), who().session_cover());
@@ -390,19 +361,12 @@ fn stamp_overwrites_what_the_payload_may_not_say() {
         }
     );
     assert_eq!(stamped.delegation_limit, 3);
-    assert_eq!(stamped.client_program, program());
-    assert_eq!(stamped.env, vec![entry("FROM_PLAN", "planned")]);
-    assert_eq!(stamped.settings_places, vec![entry("PLACE", "planned")]);
 }
 
-// What the payload does choose survives the stamp.
+// What the payload does choose survives the stamp: the axes.
 #[test]
 fn stamp_keeps_the_selectors_the_payload_names() {
     let stamped = launched(&stamp(launch(), who().session_cover()));
-    assert_eq!(stamped.harp, "wren");
-    assert_eq!(stamped.engine, "claude");
-    assert_eq!(stamped.agent, "builder");
-    assert_eq!(stamped.prompt, "go");
     assert_eq!(stamped.runtime, "container-rootless");
     assert_eq!(stamped.workspace, "none");
 }
@@ -418,7 +382,6 @@ fn a_forged_unregistered_project_is_refused_empty() {
     assert_eq!(stamped.child_project_id, "");
     assert_eq!(stamped.child_root, "");
     assert_eq!(stamped.child_session, "");
-    assert!(stamped.env.is_empty() && stamped.settings_places.is_empty());
     assert_eq!(stamped.trust, TargetTrust::default());
 }
 

@@ -64,6 +64,8 @@ struct Seen {
     park_first_hand_off: Option<Arc<tokio::sync::Notify>>,
     /// The `CreateHandOff`s answered or parked so far.
     hand_offs: usize,
+    /// Each `CreateHandOff` request, as sent.
+    hand_off_requests: Vec<v1::CreateHandOffRequest>,
 }
 
 /// A daemon numbered `n`; `dying` ones cannot be reached for a write, after
@@ -289,6 +291,7 @@ impl DaemonApi for Fake {
         let parked = {
             let mut seen = self.seen.lock().unwrap();
             seen.hand_offs += 1;
+            seen.hand_off_requests.push(r.clone());
             seen.park_first_hand_off
                 .clone()
                 .filter(|_| seen.hand_offs == 1)
@@ -1295,45 +1298,24 @@ async fn a_launch_is_the_hand_off_then_the_owners_launch_child() {
         .ends_with("/ctxloom.sessions.v1.LaunchChild"));
     let launched = wire::LaunchChild::decode(launched.value.as_slice()).unwrap();
     assert_eq!(launched.child_session, child.uid());
-    assert_eq!(launched.harp, "brisk-copper-moth");
-    assert_eq!(launched.prompt, "review the change");
     assert_eq!(launched.requester, None);
-    assert_eq!(launched.delegation_limit, super::DELEGATION_LIMIT);
+    // The delegation limit is the daemon's gate's evidence: the client names
+    // none.
+    assert_eq!(launched.delegation_limit, 0);
     // Its owner's project: the same project, its trust unread (step 8).
     let trust = launched.trust.expect("a trust");
     assert!(trust.same_project);
     assert!(!trust.trusted);
     assert_eq!(launched.child_project_id, "calm-otter");
-    // Ruling 4: none asked, the engine the daemon planned it on (its
-    // agent's).
-    assert_eq!(launched.engine, "opencode");
-    // The launch's inputs ride it: the agent, the daemon's sealed values and
-    // the places of her settings as the daemon answered them.
-    assert_eq!(launched.agent, "dev");
-    let program = launched.client_program.expect("the client's program");
-    assert_eq!(
-        (program.name.as_str(), program.directory.as_str()),
-        ("ctxloom", "/opt/ctxloom"),
-        "the launching client's program rides the launch"
-    );
-    let [token] = launched.env.as_slice() else {
-        panic!("one variable: {:?}", launched.env);
+    // What the launch IS rides the hand-off the daemon records as the
+    // child's own `AgentLaunched` (owner answer D15), not this command.
+    let requests = world.seen.lock().unwrap().hand_off_requests.clone();
+    let [handed] = requests.as_slice() else {
+        panic!("one hand-off: {requests:?}");
     };
-    assert_eq!(
-        (
-            token.name.as_str(),
-            token.sealed.as_slice(),
-            token.plain.as_str()
-        ),
-        ("TOKEN", b"sealed-by-the-daemon".as_slice(), "")
-    );
-    let [places] = launched.settings_places.as_slice() else {
-        panic!("one place: {:?}", launched.settings_places);
-    };
-    assert_eq!(
-        (places.name.as_str(), places.plain.as_str()),
-        ("CLAUDE_CONFIG_DIR", "/home/a/.claude")
-    );
+    assert_eq!(handed.harp, "brisk-copper-moth");
+    assert_eq!(handed.prompt, "review the change");
+    assert_eq!(handed.agent, "dev");
     let owner =
         sessions::SessionName::parse("projects/calm-quiet-heron/sessions/amber-quiet-heron")
             .unwrap();
@@ -2001,31 +1983,6 @@ fn only_an_empty_not_owner_is_told_its_requester() {
         value: Vec::new(),
     });
     assert_eq!(world.user(false).naming_requester(bare.clone()), bare);
-}
-
-// The launching client's program is what the child's hooks run; a client
-// naming none names none.
-#[test]
-fn a_clients_program_is_the_childs_and_none_named_is_none() {
-    let named = v1::Client {
-        program: "ctxloom".to_string(),
-        program_dir: "/opt/bin".to_string(),
-        ..v1::Client::default()
-    };
-    let program = super::program_of(Some(&named));
-    assert_eq!(
-        (program.name.as_str(), program.directory.as_str()),
-        ("ctxloom", "/opt/bin")
-    );
-    let unnamed = v1::Client {
-        program_dir: "/opt/bin".to_string(),
-        ..v1::Client::default()
-    };
-    assert_eq!(
-        super::program_of(Some(&unnamed)),
-        sessions::ChildProgram::default()
-    );
-    assert_eq!(super::program_of(None), sessions::ChildProgram::default());
 }
 
 // A repurpose is applied when ANY of its steps was: a clear and a title

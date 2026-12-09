@@ -846,7 +846,6 @@ fn the_log_says_bound_at_the_publish_and_ready_at_the_end_of_the_start_up() {
         idle: Duration::from_millis(300),
         poll: Duration::from_millis(20),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let lines: Arc<Mutex<Vec<String>>> = Arc::default();
     let log = Arc::clone(&lines);

@@ -23,19 +23,39 @@ impl Filter {
 
     /// The tools of `offered` the agent is shown, in their order.
     pub fn listed(&self, offered: &[&str]) -> Vec<String> {
-        let _ = offered;
-        Vec::new()
+        offered
+            .iter()
+            .filter(|tool| self.granted(tool))
+            .map(|tool| tool.to_string())
+            .collect()
     }
 
     /// Whether the agent may call `tool`.
     pub fn call(&self, tool: &str) -> Result<(), RunnerError> {
-        let _ = tool;
-        Ok(())
+        if self.granted(tool) {
+            Ok(())
+        } else {
+            Err(RunnerError::ToolNotGranted {
+                tool: tool.to_string(),
+            })
+        }
     }
 
     /// The engine is about to use its own `tool`.
     pub fn pre_tool_use(&self, tool: &str) -> NativeTool {
-        let _ = (tool, &self.grant);
-        NativeTool::Allowed
+        if self.grant.denied_native.contains(tool) {
+            NativeTool::Blocked {
+                tool: tool.to_string(),
+            }
+        } else {
+            NativeTool::Allowed
+        }
+    }
+
+    fn granted(&self, tool: &str) -> bool {
+        self.grant
+            .tools
+            .as_ref()
+            .is_none_or(|tools| tools.contains(tool))
     }
 }

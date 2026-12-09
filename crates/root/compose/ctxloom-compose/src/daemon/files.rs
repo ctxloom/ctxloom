@@ -20,7 +20,13 @@ use run_ports::{
 };
 use tidemark::MigrateError;
 
-/// The pid the supervisor records, beside the lock it holds.
+/// The supervisor's own lock, beside the single-instance lock: it is held
+/// for as long as a supervisor supervises, so one supervisor runs per
+/// daemon directory and the pid it records is known to be a live one. The
+/// single-instance lock is the SERVER's (the process that opens the store).
+pub const SUPERVISOR_LOCK_FILE: &str = "supervisor.lock";
+
+/// The pid the supervisor records, beside the supervisor's lock.
 pub const SUPERVISOR_PID_FILE: &str = "supervisor.pid";
 
 /// The pid of the server the supervisor runs, recorded while it does.
@@ -166,15 +172,23 @@ impl DaemonFiles {
             .take_instance(wait)
     }
 
-    /// The single-instance lock a server under a supervisor serves under:
-    /// the supervisor holds it, so this takes none. It keeps a handle on the
-    /// lock file, to tell, as any holder does ([`Self::still_holds`]), when
-    /// the file was replaced or removed. The file is the supervisor's to
-    /// have made: none there is a failure.
-    pub fn attend_instance(&self) -> Result<Instance, Unheld> {
-        self.instance()
-            .map_err(|e| self.unmade(e))?
-            .attend_instance()
+    /// The supervisor's lock ([`SUPERVISOR_LOCK_FILE`]): taken by the one
+    /// supervisor of this daemon directory and held while it supervises,
+    /// waited for up to `wait`. It guards the supervisor's own records and
+    /// is how a client finds the supervisor to stop ([`Self::supervisor`]);
+    /// it says nothing of the store, whose lock is the server's
+    /// ([`Self::take_instance`]).
+    pub fn take_supervision(&self, wait: Duration) -> Result<file_lock::Locked, Unheld> {
+        let path = self.instance_dir().join(SUPERVISOR_LOCK_FILE);
+        file_lock::lock_within(self.fs.as_ref(), &path, wait).map_err(|e| match e {
+            file_lock::LockError::Timeout { .. } => Unheld::Held {
+                lock: path.display().to_string(),
+            },
+            other => Unheld::Failed {
+                lock: path.display().to_string(),
+                ext_err_txt: other.to_string(),
+            },
+        })
     }
 
     /// The lock that could not be had because its files were not made.
@@ -211,11 +225,17 @@ impl DaemonFiles {
     }
 
     /// The supervisor of this home: the pid it recorded, while another
-    /// process holds the lock it holds (a file a killed supervisor left is
-    /// none, and its number, reused, is never signalled).
+    /// process holds the supervisor's lock (a file a killed supervisor left
+    /// is none, and its number, reused, is never signalled). The
+    /// single-instance lock says nothing here: a server in backoff holds
+    /// none, and an orphaned server holds it with no supervisor.
     pub fn supervisor(&self) -> Option<u32> {
         let pid = self.read_pid(SUPERVISOR_PID_FILE)?;
-        matches!(self.take_instance(Duration::ZERO), Err(Unheld::Held { .. })).then_some(pid)
+        matches!(
+            self.take_supervision(Duration::ZERO),
+            Err(Unheld::Held { .. })
+        )
+        .then_some(pid)
     }
 
     /// Remove the pids the supervisor `own` recorded, as it ends: only while

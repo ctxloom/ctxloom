@@ -71,6 +71,7 @@ fn a_childs_observations_are_recorded_as_said_in_order() {
         runtime.handle().clone(),
         Arc::new(tokio::sync::Notify::new()),
         line,
+        daemon_api::Holders::default(),
     );
     let said = vec![
         ChildObservation::Started {
@@ -900,7 +901,6 @@ fn the_daemon_serves_on_a_runtime_of_its_workers() {
         idle: Duration::from_millis(300),
         poll: Duration::from_millis(20),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
     let log = Arc::clone(&seen);
@@ -942,7 +942,6 @@ fn said_serving(root: &file_system::Rooted, home: &std::path::Path, stamp: &str)
         idle: Duration::from_millis(300),
         poll: Duration::from_millis(20),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let lines: Arc<Mutex<Vec<String>>> = Arc::default();
     let log = Arc::clone(&lines);
@@ -1592,7 +1591,6 @@ fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
         idle: Duration::from_millis(300),
         poll: Duration::from_millis(20),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let said: Arc<Mutex<Vec<String>>> = Arc::default();
     let log = Arc::clone(&said);
@@ -1740,4 +1738,126 @@ fn the_loop_beginning_ends_the_start_up_allowance() {
     assert!(shared.heartbeat.is_starting());
     shared.loop_begins();
     assert!(!shared.heartbeat.is_starting());
+}
+
+/// A recording whose `Exited` parks until the test lets it go, then writes
+/// the exit fact through its edge, as a child's pump does.
+struct Parked {
+    edge: Arc<super::CoreEdge>,
+    barrier: Arc<std::sync::Barrier>,
+}
+
+impl daemon_application::Recording for Parked {
+    fn record(&self, _: ChildObservation) -> run_ports::BoxFuture<'_, Option<String>> {
+        let edge = Arc::clone(&self.edge);
+        let barrier = Arc::clone(&self.barrier);
+        Box::pin(async move {
+            barrier.wait();
+            use run_ports::Edge as _;
+            edge.handle(minted(PARKED_SESSION)).await.unwrap();
+            None
+        })
+    }
+}
+
+const PARKED_SESSION: &str = "5f0c7a52-3333-5333-8333-000000000003";
+
+fn minted(root: &str) -> angzarr_embedded::v1::CommandBook {
+    use angzarr_embedded::CommandBookExt as _;
+    angzarr_embedded::v1::CommandBook::command_of(
+        angzarr_embedded::v1::Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(angzarr_embedded::v1::Uuid::from_bytes(
+                *uuid::Uuid::parse_str(root).unwrap().as_bytes(),
+            )),
+            edition: None,
+        },
+        &sessions::SessionCommand::from(sessions::MintSession {
+            harp: "amber-swift-owl".to_string(),
+            project_id: "calm-otter".to_string(),
+            project_dir: "/w".to_string(),
+            output_dir: "/o".to_string(),
+            engine: "claude-code".to_string(),
+            origin: sessions::Origin::Session,
+            started_at: None,
+            depth: 0,
+            owner: None,
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        }),
+    )
+}
+
+// A child's pump thread is still recording its exit when the daemon exits:
+// the exit waits for it, so the exit fact is in the store and the store
+// closes with no holder left (a close that raced it lost the fact, and the
+// next start judged the run runner-lost).
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a test kernel or store of its own"
+)]
+#[test]
+fn a_pump_still_recording_an_exit_is_waited_for_before_the_store_closes() {
+    use run_ports::Edge as _;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let fs = Arc::new(file_system::Rooted::temp().expect("a temporary home"));
+        let store = ctxloom_store_sqlite::Stores::new(fs.clone(), "/home/u")
+            .open()
+            .await
+            .expect("the store opens");
+        let core = crate::InProcessCore::start(store).await;
+        let holders = daemon_api::Holders::default();
+        let say: Say = Arc::new(Mutex::new(Box::new(|_: &str| {})));
+        let pumps = Pumps::new(
+            tokio::runtime::Handle::current(),
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::clone(&say),
+            holders.clone(),
+        );
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        pumps.listen(
+            "run".to_string(),
+            Box::new(
+                vec![ChildObservation::Exited {
+                    exit: Exit {
+                        code: Some(0),
+                        signal: None,
+                    },
+                    detail: String::new(),
+                }]
+                .into_iter(),
+            ),
+            Box::new(Parked {
+                edge: core.edge(),
+                barrier: Arc::clone(&barrier),
+            }),
+        );
+        assert_eq!(
+            holders.open(),
+            1,
+            "the pump holds the store while it records"
+        );
+        let exiting = tokio::spawn({
+            let (holders, say) = (holders.clone(), Arc::clone(&say));
+            async move { super::holders_ended(&holders, &say).await }
+        });
+        barrier.wait();
+        exiting.await.expect("the exit ends");
+        let cover = angzarr_embedded::v1::Cover {
+            domain: sessions::SESSION_DOMAIN.to_string(),
+            root: Some(angzarr_embedded::v1::Uuid::from_bytes(
+                *uuid::Uuid::parse_str(PARKED_SESSION).unwrap().as_bytes(),
+            )),
+            edition: None,
+        };
+        let written = core.edge().events(&cover, 0).await.unwrap();
+        assert!(!written.is_empty(), "the exit fact is in the store");
+        core.close().await.expect("the store closes");
+    });
 }

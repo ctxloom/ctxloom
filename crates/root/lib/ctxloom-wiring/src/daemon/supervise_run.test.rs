@@ -139,7 +139,7 @@ impl World {
 
 // Ruling 2, over real exits: a signal, a panic's 101 and exit 32 each end a
 // real process, and each is restarted; the fourth start exits 0 and
-// supervision ends. The supervisor held the lock and recorded its pid
+// supervision ends. The supervisor held its lock and recorded its pid
 // while the server ran, and let both go when it ended.
 #[test]
 fn real_crashes_are_restarted_and_a_clean_exit_ends_supervision() {
@@ -158,8 +158,8 @@ fn real_crashes_are_restarted_and_a_clean_exit_ends_supervision() {
     assert_eq!(world.files.supervisor(), None, "the pids are cleared");
     assert_eq!(world.files.server_pid(), None);
     assert!(
-        world.files.hold_instance(Duration::ZERO).is_some(),
-        "the lock is let go"
+        world.files.take_supervision(Duration::ZERO).is_ok(),
+        "the supervisor lock is let go"
     );
 }
 
@@ -187,14 +187,50 @@ fn a_stop_ends_a_real_server_and_is_no_crash() {
     assert_eq!(world.starts(), 1);
 }
 
-// Another supervisor holds the lock: this one begins nothing.
+// Another supervisor holds the supervisor lock: this one begins nothing.
 #[test]
 fn a_lock_another_holds_is_no_supervision() {
     let world = World::new(&["exit 0"]);
-    let _held = world.files.hold_instance(Duration::ZERO).expect("held");
+    let _held = world.files.take_supervision(Duration::ZERO).expect("held");
     let ended = world.run(&AtomicBool::new(false), false);
     assert!(matches!(ended, Err(Unsupervised::Held { .. })), "{ended:?}");
     assert_eq!(world.starts(), 0);
+}
+
+// The single-instance lock is the SERVER's, not the supervisor's: a server
+// still holding it (one a dead supervisor left serving) does not stop a
+// supervisor beginning. Its own server is the one that finds the lock held
+// and declines, which ends supervision as another daemon's (see
+// a_real_server_that_lost_the_lock_is_not_restarted).
+#[test]
+fn a_supervisor_takes_no_single_instance_lock() {
+    let world = World::new(&["exit 0"]);
+    let _server = world.files.hold_instance(Duration::ZERO).expect("held");
+    let ended = world.run(&AtomicBool::new(false), false);
+    assert_eq!(ended, Ok(Ended::Clean));
+    assert_eq!(world.starts(), 1, "its server was started");
+}
+
+// A supervisor's lock is held for as long as it supervises, so a client finds
+// a supervisor in backoff (its server gone, the single-instance lock free).
+#[test]
+fn a_supervisor_in_backoff_is_still_found_by_its_lock() {
+    let world = World::new(&["exit 32", "exit 0"]);
+    let seen = std::cell::Cell::new(None);
+    let stop = AtomicBool::new(false);
+    let ended = world.run_with(&stop, false, None, &|| {
+        // Looked at as the supervisor runs, with no server holding any lock:
+        // the fake server never takes the single-instance lock.
+        if seen.get().is_none() {
+            seen.set(Some(world.files.supervisor()));
+        }
+    });
+    assert_eq!(ended, Ok(Ended::Clean));
+    assert_eq!(
+        seen.get().flatten(),
+        Some(std::process::id()),
+        "found by the supervisor lock while the instance lock is free"
+    );
 }
 
 // SIGTERM, as the machine would raise it, raises the stop.
@@ -272,8 +308,8 @@ fn a_misread_home_config_starts_no_real_server() {
     assert_eq!(world.starts(), 0);
     assert_eq!(world.files.supervisor(), None, "the pids are cleared");
     assert!(
-        world.files.hold_instance(Duration::ZERO).is_some(),
-        "the lock is let go"
+        world.files.take_supervision(Duration::ZERO).is_ok(),
+        "the supervisor lock is let go"
     );
 }
 
@@ -283,7 +319,7 @@ fn a_misread_home_config_starts_no_real_server() {
 fn a_held_lock_is_told_before_a_misread_config() {
     let world = World::new(&["exit 0"]);
     *world.misread.borrow_mut() = Some(Misread(coded_diagnostic::Report::new("x")));
-    let _held = world.files.hold_instance(Duration::ZERO).expect("held");
+    let _held = world.files.take_supervision(Duration::ZERO).expect("held");
     let ended = world.run(&AtomicBool::new(false), false);
     assert!(matches!(ended, Err(Unsupervised::Held { .. })), "{ended:?}");
 }

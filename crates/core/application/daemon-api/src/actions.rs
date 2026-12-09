@@ -234,6 +234,12 @@ impl<E: Edge + 'static> Api<E> {
         }
     }
 
+    /// The API, the tasks it detaches registered with `holders`, which the
+    /// daemon's exit ends and waits for before it closes the store.
+    pub fn holding(self, holders: crate::Holders) -> Api<E> {
+        Api { holders, ..self }
+    }
+
     /// `RenewLease`: a frontend says it is alive. It is kept in the daemon's
     /// liveness and recorded nowhere.
     pub async fn renew_lease(

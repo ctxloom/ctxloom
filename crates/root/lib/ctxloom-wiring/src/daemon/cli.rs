@@ -69,9 +69,6 @@ enum DaemonVerb {
         /// hands it over anyway, its turn cut
         #[arg(long, default_value_t = daemon_api_contract::HAND_OVER_PERIOD.as_secs())]
         hand_over_seconds: u64,
-        /// Run under `daemon supervise`, which holds the single-instance lock
-        #[arg(long, hide = true)]
-        supervised: bool,
     },
     /// Run the daemon, and start it again after a crash
     #[command(hide = true)]
@@ -516,14 +513,12 @@ pub(crate) fn run(
         idle_seconds,
         poll_ms,
         hand_over_seconds,
-        supervised,
     } = verb
     {
         let pace = Pace {
             idle: Duration::from_secs(idle_seconds),
             poll: Duration::from_millis(poll_ms.max(1)),
             hand_over: Duration::from_secs(hand_over_seconds),
-            supervised,
         };
         return serve(env, stamp, pace);
     }

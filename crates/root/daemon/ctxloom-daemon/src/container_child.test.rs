@@ -258,7 +258,6 @@ async fn started_through_the_daemon() {
         idle: Duration::from_secs(3600),
         poll: Duration::from_millis(5),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     };
     let shared = super::shared_over(&kept, (&fs, &home), pace);
     let engine = Arc::new(Shell::default());
@@ -286,7 +285,7 @@ async fn started_through_the_daemon() {
             shared.wake(),
             0,
         ),
-        say,
+        (say, daemon_api::Holders::default()),
     );
     owner_launches_child(&core.edge(), &project, &path).await;
     for _ in 0..40 {

@@ -119,6 +119,7 @@ pub fn service_limited(
                 CtxloomServer::new(Served {
                     calls: Arc::clone(&calls),
                     watches: Arc::new(tokio::sync::Semaphore::new(watches)),
+                    holders: daemon_api::Holders::default(),
                 })
                 .max_decoding_message_size(MAX_REQUEST_BYTES),
                 Arc::clone(&calls),
@@ -140,8 +141,8 @@ pub type Services = (
 /// (`ctxloom.v1`'s `Ctxloom` and `ctxloom.v2`'s `CtxloomService`): the same
 /// `calls`, the same place cap for watches, each behind the bearer gate and
 /// the judge of its calls' offers.
-pub fn services(calls: Arc<dyn Calls>, gate: UserGate) -> Services {
-    services_accepting(calls, gate, daemon_api::accepts())
+pub fn services(calls: Arc<dyn Calls>, gate: UserGate, holders: daemon_api::Holders) -> Services {
+    services_accepting(calls, gate, daemon_api::accepts(), holders)
 }
 
 /// [`services`] judging offers against `accepts`, as
@@ -150,10 +151,12 @@ pub fn services_accepting(
     calls: Arc<dyn Calls>,
     gate: UserGate,
     accepts: Vec<v1::PackageRange>,
+    holders: daemon_api::Holders,
 ) -> Services {
     let served = Served {
         calls: Arc::clone(&calls),
         watches: Arc::new(tokio::sync::Semaphore::new(MAX_WATCHES_PER_PRINCIPAL)),
+        holders,
     };
     let first = gated(
         Warned {
@@ -427,6 +430,9 @@ pub struct Served {
     /// The places of the open watch streams: one is taken before a watch is
     /// asked of the use case and given back when its task ends.
     watches: Arc<tokio::sync::Semaphore>,
+    /// Where each watch's pump task registers, so the daemon's exit ends them
+    /// and waits for them before it closes the store.
+    holders: daemon_api::Holders,
 }
 
 /// A gRPC service `inner` behind the user bearer: a request is handed on
@@ -524,6 +530,7 @@ pub fn run_service(
                 CtxloomServer::new(Served {
                     calls: Arc::clone(&calls),
                     watches: Arc::new(tokio::sync::Semaphore::new(MAX_WATCHES_PER_PRINCIPAL)),
+                    holders: daemon_api::Holders::default(),
                 })
                 .max_decoding_message_size(MAX_REQUEST_BYTES),
                 Arc::clone(&calls),
@@ -1095,8 +1102,7 @@ impl Ctxloom for Served {
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        tokio::spawn(async move {
-            let _place = place;
+        pump(&self.holders, place, async move {
             loop {
                 let next = tokio::select! {
                     next = events.next_event() => next,
@@ -1126,8 +1132,7 @@ impl Ctxloom for Served {
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        tokio::spawn(async move {
-            let _place = place;
+        pump(&self.holders, place, async move {
             loop {
                 let changes = tokio::select! {
                     changes = tail.next_changes() => changes,
@@ -1166,8 +1171,7 @@ impl Ctxloom for Served {
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        tokio::spawn(async move {
-            let _place = place;
+        pump(&self.holders, place, async move {
             loop {
                 let keepalive = tail.keepalive();
                 let signal = tokio::select! {
@@ -1234,8 +1238,7 @@ impl Ctxloom for Served {
             .await?
             .into_inner();
         let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-        tokio::spawn(async move {
-            let _place = place;
+        pump(&self.holders, place, async move {
             loop {
                 let next = tokio::select! {
                     next = events.next_event(&TokioTimer) => next,
@@ -1330,7 +1333,7 @@ impl Ctxloom for Served {
             })
             .await?
             .into_inner();
-        Ok(Response::new(pumped(events, place)))
+        Ok(Response::new(pumped(events, (&self.holders, place))))
     }
 
     /// A prune's images, as a build's events are.
@@ -1345,7 +1348,7 @@ impl Ctxloom for Served {
             })
             .await?
             .into_inner();
-        Ok(Response::new(pumped(events, place)))
+        Ok(Response::new(pumped(events, (&self.holders, place))))
     }
 }
 
@@ -1353,11 +1356,10 @@ impl Ctxloom for Served {
 /// place, with a failure as the stream's last status.
 fn pumped<T: Send + 'static>(
     mut events: daemon_api::ContainerStream<T>,
-    place: tokio::sync::OwnedSemaphorePermit,
+    (holders, place): (&daemon_api::Holders, tokio::sync::OwnedSemaphorePermit),
 ) -> BoxStream<T> {
     let (tell, heard) = tokio::sync::mpsc::channel(WATCH_BUFFER);
-    tokio::spawn(async move {
-        let _place = place;
+    pump(holders, place, async move {
         loop {
             let next = tokio::select! {
                 next = events.next_event() => next,
@@ -1471,3 +1473,28 @@ fn lifting(served: Served) -> ServedV2 {
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;
+
+/// `body`, a watch's pump (what feeds its stream from a tail the store's
+/// read models are held through), on a task of its own, registered with
+/// `holders`: it ends when `body` does or when the daemon's exit ends the
+/// holders, and what `body` held is let go before its place and its
+/// registration are, so the exit that waits for the registration closes the
+/// store with nothing of the watch's left.
+fn pump(
+    holders: &daemon_api::Holders,
+    place: tokio::sync::OwnedSemaphorePermit,
+    body: impl Future<Output = ()> + Send + 'static,
+) {
+    let held = holders.hold();
+    let holders = holders.clone();
+    tokio::spawn(async move {
+        let mut body = Box::pin(body);
+        tokio::select! {
+            () = &mut body => {}
+            () = holders.ended() => {}
+        }
+        drop(body);
+        drop(place);
+        drop(held);
+    });
+}

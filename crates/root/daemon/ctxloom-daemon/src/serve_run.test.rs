@@ -23,7 +23,6 @@ fn pace(idle: Duration) -> Pace {
         idle,
         poll: Duration::from_millis(5),
         hand_over: Duration::from_secs(1),
-        supervised: false,
     }
 }
 
@@ -94,7 +93,7 @@ impl Loop {
                 shared.wake(),
                 0,
             ),
-            Arc::clone(&say),
+            (Arc::clone(&say), daemon_api::Holders::default()),
         );
         let files = DaemonFiles::new(Arc::clone(&fs), &home);
         let held = files.hold_instance(Duration::ZERO).expect("the lock");

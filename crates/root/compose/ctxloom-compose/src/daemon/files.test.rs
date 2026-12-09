@@ -435,18 +435,55 @@ fn the_gone_home_is_named_only_once_it_is_gone() {
     assert_eq!(files.gone_home(), Some(home.display().to_string()));
 }
 
-// A supervisor holds the lock and records its pid beside it: it is found
-// only while the lock is held by another, so a pid a killed supervisor left
-// is no supervisor (and its number, reused, is never signalled).
+// A supervisor holds its own lock and records its pid beside it: it is found
+// only while that lock is held by another, so a pid a killed supervisor left
+// is no supervisor (and its number, reused, is never signalled). The
+// single-instance lock is the server's and says nothing of the supervisor: a
+// server orphaned by a killed supervisor holds it with no supervisor, and a
+// supervisor whose server crashed holds none.
 #[test]
-fn a_supervisor_is_its_recorded_pid_while_another_holds_the_lock() {
+fn a_supervisor_is_its_recorded_pid_while_another_holds_the_supervisor_lock() {
     let (root, home) = home();
     let files = files(&root, &home);
     assert_eq!(files.supervisor(), None, "nothing recorded");
     files.record_supervisor(4242).unwrap();
     assert_eq!(files.supervisor(), None, "recorded, but the lock is free");
-    let _held = files.hold_instance(Duration::ZERO).expect("held");
-    assert_eq!(files.supervisor(), Some(4242), "the lock is held");
+    let server = files.hold_instance(Duration::ZERO).expect("the server");
+    assert_eq!(
+        files.supervisor(),
+        None,
+        "an orphaned server's instance lock is no supervisor's"
+    );
+    drop(server);
+    let _supervision = files
+        .take_supervision(Duration::ZERO)
+        .expect("the supervisor lock");
+    assert_eq!(
+        files.supervisor(),
+        Some(4242),
+        "found by its lock, the instance lock free"
+    );
+}
+
+// One supervisor runs per daemon directory: a second finds the supervisor
+// lock held, told apart from a lock that cannot be had at all, and the
+// single-instance lock (the server's) is another lock altogether.
+#[test]
+fn a_second_supervisor_finds_the_supervisor_lock_held() {
+    let (root, home) = home();
+    let files = files(&root, &home);
+    let _first = files.take_supervision(Duration::ZERO).expect("the first");
+    assert!(
+        matches!(
+            files.take_supervision(Duration::ZERO),
+            Err(Unheld::Held { .. })
+        ),
+        "the second is told another holds it"
+    );
+    assert!(
+        files.hold_instance(Duration::ZERO).is_some(),
+        "the supervisor lock is not the instance lock"
+    );
 }
 
 // The server's pid is recorded while it runs and cleared when it is gone.
@@ -462,30 +499,6 @@ fn the_servers_pid_is_recorded_and_cleared() {
     files.record_server(None).unwrap();
 }
 
-// A server under a supervisor does not take the lock: the supervisor holds
-// it. It keeps a handle on the lock file, to tell as any holder when the
-// file was replaced or removed.
-#[test]
-fn a_server_attends_the_lock_its_supervisor_holds_without_taking_it() {
-    let (root, home) = home();
-    let files = files(&root, &home);
-    let fs = fixtures::fs();
-    let held = files.hold_instance(Duration::ZERO).expect("the supervisor");
-    let attending = files.attend_instance().expect("attends a held lock");
-    assert!(files.still_holds(&attending), "the file is the lock");
-    fs.remove_file(&home.join("daemon/daemon.lock")).unwrap();
-    assert!(!files.still_holds(&attending), "removed");
-    drop(held);
-    let free = files.hold_instance(Duration::ZERO).expect("free to take");
-    let attending = files.attend_instance().expect("attends");
-    drop(attending);
-    assert!(
-        files.hold_instance(Duration::ZERO).is_none(),
-        "attending took no lock and gave none up"
-    );
-    drop(free);
-}
-
 // A supervisor ending clears the pids it recorded, and only its own: a pid a
 // later supervisor recorded is left, so the one that ends last cannot erase
 // the one that serves.
@@ -497,7 +510,9 @@ fn a_supervisor_clears_only_the_pids_it_recorded() {
     files.record_server(Some(77)).unwrap();
     files.clear_supervisor(1);
     assert_eq!(files.server_pid(), Some(77), "another's are left");
-    let _held = files.hold_instance(Duration::ZERO).expect("held");
+    let _held = files
+        .take_supervision(Duration::ZERO)
+        .expect("the supervisor lock");
     assert_eq!(files.supervisor(), Some(4242));
     files.clear_supervisor(4242);
     assert_eq!(files.supervisor(), None);

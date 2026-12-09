@@ -1361,6 +1361,45 @@ async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back(
     assert!(admitted.is_some(), "the ended watch's place is given back");
 }
 
+// A watch stream still open when the daemon exits is a holder of the store
+// its read models sit on: ending the holders cuts the stream's pump and
+// returns once it has let go of its tail, so the store closes with nothing
+// of the watch's left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holders_ending() {
+    let token = run_token();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let holders = daemon_api::Holders::default();
+    let (service, _) = crate::services_accepting(
+        Arc::<Scripted>::default(),
+        UserGate::new(&token),
+        daemon_api::accepts(),
+        holders.clone(),
+    );
+    tokio::spawn(
+        Server::builder()
+            .add_service(service)
+            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener)),
+    );
+    let channel = Channel::from_shared(format!("http://{addr}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+    let mut client = CtxloomClient::new(channel);
+    let mut stream = client
+        .watch_session(session_watch())
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(holders.open(), 1, "the open watch's pump is registered");
+    holders.end().await;
+    assert_eq!(holders.open(), 0, "its pump has let go");
+    // Its stream ends once its opening signal is read.
+    while stream.message().await.unwrap().is_some() {}
+}
+
 // Calls that are not watches are never counted against the cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_call_that_is_no_watch_is_answered_while_the_watches_are_full() {
@@ -2062,7 +2101,12 @@ async fn serve_accepting(calls: Arc<Scripted>, accepts: Vec<v1::PackageRange>) -
     let token = run_token();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let (first, second) = crate::services_accepting(calls, UserGate::new(&token), accepts);
+    let (first, second) = crate::services_accepting(
+        calls,
+        UserGate::new(&token),
+        accepts,
+        daemon_api::Holders::default(),
+    );
     tokio::spawn(
         Server::builder()
             .add_service(first)

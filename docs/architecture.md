@@ -255,14 +255,18 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   (`ctxloom.v1.DaemonDraining`); see `docs/clients.md`.
 - **`daemon supervise`.** A client that finds no daemon starts one under this
   hidden verb (`ctxloom-wiring`'s `daemon/supervise.rs` and `supervise_run.rs`).
-  The supervisor holds the single-instance lock and runs `daemon serve` as its
-  child, classifying how it ended (`Exited`: `Clean`, `Held`, `Crashed`). A
+  The supervisor holds its own lock (`SUPERVISOR_LOCK_FILE`, so one runs per
+  daemon directory and `supervisor()` finds it) and runs `daemon serve` as its
+  child; the SERVER takes the single-instance lock before it opens the store and
+  holds it for its life (a supervisor killed outright leaves a server serving
+  under it, and a newer build's server waits in `instance` for the older to
+  let go), classifying how it ended (`Exited`: `Clean`, `Held`, `Crashed`). A
   crash is restarted on a doubling backoff (`BACKOFF_FIRST` to `BACKOFF_MAX`);
   `CRASH_CAP` crashes within `CRASH_WINDOW` end supervision as `Ended::CrashLoop`.
   It fails fast in two cases. Before every start it asks `Means::configured`
   (`ctxloom_compose::daemon::home_config`, the one reader of the home config);
   one that does not read ends supervision as `Ended::Misconfigured` with no
-  server started, after the lock is taken (a lost lock still means "wait for the
+  server started, after the supervisor lock is taken (a lost lock still means "wait for the
   holder"). And a FIRST server that exits, or is killed as wedged, before it was
   seen serving ends it as `Ended::NeverServed`; a server that served keeps the
   backoff and the cap. Both end as `LibError::DaemonConfigUnreadable` or a

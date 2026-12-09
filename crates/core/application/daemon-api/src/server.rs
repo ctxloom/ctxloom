@@ -1398,6 +1398,9 @@ pub struct Api<E> {
     /// Which frontends are alive, shared with the daemon's loop, which ends
     /// the run of one that went silent; none, `RenewLease` fails.
     pub(crate) liveness: Option<Arc<daemon_application::Liveness>>,
+    /// What the tasks it detaches (a watch's closing write) are registered
+    /// with, so the daemon's exit waits for them before it closes the store.
+    pub(crate) holders: crate::Holders,
     /// The daemon's log, which says each older client it agreed to; none,
     /// nothing is said.
     pub(crate) log: Option<Arc<dyn DaemonLog>>,
@@ -1432,6 +1435,7 @@ impl<E: Edge + 'static> Api<E> {
             caches: None,
             watches: None,
             liveness: None,
+            holders: crate::Holders::default(),
             log: None,
             me: std::sync::OnceLock::new(),
             deliveries: None,

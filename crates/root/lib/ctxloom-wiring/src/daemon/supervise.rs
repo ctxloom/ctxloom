@@ -87,6 +87,10 @@ pub(crate) enum Phase {
     Serving,
     /// DRAINING or STOPPING: a stop in progress.
     Leaving,
+    /// Its advertisement is gone, the discovery file removed: a server
+    /// withdraws it only as it exits (its idle exit, its stop), so one seen
+    /// serving that has withdrawn is leaving, not wedged.
+    Withdrawn,
 }
 
 /// What one look at the server found: its health, and its phase when it
@@ -314,6 +318,8 @@ impl Watch {
         match seen.phase {
             Some(Phase::Serving) => self.served = true,
             Some(Phase::Leaving) => self.left = true,
+            // Withdrawn after serving: it is on its way out.
+            Some(Phase::Withdrawn) if self.served => self.left = true,
             _ => {}
         }
         match seen.health {
@@ -323,10 +329,13 @@ impl Watch {
             }
             _ => self.ready_since = None,
         }
-        let phase = seen.phase.unwrap_or(match self.served {
-            true => Phase::Serving,
-            false => Phase::Starting,
-        });
+        let phase = match seen.phase {
+            Some(Phase::Withdrawn) | None => match self.served {
+                true => Phase::Serving,
+                false => Phase::Starting,
+            },
+            Some(phase) => phase,
+        };
         self.last = Some(seen);
         let past_start = now.saturating_sub(self.started) >= START_BOUND;
         let suspect = match (seen.health, phase) {
@@ -338,7 +347,7 @@ impl Watch {
             (Health::Down, _) if self.answered => true,
             (Health::Down, _) => past_start,
             (_, Phase::Serving) => true,
-            (_, Phase::Starting) => past_start,
+            (_, Phase::Starting | Phase::Withdrawn) => past_start,
         };
         match (suspect, self.suspect_since) {
             (false, _) => {

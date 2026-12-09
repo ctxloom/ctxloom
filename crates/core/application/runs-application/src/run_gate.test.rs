@@ -468,6 +468,26 @@ async fn checking_the_bootstrap_token_spends_nothing_and_stops_at_the_exchange()
     assert!(gate.bootstrap(&boot).await.is_err());
 }
 
+// The contract any run records must meet: the first issue records and every
+// later one answers Already and changes nothing, as does an issue for a run it
+// does not hold.
+#[tokio::test]
+async fn the_records_issue_a_key_once_and_answer_already_after() {
+    let store = store(None);
+    let first = Token::from_bytes([1; 32]).digest();
+    let second = Token::from_bytes([2; 32]).digest();
+    assert_eq!(
+        store.issue(RUN, first.clone()).await,
+        crate::Issued::Recorded
+    );
+    assert_eq!(store.issue(RUN, second).await, crate::Issued::Already);
+    assert_eq!(store.get(RUN).unwrap().attach, Some(first));
+    assert_eq!(
+        store.issue(OTHER_RUN, key().digest()).await,
+        crate::Issued::Already
+    );
+}
+
 // Two exchanges in flight with the one bootstrap token: the record admits
 // one key, the other is refused.
 #[tokio::test]

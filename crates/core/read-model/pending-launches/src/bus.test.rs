@@ -290,7 +290,7 @@ struct Shared {
     /// Per stream (domain, root), the sequence after the last page the model
     /// was handed: what tells a model that has folded a stream to its head
     /// from one whose answers only happen to equal it.
-    folded: Arc<std::sync::Mutex<std::collections::BTreeMap<(String, Vec<u8>), u64>>>,
+    folded: Arc<std::sync::Mutex<Heads>>,
     pause: Option<(usize, Arc<Notify>)>,
     /// After the `at`th event: say so on `parked`, and hold the handler
     /// until `release` (a commit lands meanwhile, with the bus busy).
@@ -374,6 +374,9 @@ impl ProjectorHandler for Shared {
         answered
     }
 }
+
+/// Per stream (domain, root), the sequence after the last page handed.
+type Heads = std::collections::BTreeMap<(String, Vec<u8>), u64>;
 
 /// A book's stream as [`Shared::holds`] tells streams apart.
 fn stream_key(book: &EventBook) -> (String, Vec<u8>) {

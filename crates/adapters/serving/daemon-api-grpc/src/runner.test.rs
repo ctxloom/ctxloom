@@ -466,3 +466,19 @@ fn a_refusal_to_send_carries_the_run_it_names() {
         format!("daemon-api-runner-not-attached run={RUN}")
     );
 }
+
+// Each refusal of the runner service is the infrastructure tree's status with
+// the diagnostic's code as its message: a stream with no Hello is a malformed
+// request, an unsendable first Welcome is unavailable, and Turn is not served.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_turn_stream_is_unimplemented_by_code() {
+    let daemon = daemon_over(&store()).await;
+    let (up, receiver) = mpsc::channel(1);
+    drop(up);
+    let refused = RunnerServiceClient::new(daemon.channel.clone())
+        .turn(with_key(ReceiverStream::new(receiver), &attach_key()))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::Unimplemented);
+    assert_eq!(refused.message(), "daemon-api-runner-turn-not-served");
+}

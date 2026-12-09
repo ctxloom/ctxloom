@@ -53,6 +53,29 @@ runner_error!(
     "runner-backlogged"
 );
 
+/// The runner's Turn stream was dialled at a daemon that does not serve it
+/// yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnNotServed;
+
+impl fmt::Display for TurnNotServed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for TurnNotServed {}
+
+impl Diagnostic for TurnNotServed {
+    fn code(&self) -> &str {
+        code!("runner-turn-not-served")
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        Vec::new()
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
     let run = "5f0c7a52-1111-5111-8111-000000000001".to_string();
@@ -60,5 +83,6 @@ pub(crate) fn samples() -> Vec<Box<dyn Diagnostic>> {
         Box::new(HelloMissing { run: run.clone() }),
         Box::new(NotAttached { run: run.clone() }),
         Box::new(Backlogged { run }),
+        Box::new(TurnNotServed),
     ]
 }

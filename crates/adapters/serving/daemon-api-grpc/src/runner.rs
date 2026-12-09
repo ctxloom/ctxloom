@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use angzarr_coordinator::{Arrival, Credential, Gate, Unauthenticated};
 use angzarr_coordinator_grpc::{bearer, status_of};
 use coded_diagnostic::{Arg, Diagnostic};
-use daemon_api::{Backlogged, HelloMissing, NotAttached};
+use daemon_api::{Backlogged, HelloMissing, Infrastructure, NotAttached, TurnNotServed};
 use daemon_proto::runner::service::runner_service_server::RunnerService;
 use daemon_proto::runner::{
     attach_request, attach_response, Applied, AttachRequest, AttachResponse, Dismiss,
@@ -26,7 +26,7 @@ use runs_application::{RunGate, Runner};
 use tokio::sync::mpsc;
 use tonic::codegen::tokio_stream::wrappers::ReceiverStream;
 use tonic::codegen::{tokio_stream::StreamExt, BoxStream};
-use tonic::{Code, Request, Response, Status, Streaming};
+use tonic::{Request, Response, Status, Streaming};
 
 /// How many control messages may wait unread by a runner before the daemon
 /// refuses to queue another: it never blocks on a runner.
@@ -259,7 +259,10 @@ impl RunnerService for RunnerServer {
             })) => hello,
             _ => {
                 let missing = HelloMissing { run };
-                return Err(Status::new(Code::InvalidArgument, missing.code()));
+                return Err(crate::infrastructure(
+                    Infrastructure::Malformed,
+                    missing.code(),
+                ));
             }
         };
         if hello.session != runner.session_id() {
@@ -288,7 +291,7 @@ impl RunnerService for RunnerServer {
                     attach_key,
                 }),
             )
-            .map_err(|unsent| Status::new(Code::Unavailable, unsent.code()))?;
+            .map_err(|unsent| crate::infrastructure(Infrastructure::Unavailable, unsent.code()))?;
         let events = Arc::clone(&self.events);
         tokio::spawn(async move {
             while let Ok(Some(message)) = incoming.message().await {
@@ -310,8 +313,9 @@ impl RunnerService for RunnerServer {
         &self,
         _request: Request<Streaming<TurnRequest>>,
     ) -> Result<Response<BoxStream<TurnResponse>>, Status> {
-        Err(Status::unimplemented(
-            "the Turn stream is served by a later step",
+        Err(crate::infrastructure(
+            Infrastructure::Unimplemented,
+            TurnNotServed.code(),
         ))
     }
 }

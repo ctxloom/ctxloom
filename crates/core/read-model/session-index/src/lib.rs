@@ -215,6 +215,22 @@ pub struct ProjectRow {
     pub current_seal_key: String,
 }
 
+/// One session as a view of every session shows it, kept up to date as the
+/// index folds: its record, its resource message and its project's harp. A
+/// row carries no last capture ([`SessionRecord::last_captured`]): that moves
+/// with every transcript line, and a row changes only when what a view shows
+/// of the session does.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SessionRow {
+    pub record: SessionRecord,
+    pub resource: daemon_proto::v1::Session,
+    pub project_harp: Option<String>,
+}
+
+/// Every session's row, by its stable id: a snapshot, read without the
+/// index's lock once taken.
+pub type SessionRows = Arc<BTreeMap<String, Arc<SessionRow>>>;
+
 /// One index of a project's sessions.
 #[derive(Default)]
 pub struct SessionIndex {
@@ -234,6 +250,10 @@ pub struct SessionIndex {
     /// Each session's last recorded loadout (step 10c U13), by root, and
     /// what its context covers and is owed.
     loadouts: BTreeMap<Vec<u8>, (sessions::SessionLoadout, Handed)>,
+    /// Every session's row, rebuilt for the sessions a fold touched.
+    rows: SessionRows,
+    /// Moved each time a fold changes a row ([`Model::revision`]).
+    revision: u64,
 }
 
 /// A session's transcript as folded so far.
@@ -331,7 +351,19 @@ impl SessionIndex {
             .as_ref()
             .is_some_and(|c| c.domain == PROJECTS_DOMAIN)
         {
-            return self.project_named(root, book);
+            let harps = |index: &SessionIndex| -> Vec<(String, String)> {
+                index
+                    .projects
+                    .values()
+                    .map(|row| (row.project_id.clone(), row.harp.clone()))
+                    .collect()
+            };
+            let before = harps(self);
+            self.project_named(root, book)?;
+            if harps(self) != before {
+                self.refresh_all();
+            }
+            return Ok(());
         }
         if book.pages.is_empty() {
             return Ok(());
@@ -370,10 +402,13 @@ impl SessionIndex {
             self.handed(&root, &event, recorded);
             self.transcribe(&root, page.sequence, recorded, &event);
         }
-        if closed {
-            self.roots.remove(&uuid_text(&root));
-        } else {
+        let id = uuid_text(&root);
+        if !closed {
             self.streams.insert(root, session);
+        }
+        self.refresh_session(&id);
+        if closed {
+            self.roots.remove(&id);
         }
         Ok(())
     }
@@ -468,6 +503,85 @@ impl SessionIndex {
             loadout: self.loadouts.get(root).map(|(loadout, _)| loadout.clone()),
             context: self.loadouts.get(root).map(|(_, handed)| handed.clone()),
             ..record
+        }
+    }
+
+    /// Every session's row, as the folds left them: a handle copied, so the
+    /// index's lock is held for no work that grows with the sessions.
+    pub fn rows(&self) -> SessionRows {
+        Arc::clone(&self.rows)
+    }
+
+    /// The row the session with the stable id `id` derives to now; none
+    /// once the index holds no such session.
+    fn row_of(&self, id: &str) -> Option<SessionRow> {
+        let root = self.roots.get(id)?;
+        let session = self.streams.get(root)?;
+        let record = self.record_of(root, session);
+        Some(SessionRow {
+            resource: self.resource(&record),
+            project_harp: self.project_harp(&record.project_id).map(str::to_string),
+            record: SessionRecord {
+                last_captured: None,
+                ..record
+            },
+        })
+    }
+
+    /// Rebuild the row of the session `id`; the old row, and whether it
+    /// changed.
+    fn refresh_row(&mut self, id: &str) -> (Option<Arc<SessionRow>>, bool) {
+        let old = self.rows.get(id).cloned();
+        let new = self.row_of(id);
+        let changed = old.as_deref() != new.as_ref();
+        if changed {
+            let rows = Arc::make_mut(&mut self.rows);
+            match new {
+                Some(row) => rows.insert(id.to_string(), Arc::new(row)),
+                None => rows.remove(id),
+            };
+            self.revision += 1;
+        }
+        (old, changed)
+    }
+
+    /// Rebuild the row of the session `id`, a fold having touched its
+    /// stream, and, where its name came or went or changed, the rows that
+    /// name it: its owner's and its children's.
+    fn refresh_session(&mut self, id: &str) {
+        let (old, changed) = self.refresh_row(id);
+        if !changed {
+            return;
+        }
+        let new = self.rows.get(id).cloned();
+        let name =
+            |row: &Option<Arc<SessionRow>>| row.as_ref().map(|row| row.resource.name.clone());
+        if name(&old) == name(&new) {
+            return;
+        }
+        let mut naming: Vec<String> = Vec::new();
+        for row in old.iter().chain(new.iter()) {
+            naming.extend(row.record.owner.iter().map(|owner| owner.session.clone()));
+            naming.extend(
+                row.record
+                    .children
+                    .iter()
+                    .filter_map(|child| child.session.as_ref())
+                    .map(|child| child.session.clone()),
+            );
+        }
+        naming.sort();
+        naming.dedup();
+        for other in naming.iter().filter(|other| *other != id) {
+            self.refresh_row(other);
+        }
+    }
+
+    /// Rebuild every row: what a project's harp names changed.
+    fn refresh_all(&mut self) {
+        let ids: Vec<String> = self.roots.keys().cloned().collect();
+        for id in &ids {
+            self.refresh_row(id);
         }
     }
 
@@ -643,6 +757,12 @@ impl Model for SessionIndex {
         SessionIndex::project(self, book)
     }
 
+    /// Moved by a fold that changed a session's row: a transcript line past
+    /// what a row shows moves it not.
+    fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// A session stream's session, as its resource message.
     fn view(&self, cover: &Cover) -> Option<Any> {
         if cover.domain != SESSION_DOMAIN {
@@ -668,6 +788,26 @@ impl SessionIndexes {
     /// The index as projected so far.
     pub fn index(&self) -> Lock<'_, SessionIndex> {
         self.0.lock()
+    }
+
+    /// Every session's row, as the folds left them: the lock is held only to
+    /// copy a handle, so a view of every session holds it for no work that
+    /// grows with the sessions.
+    pub fn rows(&self) -> SessionRows {
+        self.0.lock().rows()
+    }
+
+    /// The rows' position: it moves when a fold changes a row, or the index
+    /// is told a change ([`Self::notify`]), and not for a fold no row shows
+    /// (a transcript line past the first prompt).
+    pub fn rows_position(&self) -> u64 {
+        self.0.revision_position()
+    }
+
+    /// Resolves, with the new rows' position, once it is past `since`: what
+    /// a view of every session awaits.
+    pub fn rows_changed(&self, since: u64) -> held_projection::Changed<'_, SessionIndex> {
+        self.0.revised(since)
     }
 
     /// The index, locked if its lock is free; none while it is held.

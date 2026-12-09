@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use held_projection::holding::Hold;
+use held_projection::holding::{Hold, Side};
 
 use super::{HoldWatch, HOLD_LIMIT};
 
@@ -9,6 +9,7 @@ fn hold(id: u64, what: &'static str) -> Hold {
         id,
         what,
         thread: "tokio-runtime-worker (ThreadId(7))".to_string(),
+        side: Side::Task,
     }
 }
 
@@ -96,4 +97,25 @@ fn another_hold_of_the_same_lock_is_a_new_finding() {
     assert_eq!(lines.len(), 1, "the first ended: {lines:?}");
     let later = clock.look(PAST + 1 + PAST, vec![hold(2, "round")]);
     assert_eq!(later.len(), 1, "the second is said in its turn: {later:?}");
+}
+
+// tokio names its blocking-pool threads as it names its async workers, so the
+// warning says the side: whether the hold parks an async worker.
+#[test]
+fn a_hold_said_past_the_limit_says_on_which_side_it_was_taken() {
+    let mut clock = Clock::new();
+    let on = |side| Hold {
+        side,
+        ..hold(1, "session-index")
+    };
+    clock.look(0, vec![on(Side::Blocking)]);
+    let lines = clock.look(PAST, vec![on(Side::Blocking)]);
+    assert!(lines[0].contains("on the blocking side"), "{lines:?}");
+    let mut clock = Clock::new();
+    clock.look(0, vec![on(Side::Task)]);
+    let lines = clock.look(PAST, vec![on(Side::Task)]);
+    assert!(
+        lines[0].contains("in a task on an async worker"),
+        "{lines:?}"
+    );
 }

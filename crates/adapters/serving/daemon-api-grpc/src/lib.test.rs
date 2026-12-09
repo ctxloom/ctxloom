@@ -1951,8 +1951,8 @@ impl run_ports::TokenSource for NoTokens {
     }
 }
 
-/// `calls` on the runners' listener: the run `RUN`, whose session is `ME`.
-async fn serve_run(calls: Arc<Scripted>) -> Channel {
+/// The runners' gate over the run `RUN`, whose session is `ME`.
+fn run_gate() -> runs_application::RunGate {
     let identity = runs_application::Identity {
         run: angzarr_embedded::v1::Uuid::from_bytes([1; 16]),
         session: angzarr_embedded::v1::Uuid::from_bytes([2; 16]),
@@ -1974,7 +1974,12 @@ async fn serve_run(calls: Arc<Scripted>) -> Channel {
     };
     let records = Arc::new(runs_application::MemoryRunRecords::default());
     records.launched(RUN, record);
-    let gate = runs_application::RunGate::new(records, Arc::new(NoPlans), Arc::new(NoTokens));
+    runs_application::RunGate::new(records, Arc::new(NoPlans), Arc::new(NoTokens))
+}
+
+/// `calls` on the runners' listener.
+async fn serve_run(calls: Arc<Scripted>) -> Channel {
+    let gate = run_gate();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let service = crate::run_service(calls, gate);
@@ -2467,4 +2472,44 @@ async fn an_approvals_watch_streams_each_list_its_tail_tells_behind_the_bearer()
         .await
         .unwrap_err();
     assert_eq!(status.code(), Code::Unauthenticated);
+}
+
+/// A service that is ready only once told to be.
+#[derive(Clone)]
+struct Busy(Arc<std::sync::atomic::AtomicBool>);
+
+impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> for Busy {
+    type Response = tonic::codegen::http::Response<tonic::body::Body>;
+    type Error = std::convert::Infallible;
+    type Future = std::future::Ready<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(
+        &mut self,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        match self.0.load(std::sync::atomic::Ordering::SeqCst) {
+            true => std::task::Poll::Ready(Ok(())),
+            false => std::task::Poll::Pending,
+        }
+    }
+
+    fn call(&mut self, _: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
+        unreachable!("only readiness is asked")
+    }
+}
+
+// The runners' service takes its readiness from the service behind it: a
+// caller that waits for readiness waits for what actually serves.
+#[test]
+fn the_runners_service_is_ready_when_and_only_when_the_service_behind_it_is() {
+    use tonic::codegen::Service as _;
+    let open = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut gated = crate::RunGated {
+        inner: Busy(Arc::clone(&open)),
+        gate: Arc::new(run_gate()),
+    };
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(gated.poll_ready(&mut context).is_pending());
+    open.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(gated.poll_ready(&mut context).is_ready());
 }

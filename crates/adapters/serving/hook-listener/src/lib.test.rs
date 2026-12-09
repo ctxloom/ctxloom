@@ -1123,27 +1123,33 @@ mod runners {
         assert_eq!(world.watched().await, held, "nothing was written");
     }
 
-    // A fact is stamped onto the sender's own stream: addressed at another
-    // session's stream, it lands on the sender's, and the other is untouched.
+    // A fact for another session's stream is a forged or buggy send: refused
+    // as a domain the endpoint does not serve, and nothing is written. The
+    // same fact for the sender's own session stream is applied.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_fact_addressed_at_another_sessions_stream_lands_on_the_senders_own() {
+    async fn a_fact_addressed_at_another_sessions_stream_is_refused() {
         let world = World::new().await;
-        let held = world.watched().await;
-        let ended = sessions::RecordTurnEnded {
+        let ended = || sessions::RecordTurnEnded {
             prompt_id: "p".to_string(),
             ..Default::default()
         };
-        let book = fact(
+        let own = fact(
+            cover(sessions::SESSION_DOMAIN, &world.session),
+            &ended(),
+            "ended:own",
+        );
+        sent(&world, SESSION, own)
+            .await
+            .expect("its own is applied");
+        let held = world.watched().await;
+        let forged = fact(
             cover(sessions::SESSION_DOMAIN, &world.other_session),
-            &ended,
+            &ended(),
             "ended:forged",
         );
-        sent(&world, SESSION, book)
-            .await
-            .expect("applied, redirected");
-        let now = world.watched().await;
-        assert_eq!(now[1], held[1], "the other session's stream is untouched");
-        assert_eq!(now[0], held[0] + 1, "the sender's own stream took it");
+        let refused = sent(&world, SESSION, forged).await.expect_err("forged");
+        assert_eq!(refused, unserved(&world, sessions::SESSION_DOMAIN));
+        assert_eq!(world.watched().await, held, "nothing was written");
     }
 
     // The allowlist is the record's: a fact type it does not list is refused

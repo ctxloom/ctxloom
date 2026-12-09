@@ -347,19 +347,18 @@ async fn a_bearer_of_run_a_cannot_write_run_bs_stream() {
         .is_err());
 }
 
-// A fact is addressed at the runner's own stream whatever its book named:
-// the reach `owns` gives to another session's stream is for the commands the
-// owner rule judges, never for a forged fact.
+// A fact is the runner's own observation: for its own streams it is left as
+// sent. A fact addressed at another session's stream is a forged or buggy
+// send, and is REFUSED, not redirected: the stamp leaves it unowned, so the
+// coordinator's re-check after the stamp answers it as the domain it does not
+// serve (the real reason, not owned, going to its audit sink), and it names
+// the domain it was sent to.
 #[test]
-fn a_fact_is_stamped_onto_the_runners_own_stream() {
+fn a_fact_for_another_sessions_stream_is_refused_and_an_own_one_is_left_alone() {
     let gate = gate();
     let me = futures_identity(&gate);
-    let fact = |domain: &str, root: [u8; 16]| CommandBook {
-        cover: Some(Cover {
-            domain: domain.to_string(),
-            root: Some(Uuid::from_bytes(root)),
-            edition: None,
-        }),
+    let fact = |cover: Cover| CommandBook {
+        cover: Some(cover),
         page: Some(CommandPage {
             body: Some(command_page::Body::Fact(angzarr_embedded::v1::Fact {
                 payload: Some(angzarr_embedded::Any {
@@ -371,11 +370,19 @@ fn a_fact_is_stamped_onto_the_runners_own_stream() {
             ..CommandPage::default()
         }),
     };
-    let on_run = gate.stamp(&me, fact(runs::RUN_DOMAIN, [9; 16]));
-    assert_eq!(on_run.cover, Some(who().run_cover()));
-    let on_session = gate.stamp(&me, fact(sessions::SESSION_DOMAIN, [9; 16]));
-    assert_eq!(on_session.cover, Some(who().session_cover()));
-    let elsewhere = fact("not-a-domain-of-the-runner", [9; 16]);
+    for own in [who().run_cover(), who().session_cover()] {
+        let sent = fact(own);
+        assert_eq!(gate.stamp(&me, sent.clone()), sent);
+    }
+    let foreign = gate.stamp(&me, fact(session_cover([9; 16])));
+    let cover = foreign.cover.expect("still addressed at its domain");
+    assert_eq!(cover.domain, sessions::SESSION_DOMAIN);
+    assert!(!gate.owns(&me, &cover), "the re-check refuses it");
+    let elsewhere = fact(Cover {
+        domain: "not-a-domain-of-the-runner".to_string(),
+        root: Some(Uuid::from_bytes([9; 16])),
+        edition: None,
+    });
     assert_eq!(gate.stamp(&me, elsewhere.clone()), elsewhere);
 }
 

@@ -298,14 +298,14 @@ impl Gate for RunGate {
 
     /// The run's own streams, and any session stream: whether a child's
     /// stream is the run's to address is the session aggregate's owner rule
-    /// over the stamped requester, which the cover alone cannot say. A FACT
-    /// is stamped onto the run's own stream, so this reach never lets one
-    /// reach another session's.
+    /// over the stamped requester, which the cover alone cannot say. A fact
+    /// is the runner's own: [`RunGate::stamp`] leaves one meant for another
+    /// session's stream with no stream, which this refuses.
     fn owns(&self, runner: &Runner, cover: &Cover) -> bool {
         let identity = runner.identity();
         *cover == identity.run_cover()
             || *cover == identity.session_cover()
-            || cover.domain == sessions::SESSION_DOMAIN
+            || (cover.domain == sessions::SESSION_DOMAIN && cover.root.is_some())
     }
 
     fn stamp(&self, runner: &Runner, mut book: CommandBook) -> CommandBook {
@@ -316,7 +316,7 @@ impl Gate for RunGate {
         let command = match page.body.as_mut() {
             Some(command_page::Body::Command(command)) => command,
             Some(command_page::Body::Fact(_)) => {
-                book.cover = own_stream_of(identity, book.cover.take());
+                book.cover = refused_if_foreign(identity, book.cover.take());
                 return book;
             }
             None => return book,
@@ -346,14 +346,20 @@ fn uuid_text(bytes: &[u8]) -> String {
         .unwrap_or_default()
 }
 
-/// A fact's cover as the runner's own stream of the domain it names; a
-/// domain the runner has no stream in is left as it was (the allowlist and
-/// reach refuse it).
-fn own_stream_of(identity: &Identity, cover: Option<Cover>) -> Option<Cover> {
-    match cover.as_ref().map(|cover| cover.domain.as_str()) {
-        Some(runs::RUN_DOMAIN) => Some(identity.run_cover()),
-        Some(sessions::SESSION_DOMAIN) => Some(identity.session_cover()),
-        _ => cover,
+/// A fact's cover as sent, unless it names a session stream that is not the
+/// runner's own: that one is a forged or buggy send, and its cover is made
+/// one no runner owns (the same domain, no stream), so the re-check after the
+/// stamp refuses it. A fact for the runner's own streams, or for a domain the
+/// runner has no stream in (the allowlist and reach refuse that), is
+/// unchanged.
+fn refused_if_foreign(identity: &Identity, cover: Option<Cover>) -> Option<Cover> {
+    match cover {
+        Some(sent)
+            if sent.domain == sessions::SESSION_DOMAIN && sent != identity.session_cover() =>
+        {
+            Some(Cover { root: None, ..sent })
+        }
+        other => other,
     }
 }
 

@@ -1,0 +1,240 @@
+//! The runner's ports, faked for its tests: an engine that records what it
+//! was asked, a link that records what was sent while it was up, and a clock
+//! the test moves.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+use std::time::Duration;
+
+use run_ports::{ChildError, Exit, Launch, LaunchKind, Stdio, TurnCommand};
+
+use crate::{
+    Clock, Engine, Face, Fact, Grant, LaunchContext, Link, Message, Outage, RestartMode,
+    RestartPolicy, Runner, Up,
+};
+
+/// What the engine was asked to do, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Did {
+    Start {
+        launch: Box<Launch>,
+        resume: Option<String>,
+    },
+    Tell(Message),
+    CloseInput,
+    End,
+    Kill,
+}
+
+#[derive(Default)]
+struct EngineState {
+    did: Vec<Did>,
+    refuse: Option<ChildError>,
+    next_pid: u32,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct FakeEngine(Rc<RefCell<EngineState>>);
+
+impl FakeEngine {
+    pub(crate) fn did(&self) -> Vec<Did> {
+        self.0.borrow().did.clone()
+    }
+
+    /// The starts it was asked for, each with what it resumed.
+    pub(crate) fn starts(&self) -> Vec<Option<String>> {
+        self.did()
+            .into_iter()
+            .filter_map(|did| match did {
+                Did::Start { resume, .. } => Some(resume),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The messages it was told, by id.
+    pub(crate) fn told(&self) -> Vec<String> {
+        self.did()
+            .into_iter()
+            .filter_map(|did| match did {
+                Did::Tell(message) => Some(message.id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub(crate) fn refuse_to_start(&self, error: ChildError) {
+        self.0.borrow_mut().refuse = Some(error);
+    }
+}
+
+impl Engine for FakeEngine {
+    fn start(&mut self, launch: &Launch, resume: Option<&str>) -> Result<u32, ChildError> {
+        let mut state = self.0.borrow_mut();
+        state.did.push(Did::Start {
+            launch: Box::new(launch.clone()),
+            resume: resume.map(str::to_string),
+        });
+        if let Some(error) = state.refuse.clone() {
+            return Err(error);
+        }
+        state.next_pid += 1;
+        Ok(4000 + state.next_pid)
+    }
+
+    fn tell(&mut self, message: &Message) {
+        self.0.borrow_mut().did.push(Did::Tell(message.clone()));
+    }
+
+    fn close_input(&mut self) {
+        self.0.borrow_mut().did.push(Did::CloseInput);
+    }
+
+    fn end(&mut self) {
+        self.0.borrow_mut().did.push(Did::End);
+    }
+
+    fn kill(&mut self) {
+        self.0.borrow_mut().did.push(Did::Kill);
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct FakeLink(Rc<RefCell<Vec<Up>>>);
+
+impl FakeLink {
+    pub(crate) fn sent(&self) -> Vec<Up> {
+        self.0.borrow().clone()
+    }
+
+    /// The facts sent, without the flush markers.
+    pub(crate) fn facts(&self) -> Vec<Fact> {
+        self.sent()
+            .into_iter()
+            .filter_map(|up| match up {
+                Up::Fact(fact) => Some(fact),
+                Up::Flushed => None,
+            })
+            .collect()
+    }
+
+    pub(crate) fn forget(&self) {
+        self.0.borrow_mut().clear();
+    }
+}
+
+impl Link for FakeLink {
+    fn send(&mut self, up: Up) {
+        self.0.borrow_mut().push(up);
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct FakeClock(Rc<Cell<Duration>>);
+
+impl FakeClock {
+    pub(crate) fn advance(&self, by: Duration) {
+        self.0.set(self.0.get() + by);
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> Duration {
+        self.0.get()
+    }
+}
+
+/// A runner over the fakes, and the fakes' handles.
+pub(crate) struct Rig {
+    pub runner: Runner<FakeEngine, FakeLink, FakeClock>,
+    pub engine: FakeEngine,
+    pub link: FakeLink,
+    pub clock: FakeClock,
+}
+
+impl Rig {
+    pub(crate) fn new(context: LaunchContext) -> Rig {
+        let (engine, link, clock) = (
+            FakeEngine::default(),
+            FakeLink::default(),
+            FakeClock::default(),
+        );
+        let runner = Runner::new(context, engine.clone(), link.clone(), clock.clone());
+        Rig {
+            runner,
+            engine,
+            link,
+            clock,
+        }
+    }
+
+    /// Move the clock by `by`, and let the runner see it.
+    pub(crate) fn wait(&mut self, by: Duration) {
+        self.clock.advance(by);
+        self.runner.tick();
+    }
+}
+
+pub(crate) fn secs(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+/// A driven child's launch.
+pub(crate) fn launch() -> Launch {
+    let command = TurnCommand {
+        program: "claude".to_string(),
+        args: vec!["--input-format".to_string(), "stream-json".to_string()],
+        env: BTreeMap::from([("HOME".to_string(), "/sessions/one".to_string())]),
+        stdin: Vec::new(),
+        cwd: Some("/project".to_string()),
+    };
+    let mut launch = Launch::new(LaunchKind::Child, "claude", Stdio::StreamJson, command);
+    launch.session_home = "/sessions/one".to_string();
+    launch
+}
+
+/// A driven child's context: restarts on a crash, at most 3 in 10 minutes,
+/// backoff 1 s doubling to 30 s (decision D13); notice after 30 s, grace 5
+/// minutes.
+pub(crate) fn driven() -> LaunchContext {
+    LaunchContext {
+        launch: launch(),
+        face: Face::Driven,
+        one_turn: false,
+        grant: Grant::default(),
+        restart: RestartPolicy {
+            mode: RestartMode::OnCrash,
+            max: 3,
+            window: secs(600),
+            backoff_first: secs(1),
+            backoff_max: secs(30),
+        },
+        outage: Outage {
+            notice_after: secs(30),
+            grace: secs(300),
+        },
+        resume_note: "/sessions/one/ctxloom-resume.md".to_string(),
+    }
+}
+
+pub(crate) fn granting(tools: &[&str], denied_native: &[&str]) -> Grant {
+    Grant {
+        tools: Some(tools.iter().map(|t| t.to_string()).collect::<BTreeSet<_>>()),
+        denied_native: denied_native.iter().map(|t| t.to_string()).collect(),
+    }
+}
+
+pub(crate) fn crashed() -> Exit {
+    Exit {
+        code: Some(1),
+        signal: None,
+    }
+}
+
+pub(crate) fn quit() -> Exit {
+    Exit {
+        code: Some(0),
+        signal: None,
+    }
+}

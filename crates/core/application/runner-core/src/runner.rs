@@ -1,0 +1,390 @@
+//! The runner's machine.
+//!
+//! Its engine is in one [`Phase`]. An end the runner meant (a close, a stop,
+//! `ready_to_die`, the one-turn end, the grace's kill) is marked BEFORE the
+//! runner acts on it, so the exit that follows is an end and never a crash.
+//! A crash is restarted by the policy, after its backoff on the clock, unless
+//! the engine was already warned of an outage: then the restart waits for the
+//! link to come back inside the grace, or never happens.
+
+use std::collections::{BTreeSet, VecDeque};
+use std::time::Duration;
+
+use run_ports::{ChildError, ChildObservation, Exit};
+
+use crate::context::{Face, LaunchContext, RestartMode};
+use crate::fact::{Applied, Cause, Fact, Killed, Message, Took, Up};
+use crate::filter::Filter;
+use crate::ports::{Clock, Engine, Link};
+use crate::warning;
+
+/// Where the engine is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Phase {
+    /// Not started yet.
+    Unstarted,
+    Running,
+    /// It crashed; it is started again at `due`.
+    Restarting {
+        due: Duration,
+        exit: Exit,
+    },
+    /// It crashed after the outage's warning: started again only if the
+    /// link comes back inside the grace.
+    Declined {
+        exit: Exit,
+    },
+    /// Ended for good.
+    Ended,
+}
+
+/// The daemon's absence.
+#[derive(Clone, Copy, Debug)]
+struct Absence {
+    since: Duration,
+    /// When the engine was warned: the grace runs from then.
+    warned_at: Option<Duration>,
+}
+
+/// One session's runner.
+pub struct Runner<E: Engine, L: Link, C: Clock> {
+    context: LaunchContext,
+    filter: Filter,
+    engine: E,
+    link: L,
+    clock: C,
+    phase: Phase,
+    /// The engine's end was meant: its exit is never a crash.
+    intended: bool,
+    turn_open: bool,
+    /// The engine's own conversation, resumed by a restart.
+    native_id: Option<String>,
+    /// Every cause acted on, kept across the engine's restarts.
+    applied: BTreeSet<Cause>,
+    /// When each restart inside the policy's window was made.
+    restarts: Vec<Duration>,
+    attached: bool,
+    absence: Option<Absence>,
+    outages: u32,
+    /// Facts not yet sent, in the order they happened.
+    held: VecDeque<Fact>,
+}
+
+impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
+    /// A runner attached to its daemon, its engine not yet started.
+    pub fn new(context: LaunchContext, engine: E, link: L, clock: C) -> Self {
+        let filter = Filter::new(context.grant.clone());
+        Runner {
+            context,
+            filter,
+            engine,
+            link,
+            clock,
+            phase: Phase::Unstarted,
+            intended: false,
+            turn_open: false,
+            native_id: None,
+            applied: BTreeSet::new(),
+            restarts: Vec::new(),
+            attached: true,
+            absence: None,
+            outages: 0,
+            held: VecDeque::new(),
+        }
+    }
+
+    /// Start the engine the context names.
+    pub fn start(&mut self) {
+        if self.phase != Phase::Unstarted {
+            return;
+        }
+        match self.engine.start(&self.context.launch, None) {
+            Ok(pid) => {
+                self.phase = Phase::Running;
+                self.emit(Fact::RunnerStarted { pid });
+            }
+            Err(error) => self.unstartable(error),
+        }
+    }
+
+    /// Give the engine the messages of `cause`, once: a turn when it is
+    /// idle, a steer of the turn in flight when it is not.
+    pub fn feed(&mut self, cause: Cause, messages: Vec<Message>) -> Took {
+        if self.applied.contains(&cause) {
+            return Took::Already;
+        }
+        if self.phase != Phase::Running || self.intended {
+            return Took::NoEngine;
+        }
+        for message in &messages {
+            self.engine.tell(message);
+        }
+        self.applied.insert(cause.clone());
+        self.turn_open = true;
+        self.emit(Fact::TurnFed {
+            cause,
+            message_ids: messages.into_iter().map(|message| message.id).collect(),
+        });
+        Took::Fed
+    }
+
+    /// End the engine gracefully, for good.
+    pub fn close(&mut self, cause: Cause) -> Applied {
+        self.end_for_good(cause, Engine::end)
+    }
+
+    /// Kill the engine, for good.
+    pub fn stop(&mut self, cause: Cause) -> Applied {
+        self.end_for_good(cause, Engine::kill)
+    }
+
+    /// The engine called `ready_to_die`.
+    pub fn ready_to_die(&mut self) {
+        if self.phase != Phase::Running || self.intended {
+            return;
+        }
+        self.intended = true;
+        self.engine.end();
+        self.emit(Fact::ReadyToDie);
+    }
+
+    /// The engine said `observation`.
+    pub fn observe(&mut self, observation: ChildObservation) {
+        match observation {
+            ChildObservation::Started { native_id } => {
+                self.native_id = Some(native_id.clone());
+                self.emit(Fact::EngineSessionBound { native_id });
+            }
+            ChildObservation::Cleared { native_id } => {
+                if let Some(id) = &native_id {
+                    self.native_id = Some(id.clone());
+                }
+                self.emit(Fact::ConversationCleared { native_id });
+            }
+            ChildObservation::TurnStarted { message_ids } => {
+                self.emit(Fact::TurnStarted { message_ids });
+            }
+            ChildObservation::TurnEnded {
+                message_ids,
+                outcome,
+            } => self.turn_ended(message_ids, outcome),
+            ChildObservation::InterruptAnswered { .. } => {}
+            ChildObservation::Exited { exit, .. } => self.exited(exit),
+        }
+    }
+
+    /// The link to the daemon broke.
+    pub fn severed(&mut self) {
+        if !self.attached {
+            return;
+        }
+        self.attached = false;
+        self.outages += 1;
+        self.absence = Some(Absence {
+            since: self.clock.now(),
+            warned_at: None,
+        });
+    }
+
+    /// The link to the daemon is back: what was held is sent in order, a
+    /// warning given is withdrawn, and a restart the grace declined is made.
+    pub fn restored(&mut self) {
+        if self.attached {
+            return;
+        }
+        self.attached = true;
+        let absence = self.absence.take();
+        while let Some(fact) = self.held.pop_front() {
+            self.link.send(Up::Fact(fact));
+        }
+        self.link.send(Up::Flushed);
+        let warned = absence.is_some_and(|absence| absence.warned_at.is_some());
+        if warned && self.phase == Phase::Running && !self.intended {
+            self.engine.tell(&warning::withdrawn(self.outages));
+        }
+        if let Phase::Declined { exit } = self.phase.clone() {
+            self.crashed(exit, Duration::ZERO);
+        }
+    }
+
+    /// The clock moved: act on whatever is due.
+    pub fn tick(&mut self) {
+        let now = self.clock.now();
+        if let Phase::Restarting { due, exit } = self.phase.clone() {
+            if now >= due {
+                self.restart(exit);
+            }
+        }
+        if let Some(absence) = self.absence {
+            self.outage_tick(absence, now);
+        }
+    }
+
+    /// The grant this runner applies to its agent's tools.
+    pub fn filter(&self) -> &Filter {
+        &self.filter
+    }
+
+    /// The engine has ended for good: the runner may exit.
+    pub fn ended(&self) -> bool {
+        self.phase == Phase::Ended
+    }
+
+    fn emit(&mut self, fact: Fact) {
+        if self.attached {
+            self.link.send(Up::Fact(fact));
+        } else {
+            self.held.push_back(fact);
+        }
+    }
+
+    fn end_for_good(&mut self, cause: Cause, act: fn(&mut E)) -> Applied {
+        if self.applied.contains(&cause) || self.phase == Phase::Ended {
+            return Applied::NotApplicable;
+        }
+        self.applied.insert(cause);
+        self.intended = true;
+        match self.phase.clone() {
+            Phase::Running => act(&mut self.engine),
+            Phase::Restarting { exit, .. } | Phase::Declined { exit } => self.ended_with(exit),
+            Phase::Unstarted | Phase::Ended => self.phase = Phase::Ended,
+        }
+        Applied::Done
+    }
+
+    fn turn_ended(&mut self, message_ids: Vec<String>, outcome: run_ports::TurnOutcome) {
+        self.turn_open = false;
+        self.emit(Fact::TurnEnded {
+            message_ids,
+            outcome,
+        });
+        if self.context.one_turn && !self.intended {
+            self.intended = true;
+            self.engine.close_input();
+        }
+    }
+
+    fn exited(&mut self, exit: Exit) {
+        let turn_was_open = std::mem::take(&mut self.turn_open);
+        let human_quit = self.context.face == Face::UserFacing
+            && exit.code == Some(0)
+            && exit.signal.is_none()
+            && !turn_was_open;
+        if self.intended || human_quit || self.context.restart.mode == RestartMode::Never {
+            self.ended_with(exit);
+        } else if self.warned() {
+            self.phase = Phase::Declined { exit };
+        } else {
+            let backoff = self.backoff();
+            self.crashed(exit, backoff);
+        }
+    }
+
+    /// A crash: restarted after `wait` if the budget allows, else the end.
+    fn crashed(&mut self, exit: Exit, wait: Duration) {
+        let now = self.clock.now();
+        let window = self.context.restart.window;
+        self.restarts.retain(|at| now.saturating_sub(*at) < window);
+        let made = u32::try_from(self.restarts.len()).unwrap_or(u32::MAX);
+        if made >= self.context.restart.max {
+            self.emit(Fact::AgentCrashLoop { k: made, window });
+            self.ended_with(exit);
+        } else if wait.is_zero() {
+            self.restart(exit);
+        } else {
+            self.phase = Phase::Restarting {
+                due: now + wait,
+                exit,
+            };
+        }
+    }
+
+    /// The wait before the next restart: the first backoff, doubled for each
+    /// restart already made in the window, up to the most.
+    fn backoff(&self) -> Duration {
+        let policy = &self.context.restart;
+        let doublings = u32::try_from(self.restarts.len()).unwrap_or(u32::MAX);
+        policy
+            .backoff_first
+            .checked_mul(2u32.saturating_pow(doublings))
+            .unwrap_or(policy.backoff_max)
+            .min(policy.backoff_max)
+    }
+
+    fn restart(&mut self, exit: Exit) {
+        if self.warned() {
+            self.phase = Phase::Declined { exit };
+            return;
+        }
+        let resume = self.native_id.clone();
+        match self.engine.start(&self.context.launch, resume.as_deref()) {
+            Ok(pid) => {
+                self.restarts.push(self.clock.now());
+                let k = u32::try_from(self.restarts.len()).unwrap_or(u32::MAX);
+                self.phase = Phase::Running;
+                self.emit(Fact::AgentRestarted {
+                    k,
+                    exit,
+                    pid,
+                    native_id: resume,
+                });
+            }
+            Err(error) => self.unstartable(error),
+        }
+    }
+
+    fn unstartable(&mut self, error: ChildError) {
+        self.emit(Fact::LaunchFailed { error });
+        self.phase = Phase::Ended;
+    }
+
+    fn ended_with(&mut self, exit: Exit) {
+        self.emit(Fact::RunExited { exit });
+        self.phase = Phase::Ended;
+    }
+
+    fn warned(&self) -> bool {
+        self.absence
+            .is_some_and(|absence| absence.warned_at.is_some())
+    }
+
+    fn outage_tick(&mut self, absence: Absence, now: Duration) {
+        let outage = self.context.outage;
+        match absence.warned_at {
+            None if now >= absence.since + outage.notice_after => self.warn(absence, now),
+            Some(warned_at) if now >= warned_at + outage.grace => self.grace_ended(),
+            _ => {}
+        }
+    }
+
+    fn warn(&mut self, absence: Absence, now: Duration) {
+        self.absence = Some(Absence {
+            warned_at: Some(now),
+            ..absence
+        });
+        if self.phase == Phase::Running && !self.intended {
+            let context = &self.context;
+            let message = warning::grace(self.outages, context.outage.grace, &context.resume_note);
+            self.engine.tell(&message);
+            self.emit(Fact::GraceWarned);
+        }
+    }
+
+    fn grace_ended(&mut self) {
+        match self.phase.clone() {
+            Phase::Running if !self.intended => {
+                self.intended = true;
+                self.engine.kill();
+                self.emit(Fact::AgentKilled {
+                    why: Killed::GraceEnded,
+                });
+            }
+            Phase::Restarting { exit, .. } | Phase::Declined { exit } => self.ended_with(exit),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "runner.test.rs"]
+mod tests;

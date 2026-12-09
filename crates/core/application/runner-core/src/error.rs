@@ -1,0 +1,51 @@
+//! Why the runner refused something.
+
+use std::fmt;
+
+use coded_diagnostic::{code, Arg, Diagnostic};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunnerError {
+    /// The agent called a tool its grant does not hold.
+    ToolNotGranted { tool: String },
+}
+
+impl fmt::Display for RunnerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for RunnerError {}
+
+impl Diagnostic for RunnerError {
+    fn code(&self) -> &str {
+        match self {
+            RunnerError::ToolNotGranted { .. } => code!("tool-not-granted"),
+        }
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        match self {
+            RunnerError::ToolNotGranted { tool } => vec![("tool", tool.as_str().into())],
+        }
+    }
+}
+
+/// This crate's en-US messages, its name first.
+pub const EN_US: (&str, &str) = (
+    env!("CARGO_PKG_NAME"),
+    include_str!("../locales/en-US/messages.ftl"),
+);
+
+/// One value of every error that is this crate's own, for the catalog test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
+    vec![Box::new(RunnerError::ToolNotGranted {
+        tool: "launch_child".to_string(),
+    })]
+}
+
+#[cfg(test)]
+#[path = "error.test.rs"]
+mod tests;

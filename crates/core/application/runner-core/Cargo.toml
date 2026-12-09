@@ -1,0 +1,23 @@
+[package]
+name = "runner-core"
+version = "0.1.0"
+description = "The session runner's pure machine: it starts, feeds, restarts and stops one session's engine through an engine port, holds that engine's facts while the daemon is away, runs the outage's notice and grace on an injected clock, and filters the agent's tools by its grant. No I/O, no thread, no clock of its own"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coded-diagnostic.workspace = true
+# The engine's observations, its launch and its exit: what the engine port speaks.
+run-ports.workspace = true
+
+[dev-dependencies]
+mutants.workspace = true
+
+[features]
+# `diagnostic_samples`, for other crates' catalog tests.
+test-support = []
+
+[lints]
+workspace = true

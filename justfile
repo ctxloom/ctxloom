@@ -290,7 +290,16 @@ install profile="dev":
         # OLD binary's daemon since: the new binary's `daemon ensure` replaces
         # an idle older daemon and starts its own. Not started, the next
         # ctxloom call starts it.
-        CTXLOOM_DATA_DIR="$HOME/.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
+        # one-time: remove after it next runs (owner ruling 2026-12-09)
+        # The start is wrapped by scripts/project-move-once.py: the new
+        # daemon's start-time mover moves a split project's directories to
+        # its one id, unless a live session lock is held (named, skipped,
+        # the install not failed); the script checks what it left and says
+        # so in one line. The main checkout is named for its marker.
+        main=$(dirname "$(git -C "{{TOP}}" rev-parse --path-format=absolute --git-common-dir)")
+        "{{TOP}}/scripts/project-move-once.py" "$HOME/.ctxloom" "$main" -- \
+            bash -c 'set -o pipefail; CTXLOOM_DATA_DIR="$1" "$2" daemon ensure --format text | sed "s/^/ok   daemon ensure: /"' \
+            ensure "$HOME/.ctxloom" "$program" ||
             echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     text='#!/bin/sh
@@ -1189,6 +1198,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/release-package.selftest.sh
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh
     @{{TOP}}/scripts/install-shutdown.selftest.sh
+    @{{TOP}}/scripts/project-move-once.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
     @{{TOP}}/scripts/mutation-guard.selftest.sh
     @{{TOP}}/scripts/arch-lint-install.selftest.sh

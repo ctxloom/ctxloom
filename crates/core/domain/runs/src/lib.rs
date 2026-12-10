@@ -12,10 +12,8 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
 }
 // The shared value types (`proto/ctxloom/type/v1`): this crate's own
-// generated copy. `unused_imports`: angzarr-codegen's markup emits the
-// component import list for a package with no component; remove when
-// angzarr-codegen skips them for types-only packages.
-#[allow(dead_code, unused_imports)]
+// generated copy.
+#[allow(dead_code)]
 mod shared {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
 }

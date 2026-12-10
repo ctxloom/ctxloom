@@ -1,0 +1,441 @@
+//! A runner's `Record` and `Send`, served over a real listener as a runner
+//! dials them, written through the runner gate into a real kernel: the
+//! runner speaks ctxloom's messages, never the event store's wire.
+
+use std::sync::Arc;
+
+use angzarr_coordinator::Commands as _;
+use angzarr_embedded::markup::DomainMessage;
+use angzarr_embedded::Payload;
+use daemon_proto::google::protobuf::Any;
+use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
+use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
+use daemon_proto::runner::{
+    send_response, Accepted, OwnStream, RecordRequest, SendRequest, WriteDelivery,
+};
+use run_launcher::fakes::{
+    enqueued, run_pages, session_cover, session_events, TestEdge, HARP, SESSION,
+};
+use run_ports::{Bearer, Token, TokenSource};
+use runs_application::{
+    message_url, ChildEvidence, ChildPlans, EdgeCommands, Identity, MemoryRunRecords, RunFacts,
+    RunGate, RunRecord, RunRecords,
+};
+use tonic::transport::{Channel, Server};
+use tonic::{Code, Request};
+
+use crate::runner::{ControlEvents, CoordinatedWrites, Registry, RunnerServer};
+
+fn key() -> Token {
+    Token::from_bytes([77; 32])
+}
+
+fn bootstrap() -> Token {
+    Token::from_bytes([42; 32])
+}
+
+/// The session's first run, as UUID text.
+fn run() -> String {
+    uuid::Uuid::from_slice(&runs::run_root(SESSION, 1).value)
+        .unwrap()
+        .to_string()
+}
+
+struct NoPlans;
+
+impl ChildPlans for NoPlans {
+    fn plan(&self, _: &RunFacts, _: &sessions::LaunchChild) -> Option<ChildEvidence> {
+        None
+    }
+}
+
+struct Mints;
+
+impl TokenSource for Mints {
+    fn mint(&self) -> Token {
+        key()
+    }
+}
+
+struct Quiet;
+
+impl ControlEvents for Quiet {
+    fn alive(&self, _: &str) {}
+    fn applied(&self, _: &str, _: &daemon_proto::runner::Applied) {}
+    fn flushed(&self, _: &str) {}
+}
+
+/// The run's record: its attach key issued, or only its bootstrap token;
+/// the facts it may record are a runner's start on its run and a turn's end
+/// on its session.
+fn records(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
+    let records = Arc::new(MemoryRunRecords::default());
+    records.launched(
+        &run(),
+        RunRecord {
+            facts: RunFacts {
+                identity: Identity {
+                    run: runs::run_root(SESSION, 1),
+                    session: run_launcher::fakes::uuid(SESSION),
+                    incarnation: 1,
+                    harp: HARP.to_string(),
+                    depth: 0,
+                },
+                project_id: "calm-otter".to_string(),
+            },
+            delegation_limit: 3,
+            fact_urls: vec![
+                message_url::<runs::RecordRunnerStarted>(),
+                message_url::<sessions::RecordTurnEnded>(),
+            ],
+            bootstrap: bootstrap().digest(),
+            attach,
+        },
+    );
+    records
+}
+
+/// A daemon serving the runner service over `edge`, its session minted and
+/// its run enqueued.
+struct World {
+    edge: Arc<TestEdge>,
+    channel: Channel,
+}
+
+impl World {
+    async fn new() -> World {
+        World::over(records(Some(key().digest()))).await
+    }
+
+    async fn over(records: Arc<MemoryRunRecords>) -> World {
+        let edge = Arc::new(TestEdge::new());
+        enqueued(&edge, SESSION, HARP).await;
+        let gate = RunGate::new(
+            records as Arc<dyn RunRecords>,
+            Arc::new(NoPlans),
+            Arc::new(Mints),
+        );
+        let server = RunnerServer::new(
+            Arc::new(gate.clone()),
+            Arc::new(Registry::default()),
+            Arc::new(Quiet),
+            Arc::new(CoordinatedWrites::new(Arc::clone(&edge), gate)),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(
+            Server::builder()
+                .add_service(RunnerServiceServer::new(server))
+                .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener)),
+        );
+        let channel = Channel::from_shared(format!("http://{addr}"))
+            .unwrap()
+            .connect()
+            .await
+            .unwrap();
+        World { edge, channel }
+    }
+
+    fn client(&self) -> RunnerServiceClient<Channel> {
+        RunnerServiceClient::new(self.channel.clone())
+    }
+
+    async fn run_pages(&self) -> usize {
+        run_pages(&self.edge, SESSION).await.len()
+    }
+
+    async fn session_pages(&self) -> usize {
+        session_events(&self.edge, SESSION).await.len()
+    }
+}
+
+/// `message` as `request` presented with `token`, the run's bearer.
+fn presenting<T>(message: T, token: &Token) -> Request<T> {
+    let mut request = Request::new(message);
+    let bearer = Bearer::compose(&run(), token);
+    request.metadata_mut().insert(
+        "authorization",
+        format!("Bearer {}", bearer.expose()).parse().unwrap(),
+    );
+    request
+}
+
+/// A domain message as the runner protocol carries it.
+fn any_of(message: &impl DomainMessage) -> Any {
+    let packed = prost_types::Any::from_msg(&message.to_wire()).unwrap();
+    Any {
+        type_url: packed.type_url,
+        value: packed.value,
+    }
+}
+
+fn started() -> runs::RecordRunnerStarted {
+    runs::RecordRunnerStarted {
+        runtime: "host".to_string(),
+        workspace: String::new(),
+        pid: 7,
+    }
+}
+
+fn record(stream: OwnStream, fact_id: &str, fact: Any) -> RecordRequest {
+    RecordRequest {
+        stream: stream.into(),
+        fact_id: fact_id.to_string(),
+        fact: Some(fact),
+    }
+}
+
+fn accepted(delivery: WriteDelivery) -> Option<Accepted> {
+    Some(Accepted {
+        delivery: delivery.into(),
+    })
+}
+
+// A fact the runner records on its own run is applied once; recorded again
+// under its key it is a duplicate and nothing more is written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fact_on_its_own_run_is_applied_then_a_duplicate() {
+    let world = World::new().await;
+    let before = world.run_pages().await;
+    let fact = || record(OwnStream::Run, "started:1", any_of(&started()));
+    let first = world
+        .client()
+        .record(presenting(fact(), &key()))
+        .await
+        .expect("recorded")
+        .into_inner();
+    assert_eq!(first.accepted, accepted(WriteDelivery::Applied));
+    assert_eq!(world.run_pages().await, before + 1);
+    let again = world
+        .client()
+        .record(presenting(fact(), &key()))
+        .await
+        .expect("recorded again")
+        .into_inner();
+    assert_eq!(again.accepted, accepted(WriteDelivery::Duplicate));
+    assert_eq!(world.run_pages().await, before + 1, "nothing more written");
+}
+
+// A fact for its session goes on its session's stream.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
+    let world = World::new().await;
+    let (runs_before, before) = (world.run_pages().await, world.session_pages().await);
+    let ended = sessions::RecordTurnEnded {
+        prompt_id: "p".to_string(),
+        ..Default::default()
+    };
+    let answered = world
+        .client()
+        .record(presenting(
+            record(OwnStream::Session, "ended:1", any_of(&ended)),
+            &key(),
+        ))
+        .await
+        .expect("recorded")
+        .into_inner();
+    assert_eq!(answered.accepted, accepted(WriteDelivery::Applied));
+    assert_eq!(world.session_pages().await, before + 1);
+    assert_eq!(world.run_pages().await, runs_before, "not on the run");
+}
+
+// A fact type the session's record does not list is answered as the kernel
+// answers a domain it does not serve, and nothing is written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fact_off_the_records_list_is_refused_and_nothing_is_written() {
+    let world = World::new().await;
+    let before = world.run_pages().await;
+    let unserved = angzarr_coordinator_grpc::status_of(
+        &EdgeCommands::new(Arc::clone(&world.edge)).unknown_domain(runs::RUN_DOMAIN),
+    );
+    let refused = world
+        .client()
+        .record(presenting(
+            record(OwnStream::Run, "lost:1", any_of(&runs::RecordRunnerLost {})),
+            &key(),
+        ))
+        .await
+        .expect_err("off the list");
+    assert_eq!(refused.code(), unserved.code());
+    assert_eq!(refused.message(), unserved.message());
+    assert_eq!(world.run_pages().await, before, "nothing was written");
+}
+
+// The bootstrap token buys the exchange alone: it writes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_bootstrap_token_records_nothing() {
+    let world = World::over(records(None)).await;
+    let before = world.run_pages().await;
+    let refused = world
+        .client()
+        .record(presenting(
+            record(OwnStream::Run, "started:boot", any_of(&started())),
+            &bootstrap(),
+        ))
+        .await
+        .expect_err("bootstrap writes nothing");
+    assert_eq!(refused.code(), Code::Unauthenticated);
+    assert_eq!(world.run_pages().await, before);
+}
+
+// A record that names none of its streams is malformed, under its own code.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_record_naming_no_stream_is_malformed() {
+    let world = World::new().await;
+    let refused = world
+        .client()
+        .record(presenting(
+            record(OwnStream::Unspecified, "started:1", any_of(&started())),
+            &key(),
+        ))
+        .await
+        .expect_err("no stream");
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert_eq!(refused.message(), "daemon-api-runner-stream-missing");
+}
+
+/// A child of the runner's session, minted with it as its owner.
+const CHILD: &str = "5f0c7a52-3333-5333-8333-000000000003";
+
+async fn child_minted(edge: &TestEdge) {
+    use angzarr_embedded::CommandBookExt as _;
+    use run_ports::Edge as _;
+    let mint: sessions::SessionCommand = sessions::MintSession {
+        harp: "calm-otter-dawn".to_string(),
+        project_id: "calm-otter".to_string(),
+        project_dir: "/work/proj".to_string(),
+        output_dir: "/out/calm-otter-dawn".to_string(),
+        engine: "fake".to_string(),
+        origin: sessions::Origin::Agent,
+        depth: 1,
+        owner: Some(sessions::SessionRef {
+            project_id: "calm-otter".to_string(),
+            session: SESSION.to_string(),
+        }),
+        started_at: None,
+        workspace: String::new(),
+        title: None,
+        runtime: String::new(),
+    }
+    .into();
+    edge.handle(angzarr_embedded::v1::CommandBook::command_of(
+        session_cover(CHILD),
+        &mint,
+    ))
+    .await
+    .expect("the child minted");
+}
+
+/// `command` as the runner protocol carries it.
+fn command_any(command: &sessions::SessionCommand) -> Any {
+    let packed = command.to_any();
+    Any {
+        type_url: packed.type_url,
+        value: packed.value,
+    }
+}
+
+// A command to a session it owns is decided there and accepted; sent again
+// under its id it is a duplicate, and nothing more is written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_to_a_child_it_owns_is_accepted_then_a_duplicate() {
+    let world = World::new().await;
+    child_minted(&world.edge).await;
+    let child_pages = || async { session_events(&world.edge, CHILD).await.len() };
+    let before = child_pages().await;
+    let title: sessions::SessionCommand = sessions::SetSessionTitle {
+        title: "a title".to_string(),
+        requester: None,
+    }
+    .into();
+    let send = || SendRequest {
+        session: CHILD.to_string(),
+        command_id: "5f0c7a52-4444-5444-8444-000000000004".to_string(),
+        command: Some(command_any(&title)),
+    };
+    let first = world
+        .client()
+        .send(presenting(send(), &key()))
+        .await
+        .expect("sent")
+        .into_inner();
+    assert_eq!(
+        first.answer,
+        Some(send_response::Answer::Accepted(Accepted {
+            delivery: WriteDelivery::Applied.into()
+        }))
+    );
+    assert_eq!(child_pages().await, before + 1);
+    let again = world
+        .client()
+        .send(presenting(send(), &key()))
+        .await
+        .expect("sent again")
+        .into_inner();
+    assert_eq!(
+        again.answer,
+        Some(send_response::Answer::Accepted(Accepted {
+            delivery: WriteDelivery::Duplicate.into()
+        }))
+    );
+    assert_eq!(child_pages().await, before + 1, "nothing more written");
+}
+
+// A command its session refuses is answered refused, in an OK answer with
+// the refusal's code: here a launch the daemon derived no target for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_its_session_refuses_is_an_ok_answer_carrying_the_refusal() {
+    let world = World::new().await;
+    let before = world.session_pages().await;
+    let launch: sessions::SessionCommand = sessions::LaunchChild::default().into();
+    let answered = world
+        .client()
+        .send(presenting(
+            SendRequest {
+                session: String::new(),
+                command_id: String::new(),
+                command: Some(command_any(&launch)),
+            },
+            &key(),
+        ))
+        .await
+        .expect("answered, not an error")
+        .into_inner();
+    let Some(send_response::Answer::Refused(refusal)) = answered.answer else {
+        panic!("refused, not {:?}", answered.answer)
+    };
+    let typed = refusal.refusal.expect("the typed refusal");
+    assert!(
+        typed
+            .type_url
+            .ends_with("/ctxloom.sessions.v1.ChildTargetMissing"),
+        "{}",
+        typed.type_url
+    );
+    assert_eq!(world.session_pages().await, before, "nothing was written");
+}
+
+// A session that is not UUID text is malformed, under its own code.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_naming_a_session_that_is_not_a_uuid_is_malformed() {
+    let world = World::new().await;
+    let title: sessions::SessionCommand = sessions::SetSessionTitle {
+        title: "a title".to_string(),
+        requester: None,
+    }
+    .into();
+    let refused = world
+        .client()
+        .send(presenting(
+            SendRequest {
+                session: "not-a-uuid".to_string(),
+                command_id: String::new(),
+                command: Some(command_any(&title)),
+            },
+            &key(),
+        ))
+        .await
+        .expect_err("malformed");
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert_eq!(refused.message(), "daemon-api-runner-id-malformed");
+}

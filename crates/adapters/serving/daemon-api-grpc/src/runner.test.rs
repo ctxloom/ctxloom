@@ -127,6 +127,33 @@ impl ControlEvents for Heard {
     }
 }
 
+/// Writes nothing: the control stream's tests make none.
+pub(crate) struct Unwritten;
+
+impl crate::RunnerWrites for Unwritten {
+    fn record<'a>(
+        &'a self,
+        _: &'a angzarr_coordinator::Credential,
+        _: daemon_proto::runner::RecordRequest,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
+        'a,
+        Result<daemon_proto::runner::RecordResponse, tonic::Status>,
+    > {
+        Box::pin(async { Err(tonic::Status::unimplemented("unwritten")) })
+    }
+
+    fn send<'a>(
+        &'a self,
+        _: &'a angzarr_coordinator::Credential,
+        _: daemon_proto::runner::SendRequest,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
+        'a,
+        Result<daemon_proto::runner::SendResponse, tonic::Status>,
+    > {
+        Box::pin(async { Err(tonic::Status::unimplemented("unwritten")) })
+    }
+}
+
 /// A daemon over `store`: its gate and its registry are its own, and nothing
 /// else of it survives a stop.
 pub(crate) struct Daemon {
@@ -147,6 +174,7 @@ pub(crate) async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
         Arc::new(gate),
         Arc::clone(&registry),
         Arc::clone(&heard) as Arc<dyn ControlEvents>,
+        Arc::new(Unwritten),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

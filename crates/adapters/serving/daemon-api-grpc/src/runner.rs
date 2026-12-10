@@ -20,7 +20,8 @@ use daemon_api::{Backlogged, HelloMissing, Infrastructure, NotAttached, OpenMiss
 use daemon_proto::runner::service::runner_service_server::RunnerService;
 use daemon_proto::runner::{
     attach_request, attach_response, turn_request, Applied, AttachRequest, AttachResponse, Dismiss,
-    DismissReason, TurnRequest, TurnResponse, Welcome,
+    DismissReason, RecordRequest, RecordResponse, SendRequest, SendResponse, TurnRequest,
+    TurnResponse, Welcome,
 };
 use runs_application::{RunGate, Runner};
 use tokio::sync::mpsc;
@@ -37,6 +38,11 @@ const TURN_BACKLOG: usize = 64;
 
 #[path = "runner_turn.rs"]
 mod turn;
+
+#[path = "runner_writes.rs"]
+mod writes;
+
+pub use writes::{CoordinatedWrites, RunnerWrites};
 
 /// What a runner's control stream tells the daemon, after the daemon has
 /// admitted it. Nothing is recorded by receiving it; what the daemon learns
@@ -211,11 +217,13 @@ impl Registry {
 }
 
 /// The `RunnerService` of the daemon: the runners' bearers behind
-/// [`RunGate`], the attached runners in [`Registry`].
+/// [`RunGate`], the attached runners in [`Registry`], their writes through
+/// [`RunnerWrites`].
 pub struct RunnerServer {
     gate: Arc<RunGate>,
     registry: Arc<Registry>,
     events: Arc<dyn ControlEvents>,
+    writes: Arc<dyn RunnerWrites>,
 }
 
 /// The attach key a request presents, as the gate's credential; none when
@@ -233,11 +241,13 @@ impl RunnerServer {
         gate: Arc<RunGate>,
         registry: Arc<Registry>,
         events: Arc<dyn ControlEvents>,
+        writes: Arc<dyn RunnerWrites>,
     ) -> RunnerServer {
         RunnerServer {
             gate,
             registry,
             events,
+            writes,
         }
     }
 
@@ -376,6 +386,26 @@ impl RunnerService for RunnerServer {
         Ok(Response::new(Box::pin(
             ReceiverStream::new(receiver).map(Ok),
         )))
+    }
+
+    /// A fact of the runner's own, with its attach key.
+    async fn record(
+        &self,
+        request: Request<RecordRequest>,
+    ) -> Result<Response<RecordResponse>, Status> {
+        let credential = presented(request.metadata())?;
+        let answered = self
+            .writes
+            .record(&credential, request.into_inner())
+            .await?;
+        Ok(Response::new(answered))
+    }
+
+    /// A command of the runner's, with its attach key.
+    async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
+        let credential = presented(request.metadata())?;
+        let answered = self.writes.send(&credential, request.into_inner()).await?;
+        Ok(Response::new(answered))
     }
 }
 

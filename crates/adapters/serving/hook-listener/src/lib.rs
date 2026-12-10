@@ -153,9 +153,9 @@ impl HookListener {
 }
 
 /// The coordinator's `Handle` service over `edge`, every request admitted by
-/// `gate`: a tower service of its own, which a listener serves under whatever
-/// transport it has (the user daemon's TCP+TLS behind its bearer layer, or the
-/// runners' under a transport that leaves the bearer to the gate).
+/// `gate`: a tower service of its own, which the listener serves behind its
+/// transport's bearer. A runner never reaches it: a runner writes through the
+/// runner protocol's own `Record` and `Send`.
 pub fn coordinator_service<E, G>(edge: Arc<E>, gate: G) -> Coordinated<E, G>
 where
     E: Edge + 'static,

@@ -360,15 +360,6 @@ fn mismatch(own: &str, daemon: &str) -> SkewError {
     }
 }
 
-/// The refusal of a busy daemon of another stamp, hosting the child.
-fn busy(own: &str, daemon: &str) -> SkewError {
-    SkewError::Mismatch {
-        own: own.to_string(),
-        daemon: daemon.to_string(),
-        harps: vec!["brisk-copper-moth".to_string()],
-    }
-}
-
 /// A daemon that accepts what this build offers.
 fn accepting() -> Daemon {
     Daemon {
@@ -426,60 +417,24 @@ async fn a_sessions_call_is_permitted_by_a_daemon_that_accepts_what_it_offers() 
     }
 }
 
-// A session's call that offers a NEWER package than an idle daemon accepts
-// asks it to stop (a stop that ends nothing: never `even_if_live`, never a
-// drain), so the caller starts its own and its call goes there.
+// A session's call is connect-only (owner, 2026-12-03): offering a NEWER
+// package than a daemon accepts, it is refused, naming both stamps (exit 48),
+// and the daemon is asked once and never stopped, idle or busy.
 #[tokio::test]
-async fn a_newer_revision_stops_an_idle_daemon_that_cannot_serve_it() {
-    let daemon = accepting();
-    assert_eq!(
-        reconcile_session(&daemon, NEW, OLD, &offer_newer()).await,
-        Ok(Reconciled::Stopped)
-    );
-    assert_eq!(*daemon.asked.lock().unwrap(), ["get", "stop"]);
-    let stops = daemon.stops.lock().unwrap();
-    assert!(!stops[0].even_if_live, "a stop that ends nothing it hosts");
-    assert!(!stops[0].drain, "never a drain (OD-62)");
-}
-
-// OD-62: meeting a daemon that cannot serve it and hosts runs, it is refused,
-// naming both stamps (exit 48), and nothing is stopped.
-#[tokio::test]
-async fn a_newer_revision_is_refused_by_a_busy_daemon_that_cannot_serve_it() {
-    let daemon = Daemon {
-        hosted: vec!["brisk-copper-moth"],
-        ..accepting()
-    };
-    let refused = reconcile_session(&daemon, NEW, OLD, &offer_newer())
-        .await
-        .unwrap_err();
-    assert_eq!(refused, busy(NEW, OLD));
-    assert_eq!(refused.exit(), Exit::REFUSED);
-    assert!(daemon.stops.lock().unwrap().is_empty());
-}
-
-// A daemon that refuses the stop for its runs (DaemonHosting: a run started
-// between the look and the stop): the call is refused as by a busy daemon,
-// and nothing it hosts is ended.
-#[tokio::test]
-async fn a_run_started_between_the_look_and_the_stop_refuses_the_call() {
-    let daemon = Daemon {
-        stop: Some(Called::Refused {
-            code: 9,
-            refusal: Any::from_msg(&v1::DaemonHosting {
-                runs: 1,
-                harps: vec!["brisk-copper-moth".to_string()],
-            })
-            .unwrap(),
-        }),
-        ..accepting()
-    };
-    let refused = reconcile_session(&daemon, NEW, OLD, &offer_newer())
-        .await
-        .unwrap_err();
-    assert_eq!(refused, busy(NEW, OLD));
-    assert_eq!(*daemon.asked.lock().unwrap(), ["get", "stop"]);
-    assert!(!daemon.stops.lock().unwrap()[0].even_if_live);
+async fn a_newer_revision_is_refused_by_a_daemon_that_cannot_serve_it_and_stops_nothing() {
+    for hosted in [vec![], vec!["brisk-copper-moth"]] {
+        let daemon = Daemon {
+            hosted,
+            ..accepting()
+        };
+        let refused = reconcile_session(&daemon, NEW, OLD, &offer_newer())
+            .await
+            .unwrap_err();
+        assert_eq!(refused, mismatch(NEW, OLD));
+        assert_eq!(refused.exit(), Exit::REFUSED);
+        assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
+        assert!(daemon.stops.lock().unwrap().is_empty());
+    }
 }
 
 // A daemon gone between the discovery and the look (it exited, or was

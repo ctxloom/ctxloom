@@ -85,6 +85,7 @@ fn the_samples_are_the_same_whether_or_not_test_support_is_built() {
             "ctxloom-compose-daemon-config-unreadable",
             "ctxloom-compose-container-guest-unusable",
             "ctxloom-compose-container-daemon-unreachable",
+            "ctxloom-compose-child-daemon-unreachable",
             "ctxloom-compose-daemon-wait-expired",
             "ctxloom-compose-daemon-gave-up",
             "ctxloom-compose-daemon-wait-invalid",

@@ -1087,6 +1087,38 @@ fn a_childs_reach_delivers_no_hold_on_its_way_in_and_a_commands_does() {
         .flushes_on_the_way_in());
 }
 
+// Owner, 2026-12-09: a client run inside a session (CTXLOOM_SESSION set) is
+// connect-only. With no daemon serving, its reach is the coded decline, and
+// it creates no lock, discovery file or log: it spawned nothing.
+#[tokio::test]
+async fn a_childs_reach_with_no_daemon_is_a_coded_decline_that_spawns_nothing() {
+    use daemon_ports::{Daemons, Unreached};
+    let mut child = crate::fixtures::World::new("reach-child-connect-only");
+    child.set(run_ports::SESSION_VARIABLE, "projects/p/sessions/s");
+    let wiring = child.wiring();
+    let files = super::files_of(&wiring);
+    let Err(Unreached::Declined(refusal)) = super::Reach::new(&wiring, "v7").reach().await else {
+        panic!("a child that finds no daemon declines");
+    };
+    assert_eq!(refusal.code(), "ctxloom-compose-child-daemon-unreachable");
+    assert!(!crate::fixtures::exists(files.discovery_path()));
+    assert!(!crate::fixtures::exists(files.log_path()));
+    assert!(!crate::fixtures::exists(instance_lock(&wiring)));
+}
+
+// The owner's terminal (no CTXLOOM_SESSION) keeps spawning: its reach is not
+// the child's decline.
+#[tokio::test]
+async fn a_commands_reach_with_no_daemon_is_not_the_childs_decline() {
+    use daemon_ports::{Daemons, Unreached};
+    let world = crate::fixtures::World::new("reach-command-spawns");
+    let wiring = world.wiring();
+    let reached = super::Reach::new(&wiring, "v7").reach().await;
+    if let Err(Unreached::Declined(refusal)) = reached {
+        assert_ne!(refusal.code(), "ctxloom-compose-child-daemon-unreachable");
+    }
+}
+
 #[test]
 fn the_log_is_said_under_the_home_when_it_is_below_it() {
     let world = crate::fixtures::World::new("reach-log");

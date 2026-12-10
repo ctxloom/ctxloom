@@ -109,6 +109,14 @@ long: it waits its own bound or `CTXLOOM_DAEMON_WAIT`, whichever is less, and
 holds its facts instead. Giving up is exit 32, naming the last state seen (not
 started, warming or stalled).
 
+**Inside a session.** A client run with `CTXLOOM_SESSION` set (a session's child,
+hook or MCP server) is connect-only: it never starts a daemon and never stops or
+replaces one for its version, so it cannot race an install or a daemon swap. With
+no daemon serving it is refused with `ctxloom-compose-child-daemon-unreachable`
+(exit 48); a daemon that does not accept what it offers is refused with
+`daemon-api-client-version-skew` (exit 48). The owner's terminal, with no
+`CTXLOOM_SESSION`, starts and replaces the daemon as above.
+
 ## 2. Connect
 
 - Transport: gRPC over HTTP/2 with TLS to the `endpoint`.

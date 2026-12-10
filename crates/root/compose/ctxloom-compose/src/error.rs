@@ -59,6 +59,9 @@ pub enum LibError {
     /// [`crate::daemon::Phase::key`] says it): a failure, for a retry may
     /// find it.
     DaemonWaitExpired { phase: String, seconds: u64 },
+    /// A client run inside a session (`variable`, `CTXLOOM_SESSION`, is set)
+    /// found no daemon serving: such a client only connects, and starts none.
+    ChildDaemonUnreachable { variable: String },
     /// A contained child would start with no ctxloom it can run: the guest
     /// binary at `path` is absent, or is not a static executable (a dynamic
     /// one needs the host's libc, which the image does not carry). Refused
@@ -109,6 +112,7 @@ impl cli_support::ExitClass for LibError {
             | LibError::ProjectNotMade { .. }
             | LibError::ProjectRootNeeded { .. }
             | LibError::DaemonInstanceHeld { .. }
+            | LibError::ChildDaemonUnreachable { .. }
             | LibError::DevcontainerAmbiguous { .. }
             | LibError::HookInputTooLarge { .. } => cli_support::Exit::REFUSED,
             _ => cli_support::Exit::FAILED,
@@ -146,6 +150,7 @@ impl Diagnostic for LibError {
             LibError::DevcontainerUnreadable { .. } => code!("devcontainer-unreadable"),
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
             LibError::DaemonWaitExpired { .. } => code!("daemon-wait-expired"),
+            LibError::ChildDaemonUnreachable { .. } => code!("child-daemon-unreachable"),
             LibError::ContainerGuestUnusable { .. } => code!("container-guest-unusable"),
             LibError::ContainerDaemonUnreachable { .. } => code!("container-daemon-unreachable"),
             LibError::DaemonWaitInvalid { .. } => code!("daemon-wait-invalid"),
@@ -204,6 +209,9 @@ impl Diagnostic for LibError {
                 ("phase", phase.as_str().into()),
                 ("seconds", seconds.to_string().into()),
             ],
+            LibError::ChildDaemonUnreachable { variable } => {
+                vec![("variable", variable.as_str().into())]
+            }
             LibError::ContainerGuestUnusable { path } => vec![("path", path.as_str().into())],
             LibError::ContainerDaemonUnreachable { endpoint } => {
                 vec![("endpoint", endpoint.as_str().into())]
@@ -267,6 +275,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(LibError::ContainerDaemonUnreachable {
             endpoint: "https://127.0.0.1:38831".to_string(),
+        }),
+        Box::new(LibError::ChildDaemonUnreachable {
+            variable: "CTXLOOM_SESSION".to_string(),
         }),
         Box::new(LibError::DaemonWaitExpired {
             phase: "warming".to_string(),

@@ -626,14 +626,14 @@ fn serving_by(
 /// The user's daemon as a command reaches it (daemon-ports' `Daemons`,
 /// slice 2 step 6): the discovery file's, if it is live (health) and this
 /// home's; else, for a call, one spawned and waited for (S16's bound), a
-/// daemon of another version stopped first when it is idle (M3).
+/// daemon of another version stopped first when it is idle (M3). A child's
+/// reach (`CTXLOOM_SESSION` set, [`Reach::is_child`]) is connect-only: it
+/// spawns, stops and replaces no daemon.
 pub struct Reach<'a> {
     wiring: &'a Wiring,
     stamp: String,
-    /// Whether this reach never ends what a daemon hosts (OD-3: a session's
-    /// MCP server's calls): an idle daemon of an older version is asked to
-    /// stop, a newer one is used, and any other of another stamp refuses the
-    /// call.
+    /// Whether this reach is a session's MCP server's (it calls as an MCP
+    /// client). Whether it is connect-only is [`Reach::is_child`]'s.
     never_stops: bool,
     /// Whether reaching the daemon delivers the home's holds first, once a
     /// process (s4-Q14, H3): every command's but the `daemon` noun's own,
@@ -713,11 +713,10 @@ impl<'a> Reach<'a> {
         self.client(found)
     }
 
-    /// This reach as a session's call makes it (OD-3,
-    /// [`daemon_api_client::reconcile_session`]): a daemon that accepts what
-    /// this binary speaks used as it is, whatever its stamp; an idle one that
-    /// cannot serve a newer revision stopped and replaced by this binary's;
-    /// any other a typed mismatch; and nothing a daemon hosts ended.
+    /// This reach as a session's MCP server makes it
+    /// ([`daemon_api_client::reconcile_session`]): a daemon that accepts what
+    /// this binary speaks used as it is, whatever its stamp; any other a
+    /// typed mismatch; and no daemon stopped or replaced.
     pub fn never_stopping(self) -> Reach<'a> {
         Reach {
             never_stops: true,
@@ -726,7 +725,9 @@ impl<'a> Reach<'a> {
     }
 
     /// Whether this reach is a child's: a session's MCP server, or any
-    /// client run with `CTXLOOM_SESSION` set.
+    /// client run with `CTXLOOM_SESSION` set (owner, 2026-12-03). It is
+    /// connect-only: it never spawns a daemon and never stops or replaces
+    /// one for its version.
     fn is_child(&self) -> bool {
         self.never_stops
             || self
@@ -797,10 +798,9 @@ impl Daemons for Reach<'_> {
         if let Some(found) = serving_here(self.wiring, &files).map_err(declined)? {
             // Its answers' warnings heard (OD-55).
             let api = self.client(&found);
-            // OD-3: a session's call is served by a daemon that accepts what
-            // it offers, stops an idle one that cannot, and is refused by
-            // any other.
-            let reconciled = if self.never_stops {
+            // A child's call is served by a daemon that accepts what it
+            // offers and refused by any other: it never stops one.
+            let reconciled = if self.is_child() {
                 daemon_api_client::reconcile_session(
                     &api,
                     &self.stamp,
@@ -824,6 +824,13 @@ impl Daemons for Reach<'_> {
                 Err(daemon_api_client::SkewError::Call(_)) => {}
                 Err(busy) => return Err(declined(busy)),
             }
+        }
+        // The one gate: a child (CTXLOOM_SESSION set) only connects. It
+        // spawns nothing, so no installer's daemon swap is raced.
+        if self.is_child() {
+            return Err(declined(LibError::ChildDaemonUnreachable {
+                variable: run_ports::SESSION_VARIABLE.to_string(),
+            }));
         }
         let died = ensure(self.wiring, self.wiring.env());
         match serving_here(self.wiring, &files).map_err(declined)? {

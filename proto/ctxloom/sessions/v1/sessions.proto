@@ -15,6 +15,7 @@ import "google/protobuf/timestamp.proto";
 import "ctxloom/sessions/v1/capture.proto";
 import "ctxloom/sessions/v1/daemon.proto";
 import "ctxloom/sessions/v1/outbox.proto";
+import "ctxloom/type/v1/type.proto";
 import "io/angzarr/v1/options.proto";
 
 // The session, folded from its events. Derived values (its summary, its
@@ -70,12 +71,12 @@ message SessionState {
   // owner, a top-level session), whether it is closed and why, and the
   // children this session holds as an owner (launched, not yet ended,
   // failed or forgotten).
-  optional SessionRef owner = 22;
+  optional ctxloom.type.v1.SessionRef owner = 22;
   bool closed = 23;
   string closed_cause = 24;
   // Who asked for the close (`SessionClosed.requester`); absent: the user, or
   // not closed.
-  optional SessionRef closed_by = 44;
+  optional ctxloom.type.v1.SessionRef closed_by = 44;
   repeated Child children = 25;
   // The free-text title `session title` sets (S55); empty when none is.
   string title = 26;
@@ -231,7 +232,7 @@ message MintSession {
   uint32 depth = 8;
   // The owner a child is minted for, by the launch policy (K2, D26); absent
   // for a top-level session.
-  optional SessionRef owner = 9;
+  optional ctxloom.type.v1.SessionRef owner = 9;
   // The workspace axis the session was minted on (`none`, `worktree`; a
   // session trait, owner ruling 2026-11-12): a resume works in the same
   // place. Empty on a mint that names none, which reads as `none`.
@@ -291,7 +292,7 @@ message SetSessionTitle {
   string title = 1;
   // The requester, a plain address: absent passes, as for every guarded
   // command; present, it must be the session's owner.
-  optional SessionRef requester = 2;
+  optional ctxloom.type.v1.SessionRef requester = 2;
 }
 
 // Offer a generated title for the session (the title policy, from a titler
@@ -328,7 +329,7 @@ message RequestRetitle {
   // Names the request: the titler run is keyed by it.
   string id = 1;
   // As `SetSessionTitle.requester`.
-  optional SessionRef requester = 2;
+  optional ctxloom.type.v1.SessionRef requester = 2;
 }
 
 // A session's titler could not be hosted or ended without an answer (a fact,
@@ -401,7 +402,7 @@ message SessionMinted {
   // session's start is the page's `recorded_at`.
   optional google.protobuf.Timestamp started_at = 7;
   uint32 depth = 8;
-  optional SessionRef owner = 9;
+  optional ctxloom.type.v1.SessionRef owner = 9;
   // The workspace axis the session was minted on (`none`, `worktree`; a
   // session trait, owner ruling 2026-11-12): a resume works in the same
   // place. Never empty: a stream from before the axis was recorded is read

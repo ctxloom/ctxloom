@@ -301,8 +301,13 @@ fn files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
 /// current of each family: it must name every family under `proto/ctxloom/`
 /// and the newest `vN` each holds as its current, so a new package cannot be
 /// added without the table (and so `offer` and `accepts`) following.
+///
+/// `NOT_FAMILIES` are the packages that are imported and never offered: their
+/// directories hold value types alone, with no service, so no peer negotiates
+/// them (`ctxloom.type`, owner ruling 2026-12-09).
 #[test]
 fn test_the_accepted_families_are_the_proto_directories_with_their_newest_version() {
+    const NOT_FAMILIES: [&str; 1] = ["type"];
     let proto = super::repo_root().join("proto/ctxloom");
     let mut on_disk = Vec::new();
     // `ctxloom/v1`, `ctxloom/v2`: the daemon API's own packages, version
@@ -320,7 +325,7 @@ fn test_the_accepted_families_are_the_proto_directories_with_their_newest_versio
     }
     for family in files::children(&proto) {
         let name = family.file_name().unwrap().to_string_lossy().into_owned();
-        if name.starts_with('v') {
+        if name.starts_with('v') || NOT_FAMILIES.contains(&name.as_str()) {
             continue;
         }
         let newest = files::children(&family)

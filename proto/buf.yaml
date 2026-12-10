@@ -35,6 +35,11 @@ breaking:
       # 2..5, RestartFailureClass to type.v1.TurnFailureClass; no runner is
       # deployed.
       - ctxloom/runner/v1/runner.proto
+      # Delivery, SessionRef (and, in runs, TurnDelivery -> Delivery,
+      # Requester -> SessionRef, TurnFailureClass) moved to the shared package.
+      - ctxloom/sessions/v1/daemon.proto
+      - ctxloom/sessions/v1/sessions.proto
+      - ctxloom/runs/v1/runs.proto
 # buf's STANDARD ruleset over ctxloom's own protos (owner ruling 2026-12-05,
 # D23). ctxloom.v2 is held to it with nothing excused. What is excused is
 # frozen: `ctxloom.v1` (the daemon API's first package, kept served beside v2

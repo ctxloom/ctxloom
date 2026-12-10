@@ -4,7 +4,7 @@
 //! streams").
 
 use super::v1;
-use prost::Name;
+use prost::{Message, Name};
 
 // NEW-DESIGN: the type URLs are what the fact allowlist matches on.
 #[test]
@@ -40,4 +40,61 @@ fn no_message_carries_a_cross_stream_position() {
             }
         }
     }
+}
+
+#[test]
+fn the_generated_shared_types_are_type_protos() {
+    use crate::type_pin_support::{assert_matches_proto, assert_string_message_matches_proto};
+    assert_matches_proto("Delivery", |number| {
+        v1::TurnDelivery::try_from(number)
+            .ok()
+            .map(|d| d.as_str_name())
+    });
+    assert_matches_proto("TurnFailureClass", |number| {
+        v1::TurnFailureClass::try_from(number)
+            .ok()
+            .map(|d| d.as_str_name())
+    });
+    let session = v1::Requester {
+        project_id: "p".to_string(),
+        session: "s".to_string(),
+    };
+    assert_string_message_matches_proto("SessionRef", &session.encode_to_vec());
+}
+
+// Stored events are prost bytes: events written when the runs package held
+// its own `TurnDelivery`, `TurnFailureClass` and `Requester` (the same
+// numbers and fields) decode to the shared types.
+#[test]
+fn a_turn_queued_written_with_the_old_turn_delivery_decodes_to_the_shared_delivery() {
+    // prompt_ref = "p", message_ids = ["m"], delivery = 4.
+    let old = [0x0a, 0x01, b'p', 0x1a, 0x01, b'm', 0x20, 0x04];
+
+    let event = v1::TurnQueued::decode(old.as_slice()).expect("decodes");
+
+    assert_eq!(event.delivery(), v1::TurnDelivery::Interrupt);
+}
+
+#[test]
+fn a_turn_failed_written_with_the_old_failure_class_decodes_to_the_shared_class() {
+    // turn = 1, class = 5 (the host was lost).
+    let old = [0x08, 0x01, 0x10, 0x05];
+
+    let event = v1::TurnFailedRecorded::decode(old.as_slice()).expect("decodes");
+
+    assert_eq!(event.class(), v1::TurnFailureClass::RunnerLost);
+}
+
+#[test]
+fn a_turn_interrupted_written_with_the_old_requester_decodes_to_the_shared_session_ref() {
+    // turn = 1, requester (field 3) = { "p", "s" }.
+    let old = [0x08, 0x01, 0x1a, 0x06, 0x0a, 0x01, b'p', 0x12, 0x01, b's'];
+
+    let event = v1::TurnInterrupted::decode(old.as_slice()).expect("decodes");
+
+    let requester = event.requester.expect("a requester");
+    assert_eq!(
+        (requester.project_id.as_str(), requester.session.as_str()),
+        ("p", "s")
+    );
 }

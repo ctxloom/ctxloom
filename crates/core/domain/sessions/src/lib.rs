@@ -23,6 +23,14 @@
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.sessions.v1.domain.rs"));
 }
+// The shared value types (`proto/ctxloom/type/v1`): this crate's own
+// generated copy. `unused_imports`: angzarr-codegen's markup emits the
+// component import list for a package with no component; remove when
+// angzarr-codegen skips them for types-only packages.
+#[allow(dead_code, unused_imports)]
+mod shared {
+    include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
+}
 mod aggregate;
 mod context;
 mod daemon;
@@ -87,6 +95,7 @@ pub use retry::{
     title_backoff_seconds, title_retry_alarm, title_retry_at, ArmsTitleRetry, DeliverToSessions,
     TITLE_RETRYABLE_ATTEMPTS, TITLE_RETRY_ALARM_PREFIX,
 };
+pub use shared::{Delivery, SessionRef};
 pub use state::{
     Child, NameClaimState, OpenRemoval, ProjectNameState, ProjectState, SessionState, NAMES_DOMAIN,
     PROJECTS_DOMAIN, PROJECT_NAMES_DOMAIN, SESSION_DOMAIN,

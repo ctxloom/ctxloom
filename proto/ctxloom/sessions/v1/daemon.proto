@@ -15,40 +15,13 @@ syntax = "proto3";
 // processes from naming any requester.
 package ctxloom.sessions.v1;
 
+import "ctxloom/type/v1/type.proto";
 import "io/angzarr/v1/options.proto";
-
-// A session as another names it: its project and its stable id (the session
-// stream's root as UUID text). Owner links cross stores (D19), so the
-// project is part of the reference.
-message SessionRef {
-  string project_id = 1;
-  string session = 2;
-}
-
-// How a message reaches its session (D12), engine-neutral, least to most
-// disruptive. The engine's adapter maps each to what it can do; one it cannot
-// honour is refused on the evidence of what it can (S-c), never weakened.
-enum Delivery {
-  DELIVERY_UNSPECIFIED = 0;
-  reserved 1;
-  reserved "DELIVERY_INFORM";
-  // Start a turn when the session is idle; wait for the turn in flight to end.
-  DELIVERY_WAKE = 2;
-  // Join the turn in flight without cutting it: read at its next tool
-  // boundary, else it starts the next turn. To an idle session, a wake.
-  DELIVERY_STEER = 3;
-  // Cut the running turn: kill its running tools, record it interrupted, and
-  // start a turn on this message. To an idle session, a wake.
-  DELIVERY_INTERRUPT = 4;
-  // End the turn in flight at its next point without an error (a running tool
-  // finishes), then start a turn on this message. Not every engine has it.
-  DELIVERY_URGENT = 5;
-}
 
 // One child the owner holds: the child session, and the directory it works
 // in (its repository's root, or a worktree of it).
 message Child {
-  optional SessionRef session = 1;
+  optional ctxloom.type.v1.SessionRef session = 1;
   string root = 2;
 }
 
@@ -80,7 +53,7 @@ message CloseSession {
   string cause = 1;
   // The requester, a plain address (stamped from the call's run and
   // session where the transport names them; absent, the user).
-  optional SessionRef requester = 2;
+  optional ctxloom.type.v1.SessionRef requester = 2;
 }
 
 // Send the session a message (D11, D12, D28). The command id is derived from
@@ -98,11 +71,11 @@ message SendMessage {
   };
 
   string message_id = 1;
-  Delivery delivery = 2;
+  ctxloom.type.v1.Delivery delivery = 2;
   // Journaled (M4: message text is not a secret).
   string text = 3;
   // The requester, a plain address (absent, the user).
-  optional SessionRef requester = 4;
+  optional ctxloom.type.v1.SessionRef requester = 4;
   // The session's engine and watches decide what it takes; the command
   // carries no capability evidence.
   reserved 5;
@@ -130,7 +103,7 @@ message ClearChild {
   };
 
   string clear_id = 1;
-  optional SessionRef requester = 2;
+  optional ctxloom.type.v1.SessionRef requester = 2;
 }
 
 // Admit a child of this session, the OWNER (K2): the owner's decision is
@@ -169,7 +142,7 @@ message LaunchChild {
   uint32 delegation_limit = 7;
   // The requester, a plain address: the tree takes a child only from the
   // owner session itself (or the user) (D25).
-  optional SessionRef requester = 8;
+  optional ctxloom.type.v1.SessionRef requester = 8;
   // The child's isolation axes, as the launch named them (the runtime axis:
   // `host`, `container-rootless`, `container-rootful`; the workspace axis:
   // `none`, `worktree`): what the owner's decision judges. The same words
@@ -204,7 +177,7 @@ message EndChild {
     refuses: "ctxloom.sessions.v1.NoSession"
   };
 
-  optional SessionRef child = 1;
+  optional ctxloom.type.v1.SessionRef child = 1;
   string cause = 2;
 }
 
@@ -217,7 +190,7 @@ message ForgetChild {
     refuses: "ctxloom.sessions.v1.NoSession"
   };
 
-  optional SessionRef child = 1;
+  optional ctxloom.type.v1.SessionRef child = 1;
 }
 
 // The terminal wake (owner ruling 2026-11-18): a primary terminal
@@ -286,7 +259,7 @@ message RecordChildLaunchFailed {
     emits: ["ctxloom.sessions.v1.ChildLaunchFailed"]
   };
 
-  optional SessionRef child = 1;
+  optional ctxloom.type.v1.SessionRef child = 1;
   // The refusal's code, never a credential or a secret (M4).
   string reason = 2;
 }
@@ -333,7 +306,7 @@ message SessionClosed {
   string cause = 1;
   // Who asked for the close, as `CloseSession.requester` named them; absent,
   // the user. A child's owner that closed it is not told of it.
-  optional SessionRef requester = 2;
+  optional ctxloom.type.v1.SessionRef requester = 2;
 }
 
 // A closed session was reopened (owner 2026-11-15: an explicit resume
@@ -353,10 +326,10 @@ message MessageSent {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
   string message_id = 1;
-  Delivery delivery = 2;
+  ctxloom.type.v1.Delivery delivery = 2;
   string text = 3;
   // Who sent it, when a session did; absent: the user.
-  optional SessionRef sender = 4;
+  optional ctxloom.type.v1.SessionRef sender = 4;
   // The id of the message it answers, when it is an answer.
   optional string in_reply_to = 5;
 }
@@ -418,7 +391,7 @@ message OneShotHanded {
 // its starts are made from. A secret value is sealed, as in `ChildEnvEntry`.
 message AgentLaunch {
   // The launching session; none: a session no owner launched.
-  optional SessionRef owner = 1;
+  optional ctxloom.type.v1.SessionRef owner = 1;
   // The session's name and engine, for its mint.
   string harp = 2;
   string engine = 3;
@@ -486,7 +459,7 @@ message AgentLaunched {
 message ChildAdmitted {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
-  optional SessionRef child = 1;
+  optional ctxloom.type.v1.SessionRef child = 1;
   string child_root = 2;
   // The child's depth: the owner's plus one.
   uint32 depth = 3;
@@ -498,7 +471,7 @@ message ChildAdmitted {
 message ChildLaunched {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
-  optional SessionRef child = 1;
+  optional ctxloom.type.v1.SessionRef child = 1;
   string child_root = 2;
   string harp = 3;
   string engine = 4;
@@ -522,21 +495,21 @@ message ChildLaunched {
 message ChildLaunchFailed {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
-  optional SessionRef child = 1;
+  optional ctxloom.type.v1.SessionRef child = 1;
   string reason = 2;
 }
 
 message ChildEnded {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
-  optional SessionRef child = 1;
+  optional ctxloom.type.v1.SessionRef child = 1;
   string cause = 2;
 }
 
 message ChildForgotten {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 
-  optional SessionRef child = 1;
+  optional ctxloom.type.v1.SessionRef child = 1;
 }
 
 // A wake was posted to the session's engine (the terminal wake).

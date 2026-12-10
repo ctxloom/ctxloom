@@ -28,17 +28,23 @@ pub fn engine_deliveries(engine: &str) -> &'static [Delivery] {
 /// it is open, because a notice to an unwatched primary is recorded without
 /// a wake and its next prompt delivers it; a child's, what its engine takes.
 pub fn told_by_the_daemon(held: &SessionState) -> Vec<Delivery> {
-    match held.owner.is_some() {
+    match driven(held) {
         true => takes(held),
         false => vec![Delivery::Wake],
     }
 }
 
-/// The deliveries `held` takes: a child the daemon hosts takes what its
-/// engine does; a primary takes a wake only while a watch of it is open
+/// Whether the daemon drives `held`: a child it hosts, or a session whose own
+/// launch is recorded (owned or not).
+fn driven(held: &SessionState) -> bool {
+    held.owner.is_some() || held.driven
+}
+
+/// The deliveries `held` takes: a driven session the daemon hosts takes what
+/// its engine does; a primary takes a wake only while a watch of it is open
 /// (the terminal wake), never the rest; any other session none.
 pub fn takes(held: &SessionState) -> Vec<Delivery> {
-    match held.owner.is_some() {
+    match driven(held) {
         true => engine_deliveries(&held.engine).to_vec(),
         false if wakeable(held) => vec![Delivery::Wake],
         false => Vec::new(),

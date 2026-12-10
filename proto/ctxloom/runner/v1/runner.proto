@@ -171,6 +171,10 @@ message AttachResponse {
 message Welcome {
   // The number of the last control message down the store shows applied.
   uint64 resume_after = 1;
+  // The runner's attach key, the bearer it presents from now on, answering a
+  // first attach made with the bootstrap token. Empty on every later attach.
+  // The runner keeps it in memory only; the daemon keeps only its digest.
+  string attach_key = 2;
 }
 
 // Why a runner is dismissed.

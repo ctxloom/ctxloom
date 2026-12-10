@@ -112,6 +112,12 @@ pub struct SessionState {
     /// Where its outbox stands, as its last recorded outbox fact said; none
     /// until one is recorded.
     pub outbox: Option<crate::OutboxState>,
+    /// The session has its own launch recorded (`AgentLaunched`): it is a
+    /// driven session, hosted from that record whether an owner launched it
+    /// or not.
+    pub driven: bool,
+    /// What its launch granted it; none: the defaults of its kind.
+    pub grant: Option<crate::Grant>,
 }
 
 impl From<SessionState> for sessions_proto::v1::SessionState {
@@ -170,6 +176,8 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             rehosted_at: value.rehosted_at,
             incarnation_lost_at: value.incarnation_lost_at,
             outbox: value.outbox.map(sessions_proto::v1::OutboxState::from),
+            driven: value.driven,
+            grant: value.grant.map(sessions_proto::v1::Grant::from),
         }
     }
 }
@@ -249,6 +257,8 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             rehosted_at: value.rehosted_at,
             incarnation_lost_at: value.incarnation_lost_at,
             outbox: value.outbox.map(crate::OutboxState::try_from).transpose()?,
+            driven: value.driven,
+            grant: value.grant.map(crate::Grant::try_from).transpose()?,
         })
     }
 }
@@ -334,6 +344,10 @@ pub struct ProjectState {
     pub seal_keys: std::collections::BTreeMap<String, String>,
     /// The id of the project's current seal key; empty until one is seen.
     pub current_seal_key: String,
+    /// Its directories are keyed by its harp, moved there from its id (owner
+    /// rulings 2026-12-08 and 2026-12-09): a client naming it by its harp is
+    /// this project.
+    pub id_moved: bool,
 }
 
 impl From<ProjectState> for sessions_proto::v1::ProjectState {
@@ -351,6 +365,7 @@ impl From<ProjectState> for sessions_proto::v1::ProjectState {
                 .collect(),
             seal_keys: value.seal_keys.into_iter().collect(),
             current_seal_key: value.current_seal_key,
+            id_moved: value.id_moved,
         }
     }
 }
@@ -372,6 +387,7 @@ impl TryFrom<sessions_proto::v1::ProjectState> for ProjectState {
                 .collect::<Result<_, WireError>>()?,
             seal_keys: value.seal_keys.into_iter().collect(),
             current_seal_key: value.current_seal_key,
+            id_moved: value.id_moved,
         })
     }
 }

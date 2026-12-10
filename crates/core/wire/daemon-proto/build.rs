@@ -250,6 +250,7 @@ fn services(
         .compile_well_known_types(true)
         .extern_path(format!(".{PACKAGE}"), "crate::v1")
         .extern_path(format!(".{NEXT}"), "crate::v2")
+        .extern_path(format!(".{RUNNER}"), "crate::runner")
         .extern_path(".io.angzarr.v1", "crate::angzarr_v1")
         .extern_path(".google.protobuf", "crate::google::protobuf")
         .out_dir(&dir)

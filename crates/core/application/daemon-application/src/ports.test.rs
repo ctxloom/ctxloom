@@ -18,6 +18,8 @@ fn test_a_childs_inputs_debug_names_its_variables_and_shows_no_value() {
         agent: "reviewer".to_string(),
         project: String::new(),
         program: None,
+        native_denied: Vec::new(),
+        delegation_limit: None,
     };
     let shown = format!("{handed:?}");
     assert!(
@@ -42,7 +44,7 @@ fn entry(name: &str, sealed: &[u8], plain: &str) -> sessions::ChildEnvEntry {
 // program and the agent.
 #[test]
 fn a_launch_recorded_reads_back_as_the_childs_inputs() {
-    let launched = sessions::ChildLaunched {
+    let launched = sessions::AgentLaunch {
         agent: "reviewer".to_string(),
         client_program: Some(sessions::ChildProgram {
             name: "ctxloom".to_string(),
@@ -58,7 +60,7 @@ fn a_launch_recorded_reads_back_as_the_childs_inputs() {
         )],
         ..Default::default()
     };
-    let read = ChildInputs::of_launched(&launched, &TestSealing).unwrap();
+    let read = ChildInputs::of_launched(&launched, "", &TestSealing).unwrap();
     assert_eq!(read.env["TOKEN"], "sk-secret");
     assert_eq!(read.launcher["CLAUDE_CONFIG_DIR"], "/home/a/.claude");
     assert_eq!(read.agent, "reviewer");
@@ -78,17 +80,18 @@ fn a_value_sealed_for_another_variable_is_refused() {
     let moved = TestSealing
         .seal("", &child_env_field("OTHER"), b"sk-secret")
         .unwrap();
-    let launched = sessions::ChildLaunched {
+    let launched = sessions::AgentLaunch {
         env: vec![entry("TOKEN", &moved, "")],
         ..Default::default()
     };
-    assert!(ChildInputs::of_launched(&launched, &TestSealing).is_err());
+    assert!(ChildInputs::of_launched(&launched, "", &TestSealing).is_err());
 }
 
 // A launch that named no program and no places gives none.
 #[test]
 fn a_launch_recording_no_program_gives_none() {
-    let read = ChildInputs::of_launched(&sessions::ChildLaunched::default(), &TestSealing).unwrap();
+    let read =
+        ChildInputs::of_launched(&sessions::AgentLaunch::default(), "", &TestSealing).unwrap();
     assert_eq!(read, ChildInputs::default());
 }
 
@@ -96,14 +99,14 @@ fn a_launch_recording_no_program_gives_none() {
 // either part named is one.
 #[test]
 fn a_program_named_without_a_directory_is_still_the_program() {
-    let launched = sessions::ChildLaunched {
+    let launched = sessions::AgentLaunch {
         client_program: Some(sessions::ChildProgram {
             name: "ctxloom".to_string(),
             directory: String::new(),
         }),
         ..Default::default()
     };
-    let read = ChildInputs::of_launched(&launched, &TestSealing).unwrap();
+    let read = ChildInputs::of_launched(&launched, "", &TestSealing).unwrap();
     assert_eq!(
         read.program,
         Some(Program {
@@ -129,4 +132,48 @@ fn a_hold_is_whole_only_with_nothing_set_aside_and_nothing_left() {
         ..Default::default()
     };
     assert!(!left.whole());
+}
+
+// R9: what a child's engine denies it is its launch's grant; a launch with no
+// grant is an owned child's (denied its engine's subagents and messaging)
+// when an owner launched it, and a root's (denied nothing) when none did.
+#[test]
+fn a_launch_reads_back_the_native_tools_its_grant_denies() {
+    let granted = sessions::AgentLaunch {
+        grant: Some(sessions::Grant {
+            delegation_limit: 2,
+            native_denied: vec![sessions::NativeTool::Subagents],
+        }),
+        ..Default::default()
+    };
+    let read = ChildInputs::of_launched(&granted, "", &TestSealing).unwrap();
+    assert_eq!(read.native_denied, [run_ports::NativeTool::Subagents]);
+    assert_eq!(read.delegation_limit, Some(2));
+
+    let owner = sessions::SessionRef {
+        project_id: "p".to_string(),
+        session: "o".to_string(),
+    };
+    let owned = sessions::AgentLaunch {
+        owner: Some(owner),
+        ..Default::default()
+    };
+    let read = ChildInputs::of_launched(&owned, "", &TestSealing).unwrap();
+    assert_eq!(
+        read.native_denied,
+        [
+            run_ports::NativeTool::NativeMessaging,
+            run_ports::NativeTool::Subagents
+        ]
+    );
+
+    assert_eq!(
+        read.delegation_limit,
+        Some(sessions::DEFAULT_DELEGATION_LIMIT)
+    );
+
+    let root = sessions::AgentLaunch::default();
+    let read = ChildInputs::of_launched(&root, "", &TestSealing).unwrap();
+    assert!(read.native_denied.is_empty());
+    assert_eq!(read.delegation_limit, None);
 }

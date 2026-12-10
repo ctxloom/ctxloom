@@ -820,6 +820,7 @@ async fn test_start_up_says_how_long_each_step_took() {
             "start-up: the library checkouts' catch-up took 5 ms",
             "start-up: the pending launches' catch-up took 5 ms",
             "start-up: the feed buffer's migration took 5 ms",
+            "start-up: the agent launches' migration took 5 ms",
             "start-up: the sweep took 5 ms",
             "start-up: the unrun titles' record took 5 ms",
         ]
@@ -1188,32 +1189,7 @@ async fn a_refused_first_task(edge: &Arc<TestEdge>) -> (Daemon<TestEdge>, Arc<Mu
         .incarnation_ended(CHILD, 1, "idle-reaped")
         .await
         .unwrap();
-    command(
-        edge,
-        OWNER,
-        sessions::SessionCommand::from(sessions::LaunchChild {
-            child_project_id: "calm-otter".to_string(),
-            child_session: CHILD.to_string(),
-            child_root: "/work".to_string(),
-            harp: "kid".to_string(),
-            engine: NO_CHILD_ADAPTER.to_string(),
-            trust: sessions::TargetTrust {
-                same_project: true,
-                trusted: false,
-            },
-            delegation_limit: 4,
-            requester: None,
-            prompt: "port the parser".to_string(),
-            agent: String::new(),
-            client_program: Default::default(),
-            settings_places: Vec::new(),
-            env: Vec::new(),
-            title: None,
-            runtime: "host".to_string(),
-            workspace: "none".to_string(),
-        }),
-    )
-    .await;
+    admitted_with_a_task(edge, CHILD, "kid", NO_CHILD_ADAPTER).await;
     let said = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&said);
     let daemon = daemon_saying(
@@ -1243,6 +1219,32 @@ async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
         .incarnation_ended(child, 1, "idle-reaped")
         .await
         .unwrap();
+    admitted_with_a_task(edge, child, harp, "claude-code").await;
+}
+
+/// `child` records its own launch (a first task, its engine), then `OWNER`
+/// admits it.
+async fn admitted_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str, engine: &str) {
+    edge.handle(
+        sessions::agent_launch_book(
+            child,
+            sessions::AgentLaunch {
+                owner: Some(sessions::SessionRef {
+                    project_id: "calm-otter".to_string(),
+                    session: OWNER.to_string(),
+                }),
+                harp: harp.to_string(),
+                engine: engine.to_string(),
+                prompt: "port the parser".to_string(),
+                runtime: "host".to_string(),
+                workspace: "none".to_string(),
+                ..sessions::AgentLaunch::default()
+            },
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
     command(
         edge,
         OWNER,
@@ -1250,20 +1252,12 @@ async fn launched_with_a_task(edge: &Arc<TestEdge>, child: &str, harp: &str) {
             child_project_id: "calm-otter".to_string(),
             child_session: child.to_string(),
             child_root: "/work".to_string(),
-            harp: harp.to_string(),
-            engine: "claude-code".to_string(),
             trust: sessions::TargetTrust {
                 same_project: true,
                 trusted: false,
             },
             delegation_limit: 4,
             requester: None,
-            prompt: "port the parser".to_string(),
-            agent: String::new(),
-            client_program: Default::default(),
-            settings_places: Vec::new(),
-            env: Vec::new(),
-            title: None,
             runtime: "host".to_string(),
             workspace: "none".to_string(),
         }),

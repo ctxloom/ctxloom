@@ -1728,6 +1728,7 @@ dependencies = [
  "angzarr-coordinator",
  "angzarr-coordinator-grpc",
  "angzarr-embedded",
+ "coded-diagnostic",
  "daemon-api",
  "daemon-api-grpc",
  "daemon-proto",
@@ -1741,6 +1742,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
+ "uuid",
 ]
 
 [[package]]
@@ -2776,7 +2778,7 @@ dependencies = [
 [[package]]
 name = "harp-names"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "harp-core",
  "ports",
@@ -2903,7 +2905,10 @@ dependencies = [
  "angzarr-embedded-host",
  "angzarr-proto-transport-distributed",
  "bearer-token",
+ "daemon-api-grpc",
+ "daemon-proto",
  "embedded-edge",
+ "hyper-util",
  "local-dial",
  "local-record",
  "local-serve",
@@ -2915,8 +2920,10 @@ dependencies = [
  "runs-application",
  "sessions",
  "tokio",
+ "tokio-stream",
  "tonic",
  "tonic-health",
+ "tower",
  "uuid",
 ]
 
@@ -4454,7 +4461,7 @@ dependencies = [
 [[package]]
 name = "ports"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "angzarr-ports",
  "coded-diagnostic",
@@ -4564,7 +4571,7 @@ dependencies = [
 [[package]]
 name = "project-registry"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "coded-diagnostic",
  "file-lock",
@@ -6441,7 +6448,7 @@ dependencies = [
 [[package]]
 name = "system"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "ports",
  "prost-types",

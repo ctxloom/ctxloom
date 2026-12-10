@@ -19,5 +19,6 @@ pub type MigrationEvent = StoreMigrationStateEvent;
 pub use aggregate::StoreMigrationAggregate;
 pub use generated::*;
 pub use name::{
-    store_migration_key, store_migration_root, FEED_BUFFER_MIGRATION, STORE_MIGRATION_DOMAIN,
+    store_migration_key, store_migration_root, AGENT_LAUNCH_MIGRATION, FEED_BUFFER_MIGRATION,
+    STORE_MIGRATION_DOMAIN,
 };

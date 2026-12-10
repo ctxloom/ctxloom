@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use agent_feed_port::Recorded;
 use agent_feed_port::{AgentFeed, ChildMessage, MessageDelivery, Queued, Unsent};
 use run_ports::{
-    ChildControl, ChildEngine, ChildError, ChildSpec, Ended, EngineError, Exit, Launch,
+    ChildControl, ChildEngine, ChildError, ChildSpec, Ended, EngineError, Exit, Launch, NativeTool,
     PipedProcess, ProcessControl, ProcessError, RunnerLauncher, StartedChild, Stdio, TurnCommand,
     TurnRequest, Waited,
 };
@@ -48,14 +48,19 @@ const POLL: Duration = Duration::from_millis(10);
 /// The most of stderr kept for the exit's detail.
 const STDERR_KEPT: usize = 4096;
 
-/// claude's own tools a hosted child is denied (owner ruling 2026-12-02), by
-/// bare name, which drops each from the child's tools in every mode,
-/// `bypassPermissions` too (claude's permissions docs, "Manage
+/// The claude tool a grant's `denied` native tool names (owner ruling
+/// 2026-12-02), by bare name, which drops it from the child's tools in every
+/// mode, `bypassPermissions` too (claude's permissions docs, "Manage
 /// permissions"): `SendMessage`, which reaches no ctxloom session (a child
 /// answers its owner with ctxloom's `message_send`), and `Agent`, its
 /// subagents (`Task` is its alias), which the child could launch but never
 /// message (it delegates to ctxloom's children, `child_launch`, instead).
-const CHILD_DENIED: [&str; 2] = ["SendMessage", "Agent"];
+fn tool_of(denied: NativeTool) -> &'static str {
+    match denied {
+        NativeTool::Subagents => "Agent",
+        NativeTool::NativeMessaging => "SendMessage",
+    }
+}
 
 impl ChildEngine for Claude {
     fn deliveries(&self) -> &'static [MessageDelivery] {
@@ -75,16 +80,27 @@ impl ChildEngine for Claude {
         Stdio::StreamJson
     }
 
-    /// The agent's document with [`CHILD_DENIED`] laid into its `deny`
-    /// ([`drive::with_deny`]: its own first, none twice). One claude cannot
-    /// read is handed on as it was: the launch's prepare refuses it
-    /// (`BadPermissions`), so no child runs on it.
-    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
+    /// The agent's document with the tools its grant denies ([`tool_of`])
+    /// laid into its `deny` ([`drive::with_deny`]: its own first, none
+    /// twice). One claude cannot read is handed on as it was: the launch's
+    /// prepare refuses it (`BadPermissions`), so no child runs on it. A grant
+    /// that denies nothing hands the document on untouched.
+    fn permissions_document(
+        &self,
+        document: Option<&str>,
+        denied: &[NativeTool],
+    ) -> Option<String> {
+        let denied: Vec<String> = denied
+            .iter()
+            .map(|tool| tool_of(*tool).to_string())
+            .collect();
+        if denied.is_empty() {
+            return document.map(str::to_string);
+        }
         let parsed = match document.map(Json::parse).transpose() {
             Ok(parsed) => parsed,
             Err(_) => return document.map(str::to_string),
         };
-        let denied: Vec<String> = CHILD_DENIED.iter().map(|t| (*t).to_string()).collect();
         drive::with_deny(parsed, &denied).map(|laid| laid.compact())
     }
 
@@ -164,14 +180,11 @@ pub fn transcripts_of(spec: &ChildSpec) -> Option<String> {
     let cwd = spec.cwd.as_deref()?;
     let command = child_command(spec).ok()?;
     let config = command.env.get("CLAUDE_CONFIG_DIR")?;
-    let slug: String = cwd
-        .chars()
-        .map(|c| match c.is_ascii_alphanumeric() || c == '-' {
-            true => c,
-            false => '-',
-        })
-        .collect();
-    Some(format!("{config}/projects/{slug}"))
+    let slug = crate::relocate::transcripts_folder(cwd);
+    Some(format!(
+        "{config}/{}/{slug}",
+        crate::relocate::TRANSCRIPTS_DIR
+    ))
 }
 
 /// What a launching client sends the user daemon as a child's environment
@@ -188,7 +201,10 @@ pub fn launcher_environment(
     let theirs: Vec<&str> = run_ports::HOOK_VARIABLES
         .iter()
         .copied()
-        .chain([run_ports::DATA_DIR_VARIABLE])
+        .chain([
+            run_ports::DATA_DIR_VARIABLE,
+            run_ports::DELEGATION_LIMIT_VARIABLE,
+        ])
         .collect();
     caller
         .iter()

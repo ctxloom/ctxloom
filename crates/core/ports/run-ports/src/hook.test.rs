@@ -337,7 +337,7 @@ fn a_host_run_names_its_session_and_run_and_passes_on_no_inherited_hook_variable
         .map(|name| (name.to_string(), "inherited".to_string()))
         .chain([("LANG".to_string(), "C".to_string())])
         .collect();
-    name_the_run(&mut env, "the-run", SESSION_TEXT);
+    name_the_run(&mut env, "the-run", SESSION_TEXT, None);
     assert_eq!(
         env,
         std::collections::BTreeMap::from([
@@ -357,4 +357,24 @@ fn the_listener_variables_are_the_endpoint_the_bearer_and_the_certificate() {
     for name in LISTENER_VARIABLES {
         assert!(HOOK_VARIABLES.contains(&name), "{name}");
     }
+}
+
+// R9: the delegation limit a session was granted is told in the environment
+// its MCP server inherits, and one inherited from the caller's own session is
+// never passed on.
+#[test]
+fn a_host_run_is_told_its_delegation_limit_and_inherits_none() {
+    let inherited = || {
+        std::collections::BTreeMap::from([(
+            crate::DELEGATION_LIMIT_VARIABLE.to_string(),
+            "99".to_string(),
+        )])
+    };
+    let mut told = inherited();
+    name_the_run(&mut told, "the-run", SESSION_TEXT, Some(0));
+    assert_eq!(told[crate::DELEGATION_LIMIT_VARIABLE], "0");
+    let mut none = inherited();
+    name_the_run(&mut none, "the-run", SESSION_TEXT, None);
+    assert!(!none.contains_key(crate::DELEGATION_LIMIT_VARIABLE));
+    assert_eq!(crate::DELEGATION_LIMIT_VARIABLE, "CTXLOOM_DELEGATION_LIMIT");
 }

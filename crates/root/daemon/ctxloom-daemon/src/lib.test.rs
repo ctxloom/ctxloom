@@ -336,3 +336,24 @@ fn the_hosted_engines_are_composed_as_every_launchs_are() {
         "{opencode:?}"
     );
 }
+
+// The daemon's catalogs render each project-move sample it hands the binary
+// (`ctxloom test diagnostics` composes both): the move's messages reach the
+// binary because this crate hands them over. The store's samples carry
+// angzarr's codes, whose catalog the binary adds; its catalog test renders
+// those.
+#[test]
+fn the_daemons_catalog_renders_every_move_sample_it_hands_the_binary() {
+    let catalog = presentation::Catalog::en_us(&super::catalog_sources()).expect("a catalog");
+    let samples = super::diagnostic_samples();
+    let moves: Vec<_> = samples
+        .iter()
+        .filter(|sample| sample.code().starts_with("ctxloom-daemon-project-move-"))
+        .collect();
+    assert_eq!(moves.len(), 5, "one sample of each move error");
+    for sample in moves {
+        if let Err(unrendered) = catalog.render(sample.as_ref()) {
+            panic!("{} does not render: {unrendered:?}", sample.code());
+        }
+    }
+}

@@ -50,10 +50,6 @@ pub const HELD_QUEUED: &str = "daemon-api-client-held-queued";
 /// The id of a close's one need, its cascade's confirmation (D16).
 pub const CLOSE_NEED: &str = "confirm";
 
-/// How many open children an owner may hold when nothing says (the
-/// delegation limit's evidence, D-N14; no config key yet).
-pub const DELEGATION_LIMIT: u32 = 16;
-
 /// `$body` (an `async` expression of `$api`, a daemon's API) on a reached
 /// daemon, once more on the daemon reached again if this one could not be
 /// reached (S8). A macro, not an `AsyncFn`: the futures stay `Send` (an
@@ -1217,6 +1213,11 @@ impl<D: Daemons> Caller<D> {
                     .target
                     .map(|target| target.name.clone())
                     .unwrap_or_default(),
+                harp: child.harp().to_string(),
+                prompt: launch.task.clone(),
+                title: into.title.map(str::to_string),
+                runtime: into.runtime.to_string(),
+                workspace: into.workspace.to_string(),
                 request_id: request_id.to_string(),
                 caller: Some(self.context.clone()),
             })
@@ -1228,14 +1229,7 @@ impl<D: Daemons> Caller<D> {
             (true, false) => engine.to_string(),
             (true, true) => session_policies::CHILD_ENGINE.to_string(),
         };
-        let inputs = LaunchInputs {
-            agent: launch.agent.clone(),
-            env: hand_off.env,
-            places: hand_off.launcher,
-        };
-        let applied = self
-            .launch_child(api, into, &engine, (&launch.task, inputs))
-            .await?;
+        let applied = self.launch_child(api, into).await?;
         let session = match self.read(api, child).await {
             Ok(session) => session,
             // Not minted yet: the child as launched.
@@ -1255,13 +1249,7 @@ impl<D: Daemons> Caller<D> {
     /// now. The child's project, its root and the target's trust are the
     /// daemon's answers (D8): its owner's project and root, or the project
     /// the launch named, registered, and whether the user trusts it.
-    async fn launch_child(
-        &self,
-        api: &D::Api,
-        into: &LaunchInto<'_>,
-        engine: &str,
-        (task, inputs): (&str, LaunchInputs),
-    ) -> Result<bool, Called> {
+    async fn launch_child(&self, api: &D::Api, into: &LaunchInto<'_>) -> Result<bool, Called> {
         let (owner, child) = (into.owner, into.child);
         let own = api
             .get_project(v1::GetProjectRequest {
@@ -1300,57 +1288,16 @@ impl<D: Daemons> Caller<D> {
             child_project_id: project_id,
             child_session: child.uid(),
             child_root: root,
-            harp: child.harp().to_string(),
-            engine: engine.to_string(),
             trust,
-            delegation_limit: DELEGATION_LIMIT,
+            // The delegation limit is the daemon's gate's evidence.
+            delegation_limit: 0,
             requester: self.requester(api).await?,
-            prompt: task.to_string(),
-            agent: inputs.agent,
-            // The launching client's program (owner, 2026-11-18): what the
-            // child's hooks run and its engine's `PATH` leads with.
-            client_program: program_of(self.context.client.as_ref()),
-            settings_places: entries(inputs.places),
-            env: entries(inputs.env),
-            title: into.title.map(str::to_string),
             runtime: into.runtime.to_string(),
             workspace: into.workspace.to_string(),
         };
         let key = format!("launch:{}:{}", owner.uid(), child.uid());
         Ok(self.write(api, owner, &command, &key).await?.1)
     }
-}
-
-/// The program the launching client runs, as its `Caller` named it: what a
-/// child's hooks run and its engine's `PATH` leads with; none named, none.
-fn program_of(client: Option<&v1::Client>) -> sessions::ChildProgram {
-    client
-        .filter(|client| !client.program.is_empty())
-        .map(|client| sessions::ChildProgram {
-            name: client.program.clone(),
-            directory: client.program_dir.clone(),
-        })
-        .unwrap_or_default()
-}
-
-/// What the daemon answered of a launch, for the owner's `LaunchChild`.
-struct LaunchInputs {
-    agent: String,
-    env: Vec<v1::HandOffValue>,
-    places: Vec<v1::HandOffValue>,
-}
-
-/// The values a launch answered as the entries the owner's `LaunchChild`
-/// records.
-fn entries(values: Vec<v1::HandOffValue>) -> Vec<sessions::ChildEnvEntry> {
-    values
-        .into_iter()
-        .map(|value| sessions::ChildEnvEntry {
-            name: value.name,
-            sealed: value.sealed,
-            plain: value.plain,
-        })
-        .collect()
 }
 
 /// A launch's owner and child, and the project it named (none: the

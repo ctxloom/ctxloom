@@ -40,6 +40,13 @@ n=$((n+1))
 echo "$n" > "$d/count"
 cat "$d/home/.ctxloom/daemon/supervisor.pid" > "$d/saw" 2>/dev/null
 mode=$(sed -n "${n}p" "$d/plan")
+# An end waits for the supervisor's first look at this process, which marks
+# `looked.<pid>`: a server that ends before it was ever looked at is a server
+# that never served, and whether a real process or the supervisor's thread is
+# first to run is the scheduler's (a debugger's slows the supervisor).
+case "$mode" in
+    exit*|signal) until [ -e "$d/looked.$$" ]; do :; done ;;
+esac
 case "$mode" in
     exit*) exit "${mode#exit }" ;;
     signal) kill -KILL $$ ;;
@@ -66,6 +73,12 @@ impl World {
             misread: std::cell::RefCell::new(None),
             serving: std::cell::Cell::new(true),
         }
+    }
+
+    /// Mark the server `pid` as looked at, which lets a server that ends end.
+    fn looked(&self, pid: u32) -> &World {
+        fixtures::put_mode(self.dir.join(format!("looked.{pid}")), "", 0o644);
+        self
     }
 
     fn starts(&self) -> u32 {
@@ -101,7 +114,7 @@ impl World {
             }
         };
         let now = || Duration::ZERO;
-        let look = |_: u32| match self.serving.get() {
+        let look = |pid: u32| match self.looked(pid).serving.get() {
             true => Seen {
                 health: Health::Ready,
                 phase: Some(Phase::Serving),

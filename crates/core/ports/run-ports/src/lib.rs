@@ -48,7 +48,7 @@ pub use argv::{check_command_line, CommandTooLong, Measure, MAX_ARG_STRLEN, WIND
 pub use bind::BindPlan;
 pub use child::{
     ChildControl, ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, Ended,
-    StartedChild,
+    NativeTool, StartedChild,
 };
 pub use closed::{is_closed, since_closed};
 // What an engine declares for the config (`Engine::declared`), re-exported so a driven adapter names it without reaching the domain.
@@ -78,8 +78,8 @@ pub use held::{
 };
 pub use hook::{
     endpoint_url, hook_environment, name_the_run, parse_endpoint, Bearer, BearerError, Dial,
-    EndpointError, RedactedEnv, BEARER_VARIABLE, ENDPOINT_VARIABLE, HOOK_VARIABLES,
-    LISTENER_VARIABLES, RUN_VARIABLE, SESSION_VARIABLE, TLS_CERT_VARIABLE,
+    EndpointError, RedactedEnv, BEARER_VARIABLE, DELEGATION_LIMIT_VARIABLE, ENDPOINT_VARIABLE,
+    HOOK_VARIABLES, LISTENER_VARIABLES, RUN_VARIABLE, SESSION_VARIABLE, TLS_CERT_VARIABLE,
 };
 pub use host::{
     is_absolute, search_path_led_by, search_path_separator, session_profile, WINDOWS,

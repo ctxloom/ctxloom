@@ -11,6 +11,8 @@ justfile|lib="$HOME/.local/lib/ctxloom"|the install's own target: the installing
 justfile|wrapper="$HOME/.local/bin/ctxloom"|the install's own target (as above)
 justfile|mkdir -p "$lib" "$HOME/.local/bin"|the install's own target (as above)
 justfile|exec "$HOME/.local/lib/ctxloom/ctxloom" "$@"'|the installed wrapper's own script (as above)
-justfile|CTXLOOM_DATA_DIR="$HOME/.ctxloom" "$program" daemon ensure|the install starts its own daemon on the installing user's data dir (as above)
+justfile|data="$HOME/.ctxloom"|the install starts its own daemon on the installing user's data dir, and the one-time project move checks that home (as above)
 justfile|"$built" "$HOME/.ctxloom"|`just install` refuses inside a session (scripts/install-guard.sh), so $HOME is the user's real home in her own terminal; shutdown stops that home's ctxloom
 justfile|export CTXLOOM_DATA_DIR="$HOME/.ctxloom"|literal text written into the installed wrapper and evaluated when the wrapper runs, in the user's shell: the default home named (owner 2026-11-30)
+justfile|taskloom_dest=${TASKLOOM_RS_ROOT:-$HOME/.local/share/taskloom-rs}|the install's own target: taskloom's own install root (its justfile's install_root), the installing user's home, refused inside a session (scripts/install-guard.sh)
+justfile|"{{TOP}}/scripts/taskloom-install.sh" stage {{TOP}} "${TASKLOOM_CHECKOUT:-$HOME/workspace/ctxloom/taskloom}" "$taskloom_stage" "$taskloom_dest"|the installing user's taskloom checkout, built at ctxloom's pinned rev (owner ruling 2026-12-09); TASKLOOM_CHECKOUT names another

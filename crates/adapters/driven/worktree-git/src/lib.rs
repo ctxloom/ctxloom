@@ -4,8 +4,8 @@
 //! The workspace axis: a run asking for a worktree gets a checkout on its
 //! session's own branch for its agent (`ctxloom/<harp>/<agent>`), in the
 //! session's checkouts directory under ctxloom's home
-//! (`<home>/.ctxloom/worktrees/<project-id>/<harp>/<agent>`, owner ruling
-//! 2026-11-12), outside the project: an engine there reads no `CLAUDE.md` of
+//! (`<home>/.ctxloom/projects/<project-id>/worktrees/<harp>/<agent>`, owner rulings
+//! 2026-11-12 and 2026-12-09), outside the project: an engine there reads no `CLAUDE.md` of
 //! the project's above it. Its path is resolved (canonical), and every git
 //! runs with `-c core.longpaths=true`. The checkout's path is a pure function
 //! of the session and the agent, so a resume

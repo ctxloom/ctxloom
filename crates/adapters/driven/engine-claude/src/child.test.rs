@@ -16,7 +16,7 @@ use file_system::{Fs, Rooted};
 use run_ports::{scripted_process, Handing, SCRIPTED_PID};
 use run_ports::{
     ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, EngineSettings, Exit,
-    Launch, LaunchKind, StartedChild, Stdio, TurnOutcome,
+    Launch, LaunchKind, NativeTool, StartedChild, Stdio, TurnOutcome,
 };
 
 use crate::child::{child_command, detail_of};
@@ -370,6 +370,7 @@ fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
         ("CTXLOOM_TLS_CERT", "c"),
         ("CTXLOOM_SESSION", "s"),
         ("CTXLOOM_SESSION_HARP", "h"),
+        ("CTXLOOM_DELEGATION_LIMIT", "0"),
     ]
     .iter()
     .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
@@ -900,19 +901,48 @@ fn a_hosted_childs_document_denies_claudes_own_messaging_and_subagents() {
     let claude = Claude::new();
     assert_eq!(
         claude
-            .permissions_document(Some(r#"{"defaultMode":"bypassPermissions"}"#))
+            .permissions_document(Some(r#"{"defaultMode":"bypassPermissions"}"#), &BOTH)
             .as_deref(),
         Some(r#"{"defaultMode":"bypassPermissions","deny":["SendMessage","Agent"]}"#)
     );
     assert_eq!(
-        claude.permissions_document(None).as_deref(),
+        claude.permissions_document(None, &BOTH).as_deref(),
         Some(r#"{"deny":["SendMessage","Agent"]}"#)
     );
     assert_eq!(
         claude
-            .permissions_document(Some(r#"{"deny":["Bash","Agent"]}"#))
+            .permissions_document(Some(r#"{"deny":["Bash","Agent"]}"#), &BOTH)
             .as_deref(),
         Some(r#"{"deny":["Bash","Agent","SendMessage"]}"#)
+    );
+}
+
+const BOTH: [NativeTool; 2] = [NativeTool::NativeMessaging, NativeTool::Subagents];
+
+// R9: what is denied is what the grant says, not what every child gets: a
+// grant denying only subagents lays only `Agent`, one denying nothing hands
+// the agent's document on untouched, and an unspecified tool names none.
+#[test]
+fn a_childs_document_denies_what_its_grant_denies() {
+    let claude = Claude::new();
+    assert_eq!(
+        claude
+            .permissions_document(None, &[NativeTool::Subagents])
+            .as_deref(),
+        Some(r#"{"deny":["Agent"]}"#)
+    );
+    assert_eq!(
+        claude
+            .permissions_document(None, &[NativeTool::NativeMessaging])
+            .as_deref(),
+        Some(r#"{"deny":["SendMessage"]}"#)
+    );
+    assert_eq!(claude.permissions_document(None, &[]), None);
+    assert_eq!(
+        claude
+            .permissions_document(Some(r#"{"deny":["Bash"]}"#), &[])
+            .as_deref(),
+        Some(r#"{"deny":["Bash"]}"#)
     );
 }
 
@@ -922,7 +952,7 @@ fn a_hosted_childs_document_denies_claudes_own_messaging_and_subagents() {
 fn a_document_claude_cannot_read_is_left_for_the_launch_to_refuse() {
     assert_eq!(
         Claude::new()
-            .permissions_document(Some("{not json"))
+            .permissions_document(Some("{not json"), &BOTH)
             .as_deref(),
         Some("{not json")
     );

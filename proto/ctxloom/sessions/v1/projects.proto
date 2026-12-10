@@ -45,6 +45,12 @@ message ProjectState {
   // one. Never key material: a lost key is told by its id.
   map<string, string> seal_keys = 7;
   string current_seal_key = 8;
+  // The project's directories (its entry in ctxloom's home, its session
+  // homes, locks and checkouts, its task log) are keyed by its harp: the
+  // daemon moved them there from its id (owner rulings 2026-12-08 and
+  // 2026-12-09: one id per project). False for a project whose id is its
+  // harp, which needs no move, and for one not moved yet.
+  bool id_moved = 9;
 }
 
 // A session's removal intended and not yet done (O2): its steps, in order,
@@ -92,6 +98,27 @@ message SealKeySeen {
   string key_id = 1;
   string fingerprint = 2;
   bool current = 3;
+}
+
+// The daemon moved the project's directories from its id to its harp
+// (owner rulings 2026-12-08 and 2026-12-09), so a client that names the
+// project by its harp is this project. External id
+// `project-id-moved:<project id>:<harp>`, so a resend is a DUPLICATE;
+// recorded once, and only for the harp the project is named with. Never
+// refused.
+message RecordProjectIdMoved {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.ProjectState"
+    emits: ["ctxloom.sessions.v1.ProjectIdMoved"]
+  };
+
+  string harp = 1;
+}
+
+message ProjectIdMoved {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.ProjectState"};
+
+  string harp = 1;
 }
 
 message ProjectNamed {

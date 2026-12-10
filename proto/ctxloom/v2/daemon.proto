@@ -2567,7 +2567,8 @@ message ListWorktreesResponse {
 }
 
 // A child's hand-off (`session launch`, the MCP server's `child_launch`),
-// before its `LaunchChild`.
+// before its `LaunchChild`: the daemon checks and plans the launch and
+// records it as the child's own `AgentLaunched`.
 message CreateHandOffRequest {
   // `projects/{project}`.
   string parent = 1 [(google.api.field_behavior) = REQUIRED, (google.api.resource_reference).child_type = "ctxloom.dev/HandOff"];
@@ -2592,6 +2593,18 @@ message CreateHandOffRequest {
   // the user has not trusted is refused (`sessions.UntrustedTarget`, D8),
   // and nothing is written.
   string project = 6 [(google.api.field_behavior) = OPTIONAL];
+  // The child's name in its project: with the fields below, what the daemon
+  // records as the child's own `AgentLaunched` (owner answer D15), the one
+  // description its mint and its starts are made from.
+  string harp = 7 [(google.api.field_behavior) = OPTIONAL];
+  // The child's first task; empty sends nothing.
+  string prompt = 8 [(google.api.field_behavior) = OPTIONAL];
+  // The child's title, given at its launch; left out: untitled until one is.
+  optional string title = 9 [(google.api.field_behavior) = OPTIONAL];
+  // The child's isolation axes as the launch named them (`host`,
+  // `container-rootless`, `container-rootful`; `none`, `worktree`).
+  string runtime = 10 [(google.api.field_behavior) = OPTIONAL];
+  string workspace = 11 [(google.api.field_behavior) = OPTIONAL];
   // The client's id for this write (AIP-155), sent again unchanged on the one
   // retry (API Q13).
   string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
@@ -2608,12 +2621,11 @@ message CreateHandOffResponse {
   HandOff hand_off = 1;
 }
 
-// The child's launch as the daemon has checked and planned it. NOTHING is
-// kept: the inputs the daemon read of the caller (its environment, the places
-// of its user's settings) come back for the caller to put on the owner's
-// `LaunchChild`, which records them (owner ruling 2026-11-25: the inputs of a
-// launch ride the event that records it). A secret comes back sealed to the
-// daemon's own key.
+// The child's launch as the daemon has checked and planned it, and recorded
+// as the child's own `AgentLaunched` (owner answer D15). The inputs it read
+// of the caller (its environment, the places of its user's settings) are
+// recorded there, a secret sealed to the daemon's own key; they come back
+// as what was recorded.
 message HandOff {
   option (google.api.resource) = {
     type: "ctxloom.dev/HandOff"

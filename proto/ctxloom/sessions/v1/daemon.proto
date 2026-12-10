@@ -133,15 +133,18 @@ message ClearChild {
   optional SessionRef requester = 2;
 }
 
-// Launch a child of this session, the OWNER (K2): recorded on the owner's
-// stream, then a launch policy mints the child in its target store. Keyed
+// Admit a child of this session, the OWNER (K2): the owner's decision is
+// recorded on its stream (`ChildAdmitted`), then a launch policy mints the
+// child in its target store from the child's own `AgentLaunched`, which the
+// daemon recorded at the child's hand-off. Keyed
 // `launch:<owner uid>:<child uid>`, both the streams' root ids as the client
-// chose them. The child's stable id is minted by the
-// caller (minting is random; decide is deterministic).
+// chose them. The child's stable id is minted by the caller (minting is
+// random; decide is deterministic). Only what the owner's decision reads is
+// carried: what the launch IS rides `AgentLaunch`.
 message LaunchChild {
   option (io.angzarr.v1.command) = {
     component: "ctxloom.sessions.v1.SessionState"
-    emits: ["ctxloom.sessions.v1.ChildLaunched"]
+    emits: ["ctxloom.sessions.v1.ChildAdmitted"]
     refuses: "ctxloom.sessions.v1.NoSession"
     refuses: "ctxloom.sessions.v1.OwnerIsClosed"
     refuses: "ctxloom.sessions.v1.NoOpenIncarnation"
@@ -153,47 +156,24 @@ message LaunchChild {
     refuses: "ctxloom.sessions.v1.LessContainedChild"
   };
 
+  reserved 4, 5, 9 to 14;
+  reserved "harp", "engine", "prompt", "agent", "client_program", "settings_places", "env", "title";
+
   string child_project_id = 1;
   string child_session = 2;
   string child_root = 3;
-  // The child's name and engine, for its mint.
-  string harp = 4;
-  string engine = 5;
   TargetTrust trust = 6;
-  // How many open children this owner may hold (the config's, as the
-  // application read it). Fail closed: 0 allows none.
+  // How many open children this owner may hold: EVIDENCE, stamped by the
+  // daemon's gate (the configured default), never by the client. Fail
+  // closed: 0 allows none.
   uint32 delegation_limit = 7;
   // The requester, a plain address: the tree takes a child only from the
   // owner session itself (or the user) (D25).
   optional SessionRef requester = 8;
-  // The child's first task: the launch policy sends it to the minted child
-  // as a wake (message id `launch:<child>`); empty sends nothing, and the
-  // child waits for its first message.
-  string prompt = 9;
-  // What the launch DECIDED and the child's starts need (P3, owner ruling
-  // 2026-11-25), recorded on `ChildLaunched` as given: the hand-off file,
-  // `HandedPrograms` and the daemon's `envs` cache are deleted, so a child
-  // started by a daemon that did not receive its hand-off, or on another
-  // machine, reads them from its stream. Numbered as in `ChildLaunched`.
-  // The agent the launch REQUESTED (empty: the project's default).
-  string agent = 10;
-  // The launcher's program, which leads the child's `PATH` and is its hooks'
-  // command.
-  ChildProgram client_program = 11;
-  // The launcher's settings places (`CLAUDE_CONFIG_DIR`, the XDG bases):
-  // where its user settings are found, by name and value.
-  repeated ChildEnvEntry settings_places = 12;
-  // The launcher's environment as the child may be given it; each VALUE is
-  // sealed to the daemon's key (a credential may be among them).
-  repeated ChildEnvEntry env = 13;
-  // The child's title, given at its launch: its mint holds it, so no title is
-  // generated for it. Left out: the child is untitled until one is.
-  optional string title = 14;
   // The child's isolation axes, as the launch named them (the runtime axis:
   // `host`, `container-rootless`, `container-rootful`; the workspace axis:
-  // `none`, `worktree`). Recorded on `ChildLaunched` and carried to the
-  // child's mint as given; nothing reads them yet, and a launch that names
-  // neither is accepted as before.
+  // `none`, `worktree`): what the owner's decision judges. The same words
+  // ride the child's `AgentLaunch`, which its mint is made from.
   string runtime = 15;
   string workspace = 16;
 }
@@ -433,6 +413,88 @@ message OneShotHanded {
   uint32 attempt = 2;
 }
 
+// What one launch IS, recorded as `AgentLaunched` on the LAUNCHED session's own
+// stream: who launched it (an owner, or none) and every input its mint and
+// its starts are made from. A secret value is sealed, as in `ChildEnvEntry`.
+message AgentLaunch {
+  // The launching session; none: a session no owner launched.
+  optional SessionRef owner = 1;
+  // The session's name and engine, for its mint.
+  string harp = 2;
+  string engine = 3;
+  // The agent the launch REQUESTED (empty: the project's default).
+  string agent = 4;
+  // The first task: sent to the minted session as a wake (message id
+  // `launch:<session>`); empty sends nothing.
+  string prompt = 5;
+  // The launcher's environment as the session may be given it (values
+  // sealed), its settings places (plain), and its program.
+  repeated ChildEnvEntry env = 6;
+  repeated ChildEnvEntry settings_places = 7;
+  optional ChildProgram client_program = 8;
+  optional string title = 9;
+  // The axes the launch named, as `LaunchChild`.
+  string runtime = 10;
+  string workspace = 11;
+  // What the launched session may do (design section 5); none: the
+  // defaults of its kind.
+  optional Grant grant = 12;
+}
+
+// What a launched session is given, recorded with its launch.
+message Grant {
+  // How many open children the session may hold as an owner; 0 allows
+  // none (fail closed), and the session is never offered `child_launch`.
+  uint32 delegation_limit = 1;
+  // The engine's own tools its permissions document denies, engine-neutral.
+  repeated NativeTool native_denied = 2;
+}
+
+// An engine's own tool a grant may deny, named engine-neutrally; each engine
+// maps it to its own.
+enum NativeTool {
+  NATIVE_TOOL_UNSPECIFIED = 0;
+  // The engine's own subagents (claude's `Agent`, opencode's `task`).
+  NATIVE_TOOL_SUBAGENTS = 1;
+  // The engine's own messaging between agents (claude's `SendMessage`).
+  NATIVE_TOOL_NATIVE_MESSAGING = 2;
+}
+
+// The launch of a session recorded on ITS OWN stream: a fact, once per
+// session, keyed `agent-launched:<session>`, never refused. The daemon
+// records it at the hand-off, before its owner admits the child and before
+// its mint.
+message RecordAgentLaunch {
+  option (io.angzarr.v1.fact) = {
+    component: "ctxloom.sessions.v1.SessionState"
+    emits: ["ctxloom.sessions.v1.AgentLaunched"]
+  };
+
+  optional AgentLaunch launch = 1;
+}
+
+message AgentLaunched {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  optional AgentLaunch launch = 1;
+}
+
+// The owner ADMITTED a child (its decision: the delegation limit, the trust,
+// the axes): recorded on the owner's stream and folded into its children, so
+// the limit is decided on its own state. It describes no launch; the child's
+// `AgentLaunched` does.
+message ChildAdmitted {
+  option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
+
+  optional SessionRef child = 1;
+  string child_root = 2;
+  // The child's depth: the owner's plus one.
+  uint32 depth = 3;
+}
+
+// The LEGACY owner-side launch record, which carried every input: no longer
+// emitted, still read (a store recorded the old way keeps folding, and its
+// inputs are the child's launch).
 message ChildLaunched {
   option (io.angzarr.v1.event) = {component: "ctxloom.sessions.v1.SessionState"};
 

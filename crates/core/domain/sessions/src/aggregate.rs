@@ -33,11 +33,12 @@ use crate::{
     StopOrdered, SuggestTitle, TitleFailed, TitleSet, WorkspaceMismatch,
 };
 use crate::{
-    daemon, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ChildTargetMissing,
-    ClearChild, ClearHanded, ClearRequested, CloseSession, DelegationLimit, DeliveryUnsupported,
-    EndChild, ForgetChild, IsolationAxisInvalid, LaunchChild, LessContainedChild, MessageSent,
-    NoOpenIncarnation, NotOwner, OneShotHanded, OwnerIsClosed, RecordChildLaunchFailed,
-    SendMessage, SessionClosed, SessionIsClosed, SessionNotWakeable, UntrustedTarget,
+    daemon, AgentLaunched, ChildAdmitted, ChildEnded, ChildForgotten, ChildLaunchFailed,
+    ChildLaunched, ChildTargetMissing, ClearChild, ClearHanded, ClearRequested, CloseSession,
+    DelegationLimit, DeliveryUnsupported, EndChild, ForgetChild, IsolationAxisInvalid, LaunchChild,
+    LessContainedChild, MessageSent, NoOpenIncarnation, NotOwner, OneShotHanded, OwnerIsClosed,
+    RecordAgentLaunch, RecordChildLaunchFailed, SendMessage, SessionClosed, SessionIsClosed,
+    SessionNotWakeable, UntrustedTarget,
 };
 use crate::{title_retry_due, TitleRetryDue};
 use crate::{
@@ -447,7 +448,7 @@ impl SessionAggregate {
         &self,
         cmd: LaunchChild,
         ctx: &Context,
-    ) -> Result<ChildLaunched, Failed<Refuses<Self, LaunchChild>>> {
+    ) -> Result<ChildAdmitted, Failed<Refuses<Self, LaunchChild>>> {
         let me = ctx
             .root()
             .and_then(|root| uuid::Uuid::from_slice(&root.value).ok())
@@ -1450,6 +1451,27 @@ impl SessionAggregate {
 
     #[applies(MessagesDelivered)]
     fn messages_delivered(&mut self, event: MessagesDelivered, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    /// RecordAgentLaunch: a FACT (the description of a launch, on the launched
+    /// session's own stream), never refused: it is recorded before the
+    /// session's mint, and a resend is the same keyed fact.
+    #[handles_fact(RecordAgentLaunch)]
+    fn agent_launch(&self, fact: RecordAgentLaunch, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        record(Some(AgentLaunched {
+            launch: fact.launch,
+        }))
+    }
+
+    #[applies(ChildAdmitted)]
+    fn child_admitted(&mut self, event: ChildAdmitted, page: &PageContext) {
+        fold(&mut self.session, event.into(), page);
+    }
+
+    #[applies(AgentLaunched)]
+    fn agent_launched(&mut self, event: AgentLaunched, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
     }
 

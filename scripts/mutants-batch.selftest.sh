@@ -143,10 +143,10 @@ rc=0; out=$(cd "$repo" && MODE=diff MUTANTS_GATE="$tmp/gate.sh" "$here/mutants-b
 [ "$rc" -ne 0 ] && grep -q 'no non-merge commit' <<< "$out" || fail "merge-only list accepted: $out"
 rc=0; out=$(cd "$repo" && MODE=diff MUTANTS_GATE="$tmp/gate.sh" "$here/mutants-batch.sh" '' HEAD nonesuch 2>&1) || rc=$?
 [ "$rc" -ne 0 ] && grep -q 'is not a commit' <<< "$out" || fail "bad listed commit accepted: $out"
-# The recipes carry the list as their last argument.
+# `mutants-batch` carries the list as its last argument.
 dry=$(just --justfile "$here/../justfile" --dry-run mutants-batch '' HEAD abc123 2>&1)
 grep -q "mutants-batch.sh '' 'HEAD' 'abc123'" <<< "$dry" || fail "mutants-batch recipe does not pass the commit list: $dry"
-dry=$(just --justfile "$here/../justfile" --dry-run closeout '' abc123 2>&1)
-grep -q "closeout.sh '' 'abc123'" <<< "$dry" || fail "closeout recipe does not pass the commit list: $dry"
+# `closeout` takes no commit list.
+! just --justfile "$here/../justfile" --dry-run closeout '' abc123 > /dev/null 2>&1 || fail "closeout recipe still takes a commit list"
 
 echo "ok   mutants-batch.selftest"

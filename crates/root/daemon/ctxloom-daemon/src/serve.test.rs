@@ -25,10 +25,7 @@ fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes {
-        fs: fixtures::fs(),
-        home: project.clone(),
-    };
+    let homes = Homes::new(&fixtures::fs(), &project);
     let mut records = homes.records("p-1");
     // Joined as the platform joins (`\` on Windows), as the records join it.
     assert_eq!(
@@ -183,10 +180,7 @@ fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes {
-        fs: fixtures::fs(),
-        home: project.clone(),
-    };
+    let homes = Homes::new(&fixtures::fs(), &project);
     let held = homes.hold_session("p-1", "kid").unwrap();
     assert_eq!(
         held.path(),
@@ -697,6 +691,7 @@ fn a_childs_checkout_is_made_with_git_in_its_launchers_environment() {
         fs: fixtures::fs(),
         home: home.clone(),
         env: daemon_env,
+        dirs: Arc::new(session_ports::SameDirs),
     };
     let launcher = BTreeMap::from([
         (
@@ -1859,4 +1854,232 @@ fn a_pump_still_recording_an_exit_is_waited_for_before_the_store_closes() {
         assert!(!written.is_empty(), "the exit fact is in the store");
         core.close().await.expect("the store closes");
     });
+}
+
+// R9: the delegation limit the gate stamps on a launch is the grant its
+// owner's launch recorded, read off the board by the stream's root: the
+// recorded limit, and none for a session with no grant or none at all.
+#[test]
+fn the_board_limits_are_the_grants_the_launches_recorded() {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::testing::block_on_ready as ready;
+    use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
+    use angzarr_embedded::{Payload as _, ProjectorHandler as _};
+    use runs_application::DelegationLimits as _;
+    use sessions::{AgentLaunch, AgentLaunched, Grant, SessionEvent, SessionMinted};
+
+    let minted = |harp: &str| {
+        SessionEvent::SessionMinted(SessionMinted {
+            harp: harp.to_string(),
+            project_id: "calm-otter".to_string(),
+            project_dir: "/work".to_string(),
+            output_dir: "/work/out".to_string(),
+            engine: "claude-code".to_string(),
+            origin: sessions::Origin::Agent,
+            started_at: None,
+            depth: 0,
+            owner: None,
+            workspace: String::new(),
+            title: None,
+            runtime: String::new(),
+        })
+    };
+    let launched = |grant: Option<Grant>| {
+        SessionEvent::AgentLaunched(AgentLaunched {
+            launch: Some(AgentLaunch {
+                grant,
+                ..AgentLaunch::default()
+            }),
+        })
+    };
+    let boards = daemon_board::Boards::default();
+    let project = |root: Uuid, events: Vec<SessionEvent>| {
+        let pages: Vec<EventPage> = events
+            .iter()
+            .enumerate()
+            .map(|(sequence, event)| EventPage {
+                sequence: sequence as u64,
+                body: Some(event_page::Body::Event(event.to_any())),
+                meta: None,
+            })
+            .collect();
+        let book = EventBook {
+            cover: Some(Cover {
+                domain: sessions::SESSION_DOMAIN.to_string(),
+                root: Some(root),
+                edition: None,
+            }),
+            next_sequence: pages.len() as u64,
+            pages,
+            snapshot: None,
+        };
+        ready(boards.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
+    };
+    let (granted, bare) = (Uuid::from_bytes([1; 16]), Uuid::from_bytes([2; 16]));
+    project(
+        granted.clone(),
+        vec![
+            launched(Some(Grant {
+                delegation_limit: 3,
+                native_denied: Vec::new(),
+            })),
+            minted("granted"),
+        ],
+    );
+    project(bare.clone(), vec![launched(None), minted("bare")]);
+    let limits = super::BoardLimits(boards);
+    assert_eq!(limits.limit_of(&granted), Some(3));
+    assert_eq!(limits.limit_of(&bare), None, "no grant recorded");
+    assert_eq!(
+        limits.limit_of(&Uuid::from_bytes([9; 16])),
+        None,
+        "no session"
+    );
+}
+
+// R9: the gate stamps a launch on the coordinator's async path, where a read
+// model's lock is never taken (a worker that waits on one parks, and the daemon
+// answers nothing once all are): the board's limit is read on the blocking
+// side from inside a task too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
+    use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
+    use angzarr_embedded::v1::{event_page, Cover, EventBook, EventPage, Uuid};
+    use angzarr_embedded::{Payload as _, ProjectorHandler as _};
+    use runs_application::DelegationLimits as _;
+    let launched = sessions::SessionEvent::AgentLaunched(sessions::AgentLaunched {
+        launch: Some(sessions::AgentLaunch {
+            grant: Some(sessions::Grant {
+                delegation_limit: 5,
+                native_denied: Vec::new(),
+            }),
+            ..sessions::AgentLaunch::default()
+        }),
+    });
+    let minted = sessions::SessionEvent::SessionMinted(sessions::SessionMinted {
+        harp: "granted".to_string(),
+        project_id: "calm-otter".to_string(),
+        project_dir: "/work".to_string(),
+        output_dir: "/work/out".to_string(),
+        engine: "claude-code".to_string(),
+        origin: sessions::Origin::Agent,
+        started_at: None,
+        depth: 0,
+        owner: None,
+        workspace: String::new(),
+        title: None,
+        runtime: String::new(),
+    });
+    let root = Uuid::from_bytes([1; 16]);
+    let boards = daemon_board::Boards::default();
+    boards
+        .dispatch(&ProjectRequest {
+            events: Some(EventBook {
+                cover: Some(Cover {
+                    domain: sessions::SESSION_DOMAIN.to_string(),
+                    root: Some(root.clone()),
+                    edition: None,
+                }),
+                pages: [launched, minted]
+                    .iter()
+                    .enumerate()
+                    .map(|(sequence, event)| EventPage {
+                        sequence: sequence as u64,
+                        body: Some(event_page::Body::Event(event.to_any())),
+                        meta: None,
+                    })
+                    .collect(),
+                next_sequence: 2,
+                snapshot: None,
+            }),
+        })
+        .await
+        .unwrap();
+    let limits = super::BoardLimits(boards);
+    // Inside a spawned task, as the coordinator's gate stamps.
+    let read = tokio::spawn(async move { limits.limit_of(&root) });
+    assert_eq!(read.await.unwrap(), Some(5));
+}
+
+// One project, one id (owner ruling 2026-12-09): once taskloom renamed a
+// project's directory to its harp, the daemon's lock paths (and every path
+// factory's, through the one resolver) name the harp, never the uid its
+// streams are keyed by.
+#[test]
+fn a_moved_projects_session_paths_are_under_its_harp() {
+    use daemon_api::SessionStates as _;
+    let root = fixtures::root();
+    let fs = fixtures::fs();
+    let home = fs.canonicalize(root.root()).unwrap().join(".ctxloom");
+    fixtures::mkdirs(home.join("projects/high-tight-gulf/locks"));
+    let lock = |locks: &super::Locks| locks.lock("high-tight-gulf", "kid");
+    assert!(lock(&super::Locks::new(&fs, &home)).contains("/projects/high-tight-gulf/locks/"));
+    let environment = project_registry::Environment {
+        home: None,
+        data_dir: Some(home.clone()),
+        root: None,
+        project_id: None,
+    };
+    ctxloom_compose::registry(Arc::clone(&fs), environment, harp_names::HarpNames)
+        .rename_project("high-tight-gulf", "crushing-unhappy-switch", true)
+        .unwrap();
+    let after = lock(&super::Locks::new(&fs, &home));
+    assert!(
+        after.contains("/projects/crushing-unhappy-switch/locks/kid.lock"),
+        "{after}"
+    );
+    use daemon_application::ChildHomes as _;
+    super::Homes::new(&fs, &home)
+        .leave_session_lock("high-tight-gulf", "kid")
+        .unwrap();
+    let left = home.join("projects/crushing-unhappy-switch/locks/kid.lock");
+    assert!(fs.exists(&left).unwrap(), "the lock left is under the harp");
+    assert!(!fs.exists(&home.join("projects/high-tight-gulf")).unwrap());
+}
+
+// A daemon's start moves the split projects before it serves: its mover is
+// asked, and what it says is in the log ahead of `bound at`. Here the home
+// is under the account's own (`HOME/.ctxloom`), which a test build's mover
+// refuses, so what it says is that refusal, by its code.
+#[test]
+fn a_daemon_start_moves_split_projects_before_it_serves() {
+    let root = fixtures::root();
+    let account = root.root().join("account");
+    let home = account.join(".ctxloom");
+    fixtures::mkdirs(&home);
+    let temp = root.root().join("tmp");
+    fixtures::mkdirs(&temp);
+    let account_text = account.display().to_string();
+    let place = super::Place {
+        stamp: "v0.0.0-test".to_string(),
+        home: home.clone(),
+        instance_lock: root.root().join("instance.lock"),
+        temp,
+        os: std::env::consts::OS.to_string(),
+        user_home: None,
+        engines: Vec::new(),
+        env: Arc::new(process_env::EnvSnapshot::of([(
+            "HOME",
+            account_text.as_str(),
+        )])),
+    };
+    let pace = super::Pace {
+        idle: Duration::from_millis(300),
+        poll: Duration::from_millis(20),
+        hand_over: Duration::from_secs(1),
+    };
+    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&lines);
+    let say: Box<dyn FnMut(&str) + Send> =
+        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
+    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
+    let lines = lines.lock().unwrap();
+    let at = |prefix: &str| lines.iter().position(|line| line.starts_with(prefix));
+    let (moved, bound) = (at("no project moved: "), at("bound at "));
+    assert!(moved.is_some() && bound.is_some(), "{lines:?}");
+    assert!(moved < bound, "{lines:?}");
+    assert!(
+        lines[moved.unwrap()].contains("ctxloom-daemon-project-move-own-home"),
+        "{lines:?}"
+    );
 }

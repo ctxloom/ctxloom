@@ -34,6 +34,7 @@
 //! idle exit from [`Daemon::hosting`].
 
 mod adopt;
+mod agent_launches;
 mod daemon;
 mod feed;
 mod lease;

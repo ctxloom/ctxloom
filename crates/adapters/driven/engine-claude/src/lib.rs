@@ -23,6 +23,7 @@ mod conversation;
 mod drive;
 mod hooks;
 mod messaging;
+mod relocate;
 mod skills;
 mod stream;
 
@@ -42,6 +43,10 @@ pub use drive::{
     MCP_TOOL_TIMEOUT_MARGIN,
 };
 pub use messaging::{TerminalWake, SOCKET_VARIABLE, TOKEN_VARIABLE};
+pub use relocate::{
+    relocated_folder, relocated_state, transcripts_folder, Relocation, RELOCATED_FILES,
+    TRANSCRIPTS_DIR,
+};
 
 /// The engine's name.
 pub const NAME: &str = "claude-code";

@@ -46,6 +46,8 @@ pub(crate) struct ProjectScratches {
     pub(crate) fs: Arc<dyn Fs>,
     pub(crate) home: PathBuf,
     pub(crate) temp: PathBuf,
+    /// Each project's directory, as taskloom names it now.
+    pub(crate) dirs: Arc<dyn session_ports::ProjectDirs>,
 }
 
 impl ProjectScratches {
@@ -56,6 +58,7 @@ impl ProjectScratches {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
             temp: temp.to_path_buf(),
+            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
         }
     }
 
@@ -77,18 +80,19 @@ impl daemon_api::Scratches for ProjectScratches {
         project_id: &str,
         env: &[(String, String)],
     ) -> Box<dyn WorktreeUse + Send> {
+        let dir = self.dirs.dir_of(project_id);
         Box::new(Worktrees::new(
             GitWorkspaces::new(
                 Arc::clone(&self.fs),
                 self.home.clone(),
-                project_id,
-                // Its checkouts are under the account's ctxloom home, by its
-                // project's id (owner ruling 2026-11-12, Q1); none, and the
-                // destroy would find none and never reclaim them.
-                Some(isolation_ports::worktrees_root(&self.home, project_id)),
+                &dir,
+                // Its checkouts are in its project's entry in the account's
+                // ctxloom home (owner rulings 2026-11-12 Q1, 2026-12-09);
+                // none, and the destroy would find none and never reclaim them.
+                Some(isolation_ports::worktrees_root(&self.home, &dir)),
                 self.snapshot(project_dir, env),
             ),
-            LockFiles::new(Arc::clone(&self.fs), self.home.clone(), project_id),
+            LockFiles::new(Arc::clone(&self.fs), self.home.clone(), dir.as_str()),
         ))
     }
 }
@@ -100,6 +104,21 @@ pub(crate) struct ProjectPlaces {
     pub(crate) fs: Arc<dyn Fs>,
     pub(crate) home: PathBuf,
     pub(crate) temp: PathBuf,
+    /// Each project's directory, as taskloom names it now.
+    pub(crate) dirs: Arc<dyn session_ports::ProjectDirs>,
+}
+
+#[cfg(feature = "purge")]
+impl ProjectPlaces {
+    /// The places under `home`, git run with `temp` as its temporary root.
+    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path, temp: &std::path::Path) -> Self {
+        ProjectPlaces {
+            fs: Arc::clone(fs),
+            home: home.to_path_buf(),
+            temp: temp.to_path_buf(),
+            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+        }
+    }
 }
 
 #[cfg(feature = "purge")]
@@ -108,8 +127,12 @@ impl daemon_api::Places for ProjectPlaces {
         Box::new(SessionDirs::new(
             Arc::clone(&self.fs),
             self.home.clone(),
-            project_id,
+            self.dir_of(project_id),
         ))
+    }
+
+    fn dir_of(&self, project_id: &str) -> String {
+        self.dirs.dir_of(project_id)
     }
 
     fn home(&self) -> PathBuf {
@@ -123,11 +146,13 @@ impl daemon_api::Places for ProjectPlaces {
         env: &[(String, String)],
     ) -> Box<dyn WorktreeUse + Send> {
         use daemon_api::Scratches as _;
-        ProjectScratches::at(&self.fs, &self.home, &self.temp).worktrees(
-            project_dir,
-            project_id,
-            env,
-        )
+        ProjectScratches {
+            fs: Arc::clone(&self.fs),
+            home: self.home.clone(),
+            temp: self.temp.clone(),
+            dirs: Arc::clone(&self.dirs),
+        }
+        .worktrees(project_dir, project_id, env)
     }
 
     fn settings(&self, root: &str, env: &[(String, String)]) -> Box<dyn SweepConfig + Send> {
@@ -389,16 +414,29 @@ mod reconcile_bench;
 /// home's. Read, never minted.
 pub(crate) struct LibraryTrees {
     pub(crate) fs: Arc<dyn Fs>,
-    /// ctxloom's home, whose `worktrees/` holds the sessions' checkouts.
+    /// ctxloom's home, whose project entries hold the sessions' checkouts.
     pub(crate) home: PathBuf,
+    /// Each project's directory, as taskloom names it now.
+    pub(crate) dirs: Arc<dyn session_ports::ProjectDirs>,
+}
+
+impl LibraryTrees {
+    /// The trees under the ctxloom home `home`.
+    pub(crate) fn at(fs: &Arc<dyn Fs>, home: &std::path::Path) -> Self {
+        LibraryTrees {
+            fs: Arc::clone(fs),
+            home: home.to_path_buf(),
+            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
+        }
+    }
 }
 
 impl daemon_application::owed::SessionTrees for LibraryTrees {
     fn trees(&self, session: &sessions::SessionState, project_harp: Option<&str>) -> Vec<String> {
         let mut trees = Vec::new();
         if let Some(project) = project_harp {
-            let checkouts =
-                isolation_ports::session_worktrees(&self.home, &session.project_id, &session.harp);
+            let dir = self.dirs.dir_of(&session.project_id);
+            let checkouts = isolation_ports::session_worktrees(&self.home, &dir, &session.harp);
             let mut dirs = vec![PathBuf::from(&session.project_dir)];
             if let Ok(entries) = self.fs.read_dir(&checkouts) {
                 dirs.extend(entries.into_iter().map(|entry| checkouts.join(entry.name)));

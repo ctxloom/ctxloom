@@ -123,7 +123,7 @@ failure refuses the commit. Every justfile importing these gates defines it
 ctxloom's is `""` (owner ruling of 2026-11-13): its `_red-judge`
 (`scripts/red-commit-judge.sh`, no scenario of a feature file the commit
 does not touch may turn red) is gone, and the landing gate's ratchet
-(`just land-ratchet <base>`) judges red scenarios instead.
+(`just closeout-ratchet <base>`) judges red scenarios instead.
 
 ## `test-staged` tests the changed crates alone (owner ruling of 2026-11-13)
 

@@ -4,10 +4,11 @@
 
 use angzarr_embedded::testing::{Harness, Samples};
 use angzarr_embedded::{Handled, Payload, Registry};
+use daemon_board::Admission;
 use pending_messages::PendingMessage;
 use runs::{QueueTurn, TurnDelivery};
 use sessions::{
-    Child, ChildLaunched, CloseSession, Delivery, IncarnationEnded, MintSession, Origin,
+    AgentLaunch, Child, CloseSession, Delivery, IncarnationEnded, MintSession, Origin,
     SessionAggregate, SessionClosed, SessionCommand, SessionEvent, SessionRef,
 };
 
@@ -271,31 +272,30 @@ fn the_drains_guidance_is_a_steer_to_the_child_keyed_by_its_run() {
 
 // ---------------------------------------------------------------- launch
 
-fn launched() -> ChildLaunched {
-    ChildLaunched {
-        child: Some(SessionRef {
+fn admitted() -> Admission {
+    Admission {
+        child: SessionRef {
             project_id: "far-heron".to_string(),
             session: CHILD.to_string(),
-        }),
+        },
         child_root: "/work/far".to_string(),
+        depth: 1,
+    }
+}
+
+fn launched() -> AgentLaunch {
+    AgentLaunch {
+        owner: Some(at(OWNER)),
         harp: "kid".to_string(),
         engine: "opencode".to_string(),
-        depth: 1,
-        prompt: String::new(),
-        agent: String::new(),
-        client_program: Default::default(),
-        settings_places: Vec::new(),
-        env: Vec::new(),
-        title: None,
-        runtime: String::new(),
-        workspace: String::new(),
+        ..AgentLaunch::default()
     }
 }
 
 // K2, D19: the child is claimed and minted in the TARGET store, for its owner.
 #[test]
 fn a_launch_mints_the_child_in_the_target_store_for_its_owner() {
-    let mint = launch(&at(OWNER), &launched()).unwrap();
+    let mint = launch(&at(OWNER), &admitted(), &launched()).unwrap();
     assert_eq!(mint.claim.project_id, "far-heron");
     assert_eq!(mint.claim.key, format!("claim:{OWNER}:{CHILD}"));
     // Slice 2 B3: the name's claim is rooted where its session is, on the
@@ -327,13 +327,13 @@ fn a_launch_mints_the_child_in_the_target_store_for_its_owner() {
 
 #[test]
 fn the_launch_policy_mints_the_child_with_its_launched_title() {
-    let titled = ChildLaunched {
+    let titled = AgentLaunch {
         title: Some("port the parser".to_string()),
         ..launched()
     };
-    let mint = launch(&at(OWNER), &titled).unwrap();
+    let mint = launch(&at(OWNER), &admitted(), &titled).unwrap();
     assert_eq!(mint.mint.command.title.as_deref(), Some("port the parser"));
-    let plain = launch(&at(OWNER), &launched()).unwrap();
+    let plain = launch(&at(OWNER), &admitted(), &launched()).unwrap();
     assert_eq!(plain.mint.command.title, None);
 }
 
@@ -341,15 +341,15 @@ fn the_launch_policy_mints_the_child_with_its_launched_title() {
 // named none mints a child that names none (the daemon settles it as before).
 #[test]
 fn the_launch_policy_mints_the_child_with_the_axes_its_launch_named() {
-    let named = ChildLaunched {
+    let named = AgentLaunch {
         runtime: "container-rootless".to_string(),
         workspace: "worktree".to_string(),
         ..launched()
     };
-    let mint = launch(&at(OWNER), &named).unwrap();
+    let mint = launch(&at(OWNER), &admitted(), &named).unwrap();
     assert_eq!(mint.mint.command.runtime, "container-rootless");
     assert_eq!(mint.mint.command.workspace, "worktree");
-    let plain = launch(&at(OWNER), &launched()).unwrap();
+    let plain = launch(&at(OWNER), &admitted(), &launched()).unwrap();
     assert_eq!(
         (
             plain.mint.command.runtime.as_str(),

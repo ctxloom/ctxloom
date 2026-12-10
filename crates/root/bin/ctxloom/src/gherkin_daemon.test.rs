@@ -7622,7 +7622,7 @@ fn checkout_let_go(w: &mut World) {
     let project = w.common.project.dir().to_path_buf();
     let checkout = tui_record(w, &project, "tui-cwd").trim().to_string();
     assert!(
-        checkout.contains("/.ctxloom/worktrees/"),
+        checkout.contains("/.ctxloom/projects/") && checkout.contains("/worktrees/"),
         "the assistant worked in its checkout: {checkout}"
     );
     wait_for(w, "the checkout let go", || !files::exists(&checkout));

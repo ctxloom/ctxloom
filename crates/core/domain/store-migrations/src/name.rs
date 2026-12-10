@@ -7,6 +7,10 @@ pub const STORE_MIGRATION_DOMAIN: &str = "store-migration";
 /// turn feed's buffer existed (rule 6).
 pub const FEED_BUFFER_MIGRATION: &str = "feed-buffer";
 
+/// The migration that records each child's own `AgentLaunched` from the
+/// legacy `ChildLaunched` its owner's stream holds.
+pub const AGENT_LAUNCH_MIGRATION: &str = "agent-launch";
+
 /// The stream root of the migration `name`: the UUIDv5 of
 /// `store-migration/<name>` in ctxloom's one namespace.
 pub fn store_migration_root(name: &str) -> angzarr_embedded::v1::Uuid {

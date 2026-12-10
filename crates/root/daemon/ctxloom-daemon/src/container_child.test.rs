@@ -398,30 +398,43 @@ async fn owner_launches_child(edge: &Arc<impl run_ports::Edge>, project: &Path, 
     edge.handle(sessions::watch_opened_book(OWNER, "test-watcher").unwrap())
         .await
         .expect("watched");
+    edge.handle(
+        sessions::agent_launch_book(
+            CHILD,
+            sessions::AgentLaunch {
+                owner: Some(sessions::SessionRef {
+                    project_id: PROJECT.to_string(),
+                    session: OWNER.to_string(),
+                }),
+                harp: "kid".to_string(),
+                engine: ENGINE.to_string(),
+                env: vec![sessions::ChildEnvEntry {
+                    name: "PATH".to_string(),
+                    sealed: Vec::new(),
+                    plain: path.to_string(),
+                }],
+                runtime: "container-rootless".to_string(),
+                workspace: "none".to_string(),
+                grant: Some(sessions::owned_child_grant()),
+                ..sessions::AgentLaunch::default()
+            },
+        )
+        .unwrap(),
+    )
+    .await
+    .expect("the child's launch is recorded");
     edge.handle(handle_book(
         OWNER,
         sessions::LaunchChild {
             child_project_id: PROJECT.to_string(),
             child_session: CHILD.to_string(),
             child_root: project.display().to_string(),
-            harp: "kid".to_string(),
-            engine: ENGINE.to_string(),
             trust: sessions::TargetTrust {
                 same_project: true,
                 trusted: true,
             },
             delegation_limit: 16,
             requester: None,
-            prompt: String::new(),
-            agent: String::new(),
-            client_program: sessions::ChildProgram::default(),
-            settings_places: Vec::new(),
-            env: vec![sessions::ChildEnvEntry {
-                name: "PATH".to_string(),
-                sealed: Vec::new(),
-                plain: path.to_string(),
-            }],
-            title: None,
             runtime: "container-rootless".to_string(),
             workspace: "none".to_string(),
         },

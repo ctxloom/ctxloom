@@ -228,6 +228,10 @@ impl Places for Arc<FakePlaces> {
         std::path::PathBuf::from(HOME)
     }
 
+    fn dir_of(&self, project_id: &str) -> String {
+        project_id.to_string()
+    }
+
     fn worktrees(
         &self,
         project_dir: &str,
@@ -957,20 +961,12 @@ async fn launched_child(f: &Fixture, owner: &str, child: &str) {
         child_project_id: PROJECT.to_string(),
         child_session: uid_of(child),
         child_root: ROOT.to_string(),
-        harp: child.to_string(),
-        engine: "claude-code".to_string(),
         trust: sessions::TargetTrust {
             same_project: true,
             trusted: true,
         },
         delegation_limit: 4,
         requester: None,
-        prompt: String::new(),
-        agent: String::new(),
-        client_program: Default::default(),
-        settings_places: Vec::new(),
-        env: Vec::new(),
-        title: None,
         runtime: "host".to_string(),
         workspace: "none".to_string(),
     };

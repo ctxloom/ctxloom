@@ -93,6 +93,14 @@ impl Git {
         }
     }
 
+    /// Reconnect the linked checkout at `checkout`, moved there by a rename,
+    /// with its repository (`git worktree repair`, run in it): the
+    /// repository records each checkout's path, which a rename leaves at the
+    /// old one. git's words when it cannot.
+    pub fn repair_moved(&self, checkout: &Path) -> Result<(), GitError> {
+        self.run(checkout, &["worktree", "repair"]).map(drop)
+    }
+
     fn is_dir(&self, dir: &Path) -> bool {
         self.fs
             .metadata(dir)

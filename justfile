@@ -67,7 +67,7 @@ test_feature_rules := if os() == "linux" { "ctxloom=ctxloom/pty-unix pty-unix=pt
 
 # No judge of a red commit (owner ruling of 2026-11-13, fast hooks): a red
 # commit off the default branch goes through, and the landing gate's ratchet
-# (`land-ratchet`, `closeout-ratchet`) refuses red scenarios the branch added
+# (`closeout-ratchet`) refuses red scenarios the branch added
 # or green ones it broke.
 red_judge := ""
 
@@ -94,7 +94,7 @@ mutants_memory_max := env("MUTANTS_MEMORY_MAX", "16G")
 mutants_swap_max := env("MUTANTS_SWAP_MAX", "2G")
 # The test gates' memory cap, the same scope (owner ruling of 2026-11-16):
 # every run of the gates' `_tests` (`test`, `test-pkg`, `test-staged`, and
-# the test leg of `closeout`, `closeout-ratchet` and `land-ratchet`) and the
+# the test leg of `closeout` and `closeout-ratchet`) and the
 # ratchet base's feature runner (scripts/ratchet-base.sh); the whole-workspace
 # ones of them also under the machine-wide test lock (gates/tests-lock.sh,
 # one at a time per machine; `test-pkg` takes none). TESTS_MEMORY_MAX=none
@@ -272,8 +272,21 @@ install profile="dev":
     # replaced: a guest that cannot be built stops the install with nothing
     # replaced.
     just --justfile {{TOP}}/justfile install-guest "$built" "$lib"
+    # taskloom installs WITH ctxloom (owner ruling 2026-12-09), at the rev
+    # Cargo.lock pins: ctxloom links taskloom's project registry and runs the
+    # `taskloom` program, both over the one registry file, and a program older
+    # than the library refuses what it writes. Not one-time: every repin
+    # needs it. Built here, before the daemon is stopped; put in place in the
+    # stop window below, before the new daemon starts and writes the
+    # registry. A checkout missing or not at the rev fails the install, with
+    # nothing replaced (scripts/taskloom-install.sh, its self-test in
+    # `just selftest`).
+    taskloom_dest=${TASKLOOM_RS_ROOT:-$HOME/.local/share/taskloom-rs}
+    taskloom_stage="$target/taskloom-install"
+    "{{TOP}}/scripts/taskloom-install.sh" stage {{TOP}} "${TASKLOOM_CHECKOUT:-$HOME/workspace/ctxloom/taskloom}" "$taskloom_stage" "$taskloom_dest"
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
+        "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
     else
         # Beside it first; then the daemon is stopped by the new binary
         # (refused, the installed binary kept, while it hosts children), its
@@ -286,11 +299,22 @@ install profile="dev":
         }
         mv -f "$program.new" "$program"
         echo "ok   installed $program"
+        "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
         # A session's MCP server that outlived the stop may have started the
         # OLD binary's daemon since: the new binary's `daemon ensure` replaces
         # an idle older daemon and starts its own. Not started, the next
         # ctxloom call starts it.
-        CTXLOOM_DATA_DIR="$HOME/.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
+        # one-time: remove after it next runs (owner ruling 2026-12-09)
+        # The start is wrapped by scripts/project-move-once.py: the new
+        # daemon's start-time mover moves a split project's directories to
+        # its one id, unless a live session lock is held (named, skipped,
+        # the install not failed); the script checks what it left and says
+        # so in one line. The main checkout is named for its marker.
+        main=$(dirname "$(git -C "{{TOP}}" rev-parse --path-format=absolute --git-common-dir)")
+        data="$HOME/.ctxloom"
+        "{{TOP}}/scripts/project-move-once.py" "$data" "$main" -- \
+            bash -c 'set -o pipefail; CTXLOOM_DATA_DIR="$1" "$2" daemon ensure --format text | sed "s/^/ok   daemon ensure: /"' \
+            ensure "$data" "$program" ||
             echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     text='#!/bin/sh
@@ -748,7 +772,7 @@ lint-unused-deps:
 # `buf lint` of ctxloom's own protos (proto/buf.yaml, scripts/lint-proto.sh):
 # buf's STANDARD ruleset, the vendored third_party protos the only thing left
 # out (owner ruling 2026-12-05, D23). A finding is fixed, never ignored.
-# `closeout`, `closeout-ratchet` and `land-ratchet` run it with
+# `closeout` and `closeout-ratchet` run it with
 # `proto-breaking`; lefthook's pre-push and post-merge steps run it beside it.
 [group('check')]
 [doc("buf lint (STANDARD) of ctxloom's own protos")]
@@ -759,7 +783,7 @@ lint-proto:
 # `buf breaking` of the protos against a base commit (proto/buf.yaml,
 # scripts/proto-breaking.sh): a change a client or daemon speaking the base's
 # protos would not survive fails. A base with no buf module is said and
-# skipped. `closeout`, `closeout-ratchet` and `land-ratchet` judge the slice
+# skipped. `closeout` and `closeout-ratchet` judge the slice
 # against their base; `push-check` the pushed commit against what the remote
 # holds; `merge-check` a fast-forward against where the branch was.
 [group('check')]
@@ -1090,32 +1114,21 @@ mutants-score out +shards:
 # No mutation: it runs weekly on CI (.github/workflows/nightly.yml, owner
 # ruling 2026-12-09); `mutants-batch` is a human's, by hand.
 [group('closeout')]
-[doc("Close-out gates in one run, no mutation (weekly on CI): closeout [base] [commits]; commits is passed only to a mutants-batch named in CLOSEOUT_GATES")]
+[doc("Close-out gates in one run, no mutation (weekly on CI): closeout [base]")]
 [no-exit-message]
-closeout base="" commits="":
-    @{{TOP}}/scripts/closeout.sh '{{base}}' '{{commits}}'
+closeout base="":
+    @{{TOP}}/scripts/closeout.sh '{{base}}'
 
 # The close-out of a slice landing on an integration branch that carries a
 # red spec (owner ruling 165): closeout's gates, but the feature runner may
 # fail where the base's does, and nowhere else (scripts/closeout-ratchet.sh;
-# the verdict is scripts/ratchet-judge.sh).
+# the verdict is scripts/ratchet-judge.sh). It is also each branch's landing
+# gate on the integration branch.
 [group('closeout')]
 [doc("Close-out on an integration branch with a red spec: closeout-ratchet <base>")]
 [no-exit-message]
 closeout-ratchet base:
     @STAGED_TARGET_CAP='{{staged_target_cap}}' {{TOP}}/scripts/closeout-ratchet.sh '{{base}}'
-
-# The landing gate of a branch on an integration branch (owner ruling of
-# 2026-11-13): closeout-ratchet's gates and ratchet, and no mutation even from
-# a RATCHET_GATES that names it (scripts/closeout-ratchet.sh --no-mutation).
-# Each branch landing on the integration branch runs it; closeout-ratchet runs
-# once per batch and before main. Neither runs mutation by default: it is
-# weekly on CI (owner ruling 2026-12-09).
-[group('closeout')]
-[doc("Landing gate on an integration branch, no mutation: land-ratchet <base>")]
-[no-exit-message]
-land-ratchet base:
-    @STAGED_TARGET_CAP='{{staged_target_cap}}' {{TOP}}/scripts/closeout-ratchet.sh --no-mutation '{{base}}'
 
 # The base's scenario list for the ratchet, cached by its sha
 # (scripts/ratchet-base.sh): the feature runner on the base's tip in a
@@ -1153,7 +1166,7 @@ cli-output-docs:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -1162,6 +1175,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/mutants-batch.selftest.sh
     @{{TOP}}/scripts/mutants-verdict.selftest.sh
     @{{TOP}}/scripts/cherenkov-outcomes.selftest.sh
+    @{{TOP}}/scripts/mutants-pr.selftest.sh
     @{{TOP}}/scripts/mutants-inflight.selftest.sh
     @{{TOP}}/scripts/memory-cap.selftest.sh
     @{{TOP}}/scripts/closeout.selftest.sh
@@ -1199,6 +1213,8 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/release-package.selftest.sh
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh
     @{{TOP}}/scripts/install-shutdown.selftest.sh
+    @{{TOP}}/scripts/project-move-once.selftest.sh
+    @{{TOP}}/scripts/taskloom-install.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
     @{{TOP}}/scripts/mutation-guard.selftest.sh
     @{{TOP}}/scripts/arch-lint-install.selftest.sh

@@ -33,16 +33,10 @@ impl World {
             .collect()
     }
 
-    /// Where ctxloom keeps this project's checkouts: under its home, by the
-    /// project's id.
+    /// Where ctxloom keeps this project's checkouts: in its entry in its home,
+    /// by the project's id.
     fn checkouts_root(&self) -> PathBuf {
-        let marker = self.common.project.dir().join(".ctxloom/project-id");
-        let id = files::read(&marker).unwrap_or_else(|e| panic!("{}: {e}", marker.display()));
-        self.common
-            .project
-            .home()
-            .join(".ctxloom/worktrees")
-            .join(id.trim())
+        files::worktrees_dir(self.common.project.home(), self.common.project.dir())
     }
 }
 

@@ -352,3 +352,125 @@ async fn a_daemon_that_seals_nothing_answers_no_hand_off() {
         "{failed:?}"
     );
 }
+
+/// The child's own stream, as the hand-off wrote it.
+async fn child_launches(f: &Fixture) -> Vec<sessions::AgentLaunch> {
+    use angzarr_embedded::Payload as _;
+    use run_ports::Edge as _;
+    use sessions::SessionEvent;
+    let cover = angzarr_embedded::v1::Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(angzarr_embedded::v1::Uuid::from_bytes(
+            *uuid::Uuid::parse_str(CHILD).unwrap().as_bytes(),
+        )),
+        edition: None,
+    };
+    f.world
+        .events(&cover, 0)
+        .await
+        .unwrap()
+        .iter()
+        .filter_map(|page| match &page.body {
+            Some(angzarr_embedded::v1::event_page::Body::Event(any)) => {
+                SessionEvent::from_any(any).ok()
+            }
+            _ => None,
+        })
+        .filter_map(|event| match event {
+            SessionEvent::AgentLaunched(launched) => launched.launch,
+            _ => None,
+        })
+        .collect()
+}
+
+// R9, D15: the daemon records what the launch IS as the child's own
+// `AgentLaunched`: its name, planned engine, first task, title, axes, the
+// client's program, the sealed environment and the places, with the grant an
+// owned child gets by default.
+#[tokio::test]
+async fn a_hand_off_records_the_childs_own_launch() {
+    let kept = Arc::new(Kept {
+        credential_set: true,
+        ..Kept::default()
+    });
+    let (f, api) = with_owner(&kept).await;
+    let mut asked = create("amber-quiet-heron");
+    asked.harp = "brisk-copper-moth".to_string();
+    asked.prompt = "review the change".to_string();
+    asked.title = Some("a review".to_string());
+    asked.runtime = "host".to_string();
+    asked.workspace = "worktree".to_string();
+    asked.caller.as_mut().unwrap().client = Some(v1::Client {
+        program: "ctxloom".to_string(),
+        program_dir: "/opt/ctxloom".to_string(),
+        ..v1::Client::default()
+    });
+    let made = api.create_hand_off(asked).await.unwrap();
+    let launches = child_launches(&f).await;
+    let [launch] = launches.as_slice() else {
+        panic!("one launch: {launches:?}");
+    };
+    assert_eq!(launch.harp, "brisk-copper-moth");
+    assert_eq!(launch.engine, made.engine);
+    assert_eq!(launch.agent, "dev");
+    assert_eq!(launch.prompt, "review the change");
+    assert_eq!(launch.title.as_deref(), Some("a review"));
+    assert_eq!(
+        (launch.runtime.as_str(), launch.workspace.as_str()),
+        ("host", "worktree")
+    );
+    let program = launch.client_program.clone().expect("the client's program");
+    assert_eq!(
+        (program.name.as_str(), program.directory.as_str()),
+        ("ctxloom", "/opt/ctxloom")
+    );
+    let [token] = launch.env.as_slice() else {
+        panic!("one variable: {:?}", launch.env);
+    };
+    assert_eq!(token.name, "CLAUDE_CODE_OAUTH_TOKEN");
+    assert!(token.plain.is_empty() && !token.sealed.is_empty());
+    assert_eq!(launch.grant, Some(sessions::owned_child_grant()));
+    assert_eq!(
+        launch.owner.clone().map(|owner| owner.session),
+        Some(
+            sessions::SessionName::new("calm-quiet-heron", "amber-quiet-heron")
+                .unwrap()
+                .uid()
+        )
+    );
+}
+
+// R9: a client naming no program names none; and a repeated hand-off for the
+// same child records its launch once (the key is the session's).
+#[tokio::test]
+async fn a_hand_off_repeated_records_the_launch_once_and_no_program_is_none() {
+    let kept = Arc::new(Kept {
+        credential_set: true,
+        ..Kept::default()
+    });
+    let (f, api) = with_owner(&kept).await;
+    api.create_hand_off(create("amber-quiet-heron"))
+        .await
+        .unwrap();
+    api.create_hand_off(create("amber-quiet-heron"))
+        .await
+        .unwrap();
+    let launches = child_launches(&f).await;
+    assert_eq!(launches.len(), 1);
+    assert_eq!(
+        launches[0].client_program,
+        Some(sessions::ChildProgram::default())
+    );
+}
+
+// R9: a refused hand-off leaves nothing: no launch on the child's stream.
+#[tokio::test]
+async fn a_refused_hand_off_records_no_launch() {
+    let kept = Arc::new(Kept::default());
+    let (f, api) = with_owner(&kept).await;
+    assert!(api
+        .create_hand_off(create("amber-quiet-heron"))
+        .await
+        .is_err());
+    assert!(child_launches(&f).await.is_empty());
+}

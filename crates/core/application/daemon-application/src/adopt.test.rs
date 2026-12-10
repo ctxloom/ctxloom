@@ -716,8 +716,9 @@ fn swept_at(workspace: &str, project_dir: &str) -> run_launcher::Swept {
 }
 
 // OD-19: a lost run's checkout is let go only when it is a checkout of
-// ctxloom's own, under its worktrees, for a project that is known: never the
-// worktrees directory itself, anything outside it, or a run with no project.
+// ctxloom's own, in its checkouts' trees, for a project that is known: never
+// a checkouts directory itself, anything outside them, or a run with no
+// project.
 #[test]
 fn test_only_a_checkout_under_the_worktrees_for_a_known_project_is_released() {
     let rig = Rig::new();
@@ -744,6 +745,19 @@ fn test_only_a_checkout_under_the_worktrees_for_a_known_project_is_released() {
         run_launcher::Released::Removed(CHECKOUT.to_string())
     );
     assert_eq!(rig.removed(), [format!("/work {CHECKOUT}")]);
+    // A checkout in its project's entry (owner ruling 2026-12-09) is
+    // ctxloom's too, and so is let go; the entry's checkouts directory
+    // itself is not one.
+    let entry = "/home/u/.ctxloom/projects/calm-otter/worktrees/tui/dev";
+    assert_eq!(
+        releases.release(&swept_at(entry, "/work")),
+        run_launcher::Released::Removed(entry.to_string())
+    );
+    let entries = "/home/u/.ctxloom/projects/calm-otter/worktrees";
+    assert_eq!(
+        releases.release(&swept_at(entries, "/work")),
+        run_launcher::Released::Nothing
+    );
 }
 
 // The start's flush of a judged run's hold says what it did not deliver, as

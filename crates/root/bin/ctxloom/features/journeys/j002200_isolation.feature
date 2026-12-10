@@ -39,7 +39,7 @@ Feature: Bounding what the agent can reach, even with permissions bypassed
   # The workspace changes where the agent works, and where its work lands:
   # in the project itself, or in a checkout of its own that its session owns,
   # under ctxloom's home and outside the project
-  # (`~/.ctxloom/worktrees/<project-id>/<session>/<agent>`), on a branch of
+  # (`~/.ctxloom/projects/<project-id>/worktrees/<session>/<agent>`), on a branch of
   # its own (`ctxloom/<session>/<agent>`). It holds on her machine and in a
   # container alike.
   @every-runtime

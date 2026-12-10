@@ -43,6 +43,7 @@ fn text(s: &str) -> Arc<Mutex<Option<String>>> {
     Arc::new(Mutex::new(Some(s.to_string())))
 }
 
+/// A project's map entries bound to the launching root are returned with defaults applied (`~` expanded, read-only, masked ctxloom home) unless overridden.
 #[test]
 fn an_entry_bound_to_the_launching_root_yields_its_maps_with_defaults() {
     let got = source(text(HOME), Some("/p")).current("calm-otter", Path::new("/p"));
@@ -57,6 +58,7 @@ fn an_entry_bound_to_the_launching_root_yields_its_maps_with_defaults() {
     assert_eq!(maps[1].ctxloom_home(), HomeView::AsIs);
 }
 
+/// Maps for a project id registered at a different root are ignored and a notice names the registered root, so a hostile checkout cannot claim another project's mounts.
 #[test]
 fn an_entry_whose_id_is_registered_elsewhere_is_ignored_with_the_notice() {
     let got = source(text(HOME), Some("/real")).current("calm-otter", Path::new("/hostile"));
@@ -64,6 +66,7 @@ fn an_entry_whose_id_is_registered_elsewhere_is_ignored_with_the_notice() {
     assert_eq!(got.ignored.unwrap().registered, "/real");
 }
 
+/// A different project's entry, or no home file at all, yields no maps.
 #[test]
 fn another_projects_entry_and_a_missing_home_file_are_no_maps() {
     assert_eq!(
@@ -77,6 +80,7 @@ fn another_projects_entry_and_a_missing_home_file_are_no_maps() {
     );
 }
 
+/// The home file is re-read on every call, so an edit applies without a restart.
 #[test]
 fn an_edited_file_takes_effect_on_the_next_call() {
     let shared = text(HOME);

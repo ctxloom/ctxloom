@@ -55,6 +55,7 @@ fn next(down: &mut mpsc::Receiver<AttachResponse>) -> attach_response::Kind {
         .expect("a kind")
 }
 
+/// A clear goes down the runner's control stream carrying its clear id and its cause.
 #[test]
 fn a_clear_goes_down_the_control_stream_with_its_id_and_cause() {
     let (streams, _registry, _attachment, mut down) = attached();
@@ -72,8 +73,7 @@ fn a_clear_goes_down_the_control_stream_with_its_id_and_cause() {
     );
 }
 
-// An interrupt cites its cause, which the Turn stream's `Interrupt` cannot
-// carry: it goes down the control stream as an interrupting stop.
+/// An interrupt cites its cause, which the Turn stream's `Interrupt` cannot carry, so it goes down the control stream as an interrupting stop.
 #[test]
 fn an_interrupt_is_a_stop_that_interrupts_citing_its_cause() {
     let (streams, _registry, _attachment, mut down) = attached();
@@ -89,7 +89,7 @@ fn an_interrupt_is_a_stop_that_interrupts_citing_its_cause() {
     );
 }
 
-// A close cites what asked it; the daemon's own drain or exit cites nothing.
+/// A close carries its grace period and cites what asked it; the daemon's own drain or exit cites nothing.
 #[test]
 fn a_close_carries_its_grace_and_its_cause_or_none() {
     let (streams, _registry, _attachment, mut down) = attached();
@@ -126,8 +126,7 @@ fn a_close_carries_its_grace_and_its_cause_or_none() {
     );
 }
 
-// A feed is announced for the turn its cause names, and a feed nobody
-// opened the turn for is given back when the runner detaches.
+/// A feed is announced once per turn its cause names, a steer joining an announced turn adds no second announcement, and feeds nobody opened the turn for are given back as refused when the runner detaches.
 #[test]
 fn a_feed_is_announced_for_the_turn_its_cause_names_and_given_back_unopened() {
     let (streams, _registry, attachment, mut down) = attached();
@@ -166,6 +165,7 @@ fn a_feed_is_announced_for_the_turn_its_cause_names_and_given_back_unopened() {
     assert_eq!(streams.refused(RUN), ["m1", "m2"]);
 }
 
+/// A feed on the wire carries its message id and text, its delivery kind and its cause.
 #[test]
 fn a_feed_carries_its_message_its_delivery_and_its_cause() {
     for (delivery, wired) in [
@@ -187,8 +187,7 @@ fn a_feed_carries_its_message_its_delivery_and_its_cause() {
     }
 }
 
-// The daemon never waits on a runner: one not attached is detached, one that
-// has not read what it was sent is backlogged, each naming the run.
+/// The daemon never waits on a runner: one not attached is refused as detached and one not reading as backlogged, each naming the run.
 #[test]
 fn a_runner_not_attached_or_not_reading_is_refused_with_why() {
     let registry = Arc::new(Registry::default());

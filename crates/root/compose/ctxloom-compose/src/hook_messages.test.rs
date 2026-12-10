@@ -9,9 +9,7 @@ use daemon_ports::Daemons;
 use crate::hook_library::HookDaemons;
 use crate::hook_messages::{deliveries_asked, printed_waits};
 
-// Its first reach is the discovery file's daemon, unprobed; a second (the
-// first answered unreachable) probes, and a daemon that is not live, with
-// none to be started, is not reached.
+/// A hook's first reach goes to the discovery file's daemon unprobed; a second reach probes, and a daemon that is not live with none to start is not reached.
 #[test]
 fn test_a_hooks_first_reach_trusts_the_discovery_file_and_a_second_probes() {
     let world = crate::fixtures::World::new("hook-trusting");
@@ -44,10 +42,7 @@ fn test_a_hooks_first_reach_trusts_the_discovery_file_and_a_second_probes() {
     });
 }
 
-// Owner ruling 2026-12-05, R4: a hook whose session holds a printed delivery
-// for want of a daemon asks for no messages (the daemon's record is behind,
-// so it would offer what was printed again); another session's, or another
-// kind of held record, does not stop it.
+/// A hook whose session holds a printed delivery for want of a daemon asks for no messages, since the daemon's record is behind and would offer it again; another session's hold or another kind of held record does not stop it.
 #[test]
 fn a_printed_delivery_held_stops_a_hook_asking_for_messages() {
     let world = crate::fixtures::World::new("hook-printed-held");

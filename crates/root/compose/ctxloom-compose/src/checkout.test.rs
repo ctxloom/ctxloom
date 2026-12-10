@@ -3,6 +3,7 @@
 use super::*;
 use crate::fixtures::{fs, root};
 
+/// Reading a checkout's harp never creates one; a never-read tree has none and no file appears.
 #[test]
 fn a_tree_never_read_has_no_checkout_harp_and_reading_mints_none() {
     let root = root();
@@ -12,6 +13,7 @@ fn a_tree_never_read_has_no_checkout_harp_and_reading_mints_none() {
     assert!(!fs.exists(&checkout_file(&app)).unwrap());
 }
 
+/// The first mint writes the harp to state/checkout, and every later mint or read returns the same one without minting again.
 #[test]
 fn the_first_read_mints_the_harp_into_state_checkout_and_every_later_one_keeps_it() {
     let root = root();
@@ -29,6 +31,7 @@ fn the_first_read_mints_the_harp_into_state_checkout_and_every_later_one_keeps_i
     assert_eq!(checkout_harp(fs.as_ref(), &app).unwrap(), Some(harp));
 }
 
+/// A checkout file left empty by an interrupted mint counts as none and is minted anew.
 #[test]
 fn a_mint_cut_short_is_minted_again() {
     let root = root();
@@ -51,6 +54,7 @@ fn a_mint_cut_short_is_minted_again() {
     );
 }
 
+/// A checkout file holding something that is no harp is an error on read and on mint, never silently replaced by another name.
 #[test]
 fn a_checkout_file_that_holds_no_harp_is_a_failure_never_another_name() {
     let root = root();
@@ -74,6 +78,7 @@ fn a_checkout_file_that_holds_no_harp_is_a_failure_never_another_name() {
     ));
 }
 
+/// A minted name that is not a valid harp is refused and nothing is written.
 #[test]
 fn a_minted_name_that_is_no_harp_is_refused_and_nothing_is_written() {
     let root = root();
@@ -83,6 +88,7 @@ fn a_minted_name_that_is_no_harp_is_refused_and_nothing_is_written() {
     assert!(!fs.exists(&checkout_file(&app)).unwrap());
 }
 
+/// A checkout's library tree is named under its project, and an empty harp is refused.
 #[test]
 fn a_checkouts_tree_is_named_under_its_project() {
     let project = ProjectName::parse("projects/amber-quiet-heron").unwrap();

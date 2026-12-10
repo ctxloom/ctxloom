@@ -22,6 +22,7 @@ fn fixed(settings: ImageSettings) -> Arc<dyn ProjectImages> {
     Arc::new(Fixed(Ok(settings)))
 }
 
+/// With no container engine on the PATH a child has no host, and the refusal says so.
 #[test]
 fn a_machine_with_no_container_engine_has_no_host_for_a_child() {
     let dir = file_system::Rooted::temp().expect("a root");
@@ -64,8 +65,7 @@ fn image_of(settings: &ImageSettings, fs: &Arc<Rooted>) -> String {
         .image
 }
 
-// The image a child runs is the one its project's settings choose, which
-// `container build` builds: a machine that has only that image has a host.
+/// The image a child runs is the one its project's settings choose, which `container build` builds: a machine with only that image has a host.
 #[test]
 fn a_child_runs_the_image_its_projects_settings_choose() {
     if os::host().flavor() != os::Flavor::Unix {
@@ -82,8 +82,7 @@ fn a_child_runs_the_image_its_projects_settings_choose() {
     assert_eq!(host.image, image);
 }
 
-// A machine that has the fallback image only has no host for a project whose
-// own base chooses another: the start refuses, never runs the fallback.
+/// A machine holding only the fallback image has no host for a project whose own base chooses another: the start refuses rather than running the fallback.
 #[test]
 fn a_project_whose_base_is_not_built_has_no_image_though_the_fallback_is() {
     if os::host().flavor() != os::Flavor::Unix {
@@ -104,7 +103,7 @@ fn a_project_whose_base_is_not_built_has_no_image_though_the_fallback_is() {
     );
 }
 
-// A project whose settings do not read refuses the start with why.
+/// A project whose image settings do not read refuses the start and says why.
 #[test]
 fn a_project_whose_settings_do_not_read_has_no_host() {
     if os::host().flavor() != os::Flavor::Unix {

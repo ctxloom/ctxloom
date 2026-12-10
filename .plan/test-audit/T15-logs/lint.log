@@ -1,0 +1,75 @@
+ok   lint-secret-rules (861d784b8058f24d3f8d06da653a9782c8080817)
+ok   lint-arch (workspace) 0.4s
+warning: engine-claude (adapters/driven) -> engine-test-support (adapters/test-support) [dev]: adapters/driven may depend on core/ports, core/wire, @support; a driven adapter sees only ports and wire types, never another adapter
+warning: engine-opencode (adapters/driven) -> engine-test-support (adapters/test-support) [dev]: adapters/driven may depend on core/ports, core/wire, @support; a driven adapter sees only ports and wire types, never another adapter
+warning: hook-listener (adapters/serving) -> daemon-api-grpc (adapters/serving) [dev]: adapters/serving may depend on core/application, core/wire, core/ports, core/domain, @presentation; a serving adapter is the backend's own server: it sees the application layer, the ports, the domains it dispatches to and the wire types, never another adapter
+warning: run-cli (adapters/driving) -> library-application (core/application) [dev]: adapters/driving may depend on core/wire, @client, @presentation; a frontend sees the daemon API's client vocabulary (@client), the wire types and the presentation crates, never another adapter and no other application crate but a ledger entry (client boundary)
+warning: surface-cli (adapters/driving) -> library-application (core/application) [dev]: adapters/driving may depend on core/wire, @client, @presentation; a frontend sees the daemon API's client vocabulary (@client), the wire types and the presentation crates, never another adapter and no other application crate but a ledger entry (client boundary)
+ok   lint-client-boundary (27 ledger entries, 24 transitive, shrink-only against base af9892d08)
+ok   path-deps (staged) 1.0s
+ok   lint-unused-deps (workspace) 3.0s
+ok   lint-handoffs (0 debt, 26 runner state, listed in scripts/handoff-allow.txt)
+ok   lint-feed-pending (only crates/core/application/daemon-application/src/feed.rs takes it)
+ok   lint-applier-skips (workspace)
+ok   lint-one-writer (23 daemon sites, 19 per-test allowances)
+ok   lint-projectors (0 pending, 0 reasoned, listed in scripts/projector-allow.txt)
+ok   lint-containment (430 allowed, 575 in test code, listed in scripts/containment-allow.txt)
+ok   client-boundary selftest (arch-lint: unledgered edge, stale entry; check: added, unretired, shrunk, first)
+ok   feed-port-rule selftest
+ok drop-worktree.selftest
+ok   mutants-batch.selftest
+ok   mutants-verdict.selftest
+ok   cherenkov-outcomes.selftest
+ok   mutants-pr.selftest
+ok   mutants-inflight.selftest
+ok   memory-cap.selftest
+ok   closeout.selftest
+ok   closeout-ratchet.selftest
+ok   ratchet-base.selftest (a teacher found past a full pipe)
+ok   ltk-rules-check (57 samples)
+ok   output-budget.selftest
+ok   tests-exit.selftest
+ok   container-lane-preflight.selftest
+ok   red-commit-sanity.selftest
+ok   test-staged.selftest
+ok   scratch-tree-lock.selftest
+ok   staged-deny.selftest
+ok   tests-lock.selftest (serialized, nested, descriptor closed, packages unlocked, no flock said)
+ok   lint-fixtures selftest
+ok   secrets-rules selftest
+ok   secret-rules-check selftest
+ok   cli-output-docs selftest
+ok   flat-isolation-key-check selftest
+ok   static-binary-check selftest
+ok   handoff-check selftest
+ok   feed-pending-check selftest
+ok   applier-skip-check selftest
+ok   one-writer-check selftest
+ok   projector-check selftest
+ok   containment-check selftest
+ok   destroy-checks selftest
+ok   path-deps selftest
+ok   unused-deps-check selftest
+ok   vendor-protos selftest
+ok   proto-breaking selftest
+ok   lint-proto self-test
+ok   commit-msg selftest
+ok   release-package selftest
+ok   mcp-env-probe.selftest
+ok   install-shutdown.selftest
+ok   project-move-once.selftest
+ok   taskloom-install.selftest
+ok   home-guard.selftest
+ok   mutation-guard.selftest
+ok arch-lint-install selftest
+ok   trim-targets.selftest (aged units and caches swept, fresh kept and not rebuilt, dry run removes nothing, building kept, working checkout default, version pinned)
+ok   land-sweep.selftest
+ok   tree-stamp.selftest
+Terminated
+Terminated
+ok   jobserver.selftest
+ok   lint-os (workspace)
+ok   lint-fixtures (workspace)
+ok   lint-flat-isolation-key (workspace)
+ok   lint (workspace) 232.0s
+exit=0

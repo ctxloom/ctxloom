@@ -4203,13 +4203,14 @@ fn handed_to_child(world: &World) -> Vec<(String, ChildDelivery)> {
     world.engine.asked.lock().unwrap().sent.clone()
 }
 
-// Idle, a restart is carried out at once: the engine ended, its incarnation
-// ended `restarted`, the next owed for `restart` and started resuming `n1`.
+// Idle, a restart is carried out at once: the engine ended, in a round that
+// says it did something, its incarnation ended `restarted`, the next owed
+// for `restart` and started resuming `n1`.
 #[tokio::test]
 async fn a_restart_asked_of_an_idle_child_is_carried_out_at_once() {
     let mut world = idle_bound_child().await;
     world.handle(CHILD, restart_request()).await;
-    world.tick().await;
+    assert!(world.tick().await, "the round that ended it was busy");
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1, "ended at once");
     world.tick().await;
     assert_eq!(world.engine.asked.lock().unwrap().ends, 1, "ended once");

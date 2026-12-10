@@ -2,7 +2,7 @@
 //! rule 6); the token it takes is this crate's.
 
 use crate::{
-    AgentFeed, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, NoFeed, Queueing,
+    AgentFeed, Cause, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, NoFeed, Queueing,
     Recorded, Unsent,
 };
 
@@ -53,7 +53,7 @@ fn the_feed_errors_have_codes_of_their_own() {
 }
 
 #[test]
-fn every_feed_error_has_a_message_using_its_args() {
+fn every_feed_error_has_a_message_using_exactly_its_args() {
     let (name, catalog) = crate::EN_US;
     assert_eq!(name, "agent-feed-port");
     for sample in crate::diagnostic_samples() {
@@ -62,10 +62,35 @@ fn every_feed_error_has_a_message_using_its_args() {
             .lines()
             .find(|l| l.starts_with(&format!("{code} =")))
             .unwrap_or_else(|| panic!("{code} has no message"));
-        for (arg, _) in sample.args() {
-            assert!(line.contains(&format!("${arg}")), "{code} omits {arg}");
-        }
+        let mut args: Vec<&str> = sample.args().into_iter().map(|(n, _)| n).collect();
+        args.sort_unstable();
+        let mut used: Vec<&str> = line
+            .split('$')
+            .skip(1)
+            .map(|rest| {
+                rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                    .next()
+                    .unwrap()
+            })
+            .collect();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!(args, used, "{code}");
     }
+}
+
+// A cause names its page by the stream it is on, `<domain>/<root>`, and its
+// sequence there: what a runner keeps to know a cause cited again.
+#[test]
+fn a_cause_is_its_streams_domain_and_root_and_its_sequence() {
+    let root = "5f0c7a52-1111-5111-8111-000000000001";
+    assert_eq!(
+        Cause::on("runs", root, 4),
+        Cause {
+            stream: format!("runs/{root}"),
+            sequence: 4,
+        }
+    );
 }
 
 #[test]

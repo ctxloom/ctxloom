@@ -527,8 +527,9 @@ async fn a_stop_closes_the_engine_citing_the_page_that_asked_it() {
 }
 
 // One Turn stream per turn (design 3.3): a steer the run joined to the turn
-// in flight goes down that turn, citing the `MessagesJoined` page that
-// recorded it, never a turn of its own.
+// in flight goes down that turn, in the round its joining is recorded,
+// citing the `MessagesJoined` page that recorded it, never a turn of its
+// own.
 #[tokio::test]
 async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
     UNDER_RUNNER.with(|under| under.set(true));
@@ -544,9 +545,7 @@ async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
     world
         .handle(CHILD, message_to_child("m2", Delivery::Steer))
         .await;
-    for _ in 0..2 {
-        world.tick().await;
-    }
+    world.tick().await;
     let queued = queued_turns(&world).await;
     let joined = last_page(&world, run_cover(), |any| {
         matches!(RunEvent::from_any(any), Ok(RunEvent::MessagesJoined(_)))
@@ -572,4 +571,43 @@ async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
             ("m2".to_string(), queued[0], joined),
         ]
     );
+}
+
+// A restart owed of an idle child closes its engine citing the session's
+// `RestartOwed` page, the decision its end carries out.
+#[tokio::test]
+async fn a_restart_closes_the_engine_citing_the_page_that_owed_it() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    world.say(run_ports::ChildObservation::Started {
+        native_id: "n1".to_string(),
+    });
+    world.tick().await;
+    world
+        .handle(
+            CHILD,
+            sessions::RequestRestart {
+                reason: sessions::RestartReason::Operator,
+                note: String::new(),
+            },
+        )
+        .await;
+    for _ in 0..2 {
+        world.tick().await;
+    }
+    let owed = last_page(&world, session_cover(CHILD), |any| {
+        matches!(
+            sessions::SessionEvent::from_any(any),
+            Ok(sessions::SessionEvent::RestartOwed(_))
+        )
+    })
+    .await;
+    let closes: Vec<Option<Cause>> = told(&Runners::of_this_test())
+        .into_iter()
+        .filter_map(|down| match down {
+            Down::Close { cause, .. } => Some(cause),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(closes, [Some(owed)]);
 }

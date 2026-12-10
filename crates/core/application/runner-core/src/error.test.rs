@@ -30,3 +30,18 @@ fn every_diagnostic_has_a_message_using_exactly_its_args() {
         assert_eq!(args, used, "{code}");
     }
 }
+
+#[test]
+fn the_runners_errors_have_codes_of_their_own() {
+    let codes: Vec<String> = diagnostic_samples()
+        .iter()
+        .map(|d| d.code().to_string())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            "runner-core-tool-not-granted",
+            "runner-core-feed-behind-refused"
+        ]
+    );
+}

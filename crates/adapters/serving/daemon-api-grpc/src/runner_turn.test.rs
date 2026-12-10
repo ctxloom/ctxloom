@@ -236,3 +236,71 @@ async fn a_turn_is_opened_with_its_own_runs_attach_key_only() {
         );
     }
 }
+
+/// The turns `registry` holds, by run and turn.
+fn held(registry: &Registry) -> Vec<(String, String)> {
+    let table = registry.table.lock().unwrap();
+    table.turns.open.keys().cloned().collect()
+}
+
+fn key(run: &str, turn: &str) -> (String, String) {
+    (run.to_string(), turn.to_string())
+}
+
+// A turn with nothing waiting, nothing unanswered and no open stream is not
+// held: whether its stream ended, its runner detached, or its announcement
+// could not be sent. The registry holds only what still has a use.
+#[test]
+fn a_turn_left_with_nothing_is_not_held() {
+    let registry = Arc::new(Registry::default());
+    let (attachment, _down) = registry.attach(RUN);
+    let (epoch, _turn) = registry.opened(RUN, TURN);
+    super::ended(
+        &mut registry.table.lock().unwrap(),
+        RUN,
+        &key(RUN, TURN),
+        epoch,
+    );
+    assert!(held(&registry).is_empty(), "its stream ended");
+    registry.feed(RUN, TURN, feed("m1")).unwrap();
+    drop(attachment);
+    assert!(held(&registry).is_empty(), "its runner detached");
+    let (_attachment, down) = registry.attach(RUN);
+    drop(down);
+    let refused = registry.feed(RUN, TURN, feed("m2")).unwrap_err();
+    assert!(matches!(refused, Unsent::NotAttached(_)));
+    assert!(held(&registry).is_empty(), "its announcement was not sent");
+    assert_eq!(
+        registry.refused(RUN),
+        ["m1"],
+        "the unsent one the daemon kept"
+    );
+}
+
+// A turn's stream ending, or another run's runner detaching, leaves every
+// other turn that still has a use as it was: one with feeds waiting for its
+// runner to open it, and one open whose next feed goes straight down.
+#[test]
+fn a_turn_ending_or_another_runner_detaching_leaves_the_other_turns_held() {
+    let other = "5f0c7a52-1111-5111-8111-000000000009";
+    let registry = Arc::new(Registry::default());
+    let (_attachment, _down) = registry.attach(RUN);
+    let (detaching, _other_down) = registry.attach(other);
+    let (_, mut open) = registry.opened(RUN, TURN);
+    registry.feed(RUN, "5", feed("waiting")).unwrap();
+    let (ending, _ended) = registry.opened(RUN, "6");
+    registry.feed(other, TURN, feed("theirs")).unwrap();
+    super::ended(
+        &mut registry.table.lock().unwrap(),
+        RUN,
+        &key(RUN, "6"),
+        ending,
+    );
+    drop(detaching);
+    assert_eq!(held(&registry), [key(RUN, TURN), key(RUN, "5")]);
+    registry.feed(RUN, TURN, feed("m1")).unwrap();
+    match open.try_recv().map(|response| response.kind) {
+        Ok(Some(turn_response::Kind::Feed(fed))) => assert_eq!(fed.message_id, "m1"),
+        other => panic!("m1 down the open turn, not {other:?}"),
+    }
+}

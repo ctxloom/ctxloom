@@ -498,6 +498,31 @@ fn a_steer_mid_turn_joins_it_and_a_held_wake_follows() {
     assert!(prompts[2].contains("held"));
 }
 
+// An interrupt with a turn in flight is asked of the engine, and says so:
+// the turn is cut.
+#[test]
+fn an_interrupt_of_a_turn_in_flight_is_asked() {
+    if !runs_scripts() {
+        return;
+    }
+    let mut running = run(STUB);
+    running.next();
+    running.send("m-1", "LONG work", MessageDelivery::Wake);
+    assert_eq!(running.next(), started(&["m-1"]));
+    assert!(running
+        .child
+        .control
+        .interrupt(&agent_feed_port::Cause::default())
+        .unwrap());
+    assert!(matches!(
+        running.until(ended(&["m-1"])).last(),
+        Some(ChildObservation::TurnEnded {
+            outcome: TurnOutcome::Cut { .. },
+            ..
+        })
+    ));
+}
+
 #[test]
 fn an_interrupt_cancels_the_turn_and_is_the_next_turn() {
     if !runs_scripts() {

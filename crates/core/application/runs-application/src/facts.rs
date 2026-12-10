@@ -371,6 +371,24 @@ impl ModelFact {
     }
 }
 
+/// The type URLs of the facts a granted runner may write: every
+/// [`RunnerFact`], and its record of what it fed ([`turn_fed_book`]) (design
+/// 4.2 A). One list, held to the runner facts by a test.
+pub fn runner_fact_urls() -> Vec<String> {
+    use crate::gate::url;
+    vec![
+        url::<runs::RecordRunnerAttached>(),
+        url::<runs::RecordRunnerStarted>(),
+        url::<runs::RecordTurnStarted>(),
+        url::<runs::RecordTurnCompleted>(),
+        url::<runs::RecordTurnFailed>(),
+        url::<runs::RecordTurnCut>(),
+        url::<runs::RecordRunExited>(),
+        url::<sessions::BindEngineSession>(),
+        url::<runs::RecordTurnFed>(),
+    ]
+}
+
 impl Fact for RunnerFact {
     fn book(&self, who: &Identity) -> CommandBook {
         RunnerFact::book(self, who)

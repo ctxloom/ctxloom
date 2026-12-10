@@ -125,14 +125,66 @@ async fn a_runs_record_is_folded_from_its_run_and_its_session() {
     assert_eq!(record.attach, None);
 }
 
-// Until the launch records a grant for the runner, its record grants it
-// nothing beyond the commands every run may send: no delegation, no fact.
+// A session whose launch recorded no grant (a primary's, or one launched
+// before grants were) grants its runner nothing beyond the commands every
+// run may send: no delegation, no fact. Fail closed.
 #[tokio::test]
-async fn a_runs_record_grants_no_delegation_and_no_fact() {
+async fn a_run_of_a_session_with_no_recorded_grant_is_granted_nothing() {
     let records = StoreRunRecords::new(bootstrapped().await);
     let record = records.record(&run_text()).await.expect("a record");
     assert_eq!(record.delegation_limit, 0);
     assert!(record.fact_urls.is_empty());
+}
+
+/// [`bootstrapped`], the session's launch recorded with `grant`.
+async fn granted(grant: sessions::Grant) -> Arc<KernelEdge> {
+    let edge = bootstrapped().await;
+    let launch = sessions::AgentLaunch {
+        harp: "kid".to_string(),
+        engine: "claude-code".to_string(),
+        grant: Some(grant),
+        ..Default::default()
+    };
+    edge.handle(sessions::agent_launch_book(SESSION, launch).unwrap())
+        .await
+        .unwrap();
+    edge
+}
+
+// The grant the session's launch recorded (its `AgentLaunched`) is the run's:
+// its delegation limit is what a `LaunchChild` of the run is stamped with,
+// and its runner may write the facts it is the authority for.
+#[tokio::test]
+async fn a_runs_record_carries_the_grant_its_sessions_launch_recorded() {
+    let grant = sessions::Grant {
+        delegation_limit: 3,
+        native_denied: Vec::new(),
+    };
+    let records = StoreRunRecords::new(granted(grant).await);
+    let record = records.record(&run_text()).await.expect("a record");
+    assert_eq!(record.delegation_limit, 3);
+    assert_eq!(record.fact_urls, crate::runner_fact_urls());
+    for written in [
+        crate::message_url::<runs::RecordRunnerStarted>(),
+        crate::message_url::<runs::RecordTurnFed>(),
+        crate::message_url::<sessions::BindEngineSession>(),
+    ] {
+        assert!(record.fact_urls.contains(&written), "{written}");
+    }
+}
+
+// A grant of no delegation is recorded as such: the runner may write its
+// facts and launch no child.
+#[tokio::test]
+async fn a_grant_of_no_delegation_admits_the_runners_facts_and_no_child() {
+    let grant = sessions::Grant {
+        delegation_limit: 0,
+        native_denied: Vec::new(),
+    };
+    let records = StoreRunRecords::new(granted(grant).await);
+    let record = records.record(&run_text()).await.expect("a record");
+    assert_eq!(record.delegation_limit, 0);
+    assert!(!record.fact_urls.is_empty());
 }
 
 // There is nothing to admit for a run the store does not hold, one whose
@@ -196,4 +248,19 @@ async fn two_issues_in_flight_record_one_key() {
         .filter(|issued| **issued == Issued::Recorded)
         .count();
     assert_eq!(recorded, 1);
+}
+
+// The facts a granted runner may write are every runner fact and its fed
+// record: one list, held to the runner facts so a new one is not missed.
+#[test]
+fn the_runners_facts_are_every_runner_fact_and_its_fed_record() {
+    let mut expected: Vec<String> = crate::RunnerFact::samples()
+        .iter()
+        .map(crate::RunnerFact::type_url)
+        .collect();
+    expected.push(crate::message_url::<runs::RecordTurnFed>());
+    let mut urls = crate::runner_fact_urls();
+    expected.sort();
+    urls.sort();
+    assert_eq!(urls, expected);
 }

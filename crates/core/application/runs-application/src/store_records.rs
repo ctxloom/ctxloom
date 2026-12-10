@@ -13,7 +13,7 @@ use run_ports::{Edge, TokenDigest};
 use runs::RunEvent;
 use sessions::SessionEvent;
 
-use crate::facts::credential_book;
+use crate::facts::{credential_book, runner_fact_urls};
 use crate::identity::Identity;
 use crate::run_gate::{Issued, RunFacts, RunRecord, RunRecords};
 
@@ -50,6 +50,7 @@ impl<E: Edge> StoreRunRecords<E> {
             .and_then(TokenDigest::from_slice);
         let session_root = uuid_of(&run.session)?;
         let session = folded_session(&self.pages(sessions::SESSION_DOMAIN, &session_root).await);
+        let grant = session.grant.clone();
         Some(RunRecord {
             facts: RunFacts {
                 identity: Identity {
@@ -61,10 +62,11 @@ impl<E: Edge> StoreRunRecords<E> {
                 },
                 project_id: session.project_id,
             },
-            // The launch records no grant for its runner: it may launch no
-            // child and write no fact beyond what every run may send.
-            delegation_limit: 0,
-            fact_urls: Vec::new(),
+            // The grant the session's launch recorded: none (a primary's, or
+            // a launch from before grants) grants no child and no fact
+            // beyond what every run may send.
+            delegation_limit: grant.as_ref().map_or(0, |grant| grant.delegation_limit),
+            fact_urls: grant.map(|_| runner_fact_urls()).unwrap_or_default(),
             bootstrap,
             attach,
         })

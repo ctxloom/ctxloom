@@ -48,7 +48,7 @@ pub use error::diagnostic_samples;
 pub use error::{AppError, EN_US};
 pub use facts::{
     credential_book, launch_failed_book, lease_book, lease_lapsed_book, lease_taken_book,
-    turn_fed_book, Fact, Facts, ModelFact, Recorded, RunnerFact,
+    runner_fact_urls, turn_fed_book, Fact, Facts, ModelFact, Recorded, RunnerFact,
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use gate::owns;

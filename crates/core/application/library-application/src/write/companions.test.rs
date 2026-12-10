@@ -32,7 +32,7 @@ fn err<T>(out: crate::Outcome<T>) -> String {
     format!("{:?}", out.result.err().expect("an error"))
 }
 
-// companion.feature: A registered companion runs, and removing it stops it (the registration)
+/// companion.feature: A registered companion runs, and removing it stops it (the registration)
 #[test]
 fn test_add_records_the_name_alone_in_the_home_config() {
     let (library, mem) = world();
@@ -48,7 +48,7 @@ fn test_add_records_the_name_alone_in_the_home_config() {
     assert_eq!(mem.config(Scope::Project).unwrap(), CONFIG);
 }
 
-// A shipped companion is its own program; any other name is prefixed.
+/// A shipped companion is its own program; any other name is prefixed.
 #[test]
 fn test_add_probes_the_program_the_name_stands_for_once_before_it_records() {
     let (library, mem) = world();
@@ -57,8 +57,8 @@ fn test_add_probes_the_program_the_name_stands_for_once_before_it_records() {
     assert_eq!(mem.asked_companions(), ["ctxloom-companion-acme", "ltk"]);
 }
 
-// D1: the probe is asked at the caller's site: its environment, and the
-// project's root as the directory the program runs in.
+/// D1: the probe is asked at the caller's site: its environment, and the
+/// project's root as the directory the program runs in.
 #[test]
 fn test_add_probes_at_the_callers_environment_and_the_projects_root() {
     let (library, mem) = Setup {
@@ -81,8 +81,8 @@ fn test_add_probes_at_the_callers_environment_and_the_projects_root() {
     assert_eq!(sites[0].cwd, "/p");
 }
 
-// D3: a second add of a registered name writes nothing, and leaves its
-// state as it was.
+/// D3: a second add of a registered name writes nothing, and leaves its
+/// state as it was.
 #[test]
 fn test_a_second_add_writes_nothing_and_keeps_the_state() {
     let (library, mem) = world();
@@ -103,8 +103,8 @@ fn test_a_second_add_writes_nothing_and_keeps_the_state() {
     );
 }
 
-// companion.feature: A name with nothing on PATH is refused, naming the
-// program it looked for; nothing is recorded.
+/// companion.feature: A name with nothing on PATH is refused, naming the
+/// program it looked for; nothing is recorded.
 #[test]
 fn test_add_refuses_a_missing_program_a_bad_name_and_a_program_that_does_not_answer() {
     let (library, mem) = world();
@@ -134,6 +134,7 @@ fn test_add_refuses_a_missing_program_a_bad_name_and_a_program_that_does_not_ans
     assert_eq!(mem.config(Scope::Home).unwrap(), HOME);
 }
 
+/// Adding a companion creates the home config, stamped with the current schema version, when none exists.
 #[test]
 fn test_add_makes_the_home_config_where_there_is_none() {
     let (library, mem) = Setup {
@@ -149,9 +150,9 @@ fn test_add_makes_the_home_config_where_there_is_none() {
     );
 }
 
-// A home config Go wrote (generation 8, a list of names) is rewritten as
-// the mapping (the section sorted), the names it held kept; the write
-// brings the file to the generation this build writes.
+/// A home config Go wrote (generation 8, a list of names) is rewritten as
+/// the mapping (the section sorted), the names it held kept; the write
+/// brings the file to the generation this build writes.
 #[test]
 fn test_add_over_a_generation_8_list_keeps_its_names() {
     let (library, mem) = Setup {
@@ -167,7 +168,7 @@ fn test_add_over_a_generation_8_list_keeps_its_names() {
     );
 }
 
-// companion.feature: disable keeps a companion registered; enable restores it
+/// companion.feature: disable keeps a companion registered; enable restores it
 #[test]
 fn test_disable_and_enable_write_the_state_word_and_a_repeat_writes_nothing() {
     let (library, mem) = world();
@@ -201,6 +202,7 @@ fn test_disable_and_enable_write_the_state_word_and_a_repeat_writes_nothing() {
     );
 }
 
+/// Enabling a companion registered with no state writes the explicit state and reports no change, as it was enabled by default.
 #[test]
 fn test_enable_of_a_name_registered_without_a_state_writes_it_and_changes_nothing() {
     let (library, mem) = Setup {
@@ -221,6 +223,7 @@ fn test_enable_of_a_name_registered_without_a_state_writes_it_and_changes_nothin
     assert_eq!(mem.writes(), writes);
 }
 
+/// Enabling or disabling a companion the home config does not register is refused, even when the project registers it, and writes nothing.
 #[test]
 fn test_enable_or_disable_of_a_name_the_home_does_not_register_is_refused() {
     let (library, mem) = Setup {
@@ -240,7 +243,7 @@ fn test_enable_or_disable_of_a_name_the_home_does_not_register_is_refused() {
     assert_eq!(mem.writes(), 0);
 }
 
-// companion.feature: Remove without --yes names the apply command and changes nothing
+/// companion.feature: Remove without --yes names the apply command and changes nothing
 #[test]
 fn test_remove_previews_then_unregisters_exactly_that_name() {
     let (library, mem) = world();
@@ -282,6 +285,7 @@ fn test_remove_previews_then_unregisters_exactly_that_name() {
     );
 }
 
+/// Removing an unregistered companion is refused whether or not `--yes` is given.
 #[test]
 fn test_remove_of_a_name_not_registered_is_refused_with_and_without_yes() {
     let (library, mem) = world();
@@ -293,7 +297,7 @@ fn test_remove_of_a_name_not_registered_is_refused_with_and_without_yes() {
     assert_eq!(mem.writes(), 0);
 }
 
-// companion.feature: a project may add companions, never remove home's
+/// companion.feature: a project may add companions, never remove home's
 #[test]
 fn test_a_name_only_the_project_registers_cannot_be_removed_from_home() {
     let (library, mem) = Setup {
@@ -307,6 +311,7 @@ fn test_a_name_only_the_project_registers_cannot_be_removed_from_home() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// Removing a name other than the registered companion is refused and leaves the registered one in place.
 #[test]
 fn test_remove_of_another_name_than_the_registered_one_is_refused() {
     let (library, mem) = world();
@@ -320,8 +325,8 @@ fn test_remove_of_another_name_than_the_registered_one_is_refused() {
     assert_eq!(mem.writes(), writes);
 }
 
-// init's offer: a companion's program is looked for at the caller's site,
-// never run.
+/// init's offer: a companion's program is looked for at the caller's site,
+/// never run.
 #[test]
 fn test_a_companion_is_available_when_its_program_is_on_the_path() {
     let (library, mem) = world();

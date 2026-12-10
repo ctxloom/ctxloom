@@ -63,9 +63,9 @@ fn answered(library: &Library, kind: Kind, reference: &str, force: bool) -> Item
     }
 }
 
-// content_distill.feature: distilling a fragment sends its content inside
-// the distill prompt (ruling 128), recording its source's digest; asking
-// writes nothing.
+/// content_distill.feature: distilling a fragment sends its content inside
+/// the distill prompt (ruling 128), recording its source's digest; asking
+/// writes nothing.
 #[test]
 fn test_a_fragment_s_ask_is_its_content_in_the_distill_prompt_with_its_digest() {
     let (library, mem) = world(&[]);
@@ -97,7 +97,7 @@ fn test_a_fragment_s_ask_is_its_content_in_the_distill_prompt_with_its_digest() 
     assert_eq!(mem.text("lore", "fragments/rules.distilled.md"), None);
 }
 
-// A command is asked through the same seam, its form in its own directory.
+/// A command is asked through the same seam, its form in its own directory.
 #[test]
 fn test_a_command_s_ask_names_its_own_distilled_form() {
     let (library, _) = world(&[]);
@@ -106,9 +106,9 @@ fn test_a_command_s_ask_names_its_own_distilled_form() {
     assert_eq!(ask.done.kind, "command");
 }
 
-// A fresh form is answered without asking unless forced; a stale one is
-// asked again (atomic_writes.feature: distilling again records the
-// source's digest); one marked no_distill is said and nothing is asked.
+/// A fresh form is answered without asking unless forced; a stale one is
+/// asked again (atomic_writes.feature: distilling again records the
+/// source's digest); one marked no_distill is said and nothing is asked.
 #[test]
 fn test_a_fresh_form_is_kept_unless_forced_and_no_distill_asks_nothing() {
     let fresh = library::distill::distilled_file(&digest(), "OLD");
@@ -126,8 +126,8 @@ fn test_a_fresh_form_is_kept_unless_forced_and_no_distill_asks_nothing() {
     assert_eq!(stale.digest, digest());
 }
 
-// The run's answer is written as the item's distilled form, with the
-// digest it was asked under, and is the form a read then uses.
+/// The run's answer is written as the item's distilled form, with the
+/// digest it was asked under, and is the form a read then uses.
 #[test]
 fn test_an_answer_is_written_with_its_digest_and_used() {
     let (library, mem) = world(&[]);
@@ -167,8 +167,8 @@ fn test_an_answer_is_written_with_its_digest_and_used() {
         .ends_with(&format!("{ANSWER}\n")));
 }
 
-// content_distill.feature: an implausibly short answer is refused, the
-// good distillation surviving (a failure, exit 32).
+/// content_distill.feature: an implausibly short answer is refused, the
+/// good distillation surviving (a failure, exit 32).
 #[test]
 fn test_a_short_answer_is_refused_and_writes_nothing() {
     let good = "---\nsource_sha256: x\n---\nGOOD\n";
@@ -196,9 +196,9 @@ fn test_a_short_answer_is_refused_and_writes_nothing() {
     );
 }
 
-// The digest rule (atomic_writes.feature's distilled Rule; step 10b): an
-// answer asked of a source that moved while the model was asked is stale,
-// refused (a decline, exit 48), and writes nothing.
+/// The digest rule (atomic_writes.feature's distilled Rule; step 10b): an
+/// answer asked of a source that moved while the model was asked is stale,
+/// refused (a decline, exit 48), and writes nothing.
 #[test]
 fn test_an_answer_whose_source_moved_since_it_was_asked_is_refused_stale() {
     let (library, mem) = world(&[]);
@@ -227,8 +227,8 @@ fn test_an_answer_whose_source_moved_since_it_was_asked_is_refused_stale() {
     assert_eq!(mem.text("lore", "fragments/rules.distilled.md"), None);
 }
 
-// The built-in ctxloom bundle is read-only (rulings 110, 111): nothing is
-// asked of it, and nothing written.
+/// The built-in ctxloom bundle is read-only (rulings 110, 111): nothing is
+/// asked of it, and nothing written.
 #[test]
 fn test_the_built_in_bundle_is_not_distilled() {
     let (library, _) = world(&[]);
@@ -243,7 +243,7 @@ fn test_the_built_in_bundle_is_not_distilled() {
     assert!(written.result.is_err());
 }
 
-// A missing item is said, with what the bundle has.
+/// A missing item is said, with what the bundle has.
 #[test]
 fn test_a_missing_item_is_refused_naming_what_there_is() {
     let (library, _) = world(&[]);

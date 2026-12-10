@@ -39,7 +39,7 @@ fn err<T>(out: crate::Outcome<T>) -> String {
     format!("{:?}", out.result.err().expect("an error"))
 }
 
-// fragment.feature: Alice creates a fragment and it lands in the manifest
+/// fragment.feature: Alice creates a fragment and it lands in the manifest
 #[test]
 fn test_create_writes_go_s_placeholder_and_answers_the_manifest_path() {
     let (library, mem) = world();
@@ -83,6 +83,7 @@ fn test_create_writes_go_s_placeholder_and_answers_the_manifest_path() {
     assert_eq!(mem.log(), ["apply demo", "apply demo"]);
 }
 
+/// Creating an item whose name exists, is not a legal name, or whose bundle is missing is refused and writes nothing.
 #[test]
 fn test_create_refuses_a_name_that_is_there_or_no_name_or_a_missing_bundle() {
     let (library, mem) = world();
@@ -110,8 +111,8 @@ fn test_create_refuses_a_name_that_is_there_or_no_name_or_a_missing_bundle() {
     );
 }
 
-// j001900: `fragment create <bundle>#fragments/<name>` opens the editor on
-// the template and stores what she wrote.
+/// j001900: `fragment create <bundle>#fragments/<name>` opens the editor on
+/// the template and stores what she wrote.
 #[test]
 fn test_create_by_reference_stores_what_the_editor_wrote() {
     let (library, mem) = world();
@@ -139,8 +140,8 @@ fn test_create_by_reference_stores_what_the_editor_wrote() {
         .contains("EDITED-BY-TEST"));
 }
 
-// j000700: the editor is handed the template under the item's file name,
-// and what it gives back is stored, a command's as a fragment's.
+/// j000700: the editor is handed the template under the item's file name,
+/// and what it gives back is stored, a command's as a fragment's.
 #[test]
 fn test_create_by_reference_hands_the_editor_the_template_and_stores_its_answer() {
     let (library, mem) = world();
@@ -170,8 +171,8 @@ fn test_create_by_reference_hands_the_editor_the_template_and_stores_its_answer(
     );
 }
 
-// j001900: an editor that changes nothing leaves the template, as the
-// two-word form writes it.
+/// j001900: an editor that changes nothing leaves the template, as the
+/// two-word form writes it.
 #[test]
 fn test_create_by_reference_with_an_editor_that_changes_nothing_keeps_the_template() {
     let (library, mem) = world();
@@ -186,7 +187,7 @@ fn test_create_by_reference_with_an_editor_that_changes_nothing_keeps_the_templa
     );
 }
 
-// j001900: packaging loose notes into a bundle nobody made yet makes it.
+/// j001900: packaging loose notes into a bundle nobody made yet makes it.
 #[test]
 fn test_create_by_reference_into_a_bundle_nobody_has_makes_the_bundle() {
     let (library, mem) = world();
@@ -207,8 +208,8 @@ fn test_create_by_reference_into_a_bundle_nobody_has_makes_the_bundle() {
     );
 }
 
-// j001900: what the reference form refuses, it refuses before anything is
-// written, the editor's failure and an emptied file included.
+/// j001900: what the reference form refuses, it refuses before anything is
+/// written, the editor's failure and an emptied file included.
 #[test]
 fn test_create_by_reference_refuses_and_writes_nothing() {
     let (library, mem) = world();
@@ -238,7 +239,7 @@ fn test_create_by_reference_refuses_and_writes_nothing() {
     assert!(mem.text("runbook", "bundle.yaml").is_none());
 }
 
-// fragment.feature: Bare fragment remove reports and destroys nothing
+/// fragment.feature: Bare fragment remove reports and destroys nothing
 #[test]
 fn test_remove_without_yes_says_what_would_go_and_writes_nothing() {
     let (library, mem) = world();
@@ -269,6 +270,7 @@ fn test_remove_without_yes_says_what_would_go_and_writes_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// Confirmed removal deletes the item and its distilled form and nothing else.
 #[test]
 fn test_remove_with_yes_takes_the_item_and_its_distilled_form_only() {
     let (library, mem) = world();
@@ -301,6 +303,7 @@ fn test_remove_with_yes_takes_the_item_and_its_distilled_form_only() {
     assert_eq!(mem.text("demo", "prompts/review.distilled.md"), None);
 }
 
+/// Removing a missing item, or one of the wrong kind, is refused whether or not `--yes` is given.
 #[test]
 fn test_remove_of_an_item_nobody_has_is_refused_with_and_without_yes() {
     let (library, mem) = world();
@@ -324,8 +327,8 @@ fn test_remove_of_an_item_nobody_has_is_refused_with_and_without_yes() {
     assert_eq!(mem.writes(), 0);
 }
 
-// command.feature: Editing with --no-distill warns instead of leaving a stale
-// distillation unmentioned; the edit writes the `.md` alone (owner T29, T30)
+/// command.feature: Editing with --no-distill warns instead of leaving a stale
+/// distillation unmentioned; the edit writes the `.md` alone (owner T29, T30)
 #[test]
 fn test_edit_with_no_distill_saves_the_body_and_leaves_the_distilled_form_as_it_was() {
     let (library, mem) = world();
@@ -363,6 +366,7 @@ fn test_edit_with_no_distill_saves_the_body_and_leaves_the_distilled_form_as_it_
     );
 }
 
+/// The editor sees only the item's body; the front matter is kept on save, minus the stale source hash.
 #[test]
 fn test_the_editor_is_given_the_body_and_the_front_matter_stays_minus_the_hash() {
     let (library, mem) = world();
@@ -382,8 +386,8 @@ fn test_the_editor_is_given_the_body_and_the_front_matter_stays_minus_the_hash()
     );
 }
 
-// editing.feature: an edit writes the `.md` only, and its distilled form
-// reads stale by its digest (owner T29, T30)
+/// editing.feature: an edit writes the `.md` only, and its distilled form
+/// reads stale by its digest (owner T29, T30)
 #[test]
 fn test_an_edit_writes_the_md_alone_and_its_distilled_form_reads_stale() {
     let (library, mem) = world();
@@ -420,7 +424,7 @@ fn test_an_edit_writes_the_md_alone_and_its_distilled_form_reads_stale() {
     assert_eq!(shown(&library), library::distill::DistilledState::Stale);
 }
 
-// editing: nothing to change says so
+/// An editor that leaves the item as it was is no edit: it says so and writes nothing.
 #[test]
 fn test_an_editor_that_changes_nothing_is_no_edit() {
     let (library, mem) = world();
@@ -438,7 +442,7 @@ fn test_an_editor_that_changes_nothing_is_no_edit() {
     );
 }
 
-// command.feature: An editor that returns nothing is refused rather than emptying the command
+/// command.feature: An editor that returns nothing is refused rather than emptying the command
 #[test]
 fn test_an_editor_that_returns_nothing_is_refused() {
     let (library, mem) = world();
@@ -451,6 +455,7 @@ fn test_an_editor_that_returns_nothing_is_refused() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// If the editor fails the edit fails and the item is not written.
 #[test]
 fn test_an_editor_that_fails_leaves_the_item_alone() {
     let (library, mem) = world();
@@ -462,6 +467,7 @@ fn test_an_editor_that_fails_leaves_the_item_alone() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// Editing a missing item, an item of the wrong kind or one in a missing bundle is refused before any editor is opened.
 #[test]
 fn test_edit_of_an_item_nobody_has_is_refused_before_the_editor_runs() {
     let (library, mem) = world();
@@ -481,8 +487,8 @@ fn test_edit_of_an_item_nobody_has_is_refused_before_the_editor_runs() {
     assert_eq!(mem.writes(), 0);
 }
 
-// A bundle that is there and cannot be read is never made again by a create
-// into it: the create is refused for what the bundle is, and writes nothing.
+/// A bundle that is there and cannot be read is never made again by a create
+/// into it: the create is refused for what the bundle is, and writes nothing.
 #[test]
 fn test_create_by_reference_into_an_unreadable_bundle_is_refused_and_writes_nothing() {
     let broken: &[(&str, &str)] = &[("bundle.yaml", "")];
@@ -500,9 +506,9 @@ fn test_create_by_reference_into_an_unreadable_bundle_is_refused_and_writes_noth
     assert_eq!(mem.text("broken", "bundle.yaml").as_deref(), Some(""));
 }
 
-// OQ-6 (design §1.3): a created item's name is an ID,
-// `^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`; one that breaks it is refused, in
-// either form, and nothing is written.
+/// OQ-6 (design §1.3): a created item's name is an ID,
+/// `^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`; one that breaks it is refused, in
+/// either form, and nothing is written.
 #[test]
 fn test_create_refuses_a_name_that_is_no_id_and_writes_nothing() {
     let (library, mem) = world();
@@ -536,7 +542,7 @@ fn test_create_refuses_a_name_that_is_no_id_and_writes_nothing() {
     }
 }
 
-// OQ-5, OQ-6: a bundle the reference form makes is an ID too, never nested.
+/// OQ-5, OQ-6: a bundle the reference form makes is an ID too, never nested.
 #[test]
 fn test_create_by_reference_refuses_a_bundle_that_is_no_id_or_nested() {
     let (library, mem) = world();

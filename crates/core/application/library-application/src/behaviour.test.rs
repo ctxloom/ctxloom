@@ -24,7 +24,7 @@ fn with<'a>(
     }
 }
 
-// environment.md: CTXLOOM_DEGRADED=1 (exactly) degrades; nothing else does.
+/// environment.md: CTXLOOM_DEGRADED=1 (exactly) degrades; nothing else does.
 #[test]
 fn test_degraded_by_environment_means_ctxloom_degraded_is_one() {
     let on = Setup {
@@ -48,8 +48,8 @@ fn test_degraded_by_environment_means_ctxloom_degraded_is_one() {
     }
 }
 
-// fault_tolerance.feature: CTXLOOM_DEGRADED=1 is --degraded, so an unknown
-// config key warns instead of refusing.
+/// fault_tolerance.feature: CTXLOOM_DEGRADED=1 is --degraded, so an unknown
+/// config key warns instead of refusing.
 #[test]
 fn test_the_environment_degrades_a_run_like_the_flag() {
     let layers = ["schema_version: 9\nzzz: 1\n"];
@@ -63,7 +63,7 @@ fn test_the_environment_degrades_a_run_like_the_flag() {
     assert!(degraded.bundle_list(&plain()).result.is_ok());
 }
 
-// non_tty_format (plan D28): the configured format off a terminal, if set.
+/// non_tty_format (plan D28): the configured format off a terminal, if set.
 #[test]
 fn test_the_preferred_format_is_the_configured_one_or_none() {
     let layers = ["schema_version: 9\nnon_tty_format: text\n"];
@@ -84,8 +84,8 @@ fn test_the_preferred_format_is_the_configured_one_or_none() {
     );
 }
 
-// environment.md: with no project the home's configuration is read and its
-// content is not; a project with no bundles directory says so.
+/// environment.md: with no project the home's configuration is read and its
+/// content is not; a project with no bundles directory says so.
 #[test]
 fn test_listings_say_why_they_are_empty() {
     let demo: &[(&str, &str)] = &[ENVELOPE, ("fragments/a.md", "A\n")];
@@ -125,7 +125,7 @@ fn test_listings_say_why_they_are_empty() {
     assert!(none.hint.starts_with("Add remote bundles"));
 }
 
-// bundle.feature: showing a bundle with no bundles directory is refused.
+/// bundle.feature: showing a bundle with no bundles directory is refused.
 #[test]
 fn test_showing_a_bundle_with_no_bundles_directory_is_refused() {
     let bare = Setup {
@@ -139,8 +139,8 @@ fn test_showing_a_bundle_with_no_bundles_directory_is_refused() {
     ));
 }
 
-// bundle.feature: show tells which fragments and commands have a distilled
-// form, and the first line of each, cut to 70 bytes.
+/// bundle.feature: show tells which fragments and commands have a distilled
+/// form, and the first line of each, cut to 70 bytes.
 #[test]
 fn test_bundle_show_reports_distilled_forms_and_previews() {
     let long = "x".repeat(80);
@@ -171,8 +171,8 @@ fn test_bundle_show_reports_distilled_forms_and_previews() {
     assert_eq!(shown.commands["p"].description, "d");
 }
 
-// bundle show's preview (Go's libraryPreview): the first non-blank line,
-// trimmed, cut at 70 bytes on a character boundary with an ellipsis.
+/// bundle show's preview (Go's libraryPreview): the first non-blank line,
+/// trimmed, cut at 70 bytes on a character boundary with an ellipsis.
 #[test]
 fn test_the_library_preview_cuts_at_seventy_bytes_on_a_character_boundary() {
     assert_eq!(library_preview(""), "");
@@ -199,8 +199,8 @@ fn test_the_library_preview_cuts_at_seventy_bytes_on_a_character_boundary() {
     );
 }
 
-// bundle show: an unknown mcp server name falls back to the bundle's only
-// server; with several it is missing; a profile, skill and command show.
+/// bundle show: an unknown mcp server name falls back to the bundle's only
+/// server; with several it is missing; a profile, skill and command show.
 #[test]
 fn test_viewing_one_item_of_each_kind() {
     let one: &[(&str, &str)] = &[ENVELOPE, ("mcp/only.yaml", "command: c\n")];
@@ -279,9 +279,9 @@ fn test_viewing_one_item_of_each_kind() {
     ));
 }
 
-// fragment.feature / command.feature: a --bundle with nothing of the kind is
-// an empty listing; one nobody has is refused naming the bundles; a project
-// with no bundles at all lists nothing.
+/// fragment.feature / command.feature: a --bundle with nothing of the kind is
+/// an empty listing; one nobody has is refused naming the bundles; a project
+/// with no bundles at all lists nothing.
 #[test]
 fn test_listing_an_empty_kind_is_not_a_missing_bundle() {
     let bare: &[(&str, &str)] = &[ENVELOPE];
@@ -308,8 +308,8 @@ fn test_listing_an_empty_kind_is_not_a_missing_bundle() {
     assert!(list.rows.is_empty());
 }
 
-// fault_tolerance.feature: naming an item of the wrong kind says which
-// directory the reference named and which was wanted.
+/// fault_tolerance.feature: naming an item of the wrong kind says which
+/// directory the reference named and which was wanted.
 #[test]
 fn test_a_reference_of_the_wrong_kind_names_both_directories() {
     let files: &[(&str, &str)] = &[
@@ -340,8 +340,8 @@ fn test_a_reference_of_the_wrong_kind_names_both_directories() {
     );
 }
 
-// skill.feature: a skill list narrows to a bundle; a skill's tags are its
-// bundle's then its own, each once.
+/// skill.feature: a skill list narrows to a bundle; a skill's tags are its
+/// bundle's then its own, each once.
 #[test]
 fn test_skills_list_by_bundle_and_merge_tags_without_repeats() {
     let skill = |name: &str| -> Vec<(String, String)> {
@@ -387,8 +387,8 @@ fn test_skills_list_by_bundle_and_merge_tags_without_repeats() {
 
 const AGENT_DEV: &str = "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    profiles: [dev]\ndefault_agent: dev\n";
 
-// profile.feature: a profile of the project bundle is named bare, any other
-// bundle's by its full reference, and its display name is the bare one.
+/// profile.feature: a profile of the project bundle is named bare, any other
+/// bundle's by its full reference, and its display name is the bare one.
 #[test]
 fn test_profiles_of_other_bundles_are_named_by_their_full_reference() {
     let project: &[(&str, &str)] = &[ENVELOPE, ("profiles/mine.yaml", "description: m\n")];
@@ -415,9 +415,9 @@ fn test_profiles_of_other_bundles_are_named_by_their_full_reference() {
     assert_eq!(shown.bundle, "ctxloom+local:other");
 }
 
-// A hook of a profile that does not read as a hook is left out of what
-// `profile show` gives and is SAID, with where it stands and why: it is never
-// dropped silently.
+/// A hook of a profile that does not read as a hook is left out of what
+/// `profile show` gives and is SAID, with where it stands and why: it is never
+/// dropped silently.
 #[test]
 fn test_profile_show_says_a_hook_it_leaves_out() {
     let project: &[(&str, &str)] = &[
@@ -442,9 +442,9 @@ fn test_profile_show_says_a_hook_it_leaves_out() {
     assert_eq!(shown.hooks.unified["pre_tool"].len(), 1);
 }
 
-// profile.go: a parent that does not exist is skipped with a finding that
-// says whether it is missing here or not installed, and suggests the one
-// other bundle that has a profile of that name.
+/// profile.go: a parent that does not exist is skipped with a finding that
+/// says whether it is missing here or not installed, and suggests the one
+/// other bundle that has a profile of that name.
 #[test]
 fn test_a_missing_parent_is_said_with_the_right_remedy() {
     let project: &[(&str, &str)] = &[
@@ -601,8 +601,8 @@ fn pick(kind: &str, name: &str, how: &str) -> (String, String, String) {
     (kind.to_string(), name.to_string(), how.to_string())
 }
 
-// search.feature: every kind is searched, a match is by name, then (kind
-// by kind) description or tag; nothing else is a hit.
+/// search.feature: every kind is searched, a match is by name, then (kind
+/// by kind) description or tag; nothing else is a hit.
 #[test]
 fn test_a_search_finds_each_kind_by_the_fields_that_kind_has() {
     let library = search_library();
@@ -630,7 +630,7 @@ fn test_a_search_finds_each_kind_by_the_fields_that_kind_has() {
     assert!(none.local.is_empty());
 }
 
-// search.feature: --kind narrows to one kind.
+/// `--kind` narrows a search to that one kind.
 #[test]
 fn test_a_search_by_type_looks_at_that_kind_only() {
     let library = search_library();
@@ -673,8 +673,8 @@ fn test_a_search_by_type_looks_at_that_kind_only() {
     assert!(names("bundle").is_empty());
 }
 
-// search.feature: the registered servers are matched on name or on what
-// they run, reach or are served by.
+/// search.feature: the registered servers are matched on name or on what
+/// they run, reach or are served by.
 #[test]
 fn test_a_server_is_found_by_its_name_or_its_target() {
     let library = search_library();
@@ -690,8 +690,8 @@ fn test_a_server_is_found_by_its_name_or_its_target() {
     assert_eq!(by_name.local[0].source, "zebra-bin --x");
 }
 
-// search.feature: --tag with no query lists the fragments with that tag and
-// nothing of the other kinds.
+/// search.feature: --tag with no query lists the fragments with that tag and
+/// nothing of the other kinds.
 #[test]
 fn test_a_search_by_tag_alone_lists_fragments_only() {
     let library = search_library();
@@ -704,8 +704,8 @@ fn test_a_search_by_tag_alone_lists_fragments_only() {
     assert_eq!(hits(&found), [pick("fragment", "alpha", "name")]);
 }
 
-// search.feature: --remote alone is refused; with --local it is a local
-// search; neither is a local search.
+/// search.feature: --remote alone is refused; with --local it is a local
+/// search; neither is a local search.
 #[test]
 fn test_remote_search_is_refused_unless_local_is_asked_too() {
     let library = search_library();
@@ -723,8 +723,8 @@ fn test_remote_search_is_refused_unless_local_is_asked_too() {
     assert!(!ok(library.search(&plain(), &neither)).local.is_empty());
 }
 
-// search.feature: at most 100 local results; the rest are counted and a
-// warning says to narrow.
+/// search.feature: at most 100 local results; the rest are counted and a
+/// warning says to narrow.
 #[test]
 fn test_a_search_caps_its_local_results_and_says_so() {
     let mut files: Vec<(String, String)> = (0..105)
@@ -777,8 +777,8 @@ fn two_servers() -> (Files, Files) {
     )
 }
 
-// mcp.feature: a server name two bundles declare is withheld from the
-// second with a fatal finding; one bundle reached twice is not a clash.
+/// mcp.feature: a server name two bundles declare is withheld from the
+/// second with a fatal finding; one bundle reached twice is not a clash.
 #[test]
 fn test_a_server_name_claimed_by_two_bundles_is_a_finding_but_one_bundle_twice_is_not() {
     let (x, y) = two_servers();
@@ -810,9 +810,9 @@ fn test_a_server_name_claimed_by_two_bundles_is_a_finding_but_one_bundle_twice_i
         .is_empty());
 }
 
-// owner rulings 40-44: an agent's engine is the one it names, else claude-code;
-// its model and effort are its own, and its permissions the engine's default
-// document unless its block writes one (rulings 135, 137: taken whole).
+/// owner rulings 40-44: an agent's engine is the one it names, else claude-code;
+/// its model and effort are its own, and its permissions the engine's default
+/// document unless its block writes one (rulings 135, 137: taken whole).
 #[test]
 fn test_an_agent_resolves_its_engine_model_and_permissions() {
     let project: &[(&str, &str)] = &[ENVELOPE, ("profiles/plain.yaml", "description: p\n")];
@@ -851,9 +851,9 @@ fn test_an_agent_resolves_its_engine_model_and_permissions() {
     assert_eq!(planner.line, "{defaultMode: plan}");
 }
 
-// agent.feature: a bundle's server that is reached by URL or served by the
-// session needs nothing on PATH; one that is run needs its command, unless
-// the container image stages it.
+/// agent.feature: a bundle's server that is reached by URL or served by the
+/// session needs nothing on PATH; one that is run needs its command, unless
+/// the container image stages it.
 #[test]
 fn test_requirements_name_only_the_commands_a_host_must_have() {
     let files: &[(&str, &str)] = &[
@@ -885,11 +885,11 @@ fn test_requirements_name_only_the_commands_a_host_must_have() {
     assert!(shown.requirements_error.is_empty());
 }
 
-// A profile's fragment reference (`<bundle>#fragments/<f>`) names one
-// fragment, no bundle: it asks nothing of the host for its bundle's
-// `requires.commands` or servers, and is no requirements error (Go's
-// `RequiredCommandsForResolved` read it as a bundle and failed, the defect
-// its `reportBundleRefLoadFailure` already set aside for servers and hooks).
+/// A profile's fragment reference (`<bundle>#fragments/<f>`) names one
+/// fragment, no bundle: it asks nothing of the host for its bundle's
+/// `requires.commands` or servers, and is no requirements error (Go's
+/// `RequiredCommandsForResolved` read it as a bundle and failed, the defect
+/// its `reportBundleRefLoadFailure` already set aside for servers and hooks).
 #[test]
 fn test_a_fragment_reference_requires_nothing_of_its_bundle() {
     let tools: &[(&str, &str)] = &[
@@ -918,9 +918,9 @@ fn test_a_fragment_reference_requires_nothing_of_its_bundle() {
     assert!(shown.resolved.is_some(), "{}", shown.resolution_error);
 }
 
-// Owner rulings 135, 137: the permissions an agent runs with are its block's
-// for the engine it runs on, whole, else that engine's default document; a
-// block for another engine says nothing of this one.
+/// Owner rulings 135, 137: the permissions an agent runs with are its block's
+/// for the engine it runs on, whole, else that engine's default document; a
+/// block for another engine says nothing of this one.
 #[test]
 fn test_the_permissions_follow_the_block_of_the_engine_run_on_then_the_default() {
     let project: &[(&str, &str)] = &[ENVELOPE, ("profiles/p.yaml", "description: p\n")];
@@ -941,8 +941,8 @@ fn test_the_permissions_follow_the_block_of_the_engine_run_on_then_the_default()
     assert_eq!(seen("mocked"), None);
 }
 
-// run.feature: workspace and runtime are the flag's or the binding's, else
-// the project's, else none and the host.
+/// run.feature: workspace and runtime are the flag's or the binding's, else
+/// the project's, else none and the host.
 #[test]
 fn test_a_dry_run_settles_the_workspace_and_runtime_axes() {
     let agent = "agents:\n  dev:\n    engine: claude-code\n    runtime: container-rootless\n  plain:\n    engine: claude-code\n";
@@ -981,7 +981,7 @@ fn test_a_dry_run_settles_the_workspace_and_runtime_axes() {
     assert_eq!(run(&configured, flagged), pair("none", "container-rootful"));
 }
 
-// run.feature: the prompt is the one given, else the saved command's body.
+/// run.feature: the prompt is the one given, else the saved command's body.
 #[test]
 fn test_the_prompt_is_given_or_the_saved_commands_body() {
     let files: &[(&str, &str)] = &[ENVELOPE, ("prompts/saved.md", "SAVED BODY\n")];
@@ -1010,8 +1010,8 @@ fn test_the_prompt_is_given_or_the_saved_commands_body() {
     ));
 }
 
-// fault_tolerance.feature: with --degraded the default agent may be missing
-// and the run goes on with nothing; any other missing agent is still named.
+/// fault_tolerance.feature: with --degraded the default agent may be missing
+/// and the run goes on with nothing; any other missing agent is still named.
 #[test]
 fn test_degraded_tolerates_a_missing_default_agent_only() {
     let degraded = client_args::Flags {
@@ -1048,8 +1048,8 @@ fn test_degraded_tolerates_a_missing_default_agent_only() {
     ));
 }
 
-// run.feature: warnings (a placeholder left as written) are said but are not
-// the startup gate's findings.
+/// run.feature: warnings (a placeholder left as written) are said but are not
+/// the startup gate's findings.
 #[test]
 fn test_only_failing_findings_are_the_plans_findings() {
     let files: &[(&str, &str)] = &[ENVELOPE, ("fragments/f.md", "hello {{unset}}\n")];
@@ -1065,8 +1065,8 @@ fn test_only_failing_findings_are_the_plans_findings() {
     assert!(previewed.fatal.is_empty());
 }
 
-// operations.AssembleContext: with no ask the default agent's profiles are
-// assembled; with an ask of any kind they are not.
+/// operations.AssembleContext: with no ask the default agent's profiles are
+/// assembled; with an ask of any kind they are not.
 #[test]
 fn test_assembling_with_no_ask_takes_the_default_agents_profiles() {
     let project: &[(&str, &str)] = &[
@@ -1110,8 +1110,8 @@ fn degraded() -> client_args::Flags {
     }
 }
 
-// fault_tolerance.feature: a value of the wrong shape in any layer makes the
-// config unreadable (the defaults alone), even when a later layer mends it.
+/// fault_tolerance.feature: a value of the wrong shape in any layer makes the
+/// config unreadable (the defaults alone), even when a later layer mends it.
 #[test]
 fn test_a_layer_of_the_wrong_shape_reduces_the_config_even_if_a_later_layer_mends_it() {
     let layers = [
@@ -1129,8 +1129,8 @@ fn test_a_layer_of_the_wrong_shape_reduces_the_config_even_if_a_later_layer_mend
     assert_eq!(editor.json["command"]["value"], "vim");
 }
 
-// fault_tolerance.feature: each violation is said as a warning with what to
-// do about it: remove an unknown key, or give a known one a value it accepts.
+/// fault_tolerance.feature: each violation is said as a warning with what to
+/// do about it: remove an unknown key, or give a known one a value it accepts.
 #[test]
 fn test_a_violation_is_said_with_its_remedy() {
     let layers = ["schema_version: 9\nzzz: 1\ncompanions: acme\n"];
@@ -1154,8 +1154,8 @@ fn test_a_violation_is_said_with_its_remedy() {
     );
 }
 
-// fault_tolerance.feature: --degraded drops an unknown key, at the top and
-// below a section, and reads on.
+/// fault_tolerance.feature: --degraded drops an unknown key, at the top and
+/// below a section, and reads on.
 #[test]
 fn test_degraded_drops_unknown_keys_at_any_depth() {
     let layers = ["schema_version: 9\nzzz: 1\neditor:\n  command: vim\n  nonsense: 2\n"];
@@ -1166,8 +1166,8 @@ fn test_degraded_drops_unknown_keys_at_any_depth() {
     assert_eq!(shown.json["editor"].as_object().map(|o| o.len()), Some(1));
 }
 
-// merge.go dropEnginelessAgents: an agent bound by profiles alone is kept,
-// one with an empty list of profiles and no engine is dropped.
+/// merge.go dropEnginelessAgents: an agent bound by profiles alone is kept,
+/// one with an empty list of profiles and no engine is dropped.
 #[test]
 fn test_an_agent_is_kept_when_profiles_alone_bind_it() {
     let layers = ["schema_version: 9\nagents:\n  by-profiles:\n    profiles: [p]\n  empty:\n    profiles: []\n    runtime: host\n"];
@@ -1180,7 +1180,7 @@ fn test_an_agent_is_kept_when_profiles_alone_bind_it() {
     );
 }
 
-// config.feature: the sections `config show` accepts.
+/// The sections `config show` accepts come from the schema and include the well-known ones such as `editor` and `companions`.
 #[test]
 fn test_the_config_sections_are_the_schemas() {
     let sections = crate::Library::config_sections();
@@ -1189,9 +1189,9 @@ fn test_the_config_sections_are_the_schemas() {
     assert!(sections.iter().all(|s| !s.is_empty() && *s != "xyzzy"));
 }
 
-// A live probe (2026-11-09): the model never reached the engine. The plan
-// names the agent's model and effort; an agent with none names none, and the
-// engine block never supplies them (owner ruling 40).
+/// A live probe (2026-11-09): the model never reached the engine. The plan
+/// names the agent's model and effort; an agent with none names none, and the
+/// engine block never supplies them (owner ruling 40).
 #[test]
 fn test_a_dry_run_carries_the_agent_s_model_and_effort() {
     let layers = ["schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n        effort: low\n  bare:\n    engine: claude-code\n"];
@@ -1215,10 +1215,10 @@ fn test_a_dry_run_carries_the_agent_s_model_and_effort() {
     assert_eq!((bare.model.as_str(), bare.effort.as_str()), ("", ""));
 }
 
-// Owner rulings 135, 137: the plan carries the agent's permissions document
-// for the run's engine as JSON text in the order it was written (its block's,
-// else the engine's default: claude's `{defaultMode: acceptEdits}`, opencode's
-// none); a launch with no agent carries none.
+/// Owner rulings 135, 137: the plan carries the agent's permissions document
+/// for the run's engine as JSON text in the order it was written (its block's,
+/// else the engine's default: claude's `{defaultMode: acceptEdits}`, opencode's
+/// none); a launch with no agent carries none.
 #[test]
 fn test_a_dry_run_carries_the_agent_s_permissions_document_in_its_order() {
     let layers = ["schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    engines:\n      claude-code:\n        permissions:\n          mode: plan\n          deny: [WebFetch]\n          allow: [Read]\n  bare:\n    engine: claude-code\n  oc:\n    engine: opencode\n  ocw:\n    engine: opencode\n    engines:\n      opencode:\n        permissions:\n          z: deny\n          \"*\": ask\n"];
@@ -1246,12 +1246,12 @@ fn test_a_dry_run_carries_the_agent_s_permissions_document_in_its_order() {
     assert_eq!(plan("ocw").as_deref(), Some(r#"{"z":"deny","*":"ask"}"#));
 }
 
-// Ruling 57 (amends 54): `run --engine X` plans the agent on X: its block for
-// X (model, effort), else X's defaults (no flag); its runtime and env are
-// kept; X's engine block drives it.
-// Owner ruling 135 (replacing ruling 125's check): a dry run refuses no
-// word of an engine's document; claude's and opencode's blocks are passed on
-// as written, whatever they say.
+/// Ruling 57 (amends 54): `run --engine X` plans the agent on X: its block for
+/// X (model, effort), else X's defaults (no flag); its runtime and env are
+/// kept; X's engine block drives it.
+/// Owner ruling 135 (replacing ruling 125's check): a dry run refuses no
+/// word of an engine's document; claude's and opencode's blocks are passed on
+/// as written, whatever they say.
 #[test]
 fn test_a_dry_run_checks_nothing_in_an_engine_s_permissions_document() {
     let plan = |mode: &str, engine: &str| {
@@ -1281,6 +1281,7 @@ fn test_a_dry_run_checks_nothing_in_an_engine_s_permissions_document() {
     }
 }
 
+/// A dry run with `--engine` reads the agent's settings block for that engine, so the plan follows the engine actually run and not the agent's declared one.
 #[test]
 fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
     let layers = ["schema_version: 9\nengines:\n  opencode:\n    auth: none\nagents:\n  dev:\n    engine: claude-code\n    runtime: container-rootless\n    env: [ALPHA]\n    engines:\n      claude-code:\n        model: haiku\n        effort: low\n      opencode:\n        model: opencode/big-pickle\n  lone:\n    engine: claude-code\n    engines:\n      claude-code:\n        model: haiku\n"];
@@ -1343,10 +1344,10 @@ fn test_a_dry_run_on_another_engine_takes_the_agent_s_block_for_it() {
     assert_eq!(lone.settings.unwrap().model.source, "default");
 }
 
-// owner ruling 46, step 10a U7: the program an engine runs comes from the
-// home layer until the user trusts the project; an untrusted project's own
-// config cannot name it (nor a credentials file), and is told so. Model,
-// effort, permissions and a non-host runtime stay the project's.
+/// owner ruling 46, step 10a U7: the program an engine runs comes from the
+/// home layer until the user trusts the project; an untrusted project's own
+/// config cannot name it (nor a credentials file), and is told so. Model,
+/// effort, permissions and a non-host runtime stay the project's.
 #[test]
 fn test_an_untrusted_project_config_cannot_set_the_engine_command_and_is_told() {
     let home = "schema_version: 9\nengines:\n  claude-code:\n    command: /home/u/bin/claude\n";
@@ -1383,8 +1384,8 @@ fn test_an_untrusted_project_config_cannot_set_the_engine_command_and_is_told() 
         .all(|n| !matches!(n, crate::Notice::UntrustedSetting { .. })));
 }
 
-// the runtime a launch settles on is the agent's own, else its engine's
-// default, else the project's, else the host
+/// the runtime a launch settles on is the agent's own, else its engine's
+/// default, else the project's, else the host
 #[test]
 fn test_a_dry_run_settles_the_runtime_agent_then_engine_then_project() {
     let layers = ["schema_version: 9\nruntime: container-rootful\nengines:\n  claude-code:\n    runtime: container-rootless\nagents:\n  silent:\n    engine: claude-code\n  own:\n    engine: claude-code\n    runtime: host\n  other:\n    engine: opencode\n"];
@@ -1418,6 +1419,7 @@ fn drive_of(request: client_args::RunRequest) -> library::config::engines::Drive
     drive
 }
 
+/// A dry run's drive carries the engine's command, session home, auth and env from the config, plus the agent's own passthrough settings.
 #[test]
 fn test_a_dry_run_carries_the_engine_block_and_the_agent_s_passthrough() {
     use library::config::engines::AuthSource;
@@ -1444,6 +1446,7 @@ fn test_a_dry_run_carries_the_engine_block_and_the_agent_s_passthrough() {
     assert_eq!(vars(&own.env), ["TASKLOOM_HOME", "E1", "E2"]);
 }
 
+/// A launch that selects profiles by hand, with no agent, drives the default engine with that engine's block.
 #[test]
 fn test_a_launch_with_no_agent_takes_the_default_engine_s_block() {
     let by_hand = drive_of(client_args::RunRequest {
@@ -1455,8 +1458,8 @@ fn test_a_launch_with_no_agent_takes_the_default_engine_s_block() {
     assert_eq!(vars(&by_hand.env), ["TASKLOOM_HOME", "E1"]);
 }
 
-// `run --engine X` drives X: the plan's drive is X's own block, never the
-// agent's engine's command, home or credential (the one-shot path trusts it)
+/// `run --engine X` drives X: the plan's drive is X's own block, never the
+/// agent's engine's command, home or credential (the one-shot path trusts it)
 #[test]
 fn test_an_engine_override_carries_the_overriding_engine_s_drive_not_the_agent_s() {
     let other = drive_of(client_args::RunRequest {
@@ -1494,6 +1497,7 @@ fn notices_of(layers: &str, agent: &str) -> Vec<String> {
         .collect()
 }
 
+/// A launch whose runtime replaces a stricter engine runtime is reported as weakening isolation, whether the agent or `--runtime` weakens it.
 #[test]
 fn test_a_launch_that_weakens_the_engine_s_runtime_says_so() {
     let layers = "schema_version: 9\nengines:\n  claude-code:\n    runtime: container-rootless\nagents:\n  open:\n    engine: claude-code\n    runtime: host\n  swapped:\n    engine: claude-code\n    runtime: container-rootful\n  tighter:\n    engine: claude-code\n    runtime: container-rootless\n  silent:\n    engine: claude-code\n";
@@ -1555,6 +1559,7 @@ fn host_notices(layers: &[&str], agent: &str, engine: &str) -> Vec<Notice> {
         .collect()
 }
 
+/// A launch on an engine whose session home is the host says so with a notice naming the setting, and a session home or no setting says nothing.
 #[test]
 fn test_a_launch_on_her_own_engine_setup_says_so() {
     let home = "schema_version: 9\nengines:\n  claude-code:\n    session_home: host\n  opencode:\n    session_home: session\nagents:\n  dev:\n    engine: claude-code\n  oc:\n    engine: opencode\n";
@@ -1576,9 +1581,9 @@ fn test_a_launch_on_her_own_engine_setup_says_so() {
     assert_eq!(host_notices(&layers, "", "").len(), 1);
 }
 
-// Owner ruling of 2026-11-13 (superseding 44(b) for this key): the agent's
-// own session_home stands over its engine block's, the launch reads that
-// effective value, and the notice names the key that said it.
+/// Owner ruling of 2026-11-13 (superseding 44(b) for this key): the agent's
+/// own session_home stands over its engine block's, the launch reads that
+/// effective value, and the notice names the key that said it.
 #[test]
 fn test_an_agent_s_own_session_home_drives_the_launch_and_its_notice() {
     let home = "schema_version: 9\nengines:\n  claude-code:\n    session_home: host\nagents:\n  own:\n    engine: claude-code\n    session_home: host\n  calm:\n    engine: claude-code\n    session_home: session\n  plain:\n    engine: opencode\n    session_home: host\n";
@@ -1614,9 +1619,9 @@ fn test_an_agent_s_own_session_home_drives_the_launch_and_its_notice() {
     assert_eq!(settings.session_home.source, "layer-0.yaml");
 }
 
-// ruling 46 at either level: an agent's `session_home: host` in an untrusted
-// project's layer is held back and said, and the launch runs on a session
-// home
+/// ruling 46 at either level: an agent's `session_home: host` in an untrusted
+/// project's layer is held back and said, and the launch runs on a session
+/// home
 #[test]
 fn test_an_untrusted_project_agent_s_host_session_home_is_held_back_and_said() {
     let project = "schema_version: 9\nagents:\n  dev:\n    engine: claude-code\n    session_home: host\n    profiles: [p]\n";
@@ -1642,9 +1647,9 @@ fn test_an_untrusted_project_agent_s_host_session_home_is_held_back_and_said() {
     assert!(host_notices(&layers, "dev", "").is_empty());
 }
 
-// Rulings 59, 60, 89, 106: a run reads where its outputs go and what it does
-// with the dependencies before it is planned; nothing where the config is
-// refused (the plan says why).
+/// Rulings 59, 60, 89, 106: a run reads where its outputs go and what it does
+/// with the dependencies before it is planned; nothing where the config is
+/// refused (the plan says why).
 #[test]
 fn test_a_run_reads_its_output_directory_and_start_sync_from_the_config() {
     use crate::{OnRun, RunSettings};
@@ -1681,6 +1686,7 @@ fn vars(entries: &[env_template::Entry]) -> Vec<&str> {
     entries.iter().map(|e| e.variable.as_str()).collect()
 }
 
+/// The daemon can read an engine's block from the config; an unknown engine yields none and an unreadable config is refused.
 #[test]
 fn test_the_daemon_reads_an_engines_block_from_the_config() {
     let set = ["schema_version: 9\nengines:\n  claude-code:\n    env: [EXTRA]\n"];
@@ -1779,9 +1785,9 @@ fn advised(layers: &str, agent: &str, engine: &str) -> Vec<String> {
         .collect()
 }
 
-// Owner ruling 168: the plan's engine is shown what the plan resolved for it
-// (the agent, its model, effort and permissions), and what it says is a
-// notice of the dry run; another engine is asked nothing.
+/// Owner ruling 168: the plan's engine is shown what the plan resolved for it
+/// (the agent, its model, effort and permissions), and what it says is a
+/// notice of the dry run; another engine is asked nothing.
 #[test]
 fn test_the_plans_engine_is_shown_what_it_resolved_and_its_word_is_a_notice() {
     let layers = "schema_version: 9\nagents:\n  dev:\n    engine: opencode\n    engines:\n      opencode:\n        model: p/m\n        permissions:\n          edit: deny\n";
@@ -1801,9 +1807,9 @@ fn test_the_plans_engine_is_shown_what_it_resolved_and_its_word_is_a_notice() {
     );
 }
 
-// OD-6 (owner, 2026-11-13): a bundle's server named `ctxloom` is shadowed
-// by ctxloom's own in every session, and the plan says so by name; one of
-// another name is said nothing of.
+/// OD-6 (owner, 2026-11-13): a bundle's server named `ctxloom` is shadowed
+/// by ctxloom's own in every session, and the plan says so by name; one of
+/// another name is said nothing of.
 #[test]
 fn test_a_carried_server_named_ctxloom_is_said_shadowed() {
     let said = |server: &str| -> Vec<Notice> {
@@ -1837,8 +1843,8 @@ fn test_a_carried_server_named_ctxloom_is_said_shadowed() {
     assert!(said("mcp/ledger.yaml").is_empty());
 }
 
-// bundle show: a command whose distilled form records another source's
-// digest is stale; one that records its own is not.
+/// bundle show: a command whose distilled form records another source's
+/// digest is stale; one that records its own is not.
 #[test]
 fn test_bundle_show_says_which_commands_distilled_form_is_stale() {
     let files: &[(&str, &str)] = &[
@@ -1861,7 +1867,7 @@ fn test_bundle_show_says_which_commands_distilled_form_is_stale() {
     assert!(shown.commands["old"].stale);
 }
 
-// bundle show of a profile gives it as data, every field it wrote.
+/// bundle show of a profile gives it as data, every field it wrote.
 #[test]
 fn test_viewing_a_profile_gives_each_of_its_fields() {
     let files: &[(&str, &str)] = &[
@@ -1889,8 +1895,8 @@ fn test_viewing_a_profile_gives_each_of_its_fields() {
     assert_eq!(shown.exclude_mcp, ["em"]);
 }
 
-// bundle show of a whole bundle gives its files as data: the manifest first,
-// then the rest by path, each once.
+/// bundle show of a whole bundle gives its files as data: the manifest first,
+/// then the rest by path, each once.
 #[test]
 fn test_viewing_a_whole_bundle_gives_the_manifest_first_then_each_file() {
     let files: &[(&str, &str)] = &[
@@ -1914,9 +1920,9 @@ fn test_viewing_a_whole_bundle_gives_the_manifest_first_then_each_file() {
     );
 }
 
-// OD-41 (D16): a dry run carries the engine's approval_timeout, as a span
-// for the launch and as written with its layer for its Settings; a project
-// layer may say it (it is not one of ruling 46's keys).
+/// OD-41 (D16): a dry run carries the engine's approval_timeout, as a span
+/// for the launch and as written with its layer for its Settings; a project
+/// layer may say it (it is not one of ruling 46's keys).
 #[test]
 fn test_a_dry_run_carries_the_engines_approval_timeout_with_its_layer() {
     let files: &[(&str, &str)] = &[ENVELOPE, ("profiles/p.yaml", "description: p\n")];
@@ -1982,9 +1988,9 @@ fn body(view: &crate::BundleView) -> (String, bool) {
     }
 }
 
-// `bundle mcp-server show <bundle>#mcp/<name>` answers the named bundle's
-// own server: two bundles shipping the same name are two answers, and a
-// bundle the project's profiles lose the name contest to is still shown.
+/// `bundle mcp-server show <bundle>#mcp/<name>` answers the named bundle's
+/// own server: two bundles shipping the same name are two answers, and a
+/// bundle the project's profiles lose the name contest to is still shown.
 #[test]
 fn test_mcp_show_resolves_the_server_within_the_named_bundle() {
     let a: &[(&str, &str)] = &[ENVELOPE, ("mcp/x.yaml", "command: from-a\n")];

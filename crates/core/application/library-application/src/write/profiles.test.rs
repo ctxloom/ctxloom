@@ -46,7 +46,7 @@ fn create(name: &str) -> ProfileCreateRequest {
     }
 }
 
-// profile.feature: Creating a profile writes its definition and it is listed back
+/// profile.feature: Creating a profile writes its definition and it is listed back
 #[test]
 fn test_create_writes_the_definition_in_the_project_bundle() {
     let (library, mem) = world();
@@ -79,6 +79,7 @@ fn test_create_writes_the_definition_in_the_project_bundle() {
         .any(|r| r.name == "new" && r.description == "day-to-day-work"));
 }
 
+/// The project bundle is created on the first profile created and left alone by later ones.
 #[test]
 fn test_the_project_bundle_is_made_the_first_time_and_only_then() {
     let (library, mem) = Setup {
@@ -106,6 +107,7 @@ fn test_the_project_bundle_is_made_the_first_time_and_only_then() {
     );
 }
 
+/// Profile creation can target a named local bundle instead of the project bundle.
 #[test]
 fn test_create_can_target_another_local_bundle() {
     let (library, mem) = world();
@@ -134,8 +136,8 @@ fn test_create_can_target_another_local_bundle() {
     assert!(err(out).contains("BundleNotFound"));
 }
 
-// The vocabulary's `--add-skill` (step 3, j000600): the skills a profile is
-// created with are curated in its definition.
+/// The vocabulary's `--add-skill` (step 3, j000600): the skills a profile is
+/// created with are curated in its definition.
 #[test]
 fn test_create_curates_the_skills_it_is_given() {
     let (library, mem) = world();
@@ -155,7 +157,7 @@ fn test_create_curates_the_skills_it_is_given() {
     );
 }
 
-// profile.feature: A profile that names neither a bundle nor a parent is refused
+/// profile.feature: A profile that names neither a bundle nor a parent is refused
 #[test]
 fn test_create_refuses_what_composes_nothing_and_what_it_cannot_name() {
     let (library, mem) = world();
@@ -175,7 +177,7 @@ fn test_create_refuses_what_composes_nothing_and_what_it_cannot_name() {
     assert_eq!(mem.writes(), 0);
 }
 
-// profile.feature: Inheriting from a profile that does not exist is refused at creation
+/// profile.feature: Inheriting from a profile that does not exist is refused at creation
 #[test]
 fn test_create_refuses_a_parent_that_does_not_exist_but_not_a_remote_one() {
     let (library, mem) = world();
@@ -197,7 +199,7 @@ fn test_create_refuses_a_parent_that_does_not_exist_but_not_a_remote_one() {
     library.profile_create(&plain(), &good).result.unwrap();
 }
 
-// profile.feature: A bundle is attached to a profile and detached again
+/// profile.feature: A bundle is attached to a profile and detached again
 #[test]
 fn test_modify_names_its_changes_and_touches_only_those_lines() {
     let (library, mem) = world();
@@ -232,7 +234,7 @@ fn test_modify_names_its_changes_and_touches_only_those_lines() {
     assert_eq!(mem.log(), ["apply project"]);
 }
 
-// profile.feature: A modify that was told to change nothing says so
+/// profile.feature: A modify that was told to change nothing says so
 #[test]
 fn test_a_modify_with_nothing_to_change_says_so_and_writes_nothing() {
     let (library, mem) = world();
@@ -260,6 +262,7 @@ fn test_a_modify_with_nothing_to_change_says_so_and_writes_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// A modify of a missing profile, a missing parent or an unknown label is refused with the matching error and writes nothing.
 #[test]
 fn test_modify_refuses_a_profile_nobody_has_a_parent_nobody_has_and_a_label_nobody_knows() {
     let (library, mem) = world();
@@ -285,7 +288,7 @@ fn test_modify_refuses_a_profile_nobody_has_a_parent_nobody_has_and_a_label_nobo
     assert_eq!(mem.writes(), 1);
 }
 
-// profile.feature: Editing a profile in the configured editor round-trips into the file
+/// profile.feature: Editing a profile in the configured editor round-trips into the file
 #[test]
 fn test_edit_keeps_what_the_editor_left_if_it_still_reads() {
     let (library, mem) = world();
@@ -303,6 +306,7 @@ fn test_edit_keeps_what_the_editor_left_if_it_still_reads() {
     assert_eq!(mem.edits(), [("dev.yaml".to_string(), DEV.to_string())]);
 }
 
+/// An edit that leaves the profile as it was, or leaves it unparseable or with an unknown key, or names a missing profile, writes nothing.
 #[test]
 fn test_an_edit_that_changes_nothing_or_breaks_the_profile_writes_nothing() {
     let (library, mem) = world();
@@ -319,7 +323,7 @@ fn test_an_edit_that_changes_nothing_or_breaks_the_profile_writes_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
-// profile.feature: Export, remove, and re-import a profile
+/// profile.feature: Export, remove, and re-import a profile
 #[test]
 fn test_export_writes_the_definition_where_asked() {
     let (library, mem) = world();
@@ -336,6 +340,7 @@ fn test_export_writes_the_definition_where_asked() {
     assert!(err(library.profile_export(&plain(), "nosuch", "x")).contains("NotFound"));
 }
 
+/// Importing a profile file puts it in the project bundle named after the file.
 #[test]
 fn test_import_puts_the_definition_in_the_project_bundle_under_the_files_name() {
     let (library, mem) = world();
@@ -361,7 +366,7 @@ fn test_import_puts_the_definition_in_the_project_bundle_under_the_files_name() 
     );
 }
 
-// profile.feature: Importing over an existing profile refuses, and the local edit survives
+/// profile.feature: Importing over an existing profile refuses, and the local edit survives
 #[test]
 fn test_import_over_a_profile_refuses_unless_forced_and_the_local_edit_survives() {
     let (library, mem) = world();
@@ -387,6 +392,7 @@ fn test_import_over_a_profile_refuses_unless_forced_and_the_local_edit_survives(
         .contains("SHARED"));
 }
 
+/// Import refuses a file that is not a valid profile, a missing file and a file whose name is not a legal profile name.
 #[test]
 fn test_import_refuses_what_is_no_profile_and_what_is_not_there() {
     let (library, mem) = world();
@@ -410,7 +416,7 @@ fn test_import_refuses_what_is_no_profile_and_what_is_not_there() {
     assert_eq!(mem.writes(), 0);
 }
 
-// profile.feature: Bare profile remove reports what would go and destroys nothing
+/// profile.feature: Bare profile remove reports what would go and destroys nothing
 #[test]
 fn test_remove_without_yes_names_the_bundles_and_destroys_nothing() {
     let (library, mem) = world();
@@ -428,6 +434,7 @@ fn test_remove_without_yes_names_the_bundles_and_destroys_nothing() {
     assert!(err(library.profile_remove(&plain(), "nosuch", false)).contains("NotFound"));
 }
 
+/// Confirmed removal deletes that profile's file and nothing else.
 #[test]
 fn test_remove_with_yes_takes_that_profile_file_only() {
     let (library, mem) = world();
@@ -447,7 +454,7 @@ fn test_remove_with_yes_takes_that_profile_file_only() {
     assert!(err(library.profile_remove(&plain(), "dev", true)).contains("NotFound"));
 }
 
-// OQ-6 (design §1.3): a created or imported profile's name is an ID.
+/// OQ-6 (design §1.3): a created or imported profile's name is an ID.
 #[test]
 fn test_create_and_import_refuse_a_name_that_is_no_id() {
     let (library, mem) = world();

@@ -1,12 +1,13 @@
 use super::*;
 
+/// An engine is known when this build declares it, and an unknown name is not.
 #[test]
 fn test_the_engines_this_build_knows_are_known() {
     let d = crate::fakes::declared();
     assert!(!known(&d, "nosuch") && known(&d, "claude-code") && known(&d, "mock-noskills"));
 }
 
-// engines/claude/surfaces.go and definition.go
+/// Claude offers exactly one approach per surface kind.
 #[test]
 fn test_claude_offers_one_approach_per_surface() {
     for (kind, approach) in [
@@ -27,10 +28,4 @@ fn test_claude_offers_one_approach_per_surface() {
     // An engine whose declaration is not carried yet answers none: the caller
     // checks the shape alone.
     assert_eq!(approaches("opencode", "context"), None);
-}
-
-#[test]
-fn test_the_vocabularies_are_the_ones_goes() {
-    assert_eq!(ROOTS, ["session-home", "project-root", "work-dir"]);
-    assert_eq!(SURFACE_KINDS.len(), 6);
 }

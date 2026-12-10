@@ -10,8 +10,8 @@ fn english(d: &dyn Diagnostic) -> String {
     d.english()
 }
 
-// plan §2 (14.37): a diagnostic's code is crate-prefixed, its message is in
-// the catalog (not the bare key), and every sample is a distinct variant.
+/// plan §2 (14.37): a diagnostic's code is crate-prefixed, its message is in
+/// the catalog (not the bare key), and every sample is a distinct variant.
 #[test]
 fn test_every_sample_has_a_prefixed_code_and_an_english_message() {
     let samples = diagnostic_samples();
@@ -36,8 +36,8 @@ fn test_every_sample_has_a_prefixed_code_and_an_english_message() {
     assert_eq!(own.len(), total, "a code is used twice");
 }
 
-// config_version_refusal_test.go (owner override, D15): the three refusals
-// carry the path and the numbers, in their display and their English.
+/// config_version_refusal_test.go (owner override, D15): the three refusals
+/// carry the path and the numbers, in their display and their English.
 #[test]
 fn test_the_generation_refusals_show_their_path_and_numbers() {
     let newer = AppError::ConfigNewer {
@@ -90,7 +90,7 @@ fn test_the_generation_refusals_show_their_path_and_numbers() {
     );
 }
 
-// An error carries its args into its display and its English.
+/// An error carries its args into its display and its English.
 #[test]
 fn test_an_app_error_shows_its_args() {
     let error = AppError::UnknownSection {
@@ -106,7 +106,7 @@ fn test_an_app_error_shows_its_args() {
     assert!(english(&error).contains("nonsense"));
 }
 
-// Notices: code, args, display.
+/// Each notice has its own code and shows its args in its display and English text.
 #[test]
 fn test_notices_name_themselves_and_show_their_args() {
     let finding = Notice::Finding {
@@ -138,8 +138,8 @@ fn test_notices_name_themselves_and_show_their_args() {
     assert!(english(&finding).contains("a thing"));
 }
 
-// virtuous-word: the notices and refusals of the companion slice are in the
-// samples the catalog test walks.
+/// virtuous-word: the notices and refusals of the companion slice are in the
+/// samples the catalog test walks.
 #[test]
 fn the_companion_diagnostics_have_samples() {
     let codes: Vec<String> = diagnostic_samples()
@@ -159,8 +159,8 @@ fn the_companion_diagnostics_have_samples() {
     }
 }
 
-// The refusals of the application itself are among the samples (not only the
-// write side's, the versions' and the notices').
+/// The refusals of the application itself are among the samples (not only the
+/// write side's, the versions' and the notices').
 #[test]
 fn the_applications_own_refusals_have_samples() {
     let codes: Vec<String> = diagnostic_samples()
@@ -175,9 +175,9 @@ fn the_applications_own_refusals_have_samples() {
     );
 }
 
-// Ruling 152: an adapter's error broke (32); a refusal of the read model or a
-// write, and every other error but the plan's fatal findings, declines (48);
-// the plan's fatal findings are 21. A write whose ports were not wired broke.
+/// Ruling 152: an adapter's error broke (32); a refusal of the read model or a
+/// write, and every other error but the plan's fatal findings, declines (48);
+/// the plan's fatal findings are 21. A write whose ports were not wired broke.
 #[test]
 fn test_an_error_is_failed_declined_or_fatal_by_its_kind() {
     use exit_code::{Exit, ExitClass};
@@ -200,8 +200,8 @@ fn test_an_error_is_failed_declined_or_fatal_by_its_kind() {
     assert_eq!(taken.code(), "library-application-write-agent-exists");
 }
 
-// The notice names the key that said `host`: the engine block's words are
-// the owner's approved sentence exactly; an agent's name its own key.
+/// The notice names the key that said `host`: the engine block's words are
+/// the owner's approved sentence exactly; an agent's name its own key.
 #[test]
 fn test_the_host_notice_names_the_key_that_said_it() {
     let engine = Notice::SessionHomeHost {
@@ -227,7 +227,7 @@ fn test_the_host_notice_names_the_key_that_said_it() {
     ));
 }
 
-// The config version refusals are among the samples.
+/// The config version refusals are among the samples.
 #[test]
 fn the_config_version_refusals_have_samples() {
     let codes: Vec<String> = diagnostic_samples()
@@ -257,9 +257,9 @@ fn codes(notices: &[Notice]) -> Vec<String> {
     notices.iter().map(|n| n.code().to_string()).collect()
 }
 
-// Ruling 5 (2026-12-03): a command other than `doctor` says its library's
-// stale distilled forms in one line, a count, never a line each. The other
-// notices are said as they were, in order, ahead of the count.
+/// Ruling 5 (2026-12-03): a command other than `doctor` says its library's
+/// stale distilled forms in one line, a count, never a line each. The other
+/// notices are said as they were, in order, ahead of the count.
 #[test]
 fn test_collapse_stale_turns_every_stale_distilled_notice_into_one_count() {
     let said = Notice::collapse_stale(vec![
@@ -284,6 +284,7 @@ fn test_collapse_stale_turns_every_stale_distilled_notice_into_one_count() {
     assert!(count.contains('3'), "the count says how many: {count}");
 }
 
+/// Notices holding no stale-distilled notice pass through collapsing unchanged and in order.
 #[test]
 fn test_collapse_stale_leaves_notices_with_none_stale_as_they_were() {
     let said = Notice::collapse_stale(vec![
@@ -333,6 +334,7 @@ fn test_a_missing_companion_hint_names_it_says_what_it_is_and_how_to_install_it(
     }
 }
 
+/// The lead-in line of the companion hints is its own one-line notice, worded as optional and coded apart from a hint.
 #[test]
 fn test_the_lead_in_to_the_hints_is_a_notice_of_its_own() {
     let lead = english(&Notice::CompanionHintsIntro);

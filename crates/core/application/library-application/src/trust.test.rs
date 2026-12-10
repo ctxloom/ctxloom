@@ -11,6 +11,7 @@ fn held(path: &str, value: &str) -> HeldBack {
     }
 }
 
+/// Trust holds back exactly the project-layer settings that choose what to execute or read: a session home, an engine command and a login file.
 #[test]
 fn a_project_layers_project_only_settings_are_what_trust_allows() {
     let library = Setup {
@@ -31,6 +32,7 @@ fn a_project_layers_project_only_settings_are_what_trust_allows() {
     );
 }
 
+/// The user's own home layer is never held back, however it sets those fields.
 #[test]
 fn the_home_layer_says_nothing_trust_allows() {
     let library = Setup {
@@ -44,6 +46,7 @@ fn the_home_layer_says_nothing_trust_allows() {
     assert_eq!(library.trust_settings().unwrap(), []);
 }
 
+/// A project's own `ctxloom` bundle shadows the built-in one, so trust names it as a setting to be allowed.
 #[test]
 fn a_project_ctxloom_bundle_is_allowed_by_trust_too() {
     let library = Setup {
@@ -58,6 +61,7 @@ fn a_project_ctxloom_bundle_is_allowed_by_trust_too() {
     assert!(settings[0].value.contains("ctxloom"), "{settings:?}");
 }
 
+/// Without a project bundles directory there is no project `ctxloom` bundle to allow.
 #[test]
 fn a_project_with_no_bundles_directory_has_no_ctxloom_bundle() {
     let library = Setup {
@@ -70,6 +74,7 @@ fn a_project_with_no_bundles_directory_has_no_ctxloom_bundle() {
     assert_eq!(library.trust_settings().unwrap(), []);
 }
 
+/// With no project there is no project layer, so nothing needs trusting.
 #[test]
 fn outside_a_project_trust_allows_nothing() {
     let library = Setup {
@@ -81,6 +86,7 @@ fn outside_a_project_trust_allows_nothing() {
     assert_eq!(library.trust_settings().unwrap(), []);
 }
 
+/// A project layer that cannot be parsed fails the trust listing rather than being read as empty.
 #[test]
 fn a_project_layer_that_does_not_parse_is_refused() {
     let library = Setup {
@@ -111,10 +117,10 @@ fn planned(library: &crate::Library, flags: &client_args::Flags) -> crate::DryRu
         .plan
 }
 
-// Step 8 U2, owner Q8: an untrusted project's held-back settings are named
-// by the plan only where THIS launch reads them, its engine's block and its
-// agent's; the plan runs without them (so the credential is read without a
-// held-back auth.file, Q9).
+/// Step 8 U2, owner Q8: an untrusted project's held-back settings are named
+/// by the plan only where THIS launch reads them, its engine's block and its
+/// agent's; the plan runs without them (so the credential is read without a
+/// held-back auth.file, Q9).
 #[test]
 fn an_untrusted_plan_names_the_held_back_settings_its_launch_reads() {
     let plan = planned(&says_all(), &crate::fakes::plain());
@@ -135,7 +141,7 @@ fn an_untrusted_plan_names_the_held_back_settings_its_launch_reads() {
     );
 }
 
-// Owner Q8: a launch on the other engine reads that engine's block alone.
+/// Owner Q8: a launch on the other engine reads that engine's block alone.
 #[test]
 fn a_launch_on_another_engine_reads_that_engines_block() {
     let request = client_args::RunRequest {
@@ -153,8 +159,8 @@ fn a_launch_on_another_engine_reads_that_engines_block() {
     );
 }
 
-// S23: a trusted project's own settings apply, and nothing is held back or
-// said.
+/// S23: a trusted project's own settings apply, and nothing is held back or
+/// said.
 #[test]
 fn a_trusted_project_keeps_its_own_settings() {
     let library = says_all();
@@ -177,7 +183,7 @@ fn a_trusted_project_keeps_its_own_settings() {
     assert_eq!(plan.drive.session_home, "host");
 }
 
-// The home layer is the user's own: nothing of it is ever held back.
+/// The home layer is the user's own: nothing of it is ever held back.
 #[test]
 fn the_home_layer_holds_nothing_back() {
     let library = Setup {
@@ -206,9 +212,9 @@ fn untrusted(notices: &[crate::Notice]) -> Vec<(String, String, String)> {
         .collect()
 }
 
-// Step 10a U7 (D7): an untrusted project's held-back setting is said by its
-// typed notice, one per setting, wherever the configuration is read; ruling
-// 46's untyped "is ignored" warning is gone.
+/// Step 10a U7 (D7): an untrusted project's held-back setting is said by its
+/// typed notice, one per setting, wherever the configuration is read; ruling
+/// 46's untyped "is ignored" warning is gone.
 #[test]
 fn an_untrusted_read_says_each_held_back_setting_as_its_typed_notice() {
     let read = says_all().engine_show(&crate::fakes::plain(), "claude-code");
@@ -241,7 +247,7 @@ fn an_untrusted_read_says_each_held_back_setting_as_its_typed_notice() {
     );
 }
 
-// Trusted, nothing is held back, so nothing is said.
+/// Trusted, nothing is held back, so nothing is said.
 #[test]
 fn a_trusted_read_says_no_setting_held_back() {
     let flags = client_args::Flags {

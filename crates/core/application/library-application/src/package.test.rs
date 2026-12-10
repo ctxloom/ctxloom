@@ -61,8 +61,8 @@ fn package() -> crate::EnginePackage {
         .expect("a package")
 }
 
-// materialize.feature: the default agent's profiles are the set when none is
-// named; the bundle's context is assembled.
+/// materialize.feature: the default agent's profiles are the set when none is
+/// named; the bundle's context is assembled.
 #[test]
 fn test_the_package_is_the_default_agents_profiles_assembled() {
     let p = package();
@@ -74,8 +74,8 @@ fn test_the_package_is_the_default_agents_profiles_assembled() {
     assert!(p.has_agents && p.has_profiles);
 }
 
-// materialize.feature: ".mock/commands/demo/example.md": a command is
-// `<bundle>/<name>`.
+/// materialize.feature: ".mock/commands/demo/example.md": a command is
+/// `<bundle>/<name>`.
 #[test]
 fn test_a_bundles_commands_are_named_for_their_bundle() {
     let p = package();
@@ -85,10 +85,10 @@ fn test_a_bundles_commands_are_named_for_their_bundle() {
     assert_eq!(p.commands[0].body, "EXAMPLE-BODY");
 }
 
-// j000600_agent_skill.feature: a skill arrives whole, under its frontmatter
-// name, its exec bit from its metadata's `executable:`; the metadata is
-// delivered with the directory (owner T27), so an engine's skills directory
-// holds it too.
+/// j000600_agent_skill.feature: a skill arrives whole, under its frontmatter
+/// name, its exec bit from its metadata's `executable:`; the metadata is
+/// delivered with the directory (owner T27), so an engine's skills directory
+/// holds it too.
 #[test]
 fn test_a_skill_arrives_whole_under_its_frontmatter_name() {
     let p = package();
@@ -143,9 +143,9 @@ fn vault_package(profile: &'static str) -> crate::EnginePackage {
     .expect("a package")
 }
 
-// cli/skill.feature "Profile skill curation exports only the curated skill,
-// not the bundle's other one" (Go's composite assembly: a profile that
-// curates skills exports those, not every skill of the bundles it includes).
+/// cli/skill.feature "Profile skill curation exports only the curated skill,
+/// not the bundle's other one" (Go's composite assembly: a profile that
+/// curates skills exports those, not every skill of the bundles it includes).
 #[test]
 fn test_a_profile_that_curates_skills_exports_only_those() {
     let p = vault_package("bundles: [vault]\nskills: [vault#skills/reviewer]\n");
@@ -153,7 +153,7 @@ fn test_a_profile_that_curates_skills_exports_only_those() {
     assert_eq!(names, vec!["reviewer"]);
 }
 
-// The same profile without curation exports every skill its bundles hold.
+/// The same profile without curation exports every skill its bundles hold.
 #[test]
 fn test_a_profile_that_curates_nothing_exports_every_bundle_skill() {
     let p = vault_package("bundles: [vault]\n");
@@ -162,8 +162,8 @@ fn test_a_profile_that_curates_nothing_exports_every_bundle_skill() {
     assert_eq!(names, vec!["planner", "reviewer"]);
 }
 
-// Go's composite assembly treats commands alike: curated commands replace the
-// bundles' whole set.
+/// Go's composite assembly treats commands alike: curated commands replace the
+/// bundles' whole set.
 #[test]
 fn test_a_profile_that_curates_commands_exports_only_those() {
     let p = vault_package("bundles: [vault]\ncommands: [vault#commands/review]\n");
@@ -171,9 +171,9 @@ fn test_a_profile_that_curates_commands_exports_only_those() {
     assert_eq!(names, vec!["vault/review"]);
 }
 
-// manage.feature: a server the bundle ships is carried; ctxloom's own, served
-// by the session's endpoint, is carried as such (and registers nothing at
-// rest).
+/// manage.feature: a server the bundle ships is carried; ctxloom's own, served
+/// by the session's endpoint, is carried as such (and registers nothing at
+/// rest).
 #[test]
 fn test_the_servers_the_bundles_ship_are_carried_with_who_serves_them() {
     let p = package();
@@ -186,8 +186,8 @@ fn test_the_servers_the_bundles_ship_are_carried_with_who_serves_them() {
     assert_eq!(own.served_by, "session-endpoint");
 }
 
-// manage.feature: "Listing hooks shows the resolved order and where each came
-// from": profile hooks, then the bundle's by `order:`, then ctxloom's own.
+/// manage.feature: "Listing hooks shows the resolved order and where each came
+/// from": profile hooks, then the bundle's by `order:`, then ctxloom's own.
 #[test]
 fn test_hooks_merge_by_append_each_bundle_ordered_by_its_own_order() {
     let p = package();
@@ -216,9 +216,9 @@ fn test_hooks_merge_by_append_each_bundle_ordered_by_its_own_order() {
     assert_eq!(source("echo FROM-PROFILE"), "dev");
 }
 
-// A profile hook that does not read as a hook (a misspelled tool class) is
-// left out of the package that installs the profile's hooks into a session,
-// and the install SAYS which hook it left out: it is never dropped silently.
+/// A profile hook that does not read as a hook (a misspelled tool class) is
+/// left out of the package that installs the profile's hooks into a session,
+/// and the install SAYS which hook it left out: it is never dropped silently.
 #[test]
 fn test_a_profile_hook_the_install_leaves_out_is_said() {
     let project: &[(&str, &str)] = &[
@@ -256,8 +256,8 @@ fn test_a_profile_hook_the_install_leaves_out_is_said() {
     assert_eq!(installed, ["ok"]);
 }
 
-// 8.4: ctxloom's own session-start and skill-mates callbacks ride every
-// package; skill-mates is narrowed to the skill tool class.
+/// 8.4: ctxloom's own session-start and skill-mates callbacks ride every
+/// package; skill-mates is narrowed to the skill tool class.
 #[test]
 fn test_ctxloom_own_callbacks_ride_every_package() {
     let p = package();
@@ -281,8 +281,8 @@ fn test_ctxloom_own_callbacks_ride_every_package() {
     );
 }
 
-// manage.feature: "Statusline can be disabled and re-enabled": the choice is
-// kept in the project's config.
+/// manage.feature: "Statusline can be disabled and re-enabled": the choice is
+/// kept in the project's config.
 #[test]
 fn test_the_statusline_choice_is_kept_in_the_projects_config() {
     let (library, mem) = setup().fixture();
@@ -310,8 +310,8 @@ fn test_the_statusline_choice_is_kept_in_the_projects_config() {
     assert!(p.statusline);
 }
 
-// manage.feature: a profile naming a bundle that is not installed is a fatal
-// finding under strict, and none under --degraded.
+/// manage.feature: a profile naming a bundle that is not installed is a fatal
+/// finding under strict, and none under --degraded.
 #[test]
 fn test_a_missing_bundle_is_fatal_unless_degraded() {
     let bundles: &[(&str, &[(&str, &str)])] = &[(
@@ -340,8 +340,8 @@ fn test_a_missing_bundle_is_fatal_unless_degraded() {
     assert!(waived.result.unwrap().fatal.is_empty());
 }
 
-// materialize.feature: profiles named on the command line replace the default
-// agent's.
+/// materialize.feature: profiles named on the command line replace the default
+/// agent's.
 #[test]
 fn test_named_profiles_replace_the_default_agents() {
     let request = PackageRequest {
@@ -355,6 +355,7 @@ fn test_named_profiles_replace_the_default_agents() {
     assert_eq!(p.profiles, vec!["dev".to_string()]);
 }
 
+/// The package lists the engines this build declares, nothing more or less.
 #[test]
 fn test_the_engines_are_the_ones_this_build_knows() {
     let names = setup().library().engine_names();
@@ -367,6 +368,7 @@ fn test_the_engines_are_the_ones_this_build_knows() {
     assert_eq!(names, known);
 }
 
+/// A package uses distilled forms by default and uses originals when `config.content_form` is `original`.
 #[test]
 fn test_distilled_forms_are_preferred_unless_the_config_says_not() {
     assert!(package().use_distilled);
@@ -401,6 +403,7 @@ const NO_AGENTS: &str = "schema_version: 9\n";
 const AGENT_WITHOUT_PROFILES: &str =
     "schema_version: 9\nagents:\n  a:\n    engine: mock\ndefault_agent: a\n";
 
+/// The package reports separately whether the project has agents and whether any profile exists to bind them to, so a caller can tell the cases apart.
 #[test]
 fn test_a_project_says_whether_it_has_agents_and_profiles_to_bind_them_to() {
     let bare = packaged(NO_AGENTS, &[("project", &[ENVELOPE])]);
@@ -424,6 +427,7 @@ fn test_a_project_says_whether_it_has_agents_and_profiles_to_bind_them_to() {
     assert!(in_bundle.has_profiles);
 }
 
+/// Saving the statusline choice rewrites only that key and keeps the rest of the `config` section.
 #[test]
 fn test_the_statusline_choice_keeps_the_other_config_entries() {
     let held = Setup {
@@ -441,9 +445,9 @@ fn test_the_statusline_choice_keeps_the_other_config_entries() {
     assert!(!config.contains("statusline: ctxloom"), "{config}");
 }
 
-// Owner ruling of 2026-11-12: init writes when conditional guidance loads
-// into the project's config as `config.premised`, keeping the section's
-// other entries; a second answer replaces the first.
+/// Owner ruling of 2026-11-12: init writes when conditional guidance loads
+/// into the project's config as `config.premised`, keeping the section's
+/// other entries; a second answer replaces the first.
 #[test]
 fn test_the_premised_choice_is_written_and_keeps_the_other_config_entries() {
     let held = Setup {
@@ -468,8 +472,8 @@ fn test_the_premised_choice_is_written_and_keeps_the_other_config_entries() {
     assert!(!config.contains("premised: always"), "{config}");
 }
 
-// Rulings 89, 106: init writes the output directory she chose into the
-// project's config as `output.dir`, keeping what else the config holds.
+/// Rulings 89, 106: init writes the output directory she chose into the
+/// project's config as `output.dir`, keeping what else the config holds.
 #[test]
 fn test_the_output_directory_is_written_to_the_projects_config() {
     let (library, mem) = setup().fixture();
@@ -556,8 +560,8 @@ mod companions {
             .collect()
     }
 
-    // Go's ResolveBundleHooksFor: companions' hooks, then the profile
-    // bundles', after the profiles' own and before ctxloom's callbacks.
+    /// Go's ResolveBundleHooksFor: companions' hooks, then the profile
+    /// bundles', after the profiles' own and before ctxloom's callbacks.
     #[test]
     fn companion_hooks_follow_the_profiles_own_and_precede_the_bundles() {
         let p = package_with(&plain(), WITH, &both());
@@ -577,6 +581,7 @@ mod companions {
         );
     }
 
+    /// A companion's hook carries its abstract tool classes through, leaving the engine to map them to its own tool names.
     #[test]
     fn a_companion_hook_keeps_its_tool_class_for_the_engine_to_map() {
         let p = package_with(&plain(), WITH, &both());
@@ -589,6 +594,7 @@ mod companions {
         assert_eq!(tools, ["shell", "file_edit"]);
     }
 
+    /// With companions present, ctxloom's own callbacks still run after every bundle and companion hook of the same event.
     #[test]
     fn ctxloom_own_callbacks_still_come_last() {
         let p = package_with(&plain(), WITH, &both());
@@ -608,8 +614,8 @@ mod companions {
         assert_eq!(kinds, ["context"]);
     }
 
-    // Go's commandCollector.fromBundles(CompanionRefs()): every command of
-    // every companion, by companion name, named for the companion.
+    /// Go's commandCollector.fromBundles(CompanionRefs()): every command of
+    /// every companion, by companion name, named for the companion.
     #[test]
     fn a_companions_commands_are_named_for_the_companion_in_name_order() {
         let p = package_with(&plain(), WITH, &both());
@@ -628,7 +634,7 @@ mod companions {
         );
     }
 
-    // "a curation names bundle commands, never theirs".
+    /// A profile's command curation selects bundle commands only; a companion's commands are always delivered.
     #[test]
     fn a_companions_commands_are_unconditional_under_a_curation() {
         let project: &'static [(&str, &str)] = &[
@@ -653,6 +659,7 @@ mod companions {
         assert_eq!(names, ["demo/example", "alpha/check", "zeta/check"]);
     }
 
+    /// A companion's MCP server is carried into the package with its command and arguments beside the bundles' servers.
     #[test]
     fn a_companions_mcp_server_is_carried_with_its_command() {
         let p = package_with(&plain(), WITH, &both());
@@ -665,8 +672,8 @@ mod companions {
         assert!(p.fatal.is_empty(), "{:?}", p.fatal);
     }
 
-    // Go: companions claim first; a profile bundle declaring the name is the
-    // contest's loser, loudly.
+    /// Go: companions claim first; a profile bundle declaring the name is the
+    /// contest's loser, loudly.
     #[test]
     fn a_profile_bundle_cannot_take_a_name_a_companion_claimed() {
         let rival = "run:\n  version: 1.0.0\n  mcp:\n    tool:\n      command: companion-tool\n";
@@ -682,6 +689,7 @@ mod companions {
         assert_eq!(p.fatal.len(), 1, "{:?}", p.fatal);
     }
 
+    /// `--no-companions` removes a companion's hooks, commands and servers from the package.
     #[test]
     fn no_companions_flag_delivers_nothing_of_them() {
         let flags = Flags {
@@ -696,6 +704,7 @@ mod companions {
         assert!(p.mcp.iter().all(|m| m.name != "alpha-tool"));
     }
 
+    /// With no companions registered the package holds only the bundles' hooks and commands.
     #[test]
     fn a_package_without_companions_is_unchanged() {
         let p = package_with(&plain(), CONFIG, &[]);
@@ -721,10 +730,10 @@ fn item_scoped_package(bundles: &'static str) -> crate::EnginePackage {
     .expect("a package")
 }
 
-// Go's `reportBundleRefLoadFailure` (internal/core/config/config_bundles.go):
-// a profile's `bundles:` entry may be ITEM-SCOPED (`<bundle>#fragments/<f>`),
-// selecting one fragment; it names no bundle to load servers and hooks from,
-// so it contributes none, and is no finding. Its fragment still loads.
+/// Go's `reportBundleRefLoadFailure` (internal/core/config/config_bundles.go):
+/// a profile's `bundles:` entry may be ITEM-SCOPED (`<bundle>#fragments/<f>`),
+/// selecting one fragment; it names no bundle to load servers and hooks from,
+/// so it contributes none, and is no finding. Its fragment still loads.
 #[test]
 fn test_a_fragment_reference_in_bundles_is_no_finding_and_its_fragment_loads() {
     let p = item_scoped_package("demo#fragments/testing");
@@ -732,9 +741,9 @@ fn test_a_fragment_reference_in_bundles_is_no_finding_and_its_fragment_loads() {
     assert!(p.context.contains("FRAGMENT-BODY-testing"), "{}", p.context);
 }
 
-// The same rule, whichever spelling the item reference takes: a canonical one
-// reaches its bundle, but selects one fragment of it, so the bundle's
-// servers, hooks, commands and skills are not the profile's.
+/// The same rule, whichever spelling the item reference takes: a canonical one
+/// reaches its bundle, but selects one fragment of it, so the bundle's
+/// servers, hooks, commands and skills are not the profile's.
 #[test]
 fn test_a_fragment_reference_brings_none_of_its_bundles_servers_hooks_commands_or_skills() {
     for reference in [
@@ -765,8 +774,8 @@ fn test_a_fragment_reference_brings_none_of_its_bundles_servers_hooks_commands_o
     }
 }
 
-// Beside a whole-bundle reference to the same bundle, the item reference
-// changes nothing: the whole bundle's servers are carried once.
+/// Beside a whole-bundle reference to the same bundle, the item reference
+/// changes nothing: the whole bundle's servers are carried once.
 #[test]
 fn test_a_whole_bundle_reference_beside_its_fragment_reference_still_brings_its_servers() {
     let p = item_scoped_package("demo#fragments/testing, demo");
@@ -824,9 +833,9 @@ fn surfaces_of(agent: &str) -> surface_ports::Inputs {
         .surfaces
 }
 
-// Owner ruling 2026-11-12: everything rides the launch, from the RUN agent's
-// selection: its bundles' hooks, deny list, servers, commands and skills, and
-// none of the default agent's.
+/// Owner ruling 2026-11-12: everything rides the launch, from the RUN agent's
+/// selection: its bundles' hooks, deny list, servers, commands and skills, and
+/// none of the default agent's.
 #[test]
 fn test_a_launch_carries_the_run_agents_surfaces_not_the_default_agents() {
     let s = surfaces_of("other");
@@ -846,8 +855,8 @@ fn test_a_launch_carries_the_run_agents_surfaces_not_the_default_agents() {
     assert!(s.context.is_empty(), "the context rides on its own");
 }
 
-// ctxloom's own callbacks ride with them (the session-start and skill-mates
-// hooks a session needs in any directory).
+/// ctxloom's own callbacks ride with them (the session-start and skill-mates
+/// hooks a session needs in any directory).
 #[test]
 fn test_a_launch_carries_ctxlooms_own_callbacks() {
     let s = surfaces_of("other");
@@ -860,7 +869,7 @@ fn test_a_launch_carries_ctxlooms_own_callbacks() {
         .any(|h| h.args == ["hook", "skill-mates"] && h.tool == "skill"));
 }
 
-// A launch with no agent named carries the default agent's.
+/// A launch with no agent named carries the default agent's.
 #[test]
 fn test_a_launch_with_no_agent_carries_the_default_agents() {
     let s = surfaces_of("");

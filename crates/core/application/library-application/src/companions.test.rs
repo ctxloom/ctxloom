@@ -61,6 +61,7 @@ fn only_reprise(loadout: CompanionLoadout) -> [(&'static str, CompanionLoadout);
     [("reprise", loadout)]
 }
 
+/// A registered companion's fragments are appended after the library's own selected fragments, and only the registered companion is asked.
 #[test]
 fn a_registered_companions_fragment_joins_the_context_after_the_selected_ones() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -74,6 +75,7 @@ fn a_registered_companions_fragment_joins_the_context_after_the_selected_ones() 
     assert_eq!(mem.asked_companions(), ["reprise"]);
 }
 
+/// A companion's fragment is listed as loaded under the `ctxloom+companion:<name>` reference, after the local ones.
 #[test]
 fn the_companion_fragment_is_reported_loaded_under_its_companion_reference() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -88,6 +90,7 @@ fn the_companion_fragment_is_reported_loaded_under_its_companion_reference() {
     );
 }
 
+/// A companion fragment that carries a premise stays out of the context and appears in the premise index under its companion reference.
 #[test]
 fn a_companion_fragment_with_a_premise_is_held_back_and_indexed() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -109,9 +112,9 @@ fn a_companion_fragment_with_a_premise_is_held_back_and_indexed() {
     );
 }
 
-// Owner ruling of 2026-11-12: the premise index tells the agent to run
-// `ctxloom bundle fragment show <name>` for each name it chose, so a companion's
-// name, as the index gives it, is shown too.
+/// Owner ruling of 2026-11-12: the premise index tells the agent to run
+/// `ctxloom bundle fragment show <name>` for each name it chose, so a companion's
+/// name, as the index gives it, is shown too.
 #[test]
 fn a_companion_fragment_is_shown_by_the_name_the_index_gives_it() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -128,6 +131,7 @@ fn a_companion_fragment_is_shown_by_the_name_the_index_gives_it() {
     assert_eq!(shown.content.trim(), "LATER-BODY");
 }
 
+/// Naming a premised companion fragment explicitly delivers its body even though it is held back by default.
 #[test]
 fn asking_for_a_premised_companion_fragment_by_name_delivers_it() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -148,9 +152,9 @@ fn asking_for_a_premised_companion_fragment_by_name_delivers_it() {
     assert!(assembled.missing_fragments.is_empty());
 }
 
-// A session's own `context_assemble` (ungraded-appetite): its launch carried
-// the companions' fragments and the index of their premises, so an assembly
-// for a caller that holds a launch adds neither again, only what it asked.
+/// A session's own `context_assemble` (ungraded-appetite): its launch carried
+/// the companions' fragments and the index of their premises, so an assembly
+/// for a caller that holds a launch adds neither again, only what it asked.
 #[test]
 fn an_assembly_for_a_launched_session_adds_no_companion_fragment_again() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -178,7 +182,7 @@ fn an_assembly_for_a_launched_session_adds_no_companion_fragment_again() {
     );
 }
 
-// What it asks of a companion by name it is still given.
+/// A fragment a launched session asks a companion for by name is delivered to it.
 #[test]
 fn a_launched_session_is_given_the_companion_fragment_it_names() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -201,6 +205,7 @@ fn a_launched_session_is_given_the_companion_fragment_it_names() {
     assert!(assembled.context.contains("LATER-BODY"));
 }
 
+/// A companion that is installed but not registered in the config is never asked for a loadout.
 #[test]
 fn only_a_registered_companion_is_asked() {
     let companions = [("ltk", Loaded(LOADOUT.to_string()))];
@@ -210,6 +215,7 @@ fn only_a_registered_companion_is_asked() {
     assert_eq!(mem.asked_companions(), ["reprise"]);
 }
 
+/// With no companions registered, none is probed and no notice is raised.
 #[test]
 fn nothing_registered_asks_nothing() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -220,6 +226,7 @@ fn nothing_registered_asks_nothing() {
     assert!(mem.asked_companions().is_empty());
 }
 
+/// A library built without a companion source assembles its own content and asks no companion.
 #[test]
 fn a_library_composed_without_companions_asks_none() {
     let mut library = Setup {
@@ -234,6 +241,7 @@ fn a_library_composed_without_companions_asks_none() {
     assert!(notices.is_empty());
 }
 
+/// `--no-companions` skips every registered companion without asking or warning.
 #[test]
 fn the_flag_skips_every_companion() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -248,6 +256,7 @@ fn the_flag_skips_every_companion() {
     assert!(mem.asked_companions().is_empty());
 }
 
+/// `CTXLOOM_NO_COMPANIONS` set to any truthy spelling skips every companion.
 #[test]
 fn the_environment_switch_skips_every_companion() {
     for on in ["1", "true", "TRUE", " yes ", "on", "y", "t"] {
@@ -263,6 +272,7 @@ fn the_environment_switch_skips_every_companion() {
     }
 }
 
+/// A `CTXLOOM_NO_COMPANIONS` that is falsy, empty or not a boolean does not disable companions.
 #[test]
 fn a_switch_that_is_off_or_not_a_switch_leaves_companions_on() {
     for off in ["0", "", "false", "no", "off", "maybe"] {
@@ -278,6 +288,7 @@ fn a_switch_that_is_off_or_not_a_switch_leaves_companions_on() {
     }
 }
 
+/// A registered companion missing from the path raises one not-on-path notice and the rest of the context is still delivered.
 #[test]
 fn a_companion_not_on_the_path_is_a_warning_and_nothing_more() {
     let (library, _) = setup(&[CONFIG_WITH], &only_reprise(Absent), &[]);
@@ -289,6 +300,7 @@ fn a_companion_not_on_the_path_is_a_warning_and_nothing_more() {
     );
 }
 
+/// A companion that answers with no loadout contributes nothing and says nothing.
 #[test]
 fn a_companion_with_no_loadout_is_quiet() {
     let (library, _) = setup(
@@ -301,6 +313,7 @@ fn a_companion_with_no_loadout_is_quiet() {
     assert!(notices.is_empty(), "{notices:?}");
 }
 
+/// A companion whose probe fails raises a probe-failed notice carrying the detail, and the context is still delivered.
 #[test]
 fn a_companion_whose_probe_failed_is_a_warning_and_nothing_more() {
     let (library, _) = setup(
@@ -320,6 +333,7 @@ fn a_companion_whose_probe_failed_is_a_warning_and_nothing_more() {
     );
 }
 
+/// A loadout that is not valid or has unknown keys raises an unparseable notice and contributes nothing.
 #[test]
 fn a_loadout_that_will_not_parse_is_a_warning_and_nothing_more() {
     for text in ["not: a loadout\n", "run: [\n", "", "init:\n  toling: x\n"] {
@@ -333,6 +347,7 @@ fn a_loadout_that_will_not_parse_is_a_warning_and_nothing_more() {
     }
 }
 
+/// A companion failure is a notice, never a refusal, even when the run is not degraded.
 #[test]
 fn a_failing_companion_is_a_warning_under_strict_too() {
     // `plain()` is not degraded: a finding would refuse, a notice does not.
@@ -349,6 +364,7 @@ fn a_failing_companion_is_a_warning_under_strict_too() {
     }
 }
 
+/// One companion failing leaves the other companions' fragments in the context, in a stable reference order.
 #[test]
 fn one_companion_failing_does_not_cost_another_its_fragments() {
     let layers = ["schema_version: 9\ncompanions:\n  acme: {}\n  reprise: {}\n  ltk: {}\n"];
@@ -379,6 +395,7 @@ fn one_companion_failing_does_not_cost_another_its_fragments() {
     );
 }
 
+/// A loadout that only carries an `init` section adds nothing to the context and is not a problem.
 #[test]
 fn an_init_only_loadout_delivers_no_context_and_no_warning() {
     let companions = only_reprise(Loaded("init:\n  tooling: jq\n".to_string()));
@@ -388,6 +405,7 @@ fn an_init_only_loadout_delivers_no_context_and_no_warning() {
     assert!(notices.is_empty());
 }
 
+/// Within one command, a companion is probed and its failure reported once however many assemblies the command makes.
 #[test]
 fn a_command_that_assembles_twice_asks_each_companion_once_and_warns_once() {
     let (library, mem) = setup(&[CONFIG_WITH], &only_reprise(Absent), &[]);
@@ -414,6 +432,7 @@ fn a_command_that_assembles_twice_asks_each_companion_once_and_warns_once() {
     assert_eq!(outcome.notices.len(), 1);
 }
 
+/// A registered companion name that is not a plain program name is reported and never run as a command.
 #[test]
 fn a_registered_name_that_is_no_plain_name_is_said_and_never_asked() {
     let layers = ["schema_version: 9\ncompanions:\n  -x: {}\n  a/b: {}\n"];
@@ -428,6 +447,7 @@ fn a_registered_name_that_is_no_plain_name_is_said_and_never_asked() {
     assert!(mem.asked_companions().is_empty());
 }
 
+/// Companion fragments are assembled even when the request selects nothing of its own; with no companions the result is empty.
 #[test]
 fn companions_are_assembled_even_when_nothing_else_is_selected() {
     let companions = only_reprise(Loaded(LOADOUT.to_string()));
@@ -448,11 +468,11 @@ fn companions_are_assembled_even_when_nothing_else_is_selected() {
     assert_eq!(nothing.result.unwrap().context, "");
 }
 
-// s3-Q5 (owner-approved 2026-11-14): the premise index's last clause follows
-// the surface its context rides. A run's plan rides the launch, where
-// ctxloom's server is offered, so it names the `context_assemble` tool; a
-// `context assemble` is at rest unless its caller says it asks for a launch
-// (the daemon, for the tool itself); `--no-context` carries no index at all.
+/// s3-Q5 (owner-approved 2026-11-14): the premise index's last clause follows
+/// the surface its context rides. A run's plan rides the launch, where
+/// ctxloom's server is offered, so it names the `context_assemble` tool; a
+/// `context assemble` is at rest unless its caller says it asks for a launch
+/// (the daemon, for the tool itself); `--no-context` carries no index at all.
 #[test]
 fn the_premise_index_is_worded_for_the_surface_its_context_rides() {
     use client_args::RunRequest;
@@ -500,8 +520,8 @@ fn the_premise_index_is_worded_for_the_surface_its_context_rides() {
     assert_eq!(bare.context, "", "no context, no index");
 }
 
-// init asks each enabled registered companion for its init section: what the
-// program answers from the moment it is set.
+/// init asks each enabled registered companion for its init section: what the
+/// program answers from the moment it is set.
 #[test]
 fn the_companion_inits_are_each_registered_companions_init_section() {
     let (library, mem) = setup(&[CONFIG_WITH], &[], &[]);

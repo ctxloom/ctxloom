@@ -752,3 +752,31 @@ async fn test_a_checkpoint_attempt_on_a_file_that_cannot_open_is_an_error() {
     let said = stores.checkpoint_attempt().await.unwrap_err();
     assert!(said.starts_with("open: "), "{said}");
 }
+
+/// Directories named as a registry that renamed `old` to `new` names them.
+struct Renamed;
+
+impl session_ports::ProjectDirs for Renamed {
+    fn dir_of(&self, project_id: &str) -> String {
+        match project_id {
+            "old-moved-id" => "new-harp-name".to_string(),
+            other => other.to_string(),
+        }
+    }
+}
+
+// One project, one id (owner ruling 2026-12-09): a project whose directories
+// moved to its harp is listed there; its old directory is never made again,
+// whatever id a write names it by.
+#[test]
+fn test_listing_a_moved_project_never_remakes_its_old_directory() {
+    let fs: Arc<dyn Fs> = Arc::new(Rooted::temp().unwrap());
+    let home = at("/home/u/.ctxloom");
+    let stores = Stores::new(Arc::clone(&fs), home.as_str()).with_dirs(Arc::new(Renamed));
+    stores.list_project("old-moved-id").unwrap();
+    let projects = Path::new(&home).join("projects");
+    assert!(!fs.exists(&projects.join("old-moved-id")).unwrap());
+    assert!(fs.exists(&projects.join("new-harp-name")).unwrap());
+    stores.list_project("never-moved-id").unwrap();
+    assert!(fs.exists(&projects.join("never-moved-id")).unwrap());
+}

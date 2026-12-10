@@ -25,10 +25,7 @@ fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes {
-        fs: fixtures::fs(),
-        home: project.clone(),
-    };
+    let homes = Homes::new(&fixtures::fs(), &project);
     let mut records = homes.records("p-1");
     // Joined as the platform joins (`\` on Windows), as the records join it.
     assert_eq!(
@@ -183,10 +180,7 @@ fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
     let root = fixtures::root();
     let project = root.root().join("work");
     fixtures::mkdirs(&project);
-    let homes = Homes {
-        fs: fixtures::fs(),
-        home: project.clone(),
-    };
+    let homes = Homes::new(&fixtures::fs(), &project);
     let held = homes.hold_session("p-1", "kid").unwrap();
     assert_eq!(
         held.path(),
@@ -697,6 +691,7 @@ fn a_childs_checkout_is_made_with_git_in_its_launchers_environment() {
         fs: fixtures::fs(),
         home: home.clone(),
         env: daemon_env,
+        dirs: Arc::new(session_ports::SameDirs),
     };
     let launcher = BTreeMap::from([
         (
@@ -2004,4 +1999,87 @@ async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
     // Inside a spawned task, as the coordinator's gate stamps.
     let read = tokio::spawn(async move { limits.limit_of(&root) });
     assert_eq!(read.await.unwrap(), Some(5));
+}
+
+// One project, one id (owner ruling 2026-12-09): once taskloom renamed a
+// project's directory to its harp, the daemon's lock paths (and every path
+// factory's, through the one resolver) name the harp, never the uid its
+// streams are keyed by.
+#[test]
+fn a_moved_projects_session_paths_are_under_its_harp() {
+    use daemon_api::SessionStates as _;
+    let root = fixtures::root();
+    let fs = fixtures::fs();
+    let home = fs.canonicalize(root.root()).unwrap().join(".ctxloom");
+    fixtures::mkdirs(home.join("projects/high-tight-gulf/locks"));
+    let lock = |locks: &super::Locks| locks.lock("high-tight-gulf", "kid");
+    assert!(lock(&super::Locks::new(&fs, &home)).contains("/projects/high-tight-gulf/locks/"));
+    let environment = project_registry::Environment {
+        home: None,
+        data_dir: Some(home.clone()),
+        root: None,
+        project_id: None,
+    };
+    ctxloom_compose::registry(Arc::clone(&fs), environment, harp_names::HarpNames)
+        .rename_project("high-tight-gulf", "crushing-unhappy-switch", true)
+        .unwrap();
+    let after = lock(&super::Locks::new(&fs, &home));
+    assert!(
+        after.contains("/projects/crushing-unhappy-switch/locks/kid.lock"),
+        "{after}"
+    );
+    use daemon_application::ChildHomes as _;
+    super::Homes::new(&fs, &home)
+        .leave_session_lock("high-tight-gulf", "kid")
+        .unwrap();
+    let left = home.join("projects/crushing-unhappy-switch/locks/kid.lock");
+    assert!(fs.exists(&left).unwrap(), "the lock left is under the harp");
+    assert!(!fs.exists(&home.join("projects/high-tight-gulf")).unwrap());
+}
+
+// A daemon's start moves the split projects before it serves: its mover is
+// asked, and what it says is in the log ahead of `bound at`. Here the home
+// is under the account's own (`HOME/.ctxloom`), which a test build's mover
+// refuses, so what it says is that refusal, by its code.
+#[test]
+fn a_daemon_start_moves_split_projects_before_it_serves() {
+    let root = fixtures::root();
+    let account = root.root().join("account");
+    let home = account.join(".ctxloom");
+    fixtures::mkdirs(&home);
+    let temp = root.root().join("tmp");
+    fixtures::mkdirs(&temp);
+    let account_text = account.display().to_string();
+    let place = super::Place {
+        stamp: "v0.0.0-test".to_string(),
+        home: home.clone(),
+        instance_lock: root.root().join("instance.lock"),
+        temp,
+        os: std::env::consts::OS.to_string(),
+        user_home: None,
+        engines: Vec::new(),
+        env: Arc::new(process_env::EnvSnapshot::of([(
+            "HOME",
+            account_text.as_str(),
+        )])),
+    };
+    let pace = super::Pace {
+        idle: Duration::from_millis(300),
+        poll: Duration::from_millis(20),
+        hand_over: Duration::from_secs(1),
+    };
+    let lines: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&lines);
+    let say: Box<dyn FnMut(&str) + Send> =
+        Box::new(move |line: &str| log.lock().unwrap().push(line.to_string()));
+    super::serve(fixtures::fs(), place, pace, say).expect("served to its idle end");
+    let lines = lines.lock().unwrap();
+    let at = |prefix: &str| lines.iter().position(|line| line.starts_with(prefix));
+    let (moved, bound) = (at("no project moved: "), at("bound at "));
+    assert!(moved.is_some() && bound.is_some(), "{lines:?}");
+    assert!(moved < bound, "{lines:?}");
+    assert!(
+        lines[moved.unwrap()].contains("ctxloom-daemon-project-move-own-home"),
+        "{lines:?}"
+    );
 }

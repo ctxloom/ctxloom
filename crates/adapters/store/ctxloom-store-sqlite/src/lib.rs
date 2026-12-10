@@ -56,6 +56,8 @@ pub struct Stores {
     fs: Arc<dyn Fs>,
     opener: Opener,
     home: PathBuf,
+    /// The id a project's directory is named by (`session_ports::ProjectDirs`).
+    dirs: Arc<dyn session_ports::ProjectDirs>,
 }
 
 impl Stores {
@@ -65,7 +67,15 @@ impl Stores {
             opener: Opener::new(Arc::clone(&fs), FILE_NAME),
             fs,
             home: home.into(),
+            dirs: Arc::new(session_ports::SameDirs),
         }
+    }
+
+    /// The same, a project's directory named as `dirs` names it: a project
+    /// whose directories moved to its harp is listed there, never again at
+    /// its old id.
+    pub fn with_dirs(self, dirs: Arc<dyn session_ports::ProjectDirs>) -> Stores {
+        Stores { dirs, ..self }
     }
 
     /// Whether the store is at rest once its handle is closed: no `-wal`
@@ -199,7 +209,7 @@ impl Stores {
     /// once did.
     pub fn list_project(&self, project: &str) -> Result<(), StoreOpenError> {
         let dir = self
-            .project_dir(project)
+            .project_dir(&self.dirs.dir_of(project))
             .map_err(StoreOpenError::UnsafeProject)?;
         self.fs
             .create_dir_all(&dir, os::Mode::from_bits(0o755))

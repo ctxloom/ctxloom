@@ -223,3 +223,69 @@ esac"#,
     let git = Git::new(fs(), dir.root().join("git"), DEFAULT_TIMEOUT, env());
     assert_eq!(git.vcs_identity(dir.root()).root_commit, "");
 }
+
+/// git in `dir` with a clean identity, its stdout; a failure fails the test.
+fn git_ok(dir: &Path, args: &[&str]) -> String {
+    let base = [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+    ];
+    let all: Vec<&str> = base.iter().chain(args).copied().collect();
+    run(dir, &all).unwrap()
+}
+
+// A checkout moved by a rename (the daemon's move of a project's directories,
+// owner ruling 2026-12-09) is lost to its repository, which records it at its
+// old path; repaired from its new place, the repository finds it there and
+// it works as before.
+#[test]
+fn a_checkout_moved_by_a_rename_is_found_again_once_repaired() {
+    let dir = root();
+    let top = crate::fixtures::canonical(dir.root());
+    let project = top.join("project");
+    crate::fixtures::mkdirs(&project);
+    git_ok(&project, &["init", "-q"]);
+    put(project.join("README.md"), "hello\n");
+    git_ok(&project, &["add", "-A"]);
+    git_ok(&project, &["commit", "-q", "-m", "initial"]);
+    let old = top.join("old/session/dev");
+    crate::fixtures::mkdirs(old.parent().unwrap());
+    git_ok(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "dev",
+            &old.display().to_string(),
+        ],
+    );
+    let new = top.join("new/worktrees/session/dev");
+    crate::fixtures::mkdirs(new.parent().unwrap());
+    fs().rename_noreplace(&old, &new).unwrap();
+    let listed = |project: &Path| git_ok(project, &["worktree", "list", "--porcelain"]);
+    assert!(!listed(&project).contains(&new.display().to_string()));
+
+    Git::on(fs(), env()).repair_moved(&new).unwrap();
+
+    let after = listed(&project);
+    assert!(after.contains(&new.display().to_string()), "{after}");
+    assert!(!after.contains(&old.display().to_string()), "{after}");
+    assert_eq!(
+        git_ok(&new, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+        "dev"
+    );
+}
+
+// A directory that is no checkout is no repair: git's words, not a success.
+#[test]
+fn repairing_a_directory_that_is_no_checkout_fails_in_gits_words() {
+    let dir = root();
+    let failed = Git::on(fs(), env()).repair_moved(dir.root()).unwrap_err();
+    assert!(matches!(failed, GitError::Said(_)), "{failed:?}");
+}

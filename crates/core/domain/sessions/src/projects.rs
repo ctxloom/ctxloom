@@ -6,6 +6,11 @@
 //! owner 2026-11-12, slice 2 B3/re-root), so a project harp is unique for
 //! the user because a stream is.
 
+// The `#[aggregate]` macro generates the project's fact enum from its
+// handlers, and every fact is `Record*` (the naming rule, OD-53), so its
+// variants share the prefix by design (clippy::enum_variant_names).
+#![allow(clippy::enum_variant_names)]
+
 use angzarr_embedded::markup::{
     pack_message, Bug, Context, DomainMessage, Emit, FactEmit, Failed, PageContext, Refuses,
     Report, Snapshots,
@@ -20,9 +25,9 @@ use crate::{
     ProjectRegistered, ProjectState, RegisterProject, SessionRejection, UnnamedProject,
 };
 use crate::{
-    KeepsSession, RecordRemovalStepDone, RecordSealKeySeen, RemovalEvidence, RemovalStepDone,
-    RemoveSession, SealKeySeen, SessionKept, SessionLive, SessionLockHeld, SessionRemovalIntended,
-    WithinRetention,
+    KeepsSession, ProjectIdMoved, RecordProjectIdMoved, RecordRemovalStepDone, RecordSealKeySeen,
+    RemovalEvidence, RemovalStepDone, RemoveSession, SealKeySeen, SessionKept, SessionLive,
+    SessionLockHeld, SessionRemovalIntended, WithinRetention,
 };
 
 /// A session removal's steps, in order (O2, step 10b U9): its worktrees
@@ -301,6 +306,24 @@ impl ProjectAggregate {
         })))
     }
 
+    /// The project's directories moved from its id to its harp: recorded
+    /// once, for the harp it is named with; nothing otherwise (a resend, a
+    /// project not yet named, another harp).
+    #[handles_fact(RecordProjectIdMoved)]
+    fn id_moved(&self, fact: RecordProjectIdMoved, ctx: &Context) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        let own = !self.project.harp.is_empty() && fact.harp == self.project.harp;
+        Ok(FactEmit::of((own && !self.project.id_moved).then(|| {
+            pack_message(&ProjectIdMoved { harp: fact.harp })
+        })))
+    }
+
+    #[applies(ProjectIdMoved)]
+    fn id_moved_applied(&mut self, event: ProjectIdMoved, page: &PageContext) {
+        let _ = page;
+        fold_project(&mut self.project, ProjectEvent::ProjectIdMoved(event));
+    }
+
     #[applies(SealKeySeen)]
     fn seal_key_seen_applied(&mut self, event: SealKeySeen, page: &PageContext) {
         let _ = page;
@@ -410,6 +433,7 @@ pub fn fold_project(state: &mut ProjectState, event: ProjectEvent) {
                 state.removals.remove(&done.request_id);
             }
         }
+        ProjectEvent::ProjectIdMoved(_) => state.id_moved = true,
         ProjectEvent::SealKeySeen(seen) => {
             if seen.current {
                 state.current_seal_key = seen.key_id.clone();

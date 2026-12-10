@@ -272,8 +272,21 @@ install profile="dev":
     # replaced: a guest that cannot be built stops the install with nothing
     # replaced.
     just --justfile {{TOP}}/justfile install-guest "$built" "$lib"
+    # taskloom installs WITH ctxloom (owner ruling 2026-12-09), at the rev
+    # Cargo.lock pins: ctxloom links taskloom's project registry and runs the
+    # `taskloom` program, both over the one registry file, and a program older
+    # than the library refuses what it writes. Not one-time: every repin
+    # needs it. Built here, before the daemon is stopped; put in place in the
+    # stop window below, before the new daemon starts and writes the
+    # registry. A checkout missing or not at the rev fails the install, with
+    # nothing replaced (scripts/taskloom-install.sh, its self-test in
+    # `just selftest`).
+    taskloom_dest=${TASKLOOM_RS_ROOT:-$HOME/.local/share/taskloom-rs}
+    taskloom_stage="$target/taskloom-install"
+    "{{TOP}}/scripts/taskloom-install.sh" stage {{TOP}} "${TASKLOOM_CHECKOUT:-$HOME/workspace/ctxloom/taskloom}" "$taskloom_stage" "$taskloom_dest"
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
+        "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
     else
         # Beside it first; then the daemon is stopped by the new binary
         # (refused, the installed binary kept, while it hosts children), its
@@ -286,11 +299,22 @@ install profile="dev":
         }
         mv -f "$program.new" "$program"
         echo "ok   installed $program"
+        "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
         # A session's MCP server that outlived the stop may have started the
         # OLD binary's daemon since: the new binary's `daemon ensure` replaces
         # an idle older daemon and starts its own. Not started, the next
         # ctxloom call starts it.
-        CTXLOOM_DATA_DIR="$HOME/.ctxloom" "$program" daemon ensure --format text | sed 's/^/ok   daemon ensure: /' ||
+        # one-time: remove after it next runs (owner ruling 2026-12-09)
+        # The start is wrapped by scripts/project-move-once.py: the new
+        # daemon's start-time mover moves a split project's directories to
+        # its one id, unless a live session lock is held (named, skipped,
+        # the install not failed); the script checks what it left and says
+        # so in one line. The main checkout is named for its marker.
+        main=$(dirname "$(git -C "{{TOP}}" rev-parse --path-format=absolute --git-common-dir)")
+        data="$HOME/.ctxloom"
+        "{{TOP}}/scripts/project-move-once.py" "$data" "$main" -- \
+            bash -c 'set -o pipefail; CTXLOOM_DATA_DIR="$1" "$2" daemon ensure --format text | sed "s/^/ok   daemon ensure: /"' \
+            ensure "$data" "$program" ||
             echo "warn the new ctxloom daemon was not started (\`ctxloom daemon ensure\` said above)" >&2
     fi
     text='#!/bin/sh
@@ -1189,6 +1213,8 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/release-package.selftest.sh
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh
     @{{TOP}}/scripts/install-shutdown.selftest.sh
+    @{{TOP}}/scripts/project-move-once.selftest.sh
+    @{{TOP}}/scripts/taskloom-install.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
     @{{TOP}}/scripts/mutation-guard.selftest.sh
     @{{TOP}}/scripts/arch-lint-install.selftest.sh

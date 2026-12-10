@@ -409,6 +409,15 @@ pub(crate) fn sessions_dir(user_home: &Path, project: &Path) -> PathBuf {
         .join("sessions")
 }
 
+/// The directory holding `project`'s sessions' checkouts, in its entry:
+/// `<ctxloom home>/projects/<project id>/worktrees`.
+pub(crate) fn worktrees_dir(user_home: &Path, project: &Path) -> PathBuf {
+    user_home
+        .join(".ctxloom/projects")
+        .join(project_id(project))
+        .join("worktrees")
+}
+
 /// A session's lock: `<ctxloom home>/projects/<project id>/locks/<harp>.lock`.
 pub(crate) fn session_lock(user_home: &Path, project: &Path, harp: &str) -> PathBuf {
     user_home

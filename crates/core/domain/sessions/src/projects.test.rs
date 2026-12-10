@@ -572,23 +572,21 @@ fn the_open_removals_round_trip_through_the_wire() {
     assert_eq!(ProjectState::try_from(wire).unwrap(), project);
 }
 
-/// Record a seal key seen, as the application does: a fact keyed by project,
-/// key and whether it is current. What it recorded.
-fn key_seen(project: &mut Harness<ProjectAggregate>, key_id: &str, current: bool) -> usize {
-    use angzarr_embedded::markup::DomainMessage;
+/// Record `fact` on the project under the external id `id`, as the
+/// application does. What it recorded.
+fn record<F: angzarr_embedded::markup::DomainMessage>(
+    project: &mut Harness<ProjectAggregate>,
+    fact: &F,
+    id: &str,
+) -> usize {
     use angzarr_embedded::v1::{command_page, CommandBook, CommandPage, Fact, FactOrigin};
-    let fact = crate::RecordSealKeySeen {
-        key_id: key_id.to_string(),
-        fingerprint: format!("fp-{key_id}"),
-        current,
-    };
     let book = CommandBook {
         cover: Some(project.cover().clone()),
         page: Some(CommandPage {
             body: Some(command_page::Body::Fact(Fact {
                 payload: Some(angzarr_embedded::Any::from_msg(&fact.to_wire()).unwrap()),
                 origin: Some(FactOrigin {
-                    external_id: format!("sealkey:{PROJECT}:{key_id}:{current}"),
+                    external_id: id.to_string(),
                     description: String::new(),
                 }),
             })),
@@ -605,6 +603,73 @@ fn key_seen(project: &mut Harness<ProjectAggregate>, key_id: &str, current: bool
         }
         _ => 0,
     }
+}
+
+/// Record a seal key seen, as the application does: a fact keyed by project,
+/// key and whether it is current. What it recorded.
+fn key_seen(project: &mut Harness<ProjectAggregate>, key_id: &str, current: bool) -> usize {
+    let fact = crate::RecordSealKeySeen {
+        key_id: key_id.to_string(),
+        fingerprint: format!("fp-{key_id}"),
+        current,
+    };
+    record(
+        project,
+        &fact,
+        &format!("sealkey:{PROJECT}:{key_id}:{current}"),
+    )
+}
+
+/// Record that the project's id moved to `harp`, as the daemon's move
+/// does: keyed `project-id-moved:<uid>:<harp>`. What it recorded.
+fn id_moved(project: &mut Harness<ProjectAggregate>, harp: &str) -> usize {
+    let fact = crate::RecordProjectIdMoved {
+        harp: harp.to_string(),
+    };
+    record(
+        project,
+        &fact,
+        &format!("project-id-moved:{PROJECT}:{harp}"),
+    )
+}
+
+// One project, one id (owner rulings 2026-12-08 and 2026-12-09): once the
+// daemon has moved a project's directories from its id to its harp, its
+// stream says so, once; a move to a harp that is not its own, or of a
+// project not yet named, records nothing.
+#[test]
+fn a_projects_id_moved_to_its_harp_is_recorded_once() {
+    let mut project = project();
+    assert_eq!(id_moved(&mut project, HARP), 0, "not named yet");
+    assert!(!project.state().state().id_moved);
+    project.when(name(HARP)).result().unwrap();
+    assert_eq!(id_moved(&mut project, "other-harp-here"), 0, "not its harp");
+    assert!(!project.state().state().id_moved);
+    assert_eq!(id_moved(&mut project, HARP), 1, "moved to its harp");
+    assert!(project.state().state().id_moved);
+    assert_eq!(id_moved(&mut project, HARP), 0, "told again");
+    assert!(project.state().state().id_moved);
+}
+
+// A project's state written before a move could be recorded (an anchor
+// without the field) reads as not moved: the field is additive, so old
+// bytes need no upcaster.
+#[test]
+fn a_project_state_written_before_the_move_existed_reads_as_not_moved() {
+    use prost::Message;
+    // Field 1 `project_id` and field 2 `harp`, as a build before the move
+    // wrote them.
+    let mut old = vec![0x0a, PROJECT.len() as u8];
+    old.extend_from_slice(PROJECT.as_bytes());
+    old.extend_from_slice(&[0x12, HARP.len() as u8]);
+    old.extend_from_slice(HARP.as_bytes());
+    let wire = sessions_proto::v1::ProjectState::decode(old.as_slice()).unwrap();
+    let state = crate::ProjectState::try_from(wire).unwrap();
+    assert_eq!(
+        (state.project_id.as_str(), state.harp.as_str()),
+        (PROJECT, HARP)
+    );
+    assert!(!state.id_moved);
 }
 
 // Owner 2026-11-27: the project's stream holds the ids of its seal keys and
@@ -651,8 +716,10 @@ fn a_project_restored_from_its_snapshot_is_the_project_the_fold_made() {
     let mut project = project();
     project.when(name(HARP)).result().unwrap();
     project.when(register(COMMIT, "")).result().unwrap();
+    id_moved(&mut project, HARP);
     let folded = project.state();
     assert_eq!(folded.state().harp, HARP);
+    assert!(folded.state().id_moved);
     let anchor = folded
         .snapshot()
         .expect("a named project offers a snapshot");

@@ -1,6 +1,6 @@
 //! The project's worktrees ctxloom did not create (j001300's doctor row):
-//! every worktree git lists for the project but its own checkout and those
-//! under ctxloom's scratch tree (`isolation_ports::scratch_root`), each with
+//! every worktree git lists for the project but its own checkout and
+//! ctxloom's (`isolation_ports::checkout_project`), each with
 //! its branch's merge state and its dirty state as git answers them now.
 //! Read-only: nothing here removes a worktree. Go:
 //! `doctorCheckForeignWorktrees`.
@@ -20,18 +20,19 @@ use crate::workspace::{is_repo, same_path, worktree_list};
 pub struct GitForeignWorktrees {
     fs: Arc<dyn Fs>,
     git: Git,
-    /// ctxloom's scratch tree: a worktree under it is ctxloom's.
-    scratch: PathBuf,
+    /// ctxloom's home: a worktree in its checkouts' trees is ctxloom's.
+    home: PathBuf,
 }
 
 impl GitForeignWorktrees {
     /// Over the git run in `env`'s environment, ctxloom's checkouts being
-    /// under `scratch` (`isolation_ports::scratch_root`).
-    pub fn new(fs: Arc<dyn Fs>, scratch: impl Into<PathBuf>, env: Arc<EnvSnapshot>) -> Self {
+    /// in the checkouts' trees of the ctxloom home `home`
+    /// (`isolation_ports::checkout_project`).
+    pub fn new(fs: Arc<dyn Fs>, home: impl Into<PathBuf>, env: Arc<EnvSnapshot>) -> Self {
         GitForeignWorktrees {
             git: Git::on(Arc::clone(&fs), env),
             fs,
-            scratch: scratch.into(),
+            home: home.into(),
         }
     }
 
@@ -40,11 +41,12 @@ impl GitForeignWorktrees {
         GitForeignWorktrees { git, ..self }
     }
 
-    /// Whether `path` is under ctxloom's scratch tree (as resolved, so a
+    /// Whether `path` is one of ctxloom's checkouts (as resolved too, so a
     /// symlinked home is the same tree).
     fn is_scratch(&self, path: &Path) -> bool {
         let resolve = |p: &Path| self.fs.canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        path.starts_with(&self.scratch) || resolve(path).starts_with(resolve(&self.scratch))
+        isolation_ports::checkout_project(&self.home, path).is_some()
+            || isolation_ports::checkout_project(&resolve(&self.home), &resolve(path)).is_some()
     }
 
     /// The local branches merged into the project's HEAD; none when git

@@ -344,6 +344,10 @@ pub struct ProjectState {
     pub seal_keys: std::collections::BTreeMap<String, String>,
     /// The id of the project's current seal key; empty until one is seen.
     pub current_seal_key: String,
+    /// Its directories are keyed by its harp, moved there from its id (owner
+    /// rulings 2026-12-08 and 2026-12-09): a client naming it by its harp is
+    /// this project.
+    pub id_moved: bool,
 }
 
 impl From<ProjectState> for sessions_proto::v1::ProjectState {
@@ -361,6 +365,7 @@ impl From<ProjectState> for sessions_proto::v1::ProjectState {
                 .collect(),
             seal_keys: value.seal_keys.into_iter().collect(),
             current_seal_key: value.current_seal_key,
+            id_moved: value.id_moved,
         }
     }
 }
@@ -382,6 +387,7 @@ impl TryFrom<sessions_proto::v1::ProjectState> for ProjectState {
                 .collect::<Result<_, WireError>>()?,
             seal_keys: value.seal_keys.into_iter().collect(),
             current_seal_key: value.current_seal_key,
+            id_moved: value.id_moved,
         })
     }
 }

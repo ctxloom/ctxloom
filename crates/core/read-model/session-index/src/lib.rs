@@ -288,6 +288,11 @@ impl SessionIndex {
             .map(|row| row.harp.as_str())
     }
 
+    /// Every project, as its stream says it.
+    pub fn projects(&self) -> Vec<ProjectRow> {
+        self.projects.values().cloned().collect()
+    }
+
     /// The project named `harp`, as its stream says it.
     pub fn project_named_by(&self, harp: &str) -> Option<ProjectRow> {
         self.projects.values().find(|row| row.harp == harp).cloned()
@@ -324,6 +329,9 @@ impl SessionIndex {
                 removals: Default::default(),
                 seal_keys: std::mem::take(&mut row.seal_keys),
                 current_seal_key: std::mem::take(&mut row.current_seal_key),
+                // Nor a move of its directories: the daemon's resolution
+                // reads it from the project's stream.
+                id_moved: false,
             };
             sessions::fold_project(&mut state, ProjectEvent::from_any(event)?);
             *row = ProjectRow {

@@ -59,6 +59,9 @@ pub trait Places: Send + Sync {
     /// The session directories of the project `project_id`, in the ctxloom
     /// home.
     fn files(&self, project_id: &str) -> Box<dyn SessionFiles + Send>;
+    /// The id `project_id`'s directories are named by now
+    /// (`session_ports::ProjectDirs`): its harp once they moved.
+    fn dir_of(&self, project_id: &str) -> String;
     /// The ctxloom home: the tree a session's directory is trashed within,
     /// so the rename stays on the directory's own filesystem tree.
     fn home(&self) -> std::path::PathBuf;
@@ -559,9 +562,10 @@ impl<E: Edge + 'static> Api<E> {
                     }
                 }
                 sessions::RemovalStep::Trash => {
+                    let dir = self.places().dir_of(&removed.project_id);
                     for path in [
-                        session_dir_rel(&removed.project_id, &removed.harp),
-                        lock_rel(&removed.project_id, &removed.harp),
+                        session_dir_rel(&dir, &removed.harp),
+                        lock_rel(&dir, &removed.harp),
                     ] {
                         operate(ctxloom_ports::Operation::Trash { path, bases: None })?;
                     }

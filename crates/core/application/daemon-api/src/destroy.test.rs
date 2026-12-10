@@ -228,6 +228,10 @@ impl Places for Arc<FakePlaces> {
         std::path::PathBuf::from(HOME)
     }
 
+    fn dir_of(&self, project_id: &str) -> String {
+        project_id.to_string()
+    }
+
     fn worktrees(
         &self,
         project_dir: &str,

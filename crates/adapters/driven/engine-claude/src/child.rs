@@ -180,14 +180,11 @@ pub fn transcripts_of(spec: &ChildSpec) -> Option<String> {
     let cwd = spec.cwd.as_deref()?;
     let command = child_command(spec).ok()?;
     let config = command.env.get("CLAUDE_CONFIG_DIR")?;
-    let slug: String = cwd
-        .chars()
-        .map(|c| match c.is_ascii_alphanumeric() || c == '-' {
-            true => c,
-            false => '-',
-        })
-        .collect();
-    Some(format!("{config}/projects/{slug}"))
+    let slug = crate::relocate::transcripts_folder(cwd);
+    Some(format!(
+        "{config}/{}/{slug}",
+        crate::relocate::TRANSCRIPTS_DIR
+    ))
 }
 
 /// What a launching client sends the user daemon as a child's environment

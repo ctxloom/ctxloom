@@ -1020,13 +1020,12 @@ async fn start(
     .scratching(Arc::new(ProjectScratches::at(fs, home, temp)));
     #[cfg(feature = "purge")]
     let api = api.destroying(
-        Arc::new(super::places::ProjectPlaces {
-            fs: Arc::clone(fs),
-            home: home.to_path_buf(),
-            temp: temp.to_path_buf(),
-        }),
+        Arc::new(super::places::ProjectPlaces::at(fs, home, temp)),
         Arc::new(super::places::StorePurges(core.share())),
     );
+    // Before anything is served, so no session of this daemon starts
+    // meanwhile: each split project's directories moved to its one id.
+    move_split_projects(fs, home, env, kept, &api, say).await;
     let calls = served(
         api,
         (fs, files, trash_clock(env)?),
@@ -1086,6 +1085,50 @@ async fn start(
         Err(detail) => {
             let _ = listener.stop().await;
             Err(detail)
+        }
+    }
+}
+
+/// The move of each split project's directories to its one id (owner
+/// rulings 2026-12-08 and 2026-12-09, `project_move`), from the projects the
+/// kept session index holds: each move said in the log, each refusal by its
+/// code (tried again at the next start), each move made whole recorded on
+/// the project's stream, which is what lets a client name it by its harp.
+async fn move_split_projects<E: run_ports::Edge + 'static>(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    env: &Arc<process_env::EnvSnapshot>,
+    kept: &Projectors,
+    api: &daemon_api::Api<E>,
+    say: &Say,
+) {
+    use super::project_move::{Mover, Split};
+    let Some(index) = &kept.index else {
+        return;
+    };
+    let projects: Vec<Split> = index
+        .index()
+        .projects()
+        .into_iter()
+        .map(|row| Split {
+            uid: row.project_id,
+            harp: row.harp,
+            root: row.root,
+        })
+        .collect();
+    let mover = match Mover::new(Arc::clone(fs), home, Arc::clone(env)) {
+        Ok(mover) => mover,
+        Err(refused) => return said(say, &format!("no project moved: {refused}")),
+    };
+    for whole in mover.move_all(&projects, &mut |line| said(say, line)) {
+        if let Err(failed) = api.record_project_id_moved(&whole.uid, &whole.harp).await {
+            said(
+                say,
+                &format!(
+                    "project {} moved, its move not recorded: {failed}",
+                    whole.uid
+                ),
+            );
         }
     }
 }
@@ -1761,10 +1804,7 @@ fn launcher(
     })
     // What each live session is owed, recorded as each round catches up
     // (step 10c U13 rework).
-    .owing(Arc::new(super::places::LibraryTrees {
-        fs: Arc::clone(fs),
-        home: home.to_path_buf(),
-    }))
+    .owing(Arc::new(super::places::LibraryTrees::at(fs, home)))
     // A child's program found on its own PATH, as every launch's (T10).
     .finding(Arc::new(
         host_launcher::HostLauncher::default().searching(Arc::clone(fs)),
@@ -1776,6 +1816,7 @@ fn launcher(
         fs: Arc::clone(fs),
         home: home.to_path_buf(),
         env: Arc::clone(env),
+        dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
     }))
     // A container session's child starts in a container, or is refused: the
     // daemon never starts it on the host.
@@ -2664,6 +2705,8 @@ fn daemon_identity() -> Result<local_record::TlsIdentity, String> {
 struct Locks {
     fs: Arc<dyn Fs>,
     home: PathBuf,
+    /// Each project's directory, as taskloom names it now.
+    dirs: Arc<dyn session_ports::ProjectDirs>,
 }
 
 impl Locks {
@@ -2671,21 +2714,27 @@ impl Locks {
         Locks {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
+            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
         }
+    }
+
+    fn files(&self, project_id: &str) -> liveness::LockFiles {
+        liveness::LockFiles::new(
+            Arc::clone(&self.fs),
+            &self.home,
+            self.dirs.dir_of(project_id),
+        )
     }
 }
 
 impl daemon_api::SessionStates for Locks {
     fn lock(&self, project_id: &str, harp: &str) -> String {
-        liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, project_id)
-            .path(harp)
-            .display()
-            .to_string()
+        self.files(project_id).path(harp).display().to_string()
     }
 
     fn state(&self, project_id: &str, harp: &str) -> session_index::State {
         use session_ports::{Liveness, LockState};
-        let mut locks = liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, project_id);
+        let mut locks = self.files(project_id);
         match locks.lock_state(harp) {
             LockState::Held => session_index::State::Live,
             LockState::Free => session_index::State::Ended,
@@ -2864,6 +2913,8 @@ impl daemon_application::WallClock for SystemClock {
 struct Homes {
     fs: Arc<dyn Fs>,
     home: PathBuf,
+    /// Each project's directory, as taskloom names it now.
+    dirs: Arc<dyn session_ports::ProjectDirs>,
 }
 
 impl Homes {
@@ -2871,6 +2922,7 @@ impl Homes {
         Homes {
             fs: Arc::clone(fs),
             home: home.to_path_buf(),
+            dirs: Arc::new(super::project_dirs::RegistryDirs::new(Arc::clone(fs), home)),
         }
     }
 }
@@ -2880,7 +2932,7 @@ impl ChildHomes for Homes {
         Box::new(SessionDirs::new(
             Arc::clone(&self.fs),
             self.home.clone(),
-            project_id,
+            self.dirs.dir_of(project_id),
         ))
     }
 
@@ -2888,7 +2940,11 @@ impl ChildHomes for Homes {
     /// sessions directory made first.
     fn hold_session(&self, project_id: &str, harp: &str) -> Result<run_ports::HeldLock, String> {
         use session_ports::SessionLock;
-        let mut locks = liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, project_id);
+        let mut locks = liveness::LockFiles::new(
+            Arc::clone(&self.fs),
+            &self.home,
+            self.dirs.dir_of(project_id),
+        );
         let path = locks.path(harp);
         if let Some(dir) = path.parent() {
             self.fs
@@ -2901,9 +2957,13 @@ impl ChildHomes for Homes {
 
     /// Its session's lock file made if missing, `liveness`': held by none.
     fn leave_session_lock(&self, project_id: &str, harp: &str) -> Result<(), String> {
-        liveness::LockFiles::new(Arc::clone(&self.fs), &self.home, project_id)
-            .leave(harp)
-            .map_err(|e| e.to_string())
+        liveness::LockFiles::new(
+            Arc::clone(&self.fs),
+            &self.home,
+            self.dirs.dir_of(project_id),
+        )
+        .leave(harp)
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -2913,6 +2973,8 @@ struct Workspaces {
     fs: Arc<dyn Fs>,
     home: PathBuf,
     env: Arc<process_env::EnvSnapshot>,
+    /// Each project's directory, as taskloom names it now.
+    dirs: Arc<dyn session_ports::ProjectDirs>,
 }
 
 impl daemon_application::ChildWorkspaces for Workspaces {
@@ -2935,11 +2997,12 @@ impl daemon_application::ChildWorkspaces for Workspaces {
             )),
             None => Arc::clone(&self.env),
         };
+        let dir = self.dirs.dir_of(project_id);
         Arc::new(worktree_git::GitWorkspaces::new(
             Arc::clone(&self.fs),
             &self.home,
-            project_id,
-            Some(isolation_ports::worktrees_root(&self.home, project_id)),
+            &dir,
+            Some(isolation_ports::worktrees_root(&self.home, &dir)),
             env,
         ))
     }

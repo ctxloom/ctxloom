@@ -2778,7 +2778,7 @@ dependencies = [
 [[package]]
 name = "harp-names"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "harp-core",
  "ports",
@@ -4461,7 +4461,7 @@ dependencies = [
 [[package]]
 name = "ports"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "angzarr-ports",
  "coded-diagnostic",
@@ -4571,7 +4571,7 @@ dependencies = [
 [[package]]
 name = "project-registry"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "coded-diagnostic",
  "file-lock",
@@ -6448,7 +6448,7 @@ dependencies = [
 [[package]]
 name = "system"
 version = "0.1.0"
-source = "git+https://github.com/ctxloom/taskloom?rev=c204d22c73d4cc0c72a8f33c5b308ca51efbe100#c204d22c73d4cc0c72a8f33c5b308ca51efbe100"
+source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
  "ports",
  "prost-types",

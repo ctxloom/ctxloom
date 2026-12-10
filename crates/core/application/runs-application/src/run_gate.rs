@@ -1,7 +1,9 @@
-//! A container run's gate (design 8.1, 8.2). One run, one listener: the
-//! bearer `<run>.<token>` of that run alone is admitted, compared in constant
-//! time; the user bearer, another run's, a malformed one are a bare
-//! UNAUTHENTICATED that says nothing of why (S11).
+//! The gate over every runner (design 3.6, 8.1, 8.2). The bearer
+//! `<run>.<token>` names a run; the gate admits the run's recorded ATTACH key,
+//! compared in constant time. The user bearer, another run's key, a
+//! bootstrap token, a malformed one are a bare UNAUTHENTICATED that says
+//! nothing of why (S11). The bootstrap token buys one thing, the
+//! [`RunGate::exchange`] for the attach key.
 //!
 //! What a run may send is a CLOSED list, deny by default
 //! ([`run_allowlist`]): the coordinator commands a session uses to run its
@@ -27,7 +29,7 @@ use angzarr_coordinator::{
 };
 use angzarr_embedded::v1::{command_page, CommandBook, Cover};
 use angzarr_embedded::Payload;
-use run_ports::{Bearer, Token, TokenDigest};
+use run_ports::{Bearer, Token, TokenDigest, TokenSource};
 use sessions::{
     ChildEnvEntry, ChildProgram, DeliverMessages, LaunchChild, SessionCommand, TargetTrust,
 };
@@ -87,53 +89,155 @@ pub fn run_allowlist() -> Allowlist {
     })
 }
 
-/// The gate of ONE container run.
-#[derive(Clone)]
-pub struct RunGate {
-    run: String,
-    digest: TokenDigest,
+/// What the daemon's records hold of one run: whom it speaks for, the grant
+/// it was launched with, and the digests of its two credentials. Never a
+/// credential's value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunRecord {
+    pub facts: RunFacts,
+    /// The delegation limit the run's launch recorded: what a `LaunchChild`
+    /// of this run is stamped with, whatever its payload says.
+    pub delegation_limit: u32,
+    /// The type URLs of the facts this run's runner may write, on top of
+    /// [`run_allowlist`]'s commands (design 3.6, 5): built per session from
+    /// its recorded permission set.
+    pub fact_urls: Vec<String>,
+    /// The bootstrap token's digest, minted at launch. Void once an attach
+    /// key has been issued.
+    pub bootstrap: TokenDigest,
+    /// The attach key's digest, once the exchange has issued one.
+    pub attach: Option<TokenDigest>,
+}
+
+/// Whether an attach key's digest was recorded by this call or an earlier one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Issued {
+    Recorded,
+    /// A key was issued before: the bootstrap token is spent.
+    Already,
+}
+
+/// The records a gate reads and the one it writes: the run's stream. A gate
+/// keeps no state of its own, so one built after a daemon restart admits
+/// what the earlier one did.
+pub trait RunRecords: Send + Sync {
+    /// The record of the run `run` (its UUID text); none when the daemon
+    /// holds no run of that name.
+    fn record<'a>(&'a self, run: &'a str) -> BoxFuture<'a, Option<RunRecord>>;
+
+    /// Record `digest` as the attach key of `run`, once: keyed by the run, so
+    /// a second issue is [`Issued::Already`] and changes nothing.
+    fn issue<'a>(&'a self, run: &'a str, digest: TokenDigest) -> BoxFuture<'a, Issued>;
+}
+
+/// Who a runner's attach key admits: the run's address and what the daemon
+/// stamps onto its commands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Runner {
     facts: RunFacts,
     delegation_limit: u32,
+}
+
+impl Runner {
+    /// The run's address.
+    pub fn identity(&self) -> &Identity {
+        &self.facts.identity
+    }
+
+    /// The run's id as UUID text: what the records and the bearer name it by.
+    pub fn run_id(&self) -> String {
+        uuid_text(&self.facts.identity.run.value)
+    }
+
+    /// The session's stable id as UUID text.
+    pub fn session_id(&self) -> String {
+        uuid_text(&self.facts.identity.session.value)
+    }
+
+    /// The session the runner speaks for, by resource name
+    /// (`projects/{project}/sessions/{harp}`): what the daemon API takes a
+    /// requester or an owner from.
+    pub fn session_resource(&self) -> String {
+        format!(
+            "projects/{}/sessions/{}",
+            self.facts.project_id, self.facts.identity.harp
+        )
+    }
+}
+
+/// The gate over ALL runners (design 3.6): `identify` finds the run the
+/// bearer names in the records and admits the attach key recorded for it.
+#[derive(Clone)]
+pub struct RunGate {
+    records: Arc<dyn RunRecords>,
     plans: Arc<dyn ChildPlans>,
+    tokens: Arc<dyn TokenSource>,
 }
 
 impl std::fmt::Debug for RunGate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RunGate").field("run", &self.run).finish()
+        f.debug_struct("RunGate").finish_non_exhaustive()
     }
 }
 
 impl RunGate {
-    /// The gate of the run `run` (its UUID text) holding `token`, of which
-    /// only the digest is kept.
     pub fn new(
-        facts: &RunFacts,
-        run: &str,
-        token: &Token,
-        delegation_limit: u32,
+        records: Arc<dyn RunRecords>,
         plans: Arc<dyn ChildPlans>,
+        tokens: Arc<dyn TokenSource>,
     ) -> RunGate {
         RunGate {
-            run: run.to_string(),
-            digest: token.digest(),
-            facts: facts.clone(),
-            delegation_limit,
+            records,
             plans,
+            tokens,
         }
     }
 
-    /// Whether `credential` is this run's own bearer.
-    fn is_this_run(&self, credential: &Credential) -> bool {
-        credential.scheme() == Scheme::Bearer
-            && std::str::from_utf8(credential.expose_secret())
-                .ok()
-                .and_then(|text| Bearer::parse(text).ok())
-                .is_some_and(|(run, token)| self.run == run && self.digest.matches(&token))
+    /// The run's record and the token a bearer credential presents, when it
+    /// names a run the records hold.
+    async fn presented(&self, credential: &Credential) -> Option<(String, Token, RunRecord)> {
+        if credential.scheme() != Scheme::Bearer {
+            return None;
+        }
+        let text = std::str::from_utf8(credential.expose_secret()).ok()?;
+        let (run, token) = Bearer::parse(text).ok()?;
+        let record = self.records.record(&run).await?;
+        Some((run, token, record))
+    }
+
+    /// The runner `credential` is the not yet exchanged bootstrap bearer of,
+    /// without spending it: what a stream checks before it reads on, and
+    /// [`RunGate::exchange`] then spends.
+    pub async fn bootstrap(&self, credential: &Credential) -> Result<Runner, Unauthenticated> {
+        let (_, token, record) = self.presented(credential).await.ok_or(Unauthenticated)?;
+        if record.attach.is_some() || !record.bootstrap.matches(&token) {
+            return Err(Unauthenticated);
+        }
+        Ok(Runner {
+            facts: record.facts,
+            delegation_limit: record.delegation_limit,
+        })
+    }
+
+    /// The bootstrap exchange: `credential` is a run's bootstrap bearer, not
+    /// yet exchanged; the answer is the attach bearer, shown to the runner
+    /// once and kept by it in memory alone. The bootstrap token is void from
+    /// then on, across daemon restarts: it is the record that says so.
+    pub async fn exchange(&self, credential: &Credential) -> Result<Bearer, Unauthenticated> {
+        let (run, token, record) = self.presented(credential).await.ok_or(Unauthenticated)?;
+        if record.attach.is_some() || !record.bootstrap.matches(&token) {
+            return Err(Unauthenticated);
+        }
+        let key = self.tokens.mint();
+        match self.records.issue(&run, key.digest()).await {
+            Issued::Recorded => Ok(Bearer::compose(&run, &key)),
+            Issued::Already => Err(Unauthenticated),
+        }
     }
 
     /// `asked` with its evidence replaced by what the daemon derives.
-    fn evidenced(&self, asked: LaunchChild) -> LaunchChild {
-        let derived = self.plans.plan(&self.facts, &asked);
+    fn evidenced(&self, runner: &Runner, asked: LaunchChild) -> LaunchChild {
+        let derived = self.plans.plan(&runner.facts, &asked);
         let (project_id, root, session, trust, env, settings_places) = match derived {
             Some(found) => (
                 found.project_id,
@@ -152,53 +256,77 @@ impl RunGate {
             trust,
             env,
             settings_places,
-            delegation_limit: self.delegation_limit,
-            client_program: self.facts.client_program.clone(),
+            delegation_limit: runner.delegation_limit,
+            client_program: runner.facts.client_program.clone(),
             ..asked
         }
     }
 }
 
 impl Gate for RunGate {
-    type Identity = Identity;
+    type Identity = Runner;
 
     fn identify<'a>(
         &'a self,
         arrival: Arrival,
         credential: Option<&'a Credential>,
-    ) -> BoxFuture<'a, Result<Principal<Identity>, Unauthenticated>> {
+    ) -> BoxFuture<'a, Result<Principal<Runner>, Unauthenticated>> {
         let _ = arrival;
-        let admitted = credential.is_some_and(|credential| self.is_this_run(credential));
         Box::pin(async move {
-            match admitted {
-                true => Ok(Principal::new(self.facts.identity.clone(), run_allowlist())),
-                false => Err(Unauthenticated),
+            let (_, token, record) = self
+                .presented(credential.ok_or(Unauthenticated)?)
+                .await
+                .ok_or(Unauthenticated)?;
+            if !record
+                .attach
+                .as_ref()
+                .is_some_and(|key| key.matches(&token))
+            {
+                return Err(Unauthenticated);
             }
+            let allowlist = record
+                .fact_urls
+                .iter()
+                .fold(run_allowlist(), |list, url| list.send(BodyKind::Fact, url));
+            let runner = Runner {
+                facts: record.facts,
+                delegation_limit: record.delegation_limit,
+            };
+            Ok(Principal::new(runner, allowlist))
         })
     }
 
     /// The run's own streams, and any session stream: whether a child's
     /// stream is the run's to address is the session aggregate's owner rule
-    /// over the stamped requester, which the cover alone cannot say.
-    fn owns(&self, identity: &Identity, cover: &Cover) -> bool {
+    /// over the stamped requester, which the cover alone cannot say. A fact
+    /// is the runner's own: [`RunGate::stamp`] leaves one meant for another
+    /// session's stream with no stream, which this refuses.
+    fn owns(&self, runner: &Runner, cover: &Cover) -> bool {
+        let identity = runner.identity();
         *cover == identity.run_cover()
             || *cover == identity.session_cover()
-            || cover.domain == sessions::SESSION_DOMAIN
+            || (cover.domain == sessions::SESSION_DOMAIN && cover.root.is_some())
     }
 
-    fn stamp(&self, identity: &Identity, mut book: CommandBook) -> CommandBook {
+    fn stamp(&self, runner: &Runner, mut book: CommandBook) -> CommandBook {
+        let identity = runner.identity();
         let Some(page) = book.page.as_mut() else {
             return book;
         };
-        let Some(command_page::Body::Command(command)) = page.body.as_mut() else {
-            return book;
+        let command = match page.body.as_mut() {
+            Some(command_page::Body::Command(command)) => command,
+            Some(command_page::Body::Fact(_)) => {
+                book.cover = refused_if_foreign(identity, book.cover.take());
+                return book;
+            }
+            None => return book,
         };
         let Some(Ok(decoded)) = command.payload.as_ref().map(SessionCommand::from_any) else {
             return book;
         };
-        let requester = identity.requester(&self.facts.project_id);
+        let requester = identity.requester(&runner.facts.project_id);
         let stamped = match stamped(decoded, &requester) {
-            SessionCommand::LaunchChild(asked) => self.evidenced(asked).into(),
+            SessionCommand::LaunchChild(asked) => self.evidenced(runner, asked).into(),
             other => other,
         };
         if matches!(
@@ -209,6 +337,29 @@ impl Gate for RunGate {
         }
         command.payload = Some(stamped.to_any());
         book
+    }
+}
+
+fn uuid_text(bytes: &[u8]) -> String {
+    uuid::Uuid::from_slice(bytes)
+        .map(|id| id.hyphenated().to_string())
+        .unwrap_or_default()
+}
+
+/// A fact's cover as sent, unless it names a session stream that is not the
+/// runner's own: that one is a forged or buggy send, and its cover is made
+/// one no runner owns (the same domain, no stream), so the re-check after the
+/// stamp refuses it. A fact for the runner's own streams, or for a domain the
+/// runner has no stream in (the allowlist and reach refuse that), is
+/// unchanged.
+fn refused_if_foreign(identity: &Identity, cover: Option<Cover>) -> Option<Cover> {
+    match cover {
+        Some(sent)
+            if sent.domain == sessions::SESSION_DOMAIN && sent != identity.session_cover() =>
+        {
+            Some(Cover { root: None, ..sent })
+        }
+        other => other,
     }
 }
 

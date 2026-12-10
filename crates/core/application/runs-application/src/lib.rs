@@ -31,6 +31,8 @@ mod gate;
 mod hold;
 mod hook_commands;
 mod identity;
+#[cfg(any(test, feature = "test-support"))]
+mod memory_records;
 mod run_gate;
 mod stamp;
 mod user_gate;
@@ -44,18 +46,25 @@ pub use enqueue::{CredentialEvidence, EnqueueError, EnqueueRequest, Enqueued, En
 pub use error::diagnostic_samples;
 pub use error::{AppError, EN_US};
 pub use facts::{
-    launch_failed_book, lease_book, lease_lapsed_book, lease_taken_book, turn_fed_book, Fact,
-    Facts, ModelFact, Recorded, RunnerFact,
+    credential_book, launch_failed_book, lease_book, lease_lapsed_book, lease_taken_book,
+    turn_fed_book, Fact, Facts, ModelFact, Recorded, RunnerFact,
 };
 pub use feeds::{Cursor, Feeds, Follow};
 pub use gate::owns;
+/// A domain message's type URL: the form a run's allowed facts are listed in.
+pub use gate::url as message_url;
 pub use hold::{
     command_flushes, Flush, FlushSignal, HoldReport, Holding, HookClock, Kept, Left, NotHeld,
     Outcome, RunReport, Serving, SessionFlush, Why, TAKE_ROUNDS,
 };
 pub use hook_commands::{EdgeCommands, EdgeFailure};
 pub use identity::{Identity, Role};
-pub use run_gate::{run_allowlist, ChildEvidence, ChildPlans, RunFacts, RunGate};
+#[cfg(any(test, feature = "test-support"))]
+pub use memory_records::MemoryRunRecords;
+pub use run_gate::{
+    run_allowlist, ChildEvidence, ChildPlans, Issued, RunFacts, RunGate, RunRecord, RunRecords,
+    Runner,
+};
 /// The edge port the listener serves the kernel through, for the driving adapter
 /// that holds one without depending on the ports.
 pub use run_ports::Edge;

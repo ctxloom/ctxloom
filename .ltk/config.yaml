@@ -19,12 +19,12 @@ rules:
     suggest: "just lint-deps"
   - id: mutants-via-just
     match: { command: [cargo, mutants] }
-    message: "Agents do not run mutation: it runs weekly on CI (.github/workflows/nightly.yml; owner ruling 2026-12-09). A human chasing a survivor by hand uses `just mutants-batch`; a raw run skips the tier thresholds and the scratch tree."
-    suggest: "just mutants-batch [base]   # a human's, by hand; agents leave mutation to the weekly CI run"
+    message: "Whole-workspace mutation runs only on CI (weekly, and on PRs). An agent mutates only the lines it changed: `just mutants-pr <base>` (owner ruling 2026-12-09). A raw cargo-mutants run skips the scope, the tier thresholds and the scratch tree."
+    suggest: "just mutants-pr <base>   # your changed lines only; whole runs are CI's"
   - id: mutants-binary-via-just
     match: { command: [cargo-mutants] }
-    message: "Agents do not run mutation: it runs weekly on CI (.github/workflows/nightly.yml; owner ruling 2026-12-09). A human chasing a survivor by hand uses `just mutants-batch`; a raw run skips the tier thresholds and the scratch tree."
-    suggest: "just mutants-batch [base]   # a human's, by hand; agents leave mutation to the weekly CI run"
+    message: "Whole-workspace mutation runs only on CI (weekly, and on PRs). An agent mutates only the lines it changed: `just mutants-pr <base>` (owner ruling 2026-12-09). A raw cargo-mutants run skips the scope, the tier thresholds and the scratch tree."
+    suggest: "just mutants-pr <base>   # your changed lines only; whole runs are CI's"
   - id: build-via-just
     # `cargo local-pins check` is local-pins' own verb, not cargo's: ltk matches
     # a deny's words anywhere after the program, so it is exempted here until
@@ -78,7 +78,7 @@ rules:
     suggest: "just run <args>..."
   - id: bench-doc-cov-no-recipe
     match: { command: [cargo, 'bench|doc|llvm-cov'] }
-    message: "No recipe runs cargo bench, doc or llvm-cov: their output is large and none is a gate. Mutation testing is the measure of the tests, and runs weekly on CI (nightly.yml; agents do not run it, a human chasing a survivor uses `just mutants-batch`); the docs are the source."
+    message: "No recipe runs cargo bench, doc or llvm-cov: their output is large and none is a gate. Mutation testing is the measure of the tests, and runs on CI (weekly, and on PRs); an agent mutates only its changed lines with `just mutants-pr <base>`; the docs are the source."
     suggest: "just test-pkg <crate>...   # ask the owner if you need benchmarks, rustdoc or coverage"
   - id: lefthook-via-just
     match: { command: [lefthook, 'run|install|uninstall'] }

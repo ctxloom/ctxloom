@@ -1,0 +1,325 @@
+//! The daemon's side of the runner protocol's control stream (design 3.2):
+//! the `RunnerService`'s `Attach`, and the registry of the runners attached
+//! to this daemon.
+//!
+//! A runner is admitted by its attach key alone ([`RunGate`]): the key's
+//! digest is on the run's record, so a daemon built after a restart admits
+//! the runner that redials it. The registry is per daemon life and holds the
+//! one live sender per run, nothing recorded: what a daemon says to a runner
+//! cites a recorded fact, and the registry only carries it (a channel sender
+//! belongs in a serving adapter, never in the application).
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::{Arc, Mutex};
+
+use angzarr_coordinator::{Arrival, Credential, Gate, Unauthenticated};
+use angzarr_coordinator_grpc::{bearer, status_of};
+use coded_diagnostic::{Arg, Diagnostic};
+use daemon_api::{Backlogged, HelloMissing, Infrastructure, NotAttached, TurnNotServed};
+use daemon_proto::runner::service::runner_service_server::RunnerService;
+use daemon_proto::runner::{
+    attach_request, attach_response, Applied, AttachRequest, AttachResponse, Dismiss,
+    DismissReason, TurnRequest, TurnResponse, Welcome,
+};
+use runs_application::{RunGate, Runner};
+use tokio::sync::mpsc;
+use tonic::codegen::tokio_stream::wrappers::ReceiverStream;
+use tonic::codegen::{tokio_stream::StreamExt, BoxStream};
+use tonic::{Request, Response, Status, Streaming};
+
+/// How many control messages may wait unread by a runner before the daemon
+/// refuses to queue another: it never blocks on a runner.
+const CONTROL_BACKLOG: usize = 64;
+
+/// What a runner's control stream tells the daemon, after the daemon has
+/// admitted it. Nothing is recorded by receiving it; what the daemon learns
+/// durably, the runner wrote as a fact.
+pub trait ControlEvents: Send + Sync {
+    /// The lease renewal.
+    fn alive(&self, run: &str);
+    /// The runner acted on control message `applied.number`.
+    fn applied(&self, run: &str, applied: &Applied);
+    /// The runner's outbox emptied.
+    fn flushed(&self, run: &str);
+}
+
+/// A message could not be sent to a runner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unsent {
+    NotAttached(NotAttached),
+    Backlogged(Backlogged),
+}
+
+impl Unsent {
+    fn inner(&self) -> &dyn Diagnostic {
+        match self {
+            Unsent::NotAttached(inner) => inner,
+            Unsent::Backlogged(inner) => inner,
+        }
+    }
+}
+
+impl fmt::Display for Unsent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        coded_diagnostic::display(self, f)
+    }
+}
+
+impl std::error::Error for Unsent {}
+
+impl Diagnostic for Unsent {
+    fn code(&self) -> &str {
+        self.inner().code()
+    }
+
+    fn args(&self) -> Vec<(&str, Arg)> {
+        self.inner().args()
+    }
+}
+
+struct Entry {
+    epoch: u64,
+    /// The number of the last message sent down: control messages are
+    /// numbered from 1 per run per daemon life.
+    sent: u64,
+    sender: mpsc::Sender<AttachResponse>,
+}
+
+#[derive(Default)]
+struct Table {
+    next_epoch: u64,
+    runs: BTreeMap<String, Entry>,
+}
+
+/// The runners attached to this daemon, by run (UUID text).
+#[derive(Default)]
+pub struct Registry {
+    table: Mutex<Table>,
+}
+
+/// One runner's place in the registry: while it is held the runner is
+/// attached, unless a later attach of the same run took its place.
+pub struct Attachment {
+    registry: Arc<Registry>,
+    run: String,
+    epoch: u64,
+}
+
+impl Drop for Attachment {
+    fn drop(&mut self) {
+        let mut table = self
+            .registry
+            .table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if table
+            .runs
+            .get(&self.run)
+            .is_some_and(|e| e.epoch == self.epoch)
+        {
+            table.runs.remove(&self.run);
+        }
+    }
+}
+
+impl Registry {
+    /// Attach the runner of `run`, replacing an earlier attach of it (the
+    /// last to attach holds; the earlier stream ends). The receiver is what
+    /// the runner's stream reads.
+    pub fn attach(self: &Arc<Self>, run: &str) -> (Attachment, mpsc::Receiver<AttachResponse>) {
+        let (sender, receiver) = mpsc::channel(CONTROL_BACKLOG);
+        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        table.next_epoch += 1;
+        let epoch = table.next_epoch;
+        table.runs.insert(
+            run.to_string(),
+            Entry {
+                epoch,
+                sent: 0,
+                sender,
+            },
+        );
+        let attachment = Attachment {
+            registry: Arc::clone(self),
+            run: run.to_string(),
+            epoch,
+        };
+        (attachment, receiver)
+    }
+
+    /// Whether the runner of `run` is attached.
+    pub fn is_attached(&self, run: &str) -> bool {
+        self.table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .runs
+            .contains_key(run)
+    }
+
+    /// Send `kind` down the control stream of the runner of `run`, and the
+    /// number it was given. Never waits: a runner that is not attached, or has
+    /// not read what it was sent, is refused and the caller keeps the work.
+    pub fn send(&self, run: &str, kind: attach_response::Kind) -> Result<u64, Unsent> {
+        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = table.runs.get_mut(run).ok_or_else(|| {
+            Unsent::NotAttached(NotAttached {
+                run: run.to_string(),
+            })
+        })?;
+        let number = entry.sent + 1;
+        let message = AttachResponse {
+            number,
+            kind: Some(kind),
+        };
+        match entry.sender.try_send(message) {
+            Ok(()) => {
+                entry.sent = number;
+                Ok(number)
+            }
+            Err(mpsc::error::TrySendError::Full(_)) => Err(Unsent::Backlogged(Backlogged {
+                run: run.to_string(),
+            })),
+            Err(mpsc::error::TrySendError::Closed(_)) => Err(Unsent::NotAttached(NotAttached {
+                run: run.to_string(),
+            })),
+        }
+    }
+}
+
+/// The `RunnerService` of the daemon: the runners' bearers behind
+/// [`RunGate`], the attached runners in [`Registry`].
+pub struct RunnerServer {
+    gate: Arc<RunGate>,
+    registry: Arc<Registry>,
+    events: Arc<dyn ControlEvents>,
+}
+
+impl RunnerServer {
+    pub fn new(
+        gate: Arc<RunGate>,
+        registry: Arc<Registry>,
+        events: Arc<dyn ControlEvents>,
+    ) -> RunnerServer {
+        RunnerServer {
+            gate,
+            registry,
+            events,
+        }
+    }
+
+    /// Who the request presents: the runner its attach key admits, or the
+    /// runner its not yet exchanged bootstrap token is of.
+    async fn admitted(
+        &self,
+        request: &Request<Streaming<AttachRequest>>,
+    ) -> Result<(Runner, Credential, bool), Status> {
+        let unauthenticated = || status_of(&Unauthenticated.coded());
+        let presented = bearer(request.metadata())
+            .ok()
+            .flatten()
+            .ok_or_else(unauthenticated)?;
+        let credential = Credential::bearer(presented.secret().as_bytes());
+        if let Ok(principal) = self
+            .gate
+            .identify(Arrival::Loopback, Some(&credential))
+            .await
+        {
+            return Ok((principal.identity().clone(), credential, false));
+        }
+        let runner = self
+            .gate
+            .bootstrap(&credential)
+            .await
+            .map_err(|_| unauthenticated())?;
+        Ok((runner, credential, true))
+    }
+}
+
+/// A control message that is only an answer, with its number.
+fn answer(kind: attach_response::Kind) -> AttachResponse {
+    AttachResponse {
+        number: 1,
+        kind: Some(kind),
+    }
+}
+
+#[tonic::async_trait]
+impl RunnerService for RunnerServer {
+    async fn attach(
+        &self,
+        request: Request<Streaming<AttachRequest>>,
+    ) -> Result<Response<BoxStream<AttachResponse>>, Status> {
+        let (runner, credential, first) = self.admitted(&request).await?;
+        let run = runner.run_id();
+        let mut incoming = request.into_inner();
+        let hello = match incoming.message().await {
+            Ok(Some(AttachRequest {
+                kind: Some(attach_request::Kind::Hello(hello)),
+            })) => hello,
+            _ => {
+                let missing = HelloMissing { run };
+                return Err(crate::infrastructure(
+                    Infrastructure::Malformed,
+                    missing.code(),
+                ));
+            }
+        };
+        if hello.session != runner.session_id() {
+            let dismissed = answer(attach_response::Kind::Dismiss(Dismiss {
+                why: DismissReason::UnknownSession.into(),
+            }));
+            let one = tonic::codegen::tokio_stream::once(Ok(dismissed));
+            return Ok(Response::new(Box::pin(one)));
+        }
+        let attach_key = match first {
+            true => self
+                .gate
+                .exchange(&credential)
+                .await
+                .map_err(|_| status_of(&Unauthenticated.coded()))?
+                .expose()
+                .to_string(),
+            false => String::new(),
+        };
+        let (attachment, receiver) = self.registry.attach(&run);
+        self.registry
+            .send(
+                &run,
+                attach_response::Kind::Welcome(Welcome {
+                    resume_after: 0,
+                    attach_key,
+                }),
+            )
+            .map_err(|unsent| crate::infrastructure(Infrastructure::Unavailable, unsent.code()))?;
+        let events = Arc::clone(&self.events);
+        tokio::spawn(async move {
+            while let Ok(Some(message)) = incoming.message().await {
+                match message.kind {
+                    Some(attach_request::Kind::Alive(_)) => events.alive(&run),
+                    Some(attach_request::Kind::Applied(applied)) => events.applied(&run, &applied),
+                    Some(attach_request::Kind::Flushed(_)) => events.flushed(&run),
+                    Some(attach_request::Kind::Hello(_)) | None => {}
+                }
+            }
+            drop(attachment);
+        });
+        Ok(Response::new(Box::pin(
+            ReceiverStream::new(receiver).map(Ok),
+        )))
+    }
+
+    async fn turn(
+        &self,
+        _request: Request<Streaming<TurnRequest>>,
+    ) -> Result<Response<BoxStream<TurnResponse>>, Status> {
+        Err(crate::infrastructure(
+            Infrastructure::Unimplemented,
+            TurnNotServed.code(),
+        ))
+    }
+}
+
+#[cfg(test)]
+#[path = "runner.test.rs"]
+mod tests;

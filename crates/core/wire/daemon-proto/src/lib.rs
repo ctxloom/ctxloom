@@ -44,6 +44,15 @@ pub mod ctxloom {
         #[allow(clippy::large_enum_variant)]
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/json/ctxloom.runner.v1.rs"));
+
+            /// The `RunnerService` stubs (`server`: its trait and router;
+            /// `client`: its client), over the messages of this module.
+            #[cfg(any(feature = "server", feature = "client"))]
+            pub mod service {
+                // Generated.
+                #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
+                include!(concat!(env!("OUT_DIR"), "/services/ctxloom.runner.v1.rs"));
+            }
         }
     }
 

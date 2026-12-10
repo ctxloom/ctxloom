@@ -151,7 +151,20 @@ fn every_control_message_up_round_trips() {
 fn every_control_message_down_round_trips() {
     use v1::attach_response::Kind;
     for sent in [
-        down(1, Kind::Welcome(v1::Welcome { resume_after: 0 })),
+        down(
+            1,
+            Kind::Welcome(v1::Welcome {
+                resume_after: 0,
+                attach_key: String::new(),
+            }),
+        ),
+        down(
+            1,
+            Kind::Welcome(v1::Welcome {
+                resume_after: 3,
+                attach_key: "run.key".to_string(),
+            }),
+        ),
         down(
             2,
             Kind::Dismiss(v1::Dismiss {

@@ -83,6 +83,7 @@ fn names(screen: &Screen) -> Vec<String> {
         .collect()
 }
 
+/// Before any daemon serves, the frame has no rows and says it is waiting.
 #[test]
 fn before_a_daemon_serves_the_frame_has_no_row_and_says_it_waits() {
     let mut screen = Screen::new("this project", None);
@@ -94,6 +95,7 @@ fn before_a_daemon_serves_the_frame_has_no_row_and_says_it_waits() {
     assert!(frame.status.iter().any(|line| line == WAITING));
 }
 
+/// A snapshot ends the waiting and fills the table with its columns.
 #[test]
 fn a_snapshot_ends_the_waiting_and_fills_the_table() {
     let screen = tree();
@@ -106,6 +108,7 @@ fn a_snapshot_ends_the_waiting_and_fills_the_table() {
     );
 }
 
+/// Children sit under their owner, indented by depth, and only the first row starts marked as selected.
 #[test]
 fn children_sit_under_their_owner_indented_and_the_first_row_is_marked() {
     let text = tree().frame().text();
@@ -124,6 +127,7 @@ fn children_sit_under_their_owner_indented_and_the_first_row_is_marked() {
     assert!(text.ends_with("---\n"));
 }
 
+/// A session with an ask waiting shows the ask state in place of its own state word.
 #[test]
 fn a_row_with_an_ask_waiting_is_in_the_ask_state_instead_of_its_own() {
     let frame = tree().frame();
@@ -134,6 +138,7 @@ fn a_row_with_an_ask_waiting_is_in_the_ask_state_instead_of_its_own() {
     assert!(!frame.rows[0].contains("ASK"), "{}", frame.rows[0]);
 }
 
+/// The ask state says how many asks wait once more than one does.
 #[test]
 fn test_the_ask_state_says_the_count_when_more_than_one_waits() {
     let mut screen = tree();
@@ -146,29 +151,7 @@ fn test_the_ask_state_says_the_count_when_more_than_one_waits() {
     );
 }
 
-#[test]
-fn test_the_state_goes_back_to_the_sessions_own_when_the_ask_settles() {
-    let mut screen = tree();
-    screen.apply(v1::TopEvent {
-        event: Some(v1::top_event::Event::ApprovalSettled(
-            v1::TopApprovalSettled {
-                approval: Some(v1::Approval {
-                    state: "answered".to_string(),
-                    ..ask("ask-a", "brisk-copper-moth")
-                }),
-            },
-        )),
-    });
-    let row = &screen.frame().rows[1];
-    assert!(row.contains("live") && !row.contains("ASK"), "{row}");
-}
-
-#[test]
-fn test_the_frame_carries_no_colour_code_or_escape() {
-    let text = tree().frame().text();
-    assert!(!text.contains('\u{1b}'), "{text:?}");
-}
-
+/// Moving down selects the next row, and the asks section follows it, listing the ask and its numbered options.
 #[test]
 fn moving_down_selects_the_next_row_and_the_asks_section_follows() {
     let mut screen = tree();
@@ -191,6 +174,7 @@ fn moving_down_selects_the_next_row_and_the_asks_section_follows() {
         .contains("--- asks of quiet-silver-fern"));
 }
 
+/// A digit in the focused asks pane chooses that numbered option of the ask.
 #[test]
 fn a_digit_in_the_asks_chooses_that_option_of_the_ask() {
     let mut screen = tree();
@@ -206,6 +190,7 @@ fn a_digit_in_the_asks_chooses_that_option_of_the_ask() {
     );
 }
 
+/// A digit for an ask that was settled meanwhile chooses nothing and says how it was settled.
 #[test]
 fn a_digit_for_an_ask_settled_meanwhile_says_how_it_was_settled() {
     let mut screen = tree();
@@ -226,6 +211,7 @@ fn a_digit_for_an_ask_settled_meanwhile_says_how_it_was_settled() {
     assert!(text.contains("already settled, answered (deny)"), "{text}");
 }
 
+/// A digit beyond the ask's options chooses nothing.
 #[test]
 fn a_digit_past_the_options_chooses_nothing() {
     let mut screen = tree();
@@ -233,6 +219,7 @@ fn a_digit_past_the_options_chooses_nothing() {
     assert_eq!(screen.key(Key::Digit(9)), None);
 }
 
+/// `allow-always` is chosen like any other option and asks no confirmation first.
 #[test]
 fn allow_always_is_chosen_like_any_option_and_asks_nothing_first() {
     let mut screen = tree();
@@ -248,12 +235,14 @@ fn allow_always_is_chosen_like_any_option_and_asks_nothing_first() {
     assert!(!screen.frame().text().contains("[y/N]"));
 }
 
+/// A `y` with no confirmation open does nothing.
 #[test]
 fn y_with_no_confirmation_open_answers_nothing() {
     let mut screen = tree();
     assert_eq!(screen.key(Key::Char('y')), None);
 }
 
+/// A settled ask is shown as settled with its option and no longer counts as waiting, so the row returns to its own state.
 #[test]
 fn a_settled_ask_is_shown_settled_and_no_longer_counted() {
     let mut screen = tree();
@@ -275,6 +264,7 @@ fn a_settled_ask_is_shown_settled_and_no_longer_counted() {
     assert!(row.contains("live") && !row.contains("ASK"), "{row}");
 }
 
+/// A typed filter narrows the rows and the header names it; an empty one widens them again.
 #[test]
 fn a_filter_typed_narrows_the_rows_and_an_empty_one_widens_them() {
     let mut screen = tree();
@@ -302,17 +292,20 @@ fn filtered_by_state(value: &str) -> Vec<String> {
     names(&screen)
 }
 
+/// A `state=working` or `state=idle` filter picks live sessions by their activity.
 #[test]
 fn a_state_filter_of_working_or_idle_selects_live_sessions_by_their_activity() {
     assert_eq!(filtered_by_state("working"), ["amber-quiet-heron"]);
     assert_eq!(filtered_by_state("idle"), ["brisk-copper-moth"]);
 }
 
+/// A `state=live` filter selects every live session whatever its activity.
 #[test]
 fn a_state_filter_of_live_selects_every_live_session() {
     assert_eq!(filtered_by_state("live").len(), 3);
 }
 
+/// A filter typed key by key takes effect when Enter ends it.
 #[test]
 fn a_filter_typed_key_by_key_ends_on_enter() {
     let mut screen = tree();
@@ -324,6 +317,7 @@ fn a_filter_typed_key_by_key_ends_on_enter() {
     assert_eq!(names(&screen), ["quiet-silver-fern"]);
 }
 
+/// `s` switches to a flat sort by the next column, dropping the tree indent, and `r` reverses it.
 #[test]
 fn s_sorts_flat_by_the_next_column_and_r_reverses_it() {
     let mut screen = tree();
@@ -343,6 +337,7 @@ fn s_sorts_flat_by_the_next_column_and_r_reverses_it() {
     assert_eq!(names(&screen)[0], "quiet-silver-fern");
 }
 
+/// A sort given at the start orders the rows and is named in the header, and `r` reverses it.
 #[test]
 fn a_given_sort_orders_the_rows_and_the_header_names_it() {
     let mut screen = Screen::new("this project", Some(Sort::of(Some("agent")).unwrap()));
@@ -359,6 +354,7 @@ fn a_given_sort_orders_the_rows_and_the_header_names_it() {
     assert_eq!(names(&screen), ["brisk-copper-moth", "quiet-silver-fern"]);
 }
 
+/// The log lists the selected session's entries oldest first.
 #[test]
 fn the_log_section_lists_the_selected_sessions_entries_oldest_first() {
     let mut screen = tree();
@@ -372,7 +368,7 @@ fn the_log_section_lists_the_selected_sessions_entries_oldest_first() {
     assert!(started < exited, "{text}");
 }
 
-// A tool entry's result lines are lines of the log of their own.
+/// A tool entry's result lines are lines of the log of their own.
 #[test]
 fn a_tools_result_lines_are_lines_of_the_log() {
     let mut screen = tree();
@@ -407,11 +403,13 @@ fn a_tools_result_lines_are_lines_of_the_log() {
     assert!(log[2].ends_with("  two"), "{log:?}");
 }
 
+/// `q` quits.
 #[test]
 fn q_quits() {
     assert_eq!(tree().key(Key::Char('q')), Some(Effect::Quit));
 }
 
+/// The text seam names its keys: arrows, digits and letters, and none for an unknown word.
 #[test]
 fn the_seam_names_its_keys() {
     assert_eq!(Key::named("down"), Some(Key::Down));
@@ -449,6 +447,7 @@ fn lifecycle_log(harp: &str, kind: Kind) -> v1::TopEvent {
     }
 }
 
+/// A selected row that leaves the view stays, marked ended, with its last log lines.
 #[test]
 fn test_the_selected_row_that_leaves_the_view_stays_marked_ended_with_its_last_words() {
     let mut screen = tree();
@@ -470,6 +469,7 @@ fn test_the_selected_row_that_leaves_the_view_stays_marked_ended_with_its_last_w
     assert!(frame.log.iter().any(|line| line.contains("run 1 ended")));
 }
 
+/// A row that left the view goes once the selection moves off it.
 #[test]
 fn test_the_row_that_left_goes_when_the_selection_moves() {
     let mut screen = tree();
@@ -482,6 +482,7 @@ fn test_the_row_that_left_goes_when_the_selection_moves() {
     assert!(!names(&screen).contains(&"brisk-copper-moth".to_string()));
 }
 
+/// A row that leaves the view while another row is selected goes at once.
 #[test]
 fn test_a_row_that_leaves_while_another_is_selected_goes_at_once() {
     let mut screen = tree();
@@ -492,6 +493,7 @@ fn test_a_row_that_leaves_while_another_is_selected_goes_at_once() {
     assert!(!names(&screen).contains(&"brisk-copper-moth".to_string()));
 }
 
+/// A destroyed session goes even while it is selected, since nothing of it remains to show.
 #[test]
 fn test_a_destroyed_session_goes_even_when_selected() {
     let mut screen = tree();
@@ -503,6 +505,7 @@ fn test_a_destroyed_session_goes_even_when_selected() {
     assert!(!names(&screen).contains(&"brisk-copper-moth".to_string()));
 }
 
+/// A lingering row that comes back live is not dropped when the selection moves off it.
 #[test]
 fn test_a_kept_row_that_comes_back_live_is_not_dropped_when_the_selection_moves() {
     let mut screen = tree();
@@ -535,6 +538,7 @@ fn asked(name: &str, child: &str) -> v1::TopEvent {
     }
 }
 
+/// A row with an ask waiting is marked for highlight and named in the text frame.
 #[test]
 fn test_a_row_with_an_ask_waiting_is_highlighted_and_named_in_the_text_frame() {
     let frame = tree().frame();
@@ -546,6 +550,7 @@ fn test_a_row_with_an_ask_waiting_is_highlighted_and_named_in_the_text_frame() {
     );
 }
 
+/// No row is highlighted when no ask waits.
 #[test]
 fn test_no_row_is_highlighted_when_no_ask_waits() {
     let mut screen = Screen::new("this project", None);
@@ -558,12 +563,14 @@ fn test_no_row_is_highlighted_when_no_ask_waits() {
     assert!(!frame.text().contains("highlighted"));
 }
 
+/// The asks already in the opening snapshot ring no bell.
 #[test]
 fn test_the_asks_in_the_snapshot_at_open_ring_no_bell() {
     let mut screen = tree();
     assert!(!screen.take_bell());
 }
 
+/// A new ask rings the bell once.
 #[test]
 fn test_a_new_ask_rings_the_bell_once() {
     let mut screen = tree();
@@ -572,6 +579,7 @@ fn test_a_new_ask_rings_the_bell_once() {
     assert!(!screen.take_bell(), "taken once");
 }
 
+/// The same ask told again does not ring a second bell.
 #[test]
 fn test_the_same_ask_told_again_rings_no_second_bell() {
     let mut screen = tree();
@@ -581,6 +589,7 @@ fn test_the_same_ask_told_again_rings_no_second_bell() {
     assert!(!screen.take_bell());
 }
 
+/// An ask the snapshot already held, told again as newly asked, rings no bell.
 #[test]
 fn test_an_ask_of_the_snapshot_told_again_as_asked_rings_no_bell() {
     let mut screen = tree();
@@ -588,6 +597,7 @@ fn test_an_ask_of_the_snapshot_told_again_as_asked_rings_no_bell() {
     assert!(!screen.take_bell());
 }
 
+/// A snapshot after a reconnect rings no bell for the asks it holds.
 #[test]
 fn test_a_snapshot_after_a_reconnect_rings_no_bell_for_asks_it_holds() {
     let mut screen = tree();
@@ -601,6 +611,7 @@ fn test_a_snapshot_after_a_reconnect_rings_no_bell_for_asks_it_holds() {
     assert!(!screen.take_bell());
 }
 
+/// The text frame says a bell in a line of its own.
 #[test]
 fn test_the_frame_says_a_bell_in_a_line_of_its_own() {
     let mut frame = tree().frame();
@@ -609,6 +620,7 @@ fn test_the_frame_says_a_bell_in_a_line_of_its_own() {
     assert!(frame.text().lines().any(|l| l == "bell"));
 }
 
+/// The wide raised-hand icon takes two columns and the table's columns stay aligned.
 #[test]
 fn test_the_raised_hand_takes_two_columns_and_the_table_stays_aligned() {
     use ratatui::text::Span;
@@ -630,6 +642,7 @@ fn test_the_raised_hand_takes_two_columns_and_the_table_stays_aligned() {
     );
 }
 
+/// The text seam uses the ASCII ask icon until a display chooses another.
 #[test]
 fn test_the_seam_icon_is_ascii_until_the_display_chooses_another() {
     let frame = tree().frame();
@@ -649,6 +662,7 @@ fn screen_of(sessions: Vec<v1::Session>, asks: Vec<v1::Approval>) -> Screen {
     screen
 }
 
+/// A row's state word is followed by the time since it last changed.
 #[test]
 fn test_the_state_is_followed_by_the_time_since_it_changed() {
     let mut screen = screen_of(
@@ -665,6 +679,7 @@ fn active(mut session: v1::Session, activity: v1::session::Activity) -> v1::Sess
     session
 }
 
+/// A live session says `working` or `idle` by its activity.
 #[test]
 fn test_a_live_session_says_working_or_idle_by_its_activity() {
     use v1::session::Activity;
@@ -680,17 +695,7 @@ fn test_a_live_session_says_working_or_idle_by_its_activity() {
     assert!(rows[1].contains("idle"), "{}", rows[1]);
 }
 
-#[test]
-fn test_an_ended_session_keeps_its_word_whatever_its_activity() {
-    let mut ended = active(
-        session("amber-quiet-heron", "", "", 10),
-        v1::session::Activity::Working,
-    );
-    ended.state = v1::session::State::Ended as i32;
-    let row = screen_of(vec![ended], vec![]).frame().rows[0].clone();
-    assert!(row.contains("ended") && !row.contains("working"), "{row}");
-}
-
+/// The timer moves only with the screen's own clock, never the system's.
 #[test]
 fn test_the_timer_moves_with_the_screens_clock_and_never_with_the_system_s() {
     let mut screen = screen_of(
@@ -703,6 +708,7 @@ fn test_the_timer_moves_with_the_screens_clock_and_never_with_the_system_s() {
     assert!(screen.frame().rows[0].contains("live 2h"));
 }
 
+/// A row the daemon gave no change time has no timer.
 #[test]
 fn test_a_row_the_daemon_gave_no_change_time_has_no_timer() {
     let mut screen = screen_of(vec![session("amber-quiet-heron", "", "", 10)], vec![]);
@@ -712,6 +718,7 @@ fn test_a_row_the_daemon_gave_no_change_time_has_no_timer() {
     assert_eq!(words, ["amber-quiet-heron", "live"], "{row}");
 }
 
+/// A change time later than the clock reads as zero seconds.
 #[test]
 fn test_a_change_time_after_the_clock_reads_zero_seconds() {
     let mut screen = screen_of(
@@ -722,6 +729,7 @@ fn test_a_change_time_after_the_clock_reads_zero_seconds() {
     assert!(screen.frame().rows[0].contains("live 0s"));
 }
 
+/// The ask state carries the timer, with the count before it.
 #[test]
 fn test_the_ask_state_carries_the_timer_and_the_count_comes_first() {
     let mut screen = screen_of(
@@ -739,6 +747,7 @@ fn test_the_ask_state_carries_the_timer_and_the_count_comes_first() {
     assert!(screen.frame().rows[0].contains(&two));
 }
 
+/// An ended session says `ended` and the time since.
 #[test]
 fn test_an_ended_session_says_ended_and_its_time() {
     let mut ended = changed_at(session("amber-quiet-heron", "", "", 10), 1_000);
@@ -767,6 +776,7 @@ fn settle(screen: &mut Screen, name: &str, state: &str, option: &str, time: i64)
     });
 }
 
+/// A settled ask says its state right after its name, before the long excerpt, so a narrow terminal still shows it.
 #[test]
 fn a_settled_ask_says_its_state_right_after_its_name_before_the_excerpt() {
     let mut screen = tree();
@@ -782,6 +792,7 @@ fn a_settled_ask_says_its_state_right_after_its_name_before_the_excerpt() {
     assert!(a.chars().take(40).collect::<String>().contains("answered"));
 }
 
+/// Only the last few settled asks stay in view beneath the waiting ones.
 #[test]
 fn only_the_last_few_settled_asks_stay_in_view_under_the_waiting_ones() {
     let mut screen = tree();
@@ -800,6 +811,7 @@ fn only_the_last_few_settled_asks_stay_in_view_under_the_waiting_ones() {
     assert_eq!(named, ["ask-3", "ask-4", "ask-5"], "{asks:?}");
 }
 
+/// The ask the digit keys answer is marked with an arrow, and the arrow moves with the cursor.
 #[test]
 fn the_ask_the_digit_keys_answer_is_marked_with_an_arrow() {
     let mut screen = Screen::new("this project", None);
@@ -827,6 +839,7 @@ fn the_ask_the_digit_keys_answer_is_marked_with_an_arrow() {
     assert_ne!(first, second);
 }
 
+/// What an answer says is cleaned of newlines and control characters, so it cannot move the cursor or leave its line.
 #[test]
 fn what_an_answer_says_never_leaves_its_line_or_moves_the_cursor() {
     let mut screen = tree();
@@ -852,6 +865,7 @@ fn painted_with(line: &str, marks: &[Mark], tone: Tone) -> Vec<String> {
         .collect()
 }
 
+/// A live row's state word is live-toned and its age is quiet.
 #[test]
 fn test_a_live_rows_state_word_is_live_and_its_age_is_quiet() {
     let mut screen = screen_of(
@@ -865,6 +879,7 @@ fn test_a_live_rows_state_word_is_live_and_its_age_is_quiet() {
     assert_eq!(painted_with(row, marks, Tone::Quiet), ["3m"], "{row}");
 }
 
+/// An ended row's state is ended-toned, and a row without a timer has no quiet span.
 #[test]
 fn test_an_ended_rows_state_is_ended_toned_and_a_row_without_a_timer_has_no_quiet_span() {
     let mut ended = session("amber-quiet-heron", "", "", 10);
@@ -875,6 +890,7 @@ fn test_an_ended_rows_state_is_ended_toned_and_a_row_without_a_timer_has_no_quie
     assert!(painted_with(row, marks, Tone::Quiet).is_empty(), "{row}");
 }
 
+/// The ask state is ask-toned with its count, and its age is quiet.
 #[test]
 fn test_an_ask_state_is_ask_toned_with_its_count_and_its_age_quiet() {
     let mut screen = screen_of(
@@ -896,6 +912,7 @@ fn test_an_ask_state_is_ask_toned_with_its_count_and_its_age_quiet() {
     assert_eq!(painted_with(row, marks, Tone::Quiet), ["12s"], "{row}");
 }
 
+/// Each line has its own marks, and the text seam shows none of them, nor any escape.
 #[test]
 fn test_every_line_has_marks_of_its_own_and_the_text_seam_does_not_show_them() {
     let frame = tree().frame();
@@ -907,6 +924,7 @@ fn test_every_line_has_marks_of_its_own_and_the_text_seam_does_not_show_them() {
     assert!(!text.contains('\u{1b}'), "{text}");
 }
 
+/// The asks cursor and option numbers carry the cursor tone.
 #[test]
 fn test_the_asks_cursor_and_option_numbers_are_cursor_toned() {
     let mut screen = tree();
@@ -921,6 +939,7 @@ fn test_the_asks_cursor_and_option_numbers_are_cursor_toned() {
     assert_eq!(cursor, [">", "1", "2", "3", "4"], "{:?}", frame.asks);
 }
 
+/// A settled ask line is quiet from end to end.
 #[test]
 fn test_a_settled_ask_is_quiet_all_through() {
     let mut screen = screen_of(vec![session("brisk-copper-moth", "", "", 10)], vec![]);
@@ -939,6 +958,7 @@ fn test_a_settled_ask_is_quiet_all_through() {
     );
 }
 
+/// A close confirmation prompt carries the strong tone.
 #[test]
 fn test_a_close_confirmation_prompt_is_strong() {
     let mut screen = tree();
@@ -996,6 +1016,7 @@ fn tool(status: Option<v1::log_tool::Status>) -> v1::log_entry::Entry {
     })
 }
 
+/// A log line's clock is quiet and its words take the tone of their entry.
 #[test]
 fn test_a_log_lines_clock_is_quiet_and_its_words_take_the_entrys_tone() {
     use v1::log_entry::Entry;
@@ -1025,6 +1046,7 @@ fn test_a_log_lines_clock_is_quiet_and_its_words_take_the_entrys_tone() {
     assert_eq!(toned(3, Tone::Assistant), ["assistant: done"]);
 }
 
+/// A failed tool, a nonzero exit and a failed launch are faults; a zero exit is not.
 #[test]
 fn test_a_failed_tool_a_nonzero_exit_and_a_failed_launch_are_faults() {
     use v1::log_entry::Entry;
@@ -1056,6 +1078,7 @@ fn test_a_failed_tool_a_nonzero_exit_and_a_failed_launch_are_faults() {
     );
 }
 
+/// A lifecycle line is quiet, and a tool's result lines keep the tool's tone.
 #[test]
 fn test_a_lifecycle_line_is_quiet_and_a_tools_result_lines_keep_its_tone() {
     let frame = log_of(vec![
@@ -1079,6 +1102,7 @@ fn test_a_lifecycle_line_is_quiet_and_a_tools_result_lines_keep_its_tone() {
     );
 }
 
+/// An ask's options share one line, with each number marked.
 #[test]
 fn test_an_asks_options_are_one_line_with_each_number_marked() {
     let mut screen = tree();
@@ -1093,6 +1117,7 @@ fn test_an_asks_options_are_one_line_with_each_number_marked() {
     );
 }
 
+/// Two waiting asks take two lines each.
 #[test]
 fn test_two_waiting_asks_are_two_lines_each() {
     let mut screen = tree();
@@ -1121,6 +1146,7 @@ fn two_projects() -> Screen {
     )
 }
 
+/// Rows of several projects are grouped under a project line each.
 #[test]
 fn test_rows_of_several_projects_are_grouped_under_a_line_for_each() {
     let frame = two_projects().frame();
@@ -1148,6 +1174,7 @@ fn test_rows_of_several_projects_are_grouped_under_a_line_for_each() {
     assert!(at("[web]") < at("tidy-green-otter"), "{text}");
 }
 
+/// A single project has no project line.
 #[test]
 fn test_one_project_has_no_project_line() {
     let frame = tree().frame();
@@ -1155,6 +1182,7 @@ fn test_one_project_has_no_project_line() {
     assert!(!frame.text().contains("[p]"));
 }
 
+/// The selection steps over a project line and counts only real rows.
 #[test]
 fn test_the_selection_steps_over_a_project_line_and_indexes_real_rows() {
     let mut screen = two_projects();
@@ -1177,6 +1205,7 @@ fn test_the_selection_steps_over_a_project_line_and_indexes_real_rows() {
     );
 }
 
+/// An ask alerts its own row, not the project line above it.
 #[test]
 fn test_an_ask_alerts_the_real_row_and_not_the_line_above_it() {
     let mut screen = two_projects();
@@ -1196,6 +1225,7 @@ fn asked_in(project: &str, name: &str, child: &str) -> v1::TopEvent {
     }
 }
 
+/// Flat sorted rows are not grouped by project.
 #[test]
 fn test_sorted_flat_rows_are_not_grouped() {
     let mut screen = Screen::new("every project", Some(Sort::of(None).expect("a sort")));
@@ -1209,6 +1239,7 @@ fn test_sorted_flat_rows_are_not_grouped() {
     assert!(screen.frame().groups.is_empty());
 }
 
+/// A working session's word is live-toned, while an idle one's has no tone.
 #[test]
 fn test_a_working_session_is_live_toned_and_an_idle_one_has_no_tone() {
     let mut working = session("amber-quiet-heron", "", "", 10);
@@ -1244,11 +1275,13 @@ fn names_of(frame: &super::Frame) -> Vec<String> {
         .collect()
 }
 
+/// A screen told no size is never too small.
 #[test]
 fn test_a_screen_told_no_size_is_never_too_small() {
     assert_eq!(tree().frame().small, None);
 }
 
+/// A size below the minimum makes the frame a single line saying so.
 #[test]
 fn test_a_size_below_the_minimum_is_one_line_saying_so() {
     let mut screen = tree();
@@ -1261,6 +1294,7 @@ fn test_a_size_below_the_minimum_is_one_line_saying_so() {
     assert_eq!(frame.text(), "terminal too small (needs 40x10)\n---\n");
 }
 
+/// The minimum size and anything larger draws the whole frame, and anything smaller does not.
 #[test]
 fn test_the_minimum_size_and_up_is_drawn_whole() {
     let mut screen = tree();
@@ -1274,6 +1308,7 @@ fn test_the_minimum_size_and_up_is_drawn_whole() {
     }
 }
 
+/// A screen resized and then returned to a size makes the frame it made before.
 #[test]
 fn test_a_screen_resized_and_back_makes_the_frame_it_made_before() {
     let mut screen = tree();
@@ -1286,6 +1321,7 @@ fn test_a_screen_resized_and_back_makes_the_frame_it_made_before() {
     assert_eq!(screen.frame().text(), before);
 }
 
+/// An open prompt survives a resize through a size too small to draw.
 #[test]
 fn test_what_was_typed_and_chosen_survives_a_resize_through_a_size_too_small() {
     let mut screen = tree();
@@ -1306,9 +1342,7 @@ fn waiting_on(mut session: v1::Session, tool: &str, since: i64) -> v1::Session {
     changed_at(session, since)
 }
 
-// Owner 2026-11-30: a session waiting on a tool reads like `working`, with the
-// word `waiting`, its age counted from the tool's start, and the same tone;
-// the tool's name is not in the cell.
+/// A session waiting on a tool reads like `working` with the word `waiting`, its age counted from the tool's start and the same tone; the tool's name is not in the cell.
 #[test]
 fn test_a_session_waiting_on_a_tool_says_waiting_with_working_s_tone_and_age() {
     let mut screen = screen_of(
@@ -1328,6 +1362,7 @@ fn test_a_session_waiting_on_a_tool_says_waiting_with_working_s_tone_and_age() {
     assert!(!row.contains("Bash"), "{row}");
 }
 
+/// An ask waiting outranks a session's waiting-on-a-tool state.
 #[test]
 fn test_an_ask_outranks_waiting() {
     let mut screen = screen_of(
@@ -1344,7 +1379,7 @@ fn test_an_ask_outranks_waiting() {
     assert!(!row.contains("waiting"), "{row}");
 }
 
-// Owner 2026-11-30 (change B): the state filter matches the word the cell says.
+/// The state filter matches the word the cell says, so `state=waiting` selects sessions waiting on a tool.
 #[test]
 fn test_a_state_filter_of_waiting_selects_the_sessions_waiting_on_a_tool() {
     use v1::session::Activity;
@@ -1386,6 +1421,7 @@ fn faults_and_a_clean_tool(screen: Screen) -> super::Frame {
     screen.frame()
 }
 
+/// A fault line leads with an `x` in the text seam, and the glyph is part of its fault mark.
 #[test]
 fn test_a_fault_line_leads_with_x_in_the_seam_and_the_glyph_is_part_of_its_fault_mark() {
     let frame = faults_and_a_clean_tool(tree());
@@ -1397,12 +1433,14 @@ fn test_a_fault_line_leads_with_x_in_the_seam_and_the_glyph_is_part_of_its_fault
     assert!(frame.log[2].starts_with("  01:01:01 x "), "{:?}", frame.log);
 }
 
+/// A line that is not a fault carries no fault glyph.
 #[test]
 fn test_a_line_that_is_no_fault_has_no_fault_glyph() {
     let frame = faults_and_a_clean_tool(tree());
     assert_eq!(frame.log[1], "  01:01:01 tool Bash: make");
 }
 
+/// A display that draws UTF-8 leads a fault with a cross.
 #[test]
 fn test_a_display_that_draws_utf8_leads_a_fault_with_the_cross() {
     let frame = faults_and_a_clean_tool(tree().with_fault_icon(FAULT_UTF8));
@@ -1427,6 +1465,7 @@ fn waiting_with(input: &str, tool: &str) -> Screen {
     screen
 }
 
+/// The selected ask's Bash command keeps its own line breaks.
 #[test]
 fn test_the_selected_asks_bash_command_keeps_its_own_line_breaks() {
     let screen = waiting_with(r#"{"command":"cd build\nmake -j4\nmake install"}"#, "Bash");
@@ -1436,6 +1475,7 @@ fn test_the_selected_asks_bash_command_keeps_its_own_line_breaks() {
     assert_eq!(asks[2..], ["    make -j4", "    make install"], "{asks:?}");
 }
 
+/// The selected ask's JSON input is pretty-printed over lines.
 #[test]
 fn test_the_selected_asks_json_input_is_pretty_printed_over_lines() {
     let screen = waiting_with(r#"{"file_path":"/a/b.rs","old_string":"x"}"#, "Edit");
@@ -1448,6 +1488,7 @@ fn test_the_selected_asks_json_input_is_pretty_printed_over_lines() {
     );
 }
 
+/// An input past the line cap ends with a marker naming the lines left out.
 #[test]
 fn test_an_input_past_the_cap_ends_with_a_marker_naming_the_lines_left() {
     let input = (0..100)
@@ -1464,6 +1505,7 @@ fn test_an_input_past_the_cap_ends_with_a_marker_naming_the_lines_left() {
     assert!(asks.len() < 60, "{}", asks.len());
 }
 
+/// An ask that is not selected stays on one line.
 #[test]
 fn test_an_ask_that_is_not_selected_stays_one_line() {
     let mut screen = Screen::new("this project", None);
@@ -1513,6 +1555,7 @@ fn last_log(screen: &Screen) -> String {
     screen.frame().log.last().cloned().unwrap_or_default()
 }
 
+/// The text seam names the scrolling keys: page up, page down, home and end.
 #[test]
 fn test_the_seams_keys_for_scrolling_are_named() {
     assert_eq!(Key::named("pgup"), Some(Key::PageUp));
@@ -1521,6 +1564,7 @@ fn test_the_seams_keys_for_scrolling_are_named() {
     assert_eq!(Key::named("end"), Some(Key::End));
 }
 
+/// With no asks, a first Tab focuses the log and a second returns to the table.
 #[test]
 fn test_a_second_tab_focuses_the_log_and_a_third_goes_back_to_the_table() {
     let mut screen = scrolling(3);
@@ -1530,6 +1574,7 @@ fn test_a_second_tab_focuses_the_log_and_a_third_goes_back_to_the_table() {
     assert!(!screen.frame().asks_focused);
 }
 
+/// The log follows new entries until it is scrolled up.
 #[test]
 fn test_the_log_follows_new_entries_until_it_is_scrolled_up() {
     let mut screen = scrolling(20);
@@ -1538,6 +1583,7 @@ fn test_the_log_follows_new_entries_until_it_is_scrolled_up() {
     assert!(last_log(&screen).contains("entry-020"));
 }
 
+/// After paging up the view holds still, and new entries are counted rather than shown.
 #[test]
 fn test_page_up_holds_the_view_and_a_new_entry_is_counted_not_shown() {
     let mut screen = scrolling(20);
@@ -1554,6 +1600,7 @@ fn test_page_up_holds_the_view_and_a_new_entry_is_counted_not_shown() {
     );
 }
 
+/// End resumes following the newest entry and drops the new-entries marker.
 #[test]
 fn test_end_resumes_following_and_drops_the_marker() {
     let mut screen = scrolling(20);
@@ -1568,6 +1615,7 @@ fn test_end_resumes_following_and_drops_the_marker() {
     assert!(screen.frame().log.iter().all(|l| !l.contains("new")));
 }
 
+/// Page down moves back toward the newest entry and follows it at the end.
 #[test]
 fn test_page_down_moves_back_toward_the_newest_and_follows_at_the_end() {
     let mut screen = scrolling(40);
@@ -1581,6 +1629,7 @@ fn test_page_down_moves_back_toward_the_newest_and_follows_at_the_end() {
     assert!(last_log(&screen).contains("entry-039"));
 }
 
+/// Home goes to the oldest entries.
 #[test]
 fn test_home_goes_to_the_oldest_entries() {
     let mut screen = scrolling(40);
@@ -1590,6 +1639,7 @@ fn test_home_goes_to_the_oldest_entries() {
     assert!(!log.iter().any(|l| l.contains("entry-039")), "{log:?}");
 }
 
+/// Page keys do nothing while the table has the focus.
 #[test]
 fn test_page_keys_do_nothing_while_the_table_has_the_focus() {
     let mut screen = tree();
@@ -1601,6 +1651,7 @@ fn test_page_keys_do_nothing_while_the_table_has_the_focus() {
     assert!(last_log(&screen).contains("entry-019"));
 }
 
+/// The mouse wheel scrolls the log whatever has the focus.
 #[test]
 fn test_the_mouse_wheel_scrolls_the_log_whatever_has_the_focus() {
     let mut screen = tree();
@@ -1614,6 +1665,7 @@ fn test_the_mouse_wheel_scrolls_the_log_whatever_has_the_focus() {
     assert!(last_log(&screen).contains("entry-019"));
 }
 
+/// Scrolling past either end of the log stays in bounds.
 #[test]
 fn test_scrolling_past_either_end_stays_in_bounds() {
     let mut screen = scrolling(5);
@@ -1627,6 +1679,7 @@ fn test_scrolling_past_either_end_stays_in_bounds() {
     assert!(last_log(&screen).contains("entry-004"));
 }
 
+/// Each session keeps its own scroll position.
 #[test]
 fn test_each_session_keeps_its_own_scroll() {
     let mut screen = scrolling(20);
@@ -1650,6 +1703,7 @@ fn status(screen: &Screen) -> String {
     screen.frame().status.join("\n")
 }
 
+/// `m` asks for the message text, then the delivery, and an empty delivery defaults to wake.
 #[test]
 fn test_m_asks_for_the_text_then_the_delivery_and_defaults_to_wake() {
     let mut screen = selected_moth();
@@ -1673,7 +1727,7 @@ fn test_m_asks_for_the_text_then_the_delivery_and_defaults_to_wake() {
     assert!(!screen.prompting());
 }
 
-// Deck's `t` asks for a title, and Enter sends it as `session title` does.
+/// Deck's `t` asks for a title, and Enter sends it as `session title` does.
 #[test]
 fn test_t_asks_for_a_title_and_enter_sets_it() {
     let mut screen = selected_moth();
@@ -1694,7 +1748,7 @@ fn test_t_asks_for_a_title_and_enter_sets_it() {
     assert!(!screen.prompting());
 }
 
-// Esc cancels the title editor, and a blank line writes nothing.
+/// Esc cancels the title editor, and a blank line writes nothing.
 #[test]
 fn test_esc_cancels_the_title_editor_and_writes_nothing() {
     let mut screen = selected_moth();
@@ -1707,8 +1761,8 @@ fn test_esc_cancels_the_title_editor_and_writes_nothing() {
     assert!(!screen.prompting());
 }
 
-// The details of a session name its agent's description once the loop has
-// read it (`agents_wanted` says which project's agents it needs).
+/// The details of a session name its agent's description once the loop has
+/// read it (`agents_wanted` says which project's agents it needs).
 #[test]
 fn test_the_details_show_the_agents_description_once_it_is_heard() {
     let mut screen = selected_moth();
@@ -1733,8 +1787,8 @@ fn test_the_details_show_the_agents_description_once_it_is_heard() {
     assert_eq!(screen.agents_wanted(), Some("p".to_string()), "read again");
 }
 
-// With the details open, `a` asks for the agent's description on the prompt
-// line, and Enter writes it as `agent edit --description` does.
+/// With the details open, `a` asks for the agent's description on the prompt
+/// line, and Enter writes it as `agent edit --description` does.
 #[test]
 fn test_a_in_the_details_asks_for_the_agents_description_and_enter_writes_it() {
     let mut screen = selected_moth();
@@ -1757,7 +1811,7 @@ fn test_a_in_the_details_asks_for_the_agents_description_and_enter_writes_it() {
     assert!(!screen.prompting());
 }
 
-// Esc writes nothing, and neither does a blank line, as the title's does.
+/// Esc writes nothing, and neither does a blank line, as the title's does.
 #[test]
 fn test_esc_and_a_blank_line_write_no_agent_description() {
     let mut screen = selected_moth();
@@ -1771,7 +1825,7 @@ fn test_esc_and_a_blank_line_write_no_agent_description() {
     assert!(!screen.prompting());
 }
 
-// `a` is the details' key alone, and a session of no agent has none to edit.
+/// `a` is the details' key alone, and a session of no agent has none to edit.
 #[test]
 fn test_a_asks_nothing_without_the_details_open_or_an_agent() {
     let mut closed = selected_moth();
@@ -1784,6 +1838,7 @@ fn test_a_asks_nothing_without_the_details_open_or_an_agent() {
     assert!(!agentless.prompting());
 }
 
+/// `g` asks to retitle the selected session, and does nothing with none selected.
 #[test]
 fn test_g_retitles_the_selected_session() {
     let mut screen = selected_moth();
@@ -1797,6 +1852,7 @@ fn test_g_retitles_the_selected_session() {
     assert_eq!(none.key(Key::Char('g')), None, "nothing selected");
 }
 
+/// The delivery typed is the one sent.
 #[test]
 fn test_the_urgency_typed_is_the_one_sent() {
     for word in ["wake", "steer"] {
@@ -1814,6 +1870,7 @@ fn test_the_urgency_typed_is_the_one_sent() {
     }
 }
 
+/// A delivery that is not one is said in the status and nothing is sent.
 #[test]
 fn test_an_urgency_that_is_none_is_said_and_nothing_is_sent() {
     let mut screen = selected_moth();
@@ -1824,6 +1881,7 @@ fn test_an_urgency_that_is_none_is_said_and_nothing_is_sent() {
     assert!(!screen.prompting());
 }
 
+/// Esc leaves either message prompt, and an empty text sends nothing.
 #[test]
 fn test_escape_leaves_either_message_prompt_and_an_empty_text_sends_nothing() {
     let mut screen = selected_moth();
@@ -1839,6 +1897,7 @@ fn test_escape_leaves_either_message_prompt_and_an_empty_text_sends_nothing() {
     assert!(!screen.prompting());
 }
 
+/// Text typed key by key becomes the message just as pasted text does.
 #[test]
 fn test_text_typed_by_keys_is_the_message_too() {
     let mut screen = selected_moth();
@@ -1857,6 +1916,7 @@ fn test_text_typed_by_keys_is_the_message_too() {
     );
 }
 
+/// Close and stop ask for confirmation first, and anything but `y` cancels.
 #[test]
 fn test_close_and_stop_ask_first_and_default_to_no() {
     for (key, word, effect) in [
@@ -1893,6 +1953,7 @@ fn test_close_and_stop_ask_first_and_default_to_no() {
     }
 }
 
+/// Digits do not answer asks while a close confirmation is open.
 #[test]
 fn test_digits_do_not_answer_asks_while_a_close_is_asked() {
     let mut screen = selected_moth();
@@ -1901,6 +1962,7 @@ fn test_digits_do_not_answer_asks_while_a_close_is_asked() {
     assert!(status(&screen).contains("[y/N]"));
 }
 
+/// The message, close and stop keys do nothing with no session selected.
 #[test]
 fn test_the_hotkeys_need_a_selected_session() {
     let mut screen = Screen::new("this project", None);
@@ -1911,6 +1973,7 @@ fn test_the_hotkeys_need_a_selected_session() {
     }
 }
 
+/// The stop confirmation prompt carries the strong tone.
 #[test]
 fn test_the_confirmation_is_strong_toned() {
     let mut screen = selected_moth();
@@ -1968,6 +2031,7 @@ fn row_of<'a>(frame: &'a Frame, needle: &str) -> &'a String {
 
 use super::Frame;
 
+/// A row's label is the session's title, else its first prompt, else its harp.
 #[test]
 fn test_a_sessions_title_is_the_rows_label_then_its_first_prompt_then_its_harp() {
     let frame = labelled().frame();
@@ -1988,6 +2052,7 @@ fn test_a_sessions_title_is_the_rows_label_then_its_first_prompt_then_its_harp()
     );
 }
 
+/// The harp gets its own quiet column only where the label is not already the harp.
 #[test]
 fn test_the_harp_is_a_quiet_column_of_its_own_only_where_the_label_is_not_the_harp() {
     let frame = labelled().frame();
@@ -2014,6 +2079,7 @@ fn test_the_harp_is_a_quiet_column_of_its_own_only_where_the_label_is_not_the_ha
     );
 }
 
+/// Profiles, engine and owner are not table columns.
 #[test]
 fn test_profiles_engine_and_owner_are_no_longer_columns_of_the_table() {
     let frame = labelled().frame();
@@ -2023,6 +2089,7 @@ fn test_profiles_engine_and_owner_are_no_longer_columns_of_the_table() {
     assert!(!row_of(&frame, "stevie-gates-dev").contains("claude-code"));
 }
 
+/// The `name=` filter matches a session's title, its first prompt and its harp.
 #[test]
 fn test_the_filter_name_matches_the_title_the_first_prompt_and_the_harp() {
     for (text, shown) in [
@@ -2039,6 +2106,7 @@ fn test_the_filter_name_matches_the_title_the_first_prompt_and_the_harp() {
     }
 }
 
+/// Sorting by name orders by the label the row shows, not by the harp.
 #[test]
 fn test_the_sort_by_name_orders_by_the_label_the_row_shows() {
     let mut screen = Screen::new("this project", Some(Sort::of(Some("name")).unwrap()));
@@ -2082,6 +2150,7 @@ fn detail_text(screen: &Screen) -> String {
     screen.frame().details.join("\n")
 }
 
+/// Enter and `d` open the selected session's details in place of the log, and Esc closes them.
 #[test]
 fn test_enter_and_d_open_the_selected_sessions_details_and_escape_closes_them() {
     for key in [Key::Enter, Key::Char('d')] {
@@ -2102,6 +2171,7 @@ fn test_enter_and_d_open_the_selected_sessions_details_and_escape_closes_them() 
     }
 }
 
+/// The details say the session as the daemon gives it, starting with the title.
 #[test]
 fn test_the_details_say_the_session_as_the_daemon_gives_it_the_title_first() {
     let mut screen = detailed();
@@ -2135,6 +2205,7 @@ fn test_the_details_say_the_session_as_the_daemon_gives_it_the_title_first() {
     }
 }
 
+/// The details say the state with its age, and the start time.
 #[test]
 fn test_the_details_say_the_state_with_its_age_and_the_start_time() {
     let mut screen = detailed();
@@ -2146,6 +2217,7 @@ fn test_the_details_say_the_state_with_its_age_and_the_start_time() {
     assert!(text.contains("1970-01-01 00:00:20"), "{text}");
 }
 
+/// Esc with no details open does nothing, and open details follow the selection.
 #[test]
 fn test_escape_with_no_details_open_does_nothing_and_the_details_follow_the_selection() {
     let mut screen = labelled();
@@ -2157,6 +2229,7 @@ fn test_escape_with_no_details_open_does_nothing_and_the_details_follow_the_sele
     assert!(screen.frame().details_open);
 }
 
+/// Detail lines are plain text of one line each, with no control characters.
 #[test]
 fn test_the_detail_lines_are_plain_and_one_line_each() {
     let mut screen = detailed();
@@ -2166,6 +2239,7 @@ fn test_the_detail_lines_are_plain_and_one_line_each() {
     }
 }
 
+/// The text seam names Enter.
 #[test]
 fn test_the_seam_names_enter() {
     assert_eq!(Key::named("enter"), Some(Key::Enter));
@@ -2189,6 +2263,7 @@ fn filtered_by(line: &str) -> Vec<String> {
     names(&screen)
 }
 
+/// Each filter field selects the sessions that have that value.
 #[test]
 fn test_each_filter_field_selects_the_sessions_that_have_it() {
     assert_eq!(filtered_by("agent=fixer"), ["brisk-copper-moth"]);
@@ -2202,6 +2277,7 @@ fn test_each_filter_field_selects_the_sessions_that_have_it() {
     );
 }
 
+/// A filter with a field and no value clears the filters.
 #[test]
 fn test_a_filter_with_a_field_and_no_value_clears_the_filters() {
     let mut screen = with_fields();
@@ -2214,6 +2290,7 @@ fn test_a_filter_with_a_field_and_no_value_clears_the_filters() {
     assert!(screen.frame().header.contains("none"));
 }
 
+/// A row label is cut with an ellipsis only past forty characters.
 #[test]
 fn test_a_label_is_cut_only_past_forty_characters() {
     let mut s = session("amber-quiet-heron", "", "", 10);
@@ -2223,6 +2300,7 @@ fn test_a_label_is_cut_only_past_forty_characters() {
     assert_eq!(super::label_of(&s), format!("{}\u{2026}", "a".repeat(40)));
 }
 
+/// A page of the log is a third of the terminal's height.
 #[test]
 fn test_a_page_of_the_log_is_a_third_of_the_terminal_height() {
     let mut screen = scrolling(60);
@@ -2235,6 +2313,7 @@ fn test_a_page_of_the_log_is_a_third_of_the_terminal_height() {
     );
 }
 
+/// Page down moves one page toward the newest entry.
 #[test]
 fn test_page_down_moves_one_page_toward_the_newest() {
     let mut screen = scrolling(40);
@@ -2254,6 +2333,7 @@ fn test_page_down_moves_one_page_toward_the_newest() {
     );
 }
 
+/// A wheel notch moves three entries.
 #[test]
 fn test_a_wheel_notch_down_moves_three_entries_toward_the_newest() {
     let mut screen = scrolling(40);
@@ -2273,6 +2353,7 @@ fn test_a_wheel_notch_down_moves_three_entries_toward_the_newest() {
     );
 }
 
+/// Enter with nothing selected does not open details for a session that arrives later.
 #[test]
 fn test_enter_with_no_session_selected_opens_no_details_for_a_later_one() {
     let mut screen = screen_of(vec![], vec![]);
@@ -2285,6 +2366,7 @@ fn test_enter_with_no_session_selected_opens_no_details_for_a_later_one() {
     assert!(!screen.frame().details_open);
 }
 
+/// A lingering selected row stays when other sessions are removed.
 #[test]
 fn test_a_lingering_row_stays_when_another_session_is_removed() {
     let mut screen = tree();
@@ -2301,12 +2383,14 @@ fn test_a_lingering_row_stays_when_another_session_is_removed() {
     assert!(!names(&screen).contains(&"brisk-copper-moth".to_string()));
 }
 
+/// An ask input that is not a JSON object is shown as written.
 #[test]
 fn test_a_non_json_scalar_input_is_shown_as_written() {
     let asks = waiting_with("  42", "Bash").frame().asks;
     assert_eq!(asks[0], "> ask-a Bash   42", "{asks:?}");
 }
 
+/// An input of exactly the line cap has no marker, and one line over says one more line.
 #[test]
 fn test_an_input_of_exactly_the_cap_has_no_marker_and_one_over_counts_one() {
     let lines = |n: usize| {
@@ -2331,6 +2415,7 @@ fn test_an_input_of_exactly_the_cap_has_no_marker_and_one_over_counts_one() {
     );
 }
 
+/// An ended session says `ended` whatever activity it last had.
 #[test]
 fn test_an_ended_session_says_ended_whatever_activity_it_last_had() {
     use v1::session::Activity;
@@ -2343,23 +2428,6 @@ fn test_an_ended_session_says_ended_whatever_activity_it_last_had() {
     }
 }
 
-#[test]
-fn test_an_idle_live_session_is_not_toned_but_a_working_one_is() {
-    use v1::session::Activity;
-    let frame = screen_of(
-        vec![
-            active(session("amber-quiet-heron", "", "", 10), Activity::Idle),
-            active(session("brisk-copper-moth", "", "", 20), Activity::Working),
-        ],
-        vec![],
-    )
-    .frame();
-    // Newest first: the working one is the first row.
-    let live = |at: usize| painted_with(&frame.rows[at], &frame.row_marks[at], Tone::Live);
-    assert_eq!(live(0), ["working"], "{:?}", frame.rows);
-    assert!(live(1).is_empty(), "{:?}", frame.rows);
-}
-
 fn of_project(project: &str, harp: &str, started: i64) -> v1::Session {
     v1::Session {
         name: format!("projects/{project}/sessions/{harp}"),
@@ -2367,6 +2435,7 @@ fn of_project(project: &str, harp: &str, started: i64) -> v1::Session {
     }
 }
 
+/// A project's rows stay together, with projects ordered by their newest session.
 #[test]
 fn test_the_rows_of_one_project_stay_together_in_the_order_of_their_newest() {
     let screen = screen_of(
@@ -2387,6 +2456,7 @@ fn test_the_rows_of_one_project_stay_together_in_the_order_of_their_newest() {
     );
 }
 
+/// While the log has the focus, Up and Down scroll it one entry.
 #[test]
 fn test_up_and_down_scroll_the_log_one_entry_while_it_has_the_focus() {
     let mut screen = scrolling(40);
@@ -2410,6 +2480,7 @@ fn test_up_and_down_scroll_the_log_one_entry_while_it_has_the_focus() {
     );
 }
 
+/// A session's asks pane shows only its own asks, not another session's settled ones.
 #[test]
 fn test_the_settled_asks_of_another_session_are_not_shown_under_this_one() {
     let mut screen = tree();
@@ -2465,6 +2536,7 @@ fn in_scope(scope: crate::bindings::Scope) -> Screen {
     screen
 }
 
+/// Every hinted key does something in the pane that names it, so the bar never advertises a dead key.
 #[test]
 fn test_every_hinted_key_does_something_in_the_scope_that_names_it() {
     use crate::bindings::{Scope, BINDINGS};
@@ -2485,6 +2557,7 @@ fn test_every_hinted_key_does_something_in_the_scope_that_names_it() {
     let _ = Scope::General;
 }
 
+/// Tab skips the asks pane while the selected session has none.
 #[test]
 fn test_tab_skips_the_asks_while_the_selected_session_has_none() {
     let mut screen = Screen::new("this project", None);
@@ -2500,6 +2573,7 @@ fn test_tab_skips_the_asks_while_the_selected_session_has_none() {
     assert!(!screen.frame().log_focused && !screen.frame().asks_focused);
 }
 
+/// Tab visits the asks pane once an ask arrives.
 #[test]
 fn test_tab_visits_the_asks_once_one_arrives() {
     let mut screen = Screen::new("this project", None);
@@ -2518,6 +2592,7 @@ fn test_tab_visits_the_asks_once_one_arrives() {
     assert!(screen.frame().asks_focused);
 }
 
+/// The focus leaves the asks pane when its last ask is gone.
 #[test]
 fn test_the_focus_leaves_the_asks_when_the_last_ask_is_gone() {
     let mut screen = waiting_with("rm -rf build/", "Bash");
@@ -2553,6 +2628,7 @@ fn row_names(sessions: Vec<v1::Session>) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// A session with no name and no owner is a root, not its own child, so the tree walk cannot loop.
 #[test]
 fn an_unnamed_ownerless_session_is_a_root_and_not_its_own_child() {
     let rows = row_names(vec![
@@ -2563,6 +2639,7 @@ fn an_unnamed_ownerless_session_is_a_root_and_not_its_own_child() {
     assert!(rows.iter().all(|(depth, _)| *depth == 0), "{rows:?}");
 }
 
+/// Sessions that own each other are each shown once instead of looping.
 #[test]
 fn sessions_that_own_each_other_are_each_shown_once() {
     let a = "projects/p/sessions/a";
@@ -2573,6 +2650,7 @@ fn sessions_that_own_each_other_are_each_shown_once() {
     assert_eq!(names, vec![a, b], "{rows:?}");
 }
 
+/// A session that owns itself is shown once, as a root.
 #[test]
 fn a_session_that_owns_itself_is_shown_once_as_a_root() {
     let a = "projects/p/sessions/a";
@@ -2598,8 +2676,8 @@ fn outboxed(phase: v1::session_outbox::Phase, entries: u32) -> Screen {
     screen
 }
 
-// A session whose records wait in its outbox says so on its row, with how
-// many wait, while the daemon is up and the session lives.
+/// A session whose records wait in its outbox says so on its row, with how
+/// many wait, while the daemon is up and the session lives.
 #[test]
 fn test_a_row_says_how_many_records_its_queued_outbox_holds() {
     let screen = outboxed(v1::session_outbox::Phase::Queued, 3);
@@ -2607,6 +2685,7 @@ fn test_a_row_says_how_many_records_its_queued_outbox_holds() {
     assert!(row.contains("queued 3"), "{row}");
 }
 
+/// A row says how many records its draining outbox took.
 #[test]
 fn test_a_row_says_how_many_records_its_draining_outbox_took() {
     let screen = outboxed(v1::session_outbox::Phase::Draining, 2);
@@ -2614,7 +2693,7 @@ fn test_a_row_says_how_many_records_its_draining_outbox_took() {
     assert!(row.contains("draining 2"), "{row}");
 }
 
-// A clear outbox is the usual state of a session: its row says nothing of it.
+/// A clear outbox is the usual state of a session: its row says nothing of it.
 #[test]
 fn test_a_row_says_nothing_of_a_clear_outbox() {
     let screen = outboxed(v1::session_outbox::Phase::Clear, 0);

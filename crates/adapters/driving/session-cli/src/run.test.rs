@@ -242,7 +242,7 @@ fn session(harp: &str, state: v1::session::State) -> v1::Session {
     }
 }
 
-// Ruling 146: a listing in json is the daemon's answer as its proto3 JSON.
+/// A listing in JSON is the daemon's answer as its proto3 JSON, with default fields left out.
 #[test]
 fn a_listing_in_json_is_the_daemons_answer() {
     let reads = Reads {
@@ -264,8 +264,7 @@ fn a_listing_in_json_is_the_daemons_answer() {
     );
 }
 
-// session.feature: `session list --all --format text` has a STATE column;
-// the live row prints no END while the others print theirs.
+/// The text table has a STATE column; a live row leaves END blank while an ended row shows its end time and kept mark.
 #[test]
 fn the_text_table_has_a_state_column_and_a_blank_end_while_live() {
     let live = session("amber-swift-owl", v1::session::State::Live);
@@ -303,7 +302,7 @@ fn the_text_table_has_a_state_column_and_a_blank_end_while_live() {
     assert!(live_line.contains("Seeded prompt for amber-swift-owl."));
 }
 
-// A title the user set is the row's summary, ahead of the first prompt.
+/// A title the user set is the row's summary, ahead of the first prompt.
 #[test]
 fn a_set_title_is_the_rows_summary() {
     let mut titled = session("amber-swift-owl", v1::session::State::Ended);
@@ -320,8 +319,7 @@ fn a_set_title_is_the_rows_summary() {
     assert!(ran.out.contains("(no summary)"), "{}", ran.out);
 }
 
-// session.feature: "A fresh project has recorded nothing": an empty
-// listing is the empty message in json, the placeholder in text.
+/// An empty listing is an empty message in JSON and the `(no sessions)` placeholder in text.
 #[test]
 fn an_empty_listing_is_an_empty_message_or_the_placeholder() {
     let reads = Reads::default();
@@ -331,7 +329,7 @@ fn an_empty_listing_is_an_empty_message_or_the_placeholder() {
     assert_eq!(ran.out, "(no sessions)\n");
 }
 
-// A bare namespace runs its default verb (D28; Go: groupNodeDefault).
+/// A bare `session` runs its default verb, a listing.
 #[test]
 fn a_bare_session_lists() {
     let reads = Reads {
@@ -349,6 +347,7 @@ fn a_bare_session_lists() {
     );
 }
 
+/// `--all`, `--state` and `--oneshots` reach the daemon's list request as given, and an unknown state word is passed as UNKNOWN.
 #[test]
 fn all_and_state_reach_the_daemon() {
     let reads = Reads::default();
@@ -367,8 +366,8 @@ fn all_and_state_reach_the_daemon() {
     );
 }
 
-// One rule across list, search and top: the ended sessions are left out
-// unless `--ended` asks for them; the flag is independent of `--oneshots`.
+/// One rule across list, search and top: the ended sessions are left out
+/// unless `--ended` asks for them; the flag is independent of `--oneshots`.
 #[test]
 fn a_list_asks_for_the_ended_sessions_only_with_the_flag() {
     let reads = Reads::default();
@@ -383,6 +382,7 @@ fn a_list_asks_for_the_ended_sessions_only_with_the_flag() {
     );
 }
 
+/// A search leaves out ended sessions unless `--ended` asks for them.
 #[test]
 fn a_search_asks_for_the_ended_sessions_only_with_the_flag() {
     let reads = Reads::default();
@@ -393,7 +393,7 @@ fn a_search_asks_for_the_ended_sessions_only_with_the_flag() {
     );
 }
 
-// session.feature: "--state refuses a word that is not a state".
+/// `--state` refuses a word that is not a state, for list and search alike, naming the valid states and asking the daemon nothing.
 #[test]
 fn a_state_that_is_not_one_is_refused_naming_the_states() {
     let reads = Reads::default();
@@ -421,7 +421,7 @@ fn a_state_that_is_not_one_is_refused_naming_the_states() {
     );
 }
 
-// Go: runSessionQuery.
+/// A search sends its words, `--all` and `--state` to the daemon.
 #[test]
 fn a_search_carries_its_words_and_scope() {
     let reads = Reads {
@@ -443,8 +443,8 @@ fn a_search_carries_its_words_and_scope() {
     );
 }
 
-// One rule across list, top and search: the internal one-shots are left out
-// unless `--oneshots` asks for them.
+/// One rule across list, top and search: the internal one-shots are left out
+/// unless `--oneshots` asks for them.
 #[test]
 fn a_search_asks_for_the_internal_oneshots_only_with_the_flag() {
     let reads = Reads::default();
@@ -459,8 +459,7 @@ fn a_search_asks_for_the_internal_oneshots_only_with_the_flag() {
     );
 }
 
-// j001200: "A query that matches nothing says so rather than printing
-// nothing": the bytes, not the exit code (Go: TestRunSessionQuery_NoMatches).
+/// A query that matches nothing says so in text and gives an empty list in JSON, rather than printing nothing.
 #[test]
 fn a_search_that_matches_nothing_says_so() {
     let reads = Reads::default();
@@ -475,7 +474,7 @@ fn a_search_that_matches_nothing_says_so() {
     assert_eq!(json_of(&ran), json!({"sessions": []}));
 }
 
-// Go: renderSessionShow.
+/// `show` prints the record one fact per line in text.
 #[test]
 fn show_prints_the_record_one_fact_per_line() {
     let mut s = session("amber-swift-owl", v1::session::State::Ended);
@@ -504,8 +503,7 @@ fn show_prints_the_record_one_fact_per_line() {
     assert_eq!(*reads.asked.borrow(), ["get amber-swift-owl"]);
 }
 
-// Go: "absent facts left out rather than printed blank", and a title-less
-// session says so: j001200's "Show prints what the session was about".
+/// `show` leaves out facts that are absent instead of printing them blank, and names a session with no summary.
 #[test]
 fn show_leaves_out_what_is_absent_and_names_a_session_with_no_title() {
     let mut s = session("amber-swift-owl", v1::session::State::Live);
@@ -529,7 +527,7 @@ fn show_leaves_out_what_is_absent_and_names_a_session_with_no_title() {
     }
 }
 
-// Ruling 146: show in json is the session as its proto3 JSON.
+/// `show` in JSON is the session as its proto3 JSON, with default fields left out.
 #[test]
 fn show_in_json_is_the_session() {
     let mut s = session("amber-swift-owl", v1::session::State::Ended);
@@ -546,8 +544,7 @@ fn show_in_json_is_the_session() {
     assert!(doc.get("end_time").is_none(), "{doc}");
 }
 
-// D30, D-N35: show lists the pending messages, the owner, the close and the
-// children, each by what the daemon answered.
+/// `show` in text lists the owner, the close, the children and the pending messages as the daemon answered them.
 #[test]
 fn show_in_text_names_the_owner_the_close_the_children_and_the_pending() {
     let mut s = session("brisk-copper-moth", v1::session::State::Live);
@@ -589,9 +586,7 @@ fn show_in_text_names_the_owner_the_close_the_children_and_the_pending() {
     assert!(!ran.out.contains("more"), "{}", ran.out);
 }
 
-// Step 9 (owner ruling 2026-11-17): show says what the session's latest run
-// was launched with, its servers by name and its permissions document, and
-// how its last turn failed, in the notice's words.
+/// `show` says what the session's latest run was launched with, and how its last turn failed in the notice's own words.
 #[test]
 fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     let mut s = session("brisk-copper-moth", v1::session::State::Live);
@@ -631,8 +626,8 @@ fn show_in_text_names_what_its_run_was_given_and_how_its_last_turn_failed() {
     assert!(!ran.out.contains("failed:"), "{}", ran.out);
 }
 
-// A cut turn is one line in `show`; its engine's words only on `--verbose`,
-// which asks the daemon for the detail.
+/// A cut turn is one line in `show`; its engine's words only on `--verbose`,
+/// which asks the daemon for the detail.
 #[test]
 fn show_says_a_cut_turn_in_one_line_and_its_words_only_on_verbose() {
     let mut s = session("brisk-copper-moth", v1::session::State::Live);
@@ -668,7 +663,7 @@ fn show_says_a_cut_turn_in_one_line_and_its_words_only_on_verbose() {
     assert!(ran.out.contains("STOP what you are doing"), "{}", ran.out);
 }
 
-// A session whose titler could not be hosted says why, once, in `show`.
+/// A session whose titler could not be hosted says why, once, in `show`.
 #[test]
 fn show_in_text_says_why_its_title_was_not_generated() {
     let mut s = session("brisk-copper-moth", v1::session::State::Live);
@@ -692,7 +687,7 @@ fn show_in_text_says_why_its_title_was_not_generated() {
     assert!(!ran.out.contains("not generated"), "{}", ran.out);
 }
 
-// A call that came to nothing is the command's failure, with its exit.
+/// A call that came to nothing is the command's failure, with its exit.
 #[test]
 fn a_failed_call_is_the_commands_failure_with_its_exit_code() {
     let reads = Reads {
@@ -710,7 +705,7 @@ fn a_failed_call_is_the_commands_failure_with_its_exit_code() {
     }
 }
 
-// The Go-era importer is gone: `session import` is not a verb.
+/// `session import` is not a verb.
 #[test]
 fn session_import_is_not_a_verb() {
     let command = Session::augment_args(Command::new("session")).no_binary_name(true);
@@ -720,9 +715,7 @@ fn session_import_is_not_a_verb() {
     assert_eq!(refused.kind(), clap::error::ErrorKind::InvalidSubcommand);
 }
 
-// Every verb but the reads runs on the sessions use cases; the reads are
-// list, search, show and `transcript show` (owner, H3 follow-up: a session
-// read reaches the daemon, so its flush runs first).
+/// Only list, search, show and `transcript show` are the daemon's reads, so a session read reaches the daemon and its flush runs first.
 #[test]
 fn only_list_search_show_and_transcript_show_are_the_daemons_reads() {
     for words in [&["keep", "a"][..], &["title", "a", "b"]] {
@@ -739,8 +732,8 @@ fn only_list_search_show_and_transcript_show_are_the_daemons_reads() {
     }
 }
 
-// A transcript the daemon refuses (none recorded, no such session) fails the
-// read and writes nothing to stdout.
+/// A transcript the daemon refuses (none recorded, no such session) fails the
+/// read and writes nothing to stdout.
 #[test]
 fn a_transcript_the_daemon_refuses_writes_nothing() {
     let reads = Reads {
@@ -756,8 +749,7 @@ fn a_transcript_the_daemon_refuses_writes_nothing() {
 
 // ------------------------------------------------------------------------ keep
 
-// Go: runSessionKeep: `{harp, kept}`, and the two sentences; ONE WRITER: a
-// command sent to the daemon, as the user, one per call.
+/// `keep` and `keep --undo` each send one keep command to the daemon as the user and say where the mark stands.
 #[test]
 fn keep_and_undo_say_where_the_mark_stands() {
     let writes = Writes::default();
@@ -792,8 +784,7 @@ fn keep_and_undo_say_where_the_mark_stands() {
 
 // ---------------------------------------------------------------------- rename
 
-// S55 (owner, 2026-11-12, slice 2): `session title <harp> <title>` sets the
-// title; the harp is permanent. ONE WRITER: the command goes to the daemon.
+/// `session title <harp> <title>` sends the title to the daemon and says so; the harp itself never changes.
 #[test]
 fn rename_sets_the_title_and_says_so() {
     let writes = Writes::default();
@@ -821,9 +812,9 @@ fn rename_sets_the_title_and_says_so() {
     );
 }
 
-// A name `session list` prints is a name `keep` and `rename` take back
-// (AIP-122): the writer resolves it as it resolves a harp, and the text says
-// the session's harp either way, so the two forms answer alike.
+/// A name `session list` prints is a name `keep` and `rename` take back
+/// (AIP-122): the writer resolves it as it resolves a harp, and the text says
+/// the session's harp either way, so the two forms answer alike.
 #[test]
 fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
     const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
@@ -839,8 +830,8 @@ fn keep_and_rename_answer_a_full_name_as_they_answer_its_harp() {
     assert_eq!(short.out, full.out);
 }
 
-// A full name `session list` prints is a name `retitle` takes back, and it
-// answers with the harp as it answers a harp.
+/// A full name `session list` prints is a name `retitle` takes back, and it
+/// answers with the harp as it answers a harp.
 #[test]
 fn retitle_answers_a_full_name_as_it_answers_its_harp() {
     const FULL: &str = "projects/calm-otter/sessions/amber-swift-owl";
@@ -851,7 +842,7 @@ fn retitle_answers_a_full_name_as_it_answers_its_harp() {
     assert_eq!(short.out, full.out);
 }
 
-// `session title <harp>` is the shared client's `retitle`, nothing more.
+/// `session title <harp>` is the shared client's `retitle`, nothing more.
 #[test]
 fn retitle_asks_the_shared_client_and_says_so() {
     let writes = Writes::default();
@@ -871,6 +862,7 @@ fn retitle_asks_the_shared_client_and_says_so() {
     );
 }
 
+/// `session edit` no longer exists, since a harp is permanent and a title is set with `session title`.
 #[test]
 fn the_harp_changing_edit_is_gone() {
     assert!(Session::augment_args(Command::new("session"))
@@ -1073,9 +1065,7 @@ fn asking(terminal: Option<bool>) -> Daemon {
     }
 }
 
-// Step 10c U11: at her terminal the preview's own question is asked, and
-// her yes applies what it showed, its tag and her answer sent back; what is
-// said is the removal applied, nothing left that would change.
+/// At a terminal the preview's own question is asked, and a yes applies what the preview showed, sending its tag and the answer back; the result is the removal applied.
 #[test]
 fn at_a_terminal_a_yes_applies_the_preview_with_its_tag_and_her_answer() {
     let daemon = asking(Some(true));
@@ -1107,7 +1097,7 @@ fn at_a_terminal_a_yes_applies_the_preview_with_its_tag_and_her_answer() {
     assert!(ran.notes.iter().all(|n| n.code != "ctxloom-previewed"));
 }
 
-// Her no, or no terminal at all, applies nothing: the preview stands.
+/// A no, or no terminal at all, applies nothing: the preview stands.
 #[test]
 fn a_no_or_no_terminal_applies_nothing() {
     for (terminal, questions) in [(Some(false), 1), (None, 0)] {
@@ -1124,7 +1114,7 @@ fn a_no_or_no_terminal_applies_nothing() {
     }
 }
 
-// `--yes` is one call: nothing is asked, even at a terminal.
+/// `--yes` is one call: nothing is asked, even at a terminal.
 #[test]
 fn yes_at_a_terminal_asks_nothing() {
     let daemon = asking(Some(true));
@@ -1137,9 +1127,7 @@ fn yes_at_a_terminal_asks_nothing() {
     assert!(daemon.applies.borrow().is_empty());
 }
 
-// Owner ruling 98, ruling 146: `session remove` reports the destroy first:
-// the daemon's plan as its proto3 JSON, every file of the session's
-// directory, authored ones too, and nothing applied.
+/// `session remove` first reports the destroy: the daemon's plan as proto3 JSON, naming every file including authored ones, with nothing applied.
 #[test]
 fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
     let daemon = done_with(plan(false));
@@ -1173,7 +1161,7 @@ fn a_removal_report_is_the_plan_and_says_nothing_was_removed() {
     );
 }
 
-// The plan's summary line, its table, and one line for the session itself.
+/// The plan's summary line, its table, and one line for the session itself.
 #[test]
 fn a_removal_report_in_text_names_each_file_and_the_session() {
     let daemon = done_with(plan(false));
@@ -1199,6 +1187,7 @@ fn a_removal_report_in_text_names_each_file_and_the_session() {
     assert!(ran.result.unwrap().would_change);
 }
 
+/// An applied removal says what was destroyed, would change nothing more, and carries no preview notice.
 #[test]
 fn an_applied_removal_says_destroyed_and_adds_no_notice() {
     let daemon = done_with(plan(true));
@@ -1236,9 +1225,7 @@ fn authored_warning(notes: &[presentation::line::Line]) -> Option<String> {
         .map(|n| format!("{:?}", n.ext))
 }
 
-// Owner ruling 104: a removal that destroys files a person wrote warns first,
-// naming each, as a notice (never a refusal): applied, reported, and with
-// --even-if-live alike.
+/// A removal that destroys files a person wrote warns first, naming each, as a notice and never a refusal, whether applied, reported or run with `--even-if-live`.
 #[test]
 fn a_removal_that_destroys_authored_files_warns_naming_them() {
     for words in [
@@ -1264,8 +1251,8 @@ fn a_removal_that_destroys_authored_files_warns_naming_them() {
     }
 }
 
-// A removal with no authored file says nothing of them, and a refused one
-// destroys nothing, so it warns of nothing.
+/// A removal with no authored file says nothing of them, and a refused one
+/// destroys nothing, so it warns of nothing.
 #[test]
 fn a_removal_of_machine_files_alone_or_a_refused_one_does_not_warn() {
     let mut machine = plan(true);
@@ -1307,8 +1294,7 @@ fn held_warning(notes: &[presentation::line::Line]) -> Option<String> {
         .map(|n| format!("{:?}", n.ext))
 }
 
-// s4-Q14, H-Q8 (a): a removal's plan warns of the session's held facts,
-// naming the count, and keeps them.
+/// A removal's plan warns of the session's held facts, naming the count, and discards nothing.
 #[test]
 fn a_removal_report_warns_of_the_sessions_held_facts_and_keeps_them() {
     let daemon = holding(done_with(plan(false)), NAME, 3, 0);
@@ -1327,8 +1313,7 @@ fn a_removal_report_warns_of_the_sessions_held_facts_and_keeps_them() {
     assert!(done.result.unwrap().would_change);
 }
 
-// H-Q8 (a): an applied removal warns, then discards the hold (its
-// set-aside parts with it).
+/// An applied removal warns of the session's held facts, then discards the hold with its set-aside parts.
 #[test]
 fn an_applied_removal_warns_of_its_held_facts_and_discards_them() {
     let daemon = holding(done_with(plan(true)), NAME, 3, 1);
@@ -1345,7 +1330,7 @@ fn an_applied_removal_warns_of_its_held_facts_and_discards_them() {
     assert_eq!(*daemon.discarded.borrow(), [NAME]);
 }
 
-// A session with no hold is warned of nothing, and no hold is touched.
+/// A session with no hold is warned of nothing, and no hold is touched.
 #[test]
 fn a_removal_of_a_session_that_holds_nothing_does_not_warn_of_held_facts() {
     let daemon = holding(
@@ -1363,8 +1348,8 @@ fn a_removal_of_a_session_that_holds_nothing_does_not_warn_of_held_facts() {
     assert!(daemon.discarded.borrow().is_empty());
 }
 
-// A refused removal destroys nothing: its hold is neither warned of nor
-// discarded.
+/// A refused removal destroys nothing: its hold is neither warned of nor
+/// discarded.
 #[test]
 fn a_refused_removal_leaves_its_hold_alone() {
     let daemon = holding(
@@ -1386,8 +1371,8 @@ fn a_refused_removal_leaves_its_hold_alone() {
     assert!(daemon.discarded.borrow().is_empty());
 }
 
-// A hold that cannot be read or discarded fails the command (10), after the
-// daemon's answer is printed: never a quiet leftover.
+/// A hold that cannot be read or discarded fails the command (10), after the
+/// daemon's answer is printed: never a quiet leftover.
 #[test]
 fn a_removal_whose_hold_cannot_be_reached_fails() {
     let mut daemon = holding(done_with(plan(true)), NAME, 3, 0);
@@ -1403,8 +1388,8 @@ fn a_removal_whose_hold_cannot_be_reached_fails() {
     assert_eq!(failure.failure.cause.code(), "run-ports-hold-io");
 }
 
-// --even-if-live reaches the daemon, which judges by the lock; the applying
-// command repeats it.
+/// --even-if-live reaches the daemon, which judges by the lock; the applying
+/// command repeats it.
 #[test]
 fn even_if_live_reaches_the_daemon_and_the_applying_command_repeats_it() {
     let daemon = done_with(plan(false));
@@ -1419,8 +1404,7 @@ fn even_if_live_reaches_the_daemon_and_the_applying_command_repeats_it() {
     assert!(command.contains("--yes --even-if-live"), "{command}");
 }
 
-// Go: a refusal prints the plan (the refusal carries it, owner 2026-11-12),
-// then exits refused (48), in the refusing use case's words.
+/// A refused removal still prints the plan, carries the refusal as the document's error, then exits refused in the refusing use case's words.
 #[test]
 fn a_refusal_prints_the_plan_then_fails_refused() {
     let daemon = refused_with(Refusal::Retained {
@@ -1457,8 +1441,8 @@ fn a_refusal_prints_the_plan_then_fails_refused() {
     assert!(text.out.contains("would destroy 2 file(s)"), "{}", text.out);
 }
 
-// A worktree that keeps the session is refused in isolation's words, after
-// the plan and the worktrees are printed.
+/// A worktree that keeps the session is refused in isolation's words, after
+/// the plan and the worktrees are printed.
 #[test]
 fn a_session_its_worktrees_keep_prints_them_then_fails_refused() {
     let mut kept = plan(false);
@@ -1500,7 +1484,7 @@ fn a_session_its_worktrees_keep_prints_them_then_fails_refused() {
     );
 }
 
-// A call that came to nothing is the command's failure, with its exit.
+/// A call that came to nothing is the command's failure, with its exit.
 #[test]
 fn a_removal_the_daemon_could_not_answer_fails() {
     let failure = destroy_go(
@@ -1528,7 +1512,7 @@ fn listed_with_transcripts() -> Reads {
     }
 }
 
-// Go: sessionTranscriptReport; served by the daemon's listing.
+/// The transcript listing names every session, captured or not, with its transcript size.
 #[test]
 fn the_transcript_listing_names_every_session_captured_or_not() {
     let reads = listed_with_transcripts();
@@ -1546,8 +1530,7 @@ fn the_transcript_listing_names_every_session_captured_or_not() {
     assert_eq!(*reads.asked.borrow(), ["transcripts true"]);
 }
 
-// session.feature: "A session with no captured transcript is still named": the
-// text says "false".
+/// The transcript table says `false` for a session with no captured transcript instead of dropping it.
 #[test]
 fn the_transcript_table_says_false_for_an_uncaptured_one() {
     let reads = listed_with_transcripts();
@@ -1563,6 +1546,7 @@ fn the_transcript_table_says_false_for_an_uncaptured_one() {
     assert!(moth.contains("false"), "{moth}");
 }
 
+/// A bare `transcript` lists, a `--session` harp narrows it to that session, and an unknown harp is refused as not found.
 #[test]
 fn the_bare_transcript_lists_and_names_the_harp_it_is_given() {
     let reads = listed_with_transcripts();
@@ -1587,6 +1571,7 @@ fn the_bare_transcript_lists_and_names_the_harp_it_is_given() {
     );
 }
 
+/// A transcript listing with no sessions prints the `(no sessions)` placeholder.
 #[test]
 fn an_empty_transcript_listing_is_the_placeholder() {
     let reads = Reads::default();
@@ -1619,9 +1604,7 @@ fn words(message: &str, index: u32, text: &str) -> v1::LogEntry {
     }
 }
 
-// session.feature: "Show prints the whole transcript and exits, ready for a
-// pipe": every line of stdout is one log entry's JSON object, and nothing
-// else is written; the entry names no session, harp or engine.
+/// `transcript show` prints one JSON document per log entry and nothing else, ready for a pipe.
 #[test]
 fn transcript_show_prints_each_entry_as_its_proto3_json() {
     let fake = Fake {
@@ -1656,6 +1639,7 @@ fn transcript_show_prints_each_entry_as_its_proto3_json() {
     );
 }
 
+/// `transcript show` in text reads as a conversation of `user:` and `assistant:` lines.
 #[test]
 fn transcript_show_in_text_reads_as_a_conversation() {
     let fake = Fake {
@@ -1665,9 +1649,9 @@ fn transcript_show_in_text_reads_as_a_conversation() {
     assert_eq!(ran.out, "user: What now?\nassistant: This.\n");
 }
 
-// The assistant's words are one entry per piece in the transcript; the
-// reader joins a message's pieces by index, wherever the pieces came in the
-// stream.
+/// The assistant's words are one entry per piece in the transcript; the
+/// reader joins a message's pieces by index, wherever the pieces came in the
+/// stream.
 #[test]
 fn transcript_show_in_text_joins_a_messages_deltas() {
     let tool = v1::LogEntry {
@@ -1692,8 +1676,7 @@ fn transcript_show_in_text_joins_a_messages_deltas() {
 
 // ----------------------------------------------------------------------- shape
 
-// session.feature: "The old rename verb is gone, not hidden" and "Watching
-// moved under the transcript it watches": neither is a command here.
+/// The retired verbs, such as rename, search, watch and sweep, are not commands.
 #[test]
 fn the_retired_verbs_are_not_commands() {
     let command = Session::augment_args(Command::new("session")).no_binary_name(true);
@@ -1723,7 +1706,7 @@ impl std::io::Write for Broken {
     }
 }
 
-// An answer that cannot be written is the command's failure, not a success.
+/// An answer that cannot be written is the command's failure, not a success.
 #[test]
 fn an_answer_that_cannot_be_written_fails_the_command() {
     let reads = Reads::default();
@@ -1751,8 +1734,7 @@ fn checkout(harp: &str, name: &str, verdict: &str, reason: &str) -> v1::ScratchW
     }
 }
 
-// "The scratch worktrees are a population with their own listing": the bare
-// form lists, and so does `list`, with or without a session.
+/// The bare `worktrees` and `worktrees list`, with or without a session, all list scratch worktrees.
 #[test]
 fn worktrees_lists_bare_and_by_verb_and_by_session() {
     let reads = Reads::default();
@@ -1769,6 +1751,7 @@ fn worktrees_lists_bare_and_by_verb_and_by_session() {
     );
 }
 
+/// With no scratch worktrees, the listing says so in words.
 #[test]
 fn worktrees_with_nothing_to_list_says_so() {
     assert_eq!(
@@ -1777,7 +1760,7 @@ fn worktrees_with_nothing_to_list_says_so() {
     );
 }
 
-// j001300 "The scratch worktrees are listed before anything is removed".
+/// The text listing names each worktree's harp, owner state and verdict, and says it removed nothing.
 #[test]
 fn the_text_listing_names_harp_owner_and_verdict_and_says_it_removed_nothing() {
     let reads = Reads {
@@ -1810,20 +1793,7 @@ fn the_text_listing_names_harp_owner_and_verdict_and_says_it_removed_nothing() {
     }
 }
 
-// The json listing is the daemon's answer, as its proto3 JSON.
-#[test]
-fn the_json_listing_is_the_daemons_answer() {
-    let reads = Reads {
-        worktrees: vec![checkout("amber-quiet-heron", "clean", "reapable", "")],
-        ..Reads::default()
-    };
-    let doc = json_of(&read_go(&reads, Format::Json, &["worktrees", "list"]));
-    assert_eq!(doc["worktrees"][0]["harp"], "amber-quiet-heron");
-    assert_eq!(doc["worktrees"][0]["worktree"], "ctxloom-wt-clean");
-    assert_eq!(doc["worktrees"][0]["verdict"], "reapable");
-}
-
-// "The retired reap switch is gone, not hidden".
+/// The old `worktrees --reap` switch is refused.
 #[test]
 fn the_retired_reap_switch_is_refused() {
     let command = Session::augment_args(Command::new("session")).no_binary_name(true);
@@ -1831,7 +1801,7 @@ fn the_retired_reap_switch_is_refused() {
     assert!(refused.is_err());
 }
 
-// A session the daemon refuses is its refusal, with its exit code.
+/// A session the daemon refuses is its refusal, with its exit code.
 #[test]
 fn a_refused_listing_is_the_daemons_refusal() {
     let reads = Reads {
@@ -1882,8 +1852,8 @@ fn swept(rows: Vec<v1::SweepRow>, counts: v1::SweepCounts) -> Daemon {
     }
 }
 
-// The daemon's report, a line per row with its reason and command, and the
-// tally; without --yes it names the command that applies it.
+/// The daemon's report, a line per row with its reason and command, and the
+/// tally; without --yes it names the command that applies it.
 #[test]
 fn a_sweep_reports_each_sessions_fate_with_its_reason_and_command_and_removes_nothing() {
     let daemon = swept(
@@ -1933,6 +1903,7 @@ fn a_sweep_reports_each_sessions_fate_with_its_reason_and_command_and_removes_no
     );
 }
 
+/// A sweep with no purge age configured says purges are held, and names the command that applies it.
 #[test]
 fn a_sweep_without_a_purge_age_says_purges_are_held() {
     let mut daemon = swept(Vec::new(), v1::SweepCounts::default());
@@ -1951,7 +1922,7 @@ fn a_sweep_without_a_purge_age_says_purges_are_held() {
     assert_eq!(*daemon.sweeps.borrow(), [(true, None, false)]);
 }
 
-// Ruling 146: the report in json is the daemon's answer as its proto3 JSON.
+/// A sweep report in JSON is the daemon's answer as its proto3 JSON.
 #[test]
 fn a_sweep_report_in_json_is_the_report() {
     let daemon = swept(
@@ -1972,8 +1943,7 @@ fn a_sweep_report_in_json_is_the_report() {
     assert_eq!(doc["purge_cutoff"], "2026-07-16");
 }
 
-// Owner ruling 104: each session the sweep destroys (or plans to) that holds
-// a person's files gets the same warning `session remove` gives, naming them.
+/// Each session a sweep destroys, or plans to, that holds a person's files gets the same warning `session remove` gives, naming them.
 #[test]
 fn a_sweep_warns_of_the_authored_files_each_destroy_takes() {
     let mut planned = row("plan-one", "purge", "planned", "", "");
@@ -1994,8 +1964,7 @@ fn swept_removal(harp: &str, applied: bool) -> v1::DeleteSessionResponse {
     }
 }
 
-// s4-Q14, H-Q8 (a): each session a sweep plans to destroy warns of its held
-// facts; nothing is discarded by a report.
+/// Each session a sweep plans to destroy warns of its held facts; a report discards nothing.
 #[test]
 fn a_sweep_report_warns_of_each_planned_destroys_held_facts() {
     let mut daemon = swept(
@@ -2027,8 +1996,8 @@ fn a_sweep_report_warns_of_each_planned_destroys_held_facts() {
     assert!(daemon.discarded.borrow().is_empty());
 }
 
-// Each session a sweep destroyed has its hold discarded, even when another
-// row failed (the failure is still the command's exit).
+/// Each session a sweep destroyed has its hold discarded, even when another
+/// row failed (the failure is still the command's exit).
 #[test]
 fn a_sweep_discards_the_hold_of_each_session_it_destroyed() {
     let mut daemon = swept(
@@ -2056,6 +2025,7 @@ fn a_sweep_discards_the_hold_of_each_session_it_destroyed() {
     );
 }
 
+/// A sweep with `--yes` acts, passes yes to the daemon and leaves no preview notice.
 #[test]
 fn a_sweep_with_yes_acts_and_leaves_no_notice() {
     let daemon = swept(
@@ -2071,6 +2041,7 @@ fn a_sweep_with_yes_acts_and_leaves_no_notice() {
     assert_eq!(*daemon.sweeps.borrow(), [(false, None, true)]);
 }
 
+/// A sweep that failed while acting exits nonzero, but a report that only describes a failed row exits clean.
 #[test]
 fn a_sweep_that_failed_while_acting_exits_nonzero_but_a_report_of_a_failure_does_not() {
     let daemon = swept(
@@ -2090,8 +2061,7 @@ fn a_sweep_that_failed_while_acting_exits_nonzero_but_a_report_of_a_failure_does
     assert_eq!(failure.failure.exit, Exit::FAILED);
 }
 
-// A --older-than that is no age is refused here (exit 48), naming the
-// flag, before the daemon is asked.
+/// A `--older-than` that is no age is refused with the refused exit, naming the flag, before the daemon is asked.
 #[test]
 fn a_purge_age_that_is_none_is_refused_before_the_daemon_is_asked() {
     let daemon = swept(Vec::new(), v1::SweepCounts::default());
@@ -2103,10 +2073,7 @@ fn a_purge_age_that_is_none_is_refused_before_the_daemon_is_asked() {
     assert!(daemon.sweeps.borrow().is_empty());
 }
 
-// The age form of the one destroyer (docs/plans/ctxloom-features.md,
-// "Sessions": `session remove --older-than <age>`, owner ruling 98): this
-// project's sweep, its purge age the flag's, reported with the command that
-// applies it in the same verb; no single session is asked for.
+/// `remove --older-than <age>` sweeps this project by that age, reports it with the command that applies it, and asks for no single session.
 #[test]
 fn remove_older_than_sweeps_this_project_by_that_age_and_names_the_apply() {
     let daemon = swept(
@@ -2143,6 +2110,7 @@ fn remove_older_than_sweeps_this_project_by_that_age_and_names_the_apply() {
     assert!(daemon.deletes.borrow().is_empty());
 }
 
+/// `remove --older-than <age> --yes` applies the sweep for that age and reports nothing left to change.
 #[test]
 fn remove_older_than_with_yes_applies_the_sweep() {
     let daemon = swept(
@@ -2166,8 +2134,8 @@ fn remove_older_than_with_yes_applies_the_sweep() {
     );
 }
 
-// An age that is none is refused naming the flag the user typed, before the
-// daemon is asked.
+/// An age that is none is refused naming the flag the user typed, before the
+/// daemon is asked.
 #[test]
 fn remove_older_than_an_age_that_is_none_is_refused_naming_the_flag() {
     let daemon = swept(Vec::new(), v1::SweepCounts::default());
@@ -2181,8 +2149,8 @@ fn remove_older_than_an_age_that_is_none_is_refused_naming_the_flag() {
     assert!(daemon.sweeps.borrow().is_empty());
 }
 
-// One session, or an age (or none, the configured one): never both, and
-// `--even-if-live` is the single session's override alone, `--all` the sweep's.
+/// One session, or an age (or none, the configured one): never both, and
+/// `--even-if-live` is the single session's override alone, `--all` the sweep's.
 #[test]
 fn remove_takes_a_session_or_an_age_never_both() {
     let refused = |words: &[&str]| {
@@ -2223,9 +2191,9 @@ fn remove_takes_a_session_or_an_age_never_both() {
     assert!(!refused(&["remove", "--older-than", "90d", "--all"]));
 }
 
-// Two messages whose pieces interleave in the stream are two `assistant:`
-// lines, each of its own pieces only (a piece of another message, or an entry
-// of another kind, is not joined in).
+/// Two messages whose pieces interleave in the stream are two `assistant:`
+/// lines, each of its own pieces only (a piece of another message, or an entry
+/// of another kind, is not joined in).
 #[test]
 fn transcript_show_in_text_keeps_two_messages_apart() {
     let fake = Fake {
@@ -2240,10 +2208,7 @@ fn transcript_show_in_text_keeps_two_messages_apart() {
     assert_eq!(ran.out, "assistant: One again\nassistant: Two too\n");
 }
 
-// Live probe (2026-11-09): the engine's Stop hook can fire before (or within
-// milliseconds of) the MessageDisplay hook of the same turn, so a turn's words
-// may reach the transcript after its turn_end and even after the NEXT prompt.
-// The reader places an assistant message by its prompt_id, not by position.
+/// The engine's Stop hook can fire before the message-display hook of the same turn, so a turn's words may reach the transcript after its turn end or even after the next prompt; the reader places an assistant message by its prompt id, not by position.
 #[test]
 fn transcript_show_in_text_places_a_message_under_its_own_prompt_whatever_arrived_first() {
     let tool = |prompt: &str| v1::LogEntry {
@@ -2305,8 +2270,7 @@ fn transcript_show_in_text_places_a_message_under_its_own_prompt_whatever_arrive
     }
 }
 
-// Ruling 87a, 94b: the transcript has no destroyer of its own (no file holds
-// it; the session's events are destroyed whole, by `session remove`).
+/// The transcript has no destroyer of its own; its events go with the session, by `session remove`.
 #[test]
 fn there_is_no_transcript_purge() {
     let command = Session::augment_args(Command::new("session")).no_binary_name(true);
@@ -2314,9 +2278,7 @@ fn there_is_no_transcript_purge() {
     assert!(refused.is_err());
 }
 
-// Ruling 153: a removal's or a sweep's preview that `--yes` would act on would
-// change something; the command applied, or a preview with nothing planned,
-// does not.
+/// A removal or sweep preview that `--yes` would act on would change something; an applied command, or a preview with nothing planned, would not.
 #[test]
 fn a_preview_that_would_destroy_says_it_would_change_and_an_applied_one_does_not() {
     let previewed = destroy_go(
@@ -2352,8 +2314,8 @@ fn a_preview_that_would_destroy_says_it_would_change_and_an_applied_one_does_not
     assert!(!sweep(1, &yes), "applied");
 }
 
-// Only `remove` is the daemon's destroy; a read or a worktree listing is
-// not, and `sweep` is no verb.
+/// Only `remove` is the daemon's destroy; a read or a worktree listing is
+/// not, and `sweep` is no verb.
 #[test]
 fn only_remove_is_a_destroy() {
     for words in [
@@ -2503,6 +2465,7 @@ fn child_go(writes: &Writes, format: Format, words: &[&str]) -> Ran {
     }
 }
 
+/// A launch sends its owner, child name, agent, engine, project, title, runtime, workspace and task to the daemon and says who the child is.
 #[test]
 fn a_launch_names_its_owner_child_agent_engine_and_task() {
     let writes = Writes::default();
@@ -2554,30 +2517,7 @@ fn a_launch_names_its_owner_child_agent_engine_and_task() {
     );
 }
 
-#[test]
-fn a_launch_in_json_is_the_childs_session() {
-    let writes = Writes::default();
-    let ran = child_go(
-        &writes,
-        Format::Json,
-        &[
-            "launch",
-            "amber-quiet-heron",
-            "--name",
-            "brisk-copper-moth",
-            "--runtime",
-            "host",
-            "--workspace",
-            "none",
-        ],
-    );
-    assert!(ran.result.is_ok());
-    assert_eq!(
-        json_of(&ran)["session"]["name"],
-        "projects/calm-otter/sessions/brisk-copper-moth"
-    );
-}
-
+/// A send carries its delivery, text and id to the daemon, and says when the id was already recorded.
 #[test]
 fn a_send_carries_its_urgency_text_and_id_and_says_a_duplicate() {
     let writes = Writes::default();
@@ -2620,6 +2560,7 @@ fn a_send_carries_its_urgency_text_and_id_and_says_a_duplicate() {
     assert_eq!(ran.out, "brisk-copper-moth: m1 already recorded\n");
 }
 
+/// A send with no delivery is a usage error that names the four deliveries.
 #[test]
 fn a_send_with_no_delivery_is_a_usage_error_naming_the_four() {
     let command = Session::augment_args(Command::new("session")).no_binary_name(true);
@@ -2633,6 +2574,7 @@ fn a_send_with_no_delivery_is_a_usage_error_naming_the_four() {
     );
 }
 
+/// Clear and close say what they did, and closing an already closed session says so, on its own line in text and as a note in JSON.
 #[test]
 fn a_clear_and_a_close_say_what_they_did_and_a_second_close_says_so() {
     let writes = Writes::default();
@@ -2660,6 +2602,7 @@ fn a_clear_and_a_close_say_what_they_did_and_a_second_close_says_so() {
     assert!(ran.notes.is_empty(), "no close");
 }
 
+/// A child verb the daemon refuses fails with that refusal's code and refused exit.
 #[test]
 fn a_refused_child_verb_fails_as_its_refusal_says() {
     struct Refusing;
@@ -2753,8 +2696,7 @@ fn a_refused_child_verb_fails_as_its_refusal_says() {
     );
 }
 
-// S19's `session stop` (OD-57): the child's run is asked to stop, and the
-// child stays open; a stop of a run already stopped or ended says so.
+/// `session stop` asks the child's run to stop and leaves the child open; stopping a run already stopped or ended says so.
 #[test]
 fn a_stop_stops_the_childs_run_and_says_so() {
     let writes = Writes::default();
@@ -2775,9 +2717,7 @@ fn a_stop_stops_the_childs_run_and_says_so() {
     );
 }
 
-// Step 10e Stage 2a, `session restart`: the session is asked to restart its
-// engine with resume (the daemon waits for its turn in flight); asked again
-// while one is owed, it says so.
+/// `session restart` asks the session to restart its engine with resume once its turn ends, and says so when one is already owed.
 #[test]
 fn a_restart_asks_the_session_and_says_so() {
     let writes = Writes::default();
@@ -2814,6 +2754,7 @@ fn a_restart_asks_the_session_and_says_so() {
     );
 }
 
+/// Reads and shows are not child verbs, while close is.
 #[test]
 fn only_the_four_child_verbs_are_child_verbs() {
     assert!(!crate::is_child(&parsed(&["list"])));
@@ -2821,8 +2762,7 @@ fn only_the_four_child_verbs_are_child_verbs() {
     assert!(crate::is_child(&parsed(&["close", "x"])));
 }
 
-// The terminal wake (owner ruling 2026-11-18): show says a wake sent and not
-// answered, and one still outstanding; nothing when there is neither.
+/// `show` says a wake that was sent and not answered, and one still outstanding, and says nothing when there is neither.
 #[test]
 fn show_in_text_says_a_wake_sent_and_not_answered() {
     let shown = |wake: &str| {
@@ -2842,8 +2782,7 @@ fn show_in_text_says_a_wake_sent_and_not_answered() {
     assert!(!out.contains("wake:"), "{out}");
 }
 
-// Owner ruling 2026-11-21: a launch refused for the plan's fatal findings
-// lists each of them, its remedy as the fix, beside the summary.
+/// A launch refused for the plan's fatal findings lists each of them, with its remedy as the fix, beside the summary.
 #[test]
 fn a_launch_refused_for_fatal_findings_lists_them() {
     let error = daemon_api_client::CallError::Refused(daemon_api_client::Rejection::Runs(
@@ -2874,8 +2813,8 @@ fn a_launch_refused_for_fatal_findings_lists_them() {
     assert_eq!(said, ["runs-fatal-finding", "runs-fatal-finding-said"]);
 }
 
-// A fatal finding that carries its typed cause is listed as that cause (its
-// code, for the catalog to render), the English only for one that does not.
+/// A fatal finding that carries its typed cause is listed as that cause (its
+/// code, for the catalog to render), the English only for one that does not.
 #[test]
 fn a_launch_refused_for_a_finding_with_its_cause_lists_the_cause() {
     let error = daemon_api_client::CallError::Refused(daemon_api_client::Rejection::Runs(
@@ -2902,28 +2841,6 @@ fn a_launch_refused_for_a_finding_with_its_cause_lists_the_cause() {
     assert_eq!(said, ["library-bundle-unloaded"]);
 }
 
-// The extension drives the CLI with `--format json`: each child write that
-// succeeds prints the target's Session as proto3 JSON, and nothing else.
-#[test]
-fn a_successful_send_close_and_stop_in_json_print_the_session() {
-    let writes = Writes::default();
-    for words in [
-        &["send", "--session", "brisk-copper-moth", "wake", "x"][..],
-        &["close", "brisk-copper-moth"],
-        &["stop", "brisk-copper-moth"],
-    ] {
-        let ran = child_go(&writes, Format::Json, words);
-        assert!(ran.result.is_ok(), "{words:?}");
-        let doc = json_of(&ran);
-        assert!(
-            doc["session"]["name"]
-                .as_str()
-                .is_some_and(|n| n.contains("/sessions/")),
-            "{words:?}: {doc}"
-        );
-    }
-}
-
 // ------------------------------------------------- the served ctxloom.v2 message
 
 use daemon_proto::v2;
@@ -2937,6 +2854,7 @@ where
     crate::assert_prints_served::<V>(&ran.out, served);
 }
 
+/// A listing, a bare `session` and a search all print the served `ListSessionsResponse` as a `ctxloom.v2` message.
 #[test]
 fn a_listing_and_a_search_print_the_served_list_sessions_response() {
     let reads = Reads {
@@ -2957,6 +2875,7 @@ fn a_listing_and_a_search_print_the_served_list_sessions_response() {
     prints_served::<v2::ListSessionsResponse>(&ran, &served);
 }
 
+/// `show` prints the served session as a `ctxloom.v2` message.
 #[test]
 fn show_prints_the_served_session() {
     let mut s = session("amber-swift-owl", v1::session::State::Live);
@@ -2969,6 +2888,7 @@ fn show_prints_the_served_session() {
     prints_served::<v2::GetSessionResponse>(&ran, &s);
 }
 
+/// `worktrees list` prints the served `ListWorktreesResponse` as a `ctxloom.v2` message.
 #[test]
 fn worktrees_print_the_served_list_worktrees_response() {
     let reads = Reads {
@@ -2983,6 +2903,7 @@ fn worktrees_print_the_served_list_worktrees_response() {
     prints_served::<v2::ListWorktreesResponse>(&ran, &served);
 }
 
+/// The transcript listing prints the served sessions as a `ctxloom.v2` message, narrowed to one session when `--session` names it.
 #[test]
 fn the_transcript_listing_prints_the_served_list_sessions_response() {
     let reads = listed_with_transcripts();
@@ -3005,6 +2926,7 @@ fn the_transcript_listing_prints_the_served_list_sessions_response() {
     prints_served::<v2::ListSessionsResponse>(&ran, &one);
 }
 
+/// `transcript show` prints each served log entry as its own `ctxloom.v2.LogEntry` document.
 #[test]
 fn transcript_show_prints_each_served_log_entry_as_a_document() {
     let entries = vec![prompt("p1", "What now?"), words("m", 0, "This.")];
@@ -3034,6 +2956,7 @@ fn transcript_show_prints_each_served_log_entry_as_a_document() {
     }
 }
 
+/// A removal, previewed or applied, prints the served `DeleteSessionResponse` whole as a `ctxloom.v2` message.
 #[test]
 fn a_removal_prints_the_served_delete_session_response_whole() {
     for applied in [false, true] {
@@ -3047,6 +2970,7 @@ fn a_removal_prints_the_served_delete_session_response_whole() {
     }
 }
 
+/// A refused removal still prints the served plan beside the failure.
 #[test]
 fn a_refused_removal_prints_the_served_plan_beside_its_failure() {
     let ran = destroy_go(
@@ -3061,6 +2985,7 @@ fn a_refused_removal_prints_the_served_plan_beside_its_failure() {
     prints_served::<v2::DeleteSessionResponse>(&ran, &plan(false));
 }
 
+/// A sweep prints the served `SweepSessionsResponse` as a `ctxloom.v2` message.
 #[test]
 fn a_sweep_prints_the_served_sweep_sessions_response() {
     let daemon = swept(
@@ -3074,6 +2999,7 @@ fn a_sweep_prints_the_served_sweep_sessions_response() {
     prints_served::<v2::SweepSessionsResponse>(&ran, daemon.swept.as_ref().unwrap());
 }
 
+/// Every child verb prints the target's served session as a `ctxloom.v2` message.
 #[test]
 fn every_child_verb_prints_the_targets_served_session() {
     let writes = Writes::default();

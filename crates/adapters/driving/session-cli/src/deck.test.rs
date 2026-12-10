@@ -38,6 +38,7 @@ fn names(sessions: &[v1::Session]) -> Vec<String> {
         .collect()
 }
 
+/// A bare harp scopes the deck to that session of the current project, and a full resource name is used as given, with `--tree` asking for its subtree.
 #[test]
 fn a_scope_by_harp_is_that_session_of_the_project_and_by_full_name_is_as_named() {
     let deck = args(&["deck", "brisk-copper-moth"]);
@@ -52,6 +53,7 @@ fn a_scope_by_harp_is_that_session_of_the_project_and_by_full_name_is_as_named()
     assert!(request.subtree);
 }
 
+/// Each deck filter flag becomes the matching field of the watch request, and `--state` words map to the session states.
 #[test]
 fn filters_become_the_requests_and_states_are_words_of_the_listing() {
     let deck = args(&[
@@ -88,7 +90,7 @@ fn filters_become_the_requests_and_states_are_words_of_the_listing() {
     assert_eq!(request.owners, vec!["amber-quiet-heron"]);
 }
 
-// One rule with `session list`: the ended are left out unless `--ended`.
+/// One rule with `session list`: the ended are left out unless `--ended`.
 #[test]
 fn the_ended_flag_reaches_the_request_and_is_off_by_default() {
     let asked = |line: &[&str]| {
@@ -101,6 +103,7 @@ fn the_ended_flag_reaches_the_request_and_is_off_by_default() {
     assert!(asked(&["deck", "--ended"]));
 }
 
+/// A `--state` word that is not a state is refused with the list of valid states, before any daemon is asked.
 #[test]
 fn a_state_that_is_none_is_refused_naming_the_states() {
     let failure = args(&["deck", "--state", "running"])
@@ -114,6 +117,7 @@ fn a_state_that_is_none_is_refused_naming_the_states() {
     );
 }
 
+/// A one-session deck leaves the log to the daemon, while other scopes ask for a session's log only when `--log` names it.
 #[test]
 fn one_session_watches_carry_their_log_and_other_scopes_the_log_asked_for() {
     let one = args(&["deck", "brisk-copper-moth"])
@@ -132,6 +136,7 @@ fn one_session_watches_carry_their_log_and_other_scopes_the_log_asked_for() {
     );
 }
 
+/// Contradictory usage, such as `--tree` with no session, `--all` with a session or an unknown sort column, is refused before the daemon is contacted.
 #[test]
 fn usage_that_names_no_scope_is_refused_before_a_daemon_is_asked() {
     for (line, code) in [
@@ -153,6 +158,7 @@ fn usage_that_names_no_scope_is_refused_before_a_daemon_is_asked() {
     }
 }
 
+/// A snapshot is ordered by the chosen sort column and direction, and by latest started when none is given.
 #[test]
 fn the_snapshot_is_ordered_by_the_sort_and_defaults_to_the_latest_started() {
     let mut sessions = vec![
@@ -277,6 +283,7 @@ fn lines(out: &[u8]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// With no daemon serving, the deck says it is waiting once and keeps waiting until one serves, then prints the snapshot.
 #[test]
 fn with_no_daemon_it_says_waiting_once_and_waits_until_one_serves() {
     let source = Source {
@@ -301,6 +308,7 @@ fn with_no_daemon_it_says_waiting_once_and_waits_until_one_serves() {
     assert_eq!(*source.waits.borrow(), 3);
 }
 
+/// A daemon lost mid-stream puts the deck back to waiting, and the next daemon's snapshot follows.
 #[test]
 fn a_daemon_lost_under_the_stream_puts_it_back_to_waiting_and_the_next_snapshot_follows() {
     let source = Source {
@@ -329,8 +337,8 @@ fn a_daemon_lost_under_the_stream_puts_it_back_to_waiting_and_the_next_snapshot_
     assert_eq!(kinds, ["snapshot", "waiting", "snapshot"], "{said:?}");
 }
 
-// Nothing again is not said twice; a snapshot that has sessions but no
-// approvals, or approvals but no sessions, is not nothing.
+/// Nothing again is not said twice; a snapshot that has sessions but no
+/// approvals, or approvals but no sessions, is not nothing.
 #[test]
 fn only_a_snapshot_of_neither_sessions_nor_approvals_is_nothing_said_once() {
     let said = |events: Vec<v1::TopEvent>| {
@@ -363,6 +371,7 @@ fn only_a_snapshot_of_neither_sessions_nor_approvals_is_nothing_said_once() {
     assert_eq!(said(vec![approving.clone(), approving]), 2);
 }
 
+/// When the daemon ends a watch the command finishes instead of reopening it.
 #[test]
 fn a_watch_that_ends_ends_the_command() {
     let source = Source {
@@ -383,6 +392,7 @@ fn a_watch_that_ends_ends_the_command() {
     assert_eq!(lines(&out).len(), 1);
 }
 
+/// The snapshot goes out in the order the sort names, not in the order the daemon sent it.
 #[test]
 fn the_snapshot_is_printed_in_the_sorted_order() {
     let source = Source {
@@ -410,6 +420,7 @@ fn the_snapshot_is_printed_in_the_sorted_order() {
         .ends_with("brisk-copper-moth"));
 }
 
+/// Text output off a terminal is refused with an error that points at JSON, since text paints a screen.
 #[test]
 fn text_off_a_terminal_is_refused_naming_json() {
     let source = Source {
@@ -474,6 +485,7 @@ impl DeckSource for Silent {
     }
 }
 
+/// A command asked to stop ends even when its watch stays silent.
 #[test]
 fn a_command_asked_to_stop_ends_though_its_watch_says_nothing() {
     let source = Silent {
@@ -578,8 +590,8 @@ impl DeckSource for Counting {
     }
 }
 
-// A watch is opened again after a silence only where it says so: one that
-// does not stays the one watch however long it is idle.
+/// A watch is opened again after a silence only where it says so: one that
+/// does not stays the one watch however long it is idle.
 #[test]
 fn a_watch_that_does_not_ask_to_be_reopened_is_never_opened_again_when_idle() {
     let source = Counting {
@@ -599,8 +611,8 @@ fn a_watch_that_does_not_ask_to_be_reopened_is_never_opened_again_when_idle() {
     assert_eq!(*source.opens.borrow(), 1);
 }
 
-// A watch that asks for it is opened again once it has been idle
-// REOPEN_AFTER_TICKS ticks, and again after each such silence.
+/// A watch that asks for it is opened again once it has been idle
+/// REOPEN_AFTER_TICKS ticks, and again after each such silence.
 #[test]
 fn a_watch_that_asks_to_be_reopened_is_opened_again_after_each_silence() {
     let source = Reopening(Counting {
@@ -620,6 +632,7 @@ fn a_watch_that_asks_to_be_reopened_is_opened_again_after_each_silence() {
     assert_eq!(*source.0.opens.borrow(), 3);
 }
 
+/// The JSON stream carries no colour escapes even when the terminal supports colour.
 #[test]
 fn test_the_json_stream_is_colour_free_even_where_the_terminal_has_colour() {
     let source = Source {
@@ -648,6 +661,7 @@ fn test_the_json_stream_is_colour_free_even_where_the_terminal_has_colour() {
     assert!(!out.contains(&0x1b), "{:?}", String::from_utf8_lossy(&out));
 }
 
+/// The deck watches every project by default, and only `--here` or a named session narrows it.
 #[test]
 fn test_top_watches_every_project_unless_asked_for_the_one_it_is_in_or_one_session() {
     assert!(args(&["deck"]).every());
@@ -657,6 +671,7 @@ fn test_top_watches_every_project_unless_asked_for_the_one_it_is_in_or_one_sessi
     assert!(!args(&["deck", "projects/web/sessions/tidy-green-otter"]).every());
 }
 
+/// `--here` with a named session is a usage error, since the session already fixes the scope.
 #[test]
 fn test_here_with_a_session_is_a_usage_error() {
     let named = args(&["deck", "tidy-green-otter", "--here"])
@@ -668,14 +683,7 @@ fn test_here_with_a_session_is_a_usage_error() {
     );
 }
 
-/// Production code cannot reach the scripted terminal (owner ruling
-/// 2026-12-03, unfrozen-outcome): every item of the test protocol sits behind
-/// `cfg(any(test, feature = "test-support"))`, so the shipped binary has no
-/// stand-in terminal, no line input, no `resize` line and no `consumed`
-/// count. A `compile_fail` doctest cannot pin this: a workspace test build
-/// unifies `test-support` onto this crate, so the doctest compiles. This reads
-/// the source instead, and `just build-plain` proves the plain build compiles
-/// without any of it.
+/// Every item of the scripted-terminal test protocol sits behind the test-support gate, so the shipped binary has no stand-in terminal. A `compile_fail` doctest cannot pin this, because a workspace test build unifies `test-support` onto this crate, so this reads the source instead.
 #[test]
 fn test_the_scripted_terminal_seam_is_compiled_only_for_tests() {
     const GATE: &str = "#[cfg(any(test, feature = \"test-support\"))]";
@@ -717,7 +725,7 @@ fn test_the_scripted_terminal_seam_is_compiled_only_for_tests() {
     }
 }
 
-// Each line is the served event as a `ctxloom.v2` message.
+/// Each line is the served event as a `ctxloom.v2` message.
 #[test]
 fn each_line_is_the_served_event_as_a_v2_message() {
     let events = [

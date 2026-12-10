@@ -3,6 +3,7 @@
 use super::*;
 use clap::FromArgMatches;
 
+/// The `session` noun is listed in help with its about text and examples, and a bare `session` parses with no verb so it can default to a listing.
 #[test]
 fn test_the_session_noun_is_listed_and_its_bare_form_takes_no_verb() {
     let noun = noun();
@@ -28,6 +29,7 @@ fn parses(args: &[&str]) -> bool {
         .is_ok()
 }
 
+/// A harp stays a positional where it is the verb's only required argument.
 #[test]
 fn test_a_harp_that_is_a_verbs_sole_required_argument_stays_positional() {
     for line in [
@@ -54,6 +56,7 @@ fn test_a_harp_that_is_a_verbs_sole_required_argument_stays_positional() {
     }
 }
 
+/// `send` takes its session as `--session` because it already has two positionals, and refuses a positional harp.
 #[test]
 fn test_send_names_its_session_by_flag_beside_its_two_positionals() {
     assert!(
@@ -66,6 +69,7 @@ fn test_send_names_its_session_by_flag_beside_its_two_positionals() {
     );
 }
 
+/// Where the harp is optional, as in `transcript list` and `worktrees list`, it is a `--session` flag and a positional harp is refused.
 #[test]
 fn test_an_optional_harp_is_a_session_flag_in_transcript_list_and_worktrees_list() {
     assert!(parses(&[

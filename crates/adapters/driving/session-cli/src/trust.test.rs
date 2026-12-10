@@ -139,6 +139,7 @@ fn ran(args: &[&str], fake: &Fake, who: &Person, format: Format) -> (Result<bool
     (done, out)
 }
 
+/// With no terminal and no `--yes`, `project trust` previews what trusting would allow, asks nobody and changes nothing, and reports that it would change.
 #[test]
 fn off_a_terminal_trust_previews_and_changes_nothing_but_would() {
     let fake = Fake::new(false);
@@ -153,8 +154,8 @@ fn off_a_terminal_trust_previews_and_changes_nothing_but_would() {
     assert_eq!(json["settings"][0]["path"], "engines.claude-code.command");
 }
 
-// A preview is the trust, as its answer, with the note that it is only a
-// preview and the command that applies it; no field of the trust says so.
+/// A preview is the trust, as its answer, with the note that it is only a
+/// preview and the command that applies it; no field of the trust says so.
 #[test]
 fn a_preview_carries_the_previewed_note_and_its_apply_command() {
     let fake = Fake::new(false);
@@ -179,6 +180,7 @@ fn a_preview_carries_the_previewed_note_and_its_apply_command() {
     );
 }
 
+/// Previewing an already trusted project reports that nothing would change.
 #[test]
 fn off_a_terminal_a_trusted_project_would_change_nothing() {
     let fake = Fake::new(true);
@@ -186,6 +188,7 @@ fn off_a_terminal_a_trusted_project_would_change_nothing() {
     assert_eq!(done, Ok(false));
 }
 
+/// `--yes` grants trust against the etag of the preview it just read, so only what was shown is trusted.
 #[test]
 fn with_yes_the_grant_names_the_etag_the_preview_showed() {
     let fake = Fake::new(false);
@@ -195,6 +198,7 @@ fn with_yes_the_grant_names_the_etag_the_preview_showed() {
     assert_eq!(out, format!("{NAME}: trusted\n"));
 }
 
+/// At a terminal the human is asked once: yes grants the trust, no leaves it untouched.
 #[test]
 fn at_a_terminal_a_yes_grants_and_a_no_changes_nothing() {
     let fake = Fake::new(false);
@@ -215,6 +219,7 @@ fn at_a_terminal_a_yes_grants_and_a_no_changes_nothing() {
     assert_eq!(fake.calls(), ["get"]);
 }
 
+/// An already trusted project is not asked about at a terminal, since there is nothing to confirm.
 #[test]
 fn at_a_terminal_nothing_is_asked_where_nothing_would_change() {
     let fake = Fake::new(true);
@@ -225,6 +230,7 @@ fn at_a_terminal_nothing_is_asked_where_nothing_would_change() {
     assert_eq!(fake.calls(), ["get"]);
 }
 
+/// `--undo` revokes a trust only with `--yes`; without it, it previews and names the command that applies it, and an untrusted project has nothing to undo.
 #[test]
 fn undo_takes_a_trust_back_with_yes_and_previews_without() {
     let fake = Fake::new(true);
@@ -248,6 +254,7 @@ fn undo_takes_a_trust_back_with_yes_and_previews_without() {
     assert_eq!(done, Ok(false));
 }
 
+/// The text preview lists the project settings that trusting allows and the command that grants it.
 #[test]
 fn the_text_preview_says_what_trusting_allows_and_how_to_give_it() {
     let fake = Fake::new(false);
@@ -260,6 +267,7 @@ fn the_text_preview_says_what_trusting_allows_and_how_to_give_it() {
     );
 }
 
+/// `project list` lists the trusted projects with who trusted each, in JSON and in text.
 #[test]
 fn project_list_lists_the_trusted_projects() {
     let fake = Fake::new(true);
@@ -277,13 +285,14 @@ fn project_list_lists_the_trusted_projects() {
     );
 }
 
+/// `project list` takes no flags, so `--yes` on it is a usage error.
 #[test]
 fn a_flag_with_list_is_refused_by_the_line() {
     let matches = verb("list").try_get_matches_from(["list", "--yes"]);
     assert!(matches.is_err());
 }
 
-// Each verb's json is the `ctxloom.v2` message the daemon served, whole.
+/// Each verb's json is the `ctxloom.v2` message the daemon served, whole.
 #[test]
 fn the_preview_the_apply_and_the_listing_print_the_served_v2_messages() {
     let fake = Fake::new(false);

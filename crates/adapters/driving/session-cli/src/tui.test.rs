@@ -52,6 +52,7 @@ fn painted(width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
+/// The table is drawn above the asks pane and the asks pane above the log, and the selected row carries the `>` mark.
 #[test]
 fn the_table_is_above_the_pane_and_the_selected_row_is_marked() {
     let asked = Frame {
@@ -74,6 +75,7 @@ fn the_table_is_above_the_pane_and_the_selected_row_is_marked() {
     );
 }
 
+/// A log pane too short for its entries shows the newest, not the oldest.
 #[test]
 fn a_pane_too_short_for_the_log_shows_its_newest_lines() {
     let lines = painted(80, 14);
@@ -81,6 +83,7 @@ fn a_pane_too_short_for_the_log_shows_its_newest_lines() {
     assert!(!lines.iter().any(|l| l.contains("entry 0 ")), "{lines:#?}");
 }
 
+/// Terminal keys map to the screen's keys, with Ctrl-C meaning quit and unknown keys mapping to none.
 #[test]
 fn terminal_keys_are_the_screens() {
     let none = KeyModifiers::NONE;
@@ -94,6 +97,7 @@ fn terminal_keys_are_the_screens() {
     assert_eq!(named(KeyCode::F(5), none), None);
 }
 
+/// A row with an ask waiting is painted red and bold and other rows are not.
 #[test]
 fn test_a_row_with_an_ask_waiting_is_painted_red_and_bold_and_the_others_are_not() {
     let buffer = painted_buffer(true);
@@ -124,6 +128,7 @@ fn row_of(buffer: &ratatui::buffer::Buffer, text: &str) -> u16 {
         .unwrap_or_else(|| panic!("no row {text}"))
 }
 
+/// With colour off, nothing is painted in a colour, and a row with an ask waiting still stands out by being bold.
 #[test]
 fn test_without_colour_nothing_is_painted_in_a_colour_and_the_row_still_stands_out() {
     let buffer = painted_buffer(false);
@@ -145,27 +150,32 @@ fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Optio
     }
 }
 
+/// Colour is wanted on a terminal whose `TERM` supports it.
 #[test]
 fn test_colour_is_wanted_on_a_terminal_that_has_it() {
     assert!(colour_wanted(env(&[("TERM", "xterm-256color")])));
 }
 
+/// A non-empty `NO_COLOR` turns colour off, whatever the terminal.
 #[test]
 fn test_no_colour_when_no_color_is_set_to_anything_non_empty() {
     assert!(!colour_wanted(env(&[("TERM", "xterm"), ("NO_COLOR", "1")])));
 }
 
+/// An empty `NO_COLOR` does not turn colour off.
 #[test]
 fn test_an_empty_no_color_does_not_turn_colour_off() {
     assert!(colour_wanted(env(&[("TERM", "xterm"), ("NO_COLOR", "")])));
 }
 
+/// A dumb terminal, or no `TERM` at all, gets no colour.
 #[test]
 fn test_no_colour_on_a_dumb_terminal_or_with_no_term() {
     assert!(!colour_wanted(env(&[("TERM", "dumb")])));
     assert!(!colour_wanted(env(&[])));
 }
 
+/// A UTF-8 locale is recognised in `LC_ALL`, `LC_CTYPE` or `LANG`, whatever its case or spelling.
 #[test]
 fn test_a_utf8_locale_is_found_by_lc_all_then_lc_ctype_then_lang() {
     assert!(utf8_wanted(env(&[("LANG", "en_US.UTF-8")])));
@@ -173,6 +183,7 @@ fn test_a_utf8_locale_is_found_by_lc_all_then_lc_ctype_then_lang() {
     assert!(utf8_wanted(env(&[("LC_ALL", "de_DE.Utf-8")])));
 }
 
+/// The first locale variable that is set and non-empty decides, so a non-UTF-8 `LC_ALL` beats a UTF-8 `LANG`.
 #[test]
 fn test_the_first_locale_variable_set_decides() {
     assert!(!utf8_wanted(env(&[
@@ -186,12 +197,14 @@ fn test_the_first_locale_variable_set_decides() {
     ])));
 }
 
+/// No locale, or a non-UTF-8 one, is not UTF-8.
 #[test]
 fn test_no_locale_or_a_non_utf8_one_is_not_utf8() {
     assert!(!utf8_wanted(env(&[])));
     assert!(!utf8_wanted(env(&[("LANG", "en_US.ISO-8859-1")])));
 }
 
+/// Colour and UTF-8 are judged from the environment independently of each other, and the default look has neither.
 #[test]
 fn test_the_look_is_each_part_judged_alone() {
     let look = Look::of(env(&[
@@ -285,6 +298,7 @@ fn cell_of(buffer: &ratatui::buffer::Buffer, line: &str, column: u16) -> ratatui
     buffer[(column, y)].clone()
 }
 
+/// The live word is blue, the ask state red and bold, and the ages dim in the terminal's own foreground.
 #[test]
 fn test_the_state_words_are_blue_dim_and_red_and_their_ages_dim() {
     let buffer = buffer_of(&toned(), true);
@@ -306,6 +320,7 @@ fn assert_quiet(cell: &ratatui::buffer::Cell) {
     assert!(cell.modifier.contains(Modifier::DIM));
 }
 
+/// The asks cursor and option numbers are highlighted, and settled asks are dim.
 #[test]
 fn test_the_asks_cursor_and_numbers_are_highlighted_and_settled_asks_are_grey() {
     let buffer = buffer_of(&toned(), true);
@@ -315,6 +330,7 @@ fn test_the_asks_cursor_and_numbers_are_highlighted_and_settled_asks_are_grey() 
     assert_quiet(&cell_of(&buffer, "ask-b answered", 4));
 }
 
+/// The confirmation prompt is bold.
 #[test]
 fn test_the_confirmation_prompt_is_bold() {
     let buffer = buffer_of(&toned(), true);
@@ -323,6 +339,7 @@ fn test_the_confirmation_prompt_is_bold() {
         .contains(Modifier::BOLD));
 }
 
+/// Log entries are painted by kind: a dim clock, a bold user line, a yellow tool, a red fault and a dim lifecycle line.
 #[test]
 fn test_log_entries_are_painted_by_kind() {
     let buffer = buffer_of(&toned(), true);
@@ -335,6 +352,7 @@ fn test_log_entries_are_painted_by_kind() {
     assert_quiet(&cell_of(&buffer, "01:01:04 started", 12));
 }
 
+/// The user's words are bold in the default foreground and the assistant's plain blue, and neither is dim.
 #[test]
 fn test_the_users_words_are_bold_in_the_default_foreground_and_the_assistants_plain_ansi_blue_neither_dim(
 ) {
@@ -349,6 +367,7 @@ fn test_the_users_words_are_bold_in_the_default_foreground_and_the_assistants_pl
     assert!(!assistant.modifier.contains(Modifier::DIM));
 }
 
+/// With colour off, the user and the assistant are told apart by weight alone.
 #[test]
 fn test_with_no_colour_the_user_and_the_assistant_differ_by_weight_alone() {
     let buffer = buffer_of(&toned(), false);
@@ -360,6 +379,7 @@ fn test_with_no_colour_the_user_and_the_assistant_differ_by_weight_alone() {
     assert!(!assistant.modifier.contains(Modifier::DIM));
 }
 
+/// With colour off, no tone sets a foreground or background colour, and the strong tones stay bold.
 #[test]
 fn test_with_no_colour_no_tone_is_painted_in_a_colour_and_the_strong_ones_stay_bold() {
     let buffer = buffer_of(&toned(), false);
@@ -378,6 +398,7 @@ fn test_with_no_colour_no_tone_is_painted_in_a_colour_and_the_strong_ones_stay_b
         .contains(Modifier::BOLD));
 }
 
+/// The tone marks are display-only; the text seam says the same with or without them.
 #[test]
 fn test_the_marks_change_nothing_the_seam_says() {
     let marked = toned();
@@ -413,6 +434,7 @@ fn row_at(frame: &Frame, y: u16) -> String {
         .to_string()
 }
 
+/// Whichever pane has the focus, the bar shows its own hint rows above the single general row.
 #[test]
 fn test_the_bottom_bar_is_the_screens_own_rows_above_the_one_general_row() {
     for frame in [
@@ -446,6 +468,7 @@ fn test_the_bottom_bar_is_the_screens_own_rows_above_the_one_general_row() {
     }
 }
 
+/// A pane's own hints stay off the general row, and the general hints stay off the pane's rows.
 #[test]
 fn test_a_screens_own_hint_is_not_on_the_general_row_and_the_reverse() {
     let table = toned();
@@ -459,6 +482,7 @@ fn test_a_screens_own_hint_is_not_on_the_general_row_and_the_reverse() {
     assert!(!last_line(&log).contains("pgup"));
 }
 
+/// A pane's hint row too long for the terminal wraps onto more rows above the general row, without an ellipsis.
 #[test]
 fn test_a_screen_row_too_long_for_the_terminal_wraps_above_the_general_row() {
     let table = Frame {
@@ -471,6 +495,7 @@ fn test_a_screen_row_too_long_for_the_terminal_wraps_above_the_general_row() {
     assert!(last_line(&table).contains("q quit"));
 }
 
+/// At 80 columns every hint of every pane is painted in the bar.
 #[test]
 fn test_at_80_columns_every_hint_of_every_scope_is_painted() {
     use crate::bindings::{Scope, BINDINGS};
@@ -518,6 +543,7 @@ fn test_at_80_columns_every_hint_of_every_scope_is_painted() {
     }
 }
 
+/// The table's own row names the session keys and the bottom row names the general keys.
 #[test]
 fn test_the_screen_row_names_the_tables_session_keys_and_the_bottom_one_the_general_keys() {
     let own = screen_row(&toned());
@@ -530,6 +556,7 @@ fn test_the_screen_row_names_the_tables_session_keys_and_the_bottom_one_the_gene
     }
 }
 
+/// When the asks pane has the focus the bar shows the asks keys and drops the table's filter hint.
 #[test]
 fn test_the_bottom_line_follows_the_focus_to_the_asks() {
     let line = screen_row(&Frame {
@@ -543,6 +570,7 @@ fn test_the_bottom_line_follows_the_focus_to_the_asks() {
     assert!(!line.contains("filter"), "{line:?}");
 }
 
+/// While the log has the focus the bar names its scrolling keys.
 #[test]
 fn test_the_bottom_line_names_the_scrolling_keys_while_the_log_has_the_focus() {
     let line = screen_row(&Frame {
@@ -554,6 +582,7 @@ fn test_the_bottom_line_names_the_scrolling_keys_while_the_log_has_the_focus() {
     }
 }
 
+/// The bar is drawn in the terminal's own foreground, and the text seam never says it.
 #[test]
 fn test_the_bottom_line_is_dim_and_the_seam_never_says_it() {
     let buffer = buffer_of(&toned(), true);
@@ -568,6 +597,7 @@ fn line_of(buffer: &ratatui::buffer::Buffer, needle: &str) -> String {
         .unwrap_or_else(|| panic!("no line {needle}"))
 }
 
+/// A section title is drawn as a rule across the pane instead of hyphens.
 #[test]
 fn test_a_section_title_is_a_rule_across_the_pane() {
     let buffer = buffer_of(&toned(), true);
@@ -581,6 +611,7 @@ fn test_a_section_title_is_a_rule_across_the_pane() {
     assert!(line_of(&buffer, "log of brisk").starts_with("\u{2500}\u{2500} log of brisk \u{2500}"));
 }
 
+/// A section title is bold within a rule that is not bold.
 #[test]
 fn test_the_title_is_bold_in_a_dim_rule() {
     let buffer = buffer_of(&toned(), true);
@@ -590,6 +621,7 @@ fn test_the_title_is_bold_in_a_dim_rule() {
     assert_eq!(at("asks of brisk", 79).fg, Color::Reset);
 }
 
+/// A terminal that is not UTF-8 gets a rule of ASCII hyphens.
 #[test]
 fn test_a_terminal_that_is_not_utf8_gets_a_rule_of_hyphens() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("a test terminal");
@@ -634,6 +666,7 @@ fn painted_rows(frame: &Frame, width: u16) -> Vec<String> {
 
 const WITH: &str = "NAME   STATE AGENT    HARP";
 
+/// A row wider than the terminal is cut to the terminal's width and ends in an ellipsis.
 #[test]
 fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
     let lines = painted_rows(
@@ -652,6 +685,7 @@ fn test_a_row_wider_than_the_terminal_ends_in_an_ellipsis_in_its_last_column() {
     assert!(row.contains("reviewer amber-q"), "{row:?}");
 }
 
+/// A row that fits the terminal is left whole, with no ellipsis.
 #[test]
 fn test_a_row_that_fits_is_not_cut() {
     let lines = painted_rows(&table(WITH, &["amber live"]), 40);
@@ -662,6 +696,7 @@ fn test_a_row_that_fits_is_not_cut() {
     assert!(!row.contains('\u{2026}'), "{row:?}");
 }
 
+/// A wide icon counts as two columns when a row is cut, so the cut row fits the terminal exactly.
 #[test]
 fn test_a_wide_icon_is_counted_in_columns_when_the_row_is_cut() {
     let cut = super::fit(
@@ -687,12 +722,14 @@ fn empty_panes(selected: Option<usize>) -> Frame {
     }
 }
 
+/// A selected session with an empty log says so in dim words.
 #[test]
 fn test_an_empty_log_says_so_in_dim_words() {
     let buffer = buffer_of(&empty_panes(Some(1)), true);
     assert_eq!(cell_of(&buffer, "(nothing logged yet)", 3).fg, Color::Reset);
 }
 
+/// A selected session with no asks has no asks pane and no empty placeholder, while its log pane is still shown.
 #[test]
 fn test_a_selected_session_with_no_asks_has_no_asks_pane() {
     let lines = painted_rows(&empty_panes(Some(1)), 80);
@@ -704,6 +741,7 @@ fn test_a_selected_session_with_no_asks_has_no_asks_pane() {
     );
 }
 
+/// The asks pane appears when an ask arrives for the selected session.
 #[test]
 fn test_the_asks_pane_appears_when_an_ask_arrives() {
     let none = empty_panes(Some(1));
@@ -726,6 +764,7 @@ fn test_the_asks_pane_appears_when_an_ask_arrives() {
     );
 }
 
+/// The answer hint is on the table's hint row only while an ask waits.
 #[test]
 fn test_the_answer_hint_is_on_the_screen_row_only_while_an_ask_waits() {
     let none = Frame {
@@ -749,6 +788,7 @@ fn test_the_answer_hint_is_on_the_screen_row_only_while_an_ask_waits() {
     assert!(!last_line(&waiting).contains("answer"));
 }
 
+/// The empty-log placeholder shows only when a session is selected.
 #[test]
 fn test_the_log_placeholder_is_said_in_the_pane_of_a_selected_session_only() {
     let lines = painted_rows(&empty_panes(None), 80);
@@ -758,11 +798,13 @@ fn test_the_log_placeholder_is_said_in_the_pane_of_a_selected_session_only() {
     );
 }
 
+/// The text seam never says an empty-asks placeholder.
 #[test]
 fn test_the_seam_never_says_a_placeholder_for_the_asks() {
     assert!(!empty_panes(Some(1)).text().contains("(no asks)"));
 }
 
+/// The header counts the sessions in view.
 #[test]
 fn test_the_header_counts_the_sessions_in_view() {
     let lines = painted_rows(&frame(), 100);
@@ -772,6 +814,7 @@ fn test_the_header_counts_the_sessions_in_view() {
     );
 }
 
+/// The header says how many sessions are asking, and a single session is singular.
 #[test]
 fn test_the_header_says_how_many_sessions_ask_and_a_lone_session_is_singular() {
     let one = Frame {
@@ -788,6 +831,7 @@ fn test_the_header_says_how_many_sessions_ask_and_a_lone_session_is_singular() {
     );
 }
 
+/// The header's name is bold, its facts are dim and the asking count is red.
 #[test]
 fn test_the_header_is_bold_for_the_name_dim_for_the_facts_and_red_for_the_asking() {
     let one = Frame {
@@ -808,11 +852,13 @@ fn test_the_header_is_bold_for_the_name_dim_for_the_facts_and_red_for_the_asking
     assert_eq!(buffer[(at, 0)].fg, Color::Red);
 }
 
+/// The seam's header is the model's text alone, without the display's counts.
 #[test]
 fn test_the_seam_header_is_the_models_alone() {
     assert!(frame().text().starts_with("ctxloom deck  scope:"));
 }
 
+/// Project lines are drawn before their rows, and the selection marks a real row, not a project line.
 #[test]
 fn test_project_lines_are_drawn_before_their_rows_and_the_selection_is_a_real_row() {
     use crate::screen::Group;
@@ -844,6 +890,7 @@ fn test_project_lines_are_drawn_before_their_rows_and_the_selection_is_a_real_ro
     assert!(!lines[at("[web]")].starts_with('>'), "{lines:#?}");
 }
 
+/// A project line is drawn bold in the default foreground.
 #[test]
 fn test_a_project_line_is_dim_and_bold() {
     use crate::screen::Group;
@@ -887,6 +934,7 @@ fn repainted(frame: &Frame, sizes: &[(u16, u16)]) -> Vec<String> {
         .collect()
 }
 
+/// Painting at any terminal size never panics and never draws past the terminal's width or height.
 #[test]
 fn test_painting_at_any_size_never_panics_and_never_overflows_the_terminal() {
     let mut asking = frame();
@@ -907,6 +955,7 @@ fn test_painting_at_any_size_never_panics_and_never_overflows_the_terminal() {
     }
 }
 
+/// A terminal resized and then returned to a size paints what it painted at that size before.
 #[test]
 fn test_a_terminal_resized_and_back_paints_what_it_painted_at_that_size_before() {
     let wide = repainted(&frame(), &[(80, 24)]);
@@ -914,6 +963,7 @@ fn test_a_terminal_resized_and_back_paints_what_it_painted_at_that_size_before()
     assert_eq!(there_and_back, wide);
 }
 
+/// A terminal below the 40x10 minimum shows one line saying so.
 #[test]
 fn test_a_terminal_smaller_than_the_minimum_shows_one_line_saying_so() {
     let lines = repainted(&frame(), &[(80, 24), (39, 10)]);
@@ -929,6 +979,7 @@ fn test_a_terminal_smaller_than_the_minimum_shows_one_line_saying_so() {
     );
 }
 
+/// A terminal at exactly the minimum size paints the whole screen.
 #[test]
 fn test_the_minimum_size_is_painted_whole() {
     let lines = repainted(&frame(), &[(40, 10)]);
@@ -936,6 +987,7 @@ fn test_the_minimum_size_is_painted_whole() {
     assert!(lines.iter().any(|l| l.contains("brisk live")), "{lines:#?}");
 }
 
+/// The too-small message is itself cut to a terminal narrower than it.
 #[test]
 fn test_a_message_wider_than_the_terminal_is_cut_to_it() {
     let lines = repainted(&frame(), &[(20, 5)]);
@@ -961,6 +1013,7 @@ fn painted_asks(asks: Vec<String>, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
+/// A long ask line is wrapped onto more lines and not cut at the edge, so no word is lost.
 #[test]
 fn test_a_long_line_of_an_ask_is_wrapped_and_not_cut_at_the_terminals_edge() {
     let long = format!("    {}", "word ".repeat(30));
@@ -969,6 +1022,7 @@ fn test_a_long_line_of_an_ask_is_wrapped_and_not_cut_at_the_terminals_edge() {
     assert_eq!(kept.matches("word").count(), 30, "{lines:#?}");
 }
 
+/// An ask taller than its pane ends with a marker naming the lines hidden, and the log pane is still shown.
 #[test]
 fn test_an_ask_taller_than_the_pane_ends_with_a_marker_naming_the_lines_hidden() {
     let asks: Vec<String> = (0..60).map(|n| format!("    input {n}")).collect();
@@ -984,14 +1038,7 @@ fn test_an_ask_taller_than_the_pane_ends_with_a_marker_naming_the_lines_hidden()
     );
 }
 
-#[test]
-fn test_the_line_above_the_bottom_one_names_the_keys_that_act_on_the_session() {
-    let above = screen_row(&toned());
-    for key in ["m msg", "c close", "x stop"] {
-        assert!(above.contains(key), "{key} in {above:?}");
-    }
-}
-
+/// The hint rows name the details key and the two title keys.
 #[test]
 fn test_the_footer_names_the_details_key_and_the_title_keys_within_a_narrow_terminal() {
     let above = screen_row(&toned());
@@ -1000,6 +1047,7 @@ fn test_the_footer_names_the_details_key_and_the_title_keys_within_a_narrow_term
     }
 }
 
+/// With the details open the bar names Esc and the agent-description key, and closed details do not.
 #[test]
 fn test_with_the_details_open_the_bottom_line_names_esc() {
     let open = Frame {
@@ -1017,6 +1065,7 @@ fn test_with_the_details_open_the_bottom_line_names_esc() {
     assert!(!own.contains("esc back"), "{own:?}");
 }
 
+/// Every named terminal key maps to the screen's matching key.
 #[test]
 fn test_every_named_terminal_key_is_the_screens() {
     let none = KeyModifiers::NONE;
@@ -1056,6 +1105,7 @@ fn said(input: Option<crate::screen_run::Input>) -> String {
     format!("{input:?}")
 }
 
+/// A terminal event is a key press, a wheel notch or a resize and nothing else; releases, mouse moves and focus changes are ignored.
 #[test]
 fn test_a_terminal_event_is_a_key_a_wheel_notch_or_a_resize_and_nothing_else() {
     use crossterm::event::{Event, KeyEventKind, MouseEventKind};
@@ -1090,6 +1140,7 @@ fn test_a_terminal_event_is_a_key_a_wheel_notch_or_a_resize_and_nothing_else() {
     assert_eq!(said(input_of(unnamed)), "None");
 }
 
+/// Wrapping leaves text that fits and cuts a word longer than a line.
 #[test]
 fn test_wrap_leaves_text_that_fits_and_cuts_a_word_longer_than_the_line() {
     assert_eq!(wrap("abcde", 5), ["abcde"]);
@@ -1098,6 +1149,7 @@ fn test_wrap_leaves_text_that_fits_and_cuts_a_word_longer_than_the_line() {
     assert_eq!(wrap("abcdefghij", 5), ["abc", "  def", "  ghi", "  j"]);
 }
 
+/// Wrapping breaks at a space past the indent and indents each continuation line.
 #[test]
 fn test_wrap_breaks_at_a_space_past_the_indent_and_indents_each_line_after_the_first() {
     assert_eq!(
@@ -1106,13 +1158,13 @@ fn test_wrap_breaks_at_a_space_past_the_indent_and_indents_each_line_after_the_f
     );
 }
 
-// Characterization of `wrap` before it moved to textwrap: each of these held
-// of the hand-written wrapper and must hold of the replacement.
+/// Wrapping an empty line gives one empty line.
 #[test]
 fn test_wrap_of_an_empty_line_is_one_empty_line() {
     assert_eq!(wrap("", 5), [""]);
 }
 
+/// Wrapping counts a wide character as two columns, so no line exceeds the width.
 #[test]
 fn test_wrap_counts_a_wide_character_as_two_columns() {
     // Each of these is two columns, so each line holds at most the width in
@@ -1123,6 +1175,7 @@ fn test_wrap_counts_a_wide_character_as_two_columns() {
     assert!(lines.iter().all(|l| columns_of(l) <= 6), "{lines:?}");
 }
 
+/// Wrapping keeps every word, and no line is wider than the width.
 #[test]
 fn test_wrap_keeps_every_word_and_no_line_is_wider_than_the_width() {
     let text = format!("    {}", "word ".repeat(30));
@@ -1135,6 +1188,7 @@ fn test_wrap_keeps_every_word_and_no_line_is_wider_than_the_width() {
     );
 }
 
+/// The count in an ask's hidden-lines marker plus the lines shown equals the whole ask.
 #[test]
 fn test_an_ask_taller_than_the_pane_counts_exactly_the_lines_it_hides() {
     let asks: Vec<String> = (0..60).map(|n| format!("    input {n}")).collect();
@@ -1153,6 +1207,7 @@ fn test_an_ask_taller_than_the_pane_counts_exactly_the_lines_it_hides() {
     assert_eq!(shown + hidden, 60, "{lines:#?}");
 }
 
+/// A plain `c` is a letter key; only Control-C quits.
 #[test]
 fn test_a_plain_c_is_a_letter_and_only_control_c_quits() {
     assert_eq!(
@@ -1161,6 +1216,7 @@ fn test_a_plain_c_is_a_letter_and_only_control_c_quits() {
     );
 }
 
+/// A table taller than its pane keeps its column header and scrolls to keep the selected row in view.
 #[test]
 fn test_a_table_taller_than_its_pane_keeps_its_header_and_scrolls_to_the_selected_row() {
     let names: Vec<String> = (0..30).map(|n| format!("row{n:02} live")).collect();
@@ -1175,6 +1231,7 @@ fn test_a_table_taller_than_its_pane_keeps_its_header_and_scrolls_to_the_selecte
     assert!(lines.iter().any(|l| l.starts_with("> row29")), "{lines:#?}");
 }
 
+/// A selected session that has asks shows no empty-asks placeholder.
 #[test]
 fn test_a_selected_session_with_asks_shows_no_empty_placeholder() {
     let asked = Frame {

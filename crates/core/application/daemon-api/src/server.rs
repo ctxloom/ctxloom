@@ -20,7 +20,7 @@ use daemon_proto::v1;
 use daemon_proto::Carries as _;
 use pending_messages::PendingMessages;
 use run_ports::Edge;
-use session_index::{title_of, Captured, SessionIndex, SessionIndexes, SessionRecord, State, View};
+use session_index::{Captured, SessionIndex, SessionIndexes, SessionRecord, State, View};
 use sessions::{
     keyed_book, project_id_root, ClaimProjectName, NameProject, ProjectEvent, ProjectName,
     ProjectNameEvent, RegisterProject, SessionName, SessionRejection, PROJECTS_DOMAIN,
@@ -2155,18 +2155,15 @@ impl<E: Edge + 'static> Api<E> {
     /// once the lock is let go, so no commit's fold waits on a probe.
     fn shape(&self, index: &SessionIndex, record: &SessionRecord) -> Shaped {
         let session = index.resource(record);
-        let transcript = index.transcript(&record.id);
         let title = match record.title.is_empty() {
             false => Some(record.title.clone()),
-            true => transcript.as_deref().and_then(title_of),
+            true => index.first_prompt(&record.id),
         };
         Shaped {
             session,
             record: record.clone(),
             title,
-            captured: transcript.map(|entries| Captured {
-                bytes: session_index::printed_bytes(&entries),
-            }),
+            captured: index.captured(&record.id),
         }
     }
 

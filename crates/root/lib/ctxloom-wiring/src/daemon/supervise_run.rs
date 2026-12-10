@@ -12,6 +12,7 @@ use ctxloom_compose::daemon::files::{DaemonFiles, Unheld};
 use ctxloom_compose::daemon::giveup::GiveUp;
 use ctxloom_compose::daemon::{self, Health};
 
+use super::broker::{BrokerMeans, Guard};
 use super::pid;
 use super::supervise::{self, classify, Ended, Exited, Means, Misread, Phase, Seen, Server};
 
@@ -66,6 +67,8 @@ pub(crate) struct Time<'a> {
     /// The per-thread capture of the server with this pid, taken before a
     /// wedged one is killed.
     pub capture: &'a dyn Fn(u32) -> Vec<String>,
+    /// The broker kept up beside the server, when the home runs one.
+    pub broker: Option<&'a BrokerMeans<'a>>,
 }
 
 /// The server's health and phase as `files`' discovery file names them for
@@ -121,7 +124,8 @@ fn said(line: &str) {
 /// (waited for `lock_wait`; the server takes the single-instance lock
 /// itself), until supervision ends; `stop` is raised
 /// by the signal that asks the supervisor to stop, and `configured` says
-/// whether the home config reads, before every start.
+/// whether the home config reads, before every start. With `time.broker`,
+/// that child is up before the server and ended after it.
 pub(crate) fn supervise(
     files: &DaemonFiles,
     start: &Start,
@@ -162,11 +166,16 @@ pub(crate) fn supervise(
     let record = |server: Option<u32>| {
         let _ = files.record_server(server);
     };
+    let guard = time.broker.map(Guard::begin);
+    let wait = |span: Duration| match &guard {
+        Some(guard) => guard.wait(span),
+        None => (time.wait)(span),
+    };
     let ended = supervise::run(&Means {
         configured,
         spawn: &spawn,
         look: time.look,
-        wait: time.wait,
+        wait: &wait,
         now: time.now,
         asked_to_stop: &asked,
         terminate: &terminate,
@@ -176,6 +185,9 @@ pub(crate) fn supervise(
         record: &record,
         say: &said,
     });
+    if let Some(guard) = &guard {
+        guard.end();
+    }
     said(&format!("supervision ended: {ended:?}"));
     // Only a loop is remembered. A first server that never served is not: one
     // death at the start (a kill, an out-of-memory) is retried by the next
@@ -325,6 +337,7 @@ pub(crate) fn command(
             wall: &machine_wall,
             look: &look,
             capture: &capture,
+            broker: None,
         },
         LOCK_WAIT,
         lifeline(env).as_deref(),

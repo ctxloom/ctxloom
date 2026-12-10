@@ -142,6 +142,7 @@ impl World {
                 wall: &|| WALL,
                 look: &look,
                 capture: &|_| Vec::new(),
+                broker: None,
             },
             Duration::ZERO,
             lifeline,

@@ -18,8 +18,7 @@ fn pushed_by_commit() -> Pushed {
     }
 }
 
-// A push applied names the bundle and the remote as resources, the commit it
-// made and where it landed.
+/// An applied push names the bundle and the remote as resources, with the commit it made and where it landed.
 #[test]
 fn a_push_is_the_bundle_the_remote_and_the_commit() {
     let message = pushed(PARENT, "demo", &pushed_by_commit(), true);
@@ -36,7 +35,7 @@ fn a_push_is_the_bundle_the_remote_and_the_commit() {
     assert!(message.detail.is_empty() && message.apply_command.is_empty());
 }
 
-// A pull request opened is its own state, and names the page.
+/// A push that opened a pull request is its own state and carries the page's URL.
 #[test]
 fn a_push_that_opened_a_pull_request_says_so() {
     let opened = Pushed {
@@ -53,8 +52,7 @@ fn a_push_that_opened_a_pull_request_says_so() {
     assert_eq!(message.pull_request_url, "https://example.test/pr/1");
 }
 
-// A preview publishes nothing: it is not applied, says where the bundle would
-// go, and names the command that applies it.
+/// A push preview publishes nothing: it is unapplied, says where the bundle would go, and names the command that applies it.
 #[test]
 fn a_push_preview_is_not_applied_and_names_the_command_that_applies_it() {
     let previewed = Pushed {
@@ -83,8 +81,7 @@ fn published() -> Moved {
     }
 }
 
-// A move to a remote: the bundle under its new name there with the commit it
-// landed in, and its path in the remote's repository.
+/// A move to a remote answers with the bundle under its new remote name, the commit it landed in, and its path in the remote.
 #[test]
 fn a_move_to_a_remote_is_the_bundle_there_with_its_commit() {
     let message = moved(PARENT, &published(), true);
@@ -100,8 +97,7 @@ fn a_move_to_a_remote_is_the_bundle_there_with_its_commit() {
     assert_eq!(message.applied, Some(true));
 }
 
-// A move's preview is not applied and names what it would do and the command
-// that applies it.
+/// A move preview is unapplied and says what it would do and the command that applies it.
 #[test]
 fn a_move_preview_is_not_applied_and_names_the_command_that_applies_it() {
     let message = moved(PARENT, &published(), false);

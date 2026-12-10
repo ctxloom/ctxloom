@@ -7,7 +7,7 @@ use daemon_proto::v1;
 
 const P: &str = "projects/calm-otter";
 
-// OQ-4: a bundle's origin is in its name.
+/// A bundle's resource name places it by origin (project, remote, companion or home), and its origin enum is derived from the same catalog text.
 #[test]
 fn test_a_bundles_name_says_its_origin() {
     assert_eq!(bundle_name(P, "demo"), "projects/calm-otter/bundles/demo");
@@ -36,8 +36,7 @@ fn test_a_bundles_name_says_its_origin() {
     );
 }
 
-// An item's name is below its bundle's; `prompts` is `commands`, `mcp`
-// `mcpServers`.
+/// An item's resource name sits below its bundle's, with prompts named commands and mcp named mcpServers; references that name no valid item yield none.
 #[test]
 fn test_an_items_name_is_below_its_bundles() {
     assert_eq!(
@@ -65,8 +64,7 @@ fn test_an_items_name_is_below_its_bundles() {
     );
 }
 
-// A configured reference is a resource name where its text says which, and
-// keeps its text where it does not (OQ-16).
+/// A configured reference becomes a resource name where its text says which place it names, and keeps its text where it does not.
 #[test]
 fn test_a_reference_is_a_name_where_its_text_places_it() {
     assert_eq!(
@@ -91,9 +89,7 @@ fn test_a_reference_is_a_name_where_its_text_places_it() {
     assert_eq!(bundle_ref(P, url), url);
 }
 
-// A reference whose bundle is empty names nothing, whatever its path; a
-// bundle text that is empty, or carries a version (`@`), or another scheme
-// (`host:x`) keeps its text; a companion's loadout is named.
+/// A reference with an empty bundle, a version or another scheme keeps its text, and a companion reference is named as that companion's loadout.
 #[test]
 fn test_a_reference_that_names_no_bundle_keeps_its_text() {
     assert_eq!(reference_name(P, "#fragments/x"), None);
@@ -111,7 +107,7 @@ fn test_a_reference_that_names_no_bundle_keeps_its_text() {
     );
 }
 
-// A bundle's resource name reads back as the catalog name it was made of.
+/// A bundle's resource name reads back as the catalog name it was made from, and names that are not its own come back unchanged.
 #[test]
 fn a_bundle_s_name_reads_back_as_its_catalog_name() {
     for catalog in ["demo", "acme/rules", "ctxloom+companion:acme-tool"] {
@@ -129,8 +125,7 @@ fn a_bundle_s_name_reads_back_as_its_catalog_name() {
     );
 }
 
-// Step 10a U2: a command names what it reads by its text as typed, and the
-// daemon reads that text back exactly, so its refusals say what was typed.
+/// Every bundle text a command takes becomes a target and reads back exactly as typed, escaping slashes and percents, so refusals say what the user wrote.
 #[test]
 fn every_bundle_text_a_command_takes_reads_back_as_typed() {
     let parent = "projects/calm-otter";
@@ -161,6 +156,7 @@ fn every_bundle_text_a_command_takes_reads_back_as_typed() {
     assert_eq!(super::bundle_under(parent, parent), None);
 }
 
+/// Every item reference a command takes becomes a target and reads back exactly as typed, including references with odd or missing item paths.
 #[test]
 fn every_item_reference_a_command_takes_reads_back_as_typed() {
     let parent = "users/me";
@@ -198,6 +194,7 @@ fn every_item_reference_a_command_takes_reads_back_as_typed() {
     }
 }
 
+/// Every profile text a command takes becomes a target and reads back exactly as typed.
 #[test]
 fn every_profile_text_a_command_takes_reads_back_as_typed() {
     let parent = "projects/calm-otter";
@@ -227,6 +224,7 @@ fn every_profile_text_a_command_takes_reads_back_as_typed() {
     assert_eq!(super::profile_under(parent, "users/me/profiles/x"), None);
 }
 
+/// The text of a plainly named resource such as an agent becomes a target and reads back as typed, and a name of another collection does not.
 #[test]
 fn a_named_resource_text_reads_back_as_typed() {
     let parent = "users/me";
@@ -252,6 +250,7 @@ fn a_named_resource_text_reads_back_as_typed() {
     );
 }
 
+/// A resource name prints as the short harp-free reference a person types, and names that place nothing keep their text.
 #[test]
 fn test_a_resource_name_reads_as_its_short_reference() {
     // Owner ruling 2026-11-17 (U2): text prints the short, harp-free
@@ -300,6 +299,7 @@ fn test_a_resource_name_reads_as_its_short_reference() {
     }
 }
 
+/// A skill reference becomes the resource name of that skill below its bundle.
 #[test]
 fn a_skill_reference_names_its_skill() {
     assert_eq!(
@@ -308,8 +308,7 @@ fn a_skill_reference_names_its_skill() {
     );
 }
 
-// The names ctxloom prints are names a command takes back (AIP-122): a
-// target built from a full name keeps it whole, from short text as before.
+/// A full resource name of the right kind passes through whole as a target, since the names ctxloom prints are names a command takes back.
 #[test]
 fn test_a_full_name_of_the_right_kind_is_a_target_as_it_is() {
     let p = "projects/able-baker";
@@ -348,6 +347,7 @@ fn test_a_full_name_of_the_right_kind_is_a_target_as_it_is() {
     }
 }
 
+/// Short text is a target below its parent, including a remote's bundle whose remote happens to be called projects.
 #[test]
 fn test_short_text_is_a_target_below_its_parent_as_ever() {
     assert_eq!(super::profile_target("dev").as_deref(), Ok("/profiles/dev"));
@@ -368,6 +368,7 @@ fn test_short_text_is_a_target_below_its_parent_as_ever() {
     assert_eq!(super::join("projects/p", "").as_deref(), Ok("projects/p"));
 }
 
+/// A full name of another kind is refused as a wrong-kind error naming what was expected and found.
 #[test]
 fn test_a_full_name_of_another_kind_is_refused_as_that_kind() {
     let agent = "projects/able-baker/agents/developer";
@@ -398,6 +399,7 @@ fn test_a_full_name_of_another_kind_is_refused_as_that_kind() {
     );
 }
 
+/// A name that fits no resource shape is refused as malformed.
 #[test]
 fn test_a_full_name_of_no_shape_is_refused_as_malformed() {
     for name in [
@@ -417,6 +419,7 @@ fn test_a_full_name_of_no_shape_is_refused_as_malformed() {
     }
 }
 
+/// A name in another project is refused naming both that project and the acting one.
 #[test]
 fn test_a_name_in_another_project_is_refused_naming_both() {
     assert_eq!(
@@ -435,6 +438,7 @@ fn test_a_name_in_another_project_is_refused_naming_both() {
     );
 }
 
+/// A run's agent and profile are accepted as short text or full names and converted to what a person types, with empty staying empty and bad names refused.
 #[test]
 fn test_a_run_names_its_agent_and_profile_as_a_person_types_them() {
     let p = "projects/able-baker";
@@ -475,8 +479,7 @@ fn test_a_run_names_its_agent_and_profile_as_a_person_types_them() {
     ));
 }
 
-// A push or a move names its remote as the person typed it or as a resource
-// name; the daemon asks the use case for the plain name either way.
+/// A remote is accepted as its resource name or as typed, and the plain name goes to the use case either way.
 #[test]
 fn a_remote_is_its_name_from_a_resource_name_or_as_typed() {
     assert_eq!(
@@ -488,7 +491,7 @@ fn a_remote_is_its_name_from_a_resource_name_or_as_typed() {
     assert_eq!(super::remote_text(""), "");
 }
 
-// A resource name's parent is its first two segments, whole when it has no more.
+/// A resource name's parent is its first two segments, or the whole name when it has no more.
 #[test]
 fn a_names_parent_is_its_first_two_segments() {
     assert_eq!(

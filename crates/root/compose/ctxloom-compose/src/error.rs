@@ -62,6 +62,10 @@ pub enum LibError {
     /// A client run inside a session (`variable`, `CTXLOOM_SESSION`, is set)
     /// found no daemon serving: such a client only connects, and starts none.
     ChildDaemonUnreachable { variable: String },
+    /// A client run inside a session (`variable`, `CTXLOOM_SESSION`, is set)
+    /// was asked to start a daemon (`daemon ensure`, `start`, `resolve`):
+    /// such a client never starts one.
+    ChildDaemonStartRefused { variable: String },
     /// A contained child would start with no ctxloom it can run: the guest
     /// binary at `path` is absent, or is not a static executable (a dynamic
     /// one needs the host's libc, which the image does not carry). Refused
@@ -113,6 +117,7 @@ impl cli_support::ExitClass for LibError {
             | LibError::ProjectRootNeeded { .. }
             | LibError::DaemonInstanceHeld { .. }
             | LibError::ChildDaemonUnreachable { .. }
+            | LibError::ChildDaemonStartRefused { .. }
             | LibError::DevcontainerAmbiguous { .. }
             | LibError::HookInputTooLarge { .. } => cli_support::Exit::REFUSED,
             _ => cli_support::Exit::FAILED,
@@ -151,6 +156,7 @@ impl Diagnostic for LibError {
             LibError::DaemonInstanceHeld { .. } => code!("daemon-instance-held"),
             LibError::DaemonWaitExpired { .. } => code!("daemon-wait-expired"),
             LibError::ChildDaemonUnreachable { .. } => code!("child-daemon-unreachable"),
+            LibError::ChildDaemonStartRefused { .. } => code!("child-daemon-start-refused"),
             LibError::ContainerGuestUnusable { .. } => code!("container-guest-unusable"),
             LibError::ContainerDaemonUnreachable { .. } => code!("container-daemon-unreachable"),
             LibError::DaemonWaitInvalid { .. } => code!("daemon-wait-invalid"),
@@ -209,7 +215,8 @@ impl Diagnostic for LibError {
                 ("phase", phase.as_str().into()),
                 ("seconds", seconds.to_string().into()),
             ],
-            LibError::ChildDaemonUnreachable { variable } => {
+            LibError::ChildDaemonUnreachable { variable }
+            | LibError::ChildDaemonStartRefused { variable } => {
                 vec![("variable", variable.as_str().into())]
             }
             LibError::ContainerGuestUnusable { path } => vec![("path", path.as_str().into())],
@@ -277,6 +284,9 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
             endpoint: "https://127.0.0.1:38831".to_string(),
         }),
         Box::new(LibError::ChildDaemonUnreachable {
+            variable: "CTXLOOM_SESSION".to_string(),
+        }),
+        Box::new(LibError::ChildDaemonStartRefused {
             variable: "CTXLOOM_SESSION".to_string(),
         }),
         Box::new(LibError::DaemonWaitExpired {

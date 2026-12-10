@@ -351,3 +351,33 @@ fn daemon_status_says_what_the_supervisor_gave_up_on() {
         serde_json::json!({"daemons": []})
     );
 }
+
+// Owner, 2026-12-05: a client run inside a session never starts a daemon. Each
+// verb that would (`ensure`, `start`, `resolve`) is refused, naming the
+// variable and exit 48, and starts nothing: no discovery file, log or lock.
+#[test]
+fn a_session_client_asked_to_start_a_daemon_is_refused_and_starts_none() {
+    use crate::fixtures::{exists, try_line, World, WorldCommands};
+    use ctxloom_compose::daemon::{files_of, instance_lock};
+    for verb in ["ensure", "start", "resolve"] {
+        let mut child = World::new("daemon-verb-child");
+        child.set(run_ports::SESSION_VARIABLE, "projects/p/sessions/s");
+        let refused = try_line(
+            &mut child.commands(),
+            presentation::Format::Json,
+            &["daemon", verb],
+        )
+        .expect_err(verb);
+        assert_eq!(
+            refused.cause.code(),
+            "ctxloom-compose-child-daemon-start-refused",
+            "{verb}"
+        );
+        assert_eq!(refused.exit, cli_support::Exit::REFUSED, "{verb}");
+        let wiring = child.wiring();
+        let files = files_of(&wiring);
+        assert!(!exists(files.discovery_path()), "{verb}");
+        assert!(!exists(files.log_path()), "{verb}");
+        assert!(!exists(instance_lock(&wiring)), "{verb}");
+    }
+}

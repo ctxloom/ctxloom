@@ -34,6 +34,10 @@ ctxloom-compose-daemon-instance-held = another ctxloom daemon holds this account
 # serving is not started for it.
 ctxloom-compose-child-daemon-unreachable = no ctxloom daemon serves, and a client run with { $variable } set only connects to one: it never starts or replaces one
 ctxloom-compose-child-daemon-unreachable-fix = start the daemon from your own terminal (`ctxloom daemon start`; `ctxloom daemon status` shows its state), then run the command again
+# DRAFT wording, the owner's to approve: a client run inside a session was
+# asked to start the daemon, which it never does.
+ctxloom-compose-child-daemon-start-refused = a client run with { $variable } set never starts a ctxloom daemon, so this command cannot
+ctxloom-compose-child-daemon-start-refused-fix = start the daemon from your own terminal (`ctxloom daemon start`), then run the command again
 # DRAFT wording, the owner's to approve: a client gave up waiting for the
 # daemon, naming the last state it saw it in.
 ctxloom-compose-daemon-wait-expired = gave up waiting for the ctxloom daemon after { $seconds } seconds: { $phase ->

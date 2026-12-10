@@ -729,12 +729,7 @@ impl<'a> Reach<'a> {
     /// connect-only: it never spawns a daemon and never stops or replaces
     /// one for its version.
     fn is_child(&self) -> bool {
-        self.never_stops
-            || self
-                .wiring
-                .env()
-                .non_empty(run_ports::SESSION_VARIABLE)
-                .is_some()
+        self.never_stops || in_session(self.wiring.env())
     }
 
     /// Whether reaching the daemon delivers the home's holds first
@@ -757,6 +752,14 @@ impl<'a> Reach<'a> {
             None => log.display().to_string(),
         }
     }
+}
+
+/// Whether `env` is a session's child's (`CTXLOOM_SESSION` set): a hook, an
+/// MCP server or any client run inside a session. Such a client only
+/// connects to the daemon (owner, 2026-12-03, 2026-12-05): every path that
+/// would start or replace one asks this first.
+pub fn in_session(env: &EnvSnapshot) -> bool {
+    env.non_empty(run_ports::SESSION_VARIABLE).is_some()
 }
 
 /// `below`, a path relative to the home, as a person reads it under `~`:
@@ -1405,12 +1408,16 @@ pub fn live_patiently(
 /// The daemon a HOOK delivers to (S16, slice 4 §3.8 (ii)): the live one of
 /// this home its discovery file names, else one spawned and waited for, at
 /// most `wait`; none when none serves this home within it (none could be
-/// started, or the one serving serves another home).
+/// started, or the one serving serves another home). A hook run in a session
+/// ([`in_session`]) never spawns: it is handed none, and holds its facts.
 pub fn hook_daemon(env: &Arc<EnvSnapshot>, wait: Duration) -> Option<run_ports::Discovery> {
     let wiring = Wiring::new(Arc::clone(env)).ok()?;
     let files = files_of(&wiring);
     if let Some(found) = serving(&wiring, &files).ok()? {
         return Some(found);
+    }
+    if in_session(env) {
+        return None;
     }
     let _ = ensure_within(&wiring, env, wait);
     serving(&wiring, &files).ok().flatten()

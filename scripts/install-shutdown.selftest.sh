@@ -39,7 +39,8 @@ case "$1 $2" in
         if [ "${FAKE_STOP_RC:-0}" = 0 ] && [ -z "${FAKE_SURVIVES:-}" ]; then
             [ -z "${FAKE_PID:-}" ] || kill "$FAKE_PID"
             [ -z "${FAKE_SUP:-}" ] || kill "$FAKE_SUP"
-            for p in ${FAKE_PID:-} ${FAKE_SUP:-}; do
+            [ -z "${FAKE_BROKER:-}" ] || kill "$FAKE_BROKER"
+            for p in ${FAKE_PID:-} ${FAKE_SUP:-} ${FAKE_BROKER:-}; do
                 while kill -0 "$p" 2>/dev/null; do sleep 0.05; done
             done
         fi
@@ -54,7 +55,7 @@ chmod +x "$fake"
 run() {
     : > "$tmp/log"
     set +e
-    FAKE_LOG=$tmp/log FAKE_SUP=${sup_pid:-} FAKE_PID=$1 FAKE_STOP_RC=$2 FAKE_SURVIVES=${3:-} INSTALL_STOP_WAIT=2 \
+    FAKE_LOG=$tmp/log FAKE_SUP=${sup_pid:-} FAKE_BROKER=${broker_pid:-} FAKE_PID=$1 FAKE_STOP_RC=$2 FAKE_SURVIVES=${3:-} INSTALL_STOP_WAIT=2 \
         "$script" "$fake" "$tmp/home" > "$tmp/out" 2> "$tmp/err"
     got=$?
     set -e
@@ -113,6 +114,43 @@ run "" 0
 grep -qx "ok   no ctxloom daemon is serving" "$tmp/out" || fail "a stale pid said: $(cat "$tmp/out")"
 rm -f "$tmp/home/daemon/supervisor.pid"
 sup_pid=
+
+# The supervisor's broker (a nats-server, `daemon.broker: on`) is stopped by
+# the supervisor as it ends, and its recorded pid (`broker.pid`) is waited for
+# too: the old broker must be gone before the new supervisor starts the
+# pinned one, so no two share a store.
+sleep 300 &
+sup_pid=$!
+disown "$sup_pid"
+sleep 300 &
+broker_pid=$!
+disown "$broker_pid"
+echo "$sup_pid" > "$tmp/home/daemon/supervisor.pid"
+echo "$broker_pid" > "$tmp/home/daemon/broker.pid"
+run "" 0
+[ "$got" = 0 ] || fail "a stopped broker: the install goes on, got $got ($(cat "$tmp/err"))"
+grep -qx "ok   the broker (pid $broker_pid) exited" "$tmp/out" || fail "the broker said: $(cat "$tmp/out")"
+kill -0 "$broker_pid" 2>/dev/null && fail "the broker still runs"
+# One that outlives the stop refuses the install, naming it.
+sleep 300 &
+sup_pid=$!
+disown "$sup_pid"
+sleep 300 &
+broker_pid=$!
+disown "$broker_pid"
+echo "$sup_pid" > "$tmp/home/daemon/supervisor.pid"
+echo "$broker_pid" > "$tmp/home/daemon/broker.pid"
+set +e
+FAKE_LOG=$tmp/log FAKE_SUP=$sup_pid FAKE_PID= FAKE_STOP_RC=0 INSTALL_STOP_WAIT=2 \
+    "$script" "$fake" "$tmp/home" > "$tmp/out" 2> "$tmp/err"
+got=$?
+set -e
+[ "$got" = 1 ] || fail "a broker that outlives the stop refuses the install: got $got"
+grep -q "broker (pid $broker_pid).*still runs" "$tmp/err" || fail "the surviving broker said: $(cat "$tmp/err")"
+kill "$broker_pid" 2>/dev/null || true
+rm -f "$tmp/home/daemon/supervisor.pid" "$tmp/home/daemon/broker.pid"
+sup_pid=
+broker_pid=
 
 # A daemon that hosts children refuses the stop (a decline, 48): the install
 # is refused, the daemon and what it hosts untouched.

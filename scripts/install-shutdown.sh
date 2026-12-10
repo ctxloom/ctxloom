@@ -55,6 +55,19 @@ if [ -r "$home/daemon/supervisor.pid" ]; then
         supervisor=
     fi
 fi
+# The broker the supervisor runs (`daemon.broker: on`, a nats-server) records
+# its pid in `broker.pid`. The supervisor stops it as it ends, and the install
+# waits for it too: the old broker must be gone before the new supervisor
+# starts the pinned one, or two would share a store. Read only beside a
+# daemon or supervisor that ends: a broker with neither is an orphan, which
+# the next supervisor kills.
+broker=
+if [ -r "$home/daemon/broker.pid" ]; then
+    broker=$(tr -cd '0-9' < "$home/daemon/broker.pid")
+    if [ -n "$broker" ] && ! runs "$broker"; then
+        broker=
+    fi
+fi
 if [ -z "$pid" ] && [ -z "$supervisor" ]; then
     echo "ok   no ctxloom daemon is serving"
     exit 0
@@ -69,13 +82,15 @@ if [ "$rc" != 0 ]; then
 fi
 
 for ((waited = 0; waited < wait_seconds; waited++)); do
-    if { [ -z "$pid" ] || ! runs "$pid"; } && { [ -z "$supervisor" ] || ! runs "$supervisor"; }; then
+    if { [ -z "$pid" ] || ! runs "$pid"; } && { [ -z "$supervisor" ] || ! runs "$supervisor"; } &&
+        { [ -z "$broker" ] || ! runs "$broker"; }; then
         [ -n "$pid" ] && echo "ok   the old ctxloom daemon (pid $pid) exited"
         [ -n "$supervisor" ] && echo "ok   the supervisor (pid $supervisor) let go of daemon.lock"
+        [ -n "$broker" ] && echo "ok   the broker (pid $broker) exited"
         exit 0
     fi
     sleep 1
 done
-echo "FAIL install: the old ctxloom daemon (pid ${pid:-none}) and its supervisor (pid ${supervisor:-none}) were asked to stop but one still runs after ${wait_seconds}s; the installed binary is not replaced" >&2
+echo "FAIL install: the old ctxloom daemon (pid ${pid:-none}), its supervisor (pid ${supervisor:-none}) and its broker (pid ${broker:-none}) were asked to stop but one still runs after ${wait_seconds}s; the installed binary is not replaced" >&2
 echo "  fix: look at its log (\`ctxloom daemon status\`), stop it, then install again" >&2
 exit 1

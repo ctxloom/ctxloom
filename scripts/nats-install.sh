@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# `just install`'s nats-server: the supervisor's broker (`daemon.broker: on`)
+# runs the nats-server BESIDE the ctxloom executable, at the version
+# crates/root/lib/ctxloom-wiring/nats-server.pin names, so it installs with
+# ctxloom, as taskloom does (scripts/taskloom-install.sh).
+#
+#   stage TOP STAGE DEST
+#       Nothing when DEST already says the pinned version (`ok   unchanged`).
+#       Else the pin is fetched and checked (scripts/nats-server.sh) and
+#       copied into STAGE, before the daemon is stopped, so the stop is not
+#       held for a download.
+#   place STAGE DEST
+#       In the stop window, before the new daemon starts: STAGE's nats-server
+#       renamed over DEST (`ok   installed`); nothing when none was staged.
+#
+# DEST is the installed nats-server file, beside the installed ctxloom.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+fail() { echo "FAIL nats-server install: $*" >&2; exit 1; }
+
+pin() { sed -n 's/^version=//p' "$1/crates/root/lib/ctxloom-wiring/nats-server.pin"; }
+
+# Whether the nats-server at $1 says the version $2.
+says() { [ -x "$1" ] && "$1" --version 2>/dev/null | grep -Fq -- " $2"; }
+
+stage() {
+    local top=$1 stage=$2 dest=$3 version fetched
+    version=$(pin "$top")
+    [ -n "$version" ] || fail "the pin names no version"
+    if says "$dest" "$version"; then
+        echo "ok   unchanged nats-server $version ($dest)"
+        return 0
+    fi
+    "$top/scripts/nats-server.sh" > "$stage.log" 2>&1 ||
+        fail "the pinned nats-server could not be fetched (its log: $stage.log)"
+    fetched=$top/target/nats-server/$version/nats-server
+    rm -rf "$stage"
+    mkdir -p "$stage"
+    install -m 0755 "$fetched" "$stage/nats-server"
+    says "$stage/nats-server" "$version" ||
+        fail "the nats-server fetched does not say $version: $("$stage/nats-server" --version 2>&1 | head -1)"
+    echo "ok   staged nats-server $version ($stage/nats-server)"
+}
+
+place() {
+    local stage=$1 dest=$2
+    [ -e "$stage/nats-server" ] || return 0
+    install -m 0755 "$stage/nats-server" "$dest.new"
+    mv -f "$dest.new" "$dest"
+    rm -f "$stage/nats-server"
+    echo "ok   installed nats-server ($dest)"
+}
+
+case "${1:-}" in
+    stage) shift; [ $# = 3 ] || fail "usage: nats-install.sh stage TOP STAGE DEST"; stage "$@" ;;
+    place) shift; [ $# = 2 ] || fail "usage: nats-install.sh place STAGE DEST"; place "$@" ;;
+    *) fail "usage: nats-install.sh stage TOP STAGE DEST | place STAGE DEST" ;;
+esac

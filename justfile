@@ -244,7 +244,7 @@ _extract-plain-binary log rc:
 # installed binary stays (scripts/install-shutdown.sh, its self-test in
 # `just selftest`).
 [group('install')]
-[doc("Build the purge-flavour binary and the static guest ctxloom, install them as ~/.local/lib/ctxloom/{ctxloom,ctxloom-guest} behind ~/.local/bin/ctxloom (home ~/.ctxloom)")]
+[doc("Build the purge-flavour binary and the static guest ctxloom, install them (and the pinned nats-server) as ~/.local/lib/ctxloom/{ctxloom,ctxloom-guest,nats-server} behind ~/.local/bin/ctxloom (home ~/.ctxloom)")]
 [no-exit-message]
 install profile="dev":
     #!/usr/bin/env bash
@@ -284,9 +284,17 @@ install profile="dev":
     taskloom_dest=${TASKLOOM_RS_ROOT:-$HOME/.local/share/taskloom-rs}
     taskloom_stage="$target/taskloom-install"
     "{{TOP}}/scripts/taskloom-install.sh" stage {{TOP}} "${TASKLOOM_CHECKOUT:-$HOME/workspace/ctxloom/taskloom}" "$taskloom_stage" "$taskloom_dest"
+    # The supervisor's broker (`daemon.broker: on`) runs the nats-server BESIDE
+    # ctxloom, at the version the pin names: staged here, placed with taskloom
+    # in the stop window, so the old broker is gone (the stop script waits
+    # for broker.pid) before the new supervisor starts the pinned one
+    # (scripts/nats-install.sh, its self-test in `just selftest`).
+    nats_stage="$target/nats-install"
+    "{{TOP}}/scripts/nats-install.sh" stage {{TOP}} "$nats_stage" "$lib/nats-server"
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
         "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
+        "{{TOP}}/scripts/nats-install.sh" place "$nats_stage" "$lib/nats-server"
     else
         # Beside it first; then the daemon is stopped by the new binary
         # (refused, the installed binary kept, while it hosts children), its
@@ -300,6 +308,7 @@ install profile="dev":
         mv -f "$program.new" "$program"
         echo "ok   installed $program"
         "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
+        "{{TOP}}/scripts/nats-install.sh" place "$nats_stage" "$lib/nats-server"
         # A session's MCP server that outlived the stop may have started the
         # OLD binary's daemon since: the new binary's `daemon ensure` replaces
         # an idle older daemon and starts its own. Not started, the next
@@ -1176,7 +1185,7 @@ nats-server:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, nats-server fetch, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, nats-server fetch and install, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -1225,6 +1234,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/install-shutdown.selftest.sh
     @{{TOP}}/scripts/project-move-once.selftest.sh
     @{{TOP}}/scripts/nats-server.selftest.sh
+    @{{TOP}}/scripts/nats-install.selftest.sh
     @{{TOP}}/scripts/taskloom-install.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
     @{{TOP}}/scripts/mutation-guard.selftest.sh

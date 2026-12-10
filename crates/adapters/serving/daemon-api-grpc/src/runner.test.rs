@@ -78,7 +78,6 @@ fn launched(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
             facts: RunFacts {
                 identity,
                 project_id: "calm-otter".to_string(),
-                client_program: sessions::ChildProgram::default(),
             },
             delegation_limit: 3,
             fact_urls: Vec::new(),

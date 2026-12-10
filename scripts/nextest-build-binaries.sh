@@ -10,7 +10,8 @@
 #   CTXLOOM_TEST_FLAVOUR=plain)
 #   (crates/root/bin/ctxloom/src/main.test.rs `binary()`);
 # - CTXLOOM_TEST_COMPANION_STUB: `ctxloom-companion-stub`
-#   (companion_stub.test.rs `binary()`).
+#   (companion_stub.test.rs `binary()`);
+# - PATH: led by `taskloom` at the rev Cargo.lock pins (below).
 #
 # nextest runs it from the workspace root with the run's environment, so the
 # build lands in the same target directory as the tests (CARGO_TARGET_DIR,
@@ -70,9 +71,35 @@ if [ -z "$copied" ]; then
     exit 1
 fi
 ctxloom="$kept/$(basename "$ctxloom")"
+# taskloom at the rev Cargo.lock pins (scripts/taskloom-rev.sh), first on
+# every test's PATH: ctxloom runs the `taskloom` program over the registry
+# file its linked taskloom library writes, and one older than the library
+# refuses it, so a test must never run whatever this machine has installed.
+# Built once per rev, under the target directory (a cold build is minutes;
+# kept, every later run finds it), into a scratch root renamed in whole.
+# Not on Windows, whose `sh` would write a POSIX PATH the tests' native
+# children cannot read: there the tests run the PATH's taskloom.
+taskloom_path=
+if [ "${OS:-}" != Windows_NT ]; then
+    read -r taskloom_git taskloom_rev < <(scripts/taskloom-rev.sh .)
+    target=$(mkdir -p "${CARGO_TARGET_DIR:-target}" && cd "${CARGO_TARGET_DIR:-target}" && pwd)
+    taskloom_root="$target/taskloom/$taskloom_rev"
+    if [ ! -x "$taskloom_root/bin/taskloom" ]; then
+        rm -rf "$taskloom_root.$$"
+        env -u CARGO_TARGET_DIR "$cargo" install --quiet --locked --git "$taskloom_git" --rev "$taskloom_rev" \
+            --root "$taskloom_root.$$" taskloom
+        mv -T "$taskloom_root.$$" "$taskloom_root" 2>/dev/null || rm -rf "$taskloom_root.$$"
+    fi
+    "$taskloom_root/bin/taskloom" --version | grep -Eq -- "-${taskloom_rev:0:7}(-|$)" || {
+        echo "nextest-build-binaries: $taskloom_root/bin/taskloom is not taskloom $taskloom_rev" >&2
+        exit 1
+    }
+    taskloom_path="$taskloom_root/bin:$PATH"
+fi
 {
     echo "CTXLOOM_TEST_BINARY=$ctxloom"
     echo "CTXLOOM_TEST_COMPANION_STUB=$stub"
+    [ -z "$taskloom_path" ] || echo "PATH=$taskloom_path"
 } >> "$NEXTEST_ENV"
 # Named for gates/red-sanity.sh too, which checks after a red run that they
 # still exist (a deleted build tree is no test failure).

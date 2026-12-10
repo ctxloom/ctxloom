@@ -71,7 +71,7 @@ pub use run_gate::{
 pub use run_ports::Edge;
 pub use stamp::stamped;
 pub use store_records::StoreRunRecords;
-pub use user_gate::{user_allowlist, User, UserGate};
+pub use user_gate::{user_allowlist, DelegationLimits, User, UserGate};
 
 #[cfg(test)]
 #[path = "fakes.test.rs"]

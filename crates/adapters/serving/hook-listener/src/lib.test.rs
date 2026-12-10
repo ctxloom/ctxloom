@@ -887,7 +887,6 @@ mod runners {
                             depth: 0,
                         },
                         project_id: "calm-otter".to_string(),
-                        client_program: sessions::ChildProgram::default(),
                     },
                     delegation_limit: 3,
                     fact_urls: vec![
@@ -954,7 +953,6 @@ mod runners {
                     depth: 0,
                 },
                 project_id: "calm-otter".to_string(),
-                client_program: sessions::ChildProgram::default(),
             },
             delegation_limit: 3,
             fact_urls: vec![runs_application::message_url::<runs::RecordRunnerStarted>()],

@@ -29,6 +29,7 @@ mod daemon;
 mod deliveries;
 mod harp;
 mod ids;
+mod launch;
 mod lifeline;
 mod name;
 mod names;
@@ -68,6 +69,9 @@ pub use deliveries::{engine_deliveries, takes, told_by_the_daemon};
 pub use generated::*;
 pub use harp::{validate, validate_session_name, RESERVED_PREFIX, RESERVED_REASON};
 pub use ids::{parse_id, request_id, IdInvalid};
+pub use launch::{
+    agent_launch_book, agent_launched_key, owned_child_grant, DEFAULT_DELEGATION_LIMIT,
+};
 pub use lifeline::{DRAINED, REHOSTED, REHOST_BUDGET, RESTARTED};
 pub use name::{project_id_root, root_of, ProjectName, SessionName, NAMESPACE};
 pub use names::NameClaimAggregate;
@@ -193,6 +197,14 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         // A clear is the read side's (the clear policy): no state of the
         // session.
         SessionEvent::ClearRequested(_) | SessionEvent::ClearHanded(_) => {}
+        // A session's own launch: it is driven, with what its launch granted.
+        SessionEvent::AgentLaunched(launched) => {
+            state.driven = true;
+            state.grant = launched
+                .launch
+                .as_ref()
+                .and_then(|launch| launch.grant.clone());
+        }
         // A titler launch handed is the read side's, as a clear handed is.
         SessionEvent::OneShotHanded(_) => {}
         // Where its outbox stands: a flusher's draining and flushed facts.
@@ -210,6 +222,7 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::MessagesDelivered(_) => wake::apply(state, event),
         SessionEvent::SessionClosed(_)
         | SessionEvent::SessionReopened(_)
+        | SessionEvent::ChildAdmitted(_)
         | SessionEvent::ChildLaunched(_)
         | SessionEvent::ChildLaunchFailed(_)
         | SessionEvent::ChildEnded(_)
@@ -601,7 +614,7 @@ pub fn fact_book(
 
 /// The cover of `session`'s (its stable id's text) stream; [`IdInvalid`]
 /// for an id that names none.
-fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover, IdInvalid> {
+pub(crate) fn session_cover(session: &str) -> Result<angzarr_embedded::v1::Cover, IdInvalid> {
     let id = parse_id(session)?;
     Ok(angzarr_embedded::v1::Cover {
         domain: SESSION_DOMAIN.to_string(),

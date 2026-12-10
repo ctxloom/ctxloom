@@ -107,8 +107,8 @@ async fn bootstrapped() -> Arc<KernelEdge> {
 }
 
 // A run's record is what its streams hold: whom it speaks for (its run,
-// session, incarnation, harp, depth and project), the program that launched
-// it and its bootstrap digest; no attach key until one is issued.
+// session, incarnation, harp, depth and project) and its bootstrap digest; no
+// attach key until one is issued.
 #[tokio::test]
 async fn a_runs_record_is_folded_from_its_run_and_its_session() {
     let records = StoreRunRecords::new(bootstrapped().await);
@@ -121,13 +121,6 @@ async fn a_runs_record_is_folded_from_its_run_and_its_session() {
         (1, "kid", 1)
     );
     assert_eq!(record.facts.project_id, "calm-otter");
-    assert_eq!(
-        (
-            record.facts.client_program.name.as_str(),
-            record.facts.client_program.directory.as_str()
-        ),
-        ("ctxloom", "/opt/ctx")
-    );
     assert_eq!(record.bootstrap, digest(7));
     assert_eq!(record.attach, None);
 }

@@ -188,14 +188,20 @@ pub trait ChildEngine: Send + Sync {
     fn deliveries(&self) -> &'static [MessageDelivery];
 
     /// The permissions document a hosted child runs on, made from its
-    /// agent's `document` for the engine (JSON text; none, none): what the
-    /// engine denies every child it hosts is laid in (owner ruling
-    /// 2026-12-02: a child reaches its owner and delegates only through
-    /// ctxloom, so the engine's own messaging and subagents are denied
-    /// it). It is the document the child's run journals as its grant and
-    /// its home is prepared with. An engine that denies a child nothing
-    /// hands the agent's document on as it is.
-    fn permissions_document(&self, document: Option<&str>) -> Option<String> {
+    /// agent's `document` for the engine (JSON text; none, none): the
+    /// engine's own tools its grant denies it (`denied`, engine-neutral: owner
+    /// ruling 2026-12-02, a child reaches its owner and delegates only
+    /// through ctxloom, so an owned child's grant denies the engine's own
+    /// messaging and subagents) are laid in, each as the engine names it. It
+    /// is the document the child's run journals as its grant and its home is
+    /// prepared with. An engine that has none of the tools named, or is
+    /// denied none, hands the agent's document on as it is.
+    fn permissions_document(
+        &self,
+        document: Option<&str>,
+        denied: &[NativeTool],
+    ) -> Option<String> {
+        let _ = denied;
         document.map(str::to_string)
     }
 
@@ -210,6 +216,16 @@ pub trait ChildEngine: Send + Sync {
         launch: &Launch,
         launcher: &dyn RunnerLauncher,
     ) -> Result<StartedChild, ChildError>;
+}
+
+/// An engine's own tool a child's grant may deny it, named engine-neutrally:
+/// each engine maps it to the tool it has (none, where it has none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeTool {
+    /// The engine's own subagents.
+    Subagents,
+    /// The engine's own messaging between agents.
+    NativeMessaging,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

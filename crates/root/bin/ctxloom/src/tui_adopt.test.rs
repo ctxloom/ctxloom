@@ -467,7 +467,7 @@ fn test_a_daemon_killed_under_a_live_tui_is_adopted_and_the_exit_releases_the_ch
         .trim()
         .to_string();
     assert!(
-        checkout.contains("/.ctxloom/worktrees/"),
+        checkout.contains("/.ctxloom/projects/") && checkout.contains("/worktrees/"),
         "the TUI works in its checkout: {checkout}"
     );
     let killed = rig.kill_daemon();

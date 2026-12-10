@@ -1963,7 +1963,6 @@ fn run_gate() -> runs_application::RunGate {
     let facts = runs_application::RunFacts {
         identity,
         project_id: "calm-otter".to_string(),
-        client_program: sessions::ChildProgram::default(),
     };
     let record = runs_application::RunRecord {
         facts,

@@ -288,6 +288,11 @@ impl SessionIndex {
             .map(|row| row.harp.as_str())
     }
 
+    /// Every project, as its stream says it.
+    pub fn projects(&self) -> Vec<ProjectRow> {
+        self.projects.values().cloned().collect()
+    }
+
     /// The project named `harp`, as its stream says it.
     pub fn project_named_by(&self, harp: &str) -> Option<ProjectRow> {
         self.projects.values().find(|row| row.harp == harp).cloned()
@@ -324,6 +329,9 @@ impl SessionIndex {
                 removals: Default::default(),
                 seal_keys: std::mem::take(&mut row.seal_keys),
                 current_seal_key: std::mem::take(&mut row.current_seal_key),
+                // Nor a move of its directories: the daemon's resolution
+                // reads it from the project's stream.
+                id_moved: false,
             };
             sessions::fold_project(&mut state, ProjectEvent::from_any(event)?);
             *row = ProjectRow {
@@ -518,6 +526,11 @@ impl SessionIndex {
         let root = self.roots.get(id)?;
         let session = self.streams.get(root)?;
         let record = self.record_of(root, session);
+        // A stream holding only its launch (a hand-off's, before the mint) is
+        // no session: it has no name.
+        if record.harp.is_empty() {
+            return None;
+        }
         Some(SessionRow {
             resource: self.resource(&record),
             project_harp: self.project_harp(&record.project_id).map(str::to_string),
@@ -591,6 +604,7 @@ impl SessionIndex {
             .streams
             .iter()
             .map(|(root, session)| self.record_of(root, session))
+            .filter(|record| !record.harp.is_empty())
             .collect();
         records.sort_by(|a, b| {
             let started = |r: &SessionRecord| (r.started_at.seconds, r.started_at.nanos);
@@ -646,7 +660,7 @@ impl SessionIndex {
     pub fn find_by_id(&self, id: &str) -> Option<SessionRecord> {
         let root = self.roots.get(id)?;
         let session = self.streams.get(root)?;
-        Some(self.record_of(root, session))
+        Some(self.record_of(root, session)).filter(|record| !record.harp.is_empty())
     }
 }
 

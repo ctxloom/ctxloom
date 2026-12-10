@@ -1246,6 +1246,80 @@ async fn resolve_project_passes_over_a_taken_harp() {
     assert_eq!(project.name, "projects/far-heron");
 }
 
+/// The uid a project was registered under before one project, one id: not
+/// itself a harp, so it was named with the first harp offered.
+const OLD_UID: &str = "old:marker";
+
+/// A fixture where the project `OLD_UID` is named `PROJECT` (the id its
+/// checkout's marker now holds), its directories moved to that harp when
+/// `moved`.
+async fn split_project(moved: bool) -> Fixture {
+    let f = fixture(vec![PROJECT, "far-heron"]);
+    let old = f
+        .api
+        .resolve_project(v1::ResolveProjectRequest {
+            project_id: OLD_UID.to_string(),
+            ..resolve(COMMIT, "")
+        })
+        .await
+        .unwrap();
+    assert_eq!(old.name, format!("projects/{PROJECT}"));
+    if moved {
+        f.api
+            .record_project_id_moved(OLD_UID, PROJECT)
+            .await
+            .unwrap();
+    }
+    f
+}
+
+// One project, one id (owner rulings 2026-12-08 and 2026-12-09): once a
+// split project's directories and marker have moved to its harp, its
+// client names it by the harp, and that is the project registered under its
+// old uid, its stream's root: named as before, nothing minted.
+#[tokio::test]
+async fn resolve_project_by_a_moved_projects_harp_is_that_project() {
+    let f = split_project(true).await;
+    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    assert_eq!(project.name, format!("projects/{PROJECT}"));
+    assert_eq!(project.uid, OLD_UID);
+    let again = f
+        .api
+        .resolve_project(resolve(COMMIT, &format!("projects/{PROJECT}")))
+        .await
+        .unwrap();
+    assert_eq!(again, project);
+}
+
+// A harp another project holds is that project only when its move is
+// recorded: until then the id is a project of its own, passed over to the
+// next harp, as `resolve_project_passes_over_a_taken_harp` pins.
+#[tokio::test]
+async fn resolve_project_by_a_harp_held_by_a_project_not_moved_is_another_project() {
+    let f = split_project(false).await;
+    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    assert_eq!(project.uid, PROJECT);
+    assert_eq!(project.name, "projects/far-heron");
+}
+
+// Recording a move twice, or for a harp the project is not named with,
+// changes nothing: the project resolves by its own harp alone.
+#[tokio::test]
+async fn record_project_id_moved_is_idempotent_and_only_for_its_own_harp() {
+    let f = split_project(true).await;
+    f.api
+        .record_project_id_moved(OLD_UID, PROJECT)
+        .await
+        .unwrap();
+    f.api
+        .record_project_id_moved(OLD_UID, "far-heron")
+        .await
+        .unwrap();
+    assert!(f.api.project(OLD_UID).await.unwrap().id_moved);
+    let project = f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    assert_eq!(project.uid, OLD_UID);
+}
+
 // A changed root commit is refused, naming the registered project.
 #[tokio::test]
 async fn resolve_project_with_another_root_commit_is_refused() {

@@ -59,7 +59,7 @@ impl HostedEngine {
     }
 }
 
-/// What a child was launched with, as its `ChildLaunched` recorded it (T6,
+/// What a child was launched with, as its `AgentLaunched` recorded it (T6,
 /// S10; owner ruling 2026-11-25: the inputs of a launch ride the event the
 /// launch records, never a file or the daemon's memory): the environment the
 /// child may be given (its secrets sealed in the record, opened here), where
@@ -77,6 +77,14 @@ pub struct ChildInputs {
     /// The launcher's program (owner, 2026-11-18): what the child's hooks
     /// run and its engine's `PATH` leads with; none, the daemon's own.
     pub program: Option<Program>,
+    /// The engine's own tools its launch's grant denies it: the grant's
+    /// (a launch that names none, the owned child's by default, a root's,
+    /// none).
+    pub native_denied: Vec<run_ports::NativeTool>,
+    /// How many open children its launch's grant lets it hold, told to its
+    /// MCP server; none where nothing says (a launch recording no grant and
+    /// no owner).
+    pub delegation_limit: Option<u32>,
 }
 
 impl std::fmt::Debug for ChildInputs {
@@ -91,6 +99,14 @@ impl std::fmt::Debug for ChildInputs {
     }
 }
 
+/// The engine-neutral tool of the port that a grant's `tool` names.
+fn native_tool(tool: sessions::NativeTool) -> run_ports::NativeTool {
+    match tool {
+        sessions::NativeTool::Subagents => run_ports::NativeTool::Subagents,
+        sessions::NativeTool::NativeMessaging => run_ports::NativeTool::NativeMessaging,
+    }
+}
+
 /// The field a child's environment value is sealed for: bound to its
 /// variable, so it cannot be moved to another.
 pub fn child_env_field(name: &str) -> String {
@@ -98,17 +114,15 @@ pub fn child_env_field(name: &str) -> String {
 }
 
 impl ChildInputs {
-    /// The inputs a `ChildLaunched` recorded, its sealed values opened with
+    /// The inputs an `AgentLaunched` recorded for a session of `project`
+    /// (its id: whose seal key opened them), its sealed values opened with
     /// `sealing`.
     pub fn of_launched(
-        launched: &sessions::ChildLaunched,
+        launched: &sessions::AgentLaunch,
+        project: &str,
         sealing: &dyn run_ports::Sealing,
     ) -> Result<ChildInputs, run_ports::SealingError> {
-        let project = launched
-            .child
-            .as_ref()
-            .map(|child| child.project_id.clone())
-            .unwrap_or_default();
+        let project = project.to_string();
         let value = |entry: &sessions::ChildEnvEntry| -> Result<String, run_ports::SealingError> {
             if entry.sealed.is_empty() {
                 return Ok(entry.plain.clone());
@@ -123,7 +137,20 @@ impl ChildInputs {
                 .collect::<Result<BTreeMap<_, _>, _>>()
         };
         let program = launched.client_program.clone().unwrap_or_default();
+        let denied = match (&launched.grant, &launched.owner) {
+            (Some(grant), _) => grant.native_denied.clone(),
+            (None, Some(_)) => sessions::owned_child_grant().native_denied,
+            (None, None) => Vec::new(),
+        };
+        let native_denied = denied.into_iter().map(native_tool).collect();
+        let delegation_limit = match (&launched.grant, &launched.owner) {
+            (Some(grant), _) => Some(grant.delegation_limit),
+            (None, Some(_)) => Some(sessions::DEFAULT_DELEGATION_LIMIT),
+            (None, None) => None,
+        };
         Ok(ChildInputs {
+            native_denied,
+            delegation_limit,
             env: map(&launched.env)?,
             launcher: map(&launched.settings_places)?,
             agent: launched.agent.clone(),

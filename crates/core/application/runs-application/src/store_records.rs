@@ -11,7 +11,7 @@ use angzarr_embedded::v1::{event_page, Cover, DeliveryOutcome, EventPage, Uuid};
 use angzarr_embedded::Payload;
 use run_ports::{Edge, TokenDigest};
 use runs::RunEvent;
-use sessions::{ChildProgram, SessionEvent};
+use sessions::SessionEvent;
 
 use crate::facts::credential_book;
 use crate::identity::Identity;
@@ -39,7 +39,7 @@ impl<E: Edge> StoreRunRecords<E> {
     /// The record of the run `root`: none when its stream holds no run, no
     /// bootstrap token was minted for its runner, or it ended.
     async fn read(&self, root: Uuid) -> Option<RunRecord> {
-        let (run, client_program) = folded_run(&self.pages(runs::RUN_DOMAIN, &root).await);
+        let run = folded_run(&self.pages(runs::RUN_DOMAIN, &root).await);
         if run.ended.is_some() {
             return None;
         }
@@ -60,7 +60,6 @@ impl<E: Edge> StoreRunRecords<E> {
                     depth: session.depth,
                 },
                 project_id: session.project_id,
-                client_program,
             },
             // The launch records no grant for its runner: it may launch no
             // child and write no fact beyond what every run may send.
@@ -125,26 +124,17 @@ fn event_of(page: &EventPage) -> Option<RunEvent> {
     }
 }
 
-/// The run as its aggregate folds it, and the program its launch recorded.
-fn folded_run(pages: &[EventPage]) -> (runs::RunState, ChildProgram) {
+/// The run as its aggregate folds it.
+fn folded_run(pages: &[EventPage]) -> runs::RunState {
     let mut state = runs::RunState::default();
-    let mut program = ChildProgram::default();
     for page in pages {
         let Some(event) = event_of(page) else {
             continue;
         };
-        if let RunEvent::RunEnqueued(enqueued) = &event {
-            if let Some(spec) = &enqueued.spec {
-                program = ChildProgram {
-                    name: spec.client_program.name.clone(),
-                    directory: spec.client_program.directory.clone(),
-                };
-            }
-        }
         let recorded = page.meta.as_ref().and_then(|meta| meta.recorded_at);
         runs::apply(&mut state, &event, page.sequence, recorded);
     }
-    (state, program)
+    state
 }
 
 fn folded_session(pages: &[EventPage]) -> sessions::SessionState {

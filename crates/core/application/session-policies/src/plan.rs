@@ -310,18 +310,21 @@ fn titles(scene: &Scene<'_>, steps: &mut Vec<Step>) {
 fn launches(scene: &Scene<'_>, steps: &mut Vec<Step>) {
     for (owner_id, owner) in scene.sessions() {
         let owner_ref = here(scene.project_id, owner_id);
-        for launched in scene.board.launched(owner_id) {
-            let Some(child) = launched.child.as_ref() else {
-                continue;
-            };
+        for admitted in scene.board.admitted(owner_id) {
+            let child = &admitted.child;
             let held = owner
                 .children
                 .iter()
                 .any(|c| c.session.as_ref() == Some(child));
+            // The child's launch is recorded before its owner admits it; one
+            // not yet folded waits for the next round.
+            let Some(launched) = scene.board.launch_from(owner_id, &child.session) else {
+                continue;
+            };
             match scene.board.session(&child.session) {
                 None if held => {
                     let (Some(mint), Some(failed)) = (
-                        launch(&owner_ref, launched),
+                        launch(&owner_ref, admitted, &launched),
                         launch_failed(&owner_ref, child, "sessions-launch-refused"),
                     ) else {
                         continue;

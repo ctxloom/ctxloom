@@ -689,18 +689,14 @@ fn a_record_carries_its_owner_its_close_and_the_children_it_holds() {
         child_project_id: "calm-otter".to_string(),
         child_session: id_text(n),
         child_root: format!("/w/{n}"),
-        harp: format!("kid-{n}"),
-        engine: "claude-code".to_string(),
         trust: sessions::TargetTrust {
             same_project: true,
             trusted: false,
         },
         delegation_limit: 4,
         requester: None,
-        prompt: String::new(),
         runtime: "host".to_string(),
         workspace: "none".to_string(),
-        ..Default::default()
     };
     let mut project = Project::new();
     let mut index = SessionIndex::catch_up();
@@ -875,18 +871,14 @@ fn a_session_is_its_resource_with_its_owner_and_children_named() {
             child_project_id: "calm-otter".to_string(),
             child_session: id_text(SECOND),
             child_root: "/work/proj".to_string(),
-            harp: "kid".to_string(),
-            engine: "claude-code".to_string(),
             trust: sessions::TargetTrust {
                 same_project: true,
                 trusted: true,
             },
             delegation_limit: 1,
             requester: None,
-            prompt: String::new(),
             runtime: "host".to_string(),
             workspace: "none".to_string(),
-            ..Default::default()
         },
     );
     project.run(
@@ -1127,6 +1119,18 @@ fn a_project_is_found_by_its_harp_with_its_registration() {
         Some("calm-quiet-heron")
     );
     assert!(index.index().project_named_by("far-heron").is_none());
+}
+
+// Every project the index holds, as a daemon's start walks them (the move
+// of a split project's directories, owner ruling 2026-12-09).
+#[test]
+fn every_project_is_listed_with_its_row() {
+    let index = SessionIndexes::default();
+    assert!(index.index().projects().is_empty());
+    hand(&index, project_book(Some("calm-quiet-heron"), 2));
+    let listed = index.index().projects();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].harp, "calm-quiet-heron");
 }
 
 // Owner, 2026-11-12 (after step 5): a project registered outside git that
@@ -1496,18 +1500,14 @@ fn owned_sessions_in(n: u8) -> (Project, Index) {
                 child_project_id: "calm-otter".to_string(),
                 child_session: id_text(kid),
                 child_root: format!("/w/{kid}"),
-                harp: format!("kid-{kid}"),
-                engine: "claude-code".to_string(),
                 trust: sessions::TargetTrust {
                     same_project: true,
                     trusted: false,
                 },
                 delegation_limit: 255,
                 requester: None,
-                prompt: String::new(),
                 runtime: "host".to_string(),
                 workspace: "none".to_string(),
-                ..Default::default()
             },
         );
         project.run(
@@ -1634,18 +1634,14 @@ fn every_row_is_its_sessions_fresh_derivation_after_each_change() {
             child_project_id: "calm-otter".to_string(),
             child_session: id_text(SECOND),
             child_root: "/work/proj".to_string(),
-            harp: "kid".to_string(),
-            engine: "claude-code".to_string(),
             trust: sessions::TargetTrust {
                 same_project: true,
                 trusted: true,
             },
             delegation_limit: 1,
             requester: None,
-            prompt: String::new(),
             runtime: "host".to_string(),
             workspace: "none".to_string(),
-            ..Default::default()
         },
     );
     assert_rows_fresh(&index);
@@ -1734,4 +1730,26 @@ fn a_fold_that_changes_a_row_moves_the_rows_revision() {
         },
     );
     moved(&index, "a close");
+}
+
+// R9: a hand-off records a child's launch on its own stream before its owner
+// admits it and before its mint: a stream holding only its launch is no
+// session (it has no name, and a read of it is no session), and becomes one
+// when it is minted.
+#[test]
+fn a_stream_holding_only_its_launch_is_no_session() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run_book(
+        &mut index,
+        sessions::agent_launch_book(&id_text(FIRST), sessions::AgentLaunch::default()).unwrap(),
+    );
+    assert!(records(&index).is_empty());
+    assert!(index
+        .projector()
+        .index()
+        .find_by_id(&id_text(FIRST))
+        .is_none());
+    project.run(&mut index, FIRST, mint("kid"));
+    assert_eq!(harps(&index), ["kid"]);
 }

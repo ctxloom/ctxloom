@@ -66,11 +66,7 @@ impl Fixture {
     }
 
     fn adapter(&self) -> GitForeignWorktrees {
-        GitForeignWorktrees::new(
-            fs(),
-            isolation_ports::scratch_root(&self.home),
-            crate::fixtures::env(),
-        )
+        GitForeignWorktrees::new(fs(), self.home.clone(), crate::fixtures::env())
     }
 
     /// A worktree on a new branch `branch` at `path`.
@@ -99,7 +95,8 @@ impl Fixture {
 
 // j001300: her long-lived worktree with unmerged, uncommitted work is foreign,
 // unmerged and dirty; the project's own checkout and ctxloom's scratch
-// checkouts (any project's) are not listed at all.
+// checkouts (any project's, in its entry or under the legacy root a move has
+// not emptied yet) are not listed at all.
 #[test]
 fn her_own_worktree_is_listed_unmerged_and_dirty_and_ctxlooms_are_not() {
     let f = Fixture::new();
@@ -112,6 +109,9 @@ fn her_own_worktree_is_listed_unmerged_and_dirty_and_ctxlooms_are_not() {
     let scratch = isolation_ports::session_worktrees(&f.home, "calm-otter", "amber-quiet-heron")
         .join("reviewer");
     f.add("ctxloom/amber-quiet-heron/reviewer", &scratch);
+    let legacy = isolation_ports::legacy_worktrees_root(&f.home, "calm-otter")
+        .join("bold-quiet-heron/reviewer");
+    f.add("ctxloom/bold-quiet-heron/reviewer", &legacy);
     let listed = f.listed();
     assert_eq!(listed.len(), 1, "{listed:?}");
     // The path is git's spelling (`C:/a/b` on Windows, where `stale` is
@@ -213,11 +213,7 @@ fn a_scratch_checkout_under_a_symlinked_home_is_not_listed() {
     let scratch = isolation_ports::session_worktrees(&f.home, "calm-otter", "amber-quiet-heron")
         .join("reviewer");
     f.add("ctxloom/amber-quiet-heron/reviewer", &scratch);
-    let adapter = GitForeignWorktrees::new(
-        fs(),
-        isolation_ports::scratch_root(&linked),
-        crate::fixtures::env(),
-    );
+    let adapter = GitForeignWorktrees::new(fs(), linked.clone(), crate::fixtures::env());
     match adapter.foreign(&f.project.display().to_string()) {
         ForeignListing::Listed(listed) => assert!(listed.is_empty(), "{listed:?}"),
         other => panic!("not listed: {other:?}"),

@@ -339,15 +339,10 @@ impl World {
         let mut found = Vec::new();
         // A project not yet marked has no sessions to walk.
         if files::try_project_id(self.common.project.dir()).is_some() {
-            walk(
-                &files::sessions_dir(self.common.project.home(), self.common.project.dir()),
-                &mut found,
-            );
+            let (home, dir) = (self.common.project.home(), self.common.project.dir());
+            walk(&files::sessions_dir(home, dir), &mut found);
+            walk(&files::worktrees_dir(home, dir), &mut found);
         }
-        walk(
-            &self.common.project.home().join(".ctxloom/worktrees"),
-            &mut found,
-        );
         found.sort();
         found
     }
@@ -358,17 +353,12 @@ impl World {
         self.lock_free_dead.iter().any(|h| h == harp)
     }
 
-    /// A session's scratch checkout: under ctxloom's home, by the project's
-    /// id and the session's harp (owner ruling 2026-11-12, Q1), named by its
-    /// agent. The id is the project's marker, which the seed writes.
+    /// A session's scratch checkout: in the project's entry in ctxloom's
+    /// home, by the session's harp (owner rulings 2026-11-12 Q1 and
+    /// 2026-12-09), named by its agent. The id is the project's marker,
+    /// which the seed writes.
     fn scratch_dir(&self, harp: &str, name: &str) -> PathBuf {
-        let marker = self.common.project.dir().join(".ctxloom/project-id");
-        let id = files::read(&marker).unwrap_or_else(|e| panic!("{}: {e}", marker.display()));
-        self.common
-            .project
-            .home()
-            .join(".ctxloom/worktrees")
-            .join(id.trim())
+        files::worktrees_dir(self.common.project.home(), self.common.project.dir())
             .join(harp)
             .join(name)
     }

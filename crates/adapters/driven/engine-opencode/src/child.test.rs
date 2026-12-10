@@ -24,7 +24,7 @@ use file_system::{Fs, Rooted};
 use run_ports::{scripted_process, Handing};
 use run_ports::{
     ChildEngine, ChildError, ChildObservation, ChildPermissions, ChildSpec, EngineSettings, Exit,
-    Launch, LaunchKind, StartedChild, Stdio, TurnOutcome,
+    Launch, LaunchKind, NativeTool, StartedChild, Stdio, TurnOutcome,
 };
 
 use crate::child::{
@@ -856,16 +856,43 @@ fn an_opencode_child_ends_its_input_through_the_handed_stdin() {
 fn a_hosted_childs_document_denies_opencodes_own_subagents_last() {
     let opencode = Opencode::new();
     assert_eq!(
-        opencode.permissions_document(None).as_deref(),
+        opencode.permissions_document(None, &BOTH).as_deref(),
         Some(r#"{"task":"deny"}"#)
     );
     assert_eq!(
         opencode
-            .permissions_document(Some(
-                r#"{"task":{"general":"allow"},"edit":"ask","*":"allow"}"#
-            ))
+            .permissions_document(
+                Some(r#"{"task":{"general":"allow"},"edit":"ask","*":"allow"}"#),
+                &BOTH
+            )
             .as_deref(),
         Some(r#"{"edit":"ask","*":"allow","task":"deny"}"#)
+    );
+}
+
+const BOTH: [NativeTool; 2] = [NativeTool::Subagents, NativeTool::NativeMessaging];
+
+// R9: opencode's subagents are denied only when the grant denies them; it has
+// no messaging tool, so denying messaging alone leaves the document as it was.
+#[test]
+fn a_childs_document_denies_subagents_only_when_its_grant_does() {
+    let opencode = Opencode::new();
+    assert_eq!(
+        opencode
+            .permissions_document(None, &[NativeTool::Subagents])
+            .as_deref(),
+        Some(r#"{"task":"deny"}"#)
+    );
+    assert_eq!(opencode.permissions_document(None, &[]), None);
+    assert_eq!(
+        opencode.permissions_document(None, &[NativeTool::NativeMessaging]),
+        None
+    );
+    assert_eq!(
+        opencode
+            .permissions_document(Some(r#"{"edit":"ask"}"#), &[])
+            .as_deref(),
+        Some(r#"{"edit":"ask"}"#)
     );
 }
 
@@ -876,7 +903,7 @@ fn a_hosted_childs_document_denies_opencodes_own_subagents_last() {
 fn a_bare_action_stays_the_rule_for_every_tool_before_the_deny() {
     assert_eq!(
         Opencode::new()
-            .permissions_document(Some(r#""allow""#))
+            .permissions_document(Some(r#""allow""#), &BOTH)
             .as_deref(),
         Some(r#"{"*":"allow","task":"deny"}"#)
     );
@@ -891,7 +918,7 @@ fn a_document_opencode_cannot_take_is_left_for_the_launch_to_refuse() {
     for document in ["{not json", "[1]"] {
         assert_eq!(
             Opencode::new()
-                .permissions_document(Some(document))
+                .permissions_document(Some(document), &BOTH)
                 .as_deref(),
             Some(document)
         );

@@ -5,10 +5,11 @@
 
 use crate::aggregate::tests::{mint, Session, HARP};
 use crate::{
-    Child, ChildEnded, ChildForgotten, ChildLaunchFailed, ChildLaunched, ClearChild,
-    ClearRequested, CloseSession, Delivery, EndChild, ForgetChild, IncarnationOwed, LaunchChild,
-    MessageSent, MintSession, RecordChildLaunchFailed, RecordIncarnationEnded, SendMessage,
-    SessionClosed, SessionEvent, SessionRef, TargetTrust,
+    AgentLaunch, AgentLaunched, Child, ChildAdmitted, ChildEnded, ChildForgotten,
+    ChildLaunchFailed, ChildLaunched, ClearChild, ClearRequested, CloseSession, Delivery, EndChild,
+    ForgetChild, IncarnationOwed, LaunchChild, MessageSent, MintSession, RecordAgentLaunch,
+    RecordChildLaunchFailed, RecordIncarnationEnded, SendMessage, SessionClosed, SessionEvent,
+    SessionRef, TargetTrust,
 };
 
 /// The stream the harness addresses: root `[7; 16]`, as text.
@@ -76,20 +77,12 @@ fn launch(child: &str, requester: Option<&str>) -> LaunchChild {
         child_project_id: "calm-otter".to_string(),
         child_session: child.to_string(),
         child_root: format!("/work/proj/wt-{child}"),
-        harp: "child-harp".to_string(),
-        engine: "claude-code".to_string(),
         trust: TargetTrust {
             same_project: true,
             trusted: false,
         },
         delegation_limit: 4,
         requester: requester.map(at),
-        prompt: "port the parser".to_string(),
-        agent: String::new(),
-        client_program: crate::ChildProgram::default(),
-        settings_places: Vec::new(),
-        env: Vec::new(),
-        title: None,
         runtime: "host".to_string(),
         workspace: "none".to_string(),
     }
@@ -523,24 +516,17 @@ fn a_mint_records_its_owner() {
     assert_eq!(Session::minted().state().owner, None);
 }
 
-// K2: a launch is recorded on the owner, which then holds the child.
+// K2: an owner admits a launch, and then holds the child.
 #[test]
 fn a_launch_records_the_child_on_the_owner() {
     let mut owner = Session::minted();
     let events = owner.run(launch(CHILD, Some(ME))).unwrap();
     assert_eq!(
         events,
-        vec![SessionEvent::ChildLaunched(ChildLaunched {
+        vec![SessionEvent::ChildAdmitted(ChildAdmitted {
             child: Some(at(CHILD)),
             child_root: format!("/work/proj/wt-{CHILD}"),
-            harp: "child-harp".to_string(),
-            engine: "claude-code".to_string(),
             depth: 1,
-            prompt: "port the parser".to_string(),
-            client_program: Some(crate::ChildProgram::default()),
-            runtime: "host".to_string(),
-            workspace: "none".to_string(),
-            ..Default::default()
         })]
     );
     assert_eq!(
@@ -550,22 +536,6 @@ fn a_launch_records_the_child_on_the_owner() {
             root: format!("/work/proj/wt-{CHILD}"),
         }]
     );
-}
-
-// A launch's title is recorded on the owner's `ChildLaunched`, which the
-// launch policy mints the child with.
-#[test]
-fn a_launch_records_the_title_it_was_given() {
-    let mut owner = Session::minted();
-    let titled = LaunchChild {
-        title: Some("port the parser".to_string()),
-        ..launch(CHILD, Some(ME))
-    };
-    let events = owner.run(titled).unwrap();
-    let [SessionEvent::ChildLaunched(launched)] = events.as_slice() else {
-        panic!("one launch: {events:?}");
-    };
-    assert_eq!(launched.title.as_deref(), Some("port the parser"));
 }
 
 // D25: only the owner session itself (or the user) launches its children.
@@ -646,7 +616,7 @@ fn a_launch_into_an_untrusted_repository_is_refused() {
     assert_eq!(code, "sessions-untrusted-target");
     assert_eq!(args["root"], format!("/work/proj/wt-{CHILD}"));
     let events = owner.run(elsewhere(true)).unwrap();
-    assert!(matches!(&events[0], SessionEvent::ChildLaunched(c)
+    assert!(matches!(&events[0], SessionEvent::ChildAdmitted(c)
         if c.child.as_ref().map(|r| r.project_id.as_str()) == Some("far-heron")));
 }
 
@@ -756,20 +726,19 @@ fn the_owner_link_and_the_close_round_trip_through_the_wire_form() {
     assert_eq!(crate::SessionState::try_from(wire).unwrap(), state);
 }
 
-// P3 (owner ruling 2026-11-25): what a launch decided and the child's starts
-// need rides the event the launch records, so the hand-off file, the
-// daemon's program cache and its environment cache go: a child started by a
-// daemon that never received the hand-off reads them from its stream. RED:
-// `ChildLaunched` drops them.
+// What a launch IS rides the launched session's own `AgentLaunched`
+// (owner answer D15): the agent, the program, the places and the sealed
+// environment, recorded once, and the session is driven from then on.
 #[test]
-fn a_launch_records_the_requested_agent_the_program_the_places_and_the_sealed_env() {
-    let mut owner = Session::minted();
-    let command = LaunchChild {
+fn an_agent_launch_records_the_requested_agent_the_program_the_places_and_the_sealed_env() {
+    let mut child = Session::new();
+    let launch = AgentLaunch {
+        owner: Some(at(OWNER)),
         agent: "reviewer".to_string(),
-        client_program: crate::ChildProgram {
+        client_program: Some(crate::ChildProgram {
             name: "ctxloom".to_string(),
             directory: "/opt/ctxloom".to_string(),
-        },
+        }),
         settings_places: vec![crate::ChildEnvEntry {
             name: "CLAUDE_CONFIG_DIR".to_string(),
             plain: "/home/alice/.claude".to_string(),
@@ -780,21 +749,26 @@ fn a_launch_records_the_requested_agent_the_program_the_places_and_the_sealed_en
             sealed: b"sealed-to-the-daemons-key".to_vec(),
             plain: String::new(),
         }],
-        ..launch(CHILD, None)
+        grant: Some(crate::owned_child_grant()),
+        ..AgentLaunch::default()
     };
-    let events = owner.run(command.clone()).unwrap();
-    let [SessionEvent::ChildLaunched(launched)] = &events[..] else {
-        panic!("one ChildLaunched: {events:?}");
-    };
-    assert_eq!(launched.agent, "reviewer");
-    assert_eq!(
-        launched.client_program,
-        Some(command.client_program.clone())
+    let events = child.fact(
+        RecordAgentLaunch {
+            launch: Some(launch.clone()),
+        },
+        &crate::agent_launched_key(CHILD),
     );
-    assert_eq!(launched.settings_places, command.settings_places);
-    assert_eq!(launched.env, command.env);
+    assert_eq!(
+        events,
+        vec![SessionEvent::AgentLaunched(AgentLaunched {
+            launch: Some(launch.clone())
+        })]
+    );
+    let state = child.state();
+    assert!(state.driven);
+    assert_eq!(state.grant, launch.grant);
     // A secret rides the message only sealed: no entry carries it plain.
-    assert!(launched.env.iter().all(|e| e.plain.is_empty()));
+    assert!(launch.env.iter().all(|e| e.plain.is_empty()));
 }
 
 // A ChildLaunched recorded before P3 names no client program: it still reads
@@ -813,4 +787,161 @@ fn a_child_launched_recorded_before_p3_without_a_program_still_reads() {
     let launched = ChildLaunched::try_from(wire).expect("an old ChildLaunched reads");
     assert_eq!(launched.client_program, None);
     assert_eq!(launched.harp, "old-child");
+}
+
+// ------------------------------------------------- the launch on its own stream
+
+/// A store recorded the old way: the owner's stream holds a `ChildLaunched`
+/// carrying every input.
+fn legacy_launch() -> ChildLaunched {
+    ChildLaunched {
+        child: Some(at(CHILD)),
+        child_root: format!("/work/proj/wt-{CHILD}"),
+        harp: "child-harp".to_string(),
+        engine: "claude-code".to_string(),
+        depth: 1,
+        prompt: "port the parser".to_string(),
+        agent: "reviewer".to_string(),
+        client_program: Some(crate::ChildProgram {
+            name: "ctxloom".to_string(),
+            directory: "/opt/ctxloom".to_string(),
+        }),
+        settings_places: vec![crate::ChildEnvEntry {
+            name: "CLAUDE_CONFIG_DIR".to_string(),
+            plain: "/home/alice/.claude".to_string(),
+            sealed: Vec::new(),
+        }],
+        env: vec![crate::ChildEnvEntry {
+            name: "ANTHROPIC_API_KEY".to_string(),
+            sealed: b"sealed".to_vec(),
+            plain: String::new(),
+        }],
+        title: Some("port the parser".to_string()),
+        runtime: "host".to_string(),
+        workspace: "none".to_string(),
+    }
+}
+
+// R9: old bytes still fold. The owner of a legacy `ChildLaunched` holds the
+// same children as one that admitted the child now.
+#[test]
+fn a_legacy_child_launched_folds_to_the_children_an_admission_folds_to() {
+    let at_now = timestamp();
+    let mut old = crate::SessionState::default();
+    crate::apply(
+        &mut old,
+        &SessionEvent::ChildLaunched(legacy_launch()),
+        at_now,
+    );
+    let mut new = crate::SessionState::default();
+    crate::apply(
+        &mut new,
+        &SessionEvent::ChildAdmitted(ChildAdmitted {
+            child: Some(at(CHILD)),
+            child_root: format!("/work/proj/wt-{CHILD}"),
+            depth: 1,
+        }),
+        at_now,
+    );
+    assert_eq!(old.children, new.children);
+    assert_eq!(old.children.len(), 1);
+}
+
+// R9: and the launch inputs of the old bytes are the launch a child's own
+// `AgentLaunched` records now: nothing the starts are made from is lost.
+#[test]
+fn a_legacy_child_launched_lifts_to_the_launch_its_child_records_now() {
+    let legacy = legacy_launch();
+    let lifted = AgentLaunch::lift(&legacy, at(OWNER));
+    assert_eq!(lifted.owner, Some(at(OWNER)));
+    assert_eq!(
+        (lifted.harp.as_str(), lifted.engine.as_str()),
+        ("child-harp", "claude-code")
+    );
+    assert_eq!(lifted.agent, "reviewer");
+    assert_eq!(lifted.prompt, "port the parser");
+    assert_eq!(lifted.client_program, legacy.client_program);
+    assert_eq!(lifted.settings_places, legacy.settings_places);
+    assert_eq!(lifted.env, legacy.env);
+    assert_eq!(lifted.title, legacy.title);
+    assert_eq!(
+        (lifted.runtime.as_str(), lifted.workspace.as_str()),
+        ("host", "none")
+    );
+    assert_eq!(
+        lifted.grant,
+        Some(crate::owned_child_grant()),
+        "an owned child was always denied its engine's subagents"
+    );
+}
+
+fn timestamp() -> angzarr_embedded::Timestamp {
+    angzarr_embedded::Timestamp {
+        seconds: 100,
+        nanos: 0,
+    }
+}
+
+// R9: a session no owner launched but whose own launch is recorded is driven:
+// it is given what its engine takes, not the nothing of an unwatched primary.
+#[test]
+fn an_ownerless_driven_session_takes_its_engines_deliveries() {
+    let mut session = Session::minted();
+    assert!(
+        crate::takes(&session.state()).is_empty(),
+        "an unwatched primary takes none"
+    );
+    session.fact(
+        RecordAgentLaunch {
+            launch: Some(AgentLaunch::default()),
+        },
+        &crate::agent_launched_key(ME),
+    );
+    let state = session.state();
+    assert_eq!(state.owner, None);
+    assert_eq!(
+        crate::takes(&state),
+        crate::engine_deliveries(&state.engine).to_vec()
+    );
+    assert!(!crate::takes(&state).is_empty());
+}
+
+// R9: the launch is recorded once per session: a resend is a DUPLICATE.
+#[test]
+fn an_agent_launch_resent_records_once() {
+    let mut session = Session::new();
+    let fact = || RecordAgentLaunch {
+        launch: Some(AgentLaunch {
+            harp: "child-harp".to_string(),
+            ..AgentLaunch::default()
+        }),
+    };
+    let key = crate::agent_launched_key(ME);
+    assert_eq!(session.fact(fact(), &key).len(), 1);
+    assert!(session.fact(fact(), &key).is_empty());
+}
+
+// The launch's fact is addressed to the session's own stream and keyed by it.
+#[test]
+fn the_agent_launch_book_is_the_session_streams_keyed_fact() {
+    use angzarr_embedded::v1::command_page::Body;
+    let book = crate::agent_launch_book(CHILD, AgentLaunch::default()).unwrap();
+    let cover = book.cover.expect("a cover");
+    assert_eq!(cover.domain, crate::SESSION_DOMAIN);
+    assert_eq!(
+        cover.root.expect("a root").value,
+        uuid::Uuid::parse_str(CHILD).unwrap().as_bytes().to_vec()
+    );
+    let Some(Body::Fact(fact)) = book.page.and_then(|page| page.body) else {
+        panic!("a fact");
+    };
+    assert_eq!(
+        fact.origin.unwrap().external_id,
+        format!("agent-launched:{CHILD}")
+    );
+    assert_eq!(
+        crate::agent_launched_key(CHILD),
+        format!("agent-launched:{CHILD}")
+    );
+    assert!(crate::agent_launch_book("not-an-id", AgentLaunch::default()).is_err());
 }

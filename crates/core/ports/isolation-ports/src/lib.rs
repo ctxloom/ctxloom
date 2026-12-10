@@ -80,19 +80,47 @@ pub const EN_US: (&str, &str) = (
 pub type Failure = Box<dyn Diagnostic>;
 
 /// Where ctxloom keeps one project's checkouts (owner ruling 2026-11-12,
-/// Q1): under its home, `<home>/worktrees/<project-id>`, outside
-/// the project, so an engine in a checkout does not also read the project's
-/// own `CLAUDE.md` above it, and nothing in the project moves under it.
-/// `home` is the ctxloom state directory, `~/.ctxloom` on a default install.
+/// Q1): under its home, outside the project, so an engine in a checkout does
+/// not also read the project's own `CLAUDE.md` above it, and nothing in the
+/// project moves under it; in the project's own entry,
+/// `<home>/projects/<project-id>/worktrees` (owner ruling 2026-12-09), so
+/// everything of a project is in one place and renaming the project's id
+/// moves its checkouts with it. `home` is the ctxloom state directory,
+/// `~/.ctxloom` on a default install.
 pub fn worktrees_root(home: &Path, project_id: &str) -> PathBuf {
-    scratch_root(home).join(project_id)
+    home.join(PROJECTS).join(project_id).join(WORKTREES)
 }
 
-/// Where ctxloom keeps every project's checkouts, `<home>/worktrees`:
-/// the whole tree is ctxloom's, so a worktree under it is never a person's.
-pub fn scratch_root(home: &Path) -> PathBuf {
-    home.join("worktrees")
+/// Where a project's checkouts were kept before they moved into its entry,
+/// `<home>/worktrees/<project-id>`: what the daemon-start move empties, and
+/// nothing makes any more.
+pub fn legacy_worktrees_root(home: &Path, project_id: &str) -> PathBuf {
+    home.join(WORKTREES).join(project_id)
 }
+
+/// The project whose checkouts `path` is in, when it is one of ctxloom's
+/// (or within one): inside some project's [`worktrees_root`], or inside a
+/// [`legacy_worktrees_root`] not yet moved. Either tree is wholly ctxloom's,
+/// so a worktree in it is never a person's. Neither checkouts directory
+/// itself is a checkout. A pure reading of the path's spelling.
+pub fn checkout_project(home: &Path, path: &Path) -> Option<String> {
+    let name = |c: std::path::Component<'_>| c.as_os_str().to_string_lossy().into_owned();
+    if let Ok(rest) = path.strip_prefix(home.join(WORKTREES)) {
+        let mut parts = rest.components();
+        let project = parts.next().map(name)?;
+        return parts.next().map(|_| project);
+    }
+    let mut parts = path.strip_prefix(home.join(PROJECTS)).ok()?.components();
+    let project = parts.next().map(name)?;
+    let worktrees = parts.next()?;
+    (worktrees.as_os_str() == WORKTREES && parts.next().is_some()).then_some(project)
+}
+
+/// The home's directory of project entries.
+const PROJECTS: &str = "projects";
+
+/// The checkouts' directory: in a project's entry, and (legacy) in the home.
+const WORKTREES: &str = "worktrees";
 
 /// One session's checkouts: `<worktrees_root>/<harp>`, a [`Request`]'s
 /// `work_dir`; its agent's checkout is `<that>/<agent>`.
@@ -106,7 +134,7 @@ pub struct Request {
     /// The project's directory (a git repository, or not).
     pub project_dir: String,
     /// The session's checkouts directory, [`session_worktrees`]: under
-    /// ctxloom's home, `<home>/worktrees/<project-id>/<harp>`,
+    /// ctxloom's home, `<home>/projects/<project-id>/worktrees/<harp>`,
     /// never under the project. The agent's checkout is `<work_dir>/<agent>`.
     pub work_dir: String,
     /// The agent the checkout is for; it names the checkout and its branch.

@@ -189,24 +189,18 @@ struct Locks {
 /// or anything else; WIP-safe through the project's workspaces.
 struct LostCheckouts {
     workspaces: Arc<dyn ChildWorkspaces>,
-    root: std::path::PathBuf,
+    /// ctxloom's home: a checkout of its own names its project
+    /// (`isolation_ports::checkout_project`).
+    home: std::path::PathBuf,
 }
 
 impl Releases for LostCheckouts {
     fn release(&self, swept: &Swept) -> Released {
         let path = std::path::Path::new(&swept.workspace);
-        let ours = path.starts_with(&self.root) && path != self.root;
-        if swept.workspace.is_empty() || swept.project_dir.is_empty() || !ours {
+        let project = isolation_ports::checkout_project(&self.home, path);
+        let (Some(project_id), false) = (project, swept.project_dir.is_empty()) else {
             return Released::Nothing;
-        }
-        // The project id is the checkouts directory's first segment under
-        // the root: `<root>/<project-id>/<harp>/<agent>`.
-        let project_id = path
-            .strip_prefix(&self.root)
-            .ok()
-            .and_then(|rel| rel.components().next())
-            .map(|first| first.as_os_str().to_string_lossy().into_owned())
-            .unwrap_or_default();
+        };
         let workspaces = self.workspaces.of(&project_id, &swept.project_dir, None);
         match workspaces.remove(&swept.project_dir, &swept.workspace) {
             isolation_ports::Removal::Removed => Released::Removed(swept.workspace.clone()),
@@ -982,6 +976,8 @@ impl<E: Edge + 'static> Daemon<E> {
         lap.said(&mut self.say, "the pending launches' catch-up");
         self.migrate_feed_buffer().await?;
         lap.said(&mut self.say, "the feed buffer's migration");
+        self.migrate_agent_launches().await?;
+        lap.said(&mut self.say, "the agent launches' migration");
         self.close_stale_watches().await;
         let swept = self.sweep().await?;
         lap.said(&mut self.say, "the sweep");
@@ -1102,13 +1098,13 @@ impl<E: Edge + 'static> Daemon<E> {
     }
 
     /// What lets a lost run's checkout go (OD-19): the project's workspaces,
-    /// for a run that worked in a checkout of ctxloom's own (under its
-    /// home's `worktrees`), never the project itself; none, nothing.
+    /// for a run that worked in a checkout of ctxloom's own (in its home's
+    /// checkouts' trees), never the project itself; none, nothing.
     pub(crate) fn releases(&self) -> Option<Arc<dyn Releases>> {
         let workspaces = Arc::clone(self.workspaces.as_ref()?);
         Some(Arc::new(LostCheckouts {
             workspaces,
-            root: std::path::Path::new(&self.place.home).join("worktrees"),
+            home: std::path::PathBuf::from(&self.place.home),
         }))
     }
 
@@ -1821,8 +1817,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // Where its project's trees are, read BEFORE it is planned (step 10c
         // U13 rework): a change recorded past them is owed to it.
         let covered = self.positions_of(project_id);
-        let child = match self.plan_child(&hosted_engine, &handed.agent, project_dir, &env, trusted)
-        {
+        let child = match self.plan_child(&hosted_engine, &handed, project_dir, &env, trusted) {
             Ok(child) => child,
             Err(code) => {
                 (self.say)(&format!("{harp}: not planned: {code}"));
@@ -1912,7 +1907,7 @@ impl<E: Edge + 'static> Daemon<E> {
             engine: engine.name().to_string(),
             context: planned.context.clone(),
             prompt: String::new(),
-            env: self.child_environment(at, &name, &handed.env, program),
+            env: self.child_environment(at, &name, &handed.env, (program, handed.delegation_limit)),
             user_home: self.place.user_home.clone(),
             cwd: Some(start.project_dir.to_string()),
             workspace,
@@ -2207,11 +2202,12 @@ impl<E: Edge + 'static> Daemon<E> {
     fn plan_child(
         &self,
         engine: &HostedEngine,
-        agent: &str,
+        handed: &ChildInputs,
         project_dir: &str,
         env: &BTreeMap<String, String>,
         trusted: bool,
     ) -> Result<Planned, String> {
+        let agent = handed.agent.as_str();
         let previewed = self
             .plans
             .preview(engine.name(), agent, project_dir, env, trusted)?;
@@ -2235,7 +2231,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // prepared with.
         hosted.permissions = engine
             .child
-            .permissions_document(hosted.permissions.as_deref());
+            .permissions_document(hosted.permissions.as_deref(), &handed.native_denied);
         Ok(Planned {
             hosted,
             axis: plan.axes.0.clone(),
@@ -2265,12 +2261,12 @@ impl<E: Edge + 'static> Daemon<E> {
         self.index.projector().notify();
     }
 
-    /// What the child `session` was launched with, as its owner's
-    /// `ChildLaunched` recorded it (T6: it lives as long as the stream, so a
+    /// What the child `session` was launched with, as its own
+    /// `AgentLaunched` recorded it (T6: it lives as long as the stream, so a
     /// start after a daemon restart, a re-host included, reads it too), its
     /// sealed environment opened here; none at all for a child no launch
     /// recorded one for (judged with no credential).
-    fn child_inputs(
+    pub(crate) fn child_inputs(
         &self,
         session: &str,
         owner: Option<&str>,
@@ -2281,15 +2277,30 @@ impl<E: Edge + 'static> Daemon<E> {
         // index holds that lock while it reads the board, so holding the
         // board's across it is a lock-order inversion between this loop and
         // any call (no read waits for a round to keep them apart).
-        let launched = {
+        let (launched, project) = {
             let board = self.board.projector().board();
-            match owner {
-                Some(owner) => board.launch_from(owner, session).cloned(),
-                None => board.launch_of(session).cloned(),
-            }
+            let launched = match owner {
+                Some(owner) => board.launch_from(owner, session),
+                None => board.launch_of(session),
+            };
+            // Whose seal key opened the environment: the project the child
+            // is minted in, or, before its mint, the one its owner admitted
+            // it into.
+            let project = board
+                .session(session)
+                .map(|state| state.project_id.clone())
+                .or_else(|| {
+                    board
+                        .admitted(owner?)
+                        .iter()
+                        .find(|admission| admission.child.session == session)
+                        .map(|admission| admission.child.project_id.clone())
+                })
+                .unwrap_or_default();
+            (launched, project)
         };
         match launched {
-            Some(launched) => ChildInputs::of_launched(&launched, self.sealing.as_ref()),
+            Some(launched) => ChildInputs::of_launched(&launched, &project, self.sealing.as_ref()),
             None => Ok(ChildInputs::default()),
         }
     }
@@ -2387,7 +2398,12 @@ impl<E: Edge + 'static> Daemon<E> {
                 // Its agent's `workspace` (s4-Q11): the project, or a
                 // checkout of its session's own.
                 workspace: spawn.workspace.clone(),
-                env: self.child_environment(at, name, sent, handed.program.as_ref()),
+                env: self.child_environment(
+                    at,
+                    name,
+                    sent,
+                    (handed.program.as_ref(), handed.delegation_limit),
+                ),
                 // What the daemon sets for the child, which no permit
                 // replaces (ruling 78b): its HOME (the session home) and the
                 // PATH led by the program's directory.
@@ -2597,13 +2613,14 @@ impl<E: Edge + 'static> Daemon<E> {
     /// The environment a child's engine is started with: its launcher's,
     /// ctxloom's home, `PATH` led by the program's directory (its launcher's
     /// `program`, else the daemon's own), and its run and session (always the
-    /// run's own; no endpoint, bearer or certificate: slice 4 U7).
+    /// run's own; no endpoint, bearer or certificate: slice 4 U7), and the
+    /// delegation limit its grant names.
     fn child_environment(
         &self,
         at: &RunAt,
         name: &str,
         sent: &BTreeMap<String, String>,
-        program: Option<&crate::Program>,
+        (program, delegation_limit): (Option<&crate::Program>, Option<u32>),
     ) -> BTreeMap<String, String> {
         let mut env = sent.clone();
         env.insert(
@@ -2622,7 +2639,9 @@ impl<E: Edge + 'static> Daemon<E> {
             );
             env.insert("PATH".to_string(), path);
         }
-        run_ports::name_the_run(&mut env, &at.run(), name);
+        // The grant's limit reaches its MCP server in the environment until the
+        // runner's launch context replaces it (R6).
+        run_ports::name_the_run(&mut env, &at.run(), name, delegation_limit);
         env
     }
 

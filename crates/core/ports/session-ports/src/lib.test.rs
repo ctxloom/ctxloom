@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{lock_path, session_dir, Held};
+use super::{lock_path, session_dir, Held, ProjectDirs, SameDirs};
 
 // Owner ruling 2026-12-03 (landlock design 8A): a session's directory is
 // in the ctxloom home, under its project's id, so a moved repository keeps
@@ -34,4 +34,12 @@ fn a_sessions_lock_is_outside_its_directory() {
 #[test]
 fn a_held_session_lock_renders_as_held() {
     assert_eq!(format!("{:?}", Held::new(42_u8)), "Held");
+}
+
+// Where no registry is asked, a project's directories are named by the id
+// given: nothing moved.
+#[test]
+fn same_dirs_name_a_projects_directories_by_the_id_given() {
+    assert_eq!(SameDirs.dir_of("high-tight-gulf"), "high-tight-gulf");
+    assert_eq!(SameDirs.dir_of("old:marker"), "old:marker");
 }

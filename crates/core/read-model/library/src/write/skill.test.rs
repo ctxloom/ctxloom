@@ -1,14 +1,14 @@
 use super::*;
 use angzarr_yaml::Value;
 
-// owner T27: a skill is one directory, its metadata inside it.
+/// A skill is one directory under `skills/`, with its metadata file inside it.
 #[test]
 fn test_the_package_holds_its_metadata() {
     assert_eq!(package_dir("reviewer"), "skills/reviewer");
     assert_eq!(meta_path("reviewer"), "skills/reviewer/.meta.yaml");
 }
 
-// owner T27 (2026-11-18, evening): a new skill's metadata is the empty mapping.
+/// A new skill's metadata starts as an empty YAML mapping that parses as one.
 #[test]
 fn test_a_new_skills_metadata_is_the_empty_mapping() {
     assert_eq!(EMPTY_META, "{}\n");
@@ -18,7 +18,8 @@ fn test_a_new_skills_metadata_is_the_empty_mapping() {
     );
 }
 
-// captured from a Go run: skill create
+/// A new SKILL.md has the exact bytes Go wrote, quoting a default description that
+/// contains a colon, and its front matter reads back.
 #[test]
 fn test_a_new_skill_md_is_the_bytes_go_writes() {
     assert_eq!(
@@ -42,6 +43,8 @@ fn test_a_new_skill_md_is_the_bytes_go_writes() {
     );
 }
 
+/// The executable files are the paths in the metadata's `executable` list; absent, empty
+/// or unparseable metadata declares none.
 #[test]
 fn test_the_executable_files_are_what_the_sidecar_lists() {
     assert_eq!(executable_files(None), Vec::<String>::new());
@@ -58,6 +61,8 @@ fn test_the_executable_files_are_what_the_sidecar_lists() {
     );
 }
 
+/// Setting the executable list writes it sorted and keeps every other key and comment of
+/// the metadata.
 #[test]
 fn test_setting_the_executables_keeps_every_other_key() {
     let files = vec!["scripts/run.sh".to_string(), "bin/a".to_string()];
@@ -80,6 +85,8 @@ fn test_setting_the_executables_keeps_every_other_key() {
     );
 }
 
+/// An empty list removes the `executable` key, leaving the empty mapping when nothing
+/// else remains, and unparseable metadata is refused.
 #[test]
 fn test_an_empty_list_takes_the_key_and_leaves_the_empty_mapping() {
     assert_eq!(with_executable(None, &[]).unwrap(), EMPTY_META);
@@ -95,9 +102,9 @@ fn test_an_empty_list_takes_the_key_and_leaves_the_empty_mapping() {
     assert!(with_executable(Some("executable: [unclosed\n"), &["a".to_string()]).is_err());
 }
 
-// Owner ruling 2026-11-12: a file's executability comes ONLY from its skill's
-// metadata's `executable:` list (`skills/<n>/.meta.yaml`, owner T27), on
-// every OS; no mode is read.
+/// A file is executable only when its own skill's metadata lists it, on every OS: other
+/// sidecars, nested metadata, bad metadata and listed files absent from the tree declare
+/// nothing.
 #[test]
 fn test_a_bundles_executables_are_what_its_skills_metadata_declares() {
     let files: crate::tree::Files = [

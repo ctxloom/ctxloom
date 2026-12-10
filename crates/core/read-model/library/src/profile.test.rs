@@ -47,7 +47,8 @@ fn strings(of: &[&str]) -> Vec<String> {
     of.iter().map(ToString::to_string).collect()
 }
 
-// profiles_test.go: TestLoader_ResolveProfile
+/// A profile resolves parents first, so a child's bundles and tags follow its parent's
+/// and the child's variables override the parent's.
 #[test]
 fn test_resolution_takes_parents_first_and_the_child_overrides_variables() {
     let src = source(&[
@@ -68,7 +69,7 @@ fn test_resolution_takes_parents_first_and_the_child_overrides_variables() {
     assert_eq!(r.variables["new_var"], "child-only");
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_Commands
+/// Curated commands union with the parents', in order and without repeats.
 #[test]
 fn test_curated_commands_union_with_the_parents_in_declaration_order() {
     let src = source(&[
@@ -84,7 +85,8 @@ fn test_curated_commands_union_with_the_parents_in_declaration_order() {
     );
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_CircularReference
+/// A profile that inherits from itself, directly or through another, is refused as
+/// circular.
 #[test]
 fn test_a_cycle_is_refused() {
     let src = source(&[("a", "parents:\n  - b\n"), ("b", "parents:\n  - a\n")]);
@@ -98,20 +100,8 @@ fn test_a_cycle_is_refused() {
         .contains("circular profile inheritance detected"));
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_NotFound
-#[test]
-fn test_a_profile_that_is_not_there_is_refused() {
-    let src = source(&[]);
-    let err = resolve(&src, "nonexistent", &mut Vec::new()).expect_err("not there");
-    assert!(
-        err.english().contains("profile not found"),
-        "{}",
-        err.english()
-    );
-}
-
-// profiles_test.go: TestLoader_ResolveProfile_ParentNotFound: an
-// unresolvable parent is skipped, not fatal to the resolution, and said.
+/// A parent that cannot be found is skipped and reported as a failing finding with a
+/// remedy, so the child still resolves.
 #[test]
 fn test_a_parent_that_is_not_there_is_skipped_and_said() {
     let src = source(&[(
@@ -137,7 +127,8 @@ fn test_a_parent_that_is_not_there_is_skipped_and_said() {
         .contains("`ctxloom profile list` names every profile you can use"));
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_DiamondInheritance
+/// A profile reached through two parents that share one ancestor is a diamond, not a
+/// cycle, and resolves with every bundle, tag and variable.
 #[test]
 fn test_a_diamond_is_not_a_cycle() {
     let src = source(&[
@@ -171,9 +162,8 @@ fn test_a_diamond_is_not_a_cycle() {
     }
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_DuplicateParentChainIsMemoized:
-// pN declares p(N+1) as its parent TWICE, to depth 24. Unmemoized this is
-// 2^24 resolutions; each profile is resolved once.
+/// Each profile is resolved once however often it is named as a parent, so a doubled
+/// chain 24 deep does not take exponential time.
 #[test]
 fn test_a_duplicate_parent_chain_is_resolved_once_per_profile() {
     let depth = 24;
@@ -203,8 +193,7 @@ fn test_a_duplicate_parent_chain_is_resolved_once_per_profile() {
     );
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_DepthLimit: 70 profiles chained
-// p0 <- p1 <- ... <- p69 exceed the limit of 64.
+/// A parent chain deeper than 64 is refused, and a chain of exactly 64 parents resolves.
 #[test]
 fn test_a_chain_past_sixty_four_is_refused() {
     let mut profiles = Vec::new();
@@ -238,7 +227,8 @@ fn test_a_chain_past_sixty_four_is_refused() {
     assert!(over.is_err(), "a chain of 65 parents does not");
 }
 
-// profiles_test.go: TestResolvedProfile_Merge
+/// Merging profiles unions their lists without repeats and the receiving profile's
+/// variable wins over the merged one's.
 #[test]
 fn test_merge_unions_lists_and_the_first_variable_wins() {
     let mut r1 = ResolvedProfile {
@@ -276,7 +266,7 @@ fn test_merge_unions_lists_and_the_first_variable_wins() {
     assert_eq!(r1.variables["v2"], "value2");
 }
 
-// profiles_test.go: TestAppendUnique
+/// Appending items to a list adds only those not already present, keeping order.
 #[test]
 fn test_append_unique() {
     let cases: [(&[&str], &[&str], &[&str]); 4] = [
@@ -292,7 +282,8 @@ fn test_append_unique() {
     }
 }
 
-// profiles_test.go: TestAppendUniqueRefs_CollapsesSpellingsKeepsPinsAndItems
+/// Appending references collapses different spellings of one reference but keeps a
+/// different version pin and a different item as distinct.
 #[test]
 fn test_append_unique_refs_collapses_spellings_and_keeps_pins_and_items() {
     let canonical = "ctxloom+git://example.test/repo//bundles/x";
@@ -323,7 +314,7 @@ fn test_append_unique_refs_collapses_spellings_and_keeps_pins_and_items() {
     );
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_Exclusions
+/// Excluded fragments and MCP servers accumulate through the parent chain.
 #[test]
 fn test_exclusions_accumulate_through_the_parent_chain() {
     let src = source(&[
@@ -337,7 +328,7 @@ fn test_exclusions_accumulate_through_the_parent_chain() {
     assert_eq!(r.exclude_mcp, strings(&["slow-server"]));
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_DenyTools
+/// Denied tools accumulate through the parent chain without repeats.
 #[test]
 fn test_deny_tools_accumulate_and_dedupe() {
     let src = source(&[
@@ -352,7 +343,8 @@ fn test_deny_tools_accumulate_and_dedupe() {
     assert_eq!(denied, strings(&["Task", "WebFetch"]));
 }
 
-// profiles_test.go: TestLoader_ResolveProfile_InlineFields
+/// Inline fragments, bundle items and hooks union with the parent's, a version pin stays
+/// in the fragment's name and a priority is preserved.
 #[test]
 fn test_inline_fields_union_with_the_parents_and_pins_stay_in_the_name() {
     let src = source(&[
@@ -386,8 +378,8 @@ fn test_inline_fields_union_with_the_parents_and_pins_stay_in_the_name() {
     assert_eq!(commands, ["parent-hook", "child-hook"]);
 }
 
-// profiles_test.go: TestResolvedProfile_Merge_InlineFields: a fragment
-// already there only has its priority raised, never lowered.
+/// Merging fragments dedupes by name and only raises an existing fragment's priority,
+/// never lowers it.
 #[test]
 fn test_merging_fragments_dedupes_by_name_and_only_raises_priority() {
     let mut r1 = ResolvedProfile {
@@ -425,7 +417,7 @@ fn test_merging_fragments_dedupes_by_name_and_only_raises_priority() {
     assert_eq!(got, [("shared", 9), ("only-1", 0), ("only-2", 1)]);
 }
 
-// profiles_test.go: TestResolvedProfile_Merge_IdenticalHookCollapses
+/// An identical hook inherited twice collapses to one.
 #[test]
 fn test_an_identical_hook_collapses_when_hooks_merge() {
     let hook = Profile::decode(
@@ -438,9 +430,8 @@ fn test_an_identical_hook_collapses_when_hooks_merge() {
     assert_eq!(merged.unified["pre_tool"].len(), 1);
 }
 
-// grammar_test.go: TestLoad_SelectorlessNameIsTheProjectBundleProfile and
-// docs/reference-grammar.md "Profile references": a bare name is the project
-// bundle's profile; `bundle#profiles/<name>` is a local bundle's.
+/// A bare profile name means the project bundle's profile, while `bundle#profiles/<name>`
+/// names a local bundle's.
 #[test]
 fn test_a_bare_profile_name_is_the_project_bundles_profile() {
     assert_eq!(
@@ -457,7 +448,7 @@ fn test_a_bare_profile_name_is_the_project_bundles_profile() {
     );
 }
 
-// grammar_test.go: TestValidateProfileName_HashReserved
+/// A `#` in a profile name that is not a selector is refused as reserved.
 #[test]
 fn test_a_hash_is_reserved_in_a_profile_name() {
     assert!(canonical_key("developer").is_ok());
@@ -467,8 +458,7 @@ fn test_a_hash_is_reserved_in_a_profile_name() {
     assert!(err.english().contains("reserved"), "{}", err.english());
 }
 
-// grammar_test.go: TestLoad_ExplicitLocalMiss_HasNoPullHint and the local
-// source's contract: a miss in the project is a plain not-found, naming it.
+/// A profile not found in the project is a plain not-found naming the full reference.
 #[test]
 fn test_a_local_miss_names_the_profile_asked_for() {
     let err = resolve(&source(&[]), "nope", &mut Vec::new()).expect_err("nope");
@@ -478,7 +468,8 @@ fn test_a_local_miss_names_the_profile_asked_for() {
     );
 }
 
-// schema_validation_test.go: TestDecode_WellFormedProfile
+/// A profile using every real key decodes in full, since a gate that refuses a correct
+/// profile is worse than none.
 #[test]
 fn test_a_well_formed_profile_decodes() {
     let p = Profile::decode(
@@ -502,8 +493,7 @@ fn test_a_well_formed_profile_decodes() {
     assert_eq!(p.deny_tools, strings(&["Bash"]));
 }
 
-// schema_validation_test.go: TestDecode_SchemaViolationIsRefused (the
-// violations a text reader can see: an unknown key, an empty entry).
+/// A profile with an unknown key or an empty list entry is refused, naming the violation.
 #[test]
 fn test_a_profile_that_breaks_the_schema_is_refused_naming_the_violation() {
     let err = Profile::decode("select_tagz: [go]\nbundles: [real]\n").expect_err("unknown key");
@@ -518,7 +508,8 @@ fn test_a_profile_that_breaks_the_schema_is_refused_naming_the_violation() {
     );
 }
 
-// schema_validation_test.go: TestDecode_UnknownKey_SuggestsTheNearKey
+/// An unknown profile key, at the top level or in a fragment entry, gets the nearest real
+/// key as a suggestion.
 #[test]
 fn test_an_unknown_key_suggests_the_near_key() {
     let err = Profile::decode("select_tagz: [go]\nbundles: [real]\n").expect_err("top level");
@@ -530,7 +521,7 @@ fn test_an_unknown_key_suggests_the_near_key() {
     assert!(err.english().contains("`priority`"), "{}", err.english());
 }
 
-// schema_validation_test.go: TestDecode_DoesNotRespellRefs
+/// Decoding keeps references exactly as the author wrote them.
 #[test]
 fn test_decode_does_not_respell_refs() {
     let reference = "https://github.com/o/r@bundles/core";
@@ -542,8 +533,8 @@ fn test_decode_does_not_respell_refs() {
     assert_eq!(p.parents, strings(&[&format!("{reference}#profiles/base")]));
 }
 
-// fragment_ref_empty_test.go: TestProfile_EmptyFragmentEntryIsRefused and
-// TestProfile_NonEmptyFragmentEntriesStillDecode
+/// A fragment entry with no name (empty, blank, null or an empty name) is refused, while
+/// plain and prioritized names decode.
 #[test]
 fn test_an_empty_fragment_entry_is_refused_and_a_named_one_decodes() {
     for (what, text) in [
@@ -572,9 +563,8 @@ fn test_an_empty_fragment_entry_is_refused_and_a_named_one_decodes() {
     );
 }
 
-// profiles_test.go: TestPriorityOrdering (content/tree_test.go
-// TestProfile_PriorityOrderingRoundTrips): duplicates and a negative
-// priority survive decoding as written.
+/// Fragment priorities, including a negative one and a repeated name, survive decoding in
+/// order as written.
 #[test]
 fn test_priorities_survive_decoding_in_order_with_duplicates() {
     let p = Profile::decode(
@@ -589,7 +579,8 @@ fn test_priorities_survive_decoding_in_order_with_duplicates() {
     assert_eq!(got, [("solid", 0), ("tricky", 10), ("solid", -5)]);
 }
 
-// own_repo_test.go: TestCheckOwnRepo
+/// A remote profile may name only content in its own repository, in every field, while a
+/// local profile may name any; the refusal names the profile and the reference.
 #[test]
 fn test_a_remote_profile_may_name_only_its_own_repository() {
     let own_repo = "https://github.com/acme/tools";
@@ -688,7 +679,8 @@ fn hook(text: &str) -> Value {
     Value::Scalar(text.to_string())
 }
 
-// profiles.go HooksConfig.HasAny: a hook anywhere, neutral or an engine's own
+/// A hooks config declares a hook only when some event, neutral or an engine's own, holds
+/// at least one hook.
 #[test]
 fn test_hooks_config_knows_whether_it_declares_a_hook() {
     let mut hooks = HooksConfig::default();
@@ -712,8 +704,8 @@ fn test_hooks_config_knows_whether_it_declares_a_hook() {
     assert!(ext.has_any());
 }
 
-// profiles.go Profile.HasContent: any selecting key makes content; tags,
-// description and the like alone do not
+/// A profile has content when any selecting key is set; tags and description alone do not
+/// make content.
 #[test]
 fn test_a_profile_has_content_when_any_selecting_key_is_set() {
     assert!(!Profile::decode("").unwrap().has_content());
@@ -738,7 +730,7 @@ fn test_a_profile_has_content_when_any_selecting_key_is_set() {
     }
 }
 
-// fragment_ref_empty_test.go: the refusal names the line of the empty entry
+/// The refusal of an empty fragment entry names the line it is on.
 #[test]
 fn test_an_empty_fragment_entry_names_its_line() {
     let text = "description: x\nfragments:\n  - a\n  - b\n  - \n";
@@ -748,8 +740,8 @@ fn test_an_empty_fragment_entry_names_its_line() {
     }
 }
 
-// schema_validation_test.go: an unknown key names its line, at the top and
-// under hooks
+/// An unknown key is refused with its line, at the top level and under hooks, listing the
+/// valid hook keys.
 #[test]
 fn test_an_unknown_key_names_its_line() {
     match Profile::decode("description: a\nbogus: 1\n") {
@@ -771,8 +763,8 @@ fn test_an_unknown_key_names_its_line() {
     }
 }
 
-// profiles.go: hooks may be written with nothing under an event, an engine or
-// `ext`; a non-mapping `ext` is refused
+/// Hooks written with nothing under an event, engine or `ext` decode as empty, while a
+/// non-mapping `ext` or event list is refused naming its path.
 #[test]
 fn test_hooks_with_nothing_under_them_decode_and_a_scalar_ext_is_refused() {
     let p = Profile::decode(
@@ -794,7 +786,8 @@ fn test_hooks_with_nothing_under_them_decode_and_a_scalar_ext_is_refused() {
     );
 }
 
-// profiles.go: a name that cannot be a profile's is refused
+/// A profile name that is empty, has a separator, is a dot or looks like a foreign
+/// selector is refused as a bad name.
 #[test]
 fn test_a_name_that_cannot_be_a_profiles_is_refused() {
     for bad in ["", "a/b", "a\\b", ".", "..", "x#notprofiles/y"] {
@@ -809,7 +802,7 @@ fn test_a_name_that_cannot_be_a_profiles_is_refused() {
     );
 }
 
-// profiles_test.go: the profile that resolves carries the name it was asked for
+/// A resolved profile carries the canonical name it was asked for.
 #[test]
 fn test_a_resolved_profile_carries_the_name_asked() {
     let src = source(&[("base", "bundles: [b]\n"), ("dev", "parents: [base]\n")]);
@@ -828,8 +821,8 @@ impl ProfileSource for Listing {
     }
 }
 
-// profiles_test.go: a missing local parent that exactly one other bundle's
-// profile answers to is offered; several, or none, are not
+/// A missing parent gets a did-you-mean when exactly one other bundle's profile has that
+/// name; several or none give the generic remedy.
 #[test]
 fn test_a_missing_parent_offers_the_one_profile_that_answers_to_its_name() {
     let child = source(&[("child", "parents: [base]\n")]);
@@ -863,8 +856,7 @@ fn test_a_missing_parent_offers_the_one_profile_that_answers_to_its_name() {
     assert!(Source(BTreeMap::new()).keys().is_empty());
 }
 
-// engines schema, ruling 48: `llm:` is no longer a profile key; it is refused
-// like any unknown key, with no alias and no fix line.
+/// The retired `llm` key is refused like any unknown key, with no alias.
 #[test]
 fn test_a_profile_still_carrying_llm_is_refused_as_an_unknown_key() {
     let refusal = Profile::decode("description: x\nllm: claude-fast\nbundles: [b]\n")
@@ -875,8 +867,8 @@ fn test_a_profile_still_carrying_llm_is_refused_as_an_unknown_key() {
     );
 }
 
-// Go's reportBundleRefLoadFailure: an item-scoped `bundles:` entry selects
-// its item alone; the whole-bundle entries are the rest, in order.
+/// Whole bundles are the `bundles` entries without an item selector, in order, since an
+/// item-scoped entry selects its item alone.
 #[test]
 fn test_whole_bundles_are_the_entries_without_an_item_selector_in_order() {
     let resolved = ResolvedProfile {
@@ -892,10 +884,8 @@ fn test_whole_bundles_are_the_entries_without_an_item_selector_in_order() {
     assert_eq!(whole, ["b", "a"]);
 }
 
-// step 10a U2 (owner ruling 2026-11-17): a profile's hooks read as hooks,
-// what `profile show` and its message give; an event or an engine with none
-// is left out, and an entry the library cannot read as a hook too (as the
-// package leaves it out)
+/// A profile's hooks read as hooks by event and engine, leaving out events and engines
+/// with none and entries that cannot be read as a hook.
 #[test]
 fn test_a_profile_s_hooks_read_as_hooks_by_event_and_engine() {
     let profile = Profile::decode(
@@ -922,8 +912,8 @@ fn test_a_profile_s_hooks_read_as_hooks_by_event_and_engine() {
     assert!(HooksConfig::default().read().unified.is_empty());
 }
 
-// A hook the library cannot read is named, with where it stands and why, and
-// never dropped without a word: `read` leaves it out and `unread` says it.
+/// A hook that cannot be read is named with where it stands and why, never dropped
+/// without a word.
 #[test]
 fn test_a_hook_that_does_not_read_is_named_by_where_it_stands_and_why() {
     let profile = Profile::decode(

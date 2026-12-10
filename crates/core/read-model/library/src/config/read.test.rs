@@ -5,7 +5,6 @@ use coded_diagnostic::Diagnostic;
 use tidemark_files::{DocPath, Value};
 
 use super::*;
-use crate::config::fixture::tree;
 
 fn read_ok(text: &str) -> Layer {
     read(text)
@@ -27,6 +26,8 @@ fn said(layer: &Layer, path: &str) -> Option<String> {
         .and_then(Value::text)
 }
 
+/// An older file is read as a layer stamped with the current generation, remembering the
+/// generation it was found at.
 #[test]
 fn test_a_layer_is_stamped_with_the_current_generation_and_remembers_where_it_was() {
     let layer = read_ok("schema_version: 10\nengines:\n  claude-code:\n    auth: none\n");
@@ -34,25 +35,30 @@ fn test_a_layer_is_stamped_with_the_current_generation_and_remembers_where_it_wa
     assert_eq!(said(&layer, "schema_version").as_deref(), Some("11"));
 }
 
+/// A blank or comments-only file is no layer.
 #[test]
 fn test_a_blank_or_comments_only_file_is_no_layer() {
     assert_eq!(read("").unwrap(), None);
     assert_eq!(read("# nothing yet\n").unwrap(), None);
 }
 
+/// A file stamped with a newer generation than this build knows is refused as too new
+/// rather than half-read.
 #[test]
 fn test_a_stamp_past_the_current_generation_is_refused_as_too_new() {
     let e = read("schema_version: 99\nx: 1\n").unwrap_err();
     assert_eq!(e.code(), coded_diagnostic::code!("config-too-new"));
 }
 
+/// An unstamped file that has keys counts as generation zero and is refused as too old.
 #[test]
 fn test_an_unstamped_file_with_keys_is_version_zero_and_too_old() {
     let e = read("engines: {}\n").unwrap_err();
     assert_eq!(e.code(), coded_diagnostic::code!("config-too-old"));
 }
 
-// the clear old auth forms (design 9, Q4)
+/// An old bare `auth: none` or `auth: login` becomes the `auth.use` selector of the same
+/// word.
 #[test]
 fn test_old_bare_auth_none_and_login_lift_to_use() {
     let layer = read_ok(
@@ -68,6 +74,8 @@ fn test_old_bare_auth_none_and_login_lift_to_use() {
     );
 }
 
+/// An old `auth: token` becomes the engine's default credential type, which differs by
+/// engine.
 #[test]
 fn test_old_auth_token_lifts_to_the_engine_s_default_type() {
     let layer = read_ok(
@@ -83,6 +91,7 @@ fn test_old_auth_token_lifts_to_the_engine_s_default_type() {
     );
 }
 
+/// An old `auth.file` becomes the login type with the same path.
 #[test]
 fn test_old_auth_file_lifts_to_the_login_type_with_its_path() {
     let layer = read_ok(
@@ -98,8 +107,8 @@ fn test_old_auth_file_lifts_to_the_login_type_with_its_path() {
     );
 }
 
-// an entry of the old list that is no variable name (a secret written where a
-// name belongs) is refused with the rest and never echoed
+/// A secret written where an old env list expects a variable name is refused with the
+/// rest and never echoed in the error.
 #[test]
 fn test_an_old_auth_env_list_never_echoes_an_entry_that_is_no_variable_name() {
     let secret = "acceptance-fixture-not-real";
@@ -114,7 +123,8 @@ fn test_an_old_auth_env_list_never_echoes_an_entry_that_is_no_variable_name() {
     assert!(!format!("{e:?}{e}").contains(secret));
 }
 
-// owner ruling Q4: never guessed, refused with the fix text naming both rewrites
+/// An old `auth.env` name list is never guessed at: it is refused as ambiguous with a fix
+/// naming both rewrites.
 #[test]
 fn test_an_old_auth_env_list_is_refused_as_ambiguous_with_fix_text() {
     for names in ["[ANTHROPIC_API_KEY]", "[A_KEY, B_KEY]"] {
@@ -134,6 +144,8 @@ fn test_an_old_auth_env_list_is_refused_as_ambiguous_with_fix_text() {
     }
 }
 
+/// An old agent naming an engine and holding engine blocks lifts to `engine.use` plus the
+/// blocks, keeping every setting.
 #[test]
 fn test_an_agent_that_names_an_engine_and_blocks_lifts_to_the_use_form() {
     let layer = read_ok(
@@ -162,6 +174,7 @@ fn test_an_agent_that_names_an_engine_and_blocks_lifts_to_the_use_form() {
     assert_eq!(said(&layer, "agents.dev.profiles[0]").as_deref(), Some("p"));
 }
 
+/// An old agent with engine blocks but no engine keeps the blocks and gains no `use`.
 #[test]
 fn test_an_agent_with_blocks_and_no_engine_keeps_them_and_names_no_use() {
     let layer = read_ok(
@@ -177,8 +190,8 @@ fn test_an_agent_with_blocks_and_no_engine_keeps_them_and_names_no_use() {
         .is_none());
 }
 
-// from any older generation the steps chain: a generation 7 file with a
-// name-list env and a bare auth reaches the new shape
+/// A file from generation 9 passes through every upcast step in turn and reaches the
+/// current shape.
 #[test]
 fn test_a_generation_9_layer_reaches_the_new_shape_through_every_step() {
     let layer = read_ok(
@@ -199,7 +212,8 @@ fn test_a_generation_9_layer_reaches_the_new_shape_through_every_step() {
     );
 }
 
-// ruled in the design (9): an engine-neutral `runtime:` word becomes a selector
+/// An engine-neutral `runtime:` word becomes a `runtime.use` selector at the project,
+/// engine and agent levels.
 #[test]
 fn test_a_runtime_word_lifts_to_use_at_the_project_engine_and_agent() {
     let layer = read_ok(
@@ -216,7 +230,8 @@ fn test_a_runtime_word_lifts_to_use_at_the_project_engine_and_agent() {
     );
 }
 
-// "upcasting must keep every key": what no step names is carried as written
+/// Upcasting keeps every key: what no step names is carried over as written, with its
+/// type.
 #[test]
 fn test_every_key_no_step_names_survives_with_its_type() {
     let layer = read_ok(
@@ -225,5 +240,4 @@ fn test_every_key_no_step_names_survives_with_its_type() {
     assert_eq!(said(&layer, "note").as_deref(), Some("kept"));
     assert_eq!(*at(&layer, "ui.list_window"), Value::Int(12));
     assert!(matches!(at(&layer, "agents.d.custom.deep"), Value::Seq(items) if items.len() == 3));
-    assert_eq!(tree("a: 1"), tree("a: 1"));
 }

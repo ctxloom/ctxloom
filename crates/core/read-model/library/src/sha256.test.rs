@@ -3,6 +3,8 @@
 
 use super::*;
 
+/// Digests print as 64 lowercase hex characters, zero-padded; the empty input pins the
+/// well-known SHA-256 of nothing.
 #[test]
 fn test_hex_is_lowercase_and_zero_padded() {
     assert_eq!(
@@ -11,8 +13,8 @@ fn test_hex_is_lowercase_and_zero_padded() {
     );
 }
 
-// The digests `ctxloom bundle skill show` printed for the fixture skill (fixtures/golden
-// lib-skill-show-json): the descriptor and the script.
+/// The digests of the fixture skill's descriptor and script match the ones `ctxloom
+/// bundle skill show` printed before the port, so skill digests stay stable.
 #[test]
 fn test_the_digests_go_printed_for_the_fixture_skill() {
     assert_eq!(

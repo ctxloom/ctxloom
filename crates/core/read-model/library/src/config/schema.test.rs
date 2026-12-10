@@ -15,15 +15,16 @@ fn texts(doc: &str) -> Vec<String> {
         .collect()
 }
 
-// the fixture `cfg/v8`: every key of the schema, correctly used
+/// A config that uses every key of the schema correctly has no violation, so the
+/// validator never refuses a correct file.
 #[test]
 fn test_a_config_using_every_key_correctly_has_no_violation() {
     let doc = "schema_version: 8\neditor:\n  command: vim\n  args: [-u, NONE]\nconfig:\n  content_form: original\n  statusline: none\nsync:\n  on_run: none\nworkspace: worktree\nruntime:\n  use: host\ndelegation:\n  concurrency: 3\n  depth: 2\n  idle_timeout: 5m\nshell_timeout:\n  default: 30s\n  max: 1h\noutput:\n  dir: /var/out\ncompanions:\n  acme:\n    state: enabled\n  beta:\n    state: disabled\nui:\n  prefix_key: ctrl-b\n  list_window: 7d\nsession_reap_age: 30d\nsession_purge_age: 90d\nsession_transcript_retention: 365d\nnon_tty_format: json\nagents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        model: opus\n        effort: low\n        permissions:\n          defaultMode: plan\n    profiles: [p1]\n    runtime:\n      use: host\n    driving: oneshot\n    env: {ALPHA: '${env:ALPHA}'}\ndefault_agent: dev\nengines:\n  claude-code:\n    auth:\n      use: login\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
-// fault_tolerance / config.feature: an unknown key at the top level is named,
-// with the keys there are
+/// An unknown top-level key is named with the list of keys there are, and the profiles,
+/// mcp and agent-turn-cap blocks the schema does not describe are refused the same way.
 #[test]
 fn test_an_unknown_top_level_key_is_named_with_the_keys_there_are() {
     assert_eq!(
@@ -41,7 +42,7 @@ fn test_an_unknown_top_level_key_is_named_with_the_keys_there_are() {
     }
 }
 
-// agent.feature: A binding still carrying auth is refused, naming the key
+/// An unknown nested key is named by its dotted path with the keys legal at that place.
 #[test]
 fn test_an_unknown_nested_key_is_named_by_its_path_and_where_it_would_be_legal() {
     assert_eq!(
@@ -50,7 +51,8 @@ fn test_an_unknown_nested_key_is_named_by_its_path_and_where_it_would_be_legal()
     );
 }
 
-// the fixtures `cfg/bad-enum` and `cfg/bad-delegation`, and the Go messages
+/// A value the schema refuses (enum, minimum, pattern) is worded exactly as the original
+/// implementation worded it.
 #[test]
 fn test_a_value_the_schema_refuses_is_worded_as_go_words_it() {
     assert_eq!(
@@ -71,7 +73,8 @@ fn test_a_value_the_schema_refuses_is_worded_as_go_words_it() {
     );
 }
 
-// the wrong-shape messages: what the key holds, and what it should
+/// A value of the wrong shape says what it holds and what was expected, and shape faults
+/// are told apart from value faults.
 #[test]
 fn test_a_value_of_the_wrong_shape_says_what_it_holds_and_what_was_expected() {
     assert_eq!(
@@ -102,26 +105,9 @@ fn test_a_value_of_the_wrong_shape_says_what_it_holds_and_what_was_expected() {
     assert!(!validate(&parse("schema_version: 8\nruntime:\n  use: laptop\n"))[0].is_shape());
 }
 
-// the five keys nothing read are gone from the schema: each is now an unknown key
-#[test]
-fn the_deleted_keys_and_flags_are_rejected_as_unknown() {
-    for key in [
-        "isolation_images",
-        "isolation_devcontainer_service",
-        "isolation_engines",
-        "isolation_memory_limit",
-        "isolation_pids_limit",
-    ] {
-        let said = texts(&format!("schema_version: 8\n{key}: x\n"));
-        assert!(
-            said[0].starts_with(&format!("unknown key `{key}` in config.yaml")),
-            "{key}: {said:?}"
-        );
-    }
-}
-
-// S2: the flat `isolation_base` is gone with the five unread keys; the same setting lives under
-// the container variants of `runtime`
+/// The retired flat `isolation_*` keys are unknown, the image base now lives under the
+/// container variants of `runtime`, and the `isolation` section still exists for its
+/// home-only members.
 #[test]
 fn no_flat_isolation_key_is_accepted_and_isolation_base_is_accepted_under_the_section() {
     for key in [
@@ -157,7 +143,8 @@ fn no_flat_isolation_key_is_accepted_and_isolation_base_is_accepted_under_the_se
     assert!(!texts("schema_version: 8\nisolation:\n  base: ''\n").is_empty());
 }
 
-// the schema's four duration and age patterns, and the one that is any of two shapes
+/// Durations, ages and the list window take the shapes the schema gives them, and other
+/// text is refused.
 #[test]
 fn test_durations_ages_and_limits_take_the_shapes_the_schema_gives_them() {
     assert!(texts("delegation:\n  idle_timeout: 1h30m\n").is_empty());
@@ -172,12 +159,14 @@ fn test_durations_ages_and_limits_take_the_shapes_the_schema_gives_them() {
     assert_eq!(texts("non_tty_format: pdf\n").len(), 1);
 }
 
+/// An integer equal to its schema minimum is legal.
 #[test]
 fn test_an_integer_equal_to_its_minimum_is_legal() {
     assert!(texts("schema_version: 8\ndelegation:\n  concurrency: 1\n  depth: 1\n").is_empty());
 }
 
-// plan supersedes Go: D28 (json and text only); Go's schema also allows yaml, toml and markdown
+/// Output formats that were dropped (yaml, toml, markdown) are refused as a non-tty
+/// format; only json and text remain.
 #[test]
 fn test_a_dropped_output_format_is_not_a_non_tty_format() {
     for dropped in ["yaml", "toml", "markdown"] {
@@ -189,7 +178,8 @@ fn test_a_dropped_output_format_is_not_a_non_tty_format() {
     }
 }
 
-// overlay.go KnownPath: the schema's paths, a label under a map is free
+/// A path is known when the schema describes it, and a label under a free-form map is
+/// free.
 #[test]
 fn test_known_paths() {
     let p = |s: &str| s.split('.').map(ToString::to_string).collect::<Vec<_>>();
@@ -204,7 +194,7 @@ fn test_known_paths() {
     assert!(!known_path(&p("editor.nope")));
 }
 
-// overlay.go ValidateAt: an override value is checked at its path
+/// An override value is checked against the schema at its own path.
 #[test]
 fn test_an_override_value_is_checked_at_its_path() {
     let p = |s: &str| s.split('.').map(ToString::to_string).collect::<Vec<_>>();
@@ -217,8 +207,8 @@ fn test_an_override_value_is_checked_at_its_path() {
     assert!(validate_at(&p("companions"), &Value::Seq(vec![Value::Str("a".into())])).is_err());
 }
 
-// config.go resolveConfigSection: the sections, in the order `config show
-// nonsense` names them
+/// The sections list names the top-level keys in the order `config show` names them, and
+/// no longer holds `permissions`.
 #[test]
 fn test_the_sections_are_the_top_level_keys_in_go_s_order() {
     assert_eq!(SECTIONS[0], "schema_version");
@@ -230,7 +220,8 @@ fn test_the_sections_are_the_top_level_keys_in_go_s_order() {
     assert!(!SECTIONS.contains(&"permissions"));
 }
 
-// the string patterns the schema writes, each accepting and refusing
+/// Each string pattern of the schema (prefix key, list window, age) accepts its good
+/// values and refuses its bad ones.
 #[test]
 fn test_each_string_pattern_accepts_and_refuses() {
     let cases: [(Pat, &[&str], &[&str]); 3] = [
@@ -260,7 +251,8 @@ fn test_each_string_pattern_accepts_and_refuses() {
     }
 }
 
-// overlay.go KnownPath: where the schema describes a path
+/// The schema describes exactly the paths it lists, including per-engine agent blocks,
+/// and none of the retired ones.
 #[test]
 fn test_the_schema_describes_exactly_the_paths_it_lists() {
     let path = |p: &[&str]| -> Vec<String> { p.iter().map(ToString::to_string).collect() };
@@ -291,7 +283,8 @@ fn test_the_schema_describes_exactly_the_paths_it_lists() {
     }
 }
 
-// the validator's names for what a scalar reads as
+/// A scalar reads as a number, boolean or string by what it looks like, with only
+/// lowercase `true` and `false` booleans.
 #[test]
 fn test_a_scalar_reads_as_the_type_the_validator_names() {
     for (text, kind) in [
@@ -311,8 +304,8 @@ fn test_a_scalar_reads_as_the_type_the_validator_names() {
     }
 }
 
-// generation 9: a registration is a name, and its state a word (OD-9,
-// OD-10): a command is an unknown key (hard migrate).
+/// A companion is registered by name with an enabled or disabled state word; a command
+/// key or a name list is refused.
 #[test]
 fn test_a_companion_is_registered_by_name_with_a_state_word() {
     assert_eq!(
@@ -337,11 +330,14 @@ fn test_a_companion_is_registered_by_name_with_a_state_word() {
 
 const ENGINES_DOC: &str = "schema_version: 9\nengines:\n  claude-code:\n    command: claude\n    session_home: session\n    auth:\n      use: api-key\n      api-key:\n        env: {ANTHROPIC_API_KEY: '${env:ANTHROPIC_API_KEY}'}\n    runtime:\n      use: container-rootless\n    env: {HTTPS_PROXY: '${env:HTTPS_PROXY}'}\n  opencode:\n    auth:\n      use: none\nagents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code:\n        model: haiku\n        effort: low\n        permissions:\n          mode: plan\n      opencode:\n        model: opencode/big-pickle\n    profiles: [p1]\n    runtime:\n      use: host\n    env: {ALPHA: '${env:ALPHA}'}\n";
 
+/// The engines block and an agent's per-engine model and effort are legal.
 #[test]
 fn test_the_engines_block_and_an_agent_s_engine_model_and_effort_are_legal() {
     assert_eq!(texts(ENGINES_DOC), Vec::<String>::new());
 }
 
+/// Every credential form (none, login with a file, api-key, subscription) is legal, and a
+/// bare word, list or empty or malformed block is refused.
 #[test]
 fn test_every_auth_form_is_legal_and_no_other_is() {
     for auth in [
@@ -365,9 +361,8 @@ fn test_every_auth_form_is_legal_and_no_other_is() {
     }
 }
 
-// the engines are the adapters' (open): the schema names no engine, and a
-// block's own keys are judged under any name; which names are real is
-// `check_variants`'s
+/// An engine block is judged under any engine name, since adapters declare the engines,
+/// and an unknown key inside it is refused.
 #[test]
 fn test_an_engine_block_is_judged_under_any_name_and_a_stranger_key_in_it_is_refused() {
     assert_eq!(
@@ -381,6 +376,8 @@ fn test_an_engine_block_is_judged_under_any_name_and_a_stranger_key_in_it_is_ref
     );
 }
 
+/// An engine block refuses a bad session home, runtime, empty command and bad environment
+/// name.
 #[test]
 fn test_the_engine_block_refuses_values_the_schema_does_not_give() {
     for (key, value) in [
@@ -395,8 +392,7 @@ fn test_the_engine_block_refuses_values_the_schema_does_not_give() {
     assert_eq!(said.len(), 1, "{said:?}");
 }
 
-// owner ruling of 2026-11-13 (superseding 44(b) for this key): an agent says
-// its own session_home, in the engine block's words
+/// An agent's session home takes the same words as the engine block's, and no others.
 #[test]
 fn test_an_agent_s_session_home_takes_the_engine_block_s_words() {
     for word in ["session", "host"] {
@@ -407,8 +403,8 @@ fn test_an_agent_s_session_home_takes_the_engine_block_s_words() {
     assert_eq!(said.len(), 1, "{said:?}");
 }
 
-// An agent says what it is for in a free-text `description`; an empty one
-// says nothing, so it is refused as an empty model is.
+/// An agent may say what it is for in a non-empty description; an empty one says nothing
+/// and is refused.
 #[test]
 fn test_an_agent_may_say_what_it_is_for_in_a_non_empty_description() {
     let said = texts("schema_version: 10\nagents:\n  dev:\n    description: Implements Rust changes test-first\n");
@@ -417,7 +413,8 @@ fn test_an_agent_may_say_what_it_is_for_in_a_non_empty_description() {
     assert_eq!(empty.len(), 1, "{empty:?}");
 }
 
-// ruling 40: model, effort and permissions are the agent's, not the engine's
+/// Model, effort and permissions belong to the agent, so they are unknown keys in an
+/// engine block.
 #[test]
 fn test_model_effort_and_permissions_are_not_engine_block_keys() {
     for key in ["model", "effort", "permissions"] {
@@ -432,7 +429,8 @@ fn test_model_effort_and_permissions_are_not_engine_block_keys() {
     }
 }
 
-// ruling 41: no versioning, no migration: the retired keys are unknown keys
+/// The retired `llm` block, `llm` label and `engine_home` are refused as ordinary unknown
+/// keys, with no alias.
 #[test]
 fn test_the_retired_llm_block_and_label_and_engine_home_are_unknown_keys() {
     let said = texts("schema_version: 9\nllm:\n  configs:\n    big:\n      type: claude-code\n");
@@ -453,15 +451,7 @@ fn test_the_retired_llm_block_and_label_and_engine_home_are_unknown_keys() {
     );
 }
 
-#[test]
-fn test_the_top_level_keys_gain_engines_and_lose_llm() {
-    let said = texts("schema_version: 9\nzzz: 1\n");
-    assert!(said[0].contains("engines"), "{said:?}");
-    assert!(!said[0].contains(" llm,"), "{said:?}");
-}
-
-// owner amendment (2026-11-09): hard migrate, one auth key. The top-level
-// `auth: login|token` is an ordinary unknown key, like `llm`; no alias.
+/// The old top-level `auth` key is an ordinary unknown key, with no alias.
 #[test]
 fn test_the_top_level_auth_key_is_an_unknown_key() {
     let said = texts("schema_version: 9\nauth: token\n");
@@ -476,9 +466,8 @@ fn test_the_top_level_auth_key_is_an_unknown_key() {
     );
 }
 
-// Owner ruling: no `env_host`. An engine gets its curated allowlist plus the
-// names in `env`, and there is no mode that passes the host environment; the
-// key is an ordinary unknown key (hard migrate, no alias).
+/// `env_host` is an unknown key of an agent and of an engine block, since no mode passes
+/// the whole host environment.
 #[test]
 fn test_env_host_is_an_unknown_key_of_an_agent_and_of_an_engine_block() {
     let agent =
@@ -498,7 +487,7 @@ fn test_env_host_is_an_unknown_key_of_an_agent_and_of_an_engine_block() {
     );
 }
 
-// An array's children are addressed by index alone.
+/// An array's items are addressed by index alone.
 #[test]
 fn test_only_an_index_names_an_array_s_item() {
     let at = |tail: &str| {
@@ -513,10 +502,8 @@ fn test_only_an_index_names_an_array_s_item() {
     assert!(at("first").is_none());
 }
 
-// Ruling 57 (2026-11-09), hard migrate: an agent's model, effort and
-// permission mode live in its per-engine block `agents.<n>.engine.<e>`; the
-// flat `model` / `effort` and the old engine-keyed `permissions.<engine>` map
-// are ordinary unknown keys (no alias).
+/// An agent's flat `model`, `effort` and engine-keyed `permissions` are unknown keys,
+/// since they live in the per-engine block.
 #[test]
 fn test_an_agent_s_flat_model_effort_and_engine_keyed_permissions_are_unknown_keys() {
     for (doc, key) in [
@@ -537,9 +524,7 @@ fn test_an_agent_s_flat_model_effort_and_engine_keyed_permissions_are_unknown_ke
     }
 }
 
-// Owner ruling 134 (2026-11-11), hard migrate: the engine-neutral posture
-// (`permissions.approver`, `approval_timeout`, `sandbox`, `network`) is gone
-// at the project level and on an agent: its section is an unknown key.
+/// The engine-neutral posture keys are unknown at the project level and on an agent.
 #[test]
 fn test_the_engine_neutral_posture_is_an_unknown_key_at_the_project_and_on_an_agent() {
     for key in [
@@ -565,9 +550,8 @@ fn test_the_engine_neutral_posture_is_an_unknown_key_at_the_project_and_on_an_ag
     }
 }
 
-// Owner rulings 135, 137: an agent's engine block's `permissions` is the
-// engine's own document: any keys, any values, any depth are taken, and
-// nothing inside it is checked.
+/// An agent's engine permissions are the engine's own document: any keys, values and
+/// depth are taken and nothing inside is checked.
 #[test]
 fn test_an_agent_s_engine_permissions_take_any_document() {
     for engine in ["claude-code", "opencode"] {
@@ -578,9 +562,8 @@ fn test_an_agent_s_engine_permissions_take_any_document() {
     }
 }
 
-// The per-engine block of an agent holds only model, effort and permissions
-// (runtime and env are the agent's, engine-neutral); which engine names are
-// real is `check_variants`'s.
+/// An agent's engine block holds only model, effort and permissions, and an empty model
+/// or empty engine selector is refused.
 #[test]
 fn test_an_agent_s_engine_block_holds_model_effort_and_permissions() {
     let said = texts("schema_version: 11\nagents:\n  dev:\n    engine:\n      claude-code:\n        runtime: host\n");
@@ -593,14 +576,16 @@ fn test_an_agent_s_engine_block_holds_model_effort_and_permissions() {
     assert!(texts("schema_version: 11\nagents:\n  dev:\n    engine: { use: '' }\n").len() == 1);
 }
 
-// owner ruling 3 (2026-12-06): every engine key is overridable by an agent
+/// An agent may say every key an engine block says, so any engine key is overridable by
+/// an agent.
 #[test]
 fn test_an_agent_may_say_every_key_an_engine_block_says() {
     let doc = "schema_version: 11\nagents:\n  dev:\n    command: mine\n    session_home: host\n    approval_timeout: 30s\n    runtime: { use: host }\n    env: { A: '${env:A}' }\n    auth: { use: login, login: { file: /f } }\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
-// the image base is differentiated: ctxloom, devcontainer, or an image with its ref
+/// A container variant's base is a selector over ctxloom, devcontainer or an image with
+/// its reference; any other form is refused.
 #[test]
 fn test_a_container_variant_s_base_is_a_selector_over_ctxloom_devcontainer_and_image() {
     for base in [
@@ -621,9 +606,8 @@ fn test_a_container_variant_s_base_is_a_selector_over_ctxloom_devcontainer_and_i
     }
 }
 
-// Owner rulings 59, 60 and 106 (2026-11-09/10), hard migrate: no boolean is
-// left in what a person writes. The five booleans and the old output key are
-// ordinary unknown keys (no alias, no reader, no migration, no warning).
+/// The retired boolean keys and the old output key are unknown keys with no alias, and
+/// unknown members of the config, sync and output sections list their known keys.
 #[test]
 fn test_the_retired_boolean_keys_and_output_dir_are_unknown_keys() {
     for (doc, key) in [
@@ -656,8 +640,8 @@ fn test_the_retired_boolean_keys_and_output_dir_are_unknown_keys() {
     );
 }
 
-// Each former boolean is a word now, and only its words are taken: the old
-// `true` / `false` spellings are refused like any other value.
+/// Each former boolean is now a word key that takes only its words, and `true` or `false`
+/// is refused with the list of words.
 #[test]
 fn test_each_former_boolean_takes_only_its_words() {
     for (key, words, refused) in [
@@ -702,8 +686,7 @@ fn test_each_former_boolean_takes_only_its_words() {
     }
 }
 
-// Ruling 106: `output.dir` is a path, absolute or relative to the project
-// root; an empty one says nothing and is refused.
+/// `output.dir` is a non-empty path, absolute or relative to the project root.
 #[test]
 fn test_output_dir_is_a_non_empty_path() {
     for dir in ["ctxloom/", "/var/out", "docs/sessions"] {
@@ -718,8 +701,8 @@ fn test_output_dir_is_a_non_empty_path() {
     );
 }
 
-// With the booleans gone, nothing in the schema is typed boolean: a value that
-// reads `true` at a schema'd string key is a string.
+/// No key of the schema is typed boolean, so a value reading `true` at a string key is a
+/// string.
 #[test]
 fn test_no_key_of_the_schema_is_a_boolean() {
     for path in [
@@ -734,8 +717,8 @@ fn test_no_key_of_the_schema_is_a_boolean() {
     }
 }
 
-// The home-only keys are taken out of a project layer (and named), the
-// section with it when nothing else is left; nothing else is touched.
+/// Home-only keys are taken out of a project layer and named, and a section left empty
+/// goes with them; nothing else is touched.
 #[test]
 fn test_home_only_keys_are_taken_out_of_a_layer() {
     let mut layer =
@@ -750,8 +733,7 @@ fn test_home_only_keys_are_taken_out_of_a_layer() {
     assert_eq!(none, parse("daemon:\n  other: x\nworkspace: none\n"));
 }
 
-// Owner, 2026-11-15: `daemon.drain_timeout` is a span of the one grammar,
-// or `now`, and the home config's alone (taken out of a project layer).
+/// The daemon drain timeout is a span or `now`, and is the home config's alone.
 #[test]
 fn test_the_drain_timeout_is_a_span_said_by_the_home_config_alone() {
     for good in ["5m", "1h30m", "90s", "0s", "now", "500ms", "1.5h", "2 days"] {
@@ -768,9 +750,8 @@ fn test_the_drain_timeout_is_a_span_said_by_the_home_config_alone() {
     assert_eq!(layer, parse("workspace: none\n"));
 }
 
-// OD-41 (D16): `engines.<e>.approval_timeout` is a span of the one grammar,
-// or `now`, of every engine's block; said in a project layer too (it is not
-// one of ruling 46's keys, nor the home config's alone).
+/// An engine's approval timeout is a span or `now` and may be said in a project layer; an
+/// agent may override it too.
 #[test]
 fn test_an_engines_approval_timeout_is_a_span_or_now() {
     for good in ["5m", "1h", "90s", "2s", "0s", "now", "500ms"] {
@@ -796,14 +777,15 @@ fn test_an_engines_approval_timeout_is_a_span_or_now() {
     assert!(validate(&agent).is_empty());
 }
 
-// RED (docs/plans/engine-env-templating.plan.md, folic-kennel): `env` is a mapping
-// of templates at schema 10 (one shape per version).
+/// An env mapping of templates, with env, file and ctxloom references and defaults, has
+/// no violation.
 #[test]
 fn test_an_env_mapping_of_templates_has_no_violation() {
     let doc = "schema_version: 10\nengines:\n  claude-code:\n    env:\n      ANTHROPIC_API_KEY: \"${env:MY_KEY}\"\n      TEAM_MODE: strict\n      DATA: \"${ctxloom:user_home}/.x\"\n      SECRET: \"${dotenv:SECRET}\"\n      PROXY: \"http://${env:H:-localhost}:80\"\nagents:\n  dev:\n    env:\n      ALPHA: \"${env:ALPHA}\"\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
+/// An env written as a name list is refused at the current schema, naming its path.
 #[test]
 fn test_an_env_list_is_refused_at_schema_10() {
     let said = texts("schema_version: 10\nengines:\n  claude-code:\n    env: [HTTPS_PROXY]\n");
@@ -813,6 +795,7 @@ fn test_an_env_list_is_refused_at_schema_10() {
     );
 }
 
+/// An env key that collides with the run's own variables is refused.
 #[test]
 fn test_an_env_key_of_the_runs_own_names_is_refused() {
     let said = texts("schema_version: 10\nengines:\n  opencode:\n    env:\n      CTXLOOM_RUN: x\n");
@@ -823,6 +806,7 @@ fn test_an_env_key_of_the_runs_own_names_is_refused() {
     );
 }
 
+/// An unknown `ctxloom:` value in an env template is refused.
 #[test]
 fn test_an_unknown_ctxloom_value_in_a_template_is_refused() {
     let said = texts(
@@ -831,6 +815,8 @@ fn test_an_unknown_ctxloom_value_in_a_template_is_refused() {
     assert!(said.iter().any(|s| s.contains("nope")), "{said:?}");
 }
 
+/// A literal in env that looks like a secret is found by its path while references and
+/// plain settings are not.
 #[test]
 fn test_a_literal_that_looks_like_a_secret_is_found_and_a_reference_is_not() {
     let doc = parse("engines:\n  claude-code:\n    env:\n      KEY: sk-ant-oat01-Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6\n      TEAM_MODE: strict\n      VIA: \"${env:MY_KEY}\"\nagents:\n  dev:\n    env:\n      TOKEN: Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6Pq0Sy\n"); // gitleaks:allow
@@ -841,14 +827,14 @@ fn test_a_literal_that_looks_like_a_secret_is_found_and_a_reference_is_not() {
     assert!(secret_literals(&parse("agents:\n  dev:\n    engine: claude-code\n")).is_empty());
 }
 
-// Owner ruling 2026-12-01: ctxloom's own functions each name an agent, in a
-// closed map.
+/// Infrastructure names an agent for each of ctxloom's own functions.
 #[test]
 fn test_infrastructure_names_an_agent_per_function() {
     let doc = "schema_version: 10\ninfrastructure:\n  titling: titler\n  distilling: distiller\n";
     assert_eq!(texts(doc), Vec::<String>::new());
 }
 
+/// An unknown infrastructure function is refused with the functions there are.
 #[test]
 fn test_an_unknown_infrastructure_function_is_refused_naming_the_functions_there_are() {
     assert_eq!(
@@ -857,6 +843,7 @@ fn test_an_unknown_infrastructure_function_is_refused_naming_the_functions_there
     );
 }
 
+/// An infrastructure function's agent name must not be empty.
 #[test]
 fn test_an_infrastructure_agent_name_must_not_be_empty() {
     assert_eq!(
@@ -870,11 +857,14 @@ fn test_an_infrastructure_agent_name_must_not_be_empty() {
 // fact. Both are the home config's alone.
 const MAPS_DOC: &str = "isolation:\n  wsl_distro: Ubuntu\n  projects:\n    swift-brook:\n      maps:\n        - host: ~/data\n          to: /data\n          access: rw\n          ctxloom_home: as-is\n        - host: /srv/shared\n";
 
+/// Isolation project maps with a host, target, access and home view are accepted.
 #[test]
 fn test_the_isolation_projects_maps_have_a_shape_the_schema_accepts() {
     assert_eq!(texts(MAPS_DOC), Vec::<String>::new());
 }
 
+/// A map with no host, a relative path, a bad access word or an unknown member is
+/// refused, naming the dotted path.
 #[test]
 fn test_a_map_with_a_bad_shape_names_the_dotted_path() {
     let bad = |map: &str| {
@@ -904,6 +894,8 @@ fn test_a_map_with_a_bad_shape_names_the_dotted_path() {
     );
 }
 
+/// The home-only table names its three keys, each with a reason and advice, and
+/// `isolation.base` is not among them.
 #[test]
 fn test_the_home_only_table_names_three_keys_each_with_reason_and_advice() {
     let pairs: Vec<(&str, &str)> = HOME_ONLY.iter().map(|e| (e.section, e.key)).collect();
@@ -927,6 +919,7 @@ fn test_the_home_only_table_names_three_keys_each_with_reason_and_advice() {
     assert!(home_only_at("isolation.base").is_none());
 }
 
+/// A project layer loses the home-only isolation keys and keeps `base`.
 #[test]
 fn test_a_project_layer_loses_the_isolation_home_only_keys_and_keeps_base() {
     let mut layer = parse(
@@ -939,8 +932,8 @@ fn test_a_project_layer_loses_the_isolation_home_only_keys_and_keeps_base() {
     assert_eq!(layer, parse("isolation:\n  base: ctxloom\n"));
 }
 
-// YAML reads a bare `~` as null, so `host: ~` is no string: the schema
-// refuses it, and the way to name the user's home alone is `host: '~'`.
+/// A bare `~` host reads as null and is refused, while a quoted `'~'` names the user's
+/// home.
 #[test]
 fn test_a_bare_tilde_host_is_null_and_refused_while_a_quoted_one_stands() {
     let doc = |host: &str| {
@@ -950,9 +943,8 @@ fn test_a_bare_tilde_host_is_null_and_refused_while_a_quoted_one_stands() {
     assert!(!texts(&doc("~")).is_empty());
 }
 
-// a map's host is a path in any host's form: Windows drive paths with either
-// slash and UNC paths stand; a drive with no path, or a relative path, is
-// refused
+/// A map's host is a path in any host's form (unix, home, Windows drive, UNC); a bare
+/// drive or relative path is refused.
 #[test]
 fn test_a_map_host_is_a_path_in_any_hosts_form() {
     let doc = |host: &str| {

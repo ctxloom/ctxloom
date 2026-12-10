@@ -1,11 +1,7 @@
 use super::*;
 
-// Owner ruling 111: the registry a new project starts with seeds no remote;
-// it was Go's resources/default-remotes.yaml at ca14d6046, which seeded
-// `ctxloom-default`. Its header is a DRAFT (smoke 2026-11-19): under rulings
-// 117 and 126 nothing built in is guidance (the built-in bundle is never
-// injected), so a fresh project's assistant is given none until a remote is
-// added; it said "ctxloom's default content is built in and needs no remote".
+/// A new project's registry seeds no remote and its header says no guidance is built in,
+/// so a fresh assistant is given none until a remote is added.
 #[test]
 fn test_the_default_remotes_seed_no_remote() {
     assert_eq!(
@@ -15,9 +11,8 @@ fn test_the_default_remotes_seed_no_remote() {
     assert!(!DEFAULT_REMOTES.contains("ctxloom-default"));
 }
 
-// Owner ruling 117 (narrowing 110, 111): the seeded profile is BARE. It
-// inherits nothing and names no bundle, built in or a remote's: a fresh
-// project starts with no coding guidance until a remote is added.
+/// The seeded profile inherits nothing and names no bundle, so a fresh project starts
+/// with no coding guidance until a remote is added.
 #[test]
 fn test_the_seed_profile_is_bare() {
     let seeded = crate::profile::Profile::decode(SEED_PROFILE).expect("it decodes");
@@ -34,8 +29,8 @@ fn test_the_seed_profile_is_bare() {
     assert_eq!(SEED_NAME, "default");
 }
 
-// owner amendment (2026-11-09): no engine-label registry, no top-level auth; the agent
-// names its engine, and the engine block is the user's
+/// The scaffolded config names the engine on the default agent and holds no engine
+/// registry or top-level auth; the engine block is the user's.
 #[test]
 fn test_the_scaffold_binds_the_default_agent_to_its_engine() {
     for engine in [
@@ -53,6 +48,7 @@ fn test_the_scaffold_binds_the_default_agent_to_its_engine() {
     }
 }
 
+/// The scaffolded config passes this build's schema and its text and section forms agree.
 #[test]
 fn test_what_it_scaffolds_is_a_config_this_build_reads() {
     for engine in ["claude-code", "opencode", "mock"] {
@@ -71,10 +67,8 @@ fn test_what_it_scaffolds_is_a_config_this_build_reads() {
     }
 }
 
-// Step 10c U6: init's answers are written in the config the scaffold
-// creates, so its one create holds them: `output.dir` and
-// `config.premised`, each only when answered, the keys sorted as a fresh
-// document's are.
+/// Init's answers (`output.dir`, `config.premised`) are written into the scaffolded
+/// config only when answered, with sorted keys, and the result still validates.
 #[test]
 fn test_init_answers_ride_in_the_scaffolded_config() {
     assert_eq!(
@@ -109,8 +103,8 @@ fn test_init_answers_ride_in_the_scaffolded_config() {
     assert!(!dir_only.contains("premised"), "{dir_only}");
 }
 
-// The nested `.gitignore`: the comment, then each private-state pattern on a
-// line of its own, and nothing it lists is left to git.
+/// The nested `.gitignore` starts with its comment, lists each private-state pattern on
+/// its own line, and leaves none of them to git.
 #[test]
 fn test_the_nested_gitignore_lists_every_private_state_pattern() {
     let text = nested_gitignore();
@@ -126,8 +120,8 @@ fn test_the_nested_gitignore_lists_every_private_state_pattern() {
     assert!(unignored_private_state(None, Some(&text)).is_empty());
 }
 
-// hand-test 2 2026-11-11: the header named Go's `gitignore.PrivateStatePatterns`
-// and told the reader to change it; the list is ctxloom's own.
+/// The nested `.gitignore` header does not refer to Go's source list and says ctxloom
+/// rewrites the file wholesale.
 #[test]
 fn test_the_nested_gitignore_names_no_go_source() {
     let text = nested_gitignore();
@@ -139,15 +133,16 @@ fn test_the_nested_gitignore_names_no_go_source() {
     );
 }
 
-// Landlock design 8A: a session's directory is in the ctxloom home, so the
-// project's `.ctxloom` has no sessions directory to keep out of git.
+/// The project's `.ctxloom` keeps no sessions directory, since sessions live in the
+/// ctxloom home, so nothing about sessions is ignored there.
 #[test]
 fn test_the_sessions_directory_is_no_private_state_of_the_project() {
     assert!(!PRIVATE_STATE_PATTERNS.contains(&"/sessions"));
     assert!(!nested_gitignore().contains("sessions"));
 }
 
-// Hand-test 2026-11-10: with no ignore file every pattern is git's to see.
+/// With no ignore file every private-state pattern is left to git, and comments and blank
+/// lines ignore nothing.
 #[test]
 fn test_with_no_ignore_file_all_private_state_is_unignored() {
     assert_eq!(unignored_private_state(None, None), PRIVATE_STATE_PATTERNS);
@@ -158,15 +153,16 @@ fn test_with_no_ignore_file_all_private_state_is_unignored() {
     );
 }
 
-// The nested file's lines, with or without the leading `/` and a trailing `/`.
+/// The nested ignore file's lines count with or without the leading `/` or trailing `/`
+/// and surrounding blanks.
 #[test]
 fn test_the_nested_spellings_each_ignore_their_pattern() {
     let nested = "cache/\nproject-id\n /state \n";
     assert_eq!(unignored_private_state(None, Some(nested)), ["*.lock"]);
 }
 
-// The root file's `.ctxloom/` spellings, anchored or not; an unanchored glob
-// by itself; a bare name at the root is some other directory's.
+/// The root ignore file's `.ctxloom/` spellings, anchored or not, count as ignoring a
+/// pattern; a bare name at the root belongs to some other directory.
 #[test]
 fn test_the_root_spellings_each_ignore_their_pattern() {
     let root = ".ctxloom/cache/\n.ctxloom/project-id\n/.ctxloom/state/\n*.lock\n";

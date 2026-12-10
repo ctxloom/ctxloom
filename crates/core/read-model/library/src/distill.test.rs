@@ -5,7 +5,9 @@ use super::*;
 
 const DIGEST: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-// T30: only a recorded digest that is the source's now is fresh.
+/// A distilled form is fresh only while its recorded digest matches its source's digest;
+/// no form is none, a mismatch is stale, and a form that records no digest is always
+/// stale.
 #[test]
 fn test_a_distilled_form_is_fresh_only_while_its_recorded_digest_is_its_source_s() {
     assert_eq!(state("", "", ""), DistilledState::None);
@@ -17,6 +19,7 @@ fn test_a_distilled_form_is_fresh_only_while_its_recorded_digest_is_its_source_s
     assert_eq!(state("short", "", ""), DistilledState::Stale);
 }
 
+/// Each distilled state has its display word, and a form defaults to none.
 #[test]
 fn test_each_state_has_its_word() {
     assert_eq!(DistilledState::None.word(), "none");
@@ -25,13 +28,15 @@ fn test_each_state_has_its_word() {
     assert_eq!(DistilledState::default(), DistilledState::None);
 }
 
+/// A source is identified by the SHA-256 of its bytes.
 #[test]
 fn test_a_source_is_recorded_by_the_sha256_of_its_bytes() {
     assert_eq!(source_digest(b""), DIGEST);
     assert_eq!(source_digest(b"abc"), crate::sha256::hex(b"abc"));
 }
 
-// content_distill.feature: the floor is proportional, under 2% of the source.
+/// An answer under 2% of its source is rejected as implausibly short, counted trimmed and
+/// in characters; a short source asks only a short answer, and an empty source none.
 #[test]
 fn test_an_answer_under_two_percent_of_its_source_is_implausibly_short() {
     let source = "x".repeat(1000);
@@ -54,6 +59,8 @@ fn test_an_answer_under_two_percent_of_its_source_is_implausibly_short() {
     assert!(implausibly_short("a long enough source", ""));
 }
 
+/// The distill request is the prompt followed by the trimmed body wrapped in its content
+/// tags.
 #[test]
 fn test_the_request_is_the_prompt_then_the_body_inside_its_tags() {
     assert_eq!(
@@ -62,6 +69,8 @@ fn test_the_request_is_the_prompt_then_the_body_inside_its_tags() {
     );
 }
 
+/// A distilled file starts with front matter recording the source digest, then the
+/// trimmed answer, so freshness can be checked later.
 #[test]
 fn test_a_distilled_file_records_its_source_s_digest_before_the_answer() {
     assert_eq!(

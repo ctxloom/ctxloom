@@ -2,7 +2,7 @@
 
 use super::*;
 
-// TestEstimate
+/// The token estimate is one per four bytes, rounded up, and zero for empty text.
 #[test]
 fn test_estimate() {
     for (text, want) in [("", 0), ("abcd", 1), ("abcdefghi", 3)] {
@@ -10,8 +10,8 @@ fn test_estimate() {
     }
 }
 
-// TestEstimate_CountsBytesNotCharacters: four CJK characters are twelve bytes
-// in UTF-8: three tokens on the byte reading, one on the character reading.
+/// The estimate counts UTF-8 bytes, not characters, so four CJK characters (twelve bytes)
+/// cost three tokens, not one.
 #[test]
 fn test_estimate_counts_bytes_not_characters() {
     let four_cjk = "\u{4e16}\u{754c}\u{4e4b}\u{5fc3}";
@@ -19,7 +19,7 @@ fn test_estimate_counts_bytes_not_characters() {
     assert_eq!(estimate(four_cjk), 12 / BYTES_PER_TOKEN);
 }
 
-// TestEstimate_NonEmptyTextIsNeverZeroTokens
+/// Any non-empty text costs at least one token; only empty text costs zero.
 #[test]
 fn test_non_empty_text_is_never_zero_tokens() {
     assert_eq!(

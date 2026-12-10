@@ -149,6 +149,15 @@ impl Edge for TestEdge {
                 .await?;
         Ok(slice.pages)
     }
+
+    async fn head(&self, cover: &Cover) -> Result<u64, StoreError> {
+        let stream = StreamRef::try_from(cover)?;
+        Ok(
+            angzarr_embedded::angzarr_ports::EventStore::head(&self.store, stream)
+                .await?
+                .next_sequence,
+        )
+    }
 }
 
 pub fn uuid(text: &str) -> Uuid {

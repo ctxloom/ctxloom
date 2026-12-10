@@ -43,8 +43,12 @@ use run_ports::{
 /// its launch is given up as never started.
 pub const START_WITHIN: Duration = Duration::from_secs(60);
 
-/// How often a waiting session reads its run for the frontend's reports.
-pub const POLL: Duration = Duration::from_millis(100);
+/// The longest a waiting session waits between two looks at the frontend's
+/// reports. The store's commit wakes it sooner ([`Waits::wait`]); this bound
+/// is for a commit the store's signal does not carry: the signal reaches
+/// only commits through this process's store handles, and another
+/// process's commit is never signalled.
+pub const RECHECK: Duration = Duration::from_secs(5);
 
 /// A session to prepare: what a hosted one-shot is asked (its project,
 /// where and in what its client runs, S7, and what it asks), the run
@@ -90,9 +94,18 @@ pub trait FrontendReports: Send + Sync {
 }
 
 /// The time a waiting session waits in: a pause, and how long since it
-/// began. The root's is the clock; a test's is a counter.
+/// began. The root's is the clock and the store's commit signal; a test's is
+/// a counter.
 pub trait Waits: Send + Sync {
     fn elapsed(&self) -> Duration;
+
+    /// Starts watching for a commit. Called before the reads a wait follows,
+    /// so a commit that lands between those reads and the wait ends it at
+    /// once instead of being missed.
+    fn arm(&self);
+
+    /// Waits until a commit lands after the last [`Waits::arm`], or until
+    /// `pause` has passed, whichever is first.
     fn wait(&self, pause: Duration);
 }
 
@@ -344,6 +357,7 @@ impl RunnerLauncher for Frontended {
         self.told.prepared(placed);
         let since = self.waits.elapsed();
         loop {
+            self.waits.arm();
             let seen = self.reports.seen(&at);
             if let Some(failed) = seen.failed {
                 return Err(failed);
@@ -366,7 +380,7 @@ impl RunnerLauncher for Frontended {
                     ),
                 });
             }
-            self.waits.wait(POLL);
+            self.waits.wait(RECHECK);
         }
     }
 }
@@ -402,6 +416,7 @@ impl Running for Frontend {
     /// that end is read here as the run's exit.
     fn finish(self: Box<Self>) -> Result<TurnOutput, LaunchFailure> {
         loop {
+            self.waits.arm();
             let seen = self.reports.seen(&self.at);
             if let Some(exit) = seen.exited {
                 return Ok(output(exit));
@@ -409,7 +424,7 @@ impl Running for Frontend {
             if seen.closed {
                 self.told.stop("closed");
             }
-            self.waits.wait(POLL);
+            self.waits.wait(RECHECK);
         }
     }
 }

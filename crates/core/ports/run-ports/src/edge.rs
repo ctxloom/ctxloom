@@ -89,4 +89,9 @@ pub trait Edge: Send + Sync {
         cover: &Cover,
         from: u64,
     ) -> impl Future<Output = Result<Vec<EventPage>, StoreError>> + Send;
+
+    /// The sequence the next event of `cover`'s stream will take (0 for an
+    /// absent stream): a lookup of the stream's head that reads no page, so a
+    /// follower learns whether a stream moved without reading it.
+    fn head(&self, cover: &Cover) -> impl Future<Output = Result<u64, StoreError>> + Send;
 }

@@ -1612,6 +1612,13 @@ impl<E: run_ports::Edge + 'static> run_ports::Edge for Dying<E> {
     ) -> Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError> {
         self.inner.events(cover, from).await
     }
+
+    async fn head(
+        &self,
+        cover: &angzarr_embedded::v1::Cover,
+    ) -> Result<u64, angzarr_embedded::StoreError> {
+        self.inner.head(cover).await
+    }
 }
 
 /// A projector that fails after a commit is said in the log, once per

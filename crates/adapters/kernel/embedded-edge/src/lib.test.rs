@@ -302,12 +302,16 @@ mod through_an_app {
             .exposed([(DOMAIN.to_string(), Expose::Loopback)].into())
             .start()
             .await;
-        EmbeddedEdge::new(Arc::new(app), || Sampled {
-            now: Timestamp {
-                seconds: 1,
-                nanos: 0,
-            },
-            command_id: Uuid::from_bytes([0x71; 16]),
+        let n = AtomicU8::new(0);
+        EmbeddedEdge::new(Arc::new(app), move || {
+            let n = n.fetch_add(1, Ordering::SeqCst) + 1;
+            Sampled {
+                now: Timestamp {
+                    seconds: i64::from(n),
+                    nanos: 0,
+                },
+                command_id: Uuid::from_bytes([0x70 | n; 16]),
+            }
         })
     }
 
@@ -356,6 +360,39 @@ mod through_an_app {
         assert_eq!(sequences(edge.events(&cover(), 0).await.unwrap()), [0, 1]);
         assert_eq!(sequences(edge.events(&cover(), 1).await.unwrap()), [1]);
         assert!(edge.events(&cover(), 2).await.unwrap().is_empty());
+    }
+
+    // head is the sequence the stream's next event takes, asked without
+    // reading a page: 0 for an absent stream.
+    #[tokio::test]
+    async fn head_is_the_next_sequence_of_the_stream() {
+        let edge = edge().await;
+        assert_eq!(edge.head(&cover()).await.unwrap(), 0);
+        edge.handle(on()).await.unwrap();
+        assert_eq!(edge.head(&cover()).await.unwrap(), 1);
+        edge.handle(off()).await.unwrap();
+        assert_eq!(edge.head(&cover()).await.unwrap(), 2);
+    }
+
+    // A read from a sequence upcasts only the pages it reads: the pages
+    // before `from` never reach the upcaster.
+    #[tokio::test]
+    async fn events_from_a_sequence_upcast_only_the_pages_read() {
+        static UPCAST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let edge = upcasting_edge(|old| {
+            UPCAST.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(old.clone())
+        })
+        .await;
+        edge.handle(on()).await.unwrap();
+        edge.handle(off()).await.unwrap();
+        // Deciding `off` replayed the stream through the rule already.
+        UPCAST.store(0, std::sync::atomic::Ordering::SeqCst);
+        let tail = edge.events(&cover(), 1).await.unwrap();
+        assert_eq!(tail.iter().map(|p| p.sequence).collect::<Vec<_>>(), [1]);
+        assert_eq!(UPCAST.load(std::sync::atomic::Ordering::SeqCst), 0);
+        edge.events(&cover(), 0).await.unwrap();
+        assert_eq!(UPCAST.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     /// A projector of the lamp's events that always fails, as a gap fill that

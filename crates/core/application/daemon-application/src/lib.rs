@@ -71,7 +71,7 @@ pub use tail::{stop_requested, BoxFuture, Logged, RunLog, RunTail};
 pub use terminal::{
     Created as TerminalCreated, FrontendReports, Frontended, Placed as TerminalPlaced,
     PreparedLaunches, Seen, TerminalHost, TerminalRequest, Terminals, Told as TerminalTold, Waits,
-    POLL, START_WITHIN,
+    RECHECK, START_WITHIN,
 };
 pub use watches::{signal_of, WatchPace, KEEPALIVE};
 

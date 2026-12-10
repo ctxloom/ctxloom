@@ -578,6 +578,13 @@ impl Config {
         duration_text::parse(&self.text("daemon.drain_timeout")).ok()
     }
 
+    /// Whether the supervisor runs the broker (a pinned nats-server) beside
+    /// the daemon server: `daemon.broker`, `on` or `off`, `off` unless it
+    /// says `on` (owner, 2026-12-10).
+    pub fn broker_on(&self) -> bool {
+        self.text("daemon.broker") == "on"
+    }
+
     /// Where a session's outputs go, as written: `output.dir`, else
     /// [`OUTPUT_DIR_DEFAULT`] (rulings 89, 106). Relative to the project
     /// root unless absolute; the caller knows the root.

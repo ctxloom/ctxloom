@@ -45,7 +45,10 @@ key-cli.workspace = true
 os.workspace = true
 process-env.workspace = true
 duration-text.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync"] }
+async-nats.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
 uuid.workspace = true
 sessions.workspace = true
 run-ports.workspace = true

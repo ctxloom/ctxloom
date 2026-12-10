@@ -7,11 +7,18 @@ use std::time::Duration;
 
 use ctxloom_compose::daemon::Health;
 
+use super::super::broker_error::BrokerError;
 use super::super::supervise::{
     self, backoff, Ended, Exited, Means, Phase, Seen, Server, CRASH_CAP, GRACE, HEALTHY_RESET,
     HEALTH_EVERY, LOOK_EVERY,
 };
-use super::{Broker, BrokerMeans, Guard, Process, Unstarted, READY_BOUND};
+use super::{Broker, BrokerMeans, Endpoint, Guard, Process, Unstarted, READY_BOUND};
+
+fn missing() -> BrokerError {
+    BrokerError::Missing {
+        path: "/nowhere/nats-server".to_string(),
+    }
+}
 
 fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
@@ -78,7 +85,8 @@ struct World {
     said: RefCell<Vec<String>>,
     published: RefCell<Vec<u32>>,
     withdrawn: Cell<usize>,
-    gave_up: RefCell<Vec<String>>,
+    downed: Cell<usize>,
+    gave_up: RefCell<Vec<BrokerError>>,
     terminated: RefCell<Vec<u32>>,
     killed: RefCell<Vec<u32>>,
     /// What was done, in order, to the broker and the server.
@@ -91,6 +99,13 @@ struct Fake<'a> {
 }
 
 impl Process for Fake<'_> {
+    fn endpoint(&self) -> Option<Endpoint> {
+        Some(Endpoint {
+            url: format!("nats://fake:{}", self.id()),
+            token: "token".to_string(),
+        })
+    }
+
     fn id(&self) -> u32 {
         200 + u32::try_from(self.index).expect("few spawns")
     }
@@ -135,6 +150,7 @@ impl World {
             said: RefCell::new(Vec::new()),
             published: RefCell::new(Vec::new()),
             withdrawn: Cell::new(0),
+            downed: Cell::new(0),
             gave_up: RefCell::new(Vec::new()),
             terminated: RefCell::new(Vec::new()),
             killed: RefCell::new(Vec::new()),
@@ -181,7 +197,7 @@ macro_rules! means {
                 .script
                 .borrow_mut()
                 .pop_front()
-                .ok_or_else(|| Unstarted::Permanent("the script ran out".to_string()))??;
+                .ok_or_else(|| Unstarted::Permanent(missing()))??;
             let mut spawned = world.spawned.borrow_mut();
             spawned.push(Spawned {
                 at: world.clock.get(),
@@ -219,9 +235,10 @@ macro_rules! means {
             world.end_process(pid);
             Ok(())
         };
-        let publish = |pid| world.published.borrow_mut().push(pid);
+        let publish = |process: &dyn Process| world.published.borrow_mut().push(process.id());
+        let down = || world.downed.set(world.downed.get() + 1);
         let withdraw = || world.withdrawn.set(world.withdrawn.get() + 1);
-        let gave_up = |why: &str| world.gave_up.borrow_mut().push(why.to_string());
+        let gave_up = |why: &BrokerError| world.gave_up.borrow_mut().push(why.clone());
         let say = |line: &str| world.said.borrow_mut().push(line.to_string());
         let $means = BrokerMeans {
             spawn: &spawn,
@@ -231,6 +248,7 @@ macro_rules! means {
             terminate: &terminate,
             kill: &kill,
             publish: &publish,
+            down: &down,
             withdraw: &withdraw,
             gave_up: &gave_up,
             say: &say,
@@ -282,7 +300,7 @@ fn a_broker_never_ready_within_the_bound_is_killed_and_the_first_start_returns()
     assert_eq!(*world.killed.borrow(), [200]);
     assert!(world.published.borrow().is_empty());
     assert!(world.clock.get() >= READY_BOUND);
-    assert!(world.withdrawn.get() >= 1, "no record is left of it");
+    assert!(world.downed.get() >= 1, "its pid is cleared");
     // The retry comes after the backoff, and then it is ready.
     let crashed_at = world.clock.get();
     world.drive(&mut broker, &means, crashed_at + backoff(1) + secs(2));
@@ -294,15 +312,12 @@ fn a_broker_never_ready_within_the_bound_is_killed_and_the_first_start_returns()
 // give-up at once: no second try, the reason recorded.
 #[test]
 fn a_permanent_failure_to_start_gives_up_at_once() {
-    let world = World::new(vec![
-        Err(Unstarted::Permanent("no sibling".to_string())),
-        Ok(steady()),
-    ]);
+    let world = World::new(vec![Err(Unstarted::Permanent(missing())), Ok(steady())]);
     means!(world => means);
     let mut broker = Broker::new();
     broker.settle(&means);
     assert!(broker.gave_up());
-    assert_eq!(*world.gave_up.borrow(), ["no sibling"]);
+    assert_eq!(*world.gave_up.borrow(), [missing()]);
     world.drive(&mut broker, &means, secs(120));
     assert_eq!(world.spawns(), 0, "nothing is tried again");
 }
@@ -341,7 +356,12 @@ fn a_crashed_broker_is_restarted_after_the_backoff_and_published_again() {
     assert!(world.spawned_at(1) >= secs(30) + backoff(1));
     assert_eq!(*world.published.borrow(), [200, 201]);
     assert!(broker.running());
-    assert!(world.withdrawn.get() >= 1, "the dead one's record went");
+    assert!(world.downed.get() >= 1, "the dead one's pid went");
+    assert_eq!(
+        world.withdrawn.get(),
+        0,
+        "a crash keeps the record: the restart keeps its address"
+    );
     assert!(
         world.said.borrow().iter().any(|l| l.contains("crash")),
         "the crash is said: {:?}",
@@ -383,11 +403,10 @@ fn a_crash_loop_is_given_up_at_the_cap_and_nothing_is_spawned_after() {
     assert_eq!(world.spawns(), CRASH_CAP);
     let gave_up = world.gave_up.borrow();
     assert_eq!(gave_up.len(), 1, "recorded once");
-    assert!(
-        gave_up[0].contains(&format!("{CRASH_CAP} crashes")),
-        "{}",
-        gave_up[0]
-    );
+    let BrokerError::GaveUp { why } = &gave_up[0] else {
+        panic!("a crash loop is a give-up: {:?}", gave_up[0]);
+    };
+    assert!(why.contains(&format!("{CRASH_CAP} crashes")), "{why}");
     world.drive(&mut broker, &means, secs(1200));
     assert_eq!(world.spawns(), CRASH_CAP, "no broker after the give-up");
 }
@@ -606,7 +625,7 @@ fn the_broker_is_up_and_published_before_the_server_is_spawned() {
 // started anyway.
 #[test]
 fn a_broker_that_never_comes_up_does_not_keep_the_server_down() {
-    let world = World::new(vec![Err(Unstarted::Permanent("no sibling".into()))]);
+    let world = World::new(vec![Err(Unstarted::Permanent(missing()))]);
     world.stop_at.set(Some(secs(5)));
     let server = with_server(&world, None);
     means!(world => means);

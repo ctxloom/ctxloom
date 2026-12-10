@@ -1164,9 +1164,19 @@ trim-targets *args:
 cli-output-docs:
     @{{TOP}}/scripts/cli-output-docs.sh generate
 
+# The supervisor's broker (`daemon.broker: on`) is a pinned nats-server beside
+# ctxloom (crates/root/lib/ctxloom-wiring/nats-server.pin): fetched into
+# target/nats-server/<version>/ once, its archive checked against the pin's
+# SHA-256 (scripts/nats-server.sh, its self-test in `just selftest`).
+[group('build')]
+[doc("Fetch the pinned nats-server into target/nats-server/<version>/, its archive checked against the pin")]
+[no-exit-message]
+nats-server:
+    @{{TOP}}/scripts/nats-server.sh
+
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, nats-server fetch, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -1214,6 +1224,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh
     @{{TOP}}/scripts/install-shutdown.selftest.sh
     @{{TOP}}/scripts/project-move-once.selftest.sh
+    @{{TOP}}/scripts/nats-server.selftest.sh
     @{{TOP}}/scripts/taskloom-install.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
     @{{TOP}}/scripts/mutation-guard.selftest.sh

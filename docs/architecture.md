@@ -283,6 +283,29 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   `ctxloom-compose`'s `files.rs`); `daemon.log` takes its stderr, and every line of it is one envelope (the daemon's and the supervisor's words are `ctxloom.cli.v1.DaemonLog` answers, a verb's note one with the diagnostic in `notes`, its failure the envelope carrying `error`), all written by `ctxloom-presentation`'s one writer. The clock, child,
   health reader, signals and kill are handed in (`Means`), so a test forces each
   race without waiting.
+- **The broker (`daemon.broker`).** With `daemon.broker: on` in the home config
+  (the home's alone; `off` is the default) the supervisor runs a pinned,
+  sha256-verified nats-server as the server's sibling: started first, ready
+  before the server is spawned, stopped last (`broker.rs`, `broker_run.rs`;
+  one set of docs for both builds, as it destroys no event-store history). The
+  program is `nats-server` BESIDE the ctxloom executable, never found on PATH,
+  and its version must be the one `nats-server.pin` names, or the watch gives
+  up with `ctxloom-wiring-broker-missing` or `-version`. It listens on
+  127.0.0.1 on a port it picks, takes a token minted at every start (in
+  `broker.conf`, 0600, never on the command line), and is READY when JetStream
+  answers an account-info request (`async-nats`), not when the process exists
+  (`ctxloom-wiring-broker-unready` past `READY_BOUND`). A client reads where it
+  is from the broker record `daemon/broker` (0600: pid, url, token, version),
+  written once it answers and removed when it is gone. Its store
+  (`daemon/broker-store/`) is a cache, wiped at EVERY broker start after any
+  broker an earlier supervisor left (`broker.pid`) is killed; its log is
+  `daemon/broker.log`. A broker crash or wedge is restarted under the
+  server's own policy (`backoff`, `crashes_after`, `CRASH_CAP`); a server
+  crash never touches it. Past the cap the supervisor gives up on the broker
+  (`broker.gaveup`, `ctxloom-wiring-broker-gave-up`) and KEEPS supervising the
+  server, which serves without a live broker until the next supervisor. At a
+  stop the server ends first, then the broker. Nothing in the daemon
+  publishes or subscribes through it yet: it is supervised and unused.
 - **The stalled-stop kill.** A plain `daemon stop` of a daemon that holds the
   store but does not answer its health check waits `stalled::GRACE`, then kills
   its pid without verifying what the process is (`stalled::Ended`: `Recovered`,

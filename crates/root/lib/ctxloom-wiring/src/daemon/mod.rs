@@ -3,6 +3,8 @@
 //! `ctxloom_wiring::daemon::...` the commands name is still one).
 
 pub mod broker;
+pub mod broker_error;
+pub(crate) mod broker_run;
 pub mod cli;
 pub(crate) mod pid;
 pub(crate) mod stacks;

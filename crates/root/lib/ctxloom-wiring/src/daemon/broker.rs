@@ -12,6 +12,7 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
+use super::broker_error::BrokerError;
 use super::supervise::{
     backoff, crashes_after, CRASH_CAP, GRACE, HEALTHY_RESET, HEALTH_EVERY, LOOK_EVERY,
 };
@@ -26,11 +27,20 @@ pub enum Unstarted {
     Retry(String),
     /// A failure no retry mends (no sibling file, the wrong version): the
     /// watch gives up at once.
-    Permanent(String),
+    Permanent(BrokerError),
+}
+
+/// How a client reaches the broker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Endpoint {
+    pub url: String,
+    pub token: String,
 }
 
 /// The running broker.
 pub(crate) trait Process {
+    /// Where it can be reached and the token it takes, once it is known.
+    fn endpoint(&self) -> Option<Endpoint>;
     /// Its process id.
     fn id(&self) -> u32;
     /// Whether it has exited.
@@ -53,12 +63,15 @@ pub(crate) struct BrokerMeans<'a> {
     pub terminate: &'a dyn Fn(u32) -> Result<(), String>,
     /// Kill the process with this id.
     pub kill: &'a dyn Fn(u32) -> Result<(), String>,
-    /// The broker with this pid is ready: record where it is.
-    pub publish: &'a dyn Fn(u32),
-    /// There is no broker: its records are removed.
+    /// The broker is ready: record where it is.
+    pub publish: &'a dyn Fn(&dyn Process),
+    /// The broker process is gone but will be started again: its pid is
+    /// cleared, and its record stands (a restart keeps its address).
+    pub down: &'a dyn Fn(),
+    /// There is no broker and none will be: its records are removed.
     pub withdraw: &'a dyn Fn(),
     /// The watch gave up, for this reason: recorded.
-    pub gave_up: &'a dyn Fn(&str),
+    pub gave_up: &'a dyn Fn(&BrokerError),
     /// Say a line in the log.
     pub say: &'a dyn Fn(&str),
 }
@@ -127,9 +140,8 @@ impl<'a> Broker<'a> {
                 if process.exited() {
                     self.crashed(means, now, "it exited before it answered", Duration::ZERO);
                 } else if process.ready() {
-                    let pid = process.id();
-                    (means.publish)(pid);
-                    (means.say)(&format!("broker: ready (pid {pid})"));
+                    (means.publish)(process.as_ref());
+                    (means.say)(&format!("broker: ready (pid {})", process.id()));
                     self.state = State::Running {
                         process: self.take_process(),
                         ready_since: now,
@@ -246,7 +258,7 @@ impl<'a> Broker<'a> {
     /// after the backoff or, past the cap, given up on.
     fn crashed(&mut self, means: &BrokerMeans<'a>, now: Duration, why: &str, ready_for: Duration) {
         self.state = State::Idle;
-        (means.withdraw)();
+        (means.down)();
         self.crashes = crashes_after(self.crashes, ready_for);
         (means.say)(&format!("broker: crashed: {why}"));
         if self.crashes >= CRASH_CAP {
@@ -255,7 +267,7 @@ impl<'a> Broker<'a> {
                 self.crashes,
                 HEALTHY_RESET.as_secs() / 60
             );
-            self.give_up(means, &why);
+            self.give_up(means, &BrokerError::GaveUp { why });
         } else {
             self.state = State::Waiting {
                 until: now + backoff(self.crashes),
@@ -263,7 +275,7 @@ impl<'a> Broker<'a> {
         }
     }
 
-    fn give_up(&mut self, means: &BrokerMeans<'a>, why: &str) {
+    fn give_up(&mut self, means: &BrokerMeans<'a>, why: &BrokerError) {
         self.state = State::GaveUp;
         (means.withdraw)();
         (means.gave_up)(why);

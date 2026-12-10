@@ -13,6 +13,7 @@ use ctxloom_compose::daemon::giveup::GiveUp;
 use ctxloom_compose::daemon::{self, Health};
 
 use super::broker::{BrokerMeans, Guard};
+use super::broker_run::{broker_means, sibling_of, Real};
 use super::pid;
 use super::supervise::{self, classify, Ended, Exited, Means, Misread, Phase, Seen, Server};
 
@@ -113,7 +114,7 @@ fn phase_of(phase: i32) -> Option<Phase> {
 }
 
 /// A line of the supervisor in the log (its stderr, which is the log).
-fn said(line: &str) {
+pub(super) fn said(line: &str) {
     let _ = ctxloom_presentation::write_log_line(
         &mut std::io::stderr(),
         &format!("supervisor: {line}"),
@@ -323,13 +324,20 @@ pub(crate) fn command(
         )
     };
     let configured = || daemon::home_config(&fs, &home).map(drop).map_err(misread);
+    let broker_on = daemon::home_config(&fs, &home).is_ok_and(|config| config.broker_on());
+    let start = Start {
+        program: program.clone(),
+        args,
+        stamp: daemon::own_stamp(env, stamp).to_string(),
+    };
+    // The broker's means are made whether or not the switch is on; they run
+    // nothing until the watch is begun, which only a home that says `on` does.
+    let real = Real::new(&files, sibling_of(&program));
+    let asked = || stop.load(Ordering::SeqCst);
+    broker_means!(real, &asked => broker);
     let ended = supervise(
         &files,
-        &Start {
-            program,
-            args,
-            stamp: daemon::own_stamp(env, stamp).to_string(),
-        },
+        &start,
         &stop,
         &Time {
             wait: &std::thread::sleep,
@@ -337,7 +345,7 @@ pub(crate) fn command(
             wall: &machine_wall,
             look: &look,
             capture: &capture,
-            broker: None,
+            broker: broker_on.then_some(&broker),
         },
         LOCK_WAIT,
         lifeline(env).as_deref(),

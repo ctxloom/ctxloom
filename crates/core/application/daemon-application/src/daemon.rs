@@ -2354,11 +2354,8 @@ impl<E: Edge + 'static> Daemon<E> {
             project_id,
             at,
             harp,
-            name,
-            project_dir,
             ..
         } = spawn;
-        let sent = &handed.env;
         // Composed for this launch (T21): her settings read now, where her
         // launcher finds them.
         let (prepares, starts) = engine.launched(&handed.launcher, handed.program.as_ref());
@@ -2368,60 +2365,7 @@ impl<E: Edge + 'static> Daemon<E> {
         // its seeds, her git identity, and what the engine was composed
         // with: her own settings, the program its callbacks run).
         let mut records = self.homes.records(project_id);
-        // The one launch (T10): set up, the child's command, the env entries,
-        // its program found, the batch and length checks, as every launch's.
-        let request = run_launcher::LaunchRequest {
-            at: run_ports::LaunchAt {
-                // A hosted launch never leaves the daemon: no project id.
-                project_id: String::new(),
-                session: at.session.clone(),
-                harp: harp.to_string(),
-                run: at.run(),
-                incarnation: at.incarnation,
-            },
-            kind: run_ports::LaunchKind::Child,
-            setup: run_launcher::LaunchSetup {
-                home: run_launcher::HomeSetup {
-                    harp: harp.to_string(),
-                    context: child.context.clone(),
-                    interactive: false,
-                    cwd: Some(project_dir.to_string()),
-                    // The agent's own document for the engine, verbatim
-                    // (rulings 133-137), as every launch's.
-                    permissions: child.permissions.clone(),
-                    session_home: child.settings.session_home,
-                    git_user: self.plans.git_user(project_dir, sent),
-                    // What the run agent's selection carries, as every
-                    // launch's plan does.
-                    surfaces: child.surfaces.clone(),
-                },
-                // Its agent's `workspace` (s4-Q11): the project, or a
-                // checkout of its session's own.
-                workspace: spawn.workspace.clone(),
-                env: self.child_environment(
-                    at,
-                    name,
-                    sent,
-                    (handed.program.as_ref(), handed.delegation_limit),
-                ),
-                // What the daemon sets for the child, which no permit
-                // replaces (ruling 78b): its HOME (the session home) and the
-                // PATH led by the program's directory.
-                owned: vec!["HOME".to_string(), "PATH".to_string()],
-            },
-            prompt: String::new(),
-            // Its own conversation, from its second incarnation on (T19).
-            resume: spawn.resume.clone(),
-            session_id: None,
-            user_home: self.place.user_home.clone(),
-            model: child.model.clone(),
-            effort: child.effort.clone(),
-            settings: child.settings.clone(),
-            dotenv: child.dotenv.clone(),
-            // claude asks no permission over its stream: unused here.
-            child_permissions: run_ports::ChildPermissions::default(),
-            session_lock: String::new(),
-        };
+        let request = self.child_launch_request(&spawn, child, handed);
         let as_named = |command: &run_ports::TurnCommand| Ok(command.program.clone());
         let finder = self.finder.as_deref();
         let find = |command: &run_ports::TurnCommand| match finder {
@@ -2478,6 +2422,77 @@ impl<E: Edge + 'static> Daemon<E> {
             })
         })?;
         Ok((started, transcripts, made.placed))
+    }
+
+    /// The one launch's request for a hosted child (T10): set up, the
+    /// child's command, the env entries, its program found, the batch and
+    /// length checks, as every launch's.
+    fn child_launch_request(
+        &self,
+        spawn: &Spawn<'_>,
+        child: &Planned,
+        handed: &ChildInputs,
+    ) -> run_launcher::LaunchRequest {
+        let Spawn {
+            at,
+            harp,
+            name,
+            project_dir,
+            ..
+        } = *spawn;
+        let sent = &handed.env;
+        run_launcher::LaunchRequest {
+            at: run_ports::LaunchAt {
+                // A hosted launch never leaves the daemon: no project id.
+                project_id: String::new(),
+                session: at.session.clone(),
+                harp: harp.to_string(),
+                run: at.run(),
+                incarnation: at.incarnation,
+            },
+            kind: run_ports::LaunchKind::Child,
+            setup: run_launcher::LaunchSetup {
+                home: run_launcher::HomeSetup {
+                    harp: harp.to_string(),
+                    context: child.context.clone(),
+                    interactive: false,
+                    cwd: Some(project_dir.to_string()),
+                    // The agent's own document for the engine, verbatim
+                    // (rulings 133-137), as every launch's.
+                    permissions: child.permissions.clone(),
+                    session_home: child.settings.session_home,
+                    git_user: self.plans.git_user(project_dir, sent),
+                    // What the run agent's selection carries, as every
+                    // launch's plan does.
+                    surfaces: child.surfaces.clone(),
+                },
+                // Its agent's `workspace` (s4-Q11): the project, or a
+                // checkout of its session's own.
+                workspace: spawn.workspace.clone(),
+                env: self.child_environment(
+                    at,
+                    name,
+                    sent,
+                    (handed.program.as_ref(), handed.delegation_limit),
+                ),
+                // What the daemon sets for the child, which no permit
+                // replaces (ruling 78b): its HOME (the session home) and the
+                // PATH led by the program's directory.
+                owned: vec!["HOME".to_string(), "PATH".to_string()],
+            },
+            prompt: String::new(),
+            // Its own conversation, from its second incarnation on (T19).
+            resume: spawn.resume.clone(),
+            session_id: None,
+            user_home: self.place.user_home.clone(),
+            model: child.model.clone(),
+            effort: child.effort.clone(),
+            settings: child.settings.clone(),
+            dotenv: child.dotenv.clone(),
+            // claude asks no permission over its stream: unused here.
+            child_permissions: run_ports::ChildPermissions::default(),
+            session_lock: String::new(),
+        }
     }
 
     /// The last page of the stream `cover` whose event `matches`, as the

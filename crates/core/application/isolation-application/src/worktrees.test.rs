@@ -26,7 +26,7 @@ fn dirty() -> Standing {
     }
 }
 
-// Go: TestClassifyOrphanedWorktrees_*: the lock only ever refuses.
+/// A checkout whose owning session is alive is skipped, because the lock only ever refuses.
 #[test]
 fn a_live_owner_is_skipped_without_the_checkout_being_looked_at() {
     let decision = classify("teal-running-wren", Owner::Alive, &clean());
@@ -34,8 +34,7 @@ fn a_live_owner_is_skipped_without_the_checkout_being_looked_at() {
     assert!(decision.reason.contains("running"), "{}", decision.reason);
 }
 
-// j001300 "Purging a session nothing can prove the liveness of removes
-// nothing": a MISSING lock is never a free one.
+/// A missing or unreadable lock is never a free one: an owner that cannot be proven dead is skipped like a live one.
 #[test]
 fn an_owner_nothing_can_prove_dead_is_skipped_like_a_live_one() {
     let decision = classify("slate-unproven-vole", Owner::Indeterminate, &clean());
@@ -47,6 +46,7 @@ fn an_owner_nothing_can_prove_dead_is_skipped_like_a_live_one() {
     );
 }
 
+/// A dead owner's checkout whose repository cannot be resolved is skipped, and the reason carries the resolution failure.
 #[test]
 fn a_dead_owner_whose_repository_cannot_be_resolved_is_skipped_saying_why() {
     let standing = Standing::Unresolved("not a git repository".to_string());
@@ -60,8 +60,7 @@ fn a_dead_owner_whose_repository_cannot_be_resolved_is_skipped_saying_why() {
     assert!(decision.reason.contains("not a git repository"));
 }
 
-// j001300 "THE SAFETY SCENARIO": uncommitted work is spared in place, and the
-// reason says the session ended but the tree holds work.
+/// A checkout holding uncommitted work is spared in place, and the reason says the session ended but the tree holds work.
 #[test]
 fn a_dead_owner_with_uncommitted_work_is_spared_with_the_reason() {
     let decision = classify("amber-quiet-heron", Owner::Dead, &dirty());
@@ -72,6 +71,7 @@ fn a_dead_owner_with_uncommitted_work_is_spared_with_the_reason() {
     );
 }
 
+/// A dead owner with a clean checkout is the one case that may be reaped, with no reason to give.
 #[test]
 fn a_dead_owner_with_a_clean_checkout_is_reapable() {
     let decision = classify("amber-quiet-heron", Owner::Dead, &clean());
@@ -79,6 +79,7 @@ fn a_dead_owner_with_a_clean_checkout_is_reapable() {
     assert!(decision.reason.is_empty());
 }
 
+/// A held lock means the owner is alive, a free one dead, and an unproven one indeterminate.
 #[test]
 fn a_lock_state_is_an_owner() {
     assert_eq!(Owner::of(LockState::Held), Owner::Alive);
@@ -186,8 +187,7 @@ fn locks(states: &[(&str, LockState)]) -> Locks {
     }
 }
 
-// j001300 "The scratch worktrees are listed before anything is removed":
-// each checkout with its harp, its owner and its verdict; nothing removed.
+/// Listing without applying shows each checkout with its session, owner state and verdict, and removes nothing.
 #[test]
 fn listing_names_each_checkout_with_its_harp_its_owner_and_its_verdict() {
     let fake = Fake::new()
@@ -220,7 +220,7 @@ fn listing_names_each_checkout_with_its_harp_its_owner_and_its_verdict() {
     assert!(fake.removed.borrow().is_empty(), "listing removes nothing");
 }
 
-// Go: one probe per HARP, not per checkout.
+/// Liveness is probed once per session, not once per checkout it left.
 #[test]
 fn a_session_is_probed_once_however_many_checkouts_it_left() {
     let fake = Fake::new()
@@ -231,8 +231,7 @@ fn a_session_is_probed_once_however_many_checkouts_it_left() {
     assert_eq!(held.probes.borrow().len(), 1);
 }
 
-// Go: a live or unprovable owner's checkout is never inspected (git is not
-// asked about it).
+/// A checkout of a live or unprovable owner is never inspected, so git is not asked about it.
 #[test]
 fn a_skipped_checkout_is_never_inspected() {
     let fake = Fake::new().checkout("teal-running-wren", "own", clean());
@@ -241,8 +240,7 @@ fn a_skipped_checkout_is_never_inspected() {
     assert!(fake.inspected.borrow().is_empty());
 }
 
-// j001300 "Purging removes only what it can prove is safe, and says why it
-// left the rest".
+/// Purging removes only the checkout it can prove safe, and spares or skips the rest with a reason.
 #[test]
 fn purging_removes_only_the_clean_orphan_and_says_why_it_spared_the_rest() {
     let fake = Fake::new()
@@ -271,8 +269,7 @@ fn purging_removes_only_the_clean_orphan_and_says_why_it_spared_the_rest() {
     assert!(spared.reason.contains("uncommitted changes"));
 }
 
-// Go: ReapWorktrees re-checks at removal; a tree that went dirty between
-// listing and removal is spared, not removed.
+/// A tree that went dirty between listing and removal is spared with a reason saying so, not reported as removed.
 #[test]
 fn a_checkout_that_teardown_leaves_is_spared_with_the_toctou_reason() {
     let mut fake = Fake::new().checkout("amber-quiet-heron", "clean", clean());
@@ -289,7 +286,7 @@ fn a_checkout_that_teardown_leaves_is_spared_with_the_toctou_reason() {
     );
 }
 
-// j001300 "Purging a session that is still running removes nothing".
+/// Purging a session that is still running removes nothing and counts every checkout as skipped.
 #[test]
 fn purging_a_running_session_removes_nothing_and_skips_everything() {
     let fake = Fake::new().checkout("teal-running-wren", "clean", clean());
@@ -301,8 +298,7 @@ fn purging_a_running_session_removes_nothing_and_skips_everything() {
     assert!(fake.removed.borrow().is_empty());
 }
 
-// session.feature: a session with no directory is an ordinary error; one
-// with no checkouts is an empty, successful listing.
+/// A named session with no directory is an error, while a known session with no checkouts is an empty successful listing.
 #[test]
 fn naming_a_session_with_no_directory_is_an_error_and_one_with_no_checkouts_is_empty() {
     let fake = Fake::new();
@@ -321,7 +317,7 @@ fn naming_a_session_with_no_directory_is_an_error_and_one_with_no_checkouts_is_e
     assert!(report.worktrees.is_empty());
 }
 
-// The json document: Go's `sessionWorktreeReport` keys.
+/// The worktree report's JSON keeps the documented keys and values that consumers read.
 #[test]
 fn the_report_serializes_with_go_s_keys() {
     let fake = Fake::new().checkout("amber-quiet-heron", "clean", clean());

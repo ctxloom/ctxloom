@@ -27,6 +27,7 @@
 //! and a current-thread runtime blocked in it would serve nothing.
 
 mod arrived;
+mod bearers;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -40,7 +41,8 @@ use runs_application::{Edge, EdgeCommands};
 
 pub use angzarr_coordinator::Arrival;
 pub use arrived::Arrived;
-use local_serve::{DigestVerifier, Limits, LocalServer};
+pub use bearers::DaemonBearers;
+use local_serve::{BearerVerifier, DigestVerifier, Limits, LocalServer};
 pub use local_serve::{HealthReporter, ServeError, ServingStatus, TlsIdentity};
 
 /// The generated coordinator service over the daemon's edge, as the
@@ -83,20 +85,29 @@ impl HookListener {
         E: Edge + 'static,
         G: Gate + 'static,
     {
-        HookListener::serve_tcp_beside(edge, gate, addr, (identity, bearer), |served| served, [])
-            .await
+        HookListener::serve_tcp_beside(
+            edge,
+            gate,
+            addr,
+            (identity, DigestVerifier::new(bearer)),
+            |served| served,
+            [],
+        )
+        .await
     }
 
     /// [`HookListener::serve_tcp_gated`], the coordinator served through
     /// `front` (what stands in front of the generated service: the daemon's
     /// judges every request's offer there, as it does its own service's),
     /// and serving `beside` too on the same listener (the user daemon's
-    /// `Ctxloom` services): one socket, one certificate, its own admission.
+    /// `Ctxloom` services, its runners' service): one socket, one
+    /// certificate, the transport admitting what `bearers` judges valid
+    /// ([`DaemonBearers`]) and each service gating its own requests.
     pub async fn serve_tcp_beside<E, G, F, W>(
         edge: Arc<E>,
         gate: G,
         addr: SocketAddr,
-        (identity, bearer): (TlsIdentity, TokenDigest),
+        (identity, bearers): (TlsIdentity, impl BearerVerifier),
         front: F,
         beside: impl IntoIterator<Item = Beside>,
     ) -> Result<HookListener, ServeError>
@@ -120,7 +131,7 @@ impl HookListener {
             request_timeout: REQUEST_TIMEOUT,
             ..Limits::default()
         };
-        let mut server = LocalServer::builder(addr, identity, DigestVerifier::new(bearer))
+        let mut server = LocalServer::builder(addr, identity, bearers)
             .limits(limits)
             .add_service(Arrived::new(service));
         for service in beside {

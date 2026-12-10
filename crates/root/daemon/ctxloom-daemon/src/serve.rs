@@ -1527,7 +1527,10 @@ async fn listening(
         coordinated(edge, files),
         UserGate::new(bearer).with_limits(Arc::clone(&limits)),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-        (identity.clone(), bearer.digest()),
+        (
+            identity.clone(),
+            hook_listener::DaemonBearers::user(bearer.digest()),
+        ),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),

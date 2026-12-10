@@ -18,6 +18,9 @@ runs-application.workspace = true
 tonic = { version = "0.14", default-features = false, features = ["codegen", "server"] }
 
 [dev-dependencies]
+daemon-api-grpc.workspace = true
+daemon-proto = { workspace = true, features = ["client", "server"] }
+tokio-stream = "0.1"
 runs-application = { workspace = true, features = ["test-support"] }
 angzarr-embedded = { workspace = true, features = ["test-support"] }
 angzarr-embedded-host.workspace = true

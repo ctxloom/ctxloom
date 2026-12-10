@@ -373,7 +373,7 @@ async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
         Arc::clone(&world.edge),
         runs_application::UserGate::new(&user()),
         LOOPBACK_ANY_PORT,
-        (identity(), user().digest()),
+        (identity(), crate::DaemonBearers::user(user().digest())),
         move |coordinator| Counting {
             inner: coordinator,
             seen: counted,
@@ -817,4 +817,213 @@ async fn a_bare_health_probe_is_serving_and_a_bare_command_is_unauthenticated() 
     assert_eq!(refused.code(), Code::Unauthenticated);
     assert_eq!(world.watched().await, before, "nothing was written");
     listener.stop().await.unwrap();
+}
+
+// ---- runners on the daemon's one listener (design 14) ---------------------
+
+mod runners {
+    use daemon_api_grpc::{ControlEvents, CoordinatedWrites, Registry, RunnerServer};
+    use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
+    use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
+    use daemon_proto::runner::{
+        attach_request, attach_response, AttachRequest, Hello, OwnStream, RecordRequest,
+        WriteDelivery,
+    };
+    use runs_application::{
+        ChildEvidence, ChildPlans, MemoryRunRecords, RunFacts, RunGate, RunRecord, RunRecords,
+    };
+
+    use super::*;
+
+    struct NoPlans;
+
+    impl ChildPlans for NoPlans {
+        fn plan(&self, _: &RunFacts, _: &sessions::LaunchChild) -> Option<ChildEvidence> {
+            None
+        }
+    }
+
+    fn key() -> Token {
+        Token::from_bytes([11; 32])
+    }
+
+    fn boot() -> Token {
+        Token::from_bytes([1; 32])
+    }
+
+    struct Mints;
+
+    impl run_ports::TokenSource for Mints {
+        fn mint(&self) -> Token {
+            key()
+        }
+    }
+
+    struct Quiet;
+
+    impl ControlEvents for Quiet {
+        fn alive(&self, _: &str) {}
+        fn applied(&self, _: &str, _: &daemon_proto::runner::Applied) {}
+        fn flushed(&self, _: &str) {}
+    }
+
+    fn text(id: &Uuid) -> String {
+        uuid::Uuid::from_slice(&id.value).unwrap().to_string()
+    }
+
+    fn with_bearer<T>(message: T, bearer: &str) -> tonic::Request<T> {
+        let mut request = tonic::Request::new(message);
+        request
+            .metadata_mut()
+            .insert("authorization", format!("Bearer {bearer}").parse().unwrap());
+        request
+    }
+
+    /// The daemon's listener as it serves runners: the coordinator behind the
+    /// user's gate, the runner service beside it, the transport admitting the
+    /// user's bearer and the runners the gate judges.
+    async fn serve_with_runners(world: &World) -> HookListener {
+        let records = Arc::new(MemoryRunRecords::default());
+        records.launched(
+            &text(&world.run),
+            RunRecord {
+                facts: RunFacts {
+                    identity: runs_application::Identity {
+                        run: world.run.clone(),
+                        session: world.session.clone(),
+                        incarnation: 1,
+                        harp: "amber-swift-owl".to_string(),
+                        depth: 0,
+                    },
+                    project_id: "calm-otter".to_string(),
+                },
+                delegation_limit: 0,
+                fact_urls: vec![runs_application::message_url::<runs::RecordRunnerStarted>()],
+                bootstrap: boot().digest(),
+                attach: None,
+            },
+        );
+        let gate = RunGate::new(
+            records as Arc<dyn RunRecords>,
+            Arc::new(NoPlans),
+            Arc::new(Mints),
+        );
+        let runner = RunnerServer::new(
+            Arc::new(gate.clone()),
+            Arc::new(Registry::default()),
+            Arc::new(Quiet),
+            Arc::new(CoordinatedWrites::new(
+                Arc::clone(&world.edge),
+                gate.clone(),
+            )),
+        );
+        let listener = HookListener::serve_tcp_beside(
+            Arc::clone(&world.edge),
+            runs_application::UserGate::new(&user()),
+            LOOPBACK_ANY_PORT,
+            (
+                identity(),
+                crate::DaemonBearers::user(user().digest()).with_runners(Arc::new(gate)),
+            ),
+            |served| served,
+            [crate::Beside::new(RunnerServiceServer::new(runner))],
+        )
+        .await
+        .expect("the listener starts");
+        *world.addr.lock().unwrap() = Some(listener.local_addr());
+        listener
+    }
+
+    // A runner dials the daemon's one listener: it attaches with its
+    // bootstrap token, is answered its attach key, and records a fact with
+    // it. The same key reaches nothing of the user's: the coordinator's
+    // Handle refuses it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_runner_attaches_and_records_over_the_listener_and_nothing_else() {
+        let world = World::new().await;
+        let listener = serve_with_runners(&world).await;
+        let channel = connect(world.addr()).await;
+        let run = text(&world.run);
+        let (up, receiver) = tokio::sync::mpsc::channel(4);
+        up.send(AttachRequest {
+            kind: Some(attach_request::Kind::Hello(Hello {
+                session: text(&world.session),
+                ..Hello::default()
+            })),
+        })
+        .await
+        .unwrap();
+        let boot_bearer = Bearer::compose(&run, &boot()).expose().to_string();
+        let mut down = RunnerServiceClient::new(channel.clone())
+            .attach(with_bearer(
+                tokio_stream::wrappers::ReceiverStream::new(receiver),
+                &boot_bearer,
+            ))
+            .await
+            .expect("the bootstrap token attaches")
+            .into_inner();
+        let Some(attach_response::Kind::Welcome(welcome)) =
+            down.message().await.unwrap().unwrap().kind
+        else {
+            panic!("a welcome")
+        };
+        let before = world.pages(runs::RUN_DOMAIN, &world.run).await;
+        let started = runs::RecordRunnerStarted {
+            runtime: "host".to_string(),
+            workspace: String::new(),
+            pid: 7,
+        };
+        let packed =
+            Any::from_msg(&angzarr_embedded::markup::DomainMessage::to_wire(&started)).unwrap();
+        let recorded = RunnerServiceClient::new(channel.clone())
+            .record(with_bearer(
+                RecordRequest {
+                    stream: OwnStream::Run.into(),
+                    fact_id: "started:listener".to_string(),
+                    fact: Some(daemon_proto::google::protobuf::Any {
+                        type_url: packed.type_url,
+                        value: packed.value,
+                    }),
+                },
+                &welcome.attach_key,
+            ))
+            .await
+            .expect("the attach key records")
+            .into_inner();
+        assert_eq!(
+            recorded.accepted.map(|a| a.delivery()),
+            Some(WriteDelivery::Applied)
+        );
+        assert_eq!(world.pages(runs::RUN_DOMAIN, &world.run).await, before + 1);
+        let refused = CommandHandlerCoordinatorServiceClient::new(channel)
+            .handle(request(
+                world.turn_ended("runner"),
+                Some(&format!("Bearer {}", welcome.attach_key)),
+            ))
+            .await
+            .expect_err("a runner's key is not the user's");
+        assert_eq!(refused.code(), Code::Unauthenticated);
+        drop(up);
+        listener.stop().await.unwrap();
+    }
+
+    // The user's bearer is not a runner's: the runner service refuses it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_users_bearer_records_nothing_as_a_runner() {
+        let world = World::new().await;
+        let listener = serve_with_runners(&world).await;
+        let refused = RunnerServiceClient::new(connect(world.addr()).await)
+            .record(with_bearer(
+                RecordRequest {
+                    stream: OwnStream::Run.into(),
+                    fact_id: "started:user".to_string(),
+                    fact: None,
+                },
+                &world.bearer,
+            ))
+            .await
+            .expect_err("the user is no runner");
+        assert_eq!(refused.code(), Code::Unauthenticated);
+        listener.stop().await.unwrap();
+    }
 }

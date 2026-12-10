@@ -53,6 +53,7 @@ async fn append<S: Store + Sync>(store: &S, b: &EventBook) {
     let id = uuid::Uuid::from_slice(&cover.root.as_ref().expect("a root").value).unwrap();
     store
         .write(Write::append(
+            &cover.domain,
             StreamRef::main(&cover.domain, id),
             b.pages[0].sequence,
             &b.pages,

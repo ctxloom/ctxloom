@@ -5754,6 +5754,7 @@ async fn plant_legacy_launch(world: &World, launched: &sessions::ChildLaunched) 
         .edge
         .store
         .write(Write::append(
+            &cover.domain,
             StreamRef::try_from(&cover).unwrap(),
             head,
             &[page],

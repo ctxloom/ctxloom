@@ -164,19 +164,44 @@ fn no_lifeline() -> Lifeline {
     }
 }
 
-fn runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .expect("a runtime")
+fn runtime() -> OnDaemonStack {
+    OnDaemonStack(
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("a runtime"),
+    )
+}
+
+/// A runtime whose `block_on` polls on a thread of `DAEMON_STACK`, as the
+/// daemon's loop runs (`ctxloom-daemon`'s serving thread): an unoptimized
+/// loop outgrows a test thread's stack.
+struct OnDaemonStack(tokio::runtime::Runtime);
+
+impl OnDaemonStack {
+    /// The future `make` makes, made and run to its end on that thread.
+    fn block_on<F>(&self, make: impl FnOnce() -> F + Send) -> F::Output
+    where
+        F: std::future::Future,
+        F::Output: Send,
+    {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(crate::DAEMON_STACK)
+                .spawn_scoped(scope, || self.0.block_on(make()))
+                .expect("a thread for the loop")
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
+    }
 }
 
 // A daemon with nothing to do for its idle time, no run live, exits saying
 // it is idle.
 #[test]
 fn a_daemon_with_nothing_hosted_exits_once_its_idle_time_has_passed() {
-    runtime().block_on(async {
+    runtime().block_on(|| async {
         let (kept, say) = lines();
         let pace = pace(Duration::ZERO);
         let world = Loop::new(pace, say).await;
@@ -189,7 +214,7 @@ fn a_daemon_with_nothing_hosted_exits_once_its_idle_time_has_passed() {
 // the hand-over once and exits at once, however long its idle time is.
 #[test]
 fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle() {
-    runtime().block_on(async {
+    runtime().block_on(|| async {
         let (kept, say) = lines();
         let pace = pace(Duration::from_secs(3600));
         let world = Loop::new(pace, say).await;
@@ -231,7 +256,7 @@ fn a_drained_daemon_hosting_nothing_hands_over_and_exits_without_waiting_to_idle
 // it tells nothing here (the exit does, in `serve`).
 #[test]
 fn a_daemon_that_takes_a_plain_stop_or_a_drain_tells_its_readiness_not_serving_and_idle_does_not() {
-    runtime().block_on(async {
+    runtime().block_on(|| async {
         let (_kept, say) = lines();
         let pace = pace(Duration::from_secs(3600));
         let world = Loop::new(pace, say).await;
@@ -265,7 +290,7 @@ fn a_daemon_that_takes_a_plain_stop_or_a_drain_tells_its_readiness_not_serving_a
 // deadline of the request: `now`, the period from the drain's start is the moment between the two asks.
 #[test]
 fn a_second_drain_asking_none_shortens_the_hand_over_and_the_log_says_so() {
-    runtime().block_on(async {
+    runtime().block_on(|| async {
         let (kept, say) = lines();
         let pace = pace(Duration::from_secs(3600));
         let world = Loop::new(pace, say).await;
@@ -315,7 +340,7 @@ impl daemon_application::OneShotHost for ParkedRuns {
 // what it hosts.
 #[test]
 fn a_run_hosted_when_a_plain_stop_is_taken_is_ended_and_the_daemon_exits_in_time() {
-    runtime().block_on(async {
+    runtime().block_on(|| async {
         let (kept, _) = lines();
         let (ended, run_ended) = std::sync::mpsc::channel();
         let sink = Arc::clone(&kept);
@@ -350,7 +375,7 @@ fn a_run_hosted_when_a_plain_stop_is_taken_is_ended_and_the_daemon_exits_in_time
 // and exits at once, whatever its idle time.
 #[test]
 fn a_daemon_whose_lifeline_is_cut_ends_what_it_hosts_and_exits() {
-    runtime().block_on(async {
+    runtime().block_on(|| async {
         let (kept, say) = lines();
         let pace = pace(Duration::from_secs(3600));
         let world = Loop::new(pace, say).await;
@@ -371,7 +396,7 @@ fn a_daemon_whose_lifeline_is_cut_ends_what_it_hosts_and_exits() {
 // it goes on to its idle exit.
 #[test]
 fn a_daemon_whose_lifeline_is_held_is_not_ended_by_it() {
-    runtime().block_on(async {
+    runtime().block_on(|| async {
         let (kept, say) = lines();
         let pace = pace(Duration::ZERO);
         let world = Loop::new(pace, say).await;
@@ -400,7 +425,7 @@ fn a_daemon_whose_lifeline_is_held_is_not_ended_by_it() {
 // (`start_up_fails`) holds while the switch is there, and runs without it.
 #[test]
 fn a_start_up_the_switch_fails_answers_its_why_and_succeeds_without_it() {
-    runtime().block_on(async {
+    runtime().block_on(|| async {
         let (_kept, say) = lines();
         let pace = pace(Duration::ZERO);
         let mut world = Loop::new(pace, say).await;

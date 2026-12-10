@@ -330,7 +330,7 @@ async fn a_run_of(world: &World, session: &str, root: uuid::Uuid) {
     let stream = StreamRef::main(runs::RUN_DOMAIN, root);
     EventStore::write(
         &world.store,
-        Write::append(stream, 0, std::slice::from_ref(&page)),
+        Write::append(stream.domain, stream, 0, std::slice::from_ref(&page)),
     )
     .await
     .unwrap();

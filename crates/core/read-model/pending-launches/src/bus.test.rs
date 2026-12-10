@@ -140,7 +140,7 @@ async fn append<S: Backend>(store: &S, b: &EventBook) {
     let stream = StreamRef::main(&domain, root);
     let expected = b.pages[0].sequence;
     store
-        .write(Write::append(stream, expected, &b.pages))
+        .write(Write::append(stream.domain, stream, expected, &b.pages))
         .await
         .expect("the append lands");
 }

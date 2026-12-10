@@ -233,6 +233,7 @@ fn plant(harness: &Harness<SessionAggregate>, head: u64, page: EventPage) {
     use angzarr_embedded::{EventStore, StreamRef, Write};
     let stream = StreamRef::try_from(harness.cover()).unwrap();
     angzarr_embedded::testing::block_on_ready(harness.store().inner().write(Write::append(
+        stream.domain,
         stream,
         head,
         &[page],

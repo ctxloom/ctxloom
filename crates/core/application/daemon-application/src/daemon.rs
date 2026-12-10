@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use agent_feed_port::{Gate, Recorded};
+use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::v1::{Cover, DeliveryOutcome, Uuid};
-use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store, Watch};
+use angzarr_embedded::{Catalog, CatchUp, Failure, Payload, Processed, ReadStore, Store};
 use daemon_board::{run_text, Boards};
 use pending_launches::{PendingLaunch, PendingLaunches, StartedRun};
 use pending_messages::PendingMessages;
@@ -1376,7 +1377,7 @@ impl<E: Edge + 'static> Daemon<E> {
 
     /// Catch up the read models a round's plan does not read: the index,
     /// the trusts, the asks, the timelines and the checkouts.
-    async fn step_the_other_models<S: ReadStore + Store + Processed + Watch>(
+    async fn step_the_other_models<S: ReadStore + Store + Processed + Changes>(
         &mut self,
         store: &S,
         catalog: &Catalog,
@@ -1391,7 +1392,7 @@ impl<E: Edge + 'static> Daemon<E> {
     /// One round: hear the children, catch up, plan, act. Whether it did
     /// anything. While `draining` (or handing over), no child is started
     /// and no message delivered.
-    pub async fn tick<S: ReadStore + Store + Processed + Watch>(
+    pub async fn tick<S: ReadStore + Store + Processed + Changes>(
         &mut self,
         store: &S,
         catalog: &Catalog,

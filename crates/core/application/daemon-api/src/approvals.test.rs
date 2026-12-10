@@ -388,6 +388,7 @@ fn settling(
         }],
         next_sequence: 2,
         snapshot: None,
+        ..Default::default()
     }
 }
 

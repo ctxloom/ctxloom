@@ -65,6 +65,7 @@ fn book(domain: &str, root: angzarr_embedded::v1::Uuid, events: Vec<Any>) -> Eve
         next_sequence: pages.len() as u64,
         pages,
         snapshot: None,
+        ..Default::default()
     }
 }
 

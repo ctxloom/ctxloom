@@ -298,6 +298,7 @@ fn book(pages: Vec<EventPage>, next: u64) -> EventBook {
         pages,
         next_sequence: next,
         snapshot: None,
+        ..Default::default()
     }
 }
 

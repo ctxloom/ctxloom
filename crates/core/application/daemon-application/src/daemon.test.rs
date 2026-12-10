@@ -735,6 +735,7 @@ async fn folded_by_the_kernel(
             cover: Some(cover),
             pages,
             snapshot: None,
+            ..Default::default()
         }),
     };
     launches.dispatch(&request).await.unwrap();

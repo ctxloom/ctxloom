@@ -1492,9 +1492,12 @@ async fn a_run(f: &Fixture, session: &str, incarnation: u32, events: Vec<runs::R
         runs::RUN_DOMAIN,
         uuid::Uuid::from_slice(&root.value).unwrap(),
     );
-    angzarr_embedded::EventStore::write(&f.world.store, Write::append(stream, 0, &pages))
-        .await
-        .unwrap();
+    angzarr_embedded::EventStore::write(
+        &f.world.store,
+        Write::append(stream.domain, stream, 0, &pages),
+    )
+    .await
+    .unwrap();
 }
 
 // Step 9 (owner ruling 2026-11-17): GetSession says what the session's

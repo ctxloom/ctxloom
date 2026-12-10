@@ -62,6 +62,7 @@ fn book_of(
         pages,
         next_sequence: next,
         snapshot: None,
+        ..Default::default()
     }
 }
 

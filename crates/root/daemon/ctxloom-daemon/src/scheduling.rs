@@ -23,11 +23,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::angzarr_router::error::CodedError;
 use angzarr_embedded::angzarr_router::hpb::{ProjectRequest, ProjectResponse};
 use angzarr_embedded::v1::{Cover, EventBook};
 use angzarr_embedded::{
-    Any, ListStreams, PayloadError, Processed, ProjectorHandler, ReadStore, Store, Timestamp, Watch,
+    Any, ListStreams, PayloadError, Processed, ProjectorHandler, ReadStore, Store, Timestamp,
 };
 use held_projection::{Fill, Held, Model};
 use scheduler_due::{Due, ReadsDue};
@@ -176,7 +177,7 @@ pub(crate) fn start<S>(
     say: Say,
 ) -> Scheduler
 where
-    S: Store + ReadStore + Processed + ListStreams + Watch + Send + Sync + 'static,
+    S: Store + ReadStore + Processed + ListStreams + Changes + Send + Sync + 'static,
 {
     let stopping = Arc::new(AtomicBool::new(false));
     let woken = Arc::clone(&dues.woken);
@@ -211,7 +212,7 @@ async fn looped<S>(
     every: Duration,
     (stopping, told, say): (Arc<AtomicBool>, watch::Sender<Ticked>, Say),
 ) where
-    S: Store + ReadStore + Processed + ListStreams + Watch + Send + Sync + 'static,
+    S: Store + ReadStore + Processed + ListStreams + Changes + Send + Sync + 'static,
 {
     let wait = Woken(Arc::clone(&dues.woken));
     let kernel = core.kernel();

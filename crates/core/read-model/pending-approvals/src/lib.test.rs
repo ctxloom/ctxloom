@@ -73,6 +73,7 @@ fn on(n: u8, domain: &str, first: u64, events: Vec<ApprovalEvent>) -> EventBook 
         pages,
         next_sequence: next,
         snapshot: None,
+        ..Default::default()
     }
 }
 

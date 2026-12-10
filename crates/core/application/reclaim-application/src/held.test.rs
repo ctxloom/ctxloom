@@ -100,6 +100,7 @@ fn holds(held: Vec<HoldSummary>) -> Holds<Fake> {
     })
 }
 
+/// A session's hold is looked up by its name and reports its held facts and set-aside parts, not another session's.
 #[test]
 fn a_sessions_hold_is_its_facts_and_set_aside_parts_by_its_name() {
     let holds = holds(vec![summary(OTHER, 9, 0), summary(NAME, 3, 2)]);
@@ -119,6 +120,7 @@ fn a_sessions_hold_is_its_facts_and_set_aside_parts_by_its_name() {
     );
 }
 
+/// A session with no hold, or a string that is not a session name, holds nothing.
 #[test]
 fn a_session_with_no_hold_or_a_name_that_is_no_session_holds_nothing() {
     let holds = holds(vec![summary(OTHER, 9, 0)]);
@@ -126,8 +128,7 @@ fn a_session_with_no_hold_or_a_name_that_is_no_session_holds_nothing() {
     assert_eq!(holds.held("not a name").unwrap(), None);
 }
 
-// A hold of set-aside parts alone (its facts all flushed or set aside) is
-// still the session's, and goes with it.
+/// A hold made only of set-aside parts still belongs to the session and goes with it.
 #[test]
 fn a_hold_of_set_aside_parts_alone_is_held() {
     let holds = holds(vec![summary(NAME, 0, 1)]);
@@ -140,6 +141,7 @@ fn a_hold_of_set_aside_parts_alone_is_held() {
     );
 }
 
+/// Discarding removes only the named session's hold.
 #[test]
 fn a_discard_removes_the_named_sessions_hold_alone() {
     let holds = holds(vec![summary(OTHER, 9, 0), summary(NAME, 3, 0)]);
@@ -147,6 +149,7 @@ fn a_discard_removes_the_named_sessions_hold_alone() {
     assert_eq!(*holds.0.discarded.lock().unwrap(), [root(NAME)]);
 }
 
+/// Discarding a name that parses as no session touches no hold.
 #[test]
 fn a_discard_of_a_name_that_is_no_session_touches_nothing() {
     let holds = holds(vec![summary(NAME, 3, 0)]);
@@ -154,6 +157,7 @@ fn a_discard_of_a_name_that_is_no_session_touches_nothing() {
     assert!(holds.0.discarded.lock().unwrap().is_empty());
 }
 
+/// A failing survey or discard surfaces the hold store's error instead of reading as no hold.
 #[test]
 fn the_holds_failures_are_said() {
     let broken = Holds(Fake {
@@ -165,7 +169,7 @@ fn the_holds_failures_are_said() {
     assert_eq!(broken.discard(NAME), Err(failure()));
 }
 
-// H-Q8 (a): a plan warns and keeps the hold.
+/// A previewed destroy reports what the session holds but discards nothing.
 #[test]
 fn a_planned_destroy_says_what_is_held_and_keeps_it() {
     let holds = holds(vec![summary(NAME, 3, 0)]);
@@ -180,7 +184,7 @@ fn a_planned_destroy_says_what_is_held_and_keeps_it() {
     assert!(holds.0.discarded.lock().unwrap().is_empty());
 }
 
-// H-Q8 (a): an applied destroy warns and discards.
+/// An applied destroy reports what the session held and then discards the hold.
 #[test]
 fn an_applied_destroy_says_what_was_held_and_discards_it() {
     let holds = holds(vec![summary(NAME, 3, 1)]);
@@ -195,6 +199,7 @@ fn an_applied_destroy_says_what_was_held_and_discards_it() {
     assert_eq!(*holds.0.discarded.lock().unwrap(), [root(NAME)]);
 }
 
+/// Destroying a session that holds nothing reports none and discards nothing.
 #[test]
 fn a_destroy_of_a_session_with_no_hold_touches_none() {
     let holds = holds(vec![summary(OTHER, 3, 0)]);
@@ -202,6 +207,7 @@ fn a_destroy_of_a_session_with_no_hold_touches_none() {
     assert!(holds.0.discarded.lock().unwrap().is_empty());
 }
 
+/// A discard that fails during an applied destroy is returned as the destroy's error.
 #[test]
 fn a_destroy_whose_discard_fails_says_so() {
     let holds = Holds(Fake {

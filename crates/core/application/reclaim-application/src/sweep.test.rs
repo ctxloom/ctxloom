@@ -182,7 +182,7 @@ fn verdict_of(report: &crate::SweepReport, harp: &str) -> Verdict {
         .verdict
 }
 
-// j001300: "The sweep reports every session's fate before it changes anything".
+/// A report-only sweep marks each old session as planned with the command that would remove it, and purges nothing.
 #[test]
 fn a_report_plans_each_old_session_and_purges_none() {
     let mut fake = Fake {
@@ -203,8 +203,7 @@ fn a_report_plans_each_old_session_and_purges_none() {
     );
 }
 
-// j001300: "A running session and one whose liveness nothing can prove are
-// skipped whole", with the manual route named.
+/// Running sessions and ones whose liveness cannot be proven are skipped with a reason, are never offered to the removal, and an unproven one names the --even-if-live override.
 #[test]
 fn running_and_unproven_sessions_are_skipped_and_never_asked_about() {
     let mut fake = Fake {
@@ -229,8 +228,7 @@ fn running_and_unproven_sessions_are_skipped_and_never_asked_about() {
     );
 }
 
-// j001300: "a session marked keep is not [purged], and the report names the
-// command that releases it".
+/// A session marked keep is held, the row names the command that releases the keep, and no removal is asked.
 #[test]
 fn a_kept_session_is_held_and_the_release_is_named() {
     let mut fake = Fake {
@@ -246,9 +244,7 @@ fn a_kept_session_is_held_and_the_release_is_named() {
     assert!(fake.asked.is_empty());
 }
 
-// A session's record is its stream (ruling 87a: its transcript is its
-// events, no file holds it), so one whose directory holds no file is purged
-// as any other: the destroy takes its streams (j001300's seeded sessions).
+/// A session whose directory holds no files is still planned for purge and purged on confirmation.
 #[test]
 fn a_session_whose_directory_holds_nothing_is_still_purged() {
     for yes in [false, true] {
@@ -267,8 +263,7 @@ fn a_session_whose_directory_holds_nothing_is_still_purged() {
     }
 }
 
-// session sweep --help: "Purging has NO default: without --older-than or
-// session_purge_age the purge rows are reported as held and never acted on."
+/// With no purge age configured every would-be purge is held and none is asked.
 #[test]
 fn without_a_purge_age_every_purge_is_held() {
     let mut fake = Fake {
@@ -285,7 +280,7 @@ fn without_a_purge_age_every_purge_is_held() {
     assert_eq!(report.purge_cutoff, None);
 }
 
-// session sweep --help: "older than --older-than".
+/// A session active more recently than the purge age is left alone.
 #[test]
 fn a_session_active_after_the_purge_age_is_left() {
     let mut fake = Fake {
@@ -297,8 +292,7 @@ fn a_session_active_after_the_purge_age_is_left() {
     assert!(fake.asked.is_empty());
 }
 
-// session sweep --help: "ended within session_transcript_retention: never
-// purged", the refusal the purge itself makes.
+/// When the removal refuses a purge for retention the session is held with a retention reason and nothing is applied.
 #[test]
 fn a_refusal_of_the_purge_holds_the_session() {
     let mut fake = Fake {
@@ -315,9 +309,7 @@ fn a_refusal_of_the_purge_holds_the_session() {
     assert!(fake.asked.iter().all(|(_, yes)| !yes));
 }
 
-// Owner ruling 104: the sweep destroys through `session remove`, so a row
-// that destroys (planned or done) names the files a person wrote in it, for
-// the same warning; a row it holds names none.
+/// A purge row lists the authored files it would destroy, both planned and applied, and lists none when the removal is refused.
 #[test]
 fn a_purge_row_names_the_authored_files_it_destroys() {
     for yes in [false, true] {
@@ -341,8 +333,7 @@ fn a_purge_row_names_the_authored_files_it_destroys() {
     assert!(report.rows[0].authored.is_empty());
 }
 
-// j001300: "The sweep removes only what it can prove is safe": on yes the
-// plan is applied, and the bytes freed are reported.
+/// Confirming purges the planned session, marks it done and counts the bytes reclaimed.
 #[test]
 fn yes_purges_the_planned_session() {
     let mut fake = Fake {
@@ -355,11 +346,7 @@ fn yes_purges_the_planned_session() {
     assert_eq!(fake.asked.last().map(|a| a.1), Some(true));
 }
 
-// j001300 "The sweep removes only what it can prove is safe": the scratch
-// worktrees are reclaimed through the worktree leaf, which the sweep asks
-// first to classify them, changing nothing, yes or not (owner ruling
-// 2026-11-13: a spared session keeps every checkout), and each outcome is a
-// row of the report.
+/// The sweep asks the worktree step about each session separately, classifying with a plan first and never applying on its own classification.
 #[test]
 fn the_sweep_asks_the_worktree_leaf_for_each_session_with_its_own_decision() {
     let mut fake = Fake {
@@ -395,7 +382,7 @@ fn the_sweep_asks_the_worktree_leaf_for_each_session_with_its_own_decision() {
         .all(|(_, apply)| !*apply));
 }
 
-// A planned purge carries its removal, its file plan whole.
+/// A planned purge row carries its removal plan, listing what would be destroyed, unapplied.
 #[test]
 fn a_planned_purge_carries_its_removal() {
     let mut fake = Fake {
@@ -408,6 +395,7 @@ fn a_planned_purge_carries_its_removal() {
     assert!(!removal.applied);
 }
 
+/// Each scratch checkout becomes its own row with the worktree verdict and reason it was classified under.
 #[test]
 fn each_scratch_checkout_is_a_row_with_its_verdict_and_reason() {
     let mut fake = Fake {
@@ -451,9 +439,7 @@ fn each_scratch_checkout_is_a_row_with_its_verdict_and_reason() {
     assert!(by("running").is_some());
 }
 
-// Go's DecideSweep: a scratch worktree that must be preserved spares its
-// session from purge (little-pamphlet), so its transcript is never asked of
-// the purge, and a row says which worktree is why.
+/// A session with a spared or skipped worktree is itself spared from purge, with one spare row naming the preserved checkout, and is never offered to the removal.
 #[test]
 fn a_session_with_a_preserved_worktree_is_spared_from_purge() {
     for verdict in [Worktree::Spared, Worktree::Skipped] {
@@ -494,7 +480,7 @@ fn a_session_with_a_preserved_worktree_is_spared_from_purge() {
     }
 }
 
-// A reaped or reapable checkout is no reason to spare the session.
+/// A worktree that is reaped or reapable does not spare its session, which is still planned for purge.
 #[test]
 fn a_reaped_or_reapable_worktree_does_not_spare_its_session() {
     for verdict in [Worktree::Reaped, Worktree::Reapable] {
@@ -509,7 +495,7 @@ fn a_reaped_or_reapable_worktree_does_not_spare_its_session() {
     }
 }
 
-// A plan reaps nothing: a reapable checkout is planned, with the command.
+/// A reapable checkout is planned with the removal command that would remove it.
 #[test]
 fn a_reapable_checkout_is_planned_naming_the_leaf_that_removes_it() {
     let mut fake = Fake {
@@ -535,8 +521,7 @@ fn a_reapable_checkout_is_planned_naming_the_leaf_that_removes_it() {
     );
 }
 
-// The purge is asked of the session the row is for, through `session
-// remove`'s own order: planned, then planned again and applied.
+/// A purge asks the removal for the named session twice as a preview and once applied, in that order.
 #[test]
 fn the_purge_names_the_session_and_its_scope() {
     let mut fake = Fake {
@@ -554,8 +539,7 @@ fn the_purge_names_the_session_and_its_scope() {
     );
 }
 
-// Owner ruling 102: no session is passed over as already emptied: one with
-// nothing captured is decided like any other.
+/// A session with nothing captured is still decided on like any other.
 #[test]
 fn a_session_with_nothing_captured_is_still_decided() {
     let mut uncaptured = view("amber-quiet-heron", State::Ended, 120, false);
@@ -569,7 +553,7 @@ fn a_session_with_nothing_captured_is_still_decided() {
     assert_eq!(report.rows[0].action, SweepAction::Purge);
 }
 
-// A session that ended exactly at the purge age is old enough.
+/// A session active exactly at the purge age counts as old enough and is purged.
 #[test]
 fn a_session_active_exactly_at_the_purge_age_is_purged() {
     let mut fake = Fake {
@@ -580,7 +564,7 @@ fn a_session_active_exactly_at_the_purge_age_is_purged() {
     assert_eq!(report.rows[0].verdict, Verdict::Planned);
 }
 
-// The bytes of a row are written only when there are some.
+/// The bytes field is omitted from output only when zero.
 #[test]
 fn zero_bytes_are_skipped_and_others_are_not() {
     assert!(crate::sweep::is_zero(&0));
@@ -588,10 +572,7 @@ fn zero_bytes_are_skipped_and_others_are_not() {
     assert!(!crate::sweep::is_zero(&10));
 }
 
-// Owner ruling 2026-11-13 (j001300, roadmap step 4): a session the sweep
-// spares keeps EVERY checkout, its clean one too, as `session remove`
-// keeps it whole: no partial teardown. Its checkouts are classified, never
-// applied, and the clean one's row says why it was kept.
+/// When a session is spared, its clean checkouts are held too, never applied, with a reason naming the preserved checkout.
 #[test]
 fn a_spared_session_keeps_its_clean_checkout_too() {
     for verdict in [Worktree::Spared, Worktree::Skipped] {
@@ -627,8 +608,7 @@ fn a_spared_session_keeps_its_clean_checkout_too() {
     }
 }
 
-// A session no checkout spares has them applied on `yes`, after they were
-// classified, and the purge follows through `session remove`'s order.
+/// On confirmation an unspared session's clean checkouts are reaped and the session is purged after them.
 #[test]
 fn an_unspared_session_has_its_clean_checkouts_reaped_on_yes() {
     let mut fake = Fake {
@@ -709,6 +689,7 @@ fn kept_session_keeps_every_checkout(
     assert_eq!(report.counts["done"], 0, "{case}: {report:?}");
 }
 
+/// A session marked keep holds every one of its checkouts.
 #[test]
 fn a_session_marked_keep_keeps_every_checkout() {
     let fake = Fake {
@@ -718,6 +699,7 @@ fn a_session_marked_keep_keeps_every_checkout() {
     kept_session_keeps_every_checkout("marked keep", fake, &request(true), "marked keep");
 }
 
+/// A session the removal refuses as kept holds every one of its checkouts.
 #[test]
 fn a_session_its_keep_refusal_holds_keeps_every_checkout() {
     let fake = Fake {
@@ -730,6 +712,7 @@ fn a_session_its_keep_refusal_holds_keeps_every_checkout() {
     kept_session_keeps_every_checkout("keep refusal", fake, &request(true), "marked keep");
 }
 
+/// A session within its retention holds every one of its checkouts.
 #[test]
 fn a_session_within_its_retention_keeps_every_checkout() {
     let fake = Fake {
@@ -743,6 +726,7 @@ fn a_session_within_its_retention_keeps_every_checkout() {
     kept_session_keeps_every_checkout("retention", fake, &request(true), "retention");
 }
 
+/// A session active after the purge age holds every one of its checkouts.
 #[test]
 fn a_session_active_after_the_purge_age_keeps_every_checkout() {
     let fake = Fake {
@@ -757,6 +741,7 @@ fn a_session_active_after_the_purge_age_keeps_every_checkout() {
     );
 }
 
+/// With no purge age every session's checkouts are held.
 #[test]
 fn a_session_with_no_purge_age_keeps_every_checkout() {
     let fake = Fake {
@@ -770,8 +755,7 @@ fn a_session_with_no_purge_age_keeps_every_checkout() {
     kept_session_keeps_every_checkout("no purge age", fake, &none, "nothing is purged");
 }
 
-// A report (no `yes`) holds a kept session's clean checkouts too: only a
-// session the sweep would destroy has them planned.
+/// A report-only sweep holds the checkouts of a session it would keep.
 #[test]
 fn a_report_holds_the_checkouts_of_a_session_it_would_keep() {
     let fake = Fake {
@@ -781,7 +765,7 @@ fn a_report_holds_the_checkouts_of_a_session_it_would_keep() {
     kept_session_keeps_every_checkout("report", fake, &request(false), "marked keep");
 }
 
-// A purge that fails keeps the checkouts the leaf still lists, saying so.
+/// A checkout is held, not reaped, when its session's purge fails, and the reason says the purge failed.
 #[test]
 fn a_checkout_of_a_session_whose_purge_failed_is_held() {
     struct Failing(Fake);
@@ -827,8 +811,7 @@ fn a_checkout_of_a_session_whose_purge_failed_is_held() {
     );
 }
 
-// A purge planned clean that the apply then refuses (something changed in
-// between) is held with the refusal's words, never done.
+/// A purge the applied removal refuses, because the session changed after the plan, is held with the refusal's reason and not counted done.
 #[test]
 fn a_purge_the_apply_refuses_is_held_not_done() {
     struct Changed(Fake);
@@ -866,8 +849,7 @@ fn a_purge_the_apply_refuses_is_held_not_done() {
     assert_eq!(report.counts["done"], 0, "{report:?}");
 }
 
-// A row's action is written on the wire under these words; the daemon sends
-// `name()` and a report prints the same.
+/// Each sweep action is written under its stable wire word.
 #[test]
 fn a_rows_action_is_written_under_its_wire_word() {
     let words = [

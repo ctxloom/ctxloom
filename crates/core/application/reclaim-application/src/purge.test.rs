@@ -46,8 +46,7 @@ impl SweepConfig for Config {
     }
 }
 
-// The sweep's purge-age rule: a purge age is `--older-than`, else
-// `session_purge_age`; the flag beats the configuration.
+/// The purge age is --older-than when given, which wins over the configured age and leaves the configuration unread.
 #[test]
 fn the_flag_beats_the_configured_age_and_the_configuration_is_not_asked() {
     let mut config = Config::says("90d");
@@ -58,6 +57,7 @@ fn the_flag_beats_the_configured_age_and_the_configuration_is_not_asked() {
     assert_eq!(config.asked, 0);
 }
 
+/// With no flag the configured session_purge_age is the purge age.
 #[test]
 fn without_the_flag_the_configured_age_is_the_purge_age() {
     let mut config = Config::says("90d");
@@ -66,6 +66,7 @@ fn without_the_flag_the_configured_age_is_the_purge_age() {
     assert_eq!(config.asked, 1);
 }
 
+/// With neither flag nor configured age there is no purge age, so a sweep purges nothing by age.
 #[test]
 fn with_neither_there_is_no_purge_age() {
     let mut config = Config {
@@ -75,6 +76,7 @@ fn with_neither_there_is_no_purge_age() {
     assert_eq!(purge_cutoff(None, &mut config, NOW).unwrap(), None);
 }
 
+/// A blank configured age counts as unset rather than as a malformed age.
 #[test]
 fn a_blank_configured_age_is_no_purge_age() {
     for blank in ["", "  "] {
@@ -87,6 +89,7 @@ fn a_blank_configured_age_is_no_purge_age() {
     }
 }
 
+/// A malformed configured age is refused naming the session_purge_age key and its value.
 #[test]
 fn a_configured_age_that_is_none_is_refused_naming_the_key() {
     let mut config = Config::says("soon");
@@ -101,6 +104,7 @@ fn a_configured_age_that_is_none_is_refused_naming_the_key() {
     }
 }
 
+/// A malformed --older-than is refused naming the flag, whatever the configuration holds.
 #[test]
 fn a_flag_that_is_none_is_refused_naming_the_flag_whatever_the_configuration_says() {
     let mut config = Config::says("90d");
@@ -110,6 +114,7 @@ fn a_flag_that_is_none_is_refused_naming_the_flag_whatever_the_configuration_say
     }
 }
 
+/// When no flag is given an unreadable configuration fails the sweep instead of silently purging nothing.
 #[test]
 fn a_configuration_that_cannot_be_read_fails_the_sweep() {
     let mut config = Config {
@@ -121,6 +126,7 @@ fn a_configuration_that_cannot_be_read_fails_the_sweep() {
     assert_eq!(error.exit(), Exit::REFUSED);
 }
 
+/// A given flag makes the configuration irrelevant, so an unreadable one does not fail the sweep.
 #[test]
 fn a_configuration_that_cannot_be_read_does_not_matter_when_the_flag_is_given() {
     let mut config = Config {

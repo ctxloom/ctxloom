@@ -866,3 +866,92 @@ fn every_run_with_something_unfed_is_listed_by_its_root() {
         ])
     );
 }
+
+/// The read work `read` did on `pending`, as the model counts it.
+fn work_of<T>(pending: &Pending, read: impl FnOnce(&Pending) -> T) -> (T, usize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let before = pending.work.load(Relaxed);
+    let out = read(pending);
+    (out, pending.work.load(Relaxed) - before)
+}
+
+/// `settled` sessions, each sent one message that a run carried, fed and
+/// ended (so each run is history), `extra_runs` more ended runs, and session
+/// 250 holding one message nothing has carried.
+fn with_history(settled: u8, extra_runs: u32) -> Pending {
+    let mut pending = Pending::new();
+    for n in 1..=settled {
+        let id = format!("m{n}");
+        pending
+            .project(&on_session(n, 0, vec![sent(&message(&id, Delivery::Wake))]))
+            .unwrap();
+        let events = vec![enqueued(n, 1), queued(&[&id]), fed(1, &[&id]), ended()];
+        pending.project(&on_run_events(n, 1, 0, events)).unwrap();
+        for incarnation in 2..2 + extra_runs {
+            let events = vec![enqueued(n, incarnation), ended()];
+            pending
+                .project(&on_run_events(n, incarnation, 0, events))
+                .unwrap();
+        }
+    }
+    let open = message("open", Delivery::Wake);
+    pending
+        .project(&on_session(250, 0, vec![sent(&open)]))
+        .unwrap();
+    pending
+}
+
+// What plan reads each round (what is owed, which runs have something unfed)
+// costs the same however many runs have ended.
+#[test]
+fn reading_what_is_owed_costs_the_same_however_many_runs_have_ended() {
+    let read = |p: &Pending| (p.owed(), p.unfed_runs());
+    let (few, few_work) = work_of(&with_history(10, 1), read);
+    let (many, many_work) = work_of(&with_history(10, 40), read);
+    assert_eq!(few, many);
+    assert_eq!(few.0.len(), 1);
+    assert_eq!(few_work, many_work);
+}
+
+// The same, over sessions that have nothing outstanding.
+#[test]
+fn reading_what_is_owed_visits_only_the_sessions_with_something_outstanding() {
+    let (few, few_work) = work_of(&with_history(5, 1), Pending::owed);
+    let (many, many_work) = work_of(&with_history(100, 1), Pending::owed);
+    assert_eq!(few, many);
+    assert_eq!(few_work, many_work);
+}
+
+// The index of what runs carry follows a run's ids over its life.
+#[test]
+fn what_a_run_carries_follows_its_turns_its_end_and_its_tombstone() {
+    let m1 = message("m1", Delivery::Wake);
+    let mut pending = Pending::new();
+    pending.project(&on_session(1, 0, vec![sent(&m1)])).unwrap();
+    pending
+        .project(&on_run_events(
+            1,
+            1,
+            0,
+            vec![enqueued(1, 1), queued(&["m1"])],
+        ))
+        .unwrap();
+    assert!(pending.owed().is_empty());
+    // Ended unfed: given back, owed again.
+    pending
+        .project(&on_run_events(1, 1, 2, vec![ended()]))
+        .unwrap();
+    assert_eq!(pending.owed(), vec![(session(1).1, vec![m1.clone()])]);
+    // A fed record after the end carries it again.
+    pending
+        .project(&on_run_events(1, 1, 3, vec![fed(1, &["m1"])]))
+        .unwrap();
+    assert!(pending.owed().is_empty());
+    // A tombstone of the run leaves it owed again.
+    let (_, text) = session(1);
+    let mut tomb = book(RUN_DOMAIN, run_root(&text, 1), vec![]);
+    tomb.pages
+        .push(angzarr_embedded::angzarr_ports::tombstone::page(4));
+    pending.project(&tomb).unwrap();
+    assert_eq!(pending.owed(), vec![(session(1).1, vec![m1])]);
+}

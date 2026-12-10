@@ -100,6 +100,12 @@ struct Inbound {
     /// The ids a primary's hook delivered (the terminal wake): carried by
     /// no run's turn, delivered all the same.
     delivered: BTreeSet<String>,
+    /// The ids of `sent`, to tell a sent message from an unknown id.
+    sent_ids: BTreeSet<String>,
+    /// The ids sent and neither carried by a run nor delivered: what is
+    /// pending while the session is open. Kept by the fold, so what is owed
+    /// is read, not searched for.
+    unsettled: BTreeSet<String>,
 }
 
 /// A turn (or a join) the run recorded and no fed record has dropped: the
@@ -141,13 +147,24 @@ struct Carried {
     /// again for the session's next run, until a fed record (the run ended
     /// between the feed and its record) says they were fed.
     given_back: Vec<Entry>,
+    /// The ids `ids` gained (`true`) or lost (`false`) since the fold last
+    /// drained it: what keeps [`Pending::carrying`] right.
+    delta: Vec<(String, bool)>,
 }
 
 impl Carried {
+    fn carry(&mut self, id: String) {
+        if self.ids.insert(id.clone()) {
+            self.delta.push((id, true));
+        }
+    }
+
     /// Record `ids`, queued by the page at `turn` into turn `into_turn`, as
     /// carried and unfed.
     fn record(&mut self, turn: u64, ids: Vec<String>, steers: bool, into_turn: u64) {
-        self.ids.extend(ids.iter().cloned());
+        for id in &ids {
+            self.carry(id.clone());
+        }
         self.unfed.push(Entry {
             turn,
             ids,
@@ -168,7 +185,9 @@ impl Carried {
         self.fed(ids);
         if self.ended {
             drop_ids(&mut self.given_back, ids);
-            self.ids.extend(ids.iter().cloned());
+            for id in ids {
+                self.carry(id.clone());
+            }
         }
     }
 
@@ -178,7 +197,9 @@ impl Carried {
         self.ended = true;
         for entry in std::mem::take(&mut self.unfed) {
             for id in &entry.ids {
-                self.ids.remove(id);
+                if self.ids.remove(id) {
+                    self.delta.push((id.clone(), false));
+                }
             }
             self.given_back.push(entry);
         }
@@ -192,6 +213,18 @@ pub struct Pending {
     sessions: BTreeMap<String, Inbound>,
     /// Each run stream's carried ids, by its root.
     runs: BTreeMap<Vec<u8>, Carried>,
+    /// How many runs carry each message id, by the session they name: what
+    /// the fold keeps so that whether a message is carried is a lookup, not
+    /// a scan of every run ever folded.
+    carrying: BTreeMap<String, BTreeMap<String, usize>>,
+    /// The runs with an entry unfed (a subset of `runs`).
+    with_unfed: BTreeSet<Vec<u8>>,
+    /// The sessions with something pending: open, and a message unsettled.
+    owing: BTreeSet<String>,
+    /// Units of read work done (sessions visited, runs examined): the seam
+    /// the cost tests count.
+    #[cfg(test)]
+    work: std::sync::atomic::AtomicUsize,
 }
 
 fn root_of(book: &EventBook) -> Vec<u8> {
@@ -225,14 +258,13 @@ impl Pending {
         let session = text_of(&root);
         for (sequence, step) in steps(book) {
             match (domain, step) {
-                (RUN_DOMAIN, Step::Closed) => {
-                    self.runs.remove(&root);
-                }
+                (RUN_DOMAIN, Step::Closed) => self.drop_run(&root),
                 (RUN_DOMAIN, Step::Event(event)) => {
                     self.fold_run(&root, sequence, RunEvent::from_any(event)?);
                 }
                 (SESSION_DOMAIN, Step::Closed) => {
                     self.sessions.remove(&session);
+                    self.owing.remove(&session);
                 }
                 (SESSION_DOMAIN, Step::Event(event)) => {
                     self.fold_session(&session, SessionEvent::from_any(event)?);
@@ -260,6 +292,7 @@ impl Pending {
             return;
         }
         let run = self.runs.entry(root.to_vec()).or_default();
+        let session_before = run.session.clone();
         match event {
             RunEvent::RunEnqueued(enqueued) => run.session = enqueued.session,
             RunEvent::TurnQueued(queued) => {
@@ -285,22 +318,112 @@ impl Pending {
             RunEvent::RunEnded(_) => run.end(),
             _ => {}
         }
+        let delta = std::mem::take(&mut run.delta);
+        let session = run.session.clone();
+        let moved: Vec<String> = if session == session_before {
+            Vec::new()
+        } else {
+            run.ids.iter().cloned().collect()
+        };
+        if run.unfed.is_empty() {
+            self.with_unfed.remove(root);
+        } else {
+            self.with_unfed.insert(root.to_vec());
+        }
+        for id in moved {
+            self.uncarry(&session_before, &id);
+            self.carry(&session, &id);
+        }
+        for (id, gained) in delta {
+            if gained {
+                self.carry(&session, &id);
+            } else {
+                self.uncarry(&session, &id);
+            }
+        }
+    }
+
+    /// A tombstoned run stream: what it carried is carried no more.
+    fn drop_run(&mut self, root: &[u8]) {
+        self.with_unfed.remove(root);
+        if let Some(run) = self.runs.remove(root) {
+            for id in &run.ids {
+                self.uncarry(&run.session, id);
+            }
+        }
+    }
+
+    /// One more run of `session` carries `id`.
+    fn carry(&mut self, session: &str, id: &str) {
+        let count = self
+            .carrying
+            .entry(session.to_string())
+            .or_default()
+            .entry(id.to_string())
+            .or_insert(0);
+        *count += 1;
+        if *count == 1 {
+            if let Some(inbound) = self.sessions.get_mut(session) {
+                inbound.unsettled.remove(id);
+                self.refresh(session);
+            }
+        }
+    }
+
+    /// One run fewer of `session` carries `id`; with none left it is pending
+    /// again, if it was sent and not delivered.
+    fn uncarry(&mut self, session: &str, id: &str) {
+        let Some(ids) = self.carrying.get_mut(session) else {
+            return;
+        };
+        let Some(count) = ids.get_mut(id) else {
+            return;
+        };
+        *count -= 1;
+        if *count > 0 {
+            return;
+        }
+        ids.remove(id);
+        if ids.is_empty() {
+            self.carrying.remove(session);
+        }
+        if let Some(inbound) = self.sessions.get_mut(session) {
+            if inbound.sent_ids.contains(id) && !inbound.delivered.contains(id) {
+                inbound.unsettled.insert(id.to_string());
+            }
+            self.refresh(session);
+        }
+    }
+
+    /// Bring `owing` up to what `session`'s inbound says.
+    fn refresh(&mut self, session: &str) {
+        let owes = self
+            .sessions
+            .get(session)
+            .is_some_and(|inbound| !inbound.closed && !inbound.unsettled.is_empty());
+        if owes {
+            self.owing.insert(session.to_string());
+        } else {
+            self.owing.remove(session);
+        }
     }
 
     fn fold_session(&mut self, session: &str, event: SessionEvent) {
         match event {
             SessionEvent::MessageSent(sent) => {
-                self.sessions
-                    .entry(session.to_string())
-                    .or_default()
-                    .sent
-                    .push(PendingMessage {
-                        message_id: sent.message_id,
-                        delivery: sent.delivery,
-                        text: sent.text,
-                        sender: sent.sender,
-                        in_reply_to: sent.in_reply_to,
-                    });
+                let carried = self.carried(session, &sent.message_id);
+                let inbound = self.sessions.entry(session.to_string()).or_default();
+                inbound.sent_ids.insert(sent.message_id.clone());
+                if !carried && !inbound.delivered.contains(&sent.message_id) {
+                    inbound.unsettled.insert(sent.message_id.clone());
+                }
+                inbound.sent.push(PendingMessage {
+                    message_id: sent.message_id,
+                    delivery: sent.delivery,
+                    text: sent.text,
+                    sender: sent.sender,
+                    in_reply_to: sent.in_reply_to,
+                });
             }
             SessionEvent::SessionClosed(_) => {
                 self.sessions.entry(session.to_string()).or_default().closed = true;
@@ -311,21 +434,22 @@ impl Pending {
                 self.sessions.entry(session.to_string()).or_default().closed = false;
             }
             SessionEvent::MessagesDelivered(delivered) => {
-                self.sessions
-                    .entry(session.to_string())
-                    .or_default()
-                    .delivered
-                    .extend(delivered.message_ids);
+                let inbound = self.sessions.entry(session.to_string()).or_default();
+                for id in &delivered.message_ids {
+                    inbound.unsettled.remove(id);
+                }
+                inbound.delivered.extend(delivered.message_ids);
             }
-            _ => {}
+            _ => return,
         }
+        self.refresh(session);
     }
 
     /// Whether a run of `session` carried `message_id`.
     fn carried(&self, session: &str, message_id: &str) -> bool {
-        self.runs
-            .values()
-            .any(|run| run.session == session && run.ids.contains(message_id))
+        self.carrying
+            .get(session)
+            .is_some_and(|ids| ids.contains_key(message_id))
     }
 
     /// Whether `session` (its id text) was ever sent the message
@@ -340,6 +464,8 @@ impl Pending {
     /// The messages `session` (its id text) was sent and no turn has carried,
     /// in the order sent; none once it is closed.
     pub fn pending(&self, session: &str) -> Vec<PendingMessage> {
+        #[cfg(test)]
+        self.work.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let Some(inbound) = self.sessions.get(session) else {
             return Vec::new();
         };
@@ -349,10 +475,7 @@ impl Pending {
         inbound
             .sent
             .iter()
-            .filter(|message| {
-                !self.carried(session, &message.message_id)
-                    && !inbound.delivered.contains(&message.message_id)
-            })
+            .filter(|message| inbound.unsettled.contains(&message.message_id))
             .cloned()
             .collect()
     }
@@ -375,8 +498,12 @@ impl Pending {
 
     /// Every run with something unfed, by its root as text.
     pub fn unfed_runs(&self) -> BTreeMap<String, Vec<Unfed>> {
-        self.runs
+        #[cfg(test)]
+        self.work
+            .fetch_add(self.with_unfed.len(), std::sync::atomic::Ordering::Relaxed);
+        self.with_unfed
             .iter()
+            .filter_map(|root| Some((root, self.runs.get(root)?)))
             .map(|(root, carried)| (text_of(root), self.unfed_of(carried)))
             .filter(|(_, unfed)| !unfed.is_empty())
             .collect()
@@ -437,10 +564,9 @@ impl Pending {
     }
 
     pub fn owed(&self) -> Vec<(String, Vec<PendingMessage>)> {
-        self.sessions
-            .keys()
+        self.owing
+            .iter()
             .map(|session| (session.clone(), self.pending(session)))
-            .filter(|(_, pending)| !pending.is_empty())
             .collect()
     }
 }

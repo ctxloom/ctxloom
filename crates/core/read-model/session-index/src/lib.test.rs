@@ -1755,3 +1755,53 @@ fn a_stream_holding_only_its_launch_is_no_session() {
     project.run(&mut index, FIRST, mint("kid"));
     assert_eq!(harps(&index), ["kid"]);
 }
+
+// A listing asks the index how big a session's transcript prints and whether
+// it holds one: the index answers from running values and clones no entry.
+#[test]
+fn a_sessions_capture_is_read_without_cloning_its_transcript() {
+    let index = owned_sessions(4);
+    let held = index.projector().index();
+    super::tally::take();
+    let captured = held.captured(&id_text(FIRST)).expect("a capture");
+    assert_eq!(super::tally::take().cloned, 0);
+    let entries = held.transcript(&id_text(FIRST)).unwrap();
+    assert_eq!(captured.bytes, super::printed_bytes(&entries));
+}
+
+// A session with no capture event has no capture, however it is asked.
+#[test]
+fn a_session_with_no_capture_has_no_captured_size() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    assert_eq!(index.projector().index().captured(&id_text(FIRST)), None);
+}
+
+// The running printed size is `printed_bytes` of the entries however many
+// arrive, and a session's size is its own.
+#[test]
+fn the_running_printed_size_equals_printed_bytes_after_several_appends() {
+    let mut project = Project::new();
+    let mut index = SessionIndex::catch_up();
+    project.run(&mut index, FIRST, mint("amber-swift-owl"));
+    project.run(&mut index, SECOND, mint("brisk-copper-moth"));
+    project.run_book(&mut index, prompt(SECOND, "p1", "another"));
+    for (n, text) in ["Fix the build", "then \"quote\" it", "na\u{ef}ve \u{2713}"]
+        .iter()
+        .enumerate()
+    {
+        let prompt_id = format!("p{n}");
+        project.run_book(&mut index, prompt(FIRST, &prompt_id, text));
+        project.run_book(&mut index, words(FIRST, &prompt_id, 0, "Done."));
+        project.run_book(&mut index, turn_end(FIRST, &prompt_id));
+        let held = index.projector().index();
+        for id in [FIRST, SECOND] {
+            let entries = held.transcript(&id_text(id)).unwrap();
+            assert_eq!(
+                held.captured(&id_text(id)).unwrap().bytes,
+                super::printed_bytes(&entries)
+            );
+        }
+    }
+}

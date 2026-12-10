@@ -260,6 +260,9 @@ pub struct SessionIndex {
 struct Folded {
     projection: Projection,
     entries: Vec<daemon_proto::v1::LogEntry>,
+    /// What `entries` print as ([`printed_bytes`]), kept as each arrives so a
+    /// listing reads one number and no entry.
+    printed: u64,
     /// The instant of the newest line.
     last: Option<Timestamp>,
 }
@@ -494,10 +497,12 @@ impl SessionIndex {
             .or_insert_with(|| Folded {
                 projection: Projection::new(),
                 entries: Vec::new(),
+                printed: 0,
                 last: None,
             });
         if let Some(entry) = folded.projection.fold(sequence, recorded, event) {
             folded.last = Some(recorded);
+            folded.printed += view::printed_len(&entry);
             folded.entries.push(entry);
         }
     }
@@ -644,6 +649,25 @@ impl SessionIndex {
             tally::cloned(entries.len());
             entries.to_vec()
         })
+    }
+
+    /// Whether the session with the stable id `id` holds a transcript, and
+    /// its printed size: the running values the fold keeps, so no entry is
+    /// read or cloned.
+    pub fn captured(&self, id: &str) -> Option<Captured> {
+        let root = self.roots.get(id)?;
+        self.transcripts
+            .get(root)
+            .filter(|folded| !folded.entries.is_empty())
+            .map(|folded| Captured {
+                bytes: folded.printed,
+            })
+    }
+
+    /// What the session with the stable id `id` is titled by its first
+    /// prompt ([`title_of`]); no transcript is cloned.
+    pub fn first_prompt(&self, id: &str) -> Option<String> {
+        self.entries_of(id).and_then(title_of)
     }
 
     /// The transcript of the session with the stable id `id`, as it is held:

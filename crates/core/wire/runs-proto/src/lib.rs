@@ -7,12 +7,28 @@ pub mod ctxloom {
     pub mod runs {
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.rs"));
+            // The shared value types this package's messages carry. The runs
+            // code keeps the names it already uses for them.
+            pub use super::super::r#type::v1::Delivery as TurnDelivery;
+            pub use super::super::r#type::v1::SessionRef as Requester;
+            pub use super::super::r#type::v1::TurnFailureClass;
+        }
+    }
+    /// The shared value types of `ctxloom.type.v1`
+    /// (`proto/ctxloom/type/v1`), generated here for this crate's own use.
+    pub mod r#type {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/ctxloom.r#type.v1.rs"));
         }
     }
 }
 
 /// `ctxloom.runs.v1`.
 pub use ctxloom::runs::v1;
+
+#[cfg(test)]
+#[path = "../../daemon-proto/src/type_pin_support.rs"]
+mod type_pin_support;
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

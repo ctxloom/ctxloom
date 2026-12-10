@@ -22,6 +22,14 @@
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.domain.rs"));
 }
+// The shared value types (`proto/ctxloom/type/v1`): this crate's own
+// generated copy. `unused_imports`: angzarr-codegen's markup emits the
+// component import list for a package with no component; remove when
+// angzarr-codegen skips them for types-only packages.
+#[allow(dead_code, unused_imports)]
+mod shared {
+    include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
+}
 mod aggregate;
 mod expiry;
 mod names;
@@ -53,6 +61,7 @@ pub use refusal::NotOurs;
 pub use rejection::diagnostic_samples;
 pub use rejection::{ApprovalsRejection, EN_US};
 pub use root::{ask_key, ask_name, ask_root, fact_book, name_root, ApprovalName, ASK_PREFIX};
+pub use shared::SessionRef;
 pub use state::{Ask, Status, APPROVALS_DOMAIN, APPROVAL_NAMES_DOMAIN};
 
 #[cfg(test)]

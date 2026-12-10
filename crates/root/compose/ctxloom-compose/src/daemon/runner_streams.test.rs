@@ -8,9 +8,10 @@ use std::time::Duration;
 use agent_feed_port::{Cause, ChildMessage, Clearing, FeedError, MessageDelivery};
 use daemon_api_grpc::{Attachment, Registry};
 use daemon_application::{Down, RunnerStreams};
+use daemon_proto::ctxloom::r#type::v1::Delivery;
 use daemon_proto::google::protobuf::Duration as WireDuration;
 use daemon_proto::runner::{
-    self as v1, attach_response, AttachResponse, Clear, Close, FeedDelivery, Stop, StopMode,
+    self as v1, attach_response, AttachResponse, Clear, Close, Stop, StopMode,
 };
 use tokio::sync::mpsc;
 
@@ -168,10 +169,10 @@ fn a_feed_is_announced_for_the_turn_its_cause_names_and_given_back_unopened() {
 #[test]
 fn a_feed_carries_its_message_its_delivery_and_its_cause() {
     for (delivery, wired) in [
-        (MessageDelivery::Wake, FeedDelivery::Wake),
-        (MessageDelivery::Steer, FeedDelivery::Steer),
-        (MessageDelivery::Urgent, FeedDelivery::Urgent),
-        (MessageDelivery::Interrupt, FeedDelivery::Interrupt),
+        (MessageDelivery::Wake, Delivery::Wake),
+        (MessageDelivery::Steer, Delivery::Steer),
+        (MessageDelivery::Urgent, Delivery::Urgent),
+        (MessageDelivery::Interrupt, Delivery::Interrupt),
     ] {
         let feed = feed_of(&page(4), ChildMessage::new("m1", "text of m1"), delivery);
         assert_eq!(

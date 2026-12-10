@@ -5,10 +5,11 @@
 
 use std::sync::Arc;
 
+use daemon_proto::ctxloom::r#type::v1::Delivery;
 use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
 use daemon_proto::runner::{
-    attach_response, turn_request, turn_response, Cause, Feed, FeedDelivery, Open, Refused, Took,
-    TurnRef, TurnRequest, TurnResponse,
+    attach_response, turn_request, turn_response, Cause, Feed, Open, Refused, Took, TurnRef,
+    TurnRequest, TurnResponse,
 };
 use run_ports::{Bearer, Token};
 use tokio::sync::mpsc;
@@ -26,7 +27,7 @@ fn feed(id: &str) -> Feed {
     Feed {
         message_id: id.to_string(),
         text: format!("text of {id}"),
-        delivery: FeedDelivery::Wake.into(),
+        delivery: Delivery::Wake.into(),
         cause: Some(Cause {
             stream: format!("runs/{RUN}"),
             sequence: 4,

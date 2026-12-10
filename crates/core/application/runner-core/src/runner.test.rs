@@ -8,8 +8,8 @@ use run_ports::{ChildError, ChildObservation, Exit, TurnOutcome};
 
 use crate::fakes::{crashed, driven, granting, launch, quit, secs, Did, Rig};
 use crate::{
-    Applied, Cause, Delivery, Face, Fact, Killed, Message, NativeTool, Queued, RunnerError, Took,
-    Up,
+    Applied, Cause, Delivery, Face, Fact, Killed, Message, NativeTool, Queued, RestartMode,
+    RunnerError, Took, Up,
 };
 
 /// The page of the run's stream that recorded an order.
@@ -644,6 +644,198 @@ fn a_restart_the_grace_declined_is_made_when_the_link_is_restored() {
         native_id: Some("native-1".to_string())
     }));
     assert!(!rig.runner.ended());
+}
+
+// 7b. each operand of the runner's guards decides alone
+
+#[test]
+fn a_feed_to_an_engine_not_yet_started_is_refused_and_tells_nothing() {
+    let mut rig = Rig::new(driven());
+
+    let took = rig.runner.feed(cause(1), message("m1"));
+
+    assert_eq!(took, Took::NoEngine);
+    assert!(rig.engine.did().is_empty());
+    assert!(rig.link.facts().is_empty());
+}
+
+#[test]
+fn a_feed_to_an_engine_being_closed_is_refused_and_tells_nothing() {
+    let mut rig = running(driven());
+    rig.runner.close(cause(2));
+
+    let took = rig.runner.feed(cause(1), message("m1"));
+
+    assert_eq!(took, Took::NoEngine);
+    assert!(rig.engine.told().is_empty());
+}
+
+#[test]
+fn ready_to_die_before_the_engine_starts_does_nothing() {
+    let mut rig = Rig::new(driven());
+
+    rig.runner.ready_to_die();
+
+    assert!(rig.engine.did().is_empty());
+    assert!(rig.link.facts().is_empty());
+}
+
+#[test]
+fn ready_to_die_after_a_close_ends_the_engine_only_once() {
+    let mut rig = running(driven());
+    rig.runner.close(cause(2));
+
+    rig.runner.ready_to_die();
+
+    let ends = rig.engine.did().into_iter().filter(|d| *d == Did::End);
+    assert_eq!(ends.count(), 1);
+    assert!(!rig.link.facts().contains(&Fact::ReadyToDie));
+}
+
+#[test]
+fn the_same_close_cited_twice_ends_the_engine_once() {
+    let mut rig = running(driven());
+
+    let first = rig.runner.close(cause(2));
+    let again = rig.runner.close(cause(2));
+
+    assert_eq!((first, again), (Applied::Done, Applied::NotApplicable));
+    let ends = rig.engine.did().into_iter().filter(|d| *d == Did::End);
+    assert_eq!(ends.count(), 1);
+}
+
+#[test]
+fn a_new_stop_after_the_engine_has_ended_is_not_applicable_and_kills_nothing() {
+    let mut context = driven();
+    context.restart.mode = RestartMode::Never;
+    let mut rig = running(context);
+    rig.runner.observe(exited(crashed()));
+    assert!(rig.runner.ended());
+
+    let applied = rig.runner.stop(cause(3));
+
+    assert_eq!(applied, Applied::NotApplicable);
+    assert!(!rig.engine.did().contains(&Did::Kill));
+}
+
+#[test]
+fn a_restored_link_does_not_withdraw_a_warning_never_given() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(5));
+
+    rig.runner.restored();
+
+    assert!(rig.engine.told().is_empty());
+}
+
+#[test]
+fn a_restored_link_does_not_withdraw_a_warning_from_an_engine_told_to_die() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.ready_to_die();
+
+    rig.runner.restored();
+
+    assert_eq!(rig.engine.told(), ids(&["grace-warning:1"]));
+}
+
+#[test]
+fn a_restored_link_does_not_withdraw_a_warning_from_an_engine_that_crashed() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.observe(exited(crashed()));
+
+    rig.runner.restored();
+
+    assert_eq!(rig.engine.told(), ids(&["grace-warning:1"]));
+}
+
+#[test]
+fn the_notice_is_not_given_to_an_engine_being_closed() {
+    let mut rig = running(driven());
+    rig.runner.close(cause(2));
+    rig.runner.severed();
+
+    rig.wait(secs(30));
+
+    assert!(rig.engine.told().is_empty());
+    rig.runner.restored();
+    assert!(!rig.link.facts().contains(&Fact::GraceWarned));
+}
+
+#[test]
+fn the_notice_is_not_given_to_an_engine_waiting_out_its_backoff() {
+    let mut context = driven();
+    context.restart.backoff_first = secs(10);
+    let mut rig = running(context);
+    rig.runner.severed();
+    rig.wait(secs(29));
+    rig.runner.observe(exited(crashed()));
+
+    rig.wait(secs(1));
+
+    assert!(rig.engine.told().is_empty());
+    assert_eq!(rig.engine.starts().len(), 1, "still waiting");
+}
+
+#[test]
+fn the_grace_ending_does_not_kill_an_engine_already_told_to_die() {
+    let mut rig = running(driven());
+    rig.runner.severed();
+    rig.wait(secs(30));
+    rig.runner.ready_to_die();
+
+    rig.wait(secs(300));
+
+    assert!(!rig.engine.did().contains(&Did::Kill));
+    rig.runner.restored();
+    assert!(!rig
+        .link
+        .facts()
+        .iter()
+        .any(|f| matches!(f, Fact::AgentKilled { .. })));
+}
+
+/// The engine ended with `exit`, a turn open or not: did the runner start it
+/// again?
+fn restarted_after(face: Face, exit: Exit, turn_open: bool) -> bool {
+    let mut context = driven();
+    context.face = face;
+    let mut rig = running(context);
+    if turn_open {
+        rig.runner.feed(cause(1), message("m1"));
+    }
+    rig.runner.observe(exited(exit));
+    rig.wait(secs(1));
+    rig.engine.starts().len() == 2
+}
+
+#[test]
+fn only_a_clean_exit_of_a_user_facing_engine_with_no_turn_open_is_a_human_quitting() {
+    let signalled = Exit {
+        code: Some(0),
+        signal: Some(15),
+    };
+    assert!(!restarted_after(Face::UserFacing, quit(), false));
+    assert!(
+        restarted_after(Face::Driven, quit(), false),
+        "a driven face"
+    );
+    assert!(
+        restarted_after(Face::UserFacing, quit(), true),
+        "a turn open"
+    );
+    assert!(
+        restarted_after(Face::UserFacing, crashed(), false),
+        "code 1"
+    );
+    assert!(
+        restarted_after(Face::UserFacing, signalled, false),
+        "a signal"
+    );
 }
 
 // 8. the grant filter

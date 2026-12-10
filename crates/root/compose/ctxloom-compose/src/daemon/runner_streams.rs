@@ -10,8 +10,9 @@ use std::time::Duration;
 use agent_feed_port::{Cause, ChildMessage, FeedError, MessageDelivery};
 use daemon_api_grpc::{Registry, Unsent};
 use daemon_application::{Down, RunnerStreams};
+use daemon_proto::ctxloom::r#type::v1::Delivery;
 use daemon_proto::google::protobuf::Duration as WireDuration;
-use daemon_proto::runner::{self as v1, attach_response, FeedDelivery, StopMode};
+use daemon_proto::runner::{self as v1, attach_response, StopMode};
 
 /// [`RunnerStreams`] over a [`Registry`].
 pub struct RegistryStreams {
@@ -41,10 +42,10 @@ fn wire_duration(duration: Duration) -> WireDuration {
 /// The Turn stream's feed of `message`, citing the page that queued it.
 pub(crate) fn feed_of(cause: &Cause, message: ChildMessage, delivery: MessageDelivery) -> v1::Feed {
     let delivery = match delivery {
-        MessageDelivery::Wake => FeedDelivery::Wake,
-        MessageDelivery::Steer => FeedDelivery::Steer,
-        MessageDelivery::Urgent => FeedDelivery::Urgent,
-        MessageDelivery::Interrupt => FeedDelivery::Interrupt,
+        MessageDelivery::Wake => Delivery::Wake,
+        MessageDelivery::Steer => Delivery::Steer,
+        MessageDelivery::Urgent => Delivery::Urgent,
+        MessageDelivery::Interrupt => Delivery::Interrupt,
     };
     v1::Feed {
         message_id: message.id,

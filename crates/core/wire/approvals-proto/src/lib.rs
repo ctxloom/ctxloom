@@ -7,12 +7,26 @@ pub mod ctxloom {
     pub mod approvals {
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/ctxloom.approvals.v1.rs"));
+            /// The session reference of the shared value types, which this
+            /// package's messages carry.
+            pub use super::super::r#type::v1::SessionRef;
+        }
+    }
+    /// The shared value types of `ctxloom.type.v1`
+    /// (`proto/ctxloom/type/v1`), generated here for this crate's own use.
+    pub mod r#type {
+        pub mod v1 {
+            include!(concat!(env!("OUT_DIR"), "/ctxloom.r#type.v1.rs"));
         }
     }
 }
 
 /// `ctxloom.approvals.v1`.
 pub use ctxloom::approvals::v1;
+
+#[cfg(test)]
+#[path = "../../daemon-proto/src/type_pin_support.rs"]
+mod type_pin_support;
 
 #[cfg(test)]
 #[path = "lib.test.rs"]

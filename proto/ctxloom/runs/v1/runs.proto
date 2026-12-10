@@ -11,6 +11,7 @@ syntax = "proto3";
 package ctxloom.runs.v1;
 
 import "google/protobuf/timestamp.proto";
+import "ctxloom/type/v1/type.proto";
 import "io/angzarr/v1/options.proto";
 
 // The run, folded from its events. The Rust state is the domain crate's; this
@@ -36,7 +37,7 @@ message RunState {
   repeated OpenTurnState turns = 8;
   bool stop_requested = 9;
   string stop_cause = 10;
-  optional Requester stop_requester = 11;
+  optional ctxloom.type.v1.SessionRef stop_requester = 11;
   uint32 summaries = 12;
   optional uint64 final_reported = 13;
   optional EndCause ended = 14;
@@ -61,9 +62,9 @@ message OpenTurnState {
   repeated string message_ids = 2;
   // The messages of steers taken into it, in order.
   repeated string joined = 3;
-  TurnDelivery delivery = 4;
+  ctxloom.type.v1.Delivery delivery = 4;
   bool interrupt_requested = 5;
-  optional Requester interrupted_by = 6;
+  optional ctxloom.type.v1.SessionRef interrupted_by = 6;
 }
 
 // The lease a run is held by, as `RunState` holds it.
@@ -100,37 +101,6 @@ enum EndCause {
   // recorded before the lease lapsed (the TUI may still have been spawned).
   END_CAUSE_LAUNCH_ORPHANED = 9;
   reserved "END_CAUSE_FINAL_REPORTED";
-}
-
-// The session whose message asked something of a run, as a plain address
-// (the runs protos import no sessions proto); absent where it is used, the user.
-message Requester {
-  string project_id = 1;
-  string session = 2;
-}
-
-// How a turn's messages reach it: the session's message delivery
-// (`ctxloom.sessions.v1.Delivery`, D12) as the run's turn gate judges it
-// (S-b). Its own enum, so the runs protos import no sessions proto.
-enum TurnDelivery {
-  TURN_DELIVERY_UNSPECIFIED = 0;
-  reserved 1;
-  reserved "TURN_DELIVERY_INFORM";
-  TURN_DELIVERY_WAKE = 2;
-  TURN_DELIVERY_STEER = 3;
-  TURN_DELIVERY_INTERRUPT = 4;
-  TURN_DELIVERY_URGENT = 5;
-}
-
-enum TurnFailureClass {
-  TURN_FAILURE_CLASS_UNSPECIFIED = 0;
-  TURN_FAILURE_CLASS_RATE_LIMITED = 1;
-  TURN_FAILURE_CLASS_CREDENTIAL_REFUSED = 2;
-  TURN_FAILURE_CLASS_ENGINE_ERROR = 3;
-  TURN_FAILURE_CLASS_INTERRUPTED = 4;
-  // Its host was lost while the turn was in flight (a killed daemon), as
-  // the next start's sweep ends it (S18).
-  TURN_FAILURE_CLASS_RUNNER_LOST = 5;
 }
 
 // region commands
@@ -488,10 +458,10 @@ message QueueTurn {
   string prompt_ref = 1;
   bool resume = 2;
   repeated string message_ids = 3;
-  TurnDelivery delivery = 4;
+  ctxloom.type.v1.Delivery delivery = 4;
   // The session whose message asks it (an interrupt or an urgent): absent,
   // the user.
-  optional Requester requester = 5;
+  optional ctxloom.type.v1.SessionRef requester = 5;
 }
 
 // Ask the run to stop: a hosted one-shot's signal (U4), and the session's
@@ -508,7 +478,7 @@ message RequestStop {
   // Who asked, and why the run ends: `closed` (its session was closed),
   // `stopped` (the stop verb) or `drained` (a drain's hard stop). Absent and
   // empty (a hosted one-shot's signal): the user, `stopped`.
-  optional Requester requester = 2;
+  optional ctxloom.type.v1.SessionRef requester = 2;
   string cause = 3;
 }
 
@@ -640,7 +610,7 @@ message RecordTurnFailed {
   };
 
   uint64 turn = 1;
-  TurnFailureClass class = 2;
+  ctxloom.type.v1.TurnFailureClass class = 2;
   string detail = 3;
   repeated string message_ids = 4;
 }
@@ -956,7 +926,7 @@ message TurnQueued {
   // The session's messages this turn carries, and their delivery (S-b): the
   // pending messages they were consume here.
   repeated string message_ids = 3;
-  TurnDelivery delivery = 4;
+  ctxloom.type.v1.Delivery delivery = 4;
 }
 
 // An interrupt or an urgent asked the turn in flight to be cut (S-b): the
@@ -968,7 +938,7 @@ message InterruptRequested {
   uint64 turn = 1;
   repeated string message_ids = 2;
   // Whose message asked it; absent, the user.
-  optional Requester requester = 3;
+  optional ctxloom.type.v1.SessionRef requester = 3;
 }
 
 // A steer taken into the turn in flight, which it is not cut by: the driver
@@ -1024,7 +994,7 @@ message TurnFailedRecorded {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
   uint64 turn = 1;
-  TurnFailureClass class = 2;
+  ctxloom.type.v1.TurnFailureClass class = 2;
   string detail = 3;
   repeated string message_ids = 4;
 }
@@ -1033,7 +1003,7 @@ message StopRequested {
   option (io.angzarr.v1.event) = {component: "ctxloom.runs.v1.RunState"};
 
   string reason = 1;
-  optional Requester requester = 2;
+  optional ctxloom.type.v1.SessionRef requester = 2;
   string cause = 3;
 }
 
@@ -1046,7 +1016,7 @@ message TurnInterrupted {
 
   uint64 turn = 1;
   repeated string message_ids = 2;
-  optional Requester requester = 3;
+  optional ctxloom.type.v1.SessionRef requester = 3;
   string cause = 4;
   string output = 5;
 }

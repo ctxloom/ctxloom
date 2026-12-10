@@ -13,18 +13,9 @@ pub struct Cause {
     pub sequence: u64,
 }
 
-/// How a message reaches the engine's turn, as the session's delivery says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delivery {
-    /// A turn when the engine is idle; mid-turn, it waits for the turn to end.
-    Wake,
-    /// Joined to the turn in flight without cutting it.
-    Steer,
-    /// The turn in flight ends at its next point; this message starts the next.
-    Urgent,
-    /// The turn in flight is cut now; this message starts the next.
-    Interrupt,
-}
+/// How a message reaches the engine's turn: the shared vocabulary
+/// (`ctxloom.type.v1.Delivery`), never a copy of its own.
+pub use sessions::Delivery;
 
 /// One input for the engine.
 #[derive(Clone, Debug, PartialEq, Eq)]

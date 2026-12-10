@@ -2,6 +2,7 @@
 //! and is named in the runner's package: a runner and a daemon of the same
 //! revision read each other's messages back as they were sent.
 
+use crate::ctxloom::r#type::v1::{Delivery, TurnFailureClass};
 use crate::google::protobuf::{Duration, Timestamp};
 use crate::runner as v1;
 use prost::{Message, Name};
@@ -70,8 +71,8 @@ fn launch_context() -> v1::LaunchContext {
             backoff_max: seconds(30),
             healthy_after: seconds(120),
             not_after: vec![
-                v1::RestartFailureClass::CredentialRefused.into(),
-                v1::RestartFailureClass::RateLimited.into(),
+                TurnFailureClass::CredentialRefused.into(),
+                TurnFailureClass::RateLimited.into(),
             ],
         }),
         outage: Some(outage_settings()),
@@ -301,7 +302,7 @@ fn every_turn_message_round_trips() {
         Down::Feed(v1::Feed {
             message_id: "m-1".to_string(),
             text: "carry on".to_string(),
-            delivery: v1::FeedDelivery::Steer.into(),
+            delivery: Delivery::Steer.into(),
             cause: Some(cause()),
         }),
         Down::Interrupt(v1::Interrupt {}),
@@ -379,4 +380,26 @@ fn a_launch_context_without_a_child_spec_reads_with_none() {
     let read = v1::LaunchContext::decode(old.encode_to_vec().as_slice()).expect("decodes");
 
     assert_eq!(read.child, None);
+}
+
+// A turn failure no restart can come from (the owner's cut, a lost host) is
+// in the shared vocabulary: a restart policy that lists them reads back whole
+// and the runner reads them as classes that never match.
+#[test]
+fn a_restart_policy_naming_an_interrupted_or_a_lost_turn_reads_back_unchanged() {
+    let policy = v1::RestartPolicy {
+        not_after: vec![
+            TurnFailureClass::Interrupted.into(),
+            TurnFailureClass::RunnerLost.into(),
+        ],
+        ..Default::default()
+    };
+
+    round_trips(policy.clone());
+
+    let read = v1::RestartPolicy::decode(policy.encode_to_vec().as_slice()).expect("decodes");
+    assert_eq!(
+        read.not_after().collect::<Vec<_>>(),
+        vec![TurnFailureClass::Interrupted, TurnFailureClass::RunnerLost]
+    );
 }

@@ -11,6 +11,14 @@
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/ctxloom.runs.v1.domain.rs"));
 }
+// The shared value types (`proto/ctxloom/type/v1`): this crate's own
+// generated copy. `unused_imports`: angzarr-codegen's markup emits the
+// component import list for a package with no component; remove when
+// angzarr-codegen skips them for types-only packages.
+#[allow(dead_code, unused_imports)]
+mod shared {
+    include!(concat!(env!("OUT_DIR"), "/ctxloom.type.v1.domain.rs"));
+}
 mod aggregate;
 mod lease;
 mod refusal;
@@ -30,6 +38,8 @@ pub use refusal::NotOurs;
 #[cfg(any(test, feature = "test-support"))]
 pub use rejection::diagnostic_samples;
 pub use rejection::{LaunchFinding, RunRejection, EN_US};
+/// The runs code keeps the names it already uses for the shared types.
+pub use shared::{Delivery as TurnDelivery, SessionRef as Requester, TurnFailureClass};
 pub use state::{apply, OpenTurn, RunState, RUN_DOMAIN};
 
 /// The root of the run stream for `session`'s `incarnation`: UUIDv5 of the

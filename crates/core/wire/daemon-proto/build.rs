@@ -45,6 +45,10 @@ const NEXT: &str = "ctxloom.v2";
 /// No serde, no bridge: a runner and the daemon speak it in binary.
 const RUNNER: &str = "ctxloom.runner.v1";
 
+/// The shared value types the runner's messages import: its enums are generated
+/// here too, in the same compile.
+const TYPES: &str = "ctxloom.type.v1";
+
 /// angzarr's `refusal_status` extension of `MessageOptions`.
 const STATUS_EXTENSION: u64 = 50104;
 
@@ -94,6 +98,7 @@ const IMPORTED: &[&str] = &[
     "ctxloom/v1/library.proto",
     "ctxloom/v2/launch.proto",
     "ctxloom/v2/library.proto",
+    "ctxloom/type/v1/type.proto",
     "ctxloom/v2/needs.proto",
     "third_party/google/api/client.proto",
     "third_party/google/api/field_behavior.proto",
@@ -124,6 +129,7 @@ fn json(out: &Path, set: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         file.package() == PACKAGE
             || file.package() == NEXT
             || file.package() == RUNNER
+            || file.package() == TYPES
             || WELL_KNOWN.contains(&file.name())
     });
     let filtered = fds.encode_to_vec();

@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+// Value types that more than one ctxloom protocol shares. It holds values
+// only (enums and plain messages): no service, no import of any other ctxloom
+// package, and it is not a family of the `ctxloom-api` negotiation. It is
+// add-only (AIP-213): a value that would change meaning is a new type, never
+// an edit, and the package is not versioned past v1.
+//
+// Until angzarr-build can generate a package once and let the others name it
+// (`extern_path`), each crate that imports this file generates its own Rust
+// copy; the numbers and names below are what keeps them one vocabulary, and
+// each crate's tests pin its copy to this file.
+package ctxloom.type.v1;
+
+// How a message reaches its turn (D12), engine-neutral, least to most
+// disruptive. The engine's adapter maps each to what it can do; one it cannot
+// honour is refused on the evidence of what it can (S-c), never weakened.
+enum Delivery {
+  DELIVERY_UNSPECIFIED = 0;
+  reserved 1;
+  reserved "DELIVERY_INFORM";
+  // Start a turn when the session is idle; wait for the turn in flight to end.
+  DELIVERY_WAKE = 2;
+  // Join the turn in flight without cutting it: read at its next tool
+  // boundary, else it starts the next turn. To an idle session, a wake.
+  DELIVERY_STEER = 3;
+  // Cut the running turn: kill its running tools, record it interrupted, and
+  // start a turn on this message. To an idle session, a wake.
+  DELIVERY_INTERRUPT = 4;
+  // End the turn in flight at its next point without an error (a running tool
+  // finishes), then start a turn on this message. Not every engine has it.
+  DELIVERY_URGENT = 5;
+}
+
+// Why a turn ended other than by answering.
+enum TurnFailureClass {
+  TURN_FAILURE_CLASS_UNSPECIFIED = 0;
+  TURN_FAILURE_CLASS_RATE_LIMITED = 1;
+  TURN_FAILURE_CLASS_CREDENTIAL_REFUSED = 2;
+  TURN_FAILURE_CLASS_ENGINE_ERROR = 3;
+  TURN_FAILURE_CLASS_INTERRUPTED = 4;
+  // Its host was lost while the turn was in flight (a killed daemon), as
+  // the next start's sweep ends it (S18).
+  TURN_FAILURE_CLASS_RUNNER_LOST = 5;
+}
+
+// A session as another names it: its project and its stable id (the session
+// stream's root as UUID text). Owner links cross stores (D19), so the
+// project is part of the reference.
+message SessionRef {
+  string project_id = 1;
+  string session = 2;
+}

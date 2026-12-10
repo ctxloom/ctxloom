@@ -3,8 +3,9 @@
 //! into `OUT_DIR` from the protos. Generated code is never committed.
 
 fn main() -> Result<(), angzarr_build::BuildError> {
-    angzarr_build::markup_domain(
+    angzarr_build::markup_domain_with(
         &[
+            "ctxloom/type/v1/type.proto",
             "ctxloom/sessions/v1/sessions.proto",
             "ctxloom/sessions/v1/names.proto",
             "ctxloom/sessions/v1/projects.proto",
@@ -13,6 +14,12 @@ fn main() -> Result<(), angzarr_build::BuildError> {
             "ctxloom/sessions/v1/daemon.proto",
         ],
         &angzarr_build::Includes::vendored(&["../../../../proto"], "../../../../proto/third_party"),
-        &[("ctxloom.sessions.v1", "::sessions_proto::v1")],
+        &[
+            ("ctxloom.sessions.v1", "::sessions_proto::v1"),
+            ("ctxloom.type.v1", "::sessions_proto::ctxloom::r#type::v1"),
+        ],
+        // The shared value types' domain layer is this crate's own copy
+        // (`shared`), which the package's messages name.
+        &[("ctxloom.type.v1", "crate::shared")],
     )
 }

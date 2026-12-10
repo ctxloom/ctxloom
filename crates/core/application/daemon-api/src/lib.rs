@@ -85,6 +85,7 @@ mod projection_behind;
 mod reactions;
 mod run_log;
 mod run_scope;
+mod runner_attach;
 mod runs;
 mod server;
 mod setup_reads;
@@ -129,6 +130,7 @@ pub use run_ports::{wake_line, wake_nonce};
 /// service, which answers an error that is no refusal through it.
 pub use run_ports::{Infrastructure, DIAGNOSED};
 pub use run_scope::{run_scoped, OutsideRunScope, RUN_SCOPED};
+pub use runner_attach::{Backlogged, HelloMissing, NotAttached, TurnNotServed};
 pub use server::{
     About, Answer, Api, Calls, DaemonLog, Glance, Harps, Hosting, Observing, Parts, SessionStates,
 };
@@ -165,6 +167,7 @@ pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     all.extend(projection_behind::samples());
     all.extend(as_of::samples());
     all.extend(run_scope::samples());
+    all.extend(runner_attach::samples());
     all.extend(watch_gap::samples());
     all.extend(shown::samples());
     all

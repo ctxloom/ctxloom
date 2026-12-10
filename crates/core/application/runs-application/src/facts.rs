@@ -130,6 +130,30 @@ pub fn lease_taken_book(run: &Uuid, holder: &str, ttl_seconds: u32) -> CommandBo
     lease_book(run, &fact, &format!("{holder}:take"))
 }
 
+/// The daemon's record that it issued `run`'s runner a credential of `kind`
+/// whose SHA-256 is `digest` (`credential:<run>:<kind>`): keyed per kind, so
+/// a second issue is a DUPLICATE.
+pub fn credential_book(run: &Uuid, kind: runs::CredentialKind, digest: &[u8]) -> CommandBook {
+    let cover = Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(run.clone()),
+        edition: None,
+    };
+    let word = match kind {
+        runs::CredentialKind::Bootstrap => "bootstrap",
+        runs::CredentialKind::Attach => "attach",
+    };
+    let fact = runs::RecordRunCredential {
+        kind,
+        digest: digest.to_vec(),
+    };
+    book_of(
+        cover,
+        any_of(&fact),
+        format!("credential:{}:{word}", text(run)),
+    )
+}
+
 /// The lapse of `holder`'s lease on `run`, which the daemon's liveness watch
 /// found silent (`lease:<run>:<holder>:lapsed`).
 pub fn lease_lapsed_book(run: &Uuid, holder: &str) -> CommandBook {

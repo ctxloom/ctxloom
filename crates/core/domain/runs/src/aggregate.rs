@@ -19,13 +19,14 @@ use angzarr_embedded_macros::{aggregate, applies, handles_cmd, handles_fact};
 
 use crate::refusal::refuse;
 use crate::{
-    apply, run_root, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded, LaunchPrepared,
-    QueueTurn, RecordDistillWritten, RecordFinalReported, RecordLaunchFailed, RecordLaunchOrphaned,
-    RecordLaunchPrepared, RecordRunExited, RecordRunNoticed, RecordRunnerAttached,
-    RecordRunnerLost, RecordRunnerStarted, RecordSummaryReported, RecordTitleWritten,
-    RecordTurnCompleted, RecordTurnCut, RecordTurnFailed, RecordTurnFed, RecordTurnStarted,
-    RequestStop, RunCommand, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed,
-    RunRejection, RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
+    apply, run_root, CredentialKind, DistillWritten, EndCause, EnqueueRun, FinalReportedRecorded,
+    LaunchPrepared, QueueTurn, RecordDistillWritten, RecordFinalReported, RecordLaunchFailed,
+    RecordLaunchOrphaned, RecordLaunchPrepared, RecordRunCredential, RecordRunExited,
+    RecordRunNoticed, RecordRunnerAttached, RecordRunnerLost, RecordRunnerStarted,
+    RecordSummaryReported, RecordTitleWritten, RecordTurnCompleted, RecordTurnCut,
+    RecordTurnFailed, RecordTurnFed, RecordTurnStarted, RequestStop, RunCommand,
+    RunCredentialIssued, RunDiagnosis, RunEnded, RunEnqueued, RunEvent, RunNoticed, RunRejection,
+    RunState, RunnerAttachedRecorded, RunnerStartedRecorded, StopRequested,
     SummaryReportedRecorded, TitleWritten, TurnCompletedRecorded, TurnFailedRecorded, TurnFed,
     TurnInterrupted, TurnQueued, TurnStartedRecorded,
 };
@@ -438,6 +439,8 @@ pub(crate) fn anchor_of(run: &RunState) -> crate::generated::RunState {
         title: run.title.clone(),
         title_written: run.title_written,
         noticed: run.noticed,
+        bootstrap_digest: run.bootstrap_digest.clone(),
+        attach_digest: run.attach_digest.clone(),
     }
 }
 
@@ -482,8 +485,13 @@ pub(crate) fn state_of(anchor: crate::generated::RunState) -> RunState {
         title: anchor.title,
         title_written: anchor.title_written,
         noticed: anchor.noticed,
+        bootstrap_digest: anchor.bootstrap_digest,
+        attach_digest: anchor.attach_digest,
     }
 }
+
+/// A SHA-256 digest's length in bytes.
+const DIGEST_LEN: usize = 32;
 
 #[aggregate(domain = "runs", command = RunCommand, event = RunEvent)]
 impl RunAggregate {
@@ -597,6 +605,27 @@ impl RunAggregate {
         recorded(self.live().then_some(RunnerAttachedRecorded {
             runner_id: fact.runner_id,
             protocol: fact.protocol,
+        }))
+    }
+
+    /// The digest of a credential the daemon issued the run's runner: recorded
+    /// once per kind while the run is live. A digest is a SHA-256, never a
+    /// token.
+    #[handles_fact(RecordRunCredential)]
+    fn credential_issued(
+        &self,
+        fact: RecordRunCredential,
+        ctx: &Context,
+    ) -> Result<FactEmit<Self>, Bug> {
+        let _ = ctx;
+        let held = match fact.kind {
+            CredentialKind::Bootstrap => &self.run.bootstrap_digest,
+            CredentialKind::Attach => &self.run.attach_digest,
+        };
+        let due = self.live() && held.is_none() && fact.digest.len() == DIGEST_LEN;
+        recorded(due.then_some(RunCredentialIssued {
+            kind: fact.kind,
+            digest: fact.digest,
         }))
     }
 
@@ -980,6 +1009,16 @@ impl RunAggregate {
 
     #[applies(RunEnqueued)]
     fn run_enqueued(&mut self, event: RunEnqueued, page: &PageContext) {
+        apply(
+            &mut self.run,
+            &event.into(),
+            page.sequence,
+            recorded_of(page),
+        );
+    }
+
+    #[applies(RunCredentialIssued)]
+    fn run_credential_issued(&mut self, event: RunCredentialIssued, page: &PageContext) {
         apply(
             &mut self.run,
             &event.into(),

@@ -1,0 +1,484 @@
+//! The runner service's `Attach` and the registry of attached runners:
+//! driven over a real listener, as a runner dials it.
+
+use std::sync::{Arc, Mutex};
+
+use angzarr_embedded::v1::Uuid;
+use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
+use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
+use daemon_proto::runner::{
+    attach_request, attach_response, Alive, Applied, AttachRequest, AttachResponse, DismissReason,
+    Flushed, Hello, Leaving,
+};
+use run_ports::{Bearer, Token, TokenSource};
+use runs_application::{
+    ChildEvidence, ChildPlans, Identity, MemoryRunRecords, RunFacts, RunGate, RunRecord, RunRecords,
+};
+use tokio::sync::mpsc;
+use tonic::codegen::tokio_stream::wrappers::ReceiverStream;
+use tonic::transport::{Channel, Server};
+use tonic::{Code, Request};
+
+use crate::runner::{ControlEvents, Registry, RunnerServer, Unsent};
+
+const RUN: &str = "5f0c7a52-1111-5111-8111-000000000001";
+const SESSION: &str = "5f0c7a52-2222-5222-8222-000000000002";
+
+fn uuid_of(text: &str) -> Uuid {
+    Uuid::from_bytes(*uuid::Uuid::parse_str(text).unwrap().as_bytes())
+}
+
+fn key() -> Token {
+    Token::from_bytes([77; 32])
+}
+
+fn bootstrap() -> Token {
+    Token::from_bytes([42; 32])
+}
+
+struct NoPlans;
+
+impl ChildPlans for NoPlans {
+    fn plan(&self, _: &RunFacts, _: &sessions::LaunchChild) -> Option<ChildEvidence> {
+        None
+    }
+}
+
+/// Mints the attach key the tests know.
+struct Mints;
+
+impl TokenSource for Mints {
+    fn mint(&self) -> Token {
+        key()
+    }
+}
+
+/// A run whose attach key is issued.
+fn store() -> Arc<MemoryRunRecords> {
+    launched(Some(key().digest()))
+}
+
+/// A run launched with its bootstrap token and nothing exchanged.
+fn unexchanged() -> Arc<MemoryRunRecords> {
+    launched(None)
+}
+
+fn launched(attach: Option<run_ports::TokenDigest>) -> Arc<MemoryRunRecords> {
+    let store = Arc::new(MemoryRunRecords::default());
+    let identity = Identity {
+        run: uuid_of(RUN),
+        session: uuid_of(SESSION),
+        incarnation: 1,
+        harp: "owl".to_string(),
+        depth: 0,
+    };
+    store.launched(
+        RUN,
+        RunRecord {
+            facts: RunFacts {
+                identity,
+                project_id: "calm-otter".to_string(),
+                client_program: sessions::ChildProgram::default(),
+            },
+            delegation_limit: 3,
+            fact_urls: Vec::new(),
+            bootstrap: bootstrap().digest(),
+            attach,
+        },
+    );
+    store
+}
+
+/// What the control stream told the daemon.
+#[derive(Default)]
+struct Heard {
+    seen: Mutex<Vec<String>>,
+    wake: tokio::sync::Notify,
+}
+
+impl Heard {
+    fn note(&self, what: String) {
+        self.seen.lock().unwrap().push(what);
+        self.wake.notify_one();
+    }
+
+    /// Wait until `count` messages were heard, and what they were.
+    async fn until(&self, count: usize) -> Vec<String> {
+        loop {
+            let seen = self.seen.lock().unwrap().clone();
+            if seen.len() >= count {
+                return seen;
+            }
+            self.wake.notified().await;
+        }
+    }
+}
+
+impl ControlEvents for Heard {
+    fn alive(&self, run: &str) {
+        self.note(format!("alive {run}"));
+    }
+
+    fn applied(&self, run: &str, applied: &Applied) {
+        self.note(format!("applied {run} {}", applied.number));
+    }
+
+    fn flushed(&self, run: &str) {
+        self.note(format!("flushed {run}"));
+    }
+}
+
+/// A daemon over `store`: its gate and its registry are its own, and nothing
+/// else of it survives a stop.
+struct Daemon {
+    registry: Arc<Registry>,
+    heard: Arc<Heard>,
+    channel: Channel,
+}
+
+async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
+    let gate = RunGate::new(
+        Arc::clone(store) as Arc<dyn RunRecords>,
+        Arc::new(NoPlans),
+        Arc::new(Mints),
+    );
+    let registry = Arc::new(Registry::default());
+    let heard = Arc::new(Heard::default());
+    let server = RunnerServer::new(
+        Arc::new(gate),
+        Arc::clone(&registry),
+        Arc::clone(&heard) as Arc<dyn ControlEvents>,
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(
+        Server::builder()
+            .add_service(RunnerServiceServer::new(server))
+            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener)),
+    );
+    let channel = Channel::from_shared(format!("http://{addr}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+    Daemon {
+        registry,
+        heard,
+        channel,
+    }
+}
+
+fn hello(session: &str) -> AttachRequest {
+    AttachRequest {
+        kind: Some(attach_request::Kind::Hello(Hello {
+            runner_id: "runner-1".to_string(),
+            session: session.to_string(),
+            ..Hello::default()
+        })),
+    }
+}
+
+fn with_key<T>(message: T, bearer: &Bearer) -> Request<T> {
+    let mut request = Request::new(message);
+    request.metadata_mut().insert(
+        "authorization",
+        format!("Bearer {}", bearer.expose()).parse().unwrap(),
+    );
+    request
+}
+
+/// A runner's side of one control stream: what it sends, and what comes down.
+struct Stream {
+    up: mpsc::Sender<AttachRequest>,
+    down: tonic::Streaming<AttachResponse>,
+}
+
+async fn dial(
+    channel: &Channel,
+    bearer: &Bearer,
+    first: AttachRequest,
+) -> Result<Stream, tonic::Status> {
+    let (up, receiver) = mpsc::channel(8);
+    up.send(first).await.unwrap();
+    let down = RunnerServiceClient::new(channel.clone())
+        .attach(with_key(ReceiverStream::new(receiver), bearer))
+        .await?
+        .into_inner();
+    Ok(Stream { up, down })
+}
+
+fn attach_key() -> Bearer {
+    Bearer::compose(RUN, &key())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runner_with_its_attach_key_is_welcomed_and_registered() {
+    let daemon = daemon_over(&store()).await;
+    let mut runner = dial(&daemon.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    let welcome = runner.down.message().await.unwrap().unwrap();
+    assert_eq!(welcome.number, 1);
+    assert!(matches!(
+        welcome.kind,
+        Some(attach_response::Kind::Welcome(ref w)) if w.resume_after == 0
+    ));
+    assert!(daemon.registry.is_attached(RUN));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn what_is_not_an_attach_key_is_unauthenticated() {
+    let daemon = daemon_over(&store()).await;
+    let cases = [
+        (
+            "another key",
+            Bearer::compose(RUN, &Token::from_bytes([1; 32])),
+        ),
+        ("the user bearer", Bearer::user(&key())),
+    ];
+    for (what, bearer) in cases {
+        let refused = dial(&daemon.channel, &bearer, hello(SESSION)).await.err();
+        assert_eq!(
+            refused.map(|s| s.code()),
+            Some(Code::Unauthenticated),
+            "{what}"
+        );
+    }
+    assert!(!daemon.registry.is_attached(RUN));
+}
+
+// The first attach is made with the bootstrap token and answered with the
+// attach key; the key is what the runner presents from then on, and the
+// bootstrap token is void.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_bootstrap_token_is_exchanged_once_for_the_attach_key() {
+    let store = unexchanged();
+    let daemon = daemon_over(&store).await;
+    let boot = Bearer::compose(RUN, &bootstrap());
+    let mut runner = dial(&daemon.channel, &boot, hello(SESSION)).await.unwrap();
+    let welcome = runner.down.message().await.unwrap().unwrap();
+    let Some(attach_response::Kind::Welcome(welcome)) = welcome.kind else {
+        panic!("a welcome")
+    };
+    assert_eq!(welcome.attach_key, attach_key().expose());
+    assert!(daemon.registry.is_attached(RUN));
+    assert_eq!(store.get(RUN).unwrap().attach, Some(key().digest()));
+    // Presented again, the bootstrap token is refused; the key is welcomed
+    // and is answered no second key.
+    let again = dial(&daemon.channel, &boot, hello(SESSION)).await.err();
+    assert_eq!(again.map(|s| s.code()), Some(Code::Unauthenticated));
+    let mut redial = dial(&daemon.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    let welcome = redial.down.message().await.unwrap().unwrap();
+    assert!(matches!(
+        welcome.kind,
+        Some(attach_response::Kind::Welcome(ref w)) if w.attach_key.is_empty()
+    ));
+}
+
+// The exchange is spent only by a stream that went on to be served: a stream
+// that never says Hello, or says it for another session, leaves the
+// bootstrap token good.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_bootstrap_attach_that_fails_before_the_exchange_spends_nothing() {
+    let store = unexchanged();
+    let daemon = daemon_over(&store).await;
+    let boot = Bearer::compose(RUN, &bootstrap());
+    let alive = AttachRequest {
+        kind: Some(attach_request::Kind::Alive(Alive {})),
+    };
+    assert!(dial(&daemon.channel, &boot, alive).await.is_err());
+    let mut wrong = dial(&daemon.channel, &boot, hello("not-its-session"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        wrong.down.message().await.unwrap().unwrap().kind,
+        Some(attach_response::Kind::Dismiss(_))
+    ));
+    assert_eq!(store.get(RUN).unwrap().attach, None);
+    assert!(dial(&daemon.channel, &boot, hello(SESSION)).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_stream_that_does_not_begin_with_hello_is_refused_by_code() {
+    let daemon = daemon_over(&store()).await;
+    let alive = AttachRequest {
+        kind: Some(attach_request::Kind::Alive(Alive {})),
+    };
+    let refused = dial(&daemon.channel, &attach_key(), alive)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert_eq!(refused.message(), "daemon-api-runner-hello-missing");
+    assert!(!daemon.registry.is_attached(RUN));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_hello_for_another_session_is_dismissed_unknown_and_not_registered() {
+    let daemon = daemon_over(&store()).await;
+    let mut runner = dial(&daemon.channel, &attach_key(), hello("not-its-session"))
+        .await
+        .unwrap();
+    let answer = runner.down.message().await.unwrap().unwrap();
+    assert!(matches!(
+        answer.kind,
+        Some(attach_response::Kind::Dismiss(ref d)) if d.why() == DismissReason::UnknownSession
+    ));
+    assert!(runner.down.message().await.unwrap().is_none());
+    assert!(!daemon.registry.is_attached(RUN));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_daemon_sends_to_an_attached_runner_numbered_from_one() {
+    let daemon = daemon_over(&store()).await;
+    let mut runner = dial(&daemon.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    runner.down.message().await.unwrap().unwrap(); // Welcome, number 1
+    let leaving = || attach_response::Kind::Leaving(Leaving { back_within: None });
+    assert_eq!(daemon.registry.send(RUN, leaving()), Ok(2));
+    assert_eq!(daemon.registry.send(RUN, leaving()), Ok(3));
+    let first = runner.down.message().await.unwrap().unwrap();
+    let second = runner.down.message().await.unwrap().unwrap();
+    assert_eq!((first.number, second.number), (2, 3));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_control_messages_up_reach_the_daemon_by_run() {
+    let daemon = daemon_over(&store()).await;
+    let runner = dial(&daemon.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    for kind in [
+        attach_request::Kind::Alive(Alive {}),
+        attach_request::Kind::Applied(Applied {
+            number: 2,
+            ..Applied::default()
+        }),
+        attach_request::Kind::Flushed(Flushed {}),
+    ] {
+        runner
+            .up
+            .send(AttachRequest { kind: Some(kind) })
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        daemon.heard.until(3).await,
+        [
+            format!("alive {RUN}"),
+            format!("applied {RUN} 2"),
+            format!("flushed {RUN}")
+        ]
+    );
+}
+
+// The owner's goal: the daemon is replaced while the runner lives. A daemon
+// built over the same store admits the key the first admitted, and the runner
+// is its attached runner; the first's registry knows nothing of it after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_replacement_daemon_over_the_same_records_admits_the_runners_redial() {
+    let store = store();
+    let first = daemon_over(&store).await;
+    let before = dial(&first.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    drop(before);
+    let second = daemon_over(&store).await;
+    let mut runner = dial(&second.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    let welcome = runner.down.message().await.unwrap().unwrap();
+    assert!(matches!(
+        welcome.kind,
+        Some(attach_response::Kind::Welcome(_))
+    ));
+    assert!(second.registry.is_attached(RUN));
+}
+
+#[test]
+fn sending_to_a_run_nothing_is_attached_for_is_refused_by_code() {
+    let registry = Registry::default();
+    let refused = registry
+        .send(
+            RUN,
+            attach_response::Kind::Leaving(Leaving { back_within: None }),
+        )
+        .unwrap_err();
+    assert!(matches!(refused, Unsent::NotAttached(_)));
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&refused),
+        "daemon-api-runner-not-attached"
+    );
+}
+
+#[test]
+fn a_later_attach_of_a_run_takes_the_earlier_ones_place() {
+    let registry = Arc::new(Registry::default());
+    let (first, mut first_down) = registry.attach(RUN);
+    let (second, mut second_down) = registry.attach(RUN);
+    let kind = || attach_response::Kind::Leaving(Leaving { back_within: None });
+    assert_eq!(registry.send(RUN, kind()), Ok(1));
+    // The earlier stream ended with its sender's replacement; the later holds.
+    assert!(first_down.try_recv().is_err());
+    assert_eq!(second_down.try_recv().map(|m| m.number), Ok(1));
+    // The earlier attachment ending does not detach the later runner.
+    drop(first);
+    assert!(registry.is_attached(RUN));
+    drop(second);
+    assert!(!registry.is_attached(RUN));
+}
+
+#[test]
+fn a_runner_that_does_not_read_is_refused_not_waited_for() {
+    let registry = Arc::new(Registry::default());
+    let (_attachment, _down) = registry.attach(RUN);
+    let kind = || attach_response::Kind::Leaving(Leaving { back_within: None });
+    for number in 1..=crate::runner::CONTROL_BACKLOG as u64 {
+        assert_eq!(registry.send(RUN, kind()), Ok(number));
+    }
+    let refused = registry.send(RUN, kind()).unwrap_err();
+    assert!(matches!(refused, Unsent::Backlogged(_)));
+    assert_eq!(
+        coded_diagnostic::Diagnostic::code(&refused),
+        "daemon-api-runner-backlogged"
+    );
+}
+
+// A refusal to send is its inner diagnostic, whole: its code, its args and
+// its rendering name the run.
+#[test]
+fn a_refusal_to_send_carries_the_run_it_names() {
+    let registry = Registry::default();
+    let refused = registry
+        .send(
+            RUN,
+            attach_response::Kind::Leaving(Leaving { back_within: None }),
+        )
+        .unwrap_err();
+    let args = coded_diagnostic::Diagnostic::args(&refused);
+    assert_eq!(args.len(), 1);
+    assert_eq!(args[0].0, "run");
+    assert_eq!(
+        refused.to_string(),
+        format!("daemon-api-runner-not-attached run={RUN}")
+    );
+}
+
+// Each refusal of the runner service is the infrastructure tree's status with
+// the diagnostic's code as its message: a stream with no Hello is a malformed
+// request, an unsendable first Welcome is unavailable, and Turn is not served.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn the_turn_stream_is_unimplemented_by_code() {
+    let daemon = daemon_over(&store()).await;
+    let (up, receiver) = mpsc::channel(1);
+    drop(up);
+    let refused = RunnerServiceClient::new(daemon.channel.clone())
+        .turn(with_key(ReceiverStream::new(receiver), &attach_key()))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::Unimplemented);
+    assert_eq!(refused.message(), "daemon-api-runner-turn-not-served");
+}

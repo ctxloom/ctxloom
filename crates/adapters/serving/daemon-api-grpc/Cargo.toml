@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 angzarr-coordinator.workspace = true
 angzarr-coordinator-grpc = { workspace = true, default-features = false }
+coded-diagnostic.workspace = true
 daemon-api.workspace = true
 daemon-proto = { workspace = true, features = ["server"] }
 held-projection.workspace = true
@@ -20,6 +21,7 @@ tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tonic = { version = "0.14", default-features = false, features = ["codegen"] }
 
 [dev-dependencies]
+runs-application = { workspace = true, features = ["test-support"] }
 # The crate's own tests hold the served destroy (M5), which only
 # `purge` compiles: it depends on itself with it, for its tests
 # alone; a plain build builds no dev-dependency (plain-destroy-check.sh
@@ -27,6 +29,7 @@ tonic = { version = "0.14", default-features = false, features = ["codegen"] }
 daemon-api-grpc = { path = ".", features = ["purge"] }
 daemon-proto = { workspace = true, features = ["server", "client"] }
 angzarr-embedded.workspace = true
+uuid.workspace = true
 mutants.workspace = true
 run-ports.workspace = true
 sessions.workspace = true

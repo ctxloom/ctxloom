@@ -911,6 +911,85 @@ fn a_runner_attaching_is_recorded_on_the_run() {
     assert!(run.state().runner_attached);
 }
 
+// Design 3.6: the daemon records the digest of each credential it issues a
+// runner, once per kind and only while the run is live, so a restarted daemon
+// admits the runner by the record. The fold keeps the digests.
+#[test]
+fn a_credential_digest_is_recorded_once_per_kind_and_only_while_the_run_is_live() {
+    let issued = |kind, digest: u8| crate::RecordRunCredential {
+        kind,
+        digest: vec![digest; 32],
+    };
+    let mut run = Run::enqueued();
+    assert_eq!(run.state().bootstrap_digest, None);
+    assert_eq!(run.state().attach_digest, None);
+    let boot = run.fact(
+        issued(crate::CredentialKind::Bootstrap, 1),
+        "credential:r:bootstrap",
+    );
+    assert_eq!(boot.len(), 1);
+    assert_eq!(run.state().bootstrap_digest, Some(vec![1; 32]));
+    assert_eq!(run.state().attach_digest, None);
+    let attach = run.fact(
+        issued(crate::CredentialKind::Attach, 2),
+        "credential:r:attach",
+    );
+    assert_eq!(attach.len(), 1);
+    assert_eq!(run.state().attach_digest, Some(vec![2; 32]));
+    // A second issue of a kind (under another key) records nothing and
+    // changes nothing: the first digest stands.
+    assert!(run
+        .fact(
+            issued(crate::CredentialKind::Attach, 3),
+            "credential:r:attach:again"
+        )
+        .is_empty());
+    assert_eq!(run.state().attach_digest, Some(vec![2; 32]));
+    // A digest that is not a SHA-256 is no credential.
+    let mut fresh = Run::enqueued();
+    let short = crate::RecordRunCredential {
+        kind: crate::CredentialKind::Bootstrap,
+        digest: vec![1; 5],
+    };
+    assert!(fresh.fact(short, "credential:r:short").is_empty());
+    // Never enqueued: nothing to record it on.
+    let mut none = Run::new();
+    assert!(none
+        .fact(
+            issued(crate::CredentialKind::Bootstrap, 1),
+            "credential:r:bootstrap"
+        )
+        .is_empty());
+}
+
+// A run stream written before credentials were recorded folds as it did: no
+// digest, the rest of the run as it was, and its snapshot (which has no
+// digest fields) restores to the same run.
+#[test]
+fn a_run_stream_from_before_credentials_folds_unchanged() {
+    let mut run = Run::enqueued();
+    run.fact(
+        RecordRunnerAttached {
+            runner_id: "r1".to_string(),
+            protocol: "v1".to_string(),
+        },
+        "attach:r:r1",
+    );
+    let state = run.state();
+    assert!(state.runner_attached);
+    assert_eq!((state.bootstrap_digest, state.attach_digest), (None, None));
+    let old_anchor = crate::generated::RunState {
+        session: SESSION.to_string(),
+        incarnation: 1,
+        runner_attached: true,
+        ..Default::default()
+    };
+    let restored = crate::aggregate::state_of(old_anchor);
+    assert!(restored.runner_attached);
+    assert_eq!(restored.attach_digest, None);
+    assert_eq!(restored.bootstrap_digest, None);
+}
+
 // Owner ruling 2026-11-08: the launcher's start of the runner is a fact, and
 // the fold keeps what it said.
 #[test]
@@ -1726,6 +1805,8 @@ fn full_run() -> RunState {
         incarnation: 3,
         mode: Some(RunMode::OneShot),
         runner_attached: true,
+        bootstrap_digest: Some(vec![5; 32]),
+        attach_digest: Some(vec![6; 32]),
         runner_started: Some(crate::RunnerStartedRecorded {
             runtime: "container".to_string(),
             workspace: "/w".to_string(),

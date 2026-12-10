@@ -18,7 +18,7 @@ use tonic::server::NamedService;
 pub struct Arrived<S>(S);
 
 impl<S> Arrived<S> {
-    pub(crate) fn new(service: S) -> Arrived<S> {
+    pub fn new(service: S) -> Arrived<S> {
         Arrived(service)
     }
 }

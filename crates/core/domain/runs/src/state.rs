@@ -58,6 +58,12 @@ pub struct RunState {
     pub title_written: bool,
     /// What the daemon said of the run after its end was recorded.
     pub noticed: bool,
+    /// The digest of the bootstrap token minted for the run's runner, once
+    /// recorded.
+    pub bootstrap_digest: Option<Vec<u8>>,
+    /// The digest of the attach key the bootstrap exchange issued, once
+    /// recorded: what the runner's gate admits the runner by.
+    pub attach_digest: Option<Vec<u8>>,
 }
 
 /// A turn queued and not yet ended (S-b).
@@ -106,6 +112,12 @@ fn fold(
             state.title = enqueued.spec.as_ref().and_then(|spec| spec.title.clone());
         }
         RunEvent::RunnerAttachedRecorded(_) => state.runner_attached = true,
+        RunEvent::RunCredentialIssued(issued) => match issued.kind {
+            crate::CredentialKind::Bootstrap => {
+                state.bootstrap_digest = Some(issued.digest.clone())
+            }
+            crate::CredentialKind::Attach => state.attach_digest = Some(issued.digest.clone()),
+        },
         RunEvent::LaunchPrepared(_) => state.launch_prepared = true,
         RunEvent::RunnerStartedRecorded(started) => state.runner_started = Some(started.clone()),
         // The turn in flight is the sequence of its `TurnQueued` event (plan 4.3).

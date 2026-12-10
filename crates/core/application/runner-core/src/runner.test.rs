@@ -887,3 +887,74 @@ fn the_default_grant_lists_and_allows_everything() {
     assert_eq!(filter.call("child_launch"), Ok(()));
     assert_eq!(filter.pre_tool_use("Agent"), NativeTool::Allowed);
 }
+
+// The control stream's interrupting stop: it cuts the turn in flight once
+// for its cause, and the engine lives.
+#[test]
+fn an_interrupt_cuts_the_turn_in_flight_once_for_its_cause() {
+    let mut rig = running(driven());
+    rig.runner.feed(cause(1), message("m1"));
+    rig.runner.observe(turn_started(&["m1"]));
+
+    assert_eq!(rig.runner.interrupt(cause(2)), Applied::Done);
+    assert_eq!(rig.runner.interrupt(cause(2)), Applied::NotApplicable);
+
+    let interrupts = rig
+        .engine
+        .did()
+        .into_iter()
+        .filter(|did| *did == Did::Interrupt)
+        .count();
+    assert_eq!(interrupts, 1);
+    assert!(!rig.engine.did().contains(&Did::Kill));
+}
+
+#[test]
+fn an_interrupt_with_no_turn_in_flight_is_not_applicable() {
+    let mut rig = running(driven());
+
+    assert_eq!(rig.runner.interrupt(cause(2)), Applied::NotApplicable);
+    assert!(!rig.engine.did().contains(&Did::Interrupt));
+}
+
+// A clear is recorded handed, then handed to the engine; the same cause
+// again hands nothing and records nothing.
+#[test]
+fn a_clear_is_recorded_handed_and_handed_once_for_its_cause() {
+    let mut rig = running(driven());
+    let before = rig.link.facts().len();
+
+    assert_eq!(rig.runner.clear("clear-1", cause(3)), Applied::Done);
+    assert_eq!(
+        rig.runner.clear("clear-1", cause(3)),
+        Applied::NotApplicable
+    );
+
+    assert_eq!(
+        rig.link.facts()[before..].to_vec(),
+        vec![Fact::ClearHanded {
+            clear_id: "clear-1".to_string()
+        }]
+    );
+    let clears: Vec<Did> = rig
+        .engine
+        .did()
+        .into_iter()
+        .filter(|did| matches!(did, Did::Clear(_)))
+        .collect();
+    assert_eq!(clears, vec![Did::Clear("clear-1".to_string())]);
+}
+
+// A clear for an engine not started yet hands nothing: there is no
+// conversation to clear.
+#[test]
+fn a_clear_before_the_engine_runs_is_not_applicable() {
+    let mut rig = crate::fakes::Rig::new(driven());
+
+    assert_eq!(
+        rig.runner.clear("clear-1", cause(3)),
+        Applied::NotApplicable
+    );
+    assert!(rig.link.facts().is_empty());
+    assert!(rig.engine.did().is_empty());
+}

@@ -188,6 +188,31 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         self.end_for_good(cause, Engine::kill)
     }
 
+    /// Cut the turn in flight, once for `cause`; the engine lives. Not
+    /// applicable with no turn in flight.
+    pub fn interrupt(&mut self, cause: Cause) -> Applied {
+        if self.applied.contains(&cause) || self.phase != Phase::Running || !self.turn_open {
+            return Applied::NotApplicable;
+        }
+        self.applied.insert(cause);
+        self.engine.interrupt();
+        Applied::Done
+    }
+
+    /// Hand the engine the clear `clear_id`, once for `cause`: recorded
+    /// handed first. Not applicable unless the engine is running.
+    pub fn clear(&mut self, clear_id: &str, cause: Cause) -> Applied {
+        if self.applied.contains(&cause) || self.phase != Phase::Running {
+            return Applied::NotApplicable;
+        }
+        self.applied.insert(cause);
+        self.emit(Fact::ClearHanded {
+            clear_id: clear_id.to_string(),
+        });
+        self.engine.clear(clear_id);
+        Applied::Done
+    }
+
     /// The engine called `ready_to_die`.
     pub fn ready_to_die(&mut self) {
         if self.phase != Phase::Running || self.intended {

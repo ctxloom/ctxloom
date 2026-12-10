@@ -12,7 +12,7 @@ use angzarr_embedded::StoreError;
 use daemon_proto::v1;
 use run_control::client::answered;
 
-use super::{stop_requested, BoxFuture, Logged, Read, RunLog, RunTail};
+use super::{stop_requested, unreadable_reason, BoxFuture, Logged, Read, Retry, RunLog, RunTail};
 
 const RUN: &str = "run-1";
 
@@ -23,6 +23,8 @@ struct Stream {
     grew: tokio::sync::Notify,
     reads: AtomicUsize,
     failing: AtomicBool,
+    /// How many of the next reads fail.
+    failing_reads: AtomicUsize,
 }
 
 impl Stream {
@@ -70,7 +72,12 @@ impl RunLog for Stream {
     fn read<'a>(&'a self, _run: &'a str, from: u64) -> BoxFuture<'a, Result<Read, StoreError>> {
         Box::pin(async move {
             self.reads.fetch_add(1, Ordering::SeqCst);
-            if self.failing.load(Ordering::SeqCst) {
+            if self.failing.load(Ordering::SeqCst)
+                || self
+                    .failing_reads
+                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .is_ok()
+            {
                 return Err(broken());
             }
             let events = self.events.lock().unwrap();
@@ -240,7 +247,11 @@ async fn test_a_stop_is_followed_from_the_run_stream_when_it_is_recorded() {
     let stream = Arc::new(Stream::default());
     let following = {
         let stream = stream.clone();
-        tokio::spawn(async move { stop_requested(&*stream, RUN, 0).await.unwrap() })
+        tokio::spawn(async move {
+            stop_requested(&*stream, RUN, 0, &Retry::never())
+                .await
+                .unwrap()
+        })
     };
     tokio::time::sleep(Duration::from_millis(50)).await;
     stop(&stream, "SIGTERM");
@@ -256,7 +267,9 @@ async fn test_a_stop_already_recorded_is_found_by_a_follower_that_starts_late() 
     let stream = Arc::new(Stream::default());
     stream.reply("one");
     stop(&stream, "SIGINT");
-    let reason = stop_requested(&*stream, RUN, 0).await.unwrap();
+    let reason = stop_requested(&*stream, RUN, 0, &Retry::never())
+        .await
+        .unwrap();
     assert_eq!(reason.as_deref(), Some("SIGINT"));
 }
 
@@ -268,10 +281,13 @@ async fn test_a_stop_follower_of_a_run_that_ended_unstopped_ends_with_none() {
     let stream = Arc::new(Stream::default());
     stream.reply("one");
     stream.end();
-    let reason = tokio::time::timeout(Duration::from_secs(5), stop_requested(&*stream, RUN, 0))
-        .await
-        .expect("a follower of an ended run does not wait")
-        .unwrap();
+    let reason = tokio::time::timeout(
+        Duration::from_secs(5),
+        stop_requested(&*stream, RUN, 0, &Retry::never()),
+    )
+    .await
+    .expect("a follower of an ended run does not wait")
+    .unwrap();
     assert_eq!(reason, None);
 }
 
@@ -346,7 +362,7 @@ async fn test_a_stop_follower_reads_once_per_growth_and_never_while_idle() {
     stream.reply("one");
     let following = {
         let stream = stream.clone();
-        tokio::spawn(async move { stop_requested(&*stream, RUN, 0).await })
+        tokio::spawn(async move { stop_requested(&*stream, RUN, 0, &Retry::never()).await })
     };
     tokio::time::sleep(Duration::from_millis(50)).await;
     let before = stream.reads.load(Ordering::SeqCst);
@@ -375,7 +391,9 @@ async fn test_a_stream_that_cannot_be_read_is_an_error_for_a_watch_and_a_stop_fo
     stream.failing.store(true, Ordering::SeqCst);
     let mut tail = RunTail::new(stream.clone(), RUN, 0);
     assert!(tail.next().await.is_err());
-    assert!(stop_requested(&*stream, RUN, 0).await.is_err());
+    assert!(stop_requested(&*stream, RUN, 0, &Retry::never())
+        .await
+        .is_err());
 }
 
 #[tokio::test]
@@ -393,4 +411,84 @@ async fn test_a_wait_that_fails_is_an_error_not_a_wait_forever() {
         .expect("the failure ends the wait")
         .unwrap();
     assert!(ended.is_err());
+}
+
+const TRIES: u32 = 4;
+
+/// A retry that pauses for no time and counts its pauses.
+fn quick(pauses: &Arc<AtomicUsize>) -> Retry {
+    let pauses = Arc::clone(pauses);
+    Retry::bounded(
+        TRIES,
+        Duration::from_millis(10),
+        Arc::new(move |_| {
+            pauses.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async {})
+        }),
+    )
+}
+
+// A store that fails fewer times in a row than the follower tries is no
+// reason to stop the run: the follower goes on following.
+#[tokio::test]
+async fn test_a_store_that_fails_fewer_times_than_the_tries_keeps_the_run_going() {
+    let stream = Arc::new(Stream::default());
+    stream.reply("one");
+    stream
+        .failing_reads
+        .store(TRIES as usize - 1, Ordering::SeqCst);
+    let pauses = Arc::new(AtomicUsize::new(0));
+    let following = {
+        let (stream, pauses) = (stream.clone(), pauses.clone());
+        tokio::spawn(async move { stop_requested(&*stream, RUN, 0, &quick(&pauses)).await })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!following.is_finished(), "the follower still follows");
+    assert_eq!(pauses.load(Ordering::SeqCst), TRIES as usize - 1);
+    stop(&stream, "SIGTERM");
+    let reason = tokio::time::timeout(Duration::from_secs(5), following)
+        .await
+        .expect("heard")
+        .unwrap()
+        .unwrap();
+    assert_eq!(reason.as_deref(), Some("SIGTERM"));
+}
+
+// Failures that are not in a row do not add up: a follower that lives long
+// meets a transient error now and then.
+#[tokio::test]
+async fn test_failures_that_are_not_in_a_row_do_not_add_up() {
+    let stream = Arc::new(Stream::default());
+    stream.reply("one");
+    let pauses = Arc::new(AtomicUsize::new(0));
+    let following = {
+        let (stream, pauses) = (stream.clone(), pauses.clone());
+        tokio::spawn(async move { stop_requested(&*stream, RUN, 0, &quick(&pauses)).await })
+    };
+    for round in 0..TRIES * 2 {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        stream
+            .failing_reads
+            .store(TRIES as usize - 1, Ordering::SeqCst);
+        stream.reply(&format!("grew {round}"));
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(!following.is_finished(), "round {round}");
+    }
+    following.abort();
+}
+
+// A store that keeps failing is an error after the follower's tries, which
+// the host answers by stopping the run.
+#[tokio::test]
+async fn test_a_store_that_keeps_failing_is_an_error_after_its_tries() {
+    let stream = Arc::new(Stream::default());
+    stream.reply("one");
+    stream.failing.store(true, Ordering::SeqCst);
+    let pauses = Arc::new(AtomicUsize::new(0));
+    let followed = stop_requested(&*stream, RUN, 0, &quick(&pauses)).await;
+    let error = followed.expect_err("every try failed");
+    assert_eq!(stream.reads.load(Ordering::SeqCst), TRIES as usize);
+    assert_eq!(pauses.load(Ordering::SeqCst), TRIES as usize - 1);
+    assert!(unreadable_reason(&error).contains(&error.to_string()));
+    assert!(unreadable_reason(&error).starts_with("store-unreadable"));
 }

@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use angzarr_embedded::StoreError;
 use daemon_proto::v1;
@@ -133,6 +134,69 @@ fn is_end(logged: &Logged) -> bool {
     matches!(logged.event.event, Some(v1::run_event::Event::End(_)))
 }
 
+/// A pause the follower waits in between two tries of a failing read.
+pub type Sleeper = Arc<dyn Fn(Duration) -> BoxFuture<'static, ()> + Send + Sync>;
+
+/// How a follower treats a read that fails: store errors here are usually
+/// transient (SQLite busy or locked), so it tries again a few times, waiting
+/// a little longer each time, and only a read that failed every one of its
+/// consecutive tries is an error.
+#[derive(Clone)]
+pub struct Retry {
+    attempts: u32,
+    pause: Duration,
+    sleep: Option<Sleeper>,
+}
+
+impl Retry {
+    /// The first failure is the error.
+    pub fn never() -> Retry {
+        Retry {
+            attempts: 1,
+            pause: Duration::ZERO,
+            sleep: None,
+        }
+    }
+
+    /// `attempts` consecutive failures are the error; the wait after the
+    /// n-th failure is `n * pause`, in `sleep`.
+    pub fn bounded(attempts: u32, pause: Duration, sleep: Sleeper) -> Retry {
+        Retry {
+            attempts: attempts.max(1),
+            pause,
+            sleep: Some(sleep),
+        }
+    }
+
+    /// `op`, tried again after a failure until `attempts` in a row failed.
+    async fn tried<T, Fut: Future<Output = Result<T, StoreError>>>(
+        &self,
+        mut op: impl FnMut() -> Fut,
+    ) -> Result<T, StoreError> {
+        let mut failed = 0;
+        loop {
+            match op().await {
+                Ok(done) => return Ok(done),
+                Err(error) => {
+                    failed += 1;
+                    if failed >= self.attempts {
+                        return Err(error);
+                    }
+                    if let Some(sleep) = &self.sleep {
+                        sleep(self.pause * failed).await;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The reason a stop records when the store could not be read to follow the
+/// run's own stop: it says the store failed, and how.
+pub fn unreadable_reason(error: &StoreError) -> String {
+    format!("store-unreadable: {error}")
+}
+
 /// A one-shot's stop follows its run stream (D4): resolves with the reason
 /// of the first stop the stream holds, from `from` on, waiting without a
 /// thread for one; none once the run's end was recorded without a stop. The
@@ -144,10 +208,11 @@ pub async fn stop_requested(
     log: &dyn RunLog,
     run: &str,
     from: u64,
+    retry: &Retry,
 ) -> Result<Option<String>, StoreError> {
     let mut next = from;
     loop {
-        let read = log.read(run, next).await?;
+        let read = retry.tried(|| log.read(run, next)).await?;
         for logged in &read.events {
             match &logged.event.event {
                 Some(v1::run_event::Event::Stop(stop)) => return Ok(Some(stop.reason.clone())),
@@ -161,7 +226,7 @@ pub async fn stop_requested(
         if let Some(last) = read.events.last() {
             next = last.sequence + 1;
         }
-        log.grown(run, read.head).await?;
+        retry.tried(|| log.grown(run, read.head)).await?;
     }
 }
 

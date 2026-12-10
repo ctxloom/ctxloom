@@ -375,7 +375,10 @@ async fn test_a_stop_follower_reads_no_stream_while_idle_and_once_per_growth() {
     let following = {
         let log = Arc::clone(&log);
         let run = w.run.clone();
-        tokio::spawn(async move { daemon_application::stop_requested(&*log, &run, 2).await })
+        tokio::spawn(async move {
+            daemon_application::stop_requested(&*log, &run, 2, &daemon_application::Retry::never())
+                .await
+        })
     };
     settle().await;
     let before = w.edge.reads();
@@ -417,7 +420,9 @@ async fn test_a_store_that_cannot_be_read_is_an_error_not_an_empty_run() {
     assert!(matches!(told, Err(ApiError::Failed { .. })), "{told:?}");
 
     let log = w.log();
-    let followed = daemon_application::stop_requested(&log, &w.run, 0).await;
+    let followed =
+        daemon_application::stop_requested(&log, &w.run, 0, &daemon_application::Retry::never())
+            .await;
     assert!(followed.is_err(), "{followed:?}");
 }
 

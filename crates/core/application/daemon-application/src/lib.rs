@@ -67,7 +67,7 @@ pub use ports::{
 pub use reports::RunRecord;
 pub use run_launcher::{LostRun, Reaper, Swept};
 pub use runner_child::{Down, RunnerChild, RunnerHosts, RunnerLaunch, RunnerStreams};
-pub use tail::{stop_requested, BoxFuture, Logged, RunLog, RunTail};
+pub use tail::{stop_requested, BoxFuture, Logged, Read, RunLog, RunTail};
 pub use terminal::{
     Created as TerminalCreated, FrontendReports, Frontended, Placed as TerminalPlaced,
     PreparedLaunches, Seen, TerminalHost, TerminalRequest, Terminals, Told as TerminalTold, Waits,

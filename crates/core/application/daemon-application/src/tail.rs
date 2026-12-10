@@ -16,6 +16,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use angzarr_embedded::StoreError;
 use daemon_proto::v1;
 
 /// One event of a run's stream as a watch reports it: its sequence, and what
@@ -26,21 +27,35 @@ pub struct Logged {
     pub event: v1::RunEvent,
 }
 
+/// What one read of a run's stream gave: the events at and after the
+/// position asked, how far the stream had grown when it was read, and
+/// whether the run's end lies before that position.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Read {
+    pub events: Vec<Logged>,
+    /// The sequence the stream's next page will take at the time of the read.
+    /// A reader that has seen everything up to it waits for the stream's head
+    /// to pass it ([`RunLog::grown`]), and reads nothing meanwhile.
+    pub head: u64,
+    /// The run's end was told before the position asked: a watch resumed past
+    /// the end has nothing to wait for.
+    pub over: bool,
+}
+
 /// What a run's stream gives a reader: the events at and after a sequence,
 /// and a wait for it to grow. The root's adapter reads the run's stream from
 /// the store (its events folded into [`v1::RunEvent`]s); a test's is a vector.
+/// A store that cannot be read fails the call: nothing here turns it into an
+/// empty stream.
 pub trait RunLog: Send + Sync {
-    /// The events of `run` at sequence `from` and after, in order. Empty when
+    /// The events of `run` at sequence `from` and after, in order. None when
     /// the stream holds none yet, or no such run.
-    fn read<'a>(&'a self, run: &'a str, from: u64) -> BoxFuture<'a, Vec<Logged>>;
+    fn read<'a>(&'a self, run: &'a str, from: u64) -> BoxFuture<'a, Result<Read, StoreError>>;
 
-    /// Whether `run`'s end lies before sequence `from`: a watch resumed past
-    /// the end has nothing to wait for.
-    fn over<'a>(&'a self, run: &'a str, from: u64) -> BoxFuture<'a, bool>;
-
-    /// Resolves once `run`'s stream holds an event at `from` or after (at
-    /// once when it does already). A future: nothing parks a thread on it.
-    fn grown<'a>(&'a self, run: &'a str, from: u64) -> BoxFuture<'a, ()>;
+    /// Resolves once `run`'s stream has grown past `seen` (a [`Read::head`]),
+    /// at once when it has already. A future: nothing parks a thread on it,
+    /// and it reads no page.
+    fn grown<'a>(&'a self, run: &'a str, seen: u64) -> BoxFuture<'a, Result<(), StoreError>>;
 }
 
 /// A future the log's adapters box.
@@ -53,6 +68,9 @@ pub struct RunTail {
     next: u64,
     /// Read from the log, not yet reported.
     owed: VecDeque<Logged>,
+    /// The head of the stream at the last read, while what that read gave is
+    /// not yet waited past: the next read waits for the stream to outgrow it.
+    seen: Option<u64>,
     /// The run's end was reported: nothing follows it.
     ended: bool,
 }
@@ -65,6 +83,7 @@ impl RunTail {
             run: run.to_string(),
             next: from,
             owed: VecDeque::new(),
+            seen: None,
             ended: false,
         }
     }
@@ -76,11 +95,11 @@ impl RunTail {
     }
 
     /// The next event, waited for without parking a thread; none once the
-    /// run's end was reported.
-    pub async fn next(&mut self) -> Option<Logged> {
+    /// run's end was reported. A stream that cannot be read is an error.
+    pub async fn next(&mut self) -> Result<Option<Logged>, StoreError> {
         loop {
             if self.ended {
-                return None;
+                return Ok(None);
             }
             if let Some(logged) = self.owed.pop_front() {
                 // Pages are discrete: the position moves past a page only
@@ -93,18 +112,19 @@ impl RunTail {
                     self.next = logged.sequence + 1;
                 }
                 self.ended = is_end(&logged);
-                return Some(logged);
+                return Ok(Some(logged));
             }
-            let read = self.log.read(&self.run, self.next).await;
-            if read.is_empty() {
-                if self.log.over(&self.run, self.next).await {
-                    self.ended = true;
-                    continue;
-                }
-                self.log.grown(&self.run, self.next).await;
-            } else {
-                self.owed.extend(read);
+            if let Some(seen) = self.seen {
+                self.log.grown(&self.run, seen).await?;
+                self.seen = None;
             }
+            let read = self.log.read(&self.run, self.next).await?;
+            if read.events.is_empty() && read.over {
+                self.ended = true;
+                continue;
+            }
+            self.seen = Some(read.head);
+            self.owed.extend(read.events);
         }
     }
 }
@@ -118,22 +138,30 @@ fn is_end(logged: &Logged) -> bool {
 /// thread for one; none once the run's end was recorded without a stop. The
 /// hosting thread asks its engine to stop when this resolves, so no table of
 /// stop handles exists, and a stop recorded before the follower started is
-/// found all the same.
-pub async fn stop_requested(log: &dyn RunLog, run: &str, from: u64) -> Option<String> {
+/// found all the same. A stream that cannot be read is an error, never a
+/// run with no stop.
+pub async fn stop_requested(
+    log: &dyn RunLog,
+    run: &str,
+    from: u64,
+) -> Result<Option<String>, StoreError> {
     let mut next = from;
     loop {
-        let read = log.read(run, next).await;
-        for logged in &read {
+        let read = log.read(run, next).await?;
+        for logged in &read.events {
             match &logged.event.event {
-                Some(v1::run_event::Event::Stop(stop)) => return Some(stop.reason.clone()),
-                Some(v1::run_event::Event::End(_)) => return None,
+                Some(v1::run_event::Event::Stop(stop)) => return Ok(Some(stop.reason.clone())),
+                Some(v1::run_event::Event::End(_)) => return Ok(None),
                 _ => {}
             }
         }
-        match read.last() {
-            Some(last) => next = last.sequence + 1,
-            None => log.grown(run, next).await,
+        if read.over {
+            return Ok(None);
         }
+        if let Some(last) = read.events.last() {
+            next = last.sequence + 1;
+        }
+        log.grown(run, read.head).await?;
     }
 }
 

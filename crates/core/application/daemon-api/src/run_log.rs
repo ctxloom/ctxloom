@@ -8,73 +8,87 @@
 //!
 //! Tailing ONE stream is not a list read (CLAUDE.md, the general flow): no
 //! projection of every run's events stands between the stream and its
-//! watcher; the board is only the doorbell, its position moving when it
-//! folds a run's book.
+//! watcher; the store's commit signal is only the doorbell, and what a wake
+//! costs is a lookup of the run's head, not a read.
 
 use std::sync::Arc;
 
+use angzarr_embedded::angzarr_ports::CommitNotify;
 use angzarr_embedded::v1::{event_page, Cover, EventPage};
-use angzarr_embedded::Payload as _;
-use daemon_application::{BoxFuture, Logged, RunLog, RunTail, STOP_GRACE_MS};
-use daemon_board::Boards;
+use angzarr_embedded::{Payload as _, StoreError};
+use daemon_application::{BoxFuture, Logged, Read, RunLog, RunTail, RECHECK, STOP_GRACE_MS};
 use daemon_proto::v1;
 use prost::Message as _;
 use run_ports::Edge;
 
-/// The run's stream, read through the daemon's edge, and the board's
-/// position as the doorbell.
+use crate::ApiError;
+
+/// The run's stream, read through the daemon's edge, and the store's commit
+/// signal as the doorbell.
 pub struct StreamRunLog<E> {
     edge: Arc<E>,
-    board: Boards,
+    commits: Arc<dyn CommitNotify>,
 }
 
 impl<E: Edge + 'static> StreamRunLog<E> {
-    pub fn new(edge: Arc<E>, board: Boards) -> StreamRunLog<E> {
-        StreamRunLog { edge, board }
-    }
-
-    async fn pages(&self, run: &str) -> Vec<EventPage> {
-        let Ok(root) = uuid::Uuid::parse_str(run) else {
-            return Vec::new();
-        };
-        let cover = Cover {
-            domain: runs::RUN_DOMAIN.to_string(),
-            root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
-            edition: None,
-        };
-        self.edge.events(&cover, 0).await.unwrap_or_default()
+    pub fn new(edge: Arc<E>, commits: Arc<dyn CommitNotify>) -> StreamRunLog<E> {
+        StreamRunLog { edge, commits }
     }
 }
 
+/// The run's stream; none for a name that is no run's id.
+fn cover_of(run: &str) -> Option<Cover> {
+    let root = uuid::Uuid::parse_str(run).ok()?;
+    Some(Cover {
+        domain: runs::RUN_DOMAIN.to_string(),
+        root: Some(angzarr_embedded::v1::Uuid::from_bytes(*root.as_bytes())),
+        edition: None,
+    })
+}
+
 impl<E: Edge + 'static> RunLog for StreamRunLog<E> {
-    fn read<'a>(&'a self, run: &'a str, from: u64) -> BoxFuture<'a, Vec<Logged>> {
+    // The whole stream is read, not its tail: what a page tells depends on
+    // the pages before it (a reply is the answer an earlier page recorded,
+    // an end waits on what follows it), so `derive` folds from the start.
+    // The read happens once per growth the stream is waited past, never
+    // while it idles.
+    fn read<'a>(&'a self, run: &'a str, from: u64) -> BoxFuture<'a, Result<Read, StoreError>> {
         Box::pin(async move {
-            let pages = self.pages(run).await;
-            derive(&pages)
+            let Some(cover) = cover_of(run) else {
+                return Ok(Read::default());
+            };
+            let pages = self.edge.events(&cover, 0).await?;
+            let head = pages.last().map_or(0, |page| page.sequence + 1);
+            let told = derive(&pages);
+            let over = told
+                .iter()
+                .any(|logged| logged.sequence < from && is_end(&logged.event));
+            let events = told
                 .into_iter()
                 .filter(|logged| logged.sequence >= from)
-                .collect()
+                .collect();
+            Ok(Read { events, head, over })
         })
     }
 
-    fn over<'a>(&'a self, run: &'a str, from: u64) -> BoxFuture<'a, bool> {
+    // The store's commit signal is armed before the head is asked, so a
+    // commit between the two ends the wait at once. A commit to any stream
+    // wakes the wait, which then costs one head lookup and no read. The
+    // RECHECK bound is for the commit the signal does not carry: it reaches
+    // only commits through this process's store handles, and a commit by
+    // another process is never signalled, so the head is looked at again
+    // after it.
+    fn grown<'a>(&'a self, run: &'a str, seen: u64) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(async move {
-            derive(&self.pages(run).await)
-                .iter()
-                .any(|logged| logged.sequence < from && is_end(&logged.event))
-        })
-    }
-
-    fn grown<'a>(&'a self, run: &'a str, from: u64) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
+            let Some(cover) = cover_of(run) else {
+                return std::future::pending().await;
+            };
             loop {
-                // The position is read before the stream, so a book folded in
-                // between is awaited, not lost.
-                let position = self.board.position();
-                if !self.read(run, from).await.is_empty() {
-                    return;
+                let commit = self.commits.next_commit();
+                if self.edge.head(&cover).await? > seen {
+                    return Ok(());
                 }
-                self.board.changed(position).await;
+                let _ = tokio::time::timeout(RECHECK, commit).await;
             }
         })
     }
@@ -86,12 +100,12 @@ pub struct RunStream(RunTail);
 impl RunStream {
     pub(crate) fn of<E: Edge + 'static>(
         edge: Arc<E>,
-        board: Boards,
+        commits: Arc<dyn CommitNotify>,
         run: &str,
         from: u64,
     ) -> RunStream {
         RunStream(RunTail::new(
-            Arc::new(StreamRunLog::new(edge, board)),
+            Arc::new(StreamRunLog::new(edge, commits)),
             run,
             from,
         ))
@@ -110,12 +124,15 @@ impl RunStream {
 
     /// The next event, awaited: none once the run's end was told. Each
     /// carries the stream sequence it came from, which a client resumes from.
-    pub async fn next_event(&mut self) -> Option<v1::RunEvent> {
-        let Logged { sequence, event } = self.0.next().await?;
-        Some(v1::RunEvent {
+    /// A stream that cannot be read is an error, not the end of the run.
+    pub async fn next_event(&mut self) -> Result<Option<v1::RunEvent>, ApiError> {
+        let next = self.0.next().await.map_err(|e| ApiError::Failed {
+            detail: e.to_string(),
+        })?;
+        Ok(next.map(|Logged { sequence, event }| v1::RunEvent {
             position: sequence,
             ..event
-        })
+        }))
     }
 }
 
@@ -123,25 +140,24 @@ impl RunStream {
 struct Listed(Vec<Logged>);
 
 impl RunLog for Listed {
-    fn read<'a>(&'a self, _: &'a str, from: u64) -> BoxFuture<'a, Vec<Logged>> {
+    fn read<'a>(&'a self, _: &'a str, from: u64) -> BoxFuture<'a, Result<Read, StoreError>> {
         Box::pin(async move {
-            self.0
+            let head = self.0.last().map_or(0, |logged| logged.sequence + 1);
+            let over = self
+                .0
+                .iter()
+                .any(|logged| logged.sequence < from && is_end(&logged.event));
+            let events = self
+                .0
                 .iter()
                 .filter(|logged| logged.sequence >= from)
                 .cloned()
-                .collect()
+                .collect();
+            Ok(Read { events, head, over })
         })
     }
 
-    fn over<'a>(&'a self, _: &'a str, from: u64) -> BoxFuture<'a, bool> {
-        Box::pin(async move {
-            self.0
-                .iter()
-                .any(|logged| logged.sequence < from && is_end(&logged.event))
-        })
-    }
-
-    fn grown<'a>(&'a self, _: &'a str, _: u64) -> BoxFuture<'a, ()> {
+    fn grown<'a>(&'a self, _: &'a str, _: u64) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(std::future::pending())
     }
 }

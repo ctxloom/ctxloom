@@ -225,13 +225,18 @@ async fn reported(
 
 /// The watch of `session`'s run, from the first, read to its end.
 async fn watched_distill(f: &crate::server::tests::Fixture, session: &str) -> Vec<v1::RunEvent> {
-    let mut watch =
-        crate::RunStream::of(Arc::clone(&f.world), f.board.clone(), &run_text(session), 0);
+    let mut watch = crate::RunStream::of(
+        Arc::clone(&f.world),
+        Arc::clone(&f.world) as _,
+        &run_text(session),
+        0,
+    );
     let mut told = Vec::new();
     while let Some(event) =
         tokio::time::timeout(std::time::Duration::from_secs(5), watch.next_event())
             .await
             .expect("the watch ends")
+            .unwrap()
     {
         told.push(event);
     }
@@ -349,19 +354,20 @@ async fn a_distills_watch_parks_on_its_stream_until_the_outcome_is_recorded() {
     reported(&f, SESSION_ID, &["before"], None).await;
     let mut watch = crate::RunStream::of(
         Arc::clone(&f.world),
-        f.board.clone(),
+        Arc::clone(&f.world) as _,
         &run_text(SESSION_ID),
         0,
     );
-    let first = watch.next_event().await.expect("what the run said");
+    let first = watch
+        .next_event()
+        .await
+        .unwrap()
+        .expect("what the run said");
     assert!(matches!(first.event, Some(v1::run_event::Event::Notice(_))));
-    let reply = watch.next_event().await.expect("its reply");
+    let reply = watch.next_event().await.unwrap().expect("its reply");
     assert!(matches!(reply.event, Some(v1::run_event::Event::Reply(_))));
-    let board = f.board.clone();
     let ending = tokio::spawn(async move { (watch.next_event().await, watch) });
-    while board.awaiting() == 0 {
-        tokio::task::yield_now().await;
-    }
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert!(!ending.is_finished(), "the end is held for the outcome");
     f.api
         .record_outcome(&run_text(SESSION_ID), Ok(vec![notice_of("distilled")]))
@@ -373,11 +379,14 @@ async fn a_distills_watch_parks_on_its_stream_until_the_outcome_is_recorded() {
         .expect("the outcome wakes the watch")
         .unwrap();
     assert!(
-        matches!(told.expect("its notice").event, Some(v1::run_event::Event::Notice(n)) if n.text == "distilled")
+        matches!(told.unwrap().expect("its notice").event, Some(v1::run_event::Event::Notice(n)) if n.text == "distilled")
     );
-    let end = watch.next_event().await.expect("then its end");
+    let end = watch.next_event().await.unwrap().expect("then its end");
     assert!(matches!(end.event, Some(v1::run_event::Event::End(_))));
-    assert!(watch.next_event().await.is_none(), "and nothing after it");
+    assert!(
+        watch.next_event().await.unwrap().is_none(),
+        "and nothing after it"
+    );
 }
 
 /// What the distill-run stream of `request_id` holds, in events.

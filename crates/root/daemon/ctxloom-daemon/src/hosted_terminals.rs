@@ -363,16 +363,17 @@ fn after(pages: &[angzarr_embedded::v1::EventPage], from: u64) -> u64 {
 /// The pages `cover`'s stream gained from `from` on. A head that has not moved
 /// past `from` answers none, without a read: only a stream that did move is
 /// read, and then from `from`, never from its start. A head that cannot be
-/// had is no proof of a still stream, so that stream is read.
+/// had is no proof of a still stream, so that stream is read. A stream that
+/// cannot be read is an error, never an empty gain.
 async fn gained<E: Edge>(
     edge: &E,
     cover: &Cover,
     from: u64,
-) -> Vec<angzarr_embedded::v1::EventPage> {
+) -> Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError> {
     if edge.head(cover).await.is_ok_and(|head| head <= from) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    edge.events(cover, from).await.unwrap_or_default()
+    edge.events(cover, from).await
 }
 
 /// The stream of `domain` whose root is `id` (UUID text).
@@ -401,12 +402,27 @@ impl<E: Edge + 'static> FrontendReports for StoreReports<E> {
         let (run_from, session_from) = (followed.run_from, followed.session_from);
         let (tell, heard) = std::sync::mpsc::channel();
         self.runtime.spawn(async move {
-            let run = gained(&*edge, &run, run_from).await;
-            let session = gained(&*edge, &session, session_from).await;
-            let _ = tell.send((run, session));
+            let gained = async {
+                let run = gained(&*edge, &run, run_from).await?;
+                let session = gained(&*edge, &session, session_from).await?;
+                Ok::<_, angzarr_embedded::StoreError>((run, session))
+            };
+            let _ = tell.send(gained.await);
         });
-        let Ok((run, session)) = heard.recv() else {
+        let Ok(read) = heard.recv() else {
             return followed.seen.clone();
+        };
+        let (run, session) = match read {
+            Ok(gained) => gained,
+            // The positions stay where they were, so the pass after reads
+            // the same pages again; the failure is what this one reports.
+            Err(error) => {
+                followed.seen.failed = Some(LaunchFailure {
+                    deterministic: false,
+                    detail: error.to_string(),
+                });
+                return followed.seen.clone();
+            }
         };
         followed.run_from = after(&run, run_from);
         followed.session_from = after(&session, session_from);

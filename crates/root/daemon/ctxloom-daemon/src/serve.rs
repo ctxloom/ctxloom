@@ -175,7 +175,7 @@ pub(crate) fn serve(
         // one key set per project.
         sweeps_seal_key_temps(&fs, home, &say);
         let sealing = project_sealing(&fs, (&kept, &core.edge()), home);
-        let one_shots = one_shots_over(&core, &kept, (home, &temp), &sealing);
+        let one_shots = one_shots_over(&core, (home, &temp), &sealing);
         let shared = shared_over(&kept, (&fs, home), pace);
         let terminals = terminals_over(&core, home, &temp, &sealing);
         // Everything detached that holds the store: the exit ends it and waits.
@@ -896,14 +896,13 @@ fn seconds_now() -> i64 {
 /// watches them, the launcher stops them.
 fn one_shots_over(
     core: &InProcessCore<SqliteStore>,
-    kept: &Projectors,
     (home, temp): (&Path, &Path),
     sealing: &Arc<dyn run_ports::Sealing>,
 ) -> Arc<daemon_application::OneShots> {
     let runtime = tokio::runtime::Handle::current();
     let log = Arc::new(daemon_api::StreamRunLog::new(
         core.edge(),
-        kept.board.clone().unwrap_or_default(),
+        core.store_handle(),
     ));
     Arc::new(daemon_application::OneShots::new(Box::new(
         crate::hosted_oneshots::HostedOneShots {
@@ -995,6 +994,7 @@ async fn start(
         index: kept.index.clone().unwrap_or_default(),
         pending: kept.pending.clone().unwrap_or_default(),
         board: kept.board.clone().unwrap_or_default(),
+        commits: core.store_handle(),
         hosting: Arc::clone(shared) as Arc<dyn daemon_api::Hosting>,
         states: Arc::new(Locks::new(fs, home)),
         harps: Arc::new(FreshHarps),

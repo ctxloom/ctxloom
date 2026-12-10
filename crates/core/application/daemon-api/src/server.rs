@@ -197,6 +197,8 @@ pub struct Parts<E> {
     /// The board the daemon's kernel keeps warm (its policies plan from
     /// it), told of a destroy as the index is.
     pub board: daemon_board::Boards,
+    /// The store's commit signal, which a watch of a run waits on.
+    pub commits: Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
     pub hosting: Arc<dyn Hosting>,
     pub states: Arc<dyn SessionStates>,
     pub harps: Arc<dyn Harps>,

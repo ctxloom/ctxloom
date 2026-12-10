@@ -290,16 +290,17 @@ async fn host_one_shot(
         move |placed| {
             told.placed(placed);
             // Its stop is `RequestStop` on its run's stream: followed here,
-            // and answered by stopping its engine, its end the stop's.
+            // and answered by stopping its engine, its end the stop's. A
+            // stream that cannot be read leaves a stop no way to arrive, so
+            // the run is stopped rather than left running past its client's
+            // reach.
             let (log, run, stop) = (Arc::clone(&log), placed.run.clone(), stop_handle.clone());
             *follower
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some(tokio::spawn(async move {
-                    if daemon_application::stop_requested(&*log, &run, 0)
-                        .await
-                        .is_some()
-                    {
+                    let followed = daemon_application::stop_requested(&*log, &run, 0).await;
+                    if followed.as_ref().map_or(true, Option::is_some) {
                         stop.request();
                     }
                 }));

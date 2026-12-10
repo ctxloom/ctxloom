@@ -19,7 +19,7 @@ pub mod giveup;
 pub mod heard;
 mod runner_spec;
 mod runner_streams;
-pub use runner_spec::{child_spec_of, child_spec_wire};
+pub use runner_spec::{child_spec_of, child_spec_wire, launch_context_wire};
 pub mod runtime;
 pub use runner_streams::RegistryStreams;
 

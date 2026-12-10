@@ -20,8 +20,8 @@ use daemon_api::{Backlogged, HelloMissing, Infrastructure, NotAttached, OpenMiss
 use daemon_proto::runner::service::runner_service_server::RunnerService;
 use daemon_proto::runner::{
     attach_request, attach_response, turn_request, Applied, AttachRequest, AttachResponse, Dismiss,
-    DismissReason, RecordRequest, RecordResponse, SendRequest, SendResponse, TurnRequest,
-    TurnResponse, Welcome,
+    DismissReason, LaunchContext, RecordRequest, RecordResponse, SendRequest, SendResponse,
+    TurnRequest, TurnResponse, Welcome,
 };
 use runs_application::{RunGate, Runner};
 use tokio::sync::mpsc;
@@ -103,6 +103,9 @@ struct Table {
     next_epoch: u64,
     runs: BTreeMap<String, Entry>,
     turns: turn::Turns,
+    /// The launch context offered for each run: sent to its runner on every
+    /// attach whose `Hello` holds another incarnation's, or none.
+    contexts: BTreeMap<String, LaunchContext>,
 }
 
 impl Table {
@@ -194,6 +197,29 @@ impl Registry {
             epoch,
         };
         (attachment, receiver)
+    }
+
+    /// Offer `context` to the runner of `run`, the context of the
+    /// incarnation it hosts: sent on each attach whose `Hello` does not hold
+    /// it, replacing an earlier offer.
+    pub fn offer(&self, run: &str, context: LaunchContext) {
+        self.table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contexts
+            .insert(run.to_string(), context);
+    }
+
+    /// The context offered to `run`'s runner, unless its runner holds that
+    /// incarnation's already (`held`, from its `Hello`).
+    fn owed(&self, run: &str, held: &str) -> Option<LaunchContext> {
+        self.table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contexts
+            .get(run)
+            .filter(|context| context.incarnation != held)
+            .cloned()
     }
 
     /// Whether the runner of `run` is attached.
@@ -331,6 +357,14 @@ impl RunnerService for RunnerServer {
                 }),
             )
             .map_err(|unsent| crate::infrastructure(Infrastructure::Unavailable, unsent.code()))?;
+        let held = hello.state.as_ref().map_or("", |state| &state.incarnation);
+        if let Some(context) = self.registry.owed(&run, held) {
+            self.registry
+                .send(&run, attach_response::Kind::LaunchContext(context))
+                .map_err(|unsent| {
+                    crate::infrastructure(Infrastructure::Unavailable, unsent.code())
+                })?;
+        }
         let events = Arc::clone(&self.events);
         tokio::spawn(async move {
             while let Ok(Some(message)) = incoming.message().await {

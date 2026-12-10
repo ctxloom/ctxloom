@@ -1182,7 +1182,7 @@ dependencies = [
  "fixture-program",
  "forge-github",
  "futures",
- "harp-core",
+ "harp-core 0.1.2 (git+https://github.com/benjaminabbitt/harp?rev=6471899a372707b448a30b9dddc97ccfe9beee6b)",
  "held-projection",
  "hook-cli",
  "isolation-application",
@@ -1283,7 +1283,7 @@ dependencies = [
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817)",
  "fixture-program",
  "forge-github",
- "harp-core",
+ "harp-core 0.1.2 (git+https://github.com/benjaminabbitt/harp?rev=6471899a372707b448a30b9dddc97ccfe9beee6b)",
  "harp-names",
  "held-projection",
  "hook-relay",
@@ -1524,7 +1524,7 @@ dependencies = [
  "file-lock 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817)",
  "file-system 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817)",
  "fixture-program",
- "harp-core",
+ "harp-core 0.1.2 (git+https://github.com/benjaminabbitt/harp?rev=6471899a372707b448a30b9dddc97ccfe9beee6b)",
  "hook-cli",
  "hook-relay",
  "init-application",
@@ -2854,11 +2854,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "harp-core"
+version = "0.1.2"
+source = "git+https://github.com/benjaminabbitt/harp?rev=6471899a372707b448a30b9dddc97ccfe9beee6b#6471899a372707b448a30b9dddc97ccfe9beee6b"
+dependencies = [
+ "flate2",
+ "fnv-hash 0.1.0 (git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817)",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "harp-names"
 version = "0.1.0"
 source = "git+https://github.com/ctxloom/taskloom?rev=744f2e396bd6ce962cbb338bac67a974418cce8c#744f2e396bd6ce962cbb338bac67a974418cce8c"
 dependencies = [
- "harp-core",
+ "harp-core 0.1.2 (git+https://github.com/benjaminabbitt/harp?rev=5304250dd3de005c97c24441b7472ae9cde5e3b6)",
  "ports",
 ]
 

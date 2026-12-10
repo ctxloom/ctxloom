@@ -90,7 +90,7 @@ system = { git = "https://github.com/ctxloom/taskloom", rev = "744f2e396bd6ce962
 # home registry of projects), read through, not copied (D2 (a)).
 project-registry = { git = "https://github.com/ctxloom/taskloom", rev = "744f2e396bd6ce962cbb338bac67a974418cce8c" }
 # Harp's word lists, at taskloom's rev, so the lock holds one.
-harp-core = { git = "https://github.com/benjaminabbitt/harp", rev = "5304250dd3de005c97c24441b7472ae9cde5e3b6" }
+harp-core = { git = "https://github.com/benjaminabbitt/harp", rev = "6471899a372707b448a30b9dddc97ccfe9beee6b" }
 
 # prost must be the version angzarr-proto generates for.
 prost = "0.14"

@@ -27,8 +27,8 @@ fn write(project: &Project, command: &str) -> super::Ran {
     )
 }
 
-// util.feature: "backs the file up before touching it, refuses rather than
-// overwrite a file it cannot parse"
+/// util.feature: "backs the file up before touching it, refuses rather than
+/// overwrite a file it cannot parse"
 #[test]
 fn test_config_write_refuses_a_file_it_cannot_parse_and_leaves_it_alone() {
     let project = Project::initialized();
@@ -40,10 +40,10 @@ fn test_config_write_refuses_a_file_it_cannot_parse_and_leaves_it_alone() {
     );
 }
 
-// util.feature (the opening paragraph): "ctxloom records what it applied, and
-// the NEXT write reverses that record before applying the new set" -- so a
-// second write that leaves a key out takes the key the first added back out,
-// and the vendor's own entry is not disturbed.
+/// util.feature (the opening paragraph): "ctxloom records what it applied, and
+/// the NEXT write reverses that record before applying the new set" -- so a
+/// second write that leaves a key out takes the key the first added back out,
+/// and the vendor's own entry is not disturbed.
 #[test]
 fn test_a_write_takes_back_what_the_previous_write_added() {
     let project = Project::initialized();
@@ -73,8 +73,8 @@ fn test_a_write_takes_back_what_the_previous_write_added() {
     );
 }
 
-// util.feature (long help, rule 3): a missing file starts from an empty
-// object, and the result says so.
+/// util.feature (long help, rule 3): a missing file starts from an empty
+/// object, and the result says so.
 #[test]
 fn test_config_write_creates_a_missing_file_and_reports_it() {
     let project = Project::initialized();
@@ -98,7 +98,7 @@ fn test_config_write_creates_a_missing_file_and_reports_it() {
     assert_eq!(project.json_file("new-tool.json")["a"]["b"], 1);
 }
 
-// util.feature (long help, rule 1): --file must be absolute.
+/// util.feature (long help, rule 1): --file must be absolute.
 #[test]
 fn test_config_write_refuses_a_relative_path() {
     let project = Project::initialized();

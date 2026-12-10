@@ -3,7 +3,7 @@
 
 use super::library::Project;
 
-// `init --dry-run`: what init would create, creating none of it.
+/// `init --dry-run`: what init would create, creating none of it.
 #[test]
 fn test_init_dry_run_says_what_it_would_do_and_does_nothing() {
     let project = Project::bare();

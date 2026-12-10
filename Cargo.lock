@@ -1143,7 +1143,6 @@ dependencies = [
  "fixture-program",
  "forge-github",
  "futures",
- "harp-core",
  "held-projection",
  "hook-cli",
  "isolation-application",

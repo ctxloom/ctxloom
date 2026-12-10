@@ -33,9 +33,9 @@ fn vault_with_reviewer() -> Project {
     project
 }
 
-// skill.feature's dropped Scenario: Alice authors a skill package and its
-// listing and show reflect the real tree (its rule named the mode on disk the
-// truth, which owner ruling 2026-11-12 contradicts: the sidecar says)
+/// skill.feature's dropped Scenario: Alice authors a skill package and its
+/// listing and show reflect the real tree (its rule named the mode on disk the
+/// truth, which owner ruling 2026-11-12 contradicts: the sidecar says)
 #[test]
 fn test_a_skills_listing_and_show_reflect_the_real_tree() {
     let project = vault_with_reviewer();
@@ -72,8 +72,8 @@ fn test_a_skills_listing_and_show_reflect_the_real_tree() {
         .contains("SKILL-MARKER-reviewer-9f3c21");
 }
 
-// skill.feature: Scenario: Removing a skill nobody created is refused, not
-// silently reported as done (the read half: showing one is refused)
+/// skill.feature: Scenario: Removing a skill nobody created is refused, not
+/// silently reported as done (the read half: showing one is refused)
 #[test]
 fn test_showing_a_skill_nobody_created_is_refused() {
     let project = vault_with_reviewer();

@@ -98,8 +98,8 @@ fn tree(dir: &Path) -> Vec<PathBuf> {
 const HUD_PAYLOAD: &str =
     r#"{"model":{"display_name":"Opus 5"},"context_window":{"used_percentage":42}}"#;
 
-// Go's line, on the wire: no trailing newline (fmt.Print), the glyph and the
-// separator.
+/// Go's line, on the wire: no trailing newline (fmt.Print), the glyph and the
+/// separator.
 #[test]
 fn test_hud_prints_gos_line_without_a_newline() {
     let env = Env::new();
@@ -122,8 +122,8 @@ fn test_hud_prints_gos_line_without_a_newline() {
     assert!(!ran.stdout.ends_with('\n'), "{:?}", ran.stdout);
 }
 
-// D5 (2026-11-02): the HUD hook records no context sample. Go wrote
-// context-metrics.jsonl under the session's directory from here.
+/// D5 (2026-11-02): the HUD hook records no context sample. Go wrote
+/// context-metrics.jsonl under the session's directory from here.
 #[test]
 fn test_hud_records_nothing() {
     let env = Env::new();
@@ -137,8 +137,8 @@ fn test_hud_records_nothing() {
     assert_eq!(tree(env.home()), before, "the home is as it was");
 }
 
-// The warning rides the diagnostic channel in the format the process chose:
-// an explicit json format makes it an envelope, still on stderr.
+/// The warning rides the diagnostic channel in the format the process chose:
+/// an explicit json format makes it an envelope, still on stderr.
 #[test]
 fn test_session_start_warning_is_an_envelope_under_json() {
     let env = Env::new();
@@ -159,7 +159,7 @@ fn test_session_start_warning_is_an_envelope_under_json() {
     assert_eq!(ran.envelope()["code"], "hook-cli-no-usable-harp");
 }
 
-// session_hooks.feature: "The retired turn-changed callback is not a command".
+/// session_hooks.feature: "The retired turn-changed callback is not a command".
 #[test]
 fn test_the_retired_turn_changed_hook_is_not_a_command() {
     let env = Env::new();
@@ -171,8 +171,8 @@ fn test_the_retired_turn_changed_hook_is_not_a_command() {
     assert_eq!(ran.code, 48, "{}", ran.said());
 }
 
-// Go: the hook namespace is hidden ("Machine callback ... not for direct
-// use"), but answers -h.
+/// Go: the hook namespace is hidden ("Machine callback ... not for direct
+/// use"), but answers -h.
 #[test]
 fn test_hook_is_hidden_from_the_root_help_and_answers_help() {
     let env = Env::new();
@@ -196,6 +196,7 @@ fn test_hook_is_hidden_from_the_root_help_and_answers_help() {
 // is the engine's native event; the retired `session-bind` and `hud` are
 // `hook claude-code execute SessionStart` and `... statusline`.
 
+/// The statusline hook renders the engine's model and context use beside ctxloom's session name, with nothing on stderr and no trailing newline.
 #[test]
 fn test_execute_statusline_renders_the_engines_half_and_ctxloom_s_own() {
     let env = Env::new();
@@ -212,6 +213,7 @@ fn test_execute_statusline_renders_the_engines_half_and_ctxloom_s_own() {
     assert!(!ran.stdout.ends_with('\n'));
 }
 
+/// A statusline payload that is not JSON prints the bare `ctxloom` sentinel and exits 0, so the bar never breaks.
 #[test]
 fn test_execute_statusline_on_garbage_is_the_sentinel_and_exit_0() {
     let env = Env::new();
@@ -224,7 +226,7 @@ fn test_execute_statusline_on_garbage_is_the_sentinel_and_exit_0() {
     assert_eq!(ran.stdout, "ctxloom");
 }
 
-// The typed refusal lists the registry's names; nothing is guessed.
+/// The typed refusal lists the registry's names; nothing is guessed.
 #[test]
 fn test_execute_under_an_unknown_engine_is_refused_listing_the_known_ones() {
     let env = Env::new();
@@ -297,10 +299,10 @@ fn assert_not_recorded(stderr: &str, expected: usize, what: &str) {
     }
 }
 
-// The events that carry the primary agent's data are answered as silence, and
-// each observation they hold that cannot be delivered (no daemon serves, and
-// none can be started) is held with a stderr note: owner ruling C, s4-Q14
-// (H-Q2). An event that observes nothing says nothing.
+/// The events that carry the primary agent's data are answered as silence, and
+/// each observation they hold that cannot be delivered (no daemon serves, and
+/// none can be started) is held with a stderr note: owner ruling C, s4-Q14
+/// (H-Q2). An event that observes nothing says nothing.
 #[test]
 fn test_execute_of_the_data_events_answers_silence_and_notes_what_it_did_not_record() {
     let env = Env::new();
@@ -348,9 +350,9 @@ const A_BEARER: &str = "0a1b2c3d-0000-4000-8000-000000000001.\
 /// no session directory to read.
 const RECORDED_SESSION: &str = "projects/amber-quiet-heron/sessions/brisk-copper-moth";
 
-// A hook with no endpoint in its environment delivers to the user's daemon
-// (S16); where none serves and none can be started it HOLDS the observation
-// (s4-Q14, H-Q2), said once, and answers and exits 0, within its bound.
+/// A hook with no endpoint in its environment delivers to the user's daemon
+/// (S16); where none serves and none can be started it HOLDS the observation
+/// (s4-Q14, H-Q2), said once, and answers and exits 0, within its bound.
 #[test]
 fn test_a_hook_with_no_endpoint_and_no_daemon_holds_its_fact_within_its_bound() {
     let env = Env::new();
@@ -377,10 +379,10 @@ fn test_a_hook_with_no_endpoint_and_no_daemon_holds_its_fact_within_its_bound() 
     );
 }
 
-// Review finding 6 (ruling 87): a hook finds its session from the run, by the
-// id its environment names (`CTXLOOM_SESSION`), with no session directory and
-// no metadata.json to read: it gets as far as the delivery, which holds for
-// want of a daemon here.
+/// Review finding 6 (ruling 87): a hook finds its session from the run, by the
+/// id its environment names (`CTXLOOM_SESSION`), with no session directory and
+/// no metadata.json to read: it gets as far as the delivery, which holds for
+/// want of a daemon here.
 #[test]
 fn test_a_hook_finds_its_session_from_the_run_with_no_session_directory() {
     let env = Env::new();
@@ -408,8 +410,8 @@ fn closed_endpoint() -> String {
     format!("https://127.0.0.1:{port}")
 }
 
-// A malformed bearer is no credential: the same fail-open, and the bearer text
-// is never echoed.
+/// A malformed bearer is no credential: the same fail-open, and the bearer text
+/// is never echoed.
 #[test]
 fn test_a_hook_with_a_malformed_bearer_fails_open_without_echoing_it() {
     let env = Env::new();
@@ -427,8 +429,8 @@ fn test_a_hook_with_a_malformed_bearer_fails_open_without_echoing_it() {
     assert!(!ran.stderr.contains("not-a-bearer-zzz"), "{}", ran.stderr);
 }
 
-// An endpoint nobody listens on: the delivery is unavailable, said once per
-// observation, and the hook still answers and exits 0.
+/// An endpoint nobody listens on: the delivery is unavailable, said once per
+/// observation, and the hook still answers and exits 0.
 #[test]
 fn test_a_hook_whose_endpoint_is_dead_says_it_could_not_reach_the_listener() {
     let env = Env::new();
@@ -457,9 +459,9 @@ fn test_a_hook_whose_endpoint_is_dead_says_it_could_not_reach_the_listener() {
 /// that reaches no handshake needs no real one.
 const A_CERT: &str = "MAMBAgM=";
 
-// No fallback: a listener named with no usable certificate in the environment
-// is refused by type, the hook still answers and exits 0, and the bearer is
-// never echoed.
+/// No fallback: a listener named with no usable certificate in the environment
+/// is refused by type, the hook still answers and exits 0, and the bearer is
+/// never echoed.
 #[test]
 fn test_a_hook_without_a_usable_certificate_is_refused_and_says_so() {
     for (cert, said) in [
@@ -485,7 +487,7 @@ fn test_a_hook_without_a_usable_certificate_is_refused_and_says_so() {
     }
 }
 
-// No downgrade: an http endpoint is never dialed.
+/// No downgrade: an http endpoint is never dialed.
 #[test]
 fn test_a_hook_with_a_plaintext_endpoint_is_refused_and_says_so() {
     let env = Env::new();
@@ -505,8 +507,8 @@ fn test_a_hook_with_a_plaintext_endpoint_is_refused_and_says_so() {
     assert!(!ran.stderr.contains(A_BEARER), "{}", ran.stderr);
 }
 
-// A hook with no harp has no session to address: it attempts no observation
-// and warns of none (not a warning with an empty name).
+/// A hook with no harp has no session to address: it attempts no observation
+/// and warns of none (not a warning with an empty name).
 #[test]
 fn test_a_hook_with_no_harp_attempts_no_recording() {
     let env = Env::new();
@@ -520,8 +522,8 @@ fn test_a_hook_with_no_harp_attempts_no_recording() {
     assert_eq!(ran.stderr, "", "{}", ran.said());
 }
 
-// session_hooks.feature: "With no active harp the hook stays silent on stdout
-// and warns instead", now as SessionStart.
+/// session_hooks.feature: "With no active harp the hook stays silent on stdout
+/// and warns instead", now as SessionStart.
 #[test]
 fn test_execute_session_start_with_no_harp_is_silent_on_stdout_and_warns() {
     let env = Env::new();
@@ -535,8 +537,8 @@ fn test_execute_session_start_with_no_harp_is_silent_on_stdout_and_warns() {
     assert!(ran.stderr.contains("no usable harp"), "{}", ran.said());
 }
 
-// The hook name is a verb of the engine, not of ctxloom: the old verbs and the
-// `--engine` flag are not commands.
+/// The hook name is a verb of the engine, not of ctxloom: the old verbs and the
+/// `--engine` flag are not commands.
 #[test]
 fn test_the_old_hook_verbs_are_not_commands() {
     let env = Env::new();
@@ -551,6 +553,7 @@ fn test_the_old_hook_verbs_are_not_commands() {
     }
 }
 
+/// `hook -h` lists `execute` and no longer lists the retired `session-bind`.
 #[test]
 fn test_hook_help_names_execute() {
     let env = Env::new();
@@ -560,9 +563,9 @@ fn test_hook_help_names_execute() {
     assert!(!hook.stdout.contains("session-bind"), "{}", hook.stdout);
 }
 
-// Owner ruling 2026-11-08: the interactive engine's env carries no HOME, so a
-// hook process finds ctxloom's home through CTXLOOM_DATA_DIR, and answers as it
-// does with a HOME.
+/// Owner ruling 2026-11-08: the interactive engine's env carries no HOME, so a
+/// hook process finds ctxloom's home through CTXLOOM_DATA_DIR, and answers as it
+/// does with a HOME.
 #[test]
 fn test_a_hook_process_without_home_finds_the_home_through_ctxloom_home() {
     let env = Env::new();
@@ -595,8 +598,8 @@ fn test_a_hook_process_without_home_finds_the_home_through_ctxloom_home() {
     assert!(!start.stderr.contains("no home"), "{}", start.said());
 }
 
-// Without HOME and without the variable there is no home to find, and the
-// refusal says which variables were looked for.
+/// Without HOME and without the variable there is no home to find, and the
+/// refusal says which variables were looked for.
 #[test]
 fn test_a_hook_process_with_no_home_at_all_is_refused_naming_both_variables() {
     let env = Env::new();

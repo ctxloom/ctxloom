@@ -475,6 +475,7 @@ Feature: Init
         end_into(dir, passed);
     }
 
+    /// A passed `@cast` scenario writes its cast at the path its feature and name give, carrying the feature and what the command printed.
     #[test]
     fn test_a_passed_tagged_scenario_writes_its_cast_at_its_own_path() {
         let (_root, dir) = casts();
@@ -484,6 +485,7 @@ Feature: Init
         assert!(cast.contains("initialised"), "{cast}");
     }
 
+    /// The cast carries one marker per step, the Background's steps before the scenario's own, in order.
     #[test]
     fn test_the_cast_marks_each_step_background_first() {
         let (_root, dir) = casts();
@@ -496,6 +498,7 @@ Feature: Init
         assert!(labels[2].contains("Then the command succeeds"));
     }
 
+    /// A failed scenario writes no cast, so only runs that passed are ever shown.
     #[test]
     fn test_a_failed_tagged_scenario_writes_no_cast() {
         let (_root, dir) = casts();
@@ -503,6 +506,7 @@ Feature: Init
         assert!(!files::exists(&dir), "a failed scenario left {dir:?}");
     }
 
+    /// A recording that printed something token-shaped is refused even when the scenario failed, rather than silently dropped.
     #[test]
     fn test_a_failed_scenario_that_drew_a_secret_is_refused_not_dropped() {
         let (_root, dir) = casts();
@@ -525,6 +529,7 @@ Feature: Init
         assert!(!files::exists(&dir));
     }
 
+    /// A scenario with no `@cast` tag anywhere is not recorded.
     #[test]
     fn test_an_untagged_scenario_writes_no_cast() {
         let (_root, dir) = casts();
@@ -532,6 +537,7 @@ Feature: Init
         assert!(!files::exists(&dir));
     }
 
+    /// A `@cast` tag on the scenario alone, with none on the Feature, opts it in.
     #[test]
     fn test_a_tag_on_the_scenario_alone_opts_it_in() {
         let (_root, dir) = casts();
@@ -542,6 +548,7 @@ Feature: Init
         assert!(files::exists(dir.join("cli/init/a-first-init.cast")));
     }
 
+    /// A `@cast` tag on a Rule opts in the scenarios under it.
     #[test]
     fn test_a_tag_on_the_rule_opts_its_scenarios_in() {
         let (_root, dir) = casts();
@@ -561,6 +568,7 @@ Feature: Init
         assert!(files::exists(dir.join("cli/init/a-first-init.cast")));
     }
 
+    /// A command recorded before any step named itself fails the scenario instead of landing under the wrong step.
     #[test]
     fn test_a_command_with_no_step_named_is_refused_not_misplaced() {
         let feature = parse(TAGGED);
@@ -570,6 +578,7 @@ Feature: Init
         assert!(refused.is_err());
     }
 
+    /// A passed `@cast` scenario that recorded no command is an error, not an empty cast.
     #[test]
     fn test_a_passed_tagged_scenario_that_ran_no_command_is_refused() {
         let (_root, dir) = casts();
@@ -580,6 +589,7 @@ Feature: Init
         assert!(!files::exists(&dir));
     }
 
+    /// The scenario's random temporary project directory in a command's output is shown as a fixed path, so a regenerated cast does not differ for nothing.
     #[test]
     fn test_the_projects_temporary_directory_is_shown_as_a_stable_path() {
         let (_root, dir) = casts();
@@ -602,6 +612,7 @@ Feature: Init
         );
     }
 
+    /// The scenario's random temporary home in a command's output is shown as a fixed home path.
     #[test]
     fn test_the_scenarios_temporary_home_is_shown_as_a_stable_path() {
         let (_root, dir) = casts();
@@ -645,6 +656,7 @@ Feature: Init
         files::read(dir.join("cli/init/a-first-init.cast")).expect("a cast")
     }
 
+    /// A credential the scenario sets in its environment is redacted wherever a step prints it, even a fixture's fake one.
     #[test]
     fn test_a_fixture_credential_the_scenario_sets_is_redacted_in_its_cast() {
         let (_root, dir) = casts();
@@ -653,6 +665,7 @@ Feature: Init
         assert!(cast.contains(popcorn_pickle::secret::REDACTED), "{cast}");
     }
 
+    /// A variable whose name names no credential is shown as it is, not redacted.
     #[test]
     fn test_a_variable_that_names_no_credential_is_shown_as_set() {
         let (_root, dir) = casts();
@@ -660,6 +673,7 @@ Feature: Init
         assert!(cast.contains("proxy.internal"), "{cast}");
     }
 
+    /// Names holding a token, key, secret, password or credential count as credentials, and ordinary names such as `PATH` and `GIT_AUTHOR_NAME` do not.
     #[test]
     fn test_each_credential_shaped_name_is_one() {
         for name in [
@@ -685,6 +699,7 @@ Feature: Init
         }
     }
 
+    /// Clearing a credential to empty declares no secret, so nothing is redacted for it.
     #[test]
     fn test_an_emptied_credential_declares_nothing() {
         let (_root, dir) = casts();
@@ -692,6 +707,7 @@ Feature: Init
         assert!(!cast.contains(popcorn_pickle::secret::REDACTED), "{cast}");
     }
 
+    /// A credential too short to redact safely fails the scenario rather than reach the cast.
     #[test]
     fn test_a_credential_too_short_to_redact_is_refused_not_recorded() {
         let feature = parse(TAGGED);
@@ -701,11 +717,13 @@ Feature: Init
         assert!(refused.is_err());
     }
 
+    /// Outside a recording, setting even a too-short credential does not panic: the redaction check applies only while a cast is being recorded.
     #[test]
     fn test_setting_a_credential_outside_a_recording_does_nothing() {
         env_set("CLAUDE_CODE_OAUTH_TOKEN", "short");
     }
 
+    /// The temporary project directory is shown as the fixed path in the command line itself, not only in its output.
     #[test]
     fn test_the_projects_temporary_directory_in_the_command_is_shown_as_a_stable_path() {
         let (_root, dir) = casts();
@@ -793,6 +811,7 @@ Feature: Init
             .0
     }
 
+    /// A terminal session's output reaches the cast with its escape sequences intact and the temporary directory shown as the fixed path.
     #[test]
     fn test_a_terminals_output_is_recorded_as_printed_its_dirs_shown_stable() {
         let (_root, dir) = casts();
@@ -807,6 +826,7 @@ Feature: Init
         assert!(cast.contains(SHOWN_PROJECT), "{cast}");
     }
 
+    /// A terminal session's cast header carries the terminal's columns and rows.
     #[test]
     fn test_a_terminals_cast_is_its_size() {
         let (_root, dir) = casts();
@@ -820,6 +840,7 @@ Feature: Init
         );
     }
 
+    /// A terminal's reads keep their real gaps in the cast, except that a wait longer than the idle limit plays as the limit.
     #[test]
     fn test_a_terminals_reads_keep_their_real_gaps_a_long_wait_cut_short() {
         let (_root, dir) = casts();
@@ -842,6 +863,7 @@ Feature: Init
         );
     }
 
+    /// Each terminal read goes under the step that was running when it came, not the step that recorded the session.
     #[test]
     fn test_a_terminals_reads_go_under_the_step_running_when_they_came() {
         let (_root, dir) = casts();
@@ -864,6 +886,7 @@ Feature: Init
         );
     }
 
+    /// A temporary directory split across two terminal reads is still replaced by the fixed path.
     #[test]
     fn test_a_directory_split_across_two_reads_is_still_shown_stable() {
         let (_root, dir) = casts();
@@ -882,6 +905,7 @@ Feature: Init
         assert!(screen.contains(&format!("at {SHOWN_PROJECT}/x")), "{cast}");
     }
 
+    /// Keys typed into a terminal session and the program's reply both reach the cast.
     #[test]
     fn test_what_is_typed_and_echoed_reaches_the_cast_with_the_reply() {
         let (_root, dir) = casts();
@@ -896,6 +920,7 @@ Feature: Init
         assert!(cast.contains("hi alice"), "{cast}");
     }
 
+    /// Terminal output that is not UTF-8 fails the recording, since the cast could only show it changed.
     #[test]
     fn test_a_terminals_bytes_that_are_not_utf8_are_not_recorded() {
         let (_root, dir) = casts();
@@ -906,6 +931,7 @@ Feature: Init
         assert!(on_terminal(&dir, Duration::from_secs(60), &log).is_none());
     }
 
+    /// A replaced path spanning three reads is rewritten whole into the first read, keeping that read's time, and the emptied read is dropped.
     #[test]
     fn test_an_occurrence_across_three_reads_goes_whole_into_the_first() {
         let at = |ms| Duration::from_millis(ms);
@@ -926,6 +952,7 @@ Feature: Init
         );
     }
 
+    /// The step running at a moment is the last one begun at or before it, and none before the first began.
     #[test]
     fn test_the_step_running_is_the_last_begun() {
         let base = Instant::now();
@@ -939,6 +966,7 @@ Feature: Init
     /// A fixture credentials file, shaped as claude's `.credentials.json`.
     const CREDENTIALS: &str = r#"{"claudeAiOauth":{"accessToken":"fixture-access-not-real","refreshToken":"fixture-refresh-not-real","expiresAt":1,"scopes":["user:inference"]}}"#; // gitleaks:allow
 
+    /// Token values in a credentials file the scenario writes are redacted in the cast while its other values stay visible.
     #[test]
     fn test_the_credentials_a_scenario_writes_to_a_file_are_redacted_in_its_cast() {
         let (_root, dir) = casts();
@@ -963,6 +991,7 @@ Feature: Init
         );
     }
 
+    /// A credentials file that is not JSON fails the scenario, since its secrets cannot be known.
     #[test]
     fn test_a_credentials_file_that_is_not_json_is_refused() {
         let feature = parse(TAGGED);
@@ -972,6 +1001,7 @@ Feature: Init
         assert!(refused.is_err());
     }
 
+    /// A command's stderr is shown after its stdout in the cast.
     #[test]
     fn test_stderr_is_shown_after_stdout() {
         let (_root, dir) = casts();

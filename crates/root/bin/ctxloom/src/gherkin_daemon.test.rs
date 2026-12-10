@@ -4960,6 +4960,7 @@ fn written_whole(read: Option<String>) -> Option<String> {
     read.filter(|text| text.ends_with('\n'))
 }
 
+/// An environment file the stub has made but not finished (empty, or without a final newline) is not read as its environment; a whole one is.
 #[test]
 fn test_a_file_the_stub_has_made_but_not_filled_is_not_its_environment() {
     assert_eq!(written_whole(Some(String::new())), None);

@@ -6,8 +6,8 @@ use super::library_cli::*;
 
 // ---------------------------------------------------------------- cli/agent.feature
 
-// agent.feature: Scenario Outline: A project with no bindings says so, and
-// says where to define one
+/// agent.feature: Scenario Outline: A project with no bindings says so, and
+/// says where to define one
 #[test]
 fn test_a_project_with_no_bindings_says_so_and_where_to_define_one() {
     for flags in FORMATS {
@@ -25,9 +25,9 @@ fn test_a_project_with_no_bindings_says_so_and_where_to_define_one() {
     }
 }
 
-// agent.feature: Scenario Outline: Creating a binding records every axis, and
-// the listing reads each one back (the listing half, from a binding written
-// in the config)
+/// agent.feature: Scenario Outline: Creating a binding records every axis, and
+/// the listing reads each one back (the listing half, from a binding written
+/// in the config)
 #[test]
 fn test_the_listing_reads_each_axis_of_a_binding_back() {
     for flags in FORMATS {
@@ -65,7 +65,7 @@ fn test_the_listing_reads_each_axis_of_a_binding_back() {
     }
 }
 
-// agent.feature: Scenario Outline: Bare agent lists the bindings
+/// agent.feature: Scenario Outline: Bare agent lists the bindings
 #[test]
 fn test_bare_agent_lists_the_bindings() {
     for flags in FORMATS {
@@ -89,8 +89,8 @@ fn test_bare_agent_lists_the_bindings() {
     }
 }
 
-// agent.feature: Scenario Outline: Showing one binding reports what was
-// declared and what it resolves to
+/// agent.feature: Scenario Outline: Showing one binding reports what was
+/// declared and what it resolves to
 #[test]
 fn test_showing_one_binding_reports_what_was_declared_and_what_it_resolves_to() {
     for flags in FORMATS {
@@ -130,8 +130,8 @@ fn test_showing_one_binding_reports_what_was_declared_and_what_it_resolves_to() 
     }
 }
 
-// agent.feature: Scenario: Showing a binding nobody defined fails, naming
-// what was asked for
+/// agent.feature: Scenario: Showing a binding nobody defined fails, naming
+/// what was asked for
 #[test]
 fn test_showing_a_binding_nobody_defined_fails_naming_it() {
     let project = Project::initialized().on_gos_catalog();
@@ -141,7 +141,7 @@ fn test_showing_a_binding_nobody_defined_fails_naming_it() {
         .contains("nosuchagent");
 }
 
-// agent.feature: Scenario: A binding still carrying auth is refused, naming the key
+/// agent.feature: Scenario: A binding still carrying auth is refused, naming the key
 #[test]
 fn test_a_binding_still_carrying_auth_is_refused_naming_the_key() {
     let project = Project::initialized().on_gos_catalog();

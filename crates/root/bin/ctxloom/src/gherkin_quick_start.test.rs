@@ -940,12 +940,14 @@ mod tests {
         Err("No such file or directory".to_string())
     }
 
+    /// A token in the environment variable is used before any token file is looked at.
     #[test]
     fn the_token_variable_comes_first() {
         let got = token_from(Some("t".into()), None, Some("/h".into()), no_file);
         assert!(matches!(got, Ok(TokenSource::Env(t)) if t == "t"));
     }
 
+    /// With no token set, a missing default token file is reported by its full path under HOME, with the HOME it used and the read error.
     #[test]
     fn a_missing_default_token_file_is_named_with_the_home_it_was_under() {
         let Err(why) = token_from(Some("  ".into()), None, Some("/remapped".into()), no_file)
@@ -960,6 +962,7 @@ mod tests {
         assert!(why.contains("No such file"), "{why}");
     }
 
+    /// A token file named by its variable that holds only whitespace is reported by path and variable as empty.
     #[test]
     fn an_empty_named_token_file_is_named_and_said_empty() {
         let Err(why) = token_from(None, Some("/x/token".into()), Some("/h".into()), |_| {
@@ -972,6 +975,7 @@ mod tests {
         assert!(why.contains("is empty"), "{why}");
     }
 
+    /// A token file's value is trimmed and reported with the file it came from.
     #[test]
     fn a_token_file_gives_its_trimmed_value() {
         let got = token_from(None, Some("/x/token".into()), None, |_| Ok("abc\n".into()));
@@ -980,6 +984,7 @@ mod tests {
         );
     }
 
+    /// A line ending in a bracketed suggestion is a question; progress text and an empty line are not.
     #[test]
     fn a_question_ends_with_its_suggestion() {
         assert!(is_question("Where do session outputs go? [ctxloom/]"));
@@ -1024,11 +1029,13 @@ mod tests {
 Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
 ";
 
+    /// A whole permission prompt on screen is recognised as one.
     #[test]
     fn a_permission_prompt_is_one_whatever_its_foot_says() {
         assert_eq!(shown(PERMISSION_SCREEN), Shown::Permission);
     }
 
+    /// Claude Code's question form on screen is recognised as a question, not a permission prompt.
     #[test]
     fn the_question_form_is_a_question() {
         assert_eq!(shown(QUESTION_SCREEN), Shown::Question);
@@ -1042,6 +1049,7 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
         assert_eq!(shown(&half), Shown::Neither);
     }
 
+    /// A screen showing ordinary tool output is neither a permission prompt nor a question.
     #[test]
     fn a_screen_with_neither_shows_neither() {
         assert_eq!(
@@ -1106,6 +1114,7 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
         parser
     }
 
+    /// Claude Code counts as open once its input box is drawn on its alternate screen, empty or typed into.
     #[test]
     fn claude_code_has_opened_when_its_input_box_is_drawn() {
         assert!(has_opened(drawn(SENT_SCREEN, true).screen()));
@@ -1139,6 +1148,7 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
         serde_json::json!({"prompt": {"prompt_id": "p1", "text": text}})
     }
 
+    /// A message that was sent is found once among the transcript's prompts, beside other entries.
     #[test]
     fn a_message_sent_is_a_prompt_of_the_transcript() {
         let lines = vec![
@@ -1169,6 +1179,7 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
         );
     }
 
+    /// The input box is the text between the screen's last two horizontal rules: empty once sent, the whole message while typed.
     #[test]
     fn the_box_is_the_text_between_the_last_two_rules() {
         assert_eq!(input_box(SENT_SCREEN).as_deref(), Some(""));
@@ -1180,11 +1191,13 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
         assert!(typed.ends_with("build it again."), "{typed}");
     }
 
+    /// A screen with no horizontal rules has no input box.
     #[test]
     fn a_screen_with_no_box_has_none() {
         assert_eq!(input_box("no rules here\n"), None);
     }
 
+    /// The home config the journey writes turns Claude Code's auto-updater off with or without a model, and sets the model when given.
     #[test]
     fn every_claude_code_launch_has_its_auto_updater_off() {
         for model in [None, Some(LIVE_MODEL)] {
@@ -1201,6 +1214,7 @@ Enter to select \u{b7} Tab/Arrow keys to navigate \u{b7} Esc to cancel
         );
     }
 
+    /// Transcript entries are counted by their arm, and an arm with none counts zero.
     #[test]
     fn the_entries_of_one_arm_are_counted() {
         let lines = vec![

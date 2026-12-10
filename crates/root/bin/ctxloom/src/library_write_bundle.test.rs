@@ -42,8 +42,8 @@ fn demo() -> Project {
 
 // ---------------------------------------------------------------- creating
 
-// bundle.feature: Scenario: Creating a bundle writes a manifest carrying its
-// seeded content
+/// bundle.feature: Scenario: Creating a bundle writes a manifest carrying its
+/// seeded content
 #[test]
 fn test_creating_a_bundle_writes_a_manifest_carrying_its_seeded_content() {
     let project = Project::initialized().on_gos_catalog();
@@ -72,7 +72,7 @@ fn test_creating_a_bundle_writes_a_manifest_carrying_its_seeded_content() {
     project.run(&["bundle", "list"]).succeeds().contains("demo");
 }
 
-// operations.CreateBundle (documented condition): the answer in each format.
+/// operations.CreateBundle (documented condition): the answer in each format.
 #[test]
 fn test_creating_a_bundle_answers_in_json_and_in_text() {
     for flags in FORMATS {
@@ -98,8 +98,8 @@ fn test_creating_a_bundle_answers_in_json_and_in_text() {
     }
 }
 
-// operations.CreateBundle (documented condition): create refuses an existing
-// bundle and leaves it as it was.
+/// operations.CreateBundle (documented condition): create refuses an existing
+/// bundle and leaves it as it was.
 #[test]
 fn test_creating_a_bundle_that_exists_is_refused_and_leaves_it_alone() {
     let project = demo();
@@ -118,10 +118,10 @@ fn test_creating_a_bundle_that_exists_is_refused_and_leaves_it_alone() {
     );
 }
 
-// operations.CreateBundle (documented condition): Go put a slash separated
-// name in a nested directory; OQ-5 refuses a nested local name (a hard
-// migrate), and OQ-6 holds a created name to the ID grammar. A name that
-// climbs out is refused and writes nothing, as before.
+/// operations.CreateBundle (documented condition): Go put a slash separated
+/// name in a nested directory; OQ-5 refuses a nested local name (a hard
+/// migrate), and OQ-6 holds a created name to the ID grammar. A name that
+/// climbs out is refused and writes nothing, as before.
 #[test]
 fn test_a_bundle_name_is_never_nested_and_never_climbs_out() {
     let project = Project::initialized().on_gos_catalog();
@@ -140,10 +140,10 @@ fn test_a_bundle_name_is_never_nested_and_never_climbs_out() {
 
 // ---------------------------------------------------------------- editing
 
-// bundle.feature: Scenario Outline: The listing summarizes each bundle by
-// version and by what it holds (the edit half: version and fragment count
-// after the edit). One edit per file (the approved spec's OneChangePerCall,
-// coordinator 2026-11-18): the version, then the fragment.
+/// bundle.feature: Scenario Outline: The listing summarizes each bundle by
+/// version and by what it holds (the edit half: version and fragment count
+/// after the edit). One edit per file (the approved spec's OneChangePerCall,
+/// coordinator 2026-11-18): the version, then the fragment.
 #[test]
 fn test_the_listing_follows_an_edit_by_version_and_by_what_it_holds() {
     for flags in FORMATS {
@@ -173,8 +173,8 @@ fn test_the_listing_follows_an_edit_by_version_and_by_what_it_holds() {
     }
 }
 
-// bundle.feature: Scenario: The selector reaches an MCP server's
-// configuration too (the server is attached by `bundle edit --add-mcp-server`)
+/// bundle.feature: Scenario: The selector reaches an MCP server's
+/// configuration too (the server is attached by `bundle edit --add-mcp-server`)
 #[test]
 fn test_an_attached_mcp_server_is_reached_by_the_selector() {
     let project = demo();
@@ -188,7 +188,7 @@ fn test_an_attached_mcp_server_is_reached_by_the_selector() {
         .contains("command: tree-sitter");
 }
 
-// bundle.feature: Scenario: Metadata edits land in the file
+/// bundle.feature: Scenario: Metadata edits land in the file
 #[test]
 fn test_metadata_edits_land_in_the_file() {
     let project = demo();
@@ -201,8 +201,8 @@ fn test_metadata_edits_land_in_the_file() {
         .file_lacks(&format!("{DEMO}/bundle.yaml"), "acceptance fixture bundle");
 }
 
-// bundle.feature: Scenario: Items are attached and detached by name, and the
-// manifest follows, one per call (T29: each item is its own file)
+/// bundle.feature: Scenario: Items are attached and detached by name, and the
+/// manifest follows, one per call (T29: each item is its own file)
 #[test]
 fn test_items_are_attached_and_detached_by_name_and_the_manifest_follows() {
     let project = demo();
@@ -265,10 +265,10 @@ fn test_items_are_attached_and_detached_by_name_and_the_manifest_follows() {
         );
 }
 
-// operations.UpdateBundle (documented condition): what an edit did is named,
-// in order, in both formats; an add of a name already there is not a change.
-// Several fields of the one manifest are one edit (owner ruling 2026-11-18);
-// an item is a file of its own, so its own edit (T29).
+/// operations.UpdateBundle (documented condition): what an edit did is named,
+/// in order, in both formats; an add of a name already there is not a change.
+/// Several fields of the one manifest are one edit (owner ruling 2026-11-18);
+/// an item is a file of its own, so its own edit (T29).
 #[test]
 fn test_an_edit_names_what_it_changed() {
     let project = demo();
@@ -323,8 +323,8 @@ fn test_an_edit_names_what_it_changed() {
     }
 }
 
-// bundle.feature: Scenario Outline: An edit that was told to change nothing
-// says so
+/// bundle.feature: Scenario Outline: An edit that was told to change nothing
+/// says so
 #[test]
 fn test_an_edit_that_was_told_to_change_nothing_says_so() {
     for flags in FORMATS {
@@ -343,8 +343,8 @@ fn test_an_edit_that_was_told_to_change_nothing_says_so() {
     }
 }
 
-// operations.UpdateBundle (documented condition): flags that restate what is
-// there change nothing, and an edit of a bundle nobody has is refused.
+/// operations.UpdateBundle (documented condition): flags that restate what is
+/// there change nothing, and an edit of a bundle nobody has is refused.
 #[test]
 fn test_an_edit_restating_what_is_there_changes_nothing_and_a_missing_bundle_is_refused() {
     let project = demo();
@@ -370,7 +370,7 @@ fn test_an_edit_restating_what_is_there_changes_nothing_and_a_missing_bundle_is_
 
 // ---------------------------------------------------------------- travelling
 
-// bundle.feature: Scenario: Export, remove, and re-import a bundle
+/// bundle.feature: Scenario: Export, remove, and re-import a bundle
 #[test]
 fn test_export_remove_and_re_import_a_bundle() {
     let project = demo();
@@ -402,9 +402,9 @@ fn test_export_remove_and_re_import_a_bundle() {
         );
 }
 
-// operations.ExportBundle / ImportBundle (documented conditions): the answer
-// in each format, the whole tree travels (items, a skill's metadata and
-// dotfiles alike), and an export names a destination or is refused.
+/// operations.ExportBundle / ImportBundle (documented conditions): the answer
+/// in each format, the whole tree travels (items, a skill's metadata and
+/// dotfiles alike), and an export names a destination or is refused.
 #[test]
 fn test_export_and_import_answer_and_carry_the_whole_tree() {
     for flags in FORMATS {
@@ -486,8 +486,8 @@ fn test_export_and_import_answer_and_carry_the_whole_tree() {
         .contains("nowhere");
 }
 
-// bundle.feature: Scenario: Importing over an existing bundle refuses, and
-// the local edit survives
+/// bundle.feature: Scenario: Importing over an existing bundle refuses, and
+/// the local edit survives
 #[test]
 fn test_importing_over_an_existing_bundle_refuses_and_the_local_edit_survives() {
     let project = demo();
@@ -517,10 +517,10 @@ fn test_importing_over_an_existing_bundle_refuses_and_the_local_edit_survives() 
         .file_contains(&format!("{DEMO}/bundle.yaml"), "acceptance fixture bundle");
 }
 
-// operations.ImportBundle (documented condition): an import names the bundle
-// by its directory (or its bundle.yaml's), and the bundle keeps that name;
-// --force replaces the whole tree, an item the old copy had and the new one
-// has not included.
+/// operations.ImportBundle (documented condition): an import names the bundle
+/// by its directory (or its bundle.yaml's), and the bundle keeps that name;
+/// --force replaces the whole tree, an item the old copy had and the new one
+/// has not included.
 #[test]
 fn test_an_import_keeps_the_trees_own_name_and_a_forced_one_replaces_the_tree() {
     let project = demo();
@@ -548,8 +548,8 @@ fn test_an_import_keeps_the_trees_own_name_and_a_forced_one_replaces_the_tree() 
 
 // ---------------------------------------------------------------- removing
 
-// bundle.feature: Scenario Outline: Bare bundle remove reports what would go
-// and destroys nothing
+/// bundle.feature: Scenario Outline: Bare bundle remove reports what would go
+/// and destroys nothing
 #[test]
 fn test_bare_bundle_remove_reports_what_would_go_and_destroys_nothing() {
     for flags in FORMATS {
@@ -593,8 +593,8 @@ fn test_bare_bundle_remove_reports_what_would_go_and_destroys_nothing() {
     }
 }
 
-// bundle.feature: Scenario Outline: Removing a bundle with --yes takes the
-// file and the listing entry
+/// bundle.feature: Scenario Outline: Removing a bundle with --yes takes the
+/// file and the listing entry
 #[test]
 fn test_removing_a_bundle_with_yes_takes_the_file_and_the_listing_entry() {
     for flags in FORMATS {
@@ -644,8 +644,8 @@ fn test_removing_a_bundle_with_yes_takes_the_file_and_the_listing_entry() {
         .contains("bundle not found: nosuch");
 }
 
-// Step 10b texts.md §3 (G12): a removal applied into the trash says where
-// what it took is kept, and for how long; a preview says nothing of it.
+/// Step 10b texts.md §3 (G12): a removal applied into the trash says where
+/// what it took is kept, and for how long; a preview says nothing of it.
 #[test]
 fn test_a_removal_into_the_trash_says_where_it_is_kept() {
     let project = demo();
@@ -662,8 +662,8 @@ fn test_a_removal_into_the_trash_says_where_it_is_kept() {
     );
 }
 
-// bundle.feature: Scenario Outline: The rm alias previews and destroys
-// exactly as remove does
+/// bundle.feature: Scenario Outline: The rm alias previews and destroys
+/// exactly as remove does
 #[test]
 fn test_the_rm_alias_previews_and_destroys_exactly_as_remove_does() {
     for flags in FORMATS {

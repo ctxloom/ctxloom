@@ -65,6 +65,7 @@ fn find<'a>(list: &'a Value, field: &str, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no {field} {name:?} in {list}"))
 }
 
+/// Root help under `--format json`, the flag before or after `--help`, is one help envelope carrying the path, about text, global flags and subcommands.
 #[test]
 fn test_the_root_help_under_json_is_one_typed_envelope_of_the_root_command() {
     for args in [
@@ -101,6 +102,7 @@ fn test_the_root_help_under_json_is_one_typed_envelope_of_the_root_command() {
     }
 }
 
+/// A nested verb's json help gives its path and about text, and each flag with its short form or null and its help.
 #[test]
 fn test_a_nested_verbs_help_under_json_lists_its_flags_with_their_shorts() {
     let help = help_value(&["session", "remove", "--help", "--format", "json"]);
@@ -139,6 +141,7 @@ fn test_a_nested_verbs_help_under_json_lists_its_flags_with_their_shorts() {
     );
 }
 
+/// A command group's json help lists its subcommands with their about text.
 #[test]
 fn test_a_nested_groups_help_under_json_lists_its_subcommands() {
     let help = help_value(&["bundle", "--help", "--format", "json"]);
@@ -161,6 +164,7 @@ fn test_a_nested_groups_help_under_json_lists_its_subcommands() {
     );
 }
 
+/// A verb's positional arguments are listed by name in its json help, apart from its flags.
 #[test]
 fn test_a_verbs_positional_arguments_are_listed_by_name() {
     // `search [QUERY]`: the one positional.
@@ -176,6 +180,7 @@ fn test_a_verbs_positional_arguments_are_listed_by_name() {
     }
 }
 
+/// Text help stays clap's prose, at the root and nested, and is not JSON.
 #[test]
 fn test_the_text_help_is_unchanged() {
     let project = Project::bare();
@@ -196,6 +201,7 @@ fn test_the_text_help_is_unchanged() {
     assert!(serde_json::from_str::<Value>(&root.stdout).is_err());
 }
 
+/// `completion` prints its shell script even under `--format json`, not an envelope.
 #[test]
 fn test_completion_stays_outside_the_envelope() {
     let ran = Project::bare().run(&["completion", "bash", "--format", "json"]);

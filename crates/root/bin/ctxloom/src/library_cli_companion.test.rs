@@ -6,8 +6,8 @@ use super::library_cli::*;
 
 // ---------------------------------------------------------------- cli/companion.feature
 
-// companion.feature: Scenario: A project's companions are added to the home
-// registrations
+/// companion.feature: Scenario: A project's companions are added to the home
+/// registrations
 #[test]
 fn test_a_projects_companions_are_added_to_the_home_registrations() {
     let project = Project::initialized().on_gos_catalog();
@@ -26,8 +26,8 @@ fn test_a_projects_companions_are_added_to_the_home_registrations() {
     assert!(reports_as(&doc, "companions.1.name").ends_with("/companions/beta"));
 }
 
-// companion.feature: Scenario: An empty project list does not unregister a
-// home companion
+/// companion.feature: Scenario: An empty project list does not unregister a
+/// home companion
 #[test]
 fn test_an_empty_project_list_does_not_unregister_a_home_companion() {
     let project = Project::initialized().on_gos_catalog();
@@ -44,10 +44,10 @@ fn test_an_empty_project_list_does_not_unregister_a_home_companion() {
     assert!(reports_as(&ran.json(), "companions.0.name").ends_with("/companions/acme"));
 }
 
-// companion.feature: Scenario: List answers which program each registered
-// name resolves to, and whether it is on the PATH (and Scenario: Bare
-// companion lists the registered companions): the program is the name's
-// (OD-10), and it is only looked for, never run.
+/// companion.feature: Scenario: List answers which program each registered
+/// name resolves to, and whether it is on the PATH (and Scenario: Bare
+/// companion lists the registered companions): the program is the name's
+/// (OD-10), and it is only looked for, never run.
 #[test]
 fn test_list_answers_the_program_each_registered_name_resolves_to_and_whether_it_is_there() {
     if !files::runs_scripts() {
@@ -81,9 +81,9 @@ fn test_list_answers_the_program_each_registered_name_resolves_to_and_whether_it
         .lacks("Available Commands:");
 }
 
-// companion.feature: Scenario: A name with nothing on PATH is refused,
-// naming the binary it looked for (the listing half: it says none is
-// registered)
+/// companion.feature: Scenario: A name with nothing on PATH is refused,
+/// naming the binary it looked for (the listing half: it says none is
+/// registered)
 #[test]
 fn test_no_registered_companion_is_said_in_prose() {
     let project = Project::initialized().on_gos_catalog();

@@ -33,9 +33,9 @@ fn demo(project: &Project) {
 
 // ---------------------------------------------------------------- fragment.feature
 
-// fragment.feature: Scenario: Alice creates a fragment and it lands in the
-// manifest, the listing, and the agent's resource (the manifest and the
-// listing; the resource is MCP's)
+/// fragment.feature: Scenario: Alice creates a fragment and it lands in the
+/// manifest, the listing, and the agent's resource (the manifest and the
+/// listing; the resource is MCP's)
 #[test]
 fn test_alice_creates_a_fragment_and_it_lands_in_the_manifest_and_the_listing() {
     let project = Project::initialized().on_gos_catalog();
@@ -64,9 +64,9 @@ fn test_alice_creates_a_fragment_and_it_lands_in_the_manifest_and_the_listing() 
         .contains("testing");
 }
 
-// operations.AddItem (documented condition): the answer in each format; a
-// name already there is refused and its content survives; a name that is no
-// single path segment, and a bundle nobody has, are refused and write nothing.
+/// operations.AddItem (documented condition): the answer in each format; a
+/// name already there is refused and its content survives; a name that is no
+/// single path segment, and a bundle nobody has, are refused and write nothing.
 #[test]
 fn test_creating_an_item_answers_and_refuses_what_it_must() {
     for flags in FORMATS {
@@ -114,8 +114,8 @@ fn test_creating_an_item_answers_and_refuses_what_it_must() {
     assert_eq!(project.tree(DEMO), before);
 }
 
-// fragment.feature: Scenario Outline: Bare fragment remove reports and
-// destroys nothing
+/// fragment.feature: Scenario Outline: Bare fragment remove reports and
+/// destroys nothing
 #[test]
 fn test_bare_fragment_remove_reports_and_destroys_nothing() {
     for flags in FORMATS {
@@ -162,8 +162,8 @@ fn test_bare_fragment_remove_reports_and_destroys_nothing() {
     }
 }
 
-// fragment.feature: Scenario: Removing a fragment removes it from the
-// manifest, the listing, and the agent's resource (the file and the listing)
+/// fragment.feature: Scenario: Removing a fragment removes it from the
+/// manifest, the listing, and the agent's resource (the file and the listing)
 #[test]
 fn test_removing_a_fragment_removes_exactly_it() {
     for flags in FORMATS {
@@ -233,8 +233,8 @@ fn test_removing_a_fragment_removes_exactly_it() {
 
 // ---------------------------------------------------------------- command.feature
 
-// command.feature: Scenario: Alice creates a command and it is listed and
-// exposed to the agent (the file and the listing)
+/// command.feature: Scenario: Alice creates a command and it is listed and
+/// exposed to the agent (the file and the listing)
 #[test]
 fn test_alice_creates_a_command_and_it_is_listed() {
     let project = Project::initialized().on_gos_catalog();
@@ -261,8 +261,8 @@ fn test_alice_creates_a_command_and_it_is_listed() {
     );
 }
 
-// command.feature: Scenario Outline: Bare command remove reports and
-// destroys nothing
+/// command.feature: Scenario Outline: Bare command remove reports and
+/// destroys nothing
 #[test]
 fn test_bare_command_remove_reports_and_destroys_nothing() {
     for flags in FORMATS {
@@ -294,8 +294,8 @@ fn test_bare_command_remove_reports_and_destroys_nothing() {
     }
 }
 
-// command.feature: Scenario: Removing a command removes it from the manifest,
-// the listing, and the agent's resource (the file and the listing)
+/// command.feature: Scenario: Removing a command removes it from the manifest,
+/// the listing, and the agent's resource (the file and the listing)
 #[test]
 fn test_removing_a_command_removes_exactly_it() {
     let project = Project::initialized().on_gos_catalog();
@@ -340,8 +340,8 @@ fn test_removing_a_command_removes_exactly_it() {
     assert_eq!(reports_as(&doc, "applied"), "true");
 }
 
-// command.feature: Scenario Outline: Editing with --no-distill warns instead
-// of leaving a stale distillation unmentioned
+/// command.feature: Scenario Outline: Editing with --no-distill warns instead
+/// of leaving a stale distillation unmentioned
 #[test]
 fn test_editing_with_no_distill_warns_instead_of_leaving_a_stale_distillation_unmentioned() {
     for flags in FORMATS {
@@ -388,8 +388,8 @@ fn test_editing_with_no_distill_warns_instead_of_leaving_a_stale_distillation_un
     }
 }
 
-// command.feature: Scenario: An editor that returns nothing is refused rather
-// than emptying the command
+/// command.feature: Scenario: An editor that returns nothing is refused rather
+/// than emptying the command
 #[test]
 fn test_an_editor_that_returns_nothing_is_refused_rather_than_emptying_the_command() {
     let project = Project::with_editor(Editor::Empties).on_gos_catalog();
@@ -404,8 +404,8 @@ fn test_an_editor_that_returns_nothing_is_refused_rather_than_emptying_the_comma
 
 // ---------------------------------------------------------------- editing.feature
 
-// editing.feature: Scenario: Editing a fragment lands the change across axes
-// (the file: the edit writes the `.md` alone and succeeds, owner T29, T30)
+/// editing.feature: Scenario: Editing a fragment lands the change across axes
+/// (the file: the edit writes the `.md` alone and succeeds, owner T29, T30)
 #[test]
 fn test_editing_a_fragment_lands_the_change_across_axes() {
     let project = Project::with_editor(Editor::Marker).on_gos_catalog();
@@ -418,12 +418,12 @@ fn test_editing_a_fragment_lands_the_change_across_axes() {
     project.file_is_absent(&format!("{DEMO}/fragments/testing.distilled.md"));
 }
 
-// The Caller ruling (kept 2026-11-19): off a terminal the CLI does not say
-// `can_launch`, so the preview's Edit need carries no launch and the editor
-// is not run; the apply goes unanswered and answers the preview again
-// (needs.proto: a CLI off a terminal shows the preview and applies nothing,
-// exit 0), the Edit need carrying the text and no launch, and the file stays
-// as it was.
+/// The Caller ruling (kept 2026-11-19): off a terminal the CLI does not say
+/// `can_launch`, so the preview's Edit need carries no launch and the editor
+/// is not run; the apply goes unanswered and answers the preview again
+/// (needs.proto: a CLI off a terminal shows the preview and applies nothing,
+/// exit 0), the Edit need carrying the text and no launch, and the file stays
+/// as it was.
 #[test]
 fn test_an_edit_off_a_terminal_launches_no_editor_and_applies_nothing() {
     let project = Project::with_editor(Editor::Marker).on_gos_catalog();
@@ -444,9 +444,9 @@ fn test_an_edit_off_a_terminal_launches_no_editor_and_applies_nothing() {
     project.file_lacks(&format!("{DEMO}/fragments/testing.md"), "EDITED-BY-TEST");
 }
 
-// The same at a real pseudo-terminal (`script` runs the binary on a pty, so
-// its standard input and output are a terminal and no stand-in is set): the
-// editor launches. Unix with `script` only; skipped, said, elsewhere.
+/// The same at a real pseudo-terminal (`script` runs the binary on a pty, so
+/// its standard input and output are a terminal and no stand-in is set): the
+/// editor launches. Unix with `script` only; skipped, said, elsewhere.
 #[test]
 fn test_an_edit_on_a_real_pty_launches_the_editor() {
     if !files::runs_scripts() || !on_a_pty_available() {
@@ -470,7 +470,7 @@ fn on_a_pty_available() -> bool {
         .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("util-linux"))
 }
 
-// editing.feature: Scenario: Editing a prompt lands the change in the bundle
+/// editing.feature: Scenario: Editing a prompt lands the change in the bundle
 #[test]
 fn test_editing_a_prompt_lands_the_change_in_the_bundle() {
     let project = Project::with_editor(Editor::Marker).on_gos_catalog();
@@ -482,11 +482,11 @@ fn test_editing_a_prompt_lands_the_change_in_the_bundle() {
     project.file_contains(&format!("{DEMO}/prompts/review.md"), "EDITED-BY-TEST");
 }
 
-// cli/item_crud.go editItem (documented condition): what the editor round
-// trip keeps and drops. The front matter stays, minus the hash of the content
-// it described; the body is what the editor returned, byte for byte; an item
-// marked no_distill needs no flag; nothing to change says so and writes
-// nothing; an item nobody has is refused.
+/// cli/item_crud.go editItem (documented condition): what the editor round
+/// trip keeps and drops. The front matter stays, minus the hash of the content
+/// it described; the body is what the editor returned, byte for byte; an item
+/// marked no_distill needs no flag; nothing to change says so and writes
+/// nothing; an item nobody has is refused.
 #[test]
 fn test_an_edit_keeps_the_front_matter_and_says_when_nothing_changed() {
     let project = Project::with_editor(Editor::Marker).on_gos_catalog();
@@ -568,8 +568,8 @@ fn test_an_edit_keeps_the_front_matter_and_says_when_nothing_changed() {
         .contains("bundle not found: nobundle");
 }
 
-// cli/item_crud.go editItem (documented condition): an editor that changes
-// nothing says so, in each format, and the item is not rewritten.
+/// cli/item_crud.go editItem (documented condition): an editor that changes
+/// nothing says so, in each format, and the item is not rewritten.
 #[test]
 fn test_an_editor_that_changes_nothing_says_so() {
     for flags in FORMATS {

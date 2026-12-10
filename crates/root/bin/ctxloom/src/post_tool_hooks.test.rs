@@ -70,8 +70,8 @@ fn payload(project: &Project, tool: &str, input: &str) -> String {
     )
 }
 
-// post_tool_hooks.feature (a documented condition of skillsInvoked): a mate the
-// session has already invoked is not named again.
+/// post_tool_hooks.feature (a documented condition of skillsInvoked): a mate the
+/// session has already invoked is not named again.
 #[test]
 fn test_a_mate_the_session_already_invoked_is_not_named_again() {
     let project = nightly_project();
@@ -86,8 +86,8 @@ fn test_a_mate_the_session_already_invoked_is_not_named_again() {
     assert_eq!(additional_context(&ran), "");
 }
 
-// session_hooks.feature (the engine codec seam): an engine the hooks do not
-// know is refused by name, not decoded with another's codec.
+/// session_hooks.feature (the engine codec seam): an engine the hooks do not
+/// know is refused by name, not decoded with another's codec.
 #[test]
 fn test_a_hook_under_an_unknown_engine_is_refused_by_name() {
     let project = Project::initialized();

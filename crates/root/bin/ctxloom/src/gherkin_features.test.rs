@@ -460,6 +460,8 @@ mod features {
     macro_rules! features {
         ($($(#[$attr:meta])* $name:ident),* $(,)?) => {
             $(
+                /// Runs every scenario of the feature file this test is named
+                /// for, and fails if any of them fails.
                 #[test]
                 $(#[$attr])*
                 fn $name() {

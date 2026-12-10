@@ -43,6 +43,7 @@ fn test_a_refusal_under_json_is_the_error_of_the_one_document_on_stdout() {
     assert_eq!(document["error"]["ext"]["exit"], 48, "{}", ran.said());
 }
 
+/// A usage error under `--format json`, either spelling, is the `error` of the one document on stdout, with nothing on stderr.
 #[test]
 fn test_a_usage_error_under_json_is_the_error_of_the_one_document() {
     for args in [
@@ -56,6 +57,7 @@ fn test_a_usage_error_under_json_is_the_error_of_the_one_document() {
     }
 }
 
+/// A refusal's text form leads with the same message its json form carries.
 #[test]
 fn test_the_error_s_message_is_the_text_error_s() {
     let json = run(&["--format", "json", "test", "refuse"]);
@@ -72,6 +74,7 @@ fn test_the_error_s_message_is_the_text_error_s() {
     );
 }
 
+/// A refusal under text goes to stderr as the error line then a `note:` fix, with nothing on stdout and no JSON.
 #[test]
 fn test_a_refusal_under_text_is_the_message_then_its_fix() {
     let ran = run(&["--format", "text", "test", "refuse"]);
@@ -86,8 +89,8 @@ fn test_a_refusal_under_text_is_the_message_then_its_fix() {
     assert!(serde_json::from_str::<Value>(&ran.stderr).is_err());
 }
 
-// Owner ruling: the error carries the remedy, the same text as the `  note:`
-// line of the text format.
+/// Owner ruling: the error carries the remedy, the same text as the `  note:`
+/// line of the text format.
 #[test]
 fn test_the_error_s_fix_is_the_text_error_s_note_line() {
     let json = run(&["--format", "json", "test", "refuse"]);
@@ -103,7 +106,7 @@ fn test_the_error_s_fix_is_the_text_error_s_note_line() {
     );
 }
 
-// An error with no remedy in the catalog has no children.
+/// An error with no remedy in the catalog has no children.
 #[test]
 fn test_an_error_without_a_remedy_has_no_children() {
     let ran = run(&["--format", "json", "test", "findings"]);
@@ -113,6 +116,7 @@ fn test_an_error_without_a_remedy_has_no_children() {
     assert_eq!(error["ext"]["exit"], 49, "{}", ran.said());
 }
 
+/// With no `--format`, an error off a terminal is the json document's `error`, refusals and usage errors alike.
 #[test]
 fn test_off_a_terminal_an_error_is_the_document_with_no_explicit_format() {
     // D28: json off a terminal. No --format; stdout is a pipe here.

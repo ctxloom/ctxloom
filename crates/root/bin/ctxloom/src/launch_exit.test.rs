@@ -37,6 +37,7 @@ fn both(config: &str) -> [(i32, Value); 2] {
     [run, init].map(|ran| (ran.code, ran.envelope()))
 }
 
+/// A launch refused for a config newer than the binary exits 48 from `run` and from `init` at a terminal, with the same refusal code.
 #[test]
 fn test_a_refused_launch_exits_48_from_run_and_from_init_at_a_terminal() {
     let [(run_exit, run), (init_exit, init)] = both("schema_version: 99\n");
@@ -50,8 +51,8 @@ fn test_a_refused_launch_exits_48_from_run_and_from_init_at_a_terminal() {
     );
 }
 
-// Ruling 152: a profile nobody has declines the launch (48), from run and
-// from init alike.
+/// Ruling 152: a profile nobody has declines the launch (48), from run and
+/// from init alike.
 #[test]
 fn test_a_launch_of_a_profile_nobody_has_exits_48_from_run_and_from_init_at_a_terminal() {
     let [(run_exit, run), (init_exit, init)] = both(

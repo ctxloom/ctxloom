@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 
 use super::{binary, feed};
 
+/// Feeding a payload to a child that exited without reading reports it unconsumed instead of failing.
 #[test]
 fn test_feed_tolerates_a_child_that_exited_without_reading() {
     let mut child = Command::new(binary())
@@ -27,6 +28,7 @@ fn test_feed_tolerates_a_child_that_exited_without_reading() {
     assert!(!consumed, "a child that exited cannot have consumed it");
 }
 
+/// Feeding a payload to a child that reads its stdin reports it consumed.
 #[test]
 fn test_feed_reports_a_payload_the_child_read() {
     let mut child = Command::new(binary())

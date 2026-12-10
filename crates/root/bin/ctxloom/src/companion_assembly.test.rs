@@ -37,6 +37,7 @@ fn assembled(project: &Project, env: &[(&str, &str)], flags: &[&str]) -> super::
     project.run_with(env, &args)
 }
 
+/// A registered companion's fragment reaches `context assemble` after the profile's own, named under the companion's loadout, while a premised fragment is held back.
 #[test]
 fn a_registered_companions_fragment_reaches_context_assemble() {
     if !files::runs_scripts() {
@@ -75,6 +76,7 @@ fn a_registered_companions_fragment_reaches_context_assemble() {
     assert_eq!(ran.stderr, "", "nothing to warn of");
 }
 
+/// A registered companion's fragment reaches the materialized CLAUDE.md and a dry run's context, and its premised fragment does not.
 #[test]
 fn a_registered_companions_fragment_reaches_materialize_and_run() {
     if !files::runs_scripts() {
@@ -119,6 +121,7 @@ fn materialized(project: &Project, flags: &[&str]) {
     project.run(&args).succeeds();
 }
 
+/// A companion's hooks, commands and MCP servers reach the materialized engine files, a shell hook mapped to the engine's tool names.
 #[test]
 fn a_registered_companions_hooks_commands_and_servers_reach_materialize() {
     if !files::runs_scripts() {
@@ -132,6 +135,7 @@ fn a_registered_companions_hooks_commands_and_servers_reach_materialize() {
     project.file_contains("out/.mcp.json", "acme-mcp");
 }
 
+/// With `--no-companions`, none of a companion's hooks, commands or MCP servers are materialized.
 #[test]
 fn no_companions_delivers_none_of_their_hooks_commands_or_servers() {
     if !files::runs_scripts() {
@@ -144,6 +148,7 @@ fn no_companions_delivers_none_of_their_hooks_commands_or_servers() {
     project.file_is_absent("out/.mcp.json");
 }
 
+/// A companion's premised fragment is listed in the premise index under its loadout, and is delivered when named directly.
 #[test]
 fn a_premised_companion_fragment_is_offered_in_the_premise_index_and_delivered_when_named() {
     if !files::runs_scripts() {
@@ -172,6 +177,7 @@ fn a_premised_companion_fragment_is_offered_in_the_premise_index_and_delivered_w
         .contains(LATER));
 }
 
+/// `--no-companions` and `CTXLOOM_NO_COMPANIONS=1` each run no companion at all, while `CTXLOOM_NO_COMPANIONS=0` still runs them.
 #[test]
 fn no_companions_runs_none_by_flag_or_by_environment() {
     if !files::runs_scripts() {
@@ -211,6 +217,7 @@ fn no_companions_runs_none_by_flag_or_by_environment() {
         .contains(MARKER));
 }
 
+/// A companion that exits with a failure status contributes nothing and is not warned of; the command still succeeds.
 #[test]
 fn a_companion_that_exits_with_a_status_offers_no_loadout_quietly() {
     if !files::runs_scripts() {
@@ -231,6 +238,7 @@ fn a_companion_that_exits_with_a_status_offers_no_loadout_quietly() {
     assert_eq!(ran.stderr, "");
 }
 
+/// A companion that hangs is cut off at its limit with a warning naming it, and the command still succeeds without its fragment.
 #[test]
 fn a_companion_that_hangs_costs_its_limit_and_a_warning_never_the_command() {
     if !files::runs_scripts() {
@@ -251,6 +259,7 @@ fn a_companion_that_hangs_costs_its_limit_and_a_warning_never_the_command() {
     );
 }
 
+/// A loadout that does not parse, or has no run section, is warned of as unparseable and the command still succeeds.
 #[test]
 fn a_loadout_that_will_not_parse_is_a_warning_never_the_command() {
     if !files::runs_scripts() {
@@ -276,6 +285,7 @@ fn a_loadout_that_will_not_parse_is_a_warning_never_the_command() {
     }
 }
 
+/// A loadout with keys ctxloom does not know is still used, and each unknown key is named in a warning.
 #[test]
 fn a_loadout_with_a_key_ctxloom_does_not_know_is_used_and_the_key_said() {
     if !files::runs_scripts() {
@@ -299,6 +309,7 @@ fn a_loadout_with_a_key_ctxloom_does_not_know_is_used_and_the_key_said() {
     assert!(!ran.said_words().contains("unparseable"), "{}", ran.stderr);
 }
 
+/// A registered companion whose program is not on PATH is warned of by name, and the other companions still contribute.
 #[test]
 fn a_companion_whose_program_is_gone_is_a_warning_never_the_command() {
     if !files::runs_scripts() {
@@ -317,6 +328,7 @@ fn a_companion_whose_program_is_gone_is_a_warning_never_the_command() {
     assert!(context.contains(MARKER), "the others still contribute");
 }
 
+/// Commands that assemble no context, such as `bundle list` and `profile list`, run no companion.
 #[test]
 fn companions_are_not_run_for_a_command_that_assembles_nothing() {
     if !files::runs_scripts() {

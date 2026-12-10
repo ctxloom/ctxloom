@@ -6,9 +6,9 @@ use super::library_cli::*;
 
 // ---------------------------------------------------------------- cli/bundle.feature
 
-// bundle.feature: Scenario Outline: The listing summarizes each bundle by
-// version and by what it holds (the read half: counts, version; the edit that
-// follows is S2's).
+/// bundle.feature: Scenario Outline: The listing summarizes each bundle by
+/// version and by what it holds (the read half: counts, version; the edit that
+/// follows is S2's).
 #[test]
 fn test_bundle_listing_summarizes_each_bundle_by_version_and_content() {
     for flags in FORMATS {
@@ -45,7 +45,7 @@ fn test_bundle_listing_summarizes_each_bundle_by_version_and_content() {
     }
 }
 
-// bundle.feature: Scenario Outline: Bare bundle lists what is installed
+/// bundle.feature: Scenario Outline: Bare bundle lists what is installed
 #[test]
 fn test_bare_bundle_lists_what_is_installed() {
     for flags in FORMATS {
@@ -67,7 +67,7 @@ fn test_bare_bundle_lists_what_is_installed() {
     }
 }
 
-// bundle.feature: Scenario Outline: Showing a bundle names every section it carries
+/// bundle.feature: Scenario Outline: Showing a bundle names every section it carries
 #[test]
 fn test_showing_a_bundle_names_every_section_it_carries() {
     for flags in FORMATS {
@@ -105,8 +105,8 @@ fn test_showing_a_bundle_names_every_section_it_carries() {
     }
 }
 
-// bundle.feature: Scenario: A path selector returns one item's bytes and
-// leaves the rest behind
+/// bundle.feature: Scenario: A path selector returns one item's bytes and
+/// leaves the rest behind
 #[test]
 fn test_a_path_selector_returns_one_items_bytes() {
     let project = demo_with_testing();
@@ -122,8 +122,8 @@ fn test_a_path_selector_returns_one_items_bytes() {
         .lacks("FRAGMENT-BODY-testing");
 }
 
-// bundle.feature: Scenario: The selector reaches an MCP server's
-// configuration too
+/// bundle.feature: Scenario: The selector reaches an MCP server's
+/// configuration too
 #[test]
 fn test_the_selector_reaches_an_mcp_servers_configuration() {
     let project = Project::initialized().on_gos_catalog();
@@ -139,8 +139,8 @@ fn test_the_selector_reaches_an_mcp_servers_configuration() {
         .contains("command: tree-sitter");
 }
 
-// bundle.feature: Scenario: Asking for the distilled rendering of an item
-// that has none falls back to the raw bytes
+/// bundle.feature: Scenario: Asking for the distilled rendering of an item
+/// that has none falls back to the raw bytes
 #[test]
 fn test_asking_for_a_distilled_rendering_that_was_never_made_falls_back() {
     let project = demo_with_testing();
@@ -154,8 +154,8 @@ fn test_asking_for_a_distilled_rendering_that_was_never_made_falls_back() {
         .contains("FRAGMENT-BODY-testing");
 }
 
-// bundle.feature: Scenario: A selector that is not `type/name`, or names a
-// type that does not exist, is refused by name
+/// bundle.feature: Scenario: A selector that is not `type/name`, or names a
+/// type that does not exist, is refused by name
 #[test]
 fn test_a_bad_selector_is_refused_by_name() {
     let project = demo_with_testing();
@@ -177,9 +177,9 @@ fn test_a_bad_selector_is_refused_by_name() {
 
 // ---------------------------------------------------------------- environment.md: finding the project
 
-// docs/environment.md (CTXLOOM_ROOT) and configload/appdir.go: with no
-// CTXLOOM_ROOT the project is the nearest .ctxloom up from the working
-// directory; nothing is created when a command only reads.
+/// docs/environment.md (CTXLOOM_ROOT) and configload/appdir.go: with no
+/// CTXLOOM_ROOT the project is the nearest .ctxloom up from the working
+/// directory; nothing is created when a command only reads.
 #[test]
 fn test_the_project_is_the_nearest_ctxloom_up_from_the_working_directory() {
     let project = Project::initialized().on_gos_catalog();
@@ -203,7 +203,7 @@ fn test_the_project_is_the_nearest_ctxloom_up_from_the_working_directory() {
     );
 }
 
-// docs/environment.md: the minimal config is all a project needs
+/// docs/environment.md: the minimal config is all a project needs
 #[test]
 fn test_the_minimal_config_is_enough() {
     // The id `init` mints is the project's too (owner ruling 2026-11-13: a

@@ -46,6 +46,7 @@ fn ok(ran: &Ran, what: &str) {
     assert_eq!(ran.code, 0, "{what}: {}", ran.said());
 }
 
+/// The seed leaves the store closed, nothing beside it, and a session read is served by the daemon without the command opening a store of its own.
 #[test]
 fn test_every_session_command_closes_its_store_before_it_exits() {
     let env = Env::new();
@@ -65,10 +66,10 @@ fn test_every_session_command_closes_its_store_before_it_exits() {
     ok(&shown, "transcript show");
 }
 
-// Not forced red: `test open-store` closes the store it opened with
-// `SqliteStore::close` itself, with no stub of ctxloom's between, and the
-// drop it replaced lost its race only by thread timing. The close's own
-// promise is angzarr-embedded's to test; this holds the command to it.
+/// Not forced red: `test open-store` closes the store it opened with
+/// `SqliteStore::close` itself, with no stub of ctxloom's between, and the
+/// drop it replaced lost its race only by thread timing. The close's own
+/// promise is angzarr-embedded's to test; this holds the command to it.
 #[test]
 fn test_the_store_a_test_command_opens_is_closed_before_it_exits() {
     let env = Env::new();
@@ -78,9 +79,9 @@ fn test_the_store_a_test_command_opens_is_closed_before_it_exits() {
     assert_eq!(beside(&store), Vec::<&str>::new(), "made, migrated, closed");
 }
 
-// A session start's hook opens no store of its own (owner 2026-11-15, H-Q9):
-// its bind is delivered to the user's daemon, which holds the store from
-// then on, as every capture fact is.
+/// A session start's hook opens no store of its own (owner 2026-11-15, H-Q9):
+/// its bind is delivered to the user's daemon, which holds the store from
+/// then on, as every capture fact is.
 #[test]
 fn test_a_session_starts_hook_has_the_daemon_bind_its_session() {
     let env = Env::new();
@@ -121,8 +122,8 @@ echo '{"type":"system","subtype":"init","session_id":"9d764b45-a56a-48d7-ac9d-c2
 echo '{"type":"result","subtype":"success","is_error":false,"result":"STORE-CLOSE-REPLY","session_id":"9d764b45-a56a-48d7-ac9d-c2a16c5669f1"}'
 "#;
 
-// U4, T7: a one-shot is the daemon's, and the command opens no store (T1);
-// the daemon that hosted it closes its one store as it exits.
+/// U4, T7: a one-shot is the daemon's, and the command opens no store (T1);
+/// the daemon that hosted it closes its one store as it exits.
 #[test]
 fn test_a_one_shot_opens_no_store_and_its_daemon_closes_the_store_at_its_exit() {
     if !files::runs_scripts() {

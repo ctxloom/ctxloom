@@ -394,11 +394,11 @@ fn finished(child: Child) -> super::Ran {
     super::Ran::of(child.wait_with_output().expect("ctxloom finishes"))
 }
 
-// THE FORCING TEST of U5's start-report race (owner 2026-11-14): the daemon
-// is killed between the frontend's plan request and its start report; the
-// next daemon reads the run lock the frontend took before it asked as its
-// owner alive, so nothing is orphaned, and the TUI's exit ends its
-// incarnation `runner-exit` through the new daemon's adoption.
+/// THE FORCING TEST of U5's start-report race (owner 2026-11-14): the daemon
+/// is killed between the frontend's plan request and its start report; the
+/// next daemon reads the run lock the frontend took before it asked as its
+/// owner alive, so nothing is orphaned, and the TUI's exit ends its
+/// incarnation `runner-exit` through the new daemon's adoption.
 #[test]
 fn test_a_daemon_killed_between_the_plan_and_the_start_report_orphans_nothing() {
     let Some(rig) = rig() else {
@@ -443,10 +443,10 @@ fn test_a_daemon_killed_between_the_plan_and_the_start_report_orphans_nothing() 
     rig.stop();
 }
 
-// A daemon killed under a live TUI (owner 2026-11-14, (1)): the next
-// daemon adopts the session at its start, and the TUI's exit ends its
-// incarnation and lets its checkout go, as the daemon that prepared it
-// would have.
+/// A daemon killed under a live TUI (owner 2026-11-14, (1)): the next
+/// daemon adopts the session at its start, and the TUI's exit ends its
+/// incarnation and lets its checkout go, as the daemon that prepared it
+/// would have.
 #[test]
 fn test_a_daemon_killed_under_a_live_tui_is_adopted_and_the_exit_releases_the_checkout() {
     let Some(rig) = rig() else {
@@ -502,11 +502,11 @@ fn test_a_daemon_killed_under_a_live_tui_is_adopted_and_the_exit_releases_the_ch
     rig.stop();
 }
 
-// The frontend's reports held (owner 2026-11-14, (2)): with the daemon
-// killed in the gap and no daemon able to start, the start report is HELD
-// in the session's hold (no 60 s retry), the run's own lock kept; once a
-// daemon can start, the exit's attempt reaches it, which adopts the run (its
-// lock held), and delivers the held start, then the exit, in order.
+/// The frontend's reports held (owner 2026-11-14, (2)): with the daemon
+/// killed in the gap and no daemon able to start, the start report is HELD
+/// in the session's hold (no 60 s retry), the run's own lock kept; once a
+/// daemon can start, the exit's attempt reaches it, which adopts the run (its
+/// lock held), and delivers the held start, then the exit, in order.
 #[test]
 fn test_the_frontends_reports_are_held_and_delivered_in_order() {
     let Some(rig) = rig() else {
@@ -563,14 +563,14 @@ fn test_the_frontends_reports_are_held_and_delivered_in_order() {
     rig.stop();
 }
 
-// OD-59 (2), owner 2026-11-16 ("ALLOW the check"), FORCED: the daemon is
-// killed under a live TUI and no daemon can start (a blocker holds its
-// single-instance lock, waiting on it BEFORE the kill), so the TUI's exit
-// report is HELD in the session's hold and the frontend exits, its locks let
-// go. A daemon then started (by the next command) finds the run's owner gone
-// at its start: its sweep delivers the session's hold first, so the run ends
-// as the report says, with the TUI's own exit code, `runner-exit`, and never
-// `runner-lost`.
+/// OD-59 (2), owner 2026-11-16 ("ALLOW the check"), FORCED: the daemon is
+/// killed under a live TUI and no daemon can start (a blocker holds its
+/// single-instance lock, waiting on it BEFORE the kill), so the TUI's exit
+/// report is HELD in the session's hold and the frontend exits, its locks let
+/// go. A daemon then started (by the next command) finds the run's owner gone
+/// at its start: its sweep delivers the session's hold first, so the run ends
+/// as the report says, with the TUI's own exit code, `runner-exit`, and never
+/// `runner-lost`.
 #[test]
 fn test_a_tui_exit_held_while_no_daemon_serves_ends_its_run_with_its_exit_code() {
     let Some(rig) = rig() else {
@@ -633,12 +633,12 @@ fn test_a_tui_exit_held_while_no_daemon_serves_ends_its_run_with_its_exit_code()
     rig.stop();
 }
 
-// Owner, 2026-11-15 (OD-62): `ctxloom daemon stop now` drains the daemon
-// within no time, which asks a live TUI's frontend to stop (a frontend
-// outlives its daemon, so the daemon alone is not enough): the TUI is
-// stopped as a SIGTERM to its frontend would stop it (ruling 114), its end
-// is recorded, and the daemon exits once it has reported. The command
-// itself asks and returns (2026-12-03).
+/// Owner, 2026-11-15 (OD-62): `ctxloom daemon stop now` drains the daemon
+/// within no time, which asks a live TUI's frontend to stop (a frontend
+/// outlives its daemon, so the daemon alone is not enough): the TUI is
+/// stopped as a SIGTERM to its frontend would stop it (ruling 114), its end
+/// is recorded, and the daemon exits once it has reported. The command
+/// itself asks and returns (2026-12-03).
 #[test]
 fn test_a_daemon_stop_now_stops_a_live_tuis_frontend_and_the_daemon() {
     let Some(rig) = rig() else {
@@ -663,9 +663,9 @@ fn test_a_daemon_stop_now_stops_a_live_tuis_frontend_and_the_daemon() {
     rig.stop();
 }
 
-// A drain leaves a TUI to its human for the drain's whole timeout (no TUI
-// is handed over): `ctxloom daemon stop 2s` returns at once; the daemon tells
-// the frontend at once and asks it to stop at the drain's end.
+/// A drain leaves a TUI to its human for the drain's whole timeout (no TUI
+/// is handed over): `ctxloom daemon stop 2s` returns at once; the daemon tells
+/// the frontend at once and asks it to stop at the drain's end.
 #[test]
 fn test_a_daemon_stop_with_a_span_tells_a_live_tui_at_once_and_stops_it_at_the_end() {
     let Some(rig) = rig() else {
@@ -748,12 +748,12 @@ impl Rig {
     }
 }
 
-// The owner's ruling of 2026-11-16, PREVENT the early drain exit, FORCED:
-// a draining daemon that hosts nothing does not exit while a live frontend
-// it told of remains (the round that would have exited it says so), so the
-// frontend's last report, its TUI's exit, reaches THIS daemon: nothing is
-// held, no second daemon starts, the run ends `runner-exit` with the TUI's
-// own code, and the daemon exits once the frontend has ended.
+/// The owner's ruling of 2026-11-16, PREVENT the early drain exit, FORCED:
+/// a draining daemon that hosts nothing does not exit while a live frontend
+/// it told of remains (the round that would have exited it says so), so the
+/// frontend's last report, its TUI's exit, reaches THIS daemon: nothing is
+/// held, no second daemon starts, the run ends `runner-exit` with the TUI's
+/// own code, and the daemon exits once the frontend has ended.
 #[test]
 fn test_a_draining_daemon_stays_for_a_live_frontend_until_its_last_report() {
     let Some(rig) = rig() else {
@@ -789,11 +789,11 @@ fn test_a_draining_daemon_stays_for_a_live_frontend_until_its_last_report() {
     rig.stop();
 }
 
-// A frontend that dies without reporting does not hold a draining daemon
-// for the drain's whole time: it stops renewing its run's lease, which lapses
-// within the lease's time (a holder that died is noticed then, not at once:
-// no lock says it), the run ends, and the daemon, hosting nothing, exits, its
-// store closed.
+/// A frontend that dies without reporting does not hold a draining daemon
+/// for the drain's whole time: it stops renewing its run's lease, which lapses
+/// within the lease's time (a holder that died is noticed then, not at once:
+/// no lock says it), the run ends, and the daemon, hosting nothing, exits, its
+/// store closed.
 #[test]
 fn test_a_draining_daemon_does_not_stay_for_a_frontend_that_died() {
     let Some(rig) = rig() else {
@@ -820,11 +820,11 @@ fn test_a_draining_daemon_does_not_stay_for_a_frontend_that_died() {
     rig.stop();
 }
 
-// A failing test leaves nothing of ctxloom running (2026-11-15, U8r: two
-// test daemons a panicked TUI test left blocked the next commit's gate for
-// half an hour). A rig dropped under a live TUI, as a panic drops it, ends
-// its frontend (which would otherwise keep, or start again, a daemon) and so
-// the daemon too, before and once its home is removed.
+/// A failing test leaves nothing of ctxloom running (2026-11-15, U8r: two
+/// test daemons a panicked TUI test left blocked the next commit's gate for
+/// half an hour). A rig dropped under a live TUI, as a panic drops it, ends
+/// its frontend (which would otherwise keep, or start again, a daemon) and so
+/// the daemon too, before and once its home is removed.
 #[test]
 fn test_a_rig_dropped_under_a_live_tui_leaves_no_frontend_or_daemon() {
     let Some(rig) = rig() else {
@@ -902,24 +902,24 @@ fn two_sigterms_under_a_live_tui(home_removed: bool) {
     assert!(!outlived, "the daemon outlived two SIGTERMs by 30s");
 }
 
-// Ruling 114, FORCED (2026-11-15: a test's daemon hosting a leaked
-// frontend's session ignored two SIGTERMs): the daemon of a live TUI
-// exits on two SIGTERMs.
+/// Ruling 114, FORCED (2026-11-15: a test's daemon hosting a leaked
+/// frontend's session ignored two SIGTERMs): the daemon of a live TUI
+/// exits on two SIGTERMs.
 #[test]
 fn test_two_sigterms_stop_the_daemon_of_a_live_tui() {
     two_sigterms_under_a_live_tui(false);
 }
 
-// The same with the ctxloom home removed first, as a test's temporary
-// home is.
+/// The same with the ctxloom home removed first, as a test's temporary
+/// home is.
 #[test]
 fn test_two_sigterms_stop_the_daemon_of_a_live_tui_whose_home_was_removed() {
     two_sigterms_under_a_live_tui(true);
 }
 
-// A failing test must leave no blocker running (it holds nextest's pipes: a
-// LEAK beside the failure): the rig ends it when it is dropped, a panic's
-// unwinding too.
+/// A failing test must leave no blocker running (it holds nextest's pipes: a
+/// LEAK beside the failure): the rig ends it when it is dropped, a panic's
+/// unwinding too.
 #[test]
 #[allow(
     clippy::zombie_processes,

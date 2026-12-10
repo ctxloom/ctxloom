@@ -38,6 +38,7 @@ fn backups(dir: &Path) -> Vec<String> {
     found
 }
 
+/// A store at migration 7 is backed up once before migrating to 8, and every stream and event it held reads back unchanged.
 #[test]
 fn test_a_store_of_migration_7_is_backed_up_and_reads_back_its_events_after_migrating_to_8() {
     let env = Env::new();
@@ -63,6 +64,7 @@ fn test_a_store_of_migration_7_is_backed_up_and_reads_back_its_events_after_migr
     );
 }
 
+/// Opening an already migrated store neither backs it up again nor changes what it reads back.
 #[test]
 fn test_a_migrated_store_is_not_backed_up_or_changed_again() {
     let env = Env::new();

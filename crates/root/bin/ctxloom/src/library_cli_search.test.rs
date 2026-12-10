@@ -6,8 +6,8 @@ use super::library_cli::*;
 
 // ---------------------------------------------------------------- cli/search.feature
 
-// search.feature: Scenario Outline: A search with neither a query nor a tag
-// is refused, not answered with everything
+/// search.feature: Scenario Outline: A search with neither a query nor a tag
+/// is refused, not answered with everything
 #[test]
 fn test_a_search_with_neither_a_query_nor_a_tag_is_refused() {
     for flags in FORMATS {
@@ -27,8 +27,8 @@ fn test_a_search_with_neither_a_query_nor_a_tag_is_refused() {
     }
 }
 
-// search.feature: Scenario Outline: A --kind nobody recognizes is refused,
-// and the message names the vocabulary
+/// search.feature: Scenario Outline: A --kind nobody recognizes is refused,
+/// and the message names the vocabulary
 #[test]
 fn test_an_unknown_search_type_is_refused_naming_the_vocabulary() {
     for flags in FORMATS {
@@ -52,8 +52,8 @@ fn test_an_unknown_search_type_is_refused_naming_the_vocabulary() {
     }
 }
 
-// search.feature: Scenario Outline: One query finds matching content of more
-// than one kind
+/// search.feature: Scenario Outline: One query finds matching content of more
+/// than one kind
 #[test]
 fn test_one_query_finds_matching_content_of_more_than_one_kind() {
     for flags in FORMATS {
@@ -80,8 +80,8 @@ fn test_one_query_finds_matching_content_of_more_than_one_kind() {
     }
 }
 
-// search.feature: Scenario Outline: Restricting to fragments drops the
-// command the same query matched; Restricting to commands drops the fragment
+/// search.feature: Scenario Outline: Restricting to fragments drops the
+/// command the same query matched; Restricting to commands drops the fragment
 #[test]
 fn test_restricting_to_a_kind_drops_the_other_kinds() {
     for (kind, survivor, collection, value) in [
@@ -114,8 +114,8 @@ fn test_restricting_to_a_kind_drops_the_other_kinds() {
     }
 }
 
-// search.feature: Scenario Outline: Restricting to profiles finds a
-// composition and nothing else
+/// search.feature: Scenario Outline: Restricting to profiles finds a
+/// composition and nothing else
 #[test]
 fn test_restricting_to_profiles_finds_a_composition_and_nothing_else() {
     for flags in FORMATS {
@@ -149,8 +149,8 @@ fn test_restricting_to_profiles_finds_a_composition_and_nothing_else() {
     }
 }
 
-// search.feature: Scenario Outline: A tag search returns what carries the tag
-// and leaves out what does not
+/// search.feature: Scenario Outline: A tag search returns what carries the tag
+/// and leaves out what does not
 #[test]
 fn test_a_tag_search_returns_what_carries_the_tag() {
     for flags in FORMATS {

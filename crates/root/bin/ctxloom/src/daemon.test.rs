@@ -429,12 +429,12 @@ fn clears_and_runs_on_the_new_conversation(world: &World) {
     );
 }
 
-// Step 8 U6: a claude child is launched with ctxloom's approval prompt as
-// its permission prompt tool, and the ask its turn makes (the fake claude
-// calling `ctxloom mcp serve`'s approval_prompt as claude does) waits,
-// listed, until the user answers it from another terminal; then the child
-// runs the tool and its turn ends. Nothing is timed: each wait is for what
-// the daemon or the fake's records say.
+/// Step 8 U6: a claude child is launched with ctxloom's approval prompt as
+/// its permission prompt tool, and the ask its turn makes (the fake claude
+/// calling `ctxloom mcp serve`'s approval_prompt as claude does) waits,
+/// listed, until the user answers it from another terminal; then the child
+/// runs the tool and its turn ends. Nothing is timed: each wait is for what
+/// the daemon or the fake's records say.
 #[test]
 fn a_childs_ask_waits_on_the_users_answer_through_the_approval_prompt() {
     if !files::unix_only() {
@@ -501,6 +501,7 @@ fn a_childs_ask_waits_on_the_users_answer_through_the_approval_prompt() {
     );
 }
 
+/// A child launched for an owner runs its turns in one process with its own output folder, tells its owner of each turn's end, and is closed and released, its engine and hand-off gone, when the owner closes; a wake after that is refused.
 #[test]
 fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close() {
     if !files::runs_scripts() {
@@ -624,10 +625,10 @@ fn an_owners_child_runs_its_turns_tells_its_owner_and_ends_with_the_owners_close
     world.until("the daemon gone", |w| (!w.serving()).then_some(()));
 }
 
-// Rulings 53, 69, 88; S10: a child is judged on the credential its
-// launcher sent, as its enqueue will judge it, when its hand-off is made:
-// with none, the launch is refused (`runs-no-credential`, exit 48) before
-// anything is written: no hand-off, no child, nothing started.
+/// Rulings 53, 69, 88; S10: a child is judged on the credential its
+/// launcher sent, as its enqueue will judge it, when its hand-off is made:
+/// with none, the launch is refused (`runs-no-credential`, exit 48) before
+/// anything is written: no hand-off, no child, nothing started.
 #[test]
 fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
     if !files::runs_scripts() {
@@ -664,6 +665,7 @@ fn a_child_launched_with_no_credential_is_refused_and_leaves_nothing() {
     assert!(world.input().is_empty(), "{}", world.input());
 }
 
+/// The daemon noun is listed, a stop with no daemon succeeds and starts none, status says none is serving, a usage error starts no daemon, and the retired orchestration verbs are refused.
 #[test]
 fn the_daemon_noun_is_listed_and_a_stop_with_no_daemon_does_nothing() {
     if !files::runs_scripts() {
@@ -713,10 +715,10 @@ fn field(bytes: &[u8], fact: Fact) -> Option<Vec<u8>> {
     })
 }
 
-// The discovery file (slice 2: T12, S5, M3): a local record, 0600 in a 0700
-// directory, naming the binary's own full stamp (never the package
-// version alone) and a fresh 64-hex user bearer at each start; the old
-// `daemon.endpoint` line file is gone.
+/// The discovery file (slice 2: T12, S5, M3): a local record, 0600 in a 0700
+/// directory, naming the binary's own full stamp (never the package
+/// version alone) and a fresh 64-hex user bearer at each start; the old
+/// `daemon.endpoint` line file is gone.
 #[test]
 fn a_serving_daemon_advertises_its_stamp_and_a_new_bearer_in_a_private_discovery_file() {
     if !files::runs_scripts() {
@@ -808,9 +810,9 @@ fn signal(pid: u32, signal: &str) {
     assert!(sent.success(), "kill {signal} {pid}");
 }
 
-// T16, M11: liveness is the health check over the pinned certificate, not
-// the single-instance lock: a daemon that holds the lock but does not answer
-// (stopped) is not serving.
+/// T16, M11: liveness is the health check over the pinned certificate, not
+/// the single-instance lock: a daemon that holds the lock but does not answer
+/// (stopped) is not serving.
 #[test]
 fn a_daemon_that_holds_the_instance_lock_but_does_not_answer_is_not_serving() {
     if !files::unix_only() {
@@ -844,11 +846,11 @@ fn a_daemon_that_holds_the_instance_lock_but_does_not_answer_is_not_serving() {
     let _ = daemon.wait();
 }
 
-// The daemon runs a health thread of its own: its liveness (the health check
-// over the pinned certificate) says SERVING while the loop beats, and NOT_SERVING
-// once the loop is parked (`test-wedge-loop`), with the bound shortened
-// (`test-stale-after-ms`) so the parked loop looks stale in seconds. A daemon
-// with no health thread says SERVING for ever, and the second half fails.
+/// The daemon runs a health thread of its own: its liveness (the health check
+/// over the pinned certificate) says SERVING while the loop beats, and NOT_SERVING
+/// once the loop is parked (`test-wedge-loop`), with the bound shortened
+/// (`test-stale-after-ms`) so the parked loop looks stale in seconds. A daemon
+/// with no health thread says SERVING for ever, and the second half fails.
 #[test]
 fn a_daemons_liveness_is_serving_while_its_loop_beats_and_not_serving_once_it_is_wedged() {
     if !files::unix_only() {
@@ -871,10 +873,10 @@ fn a_daemons_liveness_is_serving_while_its_loop_beats_and_not_serving_once_it_is
     let _ = daemon.0.wait();
 }
 
-// The daemon cluster's cap (owner ruling, 2026-11-18): a client whose
-// spawned daemon cannot start stops waiting once that daemon has exited.
-// It used to wait out all of its spawn wait (the wiring's `SPAWN_WAIT`, 8 s)
-// for a daemon that had died at once, so it could not finish under it.
+/// The daemon cluster's cap (owner ruling, 2026-11-18): a client whose
+/// spawned daemon cannot start stops waiting once that daemon has exited.
+/// It used to wait out all of its spawn wait (the wiring's `SPAWN_WAIT`, 8 s)
+/// for a daemon that had died at once, so it could not finish under it.
 #[test]
 fn a_command_whose_daemon_cannot_start_fails_without_waiting_out_its_spawn_wait() {
     if !files::runs_scripts() {
@@ -898,10 +900,10 @@ fn a_command_whose_daemon_cannot_start_fails_without_waiting_out_its_spawn_wait(
     assert!(took < SPAWN_WAIT, "it waited {took:?}");
 }
 
-// The plain binary's smoke test (2026-11-19): a ctxloom home not made yet
-// (`just install`'s `~/.ctxloom-rs` on a new machine) still gets a daemon.
-// The client ran its spawn in that directory, which failed and was dropped,
-// so every command was `daemon-ports-not-started` naming a log nobody wrote.
+/// The plain binary's smoke test (2026-11-19): a ctxloom home not made yet
+/// (`just install`'s `~/.ctxloom-rs` on a new machine) still gets a daemon.
+/// The client ran its spawn in that directory, which failed and was dropped,
+/// so every command was `daemon-ports-not-started` naming a log nobody wrote.
 #[test]
 fn a_ctxloom_home_not_made_yet_gets_a_daemon() {
     if !files::runs_scripts() {
@@ -933,14 +935,14 @@ fn a_ctxloom_home_not_made_yet_gets_a_daemon() {
     assert_eq!(stopped.code, 0, "{}", stopped.said());
 }
 
-// CI on Windows (2026-11-19): the daemon served on the process's MAIN
-// thread, which Windows gives 1 MiB, and its first round outgrew it in an
-// unoptimized build; every command was `daemon-ports-not-started`. It serves
-// on a thread of its own with a 16 MiB stack, so a start that needs more than
-// its main thread has (12 MiB, the test-support switch
-// `CTXLOOM_TEST_DAEMON_START=stack:<MiB>`) still serves. The command runs
-// under a soft stack limit of 8 MiB (macOS's and a stock Linux's main
-// thread), which the daemon it spawns inherits.
+/// CI on Windows (2026-11-19): the daemon served on the process's MAIN
+/// thread, which Windows gives 1 MiB, and its first round outgrew it in an
+/// unoptimized build; every command was `daemon-ports-not-started`. It serves
+/// on a thread of its own with a 16 MiB stack, so a start that needs more than
+/// its main thread has (12 MiB, the test-support switch
+/// `CTXLOOM_TEST_DAEMON_START=stack:<MiB>`) still serves. The command runs
+/// under a soft stack limit of 8 MiB (macOS's and a stock Linux's main
+/// thread), which the daemon it spawns inherits.
 #[test]
 fn a_daemon_whose_start_needs_more_stack_than_a_main_thread_has_serves() {
     if !files::runs_scripts() {
@@ -964,10 +966,10 @@ fn a_daemon_whose_start_needs_more_stack_than_a_main_thread_has_serves() {
     let _ = world.run(&["daemon", "stop"]);
 }
 
-// The same: a daemon that died at its start said nothing of why (its stderr
-// was the null device, and a stack overflow is not a panic a hook hears).
-// The daemon a command spawns writes its stderr to its log, and the command's
-// error names how it exited and the end of that log.
+/// The same: a daemon that died at its start said nothing of why (its stderr
+/// was the null device, and a stack overflow is not a panic a hook hears).
+/// The daemon a command spawns writes its stderr to its log, and the command's
+/// error names how it exited and the end of that log.
 #[test]
 fn a_daemon_that_dies_at_its_start_says_why_in_its_log_and_to_its_command() {
     if !files::runs_scripts() {
@@ -1019,11 +1021,11 @@ fn plant_give_up(world: &World, stamp: &str) -> std::path::PathBuf {
     record
 }
 
-// A supervisor that gave up is remembered, per build: the next client does
-// not start the daemon into the same failure (here nothing fails, so a
-// client that did start one would be served), it says why and when and how
-// to try again, `daemon status` says it, and `daemon start` clears the
-// record and starts the daemon.
+/// A supervisor that gave up is remembered, per build: the next client does
+/// not start the daemon into the same failure (here nothing fails, so a
+/// client that did start one would be served), it says why and when and how
+/// to try again, `daemon status` says it, and `daemon start` clears the
+/// record and starts the daemon.
 #[test]
 fn a_client_starts_no_daemon_after_its_supervisor_gave_up_until_daemon_start() {
     if !files::runs_scripts() {
@@ -1052,8 +1054,8 @@ fn a_client_starts_no_daemon_after_its_supervisor_gave_up_until_daemon_start() {
     let _ = world.run_also(&of_build, &["daemon", "stop"]);
 }
 
-// A give-up of another build is stale: a client of this one removes it and
-// starts the daemon as usual.
+/// A give-up of another build is stale: a client of this one removes it and
+/// starts the daemon as usual.
 #[test]
 fn a_give_up_of_another_build_does_not_stop_a_client_starting_the_daemon() {
     if !files::runs_scripts() {
@@ -1073,8 +1075,8 @@ fn a_give_up_of_another_build_does_not_stop_a_client_starting_the_daemon() {
     );
 }
 
-// The same: a daemon that panics leaves the panic in its log, in its own
-// line, even when its stderr is not the log (`daemon serve` run by hand).
+/// The same: a daemon that panics leaves the panic in its log, in its own
+/// line, even when its stderr is not the log (`daemon serve` run by hand).
 #[test]
 fn a_daemon_that_panics_leaves_its_panic_in_its_log() {
     if !files::runs_scripts() {
@@ -1094,9 +1096,9 @@ fn a_daemon_that_panics_leaves_its_panic_in_its_log() {
     );
 }
 
-// The same ruling: `daemon serve` that finds another daemon holding the
-// single-instance lock declines (48), which its spawner reads as another
-// daemon to wait for; the one that serves goes on serving.
+/// The same ruling: `daemon serve` that finds another daemon holding the
+/// single-instance lock declines (48), which its spawner reads as another
+/// daemon to wait for; the one that serves goes on serving.
 #[test]
 fn a_daemon_that_finds_another_holding_the_lock_declines() {
     if !files::runs_scripts() {
@@ -1114,9 +1116,9 @@ fn a_daemon_that_finds_another_holding_the_lock_declines() {
     let _ = daemon.wait();
 }
 
-// The owner's ruling of 2026-11-17: a daemon never makes a file in its home
-// again once started. One whose discovery file is removed exits, and does
-// not advertise itself again; the next command starts a fresh one.
+/// The owner's ruling of 2026-11-17: a daemon never makes a file in its home
+/// again once started. One whose discovery file is removed exits, and does
+/// not advertise itself again; the next command starts a fresh one.
 #[test]
 fn a_daemon_whose_discovery_file_is_removed_exits_and_advertises_nothing_again() {
     if !files::runs_scripts() {
@@ -1141,9 +1143,9 @@ fn a_daemon_whose_discovery_file_is_removed_exits_and_advertises_nothing_again()
     );
 }
 
-// The listener is the loopback's alone: the discovery names 127.0.0.1, the
-// address accepts TCP, and neither the IPv6 loopback nor another address of
-// the 127/8 block reaches the daemon's port.
+/// The listener is the loopback's alone: the discovery names 127.0.0.1, the
+/// address accepts TCP, and neither the IPv6 loopback nor another address of
+/// the 127/8 block reaches the daemon's port.
 #[test]
 fn a_serving_daemon_listens_on_the_ipv4_loopback_and_nowhere_else() {
     if !files::runs_scripts() {
@@ -1162,10 +1164,10 @@ fn a_serving_daemon_listens_on_the_ipv4_loopback_and_nowhere_else() {
     let _ = daemon.wait();
 }
 
-// A daemon killed outright leaves its discovery file behind and its lock
-// with the OS, which frees it: the file is stale, so nothing is serving, and
-// the next daemon takes the lock (it does not decline, exit 48) and
-// publishes over the stale file with its own pid and a new bearer.
+/// A daemon killed outright leaves its discovery file behind and its lock
+/// with the OS, which frees it: the file is stale, so nothing is serving, and
+/// the next daemon takes the lock (it does not decline, exit 48) and
+/// publishes over the stale file with its own pid and a new bearer.
 #[test]
 fn a_daemon_killed_outright_leaves_a_stale_discovery_the_next_daemon_replaces() {
     if !files::runs_scripts() {
@@ -1201,8 +1203,8 @@ fn a_daemon_killed_outright_leaves_a_stale_discovery_the_next_daemon_replaces() 
     let _ = next.wait();
 }
 
-// M11: a daemon whose discovery file names ANOTHER daemon has lost the
-// single-instance lock, so it exits, and leaves the other's file as it is.
+/// M11: a daemon whose discovery file names ANOTHER daemon has lost the
+/// single-instance lock, so it exits, and leaves the other's file as it is.
 #[test]
 fn a_daemon_whose_discovery_file_names_another_exits_and_leaves_it() {
     if !files::runs_scripts() {
@@ -1249,10 +1251,10 @@ impl Drop for Killed {
 /// The test-support variable naming the single-instance lock's directory.
 const INSTANCE_DIR: &str = "CTXLOOM_TEST_INSTANCE_DIR";
 
-// One daemon per OS user: a client whose ctxloom home is not the serving
-// daemon's (two homes on one account, the account's lock shared) is refused,
-// exit 48, naming both homes, and starts no second daemon; the daemon serves
-// on.
+/// One daemon per OS user: a client whose ctxloom home is not the serving
+/// daemon's (two homes on one account, the account's lock shared) is refused,
+/// exit 48, naming both homes, and starts no second daemon; the daemon serves
+/// on.
 #[test]
 fn a_client_on_another_ctxloom_home_is_refused_naming_both_and_starts_no_daemon() {
     if !files::runs_scripts() {
@@ -1314,9 +1316,9 @@ fn a_client_on_another_ctxloom_home_is_refused_naming_both_and_starts_no_daemon(
     );
 }
 
-// The replaced-lock gap closed: a daemon whose single-instance lock file is
-// removed and made again under it no longer excludes anyone, so it exits
-// (and a client then starts one that holds the new file).
+/// The replaced-lock gap closed: a daemon whose single-instance lock file is
+/// removed and made again under it no longer excludes anyone, so it exits
+/// (and a client then starts one that holds the new file).
 #[test]
 fn a_daemon_whose_lock_file_is_replaced_exits() {
     if !files::runs_scripts() {
@@ -1337,11 +1339,11 @@ fn a_daemon_whose_lock_file_is_replaced_exits() {
     );
 }
 
-// j000100's exit (leaving is deleting `~/.ctxloom`, and nothing more): a
-// daemon still serving when its whole ctxloom home is removed exits, and its
-// exit makes nothing there again (no `daemon/daemon.log` saying why). The
-// exit is waited for, so the daemon has had its say before the home is read:
-// the journey's step reads at once and so passes only when it wins the race.
+/// j000100's exit (leaving is deleting `~/.ctxloom`, and nothing more): a
+/// daemon still serving when its whole ctxloom home is removed exits, and its
+/// exit makes nothing there again (no `daemon/daemon.log` saying why). The
+/// exit is waited for, so the daemon has had its say before the home is read:
+/// the journey's step reads at once and so passes only when it wins the race.
 #[test]
 fn a_daemon_whose_home_is_removed_exits_and_writes_nothing_there_again() {
     if !files::unix_only() {
@@ -1375,10 +1377,10 @@ fn a_daemon_whose_home_is_removed_exits_and_writes_nothing_there_again() {
     );
 }
 
-// OD-60: a daemon whose home is deleted exits even when its single-instance
-// lock is elsewhere (the account's, while `CTXLOOM_DATA_DIR` names another home:
-// `just install`'s `~/.ctxloom-rs`), so nothing but the home says it is
-// gone; a test's daemon so never outlives its temporary home.
+/// OD-60: a daemon whose home is deleted exits even when its single-instance
+/// lock is elsewhere (the account's, while `CTXLOOM_DATA_DIR` names another home:
+/// `just install`'s `~/.ctxloom-rs`), so nothing but the home says it is
+/// gone; a test's daemon so never outlives its temporary home.
 #[test]
 fn a_daemon_whose_home_is_removed_exits_with_its_lock_elsewhere() {
     if !files::unix_only() {
@@ -1412,10 +1414,10 @@ fn a_daemon_whose_home_is_removed_exits_with_its_lock_elsewhere() {
     );
 }
 
-// Ruling 131: a store is closed, never dropped. A daemon's exit lets go of
-// everything that holds its store (the listener's tasks, the launcher, the
-// read models it registered) before it closes it, so its log never says it
-// did not close, and the store's file is left with no log beside it.
+/// Ruling 131: a store is closed, never dropped. A daemon's exit lets go of
+/// everything that holds its store (the listener's tasks, the launcher, the
+/// read models it registered) before it closes it, so its log never says it
+/// did not close, and the store's file is left with no log beside it.
 #[test]
 fn a_daemons_exit_closes_its_store() {
     if !files::runs_scripts() {
@@ -1472,9 +1474,9 @@ fn repository(world: &World, message: &str) -> String {
     git(dir, &["rev-list", "--max-parents=0", "HEAD"])
 }
 
-// Slice 2 step 5: the daemon serves the `Ctxloom` service beside its
-// coordinator, on the one listener, to the user bearer alone: GetDaemon says
-// its pid, endpoint and full stamp; another bearer is a bare UNAUTHENTICATED.
+/// Slice 2 step 5: the daemon serves the `Ctxloom` service beside its
+/// coordinator, on the one listener, to the user bearer alone: GetDaemon says
+/// its pid, endpoint and full stamp; another bearer is a bare UNAUTHENTICATED.
 #[test]
 fn a_daemon_serves_its_api_to_the_user_bearer_alone() {
     if !files::runs_scripts() {
@@ -1510,9 +1512,9 @@ fn a_daemon_serves_its_api_to_the_user_bearer_alone() {
     assert_eq!(exited_within(&mut daemon, Duration::from_secs(20)), Some(0));
 }
 
-// Ruling 131 on a failed start: a daemon that cannot publish its discovery
-// file (here a directory stands at its path) closes its store before it
-// exits, as every exit does.
+/// Ruling 131 on a failed start: a daemon that cannot publish its discovery
+/// file (here a directory stands at its path) closes its store before it
+/// exits, as every exit does.
 #[test]
 fn a_daemon_whose_start_fails_closes_its_store() {
     if !files::runs_scripts() {
@@ -1541,10 +1543,10 @@ fn a_daemon_whose_start_fails_closes_its_store() {
     }
 }
 
-// Project registration (owner, 2026-11-12): the first `daemon resolve` names
-// and registers the project with its repository's root commit; again, it
-// answers the same; another repository at its place is refused (exit 48),
-// naming the registered project.
+/// Project registration (owner, 2026-11-12): the first `daemon resolve` names
+/// and registers the project with its repository's root commit; again, it
+/// answers the same; another repository at its place is refused (exit 48),
+/// naming the registered project.
 #[test]
 fn a_project_is_registered_then_rechecked_by_its_root_commit() {
     if !files::runs_scripts() {
@@ -1582,8 +1584,8 @@ fn a_project_is_registered_then_rechecked_by_its_root_commit() {
     let _ = world.run(&["daemon", "stop"]);
 }
 
-// M3: a client of another version finds an idle daemon, asks it, stops it
-// and starts its own.
+/// M3: a client of another version finds an idle daemon, asks it, stops it
+/// and starts its own.
 #[test]
 fn a_client_of_another_version_stops_an_idle_daemon_and_starts_its_own() {
     if !files::runs_scripts() {
@@ -1616,9 +1618,9 @@ fn a_client_of_another_version_stops_an_idle_daemon_and_starts_its_own() {
 /// otherwise; under test-support, HOME when none is named).
 const ACCOUNT_HOME: &str = "CTXLOOM_TEST_ACCOUNT_HOME";
 
-// M4, one daemon per OS USER: the daemon's home is the ACCOUNT's, never the
-// HOME it was started with: its discovery file, its log and its files are
-// the account's, and it names the account's home as the one it serves.
+/// M4, one daemon per OS USER: the daemon's home is the ACCOUNT's, never the
+/// HOME it was started with: its discovery file, its log and its files are
+/// the account's, and it names the account's home as the one it serves.
 #[test]
 fn a_daemons_home_is_its_accounts_never_the_home_it_was_started_with() {
     if !files::runs_scripts() {
@@ -1708,10 +1710,10 @@ fn proc_of(pid: u32) -> Option<(u32, Vec<String>)> {
     Some((session, names))
 }
 
-// T3, M8: a daemon a client starts is DETACHED, in a session of its own
-// (it leads it: no terminal's hangup or the client's group reaches it), and
-// is given no HOME or USERPROFILE of its spawner's (its home is the
-// account's). Linux alone: procfs is how it is seen.
+/// T3, M8: a daemon a client starts is DETACHED, in a session of its own
+/// (it leads it: no terminal's hangup or the client's group reaches it), and
+/// is given no HOME or USERPROFILE of its spawner's (its home is the
+/// account's). Linux alone: procfs is how it is seen.
 #[test]
 fn a_daemon_a_client_starts_is_detached_and_given_none_of_its_homes() {
     if !files::runs_scripts() {
@@ -1741,11 +1743,11 @@ fn a_daemon_a_client_starts_is_detached_and_given_none_of_its_homes() {
     let _ = world.run(&["daemon", "stop"]);
 }
 
-// Owner, 2026-12-04: a daemon a client starts is NOT TIED to it ("it may
-// persist after the llm is exited/closed"). The client that started it has
-// exited (its `run` returned, so no pipe of its own is held open by the
-// daemon), and the daemon leads its own process group and session and still
-// serves. Linux alone: procfs is how it is seen.
+/// Owner, 2026-12-04: a daemon a client starts is NOT TIED to it ("it may
+/// persist after the llm is exited/closed"). The client that started it has
+/// exited (its `run` returned, so no pipe of its own is held open by the
+/// daemon), and the daemon leads its own process group and session and still
+/// serves. Linux alone: procfs is how it is seen.
 #[test]
 fn a_daemon_a_client_starts_serves_on_after_that_client_has_exited() {
     if !files::runs_scripts() || !files::exists("/proc/self/stat") {
@@ -1780,11 +1782,11 @@ impl Drop for OwnServer {
     }
 }
 
-// Review T7: the single-instance lock lives as long as EITHER the supervisor
-// or its server. The supervisor killed outright leaves the server serving,
-// and the lock must stay held: a client that finds the lock free starts a
-// second supervisor and server on the same store (two writers). Linux alone:
-// procfs finds the supervisor.
+/// Review T7: the single-instance lock lives as long as EITHER the supervisor
+/// or its server. The supervisor killed outright leaves the server serving,
+/// and the lock must stay held: a client that finds the lock free starts a
+/// second supervisor and server on the same store (two writers). Linux alone:
+/// procfs finds the supervisor.
 #[test]
 fn a_server_orphaned_by_its_killed_supervisor_still_holds_the_instance_lock() {
     if !files::runs_scripts() || !files::exists("/proc/self/stat") {
@@ -1822,11 +1824,11 @@ fn a_server_orphaned_by_its_killed_supervisor_still_holds_the_instance_lock() {
     );
 }
 
-// Review T7, the newer-stamp hand-over: the server holds the instance lock,
-// so a newer client that stops an older SUPERVISED daemon starts a supervisor
-// whose server waits for the old server to drain and let go. It sequences:
-// the old server ends (and its supervisor with it), THEN the new server holds
-// the lock and advertises. At no point do two servers hold the store.
+/// Review T7, the newer-stamp hand-over: the server holds the instance lock,
+/// so a newer client that stops an older SUPERVISED daemon starts a supervisor
+/// whose server waits for the old server to drain and let go. It sequences:
+/// the old server ends (and its supervisor with it), THEN the new server holds
+/// the lock and advertises. At no point do two servers hold the store.
 #[test]
 fn a_newer_servers_waits_for_the_older_one_to_let_go_of_the_instance_lock() {
     if !files::runs_scripts() || !files::exists("/proc/self/stat") {
@@ -1872,10 +1874,10 @@ fn until_gone(pid: u32, world: &World) {
     });
 }
 
-// One session-setup path (owner, 2026-11-12): a hosted child's session home
-// is set up by the same code as a CLI run's: her git identity in the project
-// is its `.gitconfig`, claude's own state is seeded (`.claude.json`, ruling
-// 113) and its settings start from hers (ruling 169).
+/// One session-setup path (owner, 2026-11-12): a hosted child's session home
+/// is set up by the same code as a CLI run's: her git identity in the project
+/// is its `.gitconfig`, claude's own state is seeded (`.claude.json`, ruling
+/// 113) and its settings start from hers (ruling 169).
 #[test]
 fn a_hosted_childs_home_is_set_up_as_a_cli_runs_is() {
     if !files::runs_scripts() {
@@ -1917,9 +1919,9 @@ fn a_hosted_childs_home_is_set_up_as_a_cli_runs_is() {
     let _ = world.run(&["daemon", "stop", "--even-if-live"]);
 }
 
-// T21, S7: a hosted child's settings start from HER claude settings as they
-// are at its launch, where her launcher finds them (its CLAUDE_CONFIG_DIR),
-// never where the daemon was started, nor as they were then.
+/// T21, S7: a hosted child's settings start from HER claude settings as they
+/// are at its launch, where her launcher finds them (its CLAUDE_CONFIG_DIR),
+/// never where the daemon was started, nor as they were then.
 #[test]
 fn a_hosted_childs_settings_are_read_at_its_launch_from_its_launchers_place() {
     if !files::runs_scripts() {
@@ -1980,12 +1982,12 @@ fn a_hosted_childs_settings_are_read_at_its_launch_from_its_launchers_place() {
 /// than VERSION's, whatever this binary is built as.
 const OLDER_STAMP: &str = "v0.0.1-abc0";
 
-// OD-61/OD-62 (owner, 2026-11-15: one ctxloom version runs at a time),
-// end to end: a daemon of an older version hosting an idle child is met by
-// a command of this (newer) version. Nothing drains it: the command is
-// refused, `daemon-api-client-version-skew` (exit 48), naming both stamps and
-// the child, its fix the plain stop; the older daemon still serves, and
-// its child is not ended.
+/// OD-61/OD-62 (owner, 2026-11-15: one ctxloom version runs at a time),
+/// end to end: a daemon of an older version hosting an idle child is met by
+/// a command of this (newer) version. Nothing drains it: the command is
+/// refused, `daemon-api-client-version-skew` (exit 48), naming both stamps and
+/// the child, its fix the plain stop; the older daemon still serves, and
+/// its child is not ended.
 #[test]
 fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
     if !files::runs_scripts() {
@@ -2064,13 +2066,13 @@ fn a_newer_command_meeting_a_busy_older_daemon_is_refused_and_drains_nothing() {
     let _ = world.run_also(&older, &["daemon", "stop", "--even-if-live"]);
 }
 
-// OD-52: a fresh daemon whose start-up catch-up fails STILL starts, and is
-// loud about it: its log says so, `daemon status` (text and json) carries
-// the warning `daemon-api-start-up-incomplete` naming why, and a command
-// that reaches it (`session list`) says it on stderr and still answers. A
-// later catch-up that succeeds (tried again each round) clears it: the
-// status and the next command say nothing more. The fault is the
-// test-support switch `test-start-up-fails`, there until the test removes it.
+/// OD-52: a fresh daemon whose start-up catch-up fails STILL starts, and is
+/// loud about it: its log says so, `daemon status` (text and json) carries
+/// the warning `daemon-api-start-up-incomplete` naming why, and a command
+/// that reaches it (`session list`) says it on stderr and still answers. A
+/// later catch-up that succeeds (tried again each round) clears it: the
+/// status and the next command say nothing more. The fault is the
+/// test-support switch `test-start-up-fails`, there until the test removes it.
 #[test]
 fn a_daemon_whose_start_up_catch_up_fails_serves_and_says_so_until_one_succeeds() {
     if !files::runs_scripts() {
@@ -2231,12 +2233,12 @@ fn rehosted_resuming(world: &World) {
     let _ = world.run(&["daemon", "stop", "--even-if-live"]);
 }
 
-// OD-54 (1, 3), end to end: `daemon stop --drain` hands a busy child over
-// gracefully. The command is answered at once and warns of the hand-over;
-// the child's turn in flight is interrupted by the approved guidance, a
-// steer, which is its next turn; once that turn ends the child is ended
-// (its hand-off kept) and the daemon exits; the next command's daemon
-// re-hosts it, resuming its own conversation.
+/// OD-54 (1, 3), end to end: `daemon stop --drain` hands a busy child over
+/// gracefully. The command is answered at once and warns of the hand-over;
+/// the child's turn in flight is interrupted by the approved guidance, a
+/// steer, which is its next turn; once that turn ends the child is ended
+/// (its hand-off kept) and the daemon exits; the next command's daemon
+/// re-hosts it, resuming its own conversation.
 #[test]
 fn a_drain_steers_a_busy_child_to_end_its_turn_then_hands_it_over() {
     if !files::runs_scripts() {
@@ -2277,11 +2279,11 @@ fn a_drain_steers_a_busy_child_to_end_its_turn_then_hands_it_over() {
     rehosted_resuming(&world);
 }
 
-// OD-54 (2), end to end: a busy child that does not end its turn (it
-// ignores the interrupt) is handed over automatically once the hand-over's
-// period has passed (here two seconds, the daemon's own clock), its turn in
-// flight cut; the daemon exits, and the next re-hosts the child resuming
-// its own conversation.
+/// OD-54 (2), end to end: a busy child that does not end its turn (it
+/// ignores the interrupt) is handed over automatically once the hand-over's
+/// period has passed (here two seconds, the daemon's own clock), its turn in
+/// flight cut; the daemon exits, and the next re-hosts the child resuming
+/// its own conversation.
 #[test]
 fn a_child_still_busy_after_the_period_is_handed_over_automatically() {
     if !files::runs_scripts() {
@@ -2312,9 +2314,9 @@ fn a_child_still_busy_after_the_period_is_handed_over_automatically() {
     rehosted_resuming(&world);
 }
 
-// OD-54 (3): `--drain` and `--even-if-live` are two ways of stopping, and
-// asked together the command is refused as a usage error (exit 48),
-// stopping nothing.
+/// OD-54 (3): `--drain` and `--even-if-live` are two ways of stopping, and
+/// asked together the command is refused as a usage error (exit 48),
+/// stopping nothing.
 #[test]
 fn a_stop_both_draining_and_even_if_live_is_refused() {
     if !files::runs_scripts() {
@@ -2333,11 +2335,11 @@ i=0
 while [ "$i" -lt 600 ]; do sleep 0.1; i=$((i+1)); done
 "#;
 
-// U8c (owner, 2026-11-15): a one-shot the draining daemon hosts, still
-// running once the hand-over's period has passed (here two seconds), is
-// stopped as `daemon stop --even-if-live` stops one: its engine asked to
-// stop (SIGTERM), its caller exiting 143 with `run-application-stopped`
-// naming SIGTERM; the daemon says so in its log and exits.
+/// U8c (owner, 2026-11-15): a one-shot the draining daemon hosts, still
+/// running once the hand-over's period has passed (here two seconds), is
+/// stopped as `daemon stop --even-if-live` stops one: its engine asked to
+/// stop (SIGTERM), its caller exiting 143 with `run-application-stopped`
+/// naming SIGTERM; the daemon says so in its log and exits.
 #[test]
 fn a_one_shot_still_running_after_the_period_is_stopped() {
     if !files::runs_scripts() {
@@ -2418,8 +2420,8 @@ fn daemon_pid(world: &World) -> Option<u32> {
         .and_then(|pid| u32::try_from(pid).ok())
 }
 
-// `ctxloom daemon stop now` drains within no time: an idle daemon exits at
-// once, and the command, which only asked, returned.
+/// `ctxloom daemon stop now` drains within no time: an idle daemon exits at
+/// once, and the command, which only asked, returned.
 #[test]
 fn a_daemon_stop_now_stops_an_idle_daemon_at_once() {
     if !files::runs_scripts() {
@@ -2443,9 +2445,9 @@ fn a_daemon_stop_now_stops_an_idle_daemon_at_once() {
     );
 }
 
-// `ctxloom daemon stop --drain` drains within the home config's
-// `daemon.drain_timeout` (owner, 2026-11-15: "a missing time string would
-// be the config setting").
+/// `ctxloom daemon stop --drain` drains within the home config's
+/// `daemon.drain_timeout` (owner, 2026-11-15: "a missing time string would
+/// be the config setting").
 #[test]
 fn a_daemon_stop_drain_drains_within_the_configured_timeout() {
     if !files::runs_scripts() {
@@ -2477,11 +2479,11 @@ fn a_daemon_stop_drain_drains_within_the_configured_timeout() {
     );
 }
 
-// Owner, 2026-11-15: a SIGTERM to the daemon is a drain within its
-// configured timeout. From then on it refuses new invocations
-// (`daemon-api-contract-draining`, exit 48) while `daemon status` still answers; a
-// change to `daemon.drain_timeout` written meanwhile lands (the config is
-// no client of the daemon), and the drain in progress honours it.
+/// Owner, 2026-11-15: a SIGTERM to the daemon is a drain within its
+/// configured timeout. From then on it refuses new invocations
+/// (`daemon-api-contract-draining`, exit 48) while `daemon status` still answers; a
+/// change to `daemon.drain_timeout` written meanwhile lands (the config is
+/// no client of the daemon), and the drain in progress honours it.
 #[test]
 fn a_sigterm_drains_the_daemon_and_a_changed_timeout_is_the_drains() {
     if !files::unix_only() {
@@ -2526,9 +2528,9 @@ fn a_sigterm_drains_the_daemon_and_a_changed_timeout_is_the_drains() {
     );
 }
 
-// A second SIGTERM is the plain stop (`--even-if-live`): the draining
-// daemon ends what it hosts (each engine asked to stop, ruling 114) and
-// exits, without waiting out its drain's timeout.
+/// A second SIGTERM is the plain stop (`--even-if-live`): the draining
+/// daemon ends what it hosts (each engine asked to stop, ruling 114) and
+/// exits, without waiting out its drain's timeout.
 #[test]
 fn a_second_sigterm_is_the_plain_stop() {
     if !files::unix_only() {
@@ -2563,10 +2565,10 @@ fn a_second_sigterm_is_the_plain_stop() {
     );
 }
 
-// Ruling 114, FORCED (2026-11-15: a test's `daemon serve` outlived its
-// removed home for 43 minutes, two SIGTERMs ignored): an idle daemon sent
-// SIGTERM twice, the second at once, reaches the plain stop and exits
-// within a bound. The signals are sent; nothing is waited for between.
+/// Ruling 114, FORCED (2026-11-15: a test's `daemon serve` outlived its
+/// removed home for 43 minutes, two SIGTERMs ignored): an idle daemon sent
+/// SIGTERM twice, the second at once, reaches the plain stop and exits
+/// within a bound. The signals are sent; nothing is waited for between.
 #[test]
 fn two_sigterms_at_once_stop_an_idle_daemon_within_a_bound() {
     if !files::unix_only() {
@@ -2588,11 +2590,11 @@ fn two_sigterms_at_once_stop_an_idle_daemon_within_a_bound() {
     );
 }
 
-// FORCED (daemon/stop-flake2; CI: the test above exited -1, killed by the
-// signal): the daemon advertised itself before it listened for SIGTERM, so
-// a SIGTERM in between hit the default disposition and killed it. Held at
-// `serving` (the point just after the advertisement), a SIGTERM is sent
-// there; the daemon must hear it (a drain: an idle daemon exits 0), not die.
+/// FORCED (daemon/stop-flake2; CI: the test above exited -1, killed by the
+/// signal): the daemon advertised itself before it listened for SIGTERM, so
+/// a SIGTERM in between hit the default disposition and killed it. Held at
+/// `serving` (the point just after the advertisement), a SIGTERM is sent
+/// there; the daemon must hear it (a drain: an idle daemon exits 0), not die.
 #[test]
 fn a_sigterm_sent_the_moment_the_daemon_advertises_is_heard_not_fatal() {
     if !files::unix_only() {
@@ -2615,8 +2617,8 @@ fn a_sigterm_sent_the_moment_the_daemon_advertises_is_heard_not_fatal() {
     );
 }
 
-// The same with its home removed first (OD-60's exit racing the signals):
-// whichever is heard first, the daemon exits within the bound.
+/// The same with its home removed first (OD-60's exit racing the signals):
+/// whichever is heard first, the daemon exits within the bound.
 #[test]
 fn two_sigterms_stop_an_idle_daemon_whose_home_was_removed() {
     if !files::unix_only() {
@@ -2640,9 +2642,9 @@ fn two_sigterms_stop_an_idle_daemon_whose_home_was_removed() {
     );
 }
 
-// A daemon hosting a child whose turn will not end (its engine deaf, the
-// drain an hour), its home removed, then sent SIGTERM twice: it ends what
-// it hosts and exits within the bound, never waiting out the drain.
+/// A daemon hosting a child whose turn will not end (its engine deaf, the
+/// drain an hour), its home removed, then sent SIGTERM twice: it ends what
+/// it hosts and exits within the bound, never waiting out the drain.
 #[test]
 fn two_sigterms_stop_a_busy_daemon_whose_home_was_removed() {
     if !files::unix_only() {
@@ -2706,13 +2708,13 @@ impl World {
     }
 }
 
-// Step 8 U2b (owner, 2026-11-16: "make cross-project children whole"): a
-// child launched into ANOTHER project is whole there. Its session is that
-// project's, and its outputs are kept in that project's output folder, as
-// its config says; each turn it ends is told to its owner in the owner's
-// project; the owner's side reaches it by its full name; and the owner's
-// close cascades across: the child is closed, its engine exits and its
-// hand-off is removed.
+/// Step 8 U2b (owner, 2026-11-16: "make cross-project children whole"): a
+/// child launched into ANOTHER project is whole there. Its session is that
+/// project's, and its outputs are kept in that project's output folder, as
+/// its config says; each turn it ends is told to its owner in the owner's
+/// project; the owner's side reaches it by its full name; and the owner's
+/// close cascades across: the child is closed, its engine exits and its
+/// hand-off is removed.
 #[test]
 fn a_child_in_another_project_tells_its_owner_and_ends_with_its_close() {
     if !files::runs_scripts() {
@@ -2816,10 +2818,10 @@ fn a_child_in_another_project_tells_its_owner_and_ends_with_its_close() {
     });
 }
 
-// Message delivery (owner 2026-11-19): a primary's prompt hook is offered
-// its wake contained in an element (a forged entry in the text stays
-// data), and after the hook printed and flushed, its ack leaves the message
-// delivered: the daemon's pending list no longer holds it.
+/// Message delivery (owner 2026-11-19): a primary's prompt hook is offered
+/// its wake contained in an element (a forged entry in the text stays
+/// data), and after the hook printed and flushed, its ack leaves the message
+/// delivered: the daemon's pending list no longer holds it.
 #[test]
 fn test_a_prompt_hook_prints_the_contained_message_then_acknowledges_it() {
     if !files::runs_scripts() {
@@ -2924,9 +2926,9 @@ fn health_of(world: &World) -> Option<Probed> {
     )
 }
 
-// FORCED with `test-hold-at` naming `warming`, the point between the daemon's
-// advertisement and its start-up: while it holds there the discovery file is
-// there and the probe says Warming; once released, Ready.
+/// FORCED with `test-hold-at` naming `warming`, the point between the daemon's
+/// advertisement and its start-up: while it holds there the discovery file is
+/// there and the probe says Warming; once released, Ready.
 #[test]
 fn a_warming_daemon_is_advertised_and_not_ready_until_its_start_up_is_done() {
     if !files::unix_only() {
@@ -2956,10 +2958,10 @@ fn a_warming_daemon_is_advertised_and_not_ready_until_its_start_up_is_done() {
     );
 }
 
-// FORCED with `test-hold-at` naming `leaving`, the point just after the
-// daemon's loop takes a stop and says so: held there, the probe says
-// Warming (alive, readiness NOT_SERVING), so a client waits for the next
-// daemon rather than calling this one.
+/// FORCED with `test-hold-at` naming `leaving`, the point just after the
+/// daemon's loop takes a stop and says so: held there, the probe says
+/// Warming (alive, readiness NOT_SERVING), so a client waits for the next
+/// daemon rather than calling this one.
 #[test]
 fn a_daemon_that_takes_a_stop_stops_being_ready_before_it_exits() {
     if !files::unix_only() {
@@ -2993,12 +2995,12 @@ fn a_daemon_that_takes_a_stop_stops_being_ready_before_it_exits() {
     );
 }
 
-// FORCED with `test-hold-at` naming `withdrawn`, the point where a stopping
-// daemon has withdrawn its advertisement and still holds the single-instance
-// lock: a client that starts then finds no daemon and spawns one, which
-// gives up on the lock after its wait (`instance-held`). The client must
-// then start another once the old daemon lets go, not wait out its whole
-// deadline for an advertisement that will never come.
+/// FORCED with `test-hold-at` naming `withdrawn`, the point where a stopping
+/// daemon has withdrawn its advertisement and still holds the single-instance
+/// lock: a client that starts then finds no daemon and spawns one, which
+/// gives up on the lock after its wait (`instance-held`). The client must
+/// then start another once the old daemon lets go, not wait out its whole
+/// deadline for an advertisement that will never come.
 #[test]
 fn a_client_that_starts_while_a_daemon_is_stopping_reaches_a_fresh_daemon_once_the_lock_is_free() {
     if !files::unix_only() {
@@ -3085,10 +3087,10 @@ fn log_documents(log: &str) -> Vec<Value> {
         .collect()
 }
 
-// The daemon's log is its own protocol: the spawned daemon that loses the
-// single-instance lock to a stopping one says so as an envelope line whose
-// `error.code` is `ctxloom-compose-daemon-instance-held` and whose `value`
-// is null.
+/// The daemon's log is its own protocol: the spawned daemon that loses the
+/// single-instance lock to a stopping one says so as an envelope line whose
+/// `error.code` is `ctxloom-compose-daemon-instance-held` and whose `value`
+/// is null.
 #[test]
 fn a_spawned_daemons_instance_held_failure_is_an_envelope_line_in_the_daemon_log() {
     if !files::unix_only() {
@@ -3110,8 +3112,8 @@ fn a_spawned_daemons_instance_held_failure_is_an_envelope_line_in_the_daemon_log
     assert_eq!(held[0]["source"], "ctxloom", "{}", held[0]);
 }
 
-// Every line of daemon.log is a full envelope (the stream rule), the six keys
-// in the family's order: no prose line and no bare diagnostic is left in it.
+/// Every line of daemon.log is a full envelope (the stream rule), the six keys
+/// in the family's order: no prose line and no bare diagnostic is left in it.
 #[test]
 fn every_line_of_the_daemon_log_is_an_envelope() {
     if !files::unix_only() {
@@ -3134,13 +3136,13 @@ fn every_line_of_the_daemon_log_is_an_envelope() {
     }
 }
 
-// FORCED with `test-hold-at` naming `leaving`: the stopping daemon is alive
-// with readiness NOT_SERVING, so a client that arrives now finds it Warming
-// and spawns nothing. The client's own waiting note (stderr, said once it has
-// looked and found a daemon not yet serving) proves it looked before the
-// daemon is released. Once the daemon exits and nothing serves, the client
-// starts the next daemon itself and reaches it, rather than waiting out its
-// whole deadline for an advertisement that never comes.
+/// FORCED with `test-hold-at` naming `leaving`: the stopping daemon is alive
+/// with readiness NOT_SERVING, so a client that arrives now finds it Warming
+/// and spawns nothing. The client's own waiting note (stderr, said once it has
+/// looked and found a daemon not yet serving) proves it looked before the
+/// daemon is released. Once the daemon exits and nothing serves, the client
+/// starts the next daemon itself and reaches it, rather than waiting out its
+/// whole deadline for an advertisement that never comes.
 #[test]
 fn a_client_that_meets_a_leaving_daemon_starts_a_fresh_one_when_it_has_gone() {
     if !files::unix_only() {
@@ -3206,9 +3208,9 @@ fn a_client_that_meets_a_leaving_daemon_starts_a_fresh_one_when_it_has_gone() {
 // nothing else (no waiting for frontends, the drain or the exit; the daemon
 // drains, tells its frontends and stops what remains itself).
 
-// A busy child that will not end its turn, a drain of 2s asked: the command
-// returns at once with the daemon draining, the daemon exits at the drain's
-// deadline, cutting the turn, and the next daemon re-hosts the child.
+/// A busy child that will not end its turn, a drain of 2s asked: the command
+/// returns at once with the daemon draining, the daemon exits at the drain's
+/// deadline, cutting the turn, and the next daemon re-hosts the child.
 #[test]
 fn a_daemon_stop_with_a_span_schedules_the_drain_and_returns_while_it_runs() {
     if !files::runs_scripts() {
@@ -3247,8 +3249,8 @@ fn a_daemon_stop_with_a_span_schedules_the_drain_and_returns_while_it_runs() {
     rehosted_resuming(&world);
 }
 
-// A duration that is no span (nor `now`) is refused before anything is
-// asked (exit 48), naming what was given.
+/// A duration that is no span (nor `now`) is refused before anything is
+/// asked (exit 48), naming what was given.
 #[test]
 fn a_daemon_stop_duration_that_is_no_span_is_refused() {
     if !files::runs_scripts() {
@@ -3267,7 +3269,7 @@ fn a_daemon_stop_duration_that_is_no_span_is_refused() {
     );
 }
 
-// With nothing serving, a stop says so, starts nothing, and succeeds.
+/// With nothing serving, a stop says so, starts nothing, and succeeds.
 #[test]
 fn a_daemon_stop_with_nothing_running_says_so_and_starts_nothing() {
     if !files::runs_scripts() {
@@ -3280,12 +3282,12 @@ fn a_daemon_stop_with_nothing_running_says_so_and_starts_nothing() {
     assert!(!world.serving(), "no daemon was started");
 }
 
-// A daemon whose loop is stalled (its liveness NOT_SERVING; `test-wedge-loop`
-// parks the loop and `test-stale-after-ms` makes it look so at once) still
-// holds the store: a stop never reports it absent. A plain stop gives it the
-// grace (`test-stall-grace-ms` shortens it) and then kills its pid (owner
-// ruling D14c, stuck-boil): the command succeeds and says it killed it, and
-// the process is gone.
+/// A daemon whose loop is stalled (its liveness NOT_SERVING; `test-wedge-loop`
+/// parks the loop and `test-stale-after-ms` makes it look so at once) still
+/// holds the store: a stop never reports it absent. A plain stop gives it the
+/// grace (`test-stall-grace-ms` shortens it) and then kills its pid (owner
+/// ruling D14c, stuck-boil): the command succeeds and says it killed it, and
+/// the process is gone.
 #[test]
 fn a_daemon_stop_kills_a_stalled_daemon_after_the_grace() {
     if !files::unix_only() {
@@ -3317,8 +3319,8 @@ fn a_daemon_stop_kills_a_stalled_daemon_after_the_grace() {
     );
 }
 
-// A drain only asks, so a stalled daemon cannot hear it: it is named as
-// stalled, not killed (the kill is the plain stop's).
+/// A drain only asks, so a stalled daemon cannot hear it: it is named as
+/// stalled, not killed (the kill is the plain stop's).
 #[test]
 fn a_daemon_drain_names_a_stalled_daemon_and_does_not_kill_it() {
     if !files::unix_only() {
@@ -3349,11 +3351,11 @@ fn a_daemon_drain_names_a_stalled_daemon_and_does_not_kill_it() {
     );
 }
 
-// Owner ruling D26 (2026-12-05): the supervisor reads the home config and
-// fails fast. A home config that does not read fails the command that would
-// have started the daemon, in seconds and with the config named (exit 32, not
-// the 48 a client waits on); no daemon was ever started, and the cause is the
-// supervisor's own, in the daemon's log, not the command's.
+/// Owner ruling D26 (2026-12-05): the supervisor reads the home config and
+/// fails fast. A home config that does not read fails the command that would
+/// have started the daemon, in seconds and with the config named (exit 32, not
+/// the 48 a client waits on); no daemon was ever started, and the cause is the
+/// supervisor's own, in the daemon's log, not the command's.
 #[test]
 fn a_home_config_that_does_not_read_fails_the_command_that_starts_the_daemon_at_once() {
     let world = World::new();

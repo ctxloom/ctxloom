@@ -134,9 +134,9 @@ impl Stub {
     }
 }
 
-// The stub answers what the protocol asks, through a real exec of the
-// compiled program (the crate's own tests cover its answers; these hold that
-// the binary a test registers is the one that was built and answers).
+/// The stub answers what the protocol asks, through a real exec of the
+/// compiled program (the crate's own tests cover its answers; these hold that
+/// the binary a test registers is the one that was built and answers).
 #[test]
 fn the_compiled_stub_answers_version_and_loadout_through_a_real_exec() {
     if !files::runs_scripts() {

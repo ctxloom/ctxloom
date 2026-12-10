@@ -376,8 +376,8 @@ impl Drop for World {
     }
 }
 
-// S45, OD-2: started with no session to speak as, the server refuses rather
-// than act as "the user": a decline, its code its crate's.
+/// S45, OD-2: started with no session to speak as, the server refuses rather
+/// than act as "the user": a decline, its code its crate's.
 #[test]
 fn test_mcp_serve_without_a_session_name_is_refused() {
     let project = Project::initialized();
@@ -396,10 +396,10 @@ fn test_mcp_serve_without_a_session_name_is_refused() {
     );
 }
 
-// S45 (startup): `initialize` and `tools/list` are answered from a static
-// list, reaching no daemon (claude must not time the server out while one
-// starts); stdout carries JSON-RPC and nothing else; the end of its input
-// ends it, exit 0.
+/// S45 (startup): `initialize` and `tools/list` are answered from a static
+/// list, reaching no daemon (claude must not time the server out while one
+/// starts); stdout carries JSON-RPC and nothing else; the end of its input
+/// ends it, exit 0.
 #[test]
 fn test_mcp_serve_offers_its_tools_without_reaching_a_daemon() {
     let project = Project::initialized();
@@ -428,9 +428,9 @@ fn test_mcp_serve_offers_its_tools_without_reaching_a_daemon() {
     );
 }
 
-// A call that has to start the daemon waits for it on a worker thread and
-// says on stderr what it waits for: the process holds no lock on stderr
-// that thread could wait on, so the call is answered and the note is said.
+/// A call that has to start the daemon waits for it on a worker thread and
+/// says on stderr what it waits for: the process holds no lock on stderr
+/// that thread could wait on, so the call is answered and the note is said.
 #[test]
 fn test_a_call_that_starts_the_daemon_says_its_wait_and_is_answered() {
     let world = World::new();
@@ -443,11 +443,11 @@ fn test_a_call_that_starts_the_daemon_says_its_wait_and_is_answered() {
     assert!(err.contains("ctxloom-compose-daemon-waiting"), "{err}");
 }
 
-// S46: `session_list` answers the daemon's `ListSessions` as compact rows
-// (name, title, state, agent, engine, owner) and `session_show` its
-// `GetSession` without the tags, in the project the session's name names
-// (OD-2); `session_show` takes a harp of that project
-// or a full name.
+/// S46: `session_list` answers the daemon's `ListSessions` as compact rows
+/// (name, title, state, agent, engine, owner) and `session_show` its
+/// `GetSession` without the tags, in the project the session's name names
+/// (OD-2); `session_show` takes a harp of that project
+/// or a full name.
 #[test]
 fn test_session_list_and_show_answer_the_daemons_sessions() {
     let world = World::new();
@@ -498,12 +498,12 @@ fn test_session_list_and_show_answer_the_daemons_sessions() {
     assert_eq!(code, 0, "{err}");
 }
 
-// Peer tools: `session_list` with `all` lists every project's sessions, each
-// with its full name, and `message_send` wakes one of another project by that
-// name, from the calling session, once a frontend watches it. The recipient
-// holds the message pending as a wake, attributed to its sender by full name.
-// A steer to a session that is no child is refused, and a reply carries the id
-// it answers.
+/// Peer tools: `session_list` with `all` lists every project's sessions, each
+/// with its full name, and `message_send` wakes one of another project by that
+/// name, from the calling session, once a frontend watches it. The recipient
+/// holds the message pending as a wake, attributed to its sender by full name.
+/// A steer to a session that is no child is refused, and a reply carries the id
+/// it answers.
 #[test]
 fn test_a_session_lists_and_wakes_a_session_of_another_project() {
     let world = World::new();
@@ -576,7 +576,7 @@ fn test_a_session_lists_and_wakes_a_session_of_another_project() {
     assert_eq!(code, 0, "{err}");
 }
 
-// Peer tools: a full name no session holds is refused in the domain's words.
+/// Peer tools: a full name no session holds is refused in the domain's words.
 #[test]
 fn test_message_send_to_an_unknown_full_name_is_refused_as_not_found() {
     let world = World::new();
@@ -595,9 +595,9 @@ fn test_message_send_to_an_unknown_full_name_is_refused_as_not_found() {
     assert_eq!(code, 0, "{err}");
 }
 
-// S46, slice 3 step 5: `transcript_show` answers the daemon's
-// `GetTranscript`, a session's log entries as delivered so far; a session
-// with none captured is a typed refusal, said as the tool's error.
+/// S46, slice 3 step 5: `transcript_show` answers the daemon's
+/// `GetTranscript`, a session's log entries as delivered so far; a session
+/// with none captured is a typed refusal, said as the tool's error.
 #[test]
 fn test_transcript_show_answers_the_lines_delivered_so_far() {
     let world = World::new();
@@ -631,11 +631,11 @@ fn test_transcript_show_answers_the_lines_delivered_so_far() {
     assert_eq!(code, 0, "{err}");
 }
 
-// S46, slice 3 step 6: `context_assemble` loads the premised fragments the
-// agent chose (its `bundles` argument, the names its premise index lists)
-// through the daemon's `AssembleContext`, from the project's registered
-// root; what it names alone, no default profile; a name nobody has is
-// said, never a refusal.
+/// S46, slice 3 step 6: `context_assemble` loads the premised fragments the
+/// agent chose (its `bundles` argument, the names its premise index lists)
+/// through the daemon's `AssembleContext`, from the project's registered
+/// root; what it names alone, no default profile; a name nobody has is
+/// said, never a refusal.
 #[test]
 fn test_context_assemble_loads_the_fragments_the_agent_chose() {
     let world = World::new();
@@ -696,15 +696,15 @@ const OLDER: &str = "v0.0.1-abcdef0";
 /// A stamp of a version above any this repository builds.
 const NEWER_STAMP: &str = "v99.0.0-abcdef0";
 
-// OD-3 (owner, 2026-11-14), on the revision contract (owner rulings
-// 2026-12-04, 2026-12-05): a session's call that offers a NEWER PACKAGE than an
-// idle daemon accepts: the old daemon is asked to stop (a lifecycle call, which
-// offers the daemon API's family alone; never a drain, OD-62; it hosts
-// nothing, so it ends nothing) and exits, and this binary starts its own. The
-// test's client offers a package newer than ANY daemon of this binary's
-// revision accepts, so the call itself is then refused by the daemon it
-// started, naming the package; in the field a newer client's own daemon
-// accepts what it offers.
+/// OD-3 (owner, 2026-11-14), on the revision contract (owner rulings
+/// 2026-12-04, 2026-12-05): a session's call that offers a NEWER PACKAGE than an
+/// idle daemon accepts: the old daemon is asked to stop (a lifecycle call, which
+/// offers the daemon API's family alone; never a drain, OD-62; it hosts
+/// nothing, so it ends nothing) and exits, and this binary starts its own. The
+/// test's client offers a package newer than ANY daemon of this binary's
+/// revision accepts, so the call itself is then refused by the daemon it
+/// started, naming the package; in the field a newer client's own daemon
+/// accepts what it offers.
 #[test]
 fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_starts_its_own() {
     if !super::files::exists("/proc/self/stat") {
@@ -737,8 +737,8 @@ fn test_a_newer_package_call_stops_an_idle_daemon_that_cannot_serve_it_and_start
     assert_eq!(code, 0, "{err}");
 }
 
-// A call of a NEWER stamp that offers the daemon's packages is served by the
-// daemon it met, which serves on: the stamp decides nothing.
+/// A call of a NEWER stamp that offers the daemon's packages is served by the
+/// daemon it met, which serves on: the stamp decides nothing.
 #[test]
 fn test_a_newer_stamp_offering_the_same_packages_is_served_and_stops_nothing() {
     let world = World::new();
@@ -753,11 +753,11 @@ fn test_a_newer_stamp_offering_the_same_packages_is_served_and_stops_nothing() {
     assert_eq!(code, 0, "{err}");
 }
 
-// A session's MCP server of an OLDER stamp that offers the daemon's packages
-// is served by it, whatever the stamps: a session already running across an
-// upgrade keeps its tools, and the daemon serves on (neither replaced nor
-// stopped). The tool is `context_assemble`, whose request carries a Caller: the
-// stamp in it decides nothing, the offer in the header does.
+/// A session's MCP server of an OLDER stamp that offers the daemon's packages
+/// is served by it, whatever the stamps: a session already running across an
+/// upgrade keeps its tools, and the daemon serves on (neither replaced nor
+/// stopped). The tool is `context_assemble`, whose request carries a Caller: the
+/// stamp in it decides nothing, the offer in the header does.
 #[test]
 fn test_an_older_stamp_offering_the_same_packages_is_served_and_the_daemon_serves_on() {
     let world = World::new();

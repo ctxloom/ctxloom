@@ -67,10 +67,10 @@ fn create_reviewer(project: &Project) {
         .succeeds();
 }
 
-// skill.feature's dropped Scenario: Alice authors a skill package and its
-// listing and show reflect the real tree (the create: Go's SKILL.md, bytes and
-// answers; the rule named the mode on disk the truth, which owner ruling
-// 2026-11-12 contradicts: the sidecar says)
+/// skill.feature's dropped Scenario: Alice authors a skill package and its
+/// listing and show reflect the real tree (the create: Go's SKILL.md, bytes and
+/// answers; the rule named the mode on disk the truth, which owner ruling
+/// 2026-11-12 contradicts: the sidecar says)
 #[test]
 fn test_alice_authors_a_skill_package_and_its_listing_and_show_reflect_the_real_tree() {
     for flags in FORMATS {
@@ -141,10 +141,10 @@ fn test_alice_authors_a_skill_package_and_its_listing_and_show_reflect_the_real_
         .contains("vault");
 }
 
-// operations skill create (documented condition): the default description,
-// and the refusals that write nothing: a skill that is there, a bundle that
-// is not, a name that is no single path segment (Go wrote `a/b` and left the
-// bundle unreadable).
+/// operations skill create (documented condition): the default description,
+/// and the refusals that write nothing: a skill that is there, a bundle that
+/// is not, a name that is no single path segment (Go wrote `a/b` and left the
+/// bundle unreadable).
 #[test]
 fn test_creating_a_skill_refuses_what_it_must_and_writes_nothing() {
     let project = project_with_bundles();
@@ -175,8 +175,8 @@ fn test_creating_a_skill_refuses_what_it_must_and_writes_nothing() {
     project.run(&["bundle", "skill", "list"]).succeeds();
 }
 
-// skill.feature: Scenario Outline: Removing a skill drops its on-disk
-// directory
+/// skill.feature: Scenario Outline: Removing a skill drops its on-disk
+/// directory
 #[test]
 fn test_removing_a_skill_drops_its_on_disk_directory() {
     for flags in FORMATS {
@@ -239,8 +239,8 @@ fn test_removing_a_skill_drops_its_on_disk_directory() {
     }
 }
 
-// skill.feature: Scenario: Removing a skill nobody created is refused, not
-// silently reported as done
+/// skill.feature: Scenario: Removing a skill nobody created is refused, not
+/// silently reported as done
 #[test]
 fn test_removing_a_skill_nobody_created_is_refused_not_silently_reported_as_done() {
     let project = project_with_bundles();
@@ -256,8 +256,8 @@ fn test_removing_a_skill_nobody_created_is_refused_not_silently_reported_as_done
         .contains("never-created");
 }
 
-// skill.feature: Scenario: A skill's files survive export and import
-// byte-for-byte
+/// skill.feature: Scenario: A skill's files survive export and import
+/// byte-for-byte
 #[test]
 fn test_a_skills_files_survive_export_and_import_byte_for_byte() {
     for flags in FORMATS {
@@ -351,9 +351,9 @@ fn test_a_skills_files_survive_export_and_import_byte_for_byte() {
     }
 }
 
-// plan over Go (§8.2: exec bits only from the sidecar's `executable:`): a
-// script that is executable on disk but not declared in the sidecar travels
-// as a plain file, and lands as one.
+/// plan over Go (§8.2: exec bits only from the sidecar's `executable:`): a
+/// script that is executable on disk but not declared in the sidecar travels
+/// as a plain file, and lands as one.
 #[test]
 fn test_an_exec_bit_on_disk_but_not_in_the_sidecar_does_not_travel() {
     if !files::keeps_exec_bits() {
@@ -391,8 +391,8 @@ fn test_an_exec_bit_on_disk_but_not_in_the_sidecar_does_not_travel() {
     );
 }
 
-// plan over Go (§10 S2: an import over an existing item refuses, and the
-// local edit survives): Go replaced the skill in silence.
+/// plan over Go (§10 S2: an import over an existing item refuses, and the
+/// local edit survives): Go replaced the skill in silence.
 #[test]
 fn test_importing_over_an_existing_skill_refuses_and_the_local_edit_survives() {
     let project = project_with_bundles();
@@ -449,10 +449,10 @@ fn test_importing_over_an_existing_skill_refuses_and_the_local_edit_survives() {
     project.file_is_absent(&format!("{LANDED}/skills/reviewer/notes.md"));
 }
 
-// operations skill export/import (documented conditions): export refuses to
-// overwrite a file that is there and names a skill that is not; import
-// refuses what is no archive, a missing archive and a missing bundle, and
-// writes nothing.
+/// operations skill export/import (documented conditions): export refuses to
+/// overwrite a file that is there and names a skill that is not; import
+/// refuses what is no archive, a missing archive and a missing bundle, and
+/// writes nothing.
 #[test]
 fn test_export_and_import_refuse_what_they_must_and_write_nothing() {
     let project = project_with_bundles();

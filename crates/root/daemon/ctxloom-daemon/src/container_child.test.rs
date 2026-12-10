@@ -84,7 +84,7 @@ impl agent_feed_port::AgentFeed for Done {
     fn send(
         &self,
         recorded: agent_feed_port::Recorded,
-        _: &agent_feed_port::Cause,
+        _: &agent_feed_port::Queueing,
         _: ChildMessage,
         _: MessageDelivery,
     ) -> Result<Queued, agent_feed_port::Unsent> {

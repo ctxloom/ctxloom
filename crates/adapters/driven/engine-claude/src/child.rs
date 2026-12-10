@@ -26,7 +26,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use agent_feed_port::Recorded;
-use agent_feed_port::{AgentFeed, Cause, ChildMessage, Clearing, MessageDelivery, Queued, Unsent};
+use agent_feed_port::{
+    AgentFeed, Cause, ChildMessage, Clearing, MessageDelivery, Queued, Queueing, Unsent,
+};
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildSpec, Ended, EngineError, Exit, Launch,
     PipedProcess, ProcessControl, ProcessError, RunnerLauncher, StartedChild, Stdio, TurnCommand,
@@ -353,7 +355,7 @@ impl AgentFeed for Control {
     fn send(
         &self,
         recorded: Recorded,
-        _: &Cause,
+        _: &Queueing,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {

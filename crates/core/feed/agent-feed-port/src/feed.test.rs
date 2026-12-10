@@ -2,8 +2,8 @@
 //! rule 6); the token it takes is this crate's.
 
 use crate::{
-    AgentFeed, Cause, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, NoFeed, Recorded,
-    Unsent,
+    AgentFeed, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, NoFeed, Queueing,
+    Recorded, Unsent,
 };
 
 // A medium implements what it takes; a feed it does not take is refused
@@ -16,7 +16,7 @@ fn a_feed_takes_only_the_inputs_it_implements() {
     assert_eq!(
         feed.send(
             token(),
-            &Cause::default(),
+            &Queueing::default(),
             ChildMessage::new("m", "t"),
             MessageDelivery::Wake
         ),

@@ -56,7 +56,7 @@ impl agent_feed_port::AgentFeed for Control {
     fn send(
         &self,
         recorded: agent_feed_port::Recorded,
-        _: &agent_feed_port::Cause,
+        _: &agent_feed_port::Queueing,
         message: ChildMessage,
         delivery: ChildDelivery,
     ) -> Result<Queued, agent_feed_port::Unsent> {
@@ -814,7 +814,7 @@ impl World {
         world
     }
 
-    fn say(&self, observation: ChildObservation) {
+    pub(crate) fn say(&self, observation: ChildObservation) {
         self.engine
             .said
             .lock()

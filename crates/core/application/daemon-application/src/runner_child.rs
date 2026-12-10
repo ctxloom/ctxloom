@@ -12,7 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent_feed_port::{
-    AgentFeed, Cause, ChildMessage, Clearing, FeedError, MessageDelivery, Queued, Recorded, Unsent,
+    AgentFeed, Cause, ChildMessage, Clearing, FeedError, MessageDelivery, Queued, Queueing,
+    Recorded, Unsent,
 };
 use run_ports::{
     ChildControl, ChildEngine, ChildError, ChildSpec, Ended, Exit, Launch, RunnerLauncher, Token,
@@ -23,9 +24,12 @@ use runs_application::Identity;
 /// page that asks it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Down {
-    /// Give the engine `message` with `delivery`, as `cause` queued it.
+    /// Give the engine `message` with `delivery`, as `cause` queued it, into
+    /// turn `turn`: the cause's own for a turn queued, the turn joined for a
+    /// steer joined to it. A turn's messages go down one Turn stream.
     Feed {
         cause: Cause,
+        turn: u64,
         message: ChildMessage,
         delivery: MessageDelivery,
     },
@@ -112,12 +116,13 @@ impl AgentFeed for RunnerChild {
     fn send(
         &self,
         recorded: Recorded,
-        cause: &Cause,
+        queueing: &Queueing,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {
         let feed = Down::Feed {
-            cause: cause.clone(),
+            cause: queueing.cause.clone(),
+            turn: queueing.turn,
             message,
             delivery,
         };

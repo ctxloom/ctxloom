@@ -135,6 +135,7 @@ fn a_feed_is_announced_for_the_turn_its_cause_names_and_given_back_unopened() {
             RUN,
             Down::Feed {
                 cause: page(4),
+                turn: 4,
                 message: ChildMessage::new("m1", "text of m1"),
                 delivery: MessageDelivery::Wake,
             },
@@ -145,9 +146,23 @@ fn a_feed_is_announced_for_the_turn_its_cause_names_and_given_back_unopened() {
     };
     let turn = ready.turn.expect("a turn");
     assert_eq!((turn.run.as_str(), turn.turn.as_str()), (RUN, "4"));
+    // A steer joined to turn 4 by page 6 goes down turn 4's stream, which
+    // is announced already: no second TurnReady.
+    streams
+        .tell(
+            RUN,
+            Down::Feed {
+                cause: page(6),
+                turn: 4,
+                message: ChildMessage::new("m2", "text of m2"),
+                delivery: MessageDelivery::Steer,
+            },
+        )
+        .unwrap();
+    assert!(down.try_recv().is_err(), "one turn, one TurnReady");
     assert!(streams.refused(RUN).is_empty());
     drop(attachment);
-    assert_eq!(streams.refused(RUN), ["m1"]);
+    assert_eq!(streams.refused(RUN), ["m1", "m2"]);
 }
 
 #[test]

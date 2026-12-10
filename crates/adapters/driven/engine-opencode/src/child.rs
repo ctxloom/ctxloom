@@ -52,7 +52,9 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{Client, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, Lines};
 use agent_feed_port::Recorded;
-use agent_feed_port::{AgentFeed, Cause, ChildMessage, Clearing, MessageDelivery, Queued, Unsent};
+use agent_feed_port::{
+    AgentFeed, Cause, ChildMessage, Clearing, MessageDelivery, Queued, Queueing, Unsent,
+};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::{FutureExt, StreamExt};
 use run_ports::{
@@ -625,7 +627,7 @@ impl AgentFeed for Control {
     fn send(
         &self,
         recorded: Recorded,
-        _: &Cause,
+        _: &Queueing,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {

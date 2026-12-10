@@ -114,6 +114,7 @@ impl RunnerStreams for Runners {
         match down {
             Down::Feed {
                 cause,
+                turn: into_turn,
                 message,
                 delivery,
             } => {
@@ -131,7 +132,11 @@ impl RunnerStreams for Runners {
                     self.refused.lock().unwrap().push((run.to_string(), id));
                     return Ok(());
                 }
-                match control.send(cited(Gate::TurnQueued), &cause, message, delivery) {
+                let queueing = agent_feed_port::Queueing {
+                    cause: cause.clone(),
+                    turn: into_turn,
+                };
+                match control.send(cited(Gate::TurnQueued), &queueing, message, delivery) {
                     Ok(Queued::Written | Queued::Interrupting | Queued::Already) => {
                         refusing.remove(&turn);
                         let fed = runner_core::Fact::TurnFed {
@@ -519,4 +524,52 @@ async fn a_stop_closes_the_engine_citing_the_page_that_asked_it() {
         })
         .collect();
     assert_eq!(closes, [Some(asked)]);
+}
+
+// One Turn stream per turn (design 3.3): a steer the run joined to the turn
+// in flight goes down that turn, citing the `MessagesJoined` page that
+// recorded it, never a turn of its own.
+#[tokio::test]
+async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
+    UNDER_RUNNER.with(|under| under.set(true));
+    let mut world = World::hosting().await;
+    world
+        .handle(CHILD, message_to_child("m1", Delivery::Wake))
+        .await;
+    world.tick().await;
+    world.say(run_ports::ChildObservation::TurnStarted {
+        message_ids: vec!["m1".to_string()],
+    });
+    world.tick().await;
+    world
+        .handle(CHILD, message_to_child("m2", Delivery::Steer))
+        .await;
+    for _ in 0..2 {
+        world.tick().await;
+    }
+    let queued = queued_turns(&world).await;
+    let joined = last_page(&world, run_cover(), |any| {
+        matches!(RunEvent::from_any(any), Ok(RunEvent::MessagesJoined(_)))
+    })
+    .await;
+    let feeds: Vec<(String, u64, Cause)> = told(&Runners::of_this_test())
+        .into_iter()
+        .filter_map(|down| match down {
+            Down::Feed {
+                cause,
+                turn,
+                message,
+                ..
+            } => Some((message.id, turn, cause)),
+            _ => None,
+        })
+        .collect();
+    let first = Cause::on(runs::RUN_DOMAIN, &child_run(), queued[0]);
+    assert_eq!(
+        feeds,
+        [
+            ("m1".to_string(), queued[0], first),
+            ("m2".to_string(), queued[0], joined),
+        ]
+    );
 }

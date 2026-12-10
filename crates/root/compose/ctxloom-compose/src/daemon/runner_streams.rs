@@ -57,16 +57,16 @@ pub(crate) fn feed_of(cause: &Cause, message: ChildMessage, delivery: MessageDel
 impl RunnerStreams for RegistryStreams {
     fn tell(&self, run: &str, down: Down) -> Result<(), FeedError> {
         let sent = match down {
-            // A turn is named by the page that queued it.
+            // A turn is named by the page that queued it: a steer joined to
+            // it goes down the same Turn stream (design 3.3).
             Down::Feed {
                 cause,
+                turn,
                 message,
                 delivery,
-            } => self.registry.feed(
-                run,
-                &cause.sequence.to_string(),
-                feed_of(&cause, message, delivery),
-            ),
+            } => self
+                .registry
+                .feed(run, &turn.to_string(), feed_of(&cause, message, delivery)),
             Down::Clear { clearing } => self
                 .registry
                 .send(

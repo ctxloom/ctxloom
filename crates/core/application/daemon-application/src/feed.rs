@@ -31,7 +31,9 @@
 //! own turn start records it fed; an engine that exits holding it leaves it
 //! in the buffer, and the run's end gives it back to the next run.
 
-use agent_feed_port::{Cause, ChildMessage, Gate, MessageDelivery, Queued, Recorded, Unsent};
+use agent_feed_port::{
+    Cause, ChildMessage, Gate, MessageDelivery, Queued, Queueing, Recorded, Unsent,
+};
 use angzarr_embedded::v1::{event_page, Cover, DeliveryOutcome, EventBook, Uuid};
 use angzarr_embedded::{Failure, Payload};
 use pending_messages::{PendingMessage, Unfed};
@@ -90,10 +92,13 @@ fn hand(hosted: &mut Hosted, entry: &Unfed, right: Right) -> Handed {
         let Some(token) = right.token() else {
             return Handed { taken: at, written };
         };
-        let cause = Cause::on(runs::RUN_DOMAIN, &hosted.at.run(), entry.turn);
+        let queueing = Queueing {
+            cause: Cause::on(runs::RUN_DOMAIN, &hosted.at.run(), entry.turn),
+            turn: entry.into_turn,
+        };
         let sent: Result<Queued, Unsent> = hosted.control.send(
             token,
-            &cause,
+            &queueing,
             ChildMessage::new(message.message_id.clone(), message.text.clone()),
             delivery,
         );
@@ -114,8 +119,9 @@ fn hand(hosted: &mut Hosted, entry: &Unfed, right: Right) -> Handed {
 }
 
 /// The page, in `books`, that recorded the turn the delivery queued: its
-/// sequence, and whether it was a steer taken into the turn in flight.
-fn queued_page<'a>(books: impl IntoIterator<Item = &'a EventBook>) -> Option<(u64, bool)> {
+/// sequence, and for a steer taken into the turn in flight, the turn it
+/// joined.
+fn queued_page<'a>(books: impl IntoIterator<Item = &'a EventBook>) -> Option<(u64, Option<u64>)> {
     books
         .into_iter()
         .flat_map(|book| book.pages.iter())
@@ -124,8 +130,8 @@ fn queued_page<'a>(books: impl IntoIterator<Item = &'a EventBook>) -> Option<(u6
                 return None;
             };
             match RunEvent::from_any(any).ok()? {
-                RunEvent::TurnQueued(_) => Some((page.sequence, false)),
-                RunEvent::MessagesJoined(_) => Some((page.sequence, true)),
+                RunEvent::TurnQueued(_) => Some((page.sequence, None)),
+                RunEvent::MessagesJoined(joined) => Some((page.sequence, Some(joined.turn))),
                 _ => None,
             }
         })
@@ -191,7 +197,8 @@ impl<E: Edge + 'static> Daemon<E> {
             let entry = Unfed {
                 turn,
                 messages: messages.to_vec(),
-                steers: joined,
+                steers: joined.is_some(),
+                into_turn: joined.unwrap_or(turn),
             };
             self.hand_entry(at, &entry, Right::Answered).await;
         }

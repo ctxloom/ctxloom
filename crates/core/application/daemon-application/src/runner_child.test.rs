@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_feed_port::{
-    AgentFeed, Cause, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, Queued, Recorded,
-    Unsent,
+    AgentFeed, Cause, ChildMessage, Clearing, FeedError, Gate, MessageDelivery, Queued, Queueing,
+    Recorded, Unsent,
 };
 use run_ports::{ChildControl, ChildError};
 
@@ -63,6 +63,14 @@ fn page(sequence: u64) -> Cause {
     Cause::on("runs", RUN, sequence)
 }
 
+/// A turn queued by the page at `sequence`, its messages into that turn.
+fn queued(sequence: u64) -> Queueing {
+    Queueing {
+        cause: page(sequence),
+        turn: sequence,
+    }
+}
+
 fn detached() -> FeedError {
     FeedError::RunnerDetached {
         run: RUN.to_string(),
@@ -77,7 +85,7 @@ fn a_message_is_fed_down_the_runners_streams_and_held() {
     let streams = Arc::new(Streams::default());
     let sent = child(&streams).send(
         token(),
-        &page(4),
+        &queued(4),
         ChildMessage::new("m-1", "look at the build"),
         MessageDelivery::Steer,
     );
@@ -88,11 +96,33 @@ fn a_message_is_fed_down_the_runners_streams_and_held() {
             RUN.to_string(),
             Down::Feed {
                 cause: page(4),
+                turn: 4,
                 message: ChildMessage::new("m-1", "look at the build"),
                 delivery: MessageDelivery::Steer,
             }
         )]
     );
+}
+
+// A steer joined to the turn in flight cites the page that joined it and
+// goes into the turn it joined.
+#[test]
+fn a_joined_steer_is_fed_into_the_turn_it_joined() {
+    let streams = Arc::new(Streams::default());
+    let joined = Queueing {
+        cause: page(6),
+        turn: 4,
+    };
+    let _ = child(&streams).send(
+        token(),
+        &joined,
+        ChildMessage::new("m-2", "also this"),
+        MessageDelivery::Steer,
+    );
+    assert!(matches!(
+        &streams.told()[0].1,
+        Down::Feed { cause, turn: 4, .. } if *cause == page(6)
+    ));
 }
 
 // The risk of a synchronous feed over an asynchronous link: a runner that is
@@ -108,7 +138,7 @@ fn a_runner_that_cannot_take_it_hands_the_token_back() {
         let streams = Streams::refusing(error.clone());
         let sent = child(&streams).send(
             token(),
-            &page(4),
+            &queued(4),
             ChildMessage::new("m-1", "t"),
             MessageDelivery::Wake,
         );

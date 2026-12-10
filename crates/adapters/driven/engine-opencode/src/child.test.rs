@@ -195,7 +195,7 @@ impl Running {
             .control
             .send(
                 token(),
-                &agent_feed_port::Cause::default(),
+                &agent_feed_port::Queueing::default(),
                 message(id, text),
                 delivery,
             )
@@ -452,7 +452,7 @@ fn a_child_carries_many_turns_in_one_process() {
     assert_eq!(
         running.child.control.send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-3", "third"),
             MessageDelivery::Wake
         ),
@@ -707,7 +707,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     assert_eq!(
         running.child.control.send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-2", "again"),
             MessageDelivery::Wake
         ),

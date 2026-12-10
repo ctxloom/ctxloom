@@ -141,6 +141,15 @@ impl Cause {
     }
 }
 
+/// What a fed message answers to: the page that recorded it, and the turn
+/// its messages go into, which is that page's own for a `TurnQueued` and the
+/// turn joined for a `MessagesJoined`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Queueing {
+    pub cause: Cause,
+    pub turn: u64,
+}
+
 /// A clear handed to a child: its id, and the `ClearHanded` page that
 /// recorded it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -162,17 +171,17 @@ pub struct Unsent {
 /// terminal session's messaging socket, an engine's hook context. A medium
 /// implements the inputs it takes; the rest refuse.
 pub trait AgentFeed: Send + Sync {
-    /// Send `message` into the child's conversation with `delivery`, as the
-    /// page `cause` recorded it (its turn's queueing or joining). A send that
+    /// Send `message` into the child's conversation with `delivery`, as its
+    /// `queueing` recorded it (its turn's queueing or joining). A send that
     /// fails hands the token back ([`Unsent`]).
     fn send(
         &self,
         recorded: Recorded,
-        cause: &Cause,
+        queueing: &Queueing,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, Unsent> {
-        let _ = (cause, message, delivery);
+        let _ = (queueing, message, delivery);
         Err(Unsent {
             error: FeedError::Closed,
             recorded,

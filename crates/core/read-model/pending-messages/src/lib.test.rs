@@ -549,6 +549,15 @@ fn entry(turn: u64, messages: &[&PendingMessage], steers: bool) -> Unfed {
         turn,
         messages: messages.iter().map(|m| (*m).clone()).collect(),
         steers,
+        into_turn: turn,
+    }
+}
+
+/// A join's entry: recorded by the page at `turn`, into the turn `into`.
+fn joined_entry(turn: u64, into: u64, messages: &[&PendingMessage]) -> Unfed {
+    Unfed {
+        into_turn: into,
+        ..entry(turn, messages, true)
     }
 }
 
@@ -587,6 +596,25 @@ fn a_turn_queued_is_unfed_until_a_turn_fed_drops_it() {
     assert!(pending.unfed_runs().is_empty());
 }
 
+// A join's messages go into the turn it joined, not a turn of their own: its
+// entry names that turn beside the page that recorded the join.
+#[test]
+fn a_joined_steers_entry_names_the_turn_it_joined() {
+    let (m1, m2) = (
+        message("m1", Delivery::Wake),
+        message("m2", Delivery::Steer),
+    );
+    let pending = buffered(&[&m1, &m2], vec![queued(&["m1"]), joined(1, &["m2"])]);
+    let unfed = pending.unfed(&run_text(1, 1));
+    assert_eq!(
+        unfed
+            .iter()
+            .map(|e| (e.turn, e.into_turn))
+            .collect::<Vec<_>>(),
+        [(1, 1), (2, 1)]
+    );
+}
+
 // A steer taken into the turn in flight is an entry of its own, fed as steers.
 #[test]
 fn a_joined_steer_is_an_entry_of_its_own_fed_as_a_steer() {
@@ -597,7 +625,7 @@ fn a_joined_steer_is_an_entry_of_its_own_fed_as_a_steer() {
     let pending = buffered(&[&m1, &m2], vec![queued(&["m1"]), joined(1, &["m2"])]);
     assert_eq!(
         pending.unfed(&run_text(1, 1)),
-        vec![entry(1, &[&m1], false), entry(2, &[&m2], true)]
+        vec![entry(1, &[&m1], false), joined_entry(2, 1, &[&m2])]
     );
 }
 
@@ -784,7 +812,7 @@ fn an_entry_whose_message_is_not_folded_yet_is_withheld_with_those_behind_it() {
     pending.project(&on_session(1, 1, vec![sent(&m1)])).unwrap();
     assert_eq!(
         pending.unfed(&run),
-        vec![entry(1, &[&m1], false), entry(2, &[&m2], true)]
+        vec![entry(1, &[&m1], false), joined_entry(2, 1, &[&m2])]
     );
 }
 

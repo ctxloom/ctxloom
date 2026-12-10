@@ -432,7 +432,7 @@ fn a_child_carries_many_turns_in_one_process() {
         control
             .send(
                 token(),
-                &agent_feed_port::Cause::default(),
+                &agent_feed_port::Queueing::default(),
                 message("m-1", "first"),
                 MessageDelivery::Wake
             )
@@ -449,7 +449,7 @@ fn a_child_carries_many_turns_in_one_process() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-2", "second"),
             MessageDelivery::Wake,
         )
@@ -487,7 +487,7 @@ fn a_child_carries_many_turns_in_one_process() {
     assert_eq!(
         running.child.control.send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-3", "third"),
             MessageDelivery::Wake
         ),
@@ -510,7 +510,7 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-1", "LONG count"),
             MessageDelivery::Wake,
         )
@@ -524,7 +524,7 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
             .control
             .send(
                 token(),
-                &agent_feed_port::Cause::default(),
+                &agent_feed_port::Queueing::default(),
                 message("m-2", "held"),
                 MessageDelivery::Wake
             )
@@ -537,7 +537,7 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
             .control
             .send(
                 token(),
-                &agent_feed_port::Cause::default(),
+                &agent_feed_port::Queueing::default(),
                 message("m-3", "steered"),
                 MessageDelivery::Interrupt
             )
@@ -584,7 +584,7 @@ fn a_clear_rotates_the_native_id() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-1", "remember"),
             MessageDelivery::Wake,
         )
@@ -609,7 +609,7 @@ fn a_clear_rotates_the_native_id() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-2", "recall"),
             MessageDelivery::Wake,
         )
@@ -632,7 +632,7 @@ fn an_end_mid_turn_interrupts_it_and_answers_what_was_held() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-1", "LONG work"),
             MessageDelivery::Wake,
         )
@@ -643,7 +643,7 @@ fn an_end_mid_turn_interrupts_it_and_answers_what_was_held() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-2", "later"),
             MessageDelivery::Wake,
         )
@@ -685,7 +685,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-1", "EXIT now"),
             MessageDelivery::Wake,
         )
@@ -716,7 +716,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     assert_eq!(
         running.child.control.send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-2", "again"),
             MessageDelivery::Wake
         ),
@@ -833,7 +833,7 @@ fn an_interrupt_asks_a_turn_in_flight_and_nothing_when_idle() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-1", "LONG count"),
             MessageDelivery::Wake,
         )
@@ -889,7 +889,7 @@ fn a_claude_child_converses_over_handed_pipes() {
         .control
         .send(
             token(),
-            &agent_feed_port::Cause::default(),
+            &agent_feed_port::Queueing::default(),
             message("m-1", "hello"),
             MessageDelivery::Wake,
         )

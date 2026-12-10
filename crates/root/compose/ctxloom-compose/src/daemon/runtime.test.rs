@@ -60,7 +60,7 @@ impl agent_feed_port::AgentFeed for Steered {
     fn send(
         &self,
         _: agent_feed_port::Recorded,
-        _: &agent_feed_port::Cause,
+        _: &agent_feed_port::Queueing,
         message: ChildMessage,
         delivery: MessageDelivery,
     ) -> Result<Queued, agent_feed_port::Unsent> {
@@ -137,7 +137,7 @@ fn an_unrelated_request_and_a_steer_complete_while_more_turns_than_workers_are_p
                 .send(
                     agent_feed_port::Recorded::applied(agent_feed_port::Gate::TurnQueued, true)
                         .expect("a recorded turn"),
-                    &agent_feed_port::Cause::default(),
+                    &agent_feed_port::Queueing::default(),
                     ChildMessage::new("m-1", "stop"),
                     MessageDelivery::Steer,
                 )

@@ -76,6 +76,9 @@ pub struct Unfed {
     /// Every one is fed as a steer: the entry is a join, or the rest of a
     /// turn whose first message was fed already.
     pub steers: bool,
+    /// The turn its messages go into: [`Unfed::turn`] for a turn queued, the
+    /// turn joined (its `TurnQueued` page) for a join.
+    pub into_turn: u64,
 }
 
 /// The ids of a turn (or a join) a run recorded and no fed record has
@@ -108,6 +111,8 @@ struct Entry {
     /// Every one is fed as a steer: a join, or the rest of a turn whose first
     /// message was fed already.
     steers: bool,
+    /// The turn its messages go into: its own page, or the turn joined.
+    into_turn: u64,
 }
 
 /// Drop `ids` from `entries`. An entry that loses some but not all of its
@@ -139,10 +144,16 @@ struct Carried {
 }
 
 impl Carried {
-    /// Record `ids`, queued by the page at `turn`, as carried and unfed.
-    fn record(&mut self, turn: u64, ids: Vec<String>, steers: bool) {
+    /// Record `ids`, queued by the page at `turn` into turn `into_turn`, as
+    /// carried and unfed.
+    fn record(&mut self, turn: u64, ids: Vec<String>, steers: bool, into_turn: u64) {
         self.ids.extend(ids.iter().cloned());
-        self.unfed.push(Entry { turn, ids, steers });
+        self.unfed.push(Entry {
+            turn,
+            ids,
+            steers,
+            into_turn,
+        });
     }
 
     /// `ids` were fed (the engine's own start or end of them): they are owed
@@ -251,10 +262,14 @@ impl Pending {
         let run = self.runs.entry(root.to_vec()).or_default();
         match event {
             RunEvent::RunEnqueued(enqueued) => run.session = enqueued.session,
-            RunEvent::TurnQueued(queued) => run.record(sequence, queued.message_ids, false),
+            RunEvent::TurnQueued(queued) => {
+                run.record(sequence, queued.message_ids, false, sequence);
+            }
             // A steer taken into the turn in flight is carried by it, and fed
             // as a steer.
-            RunEvent::MessagesJoined(joined) => run.record(sequence, joined.message_ids, true),
+            RunEvent::MessagesJoined(joined) => {
+                run.record(sequence, joined.message_ids, true, joined.turn);
+            }
             RunEvent::TurnFed(fed) => run.recorded_fed(&fed.message_ids),
             // The engine started or ended the turn: it was fed, whether or
             // not the fed record followed.
@@ -415,6 +430,7 @@ impl Pending {
                 turn: entry.turn,
                 messages,
                 steers: entry.steers,
+                into_turn: entry.into_turn,
             });
         }
         unfed

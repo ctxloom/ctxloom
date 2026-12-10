@@ -523,6 +523,7 @@ fn a_recorded_turn_not_yet_fed_is_handed_to_the_hosted_child_once() {
             at: child_run(),
             entries: vec![Unfed {
                 turn: 1,
+                into_turn: 1,
                 messages: vec![
                     pending_message("m1", Delivery::Steer, "fyi"),
                     pending_message("m2", Delivery::Wake, "go"),

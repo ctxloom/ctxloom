@@ -147,6 +147,7 @@ fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
         pages: Vec::new(),
         snapshot: None,
         next_sequence: 0,
+        ..Default::default()
     };
     let folding = held.clone();
     let folded = runtime.block_on(async move {

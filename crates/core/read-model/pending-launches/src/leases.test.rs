@@ -42,6 +42,7 @@ fn run(events: Vec<RunEvent>) -> EventBook {
         next_sequence: pages.len() as u64,
         pages,
         snapshot: None,
+        ..Default::default()
     }
 }
 

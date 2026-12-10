@@ -91,6 +91,7 @@ fn on(domain: &str, first: u64, events: Vec<LibraryEvent>) -> EventBook {
         pages,
         next_sequence: next,
         snapshot: None,
+        ..Default::default()
     }
 }
 

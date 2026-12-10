@@ -303,6 +303,7 @@ fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_
                 next_sequence: pages.last().map_or(0, |p| p.sequence + 1),
                 pages,
                 snapshot: None,
+                ..Default::default()
             }),
         }))
         .unwrap();
@@ -1912,6 +1913,7 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
             next_sequence: pages.len() as u64,
             pages,
             snapshot: None,
+            ..Default::default()
         };
         ready(boards.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
     };
@@ -1991,6 +1993,7 @@ async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
                     .collect(),
                 next_sequence: 2,
                 snapshot: None,
+                ..Default::default()
             }),
         })
         .await

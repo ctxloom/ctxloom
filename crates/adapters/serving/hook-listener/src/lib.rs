@@ -40,8 +40,8 @@ use runs_application::{Edge, EdgeCommands};
 
 pub use angzarr_coordinator::Arrival;
 pub use arrived::Arrived;
+use local_serve::{DigestVerifier, Limits, LocalServer};
 pub use local_serve::{HealthReporter, ServeError, ServingStatus, TlsIdentity};
-use local_serve::{Limits, LocalServer};
 
 /// The generated coordinator service over the daemon's edge, as the
 /// listener hands it to its `front`.
@@ -120,7 +120,7 @@ impl HookListener {
             request_timeout: REQUEST_TIMEOUT,
             ..Limits::default()
         };
-        let mut server = LocalServer::builder(addr, identity, bearer)
+        let mut server = LocalServer::builder(addr, identity, DigestVerifier::new(bearer))
             .limits(limits)
             .add_service(Arrived::new(service));
         for service in beside {

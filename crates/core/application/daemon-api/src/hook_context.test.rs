@@ -386,7 +386,7 @@ async fn record(f: &Fixture, page: impl FnOnce(u64) -> angzarr_embedded::v1::Eve
         .next_sequence;
     f.world
         .store
-        .write(Write::append(stream, head, &[page(head)]))
+        .write(Write::append(stream.domain, stream, head, &[page(head)]))
         .await
         .unwrap();
 }

@@ -363,6 +363,7 @@ async fn the_core_reads_an_old_inform_as_a_marked_wake() {
     world
         .store
         .write(Write::append(
+            stream.domain,
             stream,
             head,
             &[sessions::recorded_inform(head, "old", "the tests pass")],
@@ -408,6 +409,7 @@ async fn the_cores_edge_reads_an_old_inform_as_a_wake() {
     world
         .store
         .write(Write::append(
+            stream.domain,
             stream,
             head,
             &[sessions::recorded_inform(head, "old", "the tests pass")],
@@ -1252,6 +1254,7 @@ async fn a_gap_fill_reads_an_old_inform_as_a_wake() {
     let stream = StreamRef::try_from(&cover).unwrap();
     store
         .write(Write::append(
+            stream.domain,
             stream,
             0,
             &[sessions::recorded_inform(0, "old", "the tests pass")],

@@ -47,6 +47,7 @@ fn book<E: Payload>(domain: &str, n: u8, first: u64, events: Vec<(i64, E)>) -> E
         pages,
         next_sequence: next,
         snapshot: None,
+        ..Default::default()
     }
 }
 
@@ -339,6 +340,7 @@ fn a_stream_purged_takes_its_session_out() {
         pages: vec![angzarr_embedded::angzarr_ports::tombstone::page(1)],
         next_sequence: 2,
         snapshot: None,
+        ..Default::default()
     };
     timeline.project(&gone).unwrap();
     assert!(timeline.entries(&session_id(1)).is_empty());

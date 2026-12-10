@@ -847,6 +847,7 @@ fn project_book(harp: Option<&str>, next_sequence: u64) -> angzarr_embedded::v1:
         pages,
         snapshot: None,
         next_sequence,
+        ..Default::default()
     }
 }
 
@@ -1069,6 +1070,7 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
         }],
         snapshot: None,
         next_sequence: 3,
+        ..Default::default()
     };
     angzarr_embedded::testing::block_on_ready(
         model.dispatch(&ProjectRequest { events: Some(late) }),

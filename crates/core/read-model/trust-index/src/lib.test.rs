@@ -61,6 +61,7 @@ fn on(harp: &str, domain: &str, first: u64, events: Vec<TrustEvent>) -> EventBoo
         pages,
         next_sequence: next,
         snapshot: None,
+        ..Default::default()
     }
 }
 

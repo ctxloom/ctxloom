@@ -554,7 +554,11 @@ fn a_stream_the_model_cannot_read_is_reported_and_the_others_still_fire() {
         meta: Some(EventMeta::default()),
     };
     let stream = StreamRef::try_from(&broken).unwrap();
-    ready(w.store.write(Write::append(stream, 0, &[stranger]))).unwrap();
+    ready(
+        w.store
+            .write(Write::append(stream.domain, stream, 0, &[stranger])),
+    )
+    .unwrap();
     let tick = w.tick(&mut scheduler, 100);
     assert_eq!(tick.unread, vec![broken]);
     assert_eq!(fired_of(&tick), vec![(1, 100)]);
@@ -643,6 +647,7 @@ fn a_loop_sharing_a_model_reads_what_another_driver_folded_into_it() {
         }],
         next_sequence: 1,
         snapshot: None,
+        ..Default::default()
     };
     ready(
         model.dispatch(&angzarr_embedded::angzarr_router::hpb::ProjectRequest {

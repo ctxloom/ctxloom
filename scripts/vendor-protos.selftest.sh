@@ -62,6 +62,6 @@ expect 1 "$d" "an angzarr file the manifest does not name" "not in the manifest:
 
 d=$(fresh angzarr-moved-pin)
 sed -i '1s/[0-9a-f]\{40\}/0000000000000000000000000000000000000000/' "$d/proto/third_party/io/SHA256SUMS"
-expect 1 "$d" "an angzarr-project commit other than the lock's" "Cargo.lock pins 93df3f5f821dcf75dc5146589d369bd048dcc4ca"
+expect 1 "$d" "an angzarr-project commit other than the lock's" "Cargo.lock pins 153e6aac169c64f73d9338e6481303cbd688579e"
 
 echo "ok   vendor-protos selftest"

@@ -24,13 +24,14 @@ mod error;
 
 use std::time::Duration;
 
+use angzarr_embedded::angzarr_ports::Changes;
 use angzarr_embedded::markup::pack_message;
 use angzarr_embedded::v1::{
     command_page, event_page, CommandBook, CommandPage, Cover, Fact, FactOrigin,
 };
 use angzarr_embedded::{
     ids, CatchUp, Failure, Handled, Kernel, Payload, Processed, ProjectorHandler, ReadStore,
-    Rejected, Sampled, Store, Timestamp, Watch,
+    Rejected, Sampled, Store, Timestamp,
 };
 use scheduler::{alarm_external_id, stream_for, RecordAlarmDue, SchedulerEvent, SCHEDULER_DOMAIN};
 use scheduler_due::{catch_up, DueAlarm, DueModel, ReadsDue};
@@ -115,7 +116,7 @@ impl<M: ProjectorHandler + ReadsDue> SchedulerLoop<M> {
         now: Timestamp,
     ) -> Result<Tick, LoopError>
     where
-        S: Store + ReadStore + Processed + Watch,
+        S: Store + ReadStore + Processed + Changes,
     {
         let mut tick = Tick::default();
         let caught = self
@@ -160,7 +161,7 @@ impl<M: ProjectorHandler + ReadsDue> SchedulerLoop<M> {
         mut more: impl FnMut(&Tick) -> bool,
     ) -> Result<(), LoopError>
     where
-        S: Store + ReadStore + Processed + Watch,
+        S: Store + ReadStore + Processed + Changes,
     {
         loop {
             let now = clock.now();

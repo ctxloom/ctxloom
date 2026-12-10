@@ -179,6 +179,7 @@ impl<M: Model> Guarded<M> {
             pages: owed,
             snapshot: None,
             next_sequence: book.next_sequence,
+            ..EventBook::default()
         };
         self.model.project(&trimmed)?;
         self.folds += 1;

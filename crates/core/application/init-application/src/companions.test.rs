@@ -10,6 +10,7 @@ fn answer(id: &str, given: Option<&str>) -> Answer {
     }
 }
 
+/// A companion offer answered yes, plus companion names typed free-form, are accepted once each in order; declined offers and unrelated answers add nothing, and no answers accept none.
 #[test]
 fn an_offer_answered_yes_and_the_names_typed_are_accepted_each_once() {
     let answers = [

@@ -182,6 +182,10 @@ impl Edge for Silent {
     async fn events(&self, _: &Cover, _: u64) -> Result<Vec<EventPage>, StoreError> {
         Ok(Vec::new())
     }
+
+    async fn head(&self, _: &Cover) -> Result<u64, StoreError> {
+        Ok(0)
+    }
 }
 
 // The race this concerns: nobody answers. The sink gives up at its deadline

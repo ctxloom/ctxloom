@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use angzarr_embedded::angzarr_ports::{CommitNotify, CommitWait};
 use angzarr_embedded::angzarr_store_sqlite::SqliteStore;
 use angzarr_embedded::v1::{event_page, Cover, Uuid};
 use angzarr_embedded::Payload;
@@ -156,7 +157,10 @@ async fn host_terminal(
             runtime: tokio::runtime::Handle::current(),
             sealing: Arc::clone(&sealing),
         }),
-        waits: Arc::new(Waited(Instant::now())),
+        waits: Arc::new(Waited::new(
+            tokio::runtime::Handle::current(),
+            core.store_handle(),
+        )),
         lock_path: Arc::new(move |harp: &str| locks.path(harp).display().to_string()),
         finder: Arc::new(HostLauncher::default().searching(Arc::clone(&fs))),
     };
@@ -188,18 +192,58 @@ async fn host_terminal(
     done
 }
 
-/// The daemon's clock, for a session waiting on its frontend.
-struct Waited(Instant);
+/// The daemon's clock and the store's commit signal, for a session waiting on
+/// its frontend: a wait ends at the first commit through the daemon's store
+/// handles after it was armed, or at its pause.
+struct Waited<N> {
+    since: Instant,
+    runtime: tokio::runtime::Handle,
+    /// The store whose commits end a wait.
+    commits: Arc<N>,
+    /// The wait armed by the last `arm`; the store's own signal, read by this
+    /// session alone.
+    armed: std::sync::Mutex<Option<CommitWait>>,
+}
 
-impl Waits for Waited {
+impl<N: CommitNotify> Waited<N> {
+    fn new(runtime: tokio::runtime::Handle, commits: Arc<N>) -> Waited<N> {
+        Waited {
+            since: Instant::now(),
+            runtime,
+            commits,
+            armed: std::sync::Mutex::default(),
+        }
+    }
+}
+
+impl<N: CommitNotify + 'static> Waits for Waited<N> {
     fn elapsed(&self) -> Duration {
-        self.0.elapsed()
+        self.since.elapsed()
     }
 
-    // Sleeps the session's own thread between two reads of its run.
-    #[cfg_attr(test, mutants::skip)]
+    fn arm(&self) {
+        *self
+            .armed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(self.commits.next_commit());
+    }
+
+    // Blocks the session's own thread on the store's commit signal, awaited
+    // on the daemon's runtime (this thread is inside `block_on`, so it
+    // cannot await itself).
     fn wait(&self, pause: Duration) {
-        std::thread::sleep(pause);
+        let armed = self
+            .armed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .unwrap_or_else(|| self.commits.next_commit());
+        let (tell, heard) = std::sync::mpsc::channel();
+        self.runtime.spawn(async move {
+            let _ = tokio::time::timeout(pause, armed).await;
+            let _ = tell.send(());
+        });
+        let _ = heard.recv();
     }
 }
 
@@ -316,6 +360,21 @@ fn after(pages: &[angzarr_embedded::v1::EventPage], from: u64) -> u64 {
     pages.last().map_or(from, |page| page.sequence + 1)
 }
 
+/// The pages `cover`'s stream gained from `from` on. A head that has not moved
+/// past `from` answers none, without a read: only a stream that did move is
+/// read, and then from `from`, never from its start. A head that cannot be
+/// had is no proof of a still stream, so that stream is read.
+async fn gained<E: Edge>(
+    edge: &E,
+    cover: &Cover,
+    from: u64,
+) -> Vec<angzarr_embedded::v1::EventPage> {
+    if edge.head(cover).await.is_ok_and(|head| head <= from) {
+        return Vec::new();
+    }
+    edge.events(cover, from).await.unwrap_or_default()
+}
+
 /// The stream of `domain` whose root is `id` (UUID text).
 fn cover(domain: &str, id: &str) -> Result<Cover, sessions::IdInvalid> {
     let root = sessions::parse_id(id)?;
@@ -342,11 +401,8 @@ impl<E: Edge + 'static> FrontendReports for StoreReports<E> {
         let (run_from, session_from) = (followed.run_from, followed.session_from);
         let (tell, heard) = std::sync::mpsc::channel();
         self.runtime.spawn(async move {
-            let run = edge.events(&run, run_from).await.unwrap_or_default();
-            let session = edge
-                .events(&session, session_from)
-                .await
-                .unwrap_or_default();
+            let run = gained(&*edge, &run, run_from).await;
+            let session = gained(&*edge, &session, session_from).await;
             let _ = tell.send((run, session));
         });
         let Ok((run, session)) = heard.recv() else {

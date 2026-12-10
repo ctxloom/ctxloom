@@ -289,6 +289,10 @@ impl Edge for SyncEdge {
     ) -> Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError> {
         Ok(Vec::new())
     }
+
+    async fn head(&self, _: &Cover) -> Result<u64, angzarr_embedded::StoreError> {
+        Ok(0)
+    }
 }
 
 // T16: the command half's SIMPLE mode is the kernel's handle_sync through the

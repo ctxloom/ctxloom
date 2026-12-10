@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-use angzarr_embedded::angzarr_ports::Cause;
+use angzarr_embedded::angzarr_ports::{Cause, EventRead, StreamRef};
 use angzarr_embedded::coded_diagnostic::Report;
 use angzarr_embedded::v1::{CommandBook, Cover, EventBook, EventPage};
 use angzarr_embedded::{Answered, Failure, Handled, KernelError, Rejected, Sampled, StoreError};
@@ -306,12 +306,30 @@ impl<R: Stores<Key = ()>> Edge for EmbeddedEdge<R> {
         Ok(answer)
     }
 
+    // The store reads from `from` itself (`EventRead::read`), and the pages
+    // go through the domain's upcast rules as `App::events_in` sends its own
+    // (`Catalog::upcast_pages`): the same seam, over the tail alone.
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
-        let pages = self.app.events(cover).await.map_err(store_error)?;
-        Ok(pages
-            .into_iter()
-            .filter(|page| page.sequence >= from)
-            .collect())
+        let stream = StreamRef::try_from(cover)?;
+        let store = self.app.stores().store(&()).await?;
+        let pages = store.read(stream, from, None).await?.pages;
+        self.app
+            .registry()
+            .catalog()
+            .upcast_pages(&cover.domain, pages)
+            .await
+            .map_err(|error| {
+                store_error(KernelError::Upcast {
+                    stream: cover.clone(),
+                    error,
+                })
+            })
+    }
+
+    async fn head(&self, cover: &Cover) -> Result<u64, StoreError> {
+        let stream = StreamRef::try_from(cover)?;
+        let store = self.app.stores().store(&()).await?;
+        Ok(store.head(stream).await?.next_sequence)
     }
 }
 

@@ -3171,6 +3171,13 @@ impl Edge for Flawed {
     ) -> Result<Vec<angzarr_embedded::v1::EventPage>, angzarr_embedded::StoreError> {
         self.inner.events(cover, from).await
     }
+
+    async fn head(
+        &self,
+        cover: &angzarr_embedded::v1::Cover,
+    ) -> Result<u64, angzarr_embedded::StoreError> {
+        self.inner.head(cover).await
+    }
 }
 
 /// The clears its engine took when a hosted child is cleared by a daemon

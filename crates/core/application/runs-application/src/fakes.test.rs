@@ -169,6 +169,15 @@ impl Edge for KernelEdge {
         .await?;
         Ok(slice.pages)
     }
+
+    async fn head(&self, cover: &Cover) -> Result<u64, StoreError> {
+        let stream = StreamRef::try_from(cover)?;
+        Ok(
+            angzarr_embedded::angzarr_ports::EventStore::head(self.store.inner(), stream)
+                .await?
+                .next_sequence,
+        )
+    }
 }
 
 pub(crate) const SESSION_ME: &str = "5f0c7a52-1111-5111-8111-000000000001";

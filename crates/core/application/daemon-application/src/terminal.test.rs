@@ -44,15 +44,24 @@ impl FrontendReports for Script {
 }
 
 #[derive(Default)]
-struct Clock(Mutex<Duration>);
+struct Clock {
+    now: Mutex<Duration>,
+    pauses: Mutex<Vec<Duration>>,
+    armed: Mutex<usize>,
+}
 
 impl Waits for Clock {
     fn elapsed(&self) -> Duration {
-        *self.0.lock().unwrap()
+        *self.now.lock().unwrap()
+    }
+
+    fn arm(&self) {
+        *self.armed.lock().unwrap() += 1;
     }
 
     fn wait(&self, pause: Duration) {
-        *self.0.lock().unwrap() += pause;
+        *self.now.lock().unwrap() += pause;
+        self.pauses.lock().unwrap().push(pause);
     }
 }
 
@@ -243,7 +252,7 @@ fn test_the_launch_is_handed_over_with_the_session_lock_and_its_start_is_the_fro
     let running = frontended.start(&launch(), &limits()).unwrap();
     assert_eq!(running.pid(), 4242);
     // It waited for the report, polling.
-    assert_eq!(clock.elapsed(), super::POLL * 2);
+    assert_eq!(clock.elapsed(), super::RECHECK * 2);
     let placed = told.prepared.lock().unwrap().clone().unwrap();
     assert_eq!(
         placed,
@@ -287,7 +296,7 @@ fn test_a_frontend_that_never_reports_its_start_is_given_up_after_the_bound() {
     assert!(!failure.deterministic);
     assert!(failure.detail.contains("within 1m"), "{}", failure.detail);
     assert!(clock.elapsed() >= START_WITHIN);
-    assert!(clock.elapsed() < START_WITHIN + super::POLL * 2);
+    assert!(clock.elapsed() < START_WITHIN + super::RECHECK * 2);
 }
 
 #[test]
@@ -298,6 +307,25 @@ fn test_the_exit_is_the_frontend_s_report() {
     let output = running.finish().unwrap();
     assert_eq!(output.exit.code, Some(3));
     assert_eq!(output.exit.signal, None);
+}
+
+// An idle frontend waits on the store's commit: the pause is only the bound
+// of the wait, never a poll, and each read is armed before it is made so a
+// commit between the read and the wait is not missed.
+#[test]
+fn test_a_waiting_frontend_arms_before_each_read_and_waits_long() {
+    let reports = Script::of(vec![started(7), started(7), started(7), exited(3)]);
+    let (frontended, clock) = frontended(told(), reports);
+    let running = frontended.start(&launch(), &limits()).unwrap();
+    let armed_before_finish = *clock.armed.lock().unwrap();
+    running.finish().unwrap();
+    let pauses = clock.pauses.lock().unwrap().clone();
+    assert_eq!(pauses.len(), 2, "one wait per read that found no exit");
+    assert!(
+        pauses.iter().all(|p| *p >= Duration::from_secs(1)),
+        "{pauses:?}"
+    );
+    assert_eq!(*clock.armed.lock().unwrap() - armed_before_finish, 3);
 }
 
 #[test]

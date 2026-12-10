@@ -233,6 +233,10 @@ impl Edge for Seen {
         }
         Ok(pages)
     }
+
+    async fn head(&self, cover: &Cover) -> Result<u64, StoreError> {
+        self.edge.head(cover).await
+    }
 }
 
 struct TestCore(Arc<Seen>);

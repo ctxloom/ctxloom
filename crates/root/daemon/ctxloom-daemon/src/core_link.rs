@@ -634,6 +634,12 @@ where
         Arc::clone(&self.edge)
     }
 
+    /// The store, shared: a holder that outlives a borrow of the core (a
+    /// hosted session's wait on its commit signal).
+    pub fn store_handle(&self) -> Arc<S> {
+        Arc::clone(&self.store)
+    }
+
     pub fn store(&self) -> &S {
         &self.store
     }

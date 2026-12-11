@@ -191,8 +191,8 @@ fn accepted(delivery: WriteDelivery) -> Option<Accepted> {
     })
 }
 
-// A fact the runner records on its own run is applied once; recorded again
-// under its key it is a duplicate and nothing more is written.
+/// A fact the runner records on its own run is applied once; recorded again under its key it is a
+/// duplicate and nothing more is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fact_on_its_own_run_is_applied_then_a_duplicate() {
     let world = World::new().await;
@@ -216,7 +216,7 @@ async fn a_fact_on_its_own_run_is_applied_then_a_duplicate() {
     assert_eq!(world.run_pages().await, before + 1, "nothing more written");
 }
 
-// A fact for its session goes on its session's stream.
+/// A fact the runner records for its session goes on the session's stream and not on the run's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
     let world = World::new().await;
@@ -239,8 +239,8 @@ async fn a_fact_on_its_own_session_lands_on_the_session_stream() {
     assert_eq!(world.run_pages().await, runs_before, "not on the run");
 }
 
-// A fact type the session's record does not list is answered as the kernel
-// answers a domain it does not serve, and nothing is written.
+/// A fact type the run's record does not list is answered as the kernel answers a domain it does
+/// not serve, so a runner learns nothing of what exists, and nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fact_off_the_records_list_is_refused_and_nothing_is_written() {
     let world = World::new().await;
@@ -261,7 +261,8 @@ async fn a_fact_off_the_records_list_is_refused_and_nothing_is_written() {
     assert_eq!(world.run_pages().await, before, "nothing was written");
 }
 
-// The bootstrap token buys the exchange alone: it writes nothing.
+/// The bootstrap token buys the attach exchange alone: presented on a Record it is UNAUTHENTICATED
+/// and writes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_bootstrap_token_records_nothing() {
     let world = World::over(records(None)).await;
@@ -278,7 +279,8 @@ async fn the_bootstrap_token_records_nothing() {
     assert_eq!(world.run_pages().await, before);
 }
 
-// A record that names none of its streams is malformed, under its own code.
+/// A Record that names none of the runner's own streams is INVALID_ARGUMENT under its own stream-
+/// missing code.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_record_naming_no_stream_is_malformed() {
     let world = World::new().await;
@@ -335,8 +337,8 @@ fn command_any(command: &sessions::SessionCommand) -> Any {
     }
 }
 
-// A command to a session it owns is decided there and accepted; sent again
-// under its id it is a duplicate, and nothing more is written.
+/// A command a runner sends to a session it owns is decided there and accepted; sent again under
+/// its command id it is a duplicate and nothing more is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_to_a_child_it_owns_is_accepted_then_a_duplicate() {
     let world = World::new().await;
@@ -381,8 +383,9 @@ async fn a_command_to_a_child_it_owns_is_accepted_then_a_duplicate() {
     assert_eq!(child_pages().await, before + 1, "nothing more written");
 }
 
-// A command its session refuses is answered refused, in an OK answer with
-// the refusal's code: here a launch the daemon derived no target for.
+/// A command the session refuses is answered as an OK response carrying the typed refusal rather
+/// than a transport error (here a launch with no target the daemon could derive), and writes
+/// nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_its_session_refuses_is_an_ok_answer_carrying_the_refusal() {
     let world = World::new().await;
@@ -415,7 +418,7 @@ async fn a_command_its_session_refuses_is_an_ok_answer_carrying_the_refusal() {
     assert_eq!(world.session_pages().await, before, "nothing was written");
 }
 
-// A session that is not UUID text is malformed, under its own code.
+/// A Send whose session is not UUID text is INVALID_ARGUMENT under its own id-malformed code.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_send_naming_a_session_that_is_not_a_uuid_is_malformed() {
     let world = World::new().await;

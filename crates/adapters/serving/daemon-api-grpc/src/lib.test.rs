@@ -573,7 +573,7 @@ fn echoed(metadata: &tonic::metadata::MetadataMap) -> Option<String> {
         .map(|value| value.to_str().unwrap().to_string())
 }
 
-// The user bearer admits; the call is answered.
+/// The user bearer admits a call, which is answered with its use case's answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_user_bearer_is_answered() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -592,8 +592,8 @@ async fn the_user_bearer_is_answered() {
     assert_eq!(session.name, name);
 }
 
-// No bearer, another bearer, another scheme: a bare UNAUTHENTICATED, the
-// same for each, naming no reason of its own.
+/// No bearer, another bearer or another scheme is a bare UNAUTHENTICATED, the same for each, naming
+/// no reason of its own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn anything_but_the_user_bearer_is_a_bare_unauthenticated() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -610,8 +610,8 @@ async fn anything_but_the_user_bearer_is_a_bare_unauthenticated() {
     assert_eq!(answers[0], answers[1], "nothing says why");
 }
 
-// S11: a refusal is answered under its declared status, the typed refusal
-// in google.rpc.Status.details.
+/// A refusal is answered under its declared status with the typed refusal message in
+/// google.rpc.Status.details (S11).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_refusal_carries_its_typed_message_in_the_details() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -629,7 +629,7 @@ async fn a_refusal_carries_its_typed_message_in_the_details() {
         .ends_with("ctxloom.v1.DaemonHosting"));
 }
 
-// A failure is INTERNAL.
+/// A use case failure is answered INTERNAL, through the infrastructure root.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_failure_is_internal() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -645,9 +645,8 @@ async fn a_failure_is_internal() {
     );
 }
 
-// Every RPC not served is UNIMPLEMENTED, to the user bearer alone (a plain
-// build's DeleteSession and SweepSessions too, M5: plain-destroy-check.sh
-// probes that build's daemon).
+/// Every RPC not served is UNIMPLEMENTED to the user bearer alone; a plain build's DeleteSession
+/// and SweepSessions too, which plain-destroy-check.sh probes (M5).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_rpc_not_served_is_unimplemented_to_the_user_bearer() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -663,8 +662,7 @@ async fn an_rpc_not_served_is_unimplemented_to_the_user_bearer() {
     );
 }
 
-// Slice 3: GetTranscript and AssembleContext are served, each its use
-// case's answer.
+/// GetTranscript and AssembleContext are served, each answering its use case's answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_transcript_and_the_assembly_are_served() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -696,11 +694,10 @@ async fn the_transcript_and_the_assembly_are_served() {
     assert_eq!(assembled.context, "a,b");
 }
 
-// A call is judged by the packages its `ctxloom-api` header offers, never by
-// its client's stamp or its body: an offer of a newer package than the daemon
-// accepts is refused failed-precondition with the typed `ClientRevisionNewer`
-// naming the ranges, and its use case never runs; an offer of the daemon's
-// revision is answered and agreed, whatever the stamp it carries.
+/// A call is judged by the packages its `ctxloom-api` header offers, never by its client's stamp or
+/// body: an offer of a newer package than the daemon accepts is refused failed-precondition with
+/// the typed `ClientRevisionNewer` naming the ranges and its use case never runs; an offer of the
+/// daemon's revision is answered and agreed, whatever stamp it carries.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_offer_of_another_revision_is_refused_before_its_use_case() {
     let calls = Arc::new(Scripted::default());
@@ -740,8 +737,8 @@ async fn an_offer_of_another_revision_is_refused_before_its_use_case() {
     assert_eq!(*calls.assembled.lock().unwrap(), 3);
 }
 
-// An offer that does not read, or one that names no `ctxloom` family package,
-// is refused with what the daemon accepts, whatever the call.
+/// An offer that does not read, or one that names no `ctxloom` family package, is refused with what
+/// the daemon accepts, whatever the call.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_offer_that_does_not_read_or_omits_the_api_is_refused() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -771,9 +768,9 @@ async fn an_offer_that_does_not_read_or_omits_the_api_is_refused() {
     assert_eq!(refused.package, "ctxloom.v1");
 }
 
-// The answer echoes the packages agreed, in the daemon's family order and
-// only those offered; a value repeated across header lines is one offer
-// (RFC 9110 section 5.3).
+/// The answer echoes the packages agreed, in the daemon's family order and only those offered; a
+/// value repeated across header lines is one offer (RFC 9110 section 5.3), and each agreement is
+/// told.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_answer_echoes_the_packages_agreed_in_the_daemons_order() {
     let calls = Arc::new(Scripted::default());
@@ -810,9 +807,8 @@ async fn the_answer_echoes_the_packages_agreed_in_the_daemons_order() {
     );
 }
 
-// Step 10a U2 (owner ruling 2026-11-17): a library read answers its
-// message, and the notices the read said ride its response metadata
-// (`NOTICE_METADATA`), in order, apart from the standing warnings.
+/// A library read answers its message and the notices the read said ride its response metadata in
+/// order, apart from the standing warnings (owner ruling 2026-11-17).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_library_read_s_notices_ride_its_metadata() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -847,10 +843,9 @@ async fn a_library_read_s_notices_ride_its_metadata() {
     );
 }
 
-// Gate first, everything (owner, after step 5): a call without the user
-// bearer is the same bare UNAUTHENTICATED whether its RPC is served or not,
-// so a caller that is not the user learns nothing, not even which RPCs the
-// API serves.
+/// A call without the user bearer is the same bare UNAUTHENTICATED whether its RPC is served or
+/// not, so a caller that is not the user learns nothing, not even which RPCs the API serves (owner:
+/// gate first, everything).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_rpc_not_served_is_a_bare_unauthenticated_without_the_user_bearer() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -880,8 +875,8 @@ async fn an_rpc_not_served_is_a_bare_unauthenticated_without_the_user_bearer() {
     }
 }
 
-// M10: a use case that blocks its thread holds a blocking-pool thread, not
-// the runtime's one worker: another call is answered meanwhile.
+/// A use case that blocks its thread holds a blocking-pool thread, not the runtime's one worker, so
+/// another call is answered meanwhile (M10).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_blocked_use_case_holds_no_async_worker() {
     let (release, released) = mpsc::channel();
@@ -964,11 +959,9 @@ fn one_call_beyond_a_full_pool(pool: usize, patience: Duration) -> (bool, bool) 
     })
 }
 
-// viewless-porridge: with every blocking-pool thread held by a stuck call,
-// the next call queues behind them and is answered only once one finishes:
-// the pool's size (not set by the daemon, so tokio's 512) is the whole bound
-// on stuck calls, and a call past it waits, unanswered, for as long as they
-// stay stuck.
+/// With every blocking-pool thread held by a stuck call, the next call queues behind them and is
+/// answered only once one finishes: the pool's size is the whole bound on stuck calls (viewless-
+/// porridge).
 #[test]
 fn a_call_beyond_a_full_pool_waits_for_a_thread_and_is_then_answered() {
     let (in_time, after) = one_call_beyond_a_full_pool(4, Duration::from_millis(500));
@@ -976,12 +969,10 @@ fn a_call_beyond_a_full_pool_waits_for_a_thread_and_is_then_answered() {
     assert!(after, "it was answered once a thread was free");
 }
 
-// viewless-porridge: a call must not wait on stuck ones forever. Red today:
-// `Served::answer` queues every RPC on the blocking pool with no cap on
-// calls in flight and no deadline, so `pool` stuck calls (a lock wait, a
-// fold that never ends) hold the daemon's RPCs, GetDaemon among them, until
-// one lets go: the 2026-12-07 wedge's signature, 'accepted but finished
-// nothing'. The fix is a shed or a deadline, a serving-model choice.
+/// A call must not wait on stuck ones forever: it is answered or refused in time while the blocking
+/// pool is held. Ignored until the serving-model decision is made, because `Served::answer` queues
+/// every RPC on the pool with no cap and no deadline, the 2026-12-07 wedge's signature (viewless-
+/// porridge).
 #[test]
 #[ignore = "viewless-porridge: Served::answer queues behind a full blocking pool with no cap or deadline; the fix is a serving-model decision"]
 fn a_call_beyond_a_full_pool_is_answered_or_refused_in_time() {
@@ -1052,11 +1043,9 @@ fn get_daemon_while_every_worker_reads(
     in_time
 }
 
-// viewless-porridge: one stuck read-model lock must not wedge the listener.
-// `Calls::as_of` reaches `Held::behind`, which takes the model's mutex with
-// no limit, so it runs on the blocking pool beside the use case: as many
-// readers as the runtime has workers, each on a held model, leave every
-// worker free to poll GetDaemon.
+/// One stuck read-model lock must not wedge the listener: `Calls::as_of` runs on the blocking pool,
+/// so as many readers as the runtime has workers, each on a held model, leave every worker free to
+/// poll GetDaemon (viewless-porridge).
 #[test]
 fn a_get_daemon_is_answered_while_every_async_worker_is_held_in_as_of() {
     let in_time =
@@ -1067,10 +1056,9 @@ fn a_get_daemon_is_answered_while_every_async_worker_is_held_in_as_of() {
     assert!(in_time, "answered while the workers are held");
 }
 
-// viewless-porridge: the warnings every answer carries read the round and the
-// read models' locks. As many answers as the runtime has workers, each parked
-// reading them, leave the listener free: they are read on the blocking pool,
-// not on the worker that serves the answer.
+/// The standing warnings every answer carries are read on the blocking pool, so as many answers as
+/// the runtime has workers parked reading them leave the listener free to answer GetDaemon
+/// (viewless-porridge).
 #[test]
 fn a_get_daemon_is_answered_while_every_answer_is_held_reading_the_warnings() {
     let in_time =
@@ -1081,8 +1069,8 @@ fn a_get_daemon_is_answered_while_every_answer_is_held_reading_the_warnings() {
     assert!(in_time, "answered while the workers are held");
 }
 
-// M5: a `purge` build serves DeleteSession and SweepSessions; a
-// refused removal is its typed refusal, its plan inside, in the details.
+/// A `purge` build serves DeleteSession and SweepSessions; a refused removal is its typed refusal
+/// with its plan inside, in the details (M5).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_destroy_build_serves_delete_and_sweep() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1115,7 +1103,7 @@ async fn a_destroy_build_serves_delete_and_sweep() {
     assert_eq!(swept.purge_cutoff, "2026-08-14");
 }
 
-// The reads are answered with what their use cases answered.
+/// GetProject, ListSessions and SearchSessions are answered with what their use cases answered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_reads_answer_their_use_cases() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1190,7 +1178,7 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
     }
 }
 
-// The gate is ready when the service it guards is, and not before.
+/// The gate is ready when the service it guards is, and not before.
 #[test]
 fn the_gate_is_ready_when_its_service_is() {
     use tonic::codegen::Service;
@@ -1206,9 +1194,8 @@ fn the_gate_is_ready_when_its_service_is() {
     ));
 }
 
-// So are the warnings' and the told calls' wrappers: each is ready when the
-// service it wraps is, never before (in the daemon that is tonic's generated
-// server, ready always, but a wrapper answers for the service it is given).
+/// The warnings' and the told calls' wrappers are each ready when the service they wrap is, never
+/// before, because a wrapper answers for the service it is given.
 #[test]
 fn the_warned_and_told_wrappers_are_ready_when_their_service_is() {
     use tonic::codegen::Service;
@@ -1230,9 +1217,9 @@ fn the_warned_and_told_wrappers_are_ready_when_their_service_is() {
     ));
 }
 
-// U4: CreateRun and GetRun are their use cases' answers, a TERMINAL run is
-// UNIMPLEMENTED until U5, and WatchRun streams every event its use case
-// gives, in order, then ends.
+/// CreateRun and GetRun are their use cases' answers, a TERMINAL run is UNIMPLEMENTED until it is
+/// served, and WatchRun streams every event its use case gives, in order and positioned, then ends
+/// (U4).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_runs_are_served_and_a_watch_streams_every_event() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1290,8 +1277,8 @@ async fn the_runs_are_served_and_a_watch_streams_every_event() {
     assert_eq!(watched(&mut stream).await, positioned);
 }
 
-// A watch is gated as every call is: without the user bearer, a bare
-// UNAUTHENTICATED, never a stream.
+/// A watch is gated as every call is: without the user bearer it is a bare UNAUTHENTICATED, never a
+/// stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_watch_without_the_user_bearer_is_unauthenticated() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1329,9 +1316,8 @@ fn session_watch() -> Request<v1::WatchSessionRequest> {
     )
 }
 
-// A caller holds a bounded number of watch streams open: past the cap the
-// next is RESOURCE_EXHAUSTED, whichever watch it is, and a stream that ends
-// gives its place back.
+/// A caller holds a bounded number of watch streams open: past the cap the next is
+/// RESOURCE_EXHAUSTED, whichever watch it is, and a stream that ends gives its place back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back() {
     let mut client = CtxloomClient::new(serve_limited(Arc::default(), 2).await);
@@ -1361,10 +1347,9 @@ async fn watches_past_the_cap_are_refused_and_an_ended_one_gives_its_place_back(
     assert!(admitted.is_some(), "the ended watch's place is given back");
 }
 
-// A watch stream still open when the daemon exits is a holder of the store
-// its read models sit on: ending the holders cuts the stream's pump and
-// returns once it has let go of its tail, so the store closes with nothing
-// of the watch's left.
+/// A session watch still open at the daemon's exit is a holder of the store its read models sit on:
+/// ending the holders cuts its pump and returns once it has let go of its tail, so the store closes
+/// with nothing of the watch's left.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holders_ending() {
     let token = run_token();
@@ -1400,9 +1385,8 @@ async fn a_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holders_ending()
     while stream.message().await.unwrap().is_some() {}
 }
 
-// The approvals watch is a store holder like every other watch: open at the
-// daemon's exit, it is registered, and the holders' ending ends it and lets
-// go of its tail before the store closes.
+/// The approvals watch is a store holder like every other watch: open at the daemon's exit it is
+/// registered, and the holders' ending ends it and lets go of its tail before the store closes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_approvals_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holders_ending() {
     let token = run_token();
@@ -1446,7 +1430,7 @@ async fn an_approvals_watch_open_at_shutdown_is_ended_and_let_go_of_by_the_holde
     while stream.message().await.unwrap().is_some() {}
 }
 
-// Calls that are not watches are never counted against the cap.
+/// Calls that are not watches are never counted against the watch cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_call_that_is_no_watch_is_answered_while_the_watches_are_full() {
     let mut client = CtxloomClient::new(serve_limited(Arc::default(), 1).await);
@@ -1457,10 +1441,8 @@ async fn a_call_that_is_no_watch_is_answered_while_the_watches_are_full() {
         .unwrap();
 }
 
-/// A session's signals as the scripted `WatchSession` streams them.
-// The terminal wake: WatchSession streams its tail's signals (the opening
-// one, then each keepalive again) behind the user bearer as every call is, on
-// a task: the stream stays open, and its end is the client's.
+/// WatchSession streams its tail's signals (the opening one, then each keepalive) behind the user
+/// bearer as every call is: the stream stays open and its end is the client's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_session_watch_streams_its_signals_behind_the_bearer() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1483,8 +1465,7 @@ async fn a_session_watch_streams_its_signals_behind_the_bearer() {
     assert_eq!(status.code(), Code::Unauthenticated);
 }
 
-// Slice 4 (U3, S10): CreateHandOff and DeleteHandOff are served, each its
-// use case's answer.
+/// CreateHandOff is served, answering its use case's answer (S10).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_hand_offs_are_served() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1531,9 +1512,9 @@ fn warnings_in(metadata: &tonic::metadata::MetadataMap) -> Vec<v1::Notice> {
         .collect()
 }
 
-// OD-55: every answer carries the daemon's standing warnings as response
-// metadata, in order, each its code and args: an answer, a refusal, a
-// failure and a watch alike, so no command calls again to learn them.
+/// Every answer carries the daemon's standing warnings as response metadata, in order, each its
+/// code and args: an answer, a refusal, a failure and a watch alike, so no command calls again to
+/// learn them (OD-55).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn every_answer_carries_the_standing_warnings() {
     let codes = ["daemon-api-start-up-incomplete", "daemon-api-handing-over"];
@@ -1571,10 +1552,9 @@ async fn every_answer_carries_the_standing_warnings() {
     assert_eq!(said(warnings_in(watched.metadata())), expected);
 }
 
-// Every answer names the release (`ctxloom-version`) and echoes the packages
-// agreed (`ctxloom-api`): an answer, a refusal of its use case, a failure and
-// a watch alike, so a client learns what it is talking to from any call it
-// makes.
+/// Every answer names the release (`ctxloom-version`) and echoes the packages agreed (`ctxloom-
+/// api`): an answer, a refusal, a failure and a watch alike, so a client learns what it is talking
+/// to from any call it makes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn every_answer_carries_the_release_and_the_agreed_packages() {
     let calls = Arc::new(Scripted {
@@ -1611,7 +1591,8 @@ async fn every_answer_carries_the_release_and_the_agreed_packages() {
     assert_eq!(named(watched.metadata()), expected);
 }
 
-// A caller that is not the user is told neither: the gate answers first.
+/// A caller that is not the user is told neither the release nor the agreed packages, because the
+/// gate answers first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_caller_that_is_not_the_user_is_told_no_version() {
     let calls = Arc::new(Scripted {
@@ -1628,8 +1609,8 @@ async fn a_caller_that_is_not_the_user_is_told_no_version() {
     assert!(status.metadata().get("ctxloom-api").is_none());
 }
 
-// A daemon with no standing warning attaches nothing; a caller that is not
-// the user is told none of them (the gate answers first).
+/// A daemon with no standing warning attaches none, and a caller that is not the user is told none
+/// of them, because the gate answers first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn no_warning_or_no_user_bearer_carries_none() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1650,8 +1631,8 @@ async fn no_warning_or_no_user_bearer_carries_none() {
     assert!(warnings_in(status.metadata()).is_empty());
 }
 
-// Under test-support the daemon tells its log each call made of it: the
-// path of each request, as it arrives, answered as ever.
+/// Under test-support the daemon tells its log the path of each call made of it, as it arrives, and
+/// still answers as ever.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_told_service_tells_each_requests_path() {
     let token = run_token();
@@ -1693,9 +1674,8 @@ async fn a_told_service_tells_each_requests_path() {
     );
 }
 
-// One root for infrastructure errors (owner, 2026-11-14): an error that is
-// no refusal is answered under the status `Infrastructure` names for it, its
-// message unchanged.
+/// An error that is no refusal is answered under the status `Infrastructure` names for it with its
+/// message unchanged (owner ruling 2026-11-14: one root for infrastructure errors).
 #[test]
 fn an_error_that_is_no_refusal_is_answered_through_the_infrastructure_root() {
     let failed = super::status_of_error(ApiError::Failed {
@@ -1713,7 +1693,8 @@ fn an_error_that_is_no_refusal_is_answered_through_the_infrastructure_root() {
     assert_eq!(unserved.message(), "CreateRun is not served yet");
 }
 
-// The console's four actions are served, each its use case's answer.
+/// The console's four actions (SendMessage, CloseSession, StopSession, AnswerApproval) are served,
+/// each answering its use case's answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_console_actions_are_served() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1774,8 +1755,8 @@ async fn the_console_actions_are_served() {
     );
 }
 
-// Step 8: the trust and approvals RPCs are served, each its use case's
-// answer.
+/// The trust and approvals RPCs (GetTrust, ListTrusts, CreateApproval, GetApproval, ListApprovals,
+/// WaitApproval) are served, each answering its use case's answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_trust_and_approvals_rpcs_are_served() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -1844,9 +1825,10 @@ async fn the_trust_and_approvals_rpcs_are_served() {
     assert_eq!(waited.name, "waited/ask-tidy-wren");
 }
 
-// Step 10a U2: a failure the daemon says in a diagnostic of its own (a
-// bundle that does not read) travels as its code and args in a `google.rpc.ErrorInfo`, so the
-// client says it in that diagnostic's words.
+/// A failure the daemon says in a diagnostic of its own travels as its code and args in a
+/// `google.rpc.ErrorInfo`, so the client says it in that diagnostic's words; it is failed-
+/// precondition, not INTERNAL and not UNAVAILABLE, which the client reads as an unreachable daemon
+/// (owner ruling 2026-11-17).
 #[test]
 fn a_diagnosed_failure_carries_its_code_and_args() {
     let status = super::status_of_error(ApiError::Diagnosed {
@@ -1870,9 +1852,8 @@ fn a_diagnosed_failure_carries_its_code_and_args() {
     assert_eq!(info.metadata["ask"], "demo");
 }
 
-// A read answered from a projection that is behind carries how current it is
-// in `NOTICE_METADATA`, naming the projections it read; a daemon whose
-// projections are caught up attaches nothing.
+/// A read answered from a projection that is behind carries how current it is in `NOTICE_METADATA`,
+/// naming the projections it read; a daemon whose projections are caught up attaches nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_read_of_a_projection_behind_carries_its_as_of_notice() {
     let notice = v1::Notice {
@@ -1994,6 +1975,7 @@ async fn serve_run(calls: Arc<Scripted>) -> Channel {
         .unwrap()
 }
 
+/// A run's own bearer is answered on an RPC its listener lists.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_runs_own_bearer_is_answered_on_a_listed_rpc() {
     let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
@@ -2005,8 +1987,8 @@ async fn a_runs_own_bearer_is_answered_on_a_listed_rpc() {
     assert_eq!(daemon.pid, 7);
 }
 
-// The user bearer opens the user's listener, not a run's: on a run's it is
-// the same bare UNAUTHENTICATED as any other credential.
+/// The user bearer opens the user's listener, not a run's: on a run's listener it, like no bearer,
+/// is the same bare UNAUTHENTICATED as any other credential.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_user_bearer_and_no_bearer_are_unauthenticated_on_a_runs_listener() {
     let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
@@ -2019,8 +2001,7 @@ async fn the_user_bearer_and_no_bearer_are_unauthenticated_on_a_runs_listener() 
     }
 }
 
-// An RPC off the table is permission-denied status naming it, and its use case
-// never runs.
+/// An RPC off a run's table is answered PERMISSION_DENIED naming it, and its use case never runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_runs_bearer_is_denied_an_rpc_off_the_table() {
     let calls = Arc::new(Scripted::default());
@@ -2033,6 +2014,7 @@ async fn a_runs_bearer_is_denied_an_rpc_off_the_table() {
     assert_eq!(status.message(), "daemon-api-outside-run-scope");
 }
 
+/// The seal-key RPCs (export, import, replace) are denied to a run's bearer as outside its scope.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_seal_key_rpcs_are_denied_to_a_runs_bearer() {
     let mut client = CtxloomClient::new(serve_run(Arc::default()).await);
@@ -2057,8 +2039,8 @@ async fn the_seal_key_rpcs_are_denied_to_a_runs_bearer() {
     }
 }
 
-// Design 8.2: whatever requester or owner the request names, the use case
-// receives the run's own session.
+/// Whatever requester or owner the request names, the use case receives the run's own session
+/// (design 8.2).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_runs_requester_and_owner_are_the_credentials_not_the_requests() {
     let calls = Arc::new(Scripted::default());
@@ -2098,7 +2080,7 @@ async fn a_runs_requester_and_owner_are_the_credentials_not_the_requests() {
     assert_eq!(*calls.requesters.lock().unwrap(), [ME, ME, ME]);
 }
 
-// The user's own listener forces nothing: its requester is as it was sent.
+/// The user's own listener forces nothing: its requester reaches the use case as it was sent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_users_listener_leaves_the_requester_as_sent() {
     let calls = Arc::new(Scripted::default());
@@ -2116,8 +2098,8 @@ async fn the_users_listener_leaves_the_requester_as_sent() {
     assert_eq!(*calls.requesters.lock().unwrap(), ["named"]);
 }
 
-// A container build streams what it said in order, and a failure ends the
-// stream as its last status, with nothing after it.
+/// A container build streams what it said in order, and a failure ends the stream as its last
+/// status, with nothing after it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_container_build_streams_its_output_and_a_failure_ends_it() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -2187,10 +2169,10 @@ async fn serve_accepting(calls: Arc<Scripted>, accepts: Vec<v1::PackageRange>) -
         .unwrap()
 }
 
-// A client of the first package only, calling a server of the second package
-// only, is refused: failed-precondition, the typed refusal naming the package
-// below the floor and what the server accepts, and no use case ran. The first
-// package's path and the second's are judged alike.
+/// A client of the first package only, calling a server of the second package only, is refused
+/// failed-precondition with the typed refusal naming the package below the floor and what the
+/// server accepts, and no use case runs; the first package's path and the second's are judged
+/// alike.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_client_of_ctxloom_v1_is_refused_by_a_server_of_ctxloom_v2_alone() {
     let calls = Arc::new(Scripted::default());
@@ -2243,10 +2225,9 @@ async fn a_client_of_ctxloom_v1_is_refused_by_a_server_of_ctxloom_v2_alone() {
     assert!(calls.agreed.lock().unwrap().is_empty());
 }
 
-// A client of the first package calling a server that accepts both is served
-// the first package: the answer is the first package's shape (the resource
-// itself, not a response message), on its path (`Ctxloom`), and the echoed
-// `ctxloom-api` header names `ctxloom.v1`.
+/// A client of the first package calling a server that accepts both is served the first package:
+/// its shape (the resource itself) on its path, with the echoed `ctxloom-api` naming `ctxloom.v1`
+/// and the daemon saying it lifted that offer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_client_of_ctxloom_v1_is_served_ctxloom_v1_by_a_server_of_both() {
     let calls = Arc::new(Scripted::default());
@@ -2274,10 +2255,9 @@ async fn a_client_of_ctxloom_v1_is_served_ctxloom_v1_by_a_server_of_both() {
     assert_eq!(agreed[0].lifted, ["ctxloom.v1"]);
 }
 
-// A client of the second package calling the same server is served the second
-// package: its shape (a response message holding the resource), on its path
-// (`CtxloomService`), enum values named with their enum's prefix, and the echo
-// names `ctxloom.v2`.
+/// A client of the second package calling the same server is served the second package: its shape
+/// (a response message holding the resource) on its path, enum values named with their enum's
+/// prefix, the echo naming `ctxloom.v2`, and nothing lifted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_client_of_ctxloom_v2_is_served_ctxloom_v2_by_a_server_of_both() {
     let calls = Arc::new(Scripted::default());
@@ -2321,13 +2301,10 @@ async fn a_client_of_ctxloom_v2_is_served_ctxloom_v2_by_a_server_of_both() {
     );
 }
 
-// The package in a call's path is what the call speaks, so the judge holds it
-// to the offer: a call on `ctxloom.v2`'s service whose offer agreed `ctxloom.v1`
-// alone (and the reverse) is refused failed-precondition with the typed
-// `CallPackageUnoffered`, spelled in the package of the path it was called on,
-// naming the path's package, what the offer agreed and what the server
-// accepts; no use case runs and nothing is echoed. A family offers one
-// package, so a client that wants both paths cannot.
+/// The package in a call's path is what the call speaks, so a call on one package's service whose
+/// offer agreed the other alone is refused failed-precondition with the typed
+/// `CallPackageUnoffered`, spelled in the path's package, and no use case runs; the lifecycle call
+/// offering `ctxloom.v1` on the v1 path is served (OD-3).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_call_on_a_package_the_offer_did_not_name_is_refused_before_its_use_case() {
     let calls = Arc::new(Scripted::default());
@@ -2399,9 +2376,9 @@ async fn a_call_on_a_package_the_offer_did_not_name_is_refused_before_its_use_ca
     assert_eq!(echoed(answered.metadata()).as_deref(), Some("ctxloom.v1"));
 }
 
-// A refusal of the judge is spelled in the package of the path it was called
-// on: a caller of `ctxloom.v2`'s service reads `ctxloom.v2.ClientRevision*`,
-// a caller of `ctxloom.v1`'s the first package's.
+/// A refusal of the judge is spelled in the package of the path it was called on: a caller of
+/// `ctxloom.v2`'s service reads `ctxloom.v2.ClientRevision*`, a caller of `ctxloom.v1`'s the first
+/// package's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_refusal_of_the_judge_is_spelled_in_the_package_of_the_path() {
     let channel = serve_accepting(Arc::default(), accepting_api(1, 2)).await;
@@ -2447,9 +2424,8 @@ fn asks_told() -> Vec<v1::ListApprovalsResponse> {
     ]
 }
 
-// The terminal's bell: WatchApprovals streams its tail's lists, each as the
-// tail tells it, behind the user bearer, on a task; the stream then stays
-// open with nothing more said until the client ends it.
+/// WatchApprovals streams its tail's lists as the tail tells them, behind the user bearer; the
+/// stream then stays open until the client ends it (the terminal's bell).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_approvals_watch_streams_each_list_its_tail_tells_behind_the_bearer() {
     let mut client = CtxloomClient::new(serve(Arc::default()).await);
@@ -2497,8 +2473,8 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
     }
 }
 
-// The runners' service takes its readiness from the service behind it: a
-// caller that waits for readiness waits for what actually serves.
+/// The runners' service takes its readiness from the service behind it, so a caller that waits for
+/// readiness waits for what actually serves.
 #[test]
 fn the_runners_service_is_ready_when_and_only_when_the_service_behind_it_is() {
     use tonic::codegen::Service as _;

@@ -250,15 +250,17 @@ async fn two_issues_in_flight_record_one_key() {
     assert_eq!(recorded, 1);
 }
 
-// The facts a granted runner may write are every runner fact and its fed
-// record: one list, held to the runner facts so a new one is not missed.
+// The facts a granted runner may write are every runner fact, its fed
+// record and its engine's clear: one list, held to the runner facts so a new
+// one is not missed.
 #[test]
-fn the_runners_facts_are_every_runner_fact_and_its_fed_record() {
+fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     let mut expected: Vec<String> = crate::RunnerFact::samples()
         .iter()
         .map(crate::RunnerFact::type_url)
         .collect();
     expected.push(crate::message_url::<runs::RecordTurnFed>());
+    expected.push(crate::message_url::<sessions::RecordConversationCleared>());
     let mut urls = crate::runner_fact_urls();
     expected.sort();
     urls.sort();

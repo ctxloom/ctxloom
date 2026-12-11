@@ -268,3 +268,75 @@ fn what_the_engine_says_is_its_fact() {
         assert_eq!(fact_of(observation.clone()), fact, "{observation:?}");
     }
 }
+
+/// The type URL of what `record` writes.
+fn url_of(record: &Written) -> String {
+    match record {
+        Written::Runner(fact) => fact.type_url(),
+        Written::Fed(_) => runs_application::message_url::<runs::RecordTurnFed>(),
+        Written::Observed(Observation::Cleared(_)) => {
+            runs_application::message_url::<sessions::RecordConversationCleared>()
+        }
+        Written::Observed(other) => panic!("an observation this test does not name: {other:?}"),
+    }
+}
+
+// Every record a runner's fact is written as is a type the runner gate lets
+// a runner record: a runner-hosted child's facts are not refused at its own
+// gate.
+#[test]
+fn every_record_a_runners_fact_is_written_as_is_on_the_runners_list() {
+    let exit = Exit {
+        code: Some(0),
+        signal: None,
+    };
+    let facts = [
+        Fact::EngineSessionBound {
+            native_id: "n1".to_string(),
+        },
+        Fact::ConversationCleared {
+            native_id: Some("n2".to_string()),
+        },
+        Fact::TurnStarted {
+            message_ids: ids(&["m1"]),
+        },
+        Fact::TurnEnded {
+            message_ids: ids(&["m1"]),
+            outcome: TurnOutcome::Answered {
+                native_id: None,
+                answer: String::new(),
+            },
+        },
+        Fact::TurnEnded {
+            message_ids: ids(&["m1"]),
+            outcome: TurnOutcome::Failed {
+                class: FailureClass::EngineError,
+                detail: String::new(),
+                native_id: None,
+            },
+        },
+        Fact::TurnEnded {
+            message_ids: ids(&["m1"]),
+            outcome: TurnOutcome::Cut {
+                output: String::new(),
+                exited: false,
+                native_id: None,
+            },
+        },
+        Fact::RunExited { exit },
+        Fact::TurnFed {
+            cause: Cause {
+                stream: "runs/r".to_string(),
+                sequence: 1,
+            },
+            message_ids: ids(&["m1"]),
+        },
+    ];
+    let listed = runs_application::runner_fact_urls();
+    for fact in &facts {
+        for record in written(fact, None) {
+            let url = url_of(&record);
+            assert!(listed.contains(&url), "{url}, written for {fact:?}");
+        }
+    }
+}

@@ -372,8 +372,9 @@ impl ModelFact {
 }
 
 /// The type URLs of the facts a granted runner may write: every
-/// [`RunnerFact`], and its record of what it fed ([`turn_fed_book`]) (design
-/// 4.2 A). One list, held to the runner facts by a test.
+/// [`RunnerFact`], its record of what it fed ([`turn_fed_book`]) and of a
+/// clear its engine made (design 4.2 A). One list, held to the runner facts
+/// by a test, and to what a runner's facts are written as by runner-core's.
 pub fn runner_fact_urls() -> Vec<String> {
     use crate::gate::url;
     vec![
@@ -386,6 +387,7 @@ pub fn runner_fact_urls() -> Vec<String> {
         url::<runs::RecordRunExited>(),
         url::<sessions::BindEngineSession>(),
         url::<runs::RecordTurnFed>(),
+        url::<sessions::RecordConversationCleared>(),
     ]
 }
 

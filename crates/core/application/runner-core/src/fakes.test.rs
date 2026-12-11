@@ -23,6 +23,8 @@ pub(crate) enum Did {
     },
     Tell(Message),
     CloseInput,
+    Interrupt,
+    Clear(String),
     End,
     Kill,
 }
@@ -102,6 +104,17 @@ impl Engine for FakeEngine {
 
     fn close_input(&mut self) {
         self.0.borrow_mut().did.push(Did::CloseInput);
+    }
+
+    fn interrupt(&mut self) {
+        self.0.borrow_mut().did.push(Did::Interrupt);
+    }
+
+    fn clear(&mut self, clear_id: &str) {
+        self.0
+            .borrow_mut()
+            .did
+            .push(Did::Clear(clear_id.to_string()));
     }
 
     fn end(&mut self) {

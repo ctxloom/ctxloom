@@ -7,7 +7,7 @@ use std::time::Duration;
 use daemon_proto::runner as v1;
 use run_ports::{AuthSetting, ChildPermissions, ChildSpec, EngineSettings, SessionHome};
 
-use super::{child_spec_of, child_spec_wire};
+use super::{child_spec_of, child_spec_wire, launch_context_wire};
 
 fn spec(auth: AuthSetting, session_home: SessionHome, permissions: ChildPermissions) -> ChildSpec {
     ChildSpec {
@@ -68,4 +68,45 @@ fn a_child_spec_silent_on_a_choice_reads_as_the_safe_default() {
 
     assert_eq!(read.permissions, ChildPermissions::Refuse);
     assert_eq!(read.settings, EngineSettings::default());
+}
+
+/// A hosted child's launch of run `run`'s second incarnation.
+fn launch(run: &str) -> run_ports::Launch {
+    let mut launch = run_ports::Launch::new(
+        run_ports::LaunchKind::Child,
+        "claude-code",
+        run_ports::Stdio::StreamJson,
+        run_ports::TurnCommand {
+            program: "/usr/bin/claude".to_string(),
+            args: vec!["--input-format".to_string(), "stream-json".to_string()],
+            env: BTreeMap::from([("PATH".to_string(), "/usr/bin".to_string())]),
+            stdin: Vec::new(),
+            cwd: Some("/work".to_string()),
+        },
+    );
+    launch.at.run = run.to_string();
+    launch.at.incarnation = 2;
+    launch
+}
+
+// The context a spawned runner is offered names the incarnation and run its
+// launch is of, faces the engine as driven, and carries the launch and the
+// child spec the runner starts the engine from.
+#[test]
+fn the_launch_context_carries_the_runs_incarnation_launch_and_child_spec() {
+    let run = "5f0c7a52-1111-5111-8111-000000000001";
+    let child = spec(
+        AuthSetting::Builtin,
+        SessionHome::Session,
+        ChildPermissions::Refuse,
+    );
+    let context = launch_context_wire(&launch(run), &child).expect("it reads");
+    assert_eq!(context.incarnation, "2");
+    assert_eq!(context.run_root, run);
+    assert_eq!(context.face(), v1::Face::Driven);
+    let carried = context.launch.expect("the launch");
+    assert_eq!(carried.program, "/usr/bin/claude");
+    assert_eq!(carried.at.expect("its address").run, run);
+    assert_eq!(child_spec_of(context.child.expect("the child spec")), child);
+    assert!(!context.one_turn);
 }

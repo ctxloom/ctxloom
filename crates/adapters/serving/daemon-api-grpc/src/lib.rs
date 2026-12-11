@@ -53,7 +53,9 @@ use tonic::server::NamedService;
 use tonic::{Code, Request, Response, Status};
 
 mod runner;
-pub use runner::{Attachment, ControlEvents, Registry, RunnerServer, Unsent};
+pub use runner::{
+    Attachment, ControlEvents, CoordinatedWrites, Registry, RunnerServer, RunnerWrites, Unsent,
+};
 
 /// How many of a watched run's events wait for its caller to read them.
 const WATCH_BUFFER: usize = 16;

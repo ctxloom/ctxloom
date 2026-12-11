@@ -127,6 +127,33 @@ impl ControlEvents for Heard {
     }
 }
 
+/// Writes nothing: the control stream's tests make none.
+pub(crate) struct Unwritten;
+
+impl crate::RunnerWrites for Unwritten {
+    fn record<'a>(
+        &'a self,
+        _: &'a angzarr_coordinator::Credential,
+        _: daemon_proto::runner::RecordRequest,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
+        'a,
+        Result<daemon_proto::runner::RecordResponse, tonic::Status>,
+    > {
+        Box::pin(async { Err(tonic::Status::unimplemented("unwritten")) })
+    }
+
+    fn send<'a>(
+        &'a self,
+        _: &'a angzarr_coordinator::Credential,
+        _: daemon_proto::runner::SendRequest,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
+        'a,
+        Result<daemon_proto::runner::SendResponse, tonic::Status>,
+    > {
+        Box::pin(async { Err(tonic::Status::unimplemented("unwritten")) })
+    }
+}
+
 /// A daemon over `store`: its gate and its registry are its own, and nothing
 /// else of it survives a stop.
 pub(crate) struct Daemon {
@@ -147,6 +174,7 @@ pub(crate) async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
         Arc::new(gate),
         Arc::clone(&registry),
         Arc::clone(&heard) as Arc<dyn ControlEvents>,
+        Arc::new(Unwritten),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -463,5 +491,96 @@ fn a_refusal_to_send_carries_the_run_it_names() {
     assert_eq!(
         refused.to_string(),
         format!("daemon-api-runner-not-attached run={RUN}")
+    );
+}
+
+/// The context offered for the run's first incarnation.
+fn offered() -> daemon_proto::runner::LaunchContext {
+    daemon_proto::runner::LaunchContext {
+        incarnation: "1".to_string(),
+        run_root: RUN.to_string(),
+        face: daemon_proto::runner::Face::Driven.into(),
+        ..Default::default()
+    }
+}
+
+/// The daemon says `Leaving` to the attached runner: a marker the tests read
+/// up to, so a message the attach did not send is seen as its absence, never
+/// waited for.
+fn mark(daemon: &Daemon) {
+    daemon
+        .registry
+        .send(RUN, attach_response::Kind::Leaving(Leaving::default()))
+        .unwrap();
+}
+
+/// A hello from a runner that holds `incarnation`'s context.
+fn hello_holding(incarnation: &str) -> AttachRequest {
+    AttachRequest {
+        kind: Some(attach_request::Kind::Hello(Hello {
+            runner_id: "runner-1".to_string(),
+            session: SESSION.to_string(),
+            state: Some(daemon_proto::runner::RunnerState {
+                incarnation: incarnation.to_string(),
+                ..Default::default()
+            }),
+            ..Hello::default()
+        })),
+    }
+}
+
+// A runner that holds no launch context is sent the one offered for its
+// run, right after its welcome.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runner_holding_no_context_is_sent_the_offered_one_after_its_welcome() {
+    let daemon = daemon_over(&store()).await;
+    daemon.registry.offer(RUN, offered());
+    let mut runner = dial(&daemon.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    let welcome = runner.down.message().await.unwrap().unwrap();
+    assert!(matches!(
+        welcome.kind,
+        Some(attach_response::Kind::Welcome(_))
+    ));
+    // A marker after the attach: what the attach sent comes before it.
+    mark(&daemon);
+    let next = runner.down.message().await.unwrap().unwrap();
+    assert_eq!(next.number, 2);
+    assert_eq!(
+        next.kind,
+        Some(attach_response::Kind::LaunchContext(offered()))
+    );
+}
+
+// A runner whose hello says it holds the offered incarnation's context is
+// not sent it again: the next message down is whatever the daemon says next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runner_holding_the_offered_incarnation_is_not_sent_it_again() {
+    let daemon = daemon_over(&store()).await;
+    daemon.registry.offer(RUN, offered());
+    let mut runner = dial(&daemon.channel, &attach_key(), hello_holding("1"))
+        .await
+        .unwrap();
+    let _welcome = runner.down.message().await.unwrap().unwrap();
+    mark(&daemon);
+    let next = runner.down.message().await.unwrap().unwrap();
+    assert!(matches!(next.kind, Some(attach_response::Kind::Leaving(_))));
+}
+
+// One that holds an earlier incarnation's is sent the offered one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runner_holding_another_incarnation_is_sent_the_offered_one() {
+    let daemon = daemon_over(&store()).await;
+    daemon.registry.offer(RUN, offered());
+    let mut runner = dial(&daemon.channel, &attach_key(), hello_holding("0"))
+        .await
+        .unwrap();
+    let _welcome = runner.down.message().await.unwrap().unwrap();
+    mark(&daemon);
+    let next = runner.down.message().await.unwrap().unwrap();
+    assert_eq!(
+        next.kind,
+        Some(attach_response::Kind::LaunchContext(offered()))
     );
 }

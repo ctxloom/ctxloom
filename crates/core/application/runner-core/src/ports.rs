@@ -22,6 +22,12 @@ pub trait Engine {
     /// Close the engine's input, so it exits after the turn in flight.
     fn close_input(&mut self);
 
+    /// Cut the turn in flight; the engine lives.
+    fn interrupt(&mut self);
+
+    /// Clear the engine's conversation, as the clear `clear_id`.
+    fn clear(&mut self, clear_id: &str);
+
     /// End the engine gracefully: interrupt, close its input, wait, stop it.
     fn end(&mut self);
 

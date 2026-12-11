@@ -15,6 +15,7 @@ fn ops(planned: &Planned) -> Vec<JsonOp> {
     }
 }
 
+/// The context is planned as a section of `CLAUDE.md`, or of the context file the inputs name instead.
 #[test]
 fn test_the_context_is_a_section_of_claude_md_or_the_file_asked_for() {
     let inputs = Inputs {
@@ -38,6 +39,7 @@ fn test_the_context_is_a_section_of_claude_md_or_the_file_asked_for() {
     );
 }
 
+/// Each MCP server is a `mcpServers` entry (stdio command, args and env, or an http url with headers), and with no servers no file claim is made.
 #[test]
 fn test_each_server_is_an_entry_under_mcp_servers_and_none_conjures_no_file() {
     assert!(plan(Kind::Mcp, &Inputs::default()).claims.is_empty());
@@ -79,6 +81,7 @@ fn test_each_server_is_an_entry_under_mcp_servers_and_none_conjures_no_file() {
     );
 }
 
+/// The settings are the statusline command and each denied tool pushed once to `permissions.deny`, with blank and repeated tools dropped, and nothing at all when neither is set.
 #[test]
 fn test_the_statusline_and_each_denied_tool_once_are_the_settings() {
     assert!(plan(Kind::Settings, &Inputs::default()).claims.is_empty());
@@ -94,6 +97,7 @@ fn test_the_statusline_and_each_denied_tool_once_are_the_settings() {
     assert!(matches!(&ops[1], JsonOp::Push { path, .. } if path == &["permissions", "deny"]));
 }
 
+/// Hooks are claims on `.claude/settings.json`, and no hooks claim anything.
 #[test]
 fn test_hooks_are_claims_on_the_same_settings_file() {
     let mut hooks = BTreeMap::new();
@@ -115,6 +119,7 @@ fn test_hooks_are_claims_on_the_same_settings_file() {
     assert!(plan(Kind::Hooks, &Inputs::default()).claims.is_empty());
 }
 
+/// Commands and skills land as files under `.claude/commands` and `.claude/skills`.
 #[test]
 fn test_commands_and_skills_are_files_under_the_claude_directory() {
     let inputs = Inputs {
@@ -180,6 +185,7 @@ impl SurfaceStore for Files {
     }
 }
 
+/// Wiring is detected from the files on disk: ctxloom's hook and statusline entries and MCP server count, while another tool's statusline does not count as ctxloom's.
 #[test]
 fn test_the_wiring_is_read_off_the_files_not_the_record() {
     let none = Claude::new().wiring(&Files(BTreeMap::new()), "t").unwrap();
@@ -210,8 +216,7 @@ fn test_the_wiring_is_read_off_the_files_not_the_record() {
     assert!(wiring.settings_exists && !wiring.statusline && !wiring.hooks_present);
 }
 
-// the statusline callback is the engine's `statusline`
-// hook; the old `hook hud` is stale and is not ctxloom's wiring any more.
+/// The statusline command is the engine's `statusline` hook, and the old `hook hud` command is stale and no longer counts as ctxloom's wiring.
 #[test]
 fn test_the_statusline_is_the_engines_statusline_hook() {
     assert_eq!(
@@ -225,6 +230,7 @@ fn test_the_statusline_is_the_engines_statusline_hook() {
     assert!(!Claude::new().wiring(&old, "t").unwrap().statusline);
 }
 
+/// The engine is named `claude-code` and carries every surface kind.
 #[test]
 fn test_the_engine_carries_every_kind_under_its_name() {
     let claude = Claude::new();
@@ -232,6 +238,7 @@ fn test_the_engine_carries_every_kind_under_its_name() {
     assert!(Kind::ALL.iter().all(|k| claude.carries(*k)));
 }
 
+/// Claude takes its context and every surface kind at launch.
 #[test]
 fn test_claude_takes_its_context_at_launch() {
     assert!(Claude::new().context_rides_launch());
@@ -241,9 +248,7 @@ fn test_claude_takes_its_context_at_launch() {
     }
 }
 
-// Owner ruling 163: what claude is told to run at rest (the hooks a profile
-// carries and the statusline) is the running binary, by its file name, and
-// only that binary's entries are its wiring.
+/// What claude is told to run at rest is the program the engine was told to call, by its file name, and only that program's entries count as its wiring.
 #[test]
 fn test_a_claude_calling_another_program_installs_and_reads_that_programs_callbacks() {
     let claude = Claude::calling("ctxloom-other");

@@ -1,7 +1,7 @@
 //! What claude keeps by path in its config dir, followed when directories
 //! move (owner ruling 2026-12-09: a project's id moving to its harp).
 
-use super::{relocated_folder, relocated_state, transcripts_folder, Relocation, RELOCATED_FILES};
+use super::{relocated_folder, relocated_state, transcripts_folder, Relocation};
 
 const OLD: &str = "/h/.ctxloom/worktrees/high-tight-gulf";
 const NEW: &str = "/h/.ctxloom/projects/crushing-unhappy-switch/worktrees";
@@ -16,8 +16,7 @@ fn moves() -> Vec<Relocation> {
     ]
 }
 
-// claude's own layout: every character that is not an ASCII letter, digit
-// or `-` is a `-` (the transcripts' folder `transcripts_of` names).
+/// A directory's transcripts folder name is its path with every character other than an ASCII letter, digit or `-` replaced by `-`, as claude names it.
 #[test]
 fn a_cwds_transcripts_folder_is_its_path_with_each_other_character_a_dash() {
     assert_eq!(
@@ -26,8 +25,7 @@ fn a_cwds_transcripts_folder_is_its_path_with_each_other_character_a_dash() {
     );
 }
 
-// A checkout's folder, and a folder of a directory inside it, follow the
-// move; a folder of anywhere else does not.
+/// The transcripts folder of a checkout, or of a directory inside it, follows the move of its parent directory, while folders elsewhere or of a sibling with a longer name do not.
 #[test]
 fn a_transcripts_folder_under_a_moved_directory_is_renamed_to_its_new_place() {
     let moves = moves();
@@ -56,9 +54,7 @@ fn a_transcripts_folder_under_a_moved_directory_is_renamed_to_its_new_place() {
     }
 }
 
-// claude's state file: its per-project entries are keyed by absolute path,
-// and its plugin records name paths under its config dir. Each key and value
-// under a moved directory follows it, in place; the rest is as it was.
+/// In claude's state file every key and string value under a moved directory follows the move in place, and unrelated entries or lookalike prefixes stay as they were.
 #[test]
 fn a_state_files_paths_under_a_moved_directory_follow_it_and_the_rest_stays() {
     let old_checkout = format!("{OLD}/rocky/dev");
@@ -89,8 +85,7 @@ fn a_state_files_paths_under_a_moved_directory_follow_it_and_the_rest_stays() {
     );
 }
 
-// Nothing under a moved directory, or a file that is not JSON: nothing to
-// write, and it is left as it is.
+/// A state file with nothing under a moved directory, or that is not JSON, yields nothing to write.
 #[test]
 fn a_state_file_with_nothing_moved_or_not_json_is_left_alone() {
     assert_eq!(
@@ -98,17 +93,4 @@ fn a_state_file_with_nothing_moved_or_not_json_is_left_alone() {
         None
     );
     assert_eq!(relocated_state(b"not json", &moves()), None);
-}
-
-// The files claude keeps paths in: its state file and its plugin records.
-#[test]
-fn the_relocated_files_are_the_state_file_and_the_plugin_records() {
-    assert_eq!(
-        RELOCATED_FILES,
-        [
-            ".claude.json",
-            "plugins/installed_plugins.json",
-            "plugins/known_marketplaces.json"
-        ]
-    );
 }

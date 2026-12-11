@@ -17,8 +17,7 @@ fn exported<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<Stri
     }
 }
 
-// Go's wire, as the probe measured it on claude 2.1.325: the auth line when
-// claude exported a token, then the one user line, each on its own line.
+/// The wake post is an auth line carrying the token when claude exported one, then the single user message line, each on its own line.
 #[test]
 fn the_post_is_the_auth_line_then_the_user_line() {
     assert_eq!(
@@ -34,6 +33,7 @@ fn the_post_is_the_auth_line_then_the_user_line() {
     );
 }
 
+/// A wake is bound only when claude exported a non-empty messaging socket path.
 #[test]
 fn a_wake_is_bound_only_where_claude_exported_its_socket() {
     assert!(messaging_wake(&exported(&[])).is_none());
@@ -41,7 +41,7 @@ fn a_wake_is_bound_only_where_claude_exported_its_socket() {
     assert!(messaging_wake(&exported(&[(SOCKET_VARIABLE, "/tmp/cc-socks/1.sock")])).is_some());
 }
 
-// The token never renders: the wake's Debug names its endpoint alone.
+/// A bound wake's debug output names its socket and never its token.
 #[test]
 fn a_bound_wake_never_shows_its_token() {
     let wake = messaging_wake(&exported(&[
@@ -54,7 +54,7 @@ fn a_bound_wake_never_shows_its_token() {
     assert!(!shown.contains("secret-token-value"), "{shown}");
 }
 
-// A socket nobody listens on is a failure said, never a panic or a token.
+/// Posting to a socket nobody listens on fails with a message naming the socket and never the token, without panicking.
 #[test]
 fn a_post_to_no_listener_fails_saying_where() {
     let wake = messaging_wake(&exported(&[
@@ -75,8 +75,7 @@ fn a_post_to_no_listener_fails_saying_where() {
     assert!(!failed.contains("secret-token-value"), "{failed}");
 }
 
-// The port binds exactly what `messaging_wake` binds: claude's socket where
-// it exported one, none where it did not.
+/// The terminal wake port binds exactly where claude exported its socket and nowhere else.
 #[test]
 fn the_terminal_wake_port_binds_where_claude_exported_its_socket() {
     use run_ports::TerminalWake as _;
@@ -86,8 +85,7 @@ fn the_terminal_wake_port_binds_where_claude_exported_its_socket() {
         .is_some());
 }
 
-// What the port binds posts the way claude's own wake does: to its socket,
-// failing said where it is when none listens.
+/// What the terminal wake port binds posts to claude's socket and reports where it failed when none listens.
 #[test]
 fn the_terminal_wake_port_posts_on_claudes_socket() {
     use run_ports::TerminalWake as _;

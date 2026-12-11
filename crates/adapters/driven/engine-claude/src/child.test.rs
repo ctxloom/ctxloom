@@ -190,9 +190,7 @@ fn started(id: &str) -> ChildObservation {
     }
 }
 
-// Merge item 4 (main into the daemon line, 2026-11-13): a hosted child names
-// the servers its launch carries with `--mcp-config`, as a turn and the
-// terminal do, through the same helper, always followed by an option.
+/// A hosted child runs `claude -p` streaming JSON both ways with replayed user messages, the context file, and the launch's MCP config, hook settings and approval prompt tool, with its config dir set to the session home.
 #[test]
 fn the_child_command_streams_both_ways_and_echoes_what_it_is_given() {
     let command = child_command(&spec("")).unwrap();
@@ -224,6 +222,7 @@ fn the_child_command_streams_both_ways_and_echoes_what_it_is_given() {
     );
 }
 
+/// A child either starts a given session id or resumes a native one, and a resume replaces the session id flag rather than adding to it.
 #[test]
 fn the_child_command_resumes_or_starts_a_given_session_and_never_both() {
     let mut fresh = spec("");
@@ -238,6 +237,7 @@ fn the_child_command_resumes_or_starts_a_given_session_and_never_both() {
     assert!(!args.contains(&"--session-id".to_string()), "{args:?}");
 }
 
+/// A child's environment keeps the child's own token but not the primary's token or unrelated secrets, the model is passed as `--model`, and an unknown effort level is refused.
 #[test]
 fn the_child_command_takes_a_childs_environment_and_its_model() {
     let mut asked = spec("");
@@ -264,9 +264,7 @@ fn the_child_command_takes_a_childs_environment_and_its_model() {
     ));
 }
 
-// The environment entries on a daemon's child (S6) are the one launch's (T10,
-// `run_launcher::launch_of`): the child's own command applies none, and
-// passes none of the retired `CTXLOOM_PERMIT_*` variables on.
+/// The child's own command applies no environment entries and passes none of the retired `CTXLOOM_PERMIT_` variables, leaving that to the one launch path; HOME is the caller's and the config dir is the session home.
 #[test]
 fn a_childs_command_applies_no_entry_of_its_own() {
     let mut asked = spec("");
@@ -303,8 +301,7 @@ fn a_childs_command_applies_no_entry_of_its_own() {
     );
 }
 
-// The child's launch is started exactly as it is: what `launch_of` found and
-// set is what runs, never the command rebuilt.
+/// A child is started with exactly the launch it was handed, never a rebuilt command, and the stream-JSON protocol is claude's.
 #[test]
 fn a_child_starts_its_launch_as_it_is() {
     if !runs_scripts() {
@@ -329,12 +326,7 @@ fn a_child_starts_its_launch_as_it_is() {
     assert_eq!(Claude::new().stdio(), Stdio::StreamJson);
 }
 
-// S6: what a launching client sends the daemon for a child is what a child
-// may be given (the allowlist, the variables the engine block's env entries
-// read, the configured credential's variables) and the carriers of a
-// session's credentials; never the primary's token unless an entry reads it,
-// the caller's own hook variables (the daemon sets the child's), its HOME, or
-// anything else.
+/// The environment a launcher sends for a child holds only the allowlist, the variables the engine's env entries and credential source read, and the credential carriers, never the primary's token, HOME or the caller's hook variables.
 #[test]
 fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
     let settings = EngineSettings {
@@ -391,8 +383,7 @@ fn the_environment_a_launcher_sends_is_what_a_child_may_be_given() {
     assert_eq!(sent["ACME_KEY"], "a");
 }
 
-// D-N51: the runner's bind names the transcript as claude's hooks would, so
-// a clear's rotation displaces the binding.
+/// A child's transcripts folder is under its config dir named by its working directory, and under a host home it is under the resolved user home and never the environment's HOME.
 #[test]
 fn a_childs_transcripts_are_under_its_config_dir_by_its_working_directory() {
     let mut asked = spec("");
@@ -416,6 +407,7 @@ fn a_childs_transcripts_are_under_its_config_dir_by_its_working_directory() {
     );
 }
 
+/// One claude process carries many turns, answers each, ends cleanly on request with nothing undelivered, and then refuses further messages.
 #[test]
 fn a_child_carries_many_turns_in_one_process() {
     if !runs_scripts() {
@@ -499,6 +491,7 @@ fn a_child_carries_many_turns_in_one_process() {
     );
 }
 
+/// An interrupt-delivery sent while a turn streams cuts that turn, runs ahead of a held wake, and the held wake is never written to claude mid-turn.
 #[test]
 fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
     if !runs_scripts() {
@@ -573,6 +566,7 @@ fn a_steer_during_a_delta_interrupts_and_overtakes_a_held_wake() {
     assert!(input[3].contains("held"));
 }
 
+/// A clear rotates the child's native session id, and the next turn runs under the new id.
 #[test]
 fn a_clear_rotates_the_native_id() {
     if !runs_scripts() {
@@ -621,6 +615,7 @@ fn a_clear_rotates_the_native_id() {
     );
 }
 
+/// Ending mid-turn interrupts the running turn (reported cut), hands back the messages never written, exits cleanly and refuses a second end.
 #[test]
 fn an_end_mid_turn_interrupts_it_and_answers_what_was_held() {
     if !runs_scripts() {
@@ -674,6 +669,7 @@ fn an_end_mid_turn_interrupts_it_and_answers_what_was_held() {
     );
 }
 
+/// When the engine exits mid-turn the turn is cut with its stderr text, the exit is reported, and later sends are refused.
 #[test]
 fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     if !runs_scripts() {
@@ -728,6 +724,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     );
 }
 
+/// An engine that ignores the end of its input is terminated by signal once the grace period passes.
 #[test]
 fn an_engine_deaf_to_its_input_end_is_stopped_after_the_grace() {
     if !runs_scripts() {
@@ -749,6 +746,7 @@ fn an_engine_deaf_to_its_input_end_is_stopped_after_the_grace() {
     assert!(ended.exit.signal.is_some(), "{ended:?}");
 }
 
+/// A program that is not on disk fails to start as a deterministic not-started error naming it.
 #[test]
 fn a_missing_program_starts_nothing() {
     if !runs_scripts() {
@@ -766,6 +764,7 @@ fn a_missing_program_starts_nothing() {
     );
 }
 
+/// Dropping the control closes the engine's input, so the engine exits and the observations end with its exit.
 #[test]
 fn a_dropped_control_closes_the_engines_input_and_it_exits() {
     if !runs_scripts() {
@@ -791,6 +790,7 @@ fn a_dropped_control_closes_the_engines_input_and_it_exits() {
     );
 }
 
+/// The exit detail is the failed-wait message when there is one, else the stderr text, else empty.
 #[test]
 fn the_exit_detail_is_a_failed_wait_else_stderr() {
     assert_eq!(detail_of(String::new(), Some("said".to_string())), "said");
@@ -801,6 +801,7 @@ fn the_exit_detail_is_a_failed_wait_else_stderr() {
     );
 }
 
+/// The control's pid is the engine's own pid, not a wrapper's.
 #[test]
 fn the_pid_is_the_engines_own() {
     if !runs_scripts() {
@@ -817,6 +818,7 @@ fn the_pid_is_the_engines_own() {
     assert!(shown.contains(&format!("pid: {pid}")), "{shown}");
 }
 
+/// An interrupt is asked only while a turn is in flight (once), and an idle child answers false.
 #[test]
 fn an_interrupt_asks_a_turn_in_flight_and_nothing_when_idle() {
     if !runs_scripts() {
@@ -864,10 +866,7 @@ fn an_interrupt_asks_a_turn_in_flight_and_nothing_when_idle() {
     ));
 }
 
-// The engine converses over the pipes its launcher hands it: it writes the
-// message to the handed stdin, reads the turn from the handed stdout, and
-// ends the process through the handed handle. The far end is a test's, so
-// every step waits on what the other side did, never on a clock.
+/// Over pipes the launcher hands in, the engine writes the message to the handed stdin, reads the turn from the handed stdout, and ends the process through the handed handle once the input has closed.
 #[test]
 fn a_claude_child_converses_over_handed_pipes() {
     let (process, mut peer) = scripted_process();
@@ -928,8 +927,7 @@ fn a_claude_child_converses_over_handed_pipes() {
     ));
 }
 
-// An end asked after the engine's exit was seen is `Closed`, however the exit
-// came: the ordering the test above must not leave to chance.
+/// An end asked after the engine's exit was seen fails as closed, however the exit came.
 #[test]
 fn an_end_after_the_engines_exit_was_seen_is_closed() {
     let (process, peer) = scripted_process();
@@ -954,8 +952,7 @@ fn an_end_after_the_engines_exit_was_seen_is_closed() {
     );
 }
 
-// A launcher that cannot start the child makes the engine's start fail with
-// the launcher's own reason, deterministic as it said.
+/// When the launcher cannot start the child, the engine's start fails with the launcher's own deterministic reason.
 #[test]
 fn a_child_the_launcher_cannot_start_is_not_started() {
     let asked = spec("claude");
@@ -974,12 +971,7 @@ fn a_child_the_launcher_cannot_start_is_not_started() {
     assert!(deterministic);
 }
 
-// Owner ruling 2026-12-02: a hosted child reaches its owner only through
-// ctxloom (`message_send`) and delegates only through ctxloom's children, so
-// the document it runs on denies claude's own `SendMessage` and its subagent
-// tool `Agent` (`Task` is its alias) by bare name: claude then drops both from
-// the child's tools whatever the document's mode, `bypassPermissions` too.
-// The document's own deny comes first, and no tool is named twice.
+/// A hosted child's permission document denies claude's own `SendMessage` and `Agent` tools so it reaches its owner and delegates only through ctxloom, whatever the document's mode, keeping its own denies first and naming no tool twice.
 #[test]
 fn a_hosted_childs_document_denies_claudes_own_messaging_and_subagents() {
     let claude = Claude::new();
@@ -1003,9 +995,7 @@ fn a_hosted_childs_document_denies_claudes_own_messaging_and_subagents() {
 
 const BOTH: [NativeTool; 2] = [NativeTool::NativeMessaging, NativeTool::Subagents];
 
-// R9: what is denied is what the grant says, not what every child gets: a
-// grant denying only subagents lays only `Agent`, one denying nothing hands
-// the agent's document on untouched, and an unspecified tool names none.
+/// Only the tools the grant denies are denied: subagents alone lays `Agent`, messaging alone `SendMessage`, none hands the agent's document on untouched.
 #[test]
 fn a_childs_document_denies_what_its_grant_denies() {
     let claude = Claude::new();
@@ -1030,8 +1020,7 @@ fn a_childs_document_denies_what_its_grant_denies() {
     );
 }
 
-// A document claude cannot read is handed on as it was, for the launch's
-// prepare to refuse (`BadPermissions`): no child runs on it.
+/// A permissions document claude cannot read is handed on as it was so the launch refuses it and no child runs on it.
 #[test]
 fn a_document_claude_cannot_read_is_left_for_the_launch_to_refuse() {
     assert_eq!(

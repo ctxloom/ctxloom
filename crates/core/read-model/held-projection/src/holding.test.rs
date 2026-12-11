@@ -10,6 +10,7 @@ fn of(thread: &str) -> Vec<Hold> {
         .collect()
 }
 
+/// A live hold is listed with its holder thread and what it holds, and disappears once released, so a watcher can name a stuck holder.
 #[test]
 fn a_hold_is_listed_with_who_holds_what_while_it_lasts_and_not_after() {
     let (held_tx, held_rx) = mpsc::channel();
@@ -32,6 +33,7 @@ fn a_hold_is_listed_with_who_holds_what_while_it_lasts_and_not_after() {
     assert!(of("holder-lists").is_empty(), "released");
 }
 
+/// Every hold gets a distinct id, so a watcher can tell a fresh hold on the same thread from the one it saw before.
 #[test]
 fn each_hold_has_its_own_id_so_a_watcher_can_tell_a_new_one_from_the_old() {
     let a = held("a-id");
@@ -46,9 +48,7 @@ fn each_hold_has_its_own_id_so_a_watcher_can_tell_a_new_one_from_the_old() {
     drop((a, b));
 }
 
-// A status read waits a moment for a lock a fold has for microseconds, so a
-// fold in flight is not reported as a stuck holder, and gives up after its
-// tries so a stuck holder never queues it.
+/// A status read waits a few tries for a lock a fold holds for microseconds, so a fold in flight is not reported as a stuck holder, and it gives up after its bounded tries so a stuck holder never queues it.
 #[test]
 fn a_lock_free_within_the_tries_is_taken_and_one_held_past_them_is_not() {
     let mut attempts = 0;
@@ -79,9 +79,7 @@ fn side_of(what: &'static str, f: impl FnOnce() -> super::Holding) -> super::Sid
     side
 }
 
-// tokio names its async workers and its blocking-pool threads alike
-// ("tokio-rt-worker"), so a hold says on which side it was taken: a long hold
-// on an async worker parks it, one on the blocking side does not.
+/// A hold records whether it was taken outside a task, on the blocking side or in an async task, because tokio names both worker kinds alike and a long hold only parks an async worker.
 #[test]
 fn a_hold_says_whether_it_was_taken_on_the_blocking_side_in_a_task_or_outside() {
     use super::Side;

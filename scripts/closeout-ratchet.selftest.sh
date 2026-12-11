@@ -183,7 +183,21 @@ grep -q '^ok   closeout-ratchet (4 gates; base [0-9a-f]\{7\}: 2 red, 1 turned gr
 rc=0; out=$(closeout RATCHET_GATES=) || rc=$?
 [ "$rc" -eq 0 ] || fail "default gates exited $rc: $out"
 ! grep -q 'mutants-batch' <<< "$out" || fail "default gates ran mutants-batch: $out"
-grep -q '^ok   closeout-ratchet (7 gates; ' <<< "$out" || fail "default gate count: $out"
+grep -q '^ok   closeout-ratchet (8 gates; ' <<< "$out" || fail "default gate count: $out"
+
+# A landing carries no test locks: a tracked .ltk/locks.yaml fails the landing
+# gate, named, and the commit that drops it passes.
+mkdir -p "$r/.ltk"
+echo 'locks: []' > "$r/.ltk/locks.yaml"
+git -C "$r" add .ltk/locks.yaml
+git -C "$r" -c user.name=t -c user.email=t@t commit -qm "red locked"
+rc=0; out=$(closeout RATCHET_GATES=) || rc=$?
+[ "$rc" -eq 1 ] || fail "a landing with .ltk/locks.yaml passed ($rc): $out"
+grep -q '^FAIL closeout-ratchet: 1 failed: test-locks-landing ' <<< "$out" || fail "summary of a landed lock: $out"
+git -C "$r" rm -q .ltk/locks.yaml
+git -C "$r" -c user.name=t -c user.email=t@t commit -qm "drop locks"
+rc=0; out=$(closeout RATCHET_GATES=) || rc=$?
+[ "$rc" -eq 0 ] || fail "a landing without locks failed ($rc): $out"
 
 # A failure outside the feature runner fails, though the list is a subset:
 # another test (the test gate's own exit) ...

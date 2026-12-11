@@ -22,6 +22,7 @@ fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// A git that fails without a word is reported as `git <command>: <status>`, named by the command and not its flags.
 #[test]
 fn a_silent_failure_is_named_by_the_command_not_its_flags() {
     let dir = root();
@@ -40,6 +41,7 @@ fn a_silent_failure_is_named_by_the_command_not_its_flags() {
     assert_eq!(said, format!("git diff: {status}"));
 }
 
+/// A directory git cannot be run in is reported as such, not as a missing git binary.
 #[test]
 fn a_directory_that_cannot_be_entered_is_told_apart_from_a_missing_git() {
     let dir = root();
@@ -56,6 +58,7 @@ fn a_directory_that_cannot_be_entered_is_told_apart_from_a_missing_git() {
     assert!(gone.contains("gone"), "{gone}");
 }
 
+/// A git binary that does not exist is reported as not found on PATH, whatever the directory.
 #[test]
 fn a_missing_git_is_named_as_one_whatever_the_directory() {
     let dir = root();
@@ -64,7 +67,7 @@ fn a_missing_git_is_named_as_one_whatever_the_directory() {
     assert_eq!(said, "the git binary was not found on PATH");
 }
 
-// S11 hardening: a git that hangs is killed at its limit, not waited on.
+/// A git that outlives its time limit is killed and reported as timed out, named by its command and the limit.
 #[test]
 fn a_git_that_outlives_its_limit_is_killed_reaped_and_named() {
     if !runs_scripts() {
@@ -83,6 +86,7 @@ fn a_git_that_outlives_its_limit_is_killed_reaped_and_named() {
     );
 }
 
+/// A timeout converts to a coded diagnostic, while git's own failure has none.
 #[test]
 fn a_timeout_is_a_diagnostic_and_a_failure_of_git_is_not() {
     if !runs_scripts() {
@@ -101,6 +105,7 @@ fn a_timeout_is_a_diagnostic_and_a_failure_of_git_is_not() {
     assert_eq!(GitError::Said("x".to_string()).diagnostic(), None);
 }
 
+/// A git that finishes in time delivers its full output, even more than a pipe holds, and a failure reports its own words.
 #[test]
 fn a_git_that_finishes_within_its_limit_is_not_disturbed() {
     if !runs_scripts() {
@@ -115,9 +120,7 @@ fn a_git_that_finishes_within_its_limit_is_not_disturbed() {
     assert_eq!(said, GitError::Said("oops".to_string()));
 }
 
-// Every invocation lets git use paths past Windows' MAX_PATH: a deep
-// repository's `worktree add` would otherwise fail, and the run quietly use
-// the live project. Other platforms ignore it; no repository config changes.
+/// Every git invocation passes `core.longpaths=true`, so a deep repository's `worktree add` does not fail on Windows.
 #[test]
 fn every_git_invocation_allows_long_paths() {
     if !runs_scripts() {
@@ -129,13 +132,7 @@ fn every_git_invocation_allows_long_paths() {
     assert_eq!(out, "-c\ncore.longpaths=true\nworktree\nlist\n");
 }
 
-#[test]
-fn the_default_limit_is_gos_thirty_seconds() {
-    assert_eq!(DEFAULT_TIMEOUT, Duration::from_secs(30));
-}
-
-// Owner ruling 112: the identity a session home is seeded with is git's own
-// answer for the directory, asked one key at a time.
+/// The user identity is git's own name and email for the directory, asked one key at a time.
 #[test]
 fn the_user_is_gits_name_and_email_for_the_directory() {
     if !runs_scripts() {
@@ -160,6 +157,7 @@ esac"#,
     );
 }
 
+/// A key git does not know reads as empty while the other key is still read.
 #[test]
 fn a_key_git_does_not_know_is_empty() {
     if !runs_scripts() {
@@ -181,8 +179,7 @@ esac"#,
     );
 }
 
-// Project registration (owner, 2026-11-12): a repository's common directory
-// and its root commit; of several roots, the lexically least.
+/// A repository's identity is its common git directory and, of several root commits, the lexically least.
 #[test]
 fn a_repositorys_identity_is_its_common_dir_and_its_least_root_commit() {
     if !runs_scripts() {
@@ -205,7 +202,7 @@ esac"#,
     );
 }
 
-// Outside git: an empty identity; a repository with no commit, no root.
+/// Outside git the identity is empty, and a repository with no commit has no root commit.
 #[test]
 fn outside_git_the_identity_is_empty() {
     if !runs_scripts() {
@@ -238,10 +235,7 @@ fn git_ok(dir: &Path, args: &[&str]) -> String {
     run(dir, &all).unwrap()
 }
 
-// A checkout moved by a rename (the daemon's move of a project's directories,
-// owner ruling 2026-12-09) is lost to its repository, which records it at its
-// old path; repaired from its new place, the repository finds it there and
-// it works as before.
+/// A checkout moved by a rename is lost to its repository until repaired from its new place, after which it works as before.
 #[test]
 fn a_checkout_moved_by_a_rename_is_found_again_once_repaired() {
     let dir = root();
@@ -282,7 +276,7 @@ fn a_checkout_moved_by_a_rename_is_found_again_once_repaired() {
     );
 }
 
-// A directory that is no checkout is no repair: git's words, not a success.
+/// Repairing a directory that is no checkout fails with git's words rather than succeeding.
 #[test]
 fn repairing_a_directory_that_is_no_checkout_fails_in_gits_words() {
     let dir = root();

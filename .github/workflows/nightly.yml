@@ -135,10 +135,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ctxloom/ci/.github/actions/setup-rust@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: ctxloom/ci/.github/actions/setup-rust@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
-      - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: ctxloom/ci/.github/actions/setup-protoc@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
       - if: runner.os != 'Windows'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -160,7 +160,7 @@ jobs:
           echo "test gates: memory cap: none (TESTS_MEMORY_MAX=none): this runner's VM is the job's alone"
           just test
       - if: failure()
-        uses: ctxloom/ci/.github/actions/gate-logs@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+        uses: ctxloom/ci/.github/actions/gate-logs@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
         with:
           name: nightly-${{ runner.os }}-${{ runner.arch }}
 
@@ -183,12 +183,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ctxloom/ci/.github/actions/setup-rust@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: ctxloom/ci/.github/actions/setup-rust@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
         with:
           tools: just@1.40.0,cargo-nextest@0.9.146
           cache-key: mutants
-      - uses: ctxloom/ci/.github/actions/setup-protoc@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
-      - uses: ctxloom/ci/.github/actions/setup-cherenkov@794a6b416ea5e5bbf3ee8d04fbbaf06f3fb6ef03 # main 2026-11-29
+      - uses: ctxloom/ci/.github/actions/setup-protoc@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
+      - uses: ctxloom/ci/.github/actions/setup-cherenkov@ba52f8f2308a064c587f9b8b781de5f3bfdd8851 # main 2026-12-11
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"

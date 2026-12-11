@@ -4,9 +4,8 @@ use coded_diagnostic::{Arg, Diagnostic, Report};
 
 use super::{diagnostic_samples, TasksError, EN_US};
 
-// Every sample says its code (Display is the code then the args, never
-// English), its catalog message uses exactly its args, and the samples are
-// not empty.
+/// Every diagnostic displays its code then its args (never English), and its
+/// catalog message uses exactly the args it carries.
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     let catalogs: Vec<&str> = vec![EN_US.1];
@@ -61,6 +60,8 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Each tasks error carries its own stable code and its named args, including
+/// the nested cause of a refusal.
 #[test]
 fn each_error_has_its_own_code_and_args() {
     let p = || "taskloom".to_string();
@@ -127,6 +128,8 @@ fn each_error_has_its_own_code_and_args() {
     }
 }
 
+/// The en-US catalog is registered under this crate's package name, so its
+/// messages are looked up under the right namespace.
 #[test]
 fn the_catalog_is_this_crates() {
     assert_eq!(EN_US.0, "tasks-ports");

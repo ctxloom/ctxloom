@@ -219,7 +219,8 @@ fn uuid_of(runner: &Runner, field: &str, text: &str) -> Result<Uuid, Status> {
         })
 }
 
-/// A write the runner protocol cannot carry: INVALID_ARGUMENT under its code.
+/// A write the runner protocol cannot carry: refused as an invalid argument
+/// under its code.
 fn malformed(diagnostic: &dyn Diagnostic) -> Status {
     crate::infrastructure(Infrastructure::Malformed, diagnostic.code())
 }

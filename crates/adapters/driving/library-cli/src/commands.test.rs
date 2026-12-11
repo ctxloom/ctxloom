@@ -17,6 +17,7 @@ fn noun_names() -> Vec<String> {
     nouns().iter().map(|n| n.get_name().to_string()).collect()
 }
 
+/// `engine` offers only `list` and `show`, with no create, edit or remove.
 #[test]
 fn test_engine_is_a_read_only_noun_with_list_and_show() {
     let engine = nouns()
@@ -33,6 +34,7 @@ fn test_engine_is_a_read_only_noun_with_list_and_show() {
     assert!(parse(&["engine", "list"]).is_ok());
 }
 
+/// The retired `llm` noun no longer exists and does not parse.
 #[test]
 fn test_the_llm_noun_is_gone() {
     assert!(
@@ -43,6 +45,7 @@ fn test_the_llm_noun_is_gone() {
     assert!(parse(&["llm", "list"]).is_err());
 }
 
+/// An agent is written with `--engine`, `--model` and `--effort`, and `--permissions` is an unknown flag.
 #[test]
 fn test_an_agent_is_written_with_engine_model_and_effort() {
     for verb in ["create", "edit"] {
@@ -78,6 +81,7 @@ fn test_an_agent_is_written_with_engine_model_and_effort() {
     }
 }
 
+/// No command accepts the retired `--llm` flag.
 #[test]
 fn test_no_command_takes_llm_any_more() {
     for line in [
@@ -92,8 +96,7 @@ fn test_no_command_takes_llm_any_more() {
     }
 }
 
-// owner ruling of 2026-11-13 (superseding 44(b) for this key): an agent
-// says its session_home again; the retired engine_home is no flag
+/// An agent takes `--session-home`, and the retired `--engine-home` is not a flag.
 #[test]
 fn test_an_agent_takes_a_session_home_and_no_engine_home() {
     assert!(parse(&["agent", "edit", "dev", "--engine-home", "host"]).is_err());
@@ -101,14 +104,13 @@ fn test_an_agent_takes_a_session_home_and_no_engine_home() {
     assert!(parse(&["agent", "create", "dev", "--session-home", "session"]).is_ok());
 }
 
-// the run names its engine the way an agent does
+/// `run` names its engine with `--engine`, as an agent does.
 #[test]
 fn test_run_names_its_engine_with_engine() {
     assert!(parse(&["run", "--dry-run", "--engine", "claude-code"]).is_ok());
 }
 
-// owner ruling (env_host removed): the engine environment is the curated
-// allowlist plus the names in --env; there is no whole-environment mode
+/// The engine environment is the curated allowlist plus `--env` names, so `--env-host` is not a flag.
 #[test]
 fn test_an_agent_takes_no_env_host() {
     for verb in ["create", "edit"] {
@@ -129,7 +131,7 @@ fn item_noun(noun: &str) -> Command {
         .clone()
 }
 
-// Each item noun's create names the reference form of its own kind.
+/// Each item noun's `create` help names the reference form of its own kind.
 #[test]
 fn test_each_item_create_names_its_own_reference_form() {
     let help = |noun: &str| -> String {
@@ -154,7 +156,7 @@ fn test_each_item_create_names_its_own_reference_form() {
     );
 }
 
-// An item noun's create and remove speak of its own kind.
+/// Each item noun's `create` and `remove` speak of its own kind.
 #[test]
 fn test_each_item_nouns_create_and_remove_name_its_own_kind() {
     let about = |noun: &str, verb: &str| {
@@ -171,8 +173,7 @@ fn test_each_item_nouns_create_and_remove_name_its_own_kind() {
     assert_eq!(about("command", "remove"), "Remove a command");
 }
 
-// An item noun's distill speaks of its own kind: a fragment's, a fragment
-// and its reference; a command's, a command.
+/// Each item noun's `distill` speaks of its own kind and reference form.
 #[test]
 fn test_each_item_nouns_distill_names_its_own_kind() {
     let distill = |noun: &str| {
@@ -199,6 +200,7 @@ fn test_each_item_nouns_distill_names_its_own_kind() {
     assert_eq!(reference, "bundle#commands/name");
 }
 
+/// `config set`'s long help lists every home-only key with its advice, so a refused key says where to set it.
 #[test]
 fn test_config_set_long_help_lists_every_home_only_key_with_its_advice() {
     let set = nouns()
@@ -232,7 +234,7 @@ fn test_config_set_long_help_lists_every_home_only_key_with_its_advice() {
     assert!(help.contains("--home"), "{help}");
 }
 
-// The prompt is the positional words alone: `run --prompt` is not a flag.
+/// `run`'s prompt is the positional words alone, and `--prompt` is an unknown flag.
 #[test]
 fn test_run_takes_its_prompt_as_words_never_as_a_flag() {
     let words = parse(&["run", "--dry-run", "hello", "world"]).unwrap();

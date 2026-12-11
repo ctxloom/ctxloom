@@ -3,8 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // Ruling 153: a dry run whose plan found nothing fatal would launch, the
-    // distinguishing success 17 (said only under `--detailed-exitcode`).
+    /// A dry run whose plan found nothing fatal exits 17 (would change) in text and json, while a plain read exits 16.
     #[test]
     fn test_a_dry_run_that_would_launch_would_change() {
         assert_eq!(go(&["run", "--dry-run", "hello"], JSON, BARE).code(), 17);
@@ -12,7 +11,7 @@ mod read {
         assert_eq!(go(&["context"], JSON, BARE).code(), 16, "a read is ok");
     }
 
-    // run.feature: `run --dry-run` previews; without it this build refuses.
+    /// A dry run carries its prompt words, `--command`, `--agent`, `--workspace`, `--fragment` and tags into the plan, and a bare `run` without `--dry-run` is refused.
     #[test]
     fn test_a_dry_run_carries_its_arguments_into_the_plan() {
         let plan = json_under(&["run", "--dry-run", "hello", "big", "world"], "run");
@@ -67,8 +66,7 @@ mod read {
         );
     }
 
-    // Owner ruling of 2026-11-13: the dry run's Settings say the agent's
-    // session_home with the place that said it.
+    /// A dry run's settings say the agent's session home with the config layer that set it, whether the agent or its engine said it.
     #[test]
     fn test_a_dry_run_s_settings_say_the_session_home_and_its_place() {
         let home = "schema_version: 9\nengines:\n  opencode:\n    session_home: host\nagents:\n  own:\n    engine: claude-code\n    session_home: host\n  kept:\n    engine: opencode\n";
@@ -96,8 +94,7 @@ mod read {
         );
     }
 
-    // run.feature (OD-38): `--no-context` reaches the plan, which then holds
-    // none of the default agent's profile; beside a profile it is refused.
+    /// `--no-context` reaches the plan, which then holds none of the default agent's profile or context, and beside a profile it is refused.
     #[test]
     fn test_a_dry_run_with_no_context_holds_none_of_the_profile() {
         let plan = json_under(&["run", "--dry-run", "--no-context", "hello"], "run");
@@ -115,8 +112,7 @@ mod read {
         );
     }
 
-    // fault_tolerance.feature: fatal findings abort a preview (exit 49) after the
-    // plan is printed; --degraded previews past them.
+    /// Fatal findings print the plan and abort a preview (exit 49) in one document, while `--degraded` previews past them with the fatal flag left out.
     #[test]
     fn test_fatal_findings_print_the_plan_and_abort() {
         let ran = go(&["run", "--dry-run", "-p", "broken"], JSON, BARE);
@@ -143,14 +139,7 @@ mod read {
         assert!(finding.get("fatal").is_none(), "{finding}");
     }
 
-    // OD-40 (design §5.9): `run --dry-run` is `CreateRun(validate_only)`, its
-    // json the `Run` it would create, named under the project the daemon
-    // names (owner ruling 2026-11-14: "dry run *absolutely* calls (and
-    // spawns, if necessary) a daemon"), its ID not yet given (`-`: nothing is
-    // created); its agent, engine and profiles resource names (design §2);
-    // the token estimate a number (uint32, OQ-12), and the agent's
-    // `settings` an `AgentSettings`, each value with the layer that said it,
-    // an unset one no `value`, an env key's name `variable` (AIP-122).
+    /// A dry run answers the `Run` it would create, named `runs/-` (nothing is created), with agent, engine and profiles as resource names, a token estimate and each setting with the layer that said it; with no agent there are no settings.
     #[test]
     fn test_a_dry_run_is_the_run_it_would_create() {
         let plan = go(
@@ -212,11 +201,7 @@ mod read {
         assert!(run.get("profiles").is_none(), "{run}");
     }
 
-    // Owner ruling 2026-11-14: a dry run never mints a project id, so in a
-    // project nothing has named its `Run.name` is unresolved, an empty
-    // string the proto3 JSON leaves out, and its references keep their
-    // configured text (ruling: "its references print as configured text";
-    // OQ-16).
+    /// A dry run never mints a project id, so in a project nothing has named the run's name is left out and its references print as configured text.
     #[test]
     fn test_an_unnamed_projects_dry_run_leaves_its_name_out_and_prints_configured_references() {
         let plan = go_in(
@@ -233,9 +218,7 @@ mod read {
         assert_eq!(run["profiles"], serde_json::json!(["dev"]));
     }
 
-    // Owner ruling 2026-11-14: every dry run calls the daemon, text or json
-    // (a text one prints no name, but asks all the same), before it plans,
-    // and its failure is the command's.
+    /// Every dry run, text or json, asks the daemon before it plans, and the daemon's failure is the command's.
     #[test]
     fn test_every_dry_run_asks_the_daemon_text_or_json() {
         let line = ["run", "--dry-run", "--agent", "dev", "hello"];
@@ -263,6 +246,7 @@ mod read {
 mod unset {
     use crate::tests::*;
 
+    /// A dry run that asks for no agent names none rather than a name below the parent.
     #[test]
     fn test_a_dry_run_asking_no_agent_names_no_agent() {
         let plan = go(&["run", "--dry-run", "hello"], JSON, BARE);
@@ -281,6 +265,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// A dry run asks `CreateRun` as a terminal session, validating only, with its engine, tags, prompt and the global flags carried.
     #[test]
     fn test_a_dry_run_asks_create_run_validating_only_with_every_flag() {
         let (_, run) = asked_once::<v1::CreateRunRequest>(&[

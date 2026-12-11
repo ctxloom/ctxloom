@@ -2,8 +2,7 @@
 
 use super::*;
 
-// S51, T30: a distilled form's state is the API's, and `bundle show`'s stale
-// one is STALE whatever else it says.
+/// A distilled form's state maps to the API's states, and `bundle show`'s stale flag is STALE whatever else it says.
 #[test]
 fn test_a_distilled_form_s_state_is_the_api_s() {
     assert_eq!(distilled(true), v1::DistilledState::Fresh as i32);

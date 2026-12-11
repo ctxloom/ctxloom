@@ -114,7 +114,7 @@ pub(crate) fn refused_code(library: &Library, line: &[&str], how: How) -> String
 
 pub(crate) const JSON_EXPLICIT: How = JSON;
 
-// The verbs Go answers in text only refuse an explicit json before writing.
+/// The verbs that answer in text only refuse an explicit json format before writing anything.
 #[test]
 fn test_the_text_only_verbs_refuse_json_and_write_nothing() {
     let (library, mem) = world();
@@ -129,10 +129,7 @@ fn test_the_text_only_verbs_refuse_json_and_write_nothing() {
     }
 }
 
-// Smoke 2026-11-19: off a terminal with no --format, `profile create` and
-// `agent default <agent>` answer json, as every other verb does there
-// (CLAUDE.md: "`--format` is `json` or `text` (json off a terminal)"); json
-// asked for by name is json too.
+/// Off a terminal with no `--format`, `profile create` and `agent default` answer json like every other verb, and json asked for by name is json too.
 #[test]
 fn test_profile_create_and_agent_default_answer_json_off_a_terminal() {
     const DERIVED: How = How {

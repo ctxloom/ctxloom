@@ -3,11 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // companion.feature; OD-40 (design §3.9, §5.7): a list is
-    // `ListCompanionsResponse`, each companion named under the project the
-    // daemon names, the program its name stands for `bin` (OD-10), whether
-    // that is on the PATH `resolves`, printed true or false (OQ-7), and its
-    // state (OD-9).
+    /// `companion list` answers `ListCompanionsResponse` with each companion's name, program, whether it resolves and its state, and the bare noun lists the same.
     #[test]
     fn test_companion_list() {
         let companions = json_of(&["companion", "list"]);
@@ -31,7 +27,7 @@ mod write {
     use crate::tests::write_verbs::*;
     use crate::tests::{How, TEXT};
 
-    // companion.feature: a companion is added by name alone (OD-10).
+    /// Companion add, disable, enable and remove each say what changed (or that nothing did), a removal previews until `--yes`, and json answers the companion as the write leaves it with `applied`.
     #[test]
     fn test_companion_verbs() {
         let (library, mem) = world();
@@ -120,9 +116,7 @@ mod write {
     /// owner's text (D24, D8).
     const LOADOUT: &str = "run:\n  version: 1.0.0\n  tags:\n    - core\n    - mcp\n    - isolation\n  author: ctxloom\n  mcp:\n    ctxloom:\n      served_by: session-endpoint\n";
 
-    // loadout_cmd.go (documented condition): the daemon's `GetLoadout`
-    // (step 10a U2), written from its message as the one yaml document,
-    // whatever the output format, json off a terminal too.
+    /// `loadout` prints the daemon's loadout as one yaml document whatever the output format, and refuses any other format by name.
     #[test]
     fn test_loadout_is_the_one_yaml_document() {
         let (library, _) = world();
@@ -169,6 +163,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// Companion and loadout reads carry the command's global flags.
     #[test]
     fn test_companion_reads_carry_the_globals() {
         let (_, list) = asked_once::<v1::ListCompanionsRequest>(&["companion", "list"]);
@@ -186,6 +181,7 @@ mod add_asked {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `companion add` asks `CreateCompanion` once with the name.
     #[test]
     fn test_companion_add_asks_create_companion_with_its_name() {
         let (under, asked) =
@@ -196,9 +192,7 @@ mod add_asked {
         assert_eq!(asked.caller_globals().cloned(), degraded());
     }
 
-    // Step 10b (owner 2026-11-18, night): `companion enable|disable` ask
-    // the daemon's `EnableCompanion`/`DisableCompanion`, the companion by
-    // its name, once, applied (not a preview).
+    /// `companion enable` and `disable` ask the daemon once, by the companion's name, and apply rather than preview.
     #[test]
     fn test_companion_enable_and_disable_ask_the_daemon_by_name() {
         let (under, asked) =

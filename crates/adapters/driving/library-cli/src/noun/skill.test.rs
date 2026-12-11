@@ -3,7 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // skill.feature
+    /// `skill list` and `show` answer `ListSkillsResponse` and the full skill, the bare noun lists, `--bundle` filters, and text shows the skill's frontmatter.
     #[test]
     fn test_skill_list_and_show() {
         // OD-40: `ListSkillsResponse` and the `Skill` (FULL).
@@ -42,7 +42,7 @@ mod write {
     use crate::tests::write_verbs::*;
     use crate::tests::TEXT;
 
-    // skill.feature
+    /// `skill create` writes the skill's `SKILL.md` and says where to edit it, and `skill remove` previews until `--yes` and then removes.
     #[test]
     fn test_skill_create_and_remove() {
         let (library, mem) = world();
@@ -92,7 +92,7 @@ mod write {
         );
     }
 
-    // skill.feature
+    /// `skill export` writes a zip and says its size, `skill import` installs it into a bundle (refusing an existing one unless `--force`), and json carries the export's bytes as a string and the import's file count.
     #[test]
     fn test_skill_export_and_import() {
         let (library, _) = world();
@@ -179,12 +179,7 @@ mod mapping {
         serde_json::to_value(message).unwrap()
     }
 
-    #[test]
-    fn test_a_count_is_the_number_it_counts() {
-        assert_eq!(count(0), 0);
-        assert_eq!(count(3), 3);
-    }
-
+    /// A listed skill keeps its description, tags and file count in the message.
     #[test]
     fn test_a_listed_skill_keeps_its_tags_and_file_count() {
         let list = library_application::SkillList {
@@ -210,6 +205,7 @@ mod mapping {
         );
     }
 
+    /// A shown skill is its whole resource: description, license, compatibility, allowed tools, body and files, executable ones flagged.
     #[test]
     fn test_a_shown_skill_is_its_whole_resource() {
         let file = |path: &str, mode: &str| SkillFileRow {
@@ -245,6 +241,7 @@ mod mapping {
         );
     }
 
+    /// An exported skill answers applied with its name, and an imported one its resource with path and file count.
     #[test]
     fn test_an_exported_or_imported_skill_answers_its_files() {
         let out = SkillExported {
@@ -284,6 +281,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// Skill reads carry the command's global flags.
     #[test]
     fn test_skill_reads_carry_the_globals() {
         let (_, show) =

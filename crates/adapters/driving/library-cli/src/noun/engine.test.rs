@@ -3,6 +3,7 @@
 mod read {
     use crate::tests::*;
 
+    /// `engine show` prints the engine's settings with the layer that set each, and each bound agent's resolved settings.
     #[test]
     fn test_engine_show_prints_the_settings_their_layers_and_each_agents_resolution() {
         let ran = go(
@@ -17,6 +18,7 @@ mod read {
         );
     }
 
+    /// `engine list` prints every engine, naming its agents only where it has some.
     #[test]
     fn test_engine_list_prints_every_engine_and_only_the_agents_it_has() {
         let ran = go(&["engine", "list"], TEXT, &[ENGINE_HOME, ENGINE_PROJECT]);
@@ -27,6 +29,7 @@ mod read {
         );
     }
 
+    /// A bare `engine` lists as `engine list` does, and json carries the engine resources named under the project.
     #[test]
     fn test_a_bare_engine_lists_and_json_carries_the_same_rows() {
         let bare = go(&["engine"], JSON, &[ENGINE_HOME, ENGINE_PROJECT]);
@@ -49,10 +52,7 @@ mod read {
         assert_eq!(show.json()["engine"]["session_home"]["value"], "host");
     }
 
-    // OD-40 (design §5.6): `engine show`'s json is the `Engine` message's proto3
-    // JSON, exactly: a default left out (an unset model is no `value`), the
-    // auth state the enum's name, an agent row's name `agent`, a permissions
-    // document the object itself.
+    /// `engine show` json is the `Engine` message's proto3 JSON exactly: defaults left out, auth state as the enum name, agent rows by `agent`, permissions as the object itself.
     #[test]
     fn test_engine_show_json_is_the_engine_resource() {
         let show = go(
@@ -99,8 +99,7 @@ mod read {
         );
     }
 
-    // Outside a project the names are rooted at the home (OQ-3); the read is
-    // the daemon's (step 10a U2), so with none, text fails as json does.
+    /// Engine names are rooted where the daemon says (`users/me` outside a project), and with no daemon text fails as json does.
     #[test]
     fn test_engine_names_are_rooted_where_the_names_say_and_no_daemon_answers_none() {
         let home = go_named(&["engine", "show", "opencode"], JSON, &Home);
@@ -111,8 +110,7 @@ mod read {
         assert_eq!(json.exit, Err("daemon-api-unreached:32".to_string()));
     }
 
-    // An agent that makes a launch more contained than the layers below says so; an
-    // engine no agent is bound to says it has none.
+    /// An agent that makes a launch more contained than the layers below says it strengthens isolation, and an engine no agent is bound to says it has none.
     #[test]
     fn test_engine_show_says_when_an_agent_strengthens_isolation_and_when_there_is_none() {
         let layers = [
@@ -146,8 +144,7 @@ mod api {
         }
     }
 
-    // The type in force and its blocks; each state the enum's value, an
-    // unknown one unspecified (left out).
+    /// An auth setting serializes as its type, blocks and source, with each state as the enum's name and an unknown state left out.
     #[test]
     fn test_an_auth_setting_is_its_type_blocks_and_state_the_enum() {
         assert_eq!(
@@ -185,6 +182,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// Engine reads carry the command's global flags and ask for the right resource.
     #[test]
     fn test_engine_reads_carry_the_globals() {
         let (under, show) = asked_once::<v1::GetEngineRequest>(&["engine", "show", "claude-code"]);

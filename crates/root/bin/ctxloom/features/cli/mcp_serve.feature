@@ -121,6 +121,7 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
     Scenario: A tool whose daemon is killed under it waits for the supervisor's restart, starts no daemon, and is answered
       # changed: the owner's rulings (2026-12-03, 2026-12-05, 2026-12-10): an MCP server never starts a daemon, and waits for the supervisor's restart.
       Given an initialized ctxloom project
+      And the daemon is run by its supervisor
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And the daemon will be killed outright after the write is applied, before it is answered
       When the engine of "amber-quiet-heron" calls "child_close" for "brisk-copper-moth"

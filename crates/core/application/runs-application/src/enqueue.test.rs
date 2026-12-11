@@ -49,9 +49,8 @@ async fn minted(edge: &KernelEdge) {
     .unwrap();
 }
 
-// Owner ruling s4-Q3: the enqueue journals the run (its session, its
-// incarnation, its mode) and mints no credential; a repeat enqueue of the
-// same run is refused by the run and journals nothing more.
+/// Enqueuing a run journals one RunEnqueued (session, incarnation, mode) and mints no credential;
+/// enqueuing the same run again is refused and journals nothing more.
 #[tokio::test]
 async fn the_enqueue_journals_the_run_once_and_no_credential() {
     let edge = Arc::new(KernelEdge::new());
@@ -82,9 +81,8 @@ async fn the_enqueue_journals_the_run_once_and_no_credential() {
     );
 }
 
-// Rulings 73e, 73f: the evidence reaches the run's decision, and the refusal
-// comes back as the run's own rejection, whole: an aggregate keeps every
-// refusal it holds, in check order.
+/// The launch evidence reaches the run's decision, and the run's refusal comes back whole with
+/// every refusal in check order and nothing journaled.
 #[tokio::test]
 async fn the_evidence_reaches_the_runs_decision_and_its_refusal_comes_back_whole() {
     let edge = Arc::new(KernelEdge::new());
@@ -127,8 +125,7 @@ async fn the_evidence_reaches_the_runs_decision_and_its_refusal_comes_back_whole
     );
 }
 
-// Step 8 U2: the untrusted settings of the evidence reach the run's
-// decision, refused by their paths, and nothing is journaled.
+/// Untrusted project settings in the evidence are refused by the run, naming their paths.
 #[tokio::test]
 async fn the_untrusted_settings_reach_the_runs_decision() {
     let edge = Arc::new(KernelEdge::new());
@@ -150,9 +147,8 @@ async fn the_untrusted_settings_reach_the_runs_decision() {
     );
 }
 
-// Ruling 73f (the proposal for a refused run's residue): the run's decision
-// needs no session to exist, so the enqueue can be sent before a name is
-// claimed or the session minted, and a refused run leaves neither.
+/// The run's decision needs no session, so an enqueue succeeds before a name is claimed or the
+/// session minted.
 #[tokio::test]
 async fn a_run_is_enqueued_before_its_session_is_minted() {
     let edge = Arc::new(KernelEdge::new());
@@ -161,6 +157,8 @@ async fn a_run_is_enqueued_before_its_session_is_minted() {
     assert_eq!(enqueued.run, runs::run_root(SESSION_ME, 1));
 }
 
+/// The grant a run is enqueued with (MCP servers, permissions) is journaled on its RunEnqueued
+/// event.
 #[tokio::test]
 async fn the_enqueue_journals_what_the_run_was_given() {
     let edge = Arc::new(KernelEdge::new());
@@ -195,8 +193,8 @@ async fn the_enqueue_journals_what_the_run_was_given() {
     assert_eq!(journaled, Some(Some(grant)));
 }
 
-// Owner ruling 2026-11-21: the findings of the evidence are the enqueue's
-// refusal's, beside their count, as the hand-off's pre-check holds them.
+/// Fatal findings in the evidence come back in the refusal beside their count, as the hand-off pre-
+/// check holds them.
 #[tokio::test]
 async fn the_fatal_findings_of_the_evidence_come_back_in_the_refusal() {
     let edge = Arc::new(KernelEdge::new());

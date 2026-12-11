@@ -16,6 +16,7 @@ fn presented(text: &str) -> Credential {
     Credential::bearer(text.as_bytes())
 }
 
+/// The bearer the daemon minted identifies the user and carries the user's allowlist.
 #[tokio::test]
 async fn the_minted_bearer_is_the_user() {
     let gate = UserGate::new(&bearer());
@@ -27,7 +28,8 @@ async fn the_minted_bearer_is_the_user() {
     assert_eq!(*principal.allowlist(), user_allowlist());
 }
 
-// S11: whatever is wrong, the answer is the same bare refusal.
+/// Every wrong credential (none, another bearer, a run's bearer of the same secret, upper case, not
+/// hex, empty, another scheme) gets the same bare refusal.
 #[tokio::test]
 async fn anything_but_the_minted_bearer_is_a_bare_unauthenticated() {
     let gate = UserGate::new(&bearer());
@@ -59,8 +61,8 @@ async fn anything_but_the_minted_bearer_is_a_bare_unauthenticated() {
     }
 }
 
-// Authenticated means the user: every command and fact the session domain
-// handles, on any of its streams.
+/// An authenticated user may send every command and fact the session domain handles, to any session
+/// stream.
 #[test]
 fn the_user_may_send_everything_the_session_domain_handles_to_any_session() {
     let list = user_allowlist();
@@ -107,8 +109,8 @@ fn the_user_may_send_everything_the_session_domain_handles_to_any_session() {
     assert!(gate.owns(&User, &any));
 }
 
-// U4: the user may stop a run (a hosted one-shot's command, on a signal),
-// and send the runs domain nothing else.
+/// The user may send a run a stop command and nothing else of the runs domain, neither another
+/// command nor the stop as a fact.
 #[test]
 fn the_user_may_ask_a_run_to_stop_and_nothing_else_of_the_runs_domain() {
     let list = user_allowlist();
@@ -123,9 +125,8 @@ fn the_user_may_ask_a_run_to_stop_and_nothing_else_of_the_runs_domain() {
         .is_err());
 }
 
-// U5: a frontend reports its terminal session's start and exit (or that it
-// never started), as facts of the run; no other runner fact, and none as a
-// command.
+/// A frontend may report its terminal's start, exit and failed launch as run facts, never as
+/// commands, and no other runner fact.
 #[test]
 fn the_user_may_report_a_terminal_s_start_and_exit_and_no_other_runner_fact() {
     let list = user_allowlist();
@@ -155,10 +156,8 @@ fn the_user_may_report_a_terminal_s_start_and_exit_and_no_other_runner_fact() {
     }
 }
 
-// P5 (pattern 3 of the messages-only design): a run's holder, a frontend a
-// process of the user, takes and releases the lease of its run as
-// facts; the daemon's lapse is its own and never sent; a frontend's stop and
-// notice are commands. RED: nothing admits them yet.
+/// A run's holder takes and releases the lease as facts only; the lapse is the daemon's own and the
+/// user cannot record it.
 #[test]
 fn the_user_may_take_and_release_a_runs_lease_as_facts_and_never_record_its_lapse() {
     let list = user_allowlist();
@@ -180,8 +179,7 @@ fn the_user_may_take_and_release_a_runs_lease_as_facts_and_never_record_its_laps
         .is_err());
 }
 
-// P5: a watcher records its watch of a session as a fact of the session; the
-// session domain's facts are the user's already, read from its aggregate.
+/// A watcher may record a session watch opening and closing as facts of the session.
 #[test]
 fn the_user_may_record_a_watch_of_a_session_opened_and_closed() {
     let list = user_allowlist();
@@ -196,8 +194,7 @@ fn the_user_may_record_a_watch_of_a_session_opened_and_closed() {
     }
 }
 
-// Step 8 U1: the user gives and takes back a project's trust, as commands
-// of the trust domain, and as nothing else.
+/// The user may grant and revoke a project's trust as trust-domain commands and not as facts.
 #[test]
 fn the_user_may_grant_and_revoke_a_projects_trust_as_commands() {
     let list = user_allowlist();
@@ -213,8 +210,8 @@ fn the_user_may_grant_and_revoke_a_projects_trust_as_commands() {
     }
 }
 
-// Step 8 U4: the user answers an ask (a command) and an engine withdraws
-// one (a fact); the ask itself and its name's claim are the daemon's own.
+/// The user may answer an approval (command) and an engine may withdraw one (fact); recording an
+/// ask or claiming its name is the daemon's own and refused either way.
 #[test]
 fn the_user_may_answer_an_ask_and_withdraw_one_and_never_ask_or_claim() {
     let list = user_allowlist();
@@ -234,9 +231,8 @@ fn the_user_may_answer_an_ask_and_withdraw_one_and_never_ask_or_claim() {
     }
 }
 
-// Step 10a U0: the library domain's commands and facts (protos.md §1's
-// gate): an observation and a step's outcome as facts, the five operations
-// as commands, and none of them the other way round.
+/// The library domain's five operations are allowed as commands and its observation and step
+/// outcomes as facts, and none the other way round.
 #[test]
 fn the_user_may_send_the_library_domains_commands_and_facts() {
     let list = user_allowlist();
@@ -274,7 +270,7 @@ fn the_user_may_send_the_library_domains_commands_and_facts() {
     }
 }
 
-// The gate keeps the digest alone: nothing it renders is the bearer.
+/// The gate's Debug output never shows the bearer, since it keeps only the digest.
 #[test]
 fn the_gate_shows_no_bearer() {
     let shown = format!("{:?}", UserGate::new(&bearer()));
@@ -324,8 +320,8 @@ fn limit_of(book: &angzarr_embedded::v1::CommandBook) -> u32 {
     }
 }
 
-// R9 (a3): the delegation limit is the gate's evidence, never the client's:
-// whatever the launch said, it leaves the gate with the gate's own.
+/// A launch's delegation limit is the gate's own evidence, never the client's: whatever the launch
+/// said, it leaves with the default or the configured limit.
 #[test]
 fn the_user_gate_stamps_the_delegation_limit_of_a_launch() {
     let gate = UserGate::new(&bearer());
@@ -338,7 +334,7 @@ fn the_user_gate_stamps_the_delegation_limit_of_a_launch() {
     assert_eq!(limit_of(&tight.stamp(&User, launch_book(1_000))), 2);
 }
 
-// Any command but a launch passes the user's gate as it was sent.
+/// A book that is not a launch passes the user's gate unchanged.
 #[test]
 fn the_user_gate_leaves_every_other_command_as_sent() {
     let gate = UserGate::new(&bearer());
@@ -356,9 +352,8 @@ impl crate::DelegationLimits for Granted {
     }
 }
 
-// R9: the limit stamped on a launch is the OWNER's recorded grant: a session
-// granted none (limit 0) has every launch of its stamped 0, which its
-// aggregate refuses; one with no grant recorded gets the gate's default.
+/// The limit stamped on a launch is the owner's recorded grant (zero means every launch is refused
+/// downstream), and the gate's default when none is recorded.
 #[test]
 fn the_user_gate_stamps_the_owners_recorded_grant() {
     let granted = |limit| UserGate::new(&bearer()).with_limits(std::sync::Arc::new(Granted(limit)));

@@ -108,6 +108,8 @@ fn sealing(keys: KeySet) -> (ProjectSealing, Arc<Told>) {
     )
 }
 
+/// A registered project's secret is sealed and opened again with that project's keys, recovering
+/// the original value.
 #[test]
 fn a_projects_secret_is_sealed_and_opened_with_its_keys() {
     let (sealing, _) = sealing(set("k-1", &[]));
@@ -118,6 +120,8 @@ fn a_projects_secret_is_sealed_and_opened_with_its_keys() {
     );
 }
 
+/// The project's key ids are reported once however many values are sealed, so the observer is not
+/// told per value.
 #[test]
 fn the_keys_ids_are_told_once_however_many_values_are_sealed() {
     let (sealing, told) = sealing(set("k-1", &[]));
@@ -130,6 +134,7 @@ fn the_keys_ids_are_told_once_however_many_values_are_sealed() {
     );
 }
 
+/// Sealing for a project the daemon does not know fails as unregistered and reports no key.
 #[test]
 fn a_project_the_daemon_does_not_know_is_unregistered() {
     let (sealing, told) = sealing(set("k-1", &[]));
@@ -140,8 +145,8 @@ fn a_project_the_daemon_does_not_know_is_unregistered() {
     assert!(told.0.lock().unwrap().is_empty(), "nothing told of no key");
 }
 
-// A key is the project id's: a row with none has no key, and the secrets port
-// is never asked (it would key its cache by an empty id).
+/// A project whose row holds no id has no key, so sealing fails as unregistered and the secrets
+/// port is never asked.
 #[test]
 fn a_project_with_no_id_is_unregistered() {
     let (sealing, told) = sealing(set("k-1", &[]));
@@ -152,6 +157,8 @@ fn a_project_with_no_id_is_unregistered() {
     assert!(told.0.lock().unwrap().is_empty());
 }
 
+/// A value sealed to a key the project no longer holds fails naming the key and project, and opens
+/// again once the key is among the earlier keys.
 #[test]
 fn a_value_sealed_to_a_lost_key_names_the_key_and_the_project() {
     let (old, _) = sealing(set("k-old", &[]));

@@ -16,6 +16,8 @@ fn due(answer: &str) -> TitleDue {
     }
 }
 
+/// The titler is asked for a title of the session's prompt and its own launch is titled after the
+/// session's name.
 #[test]
 fn the_titler_is_asked_for_a_title_of_the_prompt_and_is_launched_titled() {
     let owed = TitleOwed {
@@ -34,6 +36,8 @@ fn the_titler_is_asked_for_a_title_of_the_prompt_and_is_launched_titled() {
     assert_eq!(launch_title(&owed), "title: amber-swift-owl");
 }
 
+/// A usable titler answer is suggested as the session's title keyed by run and recorded as written
+/// and applied on the run.
 #[test]
 fn title_written_suggests_keyed_by_run_and_records_written_applied() {
     let (suggest, written) = title_written(&due("Fixing the build")).unwrap();
@@ -48,6 +52,8 @@ fn title_written_suggests_keyed_by_run_and_records_written_applied() {
     assert!(written.fact.applied);
 }
 
+/// An empty, blank or empty-quoted titler answer suggests nothing and is recorded as written but
+/// not applied.
 #[test]
 fn an_unusable_answer_records_written_not_applied_and_suggests_nothing() {
     for answer in ["", "  \n ", "\"\""] {
@@ -57,6 +63,7 @@ fn an_unusable_answer_records_written_not_applied_and_suggests_nothing() {
     }
 }
 
+/// A titler result whose run or session is not a UUID yields no plan at all.
 #[test]
 fn a_run_or_session_named_by_no_uuid_is_dealt_with_by_nothing() {
     let mut bad = due("A title");
@@ -67,6 +74,8 @@ fn a_run_or_session_named_by_no_uuid_is_dealt_with_by_nothing() {
     assert!(title_written(&bad).is_none());
 }
 
+/// A failed titler records its failure on its session keyed by retitle and attempt, so another
+/// attempt is another key and the same attempt resent is the same.
 #[test]
 fn a_failed_titler_records_its_failure_on_its_session_keyed_by_the_attempt() {
     let purpose = runs::TitlePurpose {
@@ -107,6 +116,7 @@ fn a_failed_titler_records_its_failure_on_its_session_keyed_by_the_attempt() {
     assert!(crate::title_failed(&bad, &why).is_none());
 }
 
+/// The titler's run for an attempt is keyed by session, retitle and attempt.
 #[test]
 fn the_titler_run_of_an_attempt_is_keyed_by_session_retitle_and_attempt() {
     let owed = TitleOwed {

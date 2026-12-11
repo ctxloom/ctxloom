@@ -59,8 +59,8 @@ fn text(files: &Files) -> String {
     String::from_utf8(files.files.lock().unwrap().get(F).cloned().unwrap()).unwrap()
 }
 
-// util.feature: Scenario: A third write still replaces ctxloom's entry after
-// one field changed
+/// Repeated config writes keep replacing ctxloom's own entry, never appending to its arrays, while
+/// every key the vendor owns survives verbatim.
 #[test]
 fn test_a_third_write_replaces_ctxloom_entry_and_keeps_the_vendors() {
     let files = Arc::new(Files::default());
@@ -86,8 +86,8 @@ fn test_a_third_write_replaces_ctxloom_entry_and_keeps_the_vendors() {
     assert_eq!(held.matches("\"serve\"").count(), 1, "{held}");
 }
 
-// util.feature (the opening paragraph): the next write reverses the record of
-// the last before applying the new set.
+/// The next write reverses the record of the last before applying the new patch, so a key the
+/// previous write added is taken back.
 #[test]
 fn test_a_write_takes_back_a_key_the_last_write_added() {
     let files = Arc::new(Files::default());
@@ -107,8 +107,7 @@ fn test_a_write_takes_back_a_key_the_last_write_added() {
     assert!(held.contains("keep-me-verbatim"));
 }
 
-// util.feature: a value of the vendor's that the patch replaces comes back
-// when the next write no longer touches it.
+/// A vendor value a patch replaced is restored when the next write no longer touches it.
 #[test]
 fn test_a_replaced_vendor_value_comes_back_when_the_next_write_leaves_it() {
     let files = Arc::new(Files::default());
@@ -124,7 +123,8 @@ fn test_a_replaced_vendor_value_comes_back_when_the_next_write_leaves_it() {
     );
 }
 
-// util.feature (long help, rules 3 and 4).
+/// A missing file starts as an empty document and is created, while a file that does not parse is
+/// refused and left untouched.
 #[test]
 fn test_a_missing_file_starts_empty_and_an_unparseable_one_is_never_overwritten() {
     let files = Arc::new(Files::default());
@@ -141,8 +141,8 @@ fn test_a_missing_file_starts_empty_and_an_unparseable_one_is_never_overwritten(
     assert_eq!(files.read("/work/bad.json").unwrap().unwrap(), b"{ no");
 }
 
-// util.feature (long help, rule 1 and the patch's own): the arguments are
-// checked before anything is read.
+/// The path and the patch are validated before anything is read or written, so a relative,
+/// expanded, non-JSON or non-object-patch request writes nothing.
 #[test]
 fn test_the_path_and_the_patch_are_checked_first() {
     let files = Arc::new(Files::default());
@@ -168,8 +168,8 @@ fn test_the_path_and_the_patch_are_checked_first() {
     assert!(files.files.lock().unwrap().is_empty());
 }
 
-// On Windows an absolute path has a drive and a root, or a share; a rooted
-// `\x` or `/x` and a drive-relative `C:x` are not absolute there.
+/// On Windows only a drive path or a share path is absolute; a rooted path without a drive or a
+/// drive-relative path is refused.
 #[test]
 fn test_an_absolute_path_on_windows_has_a_drive_or_a_share() {
     let files = Arc::new(Files::default());
@@ -184,6 +184,7 @@ fn test_an_absolute_path_on_windows_has_a_drive_or_a_share() {
     }
 }
 
+/// A record ctxloom cannot read stops the write and leaves the file unchanged.
 #[test]
 fn test_a_record_ctxloom_cannot_read_stops_the_write() {
     let files = Arc::new(Files::default());
@@ -194,13 +195,14 @@ fn test_a_record_ctxloom_cannot_read_stops_the_write() {
     assert_eq!(text(&files), VENDOR);
 }
 
+/// A build with no foreign-file port refuses a config write with its own error.
 #[test]
 fn test_a_build_without_foreign_files_says_so() {
     let err = world(CONFIG).setup.config_write(F, "{}").unwrap_err();
     assert!(matches!(err, SetupError::ConfigWrite { .. }));
 }
 
-// Payload verification: a write the disk did not keep is refused, not reported.
+/// A write the disk did not keep fails verification and is refused rather than reported as done.
 #[test]
 fn test_a_write_the_file_does_not_hold_fails_verification() {
     let files = Arc::new(Files::default());
@@ -214,7 +216,8 @@ fn test_a_write_the_file_does_not_hold_fails_verification() {
     assert!(err.to_string().contains("verify"), "{err}");
 }
 
-// A file with nothing but whitespace is an empty document, not a corrupt one.
+/// A file holding only whitespace is an empty document, not a corrupt one, and is not reported as
+/// created.
 #[test]
 fn test_a_blank_file_is_an_empty_document() {
     let files = Arc::new(Files::default());
@@ -224,9 +227,8 @@ fn test_a_blank_file_is_an_empty_document() {
     assert!(text(&files).contains("\"a\": 1"));
 }
 
-// The JSON a write answers with names the file, whether it was created, the
-// merged keys, the verification and the record. It carries no `filetype`: the
-// target is always JSON, so the field said nothing.
+/// The JSON a write answers with lists the merged keys and carries no filetype field, since the
+/// target is always JSON.
 #[test]
 fn test_a_write_answer_in_json_carries_no_filetype() {
     let files = Arc::new(Files::default());

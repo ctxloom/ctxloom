@@ -106,9 +106,8 @@ async fn bootstrapped() -> Arc<KernelEdge> {
     edge
 }
 
-// A run's record is what its streams hold: whom it speaks for (its run,
-// session, incarnation, harp, depth and project) and its bootstrap digest; no
-// attach key until one is issued.
+/// A run's record is folded from its own stream and its session's: whom it speaks for and its
+/// bootstrap digest, with no attach key until one is issued.
 #[tokio::test]
 async fn a_runs_record_is_folded_from_its_run_and_its_session() {
     let records = StoreRunRecords::new(bootstrapped().await);
@@ -125,9 +124,8 @@ async fn a_runs_record_is_folded_from_its_run_and_its_session() {
     assert_eq!(record.attach, None);
 }
 
-// A session whose launch recorded no grant (a primary's, or one launched
-// before grants were) grants its runner nothing beyond the commands every
-// run may send: no delegation, no fact. Fail closed.
+/// A session whose launch recorded no grant gives its runner no delegation and no fact types, so
+/// the default fails closed.
 #[tokio::test]
 async fn a_run_of_a_session_with_no_recorded_grant_is_granted_nothing() {
     let records = StoreRunRecords::new(bootstrapped().await);
@@ -151,9 +149,8 @@ async fn granted(grant: sessions::Grant) -> Arc<KernelEdge> {
     edge
 }
 
-// The grant the session's launch recorded (its `AgentLaunched`) is the run's:
-// its delegation limit is what a `LaunchChild` of the run is stamped with,
-// and its runner may write the facts it is the authority for.
+/// The grant a session's launch recorded becomes the run's delegation limit and lets its runner
+/// write the runner facts.
 #[tokio::test]
 async fn a_runs_record_carries_the_grant_its_sessions_launch_recorded() {
     let grant = sessions::Grant {
@@ -173,8 +170,7 @@ async fn a_runs_record_carries_the_grant_its_sessions_launch_recorded() {
     }
 }
 
-// A grant of no delegation is recorded as such: the runner may write its
-// facts and launch no child.
+/// A grant of zero delegation still admits the runner's facts but allows no child launch.
 #[tokio::test]
 async fn a_grant_of_no_delegation_admits_the_runners_facts_and_no_child() {
     let grant = sessions::Grant {
@@ -187,9 +183,8 @@ async fn a_grant_of_no_delegation_admits_the_runners_facts_and_no_child() {
     assert!(!record.fact_urls.is_empty());
 }
 
-// There is nothing to admit for a run the store does not hold, one whose
-// runner was never given a bootstrap token, one that ended, or a name that
-// is no UUID.
+/// No record is answered for an unknown run, a non-UUID name, a run never given a bootstrap token,
+/// or one that has ended.
 #[tokio::test]
 async fn no_record_for_a_run_with_no_runner_to_admit() {
     let unknown = StoreRunRecords::new(bootstrapped().await);
@@ -215,9 +210,8 @@ async fn no_record_for_a_run_with_no_runner_to_admit() {
     assert_eq!(ended.record(&run_text()).await, None, "ended");
 }
 
-// The contract every run records meet: the first issue records the attach
-// key's digest on the run's stream, and every later one answers Already and
-// changes nothing, as does an issue for a run the store does not hold.
+/// The first attach-key issue records its digest; every later issue, and any for an unknown or
+/// malformed run, answers Already and changes nothing.
 #[tokio::test]
 async fn the_store_issues_a_key_once_and_answers_already_after() {
     let records = StoreRunRecords::new(bootstrapped().await);
@@ -233,8 +227,8 @@ async fn the_store_issues_a_key_once_and_answers_already_after() {
     );
 }
 
-// Two exchanges in flight issue one key: the store's key makes the second a
-// DUPLICATE, whichever digest it carried.
+/// Two concurrent attach exchanges record exactly one key, because the store's key makes the second
+/// a DUPLICATE.
 #[tokio::test]
 async fn two_issues_in_flight_record_one_key() {
     let records = StoreRunRecords::new(bootstrapped().await);
@@ -250,9 +244,8 @@ async fn two_issues_in_flight_record_one_key() {
     assert_eq!(recorded, 1);
 }
 
-// The facts a granted runner may write are every runner fact, its fed
-// record and its engine's clear: one list, held to the runner facts so a new
-// one is not missed.
+/// The fact types a granted runner may write are every runner fact plus the fed record and the
+/// engine's clear, so a new runner fact cannot be missed.
 #[test]
 fn the_runners_facts_are_every_runner_fact_its_fed_record_and_its_clear() {
     let mut expected: Vec<String> = crate::RunnerFact::samples()

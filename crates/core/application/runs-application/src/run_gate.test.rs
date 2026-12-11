@@ -193,6 +193,7 @@ fn futures_identity(gate: &RunGate) -> Runner {
         .clone()
 }
 
+/// A run's own attach bearer is admitted as that run's identity.
 #[tokio::test]
 async fn the_gate_admits_a_runs_attach_key_as_that_run() {
     let admitted = gate()
@@ -205,6 +206,8 @@ async fn the_gate_admits_a_runs_attach_key_as_that_run() {
     assert_eq!(admitted.identity().identity(), &who());
 }
 
+/// Every credential other than a recorded attach key (none, the user's, the bootstrap token, an
+/// unknown run, a wrong token, malformed, empty, upper case, another scheme) is refused.
 #[tokio::test]
 async fn refuses_every_bearer_that_is_not_a_recorded_attach_key() {
     let gate = gate();
@@ -247,8 +250,7 @@ async fn refuses_every_bearer_that_is_not_a_recorded_attach_key() {
     }
 }
 
-// What the daemon names a runner by: the ids its records and bearer use, and
-// the resource name its API takes.
+/// A runner names its run, session and API resource with the same ids its records and bearer use.
 #[test]
 fn a_runner_names_its_run_session_and_resource_as_the_records_do() {
     let me = futures_identity(&gate());
@@ -258,7 +260,7 @@ fn a_runner_names_its_run_session_and_resource_as_the_records_do() {
     assert_eq!(me.identity(), &who());
 }
 
-// A gate's debug text names it and holds nothing of what it admits.
+/// The run gate's Debug text names the gate and shows none of the keys it admits.
 #[test]
 fn a_gates_debug_text_names_no_credential() {
     let shown = format!("{:?}", gate());
@@ -266,7 +268,7 @@ fn a_gates_debug_text_names_no_credential() {
     assert!(!shown.contains(&*key().to_text()));
 }
 
-// The user's gate admits only the user bearer; a run's bearer is not it.
+/// The user's gate refuses a run's bearer, so a run cannot pass as the user.
 #[tokio::test]
 async fn a_runs_bearer_is_not_the_users() {
     let user = crate::UserGate::new(&token());
@@ -277,8 +279,8 @@ async fn a_runs_bearer_is_not_the_users() {
         .is_err());
 }
 
-// One gate over all runners: each key admits the run the bearer names, and
-// no other. A key never opens another run's stream.
+/// One gate over many runs admits each key only as the run its bearer names, so one run's key never
+/// opens another run's stream.
 #[tokio::test]
 async fn a_bearer_of_run_a_cannot_write_run_bs_stream() {
     let store = store(Some(&key()));
@@ -317,12 +319,8 @@ async fn a_bearer_of_run_a_cannot_write_run_bs_stream() {
         .is_err());
 }
 
-// A fact is the runner's own observation: for its own streams it is left as
-// sent. A fact addressed at another session's stream is a forged or buggy
-// send, and is REFUSED, not redirected: the stamp leaves it unowned, so the
-// coordinator's re-check after the stamp answers it as the domain it does not
-// serve (the real reason, not owned, going to its audit sink), and it names
-// the domain it was sent to.
+/// A fact on the runner's own run or session stream passes the stamp unchanged; one addressed at
+/// another session's stream is left unowned so the coordinator refuses it, not redirected.
 #[test]
 fn a_fact_for_another_sessions_stream_is_refused_and_an_own_one_is_left_alone() {
     let gate = gate();
@@ -356,9 +354,8 @@ fn a_fact_for_another_sessions_stream_is_refused_and_an_own_one_is_left_alone() 
     assert_eq!(gate.stamp(&me, elsewhere.clone()), elsewhere);
 }
 
-// The allowlist is built from the run's record: a fact type the record does
-// not list is refused, answered by the coordinator as a domain it does not
-// serve; one it lists is permitted.
+/// The allowlist is built from the run's record: a fact type the record lists is permitted, one it
+/// does not is refused, and the command table stays.
 #[tokio::test]
 async fn a_fact_type_off_the_runs_allowlist_is_refused() {
     let admitted = gate()
@@ -381,8 +378,7 @@ async fn a_fact_type_off_the_runs_allowlist_is_refused() {
         .is_ok());
 }
 
-// A session granted no `launch` has no `LaunchChild` on its list: the
-// recorded permission set builds it. A record without facts lists none.
+/// A run record with no fact types yields an allowlist that permits no fact.
 #[tokio::test]
 async fn a_record_with_no_facts_lists_no_fact() {
     let store = store(Some(&key()));
@@ -402,6 +398,8 @@ async fn a_record_with_no_facts_lists_no_fact() {
         .is_err());
 }
 
+/// The bootstrap token admits nothing before the exchange, buys exactly one exchange for the attach
+/// key, is refused on a second, and the attach key it returned is admitted.
 #[tokio::test]
 async fn the_bootstrap_token_works_once() {
     let store = store(None);
@@ -420,8 +418,8 @@ async fn the_bootstrap_token_works_once() {
         .is_ok());
 }
 
-// A stream checks the bootstrap token before it reads on, and the check spends
-// nothing: only the exchange does, and after it the check refuses too.
+/// Checking the bootstrap token as a stream does leaves it unspent and issues no key; once the
+/// exchange has run, the check refuses too.
 #[tokio::test]
 async fn checking_the_bootstrap_token_spends_nothing_and_stops_at_the_exchange() {
     let store = store(None);
@@ -438,9 +436,8 @@ async fn checking_the_bootstrap_token_spends_nothing_and_stops_at_the_exchange()
     assert!(gate.bootstrap(&boot).await.is_err());
 }
 
-// The contract any run records must meet: the first issue records and every
-// later one answers Already and changes nothing, as does an issue for a run it
-// does not hold.
+/// The in-memory run records issue an attach key once and answer Already afterwards, also for a run
+/// they do not hold, matching the store contract.
 #[tokio::test]
 async fn the_records_issue_a_key_once_and_answer_already_after() {
     let store = store(None);
@@ -458,8 +455,7 @@ async fn the_records_issue_a_key_once_and_answer_already_after() {
     );
 }
 
-// Two exchanges in flight with the one bootstrap token: the record admits
-// one key, the other is refused.
+/// Two concurrent exchanges of one bootstrap token issue one key and refuse the other.
 #[tokio::test]
 async fn two_exchanges_of_one_bootstrap_token_issue_one_key() {
     let store = store(None);
@@ -469,6 +465,8 @@ async fn two_exchanges_of_one_bootstrap_token_issue_one_key() {
     assert_eq!(first.is_ok() as u8 + second.is_ok() as u8, 1);
 }
 
+/// An exchange refuses a wrong token, another run's bootstrap, the user bearer and another
+/// credential scheme, and issues no key.
 #[tokio::test]
 async fn an_exchange_refuses_what_is_not_the_runs_bootstrap_token() {
     let store = store(None);
@@ -497,9 +495,8 @@ async fn an_exchange_refuses_what_is_not_the_runs_bootstrap_token() {
     assert!(store.get(RUN).unwrap().attach.is_none());
 }
 
-// The attach key lives on the run's record, so a gate built after a daemon
-// restart (new gate, same store) admits it and still refuses the spent
-// bootstrap token.
+/// The attach key lives on the run's record, so a fresh gate over the same store still admits it
+/// and still refuses the spent bootstrap token.
 #[tokio::test]
 async fn after_a_daemon_restart_the_attach_key_is_admitted() {
     let store = store(None);
@@ -516,6 +513,9 @@ async fn after_a_daemon_restart_the_attach_key_is_admitted() {
     assert!(after.exchange(&boot).await.is_err());
 }
 
+/// A run may send only the table's session commands; wakes, keep-alive, close, stop, trust and
+/// approvals are refused, and any command added to the session domain is refused until the table
+/// names it.
 #[test]
 fn a_run_may_send_the_coordinator_commands_of_the_table_and_no_other() {
     let list = run_allowlist();
@@ -560,6 +560,7 @@ fn a_run_may_send_the_coordinator_commands_of_the_table_and_no_other() {
     }
 }
 
+/// A run's allowlist permits no session-domain fact at all.
 #[test]
 fn a_run_may_send_no_fact() {
     let list = run_allowlist();
@@ -573,6 +574,8 @@ fn a_run_may_send_no_fact() {
     }
 }
 
+/// A run owns its own run and session streams and any session stream (the aggregate's owner rule
+/// judges it), but not another run's stream.
 #[test]
 fn a_run_owns_its_own_streams_and_the_session_streams_the_aggregate_guards() {
     let gate = gate();
@@ -602,6 +605,7 @@ fn requester_of(command: &SessionCommand) -> Option<SessionRef> {
     }
 }
 
+/// Whatever requester a command names, forged or absent, the stamp replaces it with the run's own.
 #[test]
 fn stamp_forces_the_requester() {
     let me = who().requester(PROJECT);
@@ -638,8 +642,8 @@ fn stamp_forces_the_requester() {
     }
 }
 
-// DeliverMessages has no requester: the run's own session is the only stream
-// it may address, so the stamp addresses it there whatever the book named.
+/// A message delivery has no requester, so the stamp addresses it at the run's own session whatever
+/// cover the book named.
 #[test]
 fn stamp_addresses_a_delivery_at_the_runs_own_session() {
     let book = stamp(
@@ -659,8 +663,8 @@ fn launched(book: &CommandBook) -> LaunchChild {
     }
 }
 
-// F9 and design 8.2: the payload names WHICH registered project; everything
-// evidential is the daemon's.
+/// A launch payload names only which registered project; the child root, session, trust and
+/// delegation limit are overwritten with the daemon's own evidence.
 #[test]
 fn stamp_overwrites_what_the_payload_may_not_say() {
     let book = stamp(launch(), who().session_cover());
@@ -678,9 +682,8 @@ fn stamp_overwrites_what_the_payload_may_not_say() {
     assert_eq!(stamped.delegation_limit, 3);
 }
 
-// The limit is the one the run's record holds, whichever run sends and
-// whatever the payload says: two runs with two recorded limits are stamped
-// with their own. (The record's limit is what the launch's grant will carry.)
+/// A launch is stamped with the delegation limit held by the sending run's own record, whatever the
+/// payload says.
 #[test]
 fn a_launch_is_stamped_with_the_limit_the_senders_record_holds() {
     for recorded in [0, 1, 5] {
@@ -695,7 +698,7 @@ fn a_launch_is_stamped_with_the_limit_the_senders_record_holds() {
     }
 }
 
-// What the payload does choose survives the stamp: the axes.
+/// The runtime and workspace a launch payload chooses survive the stamp.
 #[test]
 fn stamp_keeps_the_selectors_the_payload_names() {
     let stamped = launched(&stamp(launch(), who().session_cover()));
@@ -703,9 +706,8 @@ fn stamp_keeps_the_selectors_the_payload_names() {
     assert_eq!(stamped.workspace, "none");
 }
 
-// A project nothing registers, or a plan that fails, stamps the EMPTY target
-// pair and no evidence of the payload's: the aggregate refuses it as
-// `sessions-child-target-missing`.
+/// A launch naming a project nothing registers is stamped with an empty target and no trust, so the
+/// aggregate refuses it as a missing child target.
 #[test]
 fn a_forged_unregistered_project_is_refused_empty() {
     let mut forged = launch();
@@ -717,8 +719,8 @@ fn a_forged_unregistered_project_is_refused_empty() {
     assert_eq!(stamped.trust, TargetTrust::default());
 }
 
-// A command that is not a session command, or not a command, passes through
-// the stamp as it was: the allowlist refuses what it must before the stamp.
+/// A command that is not a session command passes through the stamp unchanged, since the allowlist
+/// refuses what it must beforehand.
 #[test]
 fn a_book_that_is_not_a_session_command_is_unchanged() {
     let gate = gate();

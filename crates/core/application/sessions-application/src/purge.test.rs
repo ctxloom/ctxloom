@@ -59,8 +59,8 @@ fn stream() -> (MemoryStore, Uuid) {
     (MemoryStore::default(), Uuid::from_u128(7))
 }
 
-// The purge is guarded by the head the store reports now, and what the
-// announcing purge removed is what is answered.
+/// The purge is guarded by the head the store reports now, and the answer is the count the
+/// announcing purge removed.
 #[test]
 fn test_purge_is_guarded_by_the_head_and_answers_what_was_removed() {
     let (store, root) = stream();
@@ -73,7 +73,8 @@ fn test_purge_is_guarded_by_the_head_and_answers_what_was_removed() {
     assert_eq!(purger.guards(), [head]);
 }
 
-// A writer that moved the head in between is met by reading it again.
+/// A conflict from a writer that moved the head in between is met by reading the head again and
+/// retrying.
 #[test]
 fn test_purge_is_tried_again_on_a_conflict() {
     let (store, root) = stream();
@@ -83,7 +84,8 @@ fn test_purge_is_tried_again_on_a_conflict() {
     assert_eq!(purger.guards().len(), 3);
 }
 
-// Three retries and no more: a stream that keeps moving is a failure.
+/// The purge retries a conflict three times and no more, so a stream that keeps moving ends as a
+/// failure.
 #[test]
 fn test_purge_gives_up_after_three_retries() {
     let (store, root) = stream();
@@ -98,7 +100,7 @@ fn test_purge_gives_up_after_three_retries() {
     assert_eq!(purger.guards().len(), 4);
 }
 
-// A failure that is no conflict is not retried.
+/// A failure that is not a head conflict is returned at once and not retried.
 #[test]
 fn test_purge_does_not_retry_another_failure() {
     let (store, root) = stream();

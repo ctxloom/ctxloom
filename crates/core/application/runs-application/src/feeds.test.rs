@@ -20,8 +20,8 @@ async fn fact(world: &World, id: &str, turn: u64) {
     world.edge.handle(book).await.unwrap();
 }
 
-// NEW-DESIGN: a follow reads the pages at or above its cursor, and the cursor
-// moves past them.
+/// A follow reads the pages at or above its cursor and advances the cursor past them, so a second
+/// read with nothing new comes back empty.
 #[tokio::test]
 async fn a_follow_reads_from_its_cursor_and_moves_past_what_it_read() {
     let world = World::new().await;
@@ -38,9 +38,8 @@ async fn a_follow_reads_from_its_cursor_and_moves_past_what_it_read() {
     assert_eq!(follow.cursor().next_sequence, 1);
 }
 
-// NEW-DESIGN (S5 plan red test: "Feeds resume from (cover, seq) after a dropped
-// connection with no gap and no duplicate"; listener plan C-0824/C-0825): drop
-// the follow, append, resume from the saved cursor: exactly the new pages.
+/// A follow resumed from a saved cursor after being dropped yields exactly the pages appended
+/// since, with no gap and no repeat.
 #[tokio::test]
 async fn a_dropped_follow_resumes_from_its_cursor_with_no_gap_and_no_duplicate() {
     let world = World::new().await;
@@ -63,9 +62,8 @@ async fn a_dropped_follow_resumes_from_its_cursor_with_no_gap_and_no_duplicate()
     assert!(resumed.next().await.unwrap().is_empty());
 }
 
-// NEW-DESIGN (listener plan 4.3, old Q6: "denied reads answered as an absent
-// stream"): reading another run's stream is an empty read, not an error, so
-// existence cannot be probed.
+/// Reading another run's stream answers empty rather than an error, so a caller cannot probe
+/// whether that stream exists.
 #[tokio::test]
 async fn reading_a_stream_the_caller_does_not_own_is_an_empty_read() {
     let world = World::new().await;
@@ -79,7 +77,7 @@ async fn reading_a_stream_the_caller_does_not_own_is_an_empty_read() {
     assert!(read.is_empty());
 }
 
-// NEW-DESIGN: a follow of a stream the caller does not own is empty too.
+/// Following a stream the caller does not own yields nothing, the same as a one-shot read of it.
 #[tokio::test]
 async fn following_a_stream_the_caller_does_not_own_yields_nothing() {
     let world = World::new().await;
@@ -91,8 +89,8 @@ async fn following_a_stream_the_caller_does_not_own_yields_nothing() {
     assert!(follow.next().await.unwrap().is_empty());
 }
 
-// NEW-DESIGN (plan 6: "No watch carries or needs a position across streams"):
-// the cursor names one stream and one sequence, nothing more.
+/// A cursor names one stream (domain and root) and one sequence, and starting from it begins at
+/// sequence zero.
 #[test]
 fn a_cursor_is_one_streams_position_and_nothing_wider() {
     let cursor = Cursor {

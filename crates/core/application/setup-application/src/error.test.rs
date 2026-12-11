@@ -35,6 +35,8 @@ fn message_vars(id: &str) -> Option<BTreeSet<String>> {
     Some(found)
 }
 
+/// Every setup error code is prefixed with the crate name, its catalog message uses exactly its
+/// args, and its English text is non-empty and fully substituted.
 #[test]
 fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     let samples = diagnostic_samples();
@@ -56,6 +58,7 @@ fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     }
 }
 
+/// Every message in the catalog has a diagnostic sample, so no message goes untested.
 #[test]
 fn test_every_message_of_the_catalog_has_a_sample() {
     let sampled: BTreeSet<String> = diagnostic_samples()
@@ -72,6 +75,7 @@ fn test_every_message_of_the_catalog_has_a_sample() {
     assert_eq!(sampled, messages);
 }
 
+/// A setup error displays as its stable code followed by its args, never as English.
 #[test]
 fn test_display_is_the_code_and_the_args() {
     assert_eq!(
@@ -80,6 +84,8 @@ fn test_display_is_the_code_and_the_args() {
     );
 }
 
+/// Request, unknown-engine, unknown-event and bad-target errors exit as refused, while a refusal
+/// with findings exits as fatal findings.
 #[test]
 fn test_the_exit_ladder_separates_refused_from_failed_from_fatal() {
     let of = |e: SetupError| e.exit();

@@ -71,16 +71,6 @@ fn turn_end() -> HookEvent {
     }
 }
 
-fn session_end() -> HookEvent {
-    HookEvent {
-        event: "session_end".to_string(),
-        native_session: "n1".to_string(),
-        prompt_id: "p9".to_string(),
-        reason: "prompt_input_exit".to_string(),
-        ..HookEvent::default()
-    }
-}
-
 fn compaction(event: &str, prompt_id: &str) -> HookEvent {
     HookEvent {
         event: event.to_string(),
@@ -102,6 +92,8 @@ fn ids(events: &[HookEvent]) -> Vec<String> {
 
 // ----------------------------------------------------------------- observe
 
+/// A submitted prompt hook event yields exactly one PromptSubmitted observation carrying the prompt
+/// id and text.
 #[test]
 fn a_submitted_prompt_is_one_observation() {
     let observed = observe(&turn_start("p1", "echo hi"));
@@ -117,6 +109,8 @@ fn a_submitted_prompt_is_one_observation() {
     );
 }
 
+/// Each streamed message delta is recorded as its own AssistantText observation, with only the last
+/// piece flagged final.
 #[test]
 fn every_message_display_delta_is_its_own_observation() {
     let observed = observe(&delta("m1", 2, true, "last piece"));
@@ -139,6 +133,7 @@ fn every_message_display_delta_is_its_own_observation() {
     assert!(!first.is_final, "only the last piece is flagged final");
 }
 
+/// A tool batch yields one ToolCall observation per call, in the order the calls were made.
 #[test]
 fn a_tool_batch_is_one_observation_per_call_in_call_order() {
     let observed = observe(&batch(&[
@@ -155,7 +150,8 @@ fn a_tool_batch_is_one_observation_per_call_in_call_order() {
     assert_eq!(tools, ["toolu_a", "toolu_b"]);
 }
 
-// Ruling 58: how a call ended reaches its fact, whatever the engine said.
+/// How a tool call ended (completed, error or unspecified) reaches its fact, with unspecified
+/// recorded as no status.
 #[test]
 fn a_tool_calls_status_is_carried_to_its_fact() {
     let cases = [
@@ -177,7 +173,8 @@ fn a_tool_calls_status_is_carried_to_its_fact() {
     }
 }
 
-// Ruling B: input whole; the result as size and digest, never its body.
+/// A tool's input is recorded whole but its result only as byte size and SHA-256, so the result
+/// body appears nowhere in the fact.
 #[test]
 fn a_tool_result_is_recorded_as_size_and_digest_only() {
     let response = "hi\u{e9}\nthere";
@@ -210,8 +207,8 @@ fn a_tool_result_is_recorded_as_size_and_digest_only() {
     );
 }
 
-// Ruling A: Stop's closing text is not a second record of what the deltas
-// already carried; the turn's end carries no text.
+/// A turn end is one observation with no text, since the closing text is already carried by the
+/// message deltas.
 #[test]
 fn a_turn_end_is_one_observation_without_text() {
     assert_eq!(
@@ -223,6 +220,8 @@ fn a_turn_end_is_one_observation_without_text() {
     );
 }
 
+/// A compaction event records its phase and trigger, and the after phase records the summary only
+/// as size and digest, never its text.
 #[test]
 fn a_compaction_is_before_or_after_by_the_event() {
     assert_eq!(
@@ -256,10 +255,8 @@ fn a_compaction_is_before_or_after_by_the_event() {
     assert!(!format!("{observed:?}").contains("abc"));
 }
 
-// A compaction is matched on the unified event, as every other observation
-// is, so any engine's codec can produce one: an engine's native names (claude's
-// PreCompact, PostCompact) reach observe only through its codec, and alone hold
-// nothing.
+/// Compactions are matched on the unified event names, so an engine's native names reach
+/// observation only through its codec and alone yield nothing.
 #[test]
 fn a_compaction_is_its_unified_event_and_a_native_name_holds_nothing() {
     for native in ["PreCompact", "PostCompact"] {
@@ -282,8 +279,8 @@ fn a_compaction_is_its_unified_event_and_a_native_name_holds_nothing() {
     );
 }
 
-// Live probe (2026-11-09): two compactions of one turn used to share an id.
-// The trigger and the phase tell them apart, as does the prompt.
+/// Two compactions of one turn get distinct ids because the trigger, phase and prompt all enter the
+/// key, with an empty trigger spelled unknown.
 #[test]
 fn two_compactions_of_one_turn_have_two_ids() {
     let with = |native: &str, prompt: &str, trigger: &str| HookEvent {
@@ -311,9 +308,8 @@ fn two_compactions_of_one_turn_have_two_ids() {
     );
 }
 
-// A PostToolUse and a PostToolBatch both fire for one call: only the batch
-// reports it, so a call is never recorded twice. (The bind is SessionStart's
-// observation, below.)
+/// Per-call tool, file-edit and permission-ask events observe nothing, since only the batch reports
+/// a call and a call is never recorded twice.
 #[test]
 fn events_that_observe_nothing_hold_no_observation() {
     for event in ["post_tool", "post_file_edit", "permission_ask"] {
@@ -326,19 +322,6 @@ fn events_that_observe_nothing_hold_no_observation() {
     }
 }
 
-// Owner 2026-11-15 (SessionEnded is lost entirely): a session's end is its
-// run's. Owner 2026-11-30: the engine's own SessionEnd is recorded as a PLAIN
-// entry, a new fact of its own; it observes nothing that could end the session.
-#[test]
-fn a_session_end_observes_a_plain_record_and_nothing_that_ends_the_session() {
-    let held = observe(&session_end());
-    assert_eq!(held.len(), 1, "{held:?}");
-    assert!(
-        matches!(held[0], Observation::EngineSessionEnded(_)),
-        "{held:?}"
-    );
-}
-
 fn session_start(source: &str, native: &str) -> HookEvent {
     HookEvent {
         event: "session_start".to_string(),
@@ -349,11 +332,8 @@ fn session_start(source: &str, native: &str) -> HookEvent {
     }
 }
 
-// Owner 2026-11-15 (H-Q9 folded in): SessionStart's bind of the
-// engine's own conversation is an observation like the rest, delivered and
-// held like any capture fact, keyed as `bind_book` keys it
-// (`bind:<session>:<native_id>`), for every source: a startup, a resume and
-// a compaction (the same id, so it records nothing new) alike.
+/// A session start records its bind of the engine's conversation, keyed by session and native id,
+/// for startup, resume and compact alike.
 #[test]
 fn a_session_start_observes_its_conversations_bind() {
     for source in ["startup", "resume", "compact"] {
@@ -365,10 +345,8 @@ fn a_session_start_observes_its_conversations_bind() {
     }
 }
 
-// Owner 2026-11-15 (clears captured, typed): a SessionStart
-// whose source is `clear` observes the clear, keyed by the NEW conversation
-// (`hook:clear:<session>:<native>`, so the driver's report of the same clear
-// is one fact), and then the new conversation's bind, in that order.
+/// A session start from a clear observes the clear, keyed by the new conversation, and then the new
+/// conversation's bind, in that order.
 #[test]
 fn a_clear_observes_the_clear_then_the_new_conversations_bind() {
     assert_eq!(
@@ -379,6 +357,8 @@ fn a_clear_observes_the_clear_then_the_new_conversations_bind() {
 
 // ------------------------------------------------------------ external ids
 
+/// Each observation's external id spells its kind, the session and its cause, so every kind has a
+/// stable, readable key.
 #[test]
 fn an_external_id_spells_its_kind_session_and_cause() {
     let all = [
@@ -405,6 +385,8 @@ fn an_external_id_spells_its_kind_session_and_cause() {
     );
 }
 
+/// Observing the same event twice yields the same ids, so a redelivered hook is recognised as the
+/// same fact.
 #[test]
 fn the_same_event_twice_has_the_same_ids() {
     let event = batch(&[("a", "Bash", "{}", "x"), ("b", "Bash", "{}", "y")]);
@@ -414,7 +396,8 @@ fn the_same_event_twice_has_the_same_ids() {
     );
 }
 
-// The id is the cause alone: what the event says besides it does not enter.
+/// An id depends on the event's cause alone, so changing the text or the final flag does not change
+/// it.
 #[test]
 fn an_id_does_not_depend_on_the_payload_beyond_its_cause() {
     assert_eq!(
@@ -424,8 +407,8 @@ fn an_id_does_not_depend_on_the_payload_beyond_its_cause() {
     assert_eq!(ids(&[turn_start("p1", "a")]), ids(&[turn_start("p1", "b")]));
 }
 
-// Collision-free: every distinct cause, across kinds, has its own id; the
-// same cause in another session has another.
+/// Every distinct cause across all kinds has its own id, and the same cause in another session has
+/// another.
 #[test]
 fn distinct_causes_never_share_an_id() {
     let mut events = vec![session_start("clear", "n1")];
@@ -451,7 +434,7 @@ fn distinct_causes_never_share_an_id() {
     assert!(!all.contains(&other));
 }
 
-// A kind never collides with another that spells the same cause.
+/// Two kinds that spell the same cause (a prompt and a turn end of one prompt id) never collide.
 #[test]
 fn the_same_cause_in_two_kinds_has_two_ids() {
     let prompt = observe(&turn_start("same", "x"))[0].external_id(&uuid(S));
@@ -465,6 +448,8 @@ fn the_same_cause_in_two_kinds_has_two_ids() {
 
 // -------------------------------------------------------------------- book
 
+/// An observation is sent as a fact body on the session's own stream, keyed by its external id and
+/// carrying its type.
 #[test]
 fn an_observation_is_a_fact_on_the_session_stream_keyed_by_its_id() {
     let session = uuid(S);
@@ -484,21 +469,6 @@ fn an_observation_is_a_fact_on_the_session_stream_keyed_by_its_id() {
 }
 
 // ---------------------------------------------------------- delivery policy
-
-#[test]
-fn the_delivery_budget_is_under_the_engines_hook_timeout() {
-    assert!(delivery_budget("UserPromptSubmit") < Duration::from_secs(30));
-    assert!(delivery_budget("MessageDisplay") < Duration::from_secs(10));
-    for native in [
-        "UserPromptSubmit",
-        "MessageDisplay",
-        "Stop",
-        "PostToolBatch",
-        "PreCompact",
-    ] {
-        assert!(delivery_budget(native) > Duration::ZERO, "{native}");
-    }
-}
 
 /// A sink that answers from a script (then `Applied`), keeping what it was
 /// given.
@@ -555,6 +525,8 @@ fn three_calls() -> HookEvent {
     ])
 }
 
+/// Capture delivers each observation in order, each within the given time budget, and reports all
+/// as applied with none unrecorded.
 #[test]
 fn capture_delivers_every_observation_in_order_within_the_budget() {
     let sink = Sink::default();
@@ -581,6 +553,7 @@ fn capture_delivers_every_observation_in_order_within_the_budget() {
     assert!(report.unrecorded().is_empty());
 }
 
+/// A DUPLICATE answer counts as recorded, so a redelivery is not reported as an unrecorded fact.
 #[test]
 fn a_duplicate_is_recorded_not_a_failure() {
     let sink = Sink::answering([Delivery::Duplicate]);
@@ -588,6 +561,8 @@ fn a_duplicate_is_recorded_not_a_failure() {
     assert!(report.unrecorded().is_empty());
 }
 
+/// When the sink is unavailable it is tried once and the remaining observations are dropped
+/// unattempted, so the budget is shared rather than multiplied.
 #[test]
 fn an_unavailable_sink_is_tried_once_and_the_rest_are_dropped_unattempted() {
     let sink = Sink::answering([Delivery::Unavailable {
@@ -604,6 +579,8 @@ fn an_unavailable_sink_is_tried_once_and_the_rest_are_dropped_unattempted() {
     assert!(report.attempts[1..].iter().all(|a| a.delivery.is_none()));
 }
 
+/// A timeout stops the remaining deliveries, and the timed-out fact and those after it are reported
+/// unrecorded.
 #[test]
 fn a_timeout_stops_the_remaining_deliveries_too() {
     let sink = Sink::answering([Delivery::Applied, Delivery::TimedOut]);
@@ -620,8 +597,8 @@ fn a_timeout_stops_the_remaining_deliveries_too() {
     );
 }
 
-// A refused or parked fact is final for that fact, not a sign the sink is
-// gone: the rest are still delivered.
+/// A refused or parked fact is final for that fact only, so the rest are still delivered and
+/// nothing is left to retry.
 #[test]
 fn a_refusal_of_one_fact_does_not_stop_the_others() {
     let sink = Sink::answering([
@@ -638,6 +615,7 @@ fn a_refusal_of_one_fact_does_not_stop_the_others() {
     );
 }
 
+/// An event that yields no observation makes no delivery attempt at all.
 #[test]
 fn an_event_that_observes_nothing_touches_no_sink() {
     let sink = Sink::default();
@@ -648,6 +626,8 @@ fn an_event_that_observes_nothing_touches_no_sink() {
 
 // ------------------------------------------------- through the real kernel
 
+/// Observations delivered to the real kernel become session events once, and the hook firing again
+/// writes nothing more because each is DUPLICATE.
 #[tokio::test]
 async fn delivered_to_the_kernel_the_observations_become_events_and_a_redelivery_is_a_duplicate() {
     let world = World::new().await;
@@ -705,9 +685,8 @@ async fn delivered_to_the_kernel_the_observations_become_events_and_a_redelivery
     assert_eq!(world.edge.pages(&cover).await.len(), before + 2);
 }
 
-// Each native event's budget is exact: the long one the engine gives a prompt,
-// the middle one a streamed piece, and
-// the default for the rest.
+/// Each native event gets its exact delivery budget: long for a prompt, middle for a streamed
+/// piece, and the default for the rest.
 #[test]
 fn each_native_events_delivery_budget_is_exact() {
     for (native, seconds) in [
@@ -726,9 +705,8 @@ fn each_native_events_delivery_budget_is_exact() {
     }
 }
 
-// s4-Q14, H3: a hold's gap record, delivered through the real kernel, is
-// recorded as the gap event on the session's stream, once: a redelivery is
-// a DUPLICATE.
+/// A hold's gap record delivered to the kernel is recorded once as a capture-gap event naming what
+/// was dropped, why and when; a redelivery is DUPLICATE.
 #[tokio::test]
 async fn a_gap_delivered_to_the_kernel_is_recorded_once() {
     let world = World::new().await;
@@ -768,8 +746,7 @@ async fn a_gap_delivered_to_the_kernel_is_recorded_once() {
     assert_eq!(recorded.dropped_at.seconds, 1_700_000_050);
 }
 
-// A gap record with no time is recorded at the epoch: it still says what
-// was dropped, and why.
+/// A gap record with no time is recorded at the epoch, still saying what was dropped and why.
 #[test]
 fn a_gap_with_no_time_is_dropped_at_the_epoch() {
     let Observation::CaptureGap(gap) = Observation::gap(&run_ports::HeldGap {
@@ -784,8 +761,8 @@ fn a_gap_with_no_time_is_dropped_at_the_epoch() {
     assert_eq!(gap.why, "disk");
 }
 
-// s4-Q14, H3 follow-up: a capture fact the kernel applied with no event was
-// addressed to a session the daemon has no record of; anything else is not.
+/// A capture fact applied with no event means its session is unknown to the daemon, while a
+/// duplicate, an applied event, a command or a non-session fact is never read that way.
 #[test]
 fn a_capture_fact_applied_with_no_event_had_no_session() {
     use angzarr_embedded::v1::DeliveryOutcome;
@@ -844,8 +821,8 @@ fn a_capture_fact_applied_with_no_event_had_no_session() {
     ));
 }
 
-// The answer's reason key is the full name of the typed answer the protos
-// declare: capture.proto, package ctxloom.sessions.v1, FactSessionUnknown.
+/// The no-such-session reason key is the full proto name of the typed answer declared in
+/// capture.proto, so the key cannot drift from the schema.
 #[test]
 fn the_no_such_session_key_is_the_typed_answers_full_name() {
     let proto = include_str!("../../../../../proto/ctxloom/sessions/v1/capture.proto");
@@ -864,6 +841,8 @@ fn extra(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
+/// Engine data a codec attaches to an event is carried onto every fact it makes, a call's or
+/// piece's own data wins over the event's, and the common fields are untouched.
 #[test]
 fn test_observe_carries_the_codecs_engine_data_onto_every_fact() {
     let mut prompt = turn_start("p1", "hi");
@@ -912,8 +891,7 @@ fn test_observe_carries_the_codecs_engine_data_onto_every_fact() {
     assert_eq!(ended.extra, extra(&[("opencode.step", "1")]));
 }
 
-// Owner ruling of 2026-12-04: a tool call's input text is history worth
-// keeping, so it is recorded whole, with its size and SHA-256 beside it.
+/// A tool call's input text is recorded whole, with its byte size and SHA-256 beside it.
 #[test]
 fn test_observe_records_a_tool_inputs_text_with_its_size_and_digest() {
     let input = r#"{"file_path":"/work/a.rs","content":"fn main() {}"}"#;
@@ -946,8 +924,8 @@ fn pre_tool(tool_use_id: &str, agent_id: &str) -> HookEvent {
     }
 }
 
-// A pre-tool event is the start of one call: its tool, its id, the turn and the
-// engine's masked summary, never an input.
+/// A pre-tool event is one tool start carrying the tool, call id, turn and the engine's summary,
+/// never an input.
 #[test]
 fn a_pre_tool_event_is_one_tool_start_with_its_summary() {
     let held = observe(&pre_tool("toolu_a", ""));
@@ -967,19 +945,21 @@ fn a_pre_tool_event_is_one_tool_start_with_its_summary() {
     );
 }
 
-// Owner 2026-11-30: a sub-agent's inner tools are not the session's wait; the
-// outer Task call is.
+/// A pre-tool event inside a sub-agent observes nothing, since the outer task call is the session's
+/// wait.
 #[test]
 fn a_pre_tool_event_inside_a_sub_agent_observes_nothing() {
     assert!(observe(&pre_tool("toolu_a", "agent-1")).is_empty());
 }
 
-// A start with no call id could never be closed.
+/// A pre-tool event with no call id observes nothing, because a start without an id could never be
+/// closed.
 #[test]
 fn a_pre_tool_event_with_no_call_id_observes_nothing() {
     assert!(observe(&pre_tool("", "")).is_empty());
 }
 
+/// A tool start has its own external id kind, distinct from the finished call's id.
 #[test]
 fn a_tool_start_has_its_own_id_apart_from_the_calls() {
     let start = observe(&pre_tool("toolu_a", "")).remove(0);
@@ -1008,6 +988,8 @@ fn failure_event(id: &str) -> HookEvent {
     }
 }
 
+/// A tool failure is one observation carrying the error only as size and digest plus the interrupt
+/// flag and duration, and a failure with no call id observes nothing.
 #[test]
 fn tool_failed_observes_one_failure_with_the_errors_size_and_digest_only() {
     let held = observe(&failure_event("toolu_1"));
@@ -1025,6 +1007,7 @@ fn tool_failed_observes_one_failure_with_the_errors_size_and_digest_only() {
     assert!(observe(&failure_event("")).is_empty());
 }
 
+/// A turn failure records the error and the size and digest of its details, keyed by the prompt.
 #[test]
 fn turn_failed_observes_its_fact() {
     let ev = HookEvent {
@@ -1050,6 +1033,8 @@ fn turn_failed_observes_its_fact() {
     );
 }
 
+/// A sub-agent start records its agent id and type keyed by the agent, and observes nothing without
+/// an agent id.
 #[test]
 fn subagent_started_observes_its_fact() {
     let ev = HookEvent {
@@ -1078,6 +1063,8 @@ fn subagent_started_observes_its_fact() {
     .is_empty());
 }
 
+/// A sub-agent stop records its final message only as size and digest, and is never mistaken for
+/// the session's own turn end.
 #[test]
 fn subagent_stopped_observes_its_fact() {
     let ev = HookEvent {
@@ -1111,6 +1098,8 @@ fn subagent_stopped_observes_its_fact() {
     assert!(observe(&inner_stop).is_empty());
 }
 
+/// A notification records its type and title and the message only as size, keyed by the prompt and
+/// a message digest prefix.
 #[test]
 fn notified_observes_its_fact() {
     let ev = HookEvent {
@@ -1140,6 +1129,8 @@ fn notified_observes_its_fact() {
     );
 }
 
+/// A permission denial records the first line of its reason keyed by the call id, and observes
+/// nothing without one.
 #[test]
 fn tool_denied_observes_its_fact() {
     let ev = HookEvent {
@@ -1166,6 +1157,8 @@ fn tool_denied_observes_its_fact() {
     .is_empty());
 }
 
+/// The engine's own session end is recorded as a plain fact of its own with its native session and
+/// reason, observing nothing that could end the session itself.
 #[test]
 fn engine_session_ended_observes_its_fact() {
     let ev = HookEvent {
@@ -1188,6 +1181,8 @@ fn engine_session_ended_observes_its_fact() {
     );
 }
 
+/// An elicitation records its server and message size, keyed by its elicitation id, or by a message
+/// digest prefix when it has none.
 #[test]
 fn elicitation_asked_observes_its_fact() {
     let ev = HookEvent {
@@ -1216,6 +1211,8 @@ fn elicitation_asked_observes_its_fact() {
     );
 }
 
+/// An elicitation answer records the action and the content only as size and digest, keyed by the
+/// elicitation id.
 #[test]
 fn elicitation_answered_observes_its_fact() {
     let ev = HookEvent {
@@ -1244,6 +1241,8 @@ fn elicitation_answered_observes_its_fact() {
     );
 }
 
+/// A prompt expansion records the command name, argument size and expansion size and digest, keyed
+/// by prompt and command.
 #[test]
 fn prompt_expanded_observes_its_fact() {
     let ev = HookEvent {
@@ -1276,6 +1275,8 @@ fn prompt_expanded_observes_its_fact() {
     );
 }
 
+/// A loaded-instructions event records its globs split into a list and is keyed by prompt, load
+/// reason and file path.
 #[test]
 fn instructions_loaded_observes_its_fact() {
     let ev = HookEvent {
@@ -1301,6 +1302,7 @@ fn instructions_loaded_observes_its_fact() {
     );
 }
 
+/// A task creation records the task id and the first line of its subject, keyed by the task id.
 #[test]
 fn task_created_observes_its_fact() {
     let ev = HookEvent {
@@ -1330,6 +1332,7 @@ fn task_created_observes_its_fact() {
     );
 }
 
+/// A task completion records the task id and the first line of its subject, keyed by the task id.
 #[test]
 fn task_completed_observes_its_fact() {
     let ev = HookEvent {
@@ -1359,8 +1362,8 @@ fn task_completed_observes_its_fact() {
     );
 }
 
-// A bind naming no native id is keyed by its transcript, as `bind_book` keys
-// it; one that names an id is keyed by the id.
+/// A bind with no native id is keyed by its transcript path, as the bind book keys it, and one with
+/// an id is keyed by the id.
 #[test]
 fn a_bind_with_no_native_id_is_keyed_by_its_transcript() {
     let session = uuid(S);
@@ -1388,8 +1391,8 @@ fn detailed(event: &str, details: &[(&str, &str)], agent_id: &str) -> HookEvent 
     }
 }
 
-// A sub-agent's stop with no agent, and a task with no id, name nothing to
-// record: they observe nothing; with theirs they are recorded.
+/// A sub-agent stop with no agent id and a task event with no task id observe nothing, and are
+/// recorded once they carry theirs.
 #[test]
 fn a_subagent_stop_and_a_task_without_their_ids_observe_nothing() {
     assert!(observe(&detailed("subagent_stop", &[], "")).is_empty());
@@ -1404,8 +1407,8 @@ fn a_subagent_stop_and_a_task_without_their_ids_observe_nothing() {
     }
 }
 
-// A session start binds when it names an id or a transcript, either alone,
-// and binds nothing when it names neither.
+/// A session start binds when it names a native id or a transcript, either alone, and binds nothing
+/// when it names neither.
 #[test]
 fn a_session_start_binds_on_an_id_or_a_transcript_alone() {
     let start = |native: &str, transcript: &str| HookEvent {

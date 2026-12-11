@@ -182,6 +182,8 @@ fn fired_of(tick: &Tick) -> Vec<(u8, i64)> {
         .collect()
 }
 
+/// A tick before an alarm's instant fires nothing, reports that instant as the next due, and the
+/// target records no deadline.
 #[test]
 fn tick_before_at_fires_nothing() {
     let mut w = World::new();
@@ -193,6 +195,8 @@ fn tick_before_at_fires_nothing() {
     assert_eq!(w.passed(1), Vec::<i64>::new());
 }
 
+/// A tick at the alarm's instant fires it exactly once, the target records the deadline it asked
+/// for, the scheduler's record is armed then fired, and no later tick fires it again.
 #[test]
 fn tick_at_at_fires_once_and_the_target_records_the_deadline_it_asked_for() {
     let mut w = World::new();
@@ -215,6 +219,8 @@ fn tick_at_at_fires_once_and_the_target_records_the_deadline_it_asked_for() {
     assert_eq!(w.passed(1), vec![100]);
 }
 
+/// An alarm whose instant has long passed fires on the next tick and delivers the armed instant,
+/// not the clock's reading.
 #[test]
 fn an_alarm_armed_in_the_past_fires_on_the_next_tick() {
     let mut w = World::new();
@@ -228,6 +234,8 @@ fn an_alarm_armed_in_the_past_fires_on_the_next_tick() {
     );
 }
 
+/// Several due alarms fire in instant order, each delivered to its own target with its own armed
+/// instant.
 #[test]
 fn alarms_fire_in_instant_order_each_with_its_own_target() {
     let mut w = World::new();
@@ -265,6 +273,8 @@ fn due_book(n: u8, seconds: i64) -> (CommandBook, String) {
     (book, id)
 }
 
+/// A resent alarm-due fact is recognised by its external id as a duplicate and adds no scheduler
+/// event and no delivery.
 #[test]
 fn a_resent_alarm_due_is_deduplicated_by_its_id_and_delivers_nothing_more() {
     let mut w = World::new();
@@ -281,6 +291,8 @@ fn a_resent_alarm_due_is_deduplicated_by_its_id_and_delivers_nothing_more() {
     assert_eq!((w.scheduler_events(1).len(), w.dummy(1).len()), before);
 }
 
+/// An alarm-due fact for an instant that was never armed records nothing and does not count as a
+/// firing.
 #[test]
 fn a_fact_for_an_alarm_that_is_not_armed_records_nothing_and_is_not_a_firing() {
     let mut w = World::new();
@@ -294,6 +306,7 @@ fn a_fact_for_an_alarm_that_is_not_armed_records_nothing_and_is_not_a_firing() {
     assert_eq!(w.passed(1), Vec::<i64>::new());
 }
 
+/// A fresh loop over the same store after a restart does not fire an alarm that already fired.
 #[test]
 fn a_restarted_loop_fires_nothing_twice() {
     let mut w = World::new();
@@ -308,6 +321,8 @@ fn a_restarted_loop_fires_nothing_twice() {
     assert_eq!(w.passed(1), vec![100]);
 }
 
+/// Alarms that came due while the loop was down fire once each, in instant order and with their
+/// armed instants, and a further restart fires nothing more.
 #[test]
 fn fires_missed_while_down_fire_once_each_in_at_order_with_the_armed_at() {
     let mut w = World::new();
@@ -335,6 +350,7 @@ fn fires_missed_while_down_fire_once_each_in_at_order_with_the_armed_at() {
     );
 }
 
+/// Cancelling an alarm before it is due prevents the firing and leaves nothing armed.
 #[test]
 fn a_cancel_before_due_prevents_the_fire() {
     let mut w = World::new();
@@ -354,6 +370,7 @@ fn a_cancel_before_due_prevents_the_fire() {
     assert_eq!(w.passed(1), Vec::<i64>::new());
 }
 
+/// Re-arming an alarm moves it to the new instant, so the old instant never fires.
 #[test]
 fn re_arming_moves_the_alarm_and_the_old_instant_is_never_reached() {
     let mut w = World::new();
@@ -369,6 +386,8 @@ fn re_arming_moves_the_alarm_and_the_old_instant_is_never_reached() {
     assert_eq!(w.passed(1), vec![300]);
 }
 
+/// A target re-checks a reached alarm against its own current deadline and records nothing when the
+/// deadline has since moved.
 #[test]
 fn the_target_rechecks_a_reached_alarm_against_its_own_deadline() {
     // The scheduler fires (deadline 100) but the dummy moved its deadline
@@ -386,6 +405,8 @@ fn the_target_rechecks_a_reached_alarm_against_its_own_deadline() {
     assert_eq!(w.passed(1), Vec::<i64>::new());
 }
 
+/// The correlation id on the arming command is carried through the alarm's arming and firing events
+/// to the delivery on the target.
 #[test]
 fn the_arming_correlation_runs_through_the_timer_to_the_target() {
     let mut w = World::new();
@@ -418,6 +439,8 @@ fn the_arming_correlation_runs_through_the_timer_to_the_target() {
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
 )]
+/// An alarm whose fact the kernel cannot route is reported as failed rather than swallowed, and
+/// stays due for the next tick.
 #[test]
 fn an_alarm_whose_fact_fails_is_reported_and_stays_due() {
     // A fact the kernel cannot route fails: reported, not swallowed.
@@ -439,6 +462,8 @@ fn an_alarm_whose_fact_fails_is_reported_and_stays_due() {
     assert_eq!(fired_of(&w.tick(&mut scheduler, 100)), vec![(1, 100)]);
 }
 
+/// The run loop waits until the next due instant or the poll interval, whichever is sooner, and
+/// stops once the alarm fires.
 #[test]
 fn run_waits_until_the_next_due_or_the_poll_whichever_is_sooner() {
     let mut w = World::new();
@@ -473,6 +498,7 @@ fn run_waits_until_the_next_due_or_the_poll_whichever_is_sooner() {
     assert_eq!(w.passed(1), vec![100]);
 }
 
+/// With nothing armed the run loop waits the poll interval between ticks.
 #[test]
 fn run_polls_every_when_nothing_is_armed() {
     let w = World::new();
@@ -498,6 +524,8 @@ fn run_polls_every_when_nothing_is_armed() {
     );
 }
 
+/// The pause is the time to the next instant, capped at the poll interval, and zero (never
+/// negative) for an instant not after now.
 #[test]
 fn pause_is_the_time_to_the_next_instant_capped_at_the_poll() {
     let every = Duration::from_secs(30);
@@ -534,6 +562,8 @@ fn pause_is_the_time_to_the_next_instant_capped_at_the_poll() {
     assert_eq!(pause(&now, Some(&at(3)), every), Duration::ZERO);
 }
 
+/// A scheduler stream holding an event the model cannot read is reported as unread while other
+/// streams' alarms still fire.
 #[test]
 fn a_stream_the_model_cannot_read_is_reported_and_the_others_still_fire() {
     use angzarr_embedded::angzarr_ports::{EventStore as _, Write};
@@ -568,6 +598,8 @@ fn a_stream_the_model_cannot_read_is_reported_and_the_others_still_fire() {
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
 )]
+/// An alarm fired but not delivered before a crash is delivered once by the next process's resume,
+/// and resuming again delivers nothing more.
 #[test]
 fn a_crash_between_the_firing_and_its_delivery_is_delivered_once_by_resume() {
     // The scheduler records AlarmFired but no delivery policy is registered
@@ -624,9 +656,8 @@ impl ReadsDue for Shared {
     }
 }
 
-// A loop sharing its model reads what another driver (an application's
-// kernel, inline) folded into it, not a model of its own: here an alarm the
-// store does not hold, so only the shared model can say it.
+/// A loop that shares its due model reads what another driver folded into it, so it sends an alarm
+/// the store itself does not hold.
 #[test]
 fn a_loop_sharing_a_model_reads_what_another_driver_folded_into_it() {
     let w = World::new();
@@ -666,7 +697,8 @@ fn a_loop_sharing_a_model_reads_what_another_driver_folded_into_it() {
     assert_eq!(due.sent[0].1, crate::Sent::Nothing);
 }
 
-// The crate's catalog test (the binary's holds the same for the whole graph).
+/// Every diagnostic code has a catalog message using exactly the args the error carries, and the
+/// error displays as its code and args.
 #[test]
 fn samples_are_not_empty_and_every_diagnostic_has_a_message_that_uses_exactly_its_args() {
     let (name, catalog) = EN_US;

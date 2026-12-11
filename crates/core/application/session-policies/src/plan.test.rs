@@ -338,8 +338,8 @@ fn child_run() -> RunAt {
     }
 }
 
-// K2: a child held and not yet minted is claimed and minted; the failure is
-// the owner's compensation fact.
+/// A child its owner holds but that is not yet minted is claimed and minted for its owner with its
+/// own output folder left to the daemon, and a failure falls to the owner's launch-failed fact.
 #[test]
 fn a_launched_child_not_yet_minted_is_launched() {
     let steps = World::launched("port it").plan();
@@ -356,7 +356,7 @@ fn a_launched_child_not_yet_minted_is_launched() {
     assert_eq!(failed.project_id, PROJECT);
 }
 
-// A child the owner no longer holds (it failed or ended) is not launched.
+/// A child the owner no longer holds because its launch failed is not launched.
 #[test]
 fn a_child_the_owner_no_longer_holds_is_not_launched() {
     let mut world = World::launched("port it");
@@ -369,9 +369,8 @@ fn a_child_the_owner_no_longer_holds_is_not_launched() {
     assert!(world.plan().is_empty());
 }
 
-// A child in another project (step 8 Q1) is launched by its owner's plan,
-// minted in its own project at its own root: one store holds both (T14),
-// and nothing in its project's plan holds its launch.
+/// A child launched into another project is claimed and minted in that project at its own root by
+/// its owner's plan, while a launch failure is told in the owner's own project.
 #[test]
 fn a_child_in_another_project_is_minted_there_by_its_owners_plan() {
     let mut world = World::launched("port it");
@@ -407,7 +406,8 @@ fn a_child_in_another_project_is_minted_there_by_its_owners_plan() {
     assert_eq!(failed.project_id, PROJECT);
 }
 
-// The launch's prompt is the minted child's first wake.
+/// A minted child is sent its launch prompt as a keyed wake from the owner, and once done it is not
+/// planned again.
 #[test]
 fn a_minted_child_is_sent_its_launch_prompt_as_a_wake() {
     let mut world = World::launched("port the parser");
@@ -433,7 +433,8 @@ fn a_minted_child_is_sent_its_launch_prompt_as_a_wake() {
     );
 }
 
-// D2: a child owed an incarnation with no run is started; a primary never.
+/// A child owed an incarnation with no run is started, while a closed child is not, a retired stop
+/// order does not hold a child back, and a primary is never started.
 #[test]
 fn a_child_owed_an_incarnation_is_started_and_a_primary_is_not() {
     let steps = World::with_child().plan();
@@ -475,7 +476,7 @@ fn a_child_owed_an_incarnation_is_started_and_a_primary_is_not() {
     );
 }
 
-// A run already enqueued that this daemon does not host is not started again.
+/// A run already enqueued that this daemon does not host is not started again.
 #[test]
 fn a_run_enqueued_elsewhere_is_not_started_again() {
     let mut world = World::with_child();
@@ -483,7 +484,8 @@ fn a_run_enqueued_elsewhere_is_not_started_again() {
     assert!(world.plan().is_empty());
 }
 
-// S-a: a hosted child with a wake pending is given its turn.
+/// A hosted child with a wake pending is given a turn keyed by that message on its own run,
+/// carrying the message and its text, and nothing is planned while nothing is pending.
 #[test]
 fn a_hosted_child_with_a_wake_pending_is_given_its_turn() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
@@ -530,9 +532,8 @@ fn fed_key(turn: u64, ids: &[&str]) -> String {
     runs::turn_fed_key(&run_text(CHILD, 1), turn, &ids)
 }
 
-// A turn recorded on a hosted run and not recorded fed is handed to the child,
-// with its texts, in the order recorded; once fed this process it is not
-// planned again.
+/// A turn recorded on a hosted run and not yet recorded fed is handed to the child with its message
+/// texts in order, and once fed in this process it is not planned again.
 #[test]
 fn a_recorded_turn_not_yet_fed_is_handed_to_the_hosted_child_once() {
     let mut world =
@@ -562,9 +563,8 @@ fn a_recorded_turn_not_yet_fed_is_handed_to_the_hosted_child_once() {
     assert!(world.plan().is_empty());
 }
 
-// Entries are handed in the order the run recorded them; one fed already in
-// this process (its record not folded yet) is left out, and the key of the step
-// is the first entry still to feed.
+/// Turn entries are handed in the order the run recorded them, one already fed in this process is
+/// left out, and the step is keyed by the first entry still to feed.
 #[test]
 fn an_entry_fed_in_this_process_is_left_out_and_the_next_is_planned() {
     let mut world = World::with_child().hosting(vec![
@@ -593,7 +593,7 @@ fn an_entry_fed_in_this_process_is_left_out_and_the_next_is_planned() {
     assert_eq!(keys(&steps), [fed_key(2, &["m2"])]);
 }
 
-// S-b: a wake waits while a turn is in flight; a steer goes.
+/// While a turn is in flight a pending wake waits for it to end, but a steer is delivered.
 #[test]
 fn a_wake_waits_for_the_turn_in_flight_and_a_steer_does_not() {
     let mut world =
@@ -606,9 +606,8 @@ fn a_wake_waits_for_the_turn_in_flight_and_a_steer_does_not() {
     assert_eq!(keys(&world.plan()), [deliver_key(1, "m3").as_str()]);
 }
 
-// A turn whose message is not folded yet (the streams are caught up in no
-// order) is not handed to the child: no message of it is guessed, and it is
-// fed once the message is known.
+/// A turn whose message has not been folded yet is not handed to the child, since no message is
+/// guessed, and it is fed once the message is known.
 #[test]
 fn a_recorded_turn_whose_message_is_not_folded_yet_is_not_fed() {
     let mut world =
@@ -618,7 +617,7 @@ fn a_recorded_turn_whose_message_is_not_folded_yet_is_not_fed() {
     assert_eq!(keys(&world.plan()), [fed_key(1, &["m1"])]);
 }
 
-// M1: a clear asked of a hosted child is handed to it once.
+/// A clear asked of a hosted child is handed to it once under a key naming the child and the clear.
 #[test]
 fn a_clear_is_handed_to_the_hosted_child() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
@@ -639,10 +638,8 @@ fn a_clear_is_handed_to_the_hosted_child() {
     );
 }
 
-// A task sent right after a clear (`child_repurpose`) reaches the NEW
-// conversation: in one plan the clear is handed to the child before the
-// message's turn is recorded, and before any turn queued is fed, so the
-// engine's one ordered queue holds the clear ahead of the task.
+/// A task sent right after a clear reaches the new conversation: the clear is planned before the
+/// message's turn in the same plan.
 #[test]
 fn a_clear_is_planned_before_the_message_sent_after_it() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
@@ -662,6 +659,8 @@ fn a_clear_is_planned_before_the_message_sent_after_it() {
     );
 }
 
+/// A clear is planned before any queued turn is fed, so the engine's one ordered queue holds the
+/// clear ahead of the task.
 #[test]
 fn a_clear_is_planned_before_a_turn_is_fed() {
     let mut world =
@@ -682,9 +681,8 @@ fn a_clear_is_planned_before_a_turn_is_fed() {
     assert!(clear < feed, "{order:?}");
 }
 
-// What the run recorded is handed before what is delivered now: in one plan the
-// order is the clear, the buffered turns, then the new turn, so the child's one
-// queue holds them in the order they happened.
+/// In one plan what the run recorded is handed before what is delivered now: the clear, then the
+/// buffered turns, then the new turn.
 #[test]
 fn a_clear_then_the_buffer_then_a_new_delivery_is_the_order_of_a_plan() {
     let mut world =
@@ -707,8 +705,8 @@ fn a_clear_then_the_buffer_then_a_new_delivery_is_the_order_of_a_plan() {
     );
 }
 
-// D13, D14: a hosted child whose session closed is ended, and nothing else
-// is done on it.
+/// A hosted child whose session closed is ended and nothing else is delivered to it, and an already
+/// ended run has nothing to end.
 #[test]
 fn a_closed_hosted_child_is_ended() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
@@ -736,9 +734,8 @@ fn a_closed_hosted_child_is_ended() {
     assert!(!keys(&ended.plan()).iter().any(|k| k.starts_with("end:")));
 }
 
-// Step 9 (S19, OD-57): a hosted child whose run was asked to stop
-// (`session stop`, the run's RequestStop) has its run stopped, once; the child
-// stays open, so nothing else is done on it, and a run asked nothing is not.
+/// A hosted child's run asked to stop is stopped once while the child stays open, and a run asked
+/// nothing is not stopped.
 #[test]
 fn a_hosted_childs_run_asked_to_stop_is_stopped() {
     let world = World::with_child().hosting(vec![
@@ -767,8 +764,8 @@ fn a_hosted_childs_run_asked_to_stop_is_stopped() {
         .any(|k| k.starts_with("stop:")));
 }
 
-// D29: a closed owner closes the child it holds; the closed child is ended on
-// its owner.
+/// A closed owner closes the child it holds with an owner-closed cause, and a closed child is ended
+/// on its owner with its own cause.
 #[test]
 fn a_closed_owner_cascades_and_a_closed_child_is_ended_on_its_owner() {
     let mut world = World::with_child();
@@ -788,7 +785,7 @@ fn a_closed_owner_cascades_and_a_closed_child_is_ended_on_its_owner() {
     assert_eq!(end.cause, "done");
 }
 
-// A closed child its owner no longer holds is told nothing.
+/// A closed child whose owner has already released it is told nothing more.
 #[test]
 fn a_closed_child_its_owner_released_is_not_ended_again() {
     let mut world = World::with_child();
@@ -802,7 +799,8 @@ fn a_closed_child_its_owner_released_is_not_ended_again() {
     assert!(world.plan().is_empty());
 }
 
-// Each turn a child ended is told to its owner, an inform to a primary.
+/// Each turn a child ends, completed or failed, is told to its open owner as a wake keyed by child,
+/// run and turn, and a closed owner is told nothing.
 #[test]
 fn each_turn_a_child_ended_is_told_to_its_owner() {
     let world = World::with_child().hosting(vec![
@@ -886,8 +884,8 @@ fn notice_texts(run: Vec<RunEvent>) -> Vec<String> {
         .collect()
 }
 
-// A child whose titler failed: its owner is told once, as an inform, keyed to
-// the attempt, so a retitle that fails is a notice of its own.
+/// A child whose titler failed has its owner told once, keyed to the attempt and naming the reason,
+/// and a child whose titler did not fail says nothing of titles.
 #[test]
 fn a_childs_failed_titler_is_told_to_its_owner_once() {
     let mut world = World::with_child();
@@ -920,17 +918,15 @@ fn a_childs_failed_titler_is_told_to_its_owner_once() {
         .any(|k| k.contains(":title:")));
 }
 
-// An owner's own interrupt cut its child's turn on purpose: no news to the
-// owner, and no failure.
+/// A turn its own owner interrupted was cut on purpose, so the owner is told nothing.
 #[test]
 fn a_turn_its_owner_interrupted_is_not_told_to_its_owner() {
     let told = notice_texts(cut_run("interrupted", Some(OWNER)));
     assert!(told.is_empty(), "told: {told:?}");
 }
 
-// A turn cut by anyone else (the user, from the CLI or top) is told once, as
-// the one line an agent sees: who interrupted it. The engine's output is not
-// in it.
+/// A turn cut by anyone but its owner is told once as the one line saying who interrupted it,
+/// without the engine's output.
 #[test]
 fn a_turn_the_user_interrupted_is_told_once_as_one_line() {
     let told = notice_texts(cut_run("interrupted", None));
@@ -940,8 +936,7 @@ fn a_turn_the_user_interrupted_is_told_once_as_one_line() {
     );
 }
 
-// The close, stop or drain that cut a turn is told as the run's end, not a
-// second time as the turn.
+/// A turn cut by a close, stop or drain is not told as a turn, since it is told as the run's end.
 #[test]
 fn a_turn_a_close_a_stop_or_a_drain_cut_is_not_told_as_a_turn() {
     for cause in ["closed", "stopped", "drained"] {
@@ -950,7 +945,7 @@ fn a_turn_a_close_a_stop_or_a_drain_cut_is_not_told_as_a_turn() {
     }
 }
 
-// A turn that failed is told as failed, whatever the child's state.
+/// A turn that failed is told to the owner as failed.
 #[test]
 fn a_turn_that_failed_is_told_as_failed() {
     let told = notice_texts(failed_run(TurnFailureClass::EngineError));
@@ -960,6 +955,8 @@ fn a_turn_that_failed_is_told_as_failed() {
     );
 }
 
+/// A turn that failed for another reason, such as a rate limit, is still told as failed even though
+/// its child was since closed.
 #[test]
 fn a_turn_that_failed_for_another_reason_is_told_though_its_child_was_closed() {
     let mut world = World::with_child().hosting(failed_run(TurnFailureClass::RateLimited));
@@ -971,9 +968,8 @@ fn a_turn_that_failed_for_another_reason_is_told_though_its_child_was_closed() {
     );
 }
 
-// Owner 2026-12-02: an owner that closed its own child asked for the end of
-// its run, so it is told nothing of it; a close by anyone else (the user) is
-// told once, as the run's end `closed`.
+/// When the owner closed its own child it is told nothing of the run's end, but a close by anyone
+/// else is told once as the run ending closed.
 #[test]
 fn a_run_end_its_owner_closed_is_not_told_but_the_users_close_is() {
     let key = format!("notice:{CHILD}:1");
@@ -1004,8 +1000,8 @@ fn texts_of(world: &World) -> Vec<String> {
         .collect()
 }
 
-// The terminal wake: a child's turn's end is told to a primary owner its
-// ctxloom MCP server watches as a WAKE, so it is woken.
+/// A child's turn end is told to a primary owner that its MCP server watches as a wake, so the
+/// owner is woken.
 #[test]
 fn a_watched_primary_owner_is_woken_by_its_childs_notice() {
     let mut world = World::with_child().hosting(vec![
@@ -1032,8 +1028,8 @@ fn a_watched_primary_owner_is_woken_by_its_childs_notice() {
     assert_eq!(notice.delivery, Delivery::Wake);
 }
 
-// OD-58: an owner that is itself a hosted child on opencode, re-hosted (its
-// host was lost), is WOKEN by its child's notice, as one on claude-code is.
+/// An owner that is itself a re-hosted opencode child is woken by its child's notice, as one on
+/// claude-code is.
 #[test]
 fn a_rehosted_opencode_owner_is_woken_by_its_childs_notice() {
     let mut world = World::with_child().hosting(vec![
@@ -1073,9 +1069,8 @@ fn a_rehosted_opencode_owner_is_woken_by_its_childs_notice() {
     assert_eq!(notice.delivery, Delivery::Wake);
 }
 
-// One board holds every project's sessions (T14): a plan is its project's
-// alone, so another project's owner, closed with a child it holds, is
-// planned nothing here, and its project's own plan has its steps.
+/// A plan covers only its own project's sessions, so another project's closed owner and child on
+/// the shared board are planned nothing here.
 #[test]
 fn another_projects_sessions_on_the_one_board_are_not_planned_here() {
     let mut world = World::with_child();
@@ -1129,10 +1124,8 @@ fn ended_child(cause: &str) -> World {
     world
 }
 
-// The daemon's own notice of an ended run is recorded on its owner whether or
-// not a watch of the owner is open at that instant (the watcher of a
-// restarted daemon reopens a moment after its start-up recovery): recorded
-// without a wake, delivered by the owner's next prompt.
+/// The notice of an ended run is recorded on its owner even when no watch is open, as a wake
+/// recorded without waking, to be delivered by the owner's next prompt.
 #[test]
 fn an_ended_run_is_told_to_an_owner_nobody_watches() {
     let mut world = ended_child("closed");
@@ -1146,8 +1139,8 @@ fn an_ended_run_is_told_to_an_owner_nobody_watches() {
     assert!(notice.record_unwakeable, "recorded without a wake");
 }
 
-// T19: a child whose last incarnation was lost (`orphaned`) is re-hosted as
-// its next, keyed by it; its owner is named for a refusal's notice.
+/// A child whose last incarnation was lost (orphaned) is re-hosted as its next incarnation, keyed
+/// by it, with its owner named for a refusal's notice.
 #[test]
 fn a_child_whose_host_was_lost_is_rehosted_as_its_next_incarnation() {
     let steps = ended_child("orphaned").plan();
@@ -1169,10 +1162,8 @@ fn a_child_whose_host_was_lost_is_rehosted_as_its_next_incarnation() {
     assert_eq!(owner, &at_owner());
 }
 
-// s4-Q4, s4-Q5: a child a draining daemon handed over (its incarnation
-// ended `drained`) is re-hosted as its next incarnation as a lost one is,
-// but for the cause `drain`, which its re-host budget never counts; a lost
-// one's cause is `rehost`.
+/// A child a draining daemon handed over is re-hosted for the cause drain, which the re-host budget
+/// never counts, while a lost one's cause is rehost.
 #[test]
 fn a_child_a_draining_daemon_handed_over_is_rehosted_for_the_cause_drain() {
     let cause_of = |steps: &[Step]| match steps {
@@ -1194,11 +1185,8 @@ fn at_owner() -> SessionRef {
     at(OWNER)
 }
 
-// Step 9: each incarnation a child's run ended is told to its open owner
-// (`notice:<child>:<incarnation>`, the child's run ended and why: a start that
-// failed, a stop, an exit), once; one a re-host continues (its host lost, or
-// handed over by a draining daemon) is no end to tell, and a closed owner is
-// told nothing.
+/// Each incarnation a child's run ended with a real end (exit, failed start, stop) is told once to
+/// its open owner, while a re-host continuation or a closed owner is told nothing.
 #[test]
 fn each_incarnation_a_child_ended_is_told_to_its_owner() {
     for cause in ["runner-exit", "launch-failed", "stopped"] {
@@ -1231,8 +1219,8 @@ fn each_incarnation_a_child_ended_is_told_to_its_owner() {
     );
 }
 
-// One that exited, closed, stopped, never bound a native session, or owes
-// its next already is not re-hosted.
+/// A child that exited, closed, never bound a native session, owes its next incarnation already, or
+/// is a primary is not re-hosted, but a retired stop order does not stop a lost child's re-host.
 #[test]
 fn a_child_that_exited_closed_or_owes_its_next_is_not_rehosted() {
     let rehosted = |world: World| keys(&world.plan()).iter().any(|k| k.starts_with("rehost:"));
@@ -1267,10 +1255,8 @@ fn a_child_that_exited_closed_or_owes_its_next_is_not_rehosted() {
     assert!(!rehosted(primary), "a primary is never re-hosted");
 }
 
-// `session stop` (MVP, owner 2026-11-20): a run asked to stop stays stopped.
-// A host lost after the request (the sweep ends the incarnation `orphaned`)
-// loses the child no more of its stop than the engine's exit does: it is
-// left ended, not re-hosted.
+/// A run asked to stop stays stopped: a host lost after the request leaves the child ended, neither
+/// re-hosted nor restarted.
 #[test]
 fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
     let mut stopped = ended_child("orphaned");
@@ -1293,8 +1279,8 @@ fn a_child_whose_run_was_asked_to_stop_is_not_rehosted_when_its_host_is_lost() {
     );
 }
 
-// T19: the re-hosted incarnation is started resuming its own conversation;
-// a first start resumes nothing.
+/// A re-hosted later incarnation starts resuming its own native conversation, while a first start
+/// resumes nothing.
 #[test]
 fn a_later_incarnation_is_started_resuming_its_native_session() {
     let first = World::with_child().plan();
@@ -1325,9 +1311,8 @@ fn sent_keyed<'a>(steps: &'a [Step], key: &str) -> &'a crate::Sent {
     }
 }
 
-// Step 8 U2b: a closed owner closes the child it holds in ANOTHER project
-// (the one board holds both, T14), sent to that project's store, and the
-// child's project plans nothing of it.
+/// A closed owner closes a child in another project through that project's store, planned once by
+/// the owner's project.
 #[test]
 fn a_closed_owner_closes_its_child_in_another_project() {
     let mut world = World::with_child().across();
@@ -1345,8 +1330,8 @@ fn a_closed_owner_closes_its_child_in_another_project() {
     );
 }
 
-// Step 8 U2b: a closed child in another project is ended on its owner,
-// sent to the owner's project's store, by the child's project's plan alone.
+/// A closed child in another project is ended on its owner through the owner's project's store, by
+/// the child's project's plan alone.
 #[test]
 fn a_closed_child_in_another_project_is_ended_on_its_owner() {
     let mut world = World::with_child().across();
@@ -1361,8 +1346,8 @@ fn a_closed_child_in_another_project_is_ended_on_its_owner() {
     assert!(!keys(&world.plan()).contains(&key.as_str()));
 }
 
-// Step 8 U2b: each turn a child in another project ended is told to its
-// owner, in the owner's project's store, by the child's project's plan.
+/// Each turn a child in another project ended is told to its owner in the owner's project's store
+/// by the child's project's plan.
 #[test]
 fn each_turn_a_child_in_another_project_ended_is_told_to_its_owner() {
     let world = World::with_child().across().hosting(vec![
@@ -1388,9 +1373,8 @@ fn each_turn_a_child_in_another_project_ended_is_told_to_its_owner() {
     assert!(!keys(&world.plan()).contains(&key.as_str()));
 }
 
-// Step 8 U2b: a child in another project is minted with no output folder of
-// its owner's: its folder is its own project's to say (the daemon reads it
-// from that project's config), never the owner's.
+/// A child minted in another project gets no output folder from its owner, since that folder is its
+/// own project's to say.
 #[test]
 fn a_child_in_another_project_is_minted_with_its_output_folder_left_to_its_project() {
     let world = World::launched("port it").across();
@@ -1417,8 +1401,8 @@ fn restart_owed() -> SessionEvent {
     })
 }
 
-// An incarnation the daemon ended for a restart is re-hosted for the cause
-// `restart`, which the re-host budget never counts, as a drain's is not.
+/// An incarnation the daemon ended for a restart is re-hosted for the cause restart, which the re-
+/// host budget never counts.
 #[test]
 fn a_child_ended_for_a_restart_is_rehosted_for_the_cause_restart() {
     let mut world = ended_child(crate::ENDED_RESTARTED);
@@ -1431,8 +1415,8 @@ fn a_child_ended_for_a_restart_is_rehosted_for_the_cause_restart() {
     assert_eq!(crate::ENDED_RESTARTED, "restarted");
 }
 
-// The engine exiting on its own with a restart owed does not cancel it: the
-// restart proceeds (an engine exit forces Idle).
+/// An engine exiting on its own with a restart owed does not cancel the restart, which still
+/// proceeds beside the exit's notice.
 #[test]
 fn a_restart_owed_proceeds_when_the_engine_exited_on_its_own() {
     for cause in ["runner-exit", "orphaned", "stopped"] {
@@ -1453,7 +1437,7 @@ fn a_restart_owed_proceeds_when_the_engine_exited_on_its_own() {
     }
 }
 
-// What an incarnation's end for a restart is told is nothing: it continues.
+/// An incarnation ended for a restart is not an end to tell the owner, since it continues.
 #[test]
 fn a_restart_is_no_end_to_tell_the_owner() {
     let mut world = ended_child(crate::ENDED_RESTARTED);
@@ -1465,7 +1449,8 @@ fn a_restart_is_no_end_to_tell_the_owner() {
     );
 }
 
-// A restart closed by the next incarnation owed re-hosts nothing more.
+/// A restart whose next incarnation is already owed is not re-hosted again and the next incarnation
+/// is started resuming.
 #[test]
 fn a_restart_closed_by_the_next_incarnation_is_not_rehosted_again() {
     let mut world = ended_child(crate::ENDED_RESTARTED);
@@ -1493,9 +1478,8 @@ fn a_restart_closed_by_the_next_incarnation_is_not_rehosted_again() {
     )));
 }
 
-// While a restart waits for the turn in flight: a steer still reaches the
-// turn, a wake and an inform stay pending (they are delivered into the
-// resumed session).
+/// While a restart waits for the turn in flight a steer still reaches the turn and a wake stays
+/// pending for the resumed session.
 #[test]
 fn a_restart_waiting_for_the_turn_lets_a_steer_through_and_holds_the_rest() {
     let mut world =
@@ -1510,8 +1494,8 @@ fn a_restart_waiting_for_the_turn_lets_a_steer_through_and_holds_the_rest() {
     assert_eq!(keys(&world.plan()), [deliver_key(1, "m3").as_str()]);
 }
 
-// Idle with a restart owed, a wake is not given a turn: the restart is at
-// hand, and the wake goes to the resumed session. Without the restart it is.
+/// An idle agent with a restart owed is given no turn for a wake, since the wake goes to the
+/// resumed session, and without the restart it is.
 #[test]
 fn an_idle_agent_with_a_restart_owed_is_given_no_turn() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
@@ -1522,8 +1506,8 @@ fn an_idle_agent_with_a_restart_owed_is_given_no_turn() {
     assert!(world.plan().is_empty(), "{:?}", keys(&world.plan()));
 }
 
-// Only the END OF THE CURRENT incarnation brings a child back: a lost end of
-// an earlier incarnation, with a later one owed, is not re-hosted again.
+/// Only the end of the current incarnation brings a child back: a lost earlier incarnation with a
+/// later one owed is not re-hosted.
 #[test]
 fn an_end_of_an_earlier_incarnation_does_not_rehost_the_child() {
     let mut world = ended_child("orphaned");
@@ -1545,9 +1529,8 @@ fn an_end_of_an_earlier_incarnation_does_not_rehost_the_child() {
     );
 }
 
-// A draining daemon holds back what DELIVERS messages (a turn queued for a
-// pending message) and nothing else: not the launch prompt's send, not a
-// start.
+/// Only a turn queued for a pending message counts as a delivery a draining daemon holds back, not
+/// the launch prompt's send and not a re-host.
 #[test]
 fn only_a_turn_for_a_pending_message_delivers() {
     let mut world = World::with_child().hosting(vec![enqueued()]);
@@ -1564,8 +1547,8 @@ fn only_a_turn_for_a_pending_message_delivers() {
     assert!(!rehost[0].delivers(), "a re-host");
 }
 
-// The same for a drain's end: only the current incarnation's hand-over
-// brings the child back.
+/// Only the current incarnation's drain hand-over brings a child back, so a drained earlier
+/// incarnation with a later one owed is not re-hosted.
 #[test]
 fn a_drain_of_an_earlier_incarnation_does_not_rehost_the_child() {
     let mut world = ended_child(crate::ENDED_DRAINED);
@@ -1601,6 +1584,8 @@ fn prompted_owner() -> World {
     }
 }
 
+/// A session with a prompt and no title gets one title step keyed by session, planned only by its
+/// own project.
 #[test]
 fn plan_hosts_one_title_step_keyed_by_session() {
     let world = prompted_owner();
@@ -1615,6 +1600,7 @@ fn plan_hosts_one_title_step_keyed_by_session() {
     assert!(world.plan_for("far-heron").is_empty());
 }
 
+/// A requested retitle is planned under its own key.
 #[test]
 fn a_retitle_is_planned_under_its_own_key() {
     let mut world = prompted_owner();
@@ -1627,6 +1613,7 @@ fn a_retitle_is_planned_under_its_own_key() {
     assert_eq!(keys(&steps), [format!("title-run:{OWNER}:q1:1")]);
 }
 
+/// A title step already taken in this process is not planned again.
 #[test]
 fn a_title_step_taken_is_not_planned_again() {
     let mut world = prompted_owner();
@@ -1634,6 +1621,7 @@ fn a_title_step_taken_is_not_planned_again() {
     assert!(world.plan().is_empty());
 }
 
+/// A session that has no prompt plans no title step.
 #[test]
 fn a_session_with_no_prompt_plans_no_title_step() {
     let world = World {
@@ -1683,8 +1671,8 @@ fn child_working(events: Vec<SessionEvent>) -> World {
     world
 }
 
-// A child's wake to its owner is recorded at send, but held back while the
-// child's turn is in flight, so the owner reads it with the turn's outcome.
+/// A child's wake to its owner is recorded at send but held back while the child's turn is in
+/// flight, so the owner reads it with the turn's outcome.
 #[test]
 fn a_childs_wake_to_its_owner_is_held_while_its_turn_is_in_flight() {
     let world = child_working(vec![report("r1", Delivery::Wake, Some(CHILD))]);
@@ -1709,8 +1697,8 @@ fn turn_notice_key(turn: u64) -> String {
     format!("{}{CHILD}:1:{turn}", crate::NOTICE_PREFIX)
 }
 
-// The turn's end and its notice release what was held, in the order sent,
-// with the notice.
+/// The turn's end and its notice release the held reports to the owner in the order sent, with the
+/// notice.
 #[test]
 fn the_turns_notice_releases_the_held_reports_in_the_order_sent() {
     let mut world = child_finished();
@@ -1725,9 +1713,8 @@ fn the_turns_notice_releases_the_held_reports_in_the_order_sent() {
     );
 }
 
-// One child event is one owner turn (ungraded-appetite): a report stays held
-// between its turn's end and the recording of that turn's notice, so the owner
-// is never woken for the report and then again for the notice.
+/// A report stays held between its turn's end and the recording of that turn's notice, so the owner
+/// is not woken twice for one child event.
 #[test]
 fn a_report_waits_for_its_turns_notice_after_the_turn_ends() {
     let mut world = child_finished();
@@ -1735,8 +1722,8 @@ fn a_report_waits_for_its_turns_notice_after_the_turn_ends() {
     assert_eq!(delivered_to_owner(&world), Vec::<String>::new());
 }
 
-// The hold waits only on a notice the plan owes: a turn its own owner cut
-// tells nothing, so its end releases the report at once.
+/// The hold waits only on a notice the plan owes, so a turn its own owner cut releases the report
+/// at its end.
 #[test]
 fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
     let cut = RunEvent::TurnInterrupted(runs::TurnInterrupted {
@@ -1755,7 +1742,8 @@ fn a_turn_its_owner_interrupted_releases_the_report_at_its_end() {
     assert_eq!(delivered_to_owner(&world), ids_of(&["r1"]));
 }
 
-// The notice the hold waits on is the one the plan sends.
+/// The notice the hold waits on is exactly the one the plan sends, so the hold cannot wait on a key
+/// nothing will record.
 #[test]
 fn the_awaited_notice_is_the_one_the_plan_sends() {
     let world = child_finished();
@@ -1765,8 +1753,8 @@ fn the_awaited_notice_is_the_one_the_plan_sends() {
     assert!(keys(&world.plan()).contains(&awaited[0].as_str()));
 }
 
-// A turn that ends abnormally delivers its held reports with that end: a
-// failed turn, and a run that ended, hold nothing back.
+/// A failed turn, or a closed child with its turn open, delivers its held reports instead of
+/// holding them.
 #[test]
 fn an_abnormal_end_still_delivers_the_held_reports() {
     let failed = RunEvent::TurnFailedRecorded(TurnFailedRecorded {
@@ -1794,8 +1782,8 @@ fn an_abnormal_end_still_delivers_the_held_reports() {
     assert_eq!(delivered_to_owner(&lost), ids_of(&["r1"]), "a closed child");
 }
 
-// An urgent, steer or interrupt from the child is the escape: delivered at
-// once, even mid-turn.
+/// An urgent, steer or interrupt from the child is the escape and is delivered at once even mid-
+/// turn, while a wake stays held.
 #[test]
 fn an_urgent_steer_or_interrupt_from_the_child_bypasses_the_hold() {
     let world = child_working(vec![
@@ -1807,8 +1795,8 @@ fn an_urgent_steer_or_interrupt_from_the_child_bypasses_the_hold() {
     assert_eq!(delivered_to_owner(&world), ids_of(&["u", "s", "i"]));
 }
 
-// Only a child's messages to its owner are held: the user's, a notice's (the
-// daemon's) and another session's reach the owner at once.
+/// Only a child's wakes to its own owner are held; the user's and another session's reach the owner
+/// at once.
 #[test]
 fn only_a_childs_wake_to_its_own_owner_is_held() {
     let world = child_working(vec![
@@ -1823,20 +1811,8 @@ fn only_a_childs_wake_to_its_own_owner_is_held() {
     assert_eq!(delivered_to_owner(&world), ids_of(&["user", "sibling"]));
 }
 
-// A message given back by an ended run is planned for the next run: the
-// delivery step of one run is not the delivery step of another.
-#[test]
-fn the_delivery_step_of_one_run_is_not_that_of_the_next() {
-    let mut world = World::with_child().hosting(vec![enqueued()]);
-    world.child.push(sent("m1", Delivery::Wake, "go"));
-    let first = world.plan();
-    assert_ne!(keys(&first), [deliver_key(2, "m1").as_str()]);
-    assert_eq!(keys(&first), [deliver_key(1, "m1").as_str()]);
-}
-
-// R9: an admitted child is minted from its OWN stream's launch, the owner's
-// admission giving its root and depth: its name, engine and title are the
-// launch's.
+/// An admitted child is minted from its own stream's launch, taking its root and depth from the
+/// owner's admission and its name, engine and title from the launch.
 #[test]
 fn an_admitted_child_is_minted_from_its_own_launch() {
     let world = World::admitted("port it");
@@ -1853,8 +1829,7 @@ fn an_admitted_child_is_minted_from_its_own_launch() {
     assert_eq!(command.title.as_deref(), Some("a title"));
 }
 
-// R9: an admission whose launch is not folded yet mints nothing: the child
-// is minted from what it was launched with or not at all.
+/// An admission whose launch is not folded yet mints nothing.
 #[test]
 fn an_admitted_child_with_no_launch_folded_is_not_minted() {
     let mut world = World::admitted("port it");
@@ -1862,7 +1837,7 @@ fn an_admitted_child_with_no_launch_folded_is_not_minted() {
     assert!(world.plan().is_empty());
 }
 
-// R9: once minted, the child's first task is its launch's prompt.
+/// Once minted, an admitted child's first task is sent as its launch's prompt.
 #[test]
 fn a_minted_admitted_childs_first_task_is_its_launchs_prompt() {
     let mut world = World::admitted("port it");

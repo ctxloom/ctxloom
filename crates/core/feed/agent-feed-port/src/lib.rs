@@ -32,6 +32,10 @@ pub use feed::{
 pub enum Gate {
     /// `ContextRedelivered`, keyed by the positions it covers.
     ContextRedelivered,
+    /// `MessagesDelivered` on the session's stream (a hook's delivery of
+    /// its pending messages into its engine's context), keyed
+    /// `handed:<session>:<epoch>:<nonce>:<ids>` (`sessions::hook_delivery_key`).
+    MessagesDelivered,
     /// `WakeIssued`, keyed `wake:<session>:<nonce>`.
     WakeIssued,
     /// `TurnQueued` on the run's stream, keyed `send:<trigger>`.

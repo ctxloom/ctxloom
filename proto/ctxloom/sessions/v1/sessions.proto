@@ -155,6 +155,11 @@ message SessionState {
   // What its launch granted it (`AgentLaunch.grant`); absent: the defaults of
   // its kind. Additive.
   optional Grant grant = 50;
+  // The context epoch: how many times the engine's conversation was reset
+  // (`ConversationCleared`, and `Compacted` in its AFTER phase). A hook's
+  // delivery of pending messages is keyed by it, so a new context is a new
+  // delivery. Additive: a snapshot taken before it reads as 0.
+  uint32 context_epoch = 51;
 }
 
 // What a titler failure says about trying again.

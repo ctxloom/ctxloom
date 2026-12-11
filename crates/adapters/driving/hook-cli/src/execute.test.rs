@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use hook_relay::{HookAnswer, Offered};
+use hook_relay::HookAnswer;
 
 use super::*;
 use crate::{HookError, HookWarning};
@@ -16,9 +16,6 @@ struct Service {
     answer: HookAnswer,
     refuse: bool,
     asked: RefCell<Vec<(String, String, String, String)>>,
-    /// Each ack received, and whether the service records it.
-    acked: RefCell<Vec<Offered>>,
-    ack_fails: bool,
 }
 
 impl HookService for Service {
@@ -40,11 +37,6 @@ impl HookService for Service {
         }
         Ok(self.answer.clone())
     }
-
-    fn acknowledge(&self, offered: &Offered) -> bool {
-        self.acked.borrow_mut().push(offered.clone());
-        !self.ack_fails
-    }
 }
 
 #[test]
@@ -56,7 +48,7 @@ fn the_statusline_is_rendered_here_and_records_nothing() {
         out.stdout
     );
     assert!(out.stdout.contains("brisk-copper-moth"));
-    assert!(out.warnings.is_empty() && out.offered.is_empty());
+    assert!(out.warnings.is_empty());
 }
 
 #[test]
@@ -100,7 +92,6 @@ fn a_session_with_no_usable_harp_warns_and_emits_nothing() {
             stdout: "{\"notice\":1}\n".into(),
             harp_missing: true,
             event: None,
-            offered: Offered::default(),
         },
         ..Service::default()
     };
@@ -124,55 +115,7 @@ fn the_applications_refusal_is_returned() {
     assert_eq!(err.code(), "hook-cli-unknown-engine");
 }
 
-fn offering() -> Service {
-    Service {
-        answer: HookAnswer {
-            stdout: "{\"context\":1}\n".into(),
-            offered: Offered {
-                ids: vec!["m1".into()],
-                wake: "n1".into(),
-            },
-            ..HookAnswer::default()
-        },
-        ..Service::default()
-    }
-}
-
-// Message delivery (2026-11-19): executing a hook acknowledges NOTHING (the
-// caller prints first); the outcome carries what to acknowledge, and the
-// ack is a step of its own.
-#[test]
-fn an_outcome_carries_what_it_offered_and_executing_acknowledges_nothing() {
-    let service = offering();
-    let out = execute("claude-code", "UserPromptSubmit", "{}", "h", &service).unwrap();
-    assert_eq!(out.offered, service.answer.offered);
-    assert!(service.acked.borrow().is_empty());
-    assert!(acknowledge(&out, &service));
-    assert_eq!(
-        *service.acked.borrow(),
-        std::slice::from_ref(&service.answer.offered)
-    );
-}
-
-#[test]
-fn an_ack_the_service_did_not_record_is_reported() {
-    let service = Service {
-        ack_fails: true,
-        ..offering()
-    };
-    let out = execute("claude-code", "UserPromptSubmit", "{}", "h", &service).unwrap();
-    assert!(!acknowledge(&out, &service));
-}
-
-#[test]
-fn an_outcome_that_offered_nothing_acknowledges_nothing() {
-    let service = Service::default();
-    let out = execute("claude-code", "Stop", "{}", "h", &service).unwrap();
-    assert!(acknowledge(&out, &service));
-    assert!(service.acked.borrow().is_empty());
-}
-
-/// A writer and a service that log into one list, to see their order.
+/// A writer that logs each write and flush into one list.
 struct Log(std::rc::Rc<RefCell<Vec<String>>>);
 
 impl std::io::Write for Log {
@@ -188,46 +131,24 @@ impl std::io::Write for Log {
     }
 }
 
-struct Acking(std::rc::Rc<RefCell<Vec<String>>>);
-
-impl HookService for Acking {
-    fn execute(
-        &self,
-        _: &str,
-        _: &str,
-        _: &str,
-        _: &str,
-    ) -> Result<HookAnswer, Box<dyn Diagnostic>> {
-        unreachable!("only the ack is asked")
-    }
-    fn acknowledge(&self, _: &Offered) -> bool {
-        self.0.borrow_mut().push("ack".to_string());
-        true
-    }
-}
-
-// The order, forced: the answer is written, then flushed, and ONLY THEN
-// acknowledged.
+/// Tests that a hook's answer is written and then flushed, and nothing else
+/// is sent for it: there is no acknowledgement after the print (the daemon
+/// recorded what the context carries before it handed it).
 #[test]
-fn the_ack_is_sent_after_the_answer_is_written_and_flushed() {
+fn the_answer_is_written_and_flushed_and_nothing_is_acknowledged() {
     let log = std::rc::Rc::new(RefCell::new(Vec::new()));
     let outcome = Outcome {
         stdout: "{\"context\":1}\n".into(),
-        offered: Offered {
-            ids: vec!["m1".into()],
-            wake: String::new(),
-        },
         ..Outcome::default()
     };
-    let recorded = deliver(&outcome, &mut Log(log.clone()), &Acking(log.clone())).unwrap();
-    assert!(recorded);
-    assert_eq!(*log.borrow(), ["write {\"context\":1}", "flush", "ack"]);
+    deliver(&outcome, &mut Log(log.clone())).unwrap();
+    assert_eq!(*log.borrow(), ["write {\"context\":1}", "flush"]);
 }
 
-// A hook whose answer could not be written sends no ack: its messages stay
-// pending and are offered again.
+/// Tests that a write that fails, and a flush that fails, are the print's
+/// error, returned to the caller.
 #[test]
-fn a_failed_write_sends_no_ack() {
+fn a_failed_write_or_flush_is_the_prints_error() {
     struct Broken;
     impl std::io::Write for Broken {
         fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
@@ -248,16 +169,10 @@ fn a_failed_write_sends_no_ack() {
     }
     let outcome = Outcome {
         stdout: "x".into(),
-        offered: Offered {
-            ids: vec!["m1".into()],
-            wake: String::new(),
-        },
         ..Outcome::default()
     };
-    let log = std::rc::Rc::new(RefCell::new(Vec::new()));
-    assert!(deliver(&outcome, &mut Broken, &Acking(log.clone())).is_err());
-    assert!(deliver(&outcome, &mut FailsFlush, &Acking(log.clone())).is_err());
-    assert!(log.borrow().is_empty(), "no ack: {:?}", log.borrow());
+    assert!(deliver(&outcome, &mut Broken).is_err());
+    assert!(deliver(&outcome, &mut FailsFlush).is_err());
 }
 
 #[test]
@@ -269,5 +184,5 @@ fn the_statusline_entry_says_the_waiting_asks_and_records_nothing() {
         "{}",
         out.stdout
     );
-    assert!(out.warnings.is_empty() && out.offered.is_empty());
+    assert!(out.warnings.is_empty());
 }

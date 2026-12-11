@@ -2205,3 +2205,57 @@ fn a_retitle_counts_its_own_failures_and_a_title_ends_them() {
         .fact(title_failed("", 1, RETRYABLE), "title-failed:s::1")
         .is_empty());
 }
+
+// ------------------------------------------------ the context epoch
+
+/// A compaction's fact in `phase`.
+fn compaction_fact(phase: CompactionPhase, prompt: &str) -> RecordCompaction {
+    RecordCompaction {
+        prompt_id: prompt.to_string(),
+        phase,
+        trigger: "auto".to_string(),
+        summary_bytes: 0,
+        summary_sha256: String::new(),
+        extra: Default::default(),
+    }
+}
+
+/// Tests that the context epoch (what a hook's delivery of messages is keyed
+/// by) starts at 0, grows by one for each clear and for each compaction that
+/// has finished, and does not move for a compaction that has only begun.
+#[test]
+fn the_context_epoch_counts_clears_and_finished_compactions() {
+    let mut session = Session::minted();
+    assert_eq!(session.state().context_epoch, 0);
+    session.fact(cleared_fact(), "hook:clear:s:n2");
+    assert_eq!(session.state().context_epoch, 1, "a clear is a new context");
+    session.fact(
+        compaction_fact(CompactionPhase::Before, "p1"),
+        "hook:compact:s:p1:auto:before",
+    );
+    assert_eq!(
+        session.state().context_epoch,
+        1,
+        "a compaction that has only begun leaves the context as it was"
+    );
+    session.fact(
+        compaction_fact(CompactionPhase::After, "p1"),
+        "hook:compact:s:p1:auto:after",
+    );
+    assert_eq!(session.state().context_epoch, 2, "a finished compaction");
+}
+
+/// Tests that a hook's delivery key names the session, the epoch, the wake
+/// and the ids, so the same messages in a new context epoch are a different
+/// delivery, and a repeat in the same epoch is the same one.
+#[test]
+fn a_hook_delivery_key_differs_by_context_epoch_and_repeats_within_one() {
+    use crate::hook_delivery_key;
+    let ids = vec!["m1".to_string(), "m2".to_string()];
+    let first = hook_delivery_key("s", 0, "", &ids);
+    assert_eq!(first, hook_delivery_key("s", 0, "", &ids));
+    assert_ne!(first, hook_delivery_key("s", 1, "", &ids));
+    assert_ne!(first, hook_delivery_key("t", 0, "", &ids));
+    assert_ne!(first, hook_delivery_key("s", 0, "0123456789abcdef", &ids));
+    assert_ne!(first, hook_delivery_key("s", 0, "", &ids[..1]));
+}

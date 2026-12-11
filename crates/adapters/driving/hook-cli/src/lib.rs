@@ -28,7 +28,7 @@ pub use capture::execute_recording;
 #[cfg(any(test, feature = "test-support"))]
 pub use error::diagnostic_samples;
 pub use error::{HookError, HookWarning, EN_US};
-pub use execute::{acknowledge, deliver, execute, statusline, Outcome, STATUSLINE};
+pub use execute::{deliver, execute, statusline, Outcome, STATUSLINE};
 pub use hud::{
     asks_waiting, bar_color, context_bar, hud, render, StatusPayload, CYAN, DIM, GREEN, RED, RESET,
     YELLOW,
@@ -75,14 +75,6 @@ pub trait HookService {
         payload: &str,
         harp: &str,
     ) -> Result<hook_relay::HookAnswer, Box<dyn Diagnostic>>;
-
-    /// The ack of what an answer offered, after it was printed and flushed
-    /// ([`acknowledge`]). Whether it was recorded. The default has nothing
-    /// to acknowledge.
-    fn acknowledge(&self, offered: &hook_relay::Offered) -> bool {
-        let _ = offered;
-        true
-    }
 }
 
 #[cfg(test)]

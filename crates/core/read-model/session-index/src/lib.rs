@@ -106,6 +106,9 @@ pub struct SessionRecord {
     /// Where its outbox stands, as its last outbox fact said (queued,
     /// draining or clear): none until one is recorded.
     pub outbox: Option<sessions::OutboxState>,
+    /// How many times its engine's conversation was reset: the context
+    /// epoch a hook's delivery of messages is keyed by.
+    pub context_epoch: u32,
 }
 
 /// The context a session was handed and what it is owed since (step 10c
@@ -940,6 +943,7 @@ fn record_of(root: &[u8], session: &SessionAggregate) -> SessionRecord {
         loadout: None,
         context: None,
         outbox: state.outbox.clone(),
+        context_epoch: state.context_epoch,
     }
 }
 

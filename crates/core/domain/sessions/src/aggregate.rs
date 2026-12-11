@@ -1121,9 +1121,6 @@ impl SessionAggregate {
         }))
     }
 
-    // Equivalent: the capture events carry no aggregate state; projectors fold them
-    // (`crate::apply` has no arm that changes the state for them).
-    #[cfg_attr(test, mutants::skip)]
     #[applies(ConversationCleared)]
     fn applied_conversationcleared(&mut self, event: ConversationCleared, page: &PageContext) {
         fold(&mut self.session, event.into(), page);
@@ -1312,9 +1309,6 @@ impl SessionAggregate {
         fold(&mut self.session, event.into(), page);
     }
 
-    // Equivalent: the capture events carry no aggregate state; projectors fold them
-    // (`crate::apply` has no arm that changes the state for them).
-    #[cfg_attr(test, mutants::skip)]
     #[applies(Compacted)]
     fn applied_compacted(&mut self, event: Compacted, page: &PageContext) {
         fold(&mut self.session, event.into(), page);

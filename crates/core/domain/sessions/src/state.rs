@@ -118,6 +118,10 @@ pub struct SessionState {
     pub driven: bool,
     /// What its launch granted it; none: the defaults of its kind.
     pub grant: Option<crate::Grant>,
+    /// How many times the engine's conversation was reset (a clear, a
+    /// compaction's AFTER): the context epoch a hook's delivery of messages
+    /// is keyed by.
+    pub context_epoch: u32,
 }
 
 impl From<SessionState> for sessions_proto::v1::SessionState {
@@ -178,6 +182,7 @@ impl From<SessionState> for sessions_proto::v1::SessionState {
             outbox: value.outbox.map(sessions_proto::v1::OutboxState::from),
             driven: value.driven,
             grant: value.grant.map(sessions_proto::v1::Grant::from),
+            context_epoch: value.context_epoch,
         }
     }
 }
@@ -259,6 +264,7 @@ impl TryFrom<sessions_proto::v1::SessionState> for SessionState {
             outbox: value.outbox.map(crate::OutboxState::try_from).transpose()?,
             driven: value.driven,
             grant: value.grant.map(crate::Grant::try_from).transpose()?,
+            context_epoch: value.context_epoch,
         })
     }
 }

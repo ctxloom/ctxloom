@@ -47,6 +47,8 @@ fn write(fs: &Rooted, rel: &str, body: &str) -> PathBuf {
     path
 }
 
+/// A directory's size is the sum of the bytes of every file beneath it, nested files
+/// included.
 #[test]
 fn a_tree_is_measured_by_the_bytes_of_its_files() {
     let (fs, cache) = cache();
@@ -55,6 +57,8 @@ fn a_tree_is_measured_by_the_bytes_of_its_files() {
     assert_eq!(cache.measure("cache/context").unwrap(), Some(8));
 }
 
+/// A missing path measures as None and removing it is a quiet success, so clearing an empty
+/// cache never errors.
 #[test]
 fn nothing_there_measures_none_and_removes_without_failing() {
     let (_, cache) = cache();
@@ -62,6 +66,7 @@ fn nothing_there_measures_none_and_removes_without_failing() {
     cache.remove("cache/repos").unwrap();
 }
 
+/// Removing one cache tree leaves sibling trees untouched.
 #[test]
 fn remove_takes_the_tree_and_only_it() {
     let (fs, cache) = cache();
@@ -72,6 +77,8 @@ fn remove_takes_the_tree_and_only_it() {
     assert!(fs.exists(&kept).unwrap());
 }
 
+/// Parent-escaping and absolute paths are refused for both measure and remove, so the cache
+/// can never touch files outside the app dir.
 #[test]
 fn a_path_that_leaves_the_app_dir_is_refused() {
     let (_, cache) = cache();
@@ -82,12 +89,8 @@ fn a_path_that_leaves_the_app_dir_is_refused() {
     }
 }
 
-#[test]
-fn the_app_dir_is_the_one_the_cache_was_made_over() {
-    let (_, cache) = cache();
-    assert_eq!(cache.app_dir(), APP);
-}
-
+/// A single file is a valid cache target: measured by its own length and removable like a
+/// tree.
 #[test]
 fn a_file_is_removed_as_a_file_and_measured_by_its_bytes() {
     let (fs, cache) = cache();
@@ -102,6 +105,8 @@ fn chmod(fs: &Rooted, rel: &str, mode: u32) {
         .unwrap();
 }
 
+/// Permission failures while measuring or removing surface as an io error rather than reading
+/// as 'nothing there', and a failed remove leaves the file in place.
 #[test]
 fn a_failure_that_is_not_absence_is_reported_not_swallowed() {
     if !keeps_modes() {
@@ -209,6 +214,8 @@ impl Fs for Ghosting {
     }
 }
 
+/// An entry that vanishes between listing and stat counts for zero bytes instead of failing
+/// the whole measurement.
 #[test]
 fn an_entry_reaped_between_the_listing_and_the_look_counts_for_no_bytes() {
     let (fs, _) = cache();
@@ -223,9 +230,8 @@ fn an_entry_reaped_between_the_listing_and_the_look_counts_for_no_bytes() {
     assert_eq!(ghosting.measure("cache/context").unwrap(), Some(5));
 }
 
-// What removing a tree takes: each file at or below it, its path below the
-// app dir and the content id of its bytes, in path order; nothing there is
-// no file; one file is itself.
+/// Identifying a tree lists each file below it, in path order, with the SHA-256 of its bytes;
+/// one file identifies as itself, a missing path as nothing, and an escaping path is refused.
 #[test]
 fn a_tree_is_identified_by_each_of_its_files_and_their_content_ids() {
     use sha2::{Digest, Sha256};

@@ -10,14 +10,15 @@ fn parse(text: &str) -> Bundle {
     parse_document(text).unwrap_or_else(|e| panic!("{}", e.english()))
 }
 
-// upgrade_test.go: TestParseBundle_CommandsKeyUnchanged
+/// A document's `commands` key loads as is.
 #[test]
 fn test_a_current_commands_key_loads_unchanged() {
     let b = parse("version: \"1.0\"\ncommands:\n  review:\n    content: c\n");
     assert_eq!(b.commands["review"].body.content, "c");
 }
 
-// upgrade_test.go: TestParseBundle_ContentShapedSkillIsRefused
+/// A skill written with inline `content` instead of a package path is refused, naming
+/// `content`.
 #[test]
 fn test_a_content_shaped_skill_is_refused() {
     let err = parse_document(
@@ -27,8 +28,8 @@ fn test_a_content_shaped_skill_is_refused() {
     assert!(err.english().contains("content"), "{}", err.english());
 }
 
-// upgrade_test.go: TestParseBundle_NewShapeSkillsKeyParsesAsSkill and
-// _NewShapeSkillsKeyDefaultsPath
+/// A skill is a package reference with its path and tags; a skill with no path has an
+/// empty one.
 #[test]
 fn test_a_skill_package_reference_parses_and_its_path_defaults_empty() {
     let b = parse(
@@ -41,7 +42,7 @@ fn test_a_skill_package_reference_parses_and_its_path_defaults_empty() {
     assert_eq!(minimal.skills["humanize"].notes, "a note");
 }
 
-// upgrade_test.go: TestParseBundle_MalformedIsAParseFailureNotAVersionFault
+/// A document that is not valid YAML fails as a syntax error, not as a version problem.
 #[test]
 fn test_a_malformed_document_is_a_parse_failure_not_a_version_fault() {
     let err = parse_document("fragments: [unterminated\n").expect_err("not YAML");
@@ -52,7 +53,8 @@ fn test_a_malformed_document_is_a_parse_failure_not_a_version_fault() {
     );
 }
 
-// strict_test.go: TestParseBundle_RejectsUnknownTopLevelKey
+/// An unknown top-level key is refused naming the key, suggesting the near miss, and
+/// giving its line.
 #[test]
 fn test_an_unknown_top_level_key_is_refused_naming_it_with_a_suggestion_and_a_line() {
     let err = parse_document("version: \"1.0.0\"\nhoooks:\n  post_tool:\n    - command: echo hi\n")
@@ -72,7 +74,8 @@ fn test_an_unknown_top_level_key_is_refused_naming_it_with_a_suggestion_and_a_li
     );
 }
 
-// strict_test.go: TestParseBundle_RejectsUnknownKeyInsideAnItem
+/// An unknown key inside an item is refused with a suggestion, the item's kind and the
+/// list of keys valid there.
 #[test]
 fn test_an_unknown_key_inside_an_item_says_where_it_would_have_been_legal() {
     let err = parse_document(
@@ -89,7 +92,8 @@ fn test_an_unknown_key_inside_an_item_says_where_it_would_have_been_legal() {
     );
 }
 
-// strict_test.go: TestParseBundle_StrictDecodeLeavesTheEmptyDocumentRuleIntact
+/// A blank, comment-only, null or empty-mapping document is not a bundle and is refused
+/// as empty.
 #[test]
 fn test_an_empty_document_is_not_a_bundle() {
     for doc in ["", "   \n", "# just a comment\n", "---\n", "null\n", "{}\n"] {
@@ -102,7 +106,7 @@ fn test_an_empty_document_is_not_a_bundle() {
     }
 }
 
-// strict_test.go: TestParseBundle_AcceptsEveryKeyTheSchemaModels
+/// Every key the bundle schema models is accepted and read into the right place.
 #[test]
 fn test_every_key_the_schema_models_is_accepted() {
     let b = parse(
@@ -169,8 +173,7 @@ hooks:
     assert_eq!(b.requires_commands, Vec::<String>::new());
 }
 
-// content/document_test.go + assemble tests' corpus: a fragment's `premise:`
-// in the document form is the premise.
+/// A fragment's `premise` in a document is read as its premise.
 #[test]
 fn test_a_fragments_premise_in_a_document() {
     let b = parse("version: 1.0.0\nfragments:\n  maybe:\n    premise: \"the agent is about to touch a signed bundle\"\n    content: \"Do not edit a signed bundle in place.\"\n");
@@ -180,8 +183,8 @@ fn test_a_fragments_premise_in_a_document() {
     );
 }
 
-// schema_version_test.go + upgrade.go: a stamp past the current generation is
-// refused, not read as far as it can be.
+/// A schema generation newer than this build knows is refused, while every older
+/// generation still reads.
 #[test]
 fn test_a_newer_generation_is_refused_and_every_older_one_reads() {
     let err =
@@ -206,7 +209,8 @@ fn test_a_newer_generation_is_refused_and_every_older_one_reads() {
     }
 }
 
-// refs: the document parser takes the corpus Go's composite tests are built on.
+/// The composite corpus the reference tests are built on parses into its fragments,
+/// commands and MCP server.
 #[test]
 fn test_the_composite_corpus_alpha_parses() {
     let alpha = "version: 1.0.0\ndescription: alpha corpus\nfragments:\n  rules:\n    tags: [house]\n    content: \"Rules for {{project}}.\"\n  style:\n    content: \"Prefer small functions.\"\n  maybe:\n    premise: \"the agent is about to touch a signed bundle\"\n    content: \"Do not edit a signed bundle in place.\"\ncommands:\n  review:\n    description: Review the diff\n    content: \"Review the staged diff.\"\n    exports:\n      claude-code:\n        description: Review (claude)\n        argument_hint: \"[path]\"\n        allowed_tools: [Read]\n        model: sonnet\n  release:\n    description: Cut a release\n    content: \"Prepare the release notes.\"\n    exports:\n      claude-code:\n        enabled: false\nmcp:\n  db:\n    command: mcp-db\n";
@@ -224,7 +228,8 @@ fn refused(text: &str) -> String {
     parse_document(text).expect_err(text).english()
 }
 
-// strict_test.go: an unknown key is refused wherever the schema is closed
+/// An unknown key is refused wherever the schema is closed, and the error names both the
+/// key and the place.
 #[test]
 fn test_an_unknown_key_is_refused_in_every_closed_place() {
     for (text, site) in [
@@ -253,7 +258,8 @@ fn test_an_unknown_key_is_refused_in_every_closed_place() {
     }
 }
 
-// mcp validation (wire/mcp.go Validate): one target, and a usable one
+/// An MCP server needs exactly one of command, url or served_by, with a usable URL scheme
+/// and served_by value; none or several are refused with the matching message.
 #[test]
 fn test_an_mcp_server_has_exactly_one_usable_target() {
     let server = |f: &dyn Fn(&mut McpServer)| {
@@ -312,7 +318,8 @@ fn test_an_mcp_server_has_exactly_one_usable_target() {
     }
 }
 
-// the envelope's own fields reach the bundle
+/// The envelope's own fields (name, version, author, notes, installation, tags) reach the
+/// bundle.
 #[test]
 fn test_the_envelope_fields_reach_the_bundle() {
     let b = parse(
@@ -332,7 +339,8 @@ fn test_the_envelope_fields_reach_the_bundle() {
     assert!(b.hooks.is_empty());
 }
 
-// bundles: requires.commands names are command names; hooks decode in order
+/// Required commands must be valid command names, and hooks decode in event order, then
+/// in listed order within an event.
 #[test]
 fn test_required_commands_are_command_names_and_hooks_decode_in_event_order() {
     let b = parse("version: \"1.0.0\"\nrequires:\n  commands: [git, ripgrep-2.x, a_b+c]\n");
@@ -356,9 +364,8 @@ fn test_required_commands_are_command_names_and_hooks_decode_in_event_order() {
     assert_eq!(order, ["pre_tool/0", "pre_tool/1", "post_tool/0"]);
 }
 
-// hard migrate: the shapes an older ctxloom wrote have no reader; the strict
-// decode refuses them like any unknown key (a bundle in the old shape is
-// edited by hand)
+/// The shapes an older ctxloom wrote (`prompts`, `llm`) have no reader and are refused as
+/// unknown keys, so a bundle in the old shape is edited by hand.
 #[test]
 fn test_the_older_bundle_shapes_are_refused_as_unknown_keys() {
     let said = refused("version: \"1.0\"\nprompts:\n  review:\n    content: c\n");
@@ -371,7 +378,7 @@ fn test_the_older_bundle_shapes_are_refused_as_unknown_keys() {
     assert!(said.contains("llm"), "{said}");
 }
 
-// upgrade_test.go (ported): exports: is read on skills as well as commands
+/// `exports` is read on skills as well as on commands.
 #[test]
 fn test_exports_are_read_on_skills() {
     let b = parse(

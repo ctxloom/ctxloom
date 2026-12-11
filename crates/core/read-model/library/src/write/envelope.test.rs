@@ -1,6 +1,7 @@
 use super::*;
 
-// captured from a Go run: bundle create
+/// A new bundle envelope has the exact bytes Go wrote, omits an empty description, quotes
+/// a description containing a colon, and reads back as the bundle it describes.
 #[test]
 fn test_a_new_envelope_is_the_bytes_go_writes() {
     assert_eq!(
@@ -39,6 +40,7 @@ fn edit(
 
 const BASE: &str = "schema_version: 4\nversion: 1.0.0\ndescription: acceptance fixture bundle\n";
 
+/// Editing description and version rewrites those lines in place and names each change.
 #[test]
 fn test_the_scalar_edits_land_in_place_and_are_named() {
     let (text, changes) =
@@ -50,7 +52,8 @@ fn test_the_scalar_edits_land_in_place_and_are_named() {
     assert_eq!(changes, ["updated description", "updated version"]);
 }
 
-// operations.applyScalarEdits: restating the held value is not a change
+/// Setting a field to the value it already holds, or editing nothing, leaves the text
+/// untouched and reports no change.
 #[test]
 fn test_restating_a_held_value_is_no_change() {
     let (text, changes) = edit_envelope(
@@ -64,6 +67,8 @@ fn test_restating_a_held_value_is_no_change() {
     assert_eq!((text.as_str(), changes.len()), (BASE, 0));
 }
 
+/// Tags are appended in the order given, never doubled, and removed by name; removing an
+/// absent tag is no change.
 #[test]
 fn test_tags_are_added_in_order_removed_by_name_and_never_doubled() {
     let (text, changes) =
@@ -82,8 +87,8 @@ fn test_tags_are_added_in_order_removed_by_name_and_never_doubled() {
     assert_eq!(changes, ["added tag: c", "removed tag: golang"]);
 }
 
-// operations.UpdateBundle (documented condition): a tag both added and
-// removed is added and then removed, so it nets out
+/// A tag that is both added and removed in one edit is added then removed, so it nets out
+/// and a held tag is removed.
 #[test]
 fn test_a_tag_both_added_and_removed_nets_out() {
     let (text, changes) = edit_envelope(BASE, &edit(None, None, &["x"], &["x"])).unwrap();
@@ -94,6 +99,7 @@ fn test_a_tag_both_added_and_removed_nets_out() {
     assert_eq!(changes, ["removed tag: x"]);
 }
 
+/// Removing the last tag drops the `tags` key rather than leaving an empty list.
 #[test]
 fn test_removing_the_last_tag_takes_the_key() {
     let (text, _) = edit_envelope(BASE, &edit(None, None, &["a"], &[])).unwrap();
@@ -102,6 +108,8 @@ fn test_removing_the_last_tag_takes_the_key() {
     assert_eq!(changes, ["removed tag: a"]);
 }
 
+/// An edit keeps the author's comments, other keys and ordering; only the edited fields
+/// change.
 #[test]
 fn test_the_rest_of_the_envelope_is_as_the_author_left_it() {
     let text = "# my bundle\nschema_version: 4\nversion: 1.0.0 # first\nauthor: me\nrequires:\n  commands:\n    - git\n";
@@ -114,6 +122,8 @@ fn test_the_rest_of_the_envelope_is_as_the_author_left_it() {
     assert_eq!(changes, ["updated description", "added tag: t"]);
 }
 
+/// A multi-line description is written as a YAML block scalar and reads back with its
+/// line break.
 #[test]
 fn test_a_description_with_lines_is_written_as_a_block() {
     let (text, _) = edit_envelope(BASE, &edit(Some("multi\nline"), None, &[], &[])).unwrap();
@@ -125,6 +135,8 @@ fn test_a_description_with_lines_is_written_as_a_block() {
     assert_eq!(bundle.description, "multi\nline");
 }
 
+/// An envelope that is not valid YAML is refused with a syntax error, never edited
+/// blindly.
 #[test]
 fn test_an_envelope_that_does_not_parse_is_refused() {
     let err = edit_envelope("version: [unclosed\n", &edit(Some("x"), None, &[], &[])).unwrap_err();

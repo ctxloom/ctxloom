@@ -26,7 +26,8 @@ fn said(value: &str, layer: &str) -> (String, String) {
     (value.to_string(), layer.to_string())
 }
 
-// auth `use:`: the engine's selector picks its sibling block
+/// An engine's `auth.use` selects the sibling block of that name, so only the selected
+/// credential type's env is in effect.
 #[test]
 fn test_the_engine_s_auth_use_selects_its_sibling_block() {
     let config = evaluated(&[("home", HOME)]);
@@ -47,7 +48,8 @@ fn test_the_engine_s_auth_use_selects_its_sibling_block() {
     assert!(!used.env.contains_key("ANTHROPIC_API_KEY"));
 }
 
-// R3: an agent selects another type; the engine's block of that name is its base
+/// An agent may select another credential type, taking the engine's block of that name as
+/// its base; one that says nothing keeps the engine's choice.
 #[test]
 fn test_an_agent_overriding_auth_use_selects_the_engine_s_other_block() {
     let config = evaluated(&[("home", HOME)]);
@@ -59,8 +61,8 @@ fn test_an_agent_overriding_auth_use_selects_the_engine_s_other_block() {
     assert_eq!(config.layer_of(&plain.auth), "home");
 }
 
-// R1, composition: the selected type's env composes over the engine env, per
-// key, each value with its layer; an unselected type's env is not in it
+/// The selected credential type's env composes over the engine's env key by key, each
+/// value carrying its layer, and an unselected type's env is absent.
 #[test]
 fn test_the_selected_type_s_env_composes_over_the_engine_env_with_layers() {
     let config = evaluated(&[("home", HOME)]);
@@ -73,7 +75,8 @@ fn test_the_selected_type_s_env_composes_over_the_engine_env_with_layers() {
     assert!(!env.contains_key("ANTHROPIC_API_KEY"));
 }
 
-// the agent's own env wins per key over the engine's; keys it does not say stay
+/// An agent's own env entry wins per key over the engine's, and keys it does not say
+/// stay.
 #[test]
 fn test_an_agent_env_entry_overrides_one_key_and_leaves_the_engine_s_others() {
     let config = evaluated(&[("home", HOME)]);
@@ -86,8 +89,8 @@ fn test_an_agent_env_entry_overrides_one_key_and_leaves_the_engine_s_others() {
     );
 }
 
-// per key at EVERY depth: a project overrides one key inside a variant block
-// and its siblings, and the home's other blocks, stay
+/// Layering is per key at every depth: a project overriding one key inside a variant
+/// block leaves its siblings and the home's other blocks in place.
 #[test]
 fn test_a_project_overrides_one_key_inside_a_variant_block_only() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
@@ -110,8 +113,8 @@ fn test_a_project_overrides_one_key_inside_a_variant_block_only() {
     assert_eq!(engine_side.leaves().len(), 1);
 }
 
-// agent-over-engine is one generic merge: today `engines::resolve` replaces an
-// env entry or a permissions document whole; here a nested key is the unit
+/// An agent overriding one nested engine key does not replace the parent map, so the
+/// engine's other keys survive.
 #[test]
 fn test_an_agent_overrides_a_nested_engine_key_without_replacing_its_parent() {
     let home = "schema_version: 11\nengines:\n  claude-code:\n    auth:\n      use: api-key\n      api-key:\n        env: { A: a, B: b }\nagents:\n  x:\n    engine: { use: claude-code }\n    auth:\n      api-key:\n        env: { B: agent }\n";
@@ -121,7 +124,7 @@ fn test_an_agent_overrides_a_nested_engine_key_without_replacing_its_parent() {
     assert_eq!(env["B"], said("agent", "home"));
 }
 
-// lists replace whole at every layer
+/// A list in a higher layer replaces the lower layer's list whole, never merging items.
 #[test]
 fn test_a_higher_layer_s_list_replaces_the_lower_whole() {
     let low = "schema_version: 11\nagents:\n  x:\n    engine: { use: claude-code }\n    profiles: [a, b]\n";
@@ -136,8 +139,8 @@ fn test_a_higher_layer_s_list_replaces_the_lower_whole() {
     assert_eq!(config.graph().layer_name(leaves[0].origin), "project");
 }
 
-// the model of an agent is read from the engine block of its own `engine:`
-// variant, and carries its layer
+/// An agent's model comes from the block of its own engine variant and carries its layer;
+/// no model is none.
 #[test]
 fn test_an_agent_s_model_comes_from_its_engine_variant_block() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
@@ -150,6 +153,7 @@ fn test_an_agent_s_model_comes_from_its_engine_variant_block() {
     assert!(config.effective("plain").unwrap().model.is_none());
 }
 
+/// Asking for an agent no layer defines fails as agent-not-found.
 #[test]
 fn test_an_agent_no_layer_holds_is_not_found() {
     let config = evaluated(&[("home", HOME)]);
@@ -161,8 +165,8 @@ fn test_an_agent_no_layer_holds_is_not_found() {
     );
 }
 
-// the env and `--config-set` layers sit above home and project and name
-// themselves as the origin
+/// The environment and `--config-set` layers sit above the files, name themselves as the
+/// origin, and the flag beats the environment.
 #[test]
 fn test_the_environment_and_flag_layers_are_named_origins_above_the_files() {
     let base = crate::config::fixture::tree(HOME);
@@ -187,7 +191,7 @@ fn test_the_environment_and_flag_layers_are_named_origins_above_the_files() {
     assert_eq!(config.graph().layer_name(leaf.origin), LAYER_FLAGS);
 }
 
-// compile-time use of Sourced: a field of a decoded struct carries its layer
+/// A field decoded as sourced reports the layer it came from.
 #[test]
 fn test_a_sourced_field_of_a_decoded_node_names_its_layer() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);

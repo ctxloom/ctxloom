@@ -11,6 +11,8 @@ fn leaf<'a>(leaves: &'a [ShownLeaf], path: &str) -> &'a ShownLeaf {
         .unwrap_or_else(|| panic!("no leaf {path} in {leaves:?}"))
 }
 
+/// Showing an agent's engine overlay lists every evaluated leaf with the layer it came
+/// from, including engine values the agent did not override.
 #[test]
 fn test_a_show_of_an_agent_s_engine_overlay_prints_each_evaluated_leaf_with_its_layer() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
@@ -25,6 +27,8 @@ fn test_a_show_of_an_agent_s_engine_overlay_prints_each_evaluated_leaf_with_its_
     assert_eq!(leaf(&leaves, "env.SHARED").value, "from-agent");
 }
 
+/// Showing an engine block lists its own values and layers, not a project agent's
+/// override of them.
 #[test]
 fn test_a_show_of_an_engine_block_prints_it_with_layers() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
@@ -38,6 +42,7 @@ fn test_a_show_of_an_engine_block_prints_it_with_layers() {
     );
 }
 
+/// A path shows only that subtree, and no path shows every leaf of every layer.
 #[test]
 fn test_config_show_of_a_path_prints_that_subtree_and_the_whole_prints_everything() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
@@ -50,6 +55,7 @@ fn test_config_show_of_a_path_prints_that_subtree_and_the_whole_prints_everythin
     assert!(all.iter().any(|l| l.layer == "project"));
 }
 
+/// Virtual nodes such as `#used` are read through the same path grammar as stored keys.
 #[test]
 fn test_config_show_reads_a_virtual_node_through_the_same_path_grammar() {
     let config = evaluated(&[("home", HOME), ("project", PROJECT)]);
@@ -59,6 +65,7 @@ fn test_config_show_reads_a_virtual_node_through_the_same_path_grammar() {
         .any(|l| l.path == "ANTHROPIC_API_KEY" && l.layer == "project"));
 }
 
+/// Text that is not a valid path is refused rather than showing nothing.
 #[test]
 fn test_config_show_refuses_text_that_is_no_path() {
     let config = evaluated(&[("home", HOME)]);

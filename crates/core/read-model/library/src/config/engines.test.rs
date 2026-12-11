@@ -36,9 +36,9 @@ fn claude_default() -> Option<Sourced<Value>> {
 
 const BARE: &str = "schema_version: 11\nagents:\n  dev:\n    engine: { use: claude-code }\n";
 
-// ruling 42: unset model and effort pass no flag; claude's permissions are
-// ctxloom's default document (rulings 133-139 keep acceptEdits); nothing else
-// is invented
+/// An agent that sets nothing runs on the built-in defaults: no model or effort flag,
+/// Claude's default permissions, host runtime and the engine's own command, session home,
+/// credential and approval timeout, each attributed to the default layer.
 #[test]
 fn test_an_agent_that_says_nothing_runs_on_the_built_in_defaults() {
     let e = of(BARE, "dev");
@@ -65,6 +65,8 @@ fn test_an_agent_that_says_nothing_runs_on_the_built_in_defaults() {
     assert_eq!(e.approval_timeout, text("5m", "default"));
 }
 
+/// An agent that names no engine runs on the default engine, and that choice is
+/// attributed to the default layer.
 #[test]
 fn test_an_agent_that_names_no_engine_is_on_the_default_engine_said_by_the_default() {
     let e = of(
@@ -75,6 +77,8 @@ fn test_an_agent_that_names_no_engine_is_on_the_default_engine_said_by_the_defau
     assert_eq!(e.command, text("claude", "default"));
 }
 
+/// An agent's own model, effort and permissions are used and attributed to the layer that
+/// said them.
 #[test]
 fn test_an_agent_s_model_effort_and_permissions_are_its_own() {
     let e = of(
@@ -88,6 +92,8 @@ fn test_an_agent_s_model_effort_and_permissions_are_its_own() {
     assert!(permissions.value.entry("allow").is_some());
 }
 
+/// Only the block of the engine the agent runs on is read; another engine's block is
+/// ignored.
 #[test]
 fn test_only_the_block_of_the_engine_run_on_is_read() {
     let e = of(
@@ -98,6 +104,9 @@ fn test_only_the_block_of_the_engine_run_on_is_read() {
     assert_eq!(e.permissions, None, "opencode has no default document");
 }
 
+/// Asking for an agent on another engine takes the agent's block for that engine, the
+/// engine's own settings and the passthrough variables, attributed to the `--engine`
+/// flag.
 #[test]
 fn test_an_agent_on_another_engine_takes_its_block_for_that_engine() {
     let doc = "schema_version: 11\nengines:\n  opencode:\n    command: oc\n    env: { A: \"${env:A}\" }\nagents:\n  dev:\n    engine:\n      use: claude-code\n      claude-code: { model: opus }\n      opencode: { model: big }\n    env: { B: \"${env:B}\" }\n";
@@ -108,6 +117,7 @@ fn test_an_agent_on_another_engine_takes_its_block_for_that_engine() {
     assert_eq!(variables(&e.env_entries), ["A", "B"]);
 }
 
+/// An agent with no block for the requested engine runs on that engine's defaults.
 #[test]
 fn test_an_agent_with_no_block_for_the_engine_runs_on_its_defaults() {
     let e = effective_on(&config(BARE), "dev", "opencode").unwrap_or_else(|e| panic!("{e:?}"));
@@ -115,6 +125,7 @@ fn test_an_agent_with_no_block_for_the_engine_runs_on_its_defaults() {
     assert_eq!(e.permissions, None);
 }
 
+/// Naming the agent's own engine gives exactly its normal effective settings.
 #[test]
 fn test_an_agent_on_its_own_engine_by_name_is_its_effective_settings() {
     let all = config(BARE);
@@ -124,6 +135,8 @@ fn test_an_agent_on_its_own_engine_by_name_is_its_effective_settings() {
     );
 }
 
+/// The engine asked for replaces the agent's choice, and naming the default engine an
+/// agent already had keeps that engine's own attribution.
 #[test]
 fn test_the_engine_asked_for_is_the_agent_s_unless_it_is_the_default_it_already_had() {
     let none = "schema_version: 11\nagents:\n  dev:\n    profiles: [p]\n";
@@ -133,6 +146,7 @@ fn test_the_engine_asked_for_is_the_agent_s_unless_it_is_the_default_it_already_
     assert_eq!(named.engine, text("claude-code", "home"));
 }
 
+/// Running an agent on an engine no adapter drives is refused, listing the known engines.
 #[test]
 fn test_an_agent_on_an_engine_nobody_drives_is_refused() {
     let error = effective_on(&config(BARE), "dev", "zzz").unwrap_err();
@@ -143,6 +157,8 @@ fn test_an_agent_on_an_engine_nobody_drives_is_refused() {
     );
 }
 
+/// Asking for effective settings of an agent that does not exist is refused as
+/// agent-not-found.
 #[test]
 fn test_an_agent_that_does_not_exist_is_refused() {
     assert_eq!(
@@ -153,6 +169,7 @@ fn test_an_agent_that_does_not_exist_is_refused() {
     );
 }
 
+/// The engine block supplies the command, session home and approval timeout.
 #[test]
 fn test_the_engine_block_supplies_command_session_home_and_approval_timeout() {
     let e = of(
@@ -164,7 +181,8 @@ fn test_the_engine_block_supplies_command_session_home_and_approval_timeout() {
     assert_eq!(e.approval_timeout, text("30s", "home"));
 }
 
-// owner ruling 3 (2026-12-06): every engine key is overridable by an agent
+/// An agent overrides each engine key separately and keeps the engine's for those it does
+/// not say.
 #[test]
 fn test_an_agent_overrides_every_engine_key_per_key() {
     let e = of(
@@ -176,6 +194,8 @@ fn test_an_agent_overrides_every_engine_key_per_key() {
     assert_eq!(e.approval_timeout, text("now", "home"));
 }
 
+/// An approval timeout that does not parse falls back to the default span, while `now` is
+/// zero and a duration is read as written.
 #[test]
 fn test_an_approval_timeout_that_does_not_read_is_the_default() {
     let e = of(
@@ -188,6 +208,8 @@ fn test_an_approval_timeout_that_does_not_read_is_the_default() {
     assert_eq!(span_of("30s"), Duration::from_secs(30));
 }
 
+/// Runtime is the agent's, else the engine's, else the project's, else host, and says
+/// which key supplied it.
 #[test]
 fn test_runtime_is_the_agent_s_else_the_engine_s_else_the_project_s_else_host() {
     let doc = |engine: &str, project: &str, agent: &str| {
@@ -235,6 +257,8 @@ fn test_runtime_is_the_agent_s_else_the_engine_s_else_the_project_s_else_host() 
     );
 }
 
+/// An agent that overrides the engine's runtime says what it replaced and whether that
+/// weakens isolation; restating the same value is no change.
 #[test]
 fn test_an_agent_override_of_runtime_is_exact_and_says_what_it_replaced() {
     let e = of(
@@ -257,6 +281,8 @@ fn test_an_agent_override_of_runtime_is_exact_and_says_what_it_replaced() {
     assert_eq!(same.runtime_override, Override::Restated);
 }
 
+/// Isolation ranks host weakest, then rootless, then rootful strongest, and an unknown
+/// runtime counts as weaker.
 #[test]
 fn runtime_change_ranks_host_rootful_rootless() {
     assert_eq!(runtime_change("host", "host"), None);
@@ -280,6 +306,8 @@ fn runtime_change_ranks_host_rootful_rootless() {
     assert_eq!(runtime_change("bogus", "host"), Some(Change::Weakens));
 }
 
+/// An environment variable name is an identifier: letters, digits and underscores, not
+/// starting with a digit and not empty.
 #[test]
 fn test_is_env_name_is_the_identifier_grammar() {
     assert!(is_env_name("A_1"));
@@ -289,7 +317,8 @@ fn test_is_env_name_is_the_identifier_grammar() {
     assert!(!is_env_name("A-B"));
 }
 
-// ruling 66, per key, each value with its layer
+/// Environment is the engine's variables, then the agent's, then the credential's, merged
+/// per key with each key's winning layer.
 #[test]
 fn test_env_is_the_engine_s_the_credential_s_and_the_agent_s_per_key_with_layers() {
     let home = "schema_version: 11\nengines:\n  claude-code:\n    env: { A: \"${env:A}\", B: \"${env:B}\" }\n    auth:\n      use: api-key\n      api-key:\n        env: { ANTHROPIC_API_KEY: \"${env:WORK}\" }\nagents:\n  dev:\n    engine: { use: claude-code }\n    env: { B: \"${env:B2}\", C: \"${env:C}\" }\n";
@@ -307,6 +336,7 @@ fn test_env_is_the_engine_s_the_credential_s_and_the_agent_s_per_key_with_layers
     assert_eq!(e.env.value, names(&["A", "B", "C", "ANTHROPIC_API_KEY"]));
 }
 
+/// An environment entry whose template does not parse is left out and the others stay.
 #[test]
 fn test_an_env_entry_whose_template_does_not_parse_is_left_out() {
     let e = of(
@@ -316,6 +346,8 @@ fn test_an_env_entry_whose_template_does_not_parse_is_left_out() {
     assert_eq!(variables(&e.env_entries), ["GOOD"]);
 }
 
+/// An engine with no default permissions document passes none, and an agent's empty
+/// permissions block replaces Claude's default.
 #[test]
 fn test_an_engine_without_a_default_document_passes_none_and_an_empty_block_replaces_it() {
     assert_eq!(
@@ -345,6 +377,8 @@ fn auth_of_config(engine: &str, auth: &str) -> AuthSource {
     of(&doc, "d").auth.value
 }
 
+/// The credential source is none, login, a login file, or a credential type's variables,
+/// as the config selects.
 #[test]
 fn test_auth_is_none_login_a_file_or_a_credential_type_s_variables() {
     assert_eq!(
@@ -377,6 +411,7 @@ fn test_auth_is_none_login_a_file_or_a_credential_type_s_variables() {
     );
 }
 
+/// A credential type with no block is carried by its built-in variables.
 #[test]
 fn test_a_credential_type_with_no_block_is_carried_by_its_built_in_variables() {
     assert_eq!(
@@ -395,6 +430,7 @@ fn test_a_credential_type_with_no_block_is_carried_by_its_built_in_variables() {
     );
 }
 
+/// An agent that selects another credential type takes the engine's block of that name.
 #[test]
 fn test_an_agent_selecting_another_type_selects_the_engine_s_block_of_that_name() {
     let e = of(
@@ -411,8 +447,8 @@ fn test_an_agent_selecting_another_type_selects_the_engine_s_block_of_that_name(
     assert_eq!(e.auth_use, Some(text("api-key", "home")));
 }
 
-// the variables an engine's adapter accepts, whichever credential type
-// carries them; the default type's own are the default layer's
+/// Each engine accepts its own credential variables, an unknown engine accepts none, and
+/// only Claude requires a credential.
 #[test]
 fn test_the_accepted_variables_per_engine() {
     assert_eq!(
@@ -428,7 +464,8 @@ fn test_the_accepted_variables_per_engine() {
     assert!(!AuthSource::required("opencode"));
 }
 
-// drift: the built-in variables of a type are what the declared types name
+/// Every credential type a shipped engine declares has built-in variables, except login
+/// and none, so the built-in table cannot drift from the declarations.
 #[test]
 fn test_every_declared_credential_type_of_the_shipped_engines_has_variables_or_none_to_name() {
     let set = declared();
@@ -445,6 +482,8 @@ fn exported<'a>(set: &'a [&'a str]) -> impl Fn(&str) -> bool + 'a {
     move |name| set.contains(&name)
 }
 
+/// Any one exported variable satisfies a credential, a file counts only outside a child,
+/// and none or login need nothing.
 #[test]
 fn test_any_one_exported_variable_of_the_source_satisfies_it() {
     let source = AuthSource::Credential {
@@ -487,6 +526,9 @@ fn stripped(text: &str) -> (Vec<(String, String)>, Value) {
     (removed, layer)
 }
 
+/// A project layer's command, login file, env and host session home are stripped, since a
+/// checked-out repository must not choose what runs or what is exposed, while the
+/// selector and other keys stay.
 #[test]
 fn a_project_layer_loses_the_command_the_login_file_the_env_and_a_host_session_home() {
     let (removed, layer) = stripped(
@@ -530,6 +572,7 @@ fn a_project_layer_loses_the_command_the_login_file_the_env_and_a_host_session_h
     assert!(auth.entry("login").is_none() && auth.entry("api-key").is_none());
 }
 
+/// A project command that is not text is still taken out and reported as empty.
 #[test]
 fn a_command_that_is_no_text_is_taken_out_and_said_as_empty() {
     let (removed, _) = stripped("schema_version: 11\nengines:\n  opencode:\n    command: [a]\n");
@@ -539,6 +582,7 @@ fn a_command_that_is_no_text_is_taken_out_and_said_as_empty() {
     );
 }
 
+/// What a project is allowed to say is left untouched.
 #[test]
 fn what_a_project_may_say_is_left_alone() {
     let doc = "schema_version: 11\nengines:\n  claude-code:\n    runtime: { use: host }\n    session_home: session\nagents:\n  d:\n    engine: { use: claude-code }\n    profiles: [p]\n";
@@ -549,6 +593,8 @@ fn what_a_project_may_say_is_left_alone() {
 
 // ---- drives and the engines in use ----
 
+/// An agent's drive carries its engine's command and session home plus its own
+/// passthrough variables.
 #[test]
 fn test_a_drive_of_an_agent_carries_its_engine_block_and_its_own_passthrough() {
     let e = of(
@@ -561,6 +607,7 @@ fn test_a_drive_of_an_agent_carries_its_engine_block_and_its_own_passthrough() {
     assert_eq!(variables(&drive.env), ["TASKLOOM_HOME", "X"]);
 }
 
+/// Sessions get the user's task-log home by default unless the config sets its own.
 #[test]
 fn test_the_default_env_gives_sessions_the_users_taskloom_home_unless_config_says_otherwise() {
     let mine = of(
@@ -572,6 +619,7 @@ fn test_the_default_env_gives_sessions_the_users_taskloom_home_unless_config_say
     assert_eq!(drive.env[0].template.from(), "env:MINE");
 }
 
+/// An engine's drive reads its block, or the built-in settings when the config has none.
 #[test]
 fn test_a_drive_of_an_engine_alone_reads_its_block_and_with_none_is_the_built_ins() {
     let all = config("schema_version: 11\nengines:\n  claude-code:\n    command: /opt/c\n    env: { E: \"${env:E}\" }\n");
@@ -595,6 +643,7 @@ fn test_a_drive_of_an_engine_alone_reads_its_block_and_with_none_is_the_built_in
     assert_eq!(Drive::default().command, "");
 }
 
+/// An engine no adapter drives has no settings and is refused.
 #[test]
 fn test_an_engine_nobody_drives_has_no_settings() {
     assert!(matches!(
@@ -603,6 +652,8 @@ fn test_an_engine_nobody_drives_has_no_settings() {
     ));
 }
 
+/// An engine's settings are its block's values, then the project's runtime, then the
+/// defaults.
 #[test]
 fn test_an_engine_s_settings_are_the_block_then_the_defaults() {
     let all = evaluated(&[(
@@ -616,6 +667,8 @@ fn test_an_engine_s_settings_are_the_block_then_the_defaults() {
     assert_eq!(s.permissions, claude_default());
 }
 
+/// The engines in use are each listed once, in agent name order, and the default engine
+/// when there are no agents.
 #[test]
 fn test_the_engines_in_use_are_each_once_in_agent_name_order() {
     let all = config(
@@ -628,6 +681,8 @@ fn test_the_engines_in_use_are_each_once_in_agent_name_order() {
     );
 }
 
+/// An agent's engine blocks are listed in the order the config gives them; an agent with
+/// none, or an unknown agent, has none.
 #[test]
 fn test_an_agent_s_blocks_are_named_in_the_config_s_order() {
     let all = config(
@@ -638,7 +693,8 @@ fn test_an_agent_s_blocks_are_named_in_the_config_s_order() {
     assert!(agent_blocks(&all, "ghost").is_empty());
 }
 
-// per key across the layers: the layer of each value is the one that won
+/// A project overriding one key of an engine block leaves the home's other keys, each
+/// attributed to the layer that won.
 #[test]
 fn test_a_project_overriding_one_key_of_an_engine_block_leaves_the_home_s_others() {
     let home = "schema_version: 11\nengines:\n  claude-code:\n    command: /home/c\n    approval_timeout: 1m\nagents:\n  d:\n    engine: { use: claude-code }\n";
@@ -663,6 +719,7 @@ fn test_a_project_overriding_one_key_of_an_engine_block_leaves_the_home_s_others
 
 const WITH_PORTS: &str = "schema_version: 11\nagents:\n  d:\n    engine: { use: opencode }\n    runtime: { use: container-rootless }\n    network: { host_ports: [11434, 8080] }\n";
 
+/// An agent that says nothing about its network forwards no host port.
 #[test]
 fn test_an_agent_that_says_no_network_forwards_no_host_port() {
     let e = of(BARE, "dev");
@@ -671,6 +728,7 @@ fn test_an_agent_that_says_no_network_forwards_no_host_port() {
     assert!(Drive::from(&e).host_ports.is_empty());
 }
 
+/// An agent's host ports are read in order with the layer that said them.
 #[test]
 fn test_an_agents_host_ports_are_read_in_order_with_the_layer_that_said_them() {
     let e = of(WITH_PORTS, "d");
@@ -678,6 +736,7 @@ fn test_an_agents_host_ports_are_read_in_order_with_the_layer_that_said_them() {
     assert_eq!(Drive::from(&e).host_ports, [11434, 8080]);
 }
 
+/// An engine block's host ports apply to its agents unless an agent sets its own.
 #[test]
 fn test_an_engine_blocks_host_ports_are_the_agents_unless_it_says_its_own() {
     let doc = "schema_version: 11\nengines:\n  opencode:\n    network: { host_ports: [11434] }\nagents:\n  a:\n    engine: { use: opencode }\n  b:\n    engine: { use: opencode }\n    network: { host_ports: [9000] }\n";
@@ -685,6 +744,7 @@ fn test_an_engine_blocks_host_ports_are_the_agents_unless_it_says_its_own() {
     assert_eq!(of(doc, "b").host_ports.value, [9000]);
 }
 
+/// A host port above 65535 is a setting error naming its path.
 #[test]
 fn test_a_host_port_above_65535_is_a_setting_error_naming_the_path() {
     let doc = "schema_version: 11\nagents:\n  d:\n    engine: { use: opencode }\n    network: { host_ports: [70000] }\n";
@@ -696,6 +756,8 @@ fn test_a_host_port_above_65535_is_a_setting_error_naming_the_path() {
     }
 }
 
+/// A project layer's host ports are stripped, since a repository must not open host ports
+/// for its agents.
 #[test]
 fn test_a_project_layer_loses_its_host_ports() {
     let (removed, layer) = stripped(

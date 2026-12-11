@@ -3,7 +3,8 @@
 
 use super::*;
 
-// frontmatter_test.go: TestSplitFrontMatter_DoesNotCorruptBodies
+/// A body holding its own `---` rule and mustaches comes back byte for byte after the
+/// front matter is split off.
 #[test]
 fn test_a_body_with_its_own_rule_and_mustaches_is_not_corrupted() {
     let body = "Intro paragraph.\n\n---\n\nAfter the rule: {{ not_a_template }} and {{{ triple }}}.\n\n---\n";
@@ -13,7 +14,8 @@ fn test_a_body_with_its_own_rule_and_mustaches_is_not_corrupted() {
     assert_eq!(split.body, body);
 }
 
-// frontmatter_test.go: TestSplitFrontMatter_AbsentAndUnterminated
+/// No fence, an unclosed fence or a fence not on the first line is not front matter;
+/// reading it as such would swallow the document into metadata.
 #[test]
 fn test_absent_and_unterminated_front_matter_is_none() {
     for (what, raw) in [
@@ -33,8 +35,7 @@ fn test_absent_and_unterminated_front_matter_is_none() {
     }
 }
 
-// content/surface_markdown.go + tree fixtures: a fence line may carry
-// trailing blanks, and a CRLF file's fences are fences.
+/// A fence line may carry trailing blanks and a CRLF file's fences are still fences.
 #[test]
 fn test_a_fence_line_may_end_in_blanks_or_a_carriage_return() {
     let split = split_front_matter("---  \r\ntags: [a]\r\n---\t\r\nbody\r\n").expect("fenced");
@@ -42,7 +43,8 @@ fn test_a_fence_line_may_end_in_blanks_or_a_carriage_return() {
     assert_eq!(split.body, "body\r\n");
 }
 
-// frontmatter_test.go: TestPathHelpers
+/// Sidecar detection, stem extraction and sidecar path building handle nested names, and
+/// a bare `.meta.yaml` is no sidecar.
 #[test]
 fn test_path_helpers() {
     let cases = [

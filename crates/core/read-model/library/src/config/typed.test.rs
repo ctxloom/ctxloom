@@ -7,8 +7,8 @@ fn parse(text: &str) -> Value {
     crate::config::fixture::tree(text)
 }
 
-// Go prints a list's dashes indented under its key, two spaces a level, and
-// a string that reads back as another type in double quotes.
+/// A typed config prints byte for byte the YAML the Go implementation printed: sorted
+/// keys, list dashes indented under their key, two spaces a level.
 #[test]
 fn test_the_yaml_go_prints() {
     let doc = typed(
@@ -22,9 +22,8 @@ fn test_the_yaml_go_prints() {
     );
 }
 
-// The schema decides the types: integer, string; the limits are strings even
-// when they look like numbers, and no key of the schema is a boolean (owner
-// ruling 59: a word, never `true`/`false`, in what a person writes).
+/// The schema decides scalar types: concurrency is an integer, while string keys stay
+/// strings even when they look like booleans.
 #[test]
 fn test_the_schema_decides_which_scalars_are_numbers_and_booleans() {
     let doc = typed(
@@ -58,9 +57,8 @@ fn test_the_schema_decides_which_scalars_are_numbers_and_booleans() {
     );
 }
 
-// cfg-v8-section-agents-text: a section prints in the order of its record's
-// fields (engine, profiles, runtime, driving, env), the
-// whole document sorted.
+/// A section printed by field order lists keys in the record's declared order, not
+/// alphabetically, for agents and engines alike.
 #[test]
 fn test_a_section_prints_in_the_order_of_its_fields() {
     let doc = parse("agents:\n  dev:\n    env: [ALPHA]\n    driving: oneshot\n    engine:\n      use: claude-code\n      claude-code:\n        permissions:\n          mode: plan\n        model: opus\n    runtime:\n      use: host\n    profiles: [p1]\n");
@@ -80,7 +78,7 @@ fn test_a_section_prints_in_the_order_of_its_fields() {
     );
 }
 
-// the empty document and a section that is not there
+/// An empty mapping, such as a section that is not there, prints as `{}`.
 #[test]
 fn test_an_empty_section_prints_as_braces() {
     assert_eq!(to_yaml(&Typed::Map(vec![])), "{}\n");
@@ -94,7 +92,8 @@ fn entry(key: &str, value: Typed) -> (String, Typed) {
     (key.to_string(), value)
 }
 
-// Go's yaml.v3 emitter: collections of every nesting, empty ones inline
+/// The emitter nests maps and lists at every depth two spaces a level, writing empty
+/// collections inline.
 #[test]
 fn test_the_emitter_nests_maps_and_lists_two_spaces_a_level() {
     use Typed::{Bool, Int, Map, Null, Seq};
@@ -134,7 +133,8 @@ fn test_the_emitter_nests_maps_and_lists_two_spaces_a_level() {
     assert_eq!(to_yaml(&Int(7)), "7\n");
 }
 
-// a string that would read back as another type is double-quoted
+/// A string that YAML would read back as another type, or that needs syntax characters,
+/// is double-quoted; ordinary text stays plain.
 #[test]
 fn test_a_string_is_quoted_when_it_would_read_back_as_something_else() {
     for text in [
@@ -158,7 +158,8 @@ fn test_a_string_is_quoted_when_it_would_read_back_as_something_else() {
     }
 }
 
-// the quoting escapes what a double-quoted scalar cannot hold
+/// Quoting escapes the characters a double-quoted scalar cannot hold, so the text reads
+/// back unchanged.
 #[test]
 fn test_quoting_escapes_quotes_backslashes_newlines_and_tabs() {
     assert_eq!(quote_if_needed("\"q"), "\"\\\"q\"");
@@ -168,7 +169,8 @@ fn test_quoting_escapes_quotes_backslashes_newlines_and_tabs() {
     assert_eq!(quote_if_needed(""), "\"\"");
 }
 
-// the schema types an integer and a string; a free-form map reads what it sees
+/// A schema-typed key is never coerced by its look, while a free-form map reads booleans,
+/// integers and words as what they appear to be.
 #[test]
 fn test_scalars_are_typed_by_the_schema_or_by_what_they_look_like() {
     let doc = typed(

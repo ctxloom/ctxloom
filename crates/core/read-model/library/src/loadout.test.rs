@@ -13,6 +13,8 @@ fn refused(text: &str) -> BundleError {
     parse_loadout(text).expect_err("should be refused")
 }
 
+/// A loadout's `run` section is a bundle: its fragments keep their content and premise,
+/// and no init section means a zero init.
 #[test]
 fn a_run_section_is_a_bundle() {
     let lo = parse(
@@ -25,6 +27,7 @@ fn a_run_section_is_a_bundle() {
     assert!(lo.init.is_zero());
 }
 
+/// A loadout with only an `init` section is valid and its run bundle is empty.
 #[test]
 fn an_init_section_alone_is_a_loadout_with_an_empty_run() {
     let lo = parse("init:\n  tooling: |\n    RUN apk add jq\n");
@@ -32,6 +35,8 @@ fn an_init_section_alone_is_a_loadout_with_an_empty_run() {
     assert_eq!(lo.run, Bundle::default());
 }
 
+/// Every init field (setup guidance, tooling, legacy context, questions) is read by its
+/// name.
 #[test]
 fn every_init_field_is_read_by_name() {
     let lo = parse(
@@ -50,6 +55,7 @@ fn every_init_field_is_read_by_name() {
     assert!(!lo.init.is_zero());
 }
 
+/// A document may hold both the run and init sections.
 #[test]
 fn both_sections_are_one_document() {
     let lo = parse("run:\n  version: 1.0.0\ninit:\n  tooling: jq\n");
@@ -57,6 +63,8 @@ fn both_sections_are_one_document() {
     assert_eq!(lo.init.tooling, "jq");
 }
 
+/// A document with neither a `run` nor a non-empty `init` section is refused as an empty
+/// loadout, reporting its size.
 #[test]
 fn a_document_with_neither_section_is_refused() {
     for text in [
@@ -78,6 +86,8 @@ fn a_document_with_neither_section_is_refused() {
     assert_eq!(bytes, 4);
 }
 
+/// A bundle written at the top level is all unknown keys, so no section is present and
+/// the loadout is refused as empty.
 #[test]
 fn a_bare_bundle_at_the_top_is_all_unknown_keys_and_no_loadout() {
     // Every key is skipped, so neither section is there: refused as empty.
@@ -87,6 +97,8 @@ fn a_bare_bundle_at_the_top_is_all_unknown_keys_and_no_loadout() {
     ));
 }
 
+/// An unknown top-level key is skipped and said, with its line and a suggestion, while
+/// the known section is still read.
 #[test]
 fn an_unknown_top_key_is_skipped_beside_a_section() {
     let lo = parse("rum:\n  version: 1\nrun:\n  version: 1\n");
@@ -102,6 +114,8 @@ fn an_unknown_top_key_is_skipped_beside_a_section() {
     );
 }
 
+/// An unknown key in `init` is skipped and said with its line and a suggestion, and the
+/// known keys are still read.
 #[test]
 fn an_unknown_init_key_is_skipped_and_said() {
     let lo = parse("run:\n  version: 1\ninit:\n  toling: jq\n  tooling: jq2\n");
@@ -117,6 +131,8 @@ fn an_unknown_init_key_is_skipped_and_said() {
     );
 }
 
+/// An unknown key in an init question is skipped and said, and the question's known keys
+/// are still read.
 #[test]
 fn an_unknown_question_key_is_skipped_and_said() {
     let lo = parse("init:\n  questions:\n    - id: a\n      promt: x\n      prompt: y\n");
@@ -127,6 +143,8 @@ fn an_unknown_question_key_is_skipped_and_said() {
     assert_eq!(lo.ignored[0].suggestion, "prompt");
 }
 
+/// Unknown keys are skipped and reported, with their site and line, at every level of the
+/// run section, while known keys are read as usual.
 #[test]
 fn unknown_keys_are_skipped_at_every_level_of_the_run_section() {
     let text = "run:
@@ -189,8 +207,8 @@ fn unknown_keys_are_skipped_at_every_level_of_the_run_section() {
     assert_eq!(lines, [3, 7, 11, 15, 19, 23, 26, 31, 30]);
 }
 
-// The one level that was still strict: a profile's own `hooks` mapping takes
-// `ext` and `unified`; any other key is skipped and said, the rest read.
+/// A profile's own `hooks` mapping accepts only its known keys; any other is skipped and
+/// said and the rest is read.
 #[test]
 fn an_unknown_key_in_a_profiles_hooks_mapping_is_skipped_and_said() {
     let text = "run:
@@ -215,6 +233,7 @@ fn an_unknown_key_in_a_profiles_hooks_mapping_is_skipped_and_said() {
     assert_eq!(lo.run.profiles["p"].hooks.unified["pre_tool"].len(), 1);
 }
 
+/// A loadout with only known keys reports nothing ignored.
 #[test]
 fn a_loadout_with_nothing_unknown_says_nothing() {
     assert!(parse("run:\n  version: 1\ninit:\n  tooling: jq\n")
@@ -222,6 +241,8 @@ fn a_loadout_with_nothing_unknown_says_nothing() {
         .is_empty());
 }
 
+/// Tolerance is for keys alone: an empty run bundle, or a value of the wrong shape inside
+/// it, is still refused.
 #[test]
 fn a_run_section_is_judged_as_any_bundle_is_for_shape() {
     // Tolerance is for keys alone: a run section that declares nothing is an
@@ -236,6 +257,8 @@ fn a_run_section_is_judged_as_any_bundle_is_for_shape() {
     ));
 }
 
+/// Init values of the wrong shape, and a root that is not a mapping, are refused as bad
+/// values.
 #[test]
 fn values_of_the_wrong_shape_are_refused() {
     for text in [
@@ -253,6 +276,7 @@ fn values_of_the_wrong_shape_are_refused() {
     }
 }
 
+/// Text the YAML reader cannot parse is a syntax error.
 #[test]
 fn text_the_yaml_reader_refuses_is_a_syntax_error() {
     assert!(matches!(refused("run: [\n"), BundleError::Syntax { .. }));
@@ -292,6 +316,8 @@ fn sorted(keys: &[&str]) -> Vec<String> {
     keys
 }
 
+/// The loadout spec page lists exactly the keys the parser accepts in each table, so the
+/// docs cannot drift from the parser.
 #[test]
 fn the_spec_lists_exactly_the_keys_the_parser_accepts() {
     use crate::{document, loadout, profile};
@@ -319,6 +345,8 @@ fn the_spec_lists_exactly_the_keys_the_parser_accepts() {
     }
 }
 
+/// Every key table in the spec page is compared to the parser here, so a newly added
+/// table cannot go unchecked.
 #[test]
 fn every_spec_table_is_held_to_the_parser() {
     let marked = SPEC.matches("<!-- keys: ").count();
@@ -328,6 +356,8 @@ fn every_spec_table_is_held_to_the_parser() {
     );
 }
 
+/// Each init key the spec lists is read without complaint, and a key it does not list is
+/// skipped and said.
 #[test]
 fn a_key_the_spec_lists_is_read_and_one_it_does_not_is_skipped_and_said() {
     for key in spec_keys("init") {

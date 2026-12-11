@@ -4,11 +4,15 @@ use super::*;
 /// none of the owner's text (D24, D8).
 const DOCUMENT: &str = "run:\n  version: 1.0.0\n  tags:\n    - core\n    - mcp\n    - isolation\n  author: ctxloom\n  mcp:\n    ctxloom:\n      served_by: session-endpoint\n";
 
+/// The loadout document written for ctxloom is exactly the fixed structure (version,
+/// tags, author and the one served MCP server) and carries none of the owner's own text.
 #[test]
 fn test_the_loadout_is_the_structure_and_none_of_the_owners_text() {
     assert_eq!(document(&own()), DOCUMENT);
 }
 
+/// ctxloom's own loadout declares version, tags, author and exactly one MCP server,
+/// served by the session endpoint.
 #[test]
 fn test_ctxloom_s_own_loadout_is_its_run_bundle_and_its_one_server() {
     let own = own();
@@ -24,6 +28,8 @@ fn test_ctxloom_s_own_loadout_is_its_run_bundle_and_its_one_server() {
     );
 }
 
+/// The written loadout parses back as a loadout whose run bundle has those fields, a
+/// served-by server with no command, no fragments and no init loadout.
 #[test]
 fn test_the_loadout_run_bundle_is_a_bundle() {
     let loadout = crate::loadout::parse_loadout(&document(&own())).unwrap();
@@ -37,6 +43,8 @@ fn test_the_loadout_run_bundle_is_a_bundle() {
     assert!(loadout.init.is_zero(), "ctxloom declares no INIT loadout");
 }
 
+/// Values YAML would misread (colons, `#`, quotes, empty strings, spaces in keys) are
+/// quoted so they read back unchanged.
 #[test]
 fn test_a_value_yaml_would_read_otherwise_is_quoted_and_reads_back() {
     let odd = OwnLoadout {
@@ -76,6 +84,7 @@ fn test_a_value_yaml_would_read_otherwise_is_quoted_and_reads_back() {
     );
 }
 
+/// A loadout with no tags or servers omits those keys instead of writing empty ones.
 #[test]
 fn test_a_loadout_with_no_tags_or_servers_writes_neither_key() {
     let bare = OwnLoadout {

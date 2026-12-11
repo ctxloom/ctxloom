@@ -37,7 +37,8 @@ fn message_vars(id: &str) -> Option<BTreeSet<String>> {
     Some(found)
 }
 
-// CLAUDE.md "Errors are localizable": a code is the crate's name then the error
+/// Every error code starts with the crate name, has an English message, and that message
+/// uses exactly the error's args with no unfilled placeholders.
 #[test]
 fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     let samples = diagnostic_samples();
@@ -58,7 +59,8 @@ fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     }
 }
 
-// the catalog holds no message no error raises
+/// The message catalog holds no message that no error raises, so a dead message cannot
+/// linger unnoticed.
 #[test]
 fn test_every_message_of_the_catalog_has_a_sample() {
     let sampled: BTreeSet<String> = diagnostic_samples()
@@ -75,7 +77,7 @@ fn test_every_message_of_the_catalog_has_a_sample() {
     assert_eq!(sampled, messages);
 }
 
-// Display is the diagnostic's code and its args, whatever the error
+/// Display of any error is its code followed by its args, whichever error type it is.
 #[test]
 fn test_display_is_the_code_and_the_args() {
     let r = RefError::Syntax {
@@ -96,7 +98,7 @@ fn test_display_is_the_code_and_the_args() {
     );
 }
 
-// remote: the plain sentence of a reference error, as a finding's text
+/// A reference error renders a plain sentence for a finding's text.
 #[test]
 fn test_a_reference_error_has_a_plain_sentence() {
     assert_eq!(

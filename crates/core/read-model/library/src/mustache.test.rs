@@ -12,7 +12,7 @@ fn run(content: &str, vars: &[(&str, &str)]) -> (String, Vec<String>) {
     (out, warnings)
 }
 
-// TestSubstituteVariables_Basic
+/// Variables in a template are replaced by their values.
 #[test]
 fn test_basic() {
     let (out, _) = run(
@@ -22,7 +22,7 @@ fn test_basic() {
     assert_eq!(out, "Hello World, welcome to ctxloom!");
 }
 
-// TestSubstituteVariables_MissingVariable
+/// A variable with no value is reported as an undefined-variable warning.
 #[test]
 fn test_a_missing_variable_is_reported() {
     let (_, warnings) = run("Hello {{name}}!", &[]);
@@ -30,15 +30,15 @@ fn test_a_missing_variable_is_reported() {
     assert!(warnings[0].contains("undefined variable"), "{warnings:?}");
 }
 
-// TestSubstituteVariables_EmptyContent and _NoVariables
+/// Empty content and content with no variables pass through unchanged.
 #[test]
 fn test_empty_content_and_content_without_variables() {
     assert_eq!(run("", &[("name", "test")]).0, "");
     assert_eq!(run("No variables here", &[]).0, "No variables here");
 }
 
-// TestSubstituteVariables_InvalidTemplate: an unclosed section is a parse
-// error; the content is returned as written, with a warning.
+/// A template that does not parse, such as an unclosed section, is served exactly as
+/// written with a warning, so authoring errors never lose text.
 #[test]
 fn test_an_unparsable_template_is_served_as_written_and_reported() {
     let content = "{{#section}}content without closing";
@@ -48,7 +48,7 @@ fn test_an_unparsable_template_is_served_as_written_and_reported() {
     assert!(warnings[0].contains("failed to parse"), "{warnings:?}");
 }
 
-// TestSubstituteVariables_SectionTag
+/// A section over an undefined variable warns, naming the variable.
 #[test]
 fn test_a_section_names_an_undefined_variable() {
     let (_, warnings) = run("{{#show}}visible{{/show}}", &[]);
@@ -56,7 +56,7 @@ fn test_a_section_names_an_undefined_variable() {
     assert!(warnings[0].contains("show"));
 }
 
-// TestSubstituteVariables_RawVariable: {{{name}}} is not escaped
+/// Raw spellings (`{{{x}}}` and `{{&x}}`) insert the value as is.
 #[test]
 fn test_a_raw_variable_is_not_escaped() {
     let (out, _) = run("Raw: {{{name}}}", &[("name", "<b>bold</b>")]);
@@ -65,8 +65,8 @@ fn test_a_raw_variable_is_not_escaped() {
     assert!(out.contains("<b>bold</b>"), "{out}");
 }
 
-// The output is Markdown, not HTML: a plain `{{name}}` is substituted as the
-// variable's own text, so an `&` or a `<` in it is not turned into an entity.
+/// A plain variable is inserted as its own text, since the output is Markdown and an `&`
+/// or `<` must not become an entity.
 #[test]
 fn test_a_plain_variable_is_not_html_escaped() {
     let value = "A&B <c> \"d\" 'e'";
@@ -74,7 +74,7 @@ fn test_a_plain_variable_is_not_html_escaped() {
     assert_eq!(out, value);
 }
 
-// TestSubstituteVariables_NestedSectionWithVariables
+/// With a nested undefined section, the outer name is reported first.
 #[test]
 fn test_a_nested_undefined_section_is_reported_first() {
     let (_, warnings) = run("{{#outer}}Hello {{inner_name}}!{{/outer}}", &[]);
@@ -82,7 +82,8 @@ fn test_a_nested_undefined_section_is_reported_first() {
     assert!(warnings[0].contains("outer"), "{warnings:?}");
 }
 
-// TestSubstituteVariables_InvertedSection and _DeeplyNestedSections
+/// Inverted and deeply nested sections over undefined names are reported, naming the
+/// outermost.
 #[test]
 fn test_inverted_and_deeply_nested_sections_are_reported() {
     let (_, warnings) = run("{{^missing}}default content{{/missing}}", &[]);
@@ -94,7 +95,8 @@ fn test_inverted_and_deeply_nested_sections_are_reported() {
     assert!(warnings[0].contains("level1"), "{warnings:?}");
 }
 
-// TestSubstituteVariables_UndefinedPlainVariableRendersVerbatim
+/// Undefined plain variables, such as another tool's `{{ARGS}}`, render verbatim so text
+/// is byte-identical when nothing resolves, and each is reported.
 #[test]
 fn test_an_undefined_plain_variable_renders_verbatim_and_is_reported() {
     let content = "Run `just build`:\n```just\nbuild:\n    go build {{ARGS}}\n```\nSee {{TOP}} and {{justfile_directory()}}.";
@@ -110,7 +112,8 @@ fn test_an_undefined_plain_variable_renders_verbatim_and_is_reported() {
     }
 }
 
-// TestSubstituteVariables_SectionIdiomUnchangedByVerbatimFix
+/// A section over an undefined name is false and its inverse is true, with no tag text
+/// left in the output.
 #[test]
 fn test_the_section_presence_toggle_keeps_its_polarity() {
     let (out, _) = run(
@@ -124,7 +127,7 @@ fn test_the_section_presence_toggle_keeps_its_polarity() {
     );
 }
 
-// TestSubstituteVariables_NameUsedAsBothSectionAndPlainVariableStaysFalsy
+/// A name used as both a section and a plain variable stays falsy in the section.
 #[test]
 fn test_a_name_used_as_section_and_plain_variable_stays_falsy() {
     let (out, _) = run("{{#DEBUG}}on{{/DEBUG}} plain:{{DEBUG}}", &[]);
@@ -133,7 +136,8 @@ fn test_a_name_used_as_section_and_plain_variable_stays_falsy() {
     assert!(out.contains("plain:"));
 }
 
-// TestSubstituteVariables_SetDelimiterEscapesLiteralMustache
+/// Changing the delimiters lets a fragment show literal `{{...}}` text, with no warnings,
+/// while real variables outside the block still substitute.
 #[test]
 fn test_set_delimiter_escapes_literal_mustache() {
     let content = "{{=<% %>=}}\nUse `{{ARGS}}` to forward recipe arguments; `{{justfile_directory()}}`\nis scoped to the local file, not a composing parent. See {{TOP}}.\n<%={{ }}=%>\nReal variable: {{name}}";
@@ -147,7 +151,7 @@ fn test_set_delimiter_escapes_literal_mustache() {
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
-// TestSubstituteVariables_RealVariableOutsideEscapedBlockStillSubstitutes
+/// A real variable before and after a delimiter-escaped block is still substituted.
 #[test]
 fn test_a_real_variable_outside_an_escaped_block_still_substitutes() {
     let content = "Before: {{name}}\n{{=<% %>=}}\nliteral {{name}} stays literal\n<%={{ }}=%>\nAfter: {{name}}";
@@ -158,7 +162,8 @@ fn test_a_real_variable_outside_an_escaped_block_still_substitutes() {
     assert!(warnings.is_empty());
 }
 
-// TestSubstituteVariables_MultipleSetDelimiterBlocksInOneFragment
+/// A fragment can escape more than one block; real variables between the blocks still
+/// substitute.
 #[test]
 fn test_the_escape_is_not_a_one_shot_toggle() {
     let content = "{{=<% %>=}}\nfirst literal {{ARGS}}\n<%={{ }}=%>\nmiddle real: {{name}}\n{{=<% %>=}}\nsecond literal {{TOP}}\n<%={{ }}=%>\nend";
@@ -169,7 +174,8 @@ fn test_the_escape_is_not_a_one_shot_toggle() {
     assert!(warnings.is_empty());
 }
 
-// TestSubstituteVariables_SetDelimiterEscapesEvenRealVariableNames
+/// The escape is by position, not by name: a variable with a value stays literal inside
+/// an escaped block and substitutes outside it.
 #[test]
 fn test_the_escape_is_lexical_not_by_name() {
     let (out, warnings) = run(
@@ -181,7 +187,8 @@ fn test_the_escape_is_lexical_not_by_name() {
     assert!(warnings.is_empty());
 }
 
-// TestSubstituteVariables_UnclosedSetDelimiterSwallowsRestOfFragment
+/// A delimiter change never switched back leaves the rest of the fragment unsubstituted,
+/// without a warning.
 #[test]
 fn test_an_unclosed_set_delimiter_swallows_the_rest_silently() {
     let content =
@@ -194,9 +201,8 @@ fn test_an_unclosed_set_delimiter_swallows_the_rest_silently() {
     assert!(warnings.is_empty());
 }
 
-// cbroglie/mustache parse.go (the mustache spec's standalone tags): a section,
-// comment or delimiter tag alone on its line takes the whole line with it;
-// a variable never does; a tag with text beside it keeps the padding.
+/// A section, comment or delimiter tag alone on its line takes the whole line with it, a
+/// variable never does, and a tag with text beside it keeps the padding.
 #[test]
 fn test_a_tag_alone_on_its_line_takes_the_line_with_it() {
     for (template, want) in [
@@ -223,7 +229,7 @@ fn test_a_tag_alone_on_its_line_takes_the_line_with_it() {
     }
 }
 
-// cbroglie/mustache parse.go: a template that does not parse names the line
+/// A template that does not parse names the line of the failure and is served as written.
 #[test]
 fn test_a_parse_failure_names_its_line() {
     for (template, why) in [
@@ -259,8 +265,8 @@ fn test_a_parse_failure_names_its_line() {
     }
 }
 
-// cbroglie/mustache: the raw spellings, a section over a string, an inverted
-// section, and the delimiter forms that are not delimiters
+/// The raw spellings, a section over a string, an inverted section and the malformed
+/// delimiter forms behave as the mustache spec says.
 #[test]
 fn test_the_tag_spellings() {
     let x = [("x", "1")];
@@ -275,7 +281,8 @@ fn test_the_tag_spellings() {
     }
 }
 
-// cbroglie/mustache parse.go: a standalone tag ended by CRLF counts its line
+/// A standalone tag ended by CRLF still counts its line in a later error, and `{{=}}` is
+/// an ordinary undefined variable.
 #[test]
 fn test_a_crlf_standalone_tag_counts_its_line_and_a_bare_equals_is_a_variable() {
     let (_, warnings) = run("{{! c}}\r\nq\r\n{{", &[]);

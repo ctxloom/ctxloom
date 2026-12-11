@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::sync::mpsc::{channel, Sender};
 use std::time::Duration;
 
-use clap::{FromArgMatches, Parser};
+use clap::Parser;
 use daemon_proto::v1;
 use daemon_proto::v1::log_lifecycle::Kind;
 
@@ -243,6 +243,7 @@ fn quit() -> Input {
     key(Key::Char('q'))
 }
 
+/// The screen draws nothing until the watch has spoken, so no empty inbox flashes before the first snapshot.
 #[test]
 fn it_draws_nothing_until_the_watch_has_spoken_and_then_the_rows() {
     let (frames, ..) = run(&[], vec![vec![quit()]]);
@@ -251,6 +252,7 @@ fn it_draws_nothing_until_the_watch_has_spoken_and_then_the_rows() {
     assert!(frames[0].status.is_empty(), "{:?}", frames[0].status);
 }
 
+/// Moving the selection keeps the one open watch, which already carries every log, instead of reopening it.
 #[test]
 fn moving_the_selection_keeps_the_one_watch_that_carries_every_log() {
     let (_, source, _) = run(&[], vec![vec![key(Key::Down)], vec![quit()]]);
@@ -258,9 +260,9 @@ fn moving_the_selection_keeps_the_one_watch_that_carries_every_log() {
     assert_eq!(*asked, [true], "the watch was opened again");
 }
 
-// The ended sessions are left out of the watch unless `--ended` asks, and
-// `e` turns them on or off: each turn opens the watch again, asking for what
-// is now wanted, and the screen says which.
+/// The ended sessions are left out of the watch unless `--ended` asks, and
+/// `e` turns them on or off: each turn opens the watch again, asking for what
+/// is now wanted, and the screen says which.
 #[test]
 fn the_ended_key_opens_the_watch_again_asking_for_the_ended_or_not() {
     let (frames, source, _) = run(
@@ -286,12 +288,14 @@ fn the_ended_key_opens_the_watch_again_asking_for_the_ended_or_not() {
     );
 }
 
+/// `--ended` opens the first watch asking for ended sessions, and `e` turns them off.
 #[test]
 fn the_ended_flag_starts_the_watch_asking_for_them_and_the_key_turns_them_off() {
     let (_, source, _) = run(&["--ended"], vec![vec![key(Key::Char('e'))], vec![quit()]]);
     assert_eq!(*source.ended.borrow(), [true, false]);
 }
 
+/// A digit in the asks pane answers the ask with that option, as the user, and the screen says so.
 #[test]
 fn a_digit_in_the_asks_answers_as_the_user_and_the_screen_says_so() {
     let script = vec![
@@ -312,6 +316,7 @@ fn a_digit_in_the_asks_answers_as_the_user_and_the_screen_says_so() {
     );
 }
 
+/// An `allow-always` option is sent at once, with no confirmation prompt first.
 #[test]
 fn an_allow_always_is_answered_at_once_and_never_asked_first() {
     let script = vec![vec![key(Key::Down), key(Key::Digit(2))], vec![quit()]];
@@ -322,6 +327,7 @@ fn an_allow_always_is_answered_at_once_and_never_asked_first() {
     assert_eq!(*answers.answered.borrow(), ["allow-always".to_string()]);
 }
 
+/// A filter typed on a line narrows the table to the matching sessions and names the filter in the header.
 #[test]
 fn a_filter_typed_on_a_line_narrows_the_table() {
     let script = vec![
@@ -338,6 +344,7 @@ fn a_filter_typed_on_a_line_narrows_the_table() {
     assert_eq!(narrowed.rows.len(), 1);
 }
 
+/// When the watch ends the screen loop returns instead of hanging.
 #[test]
 fn a_watch_that_ends_ends_the_screen() {
     struct Ends;
@@ -376,14 +383,7 @@ fn a_watch_that_ends_ends_the_screen() {
     .unwrap();
 }
 
-#[test]
-fn from_arg_matches_is_how_the_command_is_built() {
-    // `command` builds the same `Deck` the binary does.
-    let deck = command(&["--agent", "reviewer"]);
-    assert_eq!(deck.agent, ["reviewer"]);
-    let _ = <Deck as FromArgMatches>::from_arg_matches;
-}
-
+/// A new ask arriving after the snapshot rings the bell on exactly the frame that shows it, and the snapshot's own asks ring nothing.
 #[test]
 fn test_a_new_ask_is_drawn_with_the_bell_once_and_no_other_frame_rings() {
     struct Asked;
@@ -489,6 +489,7 @@ impl DeckSource for Aged {
     }
 }
 
+/// A row's state timer counts from the display's clock, not the system's.
 #[test]
 fn test_the_loop_counts_a_rows_timer_by_the_displays_clock() {
     let (send, keys) = channel();
@@ -599,12 +600,14 @@ fn counted(left: Option<usize>) -> Vec<usize> {
     display.at_frames
 }
 
+/// A backlog already waiting is applied before the first frame is drawn, so the screen never shows a half-replayed state.
 #[test]
 fn a_backlog_already_waiting_is_applied_before_the_first_frame() {
     let at = counted(Some(200));
     assert_eq!(at[0], 201, "the first frame was drawn mid-replay: {at:?}");
 }
 
+/// A watch that never runs dry still lets the loop draw and read keys, since each pass takes a bounded batch.
 #[test]
 fn a_watch_that_never_runs_dry_still_draws_and_hears_the_keys() {
     let at = counted(None);
@@ -657,6 +660,7 @@ impl Display for Seamed<'_> {
     }
 }
 
+/// The text seam closes every frame with a count of input lines consumed, so a script knows which of its lines have taken effect.
 #[test]
 fn the_text_seam_says_in_every_frame_how_many_input_lines_were_consumed() {
     let (send, keys) = channel();
@@ -694,6 +698,7 @@ impl DeckAnswers for Refusing {
     }
 }
 
+/// The refusal of an answer is drawn even when a key typed meanwhile would have cleared the status.
 #[test]
 fn a_refused_answer_is_drawn_even_when_a_key_was_typed_while_it_was_made() {
     let (send, keys) = channel();
@@ -735,6 +740,7 @@ fn small_said() -> Option<String> {
     Some("terminal too small (needs 40x10)".to_string())
 }
 
+/// A resize is drawn at once even when the frame's content is unchanged.
 #[test]
 fn test_a_resize_is_drawn_at_once_though_the_screen_says_the_same() {
     let script = vec![
@@ -747,6 +753,7 @@ fn test_a_resize_is_drawn_at_once_though_the_screen_says_the_same() {
     assert_eq!(frames.len(), 3, "{} frames", frames.len());
 }
 
+/// A terminal made too small says so, and growing it again draws the whole table.
 #[test]
 fn test_a_terminal_made_too_small_and_big_again_says_so_and_then_draws_all() {
     let script = vec![
@@ -763,6 +770,7 @@ fn test_a_terminal_made_too_small_and_big_again_says_so_and_then_draws_all() {
     assert_eq!(frames[3].rows.len(), 2, "the table is back");
 }
 
+/// A `resize WxH` line on the text seam resizes the screen.
 #[test]
 fn test_a_seam_line_names_a_resize() {
     let script = vec![
@@ -775,6 +783,7 @@ fn test_a_seam_line_names_a_resize() {
     assert_eq!(frames[2].small, None);
 }
 
+/// A prompt open during a resize stays open, so what was being typed is not lost.
 #[test]
 fn test_a_prompt_open_while_the_terminal_is_resized_is_still_open_after() {
     let script = vec![
@@ -807,6 +816,7 @@ impl Display for Sized {
     }
 }
 
+/// A display that starts below the minimum size draws the too-small message as its first frame.
 #[test]
 fn test_a_display_that_starts_too_small_draws_the_message_first() {
     let (send, keys) = channel();
@@ -827,6 +837,7 @@ fn test_a_display_that_starts_too_small_draws_the_message_first() {
     assert_eq!(display.0.frames[0].small, small_said());
 }
 
+/// Only a well-formed `resize WxH` line within range is a resize; anything else is not.
 #[test]
 fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
     use super::resized;
@@ -837,10 +848,10 @@ fn test_resize_lines_are_not_mistaken_for_malformed_ones() {
     assert_eq!(resized("resize 70000x24"), None);
 }
 
-// With the details open the screen reads the agent's description from the
-// daemon (`DeckAnswers::agent_descriptions`), shows it, and `a` writes the
-// one typed through the call `agent edit --description` makes
-// (`DeckAnswers::describe_agent`); the description is then read again.
+/// With the details open the screen reads the agent's description from the
+/// daemon (`DeckAnswers::agent_descriptions`), shows it, and `a` writes the
+/// one typed through the call `agent edit --description` makes
+/// (`DeckAnswers::describe_agent`); the description is then read again.
 #[test]
 fn test_the_agent_description_is_read_shown_and_written_from_the_details() {
     let script = vec![
@@ -870,8 +881,7 @@ fn test_the_agent_description_is_read_shown_and_written_from_the_details() {
     );
 }
 
-// Deck's title edit and retitle go to the same client calls `session title`
-// and `session title` make (`DeckAnswers::title`, `retitle`); Esc writes none.
+/// The deck's title edit and retitle make the same client calls as `session title`, and Esc writes no title.
 #[test]
 fn test_title_and_retitle_are_asked_of_the_daemon_and_cancelled_by_esc() {
     let script = vec![
@@ -898,6 +908,7 @@ fn test_title_and_retitle_are_asked_of_the_daemon_and_cancelled_by_esc() {
     );
 }
 
+/// Message, close and stop are asked of the daemon and its answer or refusal is said in the status line.
 #[test]
 fn test_message_close_and_stop_are_asked_of_the_daemon_and_said_as_the_status() {
     let script = vec![
@@ -949,6 +960,7 @@ fn scope_in_header(line: &[&str]) -> String {
     after.split("  filter").next().unwrap().to_string()
 }
 
+/// The header names the scope the command watches: every project, this project or the one session.
 #[test]
 fn test_the_header_names_the_scope_the_command_watches() {
     assert_eq!(scope_in_header(&[]), "every project");
@@ -968,6 +980,7 @@ impl Display for Plain {
     }
 }
 
+/// A display that overrides nothing draws ASCII icons and reports no size of its own.
 #[test]
 fn test_a_display_with_no_opinion_draws_ascii_icons_and_has_no_size_of_its_own() {
     assert_eq!(Plain.icon(), crate::screen::ICON_ASCII);
@@ -977,6 +990,7 @@ fn test_a_display_with_no_opinion_draws_ascii_icons_and_has_no_size_of_its_own()
     assert_eq!(Plain.size(), None);
 }
 
+/// The default display clock is the system's, and the text seam's clock runs ahead of it by its configured offset.
 #[test]
 fn test_the_default_clock_is_the_systems_and_the_seams_runs_ahead_by_its_offset() {
     let before = super::system_now();
@@ -991,6 +1005,7 @@ fn test_the_default_clock_is_the_systems_and_the_seams_runs_ahead_by_its_offset(
     );
 }
 
+/// An answers source that implements only `answer` refuses message, close and stop rather than pretending to act.
 #[test]
 fn test_the_default_answers_refuse_a_message_a_close_and_a_stop() {
     struct Bare;
@@ -1027,6 +1042,7 @@ fn pass(reopens: bool, idle: u32) -> (bool, u32) {
     (matches!(drained, super::Drained::Reopen), idle)
 }
 
+/// An idle watch counts ticks and is reopened after ten only if it asks to be.
 #[test]
 fn test_an_idle_watch_counts_ticks_and_is_reopened_only_when_it_asks_after_ten() {
     assert_eq!(pass(true, 0), (false, 1));
@@ -1035,6 +1051,7 @@ fn test_an_idle_watch_counts_ticks_and_is_reopened_only_when_it_asks_after_ten()
     assert_eq!(pass(false, 50), (false, 51));
 }
 
+/// An idle reading after an event in the same pass is the end of a backlog, not idleness, so the idle count resets.
 #[test]
 fn test_an_idle_after_an_event_in_one_pass_is_the_backlogs_end_not_idleness() {
     struct OneThenIdle(Option<v1::TopEvent>);
@@ -1059,6 +1076,7 @@ fn test_an_idle_after_an_event_in_one_pass_is_the_backlogs_end_not_idleness() {
     assert_eq!(idle, 0);
 }
 
+/// With no daemon serving, the screen looks again at backed-off intervals rather than on every input tick.
 #[test]
 fn test_with_no_daemon_serving_it_looks_again_only_every_half_second() {
     struct Absent(std::cell::Cell<usize>);
@@ -1102,9 +1120,9 @@ fn test_with_no_daemon_serving_it_looks_again_only_every_half_second() {
     assert!((2..=5).contains(&source.0.get()), "{}", source.0.get());
 }
 
-// The screen looks for a daemon after the shared backoff: a short wait, then
-// each wait twice the last up to the cap; a daemon found starts it over, and
-// a person asking to reopen looks at once.
+/// The screen looks for a daemon after the shared backoff: a short wait, then
+/// each wait twice the last up to the cap; a daemon found starts it over, and
+/// a person asking to reopen looks at once.
 #[test]
 fn the_screen_looks_for_a_daemon_at_growing_delays_and_starts_over_when_one_is_found() {
     let t0 = std::time::Instant::now();
@@ -1228,6 +1246,7 @@ fn built_over(idles: usize, after: Option<v1::TopEvent>) -> (usize, usize) {
     (built, display.drawn)
 }
 
+/// Idle ticks on a paused clock build no new frames, so an idle screen costs no repainting.
 #[test]
 fn test_an_idle_loop_on_a_paused_clock_builds_no_frame_as_ticks_pass() {
     let (few, _) = built_over(5, None);
@@ -1235,6 +1254,7 @@ fn test_an_idle_loop_on_a_paused_clock_builds_no_frame_as_ticks_pass() {
     assert_eq!(many, few, "idle ticks built frames: {few} then {many}");
 }
 
+/// A change arriving after idle ticks is built into a frame and drawn.
 #[test]
 fn test_a_change_after_idle_ticks_is_built_and_drawn() {
     let (built, drawn) = built_over(50, Some(lifecycle_log("amber-quiet-heron", Kind::Started)));

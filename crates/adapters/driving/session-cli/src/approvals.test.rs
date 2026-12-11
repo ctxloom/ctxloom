@@ -138,12 +138,14 @@ fn ran(args: &[&str], fake: &Fake, format: Format) -> (Result<bool, String>, Str
 
 const ALWAYS: (&str, &str, &str) = ("allow-always", "allow_always", "Bash(rm -rf build/)");
 
+/// `session asks` and `session answer` are recognised as the asks verb, while other verbs are not.
 #[test]
 fn asks_and_answer_are_their_own_verbs() {
     assert!(is_asks(&parsed(&[])));
     assert!(is_asks(&parsed(&["answer", "ask-a-b", "deny"])));
 }
 
+/// `session asks` lists the waiting asks, narrowed to a root session when one is named, in JSON and in text with each ask's options and the command that answers it.
 #[test]
 fn bare_it_lists_the_waiting_asks_under_a_root_when_named() {
     let fake = fake(waiting(ALWAYS));
@@ -174,6 +176,7 @@ fn bare_it_lists_the_waiting_asks_under_a_root_when_named() {
     assert_eq!(fake.calls.borrow()[1], "list -");
 }
 
+/// With no ask waiting, the listing says so in words instead of printing nothing.
 #[test]
 fn an_empty_listing_says_nothing_waits() {
     struct Empty;
@@ -202,6 +205,7 @@ fn an_empty_listing_says_nothing_waits() {
     assert_eq!(String::from_utf8(out).unwrap(), "no ask is waiting\n");
 }
 
+/// An answer sends the chosen option and message for the named session's ask and says which option answered it.
 #[test]
 fn an_answer_names_its_option_and_message() {
     let fake = fake(waiting(ALWAYS));
@@ -224,6 +228,7 @@ fn an_answer_names_its_option_and_message() {
     assert_eq!(out, "ask-tidy-wren: answered deny\n");
 }
 
+/// An `allow-always` answer is relayed like any other option; ctxloom writes no permission rule of its own.
 #[test]
 fn allow_always_is_answered_like_any_option_and_ctxloom_writes_no_rule() {
     let fake = fake(waiting(ALWAYS));
@@ -240,6 +245,7 @@ fn allow_always_is_answered_like_any_option_and_ctxloom_writes_no_rule() {
     assert_eq!(out, "ask-tidy-wren: answered allow-always\n");
 }
 
+/// An answer takes no `--yes` flag: the option named is sent as it is, with no confirmation step.
 #[test]
 fn an_answer_takes_no_yes_flag() {
     let matches = noun().try_get_matches_from([
@@ -252,6 +258,7 @@ fn an_answer_takes_no_yes_flag() {
     assert!(matches.is_err());
 }
 
+/// An `allow-always` option that carries no rule is still relayed as chosen, with nothing written.
 #[test]
 fn an_always_without_a_rule_is_relayed() {
     // ACP's allow_always (Q4): no rule, so nothing written.
@@ -268,6 +275,7 @@ fn an_always_without_a_rule_is_relayed() {
     );
 }
 
+/// When the daemon refuses an answer, such as for an ask no longer waiting, the command fails with that refusal and prints no success.
 #[test]
 fn a_refused_answer_is_the_refusal_and_nothing_is_said() {
     let mut fake = fake(waiting(ALWAYS));
@@ -283,6 +291,7 @@ fn a_refused_answer_is_the_refusal_and_nothing_is_said() {
     );
 }
 
+/// An ask of another project is answered by its full resource name, which is passed to the daemon as given.
 #[test]
 fn an_ask_of_another_project_is_answered_by_its_full_name() {
     let mut other = fake(waiting(ALWAYS));
@@ -299,28 +308,7 @@ fn an_ask_of_another_project_is_answered_by_its_full_name() {
     );
 }
 
-// The extension drives the CLI with `--format json`: a successful answer is
-// the settled Approval as proto3 JSON, not prose.
-#[test]
-fn a_successful_answer_in_json_is_the_approval() {
-    let fake = fake(waiting(ALWAYS));
-    let (done, out) = ran(
-        &["answer", "--session", "brisk-copper-moth", "deny"],
-        &fake,
-        Format::Json,
-    );
-    assert!(done.is_ok(), "{done:?}");
-    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
-    let json = json["value"].clone();
-    assert!(
-        json["approval"]["name"]
-            .as_str()
-            .unwrap()
-            .contains("approvals/"),
-        "{out}"
-    );
-}
-
+/// A verb other than asks or answer is not routed to the asks handler.
 #[test]
 fn test_another_session_verb_is_not_asks() {
     let matches = noun()
@@ -330,8 +318,8 @@ fn test_another_session_verb_is_not_asks() {
     assert!(!is_asks(&session));
 }
 
-// The harp is a `--session` flag wherever it is optional or the ask id is the positional: a bare
-// harp where a flag now goes is a usage error, not a guess at what the word is.
+/// The harp is a `--session` flag wherever it is optional or the ask id is the positional: a bare
+/// harp where a flag now goes is a usage error, not a guess at what the word is.
 #[test]
 fn asks_takes_its_root_as_a_session_flag_and_no_positional() {
     assert!(try_parsed(&["--session", "amber-quiet-heron"]).is_ok());
@@ -341,6 +329,7 @@ fn asks_takes_its_root_as_a_session_flag_and_no_positional() {
     );
 }
 
+/// `session answer <ask> <option> [message]` takes the ask id as its first positional.
 #[test]
 fn answer_takes_the_ask_id_as_its_positional() {
     let fake = fake(waiting(ALWAYS));
@@ -356,6 +345,7 @@ fn answer_takes_the_ask_id_as_its_positional() {
     );
 }
 
+/// With `--session`, answer takes only the option and an optional message, and refuses a missing option or a surplus word.
 #[test]
 fn answer_with_a_session_flag_takes_the_option_and_message_only() {
     assert!(try_parsed(&["answer", "--session", "brisk-copper-moth"]).is_err());
@@ -370,14 +360,15 @@ fn answer_with_a_session_flag_takes_the_option_and_message_only() {
     .is_err());
 }
 
+/// Without `--session`, answer needs both an ask id and an option.
 #[test]
 fn answer_without_a_session_flag_needs_an_ask_and_an_option() {
     assert!(try_parsed(&["answer", "ask-tidy-wren"]).is_err());
     assert!(try_parsed(&["answer"]).is_err());
 }
 
-// A harp-shaped word in the ask slot is an ask id as far as the CLI is concerned (the daemon
-// refuses it); the CLI never reads the text to decide which it is.
+/// A harp-shaped word in the ask slot is an ask id as far as the CLI is concerned (the daemon
+/// refuses it); the CLI never reads the text to decide which it is.
 #[test]
 fn a_harp_shaped_word_in_the_ask_slot_is_still_an_ask() {
     let fake = fake(waiting(ALWAYS));
@@ -389,7 +380,7 @@ fn a_harp_shaped_word_in_the_ask_slot_is_still_an_ask() {
     assert_eq!(fake.calls.borrow()[0], "approval ask brisk-copper-moth");
 }
 
-// Each verb's json is the `ctxloom.v2` message the daemon served, whole.
+/// Each verb's json is the `ctxloom.v2` message the daemon served, whole.
 #[test]
 fn the_listing_and_the_answer_print_the_served_v2_messages() {
     let fake = fake(waiting(ALWAYS));

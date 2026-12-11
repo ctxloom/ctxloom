@@ -46,9 +46,7 @@ fn lines(doc: &Json, trigger: &str) -> Vec<String> {
         .collect()
 }
 
-// Each unified event the plugin can hear is its trigger's (the events in
-// their names' order, each's hooks in firing order);
-// a narrowed one names opencode's tools.
+/// Each unified event the plugin can hear maps to its opencode trigger, hooks keep their firing order, and a tool-narrowed hook names opencode's tools.
 #[test]
 fn test_each_authored_hook_is_its_triggers_in_order() {
     let doc = of(&[
@@ -77,8 +75,7 @@ fn test_each_authored_hook_is_its_triggers_in_order() {
     assert_eq!(first.get("timeout"), Some(&Json::Number("7".to_string())));
 }
 
-// ctxloom's own callbacks are not authored hooks (the plugin is ctxloom's on
-// opencode), and an event the plugin cannot hear has no trigger.
+/// ctxloom's own callbacks are not authored hooks (the plugin is ctxloom's on opencode), and an event the plugin cannot hear has no trigger.
 #[test]
 fn test_callbacks_and_events_with_no_trigger_are_left_out() {
     let callback = Hook {
@@ -94,8 +91,7 @@ fn test_callbacks_and_events_with_no_trigger_are_left_out() {
     assert_eq!(doc, Json::Object(Vec::new()));
 }
 
-// A prompt hook, or one narrowed to a tool class opencode has no tool for,
-// is left out: it would never run as written.
+/// A prompt hook, or one narrowed to a tool class opencode has no tool for, is left out because it would never run as written.
 #[test]
 fn test_a_hook_the_plugin_cannot_run_as_written_is_left_out() {
     let prompt = Hook {
@@ -107,8 +103,7 @@ fn test_a_hook_the_plugin_cannot_run_as_written_is_left_out() {
     assert_eq!(doc, Json::Object(Vec::new()));
 }
 
-// `post_tool` is `tool.after` un-narrowed, and a hook narrowed to `skill`
-// runs on opencode's `skill` tool.
+/// `post_tool` is `tool.after` with no narrowing, and a hook narrowed to `skill` runs on opencode's `skill` tool.
 #[test]
 fn test_post_tool_is_tool_after_and_skill_is_its_tool() {
     let doc = of(&[(
@@ -121,8 +116,7 @@ fn test_post_tool_is_tool_after_and_skill_is_its_tool() {
     );
 }
 
-// A hook whose kind says `command` is one; a command hook with no command
-// line is left out; a hook with no timeout carries none.
+/// A hook of kind `command` runs, a command hook with an empty command line is left out, and a hook with no timeout carries none.
 #[test]
 fn test_a_command_kind_runs_an_empty_command_does_not_and_no_timeout_is_none() {
     let explicit = Hook {

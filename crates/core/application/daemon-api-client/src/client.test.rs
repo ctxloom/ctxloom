@@ -103,7 +103,7 @@ impl DaemonApi for Daemon {
     }
 }
 
-// The same stamp: the daemon is used, and asked nothing.
+/// The same stamp: the daemon is used, and asked nothing.
 #[tokio::test]
 async fn the_same_stamp_uses_the_daemon() {
     let daemon = Daemon::default();
@@ -114,7 +114,7 @@ async fn the_same_stamp_uses_the_daemon() {
     assert!(daemon.asked.lock().unwrap().is_empty());
 }
 
-// Another stamp, hosting nothing: asked, then stopped.
+/// Another stamp, hosting nothing: asked, then stopped.
 #[tokio::test]
 async fn another_stamp_stops_an_idle_daemon() {
     let daemon = Daemon::default();
@@ -130,8 +130,8 @@ async fn another_stamp_stops_an_idle_daemon() {
     assert!(!stopped.even_if_live);
 }
 
-// Another stamp, hosting live runs: refused (exit 48), naming them, and the
-// daemon is not stopped.
+/// Another stamp, hosting live runs: refused (exit 48), naming them, and the
+/// daemon is not stopped.
 #[tokio::test]
 async fn another_stamp_is_refused_by_a_busy_daemon() {
     let daemon = Daemon {
@@ -151,8 +151,8 @@ async fn another_stamp_is_refused_by_a_busy_daemon() {
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
 }
 
-// A run that started between the two calls: the daemon refuses the stop
-// (DaemonHosting), and the client is refused as by a busy one.
+/// A run that started between the two calls: the daemon refuses the stop
+/// (DaemonHosting), and the client is refused as by a busy one.
 #[tokio::test]
 async fn a_stop_refused_for_live_runs_is_a_busy_daemon() {
     let hosting = v1::DaemonHosting {
@@ -185,10 +185,10 @@ fn hosting(hosted: Vec<&'static str>) -> Daemon {
     }
 }
 
-// OD-61/OD-62 (owner, 2026-11-15): no client drains a daemon for its
-// version. A NEWER client meeting a busy older daemon is refused as by any
-// busy daemon of another stamp (its fix the plain stop), and asks nothing
-// of it; an older client alike.
+/// OD-61/OD-62 (owner, 2026-11-15): no client drains a daemon for its
+/// version. A NEWER client meeting a busy older daemon is refused as by any
+/// busy daemon of another stamp (its fix the plain stop), and asks nothing
+/// of it; an older client alike.
 #[tokio::test]
 async fn no_client_drains_a_busy_daemon_of_another_version() {
     for (own, theirs) in [(NEWER, OLDER), (OLDER, NEWER)] {
@@ -206,8 +206,8 @@ async fn no_client_drains_a_busy_daemon_of_another_version() {
     }
 }
 
-// A newer client meeting an idle older daemon stops it plainly (never a
-// drain), and starts its own.
+/// A newer client meeting an idle older daemon stops it plainly (never a
+/// drain), and starts its own.
 #[tokio::test]
 async fn a_newer_client_stops_an_idle_daemon_plainly() {
     let daemon = Daemon::default();
@@ -220,7 +220,7 @@ async fn a_newer_client_stops_an_idle_daemon_plainly() {
     assert!(!stops[0].drain && !stops[0].even_if_live, "{stops:?}");
 }
 
-// A daemon that cannot be asked is a failure (exit 32).
+/// A daemon that cannot be asked is a failure (exit 32).
 #[tokio::test]
 async fn a_daemon_that_cannot_be_asked_fails() {
     let daemon = Daemon {
@@ -232,7 +232,7 @@ async fn a_daemon_that_cannot_be_asked_fails() {
     assert_eq!(failed.exit(), Exit::FAILED);
 }
 
-// `daemon stop`: a refusal is told in its crate's words, a decline.
+/// `daemon stop`: a refusal is told in its crate's words, a decline.
 #[tokio::test]
 async fn a_refused_stop_is_told_in_its_words_and_declines() {
     let hosting = v1::DaemonHosting {
@@ -266,7 +266,7 @@ async fn a_refused_stop_is_told_in_its_words_and_declines() {
     assert_eq!(failed.exit(), Exit::FAILED);
 }
 
-// A registration's refusal is the sessions domain's, told in its words.
+/// A registration's refusal is the sessions domain's, told in its words.
 #[tokio::test]
 async fn a_refused_registration_is_the_sessions_domains() {
     let daemon = Daemon::default();
@@ -288,7 +288,7 @@ async fn a_refused_registration_is_the_sessions_domains() {
     assert_eq!(refused.exit(), Exit::REFUSED);
 }
 
-// `daemon stop` names the daemon, and says whether it may end live runs.
+/// `daemon stop` names the daemon, and says whether it may end live runs.
 #[tokio::test]
 async fn a_stop_names_the_daemon_and_its_override() {
     let daemon = Daemon::default();
@@ -304,7 +304,7 @@ async fn a_stop_names_the_daemon_and_its_override() {
     );
 }
 
-// Each error displays as its code and its args.
+/// Each error displays as its code and its args.
 #[test]
 fn the_errors_display_their_code_and_args() {
     let busy = SkewError::Mismatch {
@@ -379,7 +379,7 @@ fn offer_newer() -> daemon_proto::Packages {
     daemon_proto::Packages::of(offer)
 }
 
-// The same stamp: the daemon is used, and asked nothing.
+/// The same stamp: the daemon is used, and asked nothing.
 #[tokio::test]
 async fn a_sessions_call_uses_a_daemon_of_its_own_stamp() {
     let daemon = Daemon::default();
@@ -390,10 +390,10 @@ async fn a_sessions_call_uses_a_daemon_of_its_own_stamp() {
     assert!(daemon.asked.lock().unwrap().is_empty());
 }
 
-// Owner rulings 2026-12-04 (O3, O4): a session's call is permitted by a
-// daemon whose `accepts` agree to the packages it offers, whatever either stamp:
-// older, newer, two builds of one tree, or none of versionator's shape. It is
-// asked once (`GetDaemon`), never stopped.
+/// Owner rulings 2026-12-04 (O3, O4): a session's call is permitted by a
+/// daemon whose `accepts` agree to the packages it offers, whatever either stamp:
+/// older, newer, two builds of one tree, or none of versionator's shape. It is
+/// asked once (`GetDaemon`), never stopped.
 #[tokio::test]
 async fn a_sessions_call_is_permitted_by_a_daemon_that_accepts_what_it_offers() {
     for (own, daemon_stamp) in [
@@ -417,9 +417,9 @@ async fn a_sessions_call_is_permitted_by_a_daemon_that_accepts_what_it_offers() 
     }
 }
 
-// A session's call is connect-only (owner, 2026-12-03): offering a NEWER
-// package than a daemon accepts, it is refused, naming both stamps (exit 48),
-// and the daemon is asked once and never stopped, idle or busy.
+/// A session's call is connect-only (owner, 2026-12-03): offering a NEWER
+/// package than a daemon accepts, it is refused, naming both stamps (exit 48),
+/// and the daemon is asked once and never stopped, idle or busy.
 #[tokio::test]
 async fn a_newer_revision_is_refused_by_a_daemon_that_cannot_serve_it_and_stops_nothing() {
     for hosted in [vec![], vec!["brisk-copper-moth"]] {
@@ -437,9 +437,9 @@ async fn a_newer_revision_is_refused_by_a_daemon_that_cannot_serve_it_and_stops_
     }
 }
 
-// A daemon gone between the discovery and the look (it exited, or was
-// killed) cannot be asked: a failed call, which the caller meets by
-// starting its own.
+/// A daemon gone between the discovery and the look (it exited, or was
+/// killed) cannot be asked: a failed call, which the caller meets by
+/// starting its own.
 #[tokio::test]
 async fn a_daemon_gone_before_it_is_asked_is_a_failed_call() {
     let gone = Called::Failed {
@@ -457,10 +457,10 @@ async fn a_daemon_gone_before_it_is_asked_is_a_failed_call() {
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
 }
 
-// A session's call that offers a package BELOW a daemon's floor is refused,
-// typed, and the daemon is never stopped: a newer daemon is not replaced by
-// an older client's. The
-// daemon's floor sits one above the package this build offers.
+/// A session's call that offers a package BELOW a daemon's floor is refused,
+/// typed, and the daemon is never stopped: a newer daemon is not replaced by
+/// an older client's. The
+/// daemon's floor sits one above the package this build offers.
 #[tokio::test]
 async fn a_revision_below_the_daemons_floor_never_stops_it() {
     let daemon = Daemon {
@@ -478,8 +478,8 @@ async fn a_revision_below_the_daemons_floor_never_stops_it() {
     assert_eq!(*daemon.asked.lock().unwrap(), ["get"]);
 }
 
-// A full name a command refuses is said as a diagnostic that carries each of
-// its args' values, not only its code.
+/// A full name a command refuses is said as a diagnostic that carries each of
+/// its args' values, not only its code.
 #[test]
 fn a_session_in_another_project_is_refused_carrying_its_name_and_both_projects() {
     let text = "projects/calm-otter/sessions/brisk-copper-moth";

@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use crate::{Exit, NeverStarted, ProcessControl, ProcessError};
 
+/// A process that never started answers a wait, and every look after it, with
+/// an exit carrying the reason, never blocking.
 #[test]
 fn a_never_started_wait_is_an_exit_with_its_detail() {
     let process = NeverStarted::because("the container CLI was not found");
@@ -24,6 +26,8 @@ fn a_never_started_wait_is_an_exit_with_its_detail() {
     assert_eq!(process.try_wait().unwrap(), Some(waited));
 }
 
+/// Terminating or killing a process that never started has nothing to end and
+/// succeeds.
 #[test]
 fn ending_a_never_started_process_is_nothing_to_end() {
     let process = NeverStarted::because("nothing ran");
@@ -32,6 +36,7 @@ fn ending_a_never_started_process_is_nothing_to_end() {
     assert_eq!(process.kill(), Ok(()));
 }
 
+/// A process I/O error carries its code and the system error text as its arg.
 #[test]
 fn a_process_io_error_says_its_code_and_the_error() {
     use coded_diagnostic::Diagnostic;

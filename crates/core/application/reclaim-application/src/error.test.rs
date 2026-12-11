@@ -25,6 +25,7 @@ fn no_session() -> AppError {
     }
 }
 
+/// A malformed age is a refusal with its own code and flag, value and error args, and its message shows the cause in words rather than as its code.
 #[test]
 fn a_bad_age_is_a_usage_error_with_its_own_code_and_args() {
     let error = bad_age();
@@ -40,6 +41,7 @@ fn a_bad_age_is_a_usage_error_with_its_own_code_and_args() {
     assert!(!english.contains("duration-text-"), "{english}");
 }
 
+/// A failure from the sessions layer passes through reclaim with its code, args and exit unchanged.
 #[test]
 fn a_sessions_failure_keeps_its_code_args_and_exit_code() {
     let cause = no_session();
@@ -50,6 +52,7 @@ fn a_sessions_failure_keeps_its_code_args_and_exit_code() {
     assert!(!error.args().is_empty());
 }
 
+/// A cache failure exits FAILED while keeping its cause's code and args.
 #[test]
 fn a_cache_failure_exits_failed_with_its_causes_code_and_args() {
     let error = ReclaimError::Cache(Box::new(bad_age()));
@@ -58,6 +61,7 @@ fn a_cache_failure_exits_failed_with_its_causes_code_and_args() {
     assert_eq!(error.args().len(), 3);
 }
 
+/// Every diagnostic reclaim can raise has a message in the English catalog.
 #[test]
 fn the_catalog_has_a_message_for_every_sample() {
     let samples = diagnostic_samples();
@@ -67,6 +71,7 @@ fn the_catalog_has_a_message_for_every_sample() {
     }
 }
 
+/// An unreadable configuration is a refusal that keeps its cause's code and args.
 #[test]
 fn an_unreadable_configuration_exits_failed_with_its_causes_code_and_args() {
     let error = ReclaimError::Config(Box::new(bad_age()));

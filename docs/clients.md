@@ -21,7 +21,8 @@ Either run
 ctxloom daemon ensure --format json
 ```
 
-which starts a daemon if none serves (detached, as any command's reach does)
+which starts a daemon if none serves (detached, as any command's reach does;
+refused inside a session, see "Inside a session" below)
 and prints one document, the answer under `value` (see
 [the output contract](#output-contract) below):
 
@@ -108,6 +109,16 @@ stderr after 1 s. Any other value is refused by name. A hook never waits that
 long: it waits its own bound or `CTXLOOM_DAEMON_WAIT`, whichever is less, and
 holds its facts instead. Giving up is exit 32, naming the last state seen (not
 started, warming or stalled).
+
+**Inside a session.** A client run with `CTXLOOM_SESSION` set (a session's child,
+hook or MCP server) is connect-only: it never starts a daemon and never stops or
+replaces one for its version, so it cannot race an install or a daemon swap. With
+no daemon serving it is refused with `ctxloom-compose-child-daemon-unreachable`
+(exit 48); a daemon that does not accept what it offers is refused with
+`daemon-api-client-version-skew` (exit 48). A hook that finds no daemon holds its
+facts as it does when a start fails. `daemon ensure`, `start` and `resolve` are
+refused with `ctxloom-compose-child-daemon-start-refused` (exit 48). The owner's
+terminal, with no `CTXLOOM_SESSION`, starts and replaces the daemon as above.
 
 ## 2. Connect
 

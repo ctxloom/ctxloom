@@ -89,6 +89,7 @@ fn uid(n: u8) -> String {
     uuid::Uuid::from_bytes([n; 16]).hyphenated().to_string()
 }
 
+/// A fresh ask is listed as waiting with its tool, input, options, ask time and the expiry its timeout implies, and is found by uid and by the child's engine request id.
 #[test]
 fn an_ask_is_listed_waiting_with_what_it_asks_and_when_it_runs_out() {
     let mut index = ApprovalIndex::new();
@@ -151,6 +152,7 @@ fn an_ask_is_listed_waiting_with_what_it_asks_and_when_it_runs_out() {
     assert_eq!(index.asked_by("c-1", "toolu-other"), None);
 }
 
+/// An answered ask records the chosen option, its kind and the message, and drops out of the waiting-only listing but stays in the full one.
 #[test]
 fn an_answered_ask_says_its_option_and_message_and_waits_no_more() {
     let mut index = ApprovalIndex::new();
@@ -183,6 +185,7 @@ fn an_answered_ask_says_its_option_and_message_and_waits_no_more() {
     assert_eq!(index.listed("projects/amber", None, false).len(), 1);
 }
 
+/// Expiry and withdrawal each settle an ask with their own state, and a settled ask is no longer listed as waiting.
 #[test]
 fn an_expired_or_withdrawn_ask_is_settled_so() {
     let mut index = ApprovalIndex::new();
@@ -222,6 +225,7 @@ fn an_expired_or_withdrawn_ask_is_settled_so() {
     assert_eq!(index.listed("projects/amber", None, true), vec![]);
 }
 
+/// A project's asks are listed oldest first, can be narrowed to one root session, never include another project's asks, and a project name is matched whole, not by prefix.
 #[test]
 fn the_listing_is_a_projects_asks_oldest_first_and_narrows_to_a_root() {
     let mut index = ApprovalIndex::new();
@@ -275,6 +279,7 @@ fn the_listing_is_a_projects_asks_oldest_first_and_narrows_to_a_root() {
     );
 }
 
+/// Asks recorded at the same instant are ordered by name, so the listing is stable.
 #[test]
 fn asks_asked_at_once_are_listed_by_name() {
     let mut index = ApprovalIndex::new();
@@ -297,6 +302,7 @@ fn asks_asked_at_once_are_listed_by_name() {
     );
 }
 
+/// A tombstone drops the stream's ask, a book from another domain is ignored, and a settling event on a stream holding no ask changes nothing.
 #[test]
 fn a_tombstone_closes_the_stream_and_another_domains_is_ignored() {
     let mut index = ApprovalIndex::new();
@@ -338,6 +344,7 @@ fn a_tombstone_closes_the_stream_and_another_domains_is_ignored() {
     assert_eq!(index.by_uid(&uid(4)), None);
 }
 
+/// Each ask state is worded exactly as the API's resource states it.
 #[test]
 fn a_state_is_worded_as_the_api_says_it() {
     assert_eq!(State::Waiting.word(), "waiting");
@@ -346,8 +353,7 @@ fn a_state_is_worded_as_the_api_says_it() {
     assert_eq!(State::Withdrawn.word(), "withdrawn");
 }
 
-// S32: what the port answers for a stream is its ask as the resource
-// message (`ctxloom.v1.Approval`).
+/// The projection answers a stream's ask as the `Approval` resource message under the projector's name, and an empty index has no view.
 #[test]
 fn the_projection_is_the_streams_ask_as_its_resource() {
     use held_projection::Model as _;

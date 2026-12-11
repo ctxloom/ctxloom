@@ -269,6 +269,7 @@ fn flag(out: &str, key: &str) -> String {
 
 // ---- the first four: every protection claim rests on them ---------------
 
+/// Nested mounts under a read-only parent apply parent first on podman, so a nested read-write mount is not shadowed and the protected paths hold.
 #[test]
 fn nested_mounts_apply_parent_first_on_podman() {
     let test = "nested";
@@ -298,6 +299,7 @@ fn nested_mounts_apply_parent_first_on_podman() {
     assert!(!root.exists(&proj.join(".git/hooks/h")));
 }
 
+/// A container cannot rename or remove an anchored ctxloom directory, so a protected path cannot be swapped for a planted tree.
 #[test]
 fn a_container_cannot_rename_an_anchored_ctxloom_directory() {
     let test = "anchor";
@@ -331,6 +333,7 @@ fn a_container_cannot_rename_an_anchored_ctxloom_directory() {
     );
 }
 
+/// A read-write user map of a scratch home cannot be used to rename the project or its parents.
 #[test]
 fn a_rw_map_of_a_scratch_home_cannot_have_the_project_or_its_parents_renamed() {
     let test = "anchor-map";
@@ -359,6 +362,7 @@ fn a_rw_map_of_a_scratch_home_cannot_have_the_project_or_its_parents_renamed() {
     assert!(!root.exists(&root.path("home/work2")));
 }
 
+/// A protected leaf that is absent is created owned by the user and mounted read-only, not left for the container to make as root.
 #[test]
 fn an_absent_protected_leaf_is_ensured_user_owned_and_mounted_read_only() {
     let test = "ensure";
@@ -390,6 +394,7 @@ fn an_absent_protected_leaf_is_ensured_user_owned_and_mounted_read_only() {
     assert!(!root.exists(&proj.join(".ctxloom/cache/x")));
 }
 
+/// On podman the masks hide the sensitive set (keys, store, config, daemon files) from the child while the rest of the home stays reachable.
 #[test]
 fn the_masks_hide_the_sensitive_set_on_podman() {
     let test = "masks";
@@ -441,6 +446,7 @@ fn the_masks_hide_the_sensitive_set_on_podman() {
     );
 }
 
+/// A read-write map of the home still masks the sensitive set, leaves the host's own files untouched and keeps the repository editable.
 #[test]
 fn a_rw_map_of_the_home_masks_the_sensitive_set_and_leaves_the_repo_editable() {
     let test = "masks-map";
@@ -493,6 +499,7 @@ fn probe_script(ports: &[u16]) -> String {
         .collect()
 }
 
+/// Only a host port listed in `network.host_ports` is reachable from the container; another live host listener stays closed.
 #[test]
 fn a_listed_host_port_is_open_and_an_unlisted_live_listener_stays_closed() {
     let test = "hostports";
@@ -514,6 +521,7 @@ fn a_listed_host_port_is_open_and_an_unlisted_live_listener_stays_closed() {
     assert_eq!(reach(&out, unlisted), "closed", "{out}");
 }
 
+/// With no host ports the host's loopback is closed to the container.
 #[test]
 fn with_no_host_ports_the_hosts_loopback_is_closed() {
     let test = "nohostports";

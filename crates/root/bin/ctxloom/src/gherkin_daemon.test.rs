@@ -103,6 +103,11 @@ pub(super) struct State {
     second: Option<PathBuf>,
     /// The daemon's round period, in milliseconds, when a step set one.
     poll_ms: Option<u64>,
+    /// Whether the daemon the scenario starts is run by its supervisor
+    /// (`daemon supervise`), which starts the server again after a crash.
+    supervised: bool,
+    /// The daemon directory of a supervised daemon, ended with the scenario.
+    supervised_dir: Option<PathBuf>,
     /// A stand-in `opencode`, when a scenario hosts a child on it.
     opencode_stub: Option<PathBuf>,
     /// Processes that hold sessions' locks until the scenario ends.
@@ -265,6 +270,11 @@ impl Drop for State {
             let _ = daemon.kill();
             let _ = daemon.wait();
         }
+        // A supervised server is its supervisor's child, no child of the
+        // scenario: it ends with the scenario, not at the lifeline's leisure.
+        if let Some(dir) = self.supervised_dir.take() {
+            end_supervised_in(&dir);
+        }
     }
 }
 
@@ -324,6 +334,16 @@ fn start_daemon_serving(w: &mut World, idle: u64, more: &[&str]) {
     let idle = idle.to_string();
     let poll = w.daemon_spec.poll_ms.map(|ms| ms.to_string());
     let mut args = vec!["daemon", "serve", "--idle-seconds", &idle];
+    if w.daemon_spec.supervised {
+        // The supervisor takes only the idle time: a scenario that sets a
+        // round period or a server option is of a bare server.
+        assert!(
+            poll.is_none() && more.is_empty(),
+            "a supervised daemon takes no server options"
+        );
+        args = vec!["daemon", "supervise", "--idle-seconds", &idle];
+        w.daemon_spec.supervised_dir = Some(daemon_dir(w));
+    }
     if let Some(poll) = &poll {
         args.extend(["--poll-ms", poll]);
     }
@@ -867,6 +887,7 @@ mkdir -p "$rec"
 pwd >> "$rec/child-cwds"
 printf '%s\n' "$*" >> "$rec/child-args"
 env > "$rec/child-env"
+ps -o args= -p "$PPID" > "$rec/parent" 2> /dev/null
 "#;
 
 const CHILD_STUB_TURNS: &str = r#"
@@ -2472,6 +2493,15 @@ fn discovery_if_serving(w: &World) -> Option<run_ports::Discovery> {
 /// write it was sent is applied, before it is answered.
 const DIE_AFTER_APPLY: &str = "test-die-after-apply";
 
+/// The daemon the scenario starts next is run by its supervisor
+/// (`ctxloom daemon supervise`, as a client's spawn runs it), so one killed
+/// under a call is started again by it: the restart a session's client waits
+/// for. A bare `daemon serve` has no supervisor, and nothing restarts it.
+#[given("the daemon is run by its supervisor")]
+fn daemon_supervised(w: &mut World) {
+    w.daemon_spec.supervised = true;
+}
+
 #[given(expr = "a child {string} that is open and idle")]
 fn child_idle(w: &mut World, child: String) {
     assert_eq!(child, "brisk-copper-moth", "the child the harness hosts");
@@ -3813,12 +3843,6 @@ fn hook_delivered(w: &mut World) {
     );
 }
 
-#[then("a ctxloom daemon serves for this home, started by that hook")]
-fn started_by_hook(w: &mut World) {
-    assert!(serving_now(w), "{}", daemon_log_text(w));
-    assert_eq!(daemons_logged(w), 1, "{}", daemon_log_text(w));
-}
-
 /// The session's transcript, as `session transcript show` gives it.
 fn transcript_lines(w: &World, harp: &str) -> Vec<Value> {
     let ran = run_now(
@@ -4184,6 +4208,7 @@ fn record_whole(w: &mut World) {
 #[then(expr = "the child {string} of {string} ran its first turn on {string}")]
 fn child_first_turn(w: &mut World, child: String, owner: String, text: String) {
     turn_on(w, &text);
+    hosted_as_asked(w, &child);
     let shown_child = until(w, "the child minted", DAEMON_WAIT, |w| {
         let ran = run_now(w, &["session", "show", &child, "--format", "json"]);
         (ran.code == 0).then(|| ran.json()["session"].clone())
@@ -4192,6 +4217,28 @@ fn child_first_turn(w: &mut World, child: String, owner: String, text: String) {
         shown_child["owner"],
         shown(w, &owner)["name"],
         "{shown_child}"
+    );
+}
+
+/// What the daemon under test hosts its children with: under a runner of
+/// their own when this variable says `runner` (session-runner design, R4),
+/// else the daemon itself. The suite's run sets it; it reaches the binary
+/// with the rest of the test process's passed variables.
+const HOSTING_VARIABLE: &str = "CTXLOOM_TEST_HOSTING";
+
+/// Under `CTXLOOM_TEST_HOSTING=runner`, the child `harp`'s engine was
+/// started by a `ctxloom runner` process, never by the daemon: its parent's
+/// command line, as the stub engine wrote it, is the runner verb's.
+fn hosted_as_asked(w: &World, harp: &str) {
+    if crate::tests::host_var(HOSTING_VARIABLE).as_deref() != Some("runner".as_ref()) {
+        return;
+    }
+    let parent = files::read(child_rec(w, harp).join("parent")).unwrap_or_default();
+    assert_eq!(
+        parent.split_whitespace().nth(1),
+        Some("runner"),
+        "the child's engine runs under its runner, not {parent:?}; the daemon's log:\n{}",
+        daemon_log_text(w)
     );
 }
 
@@ -4960,6 +5007,7 @@ fn written_whole(read: Option<String>) -> Option<String> {
     read.filter(|text| text.ends_with('\n'))
 }
 
+/// An environment file the stub has made but not finished (empty, or without a final newline) is not read as its environment; a whole one is.
 #[test]
 fn test_a_file_the_stub_has_made_but_not_filled_is_not_its_environment() {
     assert_eq!(written_whole(Some(String::new())), None);
@@ -6691,8 +6739,14 @@ fn tool_call(w: &mut World, owner: String, tool: String, child: String) {
     engine_calls(w, &owner, &tool, json!({ key: child }));
 }
 
-#[then("the tool answered once the new daemon had the close, and the close was applied once")]
-fn tool_retried(w: &mut World) {
+/// A session's MCP server never starts a daemon (owner, 2026-12-05), so a
+/// daemon killed under its write is replaced only by the daemon's own
+/// supervisor. The server waits for that restart (exponential backoff, up to
+/// a total of fifteen minutes, owner 2026-12-10), so the retry is ANSWERED
+/// whatever the timing: the tool is answered `closed`, by a daemon of another
+/// pid than the killed one, and the close was applied once.
+#[then("the tool was answered by the supervisor's restart, and the close was applied once")]
+fn tool_answered_by_restart(w: &mut World) {
     let session = tool_session(w);
     assert_eq!(session["closed"], true, "{session}");
     let old = w
@@ -6700,17 +6754,27 @@ fn tool_retried(w: &mut World) {
         .before_kill
         .clone()
         .expect("a daemon was killed");
-    let now = discovery_now(w);
     assert_ne!(
-        now.pid, old.pid,
-        "the tool's retry was answered by a new daemon"
-    );
-    assert!(
-        !files::exists(daemon_dir(w).join(DIE_AFTER_APPLY)),
-        "the switch was taken"
+        discovery_now(w).pid,
+        old.pid,
+        "the restart is another daemon: {}",
+        daemon_log_text(w)
     );
     let events = session_events(w, "brisk-copper-moth");
     assert_eq!(count_of(&events, "SessionClosed"), 1, "{events:?}");
+    // No client started the restart: the supervisor that ran the killed
+    // server is alive, and it is the one that runs the server now serving.
+    let dir = daemon_dir(w);
+    let supervisor = pid_in(&dir, "supervisor.pid").expect("a supervisor recorded");
+    assert!(
+        alive(supervisor),
+        "the supervisor outlived the server it restarted"
+    );
+    assert_eq!(
+        pid_in(&dir, "server.pid"),
+        Some(discovery_now(w).pid),
+        "the serving daemon is the supervisor's server"
+    );
 }
 
 /// The text an engine answers an Edit elicitation with.

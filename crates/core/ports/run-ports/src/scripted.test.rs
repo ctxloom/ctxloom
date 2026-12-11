@@ -5,6 +5,8 @@ use std::io::{BufRead, BufReader, Write};
 use super::{scripted_process, SCRIPTED_PID};
 use crate::Exit;
 
+/// What the caller writes to the scripted process's stdin is heard by the peer
+/// line by line, and what the peer says is read from its stdout.
 #[test]
 fn the_peer_hears_what_is_written_and_the_caller_reads_what_the_peer_says() {
     let (mut process, mut peer) = scripted_process();
@@ -19,6 +21,7 @@ fn the_peer_hears_what_is_written_and_the_caller_reads_what_the_peer_says() {
     assert_eq!(line, "out\n");
 }
 
+/// Dropping the process's stdin is the peer's end of input.
 #[test]
 fn dropping_stdin_is_the_peers_end_of_input() {
     let (process, mut peer) = scripted_process();
@@ -26,6 +29,8 @@ fn dropping_stdin_is_the_peers_end_of_input() {
     assert_eq!(peer.heard(), None);
 }
 
+/// The peer's exit ends the outputs and answers the wait with that exit; the
+/// process is not exited before.
 #[test]
 fn an_exit_ends_the_outputs_and_answers_the_wait() {
     let (process, peer) = scripted_process();
@@ -43,6 +48,8 @@ fn an_exit_ends_the_outputs_and_answers_the_wait() {
     assert_eq!(rest, "it fell over");
 }
 
+/// A kill ends the scripted process by signal 9, and a later peer exit does not
+/// change that.
 #[test]
 fn a_kill_ends_it_by_signal_and_the_first_ending_stands() {
     let (process, peer) = scripted_process();
@@ -54,6 +61,7 @@ fn a_kill_ends_it_by_signal_and_the_first_ending_stands() {
     assert_eq!(process.process.wait().unwrap().exit.signal, Some(9));
 }
 
+/// A last line with no newline is heard once input ends, then end of input.
 #[test]
 fn a_last_line_without_its_newline_is_heard_once_input_ends() {
     let (mut process, mut peer) = scripted_process();

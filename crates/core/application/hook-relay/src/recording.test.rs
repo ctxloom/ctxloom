@@ -1,6 +1,6 @@
 use super::{NotRecorded, Unrecorded};
 
-// An observation that is neither recorded nor held is the dropped kind.
+/// An observation that is neither recorded nor held is the dropped kind.
 #[test]
 fn test_a_not_recorded_observation_converts_to_a_dropped_one() {
     let not = NotRecorded {

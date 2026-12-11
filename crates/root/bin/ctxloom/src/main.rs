@@ -135,6 +135,15 @@ fn main() -> ExitCode {
     };
     // The process's environment, read once: everything below is handed it.
     let env = Arc::new(EnvSnapshot::from_process());
+    // The runner verb (ruling D7): hidden, run by the daemon alone, so it is
+    // no command of the command line's.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args
+        .get(1)
+        .is_some_and(|verb| verb == ctxloom_compose::daemon::RUNNER_VERB)
+    {
+        return ExitCode::from(ctxloom_compose::runner::main(args[1..].to_vec(), &env));
+    }
     let context = Context {
         version: version.to_string(),
         lock_protocol: file_lock::LOCK_PROTOCOL,
@@ -144,7 +153,7 @@ fn main() -> ExitCode {
     // deadlock any other thread's write (a wait's note, said from a worker).
     let (mut stdout, mut stderr) = (io::stdout(), io::stderr());
     ExitCode::from(ctxloom_cli::run(
-        std::env::args_os(),
+        args,
         &context,
         &catalog,
         &mut Wired::new(env, version),

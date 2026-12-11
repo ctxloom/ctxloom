@@ -19,6 +19,7 @@ fn host() -> HostRequest {
     }
 }
 
+/// Titling and distilling each run the agent the config's `infrastructure` key names for them, so the two can be different agents.
 #[tokio::test]
 async fn titling_and_distilling_each_run_the_agent_their_key_names() {
     let api = api(BOTH).await;
@@ -32,6 +33,7 @@ async fn titling_and_distilling_each_run_the_agent_their_key_names() {
     assert_eq!(title.request.run.agent, "small");
 }
 
+/// A function with no `infrastructure` key is off and refused with a typed code; an agent that happens to be called `distiller` is never picked up by name.
 #[tokio::test]
 async fn distilling_with_no_key_is_off_and_refused_by_name_never_found_as_distiller() {
     let api = api(TITLING_ONLY).await;
@@ -55,6 +57,7 @@ async fn distilling_with_no_key_is_off_and_refused_by_name_never_found_as_distil
     );
 }
 
+/// A function whose key names an agent the config does not declare is refused with the agent-unknown code.
 #[tokio::test]
 async fn a_function_naming_an_agent_the_config_does_not_declare_is_refused_with_its_code() {
     let api = api(UNKNOWN).await;

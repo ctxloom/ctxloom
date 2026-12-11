@@ -1,4 +1,4 @@
-//! The pending messages (D28 K3, D30). NEW-DESIGN. The streams are handed in
+//! The pending messages. The streams are handed in
 //! the orders a catch-up can hand them (no global position, S-d), to force the
 //! cross-stream races.
 
@@ -107,7 +107,7 @@ fn on_run(n: u8, incarnation: u32, first: u64, turns: &[&[&str]]) -> EventBook {
     book(RUN_DOMAIN, run_root(&text, incarnation), pages)
 }
 
-// K3: a message is pending from its MessageSent, in the order sent.
+/// A message is pending from its `MessageSent` onward, listed in the order sent and only under the session it was sent to.
 #[test]
 fn a_message_sent_is_pending_in_the_order_sent() {
     let (m1, m2) = (
@@ -122,9 +122,7 @@ fn a_message_sent_is_pending_in_the_order_sent() {
     assert!(pending.pending(&session(2).1).is_empty());
 }
 
-// A message was sent whether it is owed or not: delivered, carried by a turn
-// and a closed session's alike; only a message the session never was sent is
-// not.
+/// A message counts as sent whether it is still owed, delivered, carried by a turn or the session closed; only a message the session was never sent is not.
 #[test]
 fn a_message_once_sent_is_sent_however_it_ended() {
     let (carried, delivered, owed) = (
@@ -166,7 +164,7 @@ fn a_message_once_sent_is_sent_however_it_ended() {
     );
 }
 
-// One messaging system: the id a message answers is held with it.
+/// A pending message keeps the id of the message it replies to, since there is one messaging system.
 #[test]
 fn a_message_holds_the_id_it_answers() {
     let answer = PendingMessage {
@@ -180,7 +178,7 @@ fn a_message_holds_the_id_it_answers() {
     assert_eq!(pending.pending(&session(1).1), vec![answer]);
 }
 
-// K3: a turn that carries a message consumes it.
+/// A turn that carries a message consumes it, so it is no longer pending.
 #[test]
 fn a_turn_queued_with_a_message_consumes_it() {
     let (m1, m2) = (
@@ -195,8 +193,7 @@ fn a_turn_queued_with_a_message_consumes_it() {
     assert_eq!(pending.pending(&session(1).1), vec![m1]);
 }
 
-// The terminal wake: a primary's hook delivered messages on its own stream
-// (no run's turn carried them); those, and only those, are not pending.
+/// When a primary's hook delivers messages on its own stream (no run's turn carried them), those messages and only those stop being pending.
 #[test]
 fn a_delivery_on_the_session_consumes_the_messages_it_names() {
     let (m1, m2) = (
@@ -213,8 +210,7 @@ fn a_delivery_on_the_session_consumes_the_messages_it_names() {
     assert_eq!(pending.pending(&session(1).1), vec![m2]);
 }
 
-// S-d, the race: the run's TurnQueued is caught up before the MessageSent it
-// consumes; the message is still not pending.
+/// Streams are caught up in no common order, so a turn folded before the message it carries still consumes that message when it arrives.
 #[test]
 fn a_turn_folded_before_the_message_it_carries_still_consumes_it() {
     let m1 = message("m1", Delivery::Wake);
@@ -224,7 +220,7 @@ fn a_turn_folded_before_the_message_it_carries_still_consumes_it() {
     assert!(pending.pending(&session(1).1).is_empty());
 }
 
-// A run of another session consumes nothing of this one's.
+/// A run of another session consumes none of this session's messages.
 #[test]
 fn a_turn_of_another_session_consumes_nothing() {
     let m1 = message("m1", Delivery::Wake);
@@ -234,8 +230,7 @@ fn a_turn_of_another_session_consumes_nothing() {
     assert_eq!(pending.pending(&session(1).1), vec![m1]);
 }
 
-// A later page of a run stream adds to what it carried; a later run of the
-// session consumes as the first did.
+/// Later pages of a run stream, and later runs of the session, consume messages just as the first turn did.
 #[test]
 fn every_turn_of_every_run_of_the_session_consumes() {
     let (m1, m2, m3) = (
@@ -253,7 +248,7 @@ fn every_turn_of_every_run_of_the_session_consumes() {
     assert!(pending.pending(&session(1).1).is_empty());
 }
 
-// D-N: a closed session has nothing pending (no turn will carry it).
+/// A closed session has nothing pending and nothing owed, since no turn will carry it.
 #[test]
 fn a_closed_session_has_nothing_pending() {
     let m1 = message("m1", Delivery::Steer);
@@ -275,8 +270,7 @@ fn a_closed_session_has_nothing_pending() {
     assert!(pending.owed().is_empty());
 }
 
-// D1: a session resumed after its close takes work again, as the aggregate
-// folds it: what it is sent after the reopen is pending.
+/// A session resumed after its close takes work again, as the aggregate folds it, so what is sent after the reopen is pending.
 #[test]
 fn a_reopened_session_has_its_later_messages_pending() {
     let (m1, m2) = (
@@ -309,8 +303,7 @@ fn a_reopened_session_has_its_later_messages_pending() {
     assert_eq!(ids, ["m1", "m2"]);
 }
 
-// A tombstone closes a stream: the session folded afresh after it holds only
-// what follows, and a closed run or session leaves.
+/// A tombstone closes a stream: the session folded afresh holds only what follows it, and a tombstoned run or session leaves the model.
 #[test]
 fn a_stream_closed_by_a_tombstone_is_folded_afresh() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
@@ -337,7 +330,7 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh() {
     assert!(pending.pending(&session(1).1).is_empty());
 }
 
-// K3: what a driver acts on is the sessions with something pending.
+/// What a driver acts on, the owed list, is exactly the sessions that have something pending.
 #[test]
 fn the_owed_are_the_sessions_with_something_pending() {
     let (m1, m2) = (
@@ -351,7 +344,7 @@ fn the_owed_are_the_sessions_with_something_pending() {
     assert_eq!(pending.owed(), vec![(session(2).1, vec![m2])]);
 }
 
-// The model on the projector port folds what it is handed.
+/// The model on the projector port folds the book it is handed, under the name `pending-messages`.
 #[test]
 fn the_projector_port_folds_the_book_it_is_handed() {
     let m1 = message("m1", Delivery::Wake);
@@ -365,9 +358,7 @@ fn the_projector_port_folds_the_book_it_is_handed() {
     let _ = catch_up();
 }
 
-// S32: what the port answers for a stream is the session's pending messages,
-// as the resource message (`ctxloom.v1.Session`); a run stream's is
-// its run's session's.
+/// The projection answers a stream, or a run stream's session, as the `Session` resource listing its pending messages with their delivery.
 #[test]
 fn the_projection_is_the_sessions_pending_messages_as_its_resource() {
     use prost::Message as _;
@@ -415,8 +406,7 @@ impl held_projection::Fill for Recording {
     }
 }
 
-// S32: a model made filled reads a gap through its fill: a session's book
-// that starts past where the model is asks for the pages before it.
+/// A model given a fill asks it for the pages before a session book that starts past where the model is.
 #[test]
 fn a_filled_model_reads_a_gap_through_its_fill() {
     use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
@@ -445,8 +435,7 @@ fn a_filled_model_reads_a_gap_through_its_fill() {
     assert_eq!(*fill.0.lock().unwrap(), [(0, 2)]);
 }
 
-// A steer the run took into the turn in flight consumes its message as a turn
-// that carried it does.
+/// A steer the run takes into the turn in flight consumes its message as a turn that carried it does.
 #[test]
 fn a_message_joined_to_a_turn_in_flight_is_consumed() {
     let (m1, m2) = (
@@ -579,8 +568,7 @@ fn buffered(messages: &[&PendingMessage], events: Vec<RunEvent>) -> Pending {
     pending
 }
 
-// A turn recorded is buffered whole, its number the page that recorded it,
-// until a fed record names its messages: they are consumed either way.
+/// A queued turn is buffered whole, numbered by the page that recorded it, until a fed record drops it; its messages are consumed either way.
 #[test]
 fn a_turn_queued_is_unfed_until_a_turn_fed_drops_it() {
     let (m1, m2) = (
@@ -598,26 +586,7 @@ fn a_turn_queued_is_unfed_until_a_turn_fed_drops_it() {
     assert!(pending.unfed_runs().is_empty());
 }
 
-// A join's messages go into the turn it joined, not a turn of their own: its
-// entry names that turn beside the page that recorded the join.
-#[test]
-fn a_joined_steers_entry_names_the_turn_it_joined() {
-    let (m1, m2) = (
-        message("m1", Delivery::Wake),
-        message("m2", Delivery::Steer),
-    );
-    let pending = buffered(&[&m1, &m2], vec![queued(&["m1"]), joined(1, &["m2"])]);
-    let unfed = pending.unfed(&run_text(1, 1));
-    assert_eq!(
-        unfed
-            .iter()
-            .map(|e| (e.turn, e.into_turn))
-            .collect::<Vec<_>>(),
-        [(1, 1), (2, 1)]
-    );
-}
-
-// A steer taken into the turn in flight is an entry of its own, fed as steers.
+/// A steer joined into the turn in flight is a buffer entry of its own, fed as a steer, whose entry names the turn it joined beside the page that recorded the join.
 #[test]
 fn a_joined_steer_is_an_entry_of_its_own_fed_as_a_steer() {
     let (m1, m2) = (
@@ -631,8 +600,7 @@ fn a_joined_steer_is_an_entry_of_its_own_fed_as_a_steer() {
     );
 }
 
-// A partial feed's record drops the prefix it fed; what is left is fed as
-// steers (the turn's first was fed already).
+/// A partial feed's record drops the prefix it fed, and what is left is fed as steers since the turn's first message was fed already.
 #[test]
 fn a_fed_prefix_leaves_the_rest_of_the_turn_to_be_fed_as_steers() {
     let (m1, m2, m3) = (
@@ -650,8 +618,7 @@ fn a_fed_prefix_leaves_the_rest_of_the_turn_to_be_fed_as_steers() {
     );
 }
 
-// The engine started or ended the turn: it was fed, whatever the fed record
-// says, and is owed no more.
+/// A turn the engine started, completed, failed or interrupted was fed whatever the fed record says, and is owed no more.
 #[test]
 fn a_turn_the_engine_started_or_ended_is_no_longer_unfed() {
     let m1 = message("m1", Delivery::Wake);
@@ -686,9 +653,7 @@ fn a_turn_the_engine_started_or_ended_is_no_longer_unfed() {
     }
 }
 
-// The run ended with a turn unfed (a crash between its record and its feed):
-// its messages are pending again, for the session's next run; what was fed
-// stays consumed.
+/// If a run ends with a turn unfed (a crash between its record and its feed), its messages are pending again for the session's next run, and what was fed stays consumed.
 #[test]
 fn an_ended_runs_unfed_messages_are_pending_again() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
@@ -705,9 +670,7 @@ fn an_ended_runs_unfed_messages_are_pending_again() {
     assert!(pending.unfed_runs().is_empty());
 }
 
-// The sweep (or a lapsed lease) fails the turns a lost host left open, naming
-// their messages: that is the run's loss, not a feed, so what was never fed
-// is still given back when the run ends.
+/// A turn failed because its host was lost is the run's loss, not a feed, so messages never fed are still given back when the run ends.
 #[test]
 fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_fed() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
@@ -739,9 +702,7 @@ fn a_turn_failed_by_the_loss_of_its_host_does_not_count_as_fed() {
     assert_eq!(pending.pending(&session(1).1), vec![m2], "m1 was fed");
 }
 
-// A fed record states the past (owner 2026-12-05). The live race: the run
-// ended between the feed and its record; the record then follows the end and
-// the messages are consumed again, so the next run is not handed them.
+/// A fed record that follows the run's end (the run ended between feed and record) consumes its messages again, so the next run is not handed them.
 #[test]
 fn a_fed_record_after_the_runs_end_consumes_its_messages_again() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
@@ -754,8 +715,7 @@ fn a_fed_record_after_the_runs_end_consumes_its_messages_again() {
     assert!(pending.unfed_runs().is_empty());
 }
 
-// What the migration scans: the entries no fed record has dropped, of a live
-// run and of an ended one (given back), with no message resolved.
+/// The entries no fed record has dropped are listed, for live and for ended runs, until a fed record names them, with no message resolved.
 #[test]
 fn the_buffered_entries_of_live_and_ended_runs_are_listed_for_the_migration() {
     let mut pending = buffered(
@@ -793,8 +753,7 @@ fn the_buffered_entries_of_live_and_ended_runs_are_listed_for_the_migration() {
     assert!(pending.buffered_runs().is_empty());
 }
 
-// An entry whose MessageSent is not folded yet (the streams are caught up in
-// no order) is withheld, and so is every entry behind it: the feed's order.
+/// An entry whose `MessageSent` is not folded yet is withheld, and so is every entry behind it, to keep the feed's order.
 #[test]
 fn an_entry_whose_message_is_not_folded_yet_is_withheld_with_those_behind_it() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
@@ -818,8 +777,7 @@ fn an_entry_whose_message_is_not_folded_yet_is_withheld_with_those_behind_it() {
     );
 }
 
-// A closed session is fed nothing, and a tombstone on the run stream or the
-// session's drops what it held.
+/// A closed session is fed nothing, and a tombstone on the run stream drops what it held.
 #[test]
 fn a_closed_session_or_a_tombstoned_run_has_nothing_unfed() {
     let m1 = message("m1", Delivery::Wake);
@@ -844,7 +802,7 @@ fn a_closed_session_or_a_tombstoned_run_has_nothing_unfed() {
     assert!(gone.unfed(&run_text(1, 1)).is_empty());
 }
 
-// Each run is its own buffer, listed by its root.
+/// Each run is its own buffer, listed under its run root.
 #[test]
 fn every_run_with_something_unfed_is_listed_by_its_root() {
     let (m1, m2) = (message("m1", Delivery::Wake), message("m2", Delivery::Wake));
@@ -901,8 +859,7 @@ fn with_history(settled: u8, extra_runs: u32) -> Pending {
     pending
 }
 
-// What plan reads each round (what is owed, which runs have something unfed)
-// costs the same however many runs have ended.
+/// Reading what is owed and which runs have something unfed costs the same however many runs have ended, so the per-round plan does not slow as history grows.
 #[test]
 fn reading_what_is_owed_costs_the_same_however_many_runs_have_ended() {
     let read = |p: &Pending| (p.owed(), p.unfed_runs());
@@ -913,7 +870,7 @@ fn reading_what_is_owed_costs_the_same_however_many_runs_have_ended() {
     assert_eq!(few_work, many_work);
 }
 
-// The same, over sessions that have nothing outstanding.
+/// Reading what is owed visits only the sessions with something outstanding, not every settled session.
 #[test]
 fn reading_what_is_owed_visits_only_the_sessions_with_something_outstanding() {
     let (few, few_work) = work_of(&with_history(5, 1), Pending::owed);
@@ -922,7 +879,7 @@ fn reading_what_is_owed_visits_only_the_sessions_with_something_outstanding() {
     assert_eq!(few_work, many_work);
 }
 
-// The index of what runs carry follows a run's ids over its life.
+/// The index of what runs carry follows a run's ids over its life: carried by a turn, given back at an unfed end, carried again by a late fed record, and owed again after the run's tombstone.
 #[test]
 fn what_a_run_carries_follows_its_turns_its_end_and_its_tombstone() {
     let m1 = message("m1", Delivery::Wake);

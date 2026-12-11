@@ -7,6 +7,7 @@ fn ids(needs: &[Need]) -> Vec<&str> {
     needs.iter().map(|need| need.id.as_str()).collect()
 }
 
+/// The preview asks, in order, the output folder, the guidance mode, one confirm per shipped companion and a free-form companion list, each with its kind, text and suggestion.
 #[test]
 fn test_the_needs_are_the_folder_the_guidance_each_shipped_companion_then_by_name() {
     let asked = needs(&["mempalace".to_string()], false);
@@ -51,11 +52,13 @@ fn test_the_needs_are_the_folder_the_guidance_each_shipped_companion_then_by_nam
     );
 }
 
+/// With no answers nothing is chosen, so every default applies.
 #[test]
 fn test_nothing_answered_chooses_nothing() {
     assert_eq!(chosen(&[]), Chosen::default());
 }
 
+/// The output folder answer is trimmed, and a blank one falls back to the suggested folder.
 #[test]
 fn test_the_folder_answered_is_written_trimmed_and_a_blank_one_is_the_suggestion() {
     let given = |text: &str| vec![(OUTPUT_DIR_ID.to_string(), Given::Text(text.to_string()))];
@@ -67,6 +70,7 @@ fn test_the_folder_answered_is_written_trimmed_and_a_blank_one_is_the_suggestion
     assert_eq!(chosen(&given("out/")).premised, None);
 }
 
+/// The guidance answer is matched case-insensitively against its two words; anything else falls back to on-demand.
 #[test]
 fn test_the_guidance_answered_is_one_of_its_words_else_the_suggestion() {
     let given = |word: &str| vec![(PREMISED_ID.to_string(), Given::Chosen(word.to_string()))];
@@ -86,6 +90,7 @@ fn test_the_guidance_answered_is_one_of_its_words_else_the_suggestion() {
     assert_eq!(chosen(&given("always")).output_dir, None);
 }
 
+/// When the default setup needs a runtime the runtime question comes last, once, offering the three runtime words.
 #[test]
 fn test_the_runtime_is_asked_last_and_once_when_the_default_setup_wants_it() {
     let asked = needs(&["mempalace".to_string()], true);
@@ -109,6 +114,7 @@ fn test_the_runtime_is_asked_last_and_once_when_the_default_setup_wants_it() {
     );
 }
 
+/// The runtime answer is accepted trimmed and case-insensitively when it is one of the three words, and dropped otherwise.
 #[test]
 fn test_the_runtime_answer_is_one_of_the_three_axes_and_nothing_else() {
     let answered =

@@ -82,11 +82,9 @@ fn answer() -> DepsAnswer {
     DepsAnswer::Pulled(v1::PullDependenciesResponse::default())
 }
 
-// Step 10c U4: a recorded install is written as its tree, its files with
-// their executable bit, and git's own id of it, asked of the remotes at
-// the repository the identity names (its url) and cached where the slot
-// says; the registry and the lock are written only where they differ from
-// the files as they are.
+/// A recorded install is written as its tree, files with their executable bit and git's own tree id
+/// asked of the remotes, cached where the slot says; the registry and lock are written only where
+/// they differ from the files on disk (step 10c U4).
 #[test]
 fn a_recorded_install_is_written_with_gits_tree_id_and_an_unchanged_file_not_at_all() {
     let files = files();

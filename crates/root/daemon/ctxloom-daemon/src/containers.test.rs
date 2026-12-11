@@ -10,6 +10,8 @@ use super::mount_selection;
 
 const HOME: &str = "/h/.ctxloom";
 
+/// The planner masks the store's database file and the seal keys directory under their owners'
+/// names, so a container never sees either.
 #[test]
 fn the_stores_file_and_the_seal_keys_directory_are_masked_by_their_owners_names() {
     let tree = FakeTree::new()
@@ -36,6 +38,8 @@ fn the_stores_file_and_the_seal_keys_directory_are_masked_by_their_owners_names(
     );
 }
 
+/// A container child on a machine with no container engine is refused with the no-engine reason and
+/// started nowhere.
 #[test]
 fn a_container_child_on_a_machine_with_no_engine_is_refused_and_started_nowhere() {
     use ctxloom_compose::container_launcher::errmsg;
@@ -62,6 +66,8 @@ fn a_container_child_on_a_machine_with_no_engine_is_refused_and_started_nowhere(
     assert_eq!(refused.detail, errmsg::NO_ENGINE);
 }
 
+/// With no container engine there is no container to remove for a lost run, so the release answers
+/// "nothing".
 #[test]
 fn a_machine_with_no_engine_has_no_container_to_remove_for_a_lost_run() {
     use isolation_ports::ContainerReleased;

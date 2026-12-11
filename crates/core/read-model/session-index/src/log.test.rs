@@ -63,6 +63,7 @@ fn arm(entry: Option<v1::LogEntry>) -> Arm {
     entry.expect("an entry").entry.expect("an arm")
 }
 
+/// A submitted prompt folds into a prompt entry dated at its event's instant, with the first sequence number.
 #[test]
 fn a_prompt_is_a_prompt_entry_at_its_events_instant() {
     let mut p = Projection::new();
@@ -80,8 +81,7 @@ fn a_prompt_is_a_prompt_entry_at_its_events_instant() {
     );
 }
 
-// Every delta is an entry of its own (owner ruling 2026-11-08); a reader
-// joins a message's pieces (`conversation::join`).
+/// Every assistant text delta is a words entry of its own, carrying its message id, index and final flag; a reader joins a message's pieces afterwards.
 #[test]
 fn every_delta_is_a_words_entry() {
     let mut p = Projection::new();
@@ -105,8 +105,7 @@ fn every_delta_is_a_words_entry() {
     assert_eq!(last.index, 2);
 }
 
-// Ruling 58: the entry says how the call ended when the engine said, and
-// carries no status when it did not (claude's).
+/// A tool entry reports how the call ended when the engine said, and carries no status when it did not.
 #[test]
 fn a_tool_entry_carries_the_calls_status_when_it_is_known() {
     for (status, said) in [
@@ -133,10 +132,7 @@ fn a_tool_entry_carries_the_calls_status_when_it_is_known() {
     assert_eq!(unknown.status, None, "no status where the engine said none");
 }
 
-// Ruling B and the owner's of 2026-11-24: neither the tool's input (it can
-// hold whole files) nor its result is in the entry: each is its size and
-// SHA-256, and the entry names the tool. A new call records the input's size
-// and digest and no text.
+/// Neither a tool's input (it can hold whole files) nor its result is stored in the entry: each is its size and SHA-256 beside the tool's name, and a call recorded without the input text has none.
 #[test]
 fn a_tool_recorded_without_its_input_text_reads_as_size_and_digest_only() {
     let mut called = tool();
@@ -163,8 +159,7 @@ fn a_tool_recorded_without_its_input_text_reads_as_size_and_digest_only() {
     );
 }
 
-// A call that carries its input text (recorded with or without the size and
-// digest beside it) reads with that text, whole, in its entry.
+/// A call recorded with its input text reads with that text whole in its entry, with the size and digest worked out.
 #[test]
 fn a_tool_entry_carries_the_input_text_with_its_size_and_digest() {
     let Arm::Tool(entry) = arm(Projection::new().fold(7, at(0), &SessionEvent::ToolCalled(tool())))
@@ -179,6 +174,7 @@ fn a_tool_entry_carries_the_input_text_with_its_size_and_digest() {
     );
 }
 
+/// A turn end, a compaction (before and after, keeping only the summary's size and digest) and a conversation clear each fold into their own entry arm.
 #[test]
 fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
     let mut p = Projection::new();
@@ -244,9 +240,7 @@ fn a_turn_end_a_compaction_and_a_clear_have_their_own_arms() {
     );
 }
 
-// s4-Q14, H3 (PROPOSAL, the owner's to word): a fact a hook dropped is a
-// gap entry in its place: which, why, and when the hook dropped it (its
-// clock, not the entry's `time`, which is when the gap was recorded).
+/// A fact a hook dropped appears as a gap entry in its place, naming what was dropped, why and when the hook dropped it, while the entry's own time is when the gap was recorded.
 #[test]
 fn a_capture_gap_is_a_gap_entry_in_its_place() {
     let mut p = Projection::new();
@@ -275,8 +269,7 @@ fn a_capture_gap_is_a_gap_entry_in_its_place() {
     assert_eq!(gap.dropped_at.map(|t| t.seconds), Some(1_700_000_050));
 }
 
-// Owner 2026-11-15 (SessionEnded retired in place): a stream's SessionEnded
-// makes no entry and takes no seq.
+/// The retired session-ended event makes no entry and takes no sequence number.
 #[test]
 fn a_retired_session_end_makes_no_entry_and_takes_no_seq() {
     let mut p = Projection::new();
@@ -294,8 +287,7 @@ fn a_retired_session_end_makes_no_entry_and_takes_no_seq() {
     assert_eq!(p.entries(), 2);
 }
 
-// seq is the projector's: the order entries were made in, by the stream's
-// order, counting entries and not stream pages.
+/// The sequence number counts entries in stream order, not stream pages, so events that make no entry leave no hole.
 #[test]
 fn seq_counts_entries_in_stream_order_not_pages() {
     let mut p = Projection::new();
@@ -312,6 +304,7 @@ fn seq_counts_entries_in_stream_order_not_pages() {
     assert_eq!(p.entries(), 3);
 }
 
+/// An event that is not a log event adds no entry.
 #[test]
 fn an_event_that_is_not_the_logs_adds_no_entry() {
     let mut p = Projection::new();
@@ -319,7 +312,7 @@ fn an_event_that_is_not_the_logs_adds_no_entry() {
     assert_eq!(p.entries(), 0);
 }
 
-// The store delivers a page again (a catch-up restarts): no entry is doubled.
+/// When the store delivers a page again, as a catch-up restart does, no entry is doubled and the repeat takes no sequence number.
 #[test]
 fn a_page_handed_again_adds_no_entry() {
     let mut p = Projection::new();
@@ -332,8 +325,7 @@ fn a_page_handed_again_adds_no_entry() {
     );
 }
 
-// The log names no session, harp or engine: the proto has no field for one,
-// so the proto3 JSON of an entry cannot either.
+/// The log names no session, harp or engine, so an entry's proto3 JSON has no field for one.
 #[test]
 fn an_entrys_json_names_no_session_harp_or_engine() {
     let entry = Projection::new()
@@ -346,8 +338,7 @@ fn an_entrys_json_names_no_session_harp_or_engine() {
     assert!(json.get("prompt").is_some(), "{json}");
 }
 
-// The engine extension point: what an adapter attached reaches the entry's
-// `extra` as it was, in every arm, and no common field changes.
+/// What an engine adapter attached to an observation reaches the entry's `extra` unchanged in every arm, without changing any common field, and nothing is carried when none was attached.
 #[test]
 fn an_observations_engine_data_is_the_entrys_extra_and_nothing_else() {
     let extra: BTreeMap<String, String> =
@@ -375,8 +366,7 @@ fn an_observations_engine_data_is_the_entrys_extra_and_nothing_else() {
     assert_eq!(with(SessionEvent::PromptSubmitted(asked)).extra, extra);
 }
 
-// Owner 2026-11-30: a tool's start is a log entry of its own: names, no input
-// (not even its size), the engine's data as `extra`.
+/// A tool's start is a log entry of its own naming the tool, with no input, not even its size, and the engine's data as `extra`.
 #[test]
 fn a_tool_start_is_an_entry_of_its_own_with_no_input() {
     let started = sessions::ToolStarted {
@@ -404,6 +394,7 @@ fn a_tool_start_is_an_entry_of_its_own_with_no_input() {
     );
 }
 
+/// A failed tool becomes a log entry with the call's names and the error's size and digest, not its text.
 #[test]
 fn tool_failed_is_a_log_entry_with_the_calls_names_and_the_errors_size_and_digest() {
     let failed = sessions::ToolFailed {
@@ -439,6 +430,7 @@ fn tool_failed_is_a_log_entry_with_the_calls_names_and_the_errors_size_and_diges
     );
 }
 
+/// A failed turn becomes a log entry with its error class, carrying the engine's data as `extra`.
 #[test]
 fn turn_failed_is_a_log_entry() {
     let failed = sessions::TurnFailed {
@@ -466,6 +458,7 @@ fn turn_failed_is_a_log_entry() {
     );
 }
 
+/// A subagent start becomes a subagent entry in the started state.
 #[test]
 fn subagent_started_is_a_log_entry() {
     let started = sessions::SubagentStarted {
@@ -488,6 +481,7 @@ fn subagent_started_is_a_log_entry() {
     );
 }
 
+/// A subagent stop becomes a subagent entry in the stopped state.
 #[test]
 fn subagent_stopped_is_a_log_entry() {
     let stopped = sessions::SubagentStopped {
@@ -504,6 +498,7 @@ fn subagent_stopped_is_a_log_entry() {
     ));
 }
 
+/// A notification becomes a log entry with its type and title.
 #[test]
 fn notified_is_a_log_entry() {
     let note = sessions::Notified {
@@ -525,6 +520,7 @@ fn notified_is_a_log_entry() {
     );
 }
 
+/// A denied tool becomes a log entry naming the tool and the reason.
 #[test]
 fn tool_denied_is_a_log_entry() {
     let denied = sessions::ToolDenied {
@@ -548,6 +544,7 @@ fn tool_denied_is_a_log_entry() {
     );
 }
 
+/// The end of an engine session becomes a log entry with its native session and reason.
 #[test]
 fn engine_session_ended_is_a_log_entry() {
     let ended = sessions::EngineSessionEnded {
@@ -567,6 +564,7 @@ fn engine_session_ended_is_a_log_entry() {
     );
 }
 
+/// An MCP elicitation being asked becomes an elicitation entry in the asked state.
 #[test]
 fn elicitation_asked_is_a_log_entry() {
     let asked = sessions::ElicitationAsked {
@@ -590,6 +588,7 @@ fn elicitation_asked_is_a_log_entry() {
     );
 }
 
+/// An answered elicitation becomes an elicitation entry in the answered state carrying the action.
 #[test]
 fn elicitation_answered_is_a_log_entry() {
     let answered = sessions::ElicitationAnswered {
@@ -607,6 +606,7 @@ fn elicitation_answered_is_a_log_entry() {
     ));
 }
 
+/// A prompt expansion becomes a log entry with its type, command and the sizes and digest of the expansion.
 #[test]
 fn prompt_expanded_is_a_log_entry() {
     let expanded = sessions::PromptExpanded {
@@ -634,6 +634,7 @@ fn prompt_expanded_is_a_log_entry() {
     );
 }
 
+/// A loaded instructions file becomes a log entry with its path, memory type and load reason.
 #[test]
 fn instructions_loaded_is_a_log_entry() {
     let loaded = sessions::InstructionsLoaded {
@@ -657,6 +658,7 @@ fn instructions_loaded_is_a_log_entry() {
     );
 }
 
+/// A created task becomes a task entry in the created state.
 #[test]
 fn task_created_is_a_log_entry() {
     let task = sessions::TaskCreated {
@@ -673,6 +675,7 @@ fn task_created_is_a_log_entry() {
     ));
 }
 
+/// A completed task becomes a task entry in the completed state.
 #[test]
 fn task_completed_is_a_log_entry() {
     let task = sessions::TaskCompleted {

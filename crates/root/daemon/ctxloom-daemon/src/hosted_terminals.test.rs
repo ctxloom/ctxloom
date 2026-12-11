@@ -25,6 +25,8 @@ fn any_of<M: angzarr_embedded::markup::DomainMessage>(message: &M) -> Any {
     Any::from_msg(&message.to_wire()).unwrap()
 }
 
+/// The daemon reads a run's start then its end as the exit; an end with no start before it is a
+/// failure that it never started.
 #[test]
 fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
     let started = page(any_of(&runs::RunnerStartedRecorded {
@@ -54,6 +56,7 @@ fn the_daemon_reads_the_start_then_the_end_as_the_exit() {
     assert!(!seen.closed);
 }
 
+/// A session-closed event on the session stream is read as the session being closed.
 #[test]
 fn the_daemon_reads_the_session_closed() {
     let closed = page(any_of(&sessions::SessionClosed {
@@ -70,6 +73,7 @@ struct Counting {
     handed: AtomicUsize,
     reads: AtomicUsize,
     heads: AtomicUsize,
+    failing: std::sync::atomic::AtomicBool,
 }
 
 impl Counting {
@@ -79,6 +83,7 @@ impl Counting {
             handed: AtomicUsize::new(0),
             reads: AtomicUsize::new(0),
             heads: AtomicUsize::new(0),
+            failing: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -114,6 +119,11 @@ impl Edge for Counting {
     }
 
     async fn events(&self, cover: &Cover, from: u64) -> Result<Vec<EventPage>, StoreError> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(StoreError::Unavailable(
+                angzarr_embedded::angzarr_ports::Cause::new("test.read-failed", []),
+            ));
+        }
         let pages: Vec<EventPage> = self
             .streams
             .lock()
@@ -185,8 +195,8 @@ impl Followed {
     }
 }
 
-// A terminal's finish asks again and again: what a pass decodes must be what
-// the streams gained since the last pass, not the streams from their start.
+/// A terminal's repeated finish checks decode only what the streams gained since the last pass,
+/// never the streams from their start, and keep what was already seen.
 #[test]
 fn a_pass_reads_only_what_the_streams_gained_since_the_last() {
     let w = Followed::new();
@@ -222,8 +232,7 @@ fn a_pass_reads_only_what_the_streams_gained_since_the_last() {
     assert!(reports.seen(&w.at).closed);
 }
 
-// An idle terminal reads no stream: a pass over streams whose heads did not
-// move costs head lookups, never a read.
+/// A pass over streams whose heads did not move costs head lookups and never a read.
 #[test]
 fn an_idle_pass_reads_no_stream() {
     let w = Followed::new();
@@ -243,8 +252,8 @@ fn an_idle_pass_reads_no_stream() {
     );
 }
 
-// Another session's hook captures commit to other streams: they cost this
-// terminal head lookups, not a read of its own streams.
+/// Other sessions' commits to other streams cost this terminal head lookups only, never a read of
+/// its own streams.
 #[test]
 fn commits_to_another_stream_cause_no_read_of_this_terminals_streams() {
     let w = Followed::new();
@@ -261,7 +270,7 @@ fn commits_to_another_stream_cause_no_read_of_this_terminals_streams() {
     assert_eq!(w.edge.reads.load(Ordering::SeqCst), 0);
 }
 
-// A moved head is read, from where the last pass stopped.
+/// A stream whose head moved is read once, from where the last pass stopped.
 #[test]
 fn a_moved_head_is_read_from_where_the_last_pass_stopped() {
     let w = Followed::new();
@@ -275,8 +284,25 @@ fn a_moved_head_is_read_from_where_the_last_pass_stopped() {
     assert_eq!(w.edge.handed.load(Ordering::SeqCst), 1);
 }
 
-// A stream is the one its id names: an id that is no UUID names none, and is
-// refused rather than followed or written as the nil UUID's stream.
+/// A stream that cannot be read is reported as a failure rather than taken for no gain, and the
+/// next pass reads the missed pages.
+#[test]
+fn a_stream_that_cannot_be_read_is_reported_not_taken_for_an_empty_gain() {
+    let w = Followed::new();
+    let reports = w.reports();
+    w.edge.push(&w.run, started());
+    w.edge.failing.store(true, Ordering::SeqCst);
+    let seen = reports.seen(&w.at);
+    assert!(seen.failed.is_some(), "the read failure is reported");
+    assert_eq!(seen.started, None);
+
+    w.edge.failing.store(false, Ordering::SeqCst);
+    let seen = reports.seen(&w.at);
+    assert_eq!(seen.started, Some(7), "the pages it missed are read after");
+}
+
+/// A stream is the one its id names: an id that is no UUID, or the nil UUID, is refused instead of
+/// followed or written as the nil stream.
 #[test]
 fn a_stream_id_that_is_no_uuid_has_no_cover() {
     for id in ["not a uuid", "", "00000000-0000-0000-0000-000000000000"] {
@@ -309,7 +335,8 @@ fn waited_on(
     (waited, runtime)
 }
 
-// A waiting frontend is woken by the store's commit, not by a timer.
+/// A commit landing between arming the wait and waiting is not missed: the wait returns at once
+/// instead of running its pause.
 #[test]
 fn a_commit_after_the_arming_ends_the_wait_before_its_pause() {
     let signal = angzarr_embedded::angzarr_ports::CommitSignal::new();
@@ -322,6 +349,8 @@ fn a_commit_after_the_arming_ends_the_wait_before_its_pause() {
     assert!(began.elapsed() < std::time::Duration::from_secs(5));
 }
 
+/// A waiting frontend is woken by the store's commit, not by a timer, so a commit during the wait
+/// ends it before its pause.
 #[test]
 fn a_commit_during_the_wait_ends_it_before_its_pause() {
     let signal = angzarr_embedded::angzarr_ports::CommitSignal::new();
@@ -338,7 +367,7 @@ fn a_commit_during_the_wait_ends_it_before_its_pause() {
     assert!(began.elapsed() < std::time::Duration::from_secs(5));
 }
 
-// The pause is the bound when nothing commits.
+/// With no commit the wait lasts its pause, which is the bound.
 #[test]
 fn without_a_commit_the_wait_lasts_its_pause() {
     let signal = angzarr_embedded::angzarr_ports::CommitSignal::new();

@@ -3,6 +3,8 @@
 
 use crate::{diagnostic_samples, EN_US};
 
+/// Each runner error has a `runner-core-` code and an en-US catalog line that mentions exactly the
+/// args the error carries, so no message names a missing arg or drops one.
 #[test]
 fn every_diagnostic_has_a_message_using_exactly_its_args() {
     let (name, catalog) = EN_US;
@@ -31,6 +33,8 @@ fn every_diagnostic_has_a_message_using_exactly_its_args() {
     }
 }
 
+/// The runner's errors (tool not granted, feed behind a refused message, feed citing no recorded
+/// page, outage warning with no token, no engine to take a feed) keep their stable codes.
 #[test]
 fn the_runners_errors_have_codes_of_their_own() {
     let codes: Vec<String> = diagnostic_samples()
@@ -41,7 +45,10 @@ fn the_runners_errors_have_codes_of_their_own() {
         codes,
         [
             "runner-core-tool-not-granted",
-            "runner-core-feed-behind-refused"
+            "runner-core-feed-behind-refused",
+            "runner-core-feed-uncited",
+            "runner-core-warning-untokened",
+            "runner-core-no-engine",
         ]
     );
 }

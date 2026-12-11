@@ -144,8 +144,8 @@ fn new_bundle() -> Operation {
     }
 }
 
-// A new directory is built whole under the request's staging, and only
-// then renamed in: at its `staged` point the target is not there yet.
+/// A new directory is built whole in the request's staging and only then renamed in, so at
+/// the staged point the target does not exist yet and nothing is left staged after.
 #[test]
 fn test_a_new_directory_is_staged_whole_under_state_and_then_renamed_in() {
     let (fs, ops) = setup();
@@ -175,8 +175,8 @@ fn test_a_new_directory_is_staged_whole_under_state_and_then_renamed_in() {
     );
 }
 
-// NOREPLACE (D4): a directory that appeared meanwhile is never renamed
-// over; it is left as it was, and the staging is dropped.
+/// If a directory appears at the target while staging, it is never renamed over; the
+/// operation reports it exists, the other directory is untouched, and the staging is dropped.
 #[test]
 fn test_a_new_directory_is_never_renamed_over_one_that_appeared_meanwhile() {
     let (fs, ops) = setup();
@@ -208,8 +208,8 @@ fn test_a_new_directory_is_never_renamed_over_one_that_appeared_meanwhile() {
     );
 }
 
-// A file is written under the staging and renamed over its target; no
-// temporary is ever beside the target.
+/// A file replace is written under the staging and renamed over its target, so no temporary
+/// file ever sits beside the target.
 #[test]
 fn test_a_file_is_replaced_from_the_staging_never_from_beside_it() {
     let (fs, ops) = setup();
@@ -241,21 +241,8 @@ fn test_a_file_is_replaced_from_the_staging_never_from_beside_it() {
     assert!(files(&fs, "state/staging").is_empty());
 }
 
-// A file in a directory not yet there (a first fragment) has its
-// directory made.
-#[test]
-fn test_a_file_is_replaced_into_a_directory_not_yet_there() {
-    let (fs, ops) = setup();
-    let (done, _) = operate(&fs, &ops, &replace_of(&fs, "config.yaml", "x: 1\n"));
-    assert_eq!(done, Operated::Done);
-    assert_eq!(
-        read(&fs, "config.yaml").as_deref(),
-        Some(b"x: 1\n".as_slice())
-    );
-}
-
-// A removal renames the path into its request's trash slot, whole, at
-// the path it had below the tree; then its `trashed` point.
+/// A removal moves the whole path into its request's trash slot at the same relative path,
+/// then reports the trashed point.
 #[test]
 fn test_a_removal_renames_the_path_into_its_request_s_trash_slot_whole() {
     let (fs, ops) = setup();
@@ -274,8 +261,8 @@ fn test_a_removal_renames_the_path_into_its_request_s_trash_slot_whole() {
     );
 }
 
-// A removal retried after its rename (the path in the slot, gone from the
-// tree) is done; one of nothing is missing.
+/// Retrying a removal already in its own slot is done, while the same removal from another
+/// request, with nothing left to move, is reported missing.
 #[test]
 fn test_a_removal_already_in_its_slot_is_done_and_one_of_nothing_is_missing() {
     let (fs, ops) = setup();
@@ -300,7 +287,8 @@ fn test_a_removal_already_in_its_slot_is_done_and_one_of_nothing_is_missing() {
     );
 }
 
-// A move is one rename, never over what is at its target.
+/// A move is a single rename that is refused when something already stands at the target, and
+/// otherwise lands the whole tree there.
 #[test]
 fn test_a_move_is_one_rename_never_over_its_target() {
     let (fs, ops) = setup();
@@ -331,8 +319,8 @@ fn test_a_move_is_one_rename_never_over_its_target() {
     assert!(files(&fs, "content/bundles/v2/a").is_empty());
 }
 
-// A request's earlier staging (a try killed after staging, then retried
-// by the same daemon) is dropped before it builds afresh.
+/// A retried request discards its own earlier staging before building afresh, so stale staged
+/// files never reach the result.
 #[test]
 fn test_a_retry_drops_its_request_s_earlier_staging_first() {
     let (fs, ops) = setup();
@@ -353,7 +341,8 @@ fn test_a_retry_drops_its_request_s_earlier_staging_first() {
     );
 }
 
-// A daemon's start sweeps the staging whole; the trash is left.
+/// Sweeping at daemon start clears the whole staging area but keeps the trash, and sweeping
+/// nothing is fine.
 #[test]
 fn test_the_sweep_drops_the_staging_and_leaves_the_trash() {
     let (fs, ops) = setup();
@@ -376,7 +365,7 @@ fn test_the_sweep_drops_the_staging_and_leaves_the_trash() {
         .expect("a sweep of nothing is done");
 }
 
-// A slot is purged whole, and only its own.
+/// Purging a trash slot removes only that slot, and purging a slot that is gone succeeds.
 #[test]
 fn test_a_purge_drops_its_slot_alone() {
     let (fs, ops) = setup();
@@ -391,8 +380,8 @@ fn test_a_purge_drops_its_slot_alone() {
         .expect("a purge of nothing is done");
 }
 
-// Step 10b U9 (T28): a sequence's last step purges its OWN slot, whole,
-// and a retry of it, the slot gone, is done.
+/// A purge operation empties its own request's trash slot and no other, and repeating it
+/// after the slot is gone is done.
 #[test]
 fn test_a_purge_operation_drops_its_requests_own_slot() {
     let (fs, ops) = setup();
@@ -403,8 +392,8 @@ fn test_a_purge_operation_drops_its_requests_own_slot() {
     assert_eq!(operate(&fs, &ops, &Operation::Purge).0, Operated::Done);
 }
 
-// A path that climbs out of the tree, or a request id that is no plain
-// name, is refused before anything is touched.
+/// Operation paths that climb out of the tree, or request ids that are not plain names, are
+/// refused before anything is touched.
 #[test]
 fn test_a_path_or_request_that_climbs_is_refused_and_touches_nothing() {
     let (fs, ops) = setup();
@@ -424,8 +413,8 @@ fn test_a_path_or_request_that_climbs_is_refused_and_touches_nothing() {
     assert!(files(&fs, "state").is_empty());
 }
 
-// A path through a link inside the tree is refused, so a rename never
-// lands outside it.
+/// A path that passes through a symlink inside the tree is refused, so a rename can never
+/// land outside the tree.
 #[test]
 fn test_a_path_through_a_link_is_refused() {
     if os::host().flavor() != os::Flavor::Unix {
@@ -463,9 +452,8 @@ fn test_a_path_through_a_link_is_refused() {
         .is_err());
 }
 
-// Step 10b (QUESTIONS 1(a)): a move into ANOTHER tree is one rename, its
-// target below that tree, never over what is there; a retry after it is
-// done.
+/// A move into another tree is one rename below that tree, never over what is there, and a
+/// retry after it succeeds is done.
 #[test]
 fn test_a_move_into_another_tree_is_one_rename_below_it_never_over_its_target() {
     let (fs, ops) = setup();
@@ -547,8 +535,8 @@ fn slot(rel: &str) -> PathBuf {
     below(&format!("state/trash/{REQUEST}"), rel)
 }
 
-// A replaced file's directory is synced after the rename, and the
-// staging's (the rename's other directory), before the staging goes.
+/// A replace syncs the target's directory and then the staging directory after the rename,
+/// and removes the staging last, so the change survives a crash.
 #[test]
 fn test_a_replace_syncs_both_directories_of_its_rename_after_it() {
     let (fs, recording, ops) = recorded();
@@ -571,6 +559,8 @@ fn test_a_replace_syncs_both_directories_of_its_rename_after_it() {
     );
 }
 
+/// A new directory is renamed without replacing, then the parent and staging directories are
+/// synced and the staging removed.
 #[test]
 fn test_a_new_directory_syncs_both_directories_of_its_rename_after_it() {
     let (_fs, recording, ops) = recorded();
@@ -592,8 +582,7 @@ fn test_a_new_directory_syncs_both_directories_of_its_rename_after_it() {
     );
 }
 
-// A rename refused (something at the target) changed no directory, so
-// none is synced.
+/// When the no-replace rename is refused nothing changed on disk, so no directory is synced.
 #[test]
 fn test_a_new_directory_refused_noreplace_syncs_nothing() {
     let (fs, recording, ops) = recorded();
@@ -606,6 +595,8 @@ fn test_a_new_directory_refused_noreplace_syncs_nothing() {
         .any(|call| matches!(call, Call::SyncDir(_))));
 }
 
+/// A removal syncs the trash slot's directory and then the removed path's parent after its
+/// rename.
 #[test]
 fn test_a_removal_syncs_the_slot_s_directory_then_the_path_s_after_its_rename() {
     let (fs, recording, ops) = recorded();
@@ -627,6 +618,8 @@ fn test_a_removal_syncs_the_slot_s_directory_then_the_path_s_after_its_rename() 
     );
 }
 
+/// A move syncs each directory its rename touched, and a directory shared by both sides only
+/// once.
 #[test]
 fn test_a_move_syncs_both_directories_of_its_rename_and_one_shared_once() {
     let (fs, recording, ops) = recorded();
@@ -667,8 +660,8 @@ fn test_a_move_syncs_both_directories_of_its_rename_and_one_shared_once() {
     );
 }
 
-// A purge takes its slot out of the trash directory, which is synced
-// after; a purge of nothing (a retry, a tree with no trash) syncs nothing.
+/// A purge syncs the trash directory after the slot is removed, and a purge of an already-
+/// gone slot syncs nothing.
 #[test]
 fn test_a_purge_syncs_the_trash_directory_after_its_slot_goes() {
     let (fs, recording, ops) = recorded();
@@ -695,6 +688,7 @@ fn test_a_purge_syncs_the_trash_directory_after_its_slot_goes() {
     );
 }
 
+/// Purging in a tree with no trash directory is done and issues no sync.
 #[test]
 fn test_a_purge_in_a_tree_with_no_trash_is_done_and_syncs_nothing() {
     let (_fs, recording, ops) = recorded();
@@ -707,9 +701,8 @@ fn test_a_purge_in_a_tree_with_no_trash_is_done_and_syncs_nothing() {
     );
 }
 
-// A directory that cannot be synced fails the operation, said in this
-// crate's words with the OS's. Unix: a directory one may rename into but
-// not open (write and search, no read) is renamed into, then not synced.
+/// A directory that cannot be synced after a rename fails the operation with a sync-dir error
+/// naming it, rather than reporting a durable success.
 #[test]
 fn test_a_directory_that_cannot_be_synced_fails_the_operation() {
     if os::host().flavor() != os::Flavor::Unix {
@@ -759,6 +752,8 @@ fn outside(rel: &str, bytes: Option<&[u8]>) -> Operation {
     }
 }
 
+/// Another tool's file is written whole at its absolute path with no staging in the tree, and
+/// rewriting or replacing it is done.
 #[test]
 fn another_tools_file_is_written_whole_where_it_is_named_and_stages_nothing_in_the_tree() {
     let (fs, ops) = setup();
@@ -781,6 +776,8 @@ fn another_tools_file_is_written_whole_where_it_is_named_and_stages_nothing_in_t
     );
 }
 
+/// Removing another tool's file also removes the directories it leaves empty, but never a
+/// directory that still holds something else, and removing it again is done.
 #[test]
 fn another_tools_file_removed_takes_the_directories_it_leaves_empty_but_never_what_it_keeps() {
     let (fs, ops) = setup();
@@ -809,6 +806,7 @@ fn another_tools_file_removed_takes_the_directories_it_leaves_empty_but_never_wh
     );
 }
 
+/// A relative path for another tool's file is refused.
 #[test]
 fn another_tools_file_must_be_named_absolutely() {
     let (_fs, ops) = setup();
@@ -821,9 +819,8 @@ fn another_tools_file_must_be_named_absolutely() {
     assert!(ops.operate(&tree(), REQUEST, &relative, &|_| {}).is_err());
 }
 
-// A removal is contained to the directory it names to keep: a path that is not
-// below it (or climbs out of it with `..`), or no kept directory at all, is
-// refused and the file stays.
+/// Removing another tool's file is refused when the path is not below its kept directory,
+/// climbs out of it, or has no kept directory, and the file stays.
 #[test]
 fn another_tools_file_is_never_removed_from_outside_the_directory_it_keeps() {
     let (fs, ops) = setup();
@@ -859,6 +856,7 @@ fn another_tools_file_is_never_removed_from_outside_the_directory_it_keeps() {
     assert!(fs.metadata(Path::new(&in_project("kept/a.md"))).is_ok());
 }
 
+/// The kept directory itself is never removed, even when removing the file leaves it empty.
 #[test]
 fn another_tools_file_removed_never_takes_the_directory_it_keeps_though_it_is_left_empty() {
     let (fs, ops) = setup();
@@ -921,9 +919,8 @@ fn new_tree() -> Operation {
     }
 }
 
-// Step 10c U6: a tree created whole (a first init's `.ctxloom`) cannot be
-// staged inside itself: it is built under `<tree>.staging/<request>/`,
-// beside it, and renamed in; at its `staged` point the tree is not there.
+/// A tree created whole is staged beside it, since it cannot stage inside itself, and renamed
+/// in; at the staged point the tree does not exist and nothing remains staged.
 #[test]
 fn test_a_new_tree_is_staged_whole_beside_it_and_then_renamed_in() {
     let (fs, ops) = setup();
@@ -955,7 +952,8 @@ fn test_a_new_tree_is_staged_whole_beside_it_and_then_renamed_in() {
     assert!(!fs.exists(&beside("")).unwrap(), "nothing staged left");
 }
 
-// NOREPLACE: a tree that appeared meanwhile is never renamed over.
+/// A tree that appears while a new one is staged is never renamed over, and the staging is
+/// removed.
 #[test]
 fn test_a_new_tree_is_never_renamed_over_one_that_appeared_meanwhile() {
     let (fs, ops) = setup();
@@ -982,8 +980,7 @@ fn test_a_new_tree_is_never_renamed_over_one_that_appeared_meanwhile() {
     assert!(!fs.exists(&beside("")).unwrap(), "nothing staged left");
 }
 
-// What a killed root create left beside the tree is swept with its
-// staging.
+/// The startup sweep also drops what a killed first-init left staged beside the tree.
 #[test]
 fn test_the_sweep_drops_a_new_tree_s_staging_beside_it() {
     let (fs, ops) = setup();
@@ -1022,10 +1019,9 @@ fn skip_off_unix() -> bool {
     true
 }
 
-// Review 9: a cloned repository's `.ctxloom/state -> /elsewhere` (or its
-// `state/staging`, `state/trash`) must make ctxloom create nothing and remove
-// nothing there: every operation that builds a path below `state/` refuses a
-// link at it, with a typed diagnostic and a fix.
+/// A symlink at state, state/staging or state/trash (as a cloned repository could carry)
+/// makes each operation that uses it refuse with a state-link error, and nothing is created
+/// or removed through the link.
 #[test]
 fn test_a_link_at_state_is_refused_by_every_operation_that_uses_it() {
     if skip_off_unix() {
@@ -1093,8 +1089,8 @@ fn test_a_link_at_state_is_refused_by_every_operation_that_uses_it() {
     }
 }
 
-// The same for the staging beside the tree (`<tree>.staging`, a first init's
-// whole tree): a link there is refused, and swept by nobody.
+/// A symlink at the staging beside the tree is refused for create and sweep, and its target
+/// is untouched.
 #[test]
 fn test_a_link_at_the_staging_beside_the_tree_is_refused() {
     if skip_off_unix() {
@@ -1163,6 +1159,7 @@ fn stale_of(operated: &Operated) -> (&str, &str, &str) {
     }
 }
 
+/// A replace is made when the file still holds what its plan read.
 #[test]
 fn a_replace_over_the_file_its_plan_read_is_made() {
     let (fs, ops) = setup();
@@ -1174,6 +1171,8 @@ fn a_replace_over_the_file_its_plan_read_is_made() {
     assert_eq!(read(&fs, "config.yaml").as_deref(), Some(&b"new"[..]));
 }
 
+/// A replace over a file edited since its plan read it is refused as stale, reporting the
+/// expected and found content ids, the edit is kept and nothing is left staged.
 #[test]
 fn a_replace_over_a_file_changed_since_its_plan_read_it_is_refused_and_the_edit_kept() {
     let (fs, ops) = setup();
@@ -1195,6 +1194,8 @@ fn a_replace_over_a_file_changed_since_its_plan_read_it_is_refused_and_the_edit_
     );
 }
 
+/// A replace planned on no file is refused as stale if a file has appeared since, and that
+/// file is kept.
 #[test]
 fn a_replace_that_read_no_file_is_refused_where_one_has_appeared() {
     let (fs, ops) = setup();
@@ -1207,6 +1208,7 @@ fn a_replace_that_read_no_file_is_refused_where_one_has_appeared() {
     assert_eq!(read(&fs, "config.yaml").as_deref(), Some(&b"hand made"[..]));
 }
 
+/// A replace planned on no file is made when there is still none, creating it.
 #[test]
 fn a_replace_over_no_file_where_none_is_is_made() {
     let (fs, ops) = setup();
@@ -1217,6 +1219,8 @@ fn a_replace_over_no_file_where_none_is_is_made() {
     assert_eq!(read(&fs, "config.yaml").as_deref(), Some(&b"new"[..]));
 }
 
+/// Retrying a replace that was already made is done rather than stale, because the file holds
+/// what it would write.
 #[test]
 fn a_replace_retried_after_it_was_made_is_done_not_stale() {
     let (fs, ops) = setup();
@@ -1238,6 +1242,7 @@ fn base(path: &str, bytes: &[u8]) -> Base {
     }
 }
 
+/// A trash is made when every file below the path still matches what its plan read.
 #[test]
 fn a_trash_of_the_files_its_plan_read_is_made() {
     let (fs, ops) = setup();
@@ -1254,6 +1259,8 @@ fn a_trash_of_the_files_its_plan_read_is_made() {
     assert!(read(&fs, "content/bundles/v2/demo/bundle.yaml").is_none());
 }
 
+/// A trash of a directory that gained a file since the plan is refused as stale, so a hand-
+/// made file is never trashed unseen.
 #[test]
 fn a_trash_of_a_directory_that_gained_a_file_since_its_plan_read_it_is_refused() {
     let (fs, ops) = setup();
@@ -1274,6 +1281,7 @@ fn a_trash_of_a_directory_that_gained_a_file_since_its_plan_read_it_is_refused()
     );
 }
 
+/// A trash of a file edited since its plan read it is refused as stale, and the file stays.
 #[test]
 fn a_trash_of_a_file_changed_since_its_plan_read_it_is_refused() {
     let (fs, ops) = setup();
@@ -1294,6 +1302,7 @@ fn a_trash_of_a_file_changed_since_its_plan_read_it_is_refused() {
     assert!(read(&fs, "remotes.yaml").is_some());
 }
 
+/// A move of files edited since the plan is refused as stale, and nothing moves.
 #[test]
 fn a_move_of_files_changed_since_its_plan_read_them_is_refused() {
     let (fs, ops) = setup();
@@ -1309,6 +1318,8 @@ fn a_move_of_files_changed_since_its_plan_read_them_is_refused() {
     assert!(read(&fs, "content/bundles/v2/renamed/bundle.yaml").is_none());
 }
 
+/// The target's lock is held from the compare to the rename, so a second writer is refused
+/// meanwhile, and released afterwards.
 #[test]
 fn the_targets_sidecar_lock_is_held_from_the_compare_to_the_rename() {
     let (fs, ops) = setup();
@@ -1338,6 +1349,8 @@ fn the_targets_sidecar_lock_is_held_from_the_compare_to_the_rename() {
     );
 }
 
+/// Two writes planned on the same file serialise: exactly one is made, the other is stale,
+/// and the file holds one whole write.
 #[test]
 fn two_writes_planned_on_the_same_file_serialise_and_one_is_stale() {
     let (fs, ops) = setup();

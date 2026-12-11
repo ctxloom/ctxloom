@@ -25,6 +25,7 @@ fn installed() -> Option<(PathBuf, String)> {
     Some((found, path))
 }
 
+/// Against the real installed `taskloom` on a throwaway project and home, only the Deferred task is listed, and the real task log is never opened.
 #[test]
 fn the_real_taskloom_lists_a_deferred_task_of_a_throwaway_project() {
     let Some((taskloom, path)) = installed() else {

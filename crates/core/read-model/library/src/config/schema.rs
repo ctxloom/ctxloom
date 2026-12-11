@@ -378,10 +378,15 @@ fn root() -> Node {
             ),
             // Owner, 2026-11-15: how long a drain (`ctxloom daemon stop <DURATION>`, a
             // SIGTERM to the daemon) waits for what it hosts before it
-            // stops what remains; the home config's alone.
+            // stops what remains; and, owner 2026-12-10, whether the
+            // supervisor runs the broker beside the server (`on`; `off`, the
+            // default); the home config's alone.
             (
                 "daemon",
-                object(vec![("drain_timeout", pattern(Pat::Span))]),
+                object(vec![
+                    ("drain_timeout", pattern(Pat::Span)),
+                    ("broker", choice(&["on", "off"])),
+                ]),
             ),
             ("workspace", choice(&isolation_axes::Workspace::WORDS)),
             ("runtime", runtime_node()),
@@ -650,8 +655,9 @@ impl HomeOnly {
     }
 }
 
-/// The keys only the home config may say: `daemon.drain_timeout` (owner, 2026-11-15), the user's one
-/// daemon's, which no project owns; `isolation.projects` and
+/// The keys only the home config may say: `daemon.drain_timeout` (owner, 2026-11-15) and
+/// `daemon.broker` (owner, 2026-12-10), the user's one daemon's, which no
+/// project owns; `isolation.projects` and
 /// `isolation.wsl_distro` (design r11 4.6): what a container may see beyond
 /// its project, and a machine fact, neither of which a repository may choose.
 pub const HOME_ONLY: &[HomeOnly] = &[
@@ -660,6 +666,12 @@ pub const HOME_ONLY: &[HomeOnly] = &[
         key: "drain_timeout",
         reason: "the user's one daemon belongs to no project",
         advice: "a span such as 5m, or `now`: how long a drain waits for what the daemon hosts before it stops what remains",
+    },
+    HomeOnly {
+        section: "daemon",
+        key: "broker",
+        reason: "the user's one daemon belongs to no project",
+        advice: "`on` or `off` (the default): whether the supervisor runs a pinned nats-server beside the daemon server; it needs the nats-server that `just install` places beside ctxloom",
     },
     HomeOnly {
         section: "isolation",

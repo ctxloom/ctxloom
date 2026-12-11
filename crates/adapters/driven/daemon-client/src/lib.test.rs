@@ -269,6 +269,18 @@ impl Ctxloom for Fake {
         }))
     }
 
+    async fn import_seal_key(
+        &self,
+        request: Request<v1::ImportSealKeyRequest>,
+    ) -> Result<Response<v1::ImportSealKeyResponse>, Status> {
+        self.admit(&request)?;
+        let asked = request.into_inner();
+        Ok(Response::new(v1::ImportSealKeyResponse {
+            key_id: format!("{}:{}", asked.project, asked.path),
+            installed: true,
+        }))
+    }
+
     async fn stop_daemon(
         &self,
         request: Request<v1::StopDaemonRequest>,
@@ -646,6 +658,17 @@ fn certificate() -> local_record::TlsIdentity {
 
 /// Serve the fake with `certificate`; the discovery a client reads.
 async fn serve(certificate: &local_record::TlsIdentity, bearer: &Token) -> Discovery {
+    serve_counting(certificate, bearer).await.0
+}
+
+/// [`serve`], also counting the TCP connections the listener accepts: each
+/// channel a client opens is one.
+async fn serve_counting(
+    certificate: &local_record::TlsIdentity,
+    bearer: &Token,
+) -> (Discovery, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&accepted);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let identity = Identity::from_pem(certificate.cert_pem(), certificate.key_pem());
@@ -669,24 +692,79 @@ async fn serve(certificate: &local_record::TlsIdentity, bearer: &Token) -> Disco
         .add_service(CommandHandlerCoordinatorServiceServer::new(Coordinator {
             bearer: bearer.to_text().to_string(),
         }))
-        .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener));
+        .serve_with_incoming(tokio_stream::StreamExt::map(
+            tokio_stream::wrappers::TcpListenerStream::new(listener),
+            move |accepted| {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                accepted
+            },
+        ));
     tokio::spawn(server);
-    Discovery {
+    let found = Discovery {
         stamp: "0.1.0+a".to_string(),
         pid: 99,
         endpoint: format!("https://127.0.0.1:{port}"),
         cert: certificate.public().clone(),
         bearer: bearer.clone(),
         home: "/home".to_string(),
+    };
+    (found, accepted)
+}
+
+/// A hook's context call, its ack and a coordinator write, made by one client that shares the
+/// process's channel, open exactly one channel: the daemon accepts one connection, not one per
+/// call.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_sharing_client_opens_one_channel_for_every_call() {
+    let (found, accepted) = serve_counting(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN, offer()).sharing();
+    for _ in 0..2 {
+        client
+            .get_trust(v1::GetTrustRequest::default())
+            .await
+            .unwrap();
     }
+    client
+        .get_daemon(v1::GetDaemonRequest::default())
+        .await
+        .unwrap();
+    assert!(client
+        .handle(angzarr_embedded::v1::CommandBook {
+            cover: Some(angzarr_embedded::v1::Cover {
+                domain: "offered".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap());
+    assert_eq!(
+        accepted.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "one channel for every call"
+    );
+}
+
+/// A client that does not share dials a channel per call, as ever: sharing is the hook's choice,
+/// not every client's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_client_that_does_not_share_dials_per_call() {
+    let (found, accepted) = serve_counting(&certificate(), &token(0xab)).await;
+    let client = DaemonClient::new(&found, WITHIN, offer());
+    for _ in 0..3 {
+        client
+            .get_trust(v1::GetTrustRequest::default())
+            .await
+            .unwrap();
+    }
+    assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
 const WITHIN: Duration = Duration::from_secs(5);
 
-// Every call carries the client's offer as `ctxloom-api` (the daemon judges
-// each by it); a lifecycle call (GetDaemon, StopDaemon) offers the daemon
-// API's family alone, so a newer client can still ask an older daemon to stop
-// (OD-3), and a coordinator call offers it whole.
+/// Every call carries the client's offer as `ctxloom-api`, which the daemon judges each call by; a
+/// lifecycle call (GetDaemon, StopDaemon) offers the daemon API's family alone so a newer client
+/// can still ask an older daemon to stop (OD-3), and a coordinator call offers it whole.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn every_call_offers_the_clients_packages_and_a_lifecycle_call_the_api_family_alone() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -711,7 +789,7 @@ async fn every_call_offers_the_clients_packages_and_a_lifecycle_call_the_api_fam
     assert!(client.handle(book).await.unwrap(), "a coordinator call");
 }
 
-// The pinned certificate and the user bearer: the call is answered.
+/// A call over the pinned certificate with the user bearer is answered by the daemon.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_call_pins_the_certificate_and_presents_the_bearer() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -724,7 +802,7 @@ async fn a_call_pins_the_certificate_and_presents_the_bearer() {
     assert_eq!((daemon.name.as_str(), daemon.pid), ("daemon", 99));
 }
 
-// A refusal comes back as its typed message (S11).
+/// A refusal comes back as its typed message under its status code (S11).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_refusal_comes_back_as_its_typed_message() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -740,7 +818,8 @@ async fn a_refusal_comes_back_as_its_typed_message() {
     assert_eq!(hosting.harps, ["brisk-copper-moth"]);
 }
 
-// Another bearer is unauthenticated; a method not served, unimplemented.
+/// Another bearer is `Unauthenticated`, and a method the daemon does not serve is `Unimplemented`
+/// naming it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn another_bearer_and_an_unserved_method_are_said() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -772,7 +851,7 @@ async fn another_bearer_and_an_unserved_method_are_said() {
     );
 }
 
-// A daemon presenting another certificate is not trusted: unreachable.
+/// A daemon presenting a certificate other than the pinned one is not trusted: it is unreachable.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn another_certificate_is_not_trusted() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -787,7 +866,7 @@ async fn another_certificate_is_not_trusted() {
     assert!(matches!(called, Called::Unreachable { .. }), "{called:?}");
 }
 
-// Nothing at the endpoint: unreachable.
+/// Nothing listening at the endpoint is unreachable.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn nothing_at_the_endpoint_is_unreachable() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -804,7 +883,7 @@ async fn nothing_at_the_endpoint_is_unreachable() {
     assert!(matches!(called, Called::Unreachable { .. }), "{called:?}");
 }
 
-// The client's Debug withholds the bearer.
+/// The client's Debug names the daemon's endpoint and shows the bearer as redacted, never its text.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_debug_withholds_the_bearer() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -816,8 +895,8 @@ async fn the_debug_withholds_the_bearer() {
     assert!(shown.contains("bearer: \"<redacted>\""), "{shown}");
 }
 
-// angzarr's own UNAUTHENTICATED carries a google.rpc.ErrorInfo detail: it is
-// no typed refusal, and reads as unauthenticated.
+/// angzarr's own UNAUTHENTICATED carries a google.rpc.ErrorInfo detail; it is no typed refusal and
+/// reads as unauthenticated.
 #[test]
 fn an_error_info_detail_is_no_typed_refusal() {
     let info = prost_types::Any {
@@ -837,9 +916,9 @@ fn an_error_info_detail_is_no_typed_refusal() {
     assert_eq!(super::called("GetDaemon", &status), Called::Unauthenticated);
 }
 
-// Step 8 U1: the coordinator refuses a command naming its refusal's TYPE
-// alone, in its ErrorInfo's `refusal_type` (no object): read back as a
-// typed refusal of that type, with no fields, under the status's code.
+/// The coordinator refuses a command naming its refusal's type alone, in its ErrorInfo's
+/// `refusal_type`, and that reads back as a typed refusal of that type with no fields under the
+/// status's code; an ErrorInfo naming no type is no refusal (step 8 U1).
 #[test]
 fn a_refusal_the_coordinator_names_by_its_type_reads_back_as_that_refusal() {
     let info = |metadata: &[(&str, &str)]| {
@@ -893,10 +972,9 @@ fn a_refusal_the_coordinator_names_by_its_type_reads_back_as_that_refusal() {
     }
 }
 
-// A destroy has a deadline of its own, longer than a read's: one that takes
-// longer than `within` is still answered within `destroying`, and one that
-// outlasts that too is unanswered (a daemon was reached, so it is not
-// unreachable and the call is not tried again as one).
+/// A destroy has a deadline of its own, longer than a read's: one that takes longer than `within`
+/// is still answered within `destroying`, and one that outlasts that too is unanswered, not
+/// unreachable, since a daemon was reached and the call must not be tried again as one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_destroy_is_bounded_by_its_own_deadline_not_a_reads() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -929,9 +1007,8 @@ async fn a_destroy_is_bounded_by_its_own_deadline_not_a_reads() {
     assert!(matches!(late, Called::Unanswered { .. }), "{late:?}");
 }
 
-// A daemon gone mid-call (its connection dropped unanswered, a transport
-// error) is unreachable, as one not there: a client asks again or says
-// none serves, never a failed call.
+/// A daemon gone mid-call (its connection dropped unanswered) is unreachable, as one not there, so
+/// a client asks again or says none serves instead of reporting a failed call.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_daemon_gone_mid_call_is_unreachable() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -942,7 +1019,8 @@ async fn a_daemon_gone_mid_call_is_unreachable() {
     assert!(matches!(gone, Called::Unreachable { .. }), "{gone:?}");
 }
 
-// A project, a listing and a search come back as the daemon answered them.
+/// A project resolution, a session listing (with its page token) and a search come back as the
+/// daemon answered them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_project_a_listing_and_a_search_are_answered() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -986,10 +1064,8 @@ async fn a_project_a_listing_and_a_search_are_answered() {
     );
 }
 
-// Owner, 2026-11-18: a client filling its caller fills every request made
-// on the user's behalf where it names none of its own: the daemon resolves
-// a project from the filled directory, and from the request's own where it
-// names one.
+/// A client filling its caller fills every request made on the user's behalf that names none of its
+/// own, and leaves one the request names (owner ruling 2026-11-18).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_filling_client_fills_each_requests_caller_where_it_names_none() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1031,7 +1107,7 @@ impl std::error::Error for Wrapped {
     }
 }
 
-// A transport error is told with every cause it came from, on one line.
+/// A transport error is told with every cause it came from, on one line.
 #[test]
 fn an_error_is_told_with_its_causes() {
     let error = Wrapped(
@@ -1048,7 +1124,7 @@ fn an_error_is_told_with_its_causes() {
     assert_eq!(super::chain(&Wrapped("alone", None)), "alone");
 }
 
-// A transcript and an assembly come back as the daemon answered them.
+/// A transcript and a context assembly come back as the daemon answered them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_transcript_and_an_assembly_are_answered() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1072,8 +1148,7 @@ async fn a_transcript_and_an_assembly_are_answered() {
     assert_eq!(assembled.tokens, 7);
 }
 
-// Step 10a U2: a library read comes back with the notices its metadata
-// carried, in order.
+/// A library read comes back with the notices its metadata carried, in order (step 10a U2).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_library_read_comes_back_with_its_notices() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1090,8 +1165,8 @@ async fn a_library_read_comes_back_with_its_notices() {
     assert_eq!(codes, ["library-api-notice-tree-in-motion"]);
 }
 
-// A sync is applied unless the coordinator found it a DUPLICATE, and carries
-// each projector's projection.
+/// A sync is applied unless the coordinator found it a DUPLICATE, and carries each projector's
+/// projection.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_sync_says_applied_or_duplicate_with_its_projections() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1111,9 +1186,8 @@ async fn a_sync_says_applied_or_duplicate_with_its_projections() {
     assert!(!again.applied);
 }
 
-// U4: a run is created and read as answered, and a watch gives each event
-// in order, then none; a status that ends the stream early is what it came
-// to, as any call's is.
+/// A run is created and read as answered, and a watch gives each event in order and then none; a
+/// status that ends the stream early is what it came to, as any call's is (U4).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_run_is_created_read_and_watched() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1162,7 +1236,7 @@ async fn a_run_is_created_read_and_watched() {
     ));
 }
 
-// The terminal wake: a session watched streams its signals as they come.
+/// A watched session streams its signals as they come, then ends (the terminal wake).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_session_is_watched_its_signals_as_they_come() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1177,8 +1251,8 @@ async fn a_session_is_watched_its_signals_as_they_come() {
     assert!(signals.next().await.is_none(), "the stream ended");
 }
 
-// The terminal's bell: a project's asks watched stream as lists, the one it
-// opens with and each after.
+/// A project's asks watched stream as lists, the one the watch opens with and each after (the
+/// terminal's bell).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_projects_asks_are_watched_each_list_as_it_comes() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1199,8 +1273,8 @@ async fn a_projects_asks_are_watched_each_list_as_it_comes() {
     assert!(asks.next().await.is_none(), "the stream ended");
 }
 
-// U4: a one-shot's stop is the coordinator's `Handle`; a daemon that serves
-// no coordinator says so.
+/// A one-shot's stop is the coordinator's `Handle`; a daemon that serves no coordinator answers
+/// `Unimplemented` naming it (U4).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_handle_to_a_daemon_with_no_coordinator_is_unimplemented() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1227,10 +1301,9 @@ fn heard_by() -> (
     (hears, heard)
 }
 
-// OD-55: the daemon's warnings ride its answers' metadata; a client
-// hearing them is told each answer's, an answer's and a refusal's alike,
-// a value that is no notice passed over; an answer with none tells
-// nothing.
+/// The daemon's warnings ride its answers' metadata: a hearing client is told each answer's, an
+/// answer's and a refusal's alike, a value that is no notice is passed over, and an answer with
+/// none tells nothing (OD-55).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_hearing_client_is_told_each_answers_warnings() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1254,18 +1327,8 @@ async fn a_hearing_client_is_told_each_answers_warnings() {
     );
 }
 
-// A client nobody hears through says nothing of them, and its answer
-// stands.
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_client_not_hearing_is_answered_as_ever() {
-    let found = serve(&certificate(), &token(0xab)).await;
-    let daemon = DaemonClient::new(&found, WITHIN, offer())
-        .get_daemon(v1::GetDaemonRequest::default())
-        .await
-        .unwrap();
-    assert_eq!(daemon.pid, 99);
-}
-
+/// The warnings in a response's metadata are read back as its notices, in order, and none when
+/// absent.
 #[test]
 fn the_warnings_in_metadata_are_its_notices_in_order() {
     let mut metadata = tonic::metadata::MetadataMap::new();
@@ -1278,9 +1341,8 @@ fn the_warnings_in_metadata_are_its_notices_in_order() {
     );
 }
 
-// An answer's metadata names the daemon's release and the packages it agreed
-// to (`ctxloom-version`, `ctxloom-api`); one that names neither, or names
-// packages that do not read, says so as `None`.
+/// An answer's metadata names the daemon's release and the packages it agreed to; one that names
+/// neither, or names packages that do not read, says so as `None`.
 #[test]
 fn the_release_and_agreed_packages_in_metadata_are_read_back() {
     let mut metadata = tonic::metadata::MetadataMap::new();
@@ -1301,9 +1363,8 @@ fn the_release_and_agreed_packages_in_metadata_are_read_back() {
     assert_eq!(super::served_by(&metadata).agreed, None);
 }
 
-// One root for infrastructure errors (owner, 2026-11-14): each error the
-// daemon answers through `run_ports::Infrastructure` is read back from its
-// status alone, as the client read it before the root.
+/// Each error the daemon answers through `run_ports::Infrastructure` is read back from its status
+/// alone as the matching `Called` (owner ruling 2026-11-14: one root for infrastructure errors).
 #[test]
 fn each_infrastructure_error_the_daemon_answers_is_read_back() {
     use run_ports::Infrastructure;
@@ -1344,11 +1405,10 @@ fn each_infrastructure_error_the_daemon_answers_is_read_back() {
     }
 }
 
-// Step 10a U2: a failure the daemon said in a diagnostic of its own (its
-// ErrorInfo's reason the code, its metadata the args) is that diagnostic,
-// so a command says `library-application-bundle-unreadable` and exits 32. It travels
-// failed-precondition (owner ruling 2026-11-17), and is never read as a
-// typed refusal of that status.
+/// A failure the daemon said in a diagnostic of its own (its ErrorInfo's reason the code, its
+/// metadata the args) is that diagnostic, so a command says it and exits with its code; it travels
+/// failed-precondition and is never read as a typed refusal of that status (step 10a U2, owner
+/// ruling 2026-11-17).
 #[test]
 fn a_diagnosed_failure_is_its_diagnostic() {
     let info = super::ErrorInfo {
@@ -1385,8 +1445,8 @@ fn a_diagnosed_failure_is_its_diagnostic() {
     assert_eq!(code, "library-application-bundle-unreadable");
 }
 
-// Step 10c G7: a library's changes are streamed as the daemon sends them,
-// until its end; a stream the daemon breaks ends in what it came to.
+/// A library's changes are streamed as the daemon sends them until its end, and a stream the daemon
+/// breaks ends in what it came to (step 10c G7).
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_librarys_changes_are_watched_until_the_stream_ends() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1416,9 +1476,8 @@ async fn a_librarys_changes_are_watched_until_the_stream_ends() {
     ));
 }
 
-// A read answered from a projection that is behind carries its "as of" notice
-// in the read notices; a client hearing is told it with the warnings, so the
-// command says it, once, on stderr.
+/// A read answered from a projection that is behind carries its "as of" notice in the read notices,
+/// and a hearing client is told it with the warnings, so the command says it once on stderr.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_hearing_client_is_told_the_as_of_notice_a_read_carries() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1431,8 +1490,8 @@ async fn a_hearing_client_is_told_the_as_of_notice_a_read_carries() {
     assert_eq!(*heard.lock().unwrap(), [vec![as_of_notice()]]);
 }
 
-// The trusts, a close, a stop and an import are each answered as the daemon
-// answers them.
+/// A trusts listing, a session close, a session stop and a seal-key import are each answered as
+/// the daemon answers them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_trusts_listing_a_close_a_stop_and_an_import_are_answered() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1460,9 +1519,19 @@ async fn a_trusts_listing_a_close_a_stop_and_an_import_are_answered() {
         .unwrap();
     assert_eq!(stopped.applied, Some(true));
     assert_eq!(stopped.session.unwrap().name, "projects/p/sessions/t");
+    let imported = client
+        .import_seal_key(v1::ImportSealKeyRequest {
+            project: "calm-quiet-heron".to_string(),
+            path: "/h/seal.key".to_string(),
+            ..v1::ImportSealKeyRequest::default()
+        })
+        .await
+        .unwrap();
+    assert!(imported.installed);
+    assert_eq!(imported.key_id, "calm-quiet-heron:/h/seal.key");
 }
 
-// A handle is applied unless the coordinator found it a DUPLICATE.
+/// A handle is applied unless the coordinator found it a DUPLICATE.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_handle_says_applied_or_duplicate() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1478,8 +1547,8 @@ async fn a_handle_says_applied_or_duplicate() {
     assert!(!client.handle(book("again")).await.unwrap());
 }
 
-// What is left of a deadline that is an instant: its distance from now, and
-// nothing once past.
+/// What is left of a deadline that is an instant is its distance from now, and nothing once it is
+/// past or unset.
 #[test]
 fn what_remains_of_a_deadline_is_its_distance_from_now_and_nothing_once_past() {
     let now = std::time::SystemTime::now()
@@ -1502,9 +1571,8 @@ fn what_remains_of_a_deadline_is_its_distance_from_now_and_nothing_once_past() {
     assert_eq!(unset, Duration::ZERO);
 }
 
-// A trust, an approval's life (asked, listed, answered, waited on) and a
-// hook's context and acknowledgement are each answered as the daemon
-// answers them.
+/// A trust, an approval's life (asked, listed, answered, waited on), a hook's context redelivery
+/// and acknowledgement, and a hand-off are each answered as the daemon answers them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn trusts_approvals_hooks_and_hand_offs_are_answered_as_the_daemon_answers() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1642,10 +1710,9 @@ async fn delivered(client: DaemonClient, command: HeldCommand) -> Delivery {
         .unwrap()
 }
 
-// A held command is delivered under the offer it was written under, not the
-// flusher's: a flush by another process presents what the writer did. One
-// that recorded none (a hold written before offers were) is delivered under
-// the flusher's own.
+/// A held command is delivered under the offer it was written under, not the flusher's, so a flush
+/// by another process presents what the writer did; one that recorded none is delivered under the
+/// flusher's own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_command_is_delivered_under_the_offer_it_was_held_under() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1669,9 +1736,8 @@ async fn a_held_command_is_delivered_under_the_offer_it_was_held_under() {
     );
 }
 
-// A held book goes through the coordinator the daemon serves, keyed as it
-// was held: the daemon applying it is `Applied`, and its answer DUPLICATE is
-// `Duplicate` (settled, not an error).
+/// A held book goes through the coordinator the daemon serves, keyed as it was held: the daemon
+/// applying it is `Applied`, and its answer DUPLICATE is `Duplicate`, settled and not an error.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_book_is_applied_or_a_duplicate() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1686,8 +1752,8 @@ async fn a_held_book_is_applied_or_a_duplicate() {
     );
 }
 
-// A held daemon-API request is read back by its type URL and sent as the
-// method it is the request of: the daemon's answer is the delivery.
+/// A held daemon-API request is read back by its type URL and sent as the method it is the request
+/// of, and the daemon's answer is the delivery.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_request_is_sent_as_its_method() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1708,8 +1774,8 @@ async fn a_held_request_is_sent_as_its_method() {
     );
 }
 
-// The daemon refusing the command, or not serving the method, is final: the
-// delivery is `Refused`, with the words of what the daemon said.
+/// The daemon refusing a command, or not serving its method, is final: the delivery is `Refused`
+/// with the words of what the daemon said.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_the_daemon_will_not_take_is_refused() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1725,9 +1791,9 @@ async fn a_command_the_daemon_will_not_take_is_refused() {
     };
 }
 
-// A held request of a type this client does not send, or a book that does
-// not decode, can never be delivered: `Refused`, named, so it is set aside
-// and said instead of held for ever.
+/// A held request of a type this client does not send, or a book or request that does not decode,
+/// can never be delivered, so it is `Refused` and named, to be set aside and said instead of held
+/// for ever.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_command_that_cannot_be_read_is_refused() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1767,9 +1833,9 @@ async fn a_held_command_that_cannot_be_read_is_refused() {
     };
 }
 
-// Nobody there, or a credential the daemon did not take (a daemon that
-// restarted since the discovery file was read), settles nothing: the command
-// stays held for the next flush.
+/// Nobody there, or a credential the daemon did not take (a daemon restarted since the discovery
+/// file was read), settles nothing: the delivery is `Unavailable` and the command stays held for
+/// the next flush.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_daemon_or_another_bearer_leaves_the_command_held() {
     let found = serve(&certificate(), &token(0xab)).await;
@@ -1799,12 +1865,10 @@ async fn no_daemon_or_another_bearer_leaves_the_command_held() {
     };
 }
 
-// What the daemon's answers mean to a held command: a daemon that is
-// draining, whose home is gone, or older than the command's offer has not
-// judged the command (it stays held); a client too old for the daemon, or one
-// that offered nothing, never can be served (final, set aside);
-// a refusal of the domain has (final); the transient statuses are unsettled,
-// the rest final.
+/// What the daemon's answers mean to a held command: a daemon draining, home-gone or older than the
+/// command's offer has not judged it and it stays held; a client too old, or one that offered
+/// nothing, can never be served and is set aside; a domain refusal and non-transient statuses are
+/// final; transient statuses are unsettled.
 #[test]
 fn each_answer_of_the_daemon_is_read_for_a_held_command() {
     use super::delivery_of_called;

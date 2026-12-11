@@ -40,6 +40,8 @@ fn plan_project(tree: &FakeTree) -> Result<MountPlan, crate::PlanRefusal> {
     )
 }
 
+/// Ensure creates exactly the one listed leaf under an existing parent and
+/// never a missing parent chain.
 #[test]
 fn the_ensure_step_makes_one_level_and_never_a_parent() {
     let tree = FakeTree::new()
@@ -56,6 +58,7 @@ fn the_ensure_step_makes_one_level_and_never_a_parent() {
     );
 }
 
+/// A leaf whose parent is absent is refused and nothing is created.
 #[test]
 fn a_leaf_whose_parent_is_absent_is_refused_and_nothing_is_made() {
     let tree = FakeTree::new().writable(OnCreate::Make);
@@ -64,6 +67,8 @@ fn a_leaf_whose_parent_is_absent_is_refused_and_nothing_is_made() {
     assert!(tree.made().is_empty());
 }
 
+/// A symlink already sitting at the leaf is refused before any create, so
+/// ensure never follows a link.
 #[test]
 fn the_ensure_step_refuses_a_link_at_the_leaf_before_the_create() {
     let tree = FakeTree::new()
@@ -74,6 +79,8 @@ fn the_ensure_step_refuses_a_link_at_the_leaf_before_the_create() {
     assert!(tree.made().is_empty());
 }
 
+/// A link planted at the leaf during the create is caught by the check after
+/// it.
 #[test]
 fn the_ensure_step_refuses_a_link_that_appears_at_the_leaf_after_the_create() {
     let tree = FakeTree::new()
@@ -83,6 +90,8 @@ fn the_ensure_step_refuses_a_link_that_appears_at_the_leaf_after_the_create() {
     assert_eq!(err.code(), "isolation-ports-protected-leaf-not-directory");
 }
 
+/// A parent that is a symlink is refused, so a protected leaf cannot be made
+/// through a link.
 #[test]
 fn the_ensure_step_refuses_a_parent_that_is_a_link() {
     let tree = FakeTree::new()
@@ -92,6 +101,8 @@ fn the_ensure_step_refuses_a_parent_that_is_a_link() {
     assert_eq!(err.code(), "isolation-ports-protected-leaf-not-directory");
 }
 
+/// A leaf that already exists as a real directory is accepted and nothing is
+/// made.
 #[test]
 fn the_ensure_step_accepts_an_existing_real_directory_and_makes_nothing() {
     let tree = FakeTree::new()
@@ -101,6 +112,8 @@ fn the_ensure_step_accepts_an_existing_real_directory_and_makes_nothing() {
     assert!(tree.made().is_empty());
 }
 
+/// A failed create surfaces as the coded create-failed error carrying the path
+/// and the underlying error.
 #[test]
 fn a_failed_create_is_the_coded_create_failure_with_the_path_and_the_error() {
     let tree = FakeTree::new()
@@ -113,6 +126,8 @@ fn a_failed_create_is_the_coded_create_failure_with_the_path_and_the_error() {
     assert!(args.iter().any(|(k, _)| *k == "error"));
 }
 
+/// After ensure runs, planning again yields nothing left to ensure and the
+/// overlays are in place.
 #[test]
 fn the_second_plan_after_ensure_has_an_empty_ensure_list() {
     let tree = FakeTree::new()
@@ -132,6 +147,8 @@ fn the_second_plan_after_ensure_has_an_empty_ensure_list() {
     assert_eq!(tree.made().len(), 3);
 }
 
+/// If the plan made after ensure still lists leaves to ensure, the launch is
+/// refused as not settled instead of looping.
 #[test]
 fn a_non_empty_second_ensure_list_refuses_the_launch() {
     let tree = FakeTree::new()
@@ -144,6 +161,7 @@ fn a_non_empty_second_ensure_list_refuses_the_launch() {
     assert_eq!(err.code(), "isolation-ports-ensure-did-not-settle");
 }
 
+/// A plan with an empty ensure list writes nothing and is returned unchanged.
 #[test]
 fn a_plan_with_nothing_to_ensure_writes_nothing_and_is_returned_as_planned() {
     let tree = FakeTree::new()

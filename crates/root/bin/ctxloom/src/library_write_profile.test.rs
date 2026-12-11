@@ -45,8 +45,8 @@ fn assembled(project: &Project, profile: &str) -> String {
 
 // ---------------------------------------------------------------- create
 
-// profile.feature: Scenario Outline: Creating a profile writes its definition
-// and it is listed back
+/// profile.feature: Scenario Outline: Creating a profile writes its definition
+/// and it is listed back
 #[test]
 fn test_creating_a_profile_writes_its_definition_and_it_is_listed_back() {
     for flags in FORMATS {
@@ -93,8 +93,8 @@ fn test_creating_a_profile_writes_its_definition_and_it_is_listed_back() {
     }
 }
 
-// cli/profile.go create (documented condition): what the command says, the
-// keys it writes in the order Go writes them, and what it will not write.
+/// cli/profile.go create (documented condition): what the command says, the
+/// keys it writes in the order Go writes them, and what it will not write.
 #[test]
 fn test_create_says_what_it_wrote_and_refuses_what_it_must() {
     let project = Project::initialized().on_gos_catalog();
@@ -196,9 +196,9 @@ fn test_create_says_what_it_wrote_and_refuses_what_it_must() {
     project.file_contains(&format!("{PROFILES}/dev9.yaml"), "- demo");
 }
 
-// The vocabulary's spelling (docs/reviews/2026-11-06-vocabulary.md, §3):
-// `profile create` attaches a bundle with `--add-bundle` and curates a skill
-// with `--add-skill` (step 3, j000600), as `--include` attaches one.
+/// The vocabulary's spelling (docs/reviews/2026-11-06-vocabulary.md, §3):
+/// `profile create` attaches a bundle with `--add-bundle` and curates a skill
+/// with `--add-skill` (step 3, j000600), as `--include` attaches one.
 #[test]
 fn test_create_attaches_bundles_and_curates_skills_by_the_vocabularys_flags() {
     let project = Project::initialized().on_gos_catalog();
@@ -222,8 +222,8 @@ fn test_create_attaches_bundles_and_curates_skills_by_the_vocabularys_flags() {
     );
 }
 
-// profile.feature: Scenario: A profile that names neither a bundle nor a
-// parent is refused
+/// profile.feature: Scenario: A profile that names neither a bundle nor a
+/// parent is refused
 #[test]
 fn test_a_profile_that_names_neither_a_bundle_nor_a_parent_is_refused() {
     let project = Project::initialized().on_gos_catalog();
@@ -242,8 +242,8 @@ fn test_a_profile_that_names_neither_a_bundle_nor_a_parent_is_refused() {
     project.file_is_absent(&format!("{PROFILES}/hollow.yaml"));
 }
 
-// profile.feature: Scenario: Inheriting from a profile that does not exist is
-// refused at creation
+/// profile.feature: Scenario: Inheriting from a profile that does not exist is
+/// refused at creation
 #[test]
 fn test_inheriting_from_a_profile_that_does_not_exist_is_refused_at_creation() {
     let project = demo_and_dev();
@@ -279,8 +279,8 @@ fn test_inheriting_from_a_profile_that_does_not_exist_is_refused_at_creation() {
 
 // ---------------------------------------------------------------- modify
 
-// profile.feature: Scenario: A bundle is attached to a profile and detached
-// again, and the assembled context follows (read from `context assemble`)
+/// profile.feature: Scenario: A bundle is attached to a profile and detached
+/// again, and the assembled context follows (read from `context assemble`)
 #[test]
 fn test_a_bundle_is_attached_to_a_profile_and_detached_again_and_the_assembled_context_follows() {
     let project = Project::initialized().on_gos_catalog();
@@ -310,8 +310,8 @@ fn test_a_bundle_is_attached_to_a_profile_and_detached_again_and_the_assembled_c
     assert!(detached.contains("FRAGMENT-BODY-testing"), "{detached}");
 }
 
-// profile.feature: Scenario Outline: A parent profile's content is inherited,
-// and detaching the parent takes it away (read from `context assemble`)
+/// profile.feature: Scenario Outline: A parent profile's content is inherited,
+/// and detaching the parent takes it away (read from `context assemble`)
 #[test]
 fn test_a_parent_profiles_content_is_inherited_and_detaching_the_parent_takes_it_away() {
     for flags in FORMATS {
@@ -361,7 +361,7 @@ fn test_a_parent_profiles_content_is_inherited_and_detaching_the_parent_takes_it
     }
 }
 
-// vocabulary review 2026-11-06: `edit` patches by flag and replaces `modify`
+/// vocabulary review 2026-11-06: `edit` patches by flag and replaces `modify`
 #[test]
 fn test_edit_with_flags_patches_the_profile_without_an_editor() {
     let project = Project::initialized().on_gos_catalog();
@@ -378,7 +378,7 @@ fn test_edit_with_flags_patches_the_profile_without_an_editor() {
     assert!(assembled(&project, "dev").contains("FRAGMENT-BODY-house-rules"));
 }
 
-// profile.feature: Scenario: A modify that was told to change nothing says so
+/// profile.feature: Scenario: A modify that was told to change nothing says so
 #[test]
 fn test_a_modify_that_was_told_to_change_nothing_says_so() {
     let project = demo_and_dev();
@@ -418,8 +418,8 @@ fn test_a_modify_that_was_told_to_change_nothing_says_so() {
     );
 }
 
-// profile.feature: Scenario: A fragment is masked out of the assembled
-// context and let back in (read from `context assemble`)
+/// profile.feature: Scenario: A fragment is masked out of the assembled
+/// context and let back in (read from `context assemble`)
 #[test]
 fn test_a_fragment_is_masked_out_of_the_assembled_context_and_let_back_in() {
     let project = Project::initialized().on_gos_catalog();
@@ -448,9 +448,9 @@ fn test_a_fragment_is_masked_out_of_the_assembled_context_and_let_back_in() {
     assert!(assembled(&project, "dev").contains("FRAGMENT-BODY-testing"));
 }
 
-// profile.feature, `--mask` (owner ruling 2026-12-03): a mask names its bundle
-// and its item. Two bundles ship a fragment of one name; masking one's leaves
-// the other's, and unmasking brings it back.
+/// profile.feature, `--mask` (owner ruling 2026-12-03): a mask names its bundle
+/// and its item. Two bundles ship a fragment of one name; masking one's leaves
+/// the other's, and unmasking brings it back.
 #[test]
 fn test_a_mask_withholds_the_fragment_of_the_named_bundle_only() {
     let project = Project::initialized().on_gos_catalog();
@@ -486,8 +486,8 @@ fn test_a_mask_withholds_the_fragment_of_the_named_bundle_only() {
     );
 }
 
-// `--mask` and `--unmask` check the bundle half: a bundle nobody has is
-// refused, and nothing is written.
+/// `--mask` and `--unmask` check the bundle half: a bundle nobody has is
+/// refused, and nothing is written.
 #[test]
 fn test_a_mask_naming_an_unknown_bundle_is_refused_and_writes_nothing() {
     let project = demo_and_dev();
@@ -508,9 +508,9 @@ fn test_a_mask_naming_an_unknown_bundle_is_refused_and_writes_nothing() {
     assert_eq!(project.tree(PROFILES), before);
 }
 
-// profile.feature: Scenario: An MCP server is masked out of the materialized
-// registry and let back in (the profile's half: the veto and its lifting;
-// .mcp.json is S9's)
+/// profile.feature: Scenario: An MCP server is masked out of the materialized
+/// registry and let back in (the profile's half: the veto and its lifting;
+/// .mcp.json is S9's)
 #[test]
 fn test_an_mcp_server_is_masked_out_of_the_registry_and_let_back_in() {
     let project = Project::initialized().on_gos_catalog();
@@ -539,8 +539,8 @@ fn test_an_mcp_server_is_masked_out_of_the_registry_and_let_back_in() {
     project.file_lacks(DEV_YAML, "exclude_mcp");
 }
 
-// profile.feature: Scenario: Editing a profile in the configured editor
-// round-trips into the file
+/// profile.feature: Scenario: Editing a profile in the configured editor
+/// round-trips into the file
 #[test]
 fn test_editing_a_profile_in_the_configured_editor_round_trips_into_the_file() {
     let project = Project::with_editor(Editor::Description).on_gos_catalog();
@@ -576,8 +576,8 @@ fn test_editing_a_profile_in_the_configured_editor_round_trips_into_the_file() {
     );
 }
 
-// profile.feature: Scenario Outline: The description can be set by flag
-// instead
+/// profile.feature: Scenario Outline: The description can be set by flag
+/// instead
 #[test]
 fn test_the_description_can_be_set_by_flag_instead() {
     for flags in FORMATS {
@@ -601,9 +601,9 @@ fn test_the_description_can_be_set_by_flag_instead() {
     }
 }
 
-// engines schema (rulings 41-48), profile.feature: a profile prefers no
-// engine any more; the flag is gone, and a profile file still carrying the
-// key is refused like any unknown key
+/// engines schema (rulings 41-48), profile.feature: a profile prefers no
+/// engine any more; the flag is gone, and a profile file still carrying the
+/// key is refused like any unknown key
 #[test]
 fn test_a_profile_has_no_preferred_engine_any_more() {
     let project = demo_and_dev();
@@ -623,9 +623,9 @@ fn test_a_profile_has_no_preferred_engine_any_more() {
     project.run(&["profile", "list"]).contains("llm");
 }
 
-// cli/profile.go modify (documented condition): every change it makes is
-// named, in Go's order; the rest of the file, comments included, is as the
-// author left it.
+/// cli/profile.go modify (documented condition): every change it makes is
+/// named, in Go's order; the rest of the file, comments included, is as the
+/// author left it.
 #[test]
 fn test_modify_names_each_change_and_leaves_the_rest_of_the_file_alone() {
     let project = Project::initialized().on_gos_catalog();
@@ -695,7 +695,7 @@ fn test_modify_names_each_change_and_leaves_the_rest_of_the_file_alone() {
 
 // ---------------------------------------------------------------- export, import
 
-// profile.feature: Scenario Outline: Export, remove, and re-import a profile
+/// profile.feature: Scenario Outline: Export, remove, and re-import a profile
 #[test]
 fn test_export_remove_and_re_import_a_profile() {
     for flags in FORMATS {
@@ -742,8 +742,8 @@ fn test_export_remove_and_re_import_a_profile() {
     }
 }
 
-// profile.feature: Scenario: Importing over an existing profile refuses, and
-// the local edit survives
+/// profile.feature: Scenario: Importing over an existing profile refuses, and
+/// the local edit survives
 #[test]
 fn test_importing_over_an_existing_profile_refuses_and_the_local_edit_survives() {
     let project = demo_and_dev();
@@ -767,9 +767,9 @@ fn test_importing_over_an_existing_profile_refuses_and_the_local_edit_survives()
     project.file_lacks(DEV_YAML, "LOCAL-EDIT-MARKER");
 }
 
-// cli/profile.go export/import (documented condition): an export needs a
-// destination, an import needs a profile the schema accepts, and neither
-// writes what it refuses.
+/// cli/profile.go export/import (documented condition): an export needs a
+/// destination, an import needs a profile the schema accepts, and neither
+/// writes what it refuses.
 #[test]
 fn test_export_and_import_refuse_what_they_must() {
     let project = demo_and_dev();
@@ -791,9 +791,9 @@ fn test_export_and_import_refuse_what_they_must() {
     assert_eq!(project.tree(PROFILES), before);
 }
 
-// profile.feature: Scenario: Export carries the definition and materialize
-// carries the assembled context (the export half: the definition, and not
-// the content it composes)
+/// profile.feature: Scenario: Export carries the definition and materialize
+/// carries the assembled context (the export half: the definition, and not
+/// the content it composes)
 #[test]
 fn test_export_carries_the_definition() {
     let project = Project::initialized().on_gos_catalog();
@@ -811,8 +811,8 @@ fn test_export_carries_the_definition() {
 
 // ---------------------------------------------------------------- remove
 
-// profile.feature: Scenario Outline: Bare profile remove reports what would
-// go and destroys nothing
+/// profile.feature: Scenario Outline: Bare profile remove reports what would
+/// go and destroys nothing
 #[test]
 fn test_bare_profile_remove_reports_what_would_go_and_destroys_nothing() {
     for flags in FORMATS {
@@ -851,8 +851,8 @@ fn test_bare_profile_remove_reports_what_would_go_and_destroys_nothing() {
     }
 }
 
-// profile.feature: Scenario: Removing a profile with --yes takes the file and
-// the listing entry
+/// profile.feature: Scenario: Removing a profile with --yes takes the file and
+/// the listing entry
 #[test]
 fn test_removing_a_profile_with_yes_takes_exactly_the_file_and_the_listing_entry() {
     for flags in FORMATS {
@@ -889,8 +889,8 @@ fn test_removing_a_profile_with_yes_takes_exactly_the_file_and_the_listing_entry
         .contains("profile not found: dev");
 }
 
-// profile.feature: Scenario Outline: The rm alias previews and destroys
-// exactly as remove does
+/// profile.feature: Scenario Outline: The rm alias previews and destroys
+/// exactly as remove does
 #[test]
 fn test_the_profile_rm_alias_previews_and_destroys_exactly_as_remove_does() {
     for flags in FORMATS {

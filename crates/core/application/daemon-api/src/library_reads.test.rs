@@ -9,6 +9,7 @@ use crate::server::tests::{fixture, observing, resolve, Gits, COMMIT, ROOT};
 use crate::{ApiError, Calls};
 use run_ports::Edge as _;
 
+/// A read's parent resolves to its project or the user's home, and a name of neither shape, or an empty project, resolves to none.
 #[test]
 fn a_read_s_parent_is_its_project_or_the_home() {
     let (parent, project) = parent_of("projects/calm-otter/bundles/demo").unwrap();
@@ -22,6 +23,7 @@ fn a_read_s_parent_is_its_project_or_the_home() {
     assert!(parent_of("projects//bundles").is_none());
 }
 
+/// A read's global flags carry degraded, no-companions and config-set through, and never mark the read trusted.
 #[test]
 fn a_read_s_globals_are_its_flags_never_trusted() {
     let flags = flags_of(Some(&v1::Globals {
@@ -99,9 +101,9 @@ fn path(value: &str) -> Option<v1::EnvVars> {
     })
 }
 
-// Step 10a U2 (E1): a library read is answered at the caller's directory,
-// in its environment, after its tree is observed; what the observation
-// said rides beside the answer (NOTICE_METADATA's notices).
+/// Step 10a U2 (E1): a library read is answered at the caller's directory,
+/// in its environment, after its tree is observed; what the observation
+/// said rides beside the answer (NOTICE_METADATA's notices).
 #[tokio::test]
 async fn a_library_read_is_observed_then_answered_at_the_callers_directory() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -140,8 +142,8 @@ async fn a_library_read_is_observed_then_answered_at_the_callers_directory() {
     assert_eq!(gits.scans.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
-// With no directory of its own, a read is answered at the project's
-// registered root.
+/// With no directory of its own, a read is answered at the project's
+/// registered root.
 #[tokio::test]
 async fn a_read_with_no_directory_is_answered_at_the_registered_root() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -166,9 +168,9 @@ async fn a_read_with_no_directory_is_answered_at_the_registered_root() {
     assert_eq!(opened.0.lock().unwrap()[0].0, ROOT);
 }
 
-// A library read is answered wherever its project is, git or none (the
-// library is git-free, owner 2026-11-18, superseding G1): observed, then
-// opened.
+/// A library read is answered wherever its project is, git or none (the
+/// library is git-free, owner 2026-11-18, superseding G1): observed, then
+/// opened.
 #[tokio::test]
 async fn a_library_read_is_observed_and_answered_in_any_directory() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -191,7 +193,7 @@ async fn a_library_read_is_observed_and_answered_in_any_directory() {
     assert_eq!(opened.0.lock().unwrap().len(), 1);
 }
 
-// E5: a decline of the read's use case is its typed refusal.
+/// E5: a decline of the read's use case is its typed refusal.
 #[tokio::test]
 async fn a_read_a_name_does_not_shape_is_refused_name_invalid() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -209,9 +211,9 @@ async fn a_read_a_name_does_not_shape_is_refused_name_invalid() {
     assert!(refusal.refusal.type_url.ends_with("NameInvalid"));
 }
 
-// Slice 3 step 6, step 10a U2: AssembleContext is a library read: made at
-// the project's REGISTERED root when the caller gives no directory; a
-// project nothing registered is not found; a name of no shape is invalid.
+/// Slice 3 step 6, step 10a U2: AssembleContext is a library read: made at
+/// the project's REGISTERED root when the caller gives no directory; a
+/// project nothing registered is not found; a name of no shape is invalid.
 #[tokio::test]
 async fn assemble_context_is_made_at_the_projects_registered_root() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -261,9 +263,9 @@ async fn assemble_context_is_made_at_the_projects_registered_root() {
     );
 }
 
-// Step 10a U2: AssembleContext observes the project's tree first, in the
-// caller's environment, and records its baseline once; a git operation in
-// progress is said in its answer's notices (the MCP tool's message).
+/// Step 10a U2: AssembleContext observes the project's tree first, in the
+/// caller's environment, and records its baseline once; a git operation in
+/// progress is said in its answer's notices (the MCP tool's message).
 #[tokio::test]
 async fn assemble_context_observes_the_projects_library_first() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -340,10 +342,10 @@ impl Libraries for WithAgent {
     }
 }
 
-// Step 10a U2: `run --dry-run` is `CreateRun` with `validate_only`, planned
-// as a library read at the caller's directory and named under its project:
-// the run's agent, engine and profiles resource names, its workspace axis
-// and runtime those it settles on.
+/// Step 10a U2: `run --dry-run` is `CreateRun` with `validate_only`, planned
+/// as a library read at the caller's directory and named under its project:
+/// the run's agent, engine and profiles resource names, its workspace axis
+/// and runtime those it settles on.
 #[tokio::test]
 async fn a_preview_is_the_plan_named_under_its_project() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -379,8 +381,8 @@ async fn a_preview_is_the_plan_named_under_its_project() {
     assert_eq!(opened.0.lock().unwrap()[0], "/work/calm-wt");
 }
 
-// A project nothing has named is asked under `users/me` from inside it: its
-// run keeps its names unresolved (owner ruling 2026-11-14).
+/// A project nothing has named is asked under `users/me` from inside it: its
+/// run keeps its names unresolved (owner ruling 2026-11-14).
 #[tokio::test]
 async fn an_unnamed_projects_preview_names_nothing() {
     let f = fixture(vec![]);
@@ -402,9 +404,9 @@ async fn an_unnamed_projects_preview_names_nothing() {
     assert_eq!(run.engine, "claude-code");
 }
 
-// Step 10a U2: the deps reads are answered as the library's, observed
-// first, at the caller's directory; a lock that does not read is a decline
-// (exit 48), its cause the read model's own diagnostic.
+/// Step 10a U2: the deps reads are answered as the library's, observed
+/// first, at the caller's directory; a lock that does not read is a decline
+/// (exit 48), its cause the read model's own diagnostic.
 #[tokio::test]
 async fn a_deps_read_is_observed_then_answered_and_a_decline_carries_its_cause() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -458,9 +460,9 @@ async fn a_deps_read_is_observed_then_answered_and_a_decline_carries_its_cause()
     );
 }
 
-// Step 10a U2 (owner ruling 2026-11-17): `remote show` is `BrowseRemote`,
-// a deps read; a remote that cannot be browsed is a failure said in the
-// use case's own words (its code and args), not an internal one.
+/// Step 10a U2 (owner ruling 2026-11-17): `remote show` is `BrowseRemote`,
+/// a deps read; a remote that cannot be browsed is a failure said in the
+/// use case's own words (its code and args), not an internal one.
 #[tokio::test]
 async fn a_remote_is_browsed_as_a_deps_read_and_its_failure_keeps_its_words() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -606,9 +608,9 @@ fn engine_show() -> v1::GetEngineRequest {
     }
 }
 
-// Step 10a U7 (D7): the daemon applies trust on every library read it
-// serves. An untrusted project's own project-only setting is held back,
-// and the read says so as its typed notice.
+/// Step 10a U7 (D7): the daemon applies trust on every library read it
+/// serves. An untrusted project's own project-only setting is held back,
+/// and the read says so as its typed notice.
 #[tokio::test]
 async fn an_untrusted_projects_read_holds_its_own_setting_back_and_says_so() {
     let api = reading_trusts(false).await;
@@ -622,8 +624,8 @@ async fn an_untrusted_projects_read_holds_its_own_setting_back_and_says_so() {
     assert_eq!(said, ["library-application-notice-untrusted-setting"]);
 }
 
-// Once the user trusts the project, the same read shows its setting and
-// holds nothing back.
+/// Once the user trusts the project, the same read shows its setting and
+/// holds nothing back.
 #[tokio::test]
 async fn a_trusted_projects_read_shows_its_own_setting() {
     let api = reading_trusts(true).await;
@@ -636,8 +638,8 @@ async fn a_trusted_projects_read_shows_its_own_setting() {
     assert!(read.notices.is_empty(), "{:?}", read.notices);
 }
 
-// A preview's read says nothing of git beside the plan (the library is
-// git-free, owner 2026-11-18).
+/// A preview's read says nothing of git beside the plan (the library is
+/// git-free, owner 2026-11-18).
 #[tokio::test]
 async fn a_preview_says_nothing_of_git_beside_its_plan() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -678,8 +680,8 @@ fn preview() -> v1::CreateRunRequest {
     }
 }
 
-// Owner answer H: a preview on an untrusted project's own held-back
-// settings is refused as its launch would be; trusted, it is planned.
+/// Owner answer H: a preview on an untrusted project's own held-back
+/// settings is refused as its launch would be; trusted, it is planned.
 #[tokio::test]
 async fn an_untrusted_projects_preview_is_refused_as_its_launch_would_be() {
     let refused = reading_trusts(false).await.create_run(preview()).await;

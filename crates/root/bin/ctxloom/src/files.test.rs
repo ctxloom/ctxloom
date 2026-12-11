@@ -142,9 +142,9 @@ pub(crate) fn path_of_file_url(url: &str) -> PathBuf {
     }
 }
 
-// CI on Windows (2026-11-19): a lock's `file:///C:/...` URL was read as the
-// path `/C:/...`, which is no directory there. A URL made of a path is read
-// back as that path.
+/// CI on Windows (2026-11-19): a lock's `file:///C:/...` URL was read as the
+/// path `/C:/...`, which is no directory there. A URL made of a path is read
+/// back as that path.
 #[test]
 fn a_file_url_is_read_back_as_the_path_it_was_made_of() {
     let dir = root();
@@ -309,8 +309,8 @@ fn remove_tree_settling_by(path: &Path, mut remove: impl FnMut(&Path) -> std::io
     remove(path).expect("a directory to remove");
 }
 
-// The same: the race forced, its first removal finding the directory
-// refilled.
+/// The same: the race forced, its first removal finding the directory
+/// refilled.
 #[test]
 fn a_tree_refilled_under_its_removal_is_removed_again() {
     let root = root();

@@ -9,6 +9,8 @@ fn set() -> Declared {
     }
 }
 
+/// Looking an engine up by name finds a declared one and returns nothing for an
+/// undeclared name.
 #[test]
 fn test_an_engine_is_found_by_its_name_and_a_stranger_is_not() {
     let declared = set();
@@ -19,12 +21,15 @@ fn test_an_engine_is_found_by_its_name_and_a_stranger_is_not() {
     assert!(declared.engine("zzz").is_none());
 }
 
+/// Engine names list in declaration order, and an empty declaration lists none.
 #[test]
 fn test_names_come_in_the_order_declared() {
     assert_eq!(set().names(), ["claude-code", "acme"]);
     assert!(Declared::default().names().is_empty());
 }
 
+/// An engine's default auth type is the first one it declares, and an engine declaring
+/// none has no default.
 #[test]
 fn test_the_default_auth_type_is_the_first_declared() {
     let declared = set();

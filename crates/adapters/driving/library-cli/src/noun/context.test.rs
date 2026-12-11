@@ -3,8 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // context.feature. OD-40 (design §5.9): the json is `AssembledContext`,
-    // its profiles named, each fragment it used named with the form it used.
+    /// `context assemble` takes profiles, fragments and tags, names its profiles in the json, refuses a tag matching nothing, the bare noun assembles, and on-demand fragments end the text as a premise index.
     #[test]
     fn test_context_assemble_takes_profiles_fragments_and_tags() {
         let by_profile = json_under(&["context", "assemble", "-p", "dev"], "assembled_context");
@@ -58,9 +57,7 @@ mod read {
         );
     }
 
-    // OD-40: the whole message: the context, its token estimate (a number,
-    // OQ-12), each fragment named and the form it was used in, nothing left
-    // missing (an empty list is left out).
+    /// `context assemble` json is the whole `AssembledContext`: the context, its token estimate and each fragment named with the form used, and a distilled form is used where it is fresh.
     #[test]
     fn test_context_assemble_json_is_the_assembled_context() {
         assert_eq!(
@@ -91,8 +88,7 @@ mod read {
         assert_eq!(distilled["context"], "short form");
     }
 
-    // A fragment asked for and not found keeps the text it was asked by
-    // (OQ-16: it names nothing), beside the one that loaded.
+    /// A fragment asked for and not found keeps the text it was asked by, beside the one that loaded.
     #[test]
     fn test_a_missing_fragment_keeps_the_text_it_was_asked_by() {
         let partly = json_under(
@@ -117,7 +113,7 @@ mod read {
         assert!(partly.get("fragments_loaded").is_none(), "{partly}");
     }
 
-    // OQ-3: outside a project the names root at `users/me`.
+    /// Context names root at the parent the daemon gives (`users/me` outside a project), and with no daemon there is no assembly.
     #[test]
     fn test_context_names_root_at_the_parent_the_daemon_gives() {
         let home = go_in(&["context", "assemble", "-p", "dev"], JSON, BARE, &Home);
@@ -144,6 +140,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// The assembly request carries the command's global flags.
     #[test]
     fn test_context_assemble_carries_the_globals() {
         let (_, request) = asked_once::<v1::AssembleContextRequest>(&["context", "assemble"]);
@@ -159,6 +156,7 @@ mod notices {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// An assembly keeps its notices in its message and also says them, as every read's are said.
     #[test]
     fn test_an_assembly_keeps_its_notices_in_its_message_and_says_them() {
         let stale = v1::Notice {
@@ -182,10 +180,7 @@ mod refresh {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
-    // Step 10c U13 rework (owner, 2026-11-18): `context refresh` asks the
-    // daemon to assemble with `refresh` set (it forgets what it has seen and
-    // observes now), says it did, and shows no assembly; `context assemble`
-    // never asks it.
+    /// `context refresh` asks the daemon to assemble with refresh set, says it did and shows no assembly, while `context assemble` never asks for a refresh.
     #[test]
     fn test_context_refresh_asks_the_daemon_to_observe_afresh() {
         let asks = Asks::answering(

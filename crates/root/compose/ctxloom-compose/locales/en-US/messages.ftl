@@ -29,6 +29,15 @@ ctxloom-compose-daemon-other-home-fix = run the command with the ctxloom home { 
 # The daemon cluster's cap (owner ruling 2026-11-18). DRAFT wording, the
 # owner's to approve: `daemon serve` that lost the single-instance lock.
 ctxloom-compose-daemon-instance-held = another ctxloom daemon holds this account's single-instance lock { $lock }, so this one does not serve
+# DRAFT wording, the owner's to approve: a client run inside a session (its
+# CTXLOOM_SESSION is set) only connects to the daemon, so one that is not
+# serving is not started for it.
+ctxloom-compose-child-daemon-unreachable = no ctxloom daemon serves, and a client run with { $variable } set only connects to one: it never starts or replaces one
+ctxloom-compose-child-daemon-unreachable-fix = start the daemon from your own terminal (`ctxloom daemon start`; `ctxloom daemon status` shows its state), then run the command again
+# DRAFT wording, the owner's to approve: a client run inside a session was
+# asked to start the daemon, which it never does.
+ctxloom-compose-child-daemon-start-refused = a client run with { $variable } set never starts a ctxloom daemon, so this command cannot
+ctxloom-compose-child-daemon-start-refused-fix = start the daemon from your own terminal (`ctxloom daemon start`), then run the command again
 # DRAFT wording, the owner's to approve: a client gave up waiting for the
 # daemon, naming the last state it saw it in.
 ctxloom-compose-daemon-wait-expired = gave up waiting for the ctxloom daemon after { $seconds } seconds: { $phase ->

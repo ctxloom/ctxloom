@@ -10,10 +10,7 @@ pub(crate) fn json_of<M: serde::Serialize>(message: &M) -> serde_json::Value {
     serde_json::to_value(message).expect("serializes")
 }
 
-// OQ-11 (owner ruling 2026-11-13, superseding Struct): a document is a
-// `google.protobuf.Value`, so whatever was written is printed as written,
-// an object, a list, a word, a number, a yes/no or null alike; numbers are
-// doubles, printed whole where they are whole.
+/// A document is printed as written, whether object, list, word, number, boolean or null.
 #[test]
 fn test_a_document_is_its_value_whatever_its_kind() {
     for written in [
@@ -28,8 +25,7 @@ fn test_a_document_is_its_value_whatever_its_kind() {
     }
 }
 
-// An agent's permissions document that is no object reaches `engine
-// show`'s JSON as written, not left out (rulings 133-139: verbatim).
+/// An agent's permissions document that is not an object reaches `engine show`'s JSON as written, not left out.
 #[test]
 fn test_a_permissions_document_that_is_no_object_is_printed_as_written() {
     let agent = |value: serde_json::Value| AgentSettings {

@@ -100,6 +100,8 @@ async fn parked(store: &MemoryStore) {
     append(store, &book(RUN_DOMAIN, run_root(ID, 1), 0, run)).await;
 }
 
+/// A restart owed while a turn is in flight stays parked when the board is
+/// served from the bus, and becomes due once the turn's end is recorded.
 #[tokio::test]
 async fn a_restart_owed_is_parked_on_the_bus_until_the_turn_ends() {
     let store = MemoryStore::new();
@@ -125,9 +127,9 @@ async fn a_restart_owed_is_parked_on_the_bus_until_the_turn_ends() {
     assert_eq!(boards.board().restarts_due().len(), 1);
 }
 
-// The daemon restarted mid-park: the subscription is dropped (a crash keeps
-// no mark), and a process that starts later folds every stream from 0 to the
-// same state, the same restart due, once.
+/// A daemon restarted mid-park keeps no mark, so a fresh subscription folds
+/// every stream from 0 to the same state: the same restart due, once, and none
+/// left after the engine ends.
 #[tokio::test]
 async fn a_fresh_subscription_after_a_crash_finds_the_same_restart_owed() {
     let store = MemoryStore::new();

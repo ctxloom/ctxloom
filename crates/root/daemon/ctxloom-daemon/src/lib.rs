@@ -4,6 +4,7 @@
 //! line ([`entry`]), whose wiring (`ctxloom-wiring`) is a client of it and
 //! opens no store.
 
+mod broker_link;
 pub mod containers;
 mod core_link;
 pub use core_link::{
@@ -27,6 +28,7 @@ mod project_dirs;
 mod project_move;
 mod project_secrets;
 mod run_record;
+mod runner_hosting;
 mod scheduling;
 pub use scheduling::SchedulerDues;
 mod container_work;

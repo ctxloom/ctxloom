@@ -1,0 +1,2 @@
+ok   test-pkg (setup-cli surface-cli embedded-edge ctxloom-store-sqlite git-cli auth-application container-application deps-application) 117.5s
+exit=0

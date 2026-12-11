@@ -27,9 +27,7 @@ fn words(text: &str) -> LogEntry {
     }
 }
 
-// Go: the title is the first user prompt that says anything: what came
-// before it (an assistant greeting) is not the user's words; a blank prompt
-// says nothing; it is cut to its first non-empty line and 80 characters.
+/// A session's title is the first user prompt that says anything: an earlier assistant greeting and a blank prompt are skipped, and the prompt is cut to its first non-empty line and the title byte cap.
 #[test]
 fn the_title_is_the_first_prompt_cut_to_one_line() {
     let long = "y".repeat(120);
@@ -48,8 +46,7 @@ fn the_title_is_the_first_prompt_cut_to_one_line() {
     assert_eq!(got.len(), TITLE_BYTES);
 }
 
-// Go: the fixture's title, read by the listing, the search and `show`
-// (session_seed_fixture.go: "Seeded prompt for <harp>.").
+/// A seeded fixture prompt is read as the session's title by the listing, the search and `show`.
 #[test]
 fn the_seeded_prompt_is_the_title() {
     assert_eq!(
@@ -58,7 +55,7 @@ fn the_seeded_prompt_is_the_title() {
     );
 }
 
-// Go: no entry, or one with no prompt in it, is no title.
+/// No entries, or entries with no prompt in them, give no title.
 #[test]
 fn no_prompt_is_no_title() {
     assert_eq!(title_of(&[]), None);
@@ -74,7 +71,7 @@ fn no_prompt_is_no_title() {
     );
 }
 
-// Go: FirstLineSummary trims, takes the first line, caps at 80 bytes.
+/// A summary is the first line, trimmed and capped at 80 bytes.
 #[test]
 fn a_summary_is_the_first_line_trimmed_and_capped() {
     assert_eq!(first_line_summary("  one\ntwo "), "one");
@@ -83,8 +80,7 @@ fn a_summary_is_the_first_line_trimmed_and_capped() {
     assert_eq!(first_line_summary(&"a".repeat(100)).len(), 80);
 }
 
-// Go: TruncateBytes backs off to the nearest rune boundary so a multibyte
-// character is never split.
+/// The 80-byte cap backs off to a character boundary, so a multibyte character is never split.
 #[test]
 fn a_cap_never_splits_a_character() {
     // 79 ASCII bytes then a 3-byte character straddling the 80-byte cap.

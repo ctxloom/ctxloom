@@ -3,7 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // mcp.feature (moved from the four-noun test of lib.test.rs, unchanged)
+    /// `mcp-server list` and `show` answer `ListMcpServersResponse` with each server below its bundle, `show` taking a name or a reference, and the bare noun lists.
     #[test]
     fn test_mcp_server_list_and_show_and_the_bare_noun_lists() {
         // OD-40: `ListMcpServersResponse`, each server below its bundle; a
@@ -39,7 +39,7 @@ mod write {
     use crate::tests::write_verbs::*;
     use crate::tests::TEXT;
 
-    // mcp.feature
+    /// `mcp-server edit` with flags sets the server's command, args, env, notes and installation (or url, clearing the rest), and json says whether the server was created.
     #[test]
     fn test_mcp_set_edit_and_the_bare_noun() {
         let (library, mem) = world();
@@ -119,7 +119,7 @@ mod write {
         );
     }
 
-    // mcp.feature: a bad pair is refused, and the edit's round trip.
+    /// `mcp-server edit` refuses a malformed flag pair, says nothing changed when nothing did, and round-trips the file through the editor, answering `UpdateMcpServerResponse` when json is asked for.
     #[test]
     fn test_mcp_edit_round_trips_and_a_bad_pair_is_refused() {
         let (library, mem) = world();
@@ -189,6 +189,7 @@ mod mapping {
         serde_json::to_value(message).unwrap()
     }
 
+    /// A shown server is its whole resource: command, args, env, url, served-by, notes and installation, named under its bundle.
     #[test]
     fn test_a_shown_server_is_its_whole_resource() {
         let show = library_application::McpShow {
@@ -221,6 +222,7 @@ mod mapping {
         );
     }
 
+    /// A listed server is its row: command, args, url and served-by, named under its bundle.
     #[test]
     fn test_a_listed_server_is_its_row() {
         let list = library_application::McpList {
@@ -254,6 +256,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `show` asks the listing for one server id and `list` for none, each with the command's global flags.
     #[test]
     fn test_mcp_server_reads_ask_their_id_with_the_globals() {
         let (_, show) = asked_once::<v1::ListMcpServersRequest>(&[
@@ -304,6 +307,7 @@ mod writes_asked {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `mcp-server edit` with flags asks `UpdateMcpServer` with a mask naming only the fields given (an empty one is a clear), allowing a missing server.
     #[test]
     fn test_mcp_server_set_asks_its_given_fields_by_mask() {
         let (under, set) = asked_once::<v1::UpdateMcpServerRequest>(&[
@@ -339,6 +343,7 @@ mod writes_asked {
         );
     }
 
+    /// `mcp-server edit` with no flags previews first with no mask, offering to launch an editor.
     #[test]
     fn test_mcp_server_edit_previews_then_applies_with_no_mask() {
         let sent = asked::<v1::UpdateMcpServerRequest>(&[

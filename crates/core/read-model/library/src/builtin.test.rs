@@ -3,7 +3,8 @@
 
 use super::*;
 
-// Ruling 117: one bundle, ctxloom's own, and none of ctxloom-default's.
+/// The only built-in bundle is ctxloom's own, holding its manifest, delegation fragment
+/// and two prompts, and none of ctxloom-default's bundles.
 #[test]
 fn test_the_one_built_in_bundle_is_ctxloom_s_operational_prompts() {
     assert_eq!(names(), [BUNDLE]);
@@ -25,11 +26,9 @@ fn test_the_one_built_in_bundle_is_ctxloom_s_operational_prompts() {
     );
 }
 
-// Ruling 117: it is NOT generally injected. It ships no profile (so nothing
-// inherits one of its) and no tag (so no tag selection reaches it); its one
-// fragment has no premise, so no premise index offers it. Only the activity
-// that names one of its prompts, or a profile that includes the fragment by
-// name, gets it.
+/// The built-in bundle is never injected generally: it ships no profile, tag or premise,
+/// so only an activity naming one of its prompts, or a profile naming its fragment, gets
+/// it.
 #[test]
 fn test_the_built_in_bundle_offers_itself_to_no_session() {
     let read = entries(&|_| false);
@@ -52,7 +51,8 @@ fn test_the_built_in_bundle_offers_itself_to_no_session() {
     assert_eq!(read[0].manifest_path, "<built-in>/ctxloom/bundle.yaml");
 }
 
-// The prompts the activities use are the bundle's, as they are read from it.
+/// The prompts the activities use are the bundle's items as the catalog reads them, with
+/// their front matter dropped.
 #[test]
 fn test_the_prompts_are_the_bundle_s_items_as_read() {
     let read = entries(&|_| false);
@@ -65,9 +65,8 @@ fn test_the_prompts_are_the_bundle_s_items_as_read() {
         .starts_with("\nWelcome to ctxloom! You are running the ctxloom **setup interview**"));
 }
 
-// Ruling 123: the distill prompt is the owner's own text (it was
-// ctxloom-default's skills/distill.yaml `content`), shipped as ctxloom's:
-// no third-party notice beside it.
+/// The distill prompt is the owner's own text, shipped as ctxloom's with no third-party
+/// notice and its YAML indentation removed.
 #[test]
 fn test_the_distill_prompt_is_the_owner_s_text() {
     assert!(DISTILL_PROMPT.starts_with(
@@ -82,8 +81,8 @@ fn test_the_distill_prompt_is_the_owner_s_text() {
     assert!(!DISTILL_PROMPT.contains("    "), "its yaml indent is gone");
 }
 
-// Ruling 119: the interview no longer says ctxloom-default ships the
-// agent-roles fragments, and still offers an equivalent.
+/// The setup interview does not claim ctxloom-default ships the agent-roles fragments,
+/// and offers an equivalent.
 #[test]
 fn test_the_interview_claims_no_content_that_does_not_ship() {
     let words = SETUP_INTERVIEW
@@ -99,22 +98,22 @@ fn test_the_interview_claims_no_content_that_does_not_ship() {
     ));
 }
 
-// A project bundle of the same name overrides it: the built-in one is not
-// read at all.
+/// A project bundle of the same name overrides the built-in one, which is then not read
+/// at all.
 #[test]
 fn test_a_name_the_project_has_leaves_the_built_in_bundle_out() {
     assert!(entries(&|name| name == BUNDLE).is_empty());
     assert_eq!(entries(&|name| name == "other").len(), 1);
 }
 
+/// A name that is not the built-in bundle has no built-in files.
 #[test]
 fn test_no_other_name_has_files() {
     assert!(files("project").is_none());
 }
 
-// The delegation fragment is `ctxloom#fragments/delegate-to-children`, read
-// through the catalog like any bundle's, and the interview attaches it to the
-// orchestrator profile it creates.
+/// The delegation fragment is read through the catalog like any bundle's, and the
+/// interview attaches it to the orchestrator profile it creates.
 #[test]
 fn test_the_delegation_fragment_is_the_bundle_s_and_the_interview_attaches_it() {
     let read = entries(&|_| false);
@@ -124,8 +123,8 @@ fn test_the_delegation_fragment_is_the_bundle_s_and_the_interview_attaches_it() 
     assert!(SETUP_INTERVIEW.contains("ctxloom#fragments/delegate-to-children"));
 }
 
-// The interview and the fragment name only delegation tools the MCP server
-// offers: the retired `agent_run` and `agent_report` are gone.
+/// The interview and the delegation fragment name only delegation tools the MCP server
+/// offers, never the retired `agent_run` and `agent_report`.
 #[test]
 fn test_the_interview_and_fragment_name_no_retired_delegation_tool() {
     for text in [SETUP_INTERVIEW, DELEGATE_FRAGMENT] {
@@ -134,10 +133,8 @@ fn test_the_interview_and_fragment_name_no_retired_delegation_tool() {
     }
 }
 
-// A model that runs `ctxloom init` has no terminal to be asked at, so the
-// prompt tells it to ask the person which bundle repositories to add and to
-// pass each as --remote; ctxloom-default is already added unless
-// --bare says otherwise.
+/// The interview tells the LLM to ask the person which bundle repositories to add and
+/// pass each as `--remote`, because an LLM running init has no terminal to be asked at.
 #[test]
 fn test_the_interview_tells_the_llm_to_ask_which_repos_to_add_and_pass_them_as_remote() {
     let words = SETUP_INTERVIEW
@@ -150,10 +147,9 @@ fn test_the_interview_tells_the_llm_to_ask_which_repos_to_add_and_pass_them_as_r
     assert!(words.contains("--bare"));
 }
 
-// ctxloom picks no model; the prompt has the LLM research the engine's CURRENT
-// models on the live web, never from its training data, suggest a cheap model
-// for finder and triage and a strong one for developer and reviewers, and
-// apply them only with the user's agreement.
+/// The interview has the LLM research the engine's current models on the live web, never
+/// from training data, suggest cheap and strong models per agent, and apply them only
+/// with the user's agreement.
 #[test]
 fn test_the_interview_has_the_llm_research_current_models_on_the_web_and_suggest_per_agent() {
     let words = SETUP_INTERVIEW
@@ -168,8 +164,8 @@ fn test_the_interview_has_the_llm_research_current_models_on_the_web_and_suggest
     assert!(words.contains("ctxloom agent edit <name> --model <model>"));
 }
 
-// Init made the agents, so the prompt asks nothing it already knows: the
-// runtime is asked only when there are no agents, and written on every one.
+/// The interview asks where agents run only when init made no agents, and writes the
+/// runtime on every one.
 #[test]
 fn test_the_interview_asks_where_agents_run_only_when_init_made_none() {
     let words = SETUP_INTERVIEW
@@ -181,8 +177,8 @@ fn test_the_interview_asks_where_agents_run_only_when_init_made_none() {
     assert!(words.contains("Pass `--runtime` on every agent"));
 }
 
-// The default profile inherits ctxloom-default's general bundles, so the
-// prompt says so, and says how to fetch them when the clone failed.
+/// The interview says the default profile inherits ctxloom-default's general bundles and
+/// how to fetch them when the clone failed.
 #[test]
 fn test_the_interview_says_the_default_profile_includes_the_general_bundles_and_how_to_fetch_them()
 {
@@ -194,8 +190,8 @@ fn test_the_interview_says_the_default_profile_includes_the_general_bundles_and_
     assert!(words.contains("`ctxloom deps pull`"));
 }
 
-// The titler's infrastructure map: both functions are offered, not assumed,
-// and a function with no key is off.
+/// The interview offers the titling and distilling functions by agent name and says a
+/// function with no key is off.
 #[test]
 fn test_the_interview_offers_titling_and_distilling_agents_by_name() {
     let words = SETUP_INTERVIEW

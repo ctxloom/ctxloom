@@ -20,6 +20,8 @@ fn command() -> TurnCommand {
     }
 }
 
+/// A launch gives back exactly the command it was made of, with its engine and
+/// stdio.
 #[test]
 fn a_launch_starts_exactly_the_command_it_was_made_of() {
     let launch = Launch::new(LaunchKind::OneShot, "claude-code", Stdio::Piped, command());
@@ -28,6 +30,8 @@ fn a_launch_starts_exactly_the_command_it_was_made_of() {
     assert_eq!(launch.stdio, Stdio::Piped);
 }
 
+/// A launch's Debug shows its environment's names, the size of its input and
+/// its ignored entries, and never a value or the input itself.
 #[test]
 fn a_launchs_debug_shows_its_environments_names_and_never_a_value() {
     let mut launch = Launch::new(
@@ -49,6 +53,8 @@ fn a_launchs_debug_shows_its_environments_names_and_never_a_value() {
     assert!(shown.contains("Owned { variable: \"PATH\" }"), "{shown}");
 }
 
+/// A child is stopped by closing its input first, and every other launch kind
+/// is stopped by the termination signal with the standard grace.
 #[test]
 fn a_child_is_stopped_by_its_input_first_and_every_other_launch_by_the_signal() {
     for kind in [

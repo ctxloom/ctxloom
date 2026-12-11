@@ -52,8 +52,8 @@ async fn held(store: &SqliteStore, n: u8) -> bool {
     store.read_snapshot(stream).await.unwrap().is_some()
 }
 
-// A home no build has purged for: every snapshot goes, and the build that
-// removed them is recorded, so the next start of it removes none.
+/// A home no build has purged for loses every snapshot and records the build, so the next start of
+/// that build removes none.
 #[tokio::test]
 async fn a_home_with_no_recorded_build_is_purged_and_the_build_recorded() {
     let (store, files, _root) = stored().await;
@@ -65,8 +65,7 @@ async fn a_home_with_no_recorded_build_is_purged_and_the_build_recorded() {
     assert_eq!(files.snapshot_build().as_deref(), Some(NEW));
 }
 
-// A different build folds otherwise, so its predecessor's snapshots go and
-// it takes the record.
+/// A different build folds otherwise, so its predecessor's snapshots go and it takes the record.
 #[tokio::test]
 async fn another_build_than_the_recorded_one_purges_and_rewrites_the_record() {
     let (store, files, _root) = stored().await;
@@ -79,8 +78,8 @@ async fn another_build_than_the_recorded_one_purges_and_rewrites_the_record() {
     assert_eq!(files.snapshot_build().as_deref(), Some(NEW));
 }
 
-// The same build restarting keeps the snapshots it wrote: purging them at
-// every start would replay every stream whole after every restart.
+/// The same build restarting keeps its snapshots; purging them at every start would replay every
+/// stream whole after each restart.
 #[tokio::test]
 async fn the_recorded_build_leaves_its_snapshots_and_its_record_alone() {
     let (store, files, _root) = stored().await;
@@ -93,8 +92,8 @@ async fn the_recorded_build_leaves_its_snapshots_and_its_record_alone() {
     assert_eq!(files.snapshot_build().as_deref(), Some(NEW));
 }
 
-// A purge that cannot be recorded fails the start, loudly: serving on would
-// purge again every start without saying so.
+/// A purge whose build cannot be recorded fails the start, since serving on would silently purge
+/// again every start.
 #[tokio::test]
 async fn a_build_that_cannot_be_recorded_fails_the_start() {
     let (store, _files, root) = stored().await;

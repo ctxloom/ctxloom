@@ -136,9 +136,9 @@ fn engines(engine: &ScriptedEngine) -> LaunchEngines<'_> {
     }
 }
 
-// 1. Setup is first: a home that cannot be written fails the launch before
-// the engine is asked for a command (the engine below would refuse to
-// drive, and that is not what is said) and before any program is looked for.
+/// Step 1: Setup is first: a home that cannot be written fails the launch before
+/// the engine is asked for a command (the engine below would refuse to
+/// drive, and that is not what is said) and before any program is looked for.
 #[test]
 fn setup_is_first_and_a_home_that_cannot_be_written_asks_the_engine_nothing() {
     let mut records = MemoryRecords::default();
@@ -164,8 +164,8 @@ fn setup_is_first_and_a_home_that_cannot_be_written_asks_the_engine_nothing() {
     assert!(finder.asked().is_empty());
 }
 
-// 2. The engine's command, after setup: one it will not build fails the
-// launch with the home already written, and no program is looked for.
+/// Step 2: The engine's command, after setup: one it will not build fails the
+/// launch with the home already written, and no program is looked for.
 #[test]
 fn the_engines_command_follows_setup_and_one_it_will_not_build_is_looked_for_nowhere() {
     let mut records = MemoryRecords::default();
@@ -195,8 +195,8 @@ fn the_engines_command_follows_setup_and_one_it_will_not_build_is_looked_for_now
     assert!(finder.asked().is_empty());
 }
 
-// 2'. Each kind's command is its own: the terminal's, a one-shot's turn
-// (owner ruling s4-Q8), a child's; an editor is no engine's.
+/// Step 2b: Each kind's command is its own: the terminal's, a one-shot's turn
+/// (owner ruling s4-Q8), a child's; an editor is no engine's.
 #[test]
 fn each_kind_is_driven_by_its_own_command() {
     let engine = ScriptedEngine::answering("", None);
@@ -247,9 +247,9 @@ fn each_kind_is_driven_by_its_own_command() {
     assert!(matches!(no_child.unwrap_err().why, NotLaunched::Failed(_)));
 }
 
-// Step 8 (D7): a turn is offered ctxloom's approval prompt where ctxloom's
-// server rides the launch, that is every launch with context; one with none
-// (OD-38) carries no server, and is offered no prompt.
+/// Step 8 (D7): a turn is offered ctxloom's approval prompt where ctxloom's
+/// server rides the launch, that is every launch with context; one with none
+/// (OD-38) carries no server, and is offered no prompt.
 #[test]
 fn a_turn_is_offered_the_approval_prompt_unless_it_carries_no_context() {
     let engine = ScriptedEngine::answering("", None);
@@ -282,9 +282,9 @@ fn a_turn_is_offered_the_approval_prompt_unless_it_carries_no_context() {
     );
 }
 
-// 3. The engine's environment templates, over its command and before the
-// program is looked for: the finder is asked for the command with the entries
-// applied; a name the run set is not replaced and said.
+/// Step 3: The engine's environment templates, over its command and before the
+/// program is looked for: the finder is asked for the command with the entries
+/// applied; a name the run set is not replaced and said.
 #[test]
 fn the_templates_are_applied_before_the_program_is_looked_for() {
     let engine = ScriptedEngine::answering("", None);
@@ -319,8 +319,8 @@ fn the_templates_are_applied_before_the_program_is_looked_for() {
     );
 }
 
-// An unset reference removes the name even where the engine passed the
-// caller's own, and says which reference (fail closed).
+/// An unset reference removes the name even where the engine passed the
+/// caller's own, and says which reference (fail closed).
 #[test]
 fn an_unset_reference_removes_what_the_engine_passed_through() {
     let engine = ScriptedEngine::answering("", None);
@@ -354,8 +354,8 @@ fn an_unset_reference_removes_what_the_engine_passed_through() {
     }));
 }
 
-// The project's `.env`: read when the plan read it, said once when it was
-// held back, and an owned name is never taken from it.
+/// The project's `.env`: read when the plan read it, said once when it was
+/// held back, and an owned name is never taken from it.
 #[test]
 fn the_dotenv_reaches_the_templates_that_name_it_and_held_back_is_said() {
     let engine = ScriptedEngine::answering("", None);
@@ -422,9 +422,9 @@ fn the_dotenv_reaches_the_templates_that_name_it_and_held_back_is_said() {
     );
 }
 
-// `${file:PATH}`: the plan read the file, so a launch with NO variable of the
-// name in its own environment (a daemon's scrubbed one) still resolves it,
-// the trailing newline trimmed; a file the plan did not read is unset, said
+/// `${file:PATH}`: the plan read the file, so a launch with NO variable of the
+/// name in its own environment (a daemon's scrubbed one) still resolves it,
+/// the trailing newline trimmed; a file the plan did not read is unset, said
 #[test]
 fn a_file_source_resolves_from_the_plans_text_with_no_environment_variable_present() {
     let engine = ScriptedEngine::answering("", None);
@@ -460,9 +460,9 @@ fn a_file_source_resolves_from_the_plans_text_with_no_environment_variable_prese
     }));
 }
 
-// A variable whose whole value is a secret file is named on the launch, with
-// the file's host path (`~/` the user's home), for a container to mount; a
-// composed value, a file the plan did not read and a name the run owns are not
+/// A variable whose whole value is a secret file is named on the launch, with
+/// the file's host path (`~/` the user's home), for a container to mount; a
+/// composed value, a file the plan did not read and a name the run owns are not
 #[test]
 fn a_whole_file_source_is_named_on_the_launch_for_a_container_to_mount() {
     let engine = ScriptedEngine::answering("", None);
@@ -511,8 +511,8 @@ fn a_whole_file_source_is_named_on_the_launch_for_a_container_to_mount() {
     );
 }
 
-// 4. The program found is the launch's; one found nowhere is checked no
-// further (it would be a batch file with a line break, and too long).
+/// Step 4: The program found is the launch's; one found nowhere is checked no
+/// further (it would be a batch file with a line break, and too long).
 #[test]
 fn the_program_found_is_the_launchs_and_one_found_nowhere_is_checked_no_further() {
     let engine = ScriptedEngine::answering("", None);
@@ -546,9 +546,9 @@ fn the_program_found_is_the_launchs_and_one_found_nowhere_is_checked_no_further(
     );
 }
 
-// 5. The batch check, on the program FOUND (the engine named `fake-terminal`;
-// the host found a `.cmd`), before the length: a line break in an argument
-// is refused though the command is also too long.
+/// Step 5: The batch check, on the program FOUND (the engine named `fake-terminal`;
+/// the host found a `.cmd`), before the length: a line break in an argument
+/// is refused though the command is also too long.
 #[test]
 fn a_batch_file_found_is_checked_before_the_commands_length() {
     let engine = ScriptedEngine::answering("", None);
@@ -572,8 +572,8 @@ fn a_batch_file_found_is_checked_before_the_commands_length() {
     assert_eq!(refused.ignored.len(), 1, "the name the run owns was said");
 }
 
-// 6. The length, last, of the COMPLETE command: an entry's value (applied at
-// step 3) is what makes it too long, and what the steps before said is kept.
+/// Step 6: The length, last, of the COMPLETE command: an entry's value (applied at
+/// step 3) is what makes it too long, and what the steps before said is kept.
 #[test]
 fn the_complete_command_is_measured_last() {
     let engine = ScriptedEngine::answering("", None).leaving_out();
@@ -612,8 +612,8 @@ fn the_complete_command_is_measured_last() {
     .is_ok());
 }
 
-// A child's launch (T10): its program found and its templates applied by the
-// one launch, never by its engine; it is stopped by its input first.
+/// A child's launch (T10): its program found and its templates applied by the
+/// one launch, never by its engine; it is stopped by its input first.
 #[test]
 fn a_childs_launch_has_its_program_found_and_its_templates_applied() {
     let engine = ScriptedEngine::answering("", None);
@@ -649,8 +649,8 @@ fn a_childs_launch_has_its_program_found_and_its_templates_applied() {
     );
 }
 
-// What a launch says of the run it starts: its run, its engine, its home,
-// its lock, where it works (a checkout placed), and what was left out.
+/// What a launch says of the run it starts: its run, its engine, its home,
+/// its lock, where it works (a checkout placed), and what was left out.
 #[test]
 fn a_launch_names_its_run_home_lock_and_checkout() {
     let engine = ScriptedEngine::answering("", None).leaving_out();
@@ -722,6 +722,9 @@ fn launched_with(kind: LaunchKind, env: &[(&str, &str)]) -> BTreeMap<String, Str
     .env
 }
 
+/// A terminal launch re-exports the engine's child-credential variables under a carrier name so
+/// the MCP server it starts can hand them to children, and carries no carrier for primary-only
+/// variables.
 #[test]
 fn a_terminal_session_carries_its_child_credential_as_a_carrier() {
     let env = launched_with(
@@ -735,6 +738,7 @@ fn a_terminal_session_carries_its_child_credential_as_a_carrier() {
     assert!(!env.contains_key("CTXLOOM_CHILD_PRIMARY_ONLY"));
 }
 
+/// Only a terminal launch carries credential carriers; a one-shot or a child turn does not.
 #[test]
 fn a_childs_turn_and_a_one_shot_carry_no_such_carrier() {
     for kind in [LaunchKind::OneShot, LaunchKind::Child] {
@@ -743,15 +747,16 @@ fn a_childs_turn_and_a_one_shot_carry_no_such_carrier() {
     }
 }
 
+/// A terminal that has no child credential in its environment gets no empty carrier.
 #[test]
 fn a_terminal_without_the_credential_carries_no_carrier() {
     let env = launched_with(LaunchKind::Terminal, &[]);
     assert!(!env.contains_key("CTXLOOM_CHILD_CHILD_TOKEN"));
 }
 
-// A child's launch (a hosted child's or a one-shot's) is given the credential
-// its terminal session carried, as the name itself, only for the engine's
-// child-credential names, and never as a carrier or as the primary-only token.
+/// A child's launch (a hosted child's or a one-shot's) is given the credential
+/// its terminal session carried, as the name itself, only for the engine's
+/// child-credential names, and never as a carrier or as the primary-only token.
 #[test]
 fn a_childs_launch_is_given_the_credential_its_session_carried() {
     for kind in [LaunchKind::OneShot, LaunchKind::Child] {
@@ -809,6 +814,8 @@ fn made(asked: &LaunchRequest) -> run_ports::Launch {
     .launch
 }
 
+/// Every launch kind points rustup, cargo and npm at the user's real locations, since the
+/// engine's HOME is its session home; no companion home is set unless config asks.
 #[test]
 fn test_every_kind_of_launch_carries_the_tool_homes_of_the_user() {
     for kind in [LaunchKind::Terminal, LaunchKind::OneShot, LaunchKind::Child] {
@@ -826,8 +833,8 @@ fn test_every_kind_of_launch_carries_the_tool_homes_of_the_user() {
     }
 }
 
-// task dragonish-clubhouse: a companion's data directory is a template over
-// what ctxloom provides, in the config; the user's own variable moves it.
+/// task dragonish-clubhouse: a companion's data directory is a template over
+/// what ctxloom provides, in the config; the user's own variable moves it.
 #[test]
 fn test_a_templated_companion_home_is_the_users_own_not_the_session_homes() {
     for kind in [LaunchKind::Terminal, LaunchKind::OneShot, LaunchKind::Child] {
@@ -849,6 +856,8 @@ fn test_a_templated_companion_home_is_the_users_own_not_the_session_homes() {
     }
 }
 
+/// A tool home the user already set in the environment is kept rather than replaced by the
+/// default.
 #[test]
 fn test_the_tool_homes_the_user_set_are_the_launchs() {
     let launch = made(&with_user_home(
@@ -862,6 +871,8 @@ fn test_the_tool_homes_the_user_set_are_the_launchs() {
     );
 }
 
+/// An engine env entry cannot override a tool home the launch owns, and the launch reports each
+/// ignored entry.
 #[test]
 fn test_an_entry_never_replaces_a_tool_home_and_the_launch_says_so() {
     let mut asked = with_user_home(LaunchKind::OneShot, Some("/home/alice"), &[]);
@@ -895,6 +906,7 @@ fn test_an_entry_never_replaces_a_tool_home_and_the_launch_says_so() {
     }
 }
 
+/// When the engine uses the host's own home, the launch adds no tool-home variables.
 #[test]
 fn test_under_session_home_host_the_launch_adds_no_tool_home() {
     let mut asked = with_user_home(LaunchKind::OneShot, Some("/home/alice"), &[]);
@@ -913,9 +925,9 @@ fn refusal_cause(refused: &crate::launch::Unprepared) -> coded_diagnostic::Repor
     cause.clone()
 }
 
-// A home the store would not write fails the launch with the store's OWN
-// coded error (its code and args), not its text: the cause survives to the
-// edge.
+/// A home the store would not write fails the launch with the store's OWN
+/// coded error (its code and args), not its text: the cause survives to the
+/// edge.
 #[test]
 fn a_setup_failure_keeps_the_codes_and_args_of_its_cause() {
     let mut records = MemoryRecords::default();
@@ -946,8 +958,8 @@ fn a_setup_failure_keeps_the_codes_and_args_of_its_cause() {
     assert!(matches!(text, coded_diagnostic::Arg::Str(t) if t == "permission denied"));
 }
 
-// An engine that will not build its command fails the launch with the
-// engine's own coded error.
+/// An engine that will not build its command fails the launch with the
+/// engine's own coded error.
 #[test]
 fn a_command_the_engine_will_not_build_keeps_the_engines_code() {
     let mut records = MemoryRecords::default();
@@ -975,8 +987,8 @@ fn a_command_the_engine_will_not_build_keeps_the_engines_code() {
     );
 }
 
-// An engine that hosts no child, or launches no editor, refuses with a coded
-// error of this crate naming it, never an English sentence.
+/// An engine that hosts no child, or launches no editor, refuses with a coded
+/// error of this crate naming it, never an English sentence.
 #[test]
 fn an_engine_that_hosts_no_child_or_no_editor_refuses_with_a_coded_error() {
     use crate::LaunchError;

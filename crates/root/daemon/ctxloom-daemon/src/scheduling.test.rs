@@ -188,10 +188,9 @@ async fn fired(core: &Core, n: u8) -> usize {
         .count()
 }
 
-// An alarm armed through the daemon's core is fired by its scheduler once
-// the clock reaches it, and the target is handed `RecordAlarmReached`, all
-// in the loop's one kernel call; the stopped scheduler lets the core go, so
-// the store closes.
+/// An alarm armed through the daemon's core is fired by its scheduler once the clock reaches it,
+/// not before, and the target records it; the stopped scheduler lets the core go so the store
+/// closes (step 8 U5a).
 #[test]
 fn an_armed_alarm_fires_at_its_instant_and_the_target_records_it() {
     let (fs, runtime) = home();
@@ -227,8 +226,8 @@ fn an_armed_alarm_fires_at_its_instant_and_the_target_records_it() {
     });
 }
 
-// An alarm armed in this process wakes the loop as it commits: nothing else
-// does here (the poll is an hour, no wake is forced), and it fires.
+/// An alarm armed in this process wakes the scheduler loop as it commits, so it fires with no poll
+/// and no forced wake.
 #[test]
 fn an_alarm_armed_in_process_wakes_the_loop() {
     let (fs, runtime) = home();
@@ -246,8 +245,8 @@ fn an_alarm_armed_in_process_wakes_the_loop() {
     });
 }
 
-// A cancelled alarm never fires: the dummy's close cancels it through its
-// policy, and a tick past its instant fires nothing.
+/// A cancelled alarm never fires: the dummy's close cancels it through its policy and a tick past
+/// its instant fires nothing.
 #[test]
 fn a_cancelled_alarm_never_fires() {
     let (fs, runtime) = home();
@@ -277,10 +276,8 @@ fn a_cancelled_alarm_never_fires() {
     });
 }
 
-// A daemon killed with an alarm armed (its loop cut where it waits, its
-// core dropped, never closed), then a new one over the same store: the new
-// scheduler rebuilds its model from the store, and the alarm, which came due
-// while none ran, fires once, late, at the instant armed.
+/// An alarm armed before a daemon was killed is rebuilt from the store by the next daemon's
+/// scheduler and fires once, late, at the instant armed; a further daemon fires nothing more.
 #[test]
 fn an_alarm_armed_before_a_kill_fires_in_the_next_daemon() {
     let (fs, runtime) = home();
@@ -314,9 +311,8 @@ async fn fired_in_a_new_daemon(fs: &Arc<file_system::Rooted>, now: i64) -> Vec<i
     passed
 }
 
-// An alarm fired and not delivered (the process died between the two, or
-// the delivery policy is new) is delivered by the next core's resume at its
-// start (`CoreStores::at_start`), before any scheduler runs.
+/// An alarm fired but not delivered (the process died between the two, or the delivery policy is
+/// new) is delivered by the next core's resume at its start, before any scheduler runs.
 #[test]
 fn an_alarm_fired_and_not_delivered_is_delivered_at_the_next_start() {
     let (fs, runtime) = home();
@@ -342,8 +338,8 @@ fn an_alarm_fired_and_not_delivered_is_delivered_at_the_next_start() {
     });
 }
 
-// A scheduler still running holds the core: the store does not close while
-// it runs, so the daemon stops it first.
+/// A running scheduler holds the core, so the store does not close until it is stopped and the
+/// daemon must stop it first.
 #[test]
 fn a_running_scheduler_holds_the_store_until_it_is_stopped() {
     let (fs, runtime) = home();
@@ -362,8 +358,8 @@ fn a_running_scheduler_holds_the_store_until_it_is_stopped() {
     });
 }
 
-// The production core registers the scheduler and the due model: an alarm
-// armed on it by hand is folded, and the system clock reads now.
+/// The production core registers the scheduler and the due model, so an alarm armed by hand is
+/// folded inline, and the system clock reads the real now.
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
@@ -429,10 +425,8 @@ async fn arm(core: &Core, alarm_id: &str, seconds: i64) {
         .unwrap_or_else(|failure| panic!("{failure:?}"));
 }
 
-// A stream another process wrote first (a CLI command's core, which folds
-// no due model): the daemon's kernel, handed only its own commit, reads the
-// pages before it from the store, so the model holds both alarms at once,
-// before any catch-up.
+/// When another process wrote the alarm stream first, the daemon's kernel reads the earlier pages
+/// from the store, so the due model holds both alarms at once before any catch-up.
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
@@ -463,7 +457,7 @@ fn an_arming_after_another_processs_reads_what_that_one_wrote() {
     });
 }
 
-// The due model answers no resource message: nothing asks for one.
+/// The due model answers no resource message, since nothing asks for one.
 #[test]
 fn the_due_model_has_no_view() {
     use held_projection::Model as _;
@@ -574,8 +568,8 @@ mod approvals {
             .count()
     }
 
-    // An ask nobody answers is expired by its alarm at its time, once, and
-    // not a moment before.
+    /// An approval ask nobody answers is expired by its alarm at its time, once and not a moment
+    /// before (step 8 U5, D11, D12).
     #[test]
     fn an_ask_nobody_answers_is_expired_by_its_alarm_at_its_time() {
         let (fs, runtime) = home();
@@ -615,8 +609,8 @@ mod approvals {
         });
     }
 
-    // An answered ask's alarm is cancelled: its time passing expires
-    // nothing, and no alarm fires.
+    /// An answered ask's alarm is cancelled, so its time passing expires nothing and no alarm
+    /// fires.
     #[test]
     fn an_answered_ask_is_never_expired() {
         let (fs, runtime) = home();
@@ -785,9 +779,8 @@ mod leases {
         }
     }
 
-    // A lease arms no alarm: the daemon's liveness watch alone ends a run
-    // whose holder went silent, so the scheduler fires nothing for a lease
-    // however long it has run.
+    /// A run's lease arms no alarm: the daemon's liveness watch alone ends a run whose holder went
+    /// silent, so the scheduler fires nothing however long the lease has run.
     #[test]
     fn a_lease_arms_no_alarm_and_its_time_passing_ends_nothing() {
         let (fs, runtime) = home();
@@ -889,8 +882,9 @@ mod title_retries {
             .count()
     }
 
-    // A retryable titler failure is retried at its backoff, and not a
-    // moment before.
+    /// A retryable titler failure arms its retry alarm, and the alarm reached is delivered to the
+    /// session, which records the retry due at its backoff and not before; red if the sessions'
+    /// title-retry policies are not among the alarm consumers.
     #[test]
     fn a_retryable_title_failure_is_owed_its_retry_at_its_backoff() {
         let (fs, runtime) = home();

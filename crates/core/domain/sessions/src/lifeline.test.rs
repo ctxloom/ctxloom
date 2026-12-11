@@ -20,9 +20,9 @@ fn first_run_ended(cause: &str) -> Session {
     session
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (S5 review Q1 (b)): the mint emits
-// [SessionMinted, IncarnationOwed{1}] (plan 3.1: "a new session then owes its
-// first incarnation"); this supersedes the separate OweIncarnation command.
+/// NEW-DESIGN, owner ruling 2026-11-04 (S5 review Q1 (b)): the mint emits
+/// [SessionMinted, IncarnationOwed{1}] (plan 3.1: "a new session then owes its
+/// first incarnation"); this supersedes the separate OweIncarnation command.
 #[test]
 fn a_mint_records_the_session_and_owes_its_first_incarnation() {
     let mut session = Session::new();
@@ -41,8 +41,8 @@ fn a_mint_records_the_session_and_owes_its_first_incarnation() {
     assert_eq!((state.incarnation, state.open_incarnation), (1, Some(1)));
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (S5 review Q2 (b)): minimal lineage, the
-// session's depth, is recorded at the mint. Parent and may_delegate are S10's.
+/// NEW-DESIGN, owner ruling 2026-11-04 (S5 review Q2 (b)): minimal lineage, the
+/// session's depth, is recorded at the mint. Parent and may_delegate are S10's.
 #[test]
 fn a_mint_records_the_sessions_depth() {
     let mut session = Session::new();
@@ -56,8 +56,8 @@ fn a_mint_records_the_sessions_depth() {
     assert_eq!(session.state().depth, 2);
 }
 
-// NEW-DESIGN (plan 3.1, owner ruling 101): an end closes the open
-// incarnation and notices the parent; nothing owes a relaunch.
+/// NEW-DESIGN (plan 3.1, owner ruling 101): an end closes the open
+/// incarnation and notices the parent; nothing owes a relaunch.
 #[test]
 fn an_end_closes_the_incarnation_and_notices_the_parent() {
     let mut session = Session::minted();
@@ -73,10 +73,10 @@ fn an_end_closes_the_incarnation_and_notices_the_parent() {
     assert_eq!(session.state().open_incarnation, None);
 }
 
-// NEW-DESIGN (hand-test 2026-11-10; the proto's RecordEnd: "the run slice's
-// IncarnationEnded supersedes it"): the end of a run is when the session's
-// last run ended, its page's instant, so a session that ran says when it
-// ended without the importer's RecordEnd.
+/// NEW-DESIGN (hand-test 2026-11-10; the proto's RecordEnd: "the run slice's
+/// IncarnationEnded supersedes it"): the end of a run is when the session's
+/// last run ended, its page's instant, so a session that ran says when it
+/// ended without the importer's RecordEnd.
 #[test]
 fn an_end_records_when_the_sessions_last_run_ended() {
     let mut session = Session::minted();
@@ -91,7 +91,7 @@ fn an_end_records_when_the_sessions_last_run_ended() {
     );
 }
 
-// Owner ruling 101: no end owes a relaunch, whatever its cause; an idle reap, an expected end, notices nobody.
+/// Owner ruling 101: no end owes a relaunch, whatever its cause; an idle reap, an expected end, notices nobody.
 #[test]
 fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
     for cause in ["runner-exit", "stopped", "orphaned", "launch-failed"] {
@@ -116,9 +116,9 @@ fn no_end_owes_a_relaunch_and_an_idle_reap_notices_nobody() {
     );
 }
 
-// NEW-DESIGN: an end told twice (a retried policy step) records nothing the
-// second time; the kernel answers it DUPLICATE by its external_id, and a
-// different external_id for an already-ended incarnation is a no-op by level.
+/// NEW-DESIGN: an end told twice (a retried policy step) records nothing the
+/// second time; the kernel answers it DUPLICATE by its external_id, and a
+/// different external_id for an already-ended incarnation is a no-op by level.
 #[test]
 fn an_end_for_an_incarnation_already_ended_records_nothing() {
     let mut session = first_run_ended("runner-exit");
@@ -160,8 +160,8 @@ fn resume(engine: &str) -> crate::ResumeSession {
     }
 }
 
-// Owner ruling 115: `run --session <harp>` is a new incarnation on the same
-// session stream, the next after the highest owed, opened by the resume.
+/// Owner ruling 115: `run --session <harp>` is a new incarnation on the same
+/// session stream, the next after the highest owed, opened by the resume.
 #[test]
 fn a_resume_owes_the_next_incarnation_on_the_same_stream() {
     let mut session = bound_and_ended();
@@ -187,6 +187,7 @@ fn a_resume_owes_the_next_incarnation_on_the_same_stream() {
     assert!(matches!(&events[..], [SessionEvent::IncarnationOwed(o)] if o.incarnation == 3));
 }
 
+/// A resume while a run is still open is refused as the session running.
 #[test]
 fn a_resume_while_an_incarnation_is_open_is_refused_as_running() {
     let mut session = Session::minted();
@@ -203,6 +204,7 @@ fn a_resume_while_an_incarnation_is_open_is_refused_as_running() {
     assert_eq!(session.state().incarnation, 1);
 }
 
+/// A session the engine never bound has nothing to resume and is refused.
 #[test]
 fn a_resume_before_the_engine_bound_a_session_is_refused() {
     let mut session = first_run_ended("runner-exit");
@@ -210,6 +212,8 @@ fn a_resume_before_the_engine_bound_a_session_is_refused() {
     assert_eq!(code, "sessions-no-native-session");
 }
 
+/// A resume asking for a different engine than the session's is refused, naming
+/// both.
 #[test]
 fn a_resume_on_another_engine_is_refused_naming_both() {
     let mut session = bound_and_ended();
@@ -219,30 +223,14 @@ fn a_resume_on_another_engine_is_refused_naming_both() {
     assert_eq!(args["asked"], "opencode");
 }
 
-// The run application asks only for a claimed name, so a stream holding no
-// session is one `session remove` destroyed (its claim is kept, ruling 94c).
+/// The run application asks only for a claimed name, so a stream holding no
+/// session is one `session remove` destroyed (its claim is kept, ruling 94c).
 #[test]
 fn a_resume_of_a_stream_holding_no_session_is_refused_as_destroyed() {
     let mut session = Session::new();
     let (code, args) = session.run(resume("")).unwrap_err();
     assert_eq!(code, "sessions-session-destroyed");
     assert_eq!(args["harp"], crate::aggregate::tests::HARP);
-}
-
-// Owner ruling 2026-11-12: the workspace axis is a session trait, recorded at
-// its mint, so a resume works where the session worked.
-#[test]
-fn a_mint_records_the_sessions_workspace() {
-    let mut session = Session::new();
-    let events = session
-        .run(MintSession {
-            workspace: "worktree".to_string(),
-            ..mint(crate::aggregate::tests::HARP)
-        })
-        .unwrap();
-    assert!(matches!(&events[0],
-        SessionEvent::SessionMinted(minted) if minted.workspace == "worktree"));
-    assert_eq!(session.state().workspace, "worktree");
 }
 
 fn resume_in(workspace: &str) -> crate::ResumeSession {
@@ -252,8 +240,8 @@ fn resume_in(workspace: &str) -> crate::ResumeSession {
     }
 }
 
-// A resume asking for another workspace than the session's is refused,
-// naming both (claude keys its conversation by where it works).
+/// A resume asking for another workspace than the session's is refused,
+/// naming both (claude keys its conversation by where it works).
 #[test]
 fn a_resume_in_another_workspace_is_refused_naming_both() {
     let mut session = bound_and_ended_in(Some("worktree"));
@@ -264,7 +252,7 @@ fn a_resume_in_another_workspace_is_refused_naming_both() {
     assert_eq!(session.state().incarnation, 1, "nothing owed");
 }
 
-// The session's own workspace, asked or not, resumes it.
+/// The session's own workspace, asked or not, resumes it.
 #[test]
 fn a_resume_in_the_sessions_own_workspace_or_none_asked_resumes_it() {
     for asked in ["", "worktree"] {
@@ -273,7 +261,7 @@ fn a_resume_in_the_sessions_own_workspace_or_none_asked_resumes_it() {
     }
 }
 
-// A session from before the axis was recorded worked in the project.
+/// A session from before the axis was recorded worked in the project.
 #[test]
 fn a_session_with_no_workspace_recorded_resumes_as_one_in_the_project() {
     let mut session = bound_and_ended_in(None);
@@ -307,8 +295,8 @@ fn lost_child() -> Session {
     session
 }
 
-// T19, s4-Q9: a re-host owes the lost child its next incarnation, reason
-// `rehost`, on the same stream.
+/// T19, s4-Q9: a re-host owes the lost child its next incarnation, reason
+/// `rehost`, on the same stream.
 #[test]
 fn a_rehost_owes_the_lost_childs_next_incarnation() {
     let mut session = lost_child();
@@ -338,8 +326,8 @@ fn lost_after_rehosts(times: u32) -> Session {
     session
 }
 
-// The command carries no count: the session decides the 61st on the 60
-// re-hosts it folded itself.
+/// The command carries no count: the session decides the 61st on the 60
+/// re-hosts it folded itself.
 #[test]
 fn a_rehost_is_refused_on_the_sessions_own_history() {
     let mut session = lost_after_rehosts(60);
@@ -350,15 +338,15 @@ fn a_rehost_is_refused_on_the_sessions_own_history() {
     assert_eq!(args["limit"], "60");
 }
 
-// One short of the budget is allowed.
+/// One short of the budget is allowed.
 #[test]
 fn a_rehost_after_fifty_nine_of_its_own_is_allowed() {
     let mut session = lost_after_rehosts(59);
     assert!(session.run(rehost("")).is_ok());
 }
 
-// A drain's or a restart's hand-over is never counted against the budget, and
-// is never refused for it, however many re-hosts the session holds.
+/// A drain's or a restart's hand-over is never counted against the budget, and
+/// is never refused for it, however many re-hosts the session holds.
 #[test]
 fn a_drain_and_a_restart_pass_a_spent_budget() {
     for cause in ["drain", "restart"] {
@@ -367,8 +355,8 @@ fn a_drain_and_a_restart_pass_a_spent_budget() {
     }
 }
 
-// A drain's hand-over is no re-host: 59 re-hosts and a drain leave the budget
-// one short, so the next re-host is allowed.
+/// A drain's hand-over is no re-host: 59 re-hosts and a drain leave the budget
+/// one short, so the next re-host is allowed.
 #[test]
 fn a_drain_is_not_counted_among_the_rehosts() {
     let mut session = lost_after_rehosts(59);
@@ -381,8 +369,8 @@ fn instant(seconds: i64) -> angzarr_embedded::Timestamp {
     angzarr_embedded::Timestamp { seconds, nanos: 0 }
 }
 
-// The count: the re-hosts recorded in the hour up to and including the loss's
-// own second; one a second before the hour, and one after the loss, are not.
+/// The count: the re-hosts recorded in the hour up to and including the loss's
+/// own second; one a second before the hour, and one after the loss, are not.
 #[test]
 fn only_rehosts_in_the_hour_before_the_loss_are_counted() {
     let held = crate::SessionState {
@@ -393,9 +381,9 @@ fn only_rehosts_in_the_hour_before_the_loss_are_counted() {
     assert_eq!(super::recent_rehosts(&held), 3);
 }
 
-// A long-lived session folds one re-host per loss for its whole life; what is
-// kept after a loss is only what the next count can reach: the hour before it,
-// the edge second included. The count over what is kept is the count over all.
+/// A long-lived session folds one re-host per loss for its whole life; what is
+/// kept after a loss is only what the next count can reach: the hour before it,
+/// the edge second included. The count over what is kept is the count over all.
 #[test]
 fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
     let mut held = crate::SessionState {
@@ -417,7 +405,7 @@ fn a_loss_forgets_the_rehosts_older_than_the_counting_window() {
     assert_eq!(super::recent_rehosts(&held), counted_over_all);
 }
 
-// With no loss recorded there is nothing to count back from.
+/// With no loss recorded there is nothing to count back from.
 #[test]
 fn no_loss_counts_no_rehosts() {
     let held = crate::SessionState {
@@ -427,6 +415,7 @@ fn no_loss_counts_no_rehosts() {
     assert_eq!(super::recent_rehosts(&held), 0);
 }
 
+/// A re-host while a run is open is refused as the session running.
 #[test]
 fn a_rehost_while_an_incarnation_is_open_is_refused_as_running() {
     let mut session = lost_child();
@@ -435,6 +424,8 @@ fn a_rehost_while_an_incarnation_is_open_is_refused_as_running() {
     assert_eq!(code, "sessions-session-running");
 }
 
+/// A re-host of a child the engine never bound is refused for lacking a native
+/// session.
 #[test]
 fn a_rehost_of_a_child_with_no_native_session_is_refused() {
     let mut session = first_run_ended("orphaned");
@@ -442,6 +433,7 @@ fn a_rehost_of_a_child_with_no_native_session_is_refused() {
     assert_eq!(code, "sessions-no-native-session");
 }
 
+/// A re-host of a stream with no session is refused.
 #[test]
 fn a_rehost_of_no_session_is_refused() {
     let mut session = Session::new();
@@ -449,6 +441,7 @@ fn a_rehost_of_no_session_is_refused() {
     assert_eq!(code, "sessions-no-session");
 }
 
+/// A closed child is not re-hosted; only an explicit resume reopens a session.
 #[test]
 fn a_rehost_of_a_closed_child_is_refused() {
     let mut session = lost_child();
@@ -483,6 +476,8 @@ fn bound_ended_and_closed() -> Session {
     session
 }
 
+/// An explicit resume of a closed session records it reopened, clears its close
+/// cause, then owes the next incarnation.
 #[test]
 fn a_resume_of_a_closed_session_reopens_it_then_owes_the_next_incarnation() {
     let mut session = bound_ended_and_closed();
@@ -506,6 +501,7 @@ fn a_resume_of_a_closed_session_reopens_it_then_owes_the_next_incarnation() {
     assert_eq!(state.open_incarnation, Some(2));
 }
 
+/// A session reopened by a resume accepts messages again.
 #[test]
 fn a_reopened_session_takes_messages_again() {
     let mut session = bound_ended_and_closed();
@@ -527,6 +523,7 @@ fn a_reopened_session_takes_messages_again() {
     assert!(sent.is_ok(), "{sent:?}");
 }
 
+/// A resume of a session that is not closed records no reopen.
 #[test]
 fn a_resume_of_an_open_session_records_no_reopen() {
     let mut session = bound_and_ended();
@@ -542,8 +539,8 @@ fn a_resume_of_an_open_session_records_no_reopen() {
 // Only an explicit resume reopens: a re-host of a closed child stays refused
 // (`a_rehost_of_a_closed_child_is_refused`, above).
 
-// Owner 2026-11-15: the stop latch is removed. `StopOrdered`, in streams
-// recorded before, is retired in place: it still reads, and folds to nothing.
+/// Owner 2026-11-15: the stop latch is removed. `StopOrdered`, in streams
+/// recorded before, is retired in place: it still reads, and folds to nothing.
 #[test]
 fn a_stream_holding_a_retired_stop_order_folds_as_before() {
     let mut session = first_run_ended("runner-exit");
@@ -580,6 +577,8 @@ fn running_child() -> Session {
     session
 }
 
+/// A restart request records a restart owed for the open incarnation, which the
+/// folded state holds.
 #[test]
 fn a_restart_request_owes_a_restart_of_the_open_incarnation() {
     let mut session = running_child();
@@ -601,8 +600,8 @@ fn a_restart_request_owes_a_restart_of_the_open_incarnation() {
     );
 }
 
-// A request while one is owed records nothing, whatever its reason: an
-// operator's too.
+/// A request while one is owed records nothing, whatever its reason: an
+/// operator's too.
 #[test]
 fn a_request_while_a_restart_is_owed_records_nothing() {
     let mut session = running_child();
@@ -623,8 +622,8 @@ fn a_request_while_a_restart_is_owed_records_nothing() {
     assert_eq!(owed.reason, crate::RestartReason::Operator);
 }
 
-// The same request replayed under its key is a DUPLICATE, not a second
-// event.
+/// The same request replayed under its key is a DUPLICATE, not a second
+/// event.
 #[test]
 fn a_replayed_request_is_one_restart() {
     let mut session = running_child();
@@ -640,8 +639,8 @@ fn a_replayed_request_is_one_restart() {
     );
 }
 
-// The owed restart is in the stream, not in a process: it outlives the
-// incarnation's end, and the next incarnation owed closes it.
+/// The owed restart is in the stream, not in a process: it outlives the
+/// incarnation's end, and the next incarnation owed closes it.
 #[test]
 fn an_owed_restart_survives_the_end_and_the_next_incarnation_closes_it() {
     let mut session = running_child();
@@ -668,6 +667,7 @@ fn an_owed_restart_survives_the_end_and_the_next_incarnation_closes_it() {
     assert!(matches!(&again[..], [SessionEvent::RestartOwed(o)] if o.incarnation == 2));
 }
 
+/// A restart of a stream with no session is refused.
 #[test]
 fn a_restart_of_no_session_is_refused() {
     let mut session = Session::new();
@@ -677,6 +677,7 @@ fn a_restart_of_no_session_is_refused() {
     assert_eq!(code, "sessions-no-session");
 }
 
+/// A closed session cannot be restarted.
 #[test]
 fn a_restart_of_a_closed_session_is_refused() {
     let mut session = running_child();
@@ -693,6 +694,7 @@ fn a_restart_of_a_closed_session_is_refused() {
     assert_eq!(args["harp"], crate::aggregate::tests::HARP);
 }
 
+/// A restart of a session with no open run is refused, and nothing is owed.
 #[test]
 fn a_restart_of_a_session_with_no_run_open_is_refused() {
     let mut session = bound_and_ended();
@@ -704,6 +706,8 @@ fn a_restart_of_a_session_with_no_run_open_is_refused() {
     assert_eq!(session.state().restart_owed, None);
 }
 
+/// A restart before the engine bound the session is refused for lacking a
+/// native session.
 #[test]
 fn a_restart_before_the_engine_bound_a_session_is_refused() {
     let mut session = Session::minted();

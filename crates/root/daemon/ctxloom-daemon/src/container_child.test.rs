@@ -204,6 +204,9 @@ fn handle_book(session: &str, command: impl Into<sessions::SessionCommand>) -> C
     CommandBook::command_of(session_cover(session), &command.into())
 }
 
+/// The daemon's own launcher starts a container child on the machine's rootless podman, and the
+/// engine inside sees the home ctxloom prepared for it; runs only in the container lane
+/// (`CTXLOOM_LANE=container`).
 #[test]
 fn a_container_child_is_started_through_the_daemon_and_sees_its_prepared_home() {
     if !host_lane() {

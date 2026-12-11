@@ -69,6 +69,8 @@ fn refused(spec: &ContainerSpec, argv: &[String], protected: &Protected) -> Viol
         .expect_err("the argv is refused")
 }
 
+/// The rootless podman check-probe renders to this exact argv (no pull, caps dropped, keep-
+/// id, pasta network, one probe bind) and passes validation.
 #[test]
 fn the_argv_golden_of_a_podman_rootless_check_probe() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -84,6 +86,8 @@ fn the_argv_golden_of_a_podman_rootless_check_probe() {
     assert_eq!(spec.validate(&chosen(), &Protected::empty()), Ok(()));
 }
 
+/// The rootful docker check-probe renders without keep-id or a network flag and passes
+/// validation.
 #[test]
 fn the_argv_golden_of_a_docker_rootful_check_probe_has_no_keep_id() {
     let spec = check_probe(Cli::Docker, Ownership::Rootful);
@@ -99,6 +103,8 @@ fn the_argv_golden_of_a_docker_rootful_check_probe_has_no_keep_id() {
     assert_eq!(spec.validate(&chosen(), &Protected::empty()), Ok(()));
 }
 
+/// label=disable is added only on an SELinux-enforcing host, and on any other host that
+/// option is refused.
 #[test]
 fn an_selinux_enforcing_host_adds_label_disable_and_no_other_host_does() {
     let mut probe = CheckProbe {
@@ -128,6 +134,8 @@ fn an_selinux_enforcing_host_adds_label_disable_and_no_other_host_does() {
     );
 }
 
+/// validate takes the chosen mounts and protected set and returns Result<(), Violation>,
+/// pinning its signature.
 #[test]
 fn validate_has_its_final_signature_in_s2() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -141,6 +149,7 @@ fn validate_has_its_final_signature_in_s2() {
     assert_eq!(result, Ok(()));
 }
 
+/// A bind mount of anything other than the probe directory is refused as not chosen.
 #[test]
 fn a_bind_that_is_not_the_probe_directory_is_refused_while_the_lists_are_empty() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -153,7 +162,7 @@ fn a_bind_that_is_not_the_probe_directory_is_refused_while_the_lists_are_empty()
     assert_eq!(found.why, Why::BindNotChosen);
 }
 
-// the first red test of the allow list
+/// A flag outside the allow list is refused with the not-contained code, naming the flag.
 #[test]
 fn the_unknown_flag_is_refused() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -164,6 +173,8 @@ fn the_unknown_flag_is_refused() {
     assert_eq!(found.code(), "container-runtime-spec-not-contained");
 }
 
+/// Every privilege-widening flag (privileged, added capabilities, devices, host namespaces,
+/// extra mounts, unconfined security options) is refused.
 #[test]
 fn every_flag_that_would_widen_a_container_is_refused() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -209,6 +220,8 @@ fn every_flag_that_would_widen_a_container_is_refused() {
     }
 }
 
+/// An argv missing a required flag (caps dropped, no-new-privileges, user, pull never) is
+/// refused, naming the missing flag.
 #[test]
 fn an_argv_missing_a_root_flag_is_refused_naming_it() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -237,6 +250,8 @@ fn an_argv_missing_a_root_flag_is_refused_naming_it() {
     }
 }
 
+/// A rootful container must run as a numeric non-root user: root, zero ids and names are
+/// refused, while rootless may map uid 0.
 #[test]
 fn a_rootful_spec_with_user_zero_or_a_name_is_refused() {
     let spec = check_probe(Cli::Docker, Ownership::Rootful);
@@ -280,8 +295,8 @@ fn a_rootful_spec_with_user_zero_or_a_name_is_refused() {
     );
 }
 
-// the first red test of fact 74: podman's tmpfs copies the image's directory
-// up unless told not to, which would show it under a mask
+/// A podman tmpfs mask without notmpcopyup is refused, since podman would copy the image's
+/// directory up and show it under the mask.
 #[test]
 fn a_podman_tmpfs_without_notmpcopyup_is_refused() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -306,6 +321,8 @@ fn a_podman_tmpfs_without_notmpcopyup_is_refused() {
     assert_eq!(spec.validate_argv(&good, &chosen(), &protected), Ok(()));
 }
 
+/// On docker a directory mask is a read-only tmpfs; a writable one, or a tmpfs the plan does
+/// not call for, is refused.
 #[test]
 fn a_docker_directory_mask_tmpfs_is_read_only_and_never_a_tmpfs_beyond_the_plan() {
     let spec = check_probe(Cli::Docker, Ownership::Rootful);
@@ -339,6 +356,8 @@ fn a_docker_directory_mask_tmpfs_is_read_only_and_never_a_tmpfs_beyond_the_plan(
     );
 }
 
+/// The security-opt mask option is refused on docker, and on podman must list exactly the
+/// plan's masks in order.
 #[test]
 fn a_mask_option_on_docker_is_refused_and_on_podman_must_equal_the_plans_masks() {
     let protected = Protected {
@@ -376,6 +395,8 @@ fn a_mask_option_on_docker_is_refused_and_on_podman_must_equal_the_plans_masks()
     }
 }
 
+/// Only the allowed security options pass; unmask, seccomp, apparmor, systempaths and other
+/// values are refused.
 #[test]
 fn an_unmask_or_any_other_security_opt_value_is_refused() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -394,6 +415,8 @@ fn an_unmask_or_any_other_security_opt_value_is_refused() {
     }
 }
 
+/// Two mounts at one destination are refused, so a later mount cannot silently replace an
+/// earlier one.
 #[test]
 fn a_destination_is_mounted_once() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -407,6 +430,8 @@ fn a_destination_is_mounted_once() {
     );
 }
 
+/// An env entry may only name a variable; one carrying a value is refused, and the error does
+/// not echo the value.
 #[test]
 fn an_env_entry_names_a_variable_and_never_carries_its_value() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -421,6 +446,7 @@ fn an_env_entry_names_a_variable_and_never_carries_its_value() {
     assert!(!found.to_string().contains("secret"), "{found}");
 }
 
+/// Labels outside the three ctxloom keys are refused.
 #[test]
 fn a_label_outside_the_three_keys_is_refused() {
     let spec = check_probe(Cli::Podman, Ownership::Rootless);
@@ -431,6 +457,8 @@ fn a_label_outside_the_three_keys_is_refused() {
     );
 }
 
+/// The probe mount is of the probe kind and is the only mount; probe directory tokens
+/// containing separators, dots or odd characters are rejected.
 #[test]
 fn a_probe_mount_is_kind_probe_and_nothing_else() {
     let home = Path::new(HOME);
@@ -445,6 +473,8 @@ fn a_probe_mount_is_kind_probe_and_nothing_else() {
     assert_eq!(kinds, [MountKind::Probe]);
 }
 
+/// For every cli and ownership combination, the argv a spec renders is accepted when parsed
+/// back, so the two judgements agree.
 #[test]
 fn the_rendered_argv_is_judged_again_after_the_spec_is() {
     // A spec that is itself contained renders an argv that parses clean: the
@@ -465,6 +495,7 @@ fn the_rendered_argv_is_judged_again_after_the_spec_is() {
     }
 }
 
+/// A violation carries the not-contained code and its token and reason as args.
 #[test]
 fn a_violation_is_a_coded_diagnostic_with_its_token_and_reason() {
     let found = Violation {

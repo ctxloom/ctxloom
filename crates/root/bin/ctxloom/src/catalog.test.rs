@@ -130,6 +130,7 @@ fn diagnostics() -> Vec<Value> {
     all
 }
 
+/// Every diagnostic the binary reports has a code prefixed with the name of a crate in the graph.
 #[test]
 fn test_every_diagnostic_code_is_prefixed_with_its_crate_s_name() {
     let packages = packages();
@@ -141,6 +142,7 @@ fn test_every_diagnostic_code_is_prefixed_with_its_crate_s_name() {
     assert!(unprefixed.is_empty(), "no crate owns: {unprefixed:#?}");
 }
 
+/// Every diagnostic's en-US message and fix use exactly the args the diagnostic carries, no more and no fewer.
 #[test]
 fn test_every_en_us_message_uses_exactly_its_args() {
     let packages = packages();
@@ -161,6 +163,7 @@ fn test_every_en_us_message_uses_exactly_its_args() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Every diagnostic renders a real message from the catalog, not its code and not an unfilled placeable.
 #[test]
 fn test_every_diagnostic_renders_from_the_catalog_not_its_key() {
     for d in diagnostics() {
@@ -177,6 +180,7 @@ fn test_every_diagnostic_renders_from_the_catalog_not_its_key() {
     }
 }
 
+/// The codes of refusals the binary really raises are among its sampled diagnostics.
 #[test]
 fn test_the_codes_the_binary_raises_are_among_its_diagnostics() {
     let known: BTreeSet<String> = diagnostics()
@@ -194,6 +198,7 @@ fn test_the_codes_the_binary_raises_are_among_its_diagnostics() {
     }
 }
 
+/// The binary's diagnostic samples cover exactly the listed crates, so a crate left out of the samples is caught.
 #[test]
 fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
     let packages = packages();

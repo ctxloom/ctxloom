@@ -50,7 +50,8 @@ fn leftovers(fs: &Rooted) -> Vec<String> {
         .collect()
 }
 
-// steps_fixture.go markerEditorConfig
+/// The editor is handed a temp file holding the content, what it leaves in the file is
+/// returned, and the temp directory is removed afterwards.
 #[test]
 fn test_the_content_goes_in_the_editor_and_what_it_leaves_comes_back() {
     if !runs_scripts() {
@@ -69,7 +70,8 @@ fn test_the_content_goes_in_the_editor_and_what_it_leaves_comes_back() {
     );
 }
 
-// emptyEditorConfig: a crashed editor is not an error here; the caller judges
+/// An editor that empties the file yields an empty string rather than an error; the caller
+/// judges whether that is acceptable.
 #[test]
 fn test_an_editor_that_empties_the_file_returns_nothing() {
     if !runs_scripts() {
@@ -80,6 +82,8 @@ fn test_an_editor_that_empties_the_file_returns_nothing() {
     assert_eq!(editor.edit(&empties, "x.md", "was something").unwrap(), "");
 }
 
+/// The temp file carries the requested name and is private (mode 0600), since edited content
+/// may be sensitive.
 #[test]
 fn test_the_editor_is_given_a_file_with_the_name_asked_for_and_mode_0600() {
     if !runs_scripts() {
@@ -103,6 +107,7 @@ fn test_the_editor_is_given_a_file_with_the_name_asked_for_and_mode_0600() {
     );
 }
 
+/// The editor command's own arguments precede the file path, which is the last argument.
 #[test]
 fn test_the_editors_arguments_come_before_the_file() {
     if !runs_scripts() {
@@ -129,6 +134,8 @@ fn test_the_editors_arguments_come_before_the_file() {
     assert!(seen.trim_end().ends_with("/item.md"), "{seen}");
 }
 
+/// A non-zero editor exit is an editor-process-failed error naming the program, and no temp
+/// files remain.
 #[test]
 fn test_an_editor_that_fails_is_an_error_and_leaves_nothing_behind() {
     if !runs_scripts() {
@@ -144,6 +151,7 @@ fn test_an_editor_that_fails_is_an_error_and_leaves_nothing_behind() {
     assert!(leftovers(&fs).is_empty());
 }
 
+/// An editor program that cannot be started is a spawn error, and no temp files remain.
 #[test]
 fn test_an_editor_that_cannot_be_run_is_an_error() {
     let (fs, editor) = editor();
@@ -156,6 +164,8 @@ fn test_an_editor_that_cannot_be_run_is_an_error() {
     assert!(leftovers(&fs).is_empty());
 }
 
+/// Non-UTF-8 bytes left by the editor are refused as a read error rather than returned
+/// mangled, with no temp files left.
 #[test]
 fn test_what_is_not_text_is_refused() {
     if !runs_scripts() {
@@ -168,6 +178,8 @@ fn test_what_is_not_text_is_refused() {
     assert!(leftovers(&fs).is_empty());
 }
 
+/// The temp file name must be a single plain name; empty, dot, dot-dot and anything with a
+/// separator are refused so the file cannot land outside the temp directory.
 #[test]
 fn test_a_file_name_is_one_name_not_a_path() {
     if !runs_scripts() {
@@ -181,7 +193,8 @@ fn test_a_file_name_is_one_name_not_a_path() {
     }
 }
 
-// config.go openInEditor: the editor edits the file where it is
+/// Opening runs the editor directly on the named file, keeping its edits, and reports editor
+/// failure and spawn failure with distinct codes.
 #[test]
 fn test_open_runs_the_editor_on_the_file_in_place() {
     if !runs_scripts() {
@@ -218,6 +231,8 @@ fn test_open_runs_the_editor_on_the_file_in_place() {
     );
 }
 
+/// Every editor-process diagnostic carries the crate's code prefix and shows its code, and
+/// the sample list covers all five variants.
 #[test]
 fn test_every_error_is_localized() {
     for sample in diagnostic_samples() {

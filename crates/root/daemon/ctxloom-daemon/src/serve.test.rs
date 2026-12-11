@@ -18,8 +18,8 @@ use crate::fixtures;
 
 const SESSION: &str = "5f0c7a52-2222-5222-8222-000000000002";
 
-// A child's session home and its files are in its project's session
-// directory.
+/// A child's session home and its files are under its project's session directory, joined as the
+/// platform joins paths.
 #[test]
 fn a_childs_home_and_its_files_are_in_its_projects_session_directory() {
     let root = fixtures::root();
@@ -54,8 +54,8 @@ impl daemon_application::Recording for Kept {
     }
 }
 
-// What a child says is handed, off its own thread, to its recording as it is
-// said, in the order said: nothing waits in the pump for the loop.
+/// What a child says is handed, off its own thread, to its recording as it is said and in the order
+/// said, so nothing waits in the pump for the loop.
 #[test]
 fn a_childs_observations_are_recorded_as_said_in_order() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -99,7 +99,8 @@ fn a_childs_observations_are_recorded_as_said_in_order() {
     assert_eq!(heard, said);
 }
 
-// The log is the one writer the loop and the launcher share.
+/// A line said through the shared log writer reaches the log, which is the one writer the loop and
+/// the launcher share.
 #[test]
 fn a_line_said_reaches_the_log() {
     let lines = Arc::new(Mutex::new(Vec::new()));
@@ -111,9 +112,8 @@ fn a_line_said_reaches_the_log() {
     assert_eq!(*lines.lock().unwrap(), ["serving"]);
 }
 
-// M11: the lock is the single-instance lock alone; the discovery file is how a daemon
-// is found. Its own is left be, one gone is gone (the daemon exits, owner
-// 2026-11-17), and another daemon's means this one lost it.
+/// A daemon's own discovery file is left be, a gone one is gone (the daemon exits), and another
+/// daemon's, with a different bearer or endpoint, means this one lost it (M11; owner 2026-11-17).
 #[test]
 fn a_daemon_keeps_its_advertisement_and_tells_a_gone_one_from_anothers() {
     let own = run_ports::Discovery {
@@ -138,10 +138,8 @@ fn a_daemon_keeps_its_advertisement_and_tells_a_gone_one_from_anothers() {
     assert_eq!(advertised(&own, Some(&moved)), Advertised::Replaced);
 }
 
-// OD-60, the owner's ruling of 2026-11-17: a daemon never makes a file in
-// its home again once it has started. Its discovery file removed (its home
-// still there: the first of a `rm -rf`'s depth-first removals), the tick
-// says it exits, and nothing is advertised again.
+/// A daemon whose discovery file was removed (its home still there) says it exits, and never makes
+/// the file or anything in its home again once started (OD-60; owner ruling 2026-11-17).
 #[test]
 fn a_daemon_whose_discovery_file_is_gone_exits_and_makes_it_nothing_again() {
     let root = fixtures::root();
@@ -172,9 +170,8 @@ fn a_daemon_whose_discovery_file_is_gone_exits_and_makes_it_nothing_again() {
     assert!(!fixtures::exists(&discovery), "advertised again");
 }
 
-// U6: a hosted child's session lock is the platform's file lock at
-// `<home>/projects/<project id>/locks/<harp>.lock`, its directory made: held, a
-// second hold is refused; let go, it is free again.
+/// A hosted child's session lock is the platform's file lock under the project's locks directory,
+/// which is made: while held a second hold is refused and once dropped it is free again (U6).
 #[test]
 fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
     let root = fixtures::root();
@@ -197,7 +194,8 @@ fn a_childs_session_lock_is_held_once_and_let_go_when_dropped() {
     assert!(homes.hold_session("p-1", "kid").is_ok(), "free again");
 }
 
-// U6: the kill switch's steps, by the type of the book applied.
+/// Each step of the kill switch is named by the type of the book applied: enqueued, minted,
+/// started, turn or hook, and none for any other or an empty book (U6).
 #[test]
 fn each_kill_step_is_the_book_it_names() {
     use angzarr_embedded::v1::{command_page, Command, CommandBook, CommandPage, Fact};
@@ -237,7 +235,7 @@ fn each_kill_step_is_the_book_it_names() {
     assert_eq!(step_of(&CommandBook::default()), None);
 }
 
-// U6: the switch names one step, and is taken only by it.
+/// The kill switch names one step and is taken only by that step, once (U6).
 #[test]
 fn the_kill_switch_is_taken_by_the_step_it_names_alone() {
     let root = fixtures::root();
@@ -253,10 +251,8 @@ fn the_kill_switch_is_taken_by_the_step_it_names_alone() {
 
 // ---------------------- the loop's rounds are counted, no read waits on them
 
-// A read answers from the folds as they are: every projector the kernel
-// registers is folded in the call that commits a book, before it is
-// answered, so there is no round to wait for. The count is what a
-// test-support daemon says of itself, the last round finished.
+/// The round count a test-support daemon reports is the last round finished, not the one started,
+/// since reads answer from folds the commit already made and wait on no round.
 #[tokio::test]
 async fn the_rounds_a_daemon_reports_are_the_last_one_finished() {
     use daemon_api::Hosting;
@@ -275,9 +271,8 @@ async fn the_rounds_a_daemon_reports_are_the_last_one_finished() {
     assert_eq!(shared.rounds(), 2);
 }
 
-// What the API says the daemon hosts: the loop's children, and the
-// one-shots the RECORD says are live (the board's runs of the one-shot mode
-// enqueued and not ended), never a copy of an earlier round.
+/// What the API says the daemon hosts is the loop's children plus the one-shots the record says are
+/// live (enqueued, not ended), never a copy of an earlier round.
 #[test]
 fn what_the_daemon_hosts_is_the_children_of_the_round_and_the_live_one_shots_of_the_record() {
     use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
@@ -377,10 +372,9 @@ fn unsaid() -> super::Period {
     }
 }
 
-// The owner's ruling of 2026-11-17: what the loop shares with the API says
-// the daemon's home is gone once its ctxloom directory is removed, naming
-// it, so a call that would create files there is refused; and says nothing
-// while it is there.
+/// The shared round says the daemon's home is gone, naming it, once its ctxloom directory is
+/// removed, so a call that would create files there is refused, and says nothing while it exists
+/// (owner ruling 2026-11-17).
 #[test]
 fn the_shared_round_says_the_daemons_home_is_gone_once_it_is_removed() {
     use daemon_api::Hosting;
@@ -399,10 +393,9 @@ fn the_shared_round_says_the_daemons_home_is_gone_once_it_is_removed() {
     assert_eq!(shared.home_gone(), Some(home.display().to_string()));
 }
 
-// Owner, 2026-11-15: a drain's period is the one its request asked
-// (`ctxloom daemon stop <duration>`), else the home config's (read again each
-// time, so a change while it drains is the drain's), else the default; the
-// hand-over's warning says the same.
+/// A drain's period is the one its request asked, else the home config's (read again each time so a
+/// change mid-drain counts), else the default, and the hand-over warning says the same (owner
+/// 2026-11-15).
 #[test]
 fn a_drains_period_is_the_requests_else_the_configs_else_the_default() {
     use daemon_api::Hosting;
@@ -443,9 +436,8 @@ fn a_drains_period_is_the_requests_else_the_configs_else_the_default() {
     assert!(asked.draining());
 }
 
-// Owner, 2026-12-03 (unsafe-pelvis): a drain request is a deadline from when
-// it is made, "by now + DURATION"; the drain ends at the earliest. A drain of
-// 5m, asked 30s at 4m, ends at 4m30s, not at once.
+/// A drain request is a deadline from when it is made and the drain ends at the earliest: a 5m
+/// drain then 30s asked at 4m ends at 4m30s (owner 2026-12-03, unsafe-pelvis).
 #[test]
 fn a_later_drain_ends_at_its_own_deadline_when_that_is_sooner() {
     let (shared, t0) = (unsaid_shared(), Instant::now());
@@ -455,8 +447,8 @@ fn a_later_drain_ends_at_its_own_deadline_when_that_is_sooner() {
     assert_eq!(shared.drain_period(t0), secs(270));
 }
 
-// What status reports is the time LEFT until the drain ends (owner,
-// 2026-12-03), not the drain's whole period from its start.
+/// Status reports the time left until the drain ends, not the drain's whole period, and zero once
+/// past its end (owner 2026-12-03).
 #[test]
 fn the_hand_over_time_reported_is_what_is_left_of_the_drain() {
     let (shared, t0) = (unsaid_shared(), Instant::now());
@@ -472,7 +464,7 @@ fn the_hand_over_time_reported_is_what_is_left_of_the_drain() {
     );
 }
 
-// At 10s, a request of 4m ends at 4m10s: still before 5m, so it shortens.
+/// A later drain request whose deadline is before the running drain's still shortens it.
 #[test]
 fn a_later_drain_still_shortens_when_its_deadline_is_before_the_running_ones() {
     let (shared, t0) = (unsaid_shared(), Instant::now());
@@ -482,8 +474,8 @@ fn a_later_drain_still_shortens_when_its_deadline_is_before_the_running_ones() {
     assert_eq!(shared.drain_period(t0), secs(250));
 }
 
-// A request of 10m at 1m ends at 11m: it never lengthens the 5m drain; nor
-// does a request with no period (the 5m default, from 1m: 6m).
+/// A later drain request never lengthens the running drain, whether it asks longer or asks no
+/// period.
 #[test]
 fn a_later_drain_never_lengthens_the_running_one() {
     let (shared, t0) = (unsaid_shared(), Instant::now());
@@ -494,9 +486,8 @@ fn a_later_drain_never_lengthens_the_running_one() {
     assert_eq!(shared.drain_period(t0), secs(300));
 }
 
-// A drain with no period, then `now` at 1m (`ctxloom daemon stop now`, a stop's
-// drain(ZERO)): ends at that moment, and a later longer ask brings nothing
-// back.
+/// A drain asked to end now (`ctxloom daemon stop now`) ends at that moment and a later longer ask
+/// brings nothing back.
 #[test]
 fn a_drain_asked_to_end_now_ends_at_the_moment_it_is_asked() {
     let (shared, t0) = (unsaid_shared(), Instant::now());
@@ -516,9 +507,8 @@ fn a_drain_asked_to_end_now_ends_at_the_moment_it_is_asked() {
     );
 }
 
-// The drain's period for what it hosts is counted from the moment it was
-// asked, not from when the loop first saw it: a drain asked for 1s hands a
-// busy child over after 1s, and says so ("still busy after 1s").
+/// The drain's period is counted from the moment it was asked, not from when the loop first saw it,
+/// so a 1s drain hands a busy child over after 1s.
 #[test]
 fn a_drains_start_is_the_moment_it_was_asked() {
     let (shared, t0) = (unsaid_shared(), Instant::now());
@@ -537,8 +527,7 @@ fn unsaid_shared() -> super::Shared {
     )
 }
 
-// The drain begins once: when asked, not yet handing over, and not deaf to
-// it; never unasked, never twice, never while deaf.
+/// The drain begins once: only when asked, not yet handing over and not deaf to it.
 #[test]
 fn a_drain_begins_only_when_asked_and_not_yet_begun_and_not_deaf() {
     assert!(drain_begins(false, false, true));
@@ -550,7 +539,7 @@ fn a_drain_begins_only_when_asked_and_not_yet_begun_and_not_deaf() {
     assert!(!drain_begins(false, true, false));
 }
 
-// Only a round with nothing done and nothing hosted lets the idle clock run.
+/// Only a round with nothing done and nothing hosted lets the idle clock run.
 #[test]
 fn a_round_that_did_work_or_hosts_anything_keeps_the_daemon_from_idling() {
     assert!(!keeps_running(false, 0, 0));
@@ -570,7 +559,7 @@ fn kept_say() -> (Arc<Mutex<Vec<String>>>, Say) {
     (lines, say)
 }
 
-// A store that closed and left nothing behind says nothing.
+/// A store that closed and left nothing behind says nothing.
 #[tokio::test]
 async fn a_store_closed_at_rest_says_nothing() {
     let root = fixtures::root();
@@ -581,7 +570,7 @@ async fn a_store_closed_at_rest_says_nothing() {
     assert_eq!(*lines.lock().unwrap(), Vec::<String>::new());
 }
 
-// A store that did not close says so, and why.
+/// A store that did not close says so, and why.
 #[tokio::test]
 async fn a_store_that_did_not_close_says_why() {
     let root = fixtures::root();
@@ -597,8 +586,8 @@ async fn a_store_that_did_not_close_says_why() {
     );
 }
 
-// A store that closed with its log still beside it, past the wait for the
-// last connection, says the log was left behind, and what it found.
+/// A store that closed with its write-ahead log still beside it says the log was left behind and
+/// what it found.
 #[tokio::test]
 async fn a_store_closed_with_its_log_left_says_so_and_why() {
     let root = fixtures::root();
@@ -621,7 +610,7 @@ async fn a_store_closed_with_its_log_left_says_so_and_why() {
     assert_eq!(said[2], "the store's write-ahead log: the log is 3 bytes");
 }
 
-// Where the platform can listen for SIGTERM, the daemon does, for its life.
+/// Where the platform can listen for SIGTERM, the daemon does, for its life.
 #[tokio::test]
 async fn a_daemon_listens_for_sigterm_where_the_platform_can() {
     let shared = Arc::new(super::Shared::new(
@@ -635,9 +624,8 @@ async fn a_daemon_listens_for_sigterm_where_the_platform_can() {
     heard.abort();
 }
 
-// Owner ruling 2026-11-16 (PREVENT the early drain exit): a draining
-// daemon hosting nothing stays only while a frontend is live, within its
-// drain's time and grace, and never for a plain stop.
+/// A draining daemon hosting nothing stays only while a frontend is live, within the drain's time
+/// and grace, and never for a plain stop (owner ruling 2026-11-16, prevent the early drain exit).
 #[test]
 fn a_draining_daemon_stays_only_for_a_live_frontend_within_its_time() {
     assert!(stays_for(&[42], true, false), "a live frontend, in time");
@@ -660,10 +648,9 @@ fn recording_git(dir: &std::path::Path, who: &str, log: &std::path::Path) {
     .unwrap();
 }
 
-// A child's checkout is made with git in the environment its LAUNCHER sent
-// (the defect of 2026-11-18): the user's `GIT_*` and `SSH_AUTH_SOCK` reach
-// it, never only the daemon's own PATH, LANG and TMPDIR. A sweep, which no
-// launcher asked, runs in the daemon's.
+/// A child's checkout is made with git in the environment its launcher sent (its `GIT_*` and
+/// `SSH_AUTH_SOCK`), not only the daemon's own PATH, LANG and TMPDIR, while a sweep nobody asked
+/// for runs in the daemon's (defect of 2026-11-18).
 #[test]
 fn a_childs_checkout_is_made_with_git_in_its_launchers_environment() {
     if !fixtures::runs_scripts() {
@@ -739,16 +726,8 @@ impl Drop for SlowRelease {
     }
 }
 
-// RED, EXPECTED (daemon/stop-flake; the CI flake "the stopped daemon never
-// closed its store", `cli::run` on Linux, `cli::daemon` on macOS): the
-// daemon's exit CUTS its SIGTERM listener with `JoinHandle::abort` and never
-// waits for it, but the listener holds an `Arc<Shared>` (the read models,
-// each through `StoreFill` a holder of the store), and a cancelled task is
-// dropped later, by its worker. `core.close()` then finds the store held
-// ("the run's store is still held (10 holders past the run's end) and was
-// not closed"), leaves its `-wal` behind and the daemon exits with the
-// store unclosed. The fix is `lifelong_ended` joining what it aborted
-// (`terminated.abort(); let _ = terminated.await;`); the test passes then.
+/// The daemon's exit joins the SIGTERM listener it aborts, so what that task held (the read models,
+/// hence the store) is dropped before the store closes (daemon/stop-flake).
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
@@ -815,11 +794,9 @@ fn deep(depth: usize) -> usize {
     }
 }
 
-// The log says what each moment is: `bound at <endpoint>` when the discovery
-// file is published (clients may find it and wait), and `ready at <endpoint>`
-// once the start-up has caught the read models up and the probes passed
-// (clients are served). The line that was `serving at` named the second as the
-// first, so a start that took a minute read as one that had served all along.
+/// The log says `bound at <endpoint>` when the discovery file is published and `ready at
+/// <endpoint>` once start-up has caught the read models up and the probes passed, in that order and
+/// with the same endpoint, and never the old `serving at`.
 #[test]
 fn the_log_says_bound_at_the_publish_and_ready_at_the_end_of_the_start_up() {
     let root = fixtures::root();
@@ -869,11 +846,8 @@ fn the_log_says_bound_at_the_publish_and_ready_at_the_end_of_the_start_up() {
     assert!(at("serving at ").is_none(), "{lines:?}");
 }
 
-// The daemon serves on the runtime `build(workers())` makes: its workers
-// (never fewer than the minimum) are what keep messages flowing beside the
-// turns parked, and its blocking pool has the daemon's stack, which a deep
-// request needs (owner, 2026-11-19 evening). Seen from inside the served
-// runtime, at the daemon's own "serving" line.
+/// The daemon serves on the runtime `build(workers())` makes: at least the minimum workers, and a
+/// blocking pool with the daemon's stack, which a deep request needs (owner 2026-11-19).
 #[test]
 fn the_daemon_serves_on_a_runtime_of_its_workers() {
     let root = fixtures::root();
@@ -947,9 +921,8 @@ fn said_serving(root: &file_system::Rooted, home: &std::path::Path, stamp: &str)
     said
 }
 
-// A snapshot is a cache of the fold of the build that wrote it, so a build
-// purges them at its start, once: its restart keeps what it wrote, and a
-// different build purges again. The purge says so, in the log.
+/// A build purges the snapshots of an earlier build at its start, once: its restart keeps what it
+/// wrote, a different build purges again, and the log says so.
 #[test]
 fn a_daemon_purges_snapshots_once_for_each_build_it_starts_as() {
     let root = fixtures::root();
@@ -974,9 +947,9 @@ fn a_daemon_purges_snapshots_once_for_each_build_it_starts_as() {
     assert!(purged(&next, "v0.0.0-second"), "another build: {next:?}");
 }
 
-// The lifeline's verdicts: held is alive, free is gone, and a file that is not
-// there is gone too (its test holds the lock for its life, and the reaper
-// removes only a free file), never an error that reads as alive.
+/// A lifeline is alive while its lock is held and cut when the lock is free or its file is gone,
+/// never an error that reads as alive, reading it never recreates the file, and no named lifeline
+/// is never cut.
 #[test]
 fn a_lifeline_is_cut_when_its_lock_is_free_or_its_file_is_gone_and_alive_when_held() {
     let root = fixtures::root();
@@ -1071,8 +1044,8 @@ impl held_projection::Behindness for Behindly {
     }
 }
 
-// The daemon says each stream a read model is behind on, as the models say it
-// now: none while they are caught up, and none again once they have caught up.
+/// The daemon says each stream a read model is behind on as the models say it now: none while
+/// caught up and none again once they catch up.
 #[test]
 fn the_projections_behind_are_what_the_read_models_say_now() {
     use daemon_api::Hosting;
@@ -1098,7 +1071,8 @@ fn the_projections_behind_are_what_the_read_models_say_now() {
     assert!(shared.projections_behind().is_empty());
 }
 
-// Every read model the daemon registers is asked, whichever it is.
+/// Every read model the daemon registers is asked where it is behind, and a bare core registers
+/// none.
 #[test]
 fn every_registered_read_model_is_asked_where_it_is_behind() {
     let store = Arc::new(angzarr_embedded::testing::MemoryStore::default());
@@ -1122,7 +1096,7 @@ fn lines_said() -> (super::Say, Arc<std::sync::Mutex<Vec<String>>>) {
     (say, lines)
 }
 
-// The log names process ids as `pid 1, pid 2`.
+/// The log names process ids as `pid 1, pid 2`.
 #[test]
 fn process_ids_are_said_as_pids_joined_by_commas() {
     assert_eq!(super::pids_said(&[]), "");
@@ -1130,9 +1104,9 @@ fn process_ids_are_said_as_pids_joined_by_commas() {
     assert_eq!(super::pids_said(&[7, 9]), "pid 7, pid 9");
 }
 
-// A draining daemon that hosts nothing stays for its live frontends while
-// the drain's time and the grace last, says so once for each set, and says
-// why it leaves; a plain stop, or a daemon not handing over, stays for none.
+/// A draining daemon hosting nothing stays for its live frontends while the drain's time and grace
+/// last, says so once for each set of them and why it leaves; a plain stop or a daemon not handing
+/// over stays for none.
 #[test]
 fn a_draining_daemon_says_who_it_stays_for_and_why_it_leaves() {
     let period = Duration::from_secs(60);
@@ -1182,9 +1156,8 @@ fn a_draining_daemon_says_who_it_stays_for_and_why_it_leaves() {
     assert!(inside.stays(true, period, vec![42], &say));
 }
 
-// What the loop tells its API: where it serves, the frontends of the round,
-// the stop asked (taken once; an end of hosted work sticks) and why a
-// start-up failed.
+/// The shared round keeps what the loop told its API: where it serves, the frontends of the round,
+/// the stop asked (taken once, an end of hosted work sticks) and why a start-up failed.
 #[test]
 fn the_shared_round_keeps_what_the_loop_told_it() {
     use daemon_api::Hosting;
@@ -1213,8 +1186,8 @@ fn the_shared_round_keeps_what_the_loop_told_it() {
     assert_eq!(shared.start_up_failed(), None);
 }
 
-// The daemon's monotonic clock moves on; the trash's seconds are the
-// system's, near now.
+/// The daemon's monotonic clock moves on from its start and the trash's seconds are the system's,
+/// near now.
 #[test]
 fn the_clocks_move_on_from_their_start_and_the_epoch() {
     use daemon_application::Monotonic as _;
@@ -1224,7 +1197,8 @@ fn the_clocks_move_on_from_their_start_and_the_epoch() {
     assert!(super::seconds_now() > 1_700_000_000);
 }
 
-// Whichever is ready first ends it; neither ready, it waits.
+/// `either` ends as soon as one of its two futures is ready, whichever it is, and stays pending
+/// while neither is.
 #[tokio::test]
 async fn either_ends_when_one_of_two_is_ready() {
     super::either(std::future::ready(()), std::future::pending::<()>()).await;
@@ -1237,8 +1211,8 @@ async fn either_ends_when_one_of_two_is_ready() {
     assert!(neither.is_err(), "nothing ready, it stays pending");
 }
 
-// Threads are joined when they finish within the time; one still running
-// past it is left and said false.
+/// Threads are joined when they finish within the time; one still running past it is left and
+/// reported as not joined.
 #[test]
 fn threads_are_joined_only_when_they_finish_within_the_time() {
     let quick = std::thread::spawn(|| {});
@@ -1252,8 +1226,8 @@ fn threads_are_joined_only_when_they_finish_within_the_time() {
     drop(release);
 }
 
-// What the log says the daemon handled: the command's message name, never a
-// fact's, and nothing for a book with no page.
+/// The log names a command book by its message name, never a fact, and nothing for a book with no
+/// page.
 #[test]
 fn a_command_book_is_named_by_its_message_and_a_fact_has_no_name() {
     use angzarr_embedded::v1::{command_page::Body, CommandBook, CommandPage};
@@ -1283,8 +1257,8 @@ fn a_command_book_is_named_by_its_message_and_a_fact_has_no_name() {
     assert_eq!(super::command_of(&CommandBook::default()), None);
 }
 
-// A library write's kill point is reached without a kill when no switch
-// names it, and the `die-after-apply` switch is for `done` alone.
+/// A library write's kill point is reached without a kill when no switch names it, and the `die-
+/// after-apply` switch is taken by `done` alone.
 #[test]
 fn a_write_point_no_switch_names_goes_by_and_leaves_the_switches() {
     let root = fixtures::root();
@@ -1313,7 +1287,8 @@ fn a_write_point_no_switch_names_goes_by_and_leaves_the_switches() {
     );
 }
 
-// A start-up that failed is said with its why and the promise to try again.
+/// A start-up that failed is logged as a warning with its why and the promise to try again each
+/// round.
 #[test]
 fn a_failed_start_up_line_names_its_why() {
     let line = super::incomplete_line("disk on fire");
@@ -1324,7 +1299,7 @@ fn a_failed_start_up_line_names_its_why() {
     assert!(line.contains("tried again each round"), "{line}");
 }
 
-// The deaf and wedge switches are the daemon's own files', each its own.
+/// The deaf-to-stop and wedge-loop test switches are each read from their own file.
 #[test]
 fn the_deaf_and_wedge_switches_are_read_from_their_own_files() {
     let root = fixtures::root();
@@ -1346,8 +1321,7 @@ fn the_deaf_and_wedge_switches_are_read_from_their_own_files() {
     assert!(super::wedge_loop(&files));
 }
 
-// The seconds the daemon has been quiet are the time since its last
-// activity, none before one.
+/// The seconds the daemon has been quiet are the time since its last activity, and none before one.
 #[test]
 fn the_idle_seconds_are_the_time_since_the_loop_was_last_busy() {
     use daemon_api::Hosting;
@@ -1366,8 +1340,8 @@ fn the_idle_seconds_are_the_time_since_the_loop_was_last_busy() {
     );
 }
 
-// A crash can leave `seal.key.<hex>.tmp` beside a key: the daemon removes it as
-// it starts and says how many, never what they held.
+/// A crash can leave `seal.key.<hex>.tmp` beside a key: the daemon removes it at start-up and says
+/// how many, never what they held, and says nothing when there are none.
 #[test]
 fn start_up_removes_orphan_seal_key_temps_and_says_how_many() {
     let root = fixtures::root();
@@ -1407,10 +1381,8 @@ fn start_up_removes_orphan_seal_key_temps_and_says_how_many() {
     );
 }
 
-// A plain stop is accepted only while the daemon hosts nothing, but a run can
-// be hosted between that check and the loop taking the stop (the round's
-// stop is taken before its tick hosts a launch). The loop ends what it then
-// hosts, or the daemon would outlive its stop for as long as that run lives.
+/// A stop taken while runs are hosted ends them whether or not it asked to, since a run can be
+/// admitted after a plain stop was accepted and the daemon would outlive its stop.
 #[test]
 fn a_stop_taken_while_runs_are_hosted_ends_them_whether_or_not_it_asked() {
     assert!(super::ends_hosted(true, 0), "asked to end what it hosts");
@@ -1424,10 +1396,8 @@ fn a_stop_taken_while_runs_are_hosted_ends_them_whether_or_not_it_asked() {
     );
 }
 
-// The phase the daemon tells (`GetDaemon`'s phase) follows its real
-// transitions: STARTING until its start-up is done, SERVING after, DRAINING
-// from the drain's request, STOPPING from a plain stop's request, which a
-// drain does not outrank (a second SIGTERM is the plain stop).
+/// The daemon's phase is STARTING until start-up is done, SERVING after, DRAINING from the drain's
+/// request and STOPPING from a plain stop, which a drain does not outrank.
 #[test]
 fn the_phase_follows_start_up_then_a_drain_then_a_stop() {
     use daemon_api::Hosting;
@@ -1446,8 +1416,7 @@ fn the_phase_follows_start_up_then_a_drain_then_a_stop() {
     assert_eq!(shared.phase(), Phase::Stopping, "a stop outranks a drain");
 }
 
-// A stop asked while it still starts up is a stop: the phase is not left
-// STARTING for a daemon that is already leaving.
+/// A stop asked while the daemon still starts up makes the phase STOPPING, not STARTING.
 #[test]
 fn a_stop_asked_during_start_up_is_stopping_not_starting() {
     use daemon_api::Hosting;
@@ -1456,8 +1425,8 @@ fn a_stop_asked_during_start_up_is_stopping_not_starting() {
     assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Stopping);
 }
 
-// The loop's end (idle exit, home gone, a test's cut lifeline) is a stop
-// the phase tells, though nobody asked through the API.
+/// The loop's end (idle exit, home gone, a cut lifeline) is a stop the phase tells though nobody
+/// asked through the API.
 #[tokio::test]
 async fn the_loop_ending_is_the_stopping_phase() {
     use daemon_api::Hosting;
@@ -1467,8 +1436,8 @@ async fn the_loop_ending_is_the_stopping_phase() {
     assert_eq!(shared.phase(), daemon_proto::v1::daemon::Phase::Stopping);
 }
 
-// A drain's start tells readiness NOT_SERVING and leaves the phase DRAINING:
-// only a plain stop or the loop's end is STOPPING.
+/// A drain's start tells readiness NOT_SERVING and leaves the phase DRAINING; only a plain stop or
+/// the loop's end is STOPPING.
 #[tokio::test]
 async fn a_drain_leaving_is_draining_not_stopping() {
     use daemon_api::Hosting;
@@ -1508,10 +1477,8 @@ async fn became_ready_over<S: angzarr_embedded::EventStore>(
     (told, said)
 }
 
-// Owner ruling 2026-12-04: the daemon reports SERVING only after the probes of
-// its domain pass, the event store through the store port. A store that
-// answers its health makes the daemon ready: readiness SERVING, phase SERVING,
-// the probe passed in its status.
+/// A daemon whose store answers its health becomes ready: readiness SERVING, phase SERVING and the
+/// probe passed in its status (owner ruling 2026-12-04).
 #[tokio::test]
 async fn a_daemon_whose_store_answers_its_health_becomes_ready() {
     use daemon_api::Hosting;
@@ -1527,8 +1494,8 @@ async fn a_daemon_whose_store_answers_its_health_becomes_ready() {
     assert_eq!(report[0].outcome, Outcome::Passed as i32);
 }
 
-// A daemon whose store's health fails never reports SERVING: it stays
-// NOT_SERVING in the phase STARTING and says why, in its status and its log.
+/// A daemon whose store's health fails never reports SERVING: it stays NOT_SERVING in the phase
+/// STARTING and says why in its status and its log (owner ruling 2026-12-04).
 #[tokio::test]
 async fn a_daemon_whose_stores_health_fails_stays_not_serving_and_starting_and_says_why() {
     use daemon_api::Hosting;
@@ -1556,9 +1523,9 @@ fn quiet_readiness() -> super::Readiness {
     super::Readiness::reporting(|_| Box::pin(async {}))
 }
 
-// Owner ruling D26 (2026-12-05): `daemon serve` checks the home config as it
-// starts, as the supervisor does: one that does not read ends it, naming the
-// config, before anything is served or advertised.
+/// `daemon serve` checks the home config as it starts, as the supervisor does, so one that does not
+/// read ends it, naming the config, before anything is served or advertised (owner ruling D26,
+/// 2026-12-05).
 #[test]
 fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
     let root = fixtures::root();
@@ -1614,8 +1581,8 @@ fn a_home_config_that_does_not_read_stops_the_daemon_before_it_serves() {
     );
 }
 
-// The round state's lock is a registered hold while it is kept, so a round
-// held too long is said with its holder.
+/// The round state's lock is a registered hold while its guard lives, so a round held too long is
+/// said with its holder.
 #[test]
 fn the_round_state_is_a_live_hold_while_its_guard_lives() {
     let shared = super::Shared::new(
@@ -1667,10 +1634,8 @@ fn shared_with_a_child() -> (
     (shared, board, index)
 }
 
-// The wedge's lesson: GetDaemon read the board under the loop's locks, and a
-// holder that never let go queued the status behind it. With nothing held the
-// glance is the whole status; with the board held it answers at once, the
-// board's part left out and named.
+/// A status glance answers at once with the board held, leaving the board's part out and naming it,
+/// instead of queueing behind the lock (the GetDaemon wedge).
 #[test]
 fn a_glance_with_the_board_held_answers_at_once_and_names_the_board() {
     let (shared, board, _index) = shared_with_a_child();
@@ -1689,6 +1654,7 @@ fn a_glance_with_the_board_held_answers_at_once_and_names_the_board() {
     assert_eq!(busy.frontends, [7]);
 }
 
+/// A status glance with the session index held names the index as busy and leaves its part out.
 #[test]
 fn a_glance_with_the_index_held_names_the_index() {
     let (shared, _board, index) = shared_with_a_child();
@@ -1699,6 +1665,7 @@ fn a_glance_with_the_index_held_names_the_index() {
     assert!(busy.hosted.is_empty());
 }
 
+/// A status glance with the round held names the round as busy and still answers.
 #[test]
 fn a_glance_with_the_round_held_names_the_round_and_still_answers() {
     let (shared, _board, _index) = shared_with_a_child();
@@ -1709,8 +1676,8 @@ fn a_glance_with_the_round_held_names_the_round_and_still_answers() {
     assert!(busy.endpoint.is_empty() && busy.hosted.is_empty());
 }
 
-// A projection whose lock is held cannot say where it is behind; the glance
-// says so rather than waiting.
+/// A projection whose lock is held cannot say where it is behind, so the glance names it as busy
+/// rather than waiting.
 #[test]
 fn a_glance_with_a_projection_held_names_it_and_does_not_wait_for_it() {
     let board = daemon_board::Boards::default();
@@ -1725,8 +1692,8 @@ fn a_glance_with_a_projection_held_names_it_and_does_not_wait_for_it() {
     assert!(busy.busy.contains(&"projection"), "{:?}", busy.busy);
 }
 
-// The start-up's allowance ends when the loop begins, not at its first round:
-// a loop that wedges before its first round is not a start-up and is caught.
+/// The start-up allowance ends when the loop begins, not at its first round, so a loop that wedges
+/// before its first round is caught.
 #[test]
 fn the_loop_beginning_ends_the_start_up_allowance() {
     let shared = unsaid_shared();
@@ -1784,10 +1751,9 @@ fn minted(root: &str) -> angzarr_embedded::v1::CommandBook {
     )
 }
 
-// A child's pump thread is still recording its exit when the daemon exits:
-// the exit waits for it, so the exit fact is in the store and the store
-// closes with no holder left (a close that raced it lost the fact, and the
-// next start judged the run runner-lost).
+/// A child's pump still recording its exit when the daemon exits is waited for, so the exit fact
+/// reaches the store and the store closes with no holder left, instead of the next start judging
+/// the run runner-lost.
 #[allow(
     clippy::disallowed_methods,
     reason = "a test kernel or store of its own"
@@ -1857,9 +1823,8 @@ fn a_pump_still_recording_an_exit_is_waited_for_before_the_store_closes() {
     });
 }
 
-// R9: the delegation limit the gate stamps on a launch is the grant its
-// owner's launch recorded, read off the board by the stream's root: the
-// recorded limit, and none for a session with no grant or none at all.
+/// The delegation limit the gate stamps on a launch is the grant its owner's launch recorded, read
+/// off the board by the stream's root, and none for a session with no grant or none at all (R9).
 #[test]
 fn the_board_limits_are_the_grants_the_launches_recorded() {
     use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
@@ -1939,10 +1904,9 @@ fn the_board_limits_are_the_grants_the_launches_recorded() {
     );
 }
 
-// R9: the gate stamps a launch on the coordinator's async path, where a read
-// model's lock is never taken (a worker that waits on one parks, and the daemon
-// answers nothing once all are): the board's limit is read on the blocking
-// side from inside a task too.
+/// The board's delegation limit is read on the blocking side even from inside an async task, since
+/// the coordinator's gate stamps on the async path where a read model's lock must never park a
+/// worker (R9).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
     use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
@@ -2004,10 +1968,9 @@ async fn the_board_limits_are_read_from_inside_a_task_on_the_blocking_side() {
     assert_eq!(read.await.unwrap(), Some(5));
 }
 
-// One project, one id (owner ruling 2026-12-09): once taskloom renamed a
-// project's directory to its harp, the daemon's lock paths (and every path
-// factory's, through the one resolver) name the harp, never the uid its
-// streams are keyed by.
+/// Once taskloom renamed a project's directory to its harp, the daemon's lock paths and every path
+/// factory's name the harp, never the uid its streams are keyed by (owner ruling 2026-12-09, one
+/// project one id).
 #[test]
 fn a_moved_projects_session_paths_are_under_its_harp() {
     use daemon_api::SessionStates as _;
@@ -2040,10 +2003,9 @@ fn a_moved_projects_session_paths_are_under_its_harp() {
     assert!(!fs.exists(&home.join("projects/high-tight-gulf")).unwrap());
 }
 
-// A daemon's start moves the split projects before it serves: its mover is
-// asked, and what it says is in the log ahead of `bound at`. Here the home
-// is under the account's own (`HOME/.ctxloom`), which a test build's mover
-// refuses, so what it says is that refusal, by its code.
+/// A daemon's start asks its mover to move the split projects before it serves, and what it says is
+/// logged ahead of `bound at`; under the account's own home a test build's mover refuses, by its
+/// own-home code.
 #[test]
 fn a_daemon_start_moves_split_projects_before_it_serves() {
     let root = fixtures::root();

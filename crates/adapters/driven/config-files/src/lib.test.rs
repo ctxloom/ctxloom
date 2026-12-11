@@ -53,7 +53,8 @@ fn around(root_env: Option<&str>, cwd: &str) -> Surroundings {
     }
 }
 
-// findappdir_test.go: TestFindAppDirCtxloomRoot / resolves_under_valid_root_without_creating_it
+/// A CTXLOOM_ROOT naming an existing directory resolves as the project at its .ctxloom, and
+/// resolving is a pure read that creates nothing.
 #[test]
 fn test_a_valid_ctxloom_root_names_the_project_and_nothing_is_created() {
     let fs = rooted();
@@ -71,11 +72,8 @@ fn test_a_valid_ctxloom_root_names_the_project_and_nothing_is_created() {
     );
 }
 
-// j002200: an engine placed in a checkout of its own works outside the
-// project, in a tree holding the project's TRACKED `.ctxloom` (its config,
-// never its id, sessions or cache). The launch names the live project as
-// CTXLOOM_ROOT, and that, not the checkout's `.ctxloom` the walk would find
-// first, is the project its hooks and the agent's `ctxloom` calls resolve.
+/// An engine working in a checkout that tracks its own .ctxloom still resolves the live
+/// project named by CTXLOOM_ROOT; without it, the walk finds the checkout's.
 #[test]
 fn test_ctxloom_root_names_the_project_over_the_checkout_the_engine_works_in() {
     let fs = rooted();
@@ -97,7 +95,8 @@ fn test_ctxloom_root_names_the_project_over_the_checkout_the_engine_works_in() {
     );
 }
 
-// findappdir_test.go: invalid_root_falls_through_and_creates_nothing
+/// A CTXLOOM_ROOT naming a missing directory is ignored but reported, so the user learns it
+/// was dropped; an empty value is simply unset and reports nothing.
 #[test]
 fn test_an_invalid_ctxloom_root_is_ignored_and_said() {
     let fs = rooted();
@@ -110,7 +109,8 @@ fn test_an_invalid_ctxloom_root_is_ignored_and_said() {
     assert_eq!(empty.ignored_root, None);
 }
 
-// appdir.go walkUpForAppDir: the nearest .ctxloom up from the working directory
+/// With no root given, the project is the nearest ancestor holding a .ctxloom directory; a
+/// .ctxloom that is a plain file does not count.
 #[test]
 fn test_the_project_is_the_nearest_ctxloom_up_from_the_working_directory() {
     let fs = rooted();
@@ -127,9 +127,8 @@ fn test_the_project_is_the_nearest_ctxloom_up_from_the_working_directory() {
     assert_eq!(found.source, Source::Home);
 }
 
-// findappdir_test.go: TestFindAppDirBareTempDirDoesNotEscapeToSharedTempRoot:
-// the walk stops at the temporary directory, whose own .ctxloom (shared
-// scratch space) is never a project's
+/// The upward walk never adopts the shared temp directory's .ctxloom as a project, falling
+/// back to the home.
 #[test]
 fn test_the_walk_up_stops_at_the_temporary_directory() {
     let fs = rooted();
@@ -154,8 +153,8 @@ fn around_user_home(root_env: Option<&str>, cwd: &str) -> Surroundings {
     }
 }
 
-// The walk outside git climbs to the user's home, whose `.ctxloom` is the
-// user's own (config, store of other projects) and never a project's.
+/// The user's home .ctxloom holds their own config and other projects' stores, so the walk
+/// never treats it as a project.
 #[test]
 fn test_the_walk_never_adopts_the_users_home_ctxloom_as_a_project() {
     let fs = rooted();
@@ -165,7 +164,8 @@ fn test_the_walk_never_adopts_the_users_home_ctxloom_as_a_project() {
     assert_eq!(found.source, Source::Home, "no project is found");
 }
 
-// `--root` bare is `CTXLOOM_ROOT` naming the user's home: the explicit ask.
+/// Explicitly naming the user's home as the root (`--root` bare) is honoured and makes it the
+/// project.
 #[test]
 fn test_ctxloom_root_naming_the_users_home_makes_it_the_project() {
     let fs = rooted();
@@ -178,8 +178,7 @@ fn test_ctxloom_root_naming_the_users_home_makes_it_the_project() {
     assert_eq!(found.path, Path::new(&at("/home/u")).join(".ctxloom"));
 }
 
-// Nor the daemon root's: `CTXLOOM_DATA_DIR` names a directory whose `.ctxloom`
-// holds the store, never a project's.
+/// The daemon root's .ctxloom holds the store, so the walk never treats it as a project.
 #[test]
 fn test_the_walk_never_adopts_the_daemon_roots_ctxloom_as_a_project() {
     let fs = rooted();
@@ -192,7 +191,7 @@ fn test_the_walk_never_adopts_the_daemon_roots_ctxloom_as_a_project() {
     assert_eq!(found.source, Source::Home);
 }
 
-// A `.ctxloom` of a directory below the user's home is a project as ever.
+/// Excluding the user's home does not hide projects in directories below it.
 #[test]
 fn test_a_ctxloom_below_the_users_home_is_still_found() {
     let fs = rooted();
@@ -204,8 +203,8 @@ fn test_a_ctxloom_below_the_users_home_is_still_found() {
     assert_eq!(found.path, Path::new(&at("/home/u/work")).join(".ctxloom"));
 }
 
-// findappdir_test.go: TestLoad_EmptyHomeNonRepoCwd_CreatesNothing: the home
-// fallback is the app dir, and finding it leaves no trace
+/// With no project anywhere, the home's app dir is used and finding it creates nothing on
+/// disk.
 #[test]
 fn test_with_no_project_the_home_is_the_app_dir_and_nothing_is_created() {
     let fs = rooted();
@@ -234,8 +233,8 @@ fn project_app() -> AppDir {
     }
 }
 
-// layering_test.go: TestLoad_ProjectInheritsHomeKeys: the layers are the
-// home's, then the project's
+/// Config layers come back home first, then project, so the project's values can override the
+/// home's.
 #[test]
 fn test_the_layers_are_the_homes_then_the_projects() {
     let fs = rooted();
@@ -262,7 +261,7 @@ fn test_the_layers_are_the_homes_then_the_projects() {
     assert!(layers[1].text.contains("workspace: worktree"));
 }
 
-// loadConfigLayer: a layer that is not there contributes nothing
+/// A config layer whose file is missing contributes nothing instead of failing.
 #[test]
 fn test_a_layer_that_is_not_there_is_left_out() {
     let fs = rooted();
@@ -278,8 +277,8 @@ fn test_a_layer_that_is_not_there_is_left_out() {
     assert!(none.is_empty());
 }
 
-// layering_test.go: TestLoad_NoProjectFound_HomeIsSingleSource and
-// TestResolveConfigLayerPaths_DedupsWhenHomeEqualsProject
+/// With no project, or a project whose app dir is the home's, the home's file is one layer,
+/// never listed twice.
 #[test]
 fn test_with_no_project_the_home_is_the_only_layer_and_never_twice() {
     let fs = rooted();
@@ -300,16 +299,7 @@ fn test_with_no_project_the_home_is_the_only_layer_and_never_twice() {
     assert_eq!(files_of(fs, same).layers().unwrap().len(), 1);
 }
 
-// layers.go: the app dir shown
-#[test]
-fn test_the_app_dir_is_shown_as_found() {
-    assert_eq!(
-        files_of(rooted(), project_app()).app_dir(),
-        at("/work/proj/.ctxloom")
-    );
-}
-
-// a config that is not text is refused naming it
+/// A config file that is not valid UTF-8 is refused with a not-text error naming it.
 #[test]
 fn test_a_config_that_is_not_text_is_refused_naming_it() {
     let fs = rooted();
@@ -324,23 +314,8 @@ fn test_a_config_that_is_not_text_is_refused_naming_it() {
     assert_eq!(err.code(), "config-files-not-text");
 }
 
-// layering_test.go: a CTXLOOM_ROOT that named nothing is said, by what it
-// said; with none to say there is nothing to say.
-#[test]
-fn test_the_ignored_root_is_reported_as_found() {
-    let ignored = AppDir {
-        ignored_root: Some("/nowhere".to_string()),
-        ..project_app()
-    };
-    assert_eq!(
-        files_of(rooted(), ignored).ignored_root().as_deref(),
-        Some("/nowhere")
-    );
-    assert_eq!(files_of(rooted(), project_app()).ignored_root(), None);
-}
-
-// loadConfigLayer: a file that is there and cannot be read is an error naming
-// it and the OS's words, not a layer left out.
+/// A config path that exists but cannot be read is an error carrying the path and the OS's
+/// message, not a silently skipped layer.
 #[test]
 fn test_a_config_that_cannot_be_read_is_refused_with_the_systems_words() {
     let fs = rooted();
@@ -355,7 +330,8 @@ fn test_a_config_that_cannot_be_read_is_refused_with_the_systems_words() {
     assert!(err.to_string().contains("config-files-read"));
 }
 
-// The errors say their code and their args.
+/// Each config-files error carries its documented args and code, and the diagnostic sample
+/// list names every code, so a new variant must be added to it.
 #[test]
 fn test_the_errors_carry_their_args_and_their_samples_are_all_of_them() {
     let read = ConfigFileError::Read {
@@ -390,6 +366,8 @@ fn test_the_errors_carry_their_args_and_their_samples_are_all_of_them() {
 
 // ---------------------------------------------------------------- the write side (S2)
 
+/// Each scope maps to its config.yaml path, and with no project both scopes share the home's
+/// single file.
 #[test]
 fn test_each_layers_file_is_where_it_is_shown() {
     let files = files_of(rooted(), project_app());
@@ -420,6 +398,8 @@ fn test_each_layers_file_is_where_it_is_shown() {
     );
 }
 
+/// Reading one layer by scope returns its path and text, or None when that scope's file is
+/// absent.
 #[test]
 fn test_a_layer_is_read_by_scope_and_none_where_it_is_not_there() {
     let fs = rooted();
@@ -435,6 +415,8 @@ fn test_a_layer_is_read_by_scope_and_none_where_it_is_not_there() {
     assert_eq!(files.layer(Scope::Project).unwrap(), None);
 }
 
+/// Reading a single layer refuses non-UTF-8 content and unreadable paths with distinct error
+/// codes.
 #[test]
 fn test_a_layer_that_is_not_text_or_cannot_be_read_is_refused() {
     let fs = rooted();
@@ -457,6 +439,8 @@ fn test_a_layer_that_is_not_text_or_cannot_be_read_is_refused() {
     );
 }
 
+/// Writing a layer replaces the whole file atomically, creates its directory, sets mode 0644
+/// and leaves no temp file.
 #[test]
 fn test_a_layer_is_written_whole_and_its_directory_made() {
     let fs = rooted();
@@ -490,6 +474,7 @@ fn test_a_layer_is_written_whole_and_its_directory_made() {
     assert_eq!(names, ["config.yaml"], "no temporary file is left");
 }
 
+/// Writing the home scope touches only the home's file, never the project's.
 #[test]
 fn test_the_home_layer_is_written_in_the_home_and_the_projects_is_left_alone() {
     let fs = rooted();
@@ -509,6 +494,8 @@ fn test_the_home_layer_is_written_in_the_home_and_the_projects_is_left_alone() {
     );
 }
 
+/// Rewriting an existing layer keeps its permissions, so a deliberately tightened config
+/// stays tight.
 #[test]
 fn test_a_rewrite_keeps_the_mode_the_file_had() {
     let fs = rooted();
@@ -529,6 +516,7 @@ fn test_a_rewrite_keeps_the_mode_the_file_had() {
     );
 }
 
+/// A failed layer write is a write error carrying the path and the OS's message.
 #[test]
 fn test_a_layer_that_cannot_be_written_is_refused_with_the_systems_words() {
     let fs = rooted();
@@ -551,8 +539,8 @@ fn scaffold() -> (Arc<Rooted>, ScaffoldFs) {
     (fs, scaffold)
 }
 
-// Step 10c U5: a scaffold file is read back as it is, and one not there is
-// none, never an error.
+/// A scaffold file reads back as written, a missing one is None rather than an error, and a
+/// path that escapes the project is refused.
 #[test]
 fn test_a_scaffold_file_reads_back_and_one_not_there_is_none() {
     let (_fs, scaffold) = scaffold();
@@ -567,13 +555,15 @@ fn test_a_scaffold_file_reads_back_and_one_not_there_is_none() {
     assert!(scaffold.read("../escape").is_err());
 }
 
-// cli/init.go resolveAppDir(false): under the working directory
+/// A new project's app dir is .ctxloom directly under the directory it is scaffolded in.
 #[test]
 fn test_a_new_project_is_made_under_the_working_directory() {
     let (_fs, scaffold) = scaffold();
     assert_eq!(scaffold.app_dir(), at("/work/proj/.ctxloom"));
 }
 
+/// Scaffold writes create each file and its parent directories with standard modes, and
+/// exists() reflects what was written.
 #[test]
 fn test_the_scaffold_writes_its_files_and_their_directories() {
     let (fs, scaffold) = scaffold();
@@ -604,6 +594,8 @@ fn test_the_scaffold_writes_its_files_and_their_directories() {
     );
 }
 
+/// Scaffold paths that are absolute, empty, dotted, doubled-slash or escaping are refused for
+/// both write and exists, and a refused batch writes none of its files.
 #[test]
 fn test_the_scaffold_refuses_a_path_that_leaves_the_project() {
     let (fs, scaffold) = scaffold();
@@ -632,6 +624,7 @@ fn test_the_scaffold_refuses_a_path_that_leaves_the_project() {
     assert!(scaffold.exists("fine/path").is_ok());
 }
 
+/// A scaffold write that fails reports the OS's message in the write error.
 #[test]
 fn test_the_scaffold_names_the_systems_words_when_it_cannot_write() {
     let (fs, scaffold) = scaffold();
@@ -648,6 +641,7 @@ fn test_the_scaffold_names_the_systems_words_when_it_cannot_write() {
 // Pinned before the root rule may move (A0): every branch of finding the app
 // dir, and what it carries along.
 
+/// A valid CTXLOOM_ROOT wins over a .ctxloom found nearer the working directory.
 #[test]
 fn test_a_valid_root_beats_a_nearer_app_dir() {
     let fs = rooted();
@@ -659,6 +653,8 @@ fn test_a_valid_root_beats_a_nearer_app_dir() {
     assert_eq!(found.ignored_root, None);
 }
 
+/// A CTXLOOM_ROOT naming a file, or a relative name that is no directory, is ignored and
+/// reported like a missing one.
 #[test]
 fn test_a_root_that_is_a_file_is_ignored_as_one_that_is_missing() {
     let fs = rooted();
@@ -671,6 +667,8 @@ fn test_a_root_that_is_a_file_is_ignored_as_one_that_is_missing() {
     assert_eq!(found.ignored_root.as_deref(), Some("rel/none"));
 }
 
+/// The ignored-root report travels with the result whether the project is then found by
+/// walking or the home is the fallback.
 #[test]
 fn test_an_ignored_root_is_carried_to_a_project_found_by_walking_and_to_the_home() {
     let fs = rooted();
@@ -695,6 +693,8 @@ fn test_an_ignored_root_is_carried_to_a_project_found_by_walking_and_to_the_home
     );
 }
 
+/// The nearest .ctxloom wins over farther ones, and the working directory itself is the first
+/// place looked.
 #[test]
 fn test_the_nearest_app_dir_wins_and_the_working_directory_counts() {
     let fs = rooted();
@@ -707,6 +707,8 @@ fn test_the_nearest_app_dir_wins_and_the_working_directory_counts() {
     assert_eq!(found.path, Path::new("/work/proj/sub/.ctxloom"));
 }
 
+/// The temp directory's own .ctxloom is never a project's, though projects below it are
+/// found, and the temp root matches however it is spelled (trailing slash, `..`, symlink).
 #[test]
 fn test_the_walk_stops_at_the_temporary_directory_itself_and_below_it_only() {
     let fs = rooted();
@@ -735,6 +737,8 @@ fn test_the_walk_stops_at_the_temporary_directory_itself_and_below_it_only() {
     assert_eq!(find_app_dir(&*fs, &linked).source, Source::Home);
 }
 
+/// When the home's .ctxloom is the daemon root's, the walk from below it falls back to the
+/// home rather than adopting it as a project.
 #[test]
 fn test_the_walk_never_adopts_the_daemon_roots_ctxloom_when_it_is_the_users_home() {
     // Owner ruling 2026-11-22 (reversing Go's walk, which stopped only at the
@@ -751,6 +755,8 @@ fn test_the_walk_never_adopts_the_daemon_roots_ctxloom_when_it_is_the_users_home
     assert_eq!(found.source, Source::Home);
 }
 
+/// An empty CTXLOOM_ROOT is treated as unset, so the walk resolves the project and nothing is
+/// reported ignored.
 #[test]
 fn test_an_empty_root_is_unset_and_a_root_only_counts_as_a_directory() {
     let fs = rooted();
@@ -760,14 +766,8 @@ fn test_an_empty_root_is_unset_and_a_root_only_counts_as_a_directory() {
     assert_eq!(found.ignored_root, None);
 }
 
-#[test]
-fn test_the_names_of_the_app_dir_and_its_config_file() {
-    assert_eq!(APP_DIR_NAME, ".ctxloom");
-    assert_eq!(CONFIG_FILE_NAME, "config.yaml");
-}
-
-// ruling 46: the loader must tell the project's layer from the home's. It is
-// the project's file only when there is a project and it is not the home's.
+/// A project layer path exists only when there is a project whose file differs from the
+/// home's, so the loader can tell the layers apart.
 #[test]
 fn test_the_project_layer_is_named_only_when_it_is_a_file_apart_from_the_homes() {
     let fs = rooted();
@@ -789,8 +789,7 @@ fn test_the_project_layer_is_named_only_when_it_is_a_file_apart_from_the_homes()
     assert_eq!(files_of(fs, same).project_layer_path(), None);
 }
 
-// Step 10c U6: the scaffold is new while its `.ctxloom` is not there; once
-// anything is written there it is not.
+/// A scaffold is new until its .ctxloom exists, and not new once anything has been written.
 #[test]
 fn test_a_scaffold_is_new_until_its_directory_is_there() {
     let (_fs, scaffold) = scaffold();
@@ -801,8 +800,8 @@ fn test_a_scaffold_is_new_until_its_directory_is_there() {
     assert!(!scaffold.is_new().unwrap());
 }
 
-// Owner ruling 2026-11-20: the walk up stops at the first git root. A
-// directory in a nested repository never adopts an enclosing `.ctxloom`.
+/// The upward walk stops at the first git root, so a nested repository never adopts an
+/// enclosing repository's .ctxloom, while its own is honoured.
 #[test]
 fn test_a_nested_repository_never_adopts_an_enclosing_project() {
     let fs = rooted();
@@ -820,6 +819,8 @@ fn test_a_nested_repository_never_adopts_an_enclosing_project() {
     assert_eq!(found.source, Source::Project);
 }
 
+/// A `.git` file (as in a linked worktree) marks a repository root like a `.git` directory,
+/// stopping the walk.
 #[test]
 fn test_a_git_file_marks_a_root_as_a_worktrees_does() {
     let fs = rooted();
@@ -835,6 +836,8 @@ fn test_a_git_file_marks_a_root_as_a_worktrees_does() {
     assert_eq!(found.source, Source::Project);
 }
 
+/// A repository root that holds .ctxloom is the project, and outside any repository the walk
+/// proceeds as usual.
 #[test]
 fn test_a_repository_root_holding_the_project_is_the_project() {
     let fs = rooted();
@@ -851,9 +854,8 @@ fn test_a_repository_root_holding_the_project_is_the_project() {
     assert_eq!(found.path, Path::new("/work/plain/.ctxloom"));
 }
 
-// Owner ruling 2026-11-29, "cwd wins across git roots": CTXLOOM_ROOT applies
-// only where the working directory is inside it or in a worktree of its
-// repository; a directory in another repository resolves from itself.
+/// A working directory inside the repository CTXLOOM_ROOT names resolves that root, with no
+/// override reported.
 #[test]
 fn test_a_working_directory_inside_ctxloom_root_resolves_it() {
     let fs = rooted();
@@ -868,6 +870,8 @@ fn test_a_working_directory_inside_ctxloom_root_resolves_it() {
     );
 }
 
+/// A linked worktree of the root's repository still resolves to CTXLOOM_ROOT even if the
+/// checkout tracks its own .ctxloom.
 #[test]
 fn test_a_working_directory_in_a_worktree_of_ctxloom_roots_repository_resolves_it() {
     let fs = rooted();
@@ -892,6 +896,8 @@ fn test_a_working_directory_in_a_worktree_of_ctxloom_roots_repository_resolves_i
     assert_eq!(root_overridden(&*fs, &surroundings), None);
 }
 
+/// A working directory in a different repository resolves from itself and reports the
+/// overridden root; an explicitly pinned root (`--root`) is never given way.
 #[test]
 fn test_a_working_directory_in_another_repository_resolves_that_repository() {
     let fs = rooted();
@@ -922,6 +928,7 @@ fn test_a_working_directory_in_another_repository_resolves_that_repository() {
     );
 }
 
+/// A working directory outside any repository takes CTXLOOM_ROOT, with no override reported.
 #[test]
 fn test_a_working_directory_outside_any_repository_resolves_ctxloom_root() {
     let fs = rooted();
@@ -948,6 +955,7 @@ fn dotenv_files(fs: &Arc<Rooted>, root: &str) -> ConfigFilesFs {
     )
 }
 
+/// The project's .env is its root's file read whole and read-only.
 #[test]
 fn test_the_projects_dotenv_is_its_roots_file_read_whole() {
     let fs = rooted();
@@ -961,6 +969,8 @@ fn test_the_projects_dotenv_is_its_roots_file_read_whole() {
     );
 }
 
+/// A missing, directory, over-64-KiB .env, or any .env when there is no project (never the
+/// home's) reads as absent.
 #[test]
 fn test_no_file_a_directory_a_big_file_or_no_project_is_no_dotenv() {
     let fs = rooted();
@@ -1000,6 +1010,7 @@ fn test_no_file_a_directory_a_big_file_or_no_project_is_no_dotenv() {
     );
 }
 
+/// A .env that is not valid UTF-8 reads as absent rather than failing.
 #[test]
 fn test_a_text_that_is_not_utf8_is_no_dotenv() {
     let fs = rooted();
@@ -1016,6 +1027,8 @@ fn test_a_text_that_is_not_utf8_is_no_dotenv() {
     );
 }
 
+/// A linked worktree reads the primary checkout's .env, falling back to its own when the
+/// primary has none.
 #[test]
 fn test_a_linked_worktree_reads_its_primary_checkouts_file() {
     let fs = rooted();
@@ -1041,6 +1054,8 @@ fn test_a_linked_worktree_reads_its_primary_checkouts_file() {
     );
 }
 
+/// For an untrusted project, an existing .env is reported as withheld without being read, and
+/// a missing one still reads as absent.
 #[test]
 fn test_an_untrusted_project_s_dotenv_is_said_to_be_there_and_never_opened() {
     let fs = rooted();
@@ -1071,6 +1086,8 @@ fn code_of(failure: &Failure) -> String {
     failure.code().to_string()
 }
 
+/// A `${file:PATH}` secret is read by absolute path exactly as stored, trailing newline
+/// included.
 #[test]
 fn test_a_secret_file_is_read_whole_and_untrimmed_by_its_absolute_path() {
     let fs = rooted();
@@ -1079,6 +1096,7 @@ fn test_a_secret_file_is_read_whole_and_untrimmed_by_its_absolute_path() {
     assert_eq!(got.unwrap(), Some("sk-fake\n".to_string()));
 }
 
+/// A secret path starting with `~/` resolves under the user's home.
 #[test]
 fn test_a_secret_file_under_the_users_home_reads_through_a_tilde() {
     let fs = rooted();
@@ -1087,6 +1105,7 @@ fn test_a_secret_file_under_the_users_home_reads_through_a_tilde() {
     assert_eq!(got.unwrap(), Some("sk-fake".to_string()));
 }
 
+/// A bare `~/` names no file and is refused as not absolute even when a home is known.
 #[test]
 fn test_a_bare_tilde_slash_names_no_file_and_is_refused_even_with_a_home() {
     let fs = rooted();
@@ -1097,6 +1116,8 @@ fn test_a_bare_tilde_slash_names_no_file_and_is_refused_even_with_a_home() {
     );
 }
 
+/// A tilde path with no known home gets a no-home error, and relative paths are always
+/// refused as not absolute.
 #[test]
 fn test_a_tilde_with_no_user_home_is_refused_by_code_and_a_relative_path_always() {
     let fs = rooted();
@@ -1115,6 +1136,7 @@ fn test_a_tilde_with_no_user_home_is_refused_by_code_and_a_relative_path_always(
     );
 }
 
+/// A secret file that does not exist reads as None, not an error.
 #[test]
 fn test_a_secret_file_that_is_not_there_is_none() {
     let fs = rooted();
@@ -1127,6 +1149,8 @@ fn test_a_secret_file_that_is_not_there_is_none() {
     );
 }
 
+/// Unreadable, non-text and oversize secret files each get their own error code naming the
+/// path, and the error text never leaks the file's bytes.
 #[test]
 fn test_a_secret_file_that_cannot_be_read_names_its_path_and_never_its_bytes() {
     let fs = rooted();

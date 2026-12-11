@@ -55,6 +55,7 @@ fn answered(value: &str, exit: u8) -> String {
 const TOOK_ONE: &str = r#"{"changes":[{"kind":"unregister","project_id":"old-project-id","path":"/work/a"}],"unresolved":[],"previous":null}"#;
 const TOOK_NONE: &str = r#"{"changes":[],"unresolved":[],"previous":null}"#;
 
+/// When taskloom reports a stale binding unbound, that is reported, and taskloom is invoked with exactly the doctor-unbind arguments.
 #[test]
 fn test_a_stale_binding_taskloom_took_out_is_said_and_taskloom_is_asked_exactly() {
     if !runs_scripts() {
@@ -71,6 +72,7 @@ fn test_a_stale_binding_taskloom_took_out_is_said_and_taskloom_is_asked_exactly(
     );
 }
 
+/// When taskloom's plan has no change, nothing is reported taken, though taskloom was still asked since staleness is its to judge.
 #[test]
 fn test_nothing_taskloom_took_out_is_nothing_taken() {
     if !runs_scripts() {
@@ -84,6 +86,7 @@ fn test_nothing_taskloom_took_out_is_nothing_taken() {
     assert!(fs().exists(&dir.root().join("args")).unwrap());
 }
 
+/// The registry index is taskloom's: ctxloom neither edits it nor takes a lock beside it.
 #[test]
 fn test_ctxloom_no_longer_writes_the_registry_index_or_its_lock() {
     if !runs_scripts() {
@@ -105,6 +108,7 @@ fn test_ctxloom_no_longer_writes_the_registry_index_or_its_lock() {
     );
 }
 
+/// A refusal by taskloom surfaces as ctxloom's coded refusal carrying taskloom's error as the cause.
 #[test]
 fn test_a_refusal_by_taskloom_is_ctxlooms_coded_refusal_with_taskloom_s_error_as_cause() {
     if !runs_scripts() {
@@ -134,6 +138,7 @@ fn absent() -> TaskloomCli {
     TaskloomCli::new(Arc::new(env), NEW)
 }
 
+/// A missing taskloom program is a warning cause naming it not found, not a failure.
 #[test]
 fn test_taskloom_absent_is_a_warning_cause_and_no_refusal() {
     let work = root();
@@ -148,6 +153,7 @@ fn test_taskloom_absent_is_a_warning_cause_and_no_refusal() {
     );
 }
 
+/// With taskloom present, releasing a stale binding raises no warning.
 #[test]
 fn test_taskloom_present_releases_without_a_warning() {
     if !runs_scripts() {
@@ -160,6 +166,7 @@ fn test_taskloom_present_releases_without_a_warning() {
         .is_none());
 }
 
+/// A taskloom refusal stays a hard failure when releasing; only absence is softened to a warning.
 #[test]
 fn test_a_taskloom_refusal_is_still_a_failure_not_a_warning() {
     if !runs_scripts() {

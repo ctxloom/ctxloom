@@ -1,6 +1,5 @@
-//! The turn gate keyed by message ids (D28 S-b). NEW-DESIGN, each test naming
-//! the decision it holds. A race (a steer arriving while the turn it steers
-//! ends) is forced by calling the transitions in the race's order.
+//! The turn gate keyed by message ids. A race (a steer arriving while the turn
+//! it steers ends) is forced by calling the transitions in the race's order.
 
 use crate::aggregate::tests::Run;
 use crate::{
@@ -33,7 +32,7 @@ fn completed(turn: u64, of: &[&str]) -> RecordTurnCompleted {
     }
 }
 
-// S-b: a turn carries its messages, and its event says so.
+/// A queued turn records its message ids and delivery, and becomes the turn in flight.
 #[test]
 fn a_turn_queued_carries_its_messages_and_their_delivery() {
     let mut run = Run::enqueued();
@@ -52,8 +51,8 @@ fn a_turn_queued_carries_its_messages_and_their_delivery() {
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
-// An interrupt while a turn is in flight is queued and asks the turn in
-// flight to be cut, in one decision, naming whose message asked.
+/// An interrupt while a turn is in flight asks that turn to be cut, naming whose
+/// message asked, and queues the next turn in the same decision.
 #[test]
 fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
     let mut run = Run::enqueued();
@@ -88,8 +87,7 @@ fn an_interrupt_while_a_turn_is_in_flight_cuts_it_and_is_queued() {
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
-// An urgent cuts the turn at its next point: the run records it as the cut
-// it is, with the same request and the next turn, as an interrupt does.
+/// An urgent delivery cuts the turn in flight and is queued, the same as an interrupt.
 #[test]
 fn an_urgent_while_a_turn_is_in_flight_asks_the_cut_and_is_queued() {
     let mut run = Run::enqueued();
@@ -105,8 +103,8 @@ fn an_urgent_while_a_turn_is_in_flight_asks_the_cut_and_is_queued() {
     );
 }
 
-// A steer joins the turn in flight: it is not queued, asks no cut, and the
-// turn holds its message until an end names it.
+/// A steer joins the turn in flight rather than queueing a new one, asks no cut, and
+/// the turn's end naming the joined message ends it.
 #[test]
 fn a_steer_while_a_turn_is_in_flight_joins_it_and_cuts_nothing() {
     let mut run = Run::enqueued();
@@ -129,7 +127,8 @@ fn a_steer_while_a_turn_is_in_flight_joins_it_and_cuts_nothing() {
     assert_eq!(run.state().turn_in_flight, None);
 }
 
-// One cut per turn in flight; a later interrupt queues behind the first.
+/// Only one cut is asked per turn in flight, so a second interrupt queues behind the
+/// first.
 #[test]
 fn a_second_interrupt_asks_no_second_cut() {
     let mut run = Run::enqueued();
@@ -145,7 +144,7 @@ fn a_second_interrupt_asks_no_second_cut() {
     );
 }
 
-// A wake waits while a turn is in flight, or while a cut is queued behind it.
+/// A wake is refused while a turn is in flight, naming that turn.
 #[test]
 fn a_wake_while_a_turn_is_in_flight_is_refused() {
     let mut run = Run::enqueued();
@@ -155,7 +154,8 @@ fn a_wake_while_a_turn_is_in_flight_is_refused() {
     assert_eq!(args["turn"], "1");
 }
 
-// S-b: a steer to an idle run is a turn like any other: nothing to interrupt.
+/// A steer, interrupt or urgent sent to an idle run is queued as an ordinary turn with
+/// nothing to cut.
 #[test]
 fn a_steer_interrupt_or_urgent_to_an_idle_run_is_queued_with_no_cut() {
     for delivery in [
@@ -169,8 +169,8 @@ fn a_steer_interrupt_or_urgent_to_an_idle_run_is_queued_with_no_cut() {
     }
 }
 
-// S-b, the race: the interrupted turn's end hands the gate to the interrupt
-// queued behind it, and a wake still waits; the steer's own end frees it.
+/// The cut turn's end hands the gate to the interrupt queued behind it, a wake still
+/// waits, and the interrupt's own end frees the gate.
 #[test]
 fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
     let mut run = Run::enqueued();
@@ -197,8 +197,8 @@ fn the_cut_turns_end_hands_the_gate_to_the_interrupt() {
     assert!(run.command(queue(&["m4"], TurnDelivery::Wake)).is_ok());
 }
 
-// S-b: a turn's end is matched by its messages, whatever number it carries
-// (the driver knows the message ids, not the stream's sequence).
+/// A turn ends by its message ids whatever turn number the end carries, because the
+/// driver knows messages, not stream sequences.
 #[test]
 fn a_turn_ends_by_its_message_ids() {
     let mut run = Run::enqueued();
@@ -208,7 +208,7 @@ fn a_turn_ends_by_its_message_ids() {
     assert_eq!(run.state().turn_in_flight, None);
 }
 
-// S-b: an end naming messages of no open turn frees nothing.
+/// An end that names the messages of no open turn leaves the gate as it was.
 #[test]
 fn an_end_naming_no_open_turn_frees_nothing() {
     let mut run = Run::enqueued();
@@ -217,8 +217,8 @@ fn an_end_naming_no_open_turn_frees_nothing() {
     assert_eq!(run.state().turn_in_flight, Some(1));
 }
 
-// M1's one-shot path is kept: a turn the run never queued (the launcher's
-// own turn 1) records its facts and leaves the gate as it was.
+/// A turn the run never queued, such as the launcher's own first turn, records its
+/// facts and leaves the gate untouched.
 #[test]
 fn a_turn_the_run_never_queued_records_its_facts_and_frees_nothing() {
     let mut run = Run::enqueued();
@@ -236,8 +236,7 @@ fn a_turn_the_run_never_queued_records_its_facts_and_frees_nothing() {
     assert!(run.command(queue(&["m1"], TurnDelivery::Wake)).is_ok());
 }
 
-// S-a: a turn's start is confirmed by its messages (claude's isReplay echo),
-// recorded with them.
+/// A turn's start is recorded with the messages that confirmed it.
 #[test]
 fn a_turn_started_records_its_messages() {
     let mut run = Run::enqueued();
@@ -254,7 +253,8 @@ fn a_turn_started_records_its_messages() {
     );
 }
 
-// The open turns survive a restart: the gate is folded from the stream.
+/// The open turns and their interrupt flags are folded from the stream, so the gate
+/// survives a restart.
 #[test]
 fn the_gate_is_rebuilt_from_the_stream() {
     let mut run = Run::enqueued();
@@ -267,9 +267,8 @@ fn the_gate_is_rebuilt_from_the_stream() {
     assert_eq!(state.turns[1].message_ids, ids(&["m2"]));
 }
 
-// P3 (owner ruling 2026-11-25): the turn's ANSWER is recorded on the fact and
-// the event, so a caller follows the run's stream for it and the distill
-// reaction is a policy on it. RED: neither carries the answer yet.
+/// A completed turn records its answer on the event, so callers follow the run's stream
+/// for it.
 #[test]
 fn a_turn_completed_records_its_answer() {
     let mut run = Run::enqueued();
@@ -287,10 +286,8 @@ fn a_turn_completed_records_its_answer() {
     assert_eq!(done.answer, "the reply");
 }
 
-// P3: the turn number is the aggregate's to resolve from the messages the
-// turn queued, never the runner's own map (a miss there silently dropped the
-// fact). A fact that names the messages and a wrong or missing number is
-// recorded under the open turn's.
+/// The aggregate resolves the turn number from the turn's messages, so a fact naming a
+/// wrong or missing number is still recorded under the open turn.
 #[test]
 fn the_turn_number_is_resolved_from_the_turns_messages() {
     for named in [0, 99] {
@@ -308,6 +305,8 @@ fn the_turn_number_is_resolved_from_the_turns_messages() {
     }
 }
 
+/// A failed turn fact naming no turn number is recorded under the turn its messages
+/// queued.
 #[test]
 fn a_turn_failed_resolves_its_number_the_same_way() {
     let mut run = Run::enqueued();
@@ -343,9 +342,8 @@ fn owner() -> Option<Requester> {
     })
 }
 
-// A cut the run's own record explains (an interrupt asked it) is recorded as
-// interrupted, naming who asked and keeping the engine's output in full; it
-// is no failure, and it frees the gate for the interrupt queued behind it.
+/// A cut explained by an interrupt is recorded as interrupted, naming who asked and
+/// keeping the engine's output, and frees the gate for the queued interrupt.
 #[test]
 fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_output() {
     let mut run = Run::enqueued();
@@ -369,8 +367,7 @@ fn a_cut_after_an_interrupt_is_recorded_interrupted_by_its_sender_with_the_outpu
     assert_eq!(run.state().turn_in_flight, Some(3));
 }
 
-// A cut after the run was asked to stop is the stop's: its cause and
-// requester are the request's.
+/// A cut after a stop request is recorded with the stop's own cause and requester.
 #[test]
 fn a_cut_after_a_stop_is_recorded_with_the_stops_cause_and_requester() {
     let mut run = Run::enqueued();
@@ -395,7 +392,7 @@ fn a_cut_after_a_stop_is_recorded_with_the_stops_cause_and_requester() {
     assert_eq!(run.state().turn_in_flight, None);
 }
 
-// A stop that names no cause is the stop verb's: `stopped`, by the user.
+/// A stop that names no cause cuts the turn with the cause `stopped` and no requester.
 #[test]
 fn a_stop_without_a_cause_cuts_as_stopped() {
     let mut run = Run::enqueued();
@@ -413,8 +410,8 @@ fn a_stop_without_a_cause_cuts_as_stopped() {
     );
 }
 
-// A cut nobody asked for is a real failure: told, never hidden as an
-// interruption.
+/// A cut nobody asked for is recorded as an engine failure rather than hidden as an
+/// interruption.
 #[test]
 fn a_cut_nobody_asked_for_is_an_engine_failure() {
     let mut run = Run::enqueued();
@@ -428,8 +425,7 @@ fn a_cut_nobody_asked_for_is_an_engine_failure() {
     assert_eq!(run.state().turn_in_flight, None);
 }
 
-// A cut naming the turn by its messages alone (the driver knows no sequence)
-// is matched to the turn they queued.
+/// A cut naming its turn only by its messages is matched to the turn they queued.
 #[test]
 fn a_cut_names_its_turn_by_its_messages() {
     let mut run = Run::enqueued();
@@ -446,8 +442,8 @@ fn a_cut_names_its_turn_by_its_messages() {
     );
 }
 
-// The engine's process ending before it answered the stop it was asked for
-// is the close, stop or interrupt it was: recorded interrupted, never failed.
+/// An engine that exits before answering a stop it was asked for is recorded as
+/// interrupted with the stop's cause, never failed.
 #[test]
 fn an_engine_that_exits_before_answering_a_stop_is_interrupted_not_failed() {
     let mut run = Run::enqueued();
@@ -471,8 +467,8 @@ fn an_engine_that_exits_before_answering_a_stop_is_interrupted_not_failed() {
     );
 }
 
-// An engine that exits with nobody having asked it to stop is a failure,
-// told with the engine's own words about its exit.
+/// An engine that exits when nobody asked it to stop fails the turn, with the engine's
+/// own words about its exit.
 #[test]
 fn an_engine_that_exits_unasked_fails_the_turn_with_its_exit_words() {
     let mut run = Run::enqueued();
@@ -492,9 +488,8 @@ fn an_engine_that_exits_unasked_fails_the_turn_with_its_exit_words() {
     );
 }
 
-// D21-D: the run's stream keeps the answer TEXT and carries no `answer_ref`
-// (field 3 is reserved). A stored event written while the field existed still
-// decodes, yields its answer, and drops the old field on the way through.
+/// A stored completed-turn event written while the retired answer reference existed
+/// still decodes to its answer and drops the old field on re-encoding.
 #[test]
 fn a_stored_turn_completed_with_the_retired_answer_ref_still_decodes_to_its_answer() {
     use prost::Message as _;

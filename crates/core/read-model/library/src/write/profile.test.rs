@@ -4,13 +4,16 @@ fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(ToString::to_string).collect()
 }
 
+/// A profile is one YAML file in the `profiles` directory of its bundle, and the
+/// project's own profiles live in the bundle named `project`.
 #[test]
 fn test_a_profile_lives_in_its_bundles_profiles_directory() {
     assert_eq!(profile_path("dev"), "profiles/dev.yaml");
     assert_eq!(PROJECT_BUNDLE, "project");
 }
 
-// captured from a Go run: profile create
+/// A new profile has the exact bytes Go wrote, omitting empty sections, and reads back as
+/// the profile it describes.
 #[test]
 fn test_a_new_profile_is_the_bytes_go_writes() {
     let new = NewProfile {
@@ -44,8 +47,7 @@ fn test_a_new_profile_is_the_bytes_go_writes() {
     assert_eq!(read.bundles, ["demo", "x"]);
 }
 
-// The vocabulary's `--add-skill` (step 3, j000600): a profile created with
-// skills curates them, after its bundles, and reads back so.
+/// A profile created with skills lists them after its bundles and reads them back.
 #[test]
 fn test_a_new_profile_curates_the_skills_it_is_given() {
     let new = NewProfile {
@@ -68,6 +70,8 @@ fn edit() -> ProfileEdit {
     ProfileEdit::default()
 }
 
+/// An empty edit, a restated value, or a removal of something absent leaves the text
+/// untouched and reports no change.
 #[test]
 fn test_an_edit_that_names_nothing_changes_nothing() {
     let (text, changes) = edit_profile(BASE, &edit()).unwrap();
@@ -87,7 +91,8 @@ fn test_an_edit_that_names_nothing_changes_nothing() {
     assert_eq!((text.as_str(), changes.len()), (BASE, 0));
 }
 
-// captured from a Go run: profile edit, every flag at once
+/// Each kind of edit is named in the order Go reported them, round-trips through the
+/// decoder, and removing the last entry of a list drops its key.
 #[test]
 fn test_every_change_is_named_in_go_s_order() {
     let all = ProfileEdit {
@@ -144,6 +149,7 @@ fn test_every_change_is_named_in_go_s_order() {
     );
 }
 
+/// Adds apply before removes, and an item named twice is added once.
 #[test]
 fn test_adds_come_before_removes_and_an_item_is_not_added_twice() {
     let e = ProfileEdit {
@@ -159,6 +165,7 @@ fn test_adds_come_before_removes_and_an_item_is_not_added_twice() {
     );
 }
 
+/// Clearing the description to empty is a real change and reads back as empty.
 #[test]
 fn test_the_description_is_cleared_to_empty_and_is_then_a_change() {
     let (text, changes) = edit_profile(
@@ -176,6 +183,8 @@ fn test_the_description_is_cleared_to_empty_and_is_then_a_change() {
     );
 }
 
+/// An edit keeps the author's comments and order, appending new bundles after the
+/// existing ones.
 #[test]
 fn test_the_authors_comments_and_order_survive() {
     let text = "# my profile\ndescription: mine # why\nbundles:\n  - demo # the base\n";
@@ -192,6 +201,7 @@ fn test_the_authors_comments_and_order_survive() {
     assert!(out.contains("  - demo # the base\n  - b2\n"), "{out}");
 }
 
+/// A profile that is not valid YAML is refused rather than edited.
 #[test]
 fn test_a_profile_that_does_not_parse_is_refused() {
     assert!(edit_profile(

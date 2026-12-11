@@ -12,6 +12,7 @@ fn plan() -> Plan {
     Plan::of(files, exec)
 }
 
+/// A freshly built plan holds no change.
 #[test]
 fn test_a_new_plan_has_changed_nothing() {
     let p = plan();
@@ -19,6 +20,7 @@ fn test_a_new_plan_has_changed_nothing() {
     assert!(p.into_changes().is_empty());
 }
 
+/// A written file shows in the plan's tree and is emitted as a change.
 #[test]
 fn test_a_write_is_in_the_tree_and_in_the_changes() {
     let mut p = plan();
@@ -33,6 +35,7 @@ fn test_a_write_is_in_the_tree_and_in_the_changes() {
     );
 }
 
+/// Rewriting a file with identical bytes and mode is no change; changing only the executable bit is.
 #[test]
 fn test_a_write_that_restates_a_file_is_no_change() {
     let mut p = plan();
@@ -49,6 +52,7 @@ fn test_a_write_that_restates_a_file_is_no_change() {
     assert_eq!(q.into_changes().len(), 1);
 }
 
+/// Removing a path reports whether it existed, and only a real removal becomes a change.
 #[test]
 fn test_a_remove_says_whether_anything_was_there() {
     let mut p = plan();
@@ -68,6 +72,7 @@ fn test_a_remove_says_whether_anything_was_there() {
     assert!(!q.is_executable("skills/s/run.sh"));
 }
 
+/// Removing a directory removes every file under it and nothing that merely shares its name prefix.
 #[test]
 fn test_a_directory_goes_with_everything_in_it_and_only_it() {
     let mut p = plan();
@@ -90,6 +95,7 @@ fn test_a_directory_goes_with_everything_in_it_and_only_it() {
     );
 }
 
+/// The plan's file listing is the tree after all writes and removals.
 #[test]
 fn test_the_files_are_the_tree_as_it_will_be() {
     let mut p = plan();

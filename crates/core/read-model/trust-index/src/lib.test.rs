@@ -69,6 +69,7 @@ fn at(seconds: i64) -> Option<Timestamp> {
     Some(Timestamp { seconds, nanos: 0 })
 }
 
+/// A granted trust is listed as trusted, with the granting user and the time it was recorded.
 #[test]
 fn a_granted_trust_is_trusted_now_with_its_user_and_when_it_was_granted() {
     let mut index = TrustIndex::new();
@@ -91,6 +92,7 @@ fn a_granted_trust_is_trusted_now_with_its_user_and_when_it_was_granted() {
     assert_eq!(index.trusted_now(), vec![row]);
 }
 
+/// A revoked trust drops out of the trusted list but is still found by name, naming who revoked it and with no grant time.
 #[test]
 fn a_revoked_trust_is_not_listed_and_says_who_took_it_back() {
     let mut index = TrustIndex::new();
@@ -112,6 +114,7 @@ fn a_revoked_trust_is_not_listed_and_says_who_took_it_back() {
     assert_eq!(row.grant_time, None);
 }
 
+/// A trust granted again after a revoke is listed with the time of the new grant, not the first.
 #[test]
 fn a_trust_granted_again_is_listed_with_its_new_time() {
     let mut index = TrustIndex::new();
@@ -130,6 +133,7 @@ fn a_trust_granted_again_is_listed_with_its_new_time() {
     assert_eq!(index.trusted_now()[0].grant_time, at(1002));
 }
 
+/// The trusted are listed in name order whatever order their streams were folded in.
 #[test]
 fn the_trusted_are_listed_by_name_whatever_order_they_came_in() {
     let mut index = TrustIndex::new();
@@ -142,6 +146,7 @@ fn the_trusted_are_listed_by_name_whatever_order_they_came_in() {
     assert_eq!(names, [name("amber"), name("birch"), name("cedar")]);
 }
 
+/// A tombstone closes the trust stream, so the project holds no trust afterwards.
 #[test]
 fn a_tombstone_closes_the_stream() {
     let mut index = TrustIndex::new();
@@ -163,6 +168,7 @@ fn a_tombstone_closes_the_stream() {
     assert_eq!(index.named(&name("amber")), None);
 }
 
+/// A book from a domain other than trust is ignored.
 #[test]
 fn another_domains_book_is_none_of_its() {
     let mut index = TrustIndex::new();
@@ -173,14 +179,14 @@ fn another_domains_book_is_none_of_its() {
     assert_eq!(index.named(&name("amber")), None);
 }
 
+/// A project that was never granted trust is not found by name.
 #[test]
 fn nothing_is_named_that_was_never_granted() {
     let index = TrustIndex::new();
     assert_eq!(index.named(&name("amber")), None);
 }
 
-// S32: what the port answers for a stream is its trust as the resource
-// message (`ctxloom.v1.Trust`).
+/// The projection answers a stream's trust as the `Trust` resource message (name, trusted flag, actor, grant time) under the projector's name.
 #[test]
 fn the_projection_is_the_streams_trust_as_its_resource() {
     use prost::Message as _;
@@ -210,6 +216,7 @@ fn the_projection_is_the_streams_trust_as_its_resource() {
     let _ = caught_up(model);
 }
 
+/// A stream the index holds nothing of has no view.
 #[test]
 fn a_stream_it_holds_nothing_of_has_no_view() {
     use held_projection::Model as _;
@@ -222,8 +229,7 @@ fn a_stream_it_holds_nothing_of_has_no_view() {
     assert!(index.view(&cover).is_none());
 }
 
-// Step 8 U2: a launch asks whether the project it is in, by its id (a
-// worktree shares its primary's), is trusted now.
+/// A launch asks whether its project, by id (a worktree shares its primary's), is trusted now: yes only while a grant stands, never for an unknown or empty id.
 #[test]
 fn a_project_is_trusted_by_its_id_only_while_its_trust_stands() {
     let mut index = TrustIndex::new();

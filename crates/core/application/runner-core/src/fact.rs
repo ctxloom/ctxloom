@@ -65,6 +65,11 @@ pub enum Fact {
         message_ids: Vec<String>,
         outcome: TurnOutcome,
     },
+    /// The clear `clear_id` is about to be handed to the engine: recorded
+    /// before it is, so a clear the record does not hold never reached it.
+    ClearHanded {
+        clear_id: String,
+    },
     /// The engine ended, for good.
     RunExited {
         exit: Exit,

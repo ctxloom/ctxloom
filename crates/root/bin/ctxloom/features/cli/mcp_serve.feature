@@ -12,7 +12,10 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
   the same resources, sending the same domain commands through the same
   command coordinator, and presenting the daemon's questions, as MCP
   elicitations, to the engine. A tool's write carries the id the server
-  chose, and is retried once on a new daemon.
+  chose. The server runs in a session, so it only connects: a daemon killed
+  under a tool's write is not replaced by the server, which waits (exponential
+  backoff, fifteen minutes by default) for the daemon's supervisor to restart
+  it, and then retries once.
 
   Its tools: a child's launch (in the owner's project, or in another by
   `project`, a directory, relative to the calling session's project root),
@@ -115,13 +118,14 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       When the engine of "amber-quiet-heron" calls "child_launch" for "one-too-many" with agent "dev", project "." and task "review"
       Then the tool failed with "sessions-delegation-limit", naming "this session holds 16 open children, and its limit is 16"
 
-    Scenario: A tool whose daemon is killed under it is retried once on a new daemon
-      # new: the retry is the server's too.
+    Scenario: A tool whose daemon is killed under it waits for the supervisor's restart, starts no daemon, and is answered
+      # changed: the owner's rulings (2026-12-03, 2026-12-05, 2026-12-10): an MCP server never starts a daemon, and waits for the supervisor's restart.
       Given an initialized ctxloom project
+      And the daemon is run by its supervisor
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And the daemon will be killed outright after the write is applied, before it is answered
       When the engine of "amber-quiet-heron" calls "child_close" for "brisk-copper-moth"
-      Then the tool answered once the new daemon had the close, and the close was applied once
+      Then the tool was answered by the supervisor's restart, and the close was applied once
 
     Scenario: An edit the daemon asks for is answered with the document's new text
       # new: an Edit need to a client that is not a terminal.

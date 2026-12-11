@@ -2,6 +2,7 @@ use coded_diagnostic::Diagnostic;
 
 use super::*;
 
+/// A whole stamp in each of its three forms passes the check unchanged.
 #[test]
 fn test_a_whole_stamp_passes() {
     assert_eq!(checked("v0.1.0-abc1234").unwrap(), "v0.1.0-abc1234");
@@ -10,6 +11,7 @@ fn test_a_whole_stamp_passes() {
     }
 }
 
+/// An empty, bare or old-dirty-form stamp is refused as `ctxloom-unstamped` with the stamp as its one arg.
 #[test]
 fn test_an_empty_or_bare_version_is_refused_naming_it() {
     for version in ["", "0.1.0", "v0.1.0-abc1234-20261111T043015-dirty"] {
@@ -25,6 +27,7 @@ fn test_an_empty_or_bare_version_is_refused_naming_it() {
     }
 }
 
+/// The unstamped refusal displays as its code and the stamp it refused.
 #[test]
 fn test_the_refusal_displays_its_code_and_the_stamp() {
     let shown = checked("0.1.0").unwrap_err().to_string();

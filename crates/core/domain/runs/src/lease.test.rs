@@ -1,16 +1,11 @@
-//! A run's lease (P5, pattern 3 of the messages-only design), by what the
-//! aggregate records for each fact about it and what its policy sends the
-//! scheduler for each event. RED: the aggregate's lease handlers and the
-//! policy are skeletons that record and send nothing. Each test names the
-//! mechanism it replaces: the run's own lock and the session's lock, probed
-//! by a sweep (`RunLocks::probe`, `RunLocks::session`).
+//! A run's lease, by what the aggregate records for each fact about it.
 //!
 //! The path through the kernel and the clock loop is the daemon's
 //! (`scheduling.test.rs`), as the approvals' expiry's is.
 
 use angzarr_embedded::Timestamp;
 
-use super::{lease_expires, DeliverToRuns, LEASE_EXPIRED};
+use super::{lease_expires, LEASE_EXPIRED};
 use crate::aggregate::tests::Run;
 use crate::state::apply;
 use crate::{
@@ -21,6 +16,7 @@ use crate::{
 
 const HOLDER: &str = "frontend:4242";
 
+/// A lease expires its time-to-live after the instant it was recorded.
 #[test]
 fn a_lease_runs_out_its_time_after_its_recording() {
     assert_eq!(
@@ -36,11 +32,6 @@ fn a_lease_runs_out_its_time_after_its_recording() {
             nanos: 7
         }
     );
-}
-
-#[test]
-fn the_delivery_is_the_runs() {
-    let _ = DeliverToRuns;
 }
 
 // ------------------------------------------------------------ the aggregate
@@ -85,6 +76,8 @@ fn ended(cause: EndCause) -> Vec<RunEvent> {
     })]
 }
 
+/// Taking a lease on a live run records it and folds the holder and time-to-live into
+/// the state.
 #[test]
 fn a_take_on_a_live_run_records_the_lease_and_folds_it() {
     let mut run = Run::enqueued();
@@ -99,6 +92,7 @@ fn a_take_on_a_live_run_records_the_lease_and_folds_it() {
     assert_eq!((lease.holder.as_str(), lease.ttl_seconds), (HOLDER, 30));
 }
 
+/// A lease cannot be taken on a run that does not exist or has ended.
 #[test]
 fn a_take_on_a_run_that_never_was_or_has_ended_records_nothing() {
     assert!(Run::new().fact(taken(30), "lease:r:a:take").is_empty());
@@ -114,9 +108,8 @@ fn a_take_on_a_run_that_never_was_or_has_ended_records_nothing() {
     assert!(run.fact(taken(30), "lease:r:a:take").is_empty());
 }
 
-// The hand-over from the daemon that prepared a terminal run to the frontend
-// that runs it, and from a daemon to the one that re-hosts: the last take
-// holds, and the holder before it can no longer renew.
+/// The last take holds, so a hand-over replaces the lease and the earlier holder's
+/// lapse can no longer end the run.
 #[test]
 fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_lapse_records_nothing() {
     let mut run = Run::enqueued();
@@ -143,6 +136,8 @@ fn a_take_by_another_holder_replaces_the_lease_and_the_old_holders_lapse_records
     assert_eq!((lease.holder.as_str(), lease.ttl_seconds), (HOLDER, 60));
 }
 
+/// A release by the holder ends the lease, and a lapse recorded afterwards ends
+/// nothing.
 #[test]
 fn a_release_by_the_holder_ends_the_lease_and_a_later_lapse_ends_nothing() {
     let mut run = held(30);
@@ -159,8 +154,7 @@ fn a_release_by_the_holder_ends_the_lease_and_a_later_lapse_ends_nothing() {
         .is_empty());
 }
 
-// Replaces: `RecordRunnerLost`, recorded by a sweep that probed the session's
-// lock free for a STARTED run.
+/// A lapsed lease on a started run ends it for runner loss exactly once.
 #[test]
 fn a_lapsed_lease_ends_a_started_run_for_runner_loss_once() {
     let mut run = held(30);
@@ -173,8 +167,7 @@ fn a_lapsed_lease_ends_a_started_run_for_runner_loss_once() {
     assert!(run.fact(lapse, "lapse:r:2").is_empty(), "ended once");
 }
 
-// Replaces: `RecordLaunchOrphaned`, recorded by a sweep that probed the run's
-// own lock free for a run still OWED a runner.
+/// A lapsed lease on a run still owed a runner ends it as an orphaned launch.
 #[test]
 fn a_lapsed_lease_ends_a_run_still_owed_a_runner_orphaned() {
     let mut run = held(30);
@@ -185,12 +178,8 @@ fn a_lapsed_lease_ends_a_run_still_owed_a_runner_orphaned() {
     );
 }
 
-// The end cause of a lapse is decided by what the run's stream holds when the
-// lapse is recorded: the same lapse is RunnerLoss when the runner's start was
-// recorded first and LaunchOrphaned when it was not, and a start reported
-// after the end changes nothing. (A frontend frozen between spawning its TUI
-// and reporting the start lapses as LaunchOrphaned; a scenario that wants
-// RunnerLoss waits for the start before it freezes.)
+/// A lapse's end cause is decided by whether the runner's start was recorded before it,
+/// and a start reported after the end changes nothing.
 #[test]
 fn a_lapses_cause_is_the_start_recorded_before_the_lapse_not_after() {
     let mut reported = held(30);
@@ -211,9 +200,8 @@ fn a_lapses_cause_is_the_start_recorded_before_the_lapse_not_after() {
     assert_eq!(unreported.state().ended, Some(EndCause::LaunchOrphaned));
 }
 
-// A lease the DAEMON holds is judged by `daemon.lock` at the next daemon's
-// start, never by the liveness watch: a daemon that is alive needs no proof of
-// itself, and one that died leaves its leases to the next one's start.
+/// A lapse of a lease the daemon holds ends nothing, since the next daemon's start
+/// judges daemon leases.
 #[test]
 fn a_lapse_of_a_lease_the_daemon_holds_ends_nothing() {
     let mut run = Run::enqueued();
@@ -231,6 +219,8 @@ fn a_lapse_of_a_lease_the_daemon_holds_ends_nothing() {
     assert_eq!(run.fact(lapse, "lapse:r:1"), Vec::<RunEvent>::new());
 }
 
+/// A lapse naming a holder other than the current one, a released lease or no lease
+/// ends nothing.
 #[test]
 fn a_lapse_of_another_holder_or_a_released_lease_ends_nothing() {
     let mut run = held(30);
@@ -249,6 +239,7 @@ fn a_lapse_of_another_holder_or_a_released_lease_ends_nothing() {
     assert!(Run::enqueued().fact(lapsed(), "lapse:r:bare").is_empty());
 }
 
+/// A lapse recorded after the run has already ended records nothing.
 #[test]
 fn a_lapsed_lease_after_the_runs_own_end_records_nothing() {
     let mut run = held(30);
@@ -265,8 +256,8 @@ fn a_lapsed_lease_after_the_runs_own_end_records_nothing() {
     assert!(run.fact(lapse, "lapse:r:late").is_empty());
 }
 
-// S18: the turns open when the lease lapses are failed runner-lost BEFORE the
-// run's end (after it the run records no turn's end), so their owner is told.
+/// A lapse fails each open turn as runner-lost before ending the run, so the turns'
+/// owners are told and no turn end is needed after the run's end.
 #[test]
 fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
     let mut run = held(30);
@@ -290,8 +281,8 @@ fn a_lapsed_lease_fails_each_open_turn_before_it_ends_the_run() {
     assert_eq!(ended.cause, EndCause::RunnerLoss);
 }
 
-// P5 (owner 2026-11-27): a drain tells a live frontend as a command on its
-// run's stream; once per distinct text, never after the end.
+/// A live holder is notified once per distinct text, and a run that has ended or never
+/// existed refuses the notice.
 #[test]
 fn a_holder_is_told_once_per_text_and_not_after_the_runs_end() {
     let mut run = Run::enqueued();
@@ -339,8 +330,8 @@ fn leased_state() -> RunState {
     state
 }
 
-// Stores written before liveness left the event store hold a renewal per
-// holder per third of a lease: they still read, and move nothing.
+/// Renewal and grace events written by older stores still fold and leave the lease
+/// untouched.
 #[test]
 fn an_old_stores_renewals_and_graces_fold_as_no_ops() {
     let before = leased_state();
@@ -365,8 +356,7 @@ fn an_old_stores_renewals_and_graces_fold_as_no_ops() {
     assert!(after.lease.is_some(), "the lease is still held");
 }
 
-// An alarm an old store armed for a lease comes due once and ends nothing: the
-// daemon's liveness watch alone ends a lapsed run.
+/// An old store's lease alarm, reaching the run, records nothing and does not end it.
 #[test]
 fn an_alarm_an_old_store_armed_reaches_a_run_and_ends_nothing() {
     let mut run = held(30);

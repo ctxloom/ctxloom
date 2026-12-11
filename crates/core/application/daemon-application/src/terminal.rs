@@ -421,6 +421,11 @@ impl Running for Frontend {
             if let Some(exit) = seen.exited {
                 return Ok(output(exit));
             }
+            // A report that cannot be read is no report: the session is not
+            // left waiting on a stream it cannot see.
+            if let Some(failed) = seen.failed {
+                return Err(failed);
+            }
             if seen.closed {
                 self.told.stop("closed");
             }

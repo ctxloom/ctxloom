@@ -7,7 +7,27 @@ use std::time::Duration;
 
 use daemon_proto::google::protobuf::Duration as WireDuration;
 use daemon_proto::runner as v1;
-use run_ports::{AuthSetting, ChildPermissions, ChildSpec, EngineSettings, SessionHome};
+use run_ports::{AuthSetting, ChildPermissions, ChildSpec, EngineSettings, Launch, SessionHome};
+
+/// The launch context a runner the daemon spawned is offered for the
+/// incarnation `launch` names: the engine's launch and the child spec it
+/// starts, restarts and resumes the engine from, driven. Its grant, restart
+/// policy, outage settings and paths are absent, so each reads as its
+/// default. An error is the launch not reading as the runner package's.
+pub fn launch_context_wire(
+    launch: &Launch,
+    spec: &ChildSpec,
+) -> Result<v1::LaunchContext, daemon_proto::Lifted> {
+    let wire = daemon_api_contract::launch::to_wire(launch);
+    Ok(v1::LaunchContext {
+        incarnation: launch.at.incarnation.to_string(),
+        run_root: launch.at.run.clone(),
+        face: v1::Face::Driven.into(),
+        launch: Some(daemon_proto::lift(&wire)?),
+        child: Some(child_spec_wire(spec)),
+        ..v1::LaunchContext::default()
+    })
+}
 
 /// `spec` on the wire.
 pub fn child_spec_wire(spec: &ChildSpec) -> v1::ChildSpec {

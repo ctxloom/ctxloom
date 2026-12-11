@@ -93,10 +93,7 @@ impl Fixture {
     }
 }
 
-// j001300: her long-lived worktree with unmerged, uncommitted work is foreign,
-// unmerged and dirty; the project's own checkout and ctxloom's scratch
-// checkouts (any project's, in its entry or under the legacy root a move has
-// not emptied yet) are not listed at all.
+/// A long-lived user worktree is listed as unmerged and dirty, while the project's checkout and ctxloom's scratch checkouts, in any home layout, are not listed.
 #[test]
 fn her_own_worktree_is_listed_unmerged_and_dirty_and_ctxlooms_are_not() {
     let f = Fixture::new();
@@ -128,8 +125,7 @@ fn her_own_worktree_is_listed_unmerged_and_dirty_and_ctxlooms_are_not() {
     );
 }
 
-// A clean worktree whose branch HEAD already holds is merged and clean; a
-// detached one has no branch and so no merge state.
+/// A clean worktree whose branch HEAD already holds is merged and clean, and a detached one has no branch and no merge state.
 #[test]
 fn a_merged_clean_worktree_and_a_detached_one_are_said_as_they_are() {
     let f = Fixture::new();
@@ -161,12 +157,14 @@ fn a_merged_clean_worktree_and_a_detached_one_are_said_as_they_are() {
     assert_eq!(by(&detached).merged, None);
 }
 
+/// A project with no other worktree lists none.
 #[test]
 fn a_project_with_no_other_worktree_lists_none() {
     let f = Fixture::new();
     assert!(f.listed().is_empty());
 }
 
+/// A directory that is not a repository is reported as not a repository.
 #[test]
 fn a_directory_that_is_no_repository_is_said_so() {
     let f = Fixture::new();
@@ -178,8 +176,7 @@ fn a_directory_that_is_no_repository_is_said_so() {
     );
 }
 
-// The git it is given is the git it runs: one that fails reads no repository,
-// where the PATH's git would have listed them.
+/// The adapter runs the git it was given, not the PATH's: a failing one reads as no repository where the PATH's git would have listed worktrees.
 #[test]
 fn the_git_it_is_given_is_the_one_it_runs() {
     if !runs_scripts() {
@@ -203,8 +200,7 @@ fn the_git_it_is_given_is_the_one_it_runs() {
     assert_eq!(listing, ForeignListing::NotARepository);
 }
 
-// ctxloom's home named through a symlink is the same tree: a scratch checkout
-// git lists by its resolved path is still ctxloom's, not foreign.
+/// A scratch checkout is still ctxloom's, not foreign, when ctxloom's home is named through a symlink.
 #[test]
 fn a_scratch_checkout_under_a_symlinked_home_is_not_listed() {
     let f = Fixture::new();
@@ -220,9 +216,7 @@ fn a_scratch_checkout_under_a_symlinked_home_is_not_listed() {
     }
 }
 
-// A worktree's path is shown as the platform spells a path: git lists one
-// on Windows as `C:/a/b`, and the doctor row beside the project's `C:\a\b`
-// would mix the two. Unix keeps git's spelling.
+/// A listed worktree path is shown with the platform's separator, so Windows rows do not mix `/` and `\\`.
 #[test]
 fn a_listed_path_is_shown_with_the_platforms_separator() {
     let listed = Path::new("C:/Users/her/workspace/proj--stale-feature");

@@ -56,8 +56,7 @@ fn notes() -> PullRequest {
 
 // ----------------------------------------------------------------- search
 
-// github.go SearchRepos: stars first, GitHub's own search of repositories
-// named for ctxloom, and only those that are.
+/// A search asks GitHub for repositories named for ctxloom, most starred first, and keeps only those that are.
 #[test]
 fn test_a_search_asks_for_repositories_named_ctxloom_most_starred_first() {
     let stub = Stub::github(None, "");
@@ -94,6 +93,7 @@ fn test_a_search_asks_for_repositories_named_ctxloom_most_starred_first() {
     );
 }
 
+/// The user's search words precede the name qualifier in `q`, and the limit goes out as `per_page`.
 #[test]
 fn test_a_search_puts_the_users_words_before_the_name_qualifier_and_the_limit_in_per_page() {
     let stub = Stub::github(None, "");
@@ -108,7 +108,7 @@ fn test_a_search_puts_the_users_words_before_the_name_qualifier_and_the_limit_in
     assert_eq!(ask.param("per_page").as_deref(), Some("7"));
 }
 
-// github.go: the client says what it is, and speaks GitHub's JSON.
+/// Every request says what the client is and asks for GitHub's JSON media type at a pinned API version.
 #[test]
 fn test_a_request_names_the_client_and_the_media_type_and_api_version() {
     let stub = Stub::github(None, "");
@@ -121,7 +121,7 @@ fn test_a_request_names_the_client_and_the_media_type_and_api_version() {
     assert_eq!(ask.header("x-github-api-version"), Some("2022-11-28"));
 }
 
-// The API of an Enterprise is under a path of its own.
+/// An Enterprise API URL with a path prefix is used as given, and a trailing slash does not double the separator.
 #[test]
 fn test_an_api_url_with_a_path_is_honoured_and_a_trailing_slash_does_not_double() {
     let stub = Stub::github(None, "/api/v3");
@@ -139,7 +139,7 @@ fn test_an_api_url_with_a_path_is_honoured_and_a_trailing_slash_does_not_double(
 
 // ------------------------------------------------------------------ token
 
-// Owner rule: GH_TOKEN wins over GITHUB_TOKEN; the token goes as a bearer.
+/// `GH_TOKEN` takes precedence over `GITHUB_TOKEN`, and the token is sent as a bearer credential.
 #[test]
 fn test_gh_token_wins_over_github_token_and_goes_as_a_bearer() {
     let stub = Stub::github(None, "");
@@ -160,6 +160,7 @@ fn test_gh_token_wins_over_github_token_and_goes_as_a_bearer() {
     );
 }
 
+/// A forge's own token variable is read before the defaults, and an empty value is skipped rather than sent.
 #[test]
 fn test_a_forge_s_own_variable_comes_first_and_an_empty_one_is_not_a_token() {
     let stub = Stub::github(None, "");
@@ -187,6 +188,7 @@ fn test_a_forge_s_own_variable_comes_first_and_an_empty_one_is_not_a_token() {
     );
 }
 
+/// A token variable the endpoint does not name is never read, so github.com's token cannot leak to another forge.
 #[test]
 fn test_a_variable_the_endpoint_does_not_name_is_never_read() {
     let stub = Stub::github(None, "");
@@ -200,7 +202,7 @@ fn test_a_variable_the_endpoint_does_not_name_is_never_read() {
     assert_eq!(stub.requests()[0].header("authorization"), None);
 }
 
-// A search is public: with no token it goes unauthenticated.
+/// A search is public, so with no token it is sent without credentials rather than refused.
 #[test]
 fn test_a_search_with_no_token_goes_unauthenticated() {
     let stub = Stub::github(None, "");
@@ -210,7 +212,7 @@ fn test_a_search_with_no_token_goes_unauthenticated() {
     assert_eq!(stub.requests()[0].header("authorization"), None);
 }
 
-// Owner rule: never in an error, a log or Debug.
+/// The token never appears in `Debug` output.
 #[test]
 fn test_the_token_is_not_in_debug_output() {
     let github = authed();
@@ -219,6 +221,7 @@ fn test_the_token_is_not_in_debug_output() {
     assert!(shown.contains("GitHub"), "{shown}");
 }
 
+/// A token that cannot be an HTTP header value is refused naming its variable, never its value, and nothing is sent.
 #[test]
 fn test_a_token_that_is_not_a_header_value_is_refused_by_variable_name_not_value() {
     let stub = Stub::github(None, "");
@@ -232,7 +235,7 @@ fn test_a_token_that_is_not_a_header_value_is_refused_by_variable_name_not_value
 
 // ----------------------------------------------------------------- errors
 
-// github.go: `search failed: %w`; the API's own words say why.
+/// A failed search reports the HTTP status and the message GitHub gave.
 #[test]
 fn test_an_error_answer_is_the_status_and_githubs_own_message() {
     let stub = Stub::replying(
@@ -248,6 +251,7 @@ fn test_an_error_answer_is_the_status_and_githubs_own_message() {
     );
 }
 
+/// A failed search whose body is not JSON reports the status alone.
 #[test]
 fn test_an_error_answer_that_is_not_json_is_the_status_alone() {
     let stub = Stub::replying(502, "<html>Bad gateway</html>");
@@ -257,6 +261,7 @@ fn test_an_error_answer_that_is_not_json_is_the_status_alone() {
     assert_eq!(refused.english(), "search failed: HTTP 502");
 }
 
+/// An unreachable API is a reported error, not a panic.
 #[test]
 fn test_a_server_that_is_not_there_is_an_error_and_not_a_panic() {
     let stub = Stub::github(None, "");
@@ -274,6 +279,7 @@ fn test_a_server_that_is_not_there_is_an_error_and_not_a_panic() {
     );
 }
 
+/// A 200 answer that is not the search shape is an error rather than an empty result.
 #[test]
 fn test_an_answer_that_is_not_the_search_shape_is_an_error() {
     let stub = Stub::replying(200, r#"{"unexpected": true}"#);
@@ -288,9 +294,7 @@ fn test_an_answer_that_is_not_the_search_shape_is_an_error() {
 
 // ------------------------------------------------------------ pull request
 
-// github.go CreateOrUpdateFiles and CreatePullRequest, in Rust's order: every
-// object is made before the branch that points at it, so a failure leaves no
-// branch behind.
+/// Opening a pull request makes every object before the branch that points at it, so a failure leaves no branch behind.
 #[test]
 fn test_a_pull_request_is_one_commit_of_every_file_on_a_new_branch_and_the_pull_request() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -324,6 +328,7 @@ fn test_a_pull_request_is_one_commit_of_every_file_on_a_new_branch_and_the_pull_
     );
 }
 
+/// Every request of a pull request carries the token, and each POST declares a JSON body.
 #[test]
 fn test_every_write_carries_the_token_and_a_json_body() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -348,7 +353,7 @@ fn test_every_write_carries_the_token_and_a_json_body() {
     }
 }
 
-// github.go: a blob per file, base64 so that any bytes arrive as they are.
+/// Each file becomes one base64 blob, in path order, so any bytes arrive intact.
 #[test]
 fn test_each_file_is_a_base64_blob_in_path_order() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -370,8 +375,7 @@ fn test_each_file_is_a_base64_blob_in_path_order() {
     );
 }
 
-// Owner ruling 2026-11-12: the files the sidecars declare are 100755 in the
-// tree, every other 100644.
+/// Only the files declared executable are mode 100755 in the tree; every other file is 100644.
 #[test]
 fn test_the_tree_makes_executable_the_files_it_is_told_and_no_others() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -395,6 +399,7 @@ fn test_the_tree_makes_executable_the_files_it_is_told_and_no_others() {
     assert_eq!(modes, [("a/one.yaml", "100644"), ("b/two.md", "100755")]);
 }
 
+/// The tree places every blob at its path on the base tree, and the commit takes the base commit as its parent.
 #[test]
 fn test_the_tree_is_every_blob_at_its_path_on_the_base_tree_and_the_commit_has_the_base_as_parent()
 {
@@ -430,6 +435,7 @@ fn test_the_tree_is_every_blob_at_its_path_on_the_base_tree_and_the_commit_has_t
     );
 }
 
+/// The new branch points at the new commit, and the pull request asks to merge it into the default branch.
 #[test]
 fn test_the_branch_points_at_the_commit_and_the_pull_request_asks_for_it_into_the_default_branch() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -462,6 +468,7 @@ fn test_the_branch_points_at_the_commit_and_the_pull_request_asks_for_it_into_th
     );
 }
 
+/// Every step of a pull request goes under the Enterprise API path prefix.
 #[test]
 fn test_an_enterprise_api_path_is_the_one_every_step_goes_to() {
     let stub = Stub::github(Some(TOKEN), "/api/v3");
@@ -479,7 +486,7 @@ fn test_an_enterprise_api_path_is_the_one_every_step_goes_to() {
     assert_eq!(stub.lines().len(), 9);
 }
 
-// A pull request is a write: with no token there is no point in asking.
+/// A pull request is a write, so with no token it is refused before any request, naming the variables to set.
 #[test]
 fn test_a_pull_request_with_no_token_is_refused_before_any_request_naming_the_variables() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -493,6 +500,7 @@ fn test_a_pull_request_with_no_token_is_refused_before_any_request_naming_the_va
     assert!(stub.requests().is_empty());
 }
 
+/// The no-token refusal asks for the variable the forge names, not the github.com defaults.
 #[test]
 fn test_the_token_a_forge_names_is_the_one_the_refusal_asks_for() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -509,8 +517,7 @@ fn test_the_token_a_forge_names_is_the_one_the_refusal_asks_for() {
     );
 }
 
-// github.go: a token the API turns down is said as the API says it, and the
-// token is not in it.
+/// A token GitHub rejects is reported in GitHub's words and the token is not echoed.
 #[test]
 fn test_a_token_the_api_turns_down_is_reported_as_the_api_says_and_not_echoed() {
     let stub = Stub::github(Some("another-token"), "");
@@ -524,7 +531,7 @@ fn test_a_token_the_api_turns_down_is_reported_as_the_api_says_and_not_echoed() 
     assert!(!refused.english().contains(TOKEN), "{refused}");
 }
 
-// A failure says which step it was at, and what GitHub said.
+/// A failure names the step it happened at and what GitHub said, and never the token.
 #[test]
 fn test_a_failure_names_the_step_it_was_at() {
     for (at, status, message, expected) in [
@@ -586,7 +593,7 @@ fn test_a_failure_names_the_step_it_was_at() {
     }
 }
 
-// The default branch is whatever the repository says, not `main`.
+/// The base branch is whatever the repository reports as default, not a hard-coded `main`.
 #[test]
 fn test_the_base_is_the_repository_s_default_branch() {
     let stub = Stub::start(|ask| match ask.line().as_str() {
@@ -609,7 +616,7 @@ fn test_the_base_is_the_repository_s_default_branch() {
     );
 }
 
-// github.go refuseEmptyPublish.
+/// An empty file set or a 0-byte file is refused before any request, so a publish cannot blank remote content.
 #[test]
 fn test_an_empty_file_set_or_an_empty_file_is_refused_before_any_request() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -633,7 +640,7 @@ fn test_an_empty_file_set_or_an_empty_file_is_refused_before_any_request() {
     assert!(stub.requests().is_empty());
 }
 
-// An owner or a repository is a path segment: it cannot end the path.
+/// An owner or repository that is not a GitHub name is refused before any request, since it would be a path segment.
 #[test]
 fn test_an_owner_or_repository_that_is_not_a_github_name_is_refused() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -662,6 +669,7 @@ fn test_an_owner_or_repository_that_is_not_a_github_name_is_refused() {
     assert!(stub.requests().is_empty());
 }
 
+/// Letters, digits, dots, dashes and underscores are all accepted in an owner and repository name.
 #[test]
 fn test_a_github_name_may_hold_letters_digits_dots_dashes_and_underscores() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -678,7 +686,7 @@ fn test_a_github_name_may_hold_letters_digits_dots_dashes_and_underscores() {
     assert_eq!(stub.requests()[0].line(), "GET /repos/Acme-Co_1/hub.v2-x_y");
 }
 
-// An Enterprise forge with no token_env names no variable to read.
+/// An endpoint that names no token variable is refused with advice to give the forge a `token_env`.
 #[test]
 fn test_an_endpoint_that_names_no_token_variable_says_to_give_the_forge_one() {
     let stub = Stub::github(Some(TOKEN), "");
@@ -698,6 +706,7 @@ fn test_an_endpoint_that_names_no_token_variable_says_to_give_the_forge_one() {
 
 // ------------------------------------------------- the adapter's own parts
 
+/// `Debug` shows whether the proxy is in use and nothing of the token.
 #[test]
 fn test_the_debug_form_says_whether_a_proxy_is_used_and_nothing_of_the_token() {
     let with = GitHub::with_env(|_| Some(TOKEN.to_string()));
@@ -708,6 +717,7 @@ fn test_the_debug_form_says_whether_a_proxy_is_used_and_nothing_of_the_token() {
     assert!(without.contains("proxy: false"), "{without}");
 }
 
+/// The branch-name clock reads real Unix seconds, so new branches get distinct names.
 #[test]
 fn test_a_branch_name_is_made_new_by_the_clock() {
     // After 2023-11-14 and before the year 2100: a real clock reading.
@@ -730,6 +740,7 @@ impl std::error::Error for Layered {
     }
 }
 
+/// An error and each cause under it are rendered on one line, joined by `: `.
 #[test]
 fn test_an_error_and_every_cause_under_it_is_one_line() {
     let error = Layered(
@@ -766,6 +777,7 @@ fn search_through_environment_proxy(proxy: bool, api_url: &str) -> bool {
     github.search_repositories(&endpoint, "", 1).is_ok()
 }
 
+/// A client built with its proxy on goes through the environment's proxy, and one built without it goes straight to the API.
 #[test]
 fn test_the_proxy_of_the_environment_is_used_unless_the_client_is_made_without_one() {
     let env = process_env::EnvSnapshot::from_process();
@@ -827,6 +839,7 @@ fn raw(stub: &Stub, request: &str) -> String {
     answer
 }
 
+/// The test stub rejects a write without the expected bearer token, so the auth tests above can fail.
 #[test]
 fn test_the_stub_refuses_a_write_with_no_credentials_and_one_with_the_wrong_ones() {
     let post = |auth: &str| {
@@ -840,6 +853,7 @@ fn test_the_stub_refuses_a_write_with_no_credentials_and_one_with_the_wrong_ones
     assert!(raw(&closed, &post("Authorization: Bearer right\r\n")).starts_with("HTTP/1.1 201"));
 }
 
+/// The test stub decodes percent escapes and `+` in a query, so the query assertions above read true values.
 #[test]
 fn test_the_stub_decodes_percent_escapes_and_plus_in_a_query() {
     let stub = Stub::replying(200, "{}");
@@ -855,6 +869,7 @@ fn test_the_stub_decodes_percent_escapes_and_plus_in_a_query() {
     assert_eq!(seen.param("missing"), None);
 }
 
+/// The test stub answers a request and records its request line.
 #[test]
 fn test_the_stub_answers_a_request_it_was_started_for() {
     let stub = Stub::replying(200, "{}");
@@ -862,6 +877,7 @@ fn test_the_stub_answers_a_request_it_was_started_for() {
     assert_eq!(stub.lines(), vec!["GET /x".to_string()]);
 }
 
+/// An `https` API URL is spoken to over TLS, so the client is built with TLS and not just plain HTTP.
 #[test]
 fn test_an_https_api_is_spoken_to_over_tls() {
     // The stub speaks plain HTTP: a client that can speak TLS fails the

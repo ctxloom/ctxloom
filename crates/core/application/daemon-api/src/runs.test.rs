@@ -85,6 +85,7 @@ fn one_shot(parent: &str) -> v1::CreateRunRequest {
     }
 }
 
+/// A one-shot CreateRun in a registered project is hosted with that project, the caller's directory and environment and the prompt, and answers the run once the host has placed it.
 #[tokio::test]
 async fn a_one_shot_is_hosted_in_its_project_and_answered_once_placed() {
     let f = named_apart("calm", "calm-quiet-heron").await;
@@ -129,6 +130,7 @@ async fn a_one_shot_is_hosted_in_its_project_and_answered_once_placed() {
     assert_eq!(request.request.run.prompt, "hi");
 }
 
+/// A one-shot under a user, not a project, is hosted with no project.
 #[tokio::test]
 async fn a_one_shot_outside_a_project_is_hosted_with_none() {
     let f = fixture(vec![]);
@@ -140,6 +142,7 @@ async fn a_one_shot_outside_a_project_is_hosted_with_none() {
     assert!(asked.lock().unwrap()[0].project.is_none());
 }
 
+/// A one-shot carries the title its request names and none when untitled.
 #[tokio::test]
 async fn a_one_shot_is_hosted_with_the_title_it_was_asked_for() {
     let f = fixture(vec![]);
@@ -156,6 +159,7 @@ async fn a_one_shot_is_hosted_with_the_title_it_was_asked_for() {
     assert_eq!(asked[1].request.title, "", "untitled unless asked");
 }
 
+/// A one-shot that ended before it was hosted answers its end (code and exit) and the notices said before, with no run to name.
 #[tokio::test]
 async fn a_one_shot_that_ended_before_it_was_hosted_is_answered_with_its_end() {
     let f = fixture(vec![]);
@@ -169,6 +173,7 @@ async fn a_one_shot_that_ended_before_it_was_hosted_is_answered_with_its_end() {
     assert_eq!(end.exit, 48);
 }
 
+/// A one-shot in a project nobody registered is refused as not found, a malformed project name is refused as invalid, and nothing is hosted for either.
 #[tokio::test]
 async fn a_one_shot_in_a_project_nobody_named_is_not_found() {
     let f = fixture(vec![]);
@@ -179,6 +184,7 @@ async fn a_one_shot_in_a_project_nobody_named_is_not_found() {
     assert!(asked.lock().unwrap().is_empty(), "nothing hosted");
 }
 
+/// A CreateRun with no mode is unimplemented and hosts nothing.
 #[tokio::test]
 async fn a_run_of_no_mode_is_not_served_yet() {
     let f = fixture(vec![]);
@@ -197,8 +203,8 @@ async fn a_run_of_no_mode_is_not_served_yet() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
-// Step 10a U2: a preview is the dry run's, planned as a library read, never
-// hosted: with no library to read it fails, and nothing is hosted.
+/// Step 10a U2: a preview is the dry run's, planned as a library read, never
+/// hosted: with no library to read it fails, and nothing is hosted.
 #[tokio::test]
 async fn a_preview_is_planned_as_a_library_read_and_never_hosted() {
     let f = fixture(vec![]);
@@ -217,6 +223,7 @@ async fn a_preview_is_planned_as_a_library_read_and_never_hosted() {
     assert!(asked.lock().unwrap().is_empty());
 }
 
+/// GetRun and WatchRun of a run the daemon holds no record of are refused as not found.
 #[tokio::test]
 async fn a_run_it_does_not_host_is_not_found() {
     let f = fixture(vec![]);
@@ -235,6 +242,7 @@ async fn a_run_it_does_not_host_is_not_found() {
     assert!(matches!(watched, Err(ApiError::Refused(_))), "not found");
 }
 
+/// A daemon wired with no one-shot host fails CreateRun instead of answering for nothing.
 #[tokio::test]
 async fn a_daemon_that_hosts_no_one_shot_fails_its_runs() {
     let f = fixture(vec![]);
@@ -349,15 +357,16 @@ async fn told(mut watch: crate::RunStream) -> Vec<v1::RunEvent> {
         tokio::time::timeout(std::time::Duration::from_secs(5), watch.next_event())
             .await
             .expect("the watch ends")
+            .unwrap()
     {
         told.push(event);
     }
     told
 }
 
-// A run is named and watched from the record, whichever daemon hosted it:
-// its session and engine as the index says them, its events from its own
-// stream, each at the sequence it came from, resumable from a position.
+/// A run is named and watched from the record, whichever daemon hosted it:
+/// its session and engine as the index says them, its events from its own
+/// stream, each at the sequence it came from, resumable from a position.
 #[tokio::test]
 async fn a_run_of_the_record_is_got_and_watched_from_its_stream() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -464,10 +473,10 @@ async fn stopped(f: &crate::server::tests::Fixture, name: &str) {
     f.catch_up().await;
 }
 
-// The drain/`WatchRun` race (2026-11-15's flake): the one-shot's client
-// watches its run only once `CreateRun` has answered, so a drain asked in
-// between came first. A watch of a run of the record starts no work (OD-62
-// refuses NEW invocations), so the draining daemon serves it.
+/// The drain/`WatchRun` race (2026-11-15's flake): the one-shot's client
+/// watches its run only once `CreateRun` has answered, so a drain asked in
+/// between came first. A watch of a run of the record starts no work (OD-62
+/// refuses NEW invocations), so the draining daemon serves it.
 #[tokio::test]
 async fn a_draining_daemon_serves_the_watch_of_a_run_of_its_record() {
     use crate::Calls;
@@ -491,8 +500,8 @@ async fn a_draining_daemon_serves_the_watch_of_a_run_of_its_record() {
         .expect("a draining daemon serves the watch of a run it holds");
 }
 
-// A watch of a run the record does not hold is told the run is not found,
-// open or draining: nothing is started either way.
+/// A watch of a run the record does not hold is told the run is not found,
+/// open or draining: nothing is started either way.
 #[tokio::test]
 async fn a_draining_daemon_answers_the_watch_of_a_run_not_of_its_record_not_found() {
     use crate::Calls;

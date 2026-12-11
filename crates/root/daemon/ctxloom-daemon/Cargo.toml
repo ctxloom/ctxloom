@@ -15,6 +15,9 @@ hex.workspace = true
 sealing-application.workspace = true
 coded-diagnostic.workspace = true
 angzarr-embedded.workspace = true
+# The daemon's connection to its supervisor's broker (design 2b).
+angzarr-bus-nats.workspace = true
+async-nats.workspace = true
 presentation.workspace = true
 isolation-ports.workspace = true
 config-files.workspace = true

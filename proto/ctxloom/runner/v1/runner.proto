@@ -2,11 +2,13 @@ syntax = "proto3";
 
 // The runner protocol: what a session's RUNNER (the one process per LLM
 // session that owns the engine, its MCP endpoint and its hooks) and the
-// daemon say to each other that is neither an angzarr fact or command (those
-// go through the coordinator's remote writer) nor a read (the daemon API's
-// run-scoped calls). Two streams, both dialled by the runner: a CONTROL
-// stream per session, open for the runner's life and re-opened after every
-// break, and a TURN stream per turn of a driven session.
+// daemon say to each other, other than a read (the daemon API's run-scoped
+// calls). Two streams, both dialled by the runner: a CONTROL stream per
+// session, open for the runner's life and re-opened after every break, and a
+// TURN stream per turn of a driven session. And two unary calls, its WRITES:
+// `Record` a fact the runner observed and `Send` a command, each a ctxloom
+// domain message. The runner never speaks the event store's own wire: the
+// daemon admits each write and hands it to the store as the store takes it.
 //
 // Nothing here is recorded by receiving it. What the daemon must learn
 // durably, the runner writes as a fact; what the daemon tells the runner to
@@ -21,6 +23,7 @@ package ctxloom.runner.v1;
 
 import "ctxloom/type/v1/type.proto";
 import "ctxloom/v2/launch.proto";
+import "google/protobuf/any.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -34,6 +37,15 @@ service RunnerService {
   // messages down, the engine's answers and live output up. The first
   // message up is an `Open`.
   rpc Turn(stream TurnRequest) returns (stream TurnResponse);
+  // Record one fact the runner observed on one of its own streams, keyed:
+  // recorded again under the same key it is a DUPLICATE and changes
+  // nothing. A fact is never refused; a write the daemon cannot admit is an
+  // error status.
+  rpc Record(RecordRequest) returns (RecordResponse);
+  // Send one command to a session's stream: accepted, a DUPLICATE of one
+  // sent under the same id, or refused by the session it is for with a
+  // typed refusal (an OK answer, not an error status).
+  rpc Send(SendRequest) returns (SendResponse);
 }
 
 // The recorded fact a message down acts on: its stream and its sequence on
@@ -494,3 +506,68 @@ message Feed {
 
 // Cut the turn.
 message Interrupt {}
+
+// Which of its own streams a runner records a fact on.
+enum OwnStream {
+  OWN_STREAM_UNSPECIFIED = 0;
+  // Its incarnation's run: the engine's process and its turns.
+  OWN_STREAM_RUN = 1;
+  // Its session: what the session is, beside its launch.
+  OWN_STREAM_SESSION = 2;
+}
+
+// One fact for `Record`.
+message RecordRequest {
+  OwnStream stream = 1;
+  // The fact's key, unique to what it records: the same key recorded again
+  // is a duplicate.
+  string fact_id = 2;
+  // The fact: one of the run's or the session's domain messages, as the
+  // stream it is recorded on takes them.
+  google.protobuf.Any fact = 3;
+}
+
+// What the daemon did with one delivery of an accepted write.
+enum WriteDelivery {
+  WRITE_DELIVERY_UNSPECIFIED = 0;
+  // Recorded by this delivery.
+  WRITE_DELIVERY_APPLIED = 1;
+  // Recorded before, under the same key: nothing changed.
+  WRITE_DELIVERY_DUPLICATE = 2;
+}
+
+// A write the daemon accepted.
+message Accepted {
+  WriteDelivery delivery = 1;
+}
+
+// What `Record` answers.
+message RecordResponse {
+  Accepted accepted = 1;
+}
+
+// One command for `Send`.
+message SendRequest {
+  // The session whose stream the command is for, as UUID text; empty is the
+  // runner's own.
+  string session = 1;
+  // The command's id, as UUID text: sent again under the same id it is a
+  // duplicate. Empty asks the daemon to mint one.
+  string command_id = 2;
+  // The command: one of the session domain's messages.
+  google.protobuf.Any command = 3;
+}
+
+// Why the session a command was for refused it.
+message Refusal {
+  // The typed refusal: one of the refusal messages the command declares.
+  google.protobuf.Any refusal = 1;
+}
+
+// What `Send` answers.
+message SendResponse {
+  oneof answer {
+    Accepted accepted = 1;
+    Refusal refused = 2;
+  }
+}

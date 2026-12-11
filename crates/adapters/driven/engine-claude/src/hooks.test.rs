@@ -29,9 +29,7 @@ fn matcher_of_op(op: &JsonOp) -> Option<String> {
     }
 }
 
-// a callback is installed as `hook <engine> execute
-// <native event>`, whatever verb its author wrote; the native event is the one
-// the unified event routes to.
+/// A ctxloom callback is installed as `hook claude-code execute <native event>` whatever verb its author wrote, using the native event its unified event routes to.
 #[test]
 fn test_a_ctxloom_callback_executes_the_native_hook_of_its_event() {
     for (unified, native) in [
@@ -55,8 +53,7 @@ fn test_a_ctxloom_callback_executes_the_native_hook_of_its_event() {
     }
 }
 
-// the two events the primary agent's data comes from have a hook file
-// form, and the route and the codec's name mapping are reverses.
+/// Every unified event routes to a native hook event that the codec maps back to the same unified event, so hook files and decoded payloads agree.
 #[test]
 fn test_every_unified_event_routes_to_the_native_one_the_codec_maps_back() {
     use surface_ports::HookCodec;
@@ -78,7 +75,7 @@ fn test_every_unified_event_routes_to_the_native_one_the_codec_maps_back() {
     }
 }
 
-// has_callback keeps its first word and reads the engine and `execute`.
+/// A callback counts as ctxloom wiring only in the `hook claude-code execute` form; the earlier stale forms, other verbs and other commands do not.
 #[test]
 fn test_a_callback_is_found_by_its_execute_form_only() {
     let settings = |args: &str| {
@@ -108,6 +105,7 @@ fn test_a_callback_is_found_by_its_execute_form_only() {
     assert!(!has_callback(&settings(r#"["profile","list"]"#), "ctxloom"));
 }
 
+/// A user's own hook is written as authored, with no ctxloom arguments added.
 #[test]
 fn test_a_hook_of_the_users_is_not_given_an_engine_flag() {
     let JsonOp::HookEntry { value, .. } = one("session_start", hook("echo hi")) else {
@@ -117,6 +115,7 @@ fn test_a_hook_of_the_users_is_not_given_an_engine_flag() {
     assert_eq!(value.get("command").and_then(Json::as_str), Some("echo hi"));
 }
 
+/// A tool class (shell, file edit, skill) becomes claude's matcher of its tool names.
 #[test]
 fn test_a_tool_class_becomes_claudes_matcher() {
     for (class, matcher) in [
@@ -133,6 +132,7 @@ fn test_a_tool_class_becomes_claudes_matcher() {
     }
 }
 
+/// A hook's own matcher overrides the one derived from its tool class.
 #[test]
 fn test_a_matcher_of_the_hooks_own_wins_over_its_class() {
     let mut h = hook("x");
@@ -141,6 +141,7 @@ fn test_a_matcher_of_the_hooks_own_wins_over_its_class() {
     assert_eq!(matcher_of_op(&one("pre_tool", h)).as_deref(), Some("Mine"));
 }
 
+/// A tool class claude has no tool for is refused as unsupported instead of silently matching every tool.
 #[test]
 fn test_a_class_claude_has_no_tool_for_is_refused_not_widened() {
     let mut h = hook("x");
@@ -153,6 +154,7 @@ fn test_a_class_claude_has_no_tool_for_is_refused_not_widened() {
     ));
 }
 
+/// Events narrowed to a tool kind (`pre_shell`, `post_file_edit`) carry their matcher, tool-free events carry none even if one is set, and `turn_start` maps to `UserPromptSubmit`.
 #[test]
 fn test_events_narrowed_by_name_carry_their_matcher_and_the_tool_free_ones_none() {
     assert_eq!(
@@ -172,6 +174,7 @@ fn test_events_narrowed_by_name_carry_their_matcher_and_the_tool_free_ones_none(
     assert_eq!(event, "UserPromptSubmit");
 }
 
+/// Known unified events map to their native hook names, and an unknown event plans no hook at all.
 #[test]
 fn test_every_unified_event_has_a_native_one_and_an_unknown_has_none() {
     for (unified, native) in [
@@ -191,6 +194,7 @@ fn test_every_unified_event_has_a_native_one_and_an_unknown_has_none() {
     assert!(ops(&hooks, "ctxloom").unwrap().is_empty());
 }
 
+/// A hook that routes to the same native entry twice is claimed once.
 #[test]
 fn test_a_hook_routed_twice_is_claimed_once() {
     let mut hooks = BTreeMap::new();
@@ -198,6 +202,7 @@ fn test_a_hook_routed_twice_is_claimed_once() {
     assert_eq!(ops(&hooks, "ctxloom").unwrap().len(), 1);
 }
 
+/// A hook's type, prompt, timeout and async fields are written only when set.
 #[test]
 fn test_the_optional_fields_are_written_only_when_set() {
     let h = Hook {
@@ -218,6 +223,7 @@ fn test_the_optional_fields_are_written_only_when_set() {
     );
 }
 
+/// A settings document counts as wired only when it holds a ctxloom callback in the execute form, not when empty or holding only other commands or a bare ctxloom entry.
 #[test]
 fn test_a_settings_document_with_a_ctxloom_callback_is_wired() {
     let wired = Json::parse(
@@ -238,6 +244,7 @@ fn test_a_settings_document_with_a_ctxloom_callback_is_wired() {
     }
 }
 
+/// A timeout is written only when positive, so zero and negative mean none.
 #[test]
 fn test_a_timeout_is_written_only_when_it_is_positive() {
     let with = |timeout| {
@@ -251,8 +258,7 @@ fn test_a_timeout_is_written_only_when_it_is_positive() {
     assert_eq!(with(-1).get("timeout"), None);
 }
 
-// Owner ruling 163: the callbacks call the running binary by its file name,
-// and only that binary's callbacks are its wiring.
+/// The session home's hook callbacks run the program the engine was told to call, and only that program's entries count as wiring.
 #[test]
 fn test_a_home_calls_the_program_it_is_given_and_its_wiring_is_that_programs() {
     let settings = Json::parse(&home_settings(false, "ctxloom-other")).unwrap();
@@ -279,6 +285,7 @@ fn test_a_home_calls_the_program_it_is_given_and_its_wiring_is_that_programs() {
     );
 }
 
+/// An authored ctxloom callback is installed to call the program the engine was given, not the authored name.
 #[test]
 fn test_an_authored_callback_is_installed_to_call_the_program_it_is_given() {
     let mut hooks = BTreeMap::new();
@@ -299,10 +306,7 @@ fn test_an_authored_callback_is_installed_to_call_the_program_it_is_given() {
     );
 }
 
-// Step 8 (probe P0): claude's PermissionRequest hook fires beside the
-// approval prompt and races it, so no home ctxloom writes registers one of
-// ctxloom's: neither a child's (whose asks the prompt answers) nor the
-// terminal's (whose asks its human answers).
+/// No session home registers a ctxloom `PermissionRequest` hook, because it would race the approval prompt, while stop is always wired and session start only for interactive homes.
 #[test]
 fn test_no_home_registers_a_permission_request_hook_of_ctxlooms() {
     for interactive in [false, true] {

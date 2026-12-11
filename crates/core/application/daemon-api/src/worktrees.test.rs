@@ -113,9 +113,9 @@ fn list(parent: &str, session: &str) -> v1::ListWorktreesRequest {
     }
 }
 
-// `session worktrees`: every session's scratch worktrees of the project, each
-// with its owner's state and the verdict a reap would give it, classified in
-// the project's directory with the caller's environment; nothing is removed.
+/// `session worktrees`: every session's scratch worktrees of the project, each
+/// with its owner's state and the verdict a reap would give it, classified in
+/// the project's directory with the caller's environment; nothing is removed.
 #[tokio::test]
 async fn a_project_lists_its_scratch_worktrees_classified() {
     let (f, checkouts) = served().await;
@@ -138,8 +138,8 @@ async fn a_project_lists_its_scratch_worktrees_classified() {
     );
 }
 
-// `session worktrees --session <harp>` names the session; one the project does
-// not know is refused with the isolation use case's own code.
+/// `session worktrees --session <harp>` names the session; one the project does
+/// not know is refused with the isolation use case's own code.
 #[tokio::test]
 async fn one_session_is_listed_and_an_unknown_one_is_refused() {
     let (f, checkouts) = served().await;
@@ -167,8 +167,8 @@ async fn one_session_is_listed_and_an_unknown_one_is_refused() {
     );
 }
 
-// A project no session was ever recorded in has no scratch worktree; no git
-// is run for it.
+/// A project no session was ever recorded in has no scratch worktree; no git
+/// is run for it.
 #[tokio::test]
 async fn a_project_with_no_session_lists_nothing() {
     let (f, checkouts) = served().await;
@@ -183,8 +183,8 @@ async fn a_project_with_no_session_lists_nothing() {
     assert!(checkouts.0.lock().unwrap().is_empty());
 }
 
-// A daemon wired with no scratch worktrees fails the listing, naming why; it
-// never answers an empty one.
+/// A daemon wired with no scratch worktrees fails the listing, naming why; it
+/// never answers an empty one.
 #[tokio::test]
 async fn a_daemon_with_no_scratches_fails_the_listing() {
     let (f, _) = served().await;

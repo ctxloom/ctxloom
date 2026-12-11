@@ -16,11 +16,15 @@ fn stream(domain: &str, edition: Option<&str>) -> Stream {
     }
 }
 
+/// The scheduler's domain name is the stable string `scheduler`, which its stored
+/// streams are keyed under.
 #[test]
 fn the_domain_name_is_the_one_the_spec_gives() {
     assert_eq!(SCHEDULER_DOMAIN, "scheduler");
 }
 
+/// A stream is named as domain, slash and root, with a non-empty edition after an `@`,
+/// and an empty edition is the main timeline.
 #[test]
 fn the_stream_text_is_domain_slash_root_and_an_edition_after_an_at() {
     assert_eq!(
@@ -38,6 +42,7 @@ fn the_stream_text_is_domain_slash_root_and_an_edition_after_an_at() {
     );
 }
 
+/// A root that is not a 16-byte UUID is named in hex rather than refused.
 #[test]
 fn a_root_that_is_not_sixteen_bytes_is_named_in_hex() {
     let short = Stream {
@@ -48,6 +53,8 @@ fn a_root_that_is_not_sixteen_bytes_is_named_in_hex() {
     assert_eq!(stream_text(&short), "hold/ab01");
 }
 
+/// The scheduler stream's root derives from the target's stream text, pinned by a
+/// golden value because stored streams are rooted by it.
 #[test]
 fn stream_for_is_compute_root_scheduler_of_the_stream_text() {
     let target = stream("hold", None);
@@ -66,6 +73,7 @@ fn stream_for_is_compute_root_scheduler_of_the_stream_text() {
     assert_ne!(stream_for(&target), stream_for(&stream("other", None)));
 }
 
+/// An instant prints as RFC 3339 UTC with nine fractional digits and a `Z`.
 #[test]
 fn the_instant_is_rfc3339_utc_with_nine_digits_and_a_z() {
     assert_eq!(
@@ -84,6 +92,8 @@ fn the_instant_is_rfc3339_utc_with_nine_digits_and_a_z() {
     );
 }
 
+/// The clock fact's external id is the alarm, stream, alarm id and fixed-width instant,
+/// so ids containing `@` or `/` stay unambiguous.
 #[test]
 fn alarm_due_external_id_is_alarm_stream_slash_id_at_rfc3339_nanos_z() {
     let at = Timestamp {
@@ -105,7 +115,8 @@ fn alarm_due_external_id_is_alarm_stream_slash_id_at_rfc3339_nanos_z() {
     );
 }
 
-// The crate's catalog test (the binary's holds the same for the whole graph).
+/// Every diagnostic code has an en-US message using exactly its args, and every catalog
+/// message belongs to a diagnostic.
 #[test]
 fn every_diagnostic_has_a_message_that_uses_exactly_its_args() {
     let (name, catalog) = EN_US;
@@ -146,6 +157,8 @@ fn every_diagnostic_has_a_message_that_uses_exactly_its_args() {
     }
 }
 
+/// A cover is named the same way as its stream, and one with no root has an empty root
+/// part.
 #[test]
 fn a_cover_is_named_as_its_stream_is() {
     use angzarr_embedded::v1::{Cover, Uuid};
@@ -166,6 +179,7 @@ fn a_cover_is_named_as_its_stream_is() {
     assert_eq!(crate::cover_text(&no_root), "hold/");
 }
 
+/// A rejection displays as its code followed by its args, never as English.
 #[test]
 fn rejections_display_their_code_and_args() {
     use crate::SchedulerRejection;

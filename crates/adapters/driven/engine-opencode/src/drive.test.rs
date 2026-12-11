@@ -48,6 +48,7 @@ fn terminal(request: &TurnRequest) -> TurnCommand {
     Opencode::new().drive_interactive(request).unwrap()
 }
 
+/// A child turn is `opencode run --format json` with the prompt on stdin, never as an argument, since an argument with a space reaches the model wrapped in literal quotes.
 #[test]
 fn test_a_turn_is_one_run_command_that_prints_json_with_the_prompt_on_stdin() {
     let command = turn(&request());
@@ -58,8 +59,7 @@ fn test_a_turn_is_one_run_command_that_prints_json_with_the_prompt_on_stdin() {
     assert_eq!(command.cwd.as_deref(), Some("/p"));
 }
 
-// The first turn makes the session; a later one names it (the id the first
-// turn's stream gave, bound to the session by the launcher).
+/// A turn after the first names the native session by `--session` so it continues the same conversation.
 #[test]
 fn test_a_later_turn_names_the_native_session() {
     let mut later = request();
@@ -76,8 +76,7 @@ fn test_a_later_turn_names_the_native_session() {
     );
 }
 
-// opencode names a model `provider/model`; an effort level is not passed (no
-// opencode flag for it is verified), and is not refused either.
+/// A model is passed as `-m provider/model` to both a turn and the TUI, while an effort level is dropped because opencode has no verified flag for it.
 #[test]
 fn test_a_model_is_passed_and_an_effort_is_not() {
     let mut chosen = request();
@@ -91,9 +90,7 @@ fn test_a_model_is_passed_and_an_effort_is_not() {
     assert_eq!(terminal(&chosen).args, ["-m", "opencode/big-pickle"]);
 }
 
-// Owner rulings 133-139: opencode's permissions are its config's, never a
-// flag (and ctxloom chooses no opencode agent, `build` or `plan`: no flag for
-// one is in scope), so a turn and the TUI carry none.
+/// opencode permissions live in its config and ctxloom picks no opencode agent, so neither a turn nor the TUI is given a permission or agent flag.
 #[test]
 fn test_no_permission_or_agent_flag_is_passed() {
     let chosen = request();
@@ -103,6 +100,7 @@ fn test_no_permission_or_agent_flag_is_passed() {
     assert!(terminal(&chosen).args.is_empty());
 }
 
+/// A configured program path replaces `opencode` for both a turn and the TUI.
 #[test]
 fn test_the_configured_command_is_run() {
     let mut configured = request();
@@ -111,8 +109,7 @@ fn test_the_configured_command_is_run() {
     assert_eq!(terminal(&configured).program, "/opt/opencode/bin/opencode");
 }
 
-// The TUI is given the terminal: the prompt a flag (it has no stdin of its
-// own to read), the session it resumes by name.
+/// The human's session is the TUI, given the prompt as `--prompt` (it has no stdin to read) and resuming by `--session`; a blank prompt passes no flag.
 #[test]
 fn test_the_humans_session_is_the_tui_with_the_prompt_as_a_flag() {
     let mut opening = request();
@@ -130,10 +127,7 @@ fn test_the_humans_session_is_the_tui_with_the_prompt_as_a_flag() {
     assert!(terminal(&bare).args.is_empty());
 }
 
-// The probe: OPENCODE_CONFIG_DIR adds the session home to opencode's config
-// directories (the plugin and AGENTS.md are found there); every XDG base and
-// HOME are the session's, so the user's own opencode config, data, state,
-// cache and ~/.opencode are never read nor written.
+/// HOME, every XDG base and the config dir point into the session home, so the user's own opencode config, data and cache are never read or written, while PATH is kept.
 #[test]
 fn test_the_engine_is_relocated_into_the_session_home() {
     let caller = env(&[
@@ -168,11 +162,7 @@ fn test_the_engine_is_relocated_into_the_session_home() {
     }
 }
 
-// The caller's variables pass on the curated list and the configured source
-// only: the engine block's `env` entries are templates the launch applies over
-// the command (`run_ports::apply_env`), the adapter passes none. OPENCODE_PURE
-// skips external plugins, so capture would vanish silently: the adapter never
-// passes it, and neither any other variable of opencode's own.
+/// Only allowlisted caller variables pass to the engine; `OPENCODE_PURE` (which would silently disable the capture plugin) and every other opencode-owned or unlisted variable never does, and the hook variables are always on the list.
 #[test]
 fn test_only_the_curated_variables_pass_and_opencode_pure_never_does() {
     let caller = env(&[
@@ -235,6 +225,7 @@ fn test_only_the_curated_variables_pass_and_opencode_pure_never_does() {
     }
 }
 
+/// The variables named by a configured credential source are passed through to the turn.
 #[test]
 fn test_a_configured_credential_source_passes_its_variables() {
     let settings = EngineSettings {
@@ -255,21 +246,7 @@ fn test_a_configured_credential_source_passes_its_variables() {
     );
 }
 
-// opencode's key is optional (a built-in provider's free models need none): a
-// child is never refused for want of one, and the primary is never kept from
-// sharing her login by a variable (her login may hold other providers).
-#[test]
-fn test_no_credential_is_required_of_a_child_or_keeps_the_primary_from_her_login() {
-    let credentials = Opencode::new().credentials();
-    assert!(credentials.child_env.is_empty());
-    assert!(credentials.primary_env.is_empty());
-    assert_eq!(credentials.login_file, Some(LOGIN_FILE));
-}
-
-// Ruling 69: opencode's login is `auth.json` in its data directory
-// (`$XDG_DATA_HOME/opencode`, else `~/.local/share/opencode`), which an OAuth
-// provider's refresh rewrites in place. The primary's session home links it
-// where the relocated data directory is: the place opencode reads.
+/// The login file is linked under the relocated XDG data directory, which is exactly where opencode reads it in the session home.
 #[test]
 fn test_the_login_is_linked_where_the_relocated_data_directory_is() {
     let credentials = Opencode::new().credentials();
@@ -287,8 +264,7 @@ fn test_the_login_is_linked_where_the_relocated_data_directory_is() {
     );
 }
 
-// opencode needs no login (its free models): a missing one is nothing to say,
-// and the way to sign in, when one is said, is opencode's own.
+/// A missing login is not an error because opencode's free models need none, and the sign-in hint names opencode's own login command and every provider key.
 #[test]
 fn test_a_missing_login_is_optional_and_signing_in_is_opencodes_own() {
     let credentials = Opencode::new().credentials();
@@ -300,8 +276,7 @@ fn test_a_missing_login_is_optional_and_signing_in_is_opencodes_own() {
     }
 }
 
-// The built-in source's provider keys (ruling 69): a child and the TUI are
-// given each one exported, as claude's are its own.
+/// The built-in provider keys (Anthropic and OpenAI) pass to both a child turn and the TUI, and are on both allowlists.
 #[test]
 fn test_the_builtin_provider_keys_pass_to_a_child_and_to_the_tui() {
     assert_eq!(PROVIDER_KEYS, ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]);
@@ -332,8 +307,7 @@ fn test_the_builtin_provider_keys_pass_to_a_child_and_to_the_tui() {
     }
 }
 
-// A child is never handed the login file: a configured file reaches no
-// variable of its turn, whose data directory is the session home's own.
+/// A child's turn gets no variable pointing at the login file or the user's home, and its data directory stays the session home's own.
 #[test]
 fn test_a_childs_turn_is_never_handed_the_login_file() {
     let settings = EngineSettings {
@@ -362,9 +336,7 @@ fn test_a_childs_turn_is_never_handed_the_login_file() {
     );
 }
 
-// `session_home: host`: the user's own opencode config, data and ~/.opencode
-// are used in place; the session home is still a config directory, so the
-// plugin is loaded. No HOME is refused.
+/// With `session_home: host` the user's own HOME and config dirs are used in place while the session home is still a config dir so the plugin loads, and having no host home is refused.
 #[test]
 fn test_a_host_home_keeps_the_users_own_dirs_and_still_loads_the_plugin() {
     let settings = EngineSettings {
@@ -396,11 +368,13 @@ fn test_a_host_home_keeps_the_users_own_dirs_and_still_loads_the_plugin() {
     );
 }
 
+/// The engine reports itself as `opencode`.
 #[test]
 fn test_its_name_as_an_engine_is_opencode() {
     assert_eq!(Engine::name(&Opencode::new()), "opencode");
 }
 
+/// The credentials description is exactly: no required keys for child or primary, a shared `auth.json` login in the data dir, optional, linked everywhere and copied on Windows.
 #[test]
 fn test_its_credentials_are_exactly_none_required_and_its_login_shared_by_the_primary() {
     assert_eq!(
@@ -420,9 +394,7 @@ fn test_its_credentials_are_exactly_none_required_and_its_login_shared_by_the_pr
     );
 }
 
-// Every variable of opencode's own, HOME and every XDG base is withheld
-// whatever the config names: an XDG base the relocation does not set
-// (XDG_RUNTIME_DIR) never passes, and HOME is the session home.
+/// HOME, XDG variables the relocation does not set and opencode's own variables are withheld even when the config names them; HOME stays the session home.
 #[test]
 fn test_home_and_every_xdg_and_opencode_variable_are_withheld_even_when_named() {
     let named = ["HOME", "XDG_RUNTIME_DIR", "OPENCODE_DISABLE_AUTOUPDATE"];
@@ -452,21 +424,7 @@ fn test_home_and_every_xdg_and_opencode_variable_are_withheld_even_when_named() 
     assert_eq!(command.env.get("OPENCODE_DISABLE_AUTOUPDATE"), None);
 }
 
-// Ruling 80: opencode's login is a file on every platform, so it is linked
-// on macOS too; on Windows a link that cannot be made is a copy.
-#[test]
-fn test_its_login_links_everywhere_and_is_copied_on_windows_when_no_link_can_be_made() {
-    let credentials = Opencode::new().credentials();
-    assert!(
-        credentials.no_link_on.is_empty(),
-        "{:?}",
-        credentials.no_link_on
-    );
-    assert_eq!(credentials.copy_on, ["windows"]);
-}
-
-// The TUI is given the terminal's type and colour depth, so it draws in
-// colour; a child's turn writes to a pipe and needs neither.
+/// The TUI receives the terminal type and colour variables so it draws in colour, and a child's turn, which writes to a pipe, gets none.
 #[test]
 fn test_the_tui_is_told_the_terminal_and_its_colours() {
     let mut asked = request();
@@ -518,9 +476,7 @@ fn windows_caller() -> BTreeMap<String, String> {
     ])
 }
 
-// On Windows a program cannot start without the system's directories, and
-// opencode finds its home through USERPROFILE (node's `os.homedir()`): both
-// allowlists hold every startup and profile variable.
+/// Every Windows startup and profile variable is on both allowlists, since a program cannot start on Windows without them and opencode finds its home through USERPROFILE.
 #[test]
 fn test_every_windows_startup_and_profile_variable_is_on_both_allowlists() {
     let profile = run_ports::WINDOWS_PROFILE_VARIABLES.iter().map(|(n, _)| n);
@@ -533,9 +489,7 @@ fn test_every_windows_startup_and_profile_variable_is_on_both_allowlists() {
     }
 }
 
-// Ruling 112 on Windows: the session home is the engine's USERPROFILE as it is
-// its HOME, and APPDATA and LOCALAPPDATA are where Windows puts them under it;
-// the system's variables pass on as they are.
+/// On Windows the session home is the engine's USERPROFILE, APPDATA and LOCALAPPDATA live under it, and the system variables pass on unchanged.
 #[test]
 fn test_on_windows_the_profile_is_the_session_home_and_the_system_passes_on() {
     let asked = TurnRequest {
@@ -556,9 +510,7 @@ fn test_on_windows_the_profile_is_the_session_home_and_the_system_passes_on() {
     }
 }
 
-// Under `session_home: host` her home is the one the composition root
-// resolved (USERPROFILE on Windows), never the environment's HOME (Git Bash
-// sets one of its own), and her profile variables pass on as they are.
+/// Under `session_home: host` HOME is the home the composition root resolved, not the environment's HOME (Git Bash sets its own), and the Windows profile variables pass on unchanged.
 #[test]
 fn test_a_host_home_is_the_resolved_home_and_her_profile_passes_on() {
     let mut caller = windows_caller();
@@ -583,10 +535,7 @@ fn test_a_host_home_is_the_resolved_home_and_her_profile_passes_on() {
     }
 }
 
-// A hook an engine runs after the daemon that hosted it is gone starts a
-// daemon of its own, whose reaper is the lifeline of the test that began it
-// (`CTXLOOM_TEST_LIFELINE`, read only by a test-support build): an engine
-// not given it leaves that daemon to outlive the test, to its idle limit.
+/// The test lifeline variable is on both allowlists, so a daemon started by an engine's hook is reaped with the test that began it.
 #[test]
 fn test_a_tests_lifeline_reaches_every_engine_the_hooks_of_which_may_start_a_daemon() {
     for (list, which) in [
@@ -600,8 +549,7 @@ fn test_a_tests_lifeline_reaches_every_engine_the_hooks_of_which_may_start_a_dae
     }
 }
 
-// The plugin forwards no SessionStart, so nothing binds a native session
-// for the TUI: an ended interactive session has nothing to resume by.
+/// An ended interactive opencode session has nothing to resume by, because the plugin forwards no session start.
 #[test]
 fn test_an_interactive_session_does_not_resume() {
     assert!(!run_ports::Engine::resumes_interactive(&Opencode::calling(
@@ -609,9 +557,7 @@ fn test_an_interactive_session_does_not_resume() {
     )));
 }
 
-// opencode's TUI and plugin have no way to start a turn in an idle session
-// from outside: nothing is exported for a wake, so none is bound, whatever
-// another engine exported.
+/// A terminal session binds no wake, because opencode's TUI and plugin cannot start a turn in an idle session from outside.
 #[test]
 fn test_a_terminal_session_has_no_wake() {
     use run_ports::TerminalWake as _;

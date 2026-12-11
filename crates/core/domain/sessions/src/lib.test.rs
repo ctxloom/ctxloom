@@ -4,17 +4,17 @@
 
 use crate::{diagnostic_samples, EN_US, NAMES_DOMAIN, SESSION_DOMAIN};
 
-// The domains are spelled as the markup takes them, literals in the
-// `#[aggregate]` attributes; the constants are what the rest of ctxloom reads.
+/// The domains are spelled as the markup takes them, literals in the
+/// `#[aggregate]` attributes; the constants are what the rest of ctxloom reads.
 #[test]
 fn the_domain_names_are_the_ones_the_plan_gives() {
     assert_eq!(SESSION_DOMAIN, "sessions");
     assert_eq!(NAMES_DOMAIN, "session-names");
 }
 
-// Every code is prefixed with the crate's name and has a message that uses
-// exactly its args (the binary's catalog test holds the same for the whole
-// graph; this one fails in this crate first).
+/// Every code is prefixed with the crate's name and has a message that uses
+/// exactly its args (the binary's catalog test holds the same for the whole
+/// graph; this one fails in this crate first).
 #[test]
 fn every_diagnostic_has_a_message_that_uses_exactly_its_args() {
     let (name, catalog) = EN_US;
@@ -43,9 +43,9 @@ fn every_diagnostic_has_a_message_that_uses_exactly_its_args() {
     }
 }
 
-// Every sample says its code (Display is the code then the args, never
-// English), its catalog message uses exactly its args, and the samples are
-// not empty.
+/// Every sample says its code (Display is the code then the args, never
+/// English), its catalog message uses exactly its args, and the samples are
+/// not empty.
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     let catalogs: Vec<&str> = vec![EN_US.1];
@@ -78,10 +78,10 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     }
 }
 
-// Step 10c U13: a session's loadout and a redelivery are facts keyed by
-// what they are of, so a repeat is a DUPLICATE: the loadout by its session
-// and incarnation, a redelivery by its session and a hash of the change's
-// cause (the same cause, the same key; another, another).
+/// Step 10c U13: a session's loadout and a redelivery are facts keyed by
+/// what they are of, so a repeat is a DUPLICATE: the loadout by its session
+/// and incarnation, a redelivery by its session and a hash of the change's
+/// cause (the same cause, the same key; another, another).
 #[test]
 fn a_loadout_and_a_redelivery_are_keyed_by_what_they_are_of() {
     let session = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
@@ -97,8 +97,8 @@ fn a_loadout_and_a_redelivery_are_keyed_by_what_they_are_of() {
     assert_ne!(one, crate::redelivery_key("other", "obs:tree:a"));
 }
 
-// A fact's book is a Fact body on its session's stream, keyed by the
-// external id it is given.
+/// A fact's book is a Fact body on its session's stream, keyed by the
+/// external id it is given.
 #[test]
 fn a_facts_book_carries_it_under_its_key() {
     use angzarr_embedded::v1::command_page;
@@ -125,9 +125,9 @@ fn a_facts_book_carries_it_under_its_key() {
     assert!(body.payload.unwrap().type_url.ends_with("RecordLoadout"));
 }
 
-// Step 10c U13 rework: a redelivery is keyed by the positions it covers,
-// spelled one way whatever their order; the owed keys name the tree and the
-// sequence.
+/// Step 10c U13 rework: a redelivery is keyed by the positions it covers,
+/// spelled one way whatever their order; the owed keys name the tree and the
+/// sequence.
 #[test]
 fn positions_are_one_text_whatever_their_order_and_keys_name_them() {
     let at = |tree: &str, sequence| crate::TreePosition {
@@ -156,8 +156,8 @@ fn positions_are_one_text_whatever_their_order_and_keys_name_them() {
     );
 }
 
-// Step 10e Stage 2a: the owed restart is part of the session's wire state
-// (the daemon's board and `GetSession` read it), both ways.
+/// Step 10e Stage 2a: the owed restart is part of the session's wire state
+/// (the daemon's board and `GetSession` read it), both ways.
 #[test]
 fn the_owed_restart_crosses_the_wire_with_the_state() {
     let state = crate::SessionState {
@@ -174,8 +174,8 @@ fn the_owed_restart_crosses_the_wire_with_the_state() {
     assert_eq!(crate::SessionState::try_from(wire).unwrap(), state);
 }
 
-// A watch's facts are on the session's own stream (its stable id the root)
-// under the key naming the session, the watcher and the direction.
+/// A watch's facts are on the session's own stream (its stable id the root)
+/// under the key naming the session, the watcher and the direction.
 #[test]
 fn a_watch_opened_and_closed_book_is_on_the_sessions_stream_under_its_key() {
     use angzarr_embedded::v1::command_page;
@@ -197,9 +197,9 @@ fn a_watch_opened_and_closed_book_is_on_the_sessions_stream_under_its_key() {
     assert_eq!(closed.cover.unwrap().domain, SESSION_DOMAIN);
 }
 
-// A watch's fact lands on the session's own stream or on none: a session id
-// that is no UUID (or the nil one) is refused, never addressed as the nil
-// UUID's stream.
+/// A watch's fact lands on the session's own stream or on none: a session id
+/// that is no UUID (or the nil one) is refused, never addressed as the nil
+/// UUID's stream.
 #[test]
 fn a_watch_of_a_session_id_that_is_no_uuid_is_refused_not_sent_to_the_nil_stream() {
     for session in ["not a uuid", "", "00000000-0000-0000-0000-000000000000"] {
@@ -221,6 +221,8 @@ fn a_watch_of_a_session_id_that_is_no_uuid_is_refused_not_sent_to_the_nil_stream
 
 use crate::{generated_title, GENERATED_TITLE_CHARS};
 
+/// A generated title is the first non-blank line with quotes and backticks
+/// removed.
 #[test]
 fn generated_title_takes_the_first_line_unquoted() {
     assert_eq!(
@@ -234,6 +236,7 @@ fn generated_title_takes_the_first_line_unquoted() {
     );
 }
 
+/// A generated title that is empty after cleaning is none.
 #[test]
 fn generated_title_is_none_when_nothing_usable_is_left() {
     assert_eq!(generated_title(""), None);
@@ -241,6 +244,8 @@ fn generated_title_is_none_when_nothing_usable_is_left() {
     assert_eq!(generated_title("\"\""), None);
 }
 
+/// A generated title is capped at 60 characters, counted as characters so
+/// multibyte text is not split.
 #[test]
 fn generated_title_is_capped_on_a_character_boundary() {
     let long = "\u{e9}".repeat(GENERATED_TITLE_CHARS + 10);

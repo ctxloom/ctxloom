@@ -12,6 +12,7 @@ fn caller(stamp: &str) -> v1::Caller {
     }
 }
 
+/// A launch runs the program the calling client named, from the directory it named.
 #[test]
 fn test_a_launch_runs_the_clients_program_from_its_directory() {
     let caller = caller("v1");
@@ -24,6 +25,7 @@ fn test_a_launch_runs_the_clients_program_from_its_directory() {
     );
 }
 
+/// A call with no client, or a client that names no program, leaves the daemon to use its own program.
 #[test]
 fn test_a_client_naming_no_program_leaves_the_daemons_own() {
     assert_eq!(program_of(None), None);
@@ -46,6 +48,7 @@ fn editor(stamp: &str) -> v1::Caller {
     }
 }
 
+/// An editor client's program is never taken as the one to launch an agent with.
 #[test]
 fn test_an_editors_program_is_never_taken_for_a_launch() {
     let editor = editor("v1");

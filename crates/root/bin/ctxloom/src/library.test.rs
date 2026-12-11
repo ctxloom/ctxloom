@@ -746,7 +746,16 @@ impl Project {
             .current_dir(cwd);
         // The user's login passes as it is, so what ctxloom records as her
         // (a trust's actor, step 8 U1) is the account running the test.
-        for name in ["PATH", "SystemRoot", "USER", "LOGNAME", "USERNAME"] {
+        // The suite's hosting switch passes too (`CTXLOOM_TEST_HOSTING`):
+        // a run that sets it has every daemon host its children so.
+        for name in [
+            "PATH",
+            "SystemRoot",
+            "USER",
+            "LOGNAME",
+            "USERNAME",
+            "CTXLOOM_TEST_HOSTING",
+        ] {
             if let Some(value) = crate::tests::host_var(name) {
                 command.env(name, value);
             }
@@ -1080,6 +1089,7 @@ fn selected(path: &str) -> Option<(&str, &str, &str)> {
     Some((&path[..open], key, value))
 }
 
+/// A JSON path ending in a `[key=value]` selector counts every element it matches, while an index or an ends-with selector reads as before.
 #[test]
 fn a_path_ending_in_a_selector_has_as_many_entries_as_it_matches() {
     let doc = serde_json::json!({"events": [
@@ -1145,9 +1155,9 @@ pub(crate) fn names_ending(doc: &Value, path: &str, suffix: &str) -> bool {
     }
 }
 
-// OD-40 (design §8.1): a resource name is selected by its suffix, so a step
-// needs no harp; an empty list proto3 JSON left out has no entries; an
-// absent field reads as its default, and only a default.
+/// OD-40 (design §8.1): a resource name is selected by its suffix, so a step
+/// needs no harp; an empty list proto3 JSON left out has no entries; an
+/// absent field reads as its default, and only a default.
 #[test]
 fn test_the_steps_read_proto3_json_a_suffix_selects_and_absent_is_the_default() {
     let doc = serde_json::json!({"engines": [
@@ -1227,8 +1237,8 @@ fn on_windows() -> bool {
 /// project's tree before and after a command (CI on macOS, 2026-11-19).
 pub(crate) const NO_MAINTENANCE: [&str; 4] = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
 
-// The same: the harness's git, the one its fixtures commit with, runs with
-// automatic maintenance and gc off.
+/// The same: the harness's git, the one its fixtures commit with, runs with
+/// automatic maintenance and gc off.
 #[test]
 fn the_harness_git_runs_no_automatic_maintenance() {
     let project = Project::bare();
@@ -1240,10 +1250,10 @@ fn the_harness_git_runs_no_automatic_maintenance() {
     assert_eq!(project.git(&["config", "--get", "gc.auto"]).trim(), "0");
 }
 
-// CI on Windows (2026-11-19): a tree read a lock file a daemon held, and
-// Windows refuses that read (`os error 33`). The lock is held while the tree
-// is read: on Windows the file is left out; elsewhere (an advisory lock) it
-// reads.
+/// CI on Windows (2026-11-19): a tree read a lock file a daemon held, and
+/// Windows refuses that read (`os error 33`). The lock is held while the tree
+/// is read: on Windows the file is left out; elsewhere (an advisory lock) it
+/// reads.
 #[test]
 fn a_tree_leaves_out_a_file_whose_read_another_lock_refuses() {
     let project = Project::bare();
@@ -1262,9 +1272,9 @@ fn a_tree_leaves_out_a_file_whose_read_another_lock_refuses() {
     );
 }
 
-// CI on macOS (2026-11-19): a file renamed away between a tree's listing
-// and its read (a daemon's write) failed the test reading the tree with
-// `NotFound`. The race forced: the file is removed once it is listed.
+/// CI on macOS (2026-11-19): a file renamed away between a tree's listing
+/// and its read (a daemon's write) failed the test reading the tree with
+/// `NotFound`. The race forced: the file is removed once it is listed.
 #[test]
 fn a_tree_leaves_out_a_file_gone_between_its_listing_and_its_read() {
     let project = Project::bare();

@@ -274,6 +274,7 @@ async fn host_one_shot(
         program,
     } = hosted;
     let stop_handle = stop.clone();
+    let stop_edge = Arc::clone(&edge);
     let follower: Arc<std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>> = Arc::default();
     let mut runs = runs_over(
         &wiring,
@@ -290,17 +291,26 @@ async fn host_one_shot(
         move |placed| {
             told.placed(placed);
             // Its stop is `RequestStop` on its run's stream: followed here,
-            // and answered by stopping its engine, its end the stop's.
+            // and answered by stopping its engine, its end the stop's. A
+            // read that failed every try leaves a stop no way to arrive, so
+            // the run is stopped, rather than left running past its client's
+            // reach, and the stop records the read error as its reason.
             let (log, run, stop) = (Arc::clone(&log), placed.run.clone(), stop_handle.clone());
+            let edge = Arc::clone(&stop_edge);
             *follower
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some(tokio::spawn(async move {
-                    if daemon_application::stop_requested(&*log, &run, 0)
-                        .await
-                        .is_some()
-                    {
-                        stop.request();
+                    match daemon_application::stop_requested(&*log, &run, 0, &read_retry()).await {
+                        Ok(None) => {}
+                        Ok(Some(_)) => stop.request(),
+                        Err(error) => {
+                            let reason = daemon_application::unreadable_reason(&error);
+                            if let Some(book) = crate::run_record::stop_book(&run, &reason) {
+                                let _ = edge.handle(book).await;
+                            }
+                            stop.request();
+                        }
                     }
                 }));
         }
@@ -317,6 +327,17 @@ async fn host_one_shot(
     drop(runs);
     record_title_failure(&edge, &request.request, &done).await;
     done
+}
+
+/// How a stop follower treats a failing read: SQLite's busy and locked errors
+/// pass within moments, so it tries five times, 100 ms longer each time (one
+/// second in all), before the run is stopped for an unreadable store.
+fn read_retry() -> daemon_application::Retry {
+    daemon_application::Retry::bounded(
+        5,
+        std::time::Duration::from_millis(100),
+        Arc::new(|pause| Box::pin(tokio::time::sleep(pause))),
+    )
 }
 
 /// What an error of a titler's run says about trying again, by its VARIANT,

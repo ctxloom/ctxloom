@@ -2,6 +2,10 @@
 //! (`ctxloom-compose`'s `daemon`, re-exported here so every path
 //! `ctxloom_wiring::daemon::...` the commands name is still one).
 
+pub mod broker;
+pub mod broker_error;
+pub(crate) mod broker_run;
+pub(crate) mod broker_status;
 pub mod cli;
 pub(crate) mod pid;
 pub(crate) mod stacks;

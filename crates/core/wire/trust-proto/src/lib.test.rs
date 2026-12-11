@@ -4,6 +4,7 @@
 use super::v1;
 use prost::Name;
 
+/// Every trust message's type URL is in the `ctxloom.trust.v1` package, since a stored event's type URL must never change.
 #[test]
 fn every_message_is_in_the_trust_package() {
     for url in [

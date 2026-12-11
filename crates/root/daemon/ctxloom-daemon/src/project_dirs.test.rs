@@ -52,9 +52,8 @@ impl World {
     }
 }
 
-// A project taskloom never renamed is named by its own id; one it renamed,
-// by its new id, asked of the registry's alias: the answer follows the
-// registry as soon as it changes, though an earlier answer was kept.
+/// A project taskloom never renamed is named by its own id, and one it renamed by its new id; the
+/// answer follows the registry as soon as it changes.
 #[test]
 fn a_projects_directories_are_named_as_taskloom_names_them_now() {
     let w = World::new();
@@ -65,7 +64,7 @@ fn a_projects_directories_are_named_as_taskloom_names_them_now() {
     assert_eq!(dirs.dir_of(HARP), HARP);
 }
 
-// An id that is no project id taskloom would take is named by itself.
+/// An id that is no project id taskloom would accept is named by itself.
 #[test]
 fn an_id_taskloom_would_not_take_is_named_by_itself() {
     let w = World::new();

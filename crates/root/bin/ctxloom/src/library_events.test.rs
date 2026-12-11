@@ -7,6 +7,7 @@
 use super::Env;
 use crate::tests::files;
 
+/// Reading the home library's events before any read has named it gives no tree and no events, and mints no checkout.
 #[test]
 fn a_home_no_read_has_named_reads_no_tree_and_no_event() {
     let env = Env::new();
@@ -21,6 +22,7 @@ fn a_home_no_read_has_named_reads_no_tree_and_no_event() {
     );
 }
 
+/// Once the home is checked out, its library's events are read from the one store under `users/me/library`.
 #[test]
 fn a_named_home_is_users_me_library_read_from_the_one_store() {
     let env = Env::new();

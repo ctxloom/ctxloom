@@ -409,26 +409,19 @@ pub(crate) fn world_of(
     World { setup, store, mem }
 }
 
-/// Each acknowledgement a fake inbox recorded: its ids and its wake.
-pub(crate) type Deliveries = std::sync::Arc<std::sync::Mutex<Vec<(Vec<String>, String)>>>;
-
-/// Each call a hook made: its hook, deliveries and budget.
-pub(crate) type Asked = Arc<std::sync::Mutex<Vec<(String, Vec<String>, usize)>>>;
+/// Each call a hook made: its hook, deliveries, budget and wake.
+pub(crate) type Asked = Arc<std::sync::Mutex<Vec<(String, Vec<String>, usize, String)>>>;
 
 /// A daemon as a hook's one call reaches it (`DeliverHookContext`): the
 /// session's pending messages, unless the daemon did not answer (`None`),
-/// OFFERED (nothing marked), then `owed`, joined within the budget, as the
-/// daemon joins them; and each ack recorded in `delivered` (refused when
-/// `refusing`: nothing recorded).
+/// handed (the real daemon records them delivered first), then `owed`,
+/// joined within the budget, as the daemon joins them.
 #[derive(Default)]
 pub(crate) struct Inbox {
     pub(crate) pending: std::sync::Mutex<Option<Vec<crate::HookMessage>>>,
-    /// Each ack received, as the daemon recorded it.
-    pub(crate) delivered: Deliveries,
-    pub(crate) refusing: bool,
     /// What the session is owed (U13).
     pub(crate) owed: String,
-    /// Each call's hook, deliveries and budget, in order.
+    /// Each call's hook, deliveries, budget and wake, in order.
     pub(crate) asked: Asked,
 }
 
@@ -437,13 +430,14 @@ impl crate::HookContexts for Inbox {
         &self,
         hook: &str,
         deliveries: &[&str],
-        _wake: &str,
+        wake: &str,
         budget: usize,
     ) -> Result<crate::HookCarried, crate::Unanswered> {
         self.asked.lock().unwrap().push((
             hook.to_string(),
             deliveries.iter().map(ToString::to_string).collect(),
             budget,
+            wake.to_string(),
         ));
         let pending = self
             .pending
@@ -456,16 +450,5 @@ impl crate::HookContexts for Inbox {
             context: crate::compose_context(&[&offered.context, &self.owed]),
             offered: offered.ids,
         })
-    }
-
-    fn acknowledge(&self, offered: &hook_relay::Offered) -> bool {
-        if self.refusing {
-            return false;
-        }
-        self.delivered
-            .lock()
-            .unwrap()
-            .push((offered.ids.clone(), offered.wake.clone()));
-        true
     }
 }

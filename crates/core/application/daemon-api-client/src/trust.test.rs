@@ -196,6 +196,8 @@ fn command_of<T: Message + Default>(book: &CommandBook) -> T {
     }
 }
 
+/// A grant names both the etag the user previewed and the etag read just before
+/// writing, and reads the project's uid so the command carries the project id.
 #[tokio::test]
 async fn a_grant_names_the_previews_etag_and_the_one_read_just_before_it() {
     let (caller, seen) = user(false, true, vec!["now"]);
@@ -223,6 +225,9 @@ async fn a_grant_names_the_previews_etag_and_the_one_read_just_before_it() {
     assert_eq!(grant.actor.unwrap().user, "alice");
 }
 
+/// A grant resent to a new daemon after the first one died carries the same
+/// command id, so the write applies once and the answer is read back as the
+/// trust.
 #[tokio::test]
 async fn a_grant_retried_on_a_new_daemon_is_the_same_command() {
     let (caller, seen) = user(true, false, vec!["e"]);
@@ -246,6 +251,9 @@ async fn a_grant_retried_on_a_new_daemon_is_the_same_command() {
     );
 }
 
+/// A revoke is the user's command through the coordinator, naming the trust and
+/// project, and its command id differs from a grant's so one key never stands
+/// for both.
 #[tokio::test]
 async fn a_revoke_is_the_users_through_the_coordinator() {
     let (caller, seen) = user(false, true, vec!["e"]);
@@ -268,6 +276,7 @@ async fn a_revoke_is_the_users_through_the_coordinator() {
     );
 }
 
+/// Trust reads ask the daemon for the project's trust and for the trusted list.
 #[tokio::test]
 async fn the_reads_ask_the_projects_trust_and_the_list() {
     let (caller, seen) = user(false, true, vec!["e"]);
@@ -279,6 +288,8 @@ async fn the_reads_ask_the_projects_trust_and_the_list() {
     );
 }
 
+/// A stale-plan refusal from the daemon reads on the client as the trust
+/// domain's own rejection, with its code and CLI exit.
 #[test]
 fn a_stale_plan_a_client_is_answered_reads_as_the_trust_domains_rejection() {
     let typed = angzarr_embedded::markup::TypedRefusal::of(&trust::PlanStale {
@@ -312,8 +323,8 @@ fn cli_exit(error: &CallError) -> u8 {
     exit_code::ExitClass::exit(error).code(true)
 }
 
-// The client's trust reads, as session-cli reaches them (`TrustWrites`):
-// each asks the daemon.
+/// The client's trust reads, as session-cli reaches them (`TrustWrites`):
+/// each asks the daemon.
 #[tokio::test]
 async fn the_trust_writes_port_reads_through_the_daemon() {
     let (caller, seen) = user(false, true, vec!["e"]);

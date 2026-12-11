@@ -211,6 +211,7 @@ fn in_lane() -> Option<EnvSnapshot> {
     Some(process)
 }
 
+/// A child opencode runs end to end in a rootless podman container against the host's ollama and answers, leaving no container behind.
 #[test]
 fn a_child_runs_opencode_on_ollama_in_a_rootless_container() {
     let Some(process) = in_lane() else { return };
@@ -253,12 +254,7 @@ fn claude_token_file(process: &EnvSnapshot) -> String {
         })
 }
 
-/// The haiku model on the owner's long-lived OAuth token, which a
-/// `CLAUDE_CODE_OAUTH_TOKEN: ${file:<path>}` mapping names: the file is bound
-/// READ-ONLY at `/run/secrets/CLAUDE_CODE_OAUTH_TOKEN` and the engine reads it
-/// from there, so nothing of it is copied into an image, a layer, an argument
-/// or a log, and the container's own network reaches the API. FAILS, never
-/// skips, when the file is absent.
+/// A child claude runs in a rootless container on an OAuth token bound read-only from a `${file:}` source, so nothing of it is copied into an image, argument or log; it fails rather than skips when the token file is absent.
 #[test]
 fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_file_source_token() {
     let Some(process) = in_lane() else { return };
@@ -296,10 +292,7 @@ fn a_child_runs_claude_haiku_in_a_rootless_container_on_a_file_source_token() {
     assert!(said.to_lowercase().contains("pong"), "{said}");
 }
 
-/// `${file:}` in a container, with a FAKE secret: the variable's source file is
-/// bound read-only at `/run/secrets/NAME` and the engine's environment holds
-/// what the file says. The launch carries no value for it, so the container
-/// is shown to read the mount.
+/// A `${file:}` secret is bound read-only at `/run/secrets/NAME` and the engine's environment holds what the file says, though the launch carries no value for it.
 #[test]
 fn a_container_sees_the_variable_from_its_secret_file_mount() {
     let Some(process) = in_lane() else { return };

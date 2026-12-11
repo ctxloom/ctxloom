@@ -9,9 +9,8 @@ fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
-// Ruling 78b: the names ctxloom set for the engine are derived from what was
-// set: a value the caller did not give (the adapter computed it), and the
-// run's own (`also`); a name passed through as the caller gave it is not.
+/// The names ctxloom set for the engine are those the adapter computed or the
+/// run added, not names passed through as the caller gave them (ruling 78b).
 #[test]
 fn the_owned_names_are_derived_from_what_was_set() {
     let caller = env(&[
@@ -35,9 +34,9 @@ fn the_owned_names_are_derived_from_what_was_set() {
     );
 }
 
-// A primary's own child-credential variables are offered to the processes it
-// starts (its MCP server) as carriers, so a child it launches can be judged
-// and given the same credential.
+/// A primary's own child-credential variables are offered, under carrier names,
+/// to the processes it starts, so a child it launches can be judged and given
+/// the same credential.
 #[test]
 fn carriers_for_spells_each_held_name_as_a_carrier() {
     let caller = env(&[
@@ -53,14 +52,15 @@ fn carriers_for_spells_each_held_name_as_a_carrier() {
     );
 }
 
+/// Only the names asked for are carried; a primary-only credential is not.
 #[test]
 fn carriers_for_names_only_what_it_is_asked_for() {
     let caller = env(&[("ANTHROPIC_AUTH_TOKEN", "primary-only")]);
     assert!(carriers_for(&caller, &["CLAUDE_CODE_OAUTH_TOKEN"]).is_empty());
 }
 
-// A child's launch is given a carried credential as its own name, only for
-// the names it asks (the engine's child-credential variables), never another.
+/// A child's launch is given a carried credential under its own name, only for
+/// the names it asks for, never another and never a retired permit.
 #[test]
 fn carried_gives_only_the_asked_names_that_a_carrier_holds() {
     let caller = env(&[
@@ -79,6 +79,9 @@ fn carried_gives_only_the_asked_names_that_a_carrier_holds() {
     );
 }
 
+/// A credential counts as set by its own name or else by its carrier, the
+/// spelling used is said, a retired permit is no spelling, and no names means
+/// none.
 #[test]
 fn a_credential_is_set_by_its_name_else_by_its_carrier_and_the_spelling_is_said() {
     let names = vec!["A".to_string(), "B".to_string()];

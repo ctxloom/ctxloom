@@ -388,6 +388,7 @@ fn findings(rel: &str, text: &str, go: Option<&Path>) -> Vec<String> {
     found.into_iter().map(|f| format!("{rel}: {f}")).collect()
 }
 
+/// Every feature file declares its world and what it ported, and each ported scenario reads as Go's or is marked; the Go comparison is skipped, with a note, when no Go checkout is present.
 #[test]
 fn every_feature_declares_what_it_ported_and_says_what_differs() {
     let dir = go_dir();
@@ -421,12 +422,14 @@ mod lint {
         vec![("f.feature".to_string(), units(&parse(GO).unwrap()))]
     }
 
+    /// A ported scenario whose text matches Go's is clean, whatever its indentation and comments.
     #[test]
     fn identical_text_is_clean_whatever_its_layout() {
         let rust = GO.replace("    ", "      ").replace("\n\n", "\n# note\n\n");
         assert_eq!(compare(&rust, &go()), Vec::<String>::new());
     }
 
+    /// A step that differs from Go's is one finding naming the scenario and both the Go and the Rust line.
     #[test]
     fn a_changed_step_is_a_finding_that_names_both_lines() {
         let rust = GO.replace("ctxloom a", "ctxloom z");
@@ -436,6 +439,7 @@ mod lint {
         assert!(found[0].contains("ctxloom a") && found[0].contains("ctxloom z"));
     }
 
+    /// A changed Examples row and a changed Background step are each a finding.
     #[test]
     fn a_changed_example_row_and_a_changed_background_are_findings() {
         let rust = GO.replace("| b |", "| c |").replace("a thing", "another");
@@ -443,6 +447,7 @@ mod lint {
         assert_eq!(found.len(), 2, "{found:?}");
     }
 
+    /// A `# changed:` comment excuses the scenario it sits in and no other.
     #[test]
     fn a_changed_comment_excuses_its_scenario_only() {
         let rust = GO
@@ -457,6 +462,7 @@ mod lint {
         assert!(found[0].contains("\"two\""));
     }
 
+    /// A file ported from nothing needs no marker on its Backgrounds, but each of its scenarios must be marked `# new:` or `# changed:`.
     #[test]
     fn a_file_of_new_and_changed_scenarios_needs_no_marker_on_its_backgrounds() {
         let rust = "# world: base\n# NOT ported: nothing\nFeature: f\n  Rule: r\n    Background:\n      Given a thing\n\n    Scenario: one\n      # new: one\n      When I run \"ctxloom a\"\n\n    Scenario: two\n      # changed: two\n      When I run \"ctxloom b\"\n";
@@ -467,6 +473,7 @@ mod lint {
         assert!(found[0].contains("no `# Ported from"), "{found:?}");
     }
 
+    /// A `# substitution:` comment excuses the scenario it sits in and no other.
     #[test]
     fn a_substitution_comment_excuses_its_scenario_only() {
         let rust = GO
@@ -481,6 +488,7 @@ mod lint {
         assert!(found[0].contains("\"two\""));
     }
 
+    /// An empty `# substitution:` and a scenario Go does not have are findings, and `# new:` excuses the second.
     #[test]
     fn an_empty_substitution_and_an_unknown_scenario_are_findings() {
         let rust = GO.replace("Scenario: one\n", "Scenario: one\n    # substitution:\n")
@@ -494,6 +502,7 @@ mod lint {
         assert_eq!(compare(&marked, &go()).len(), 1);
     }
 
+    /// A feature's header needs a known `# world:` and a non-empty `# NOT ported:` line.
     #[test]
     fn the_header_needs_a_world_and_a_not_ported_line() {
         assert_eq!(header_findings("Feature: f\n").len(), 2);
@@ -502,6 +511,7 @@ mod lint {
         assert!(header_findings("# world: nope\n# NOT ported:\n").len() == 2);
     }
 
+    /// A `@pending` feature needs no `# world:` line, and having one is a finding.
     #[test]
     fn a_pending_feature_needs_no_world_and_refuses_one() {
         let pending = "# NOT ported: any of it yet\n\n@pending\nFeature: f\n";
@@ -510,6 +520,7 @@ mod lint {
         assert_eq!(header_findings(&with_world).len(), 1);
     }
 
+    /// A `@pending` tag is a finding when it repeats one already on an enclosing Rule or Feature.
     #[test]
     fn a_pending_tag_is_said_once_at_its_widest_level() {
         let one =
@@ -529,6 +540,7 @@ mod lint {
         assert_eq!(pending_findings(under_feature).len(), 2);
     }
 
+    /// A feature all of whose scenarios are pending must say so once on the Feature instead.
     #[test]
     fn a_feature_none_of_whose_scenarios_runs_is_pending_on_its_feature() {
         let all = "Feature: f\n  @pending\n  Scenario: a\n    Then x\n\n  @pending\n  Rule: r\n    Scenario: b\n      Then y\n";
@@ -536,6 +548,7 @@ mod lint {
         assert!(pending_findings("Feature: f\n").is_empty());
     }
 
+    /// A `@pending` scenario is still compared with Go's, and a substitution excuses it as it would any other.
     #[test]
     fn a_pending_scenario_is_compared_with_go_like_any_other() {
         let rust = GO
@@ -551,6 +564,7 @@ mod lint {
         assert_eq!(compare(&substituted, &go()), Vec::<String>::new());
     }
 
+    /// Each `# Ported from` line gives its path, and the prose after it is ignored.
     #[test]
     fn ported_from_takes_the_path_and_ignores_the_prose() {
         let head = "# Ported from cli/a.feature (rev x)\n# Ported from b.feature\n";

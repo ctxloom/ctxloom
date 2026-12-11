@@ -10,8 +10,8 @@ fn bare() -> crate::fakes::World {
     world(CONFIG)
 }
 
-// manage.feature: Scenario: Uninstall strips the harness but keeps the
-// project's own content
+/// Uninstall releases every claim of every engine and reports it released, while leaving the
+/// project's own .ctxloom content.
 #[test]
 fn test_uninstall_releases_every_kind_of_every_engine_and_leaves_ctxloom() {
     let w = bare();
@@ -30,8 +30,7 @@ fn test_uninstall_releases_every_kind_of_every_engine_and_leaves_ctxloom() {
     assert!(w.store.state().claims.is_empty());
 }
 
-// manage.feature: Scenario Outline: Check reports which surfaces are actually
-// wired
+/// Check reports every engine and the surfaces ctxloom has materialized in the working directory.
 #[test]
 fn test_check_reports_every_engine_and_what_ctxloom_has_materialized() {
     let w = bare();
@@ -52,8 +51,8 @@ fn test_check_reports_every_engine_and_what_ctxloom_has_materialized() {
     assert_eq!(report.surfaces[0].route, Kind::Context.name());
 }
 
-// j001900: an export the team's context has moved on from is named stale;
-// one that is what materialize would write now is current.
+/// Check names an export stale when the team's context has moved on from what was written and
+/// current otherwise, and it writes nothing itself.
 #[test]
 fn test_check_names_an_export_the_context_moved_on_from_as_stale() {
     let w = bare();
@@ -115,8 +114,8 @@ fn test_check_names_an_export_the_context_moved_on_from_as_stale() {
     );
 }
 
-// manage.feature: Scenario: An unknown event name is refused rather than
-// answered empty
+/// A hook listing for an unknown event is refused, while a known event with no hooks lists as
+/// empty.
 #[test]
 fn test_an_unknown_event_is_refused_and_a_known_one_may_be_empty() {
     let w = bare();
@@ -134,8 +133,7 @@ fn test_an_unknown_event_is_refused_and_a_known_one_may_be_empty() {
     assert!(one.events[0].hooks.is_empty());
 }
 
-// manage.feature: Scenario: The hook list has a machine-readable form (every
-// lifecycle event is listed, ctxloom's own callbacks among them)
+/// The hook list names every lifecycle event, with ctxloom's own callbacks among them.
 #[test]
 fn test_every_lifecycle_event_is_listed_with_ctxloom_own_callbacks() {
     let w = bare();
@@ -155,7 +153,7 @@ fn test_every_lifecycle_event_is_listed_with_ctxloom_own_callbacks() {
     assert_eq!(start.hooks[0].args, vec!["hook", "session-start"]);
 }
 
-// manage.feature: Scenario: Statusline can be disabled and re-enabled
+/// Disabling the statusline writes the choice to the project's config.
 #[test]
 fn test_the_statusline_choice_is_written_to_the_projects_config() {
     let w = bare();
@@ -169,8 +167,8 @@ fn test_the_statusline_choice_is_written_to_the_projects_config() {
     assert!(config.contains("statusline: none"), "{config}");
 }
 
-// Owner ruling 2026-11-12: an engine whose launch carries its hooks says so,
-// so a project refresh that gave them back at rest reads as wired at launch.
+/// Check says which engines carry their hooks at launch, so a project refresh that gave them back
+/// at rest reads as wired at launch.
 #[test]
 fn test_check_says_which_engines_carry_their_hooks_at_launch() {
     let engines: Vec<Box<dyn surface_ports::EngineSurfaces>> = vec![
@@ -196,8 +194,8 @@ fn test_check_says_which_engines_carry_their_hooks_at_launch() {
     );
 }
 
-// j001900: the check's dry run asks the store of the kinds the export
-// claimed alone, never of a kind it did not make.
+/// Check's dry run asks the store only about the kinds the export claimed, never a kind it did not
+/// make.
 #[test]
 fn test_check_plans_only_the_kinds_the_export_claimed() {
     let w = bare();
@@ -217,8 +215,8 @@ fn test_check_plans_only_the_kinds_the_export_claimed() {
     );
 }
 
-// The check plans with the command's own flags: a `--config-set` that
-// changes what materialize would write makes the export stale.
+/// Check plans with the command's own flags, so a config override that changes what materialize
+/// would write makes the export stale.
 #[test]
 fn test_check_plans_with_the_commands_flags() {
     let w = bare();

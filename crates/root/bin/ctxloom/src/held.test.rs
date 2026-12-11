@@ -115,8 +115,8 @@ fn held_row(env: &Env) -> Value {
         .clone()
 }
 
-// Proposed session_remove.feature: "Removing a session warns that its held
-// facts go with it" (H-Q8 (a)).
+/// Proposed session_remove.feature: "Removing a session warns that its held
+/// facts go with it" (H-Q8 (a)).
 #[test]
 fn test_removing_a_session_warns_that_its_held_facts_go_with_it() {
     if !crate::tests::files::needs_purge() {
@@ -142,7 +142,7 @@ fn test_removing_a_session_warns_that_its_held_facts_go_with_it() {
     assert!(!files::exists(&held), "the hold goes with the session");
 }
 
-// A removal's report warns of the held facts, and keeps them.
+/// A removal's report warns of the held facts, and keeps them.
 #[test]
 fn test_a_removal_report_warns_of_the_held_facts_and_keeps_them() {
     if !crate::tests::files::needs_purge() {
@@ -161,8 +161,8 @@ fn test_a_removal_report_warns_of_the_held_facts_and_keeps_them() {
     assert!(files::exists(&held), "a report discards nothing");
 }
 
-// Proposed doctor.feature: "Doctor reports facts held that no daemon of this
-// version can take" (H-Q7 (a)).
+/// Proposed doctor.feature: "Doctor reports facts held that no daemon of this
+/// version can take" (H-Q7 (a)).
 #[test]
 fn test_doctor_reports_facts_held_that_no_daemon_of_this_version_can_take() {
     let env = ended();
@@ -176,8 +176,8 @@ fn test_doctor_reports_facts_held_that_no_daemon_of_this_version_can_take() {
     }
 }
 
-// Proposed doctor.feature: a hold's set-aside part (what a flush could never
-// record) is warned of until it goes.
+/// Proposed doctor.feature: a hold's set-aside part (what a flush could never
+/// record) is warned of until it goes.
 #[test]
 fn test_doctor_warns_of_a_set_aside_hold() {
     let env = ended();
@@ -193,7 +193,7 @@ fn test_doctor_warns_of_a_set_aside_hold() {
     assert!(detail.contains("set-aside"), "{row}");
 }
 
-// Nothing held is ok.
+/// Nothing held is ok.
 #[test]
 fn test_doctor_says_nothing_is_held_where_nothing_is() {
     let env = Env::new();
@@ -201,8 +201,8 @@ fn test_doctor_says_nothing_is_held_where_nothing_is() {
     assert_eq!(row["status"], "ok", "{row}");
 }
 
-// Design §6: `ctxloom project clean` takes the project's regenerable cache, never a
-// hold, which is no cache (the record not yet recorded).
+/// Design §6: `ctxloom project clean` takes the project's regenerable cache, never a
+/// hold, which is no cache (the record not yet recorded).
 #[test]
 fn test_clean_never_takes_a_hold() {
     let env = ended();

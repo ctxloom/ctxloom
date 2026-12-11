@@ -14,6 +14,7 @@ fn declared(tree: &FakeTree, dir: &str) -> Result<Vec<LayerMount>, LayerRefusal>
     SessionHomeLayer::of(dir).mounts(&LayerAt { implicit: &[] }, tree)
 }
 
+/// A session's home directory is one writable mount at its own path.
 #[test]
 fn a_session_home_directory_is_one_rw_mount_at_its_identity_path() {
     let tree = FakeTree::new().dir(HOME);
@@ -25,6 +26,7 @@ fn a_session_home_directory_is_one_rw_mount_at_its_identity_path() {
     assert!(got[0].why().contains("session home"), "{}", got[0].why());
 }
 
+/// A session home that does not exist is refused as unavailable.
 #[test]
 fn a_session_home_that_is_absent_is_refused() {
     let tree = FakeTree::new().dir("/h/.ctxloom");
@@ -38,6 +40,7 @@ fn a_session_home_that_is_absent_is_refused() {
     assert_eq!(refused.code(), "isolation-ports-session-home-unavailable");
 }
 
+/// A session home that is a file instead of a directory is refused.
 #[test]
 fn a_session_home_that_is_a_file_is_refused() {
     let tree = FakeTree::new().file(HOME, "x");

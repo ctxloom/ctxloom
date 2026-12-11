@@ -1,6 +1,6 @@
 use super::*;
 
-// RFC 4648 section 10.
+/// Base64 matches the RFC 4648 section 10 vectors, padding included.
 #[test]
 fn test_base64_is_the_rfc_4648_encoding_with_padding() {
     for (plain, encoded) in [
@@ -17,6 +17,7 @@ fn test_base64_is_the_rfc_4648_encoding_with_padding() {
     }
 }
 
+/// A URL path keeps slashes and unreserved characters and percent-encodes everything else, including non-ASCII bytes.
 #[test]
 fn test_a_path_keeps_its_slashes_and_unreserved_characters_and_encodes_the_rest() {
     assert_eq!(path("release/1.x"), "release/1.x");

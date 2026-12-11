@@ -207,6 +207,8 @@ fn approvals_refusal(error: CallError) -> ApprovalsRejection {
     }
 }
 
+/// Listing approvals asks for this project's waiting asks, narrowed to the root
+/// session's full name when a harp is given.
 #[tokio::test]
 async fn the_listing_is_this_projects_waiting_asks_under_a_root_named_by_its_harp() {
     let (caller, seen) = user();
@@ -232,8 +234,8 @@ fn session(harp: &str) -> AnswerTarget {
     AnswerTarget::Session(harp.to_string())
 }
 
-// An ask target is an ask id and a session target is a harp, whatever the text looks like: the
-// kind is the caller's, never read from the text's shape.
+/// An ask target is an ask id and a session target is a harp, whatever the text looks like: the
+/// kind is the caller's, never read from the text's shape.
 #[tokio::test]
 async fn a_target_kind_is_taken_as_given_not_guessed_from_the_text() {
     let (caller, seen) = user();
@@ -259,6 +261,8 @@ async fn a_target_kind_is_taken_as_given_not_guessed_from_the_text() {
     );
 }
 
+/// An ask is found by its own name, or by the harp of the one session with a
+/// waiting ask; no waiting ask or two are refused, the second naming both asks.
 #[tokio::test]
 async fn an_ask_is_named_by_its_name_or_by_its_harp_while_one_waits() {
     let (caller, seen) = user();
@@ -303,8 +307,8 @@ async fn an_ask_is_named_by_its_name_or_by_its_harp_while_one_waits() {
     );
 }
 
-// The client names the ask and the option, and mints the answer's id; the
-// daemon owns the key and the ask's stream.
+/// The client names the ask and the option, and mints the answer's id; the
+/// daemon owns the key and the ask's stream.
 #[tokio::test]
 async fn an_answer_names_the_ask_its_option_and_message_and_the_id_minted_for_it() {
     let (caller, seen) = user();
@@ -320,8 +324,8 @@ async fn an_answer_names_the_ask_its_option_and_message_and_the_id_minted_for_it
     );
 }
 
-// An ask of another project is answered by its own full name, wherever the
-// command runs.
+/// An ask of another project is answered by its own full name, wherever the
+/// command runs.
 #[tokio::test]
 async fn an_answer_to_another_projects_ask_names_it_in_full() {
     let (caller, seen) = user();
@@ -336,8 +340,8 @@ async fn an_answer_to_another_projects_ask_names_it_in_full() {
     );
 }
 
-// The daemon's refusals of an answer are the approvals domain's, typed with
-// what they say, read back as they came.
+/// The daemon's refusals of an answer are the approvals domain's, typed with
+/// what they say, read back as they came.
 #[tokio::test]
 async fn a_refused_answer_is_the_approvals_domains_typed_refusal_read_back() {
     let (caller, seen) = user();
@@ -362,9 +366,9 @@ async fn a_refused_answer_is_the_approvals_domains_typed_refusal_read_back() {
     );
 }
 
-// An ask's stream is the one its uid names: a uid that is no UUID is refused,
-// and no fact is recorded on the nil UUID's stream, where every such ask's
-// withdrawal would meet.
+/// An ask's stream is the one its uid names: a uid that is no UUID is refused,
+/// and no fact is recorded on the nil UUID's stream, where every such ask's
+/// withdrawal would meet.
 #[tokio::test]
 async fn a_withdrawal_of_an_ask_whose_uid_is_no_uuid_is_refused_and_sends_nothing() {
     let seen = Arc::new(Mutex::new(Seen::default()));
@@ -393,6 +397,8 @@ async fn a_withdrawal_of_an_ask_whose_uid_is_no_uuid_is_refused_and_sends_nothin
     assert!(seen.lock().unwrap().books.is_empty(), "nothing was sent");
 }
 
+/// A session's ask, wait and withdrawal each reach the daemon as that session's
+/// own call, the withdrawal as a keyed fact carrying the reason.
 #[tokio::test]
 async fn a_sessions_ask_wait_and_withdrawal_reach_the_daemon_as_its_own() {
     let seen = Arc::new(Mutex::new(Seen::default()));
@@ -451,6 +457,8 @@ async fn a_sessions_ask_wait_and_withdrawal_reach_the_daemon_as_its_own() {
     }
 }
 
+/// A user caller has no session to ask as, so creating an approval fails
+/// without calling the daemon.
 #[tokio::test]
 async fn the_user_has_no_session_to_ask_as() {
     let (caller, seen) = user();
@@ -458,8 +466,8 @@ async fn the_user_has_no_session_to_ask_as() {
     assert!(seen.lock().unwrap().asked.is_empty());
 }
 
-// A settled ask's refusal is read back as the ask and how it was settled;
-// any other error is none.
+/// A settled ask's refusal is read back as the ask and how it was settled;
+/// any other error is none.
 #[test]
 fn a_settled_refusal_is_read_back_as_its_ask_and_how() {
     let refused = CallError::Refused(Rejection::Approvals(ApprovalsRejection::ApprovalSettled {
@@ -476,8 +484,8 @@ fn a_settled_refusal_is_read_back_as_its_ask_and_how() {
     assert_eq!(settled_of(&other), None);
 }
 
-// The client's approvals reads, as session-cli reaches them
-// (`ApprovalAnswers`): each asks the daemon.
+/// The client's approvals reads, as session-cli reaches them
+/// (`ApprovalAnswers`): each asks the daemon.
 #[tokio::test]
 async fn the_answers_port_reads_through_the_daemon() {
     let (caller, seen) = user();
@@ -500,6 +508,7 @@ async fn the_answers_port_reads_through_the_daemon() {
 // A stream's pages read from its start are a book whose next sequence
 // follows its last page; none, the next is 0.
 
+/// An ask's short name is the last segment of its resource name.
 #[test]
 fn an_ask_is_named_by_the_last_part_of_its_name() {
     let approval = v1::Approval {
@@ -513,6 +522,8 @@ fn an_ask_is_named_by_the_last_part_of_its_name() {
 
 const OTHER: &str = "projects/stipulate-unmade-pedicure";
 
+/// An ask given by another project's full name is read there, not under the
+/// caller's project.
 #[tokio::test]
 async fn an_ask_of_another_project_is_named_by_its_full_name_and_read_there() {
     let (caller, seen) = user();
@@ -528,6 +539,7 @@ fn anywhere() -> (Caller<Reached>, Arc<Mutex<Seen>>) {
     (caller, seen)
 }
 
+/// A caller outside any project can still read an ask given by its full name.
 #[tokio::test]
 async fn an_ask_is_named_in_full_from_a_directory_in_no_project() {
     let (caller, seen) = anywhere();
@@ -537,6 +549,8 @@ async fn an_ask_is_named_in_full_from_a_directory_in_no_project() {
     assert_eq!(seen.lock().unwrap().asked, [format!("get {name}")]);
 }
 
+/// Outside a project a bare ask name or a harp cannot be resolved, so the call
+/// is refused asking for the full name, and the daemon is not called.
 #[tokio::test]
 async fn a_bare_ask_name_or_a_harp_outside_a_project_is_refused_naming_the_full_name() {
     let (caller, seen) = anywhere();

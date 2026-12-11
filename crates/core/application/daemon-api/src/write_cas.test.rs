@@ -107,6 +107,7 @@ async fn registry_write(read: Option<&[u8]>, new: &[u8]) -> (Writing, Arc<dyn De
     (w, Arc::new(Planned(plan)))
 }
 
+/// A remote write is made when the registry is as its plan read it.
 #[tokio::test]
 async fn test_a_remote_write_is_made_over_the_registry_its_plan_read() {
     let (w, plan) = registry_write(Some(b"remotes: {}\n"), b"remotes: {origin: 1}\n").await;
@@ -120,6 +121,7 @@ async fn test_a_remote_write_is_made_over_the_registry_its_plan_read() {
     );
 }
 
+/// A remote write is refused as a stale plan when the registry changed since the plan read it, and the hand edit is kept.
 #[tokio::test]
 async fn test_a_remote_write_over_a_registry_changed_since_it_was_read_is_refused_and_the_edit_kept(
 ) {
@@ -148,6 +150,7 @@ async fn test_a_remote_write_over_a_registry_changed_since_it_was_read_is_refuse
     );
 }
 
+/// A remote write planned over no registry file is refused as stale when a file appeared meanwhile, and that file is kept.
 #[tokio::test]
 async fn test_a_remote_write_where_no_registry_was_read_is_refused_when_one_appeared() {
     let (w, plan) = registry_write(None, b"remotes: {origin: 1}\n").await;
@@ -211,6 +214,7 @@ async fn pull_write() -> (Writing, Arc<dyn DepsPlans>) {
     (w, Arc::new(Planned(plan)))
 }
 
+/// A pull writes the new lock and takes away the cache trees its plan read.
 #[tokio::test]
 async fn test_a_pull_writes_the_lock_and_takes_the_trees_it_read() {
     let (w, plan) = pull_write().await;
@@ -225,8 +229,8 @@ async fn test_a_pull_writes_the_lock_and_takes_the_trees_it_read() {
     assert_eq!(disk(&w.operations, OLD_FILE), None, "the tree is taken");
 }
 
-// A pull under a request id that is no UUID is refused with its own code and
-// makes nothing; under a UUID it is made once however often it is sent.
+/// A pull under a request id that is no UUID is refused with its own code and
+/// makes nothing; under a UUID it is made once however often it is sent.
 #[tokio::test]
 async fn test_a_pull_under_a_request_id_that_is_no_uuid_is_refused_and_makes_nothing() {
     let (w, plan) = pull_write().await;
@@ -241,6 +245,7 @@ async fn test_a_pull_under_a_request_id_that_is_no_uuid_is_refused_and_makes_not
     assert!(disk(&w.operations, OLD_FILE).is_some(), "nothing taken");
 }
 
+/// Retrying a pull under the same request id makes its writes once, not twice.
 #[tokio::test]
 async fn test_a_pull_retried_under_its_request_id_is_made_once() {
     let (w, plan) = pull_write().await;
@@ -256,6 +261,7 @@ async fn test_a_pull_retried_under_its_request_id_is_made_once() {
     );
 }
 
+/// A pull is refused as stale when the lock changed since it was read; the hand edit is kept and nothing after the lock is made.
 #[tokio::test]
 async fn test_a_pull_over_a_lock_changed_since_it_was_read_is_refused_and_the_edit_kept() {
     let (w, plan) = pull_write().await;
@@ -274,6 +280,7 @@ async fn test_a_pull_over_a_lock_changed_since_it_was_read_is_refused_and_the_ed
     );
 }
 
+/// A pull does not take away a cache tree that gained a file since it was read, so the hand-made file is kept.
 #[tokio::test]
 async fn test_a_pull_over_a_tree_that_gained_a_file_since_it_was_read_keeps_the_tree() {
     let (w, plan) = pull_write().await;
@@ -307,6 +314,7 @@ fn clean(id: &str) -> v1::CleanRequest {
     }
 }
 
+/// A clean takes the cache trees it read and answers that it applied.
 #[tokio::test]
 async fn test_a_clean_takes_the_cache_trees_it_read() {
     let w = writing_with_a_cache().await;
@@ -320,6 +328,7 @@ async fn test_a_clean_takes_the_cache_trees_it_read() {
     assert_eq!(disk(&w.operations, CACHED), None, "the cache tree is taken");
 }
 
+/// A clean is refused when a cache file changed since it was read, and the changed file is kept.
 #[tokio::test]
 async fn test_a_clean_over_a_cache_file_changed_since_it_was_read_is_refused_and_the_file_kept() {
     let w = writing_with_a_cache().await;
@@ -337,6 +346,7 @@ async fn test_a_clean_over_a_cache_file_changed_since_it_was_read_is_refused_and
     );
 }
 
+/// The fixtures agree: the library the plan reads holds the same config text the disk was seeded with.
 #[tokio::test]
 async fn test_the_config_the_plan_read_is_the_one_the_writer_judges() {
     // A guard on the fixtures these tests rest on: the plan's library holds

@@ -21,7 +21,7 @@ fn tree(files: &[(&str, &str, bool)]) -> Tree {
 
 const ENVELOPE: &str = "schema_version: 4\nversion: 1.0.0\n";
 
-// pin_change.go diffPin: a first pin is everything the bundle carries.
+/// A first pin has no earlier side, so everything the bundle carries is listed as added, items and files alike.
 #[test]
 fn test_a_first_pin_lists_every_item_and_file() {
     let to = tree(&[
@@ -60,6 +60,7 @@ fn test_a_first_pin_lists_every_item_and_file() {
     );
 }
 
+/// A move between two pins lists only what differs, carrying both sides' shas and versions: modified and removed items and files, with unchanged ones left out.
 #[test]
 fn test_a_move_lists_what_differs_between_the_two_trees() {
     let from = tree(&[
@@ -116,8 +117,7 @@ fn test_a_move_lists_what_differs_between_the_two_trees() {
     );
 }
 
-// diffTreeFiles / isScript: only a script gets a diff: an executable file, or
-// one under scripts/.
+/// Only a script (an executable file or one under `scripts/`) gets a text diff; other changed files are listed without one.
 #[test]
 fn test_only_a_script_is_shown_as_a_diff() {
     let from = tree(&[
@@ -183,7 +183,7 @@ fn test_only_a_script_is_shown_as_a_diff() {
     );
 }
 
-// A file whose only change is its exec bit is a change.
+/// A file whose only change is its exec bit counts as modified.
 #[test]
 fn test_a_file_that_became_executable_is_modified() {
     let from = tree(&[("bundle.yaml", ENVELOPE, false), ("t", "x\n", false)]);
@@ -206,8 +206,7 @@ fn test_a_file_that_became_executable_is_modified() {
     assert_eq!(change.files[0].change, Change::Modified);
 }
 
-// pinChanges: an entry whose content cannot be read as a bundle is still
-// listed, by its header and files, and the reason is warned.
+/// A tree that cannot be read as a bundle is still listed by its files, and the pin is reported as unreadable with its identity and sha.
 #[test]
 fn test_a_tree_that_is_not_a_bundle_is_listed_by_its_files_with_a_warning() {
     let to = tree(&[("README.md", "hi\n", false)]);
@@ -228,8 +227,7 @@ fn test_a_tree_that_is_not_a_bundle_is_listed_by_its_files_with_a_warning() {
     assert_eq!(unreadable[0].sha, A_SHA);
 }
 
-// The disclosure carries the fields Go's did (OD-40, B4: its json is now
-// the API's `PinChange`, deps-cli's; this holds what it is made from).
+/// A pin change carries the fields the earlier disclosure had: identity, shas, the item with what it runs (values fingerprinted, not shown) and the file list.
 #[test]
 fn test_the_change_carries_the_fields_gos_did() {
     let to = tree(&[
@@ -288,8 +286,7 @@ fn moved(from: (&str, &str), to: (&str, &str)) -> Option<Compat> {
     .compat
 }
 
-// Owner ruling, 2026-11-04: a pin change is classified by semver where the
-// versions parse as it.
+/// A move between two semver tags is classified by semver: a major bump (or a minor bump below 1.0) is breaking, a minor bump above it compatible.
 #[test]
 fn test_a_move_between_two_tags_is_classified_by_semver() {
     assert_eq!(
@@ -306,15 +303,14 @@ fn test_a_move_between_two_tags_is_classified_by_semver() {
     );
 }
 
-// A tag that is not semver is evidence of a possible break, never a refusal.
+/// A tag that is not semver is evidence of a possible break, never a refusal, so the move is classified unknown.
 #[test]
 fn test_a_move_between_tags_that_are_not_semver_is_unknown() {
     assert_eq!(moved(("main", ""), ("dev", "")), Some(Compat::Unknown));
     assert_eq!(moved(("stable", ""), ("v2.0.0", "")), Some(Compat::Unknown));
 }
 
-// Tracking a branch leaves no tag; the bundle's own declared version is what
-// is left to read.
+/// Tracking a branch leaves no tag, so the bundles' own declared versions are read instead, and missing or unchanged versions classify as unknown.
 #[test]
 fn test_a_move_with_no_tags_is_read_from_the_manifest_versions() {
     assert_eq!(moved(("", "1.0.0"), ("", "2.0.0")), Some(Compat::Breaking));
@@ -327,7 +323,7 @@ fn test_a_move_with_no_tags_is_read_from_the_manifest_versions() {
     assert_eq!(moved(("", "1.0.0"), ("", "")), Some(Compat::Unknown));
 }
 
-// Both tags speak before the manifests do.
+/// When both tags are present they decide the classification before the manifests' versions are consulted.
 #[test]
 fn test_the_tags_are_read_before_the_manifests() {
     assert_eq!(
@@ -336,6 +332,7 @@ fn test_the_tags_are_read_before_the_manifests() {
     );
 }
 
+/// A first pin has nothing to compare against, so it has no compatibility classification.
 #[test]
 fn test_a_first_pin_has_no_classification() {
     let to = tree(&[("bundle.yaml", ENVELOPE, false)]);
@@ -352,27 +349,7 @@ fn test_a_first_pin_has_no_classification() {
     assert_eq!(change.compat, None);
 }
 
-#[test]
-fn test_a_classified_move_carries_its_classification() {
-    let from = tree(&[("bundle.yaml", ENVELOPE, false)]);
-    let (change, _) = diff_pin(
-        "i",
-        "u",
-        Some(Side {
-            sha: A_SHA,
-            version: "v1.0.0",
-            tree: &from,
-        }),
-        Side {
-            sha: B_SHA,
-            version: "v2.0.0",
-            tree: &from,
-        },
-    );
-    assert_eq!(change.compat, Some(Compat::Breaking));
-}
-
-// A tag on only one side is no pair of tags: the manifests are read instead.
+/// A tag on only one side is not a pair of tags, so the manifests' versions are read instead.
 #[test]
 fn test_a_tag_on_one_side_only_leaves_the_manifests_to_speak() {
     assert_eq!(

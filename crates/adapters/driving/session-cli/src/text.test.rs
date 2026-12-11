@@ -4,6 +4,7 @@ use coded_diagnostic::Diagnostic as _;
 
 use super::{texts, Text};
 
+/// Every text is said in English from the catalog, never as its code and never with an unfilled placeholder.
 #[test]
 fn every_text_is_said_from_the_catalog_and_never_as_its_code() {
     for text in texts() {
@@ -21,6 +22,7 @@ fn every_text_is_said_from_the_catalog_and_never_as_its_code() {
     }
 }
 
+/// The answer, trust and ask lines keep their exact English wording, including the formatted dates.
 #[test]
 fn the_listing_and_the_trust_lines_are_said_as_before() {
     let t = |v: &str| v.to_string();

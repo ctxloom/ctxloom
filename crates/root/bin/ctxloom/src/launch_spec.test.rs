@@ -63,9 +63,9 @@ fn naming(word: &str) -> Vec<String> {
         .collect()
 }
 
-// Row 4, pattern 1: the launcher acts on `pending-launches` alone (the
-// run's enqueue, and the session's mint and loadout), never on a payload the
-// enqueuing caller hands it through a mutex map.
+/// Row 4, pattern 1: the launcher acts on `pending-launches` alone (the
+/// run's enqueue, and the session's mint and loadout), never on a payload the
+/// enqueuing caller hands it through a mutex map.
 #[test]
 fn test_the_launcher_has_no_orders_handed_to_it() {
     let table = concat!("Ord", "ers");
@@ -81,9 +81,9 @@ fn test_the_launcher_has_no_orders_handed_to_it() {
     );
 }
 
-// Rows 7, 8, 22: a child's launch inputs ride its `LaunchChild` and
-// `ChildLaunched`, so the hand-off file, the client program kept in the
-// daemon's memory and the daemon's environment cache are gone.
+/// Rows 7, 8, 22: a child's launch inputs ride its `LaunchChild` and
+/// `ChildLaunched`, so the hand-off file, the client program kept in the
+/// daemon's memory and the daemon's environment cache are gone.
 #[test]
 fn test_no_hand_off_file_no_handed_programs_and_no_environment_cache() {
     for word in [concat!("Handed", "Programs"), concat!("Hand", "Offs")] {
@@ -100,8 +100,8 @@ fn test_no_hand_off_file_no_handed_programs_and_no_environment_cache() {
     );
 }
 
-// Row 3: the distill reaction is a policy on the turn's recorded answer, not
-// a callback held in memory (lost with the daemon).
+/// Row 3: the distill reaction is a policy on the turn's recorded answer, not
+/// a callback held in memory (lost with the daemon).
 #[test]
 fn test_no_reaction_callback_is_held_in_memory() {
     let word = concat!("Re", "action");
@@ -112,8 +112,8 @@ fn test_no_reaction_callback_is_held_in_memory() {
     assert!(hits.is_empty(), "the {word} port remains in: {hits:#?}");
 }
 
-// Row 4: a hosted child's asks take their run, engine, agent and timeout from
-// the stream, so the loop keeps no asker for the API to read.
+/// Row 4: a hosted child's asks take their run, engine, agent and timeout from
+/// the stream, so the loop keeps no asker for the API to read.
 #[test]
 fn test_the_loop_keeps_no_asker_for_the_api_to_read() {
     let word = concat!("As", "ker");
@@ -124,8 +124,8 @@ fn test_the_loop_keeps_no_asker_for_the_api_to_read() {
     assert!(hits.is_empty(), "the {word} remains in: {hits:#?}");
 }
 
-// Item 7: the user's engine settings are a stream of their own: the proto is
-// compiled by a wire crate, and a domain crate and its scanner exist.
+/// Item 7: the user's engine settings are a stream of their own: the proto is
+/// compiled by a wire crate, and a domain crate and its scanner exist.
 #[test]
 fn test_the_user_settings_stream_has_a_domain_and_a_wire_crate() {
     let root = super::repo_root();
@@ -171,10 +171,10 @@ fn rust_build_scripts() -> Vec<(String, String)> {
         .collect()
 }
 
-// Item 6 and the Sealed reference: the proto's secret-bearing fields name the
-// Sealed message of angzarr-sealed once the crate is in the lock. While it is
-// not, each is a `bytes` field carrying its encoding, marked with a TODO; this
-// test fails when the crate is locked and a TODO stays.
+/// Item 6 and the Sealed reference: the proto's secret-bearing fields name the
+/// Sealed message of angzarr-sealed once the crate is in the lock. While it is
+/// not, each is a `bytes` field carrying its encoding, marked with a TODO; this
+/// test fails when the crate is locked and a TODO stays.
 #[test]
 fn test_no_sealed_todo_is_left_once_angzarr_sealed_is_locked() {
     let root = super::repo_root();

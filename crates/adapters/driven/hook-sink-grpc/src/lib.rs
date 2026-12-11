@@ -11,9 +11,11 @@
 //! speak TLS, or whose certificate is not the pinned one, expired, or does not
 //! name the host dialed, is unavailable, never retried in the clear.
 //!
-//! `deliver` is synchronous, so the sink owns a small current-thread runtime
-//! (on a thread of its own, so it may be called from inside another runtime)
-//! and blocks on the call. The deadline `within` bounds the WHOLE call, the
+//! `deliver` is synchronous, so it blocks on the call on the process's
+//! [`HookLine`] (from a thread of its own, so it may be called from inside
+//! another runtime). The line keeps ONE channel per listener for the whole
+//! process, so a health probe and every delivery of a hook share one TLS
+//! connection; tonic re-dials it once if it drops. The deadline `within` bounds the WHOLE call, the
 //! connect included: a dead or stuck listener costs a hook at most its budget
 //! and the hook fails open.
 //!
@@ -53,6 +55,7 @@ use angzarr_embedded::v1::{CommandBook, DeliveryOutcome};
 use angzarr_proto_transport_distributed::v1::command_handler_coordinator_service_client::CommandHandlerCoordinatorServiceClient;
 use angzarr_proto_transport_distributed::v1::CommandResult;
 use daemon_proto::{v1, Packages};
+use hook_line::HookLine;
 use prost::{Message, Name};
 use run_ports::{Bearer, Delivery, FactSink, Infrastructure, PublicCert};
 use tonic::metadata::MetadataValue;
@@ -147,19 +150,7 @@ impl GrpcSink {
     }
 
     fn block_on(&self, book: CommandBook, offer: Option<&Packages>, within: Duration) -> Delivery {
-        let runtime = match tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .enable_io()
-            .build()
-        {
-            Ok(runtime) => runtime,
-            Err(e) => {
-                return Delivery::Unavailable {
-                    detail: self.scrub(format!("no runtime to deliver on: {e}")),
-                }
-            }
-        };
-        runtime.block_on(async {
+        HookLine::process().block_on(async {
             match tokio::time::timeout(within, self.call(book, offer)).await {
                 Err(_) => Delivery::TimedOut,
                 Ok(Ok(result)) => delivery_of_result(&result),
@@ -229,12 +220,14 @@ impl FactSink for GrpcSink {
 /// completes from outliving a caller that waits on no deadline.
 const CONNECT_BOUND: Duration = Duration::from_secs(30);
 
-/// A channel to the listener at the URL `endpoint`, over TLS pinning `cert`
-/// as its ONLY root (no system roots, no webpki roots); the server's name is
-/// the URL's host (an IP literal or a runtime's host alias), which the
-/// certificate must name.
+/// The process's channel to the listener at the URL `endpoint`, over TLS
+/// pinning `cert` as its ONLY root (no system roots, no webpki roots); the
+/// server's name is the URL's host (an IP literal or a runtime's host
+/// alias), which the certificate must name. Dialed once per process
+/// ([`HookLine::channel`]).
 async fn connect(endpoint: &str, cert: &PublicCert) -> Result<Channel, Failed> {
-    local_dial::pinned_channel(endpoint, cert, CONNECT_BOUND)
+    HookLine::process()
+        .channel(endpoint, cert, CONNECT_BOUND)
         .await
         .map_err(|e| Failed::Transport(format!("cannot reach the listener: {e}")))
 }
@@ -394,14 +387,7 @@ pub fn health(endpoint: &str, cert: &PublicCert, within: Duration, readiness: &s
     std::thread::scope(|scope| {
         scope
             .spawn(|| {
-                let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-                    .enable_time()
-                    .enable_io()
-                    .build()
-                else {
-                    return Health::Down;
-                };
-                runtime.block_on(async {
+                HookLine::process().block_on(async {
                     tokio::time::timeout(within, async {
                         let Ok(channel) = connect(endpoint, cert).await else {
                             return Health::Down;

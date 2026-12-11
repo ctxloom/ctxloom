@@ -4,9 +4,7 @@ use crate::fixtures::World;
 
 const SESSION: &str = "projects/swift-amber-falcon/sessions/brisk-copper-moth";
 
-// No daemon serves this home: the count is 0 and none is started (a unit
-// test's executable never spawns itself as the daemon, so the log is the
-// witness for the end-to-end scenario in session_approvals.feature).
+/// With no daemon serving the home, the statusline's waiting-ask count is 0 and no daemon is started (a unit test's executable never spawns itself as the daemon).
 #[test]
 fn test_no_daemon_serving_counts_no_ask() {
     let mut world = World::new("statusline-asks-no-daemon");
@@ -14,6 +12,7 @@ fn test_no_daemon_serving_counts_no_ask() {
     assert_eq!(super::waiting(&world.env()), 0);
 }
 
+/// A session name that carries no project is counted as having no waiting ask rather than failing the statusline.
 #[test]
 fn test_a_session_naming_no_project_counts_no_ask() {
     let mut world = World::new("statusline-asks-no-project");
@@ -21,6 +20,7 @@ fn test_a_session_naming_no_project_counts_no_ask() {
     assert_eq!(super::waiting(&world.env()), 0);
 }
 
+/// With no session in the environment the statusline shows no waiting asks.
 #[test]
 fn test_no_session_counts_no_ask() {
     let world = World::new("statusline-asks-no-session");

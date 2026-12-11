@@ -1,0 +1,20 @@
+id: test-fn
+language: rust
+severity: hint
+message: A test function (any attribute whose path ends in `test`).
+note: >
+  Selects every fn that carries a test attribute (`#[test]`, `#[tokio::test]`,
+  `#[tokio::test(flavor = ..)]`), however many other attributes or comments sit
+  between the attribute and the fn. scripts/test-doc-check.sh then judges the
+  doc comment above each one.
+rule:
+  kind: function_item
+  follows:
+    kind: attribute_item
+    regex: '(?s)^#\[\s*([A-Za-z_][A-Za-z0-9_]*::)*test\s*(\(.*\))?\s*\]$'
+    stopBy:
+      not:
+        any:
+          - kind: attribute_item
+          - kind: line_comment
+          - kind: block_comment

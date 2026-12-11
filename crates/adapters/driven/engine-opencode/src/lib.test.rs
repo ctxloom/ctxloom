@@ -5,6 +5,7 @@ use surface_ports::{Claim, EngineSurfaces, Inputs, Kind};
 
 use super::*;
 
+/// The context is planned as a section of `AGENTS.md`, or of the context file the inputs name instead.
 #[test]
 fn test_the_context_is_a_section_of_agents_md_or_the_file_asked_for() {
     let inputs = Inputs {
@@ -28,6 +29,7 @@ fn test_the_context_is_a_section_of_agents_md_or_the_file_asked_for() {
     );
 }
 
+/// At rest opencode carries only the context; every other kind plans nothing, and the context also rides the launch so a copy at rest would double it.
 #[test]
 fn test_it_carries_the_context_alone_and_a_launch_carries_it_itself() {
     let engine = Opencode::new();
@@ -52,6 +54,7 @@ fn test_it_carries_the_context_alone_and_a_launch_carries_it_itself() {
     assert_eq!(engine.codec().unified_event("chat.message"), "turn_start");
 }
 
+/// The hook events opencode cannot fire are listed in order, each with the reason it is lost.
 #[test]
 fn test_its_losses_are_the_events_the_plugin_has_no_trigger_for_and_say_why() {
     let losses = Opencode::new().hook_losses();

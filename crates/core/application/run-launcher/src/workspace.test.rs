@@ -13,6 +13,8 @@ use super::{place_workspace, Axis};
 
 const WORK: &str = "/h/.ctxloom/worktrees/calm-otter/amber-swift-owl";
 
+/// With no workspace axis the engine runs in the live project and the worktree port is never
+/// asked.
 #[test]
 fn the_live_project_asks_the_port_nothing() {
     let port = Scripted::new(checkout);
@@ -22,6 +24,8 @@ fn the_live_project_asks_the_port_nothing() {
     assert!(port.asked.lock().unwrap().is_empty());
 }
 
+/// The worktree axis runs the engine in a per-agent checkout under the session's checkouts
+/// directory, asking the port for exactly that.
 #[test]
 fn a_worktree_places_the_engine_in_its_checkout() {
     let port = Scripted::new(checkout);
@@ -42,6 +46,8 @@ fn a_worktree_places_the_engine_in_its_checkout() {
     );
 }
 
+/// When no worktree can be made, the launch fails with the port's own error instead of silently
+/// running in the live project.
 #[test]
 fn a_worktree_that_cannot_be_had_is_refused_not_degraded() {
     let port = Scripted::new(unavailable);
@@ -54,6 +60,7 @@ fn a_worktree_that_cannot_be_had_is_refused_not_degraded() {
     assert_eq!(error.code(), unavailable.code());
 }
 
+/// A worktree request with no checkouts directory is refused before the port is asked.
 #[test]
 fn a_session_with_no_checkouts_directory_is_refused_and_the_port_is_not_asked() {
     let port = Scripted::new(checkout);
@@ -66,6 +73,7 @@ fn a_session_with_no_checkouts_directory_is_refused_and_the_port_is_not_asked() 
     assert!(port.asked.lock().unwrap().is_empty());
 }
 
+/// A worktree the port refuses fails the launch with the port's error code.
 #[test]
 fn a_refused_worktree_is_the_launchs_failure() {
     let port = Scripted::new(refused);
@@ -74,6 +82,8 @@ fn a_refused_worktree_is_the_launchs_failure() {
     assert_eq!(error.code(), "run-ports-records-bad-path");
 }
 
+/// Only the word "worktree" selects the worktree axis; any other word, including empty, means
+/// the live project, and each axis round-trips to its word.
 #[test]
 fn the_axis_is_named_by_its_word_and_anything_else_is_the_project() {
     assert_eq!(Axis::of("worktree"), Axis::Worktree);
@@ -83,7 +93,7 @@ fn the_axis_is_named_by_its_word_and_anything_else_is_the_project() {
     assert_eq!(Axis::None.word(), "none");
 }
 
-// What the launch writes into a checkout is hidden from git there.
+/// What the launch writes into a checkout is hidden from git there.
 #[test]
 fn a_worktree_hides_what_the_launch_writes_into_it() {
     let port = Scripted::new(checkout);

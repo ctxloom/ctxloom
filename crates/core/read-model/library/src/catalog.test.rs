@@ -17,7 +17,7 @@ fn strings(of: &[&str]) -> Vec<String> {
     of.iter().map(ToString::to_string).collect()
 }
 
-// item_tags_test.go: TestListAllFragments_TagsAreEachListedOnce
+/// An item's tags are its bundle's tags followed by its own, each listed once.
 #[test]
 fn test_an_items_tags_are_the_bundles_then_its_own_each_once() {
     let cat = catalog_of(&[(
@@ -33,7 +33,8 @@ fn test_an_items_tags_are_the_bundles_then_its_own_each_once() {
     );
 }
 
-// listing_order_test.go: TestCatalog_ListAll_ItemsListByNameWithinABundle
+/// Fragments and commands list by name within a bundle, whatever order they are declared
+/// in.
 #[test]
 fn test_items_list_by_name_within_a_bundle() {
     let items = "  zulu: {content: z}\n  alpha: {content: a}\n  mike: {content: m}\n  echo: {content: e}\n  kilo: {content: k}\n  bravo: {content: b}\n  yankee: {content: y}\n  charlie: {content: c}\n";
@@ -48,8 +49,8 @@ fn test_items_list_by_name_within_a_bundle() {
     assert_eq!(names(&cat.list_commands()), want);
 }
 
-// catalog.go sortReads: bundles list by name, so a listing is a function of
-// the corpus whatever order the entries came in.
+/// Bundles list by name whatever order they arrive in, so a listing depends only on the
+/// corpus.
 #[test]
 fn test_bundles_list_by_name_whatever_order_they_arrive_in() {
     let cat = catalog_of(&[("beta", BETA), ("alpha", ALPHA)]);
@@ -67,8 +68,8 @@ fn test_bundles_list_by_name_whatever_order_they_arrive_in() {
     );
 }
 
-// catalog.go Lookup: a bundle is its name, ctxloom+local:<name> or the older
-// ctxloom:local@bundles/<name>; a miss is "bundle not found: <ask>".
+/// A bundle is found by its bare name, its `ctxloom+local:` form or the older
+/// `ctxloom:local@` form; a miss says bundle not found.
 #[test]
 fn test_a_bundle_is_found_by_every_spelling_of_its_name() {
     let cat = corpus();
@@ -87,7 +88,8 @@ fn test_a_bundle_is_found_by_every_spelling_of_its_name() {
     ));
 }
 
-// item_ask_test.go: TestReadCommand_PromptsAliasReachesTheSameItem
+/// A command is reachable by `commands/` or `prompts/` and both give the same item and
+/// reference.
 #[test]
 fn test_the_prompts_alias_reaches_the_same_command() {
     let cat = catalog_of(&[(
@@ -103,7 +105,8 @@ fn test_the_prompts_alias_reaches_the_same_command() {
     assert_eq!(via_prompts[0].item, "deploy");
 }
 
-// item_ask_test.go: TestReadFragment_CommandSelectorIsRefusedByKindNotByHash
+/// A fragment read given a command selector is refused for its kind, saying it selects a
+/// prompt.
 #[test]
 fn test_a_command_selector_given_to_a_fragment_read_is_refused_by_kind() {
     let cat = catalog_of(&[(
@@ -125,8 +128,8 @@ fn test_a_command_selector_given_to_a_fragment_read_is_refused_by_kind() {
     }
 }
 
-// bundles.go ReadFragment: a missing fragment names it and its bundle; a bare
-// name no bundle has says so.
+/// A missing fragment is reported by name and bundle, or by bare name when no bundle has
+/// it, and a present one reads with its reference and tags.
 #[test]
 fn test_a_fragment_that_is_not_there_is_named() {
     let cat = corpus();
@@ -143,7 +146,7 @@ fn test_a_fragment_that_is_not_there_is_named() {
     assert_eq!(read[0].tags, strings(&["house"]));
 }
 
-// bundles.go ByTags: the fragments carrying any of the tags, in listing order
+/// Selecting by tags returns fragments carrying any of them, in listing order.
 #[test]
 fn test_by_tags_selects_any_tag_in_listing_order() {
     let cat = corpus();
@@ -154,9 +157,8 @@ fn test_by_tags_selects_any_tag_in_listing_order() {
     assert!(cat.by_tags(&strings(&["nothing"])).is_empty());
 }
 
-// bundles.go ResolveFragmentAsk (select_test.go: TestSelect_ExplicitAndTagAsksFoldIn):
-// a bare name resolves to the qualified reference of the first bundle holding
-// it; one no bundle holds stays as written.
+/// A bare fragment name resolves to the qualified reference of the first bundle holding
+/// it, and a name no bundle holds stays as written.
 #[test]
 fn test_a_bare_fragment_ask_resolves_to_its_qualified_reference() {
     let cat = corpus();
@@ -171,8 +173,8 @@ fn test_a_bare_fragment_ask_resolves_to_its_qualified_reference() {
     );
 }
 
-// T30: an inline document's distilled form records no source digest, so it
-// is stale and never delivered (hard migrate); its original is.
+/// An inline document's distilled form records no source digest, so it is stale and never
+/// delivered; the original is served.
 #[test]
 fn test_an_inline_distilled_form_records_no_digest_and_is_never_delivered() {
     let cat = catalog_of(&[(
@@ -204,9 +206,9 @@ fn tree_catalog(files: &[(&str, &str)]) -> Catalog {
     }])
 }
 
-// T30: a tree's distilled form is delivered, when preferred, only while the
-// digest it records is its source's now; a mismatch or none is stale, and
-// the original is served.
+/// A tree's distilled form is delivered, when preferred, only while its recorded digest
+/// is its source's now; a mismatch or none is stale and the original is served, and a
+/// no-distill item is served raw.
 #[test]
 fn test_a_distilled_form_is_delivered_only_while_it_matches_its_source() {
     let fresh = distilled_file(&source_digest(b"long a\n"), "short a");
@@ -241,8 +243,8 @@ fn test_a_distilled_form_is_delivered_only_while_it_matches_its_source() {
     assert!(!d.stale_for(true));
 }
 
-// catalog.go Lookup: a name the listing shows wins, then the name a bundle
-// declares for itself; two bundles declaring one name are ambiguous.
+/// A bundle is found by the name its listing shows, then by the name it declares; two
+/// bundles declaring one name are ambiguous, and an empty or unknown name is not found.
 #[test]
 fn test_a_bundle_is_found_by_its_declared_name_and_two_of_them_are_ambiguous() {
     let cat = catalog_of(&[
@@ -271,8 +273,7 @@ fn test_a_bundle_is_found_by_its_declared_name_and_two_of_them_are_ambiguous() {
     }
 }
 
-// catalog.go Lookup: an ask that only looks like a scheme but is not a
-// reference is still a name.
+/// A listing name that only looks like a scheme is still a name.
 #[test]
 fn test_a_listing_name_that_looks_like_a_scheme_is_still_found() {
     let cat = catalog_of(&[("ctxloom+odd", "version: \"1.0\"\n")]);
@@ -306,7 +307,8 @@ fn installed_catalog() -> Catalog {
     )
 }
 
-// A bundle installed from a remote is told apart from the project's own.
+/// A bundle installed from a remote has an origin and is not local, while the project's
+/// own has none.
 #[test]
 fn test_an_installed_bundle_has_an_origin_and_is_not_local() {
     let cat = installed_catalog();
@@ -322,8 +324,8 @@ fn test_an_installed_bundle_has_an_origin_and_is_not_local() {
     assert!(catalog_of(&[("alpha", ALPHA)]).origin("alpha").is_none());
 }
 
-// An installed bundle is found by its canonical reference, whatever version
-// the reference asks for, and by no other.
+/// An installed bundle is found by its canonical reference at any version and by no other
+/// reference.
 #[test]
 fn test_an_installed_bundle_is_found_by_its_canonical_reference() {
     let cat = installed_catalog();
@@ -352,6 +354,8 @@ fn with_reprise() -> Catalog {
     )])
 }
 
+/// A registered companion is a bundle under its `ctxloom+companion:` reference; an
+/// unregistered one is not.
 #[test]
 fn test_a_companion_is_a_bundle_under_its_companion_reference() {
     let cat = with_reprise();
@@ -362,6 +366,7 @@ fn test_a_companion_is_a_bundle_under_its_companion_reference() {
     assert!(cat.lookup("ctxloom+companion:ltk").is_err());
 }
 
+/// A project bundle, or an unknown name, is not a companion.
 #[test]
 fn test_a_project_bundle_is_no_companion() {
     let cat = with_reprise();
@@ -370,6 +375,8 @@ fn test_a_project_bundle_is_no_companion() {
     assert_eq!(corpus().companion_of("ctxloom+companion:reprise"), None);
 }
 
+/// The companion entries are exactly the registered companions, listed by name, and a
+/// corpus without any has none.
 #[test]
 fn test_the_companion_entries_are_the_companions_only_by_name() {
     let cat = corpus().with_companions(vec![
@@ -397,6 +404,7 @@ fn test_the_companion_entries_are_the_companions_only_by_name() {
     assert!(corpus().companion_entries().is_empty());
 }
 
+/// An item is credited to its companion's reference, or to its local bundle.
 #[test]
 fn test_an_item_is_credited_to_its_companion_or_its_local_bundle() {
     let cat = with_reprise();
@@ -406,6 +414,8 @@ fn test_an_item_is_credited_to_its_companion_or_its_local_bundle() {
     assert_eq!(cat.source_of(alpha), "ctxloom+local:alpha");
 }
 
+/// A companion's fragment reads under the companion reference, while a project bundle's
+/// item keeps its local reference.
 #[test]
 fn test_a_companions_fragment_is_read_under_its_companion_reference() {
     let cat = with_reprise();
@@ -424,9 +434,10 @@ fn test_a_companions_fragment_is_read_under_its_companion_reference() {
     assert_eq!(alpha[0].item_ref, "ctxloom+local:alpha#fragments/rules");
 }
 
+/// A companion's fragment asks are ordered by companion reference, then fragment name.
 #[test]
 fn test_the_companions_asks_follow_the_reference_then_the_fragment_name() {
-    let mut cat = corpus().with_companions(vec![
+    let cat = corpus().with_companions(vec![
         (
             "reprise".to_string(),
             crate::document::parse_document(LOADOUT_RUN).unwrap(),
@@ -450,13 +461,10 @@ fn test_the_companions_asks_follow_the_reference_then_the_fragment_name() {
         ]
     );
     assert!(corpus().companion_fragments().is_empty());
-    cat = corpus();
-    assert!(cat.companion_fragments().is_empty());
 }
 
-// Owner rulings 110, 111 (narrowed by 117): ctxloom's built-in bundle joins
-// the catalog beside the project's, under its own name, and a local name
-// reaches it.
+/// The built-in bundle joins the catalog beside the project's under its own name, is no
+/// remote's, and is reachable by a local name.
 #[test]
 fn test_the_built_in_bundle_joins_the_catalog_and_a_local_name_finds_it() {
     let cat = corpus().with_builtins(&|_| false);
@@ -479,8 +487,7 @@ fn test_the_built_in_bundle_joins_the_catalog_and_a_local_name_finds_it() {
     assert_eq!(read[0].content, crate::builtin::SETUP_INTERVIEW);
 }
 
-// The built-in delegation fragment is listed and resolves by its qualified
-// reference.
+/// The built-in delegation fragment is listed and resolves by its qualified reference.
 #[test]
 fn test_the_built_in_delegation_fragment_is_listed_and_resolvable() {
     let cat = corpus().with_builtins(&|_| false);
@@ -493,8 +500,8 @@ fn test_the_built_in_delegation_fragment_is_listed_and_resolvable() {
     assert_eq!(read[0].content, crate::builtin::DELEGATE_FRAGMENT);
 }
 
-// A project bundle of the built-in one's name overrides it: one entry of the
-// name, the project's, and it is not built in.
+/// A project bundle with the built-in name overrides it, so there is one entry of that
+/// name and it is not built in.
 #[test]
 fn test_a_project_bundle_of_the_built_in_name_overrides_it() {
     let cat = catalog_of(&[(
@@ -514,8 +521,7 @@ fn test_a_project_bundle_of_the_built_in_name_overrides_it() {
     assert!(cat.read_command("ctxloom#prompts/setup-interview").is_err());
 }
 
-// One that is shadowed (a project bundle there that cannot be read) is not
-// added either.
+/// A built-in name shadowed by an unreadable project bundle is not added either.
 #[test]
 fn test_a_shadowed_built_in_name_is_not_added() {
     let cat = corpus().with_builtins(&|name| name == "ctxloom");
@@ -523,10 +529,8 @@ fn test_a_shadowed_built_in_name_is_not_added() {
     assert!(cat.lookup("ctxloom").is_err());
 }
 
-// A reference that selects an item (`#<kind>/<name>`) names no bundle:
-// `lookup` refuses it in every spelling (it once dropped the selector of a
-// canonical reference and answered the whole bundle, the trap behind handtest
-// D1), saying it is an item reference; `lookup_item` is its own path.
+/// A bundle lookup refuses an item reference in every spelling as not a bundle, rather
+/// than dropping the selector and answering the whole bundle.
 #[test]
 fn test_lookup_refuses_an_item_reference_in_every_spelling() {
     let cat = installed_catalog();
@@ -545,8 +549,9 @@ fn test_lookup_refuses_an_item_reference_in_every_spelling() {
     }
 }
 
-// An item reference's own path: the bundle it reaches, its kind and name, in
-// every spelling; a reference that selects nothing is no item reference.
+/// An item lookup reaches the item's bundle, kind and name in every spelling; a reference
+/// that selects nothing or an unknown kind is a syntax error and an unknown bundle is not
+/// found.
 #[test]
 fn test_lookup_item_reaches_the_items_bundle_kind_and_name() {
     let cat = installed_catalog();

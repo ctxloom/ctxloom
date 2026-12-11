@@ -3,10 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // agent.feature; OD-40 (design §5.6): a list is `ListAgentsResponse`, each
-    // agent named under the project the daemon names, the default agent
-    // saying so; `show` is the `Agent` resource itself, its definition at the
-    // top and what it resolves to under `resolved`.
+    /// `agent list` answers `ListAgentsResponse` with each agent named under the project and the default marked, `show` is the `Agent` resource with what it resolves to, and the bare noun lists.
     #[test]
     fn test_agent_list_and_show() {
         let agents = json_of(&["agent", "list"]);
@@ -35,10 +32,7 @@ mod read {
         assert!(text_of(&["agent"]).starts_with("Agents (1):\n"));
     }
 
-    // OD-40 (design §3.7): `agent show`'s json is the `Agent` message's proto3
-    // JSON, exactly: the engine blocks keyed by engine, a default left out (an
-    // unset effort is no `value`), `default` printed false, an env key's name
-    // `variable` (AIP-122), a permissions document the object itself.
+    /// `agent show` json is the `Agent` message exactly: engine blocks keyed by engine, defaults left out, `default` printed false and the resolved settings each with its source layer.
     #[test]
     fn test_agent_show_json_is_the_agent_resource() {
         let show = go(
@@ -76,8 +70,7 @@ mod read {
         assert!(resolved.get("name").is_none(), "{resolved}");
     }
 
-    // An engine block's own document is printed as written, whatever its
-    // keys; a listing with no agents is the empty `ListAgentsResponse`.
+    /// An engine block's own document is printed as written whatever its keys, and a listing with no agents is the empty `ListAgentsResponse`.
     #[test]
     fn test_an_engine_block_is_printed_as_written_and_no_agents_is_an_empty_list() {
         let layers = ["schema_version: 9\nagents:\n  rev:\n    engine: claude-code\n    engines:\n      claude-code:\n        effort: low\n        permissions:\n          defaultMode: plan\n          deny: [WebFetch]\n      opencode:\n        model: opencode/big-pickle\n"];
@@ -93,9 +86,7 @@ mod read {
         assert_eq!(none.json(), serde_json::json!({"agents": []}));
     }
 
-    // Owner ruling of 2026-11-13 (superseding 44(b) for this key): an agent's
-    // binding says its own session_home, and it resolves with the layer
-    // that said it.
+    /// An agent's own session home is shown as said and resolves with the layer that said it, falling back to its engine's.
     #[test]
     fn test_an_agent_s_session_home_is_shown_as_said_and_resolved_with_its_source() {
         let home = "schema_version: 9\nengines:\n  claude-code:\n    session_home: host\nagents:\n  own:\n    engine: claude-code\n    session_home: session\n  kept:\n    engine: claude-code\n";
@@ -131,8 +122,7 @@ mod read {
         assert!(listing.contains("    session_home: session\n"), "{listing}");
     }
 
-    // Outside a project an agent is named under the home (OQ-3), and so are
-    // the resources it references.
+    /// Outside a project an agent and the resources it references are named under the home.
     #[test]
     fn test_agent_names_are_rooted_where_the_names_say() {
         let home = go_named(&["agent", "show", "dev"], JSON, &Home);
@@ -143,9 +133,7 @@ mod read {
         );
     }
 
-    // Design §2 (AIP-122): an agent's references are resource names, the
-    // engine's and each profile's; a reference that names no place keeps its
-    // configured text (OQ-16), and an agent that names no engine names none.
+    /// An agent's engine and profile references are resource names, a reference naming no place keeps its configured text, and an agent naming no engine names none.
     #[test]
     fn test_an_agent_s_references_are_resource_names() {
         let layers = ["schema_version: 9\nagents:\n  dev:\n    engine: opencode\n    profiles: [dev, acme/base, \"demo#profiles/team\"]\n  bare:\n    profiles: [dev]\n"];
@@ -181,7 +169,7 @@ mod write {
     use library_application::fakes::ConfigScope as Scope;
     use library_application::fakes::{Setup, ENVELOPE};
 
-    // agent.feature
+    /// `agent create`, `edit`, `default` and `remove` say what they set, reject malformed flag pairs, warn on an undefined default, preview a removal until `--yes`, and answer their method's response in json.
     #[test]
     fn test_agent_verbs() {
         let (library, mem) = world();
@@ -285,8 +273,7 @@ mod write {
         );
     }
 
-    // Owner ruling of 2026-11-13: `--session-home` writes the agent's own
-    // word (a config word, never a boolean) into its binding.
+    /// `--session-home` writes the agent's own word into its binding, an empty word clears it, and an unknown word is refused.
     #[test]
     fn test_session_home_is_written_to_the_agent() {
         let (library, mem) = world();
@@ -325,8 +312,7 @@ mod write {
         assert!(bad.contains("session-home"), "{bad}");
     }
 
-    // An agent's `--description` says what it is for, in free text, into its
-    // binding; empty clears it.
+    /// `--description` writes what the agent is for into its binding, and an empty one clears it.
     #[test]
     fn test_description_is_written_to_the_agent() {
         let (library, mem) = world();
@@ -358,9 +344,7 @@ mod write {
         assert!(!mem.config(Scope::Project).unwrap().contains("description"));
     }
 
-    // j002000: a swap to an engine that cannot carry a profile's hook is shown
-    // in text as what it gives up and the command that applies it, and writes
-    // nothing.
+    /// A swap to an engine that cannot carry a profile's hook previews in text (and as `UpdateAgentResponse` in json) what it gives up and the command that applies it, and writes nothing.
     #[test]
     fn test_an_engine_swap_that_gives_something_up_previews_in_text() {
         let house: &[(&str, &str)] = &[
@@ -463,6 +447,7 @@ mod mapping {
         }
     }
 
+    /// An agent message keeps its driving and env.
     #[test]
     fn test_an_agent_keeps_its_driving_and_its_env() {
         assert_eq!(
@@ -476,6 +461,7 @@ mod mapping {
         );
     }
 
+    /// A shown agent carries its resolution error, the commands it requires and what its engine cannot carry.
     #[test]
     fn test_a_shown_agent_carries_what_it_needs_and_what_it_loses() {
         let show = AgentShow {
@@ -526,6 +512,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// Agent reads carry the command's global flags and ask for the right resource.
     #[test]
     fn test_agent_reads_carry_the_globals() {
         let (under, show) = asked_once::<v1::GetAgentRequest>(&["agent", "show", "dev"]);
@@ -547,6 +534,7 @@ mod writes_asked {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// `agent create` asks `CreateAgent` with the engine, model, effort, profiles, runtime, surfaces, roots, env and session home as given.
     #[test]
     fn test_agent_create_asks_create_agent_with_its_fields() {
         let (under, made) = asked_once::<v1::CreateAgentRequest>(&[
@@ -598,6 +586,7 @@ mod writes_asked {
         assert_eq!(agent.session_home, "session");
     }
 
+    /// `agent edit` asks `UpdateAgent` with the given fields named in its mask (an empty one is a clear), previewed first and applied with the preview's etag, or in one call with `--yes`.
     #[test]
     fn test_agent_edit_asks_its_given_fields_by_mask_previewed_then_applied() {
         use crate::tests::{go_served, Asks, Project, BARE, DEGRADED};
@@ -652,7 +641,7 @@ mod writes_asked {
         assert_eq!(yes.update_mask.unwrap().paths, ["engine"]);
     }
 
-    // A swap's preview is printed, and nothing applied.
+    /// An `agent edit` whose preview is an engine swap with nothing to confirm is printed as would-change and applies nothing.
     #[test]
     fn test_agent_edit_whose_preview_is_a_swap_applies_nothing() {
         use crate::tests::{go_served, Asks, Project, BARE, TEXT};
@@ -738,9 +727,7 @@ mod writes_asked {
         (ran, asks.requests::<v1::UpdateAgentRequest>())
     }
 
-    // Owner ruling 2026-11-18 (evening): at a terminal the swap's preview is
-    // its Confirm need; on a yes the apply is sent with the answer and the
-    // preview's etag.
+    /// At a terminal a swap's confirm need is asked, and on a yes the apply goes with the answer and the preview's etag.
     #[test]
     fn test_a_swap_confirmed_at_the_terminal_is_applied_with_the_previews_etag() {
         let (ran, sent) = swap_at_terminal(
@@ -761,7 +748,7 @@ mod writes_asked {
         );
     }
 
-    // A no at the terminal is the preview, printed, and nothing applied.
+    /// A no at the terminal prints the swap's preview and applies nothing.
     #[test]
     fn test_a_swap_declined_at_the_terminal_is_its_preview_and_applies_nothing() {
         let (ran, sent) = swap_at_terminal(vec![Box::new(swap_asking())], Some(false));
@@ -775,8 +762,7 @@ mod writes_asked {
         assert_eq!(sent.len(), 1);
     }
 
-    // What she confirmed changed before her answer reached the daemon: the
-    // apply is refused stale, and she is shown the swap again, as it is now.
+    /// A confirmed swap the daemon refuses as stale is previewed again as it is now.
     #[test]
     fn test_a_confirmed_swap_refused_stale_is_previewed_again() {
         let (ran, sent) = swap_at_terminal(
@@ -820,6 +806,7 @@ mod default_asked {
         asks.requests::<v1::SetDefaultAgentRequest>()
     }
 
+    /// `agent default <name>` asks `SetDefaultAgent` once with the name, and a bare `agent default` asks the daemon nothing.
     #[test]
     fn test_agent_default_with_a_name_asks_set_default_agent() {
         let sent = asked(&["agent", "default", "reviewer"]);

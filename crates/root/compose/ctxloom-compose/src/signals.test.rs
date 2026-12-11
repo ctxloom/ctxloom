@@ -28,6 +28,7 @@ fn still_hearing(runtime: &tokio::runtime::Runtime, task: &tokio::task::JoinHand
     !task.is_finished()
 }
 
+/// A run listens for hangup, interrupt and terminate, and a one-shot run stops on any of them, recording which was heard.
 #[test]
 fn test_a_run_hears_all_three_signals_and_a_one_shot_stops_on_each() {
     assert_eq!(
@@ -56,6 +57,7 @@ fn test_a_run_hears_all_three_signals_and_a_one_shot_stops_on_each() {
     }
 }
 
+/// The human's interactive session lets an interrupt pass to the engine but stops on a hangup or a terminate.
 #[test]
 fn test_the_humans_session_lets_an_interrupt_pass_and_stops_on_a_hangup_or_a_terminate() {
     for signal in [Signal::Hangup, Signal::Terminate] {
@@ -77,6 +79,7 @@ fn test_the_humans_session_lets_an_interrupt_pass_and_stops_on_a_hangup_or_a_ter
     }
 }
 
+/// A run stopped by a signal ends with that signal's status even if it had failed after it; a run never signalled keeps its own result.
 #[test]
 fn test_a_stopped_run_ends_as_the_signal_says_and_one_not_stopped_as_it_did() {
     let mut kept = Ok::<u8, RunControlError>(4);
@@ -115,11 +118,7 @@ fn first_heard(stops: &CommandStops) -> String {
     })
 }
 
-// Ruling 114 for a command that follows a daemon's run (a distill): its
-// stops are heard from before its first daemon call, each of the three;
-// one heard BEFORE the follow begins is told to it as heard already (its
-// race forced: the signal is raised before anything asks), and a second
-// changes nothing.
+/// A command that follows a daemon's run hears stops from before its first daemon call; one heard before the follow begins is told to it as heard already, and a later one changes nothing.
 #[test]
 fn test_a_commands_stop_heard_before_its_follow_is_told_to_it() {
     for signal in Signal::ALL {
@@ -140,7 +139,7 @@ fn test_a_commands_stop_heard_before_its_follow_is_told_to_it() {
     }
 }
 
-// Signals that cannot be listened for are said, and nothing is heard.
+/// When signals cannot be listened for, the command says why and hears nothing.
 #[test]
 fn test_a_command_that_cannot_listen_says_why() {
     let stops = CommandStops::hearing(|| Err(std::io::Error::other("no signals here")));

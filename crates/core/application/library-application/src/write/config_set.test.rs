@@ -12,6 +12,7 @@ fn world() -> (crate::Library, std::sync::Arc<crate::fakes::Mem>) {
     .fixture()
 }
 
+/// `config set` writes the key into the project layer and keeps the rest of the file.
 #[test]
 fn test_a_key_is_set_in_the_projects_layer_and_the_rest_kept() {
     let (library, mem) = world();
@@ -28,6 +29,7 @@ fn test_a_key_is_set_in_the_projects_layer_and_the_rest_kept() {
     );
 }
 
+/// `config set --home` writes into the home layer instead of the project's.
 #[test]
 fn test_home_sets_the_homes_layer() {
     let (library, mem) = world();
@@ -39,6 +41,7 @@ fn test_home_sets_the_homes_layer() {
     assert!(text.contains("premised: always"), "{text}");
 }
 
+/// An unknown key, a value the schema refuses or an empty path segment is refused and the config is untouched.
 #[test]
 fn test_an_unknown_key_or_a_value_the_schema_refuses_writes_nothing() {
     let (library, mem) = world();
@@ -53,8 +56,8 @@ fn test_an_unknown_key_or_a_value_the_schema_refuses_writes_nothing() {
     assert_eq!(mem.config(Scope::Project), before);
 }
 
-// S3 (design r11 4.6, F4): a home-only key is never written to the project
-// layer, and never to the home layer by a command that did not say `--home`.
+/// S3 (design r11 4.6, F4): a home-only key is never written to the project
+/// layer, and never to the home layer by a command that did not say `--home`.
 #[test]
 fn a_home_only_key_without_home_from_a_project_is_refused_with_the_coded_error() {
     use coded_diagnostic::Diagnostic as _;
@@ -76,6 +79,7 @@ fn a_home_only_key_without_home_from_a_project_is_refused_with_the_coded_error()
     );
 }
 
+/// A home-only key set with `--home` goes to the home layer and the advice about it is said as a notice.
 #[test]
 fn a_home_only_key_with_home_is_written_to_the_home_layer_with_its_advice() {
     let (library, mem) = world();
@@ -101,6 +105,7 @@ fn a_home_only_key_with_home_is_written_to_the_home_layer_with_its_advice() {
     assert_eq!(plain_key.advice, None);
 }
 
+/// A map list such as `isolation.projects.<p>.maps` cannot be set one value at a time and is refused.
 #[test]
 fn a_map_list_cannot_be_set_by_config_set() {
     let (library, _mem) = world();

@@ -159,8 +159,7 @@ fn project() -> Arc<Mem> {
 
 const GO_AND_RUST: &str = r#"{"hooks":{"PostToolUse":[{"matcher":"Edit|Write","hooks":[{"command":"ctxloom hook stamp-plan"}]}],"SessionStart":[{"hooks":[{"command":"ctxloom hook session-bind"},{"command":"ctxloom hook claude-code execute SessionStart"}]}]}}"#;
 
-// A Go-era hook entry is a stale hook, always: the stale row warns naming it,
-// no row of its own follows it, and nothing is rewritten.
+/// A retired hook entry in the user's settings is reported as a stale hook, naming the event, command and file, and warns without failing; doctor never rewrites the file.
 #[test]
 fn a_go_era_entry_is_a_stale_hook_and_the_file_is_left_alone() {
     let mem = project();
@@ -194,7 +193,7 @@ fn status(report: &crate::Report, check: &str) -> Status {
         .status
 }
 
-// doctor.feature: "Doctor reports every check with the shared marker vocabulary".
+/// A plain project's report carries every documented check marker, each with a detail, and does not fail.
 #[test]
 fn the_report_carries_every_marker_and_none_fails_on_a_plain_project() {
     let report = doctor(&project(), true).report(false);
@@ -215,8 +214,7 @@ fn the_report_carries_every_marker_and_none_fails_on_a_plain_project() {
     assert!(!report.failed());
 }
 
-// `doctor --check` takes a name from `NAMES`: every row a doctor makes is one,
-// and no name is listed twice.
+/// Every row a report makes is a name that `doctor --check` accepts, and that list has no duplicates.
 #[test]
 fn every_row_a_report_makes_is_a_name_check_takes() {
     let report = doctor(&project(), true).report(false);
@@ -229,8 +227,7 @@ fn every_row_a_report_makes_is_a_name_check_takes() {
     assert_eq!(names.len(), crate::NAMES.len());
 }
 
-// doctor.feature: "The scoped report keeps the capability probes and drops
-// the setup checks".
+/// The scoped dependency report keeps only the git-identity capability probe and drops the setup checks.
 #[test]
 fn deps_narrows_to_the_capability_probes() {
     let report = doctor(&project(), true).report(true);
@@ -238,8 +235,7 @@ fn deps_narrows_to_the_capability_probes() {
     assert_eq!(report.checks[0].check, "git-identity");
 }
 
-// doctor.feature: "Doctor names a stale ctxloom hook entry" (the project's
-// settings and the user's).
+/// The stale-hooks row warns about stale entries in both the project's and the user's settings, labelling each file and giving the total.
 #[test]
 fn the_stale_row_names_the_stale_entries_of_the_project_and_the_user() {
     let mem = project();
@@ -263,9 +259,7 @@ fn the_stale_row_names_the_stale_entries_of_the_project_and_the_user() {
     assert!(row.detail.ends_with("; 2 entries in all"), "{}", row.detail);
 }
 
-// Owner ruling 163: a doctor told the running binary's name reads an entry
-// running it as ctxloom's: its stale ones are found, its live ones are the
-// hooks row's.
+/// A doctor told the running binary's name reads that program's hook entries as its own: stale ones are found and live ones satisfy the hooks-registered row.
 #[test]
 fn a_doctor_calling_another_program_reads_that_programs_entries() {
     let mem = project();
@@ -280,9 +274,7 @@ fn a_doctor_calling_another_program_reads_that_programs_entries() {
     assert_eq!(status(&report, "hooks-registered"), Status::Ok);
 }
 
-// The identity is git's answer where ctxloom runs, in her own environment
-// (handtest D2): a `.gitconfig` in the doctor's home, which is ctxloom's home
-// (`CTXLOOM_DATA_DIR`), is not read for it, either way.
+/// The git-identity row is git's own answer where ctxloom runs, and a .gitconfig in the doctor's home is never consulted either way.
 #[test]
 fn the_git_identity_is_gits_answer_and_never_the_homes_gitconfig() {
     let mem = project();
@@ -297,13 +289,14 @@ fn the_git_identity_is_gits_answer_and_never_the_homes_gitconfig() {
     assert_eq!(status(&known, "git-identity"), Status::Ok);
 }
 
-// No git on the PATH is said as that, whatever an identity would answer.
+/// With no git on the PATH the identity row says so, whatever an identity would have answered.
 #[test]
 fn without_git_the_row_says_git_is_missing() {
     let report = doctor_with(&project(), false, true, true).report(true);
     assert!(report.checks[0].detail.contains("not on the PATH"));
 }
 
+/// Outside a project the setup marker warns and project files are not read.
 #[test]
 fn without_a_project_the_marker_warns_and_project_files_are_not_read() {
     let mem = Arc::new(Mem::default());
@@ -312,6 +305,7 @@ fn without_a_project_the_marker_warns_and_project_files_are_not_read() {
     assert_eq!(status(&report, "git-identity"), Status::Warn);
 }
 
+/// A report fails only when some row has Fail status; warnings and info rows never fail it.
 #[test]
 fn a_report_fails_only_when_a_row_fails() {
     let row = |status| crate::Check {
@@ -328,10 +322,7 @@ fn a_report_fails_only_when_a_row_fails() {
     assert!(!report(&[Status::Ok, Status::Warn, Status::Info]).failed());
 }
 
-// doctor.feature: "A credential nothing can run on is a fail row, and exit
-// 20": the project's config is what is checked, and the report fails; with
-// the built-in source the primary signs in, so it is a warn (owner ruling
-// 2026-11-19) and the report does not fail.
+/// A configured credential that is missing fails the report, while with the built-in source it only warns because the primary can sign in; present credentials are OK.
 #[test]
 fn a_missing_credential_fails_the_report_only_when_nothing_can_run() {
     let mem = project();
@@ -353,8 +344,7 @@ fn a_missing_credential_fails_the_report_only_when_nothing_can_run() {
     assert!(!report.failed());
 }
 
-// The home's config is a layer too: its `engines.claude-code.auth: login` stands where the
-// project says nothing.
+/// The home's config is a layer too, so its login auth mode stands where the project says nothing.
 #[test]
 fn the_homes_auth_mode_is_read_with_the_projects_config() {
     let mem = project();
@@ -375,8 +365,7 @@ fn row(report: &crate::Report, check: &str) -> crate::Check {
         .clone()
 }
 
-// Hand-test 2026-11-10: a config every run refuses (a key the schema does not
-// know) is a fail row in the run's own words, and the report fails.
+/// A config that every run would refuse, such as an unknown key, fails the setup marker in the run's own words with a remedy, and fails the report.
 #[test]
 fn a_config_every_run_refuses_fails_the_setup_marker_in_the_runs_words() {
     let mem = project();
@@ -403,7 +392,7 @@ fn a_config_every_run_refuses_fails_the_setup_marker_in_the_runs_words() {
     assert!(report.failed());
 }
 
-// The home's layer is read as a run reads it, too.
+/// The home's config layer is validated as a run reads it, and a bad one fails the setup marker naming its path.
 #[test]
 fn a_home_config_every_run_refuses_fails_the_setup_marker() {
     let mem = project();
@@ -420,10 +409,7 @@ fn a_home_config_every_run_refuses_fails_the_setup_marker() {
     );
 }
 
-// Hand-test 2026-11-10: a project whose private state git can see (no
-// nested `.ctxloom/.gitignore`, nothing in the root one) is a warning naming
-// what is exposed; the nested rules `init` writes, or
-// the same rules in the root `.gitignore`, keep it quiet.
+/// Private state that git can see warns naming what is exposed and the init remedy; the nested ignore rules init writes silence it.
 #[test]
 fn private_state_git_can_see_is_a_gitignore_warning() {
     let mem = project();
@@ -447,6 +433,7 @@ fn private_state_git_can_see_is_a_gitignore_warning() {
     assert_eq!(check.status, Status::Ok, "{check:?}");
 }
 
+/// The same private-state rules in the root .gitignore also keep the gitignore row quiet.
 #[test]
 fn private_state_ignored_from_the_root_gitignore_is_quiet() {
     let mem = project();
@@ -458,7 +445,7 @@ fn private_state_ignored_from_the_root_gitignore_is_quiet() {
     assert_eq!(check.status, Status::Ok, "{check:?}");
 }
 
-// One pattern left out is named alone.
+/// When only one private-state pattern is missing, the warning names that one alone.
 #[test]
 fn a_private_state_pattern_left_out_is_named() {
     let mem = project();
@@ -472,8 +459,7 @@ fn a_private_state_pattern_left_out_is_named() {
     assert!(!check.detail.contains("/cache"), "{}", check.detail);
 }
 
-// With no HOME of hers known, none of her files is read: never a fallback to
-// another home (CTXLOOM_DATA_DIR's), which is the two-homes defect.
+/// With no home known none of the user's files is read, with no fallback to another home, which would be the two-homes defect.
 #[test]
 fn without_her_home_none_of_her_files_is_read() {
     let mem = project();
@@ -505,7 +491,7 @@ fn without_her_home_none_of_her_files_is_read() {
         .any(|c| c.check == "stale-hooks" && c.status == Status::Warn));
 }
 
-// A doctor reporting losses asks for them, and the row names what is lost.
+/// A doctor asked to report losses adds a not-carried row that warns naming each agent and what its engine cannot carry.
 #[test]
 fn a_doctor_reporting_losses_warns_of_each() {
     use library_application::{AgentLosses, NotCarried};
@@ -528,8 +514,7 @@ fn a_doctor_reporting_losses_warns_of_each() {
     assert!(lost.detail.contains("agent dev on opencode cannot carry"));
 }
 
-// A doctor reporting unresolved agents asks for them, and the agents row
-// fails naming each (smoke 2026-11-19).
+/// A doctor asked to report unresolved agents fails the agents row naming each agent that does not resolve.
 #[test]
 fn a_doctor_reporting_unresolved_agents_fails_the_agents_row() {
     use library_application::AgentUnresolved;
@@ -567,9 +552,7 @@ impl ctxloom_ports::ForeignWorktrees for Foreign {
     }
 }
 
-// j001300: the foreign worktrees' row, asked of the project's root, sits just
-// before the stated limit, which stays last; a doctor with no worktrees port
-// has no such row.
+/// The foreign-worktrees row is asked of the project's root and sits just before the engine-ingestion limit, which stays last; without the port there is no such row.
 #[test]
 fn the_foreign_worktrees_row_is_asked_of_the_project_and_precedes_the_stated_limit() {
     let mem = project();
@@ -587,7 +570,7 @@ fn the_foreign_worktrees_row_is_asked_of_the_project_and_precedes_the_stated_lim
     assert!(!plain.checks.iter().any(|c| c.check == "foreign-worktrees"));
 }
 
-// Outside a project nothing is asked, and the row says there is no project.
+/// Outside a project the foreign-worktrees row is informational and the port is never asked.
 #[test]
 fn outside_a_project_the_foreign_worktrees_row_asks_nothing() {
     let mem = Arc::new(Mem::default());
@@ -604,8 +587,7 @@ fn outside_a_project_the_foreign_worktrees_row_asks_nothing() {
     assert!(foreign.0.lock().unwrap().is_empty());
 }
 
-// S51: a doctor asked for the stale distilled forms has their row, warning
-// of each, before the stated limit; one not asked has none.
+/// A doctor asked for stale distilled forms adds a warning row naming each before the engine-ingestion limit; one not asked has no such row.
 #[test]
 fn a_doctor_reporting_stale_distilled_forms_warns_of_each_before_the_stated_limit() {
     let mem = project();
@@ -623,8 +605,7 @@ fn a_doctor_reporting_stale_distilled_forms_warns_of_each_before_the_stated_limi
     assert!(!plain.checks.iter().any(|c| c.check == "stale-distilled"));
 }
 
-// A doctor asked to report the companions gives their row, just before the
-// stated limit, which stays last.
+/// A doctor asked to report companions puts their row just before the engine-ingestion limit, which stays last.
 #[test]
 fn the_companions_row_comes_just_before_the_stated_limit() {
     let report = doctor(&project(), true)
@@ -691,8 +672,7 @@ impl run_ports::HeldFacts for Held {
     }
 }
 
-// s4-Q14, H4: a doctor reporting the holds has their row, judged by the
-// stamp it is told, before the stated limit; one not asked has none.
+/// A doctor asked to report held facts adds the holds row judged against the given version stamp, before the engine-ingestion limit; a newer ctxloom's facts warn, advisory only, and without the port there is no row.
 #[test]
 fn a_doctor_reporting_the_holds_has_their_row_before_the_stated_limit() {
     let mem = project();
@@ -730,4 +710,30 @@ fn a_doctor_reporting_the_holds_has_their_row_before_the_stated_limit() {
         .any(|c| c.check == crate::HELD_FACTS_CHECK));
     // Doctor's json says the row as the others are said.
     assert!(!report.failed(), "a warning is advisory");
+}
+
+/// A doctor asked what the supervisor's broker is has the `broker` row, just
+/// before the stated limit; one not asked has none.
+#[test]
+fn a_doctor_reporting_the_broker_has_its_row_before_the_stated_limit() {
+    let mem = project();
+    let report = doctor(&mem, true)
+        .reporting_broker(Box::new(|| crate::BrokerFindings {
+            on: true,
+            sibling: crate::Sibling::Missing {
+                path: "/l/nats-server".to_string(),
+            },
+        }))
+        .report(false);
+    let markers: Vec<&str> = report.checks.iter().map(|c| c.check.as_str()).collect();
+    let n = markers.len();
+    assert_eq!(
+        markers[n - 2..],
+        ["broker", "engine-ingestion"],
+        "{markers:?}"
+    );
+    assert_eq!(row(&report, "broker").status, Status::Fail);
+    assert!(report.failed());
+    let plain = doctor(&mem, true).report(false);
+    assert!(!plain.checks.iter().any(|c| c.check == "broker"));
 }

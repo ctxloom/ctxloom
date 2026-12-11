@@ -35,6 +35,8 @@ fn names(set: &[&str]) -> BTreeSet<String> {
     set.iter().map(ToString::to_string).collect()
 }
 
+/// Configured env entries set a pass-through, a renamed variable, a literal and
+/// a ctxloom-derived value, with nothing ignored.
 #[test]
 fn a_pass_through_a_rename_a_literal_and_a_ctxloom_value_are_set() {
     let caller = map(&[("ALPHA", "a"), ("MY_KEY", "k")]);
@@ -64,8 +66,9 @@ fn a_pass_through_a_rename_a_literal_and_a_ctxloom_value_are_set() {
     );
 }
 
-// fail closed: an unset reference removes the name, even where the engine's
-// allowlist passed the caller's own of that name
+/// Failing closed: an entry whose reference is unset removes the name, even
+/// where the engine's allowlist passed the caller's own, and says which
+/// reference was unset.
 #[test]
 fn an_unset_reference_removes_the_name_and_says_which_reference() {
     let caller = map(&[("API_KEY", "callers-own")]);
@@ -87,7 +90,8 @@ fn an_unset_reference_removes_the_name_and_says_which_reference() {
     );
 }
 
-// ruling 78b: a name ctxloom set, and any CTXLOOM_* name, is never replaced
+/// A name ctxloom set, and any CTXLOOM_ name, is never replaced by
+/// configuration, and each refusal is reported (ruling 78b).
 #[test]
 fn an_owned_name_is_never_replaced() {
     let caller = map(&[]);
@@ -117,6 +121,8 @@ fn an_owned_name_is_never_replaced() {
     );
 }
 
+/// A dotenv reference is filled only when the file was read; when it was held
+/// back as untrusted, its references are skipped and that is said once.
 #[test]
 fn the_dotenv_is_read_only_when_it_was_and_held_back_is_said_once() {
     let caller = map(&[]);

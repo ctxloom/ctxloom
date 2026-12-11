@@ -387,9 +387,9 @@ async fn sweep_of_a_lost_child_on(runtime: &str, leg: Arc<AskedOf>) -> Vec<Swept
     daemon.start_up(&edge.store, edge.catalog()).await.unwrap()
 }
 
-// A lost run whose session id is no UUID is ended by the sweep but cannot be
-// followed up on a session stream: the daemon SAYS it was skipped, naming its
-// session, rather than dropping it silently.
+/// A lost run whose session id is no UUID is ended by the sweep but cannot be
+/// followed up on a session stream: the daemon SAYS it was skipped, naming its
+/// session, rather than dropping it silently.
 #[tokio::test]
 async fn a_swept_run_with_a_bad_session_id_is_said_skipped() {
     let edge = Arc::new(TestEdge::new());
@@ -458,9 +458,9 @@ async fn a_lapsed_run_of_no_session(edge: &Arc<TestEdge>, daemon: &mut Daemon<Te
         .unwrap();
 }
 
-// A lapse pass whose only work was a run it could not follow up (its session
-// id is no UUID, so the run is ended and released but skipped) still did work:
-// it reports busy, so the pump comes back for the next pass promptly.
+/// A lapse pass whose only work was a run it could not follow up (its session
+/// id is no UUID, so the run is ended and released but skipped) still did work:
+/// it reports busy, so the pump comes back for the next pass promptly.
 #[tokio::test]
 async fn a_lapse_pass_whose_only_run_was_skipped_reports_busy() {
     let edge = Arc::new(TestEdge::new());
@@ -472,11 +472,11 @@ async fn a_lapse_pass_whose_only_run_was_skipped_reports_busy() {
     );
 }
 
-// A lost run whose session id is no UUID is ended and skipped, yet its
-// checkout is let go like a swept run's, and the daemon SAYS it. (Its
-// container is not reachable here: the container leg is asked only of runs
-// whose session the board holds as minted on a container runtime, and no
-// session with a non-UUID id can be minted.)
+/// A lost run whose session id is no UUID is ended and skipped, yet its
+/// checkout is let go like a swept run's, and the daemon SAYS it. (Its
+/// container is not reachable here: the container leg is asked only of runs
+/// whose session the board holds as minted on a container runtime, and no
+/// session with a non-UUID id can be minted.)
 #[tokio::test]
 async fn a_skipped_runs_checkout_release_is_said() {
     let edge = Arc::new(TestEdge::new());
@@ -533,8 +533,8 @@ async fn a_skipped_runs_checkout_release_is_said() {
     assert!(said.contains(&expected), "{expected:?} is said: {said:?}");
 }
 
-// A sweep of a run that never ran in a container asks no container engine:
-// a host run's end is not delayed by (or made to touch) the machine's engine.
+/// A sweep of a run that never ran in a container asks no container engine:
+/// a host run's end is not delayed by (or made to touch) the machine's engine.
 #[tokio::test]
 async fn the_sweep_of_a_host_childs_run_never_asks_the_container_leg() {
     let leg = Arc::new(AskedOf::default());
@@ -547,6 +547,8 @@ async fn the_sweep_of_a_host_childs_run_never_asks_the_container_leg() {
     assert!(leg.0.lock().unwrap().is_empty());
 }
 
+/// A swept child that ran on a container runtime is released through the
+/// container leg, asked by its run id, and reported as removed.
 #[tokio::test]
 async fn the_sweep_of_a_container_childs_run_asks_the_container_leg_by_its_run() {
     let leg = Arc::new(AskedOf::default());
@@ -562,10 +564,10 @@ async fn the_sweep_of_a_container_childs_run_asks_the_container_leg_by_its_run()
     assert_eq!(*leg.0.lock().unwrap(), [run]);
 }
 
-// T18: the daemon's FIRST step is the sweep. A child a killed daemon hosted
-// (started, its lease the dead daemon's) is ended `RecordRunnerLost` and its
-// incarnation closed, before anything is hosted; a second start ends
-// nothing again.
+/// T18: the daemon's FIRST step is the sweep. A child a killed daemon hosted
+/// (started, its lease the dead daemon's) is ended `RecordRunnerLost` and its
+/// incarnation closed, before anything is hosted; a second start ends
+/// nothing again.
 #[tokio::test]
 async fn the_start_sweeps_a_killed_daemons_child_and_ends_it_once() {
     let edge = Arc::new(TestEdge::new());
@@ -706,8 +708,8 @@ async fn run_ends(edge: &TestEdge) -> Vec<runs::EndCause> {
         .collect()
 }
 
-// M9: a run started and not ended whose owner lives (an interactive session
-// the CLI runs, not a child the daemon hosts) keeps the daemon busy.
+/// M9: a run started and not ended whose owner lives (an interactive session
+/// the CLI runs, not a child the daemon hosts) keeps the daemon busy.
 #[tokio::test]
 async fn a_run_another_process_started_and_has_not_ended_is_live() {
     let edge = Arc::new(TestEdge::new());
@@ -741,11 +743,11 @@ async fn folded_by_the_kernel(
     launches.dispatch(&request).await.unwrap();
 }
 
-// The runner reads the pending launches through a held projection the
-// kernel folds inline (as it reads the board), and walks no store to do it:
-// `live_run_count` takes no store at all. What the store holds and the kernel has
-// not yet folded is not seen, and a commit is seen once the kernel folds it,
-// with no catch-up between: a run started is live, and ended is not.
+/// The runner reads the pending launches through a held projection the
+/// kernel folds inline (as it reads the board), and walks no store to do it:
+/// `live_run_count` takes no store at all. What the store holds and the kernel has
+/// not yet folded is not seen, and a commit is seen once the kernel folds it,
+/// with no catch-up between: a run started is live, and ended is not.
 #[tokio::test]
 async fn the_runner_reads_the_launches_the_kernel_folded_and_walks_no_store() {
     let edge = Arc::new(TestEdge::new());
@@ -786,9 +788,9 @@ impl crate::Monotonic for Ticking {
     }
 }
 
-// Each catch-up of the start, and the sweep after them, is said with how long
-// it took on the daemon's clock, in the order they run: what a slow start is
-// read from (the log is the only place a daemon's phases show).
+/// Each catch-up of the start, and the sweep after them, is said with how long
+/// it took on the daemon's clock, in the order they run: what a slow start is
+/// read from (the log is the only place a daemon's phases show).
 #[tokio::test]
 async fn test_start_up_says_how_long_each_step_took() {
     let edge = Arc::new(TestEdge::new());
@@ -828,9 +830,9 @@ async fn test_start_up_says_how_long_each_step_took() {
     );
 }
 
-// The first round after the start-up is the one that finds what the start left
-// owed (the plan's re-hosts, the owed contexts), so how long it took is said;
-// the rounds after it, every half second, are not.
+/// The first round after the start-up is the one that finds what the start left
+/// owed (the plan's re-hosts, the owed contexts), so how long it took is said;
+/// the rounds after it, every half second, are not.
 #[tokio::test]
 async fn test_the_first_round_says_how_long_it_took_and_no_other_does() {
     let edge = Arc::new(TestEdge::new());
@@ -862,7 +864,7 @@ async fn test_the_first_round_says_how_long_it_took_and_no_other_does() {
     );
 }
 
-// A daemon with no clock says nothing of how long a step took.
+/// A daemon with no clock says nothing of how long a step took.
 #[tokio::test]
 async fn test_start_up_without_a_clock_says_no_timing() {
     let edge = Arc::new(TestEdge::new());
@@ -945,8 +947,8 @@ async fn watching_a_frontend(
     (daemon, clock, liveness)
 }
 
-// An idle session adds no events: rounds across many lease times, a frontend
-// that renews to the daemon each third of its time, record nothing.
+/// An idle session adds no events: rounds across many lease times, a frontend
+/// that renews to the daemon each third of its time, record nothing.
 #[tokio::test]
 async fn a_live_frontends_renewals_add_no_events() {
     let edge = Arc::new(TestEdge::new());
@@ -961,8 +963,8 @@ async fn a_live_frontends_renewals_add_no_events() {
     assert!(run_ends(&edge).await.is_empty());
 }
 
-// The daemon renews no lease of its own: it needs no proof of itself, and a
-// lease it holds is never ended by a lapse.
+/// The daemon renews no lease of its own: it needs no proof of itself, and a
+/// lease it holds is never ended by a lapse.
 #[tokio::test]
 async fn the_daemon_renews_no_lease_it_holds() {
     let edge = Arc::new(TestEdge::new());
@@ -987,8 +989,8 @@ async fn the_daemon_renews_no_lease_it_holds() {
     assert_eq!(lease_events(&edge).await, 0);
 }
 
-// A dead holder is still declared dead on time: a frontend that stops
-// renewing has its run ended once its lease's time has passed, not before.
+/// A dead holder is still declared dead on time: a frontend that stops
+/// renewing has its run ended once its lease's time has passed, not before.
 #[tokio::test]
 async fn a_silent_frontends_run_is_ended_once_its_time_has_passed() {
     let edge = Arc::new(TestEdge::new());
@@ -1001,7 +1003,7 @@ async fn a_silent_frontends_run_is_ended_once_its_time_has_passed() {
     assert_eq!(run_ends(&edge).await, [runs::EndCause::RunnerLoss]);
 }
 
-// A renewal reaches the daemon only: it holds the run alive past its time.
+/// A renewal reaches the daemon only: it holds the run alive past its time.
 #[tokio::test]
 async fn a_renewed_frontends_run_outlives_its_first_lease_time() {
     let edge = Arc::new(TestEdge::new());
@@ -1014,8 +1016,8 @@ async fn a_renewed_frontends_run_outlives_its_first_lease_time() {
     assert!(run_ends(&edge).await.is_empty());
 }
 
-// M9: one whose lease lapsed is ended by its recorded lapse, its incarnation
-// ended once the daemon follows it up, and keeps nobody busy.
+/// M9: one whose lease lapsed is ended by its recorded lapse, its incarnation
+/// ended once the daemon follows it up, and keeps nobody busy.
 #[tokio::test]
 async fn test_a_run_whose_lease_lapsed_is_ended_and_is_not_live() {
     let edge = Arc::new(TestEdge::new());
@@ -1035,7 +1037,7 @@ async fn test_a_run_whose_lease_lapsed_is_ended_and_is_not_live() {
     assert_eq!(ended(&session_events(&edge, CHILD).await).len(), 1, "once");
 }
 
-// M9: a run still owed a runner has not started: it is not live yet.
+/// M9: a run still owed a runner has not started: it is not live yet.
 #[tokio::test]
 async fn a_run_not_started_is_not_live() {
     let edge = Arc::new(TestEdge::new());
@@ -1044,9 +1046,9 @@ async fn a_run_not_started_is_not_live() {
     assert_eq!(daemon.live_run_count(), 0);
 }
 
-// A run a live frontend holds the lease of is not lost at the start: it is
-// adopted, and records nothing (its time starts at the daemon's first sight,
-// and its next renewal keeps it).
+/// A run a live frontend holds the lease of is not lost at the start: it is
+/// adopted, and records nothing (its time starts at the daemon's first sight,
+/// and its next renewal keeps it).
 #[tokio::test]
 async fn test_the_start_adopts_a_frontends_run_and_records_nothing() {
     let edge = Arc::new(TestEdge::new());
@@ -1062,10 +1064,10 @@ async fn test_the_start_adopts_a_frontends_run_and_records_nothing() {
     assert_eq!(run_event_count(&edge).await, before);
 }
 
-// The daemon swap: a new daemon adopts a started frontend run at its start,
-// and the frontend's renewals (every third of the lease's time, to the new
-// daemon's own liveness) keep the run alive across many lease times, still
-// counted live so the daemon does not idle out under it.
+/// The daemon swap: a new daemon adopts a started frontend run at its start,
+/// and the frontend's renewals (every third of the lease's time, to the new
+/// daemon's own liveness) keep the run alive across many lease times, still
+/// counted live so the daemon does not idle out under it.
 #[tokio::test]
 async fn test_a_renewing_frontend_stays_live_across_a_daemon_swap() {
     let edge = Arc::new(TestEdge::new());
@@ -1089,8 +1091,8 @@ async fn test_a_renewing_frontend_stays_live_across_a_daemon_swap() {
     assert!(run_ends(&edge).await.is_empty());
 }
 
-// A run that holds no lease has no holder to say it is looked after: the
-// start ends it (the daemon's lock proves any earlier daemon dead).
+/// A run that holds no lease has no holder to say it is looked after: the
+/// start ends it (the daemon's lock proves any earlier daemon dead).
 #[tokio::test]
 async fn test_the_start_ends_a_run_that_holds_no_lease() {
     let edge = Arc::new(TestEdge::new());
@@ -1112,10 +1114,10 @@ async fn test_the_start_ends_a_run_that_holds_no_lease() {
     assert_eq!(run_ends(&edge).await, [runs::EndCause::LaunchOrphaned]);
 }
 
-// T18: a child's engine is resolved by NAME through the registry the root
-// composes, never one adapter named in code: an opencode child is planned
-// on opencode, and, its plan failing, its incarnation ends `launch-failed`
-// so nothing is left owed.
+/// T18: a child's engine is resolved by NAME through the registry the root
+/// composes, never one adapter named in code: an opencode child is planned
+/// on opencode, and, its plan failing, its incarnation ends `launch-failed`
+/// so nothing is left owed.
 #[tokio::test]
 async fn a_child_is_planned_on_its_own_engine_by_name() {
     let edge = Arc::new(TestEdge::new());
@@ -1137,8 +1139,8 @@ async fn a_child_is_planned_on_its_own_engine_by_name() {
     assert_eq!(daemon.hosting(), 0);
 }
 
-// A child on an engine the registry hosts none of is not planned: its
-// incarnation ends `launch-failed`.
+/// A child on an engine the registry hosts none of is not planned: its
+/// incarnation ends `launch-failed`.
 #[tokio::test]
 async fn a_child_on_an_engine_with_no_child_engine_ends_its_incarnation() {
     let edge = Arc::new(TestEdge::new());
@@ -1154,7 +1156,7 @@ async fn a_child_on_an_engine_with_no_child_engine_ends_its_incarnation() {
     );
 }
 
-// While draining (a stop asked), no child is started: nothing is planned.
+/// While draining (a stop asked), no child is started: nothing is planned.
 #[tokio::test]
 async fn a_draining_daemon_starts_no_child() {
     let edge = Arc::new(TestEdge::new());
@@ -1278,11 +1280,11 @@ fn sends(daemon: &Daemon<TestEdge>) -> Vec<String> {
         .collect()
 }
 
-// A daemon started over a store whose messages were sent before it did not
-// send them again: the plan owes a message the store does not hold, never one
-// it holds (the first round of every start used to re-send every notice and
-// first task in the store's history, each a DUPLICATE the kernel answered after
-// loading the owner's stream). What is owed after the restart is still sent.
+/// A daemon started over a store whose messages were sent before it did not
+/// send them again: the plan owes a message the store does not hold, never one
+/// it holds (the first round of every start used to re-send every notice and
+/// first task in the store's history, each a DUPLICATE the kernel answered after
+/// loading the owner's stream). What is owed after the restart is still sent.
 #[tokio::test]
 async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
     let edge = Arc::new(TestEdge::new());
@@ -1317,8 +1319,8 @@ async fn a_restart_sends_nothing_already_sent_and_still_sends_what_is_owed() {
     );
 }
 
-// A step refused is not sent again while the store has not changed: a
-// second round over the same store sends nothing.
+/// A step refused is not sent again while the store has not changed: a
+/// second round over the same store sends nothing.
 #[tokio::test]
 async fn a_refused_step_is_not_retried_while_the_store_is_unchanged() {
     let edge = Arc::new(TestEdge::new());
@@ -1329,8 +1331,8 @@ async fn a_refused_step_is_not_retried_while_the_store_is_unchanged() {
     assert_eq!(refusals(&said), 1, "not retried");
 }
 
-// A step refused is sent again once the store changed: a new event on a
-// session the board folds (a watch of the child opened) clears the refusals.
+/// A step refused is sent again once the store changed: a new event on a
+/// session the board folds (a watch of the child opened) clears the refusals.
 #[tokio::test]
 async fn a_refused_step_is_retried_once_the_store_changed() {
     let edge = Arc::new(TestEdge::new());
@@ -1376,9 +1378,9 @@ async fn stops_asked(edge: &Arc<TestEdge>) -> Vec<String> {
         .collect()
 }
 
-// A one-shot the daemon hosts is what the record says is live: a run of the
-// one-shot mode enqueued and not ended, as the board folds it; a terminal
-// run is not one.
+/// A one-shot the daemon hosts is what the record says is live: a run of the
+/// one-shot mode enqueued and not ended, as the board folds it; a terminal
+/// run is not one.
 #[tokio::test]
 async fn the_one_shots_a_daemon_hosts_are_the_live_one_shot_runs_of_its_record() {
     let edge = Arc::new(TestEdge::new());
@@ -1400,8 +1402,8 @@ async fn the_one_shots_a_daemon_hosts_are_the_live_one_shot_runs_of_its_record()
     );
 }
 
-// The daemon's end asks every one-shot it hosts to stop: `RequestStop` on its
-// run's stream, once, which its hosting thread follows.
+/// The daemon's end asks every one-shot it hosts to stop: `RequestStop` on its
+/// run's stream, once, which its hosting thread follows.
 #[tokio::test]
 async fn the_daemons_end_asks_its_one_shots_to_stop_on_their_streams() {
     let edge = Arc::new(TestEdge::new());
@@ -1468,8 +1470,8 @@ async fn observed(edge: &TestEdge) -> library_tree::TreeName {
     tree
 }
 
-// Step 10a U0: a fresh daemon holds the library trees a previous daemon
-// observed at its start, before its first round.
+/// Step 10a U0: a fresh daemon holds the library trees a previous daemon
+/// observed at its start, before its first round.
 #[tokio::test]
 async fn a_fresh_daemon_holds_the_library_trees_observed_before_its_first_round() {
     let edge = Arc::new(TestEdge::new());
@@ -1495,12 +1497,12 @@ async fn a_fresh_daemon_holds_the_library_trees_observed_before_its_first_round(
     assert!(etag().is_some(), "the tree is held at the start");
 }
 
-// The owner's condition on a FRESH daemon: every read model it plans and
-// answers from (the session index, its transcripts included, the board and
-// the pending messages) is caught up with the store's log at its start,
-// before it serves anything (the root publishes it only after `start_up`):
-// a new daemon over a store a previous daemon wrote answers its first read
-// from those events, with no round (`tick`) run first.
+/// The owner's condition on a FRESH daemon: every read model it plans and
+/// answers from (the session index, its transcripts included, the board and
+/// the pending messages) is caught up with the store's log at its start,
+/// before it serves anything (the root publishes it only after `start_up`):
+/// a new daemon over a store a previous daemon wrote answers its first read
+/// from those events, with no round (`tick`) run first.
 #[tokio::test]
 async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     let edge = Arc::new(TestEdge::new());
@@ -1600,9 +1602,9 @@ async fn a_fresh_daemon_catches_every_read_model_up_before_its_first_round() {
     );
 }
 
-// A run's stream is the one its id names: an id that is no UUID names none, and
-// is refused rather than addressed as the nil UUID's stream, where the lease,
-// the stop and the holder's notice of every such run would meet.
+/// A run's stream is the one its id names: an id that is no UUID names none, and
+/// is refused rather than addressed as the nil UUID's stream, where the lease,
+/// the stop and the holder's notice of every such run would meet.
 #[test]
 fn a_run_id_that_is_no_uuid_has_no_stream_root() {
     use crate::lease::root_of;
@@ -1616,10 +1618,10 @@ fn a_run_id_that_is_no_uuid_has_no_stream_root() {
     );
 }
 
-// A run ended before anything ran (launch-orphaned) leaves its session with
-// no lock for an owner to have made: the sweep that ends it makes the lock
-// file, so the session reads ended and not unknown. The lock rule stays: the
-// end stamp settles nothing, the lock does.
+/// A run ended before anything ran (launch-orphaned) leaves its session with
+/// no lock for an owner to have made: the sweep that ends it makes the lock
+/// file, so the session reads ended and not unknown. The lock rule stays: the
+/// end stamp settles nothing, the lock does.
 #[tokio::test]
 async fn the_sweep_leaves_a_lock_for_a_run_it_ends_launch_orphaned() {
     let edge = Arc::new(TestEdge::new());
@@ -1645,8 +1647,8 @@ async fn the_sweep_leaves_a_lock_for_a_run_it_ends_launch_orphaned() {
     );
 }
 
-// A run that had started has an owner that made its lock (and a runner lost
-// is a lock a sweep did not find held): the sweep makes none for it.
+/// A run that had started has an owner that made its lock (and a runner lost
+/// is a lock a sweep did not find held): the sweep makes none for it.
 #[tokio::test]
 async fn the_sweep_leaves_no_lock_for_a_run_that_had_started() {
     let edge = Arc::new(TestEdge::new());
@@ -1660,10 +1662,10 @@ async fn the_sweep_leaves_no_lock_for_a_run_that_had_started() {
     assert!(homes.0.lock().unwrap().is_empty());
 }
 
-// A child the daemon refuses before it holds anything (its plan fails, or no
-// engine hosts it) ends its incarnation launch-failed with no lock ever made:
-// the daemon leaves the session's lock file, unheld, so it reads ended and
-// not unknown.
+/// A child the daemon refuses before it holds anything (its plan fails, or no
+/// engine hosts it) ends its incarnation launch-failed with no lock ever made:
+/// the daemon leaves the session's lock file, unheld, so it reads ended and
+/// not unknown.
 #[tokio::test]
 async fn a_refused_launch_leaves_its_sessions_lock() {
     let edge = Arc::new(TestEdge::new());
@@ -1689,7 +1691,8 @@ async fn a_refused_launch_leaves_its_sessions_lock() {
     );
 }
 
-// The same for a child whose engine no registered adapter hosts.
+/// A child whose engine no registered adapter hosts is refused like a failed
+/// plan: its session's lock is left so it reads ended, not unknown.
 #[tokio::test]
 async fn a_launch_no_engine_hosts_leaves_its_sessions_lock() {
     let edge = Arc::new(TestEdge::new());

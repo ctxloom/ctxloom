@@ -66,6 +66,7 @@ fn file(prepared: &Prepared, rel: &str) -> Option<String> {
         .map(|f| String::from_utf8(f.bytes.clone()).unwrap())
 }
 
+/// A command becomes a markdown file in the session config dir's `commands/` (front matter only when it has a description), and a name that climbs out becomes no file.
 #[test]
 fn test_a_command_is_a_file_of_the_config_dir_s_commands_and_a_climbing_name_none() {
     let prepared = prepare(carried());
@@ -88,6 +89,7 @@ fn test_a_command_is_a_file_of_the_config_dir_s_commands_and_a_climbing_name_non
     assert_eq!(bare[0].bytes, b"BODY");
 }
 
+/// An empty, rooted, backslashed or drive-lettered command name yields no file, so it cannot escape the commands directory on any OS.
 #[test]
 fn test_a_name_that_is_empty_rooted_or_holds_a_separator_of_another_os_is_no_file() {
     for name in ["", "/abs", "a\\b", "c:d"] {
@@ -99,6 +101,7 @@ fn test_a_name_that_is_empty_rooted_or_holds_a_separator_of_another_os_is_no_fil
     }
 }
 
+/// MCP servers go under `mcp` of the session `opencode.json` beside permissions; ctxloom's own server is always added unless the launch has no context, a same-named user server is replaced and a differently named one stays.
 #[test]
 fn test_each_server_is_set_under_mcp_of_the_session_config() {
     let config = Json::parse(&file(&prepare(carried()), CONFIG_FILE).unwrap()).unwrap();

@@ -120,10 +120,6 @@ impl hook_cli::HookService for Hooks<'_> {
             .execute_hook(engine, native, payload, harp)
             .map_err(|e| Box::new(e) as _)
     }
-
-    fn acknowledge(&self, offered: &hook_relay::Offered) -> bool {
-        self.0.acknowledge(offered)
-    }
 }
 /// Every command of the program, wired when one first needs the home.
 pub struct Commands {

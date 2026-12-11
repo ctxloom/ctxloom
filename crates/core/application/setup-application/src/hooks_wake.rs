@@ -3,19 +3,19 @@
 //! added per hook at p95). A hook asks the daemon ONCE
 //! ([`HookContexts::hook_context`], `DeliverHookContext`), which answers
 //! from its projections with no round awaited: the session's pending
-//! messages of the deliveries the hook delivers, each OFFERED (marked delivered by the
-//! hook's ack after it printed them), then what the session is owed (step 10c U13), joined within the
-//! one budget (`crate::delivery`).
+//! messages of the deliveries the hook delivers, each RECORDED delivered by
+//! the daemon before it is handed (owner 2026-12-10; the hook acknowledges
+//! nothing after it printed), then what the session is owed (step 10c U13),
+//! joined within the one budget (`crate::delivery`).
 //!
 //! - `turn_start` (claude's UserPromptSubmit) delivers its informs and
-//!   wakes; a prompt that IS a wake line (`run_ports::wake_nonce`) redeems
-//!   its wake, and is blocked when it delivered nothing (a stale wake: no
-//!   model call spent on it); a human's prompt is never blocked;
+//!   wakes; a prompt that IS a wake line (`run_ports::wake_nonce`) has its
+//!   wake redeemed by the daemon's call, and is blocked when it delivered
+//!   nothing (a stale wake: no model call spent on it); a human's prompt is
+//!   never blocked;
 //! - `post_tool` (PostToolUse) delivers no message: it would be a steer,
 //!   and a primary is offered none (a child's messages are its turns). It
 //!   carries what the session is owed alone.
-
-use hook_relay::Offered;
 
 use crate::Setup;
 
@@ -31,9 +31,8 @@ pub(crate) const AT_A_PROMPT: &[&str] = &["wake"];
 pub struct HookCarried {
     /// The messages offered, then the owed context, joined.
     pub context: String,
-    /// The ids of the messages whose elements `context` carries: OFFERED,
-    /// not delivered (the daemon marked nothing). The hook acknowledges them
-    /// ([`HookContexts::acknowledge`]) after it printed the context.
+    /// The ids of the messages whose elements `context` carries: the daemon
+    /// recorded them delivered before it handed them.
     pub offered: Vec<String>,
 }
 
@@ -46,9 +45,10 @@ pub struct Unanswered;
 /// hook's bound, as the library reads are.
 pub trait HookContexts {
     /// ONE call for the hook `hook` (the engine's native name): the
-    /// pending messages of `deliveries` (none: no message), offered (nothing
-    /// marked delivered), then what the session is owed, within `budget`
-    /// characters. `wake` is the wake the prompt is (empty: none). Nothing
+    /// pending messages of `deliveries` (none: no message), recorded
+    /// delivered and handed, then what the session is owed, within `budget`
+    /// characters. `wake` is the wake the prompt is (empty: none), which the
+    /// daemon redeems in the same call. Nothing
     /// carried (no session named, nothing waiting) is an answer, `Ok` of an
     /// empty [`HookCarried`]; no daemon answering in time is [`Unanswered`]
     /// (nothing offered; owed stays owed).
@@ -59,16 +59,6 @@ pub trait HookContexts {
         wake: &str,
         budget: usize,
     ) -> Result<HookCarried, Unanswered>;
-
-    /// The ack: `offered` was printed and flushed, so record it delivered
-    /// (and redeem its wake). Idempotent on the daemon. Whether the daemon
-    /// recorded it; a failure leaves the messages pending, offered again
-    /// (a duplicate is tolerated, a loss is not). The default has nothing
-    /// to acknowledge.
-    fn acknowledge(&self, offered: &Offered) -> bool {
-        let _ = offered;
-        true
-    }
 }
 
 impl Setup {
@@ -97,40 +87,23 @@ impl Setup {
         }
     }
 
-    /// A prompt's answer: its informs and wakes and its owed context, what
-    /// the hook is to acknowledge once it printed them, and whether the
-    /// prompt is to be blocked (a wake line with no message offered). A
-    /// stale wake (the daemon answered, nothing waits) is still
-    /// acknowledged, so it is redeemed; one the daemon did not answer is
-    /// not: its wake stays outstanding.
+    /// A prompt's answer: its informs and wakes and its owed context, and
+    /// whether the prompt is to be blocked (a wake line with no message
+    /// offered). A stale wake (the daemon answered, nothing waits) is
+    /// redeemed by the daemon's call; one the daemon did not answer is not:
+    /// its wake stays outstanding.
     pub(crate) fn prompt_delivery(
         &self,
         prompt: &str,
         native: &str,
         budget: usize,
-    ) -> (String, Offered, bool) {
+    ) -> (String, bool) {
         let wake = run_ports::wake_nonce(prompt);
-        let answered = self.carried(native, AT_A_PROMPT, wake.unwrap_or_default(), budget);
-        let redeems = if answered.is_ok() { wake } else { None };
-        let carried = answered.unwrap_or_default();
+        let carried = self
+            .carried(native, AT_A_PROMPT, wake.unwrap_or_default(), budget)
+            .unwrap_or_default();
         let block = wake.is_some() && carried.offered.is_empty();
-        let offered = Offered {
-            ids: carried.offered,
-            wake: redeems.unwrap_or_default().to_string(),
-        };
-        (carried.context, offered, block)
-    }
-
-    /// The ack of an answer's `offered`, once its stdout is printed and
-    /// flushed (nothing to acknowledge, nothing asked). Whether it was
-    /// recorded.
-    pub fn acknowledge(&self, offered: &Offered) -> bool {
-        if offered.is_empty() {
-            return true;
-        }
-        self.hook_contexts
-            .as_deref()
-            .is_none_or(|contexts| contexts.acknowledge(offered))
+        (carried.context, block)
     }
 }
 

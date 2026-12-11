@@ -1,11 +1,13 @@
 use super::{advising_engines, hook_losses, words, words_catalog};
 
+/// The compose catalog sources merge into one catalog; no source repeats another's message.
 #[test]
 fn test_the_compose_catalog_sources_build_into_one_catalog() {
     presentation::Catalog::en_us(&crate::catalog_sources())
         .expect("no source repeats a message of another");
 }
 
+/// The library words catalog builds; if it did not, every diagnostic would fall back to code and args.
 #[test]
 fn test_the_library_words_catalog_builds() {
     if let Err(e) = words_catalog() {
@@ -13,6 +15,7 @@ fn test_the_library_words_catalog_builds() {
     }
 }
 
+/// Every library diagnostic sample renders in English rather than falling back to its code and args.
 #[test]
 fn test_a_library_diagnostic_is_said_in_english_not_by_code_and_args() {
     let say = words();
@@ -26,7 +29,7 @@ fn test_a_library_diagnostic_is_said_in_english_not_by_code_and_args() {
     }
 }
 
-// The engines a run's plan is advised by are the real ones it can drive.
+/// The engines a run's plan is advised by are the real ones it can drive.
 #[test]
 fn test_the_advising_engines_are_the_real_ones_a_run_drives() {
     let names: Vec<String> = advising_engines()
@@ -36,8 +39,7 @@ fn test_the_advising_engines_are_the_real_ones_a_run_drives() {
     assert_eq!(names, ["claude-code", "opencode"]);
 }
 
-// Each composed engine is listed with the hook events it has no native form
-// for; a listing of nothing would say every engine carries every hook.
+/// Each composed engine is listed with the hook events it has no native form for; omitting one would claim it carries every hook.
 #[test]
 fn test_hook_losses_are_listed_by_each_composed_engine() {
     let losses = hook_losses();

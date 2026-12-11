@@ -8,7 +8,7 @@ use crate::hooks::Stale;
 
 /// Every check's name, in the order the report lists them: the words
 /// `doctor --check` takes.
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 17] = [
     "project-config",
     "git-identity",
     "agents-resolve",
@@ -24,6 +24,7 @@ pub const NAMES: [&str; 16] = [
     "foreign-worktrees",
     "container",
     "engine-wiring",
+    "broker",
     "engine-ingestion",
 ];
 
@@ -815,4 +816,110 @@ pub fn ingestion() -> Check {
         "ctxloom writes the context onto the engine's surface, but whether the engine reads it happens in a process ctxloom does not own",
         "",
     )
+}
+
+/// What a nats-server beside ctxloom is, against the pin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sibling {
+    /// No file there.
+    Missing { path: String },
+    /// A file that would not read or run.
+    Unreadable { path: String, why: String },
+    /// It says another version.
+    Version {
+        path: String,
+        found: String,
+        expected: String,
+    },
+    /// It says the pinned version, and its bytes are not the pinned file's.
+    Altered {
+        path: String,
+        found: String,
+        expected: String,
+    },
+    /// The pinned version and bytes.
+    Sound { path: String, version: String },
+}
+
+/// What `doctor` found of the supervisor's broker: whether the home config
+/// runs one (`daemon.broker: on`) and the sibling it would run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrokerFindings {
+    pub on: bool,
+    pub sibling: Sibling,
+}
+
+/// `broker`: the nats-server the supervisor runs beside ctxloom exists, is
+/// the pinned version and is the pinned file (its SHA-256). A sibling that
+/// is wrong fails where the home runs a broker (it would give up with the
+/// code the detail names), and only warns, or informs, where it does not.
+pub fn broker(findings: &BrokerFindings) -> Check {
+    const M: &str = "broker";
+    const N: &str = "the supervisor's broker";
+    const FIX: &str = "run `just install`, which places the pinned nats-server beside ctxloom";
+    let switch = match findings.on {
+        true => "daemon.broker is on",
+        false => "daemon.broker is off",
+    };
+    // The code the supervisor gives up with for this sibling, and what is
+    // wrong with it.
+    let (code, wrong) = match &findings.sibling {
+        Sibling::Sound { path, version } => {
+            return row(
+                M,
+                N,
+                Status::Ok,
+                &format!("nats-server {version} at {path} is the pinned version and file ({switch})"),
+                "",
+            )
+        }
+        Sibling::Missing { path } => (
+            "ctxloom-wiring-broker-missing",
+            format!("no nats-server at {path}"),
+        ),
+        Sibling::Unreadable { path, why } => (
+            "ctxloom-wiring-broker-missing",
+            format!("the nats-server at {path} does not run: {why}"),
+        ),
+        Sibling::Version {
+            path,
+            found,
+            expected,
+        } => (
+            "ctxloom-wiring-broker-version",
+            format!("the nats-server at {path} is {found}, and this build is pinned to {expected}"),
+        ),
+        Sibling::Altered {
+            path,
+            found,
+            expected,
+        } => (
+            "ctxloom-wiring-broker-altered",
+            format!("the nats-server at {path} has SHA-256 {found}, and the pinned file's is {expected}"),
+        ),
+    };
+    let missing = matches!(findings.sibling, Sibling::Missing { .. });
+    match (findings.on, missing) {
+        (true, _) => row(
+            M,
+            N,
+            Status::Fail,
+            &format!("{wrong} ({code}; {switch}: the supervisor gives up on the broker)"),
+            FIX,
+        ),
+        (false, true) => row(
+            M,
+            N,
+            Status::Info,
+            &format!("{wrong} ({switch}: nothing needs it)"),
+            "",
+        ),
+        (false, false) => row(
+            M,
+            N,
+            Status::Warn,
+            &format!("{wrong} ({code}; {switch}, and a broker would not run)"),
+            FIX,
+        ),
+    }
 }

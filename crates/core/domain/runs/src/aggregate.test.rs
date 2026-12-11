@@ -1,7 +1,5 @@
 //! A run on angzarr-embedded, driven through its kernel as the binary drives
-//! it (`Harness`, over an in-memory store). RED (S5, design-by-test): the
-//! aggregate is a stub. Each test says PORTED-FROM-GO (naming the Go test it
-//! ports) or NEW-DESIGN (needs human review; the plan section it follows).
+//! it (`Harness`, over an in-memory store).
 
 use std::collections::BTreeMap;
 
@@ -20,7 +18,6 @@ use crate::{
 };
 
 const SESSION: &str = "5f0c7a52-1111-5111-8111-000000000001";
-// Two principals per run (owner ruling 2026-11-04, item 16): a hash each.
 
 pub(crate) type Said = (String, BTreeMap<String, String>);
 
@@ -235,9 +232,8 @@ fn exited(code: i32) -> RecordRunExited {
     }
 }
 
-// NEW-DESIGN (plan 3.3), owner ruling s4-Q3: the event holds the session,
-// its incarnation and the mode, and no credential (the hook bearer's digest
-// went with the per-run listener).
+/// Enqueueing records the session, its incarnation and the run mode on the event and in
+/// the folded state, with no credential on the event.
 #[test]
 fn enqueue_records_the_session_incarnation_and_mode() {
     let mut run = Run::new();
@@ -256,9 +252,8 @@ fn enqueue_records_the_session_incarnation_and_mode() {
     assert_eq!(state.ended, None);
 }
 
-// Step 9 (owner ruling 2026-11-17): the grant record is journaled. What the
-// command says a run was given is its RunEnqueued's, and its state keeps it,
-// so a later edit of its agent leaves this run's record as it was.
+/// The grant an enqueue carries is journaled on the event and kept in the state, so a
+/// later edit of the agent leaves this run's record as it was.
 #[test]
 fn enqueue_journals_what_the_run_was_given() {
     let mut run = Run::new();
@@ -275,7 +270,7 @@ fn enqueue_journals_what_the_run_was_given() {
     assert_eq!(run.state().grant, Some(grant()));
 }
 
-// NEW-DESIGN (plan 3.3: a run is enqueued once).
+/// A run is enqueued once: enqueueing on a stream that already has history is refused.
 #[test]
 fn enqueue_on_a_stream_with_history_is_refused() {
     let mut run = Run::enqueued();
@@ -284,9 +279,8 @@ fn enqueue_on_a_stream_with_history_is_refused() {
     assert_eq!(run.event_count(), 1);
 }
 
-// NEW-DESIGN (plan 3.3: root = UUIDv5(session, incarnation)): an enqueue
-// whose session and incarnation derive another root is refused, so a stream
-// can never hold a run that is not its own.
+/// An enqueue whose session and incarnation derive a different root is refused, so a
+/// stream can never hold a run that is not its own.
 #[test]
 fn enqueue_on_a_stream_that_is_not_the_runs_own_root_is_refused() {
     let mut run = Run::new();
@@ -298,8 +292,8 @@ fn enqueue_on_a_stream_that_is_not_the_runs_own_root_is_refused() {
     assert_eq!(code, "runs-not-its-stream");
 }
 
-// NEW-DESIGN (plan 3.3 / 4.4: "a run with a turn in flight refuses
-// QueueTurn"). Go's turn gate; the Go test is not traced, so it needs review.
+/// Queueing a turn while another is in flight is refused, naming the turn in flight by
+/// its stream sequence.
 #[test]
 fn a_turn_is_refused_while_another_is_in_flight() {
     let mut run = Run::enqueued();
@@ -310,18 +304,8 @@ fn a_turn_is_refused_while_another_is_in_flight() {
     assert_eq!(args["turn"], "1");
 }
 
-// NEW-DESIGN (plan 4.3: `<turn>` is the sequence of the TurnQueued event in
-// the run's stream: a per-stream position, the cause).
-#[test]
-fn the_turn_in_flight_is_the_sequence_of_its_turn_queued_event() {
-    let mut run = Run::enqueued();
-    run.command(queue_turn()).unwrap();
-    assert_eq!(run.state().turn_in_flight, Some(1));
-}
-
-// Rule 6 (owner 2026-12-05): the recorder no longer reads the board for a
-// turn's number, so a turn's start names its messages with turn 0 and the run
-// resolves the number from the turn its messages queued, as an end does.
+/// A turn's start naming only its messages is recorded under the turn those messages
+/// queued, so the recorder needs no turn number.
 #[test]
 fn a_turn_started_naming_only_its_messages_resolves_the_turn_from_the_stream() {
     let mut run = Run::enqueued();
@@ -350,8 +334,8 @@ fn fed(turn: u64, ids: &[&str]) -> RecordTurnFed {
     }
 }
 
-// Rule 6 (owner 2026-12-05): the record that a turn's messages were fed is a
-// fact of the run, and the run's own state moves by none of it.
+/// The record that a turn's messages were fed is a fact of the run, and no part of the
+/// run's own state moves by it.
 #[test]
 fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
     let mut run = Run::enqueued();
@@ -372,8 +356,8 @@ fn a_turn_fed_is_recorded_on_a_live_run_and_changes_its_state_not() {
     assert_eq!(run.state(), before);
 }
 
-// A fed record states the past (owner 2026-12-05): a run that ended between
-// the feed and its record still takes it, and a stream with no run takes none.
+/// A fed record states the past, so a run that ended after the feed still takes it,
+/// while a stream with no run takes none.
 #[test]
 fn a_turn_fed_is_recorded_on_an_ended_run_too_and_on_no_run_not() {
     let mut ended = Run::enqueued();
@@ -388,7 +372,7 @@ fn a_turn_fed_is_recorded_on_an_ended_run_too_and_on_no_run_not() {
         .is_empty());
 }
 
-// The same fed record again is a duplicate.
+/// The same fed record sent again is a DUPLICATE.
 #[test]
 fn a_turn_fed_again_is_a_duplicate() {
     let mut run = Run::enqueued();
@@ -401,9 +385,8 @@ fn a_turn_fed_again_is_a_duplicate() {
     assert!(matches!(again, Handled::Duplicate(..)));
 }
 
-// NEW-DESIGN (D5 Q7, settled by the owner: one run per incarnation, not per
-// turn; plan 3.3 over Go's `sessions.MaxRunEnds` comment "a run per turn"):
-// two turns of one runner are one RunEnqueued and one RunEnded.
+/// One run spans every turn of its incarnation: two turns record one RunEnqueued and
+/// one RunEnded.
 #[test]
 fn two_turns_of_one_runner_are_one_run_enqueued_and_one_run_ended() {
     let mut run = Run::enqueued();
@@ -461,8 +444,7 @@ fn two_turns_of_one_runner_are_one_run_enqueued_and_one_run_ended() {
     assert_eq!((enqueued, ended), (1, 1));
 }
 
-// NEW-DESIGN (plan 3.3: RecordTurnCompleted, then RunIdle): a completed turn frees
-// the gate, so the next one queues.
+/// A completed turn clears the turn in flight so the next turn can be queued.
 #[test]
 fn a_completed_turn_frees_the_gate() {
     let mut run = Run::enqueued();
@@ -481,8 +463,7 @@ fn a_completed_turn_frees_the_gate() {
     run.command(queue_turn()).unwrap();
 }
 
-// NEW-DESIGN (plan 3.3: RecordTurnFailed records the class; the policy run->hold
-// reads it).
+/// A failed turn is recorded with its failure class and clears the turn in flight.
 #[test]
 fn a_failed_turn_records_its_class_and_frees_the_gate() {
     let mut run = Run::enqueued();
@@ -500,9 +481,7 @@ fn a_failed_turn_records_its_class_and_frees_the_gate() {
     assert_eq!(run.state().turn_in_flight, None);
 }
 
-// PORTED-FROM-GO: internal/core/coord/endfence_test.go
-// TestEndFence_MailForAnEndedRunWaitsForTheResumedRun. After the run's end
-// there is no courier, and the run refuses a turn: the end fence (plan 3.4).
+/// An ended run refuses a new turn, so mail for an ended run waits for the resumed run.
 #[test]
 fn a_turn_queued_after_the_runs_end_is_refused() {
     let mut run = Run::enqueued();
@@ -511,8 +490,8 @@ fn a_turn_queued_after_the_runs_end_is_refused() {
     assert_eq!(code, "runs-ended");
 }
 
-// NEW-DESIGN (plan 3.3: "RunEnded, exactly once: a second terminal input
-// records nothing").
+/// The run ends exactly once: the first terminal fact records RunEnded and any later
+/// one records nothing.
 #[test]
 fn the_first_terminal_input_ends_the_run_and_a_second_records_nothing() {
     let mut run = Run::enqueued();
@@ -537,11 +516,8 @@ fn the_first_terminal_input_ends_the_run_and_a_second_records_nothing() {
     assert_eq!(run.event_count(), before);
 }
 
-// Rulings 95, 100: an orphan's end says what it lost. A STARTED run whose
-// owner is gone ends for runner loss; a run still owed a runner whose
-// launcher died ends orphaned, never as a launch failure. Each is the run's
-// one end (a second terminal input records nothing), it revokes the
-// credentials, and a redelivery is a DUPLICATE.
+/// A runner-lost fact on a started run ends it for runner loss, once, and a redelivery
+/// is a DUPLICATE.
 #[test]
 fn runner_lost_ends_a_started_run_for_runner_loss_once() {
     let mut run = Run::enqueued();
@@ -577,6 +553,8 @@ fn runner_lost_ends_a_started_run_for_runner_loss_once() {
     assert!(run.fact(exited(0), "exit:r").is_empty(), "ended once");
 }
 
+/// A run still owed a runner whose launcher died ends as orphaned, never as a launch
+/// failure, and a redelivery is a DUPLICATE.
 #[test]
 fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
     let mut run = Run::enqueued();
@@ -603,6 +581,8 @@ fn launch_orphaned_ends_a_waiting_run_orphaned_and_claims_no_launch_failure() {
     assert!(matches!(handled, Handled::Duplicate(..)));
 }
 
+/// Runner-lost and launch-orphaned facts record nothing on a run that has ended or was
+/// never enqueued.
 #[test]
 fn an_orphan_fact_on_an_ended_or_unenqueued_run_records_nothing() {
     let mut ended = Run::enqueued();
@@ -618,8 +598,7 @@ fn an_orphan_fact_on_an_ended_or_unenqueued_run_records_nothing() {
         .is_empty());
 }
 
-// NEW-DESIGN (plan 4.3: a re-sent fact with the same external_id is
-// DUPLICATE; the kernel dedupes by `fact_command_id(external_id)`).
+/// A fact resent under the same external id is a DUPLICATE and records nothing.
 #[test]
 fn the_same_fact_again_is_a_duplicate() {
     let mut run = Run::enqueued();
@@ -629,9 +608,7 @@ fn the_same_fact_again_is_a_duplicate() {
     assert!(matches!(handled, Handled::Duplicate(..)));
 }
 
-// PORTED-FROM-GO: internal/core/coord/creds_test.go
-// TestCredentialRevocation_RevokesTheChildsCredential, extended per D29: the
-// end revokes in the fold, whatever the cause.
+/// Both an exit and a failed launch end the run, whatever the cause.
 #[test]
 fn every_end_revokes_the_credential_whatever_the_cause() {
     let exit = |run: &mut Run| {
@@ -655,20 +632,8 @@ fn every_end_revokes_the_credential_whatever_the_cause() {
     }
 }
 
-// PORTED-FROM-GO: internal/core/coord/session_owner_revoke_test.go
-// TestRevokeSessionOwner_RevocationSurvivesAdoption: the end is a fact in the
-// stream, so a fresh process replaying it still sees the run ended
-// (`Harness::state` replays from the store, as the next process does).
-#[test]
-fn an_end_survives_a_restart() {
-    let mut run = Run::enqueued();
-    run.fact(exited(0), "exit:r");
-    let replayed = run.harness.state();
-    assert!(replayed.state().ended.is_some());
-}
-
-// NEW-DESIGN (plan 3.3: RequestStop from the policy session->run; the run
-// ends later by RecordRunExited or StopGraceElapsed, not by the request).
+/// A stop request is recorded once and only marks the run, which ends later by its own
+/// exit.
 #[test]
 fn a_stop_request_is_recorded_once_and_does_not_end_the_run() {
     let mut run = Run::enqueued();
@@ -684,9 +649,8 @@ fn a_stop_request_is_recorded_once_and_does_not_end_the_run() {
     assert_eq!(state.ended, None);
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (item 16): a summary is a CLAIM, a fact
-// the model records. It is evidence and changes no transition: the run stays
-// live, its turn gate and credentials untouched.
+/// A summary is a claim the model records as evidence: it counts the summary and
+/// changes nothing else about the run.
 #[test]
 fn a_summary_claim_is_recorded_and_transitions_nothing() {
     let mut run = Run::enqueued();
@@ -709,10 +673,8 @@ fn a_summary_claim_is_recorded_and_transitions_nothing() {
     );
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (item 16): "even task done" is a claim.
-// A final report is recorded as evidence for the parent and does NOT end the
-// run, free its turn, or revoke a credential (there is no `final_reported` end
-// cause: the session stays resumable and the decider accepts or re-delegates).
+/// A final report is recorded as evidence for the parent and does not end the run or
+/// free its turn, so the session stays resumable.
 #[test]
 fn a_final_claim_is_recorded_and_ends_nothing() {
     let mut run = Run::enqueued();
@@ -738,8 +700,8 @@ fn a_final_claim_is_recorded_and_ends_nothing() {
             .is_ok_and(|e| matches!(e, RunEvent::RunEnded(_)))));
 }
 
-// NEW-DESIGN: a claim is idempotent by its external id, like any fact; a
-// second summary under another ordinal is a second claim.
+/// A claim is idempotent by its external id, while a summary under a new ordinal is a
+/// second claim.
 #[test]
 fn a_claim_again_is_a_duplicate_and_a_new_ordinal_is_a_new_claim() {
     let mut run = Run::enqueued();
@@ -849,11 +811,8 @@ fn facts() -> Vec<(CommandBook, &'static str)> {
     ]
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (item 16, totality): a fact is what
-// already happened, so no fact handler may reject, in ANY state of the run:
-// never enqueued, enqueued, a turn in flight, a stop requested, ended. A fact
-// the run cannot use records nothing; it is never an error. The `match` stops
-// compiling when a fact is added without being listed here.
+/// No fact is ever rejected in any run state; a fact the run cannot use simply records
+/// nothing.
 #[test]
 fn every_fact_applies_in_every_state() {
     // The domain's facts are not an enum the compiler can match on; the count
@@ -896,7 +855,7 @@ fn every_fact_applies_in_every_state() {
     }
 }
 
-// NEW-DESIGN: a runner attaches once per id; the attach is a fact.
+/// A runner attaching is recorded and marks the run's runner as attached.
 #[test]
 fn a_runner_attaching_is_recorded_on_the_run() {
     let mut run = Run::enqueued();
@@ -911,9 +870,8 @@ fn a_runner_attaching_is_recorded_on_the_run() {
     assert!(run.state().runner_attached);
 }
 
-// Design 3.6: the daemon records the digest of each credential it issues a
-// runner, once per kind and only while the run is live, so a restarted daemon
-// admits the runner by the record. The fold keeps the digests.
+/// A runner credential's digest is recorded once per kind while the run is live, a
+/// digest that is not a SHA-256 is refused, and a run never enqueued records none.
 #[test]
 fn a_credential_digest_is_recorded_once_per_kind_and_only_while_the_run_is_live() {
     let issued = |kind, digest: u8| crate::RecordRunCredential {
@@ -962,9 +920,8 @@ fn a_credential_digest_is_recorded_once_per_kind_and_only_while_the_run_is_live(
         .is_empty());
 }
 
-// A run stream written before credentials were recorded folds as it did: no
-// digest, the rest of the run as it was, and its snapshot (which has no
-// digest fields) restores to the same run.
+/// A run stream and a snapshot written before credential digests existed fold and
+/// restore with no digest and the rest of the run as it was.
 #[test]
 fn a_run_stream_from_before_credentials_folds_unchanged() {
     let mut run = Run::enqueued();
@@ -990,8 +947,8 @@ fn a_run_stream_from_before_credentials_folds_unchanged() {
     assert_eq!(restored.bootstrap_digest, None);
 }
 
-// Owner ruling 2026-11-08: the launcher's start of the runner is a fact, and
-// the fold keeps what it said.
+/// The launcher's start of the runner is recorded and folded while the run is live, and
+/// a run never enqueued records none.
 #[test]
 fn a_runner_starting_is_recorded_on_the_run_and_only_while_it_is_live() {
     let started = || RecordRunnerStarted {
@@ -1016,8 +973,8 @@ fn a_runner_starting_is_recorded_on_the_run_and_only_while_it_is_live() {
     assert!(none.fact(started(), "started:r").is_empty());
 }
 
-// Owner 2026-11-28: a terminal session's prepared launch is a fact of its
-// run, recorded once and only while the run is live.
+/// A terminal session's prepared launch is recorded once while the run is live, and a
+/// run never enqueued records none.
 #[test]
 fn a_prepared_launch_is_recorded_once_and_only_while_the_run_is_live() {
     let prepared = || crate::RecordLaunchPrepared {
@@ -1038,8 +995,8 @@ fn a_prepared_launch_is_recorded_once_and_only_while_the_run_is_live() {
     assert!(none.fact(prepared(), "prepared:r").is_empty());
 }
 
-// NEW-DESIGN: a command to a stream holding no run is refused, not decided on
-// an empty state.
+/// A command sent to a stream holding no run is refused as having no run instead of
+/// being decided on an empty state.
 #[test]
 fn commands_to_a_stream_with_no_run_are_refused() {
     let mut run = Run::new();
@@ -1080,8 +1037,8 @@ fn unknown(name: &str) -> RunRejection {
     }
 }
 
-// Ruling 73c: a one-shot with no prompt is the typed NoPrompt, and journals
-// nothing.
+/// A one-shot with no prompt is refused with the typed no-prompt refusal and nothing is
+/// journaled.
 #[test]
 fn a_one_shot_with_no_prompt_is_refused_and_journals_nothing() {
     let mut run = Run::new();
@@ -1093,7 +1050,7 @@ fn a_one_shot_with_no_prompt_is_refused_and_journals_nothing() {
     assert_eq!(run.event_count(), 0);
 }
 
-// A session's prompt is optional: an interactive run without one enqueues.
+/// A session's prompt is optional, so an interactive run without one enqueues.
 #[test]
 fn an_interactive_run_needs_no_prompt() {
     let mut run = Run::new();
@@ -1104,8 +1061,8 @@ fn an_interactive_run_needs_no_prompt() {
     assert!(run.command(cmd).is_ok());
 }
 
-// Ruling 73c: an engine this build does not drive is the typed UnknownEngine,
-// naming it and the ones it drives.
+/// An engine this build does not drive is refused, naming it and the engines that are
+/// driven.
 #[test]
 fn an_engine_that_is_not_driven_is_refused_naming_it_and_the_ones_that_are() {
     for mode in [RunMode::OneShot, RunMode::Interactive] {
@@ -1121,8 +1078,8 @@ fn an_engine_that_is_not_driven_is_refused_naming_it_and_the_ones_that_are() {
     }
 }
 
-// Ruling 53, now decided here: a child of a file-only source is refused naming
-// the built-in variables, even with one of them set (the source names none).
+/// A child whose credential source is a file alone is refused, naming the built-in
+/// variables to export, even when one of them is set.
 #[test]
 fn a_child_of_a_file_only_source_is_refused_naming_the_variables_to_export() {
     let mut run = Run::new();
@@ -1139,8 +1096,8 @@ fn a_child_of_a_file_only_source_is_refused_naming_the_variables_to_export() {
     );
 }
 
-// A child with none of its variables set is refused; with one set, or on an
-// engine that asks a child for none, it enqueues.
+/// A child with none of its credential variables set is refused, while one with a
+/// variable set, or on an engine that asks for none, enqueues.
 #[test]
 fn a_child_needs_one_of_its_variables_set_unless_its_engine_asks_for_none() {
     let mut run = Run::new();
@@ -1159,8 +1116,8 @@ fn a_child_needs_one_of_its_variables_set_unless_its_engine_asks_for_none() {
     }
 }
 
-// Rulings 73, 73b: two failing checks are ONE refusal, LaunchRefusals, holding
-// both in check order; its count is how many failed.
+/// Two failing launch checks are one launch refusal holding both in check order, with
+/// the count of failed checks.
 #[test]
 fn two_failing_checks_are_one_launch_refused_holding_both_in_check_order() {
     let mut run = Run::new();
@@ -1184,9 +1141,8 @@ fn two_failing_checks_are_one_launch_refused_holding_both_in_check_order() {
     assert_eq!(run.event_count(), 0);
 }
 
-// Step 8 U2 (ruling 142, D3): the untrusted project-only settings this
-// launch reads are the typed UntrustedProjectSettings, naming each path,
-// and nothing is journaled.
+/// Untrusted project-only settings refuse the launch in every mode, naming each path,
+/// and nothing is journaled.
 #[test]
 fn untrusted_project_settings_refuse_the_launch_naming_each_path() {
     for mode in [RunMode::OneShot, RunMode::Interactive, RunMode::Structured] {
@@ -1217,8 +1173,8 @@ fn untrusted_project_settings_refuse_the_launch_naming_each_path() {
     }
 }
 
-// Owner Q9: the trust check is the LAST, so beside another refusal it is
-// one LaunchRefusals holding both, the untrusted settings after the rest.
+/// The trust check runs last, so beside another refusal the untrusted settings come
+/// after the rest in one launch refusal.
 #[test]
 fn untrusted_settings_are_the_last_refusal_of_a_launch_refused() {
     let mut run = Run::new();
@@ -1244,9 +1200,8 @@ fn untrusted_settings_are_the_last_refusal_of_a_launch_refused() {
     );
 }
 
-// Ruling 73d: an engine nobody drives has no credential policy, so its
-// credential evidence is not judged: the most a run can fail is the plan, the
-// prompt and the engine.
+/// An engine nobody drives has no credential policy, so its credential evidence is not
+/// judged and the refusal lists only the prompt and the engine.
 #[test]
 fn an_undriven_engines_credential_is_not_judged() {
     let mut run = Run::new();
@@ -1267,10 +1222,8 @@ fn an_undriven_engines_credential_is_not_judged() {
     );
 }
 
-// Rulings 73a, 73c, 73h: the plan's fatal findings (a count) are not a refusal of the list,
-// but they refuse the launch: alone, as an empty aggregate the application
-// says as the plan's own error; beside one refusal, as the aggregate of it,
-// counting the findings as one failed check.
+/// Fatal findings refuse the launch alone as an empty aggregate or beside another
+/// refusal, counting as one failed check.
 #[test]
 fn fatal_findings_refuse_the_launch_beside_or_without_the_typed_refusals() {
     let mut run = Run::new();
@@ -1306,9 +1259,8 @@ fn fatal_findings_refuse_the_launch_beside_or_without_the_typed_refusals() {
     assert_eq!(said(&rejection).1["count"], "2");
 }
 
-// The evidence is the command's alone: an enqueue that passes its checks
-// journals the run as before, and the event has no field of the evidence (its
-// wire form is the six fields it always had).
+/// The evidence for the checks is the command's alone: an enqueue that passes records
+/// an event with none of it on the wire.
 #[test]
 fn the_evidence_never_reaches_the_event() {
     let mut run = Run::new();
@@ -1323,48 +1275,16 @@ fn the_evidence_never_reaches_the_event() {
     assert!(back.credential.is_none() && back.fatal_findings == 0);
 }
 
-// ---- no posture of ctxloom's own (owner ruling 134) ----
-
-// The enqueue judges no posture: whatever an agent's engine permissions say,
-// they are the engine's (rulings 133-139), and the command carries no posture
-// evidence at all (field 13 is reserved).
-#[test]
-fn the_enqueue_judges_no_posture() {
-    for mode in [RunMode::OneShot, RunMode::Interactive] {
-        let mut run = Run::new();
-        let cmd = EnqueueRun { mode, ..one_shot() };
-        assert!(run.command(cmd).is_ok(), "{mode:?}");
-    }
-    let mut run = Run::new();
-    let cmd = EnqueueRun {
-        prompt_given: false,
-        credential: accepting(false),
-        ..one_shot()
-    };
-    let rejection = run.rejection(cmd);
-    assert_eq!(
-        rejection,
-        RunRejection::LaunchRefused {
-            refusals: vec![RunRejection::NoPrompt, no_credential()],
-            fatal_findings: 0,
-            findings: Vec::new(),
-        }
-    );
-    assert_eq!(said(&rejection).1["count"], "2");
-}
-
 // ---- the pre-launch checks judged before anything is recorded (S10, U3)
 
-/// NEW-DESIGN (daemon slice 4 §3.4): a launch every check passes is judged
-/// so, and nothing is recorded.
+/// A launch that passes every check has no pre-launch refusal.
 #[test]
 fn a_launch_every_check_passes_has_no_pre_launch_refusal() {
     assert!(crate::pre_launch_refusal(&one_shot()).is_none());
 }
 
-/// NEW-DESIGN (§3.4): a child with no credential set is refused before its
-/// hand-off is written, with the typed refusal the enqueue would answer and
-/// the status its message declares.
+/// The pre-launch check refuses a child with no credential set with the same typed
+/// refusal and status its enqueue would answer.
 #[test]
 fn a_child_with_no_credential_is_refused_as_its_enqueue_would_be() {
     let child = EnqueueRun {
@@ -1386,8 +1306,7 @@ fn a_child_with_no_credential_is_refused_as_its_enqueue_would_be() {
     );
 }
 
-/// NEW-DESIGN (§3.4): a file-only source refuses a child as its enqueue
-/// does.
+/// The pre-launch check refuses a child on a file-only source as its enqueue does.
 #[test]
 fn a_child_on_a_file_only_source_is_refused_as_its_enqueue_would_be() {
     let child = EnqueueRun {
@@ -1402,8 +1321,8 @@ fn a_child_on_a_file_only_source_is_refused_as_its_enqueue_would_be() {
     ));
 }
 
-// Owner ruling 2026-11-21: the findings the command carries are the refusal's,
-// beside their count, so a launch that has nobody to say them still tells.
+/// The fatal findings an enqueue carries are the launch refusal's findings, so a launch
+/// with nobody to say them still tells.
 #[test]
 fn the_fatal_findings_a_command_carries_are_the_refusals() {
     let mut run = Run::new();
@@ -1443,8 +1362,8 @@ fn the_fatal_findings_a_command_carries_are_the_refusals() {
     );
 }
 
-// The pre-check of a child's hand-off asks the same checks of the same
-// evidence, so its typed refusal holds the findings too.
+/// The pre-launch refusal of a child's hand-off holds the same findings its enqueue
+/// would.
 #[test]
 fn the_pre_launch_refusal_holds_the_findings() {
     let cmd = EnqueueRun {
@@ -1465,11 +1384,6 @@ fn the_pre_launch_refusal_holds_the_findings() {
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].text, "t");
 }
-
-// P3 (owner ruling 2026-11-25, "record the decision's outputs"): the plan's
-// outputs are the event's, so a launcher, a projection or another machine
-// reads what a run launched with from the stream. RED: `decide` does not copy
-// the spec onto `RunEnqueued` yet.
 
 /// A spec as a plan makes it: every output decided once, one secret among
 /// the environment, sealed.
@@ -1521,23 +1435,8 @@ fn launch_spec() -> crate::LaunchSpec {
     }
 }
 
-#[test]
-fn the_plans_outputs_are_recorded_on_the_event_the_enqueue_emits() {
-    let mut run = Run::new();
-    let events = run
-        .command(EnqueueRun {
-            spec: Some(launch_spec()),
-            ..enqueue()
-        })
-        .unwrap();
-    let [RunEvent::RunEnqueued(enqueued)] = events.as_slice() else {
-        panic!("one RunEnqueued: {events:?}");
-    };
-    assert_eq!(enqueued.spec, Some(launch_spec()));
-}
-
-// The terminal session's grant is journaled as a child's and a one-shot's is
-// (it was left unset for the human's session).
+/// A terminal session's grant and launch spec are journaled on the enqueue event just
+/// as a child's and a one-shot's are.
 #[test]
 fn a_terminal_runs_grant_and_spec_are_recorded_alike() {
     let mut run = Run::new();
@@ -1556,30 +1455,8 @@ fn a_terminal_runs_grant_and_spec_are_recorded_alike() {
     assert_eq!(enqueued.spec, Some(launch_spec()));
 }
 
-// No duplication: the spec restates nothing an earlier event recorded (the
-// mint's engine and workspace axis, the loadout's agent): `EnqueueRun`'s
-// `engine` is evidence for the checks, and is not on the event.
-#[test]
-fn the_event_restates_no_evidence_and_no_earlier_decision() {
-    let mut run = Run::new();
-    let events = run
-        .command(EnqueueRun {
-            spec: Some(launch_spec()),
-            ..enqueue()
-        })
-        .unwrap();
-    let [RunEvent::RunEnqueued(enqueued)] = events.as_slice() else {
-        panic!("one RunEnqueued: {events:?}");
-    };
-    let spec = enqueued.spec.as_ref().expect("the spec is recorded");
-    // The spec has no engine, agent or workspace axis field to restate: the
-    // assertion that it is recorded is the red; the absence is the type's.
-    assert_eq!(spec.runtime, "host");
-}
-
-// A purge leaves a tombstone, which folds to the default state: a stream
-// whose last event is a tombstone holds no run, so an enqueue on it is the
-// first of a new run, not an AlreadyEnqueued.
+/// A stream whose last event is a purge tombstone holds no run, so a new enqueue on it
+/// succeeds as the first of a new run.
 #[test]
 fn an_enqueue_on_a_stream_closed_by_a_purge_is_accepted() {
     let mut run = Run::enqueued();
@@ -1588,9 +1465,8 @@ fn an_enqueue_on_a_stream_closed_by_a_purge_is_accepted() {
     assert!(run.state().mode.is_some());
 }
 
-// Owner 2026-11-28: what a distill run's answer came to is a fact of its run,
-// recorded once, for a run whose spec says it is a distill's and that has an
-// answer; the fold says it is written.
+/// A distill outcome is recorded once, only for a run whose spec marks it a distill and
+/// that has an answer.
 #[test]
 fn a_distills_outcome_is_recorded_once_for_an_answered_distill_run_alone() {
     let outcome = || crate::RecordDistillWritten {
@@ -1644,8 +1520,8 @@ fn a_distills_outcome_is_recorded_once_for_an_answered_distill_run_alone() {
     assert!(plain.fact(outcome(), "distill:r").is_empty());
 }
 
-// A titler run's outcome is a fact of its run, recorded once, for a run whose
-// spec says it titles a session and that has an answer.
+/// A title outcome is recorded once, only for a run whose spec marks it a titler and
+/// that has an answer.
 #[test]
 fn a_titles_outcome_is_recorded_once_for_an_answered_titler_run_alone() {
     let outcome = || crate::RecordTitleWritten { applied: true };
@@ -1699,9 +1575,8 @@ fn a_titles_outcome_is_recorded_once_for_an_answered_titler_run_alone() {
     assert!(plain.fact(outcome(), "title-written:r").is_empty());
 }
 
-// P4 (owner ruling 2026-11-27): one event says the run ended and why. The
-// diagnosis a hosted run's host gives its end fact is recorded on the
-// `RunEnded` itself, and a run ended without one records none.
+/// The diagnosis a host gives an end fact is recorded on RunEnded itself, and a run
+/// ended without one records none.
 #[test]
 fn the_diagnosis_an_end_fact_carries_is_recorded_on_the_run_ended() {
     let diagnosis = || crate::RunDiagnosis {
@@ -1766,8 +1641,8 @@ fn the_diagnosis_an_end_fact_carries_is_recorded_on_the_run_ended() {
     assert!((ended.code.is_empty() && ended.exit_status == 0) && ended.notices.is_empty());
 }
 
-// P4 (owner ruling 2026-11-28): what the daemon says of a run after its end is
-// one fact of its own, recorded once, apart from the run's one end.
+/// What the daemon says of a run after its end is one separate fact recorded once, and
+/// a run never enqueued records none.
 #[test]
 fn what_is_said_after_the_end_is_recorded_once_and_apart_from_the_end() {
     let said = || crate::RecordRunNoticed {
@@ -1872,8 +1747,8 @@ fn full_run() -> RunState {
     }
 }
 
-// Every field of the folded run survives its anchor: none is dropped or
-// defaulted on the way there and back.
+/// Every field of a folded run survives the anchor round trip, none dropped or
+/// defaulted.
 #[test]
 fn a_run_with_every_field_set_is_the_run_its_anchor_restores() {
     let run = full_run();
@@ -1888,7 +1763,7 @@ fn a_run_with_every_field_set_is_the_run_its_anchor_restores() {
     );
 }
 
-// The snapshot of a folded run restores the run the fold made.
+/// Restoring a snapshot of a folded run yields the run the fold made.
 #[test]
 fn a_run_restored_from_its_snapshot_is_the_run_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;

@@ -56,8 +56,8 @@ fn aborted() -> Box<dyn Diagnostic> {
     })
 }
 
-// deps.feature: A pull without --materialize installs the closure and leaves the
-// project's engine files alone
+/// A pull without --materialize installs the closure, only previews the project's engine-file
+/// refresh, and reports what it would have changed.
 #[test]
 fn test_a_pull_without_consent_previews_the_refresh_and_keeps_what_it_would_change() {
     let fx = unpulled();
@@ -74,7 +74,7 @@ fn test_a_pull_without_consent_previews_the_refresh_and_keeps_what_it_would_chan
     assert!(pulled.failure.is_none());
 }
 
-// deps.feature: A pull right after a --materialize pull has no refresh to skip
+/// A refresh preview that would change nothing leaves no note.
 #[test]
 fn test_a_preview_that_changes_nothing_is_no_note() {
     let fx = unpulled();
@@ -90,8 +90,7 @@ fn test_a_preview_that_changes_nothing_is_no_note() {
     assert!(pulled.skipped.is_none());
 }
 
-// deps.feature: A refresh the project would refuse is named with its fix, and
-// the pull still succeeds
+/// A refresh the project would refuse is noted with its fix, and the pull still succeeds.
 #[test]
 fn test_a_preview_that_would_be_refused_is_a_note() {
     let fx = unpulled();
@@ -114,7 +113,7 @@ fn test_a_preview_that_would_be_refused_is_a_note() {
     assert!(pulled.skipped.is_some());
 }
 
-// deps.feature: A pull with --materialize also refreshes the project's engine files
+/// A pull with --materialize writes the refresh and has nothing left to skip.
 #[test]
 fn test_a_consented_pull_writes_the_refresh_and_has_nothing_to_skip() {
     let fx = unpulled();
@@ -129,8 +128,8 @@ fn test_a_consented_pull_writes_the_refresh_and_has_nothing_to_skip() {
     assert!(pulled.failure.is_none());
 }
 
-// behaviour-changes-0.7.0: a refused consented refresh lands the pull and
-// exits 48 naming the finding.
+/// A consented refresh that is refused lands the pull but fails the command, naming the finding
+/// with exit refused.
 #[test]
 fn test_a_consented_refresh_that_is_refused_fails_the_command_but_not_the_pull() {
     let fx = unpulled();
@@ -146,7 +145,7 @@ fn test_a_consented_refresh_that_is_refused_fails_the_command_but_not_the_pull()
     assert!(failure.to_string().contains("refusal"), "{failure}");
 }
 
-// A preview that cannot be made is said, and is not the pull's failure.
+/// A preview that cannot be made is a notice, not the pull's failure.
 #[test]
 fn test_a_preview_that_cannot_be_made_is_a_notice() {
     let fx = unpulled();
@@ -160,7 +159,7 @@ fn test_a_preview_that_cannot_be_made_is_a_notice() {
     assert!(pulled.skipped.is_none() && pulled.failure.is_none());
 }
 
-// A pull with nothing to install has nothing to refresh.
+/// A pull with nothing to install has nothing to refresh, so the delivery is never asked.
 #[test]
 fn test_a_pull_with_no_remote_references_does_not_refresh() {
     let fx = Fixture::new();

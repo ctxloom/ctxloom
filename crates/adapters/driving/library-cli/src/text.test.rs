@@ -33,8 +33,7 @@ fn bundle(name: &str, fragments: u64, commands: u64, mcp: u64) -> BundleRow {
     }
 }
 
-// bundle_list.go renderBundleList / bundleContentParts: one is singular, more
-// are plural; golden bundle-list-text.
+/// The bundle listing shows each bundle's version, description, tags and contents, singular for one and plural for more.
 #[test]
 fn test_the_bundle_listing_pluralizes_what_a_bundle_contains() {
     let list = BundleList {
@@ -49,10 +48,7 @@ fn test_the_bundle_listing_pluralizes_what_a_bundle_contains() {
     assert!(text.contains("    Contains: 1 fragment\n"));
 }
 
-// bundle_list.go runBundleList had three empties, three words (goldens
-// empty-bundle-list-text, emptybundles-bundle-list-text, noproject-...);
-// owner ruling 2026-11-17: a project with no bundles directory is one with
-// no bundles, so every empty listing says so, then its hint.
+/// Every empty bundle listing says no bundles are installed and then its hint, whether or not there is a project.
 #[test]
 fn test_an_empty_bundle_listing_says_no_bundles_then_its_hint() {
     let say = |hint: &str| {
@@ -76,8 +72,7 @@ fn test_an_empty_bundle_listing_says_no_bundles_then_its_hint() {
     );
 }
 
-// item_list.go printItemInfos / listItems: grouped by bundle, tags in
-// brackets; the empty forms (goldens fragment-list-text, empty-command-list-text).
+/// An item listing groups items under their bundle with tags in brackets; an empty one says none were found and, when filtered, how many exist in other bundles.
 #[test]
 fn test_an_item_listing_groups_by_bundle_and_an_empty_one_says_so() {
     let row = |bundle: &str, name: &str, tags: &[&str]| ItemRow {
@@ -125,7 +120,7 @@ fn test_an_item_listing_groups_by_bundle_and_an_empty_one_says_so() {
     );
 }
 
-// skill_cmd.go printSkillList: the description, the file count, the tags.
+/// A skill listing shows each skill's description, file count and tags under its source, and an empty filtered one says none were found in that bundle.
 #[test]
 fn test_a_skill_listing_shows_description_files_and_tags() {
     let list = SkillList {
@@ -152,8 +147,7 @@ fn test_a_skill_listing_shows_description_files_and_tags() {
     assert!(shown(|out| skill_list(out, &empty)).starts_with("No skills found in bundle \"x\"."));
 }
 
-// profile.go renderProfileList: the default marker, the source bundle, the
-// parents and the bundle count on one line.
+/// A profile listing shows each profile's default marker, source bundle, parents and a singular or plural bundle count on one line.
 #[test]
 fn test_a_profile_listing_summarizes_each_profile() {
     let list = ProfileList {
@@ -210,9 +204,7 @@ fn line(engine: &str, line: &str, permissions: bool) -> library_application::Eng
     }
 }
 
-// Ruling 67: the listing shows each engine block as the config holds it,
-// `engines.<e>: {...}`; ruling 139: a block holding permissions says they are
-// passed to that engine verbatim and unchecked. No neutral posture (134).
+/// An agent listing shows each engine block as the config holds it, and says a block holding permissions passes them to the engine verbatim and unchecked.
 #[test]
 fn test_an_agent_listing_shows_the_engine_blocks_in_the_config_s_shape() {
     let row = AgentRow {
@@ -233,7 +225,7 @@ fn test_an_agent_listing_shows_the_engine_blocks_in_the_config_s_shape() {
     );
 }
 
-// An agent's description is what it is for: the listing and the show say it.
+/// Both the agent listing and the agent show print the agent's description.
 #[test]
 fn test_an_agent_listing_and_show_say_what_the_agent_is_for() {
     let row = AgentRow {
@@ -254,8 +246,7 @@ fn test_an_agent_listing_and_show_say_what_the_agent_is_for() {
         .contains("Description: Implements Rust changes test-first\n"));
 }
 
-// An agent show that did not resolve prints the blocks as written, and says
-// of one with permissions that they are passed on unchecked.
+/// An agent show that did not resolve prints its engine blocks as written and says permissions are passed on unchecked.
 #[test]
 fn test_an_unresolved_agent_show_says_its_permissions_are_passed_verbatim() {
     let show = AgentShow {
@@ -281,8 +272,7 @@ fn test_an_unresolved_agent_show_says_its_permissions_are_passed_verbatim() {
     );
 }
 
-// Ruling 66: an env one layer said whole is said once; a merged one names
-// each name's layer.
+/// An env line says its layer once when one layer set the whole list, and names each variable's layer when layers are merged.
 #[test]
 fn test_an_agent_s_env_line_names_each_layer_when_they_differ() {
     use library_application::{EnvKey, EnvSetting};
@@ -307,7 +297,7 @@ fn test_an_agent_s_env_line_names_each_layer_when_they_differ() {
     );
 }
 
-// agent.go renderAgentList: an agent with no engine says the project default.
+/// An agent with no engine is listed as using the project default, and no agents says so.
 #[test]
 fn test_an_agent_listing_says_project_default_for_no_engine() {
     assert_eq!(
@@ -317,8 +307,7 @@ fn test_an_agent_listing_says_project_default_for_no_engine() {
     assert!(shown(|out| agent_list(out, &[])).starts_with("No agents defined.\n"));
 }
 
-// The capability-loss report: what the agent's engine cannot carry of its
-// profiles, one line each, named by the engine.
+/// An agent show lists, one line each, what its engine cannot carry of its profiles, named by the engine.
 #[test]
 fn test_an_agent_show_names_what_its_engine_cannot_carry() {
     let show = AgentShow {
@@ -341,7 +330,7 @@ fn test_an_agent_show_names_what_its_engine_cannot_carry() {
     );
 }
 
-// agent.go renderAgentShow: a resolution that failed ends the view.
+/// An agent show whose resolution failed says so at the end of the view, and a resolved one shows engine, model, session home and composed fragments.
 #[test]
 fn test_agent_show_says_a_resolution_failed_and_carries_on() {
     let show = AgentShow {
@@ -379,9 +368,7 @@ fn test_agent_show_says_a_resolution_failed_and_carries_on() {
     assert!(text.contains("Session home: session (default)\nComposed fragments: 1\n"));
 }
 
-// companion.go renderCompanionList: a name whose program is not on PATH says
-// how to bring or drop it; one that is says so; a disabled one is marked;
-// nothing is run to know.
+/// A companion listing says how to bring or drop a companion whose program is not on PATH, marks a disabled one, and says when none are registered.
 #[test]
 fn test_a_companion_whose_program_is_not_there_says_so() {
     use library_application::CompanionState;
@@ -471,8 +458,7 @@ fn bundle_shown() -> BundleShow {
     }
 }
 
-// bundle_show.go renderBundleShow: every optional line appears when it has
-// text, in order, and each publisher body is noted when it was altered.
+/// A bundle show prints each part it has, in order: header lines, MCP servers, fragments, commands and notes.
 #[test]
 fn test_a_bundle_show_prints_every_part_it_has_in_order() {
     let mut notes = Notes(Vec::new());
@@ -488,6 +474,7 @@ Notes:\n  bundle notes\n"
     assert!(notes.0.is_empty());
 }
 
+/// A bundle show omits the lines and sections it has no text for.
 #[test]
 fn test_a_bundle_show_leaves_out_what_it_does_not_have() {
     let bare = BundleShow {
@@ -533,6 +520,7 @@ fn test_a_bundle_show_leaves_out_what_it_does_not_have() {
     assert!(text.contains("  - cmd (no_distill)\n\nNotes:"));
 }
 
+/// A publisher body altered for display (escaped) is noted with the name of what it belongs to, in print order.
 #[test]
 fn test_an_altered_publisher_body_is_noted_by_what_it_names() {
     let mut show = bundle_shown();
@@ -555,8 +543,7 @@ fn test_an_altered_publisher_body_is_noted_by_what_it_names() {
     }
 }
 
-// bundle_view.go: an item collapses runs of blank lines, a whole bundle dump
-// does not.
+/// A one-item view collapses runs of blank lines and notes it; a whole-bundle dump is printed untouched.
 #[test]
 fn test_a_view_collapses_blank_runs_only_for_one_item() {
     let content = "a\n\n\n\n\n\n\nb\n";
@@ -582,7 +569,7 @@ fn test_a_view_collapses_blank_runs_only_for_one_item() {
     assert!(notes.0.is_empty());
 }
 
-// item_show.go: the distilled marker, the name, then the body.
+/// An item show prints the distilled marker when distilled, then its name and body with blank runs collapsed.
 #[test]
 fn test_an_item_show_prints_its_marker_name_and_body() {
     let show = |distilled| ItemShow {
@@ -605,8 +592,7 @@ fn test_an_item_show_prints_its_marker_name_and_body() {
     );
 }
 
-// S51: a distilled form that no longer matches its source is said, with the
-// command that distills it again.
+/// An item show notes a stale distilled form with its kind and reference, and says nothing for a fresh one.
 #[test]
 fn test_an_item_show_says_a_stale_distilled_form() {
     let show = |reference: &str, state| ItemShow {
@@ -648,8 +634,7 @@ fn test_an_item_show_says_a_stale_distilled_form() {
     }
 }
 
-// premises.go: the instruction alone when nothing is premised; otherwise a
-// line per fragment.
+/// Premises print the instruction alone when none are set, otherwise a line per fragment.
 #[test]
 fn test_the_premises_print_the_instruction_then_a_line_each() {
     let none = Premises {
@@ -687,7 +672,7 @@ fn skill_shown() -> SkillShow {
     }
 }
 
-// skill_show.go: the optional frontmatter lines, the body, the manifest.
+/// A skill show prints its optional frontmatter lines, body and file manifest, leaving out frontmatter it does not have.
 #[test]
 fn test_a_skill_show_prints_its_frontmatter_body_and_manifest() {
     let mut notes = Notes(Vec::new());
@@ -707,6 +692,7 @@ fn test_a_skill_show_prints_its_frontmatter_body_and_manifest() {
     );
 }
 
+/// An empty skill listing says whether the filter or the lack of any skills is why, and how to create one.
 #[test]
 fn test_a_skill_listing_says_why_it_is_empty() {
     let say = |filter: &str, total: usize| {
@@ -733,6 +719,7 @@ fn test_a_skill_listing_says_why_it_is_empty() {
     );
 }
 
+/// A skill row without a description or tags shows only its name and file count.
 #[test]
 fn test_a_skill_row_without_a_description_or_tags_is_just_its_name_and_files() {
     let list = SkillList {
@@ -774,9 +761,7 @@ fn profile_shown() -> ProfileShow {
     }
 }
 
-// step 10a U2 (owner ruling 2026-11-17): a profile's fragments, selecting
-// tags, denied tools and hooks print too, each hook on one line in YAML's
-// flow form under its document path, keys sorted
+/// A profile show prints its fragments with priority, selecting tags, denied tools and hooks, each hook on one line in sorted flow form under its path.
 #[test]
 fn test_a_profile_show_prints_its_fragments_selecting_tags_denied_tools_and_hooks() {
     use library_application::{FragmentRef, Hook};
@@ -824,7 +809,7 @@ fn test_a_profile_show_prints_its_fragments_selecting_tags_denied_tools_and_hook
     );
 }
 
-// profile_show.go: every section when it has entries.
+/// A profile show prints each section that has entries and leaves out the empty ones.
 #[test]
 fn test_a_profile_show_prints_every_section_it_has() {
     assert_eq!(
@@ -849,8 +834,7 @@ fn test_a_profile_show_prints_every_section_it_has() {
     );
 }
 
-// agent_show.go: a resolved agent says no headless posture (ruling 134: ctxloom
-// has none of its own).
+/// An agent show prints no headless posture or permissions of its own, and lists requirements, or says they are unavailable.
 #[test]
 fn test_an_agent_show_prints_no_posture() {
     use library_application::{Requirement, RequirementSource, ResolvedAgent};
@@ -905,7 +889,7 @@ fn mcp_entry(served_by: &str, url: &str, args: &[&str]) -> library_application::
     }
 }
 
-// mcp_show.go: the session's endpoint, a URL, or a command with its args.
+/// An MCP server show says how it is reached: the session's endpoint, a URL, or a command with its args.
 #[test]
 fn test_an_mcp_server_shows_how_it_is_reached() {
     let show = |entry| McpShow {
@@ -933,6 +917,7 @@ fn test_an_mcp_server_shows_how_it_is_reached() {
     );
 }
 
+/// The MCP listing names each server with how it is reached and its bundle, and says when none are registered.
 #[test]
 fn test_the_mcp_listing_names_each_server_and_says_when_there_are_none() {
     let row = |served_by: &str, url: &str| library_application::McpListRow {
@@ -974,7 +959,7 @@ fn hit(kind: &str, tags: &[&str], source: &str) -> library_application::SearchHi
     }
 }
 
-// search.go: hits grouped by kind in a fixed order; tags and source when set.
+/// Search results group by kind in a fixed order, showing tags and source when set; no hits says so.
 #[test]
 fn test_search_results_group_by_kind_and_show_tags_and_source() {
     let results = SearchResults {
@@ -1028,7 +1013,7 @@ fn plan() -> DryRun {
     }
 }
 
-// dry_run.go: the sections, with a word for each that is empty.
+/// A dry run prints its sections in order, with a word for each section that is empty.
 #[test]
 fn test_a_dry_run_prints_its_sections_and_names_the_empty_ones() {
     assert_eq!(
@@ -1049,9 +1034,7 @@ fn test_a_dry_run_prints_its_sections_and_names_the_empty_ones() {
     );
 }
 
-// Ruling 72: a dry run's text shows each setting the run takes with the
-// place in the config that said it, as the JSON's `settings` does (by word):
-// an agent's block, the agent, the engine block, the top level, or nothing.
+/// A dry run's settings show each value with the place in the config that said it, including a runtime that replaces another and per-variable env layers.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
@@ -1161,9 +1144,7 @@ fn test_a_dry_run_shows_each_setting_with_the_place_that_said_it() {
     );
 }
 
-// hand-test 2026-11-10: a run with no --agent takes the default agent's
-// settings, and each is said at its full place, `agents.<name>`, not `agents.`
-// (ruling 72).
+/// A run with no `--agent` takes the default agent's settings and names each setting's place in full, never as an empty `agents.`.
 #[test]
 fn test_a_dry_run_of_the_default_agent_names_its_place_in_full() {
     use library_application::{EnvSetting, RuntimeSetting, SourcedValue};
@@ -1226,10 +1207,7 @@ fn test_a_dry_run_of_the_default_agent_names_its_place_in_full() {
     assert!(!shown_plan.contains("=== Agent ==="), "{shown_plan}");
 }
 
-// Owner rulings 135, 137, 139: the dry run, `engine show` and `agent show`
-// print the permissions document as written (flow form), from where it was
-// said, and the line that ctxloom passes it to the engine verbatim and checks
-// nothing; with none, they say nothing is passed (and no such line).
+/// Dry run, engine show and agent show print the permissions document as written, say it is passed verbatim and unchecked, and say nothing is passed when none is set.
 #[test]
 fn test_a_permissions_document_is_shown_as_written_and_said_unchecked() {
     use library_application::{EnvSetting, PermissionsSetting, RuntimeSetting, SourcedValue};
@@ -1342,8 +1320,7 @@ fn remote_only(hits: Vec<library_application::RemoteFound>) -> library_applicati
     }
 }
 
-// The remote table: columns as wide as the widest entry, tags cut at twenty
-// characters.
+/// Remote search results print as a table as wide as its widest entry, with tags cut at twenty characters, below any local results.
 #[test]
 fn test_remote_search_results_are_a_table_as_wide_as_its_entries() {
     let results = remote_only(vec![
@@ -1371,22 +1348,7 @@ fn test_remote_search_results_are_a_table_as_wide_as_its_entries() {
     );
 }
 
-#[test]
-fn test_local_results_alone_have_no_remote_section() {
-    let results = SearchResults {
-        query: st("n"),
-        local: vec![hit("fragment", &[], "")],
-        remote: Vec::new(),
-        count: 1,
-        hidden_local: 0,
-    };
-    assert_eq!(
-        shown(|out| search(out, &results)),
-        "Results (1):\n\nFragments:\n  - n\n"
-    );
-}
-
-// Columns are counted in terminal width, so a wide character takes two.
+/// Remote table columns are counted in terminal width, so a wide character takes two columns.
 #[test]
 fn test_the_remote_table_aligns_wide_characters_by_display_width() {
     let results = remote_only(vec![found("origin", "\u{65e5}\u{672c}", &[])]);
@@ -1439,7 +1401,7 @@ fn settings(model: Option<&str>) -> library_application::AgentSettings {
     }
 }
 
-// Owner rulings 110, 111, 127: a built-in bundle is labelled `[built-in]`.
+/// A built-in bundle is labelled `[built-in]` in the listing.
 #[test]
 fn test_a_built_in_bundle_is_listed_under_its_origin() {
     let list = BundleList {
@@ -1455,8 +1417,7 @@ fn test_a_built_in_bundle_is_listed_under_its_origin() {
     assert!(text.contains("  testing (v1.2.0) [built-in]\n"), "{text}");
 }
 
-// OD-41 (D16): the dry run's Settings name the engine block that said an
-// approval_timeout, as written.
+/// A dry run's settings name the engine block that set the approval timeout.
 #[test]
 fn test_a_dry_runs_settings_name_the_engine_block_of_its_approval_timeout() {
     let said = library_application::AgentSettings {
@@ -1481,9 +1442,7 @@ fn test_a_dry_runs_settings_name_the_engine_block_of_its_approval_timeout() {
     );
 }
 
-// Step 10a U2 (D10): `bundle list` from the daemon's message alone reads as
-// the view's text did: each bundle by its catalog name, the built-in one
-// marked, and an empty listing's hint a project's or none's.
+/// `bundle list` from the daemon's message alone shows each bundle by catalog name with the built-in marked, and an empty listing's hint is a project's or none's.
 #[test]
 fn test_bundle_list_from_the_daemon_s_message() {
     use daemon_proto::v1;

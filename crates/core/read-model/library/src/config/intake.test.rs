@@ -33,11 +33,8 @@ fn roles(taken: &ply::intake::Intaken) -> Vec<String> {
     taken.layers.iter().map(|l| l.role.clone()).collect()
 }
 
-#[test]
-fn test_the_prefix_nests_with_a_double_underscore() {
-    assert_eq!(ENV_PREFIX, "CTXLOOM_CONFIG__");
-}
-
+/// A declared engine's hyphenated name is reached in an environment variable by its
+/// underscore spelling; other keys keep their spelling.
 #[test]
 fn test_an_engine_name_with_a_hyphen_is_spelled_with_an_underscore_in_a_variable() {
     let set = declared();
@@ -53,6 +50,8 @@ fn test_an_engine_name_with_a_hyphen_is_spelled_with_an_underscore_in_a_variable
     assert_eq!(spelled(&set, "SYNC__ON_RUN"), "SYNC__ON_RUN");
 }
 
+/// Only keys the schema makes lists are split at commas, and text that looks like a
+/// number stays text for the schema to judge.
 #[test]
 fn test_only_the_keys_the_schema_makes_lists_are_split_at_commas() {
     let list = BySchema.coerce(&["agents".into(), "dev".into(), "profiles".into()], "a, b");
@@ -69,6 +68,8 @@ fn test_only_the_keys_the_schema_makes_lists_are_split_at_commas() {
     );
 }
 
+/// Layers are put together as the files, then the environment, then the `--config-set`
+/// flags, each file shown by its path and the others by name.
 #[test]
 fn test_the_layers_are_the_files_then_the_environment_then_the_flags() {
     let all = ingredients(
@@ -83,6 +84,7 @@ fn test_the_layers_are_the_files_then_the_environment_then_the_flags() {
     assert_eq!(taken.layers[1].shown, "env");
 }
 
+/// A variable with the old single-underscore prefix is not configuration.
 #[test]
 fn test_a_variable_under_the_old_prefix_is_no_config() {
     let all = ingredients(&[("CTXLOOM_CONFIG_DEFAULT_AGENT", "dev")], &[]);
@@ -90,6 +92,8 @@ fn test_a_variable_under_the_old_prefix_is_no_config() {
     assert_eq!(roles(&taken), ["home"]);
 }
 
+/// An environment variable naming a hyphenated engine with underscores sets that engine's
+/// value, attributed to the env layer.
 #[test]
 fn test_a_hyphenated_engine_is_reached_by_its_underscore_spelling() {
     let all = ingredients(
@@ -105,38 +109,8 @@ fn test_a_hyphenated_engine_is_reached_by_its_underscore_spelling() {
     assert_eq!(graph.layer_name(leaf.origin), "env");
 }
 
-// the seam a load shares with `override_layers`: the same names, the new spelling
-#[test]
-fn test_the_override_layers_are_named_env_then_flags_and_the_flag_wins() {
-    use crate::config::evaluated::{override_layers, Evaluated, LAYER_ENV, LAYER_FLAGS};
-    let base =
-        tree("schema_version: 11\nengines:\n  claude-code:\n    auth: { use: subscription }\n");
-    let layers = override_layers(
-        &base,
-        &[(
-            "CTXLOOM_CONFIG__ENGINES__CLAUDE-CODE__AUTH__USE".to_string(),
-            "subscription".to_string(),
-        )],
-        &["engines.claude-code.auth.use=api-key".to_string()],
-    );
-    let names: Vec<&str> = layers.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(names, [LAYER_ENV, LAYER_FLAGS]);
-    let mut all = vec![crate::config::fixture::layer(
-        "home",
-        "schema_version: 11\nengines:\n  claude-code:\n    auth: { use: subscription }\n",
-    )];
-    all.extend(layers);
-    let config = Evaluated::new(all, &declared()).unwrap();
-    let used = config
-        .graph()
-        .get(&ply::path!("engines.claude-code.auth.use"))
-        .unwrap();
-    assert_eq!(
-        config.graph().layer_name(used.leaves()[0].origin),
-        LAYER_FLAGS
-    );
-}
-
+/// A variable name that matches two keys differing only in case is refused as ambiguous
+/// instead of guessing one.
 #[test]
 fn test_a_name_that_two_keys_match_is_refused_not_guessed() {
     let mut all = ingredients(&[("CTXLOOM_CONFIG__AGENTS__DEV__PROFILES", "x")], &[]);
@@ -150,6 +124,7 @@ fn test_a_name_that_two_keys_match_is_refused_not_guessed() {
         .any(|e| matches!(e, ply::intake::IntakeError::AmbiguousKey { .. })));
 }
 
+/// A flag keeps the case it was typed in, so mixed-case agent names stay as written.
 #[test]
 fn test_a_flag_keeps_the_case_it_was_typed_in() {
     let all = ingredients(&[], &["agents.Dev.profiles=a"]);
@@ -158,6 +133,8 @@ fn test_a_flag_keeps_the_case_it_was_typed_in() {
     assert!(graph.get(&ply::path!("agents.Dev.profiles")).is_some());
 }
 
+/// The filter is called once per file with its role and may remove keys, which then never
+/// reach the graph.
 #[test]
 fn test_the_filter_sees_each_file_by_role_and_may_take_keys_out() {
     let all = ingredients(&[], &[]);

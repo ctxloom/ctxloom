@@ -1,0 +1,20 @@
+[package]
+name = "hook-line"
+version = "0.1.0"
+description = "One runtime and one pinned TLS channel per process, shared by every call a hook makes of the daemon (the health probe, each fact, the context call, the ack)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+local-dial.workspace = true
+local-record.workspace = true
+tonic = { version = "0.14", default-features = false, features = ["channel", "tls-ring"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "net", "sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time", "net", "sync", "macros"] }
+
+[lints]
+workspace = true

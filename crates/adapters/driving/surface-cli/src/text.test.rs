@@ -13,6 +13,8 @@ fn words(f: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> String {
     String::from_utf8(out).expect("text")
 }
 
+/// Uninstall words the applied removal and the --yes-less preview differently, both naming the
+/// backends and the note.
 #[test]
 fn uninstall_names_the_backends_and_the_note() {
     let report = UninstallManageResponse {
@@ -45,6 +47,8 @@ fn hook(command: &str, prompt: &str, source: &str) -> HookRow {
     }
 }
 
+/// A hook row is labelled by its command, else its prompt, else a placeholder, followed by its
+/// source.
 #[test]
 fn a_hook_is_labelled_by_its_command_then_its_prompt_then_a_placeholder() {
     let list = HooksList {
@@ -96,6 +100,8 @@ fn result(engines: Vec<MaterializedEngine>) -> MaterializeResponse {
     }
 }
 
+/// The materialize report prints a line only for what each engine did (wrote, released, not
+/// carried, skipped), then errors and status.
 #[test]
 fn materialize_lists_only_what_each_engine_did() {
     let mut r = result(vec![
@@ -131,6 +137,7 @@ fn diff_found(identical: bool) -> setup_application::MaterializeDiff {
     }
 }
 
+/// When the materialized context equals the file, the diff says there is no difference.
 #[test]
 fn materialize_diff_says_when_the_two_match() {
     assert_eq!(
@@ -139,6 +146,7 @@ fn materialize_diff_says_when_the_two_match() {
     );
 }
 
+/// A differing materialize diff is introduced with a comparison line and then printed whole.
 #[test]
 fn materialize_diff_introduces_the_diff_and_prints_it_whole() {
     assert_eq!(

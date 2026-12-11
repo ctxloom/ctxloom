@@ -84,6 +84,10 @@ trust.workspace = true
 # checkout's view) and the model the daemon registers and keeps warm.
 library-tree.workspace = true
 runs-application.workspace = true
+# The session runner's machine, which the runner process drives.
+runner-core.workspace = true
+# The runner's client of the daemon's runner service.
+tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }
 bearer-token.workspace = true
 run-ports.workspace = true
 tidemark.workspace = true
@@ -109,6 +113,7 @@ daemon-api-contract.workspace = true
 daemon-client.workspace = true
 daemon-ports.workspace = true
 hook-sink-grpc.workspace = true
+hook-line.workspace = true
 # The seed, and the daemon's API (a session's lock state).
 session-ports.workspace = true
 # `server`: the generated service's name, the daemon's readiness health service.
@@ -116,6 +121,9 @@ daemon-proto = { workspace = true, features = ["server"] }
 # Each session's hold of capture facts (s4-Q14, H2): a hook holds there.
 fact-spool.workspace = true
 # The test-only commands' sample list and the daemon's answers.
+serde.workspace = true
+sha2.workspace = true
+hex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

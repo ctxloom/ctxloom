@@ -455,17 +455,18 @@ Feature: daemon — the one per-user process every ctxloom command is a client o
         | a one-shot it hosts                   |
         | a session's frontend subscribed       |
 
-  Rule: A hook delivers to the daemon, starting one if it must, and never fails the engine
+  Rule: A hook delivers to the daemon, never starts one, and never fails the engine
 
-    Scenario: A hook with no daemon serving starts one and delivers its fact
-      # new: a hook is a client too.
+    Scenario: A hook run in a session with no daemon serving starts none, answers the engine, and holds its fact
+      # new: the owner's ruling (2026-12-05): hooks, MCP servers and hosted runners never start a daemon.
       Given an initialized ctxloom project
       And a session "brisk-copper-moth" that is still running
       And no ctxloom daemon is serving for this home
       When the session's assistant fires its UserPromptSubmit hook
-      Then the hook exits 0, and says nothing was left unrecorded
-      And a ctxloom daemon serves for this home, started by that hook
-      And the session's transcript holds the prompt, once
+      Then the hook exits 0, and its answer to the engine is unchanged
+      And the hook warns "hook-cli-held" for the prompt, within its bound
+      And no daemon was started
+      And the prompt is held for "brisk-copper-moth", in a file only its owner can read
 
     Scenario: A hook that can neither reach nor start a daemon answers the engine, and holds its fact
       # new: changed for s4-Q14 (H-Q2): the hook holds what it could not deliver.

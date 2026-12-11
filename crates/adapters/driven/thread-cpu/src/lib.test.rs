@@ -35,8 +35,7 @@ fn spin_cpu(clock: &dyn super::ThreadCpu, cpu: Duration) {
     }
 }
 
-// A reader made on one thread and read from another sees that thread's CPU
-// time grow while it spins, and stand still while it sleeps.
+/// A reader made on one thread and read from another sees that thread's CPU time grow while it spins and stand still while it sleeps.
 #[test]
 fn another_threads_cpu_time_grows_while_it_spins_and_stands_still_asleep() {
     let (reader_tx, reader_rx) = std::sync::mpsc::channel();
@@ -81,8 +80,7 @@ fn another_threads_cpu_time_grows_while_it_spins_and_stands_still_asleep() {
     worker.join().unwrap();
 }
 
-// The reading is the owning thread's, not the reader's: this thread spinning
-// does not move another's clock.
+/// A reading belongs to the thread that made the clock, so the reading thread spinning does not move it.
 #[test]
 fn the_reading_is_the_threads_that_made_it_not_the_readers() {
     let (tx, rx) = std::sync::mpsc::channel();

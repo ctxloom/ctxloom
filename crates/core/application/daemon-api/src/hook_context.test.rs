@@ -1,15 +1,114 @@
 //! The lean hook RPC (10c, owner budget 2026-11-18): one call, answered from
-//! the projections with no round awaited. Message delivery (owner
-//! 2026-11-19, "we can tolerate duplicates, not losses"): the call is a READ
-//! that marks nothing; the hook's ack, after it printed, records the ids.
+//! the projections. Message delivery (owner 2026-12-10, "record it delivered
+//! and then feed it to the agent"): the call RECORDS the messages it offers
+//! delivered, keyed by the session's context epoch, before it returns them,
+//! and hands only the ids whose record was not a DUPLICATE.
+
+use std::sync::Arc;
 
 use angzarr_embedded::v1::Cover;
 use daemon_proto::v1;
 use run_ports::Edge;
 
-use crate::server::tests::{fixture, Fixture};
+use crate::server::tests::{fixture as bare_fixture, Fixture};
 
 const HARP: &str = "amber-quiet-heron";
+
+/// An engine that carries a context at the hooks claude carries one at
+/// (`UserPromptSubmit`, `PostToolUse`), as claude's additionalContext does;
+/// it drives nothing.
+struct Printing;
+
+impl run_ports::Engine for Printing {
+    fn name(&self) -> &str {
+        "claude-code"
+    }
+    fn prepare(
+        &self,
+        _: &run_ports::PrepareRequest,
+    ) -> Result<run_ports::Prepared, run_ports::EngineError> {
+        unreachable!("a delivery prepares nothing")
+    }
+    fn drive_turn(
+        &self,
+        _: &run_ports::TurnRequest,
+    ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+        unreachable!("a delivery drives nothing")
+    }
+    fn finish_turn(&self, _: &run_ports::TurnOutput) -> run_ports::TurnOutcome {
+        unreachable!("a delivery drives nothing")
+    }
+    fn drive_interactive(
+        &self,
+        _: &run_ports::TurnRequest,
+    ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+        unreachable!("a delivery drives nothing")
+    }
+    fn feed(&self) -> &dyn agent_feed_port::AgentFeed {
+        self
+    }
+}
+
+impl agent_feed_port::AgentFeed for Printing {
+    fn carries_context(&self, hook: &str) -> bool {
+        matches!(hook, "UserPromptSubmit" | "PostToolUse")
+    }
+
+    fn hand_context(
+        &self,
+        _: agent_feed_port::Recorded,
+        hook: &str,
+        context: &str,
+    ) -> Option<String> {
+        self.carries_context(hook).then(|| context.to_string())
+    }
+}
+
+/// An engine that carries no context at any hook (the feed's default).
+struct Mute;
+
+impl run_ports::Engine for Mute {
+    fn name(&self) -> &str {
+        "claude-code"
+    }
+    fn prepare(
+        &self,
+        _: &run_ports::PrepareRequest,
+    ) -> Result<run_ports::Prepared, run_ports::EngineError> {
+        unreachable!("a delivery prepares nothing")
+    }
+    fn drive_turn(
+        &self,
+        _: &run_ports::TurnRequest,
+    ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+        unreachable!("a delivery drives nothing")
+    }
+    fn finish_turn(&self, _: &run_ports::TurnOutput) -> run_ports::TurnOutcome {
+        unreachable!("a delivery drives nothing")
+    }
+    fn drive_interactive(
+        &self,
+        _: &run_ports::TurnRequest,
+    ) -> Result<run_ports::TurnCommand, run_ports::EngineError> {
+        unreachable!("a delivery drives nothing")
+    }
+}
+
+/// The daemon's engines in these tests: the one engine, whichever name.
+struct Engines<E>(Arc<E>);
+
+impl<E: run_ports::Engine + 'static> crate::reactions::Deliveries for Engines<E> {
+    fn engine(&self, _: &str) -> Option<Arc<dyn run_ports::Engine>> {
+        Some(Arc::clone(&self.0) as Arc<dyn run_ports::Engine>)
+    }
+}
+
+/// The fixture with a daemon whose engine carries a context at a prompt.
+fn fixture(harps: Vec<&'static str>) -> Fixture {
+    let mut f = bare_fixture(harps);
+    f.api = f.api.delivering(Arc::new(Engines(Arc::new(Printing))));
+    f
+}
 
 fn name() -> String {
     format!("projects/calm-quiet-heron/sessions/{HARP}")
@@ -82,28 +181,48 @@ fn ack(ids: &[&str], nonce: &str) -> v1::AcknowledgeHookDeliveryRequest {
     }
 }
 
-// (a) A hook killed between the read and the ack: the read marked nothing,
-// so the message is offered again; once acknowledged it is not.
+/// The index's record of the primary `HARP`, as the projection holds it.
+fn held(f: &Fixture) -> session_index::SessionRecord {
+    let uid = sessions::SessionName::parse(&name()).unwrap().uid();
+    f.index.index().find_by_id(&uid).expect("the session")
+}
+
+/// `fact` recorded on the primary's stream, keyed `key`.
+async fn fact_on_primary<F: angzarr_embedded::markup::DomainMessage>(
+    f: &Fixture,
+    fact: &F,
+    key: &str,
+) {
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(sessions::SessionName::parse(&name()).unwrap().root()),
+        edition: None,
+    };
+    f.world
+        .handle(sessions::fact_book(cover, fact, key))
+        .await
+        .unwrap();
+}
+
+/// A message the hook-context call offers is recorded delivered before the call returns, so with no ack the call itself reports it delivered and no later call, caught up or not, offers it again.
 #[tokio::test]
-async fn test_a_hook_killed_before_its_ack_leaves_the_message_offered_again() {
+async fn test_a_message_offered_is_recorded_delivered_before_the_call_returns() {
     let f = holding_one().await;
     let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
     assert_eq!(first.offered, ["m1"]);
-    assert!(first.delivered.is_empty(), "a read delivers nothing");
+    assert_eq!(
+        first.delivered,
+        ["m1"],
+        "the record was made before the call returned: {first:?}"
+    );
     assert!(first.context.contains("the first words"), "{first:?}");
-    // The hook died here: no ack. Even with every projection caught up.
-    f.catch_up().await;
-    f.catch_up_pending().await;
-    let again = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
-    assert_eq!(again.offered, ["m1"], "still pending, offered again");
-    assert_eq!(again.context, first.context);
-    // The hook that lived: printed, then acknowledged.
-    let acked = f
-        .api
-        .acknowledge_hook_delivery(ack(&["m1"], ""))
-        .await
-        .unwrap();
-    assert_eq!(acked.delivered, ["m1"]);
+    // The hook has not acknowledged anything, and the projections have not
+    // folded the record: the stream's own answer gates the second call.
+    let stale = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(
+        stale.offered.is_empty() && stale.context.is_empty(),
+        "{stale:?}"
+    );
     f.catch_up().await;
     f.catch_up_pending().await;
     let after = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
@@ -113,35 +232,138 @@ async fn test_a_hook_killed_before_its_ack_leaves_the_message_offered_again() {
     );
 }
 
-// (b) Two hooks within one round (no catch-up between, run at once): BOTH
-// carry the message (a duplicate, tolerated: its id is visible), neither
-// loses it; both acks are harmless, the aggregate records the id once.
+/// A hook whose print timed out or failed cannot make the same context offer its message again: not by a retried call, and not by a restarted daemon replaying the stream.
 #[tokio::test]
-async fn test_two_hooks_within_one_round_may_both_carry_a_message_and_neither_loses_it() {
+async fn test_a_hook_whose_print_failed_cannot_make_the_same_context_offer_again() {
+    let f = holding_one().await;
+    let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(first.offered, ["m1"]);
+    // The print timed out or failed: the hook dies here, and sends nothing.
+    let retried = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(retried.offered.is_empty(), "{retried:?}");
+    let restarted = f
+        .restarted()
+        .await
+        .delivering(Arc::new(Engines(Arc::new(Printing))));
+    let replayed = restarted
+        .deliver_hook_context(at_a_prompt(""))
+        .await
+        .unwrap();
+    assert!(
+        replayed.offered.is_empty() && replayed.context.is_empty(),
+        "a replay feeds the LLM nothing: {replayed:?}"
+    );
+}
+
+/// Two hooks of one session racing within one round hand a message once between them: one carries it, the other is answered DUPLICATE and carries nothing.
+#[tokio::test]
+async fn test_two_hooks_within_one_round_hand_a_message_once_between_them() {
     let f = holding_one().await;
     let (first, second) = tokio::join!(
         f.api.deliver_hook_context(at_a_prompt("")),
         f.api.deliver_hook_context(at_a_prompt("")),
     );
-    for read in [first.unwrap(), second.unwrap()] {
-        assert_eq!(read.offered, ["m1"], "{read:?}");
-        assert!(read.context.contains("the first words"), "{read:?}");
-    }
-    let (one, other) = tokio::join!(
-        f.api.acknowledge_hook_delivery(ack(&["m1"], "")),
-        f.api.acknowledge_hook_delivery(ack(&["m1"], "")),
-    );
-    let mut recorded = one.unwrap().delivered;
-    recorded.extend(other.unwrap().delivered);
-    assert_eq!(recorded, ["m1"], "recorded once, however many acked");
-    f.catch_up().await;
-    f.catch_up_pending().await;
-    let after = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
-    assert!(after.offered.is_empty(), "{after:?}");
+    let (first, second) = (first.unwrap(), second.unwrap());
+    let mut handed = first.offered.clone();
+    handed.extend(second.offered.clone());
+    assert_eq!(handed, ["m1"], "once between them: {first:?} {second:?}");
+    let carrying = [&first, &second]
+        .iter()
+        .filter(|read| read.context.contains("the first words"))
+        .count();
+    assert_eq!(carrying, 1, "{first:?} {second:?}");
 }
 
-// (c) A message the budget leaves out stays pending, its id unoffered and
-// unacked: offered at the next prompt.
+/// When another delivery already recorded one of the messages a call read as pending, the call hands only the message it recorded itself.
+#[tokio::test]
+async fn test_a_call_hands_only_the_messages_its_own_record_delivered() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    watch(&f).await;
+    send(&f, "m1", "the first words").await;
+    send(&f, "m2", "the second words").await;
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    // Another delivery took m1; the pending projection has not folded it.
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(sessions::SessionName::parse(&name()).unwrap().root()),
+        edition: None,
+    };
+    let other = sessions::DeliverMessages {
+        message_ids: vec!["m1".to_string()],
+        wake_nonce: String::new(),
+    };
+    f.world
+        .handle(sessions::keyed_book(cover, &other, "deliver:other:m1"))
+        .await
+        .unwrap();
+    let read = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(read.offered, ["m2"], "{read:?}");
+    assert!(read.context.contains("the second words"), "{read:?}");
+    assert!(!read.context.contains("the first words"), "{read:?}");
+}
+
+/// A clear and a finished compaction each start a new context epoch, and a message waiting in the new context is handed once there, recorded under the new epoch.
+#[tokio::test]
+async fn test_a_new_context_epoch_hands_what_waits_in_it_once() {
+    let f = holding_one().await;
+    let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(first.delivered, ["m1"]);
+    assert_eq!(held(&f).context_epoch, 0);
+    fact_on_primary(
+        &f,
+        &sessions::RecordConversationCleared {
+            native_session: "n2".to_string(),
+            trigger: "clear".to_string(),
+            ..Default::default()
+        },
+        "hook:clear:s:n2",
+    )
+    .await;
+    f.catch_up().await;
+    assert_eq!(held(&f).context_epoch, 1, "a clear is a new context");
+    send(&f, "m2", "after the clear").await;
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    let second = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(second.delivered, ["m2"], "{second:?}");
+    assert!(second.context.contains("after the clear"), "{second:?}");
+    fact_on_primary(
+        &f,
+        &sessions::RecordCompaction {
+            prompt_id: "p1".to_string(),
+            phase: sessions::CompactionPhase::After,
+            trigger: "auto".to_string(),
+            summary_bytes: 0,
+            summary_sha256: String::new(),
+            extra: Default::default(),
+        },
+        "hook:compact:s:p1:auto:after",
+    )
+    .await;
+    f.catch_up().await;
+    assert_eq!(held(&f).context_epoch, 2, "a finished compaction");
+    let third = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(third.offered.is_empty(), "{third:?}");
+}
+
+/// An engine that cannot carry a context at this hook is handed nothing and nothing is recorded, so the message stays pending for an engine that can carry it.
+#[tokio::test]
+async fn test_an_engine_that_cannot_carry_the_message_leaves_it_pending_and_unrecorded() {
+    let mut f = holding_one().await;
+    f.api = f.api.delivering(Arc::new(Engines(Arc::new(Mute))));
+    let mute = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert!(
+        mute.offered.is_empty() && mute.delivered.is_empty() && mute.context.is_empty(),
+        "{mute:?}"
+    );
+    f.api = f.api.delivering(Arc::new(Engines(Arc::new(Printing))));
+    let carried = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
+    assert_eq!(carried.delivered, ["m1"], "nothing was recorded before");
+}
+
+/// A message the budget leaves out is not recorded: only the message the context carries is delivered, and the next prompt is handed the one that was cut.
 #[tokio::test]
 async fn test_a_message_cut_by_the_budget_stays_pending_and_is_offered_next() {
     let f = fixture(vec![]);
@@ -157,23 +379,19 @@ async fn test_a_message_cut_by_the_budget_stays_pending_and_is_offered_next() {
     };
     let first = f.api.deliver_hook_context(tight.clone()).await.unwrap();
     assert_eq!(first.offered, ["m1"]);
+    assert_eq!(first.delivered, ["m1"], "only what the context carries");
     assert!(
         first.context.contains("1 more waiting"),
         "{}",
         first.context
     );
-    f.api
-        .acknowledge_hook_delivery(ack(&["m1"], ""))
-        .await
-        .unwrap();
     f.catch_up().await;
     f.catch_up_pending().await;
     let next = f.api.deliver_hook_context(tight).await.unwrap();
-    assert_eq!(next.offered, ["m2"], "the cut message was never marked");
+    assert_eq!(next.offered, ["m2"], "the cut message was never recorded");
 }
 
-// (d) The ack of ids already acked is a harmless no-op: a repeat of the
-// whole ack, a superset (only the new id records), an unknown id.
+/// Acknowledging ids already acknowledged changes nothing: a repeat, a superset (only the new id records) and an unknown id all deliver nothing new.
 #[tokio::test]
 async fn test_the_ack_of_ids_already_acked_is_a_harmless_no_op() {
     let f = holding_one().await;
@@ -196,7 +414,7 @@ async fn test_the_ack_of_ids_already_acked_is_a_harmless_no_op() {
     assert!(unknown.unwrap().delivered.is_empty());
 }
 
-// An ack for a session nobody knows is refused, as the read is.
+/// An ack for a session the index does not hold, or under a malformed name, is refused, as the read is.
 #[tokio::test]
 async fn test_an_ack_for_a_session_the_index_does_not_hold_is_refused() {
     let f = fixture(vec![]);
@@ -214,8 +432,7 @@ async fn test_an_ack_for_a_session_the_index_does_not_hold_is_refused() {
     assert!(f.api.acknowledge_hook_delivery(bad).await.is_err());
 }
 
-// A tool call's hook delivers no message (a primary is offered no steer),
-// and leaves it for the next prompt's.
+/// A tool call's hook delivers no message and leaves it pending for the next prompt's hook.
 #[tokio::test]
 async fn test_a_tool_calls_hook_offers_no_message_and_leaves_it_pending() {
     let f = holding_one().await;
@@ -236,56 +453,68 @@ async fn test_a_tool_calls_hook_offers_no_message_and_leaves_it_pending() {
     assert_eq!(prompt.offered, ["m1"]);
 }
 
-// The wake: a prompt that IS a wake line is offered what waits, and its
-// ack redeems the nonce (with no message too: a stale wake).
-#[tokio::test]
-async fn test_a_wake_prompts_ack_redeems_its_wake() {
-    let f = holding_one().await;
-    let nonce = "0123456789abcdef";
+/// A wake `nonce` issued on the primary's session, as its terminal's poster
+/// issues one, keyed `key`.
+async fn issue_wake(f: &Fixture, nonce: &str, key: &str) -> Result<(), String> {
+    let cover = Cover {
+        domain: sessions::SESSION_DOMAIN.to_string(),
+        root: Some(sessions::SessionName::parse(&name()).unwrap().root()),
+        edition: None,
+    };
     let issue = sessions::IssueWake {
         nonce: nonce.to_string(),
         woken: Vec::new(),
     };
-    let root = sessions::SessionName::parse(&name()).unwrap().root();
-    let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(root),
-        edition: None,
-    };
     f.world
-        .handle(sessions::keyed_book(cover, &issue, "wake:test"))
+        .handle(sessions::keyed_book(cover, &issue, key))
         .await
-        .unwrap();
+        .map(|_| ())
+        .map_err(|refused| format!("{refused:?}"))
+}
+
+/// A prompt that is a wake line is offered what waits, and the call itself redeems the wake's nonce with no ack, so a second wake can be issued afterwards.
+#[tokio::test]
+async fn test_a_wake_prompts_call_redeems_its_wake() {
+    let f = holding_one().await;
+    let nonce = "0123456789abcdef";
+    issue_wake(&f, nonce, "wake:test").await.unwrap();
     let read = f
         .api
         .deliver_hook_context(at_a_prompt(nonce))
         .await
         .unwrap();
     assert_eq!(read.offered, ["m1"]);
-    let acked = f
-        .api
-        .acknowledge_hook_delivery(ack(&["m1"], nonce))
+    assert_eq!(read.delivered, ["m1"]);
+    issue_wake(&f, "fedcba9876543210", "wake:again")
         .await
-        .unwrap();
-    assert_eq!(acked.delivered, ["m1"]);
-    // The wake was redeemed: a second wake may now be issued.
-    let again = sessions::IssueWake {
-        nonce: "fedcba9876543210".to_string(),
-        woken: Vec::new(),
-    };
-    let cover = Cover {
-        domain: sessions::SESSION_DOMAIN.to_string(),
-        root: Some(sessions::SessionName::parse(&name()).unwrap().root()),
-        edition: None,
-    };
-    f.world
-        .handle(sessions::keyed_book(cover, &again, "wake:again"))
-        .await
-        .expect("the first wake was redeemed by the ack");
+        .expect("the first wake was redeemed by the call");
 }
 
-// No round is awaited: the index as it stands answers, so a session the
-// projection does not hold yet is refused, never waited for.
+/// A wake prompt that finds nothing waiting still redeems its wake and offers nothing.
+#[tokio::test]
+async fn test_a_stale_wake_prompts_call_redeems_its_wake_and_offers_nothing() {
+    let f = fixture(vec![]);
+    f.mint(HARP).await;
+    watch(&f).await;
+    f.catch_up().await;
+    f.catch_up_pending().await;
+    let nonce = "0123456789abcdef";
+    issue_wake(&f, nonce, "wake:test").await.unwrap();
+    let read = f
+        .api
+        .deliver_hook_context(at_a_prompt(nonce))
+        .await
+        .unwrap();
+    assert!(
+        read.offered.is_empty() && read.context.is_empty(),
+        "{read:?}"
+    );
+    issue_wake(&f, "fedcba9876543210", "wake:again")
+        .await
+        .expect("the stale wake was redeemed by the call");
+}
+
+/// A session the index does not yet hold is refused at once, never waited for.
 #[tokio::test]
 async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
     let f = fixture(vec![]);
@@ -298,9 +527,9 @@ async fn test_a_session_the_index_does_not_hold_is_refused_without_a_round() {
     );
 }
 
-// Who a message is from (coordinator ruling 2026-11-19): a notice the
-// daemon minted reads `from="ctxloom"`, never the user; the user's own send
-// reads `the user`, and nothing else is ever labelled the user.
+/// Who a message is from (coordinator ruling 2026-11-19): a notice the
+/// daemon minted reads `from="ctxloom"`, never the user; the user's own send
+/// reads `the user`, and nothing else is ever labelled the user.
 #[tokio::test]
 async fn test_a_daemon_notice_is_offered_from_ctxloom_and_only_a_users_send_from_the_user() {
     let f = fixture(vec![]);
@@ -328,7 +557,7 @@ async fn test_a_daemon_notice_is_offered_from_ctxloom_and_only_a_users_send_from
     assert_eq!(c.matches(r#"from="the user""#).count(), 1, "{c}");
 }
 
-// A message with a real requester keeps it, whatever its id says.
+/// A message with a real requester keeps it, whatever its id says.
 #[test]
 fn a_real_requester_is_kept_and_only_no_requester_is_the_user_or_the_daemon() {
     use super::hook_sender;
@@ -350,9 +579,9 @@ fn a_real_requester_is_kept_and_only_no_requester_is_the_user_or_the_daemon() {
     assert_eq!(hook_sender(None, "m1"), "", "the user");
 }
 
-// A child's wake to its owner, a primary, is held while the child's turn is
-// in flight: the owner's prompt is offered nothing, though the message is
-// recorded pending.
+/// A child's wake to its owner, a primary, is held while the child's turn is
+/// in flight: the owner's prompt is offered nothing, though the message is
+/// recorded pending.
 #[tokio::test]
 async fn test_a_prompt_is_offered_no_report_of_a_child_still_working() {
     let f = fixture(vec![]);
@@ -391,11 +620,11 @@ async fn record(f: &Fixture, page: impl FnOnce(u64) -> angzarr_embedded::v1::Eve
         .unwrap();
 }
 
-// A message recorded before the upgrade as an inform, which no longer exists,
-// is read by the pending-messages projector as a wake, and the hook that
-// offers it opens its text with the note saying so. The stream is read
-// through the domain's upcaster, whose rule the registry holds; the page is
-// as the old schema wrote it.
+/// A message recorded before the upgrade as an inform, which no longer exists,
+/// is read by the pending-messages projector as a wake, and the hook that
+/// offers it opens its text with the note saying so. The stream is read
+/// through the domain's upcaster, whose rule the registry holds; the page is
+/// as the old schema wrote it.
 #[tokio::test]
 async fn test_a_projector_reads_an_old_inform_as_a_marked_wake_the_hook_offers() {
     let f = fixture(vec![]);
@@ -457,9 +686,9 @@ fn at_a_tool() -> v1::DeliverHookContextRequest {
     }
 }
 
-// Q-N6: the agent learns its outbox is clear ONCE, at its next prompt,
-// through the hook context. A hook that carries no message (a tool call's)
-// does not say it, and a prompt after it still does.
+/// Q-N6: the agent learns its outbox is clear ONCE, at its next prompt,
+/// through the hook context. A hook that carries no message (a tool call's)
+/// does not say it, and a prompt after it still does.
 #[tokio::test]
 async fn test_a_clear_outbox_is_said_to_the_agent_once_at_its_next_prompt() {
     let f = fixture(vec![]);
@@ -475,8 +704,8 @@ async fn test_a_clear_outbox_is_said_to_the_agent_once_at_its_next_prompt() {
     assert!(second.context.is_empty(), "said once: {second:?}");
 }
 
-// Only CLEAR is said to the agent: records still held are the user's and the
-// CLI's to know, not a line for the agent.
+/// Only CLEAR is said to the agent: records still held are the user's and the
+/// CLI's to know, not a line for the agent.
 #[tokio::test]
 async fn test_a_queued_outbox_says_nothing_to_the_agent() {
     let f = fixture(vec![]);
@@ -486,9 +715,9 @@ async fn test_a_queued_outbox_says_nothing_to_the_agent() {
     assert!(said.context.is_empty(), "{said:?}");
 }
 
-// Rule 6: a restart of the daemon (its index rebuilt from the store, a
-// catch-up that replays every event) never says the clear again: the record
-// of it having been said is on the session's stream.
+/// Rule 6: a restart of the daemon (its index rebuilt from the store, a
+/// catch-up that replays every event) never says the clear again: the record
+/// of it having been said is on the session's stream.
 #[tokio::test]
 async fn test_a_restart_replaying_the_stream_does_not_say_the_clear_again() {
     let f = fixture(vec![]);
@@ -496,7 +725,10 @@ async fn test_a_restart_replaying_the_stream_does_not_say_the_clear_again() {
     flushed(&f, 0).await;
     let first = f.api.deliver_hook_context(at_a_prompt("")).await.unwrap();
     assert_eq!(first.context, clear_line());
-    let restarted = f.restarted().await;
+    let restarted = f
+        .restarted()
+        .await
+        .delivering(Arc::new(Engines(Arc::new(Printing))));
     let replayed = restarted
         .deliver_hook_context(at_a_prompt(""))
         .await
@@ -507,9 +739,9 @@ async fn test_a_restart_replaying_the_stream_does_not_say_the_clear_again() {
     );
 }
 
-// Rule 6, the gate itself: a second hook that asks while the projection has
-// not folded the first one's record (no catch-up between) is answered
-// DUPLICATE by the stream and hands nothing, so the line is handed once.
+/// Rule 6, the gate itself: a second hook that asks while the projection has
+/// not folded the first one's record (no catch-up between) is answered
+/// DUPLICATE by the stream and hands nothing, so the line is handed once.
 #[tokio::test]
 async fn test_a_stale_projection_cannot_hand_the_clear_line_twice() {
     let f = fixture(vec![]);
@@ -521,9 +753,9 @@ async fn test_a_stale_projection_cannot_hand_the_clear_line_twice() {
     assert!(stale.context.is_empty(), "{stale:?}");
 }
 
-// The line rides with the messages and what the session is owed, and only
-// when the budget holds it: a budget it does not fit leaves it unsaid and
-// unrecorded, to be said at the next prompt.
+/// The line rides with the messages and what the session is owed, and only
+/// when the budget holds it: a budget it does not fit leaves it unsaid and
+/// unrecorded, to be said at the next prompt.
 #[tokio::test]
 async fn test_a_budget_with_no_room_leaves_the_clear_line_unsaid_and_unrecorded() {
     let f = fixture(vec![]);

@@ -59,6 +59,8 @@ fn run_with(
     ))
 }
 
+/// The command line mounts one visible `session` noun and a hidden `hook` noun, which engines call
+/// and people do not.
 #[test]
 fn test_the_nouns_include_session_and_a_hidden_hook() {
     let nouns = commands().nouns();
@@ -71,7 +73,7 @@ fn test_the_nouns_include_session_and_a_hidden_hook() {
     );
 }
 
-// A trust is given only on an explicit yes: a bare Enter is a no.
+/// A trust is given only on an explicit yes: a bare Enter is a no.
 #[test]
 fn test_only_y_or_yes_is_a_yes_to_trust() {
     for yes in ["y\n", "Y", " yes \n", "YES"] {
@@ -95,8 +97,8 @@ fn env_of(vars: &[(&str, &str)]) -> process_env::EnvSnapshot {
     )
 }
 
-// A trust's actor is the login the environment says: USER, else LOGNAME,
-// else Windows' USERNAME; none said, empty.
+/// A trust's actor is the login the environment says: USER, else LOGNAME, else Windows' USERNAME;
+/// none said, empty.
 #[test]
 fn test_the_users_login_is_read_from_user_then_logname_then_username() {
     let login = |vars: &[(&str, &str)]| super::user_login(&env_of(vars));
@@ -110,6 +112,8 @@ fn test_the_users_login_is_read_from_user_then_logname_then_username() {
     assert_eq!(login(&[]), "");
 }
 
+/// A bare `session` runs its default verb instead of printing usage, while a bare `hook` still
+/// requires an argument.
 #[test]
 fn test_a_bare_session_is_its_default_verb_not_its_usage() {
     let noun = commands()
@@ -127,6 +131,8 @@ fn test_a_bare_session_is_its_default_verb_not_its_usage() {
     assert!(hook.is_arg_required_else_help_set());
 }
 
+/// A misspelt session verb is refused at parse time as an invalid subcommand, and an engine's hook
+/// accepts no verb but `execute`.
 #[test]
 fn test_an_unknown_session_verb_is_refused_by_the_parser_with_a_suggestion() {
     let program = Command::new("ctxloom").subcommands(commands().nouns());
@@ -142,6 +148,8 @@ fn test_an_unknown_session_verb_is_refused_by_the_parser_with_a_suggestion() {
     assert_eq!(hook.kind(), clap::error::ErrorKind::UnknownArgument);
 }
 
+/// The statusline hook answers with the bare `ctxloom` name on stdout and nothing on stderr when
+/// its payload is not a document.
 #[test]
 fn test_the_hud_hook_writes_its_statusline_to_stdout_only() {
     // The payload is read from stdin, which is not a document here: the
@@ -157,6 +165,8 @@ fn test_the_hud_hook_writes_its_statusline_to_stdout_only() {
     assert!(err.is_empty());
 }
 
+/// Each session hook answers in the engine's own reply shape (`{}` for these hooks) and exits 16,
+/// not a ctxloom-shaped document.
 #[test]
 fn test_each_session_hook_answers_through_the_engines_codec() {
     let world = World::new("hook-codec");
@@ -169,7 +179,7 @@ fn test_each_session_hook_answers_through_the_engines_codec() {
     }
 }
 
-// A session start in a process with no harp binds nothing and says nothing.
+/// A session start in a process with no harp binds nothing and says nothing.
 #[test]
 fn test_a_session_start_with_no_harp_is_silent() {
     let mut world = World::new("session-start-no-harp");
@@ -184,6 +194,8 @@ fn test_a_session_start_with_no_harp_is_silent() {
     assert_eq!((code, out.as_str()), (16, ""));
 }
 
+/// A hook for an engine ctxloom does not know is refused with the refused exit instead of answering
+/// as if it were one.
 #[test]
 fn test_a_hook_for_an_engine_nobody_knows_is_refused_with_exit_20() {
     let world = World::new("hook-unknown-engine");
@@ -196,10 +208,9 @@ fn test_a_hook_for_an_engine_nobody_knows_is_refused_with_exit_20() {
     assert_eq!(failure.exit, Exit::REFUSED);
 }
 
-// `session transcript list` runs on the sessions use cases over the world's
-// home (`list`, `search` and `show` are the daemon's, and its client's
-// acceptance tests are the binary's): no session is recorded there, so it
-// answers an empty list and exits 0.
+/// `session transcript list` runs on the sessions use cases over the world's home (`list`, `search`
+/// and `show` are the daemon's, and its client's acceptance tests are the binary's): no session is
+/// recorded there, so it answers an empty list and exits 0.
 #[test]
 fn test_a_session_command_is_run_on_the_sessions_use_cases() {
     let world = World::new("session-list");
@@ -211,10 +222,9 @@ fn test_a_session_command_is_run_on_the_sessions_use_cases() {
     assert_eq!(out, "(no sessions)\n");
 }
 
-// The session-start hook answers the engine with the harp the process names
-// (`CTXLOOM_SESSION`, the session's resource name: s3-Q3) on stdout, and
-// nothing on stderr. (A start that names a conversation also binds it,
-// delivered as capture is: `capture.test.rs`.)
+/// The session-start hook answers the engine with the harp the process names (`CTXLOOM_SESSION`,
+/// the session's resource name: s3-Q3) on stdout, and nothing on stderr. A start that names a
+/// conversation also binds it, delivered as capture is: `capture.test.rs`.
 #[test]
 fn test_the_session_start_hook_answers_with_the_harp_the_environment_names() {
     let mut world = World::new("session-bind");
@@ -235,7 +245,7 @@ fn test_the_session_start_hook_answers_with_the_harp_the_environment_names() {
 /// A session's resource name, as `CTXLOOM_SESSION` carries it (s3-Q3).
 const NAMED: &str = "projects/amber-quiet-heron/sessions/jolly-mute-magma";
 
-// The statusline hook shows the harp of the session the environment names.
+/// The statusline hook shows the harp of the session the environment names.
 #[test]
 fn test_the_hud_hook_shows_the_harp_the_environment_names() {
     let mut world = World::new("hud-harp");
@@ -250,9 +260,8 @@ fn test_the_hud_hook_shows_the_harp_the_environment_names() {
     assert!(out.contains("jolly-mute-magma"), "{out}");
 }
 
-// The statusline counts the records the session's outbox holds from the
-// local spool itself, so the count shows with no daemon serving (the hud
-// test world has none).
+/// The statusline counts the records the session's outbox holds from the local spool itself, so the
+/// count shows with no daemon serving (the hud test world has none).
 #[test]
 fn test_the_hud_hook_counts_the_records_the_sessions_outbox_holds() {
     use run_ports::{HeldFact, HeldFacts};
@@ -288,8 +297,7 @@ fn test_the_hud_hook_counts_the_records_the_sessions_outbox_holds() {
     assert!(out.contains("2 held"), "{out}");
 }
 
-// With no outbox (no home to read, no hold), the statusline says nothing of
-// one and still answers.
+/// With no outbox (no home to read, no hold), the statusline says nothing of one and still answers.
 #[test]
 fn test_the_hud_hook_says_nothing_of_an_outbox_that_holds_nothing() {
     let mut world = World::new("hud-held-none");
@@ -304,10 +312,9 @@ fn test_the_hud_hook_says_nothing_of_an_outbox_that_holds_nothing() {
     assert!(!out.contains("held"), "{out}");
 }
 
-// Hook capture: a hook that observes something it cannot deliver (no
-// daemon serves, and none could be started) answers the engine exactly as
-// before, exits 0, holds what it observed (s4-Q14, H-Q2) and says so on
-// stderr, once per observation.
+/// Hook capture: a hook that observes something it cannot deliver (no daemon serves, and none could
+/// be started) answers the engine exactly as before, exits 0, holds what it observed (s4-Q14, H-Q2)
+/// and says so on stderr, once per observation.
 #[test]
 fn test_a_hook_that_cannot_record_still_answers_and_says_so_on_stderr() {
     let mut world = World::new("hook-not-recorded");
@@ -328,7 +335,7 @@ fn test_a_hook_that_cannot_record_still_answers_and_says_so_on_stderr() {
     );
 }
 
-// What observes nothing records nothing and says nothing.
+/// A hook that observes nothing records nothing and says nothing on stderr.
 #[test]
 fn test_a_hook_that_observes_nothing_says_nothing_on_stderr() {
     let mut world = World::new("hook-observes-nothing");

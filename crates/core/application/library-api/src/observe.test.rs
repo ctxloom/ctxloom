@@ -169,6 +169,7 @@ async fn events(world: &World) -> Vec<EventPage> {
     world.events(&cover, 0).await.unwrap()
 }
 
+/// A first read of a tree records its baseline once, and a repeat read that sees nothing new records nothing; the scanner's sight records no commit.
 #[tokio::test(flavor = "current_thread")]
 async fn a_first_read_records_the_baseline_and_a_read_that_sees_nothing_new_records_nothing() {
     let under = under();
@@ -190,6 +191,7 @@ async fn a_first_read_records_the_baseline_and_a_read_that_sees_nothing_new_reco
     assert_eq!((held.head.as_str(), held.tree.as_str()), ("", ""));
 }
 
+/// A change on disk is recorded by the first read that sees it and not again by the next read of the same state.
 #[tokio::test(flavor = "current_thread")]
 async fn a_change_is_recorded_once_by_the_read_that_sees_it() {
     let under = under();
@@ -212,6 +214,7 @@ async fn a_change_is_recorded_once_by_the_read_that_sees_it() {
     assert_eq!(held.etag_at(BUNDLE), "b2");
 }
 
+/// Two reads that both see one change against the same prior state record it once, not twice.
 #[tokio::test(flavor = "current_thread")]
 async fn two_reads_that_see_one_change_against_one_state_record_it_once() {
     // Forced: both sights are made against the state before either is
@@ -248,8 +251,7 @@ async fn two_reads_that_see_one_change_against_one_state_record_it_once() {
     assert_eq!(events(&under.world).await.len(), 2);
 }
 
-// The library is git-free (owner 2026-11-18, superseding G1): a checkout
-// is named and observed wherever it is; nothing asks git.
+/// A read names its checkout and records its baseline wherever it is, since the library is git-free and nothing asks git.
 #[tokio::test(flavor = "current_thread")]
 async fn a_read_names_its_checkout_and_records_its_baseline() {
     let under = under();
@@ -259,6 +261,7 @@ async fn a_read_names_its_checkout_and_records_its_baseline() {
     assert_eq!(events(&under.world).await.len(), 1);
 }
 
+/// A scan that fails fails the read before anything is recorded.
 #[tokio::test(flavor = "current_thread")]
 async fn a_scan_failing_fails_the_read() {
     struct Broken;
@@ -346,6 +349,7 @@ fn home_events_root() -> angzarr_embedded::v1::Uuid {
     TreeName::home(HARP).unwrap().root()
 }
 
+/// A read observes the project's checkout first and then the home's library, recording each once, with no notices.
 #[tokio::test(flavor = "current_thread")]
 async fn a_read_observes_its_checkout_then_the_home() {
     let under = under();
@@ -371,9 +375,7 @@ async fn a_read_observes_its_checkout_then_the_home() {
     assert_eq!(under.world.events(&home, 0).await.unwrap().len(), 1);
 }
 
-// The library is git-free (owner 2026-11-18, superseding G2): a home's
-// library is observed whenever it has one, never made a repository, and
-// nothing is said.
+/// A home's library is observed whenever it has one, never turned into a repository, and nothing is said about it.
 #[tokio::test(flavor = "current_thread")]
 async fn a_home_s_library_is_observed_as_it_is_and_nothing_said() {
     let under = under();
@@ -395,8 +397,7 @@ async fn a_home_s_library_is_observed_as_it_is_and_nothing_said() {
     assert_eq!(under.world.events(&home, 0).await.unwrap().len(), 1);
 }
 
-// The library is git-free: a checkout in no work tree and the home beside
-// it are both observed.
+/// A checkout in no work tree and the home beside it are both observed, because the library is git-free.
 #[tokio::test(flavor = "current_thread")]
 async fn a_checkout_outside_git_and_the_home_are_both_observed() {
     let under = under();
@@ -419,6 +420,7 @@ async fn a_checkout_outside_git_and_the_home_are_both_observed() {
     assert_eq!(under.world.events(&home, 0).await.unwrap().len(), 1);
 }
 
+/// A checkout's library is the .ctxloom directory below its root.
 #[test]
 fn a_checkouts_library_is_its_ctxloom() {
     let project = ProjectName::new("calm-otter").unwrap();
@@ -457,10 +459,7 @@ impl ctxloom_ports::Operations for Sweeps {
     }
 }
 
-// S50: what a killed write left staged is swept when a daemon starts, as
-// the daemon first observes the tree (a read or a write), and never again
-// in that daemon's life, so a write it stages later is never swept from
-// under it. The trash is not swept (the port's own test).
+/// What a killed write left staged is swept the first time a daemon observes the tree and never again in that daemon's life, so a write staged later is never swept from under it.
 #[tokio::test(flavor = "current_thread")]
 async fn a_tree_s_staging_is_swept_at_its_first_observation_alone() {
     let checkouts = LibraryCheckouts::default();
@@ -574,10 +573,7 @@ async fn with_a_slot(
     (observations, purges, world, checkouts)
 }
 
-// G12, L12 (QUESTIONS 4): a kept slot 7 days old or more is purged when the
-// daemon next observes its tree (a read's, a write's, a start's): the
-// domain's PurgeTrash, the slot removed whole, its step recorded done, so
-// the slot leaves the state and a later observation purges nothing more.
+/// A kept trash slot seven days old or more is purged once, at the tree's next observation, and leaves the recorded state.
 #[tokio::test(flavor = "current_thread")]
 async fn a_kept_slot_seven_days_old_is_purged_at_its_tree_s_next_observation_once() {
     let (observations, purges, _world, _) = with_a_slot(8).await;
@@ -592,8 +588,7 @@ async fn a_kept_slot_seven_days_old_is_purged_at_its_tree_s_next_observation_onc
     assert_eq!(purges.0.lock().unwrap().len(), 1, "purged once");
 }
 
-// A slot younger than 7 days survives every observation (and a restart:
-// nothing but its age decides).
+/// A trash slot younger than seven days survives every observation.
 #[tokio::test(flavor = "current_thread")]
 async fn a_slot_younger_than_seven_days_is_kept() {
     let (observations, purges, _world, _) = with_a_slot(6).await;
@@ -605,9 +600,7 @@ async fn a_slot_younger_than_seven_days_is_kept() {
     assert!(observations.held(&tree()).trashed.contains_key(REMOVAL));
 }
 
-// Step 10c U13 rework: a scan that finds what the record lists records
-// nothing; one of a tree never listed, or one git last saw (it held no
-// listing), or one that differs, is recorded.
+/// A scan is as held, and records nothing, only against a listing of the same files; a never-listed tree, a tree last seen by git, or a differing listing is recorded.
 #[test]
 fn test_a_scan_is_as_held_only_against_a_listing_of_the_same_files() {
     let files = std::collections::BTreeMap::from([(BUNDLE.to_string(), "b1".to_string())]);
@@ -646,10 +639,7 @@ fn test_a_scan_is_as_held_only_against_a_listing_of_the_same_files() {
     );
 }
 
-// Step 10c U13 rework (owner, 2026-11-18): a hook's observation trusts a
-// scan of its trees within the trust window by the daemon's clock, and
-// scans nothing then; past it, or once `forget` dropped what was seen,
-// it scans again. Without a clock every hook scans.
+/// A hook's observation trusts a scan made within the trust window and scans nothing; past the window, after forget, or with no clock it scans again, and a read always scans.
 #[tokio::test(flavor = "current_thread")]
 async fn test_a_hook_trusts_a_scan_within_its_window_and_forget_drops_it() {
     use std::sync::atomic::{AtomicI64, Ordering};
@@ -706,9 +696,7 @@ async fn test_a_hook_trusts_a_scan_within_its_window_and_forget_drops_it() {
     assert_eq!(scans(&unclocked), 2);
 }
 
-// Review 6: a tree counts as scanned only once its listing is recorded. A
-// record that failed leaves it unscanned, so the next hook observes it
-// again instead of trusting it for the window with nothing recorded.
+/// A tree counts as scanned only once its listing is recorded, so a failed record leaves it unscanned and the next hook observes it again.
 #[tokio::test(flavor = "current_thread")]
 async fn test_a_failed_record_leaves_the_tree_unscanned_for_the_next_hook() {
     use std::sync::atomic::Ordering;
@@ -743,8 +731,7 @@ async fn test_a_failed_record_leaves_the_tree_unscanned_for_the_next_hook() {
     );
 }
 
-// Review 5: a clock set back makes a scan look to be from the future; that
-// is never within the window, so the next hook scans (hand edits are seen).
+/// A scan that looks to be from the future after the clock is set back is never within the window, so the next hook scans and hand edits are seen.
 #[tokio::test(flavor = "current_thread")]
 async fn test_a_clock_set_back_does_not_keep_the_trust_window_true() {
     use std::sync::atomic::{AtomicI64, Ordering};
@@ -801,11 +788,7 @@ async fn with_a_slot_on_a_moving_clock(
     (observations, purges, now, trashed_at)
 }
 
-// Review 5 (the one that matters: a loss): a clock set FORWARD must not
-// purge a kept slot early. A gap between two of the daemon's own checks
-// longer than an hour is a jump (or a suspension); the whole gap is taken
-// out of every later reading, so the slot is purged only after seven days
-// of the daemon's own continuous time.
+/// A clock set forward does not purge a kept slot early: a gap over an hour is taken as a jump and removed from every later reading, so the slot purges only after seven days of the daemon's own time.
 #[tokio::test(flavor = "current_thread")]
 async fn test_a_clock_set_forward_does_not_purge_a_slot_early() {
     use std::sync::atomic::Ordering;
@@ -829,8 +812,7 @@ async fn test_a_clock_set_forward_does_not_purge_a_slot_early() {
     assert_eq!(purges.0.lock().unwrap().len(), 1, "seven days: purged");
 }
 
-// A clock set back purges nothing either, and a clock then restored is no
-// jump forward of its own: the slot is not early for it.
+/// A clock set back purges nothing, and restoring it is not a jump forward that would make a slot look early.
 #[tokio::test(flavor = "current_thread")]
 async fn test_a_clock_set_back_and_restored_does_not_purge_a_slot_early() {
     use std::sync::atomic::Ordering;
@@ -905,6 +887,7 @@ async fn recorded_contents(world: &World) -> Vec<Vec<(String, Vec<u8>)>> {
         .collect()
 }
 
+/// The bytes of a changed file are recorded once, but an MCP server's file is not recorded as bytes.
 #[tokio::test(flavor = "current_thread")]
 async fn the_bytes_of_a_changed_file_are_recorded_once_and_a_servers_file_is_not() {
     const MCP: &str = "content/bundles/v2/demo/mcp/docs.yaml";
@@ -1000,6 +983,7 @@ async fn recorded_files(world: &World) -> Vec<library_tree::FileContent> {
         .collect()
 }
 
+/// A server's secret values are recorded sealed and never in the clear, while its non-secret fields are kept readable.
 #[tokio::test(flavor = "current_thread")]
 async fn a_servers_secret_values_are_recorded_sealed_and_never_in_the_clear() {
     let under = under();
@@ -1023,6 +1007,7 @@ async fn a_servers_secret_values_are_recorded_sealed_and_never_in_the_clear() {
     );
 }
 
+/// A server whose secrets cannot be sealed is recorded by its id alone, with no file content.
 #[tokio::test(flavor = "current_thread")]
 async fn a_server_that_cannot_be_sealed_is_recorded_by_its_id_alone() {
     let under = under();

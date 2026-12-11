@@ -6,8 +6,7 @@ const fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
-// A phase is said with how long it took since the last one, and how long the
-// start has gone on in all.
+/// A start-up phase is reported with how long it took since the last one and the total time so far.
 #[test]
 fn test_a_phase_is_said_with_its_own_time_and_the_total() {
     let phases = Phases::begin();
@@ -21,8 +20,8 @@ fn test_a_phase_is_said_with_its_own_time_and_the_total() {
     );
 }
 
-// Phases said in two places share one stopwatch: the second's time begins
-// where the first ended, whoever said it.
+/// Phases reported from two places share one stopwatch, so the second's time begins where the first
+/// ended.
 #[test]
 fn test_phases_cloned_share_one_stopwatch() {
     let phases = Phases::begin();
@@ -34,8 +33,7 @@ fn test_phases_cloned_share_one_stopwatch() {
     );
 }
 
-// A clock that reads before the last lap (never, on a monotonic one) takes no
-// negative time.
+/// A clock reading before the last lap yields zero elapsed time rather than a negative one.
 #[test]
 fn test_a_lap_never_takes_negative_time() {
     let phases = Phases::begin();

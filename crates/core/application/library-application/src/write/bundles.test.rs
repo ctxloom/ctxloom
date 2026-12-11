@@ -46,7 +46,7 @@ fn edit(name: &str) -> BundleEditRequest {
     }
 }
 
-// bundle.feature: Creating a bundle writes a manifest carrying its seeded content
+/// bundle.feature: Creating a bundle writes a manifest carrying its seeded content
 #[test]
 fn test_create_claims_the_directory_and_writes_the_envelope_and_the_seeds() {
     let (library, mem) = world();
@@ -81,6 +81,7 @@ fn test_create_claims_the_directory_and_writes_the_envelope_and_the_seeds() {
     assert_eq!((row.fragment_count, row.command_count), (1, 1));
 }
 
+/// A bundle created with no description gets an envelope with only its schema version and version.
 #[test]
 fn test_create_without_a_description_writes_an_envelope_without_one() {
     let (library, mem) = world();
@@ -91,7 +92,7 @@ fn test_create_without_a_description_writes_an_envelope_without_one() {
     );
 }
 
-// operations.CreateBundle: an existing bundle is refused and untouched
+/// operations.CreateBundle: an existing bundle is refused and untouched
 #[test]
 fn test_create_refuses_a_bundle_that_is_there_and_leaves_it_alone() {
     let (library, mem) = world();
@@ -101,6 +102,7 @@ fn test_create_refuses_a_bundle_that_is_there_and_leaves_it_alone() {
     assert_eq!(mem.writes(), 0, "the claim failed, so nothing was written");
 }
 
+/// Bundle names that climb out of the bundles directory, are absolute or empty are refused as bad names, and a nested name is refused as not an ID; nothing is written.
 #[test]
 fn test_create_refuses_a_name_that_climbs_and_writes_nothing() {
     let (library, mem) = world();
@@ -116,6 +118,7 @@ fn test_create_refuses_a_name_that_climbs_and_writes_nothing() {
     assert!(!mem.has_bundle("team/rules"));
 }
 
+/// Creating a bundle outside a project is refused and writes nothing.
 #[test]
 fn test_create_needs_a_project() {
     let (library, mem) = Setup {
@@ -128,6 +131,7 @@ fn test_create_needs_a_project() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// If the store refuses the bundle's files, the claimed bundle directory is given back and no half-made bundle remains.
 #[test]
 fn test_a_write_that_fails_in_the_port_leaves_no_half_made_bundle() {
     let (library, mem) = world();
@@ -138,7 +142,7 @@ fn test_a_write_that_fails_in_the_port_leaves_no_half_made_bundle() {
     assert_eq!(mem.log(), ["claim fresh", "remove_bundle fresh"]);
 }
 
-// bundle.feature: Items are attached and detached by name, and the manifest follows
+/// bundle.feature: Items are attached and detached by name, and the manifest follows
 #[test]
 fn test_edit_attaches_items_with_go_s_placeholders_and_names_each_change() {
     let (library, mem) = world();
@@ -190,6 +194,7 @@ fn test_edit_attaches_items_with_go_s_placeholders_and_names_each_change() {
     assert_eq!(mem.log(), ["apply demo"], "one write");
 }
 
+/// Detaching a fragment, prompt or server removes the item with its sidecar files, and a name that is not attached is skipped.
 #[test]
 fn test_edit_detaches_items_with_their_other_files() {
     let (library, mem) = world();
@@ -225,7 +230,7 @@ fn test_edit_detaches_items_with_their_other_files() {
     assert!(mem.text("demo", "skills/s/SKILL.md").is_some());
 }
 
-// operations.applyFragmentEdits: an add of a name that is there is not a change
+/// operations.applyFragmentEdits: an add of a name that is there is not a change
 #[test]
 fn test_edit_adds_only_what_is_not_there() {
     let (library, mem) = world();
@@ -243,7 +248,7 @@ fn test_edit_adds_only_what_is_not_there() {
     assert_eq!(mem.text("demo", "fragments/example.md").unwrap(), "EXAMPLE");
 }
 
-// bundle.feature: An edit that was told to change nothing says so
+/// bundle.feature: An edit that was told to change nothing says so
 #[test]
 fn test_an_edit_with_nothing_to_change_says_so_and_writes_nothing() {
     let (library, mem) = world();
@@ -274,6 +279,7 @@ fn test_an_edit_with_nothing_to_change_says_so_and_writes_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// Editing a missing bundle, or adding an item whose name is nested, hidden or empty, is refused and writes nothing.
 #[test]
 fn test_edit_refuses_a_bundle_nobody_has_and_a_name_that_is_no_item() {
     let (library, mem) = world();
@@ -291,7 +297,7 @@ fn test_edit_refuses_a_bundle_nobody_has_and_a_name_that_is_no_item() {
     assert_eq!(mem.writes(), 0);
 }
 
-// bundle.feature: Removing / Bare bundle remove reports what would go
+/// bundle.feature: Removing / Bare bundle remove reports what would go
 #[test]
 fn test_remove_without_yes_names_the_cost_and_destroys_nothing() {
     let (library, mem) = world();
@@ -314,9 +320,9 @@ fn test_remove_without_yes_names_the_cost_and_destroys_nothing() {
     assert!(mem.text("demo", "bundle.yaml").is_some());
 }
 
-// Owner ruling 2026-11-19: the preview names every profile and agent that
-// includes the bundle (a local reference, or through a parent), and says a
-// run of each is refused until it is edited.
+/// Owner ruling 2026-11-19: the preview names every profile and agent that
+/// includes the bundle (a local reference, or through a parent), and says a
+/// run of each is refused until it is edited.
 #[test]
 fn test_remove_without_yes_names_every_profile_and_agent_that_includes_it() {
     use crate::write::views::{Dependent, DependentKind};
@@ -399,7 +405,7 @@ fn test_remove_without_yes_names_every_profile_and_agent_that_includes_it() {
     assert_eq!(mem.writes(), 0);
 }
 
-// A bundle nothing includes says nothing of dependents.
+/// A bundle nothing includes says nothing of dependents.
 #[test]
 fn test_remove_of_a_bundle_nothing_includes_names_no_dependent() {
     let (library, _mem) = world();
@@ -414,6 +420,7 @@ fn test_remove_of_a_bundle_nothing_includes_names_no_dependent() {
     assert_eq!(preview.detail, ["1 fragment(s)"]);
 }
 
+/// The removal preview of an empty bundle lists no contents or dependants.
 #[test]
 fn test_remove_of_an_empty_bundle_names_no_detail() {
     let (library, _mem) = Setup {
@@ -432,6 +439,7 @@ fn test_remove_of_an_empty_bundle_names_no_detail() {
     assert!(preview.detail.is_empty());
 }
 
+/// Confirmed bundle removal deletes the bundle's whole tree and leaves every other bundle.
 #[test]
 fn test_remove_with_yes_takes_the_whole_tree_and_no_other() {
     let (library, mem) = world();
@@ -456,6 +464,7 @@ fn test_remove_with_yes_takes_the_whole_tree_and_no_other() {
     assert_eq!(mem.log(), ["remove_bundle demo"]);
 }
 
+/// Removing a missing bundle is refused whether or not `--yes` is given.
 #[test]
 fn test_remove_of_a_bundle_nobody_has_is_refused_with_and_without_yes() {
     let (library, mem) = world();
@@ -465,7 +474,7 @@ fn test_remove_of_a_bundle_nobody_has_is_refused_with_and_without_yes() {
     assert_eq!(mem.writes(), 0);
 }
 
-// bundle.feature: Export, remove, and re-import a bundle
+/// bundle.feature: Export, remove, and re-import a bundle
 #[test]
 fn test_export_copies_the_whole_tree_under_the_bundles_own_name() {
     let (library, mem) = Setup {
@@ -501,8 +510,8 @@ fn test_export_copies_the_whole_tree_under_the_bundles_own_name() {
     assert!(!mem.user_file("exported/demo/bundle.yaml").unwrap().1);
 }
 
-// Owner ruling 2026-11-12: an export's executables are the sidecar's, never
-// a mode on disk.
+/// Owner ruling 2026-11-12: an export's executables are the sidecar's, never
+/// a mode on disk.
 #[test]
 fn test_an_export_makes_executable_what_the_sidecar_declares_and_nothing_else() {
     let tree: &[(&str, &str)] = &[
@@ -529,8 +538,8 @@ fn test_an_export_makes_executable_what_the_sidecar_declares_and_nothing_else() 
     assert!(!mem.user_file("exported/demo/skills/s/SKILL.md").unwrap().1);
 }
 
-// Owner ruling 2026-11-12: the sidecar an import brings is the source of
-// its executables, never the modes of the files imported.
+/// Owner ruling 2026-11-12: the sidecar an import brings is the source of
+/// its executables, never the modes of the files imported.
 #[test]
 fn test_an_import_makes_executable_what_its_sidecar_declares_and_nothing_else() {
     let (library, mem) = Setup {
@@ -559,6 +568,7 @@ fn test_an_import_makes_executable_what_its_sidecar_declares_and_nothing_else() 
     assert!(!mem.file("mine", "bundle.yaml").unwrap().1);
 }
 
+/// Export with no destination, or of a missing bundle, is refused and copies nothing.
 #[test]
 fn test_export_needs_a_destination_and_a_bundle() {
     let (library, mem) = world();
@@ -574,6 +584,7 @@ fn exported_demo(mem: &Mem) {
     }
 }
 
+/// Importing a directory copies its tree in under the directory's own name, keeping the executable bits its sidecar declares.
 #[test]
 fn test_import_copies_a_tree_in_under_its_own_name() {
     let (library, mem) = Setup {
@@ -605,6 +616,7 @@ fn test_import_copies_a_tree_in_under_its_own_name() {
     assert_eq!(mem.log(), ["claim demo", "apply demo"]);
 }
 
+/// Pointing import at a directory's `bundle.yaml` imports that directory.
 #[test]
 fn test_import_takes_the_bundle_yaml_path_as_its_directory() {
     let (library, mem) = Setup {
@@ -621,6 +633,7 @@ fn test_import_takes_the_bundle_yaml_path_as_its_directory() {
     assert!(mem.has_bundle("demo"));
 }
 
+/// Importing over an existing bundle without force is refused and leaves the local bundle unchanged.
 #[test]
 fn test_import_over_a_bundle_refuses_and_the_local_edit_survives() {
     let (library, mem) = world();
@@ -636,6 +649,7 @@ fn test_import_over_a_bundle_refuses_and_the_local_edit_survives() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// A forced import replaces the whole bundle tree, so files only the old copy had are gone.
 #[test]
 fn test_a_forced_import_replaces_the_whole_tree() {
     let (library, mem) = world();
@@ -666,6 +680,7 @@ fn test_a_forced_import_replaces_the_whole_tree() {
     );
 }
 
+/// Import refuses a missing directory, a directory with no bundle, an unreadable bundle and one with no usable name.
 #[test]
 fn test_import_refuses_what_is_no_bundle_or_does_not_read() {
     let (library, mem) = Setup {
@@ -688,6 +703,7 @@ fn test_import_refuses_what_is_no_bundle_or_does_not_read() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// Import refuses a directory whose own name, such as a hidden one, cannot be a bundle's name.
 #[test]
 fn test_import_will_not_take_a_name_that_is_no_bundles() {
     let (library, mem) = Setup {
@@ -705,8 +721,8 @@ fn test_import_will_not_take_a_name_that_is_no_bundles() {
     assert_eq!(mem.writes(), 0);
 }
 
-// OQ-5, OQ-6 (design §1.3): a created bundle's name is an ID, and a nested
-// one (`team/rules`) is refused; nothing is written.
+/// OQ-5, OQ-6 (design §1.3): a created bundle's name is an ID, and a nested
+/// one (`team/rules`) is refused; nothing is written.
 #[test]
 fn test_create_refuses_a_name_that_is_no_id_or_nested_and_writes_nothing() {
     let (library, mem) = world();
@@ -728,7 +744,7 @@ fn test_create_refuses_a_name_that_is_no_id_or_nested_and_writes_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
-// OQ-6: what an edit adds to a bundle is minted there, so its name is an ID.
+/// OQ-6: what an edit adds to a bundle is minted there, so its name is an ID.
 #[test]
 fn test_edit_refuses_to_add_a_name_that_is_no_id() {
     let (library, mem) = world();
@@ -754,7 +770,7 @@ fn test_edit_refuses_to_add_a_name_that_is_no_id() {
     assert_eq!(mem.writes(), 0);
 }
 
-// OQ-6: an import mints the bundle's name from its directory, an ID.
+/// OQ-6: an import mints the bundle's name from its directory, an ID.
 #[test]
 fn test_import_refuses_a_directory_whose_name_is_no_id() {
     let (library, mem) = Setup {
@@ -772,10 +788,10 @@ fn test_import_refuses_a_directory_whose_name_is_no_id() {
     assert_eq!(mem.writes(), 0);
 }
 
-// CI on Windows (2026-11-19): the daemon joined a relative import to the
-// caller's directory with `\`, and the bundle's name was taken after the last
-// `/` alone, so it was the whole path, refused as a traversal. Either
-// separator ends a segment.
+/// CI on Windows (2026-11-19): the daemon joined a relative import to the
+/// caller's directory with `\`, and the bundle's name was taken after the last
+/// `/` alone, so it was the whole path, refused as a traversal. Either
+/// separator ends a segment.
 #[test]
 fn an_imports_directory_and_name_are_read_with_either_separator() {
     use super::{import_dir, import_name};

@@ -7,6 +7,7 @@ use super::{list_dependencies, list_remotes};
 const PARENT: &str = "projects/calm-otter";
 const URL: &str = "file:///srv/origin.git";
 
+/// Remotes are answered as resources under the parent with their URL and whether each is the default.
 #[test]
 fn the_remotes_are_answered_under_the_parent_the_default_marked() {
     let fx = Fixture::new();
@@ -21,6 +22,7 @@ fn the_remotes_are_answered_under_the_parent_the_default_marked() {
     assert_eq!(origin.default, Some(false));
 }
 
+/// A pulled dependency is named by its identity and answers its reference, commit, remote, bundle and whether it is held.
 #[test]
 fn a_pulled_dependency_is_named_by_its_identity_below_its_remote() {
     let fx = Fixture::new();
@@ -44,6 +46,7 @@ fn a_pulled_dependency_is_named_by_its_identity_below_its_remote() {
     assert_eq!(demo.held, Some(false));
 }
 
+/// A lock file that does not parse is declined instead of listing nothing.
 #[test]
 fn a_lock_that_does_not_read_is_declined() {
     let fx = Fixture::new();
@@ -55,9 +58,7 @@ fn a_lock_that_does_not_read_is_declined() {
     );
 }
 
-// Step 10a U2 (owner ruling 2026-11-17): `BrowseRemote` answers what a
-// remote publishes, its name read back exactly; a remote nobody registered
-// is the use case's own refusal.
+/// Browsing a remote lists what it publishes with its name read back exactly, and an unregistered remote is the use case's own refusal.
 #[test]
 fn a_remote_is_browsed_by_its_name_and_an_unknown_one_is_refused() {
     let fx = Fixture::new();

@@ -15,6 +15,7 @@ const TEST_VERBS: [&str; 7] = [
     "open-store",
 ];
 
+/// An unknown verb fails with the usage exit code on stdout, suggesting a near verb and listing the subcommands.
 #[test]
 fn test_an_unknown_verb_fails_with_did_you_mean_and_lists_the_subcommands() {
     let ran = run(&["frobnicate"]);
@@ -24,6 +25,7 @@ fn test_an_unknown_verb_fails_with_did_you_mean_and_lists_the_subcommands() {
     assert!(ran.said_words().contains("version"), "{}", ran.said());
 }
 
+/// An unknown verb is still a usage error when `--help` or `-h` follows it.
 #[test]
 fn test_an_unknown_verb_is_an_error_even_with_help() {
     for args in [&["frobnicate", "--help"][..], &["frobnicate", "-h"]] {
@@ -38,6 +40,7 @@ fn test_an_unknown_verb_is_an_error_even_with_help() {
     }
 }
 
+/// An unknown verb under a namespace suggests a near verb and lists that namespace's verbs.
 #[test]
 fn test_an_unknown_verb_below_a_namespace_lists_that_namespace_s_verbs() {
     let ran = run(&["test", "sampel"]);
@@ -48,6 +51,7 @@ fn test_an_unknown_verb_below_a_namespace_lists_that_namespace_s_verbs() {
     }
 }
 
+/// `-h` prints usage for the command it follows, at the top and at every depth, exiting 0.
 #[test]
 fn test_h_works_at_depth() {
     for (args, usage) in [
@@ -64,6 +68,7 @@ fn test_h_works_at_depth() {
     }
 }
 
+/// There is no `help` command at any depth, and the top-level listing names none.
 #[test]
 fn test_there_is_no_help_command() {
     for args in [&["help"][..], &["test", "help"], &["help", "version"]] {
@@ -81,6 +86,7 @@ fn test_there_is_no_help_command() {
     assert!(!listed, "{}", listing.stdout);
 }
 
+/// `--help` prints usage at noun, verb and nested depth, hidden verbs such as `daemon resolve` included.
 #[test]
 fn test_help_long_form_works_at_noun_verb_and_nested_depth_hidden_verbs_included() {
     for (args, usage) in [
@@ -101,10 +107,10 @@ fn test_help_long_form_works_at_noun_verb_and_nested_depth_hidden_verbs_included
     }
 }
 
-// UX ruling 6: `ctxloom daemon status|stop [DURATION]` replaces `shutdown`.
-// There is no `shutdown` command; the top-level help lists `daemon`, whose
-// own help lists `status` and `stop` and none of the plumbing (`serve`,
-// `ensure`, `resolve`), which stays callable.
+/// UX ruling 6: `ctxloom daemon status|stop [DURATION]` replaces `shutdown`.
+/// There is no `shutdown` command; the top-level help lists `daemon`, whose
+/// own help lists `status` and `stop` and none of the plumbing (`serve`,
+/// `ensure`, `resolve`), which stays callable.
 #[test]
 fn test_shutdown_is_not_a_command_and_daemon_shows_only_status_and_stop() {
     let gone = run(&["shutdown"]);
@@ -146,7 +152,7 @@ fn test_shutdown_is_not_a_command_and_daemon_shows_only_status_and_stop() {
     assert_eq!(run(&["daemon", "resolve", "--help"]).code, 0);
 }
 
-// The watching verb is `deck`; its old name `top` was removed with no alias.
+/// The watching verb is `deck`; its old name `top` was removed with no alias.
 #[test]
 fn test_deck_is_a_command_and_top_is_an_unknown_verb() {
     let deck = run(&["deck", "--help"]);

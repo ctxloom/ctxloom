@@ -71,6 +71,7 @@ fn swap(to: &str) -> AgentRequest {
     }
 }
 
+/// `agent show` lists each hook the agent's engine cannot carry, with its reason, and lists none for an agent on an engine that carries all.
 #[test]
 fn test_show_names_each_hook_its_engine_cannot_carry_and_none_where_it_can() {
     let (library, _) = world_with(
@@ -96,6 +97,7 @@ fn test_show_names_each_hook_its_engine_cannot_carry_and_none_where_it_can() {
     assert!(old.not_carried.is_empty(), "{:?}", old.not_carried);
 }
 
+/// An engine with no declared losses reports nothing lost, so swapping to it applies at once.
 #[test]
 fn test_an_engine_nobody_said_anything_of_loses_nothing() {
     let (library, _) = Setup {
@@ -113,6 +115,7 @@ fn test_an_engine_nobody_said_anything_of_loses_nothing() {
     assert!(matches!(edited, AgentWritten::Done(_)));
 }
 
+/// An engine swap that would drop hooks returns a preview naming them and the confirming command, and leaves the config untouched.
 #[test]
 fn test_a_swap_that_gives_something_up_is_previewed_and_writes_nothing() {
     let (library, mem) = world();
@@ -140,6 +143,7 @@ fn test_a_swap_that_gives_something_up_is_previewed_and_writes_nothing() {
     );
 }
 
+/// `--yes` applies a lossy swap; a lossless swap, the same engine again or an edit of another field writes without it.
 #[test]
 fn test_yes_applies_the_swap_and_an_edit_that_loses_nothing_needs_no_yes() {
     let (library, mem) = world();
@@ -164,6 +168,7 @@ fn test_yes_applies_the_swap_and_an_edit_that_loses_nothing_needs_no_yes() {
     assert!(matches!(other.result.unwrap(), AgentWritten::Done(_)));
 }
 
+/// Only what the swap newly gives up counts: hooks the old engine already could not carry do not trigger a preview.
 #[test]
 fn test_what_the_old_engine_lost_too_is_not_given_up_by_the_swap() {
     let (library, _) = world_with(
@@ -175,6 +180,7 @@ fn test_what_the_old_engine_lost_too_is_not_given_up_by_the_swap() {
     assert!(matches!(out.result.unwrap(), AgentWritten::Done(_)));
 }
 
+/// A preview of an invalid edit is refused exactly as the write would be, and a valid one reproduces every flag in its apply command.
 #[test]
 fn test_the_preview_is_refused_as_the_write_would_be_and_names_every_flag() {
     let (library, mem) = world();
@@ -206,6 +212,7 @@ fn test_the_preview_is_refused_as_the_write_would_be_and_names_every_flag() {
     assert!(ghost.result.is_err());
 }
 
+/// The doctor's query lists only the agents whose engine loses something, with the lost events.
 #[test]
 fn test_the_doctor_s_query_names_each_agent_that_loses_something() {
     let (library, _) = world_with(
@@ -220,9 +227,9 @@ fn test_the_doctor_s_query_names_each_agent_that_loses_something() {
     assert_eq!(found[0].not_carried[0].event, "session_end");
 }
 
-// A registered companion's hooks count for EVERY agent (OD-22, owner
-// 2026-11-13): an agent with no profiles still loses the companion's hook its
-// engine cannot carry.
+/// A registered companion's hooks count for EVERY agent (OD-22, owner
+/// 2026-11-13): an agent with no profiles still loses the companion's hook its
+/// engine cannot carry.
 #[test]
 fn test_an_agent_with_no_profiles_loses_what_a_companion_hooks() {
     use ctxloom_ports::CompanionLoadout::Loaded;
@@ -248,7 +255,7 @@ fn test_an_agent_with_no_profiles_loses_what_a_companion_hooks() {
     assert_eq!(events, ["pre_tool"], "{found:?}");
 }
 
-// An agent with no profiles and no companion registered loses nothing.
+/// An agent with no profiles and no companion registered loses nothing.
 #[test]
 fn test_an_agent_with_no_profiles_and_no_companion_loses_nothing() {
     let (library, _) = world_with("schema_version: 9\nagents:\n  bare:\n    engine: opencode\n");

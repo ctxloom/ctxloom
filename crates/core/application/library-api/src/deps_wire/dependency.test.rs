@@ -65,8 +65,7 @@ fn change(compat: Option<Compat>) -> PinChange {
     }
 }
 
-// OD-40, B4: `PinChange`, `old_`/`new_` (AIP-140), the spec of what a hook
-// or server runs before and after, its values the view's fingerprints.
+/// A pin change becomes its wire message with old and new commits and versions, the compatibility class, and for each item what a hook or server runs before and after, with secret values as fingerprints.
 #[test]
 fn test_a_pin_change_is_its_message_old_and_new() {
     let message = pin_change(&change(Some(Compat::Breaking)));
@@ -107,6 +106,7 @@ fn test_a_pin_change_is_its_message_old_and_new() {
     assert_eq!(file.diff, "+echo\n");
 }
 
+/// Each compatibility classification maps to its wire value, and a first pin with no classification is unspecified.
 #[test]
 fn test_each_classification_is_its_value_and_a_first_pin_none() {
     use v1::pin_change::Compatibility;
@@ -121,6 +121,7 @@ fn test_each_classification_is_its_value_and_a_first_pin_none() {
     }
 }
 
+/// Each pull status word maps to its wire state, and an unknown word is unspecified.
 #[test]
 fn test_each_pull_status_is_its_state() {
     use v1::pull_result::State;
@@ -135,6 +136,7 @@ fn test_each_pull_status_is_its_state() {
     }
 }
 
+/// Each constraint selector word and unchecked-reason word maps to its wire value, and unknown words are unspecified.
 #[test]
 fn test_each_selector_and_reason_word_is_its_value() {
     use v1::dependency_check::{Selector, UncheckedReason};
@@ -157,7 +159,7 @@ fn test_each_selector_and_reason_word_is_its_value() {
     }
 }
 
-// The counts of a whole check: its entries and those with no commit.
+/// A whole dependency check reports its entry count and its skipped count, with no per-entry checks when nothing is outdated or unchecked.
 #[test]
 fn test_a_whole_check_counts_its_entries_and_the_skipped() {
     let report = CheckReport {
@@ -172,7 +174,7 @@ fn test_a_whole_check_counts_its_entries_and_the_skipped() {
     assert!(message.checks.is_empty());
 }
 
-// An upgrade that applied its moves has nothing left to apply.
+/// An applied upgrade has nothing left to apply and names no apply command, while a preview names the one that applies it.
 #[test]
 fn test_an_applied_upgrade_names_no_apply_command() {
     let report = UpgradeReport {
@@ -209,7 +211,7 @@ fn row(reference: &str) -> DepRow {
     }
 }
 
-// A hold answers the Dependency the write named, never another row.
+/// A hold answers with the dependency the write named and never another row, or an empty dependency when it is absent.
 #[test]
 fn test_a_hold_answers_the_dependency_it_named() {
     let listing = DepsListing {
@@ -231,8 +233,7 @@ fn test_a_hold_answers_the_dependency_it_named() {
     assert_eq!(held_one("absent"), v1::Dependency::default());
 }
 
-// A check lists the outdated entries with what was asked and resolved, then
-// the unchecked ones with why; every refresh that failed is said.
+/// A check message carries each outdated and unchecked entry's fields, the error behind an unchecked one, and every failed refresh, including for a single-reference check.
 #[test]
 fn test_a_check_carries_each_entrys_fields_and_the_failed_refreshes() {
     use deps_application::{RefreshFailure, UncheckedRow, UpdateRow};
@@ -341,10 +342,7 @@ fn report() -> deps_application::CheckReport {
     }
 }
 
-// `deps check` says each clone it could not refresh and each entry it could not
-// resolve or parse as a warning in the response's own notices; an entry that
-// was not checked because its clone was not refreshed is the refresh failure's
-// to say, so it is not said twice.
+/// A check warns once of each clone it could not refresh and of each entry it could not resolve or parse, but not of an entry unchecked only because its clone was not refreshed, which would say the failure twice.
 #[test]
 fn a_check_warns_of_each_failed_refresh_and_each_entry_it_could_not_check() {
     let said: Vec<String> = check_warnings(&report())

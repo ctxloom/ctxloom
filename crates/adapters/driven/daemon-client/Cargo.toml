@@ -17,6 +17,7 @@ daemon-proto = { workspace = true, features = ["client"] }
 prost.workspace = true
 prost-types.workspace = true
 local-dial.workspace = true
+hook-line.workspace = true
 run-ports.workspace = true
 # The client channel, TLS on ring (never aws-lc), at the version the lock holds.
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }

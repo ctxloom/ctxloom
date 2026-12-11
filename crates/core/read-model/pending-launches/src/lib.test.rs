@@ -115,6 +115,7 @@ fn fold(books: &[EventBook]) -> Pending {
     model
 }
 
+/// A run that has been enqueued and not started is listed as a pending launch with its session, incarnation and mode, and no place or spec until the session's mint is seen.
 #[test]
 fn an_enqueued_run_is_owed_a_runner() {
     let model = fold(&[enqueued(1, 1, RunMode::OneShot)]);
@@ -141,8 +142,7 @@ fn an_enqueued_run_is_owed_a_runner() {
     );
 }
 
-// A run owed a runner is listed with its session's place once its mint is
-// seen: a daemon that adopts it lets its checkout go in that project.
+/// A run owed a runner carries its session's project directory and harp once the session's mint is folded, so an adopting daemon can let its checkout go in that project.
 #[test]
 fn a_run_owed_a_runner_is_listed_with_its_sessions_place() {
     let model = fold(&[
@@ -155,6 +155,7 @@ fn a_run_owed_a_runner_is_listed_with_its_sessions_place() {
     assert_eq!(launches[0].harp, "amber-swift-owl");
 }
 
+/// An incarnation a session is owed is listed until its run is enqueued; it is not yet a launch because no run exists.
 #[test]
 fn an_incarnation_owed_is_listed_until_its_run_is_enqueued() {
     let mut model = fold(&[owed(1, 1)]);
@@ -172,6 +173,7 @@ fn an_incarnation_owed_is_listed_until_its_run_is_enqueued() {
     assert_eq!(model.launches().len(), 1);
 }
 
+/// The run and session streams arrive in no order across each other, so an owed incarnation that arrives after its run was enqueued is not owed again.
 #[test]
 fn an_incarnation_owed_after_its_run_was_enqueued_is_not_owed_again() {
     // The streams of two domains arrive in no order across each other.
@@ -188,6 +190,7 @@ fn started() -> RunEvent {
     })
 }
 
+/// A run whose runner start was recorded is no longer owed a runner, and only the other, unstarted run stays pending.
 #[test]
 fn a_run_whose_runner_was_started_is_no_longer_owed() {
     let model = fold(&[
@@ -198,16 +201,14 @@ fn a_run_whose_runner_was_started_is_no_longer_owed() {
     assert_eq!(pending(&model), vec![(2, 1, RunMode::Structured)]);
 }
 
-// The double launch this closes: a turn spawned and silent has recorded only
-// its start. A runner's first sign of life is not what a launch waits for, and
-// a run with only signs of life (an attach, a turn started) but no start was
-// never launched by this model's reckoning, so it is still owed.
+/// A runner recorded as started that has said nothing since is not launched again; waiting for a first sign of life would double-launch a silent turn.
 #[test]
 fn a_started_runner_that_says_nothing_is_not_owed_again() {
     let silent = fold(&[enqueued(1, 1, RunMode::OneShot), later(1, 1, 1, started())]);
     assert!(silent.launches().is_empty());
 }
 
+/// An attach or a turn start with no recorded runner start does not clear the launch: by this model's reckoning the run was never launched, so it is still owed.
 #[test]
 fn a_sign_of_life_without_a_start_does_not_clear_the_launch() {
     let model = fold(&[
@@ -230,6 +231,7 @@ fn a_sign_of_life_without_a_start_does_not_clear_the_launch() {
     );
 }
 
+/// A run that ended before its runner started owes no launch.
 #[test]
 fn a_run_that_ended_before_it_started_is_no_longer_owed() {
     let model = fold(&[
@@ -239,6 +241,7 @@ fn a_run_that_ended_before_it_started_is_no_longer_owed() {
     assert!(model.launches().is_empty());
 }
 
+/// Pending launches are listed in a stable order, by session and then incarnation.
 #[test]
 fn launches_are_ordered_by_session_then_incarnation() {
     let model = fold(&[
@@ -256,6 +259,7 @@ fn launches_are_ordered_by_session_then_incarnation() {
     );
 }
 
+/// A run stream purged and enqueued again is folded afresh after its tombstone and owes a launch once more, and the same session's owed event replayed does not double.
 #[test]
 fn a_stream_closed_by_a_tombstone_is_folded_afresh_after_it() {
     let mut model = fold(&[enqueued(1, 1, RunMode::OneShot), later(1, 1, 1, started())]);
@@ -285,6 +289,7 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_after_it() {
     assert_eq!(model.owed().len(), 1);
 }
 
+/// A tombstone on a run stream drops its pending launch and a tombstone on a session stream drops what it owed.
 #[test]
 fn a_purged_stream_leaves_the_model() {
     let mut model = fold(&[enqueued(1, 1, RunMode::OneShot), owed(2, 1)]);
@@ -299,6 +304,7 @@ fn a_purged_stream_leaves_the_model() {
     assert!(model.owed().is_empty());
 }
 
+/// A meta page with no event body is skipped and a book from an unknown domain is ignored.
 #[test]
 fn another_domains_event_is_not_this_models() {
     // A meta page (no event body) is skipped, an unknown domain ignored.
@@ -318,6 +324,7 @@ fn another_domains_event_is_not_this_models() {
     assert!(model.launches().is_empty() && model.owed().is_empty());
 }
 
+/// The model is a projector named `pending-launches` that folds books handed to it, from both the run and session domains.
 #[test]
 fn the_model_is_a_projector_that_reads_both_domains() {
     let model = PendingLaunches::default();
@@ -330,6 +337,7 @@ fn the_model_is_a_projector_that_reads_both_domains() {
     let _ = catch_up();
 }
 
+/// An event the model cannot read fails the projector with a coded error that names the offending type url.
 #[test]
 fn an_unreadable_event_fails_the_projector_with_a_code_and_the_type_url() {
     let model = PendingLaunches::default();
@@ -353,8 +361,7 @@ fn an_unreadable_event_fails_the_projector_with_a_code_and_the_type_url() {
     );
 }
 
-// Only a book from sequence 0 starts a stream afresh: a later page of a stream
-// leaves what the model already holds of it, run and session alike.
+/// Only a book from sequence 0 starts a stream afresh; a later page leaves what the model already holds of the run and the session.
 #[test]
 fn a_book_after_the_first_page_does_not_start_its_stream_afresh() {
     let failed = RunEvent::TurnFailedRecorded(runs::TurnFailedRecorded {
@@ -382,8 +389,7 @@ fn a_book_after_the_first_page_does_not_start_its_stream_afresh() {
     assert_eq!(model.owed().len(), 2);
 }
 
-// A tombstone replaces what the model held of the stream: what follows it is
-// all the session owes.
+/// A tombstone replaces what the model held of a session stream, so only what follows it is owed.
 #[test]
 fn a_book_after_a_tombstone_replaces_what_the_session_owed() {
     let mut model = fold(&[owed(3, 1)]);
@@ -429,10 +435,7 @@ fn minted(n: u8, harp: &str) -> EventBook {
     book(SESSION_DOMAIN, root, pages)
 }
 
-// Ruling 93: a run started and not ended is listed with its session's
-// project and harp (its lock's place), until it ends;
-// and with its own lock, which a host holding it for the run's life lets go
-// only with the run (T3, T18).
+/// A run started and not ended is listed with its session's project and harp (its lock's place), which a host holding the lock for the run's life lets go only when the run ends.
 #[test]
 fn a_started_run_is_listed_with_its_sessions_lock_until_it_ends() {
     let (_, session) = session_root(1);
@@ -462,7 +465,7 @@ fn a_started_run_is_listed_with_its_sessions_lock_until_it_ends() {
     assert!(model.started().is_empty(), "ended: no longer started");
 }
 
-// Ruling 93: a run still owed a runner is not a started one.
+/// A run still owed a runner is not listed as started.
 #[test]
 fn a_run_owed_a_runner_is_not_started() {
     let model = fold(&[
@@ -480,7 +483,7 @@ mod bus;
 // has its mint AND its loadout recorded, and angzarr orders events within a
 // stream only (decision 14.35), so the condition is on FOLDED STATE and every
 // interleaving of the run's stream and the session's is forced here, never
-// waited for. RED: `launchable` lists a run on its enqueue alone.
+// waited for.
 
 /// The loadout of session `n`'s `incarnation`, as the daemon records it.
 fn loadout(n: u8, incarnation: u32, sequence: u64) -> EventBook {
@@ -509,6 +512,7 @@ fn launchable(model: &Pending) -> Vec<(u8, u32)> {
         .collect()
 }
 
+/// A run enqueued before its session's mint and loadout is owed a runner but not launchable yet.
 #[test]
 fn a_run_enqueued_before_its_sessions_mint_and_loadout_waits() {
     let model = fold(&[enqueued(1, 1, RunMode::Structured)]);
@@ -516,15 +520,14 @@ fn a_run_enqueued_before_its_sessions_mint_and_loadout_waits() {
     assert_eq!(launchable(&model), Vec::<(u8, u32)>::new());
 }
 
+/// A minted session with no loadout recorded does not make its run launchable.
 #[test]
 fn a_run_whose_session_is_minted_but_has_no_loadout_waits() {
     let model = fold(&[enqueued(1, 1, RunMode::Structured), mint_page_after(1)]);
     assert_eq!(launchable(&model), Vec::<(u8, u32)>::new());
 }
 
-// Every order the three streams' books can arrive in launches the run, once
-// all three are folded: the enqueue is the run stream's, the mint and the
-// loadout the session stream's (its pages in order, within it).
+/// Angzarr orders events within a stream only, so the run is launchable once the enqueue, mint and loadout are all folded, whichever order the two streams' books arrive in.
 #[test]
 fn a_run_is_launchable_once_mint_and_loadout_are_folded_in_any_cross_stream_order() {
     let run = || enqueued(1, 1, RunMode::Structured);
@@ -540,8 +543,7 @@ fn a_run_is_launchable_once_mint_and_loadout_are_folded_in_any_cross_stream_orde
     }
 }
 
-// A loadout is of an incarnation: the first incarnation's does not launch the
-// second's run.
+/// A loadout belongs to an incarnation: the first incarnation's loadout does not launch the second's run.
 #[test]
 fn a_loadout_of_another_incarnation_does_not_launch_the_run() {
     let model = fold(&[
@@ -559,8 +561,7 @@ fn a_loadout_of_another_incarnation_does_not_launch_the_run() {
     assert_eq!(launchable(&model), vec![(1, 2)]);
 }
 
-// The launcher acts on the record alone: the listed launch carries the
-// spec its enqueue recorded.
+/// The launcher acts on the record alone, so a launchable run carries the launch spec its enqueue recorded.
 #[test]
 fn a_launchable_run_carries_the_spec_its_enqueue_recorded() {
     let (_, session) = session_root(1);
@@ -588,8 +589,7 @@ fn a_launchable_run_carries_the_spec_its_enqueue_recorded() {
     assert_eq!(launches[0].spec, Some(spec));
 }
 
-// A session purged (its stream closed by a tombstone) loses its mint and
-// loadout: its run is no longer launchable.
+/// A purged session loses its mint and loadout, so its run is no longer launchable.
 #[test]
 fn a_session_stream_closed_by_a_purge_forgets_its_mint_and_loadout() {
     let mut model = fold(&[
@@ -605,9 +605,7 @@ fn a_session_stream_closed_by_a_purge_forgets_its_mint_and_loadout() {
     assert_eq!(launchable(&model), Vec::<(u8, u32)>::new());
 }
 
-// What the launcher needs besides the spec is the session's own events': the
-// mint's engine and workspace axis, the loadout's agent, and (a later
-// incarnation) the engine's own session bound; and the enqueue's grant.
+/// A launchable run carries the mint's engine, the loadout's agent, the enqueue's grant and, for a later incarnation, the engine session id to resume; the first incarnation resumes nothing.
 #[test]
 fn a_launchable_run_carries_what_the_sessions_events_say_of_the_launch() {
     let (root, session) = session_root(1);

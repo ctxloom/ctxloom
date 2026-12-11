@@ -28,7 +28,7 @@ fn is_text(flags: &[&str]) -> bool {
     flags.contains(&"text")
 }
 
-// config.feature: Scenario Outline: Show renders the whole configuration document
+/// config.feature: Scenario Outline: Show renders the whole configuration document
 #[test]
 fn test_show_renders_the_whole_configuration_document() {
     for flags in FORMATS {
@@ -51,8 +51,8 @@ fn test_show_renders_the_whole_configuration_document() {
     }
 }
 
-// config.feature: Scenario Outline: Bare config shows the document instead of
-// printing help
+/// config.feature: Scenario Outline: Bare config shows the document instead of
+/// printing help
 #[test]
 fn test_bare_config_shows_the_document_instead_of_printing_help() {
     for flags in FORMATS {
@@ -73,8 +73,8 @@ fn test_bare_config_shows_the_document_instead_of_printing_help() {
     }
 }
 
-// config.feature: Scenario: The machine-readable rendering carries the
-// document, not an empty object
+/// config.feature: Scenario: The machine-readable rendering carries the
+/// document, not an empty object
 #[test]
 fn test_the_machine_readable_rendering_carries_the_document_not_an_empty_object() {
     let project = Project::initialized();
@@ -96,9 +96,9 @@ fn test_the_machine_readable_rendering_carries_the_document_not_an_empty_object(
     );
 }
 
-// config.feature: Scenario Outline: The agents section carries the engine
-// bindings and nothing above it (the retired registry section's scenario, ported: the
-// engine an agent names is in `agents`, the registry is gone)
+/// config.feature: Scenario Outline: The agents section carries the engine
+/// bindings and nothing above it (the retired registry section's scenario, ported: the
+/// engine an agent names is in `agents`, the registry is gone)
 #[test]
 fn test_the_agents_section_carries_the_engine_bindings_and_nothing_above_it() {
     for flags in FORMATS {
@@ -125,8 +125,8 @@ fn test_the_agents_section_carries_the_engine_bindings_and_nothing_above_it() {
     }
 }
 
-// config.feature: Scenario: A config carrying an inline profiles block is
-// refused, naming the key
+/// config.feature: Scenario: A config carrying an inline profiles block is
+/// refused, naming the key
 #[test]
 fn test_a_config_carrying_an_inline_profiles_block_is_refused_naming_the_key() {
     let project = Project::initialized();
@@ -141,8 +141,8 @@ fn test_a_config_carrying_an_inline_profiles_block_is_refused_naming_the_key() {
         .contains("unknown key `profiles`");
 }
 
-// config.feature: Scenario: An unknown section is refused and the real ones
-// are named
+/// config.feature: Scenario: An unknown section is refused and the real ones
+/// are named
 #[test]
 fn test_an_unknown_section_is_refused_and_the_real_ones_are_named() {
     let project = Project::initialized();
@@ -154,7 +154,7 @@ fn test_an_unknown_section_is_refused_and_the_real_ones_are_named() {
         .contains("engines");
 }
 
-// config.feature: Scenario: A misspelled subcommand fails instead of printing help
+/// config.feature: Scenario: A misspelled subcommand fails instead of printing help
 #[test]
 fn test_a_misspelled_subcommand_fails_instead_of_printing_help() {
     let project = Project::initialized();
@@ -165,9 +165,9 @@ fn test_a_misspelled_subcommand_fails_instead_of_printing_help() {
         .contains("shwo");
 }
 
-// fault_tolerance.feature (the config half): a key the schema does not
-// describe is refused naming it, with the keys there are; --degraded warns
-// and carries on without it.
+/// fault_tolerance.feature (the config half): a key the schema does not
+/// describe is refused naming it, with the keys there are; --degraded warns
+/// and carries on without it.
 #[test]
 fn test_an_unknown_key_is_refused_naming_it_and_degraded_carries_on() {
     let project = Project::initialized();
@@ -183,9 +183,9 @@ fn test_an_unknown_key_is_refused_naming_it_and_degraded_carries_on() {
         .contains("warning");
 }
 
-// Owner rulings 59, 60, 106 and 108 (hard migrate): a config still holding a
-// retired boolean, or the old top-level `output_dir`, is refused (exit 48)
-// naming the key, as any unknown key is; its replacement reads.
+/// Owner rulings 59, 60, 106 and 108 (hard migrate): a config still holding a
+/// retired boolean, or the old top-level `output_dir`, is refused (exit 48)
+/// naming the key, as any unknown key is; its replacement reads.
 #[test]
 fn test_the_retired_config_booleans_are_refused_and_their_words_read() {
     let project = Project::initialized();
@@ -232,10 +232,10 @@ fn test_the_retired_config_booleans_are_refused_and_their_words_read() {
     );
 }
 
-// hand-test 2026-11-10: a `--config-set` saying what a config file may not
-// (a retired key, a word the schema does not allow) is refused as the file
-// is, with the same diagnostic and exit 48, naming the flag; it was a warning
-// and the command ran on. `--degraded` still carries on, as for a file.
+/// hand-test 2026-11-10: a `--config-set` saying what a config file may not
+/// (a retired key, a word the schema does not allow) is refused as the file
+/// is, with the same diagnostic and exit 48, naming the flag; it was a warning
+/// and the command ran on. `--degraded` still carries on, as for a file.
 #[test]
 fn test_a_config_set_the_schema_refuses_is_refused_as_the_file_is() {
     let project = Project::initialized();
@@ -270,9 +270,9 @@ fn test_a_config_set_the_schema_refuses_is_refused_as_the_file_is() {
     }
 }
 
-// internal/migrations/config/internal/v8/step_test.go: TestStep_DropsEssenceMaxChars
-// and TestStep_EmptiedSectionLeavesAndAbsentKeyIsUntouched, through the
-// binary: a schema 7 config loads, and shows as 9 without the key.
+/// internal/migrations/config/internal/v8/step_test.go: TestStep_DropsEssenceMaxChars
+/// and TestStep_EmptiedSectionLeavesAndAbsentKeyIsUntouched, through the
+/// binary: a schema 7 config loads, and shows as 9 without the key.
 #[test]
 fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
     let project = Project::initialized();
@@ -305,11 +305,11 @@ fn test_a_schema_7_config_migrates_in_memory_dropping_essence_max_chars() {
     );
 }
 
-// config_version_refusal_test.go (the stamp): owner override of Go, D15,
-// 2026-11-03. Go warned about a layer of another generation and read it as
-// written; a config newer than this binary reads, older than it migrates,
-// unstamped or stamped with no number is REFUSED, naming the file and the
-// generation, with exit 48 and a fix.
+/// config_version_refusal_test.go (the stamp): owner override of Go, D15,
+/// 2026-11-03. Go warned about a layer of another generation and read it as
+/// written; a config newer than this binary reads, older than it migrates,
+/// unstamped or stamped with no number is REFUSED, naming the file and the
+/// generation, with exit 48 and a fix.
 #[test]
 fn test_a_config_of_another_generation_is_refused() {
     for (config, said) in [
@@ -342,10 +342,10 @@ fn test_a_config_of_another_generation_is_refused() {
     }
 }
 
-// cli/config.feature, configload/merge.go: layering is home < project, an
-// agent binding replaces the home's of the same name wholesale, companions
-// merge by name (a name's state the project's where both say one), a scalar
-// of the project wins.
+/// cli/config.feature, configload/merge.go: layering is home < project, an
+/// agent binding replaces the home's of the same name wholesale, companions
+/// merge by name (a name's state the project's where both say one), a scalar
+/// of the project wins.
 #[test]
 fn test_layers_merge_home_under_project() {
     let project = Project::from_fixture("cfg/layers9");
@@ -386,8 +386,8 @@ fn test_layers_merge_home_under_project() {
     );
 }
 
-// confload/overlay.go: --config-set <path>=<value> beats the files, and
-// CTXLOOM_CONFIG_<PATH> beats them too; the flag beats the variable.
+/// confload/overlay.go: --config-set <path>=<value> beats the files, and
+/// CTXLOOM_CONFIG_<PATH> beats them too; the flag beats the variable.
 #[test]
 fn test_overrides_beat_the_files_and_the_flag_beats_the_variable() {
     let project = Project::initialized();
@@ -433,9 +433,9 @@ fn test_overrides_beat_the_files_and_the_flag_beats_the_variable() {
         .contains("is not <path>=<value>");
 }
 
-// configload/appdir.go + docs/environment.md: a project with no .ctxloom of
-// its own anywhere up the path reads the home's config alone, and nothing is
-// created.
+/// configload/appdir.go + docs/environment.md: a project with no .ctxloom of
+/// its own anywhere up the path reads the home's config alone, and nothing is
+/// created.
 #[test]
 fn test_without_a_project_the_home_config_is_the_whole_configuration() {
     let project = Project::bare();
@@ -460,9 +460,9 @@ fn test_without_a_project_the_home_config_is_the_whole_configuration() {
     );
 }
 
-// OD-10 (owner, 2026-11-13): a companion is registered by name. Go's
-// bare-name list (schema 7 or 8) is read as the names it registers, each
-// enabled; the file is not rewritten.
+/// OD-10 (owner, 2026-11-13): a companion is registered by name. Go's
+/// bare-name list (schema 7 or 8) is read as the names it registers, each
+/// enabled; the file is not rewritten.
 #[test]
 fn test_a_bare_name_companions_list_is_read_as_the_names_it_registers() {
     for generation in [7, 8] {
@@ -489,10 +489,10 @@ fn test_a_bare_name_companions_list_is_read_as_the_names_it_registers() {
         .succeeds();
 }
 
-// A command in a registration is an unknown key (OD-10, a hard migrate). The
-// home config is the daemon's to read before it starts (owner, 2026-12-05):
-// the command that would start it fails (32), the end of the daemon's log
-// naming the key.
+/// A command in a registration is an unknown key (OD-10, a hard migrate). The
+/// home config is the daemon's to read before it starts (owner, 2026-12-05):
+/// the command that would start it fails (32), the end of the daemon's log
+/// naming the key.
 #[test]
 fn test_a_registration_holding_a_command_is_refused_as_an_unknown_key() {
     let project = Project::initialized();
@@ -505,8 +505,8 @@ fn test_a_registration_holding_a_command_is_refused_as_an_unknown_key() {
     ran.contains("unknown key `companions.acme.command`");
 }
 
-// config show on the registration: the text form is the YAML Go prints, a
-// map of name to its state.
+/// config show on the registration: the text form is the YAML Go prints, a
+/// map of name to its state.
 #[test]
 fn test_config_show_prints_the_registration_as_a_map_of_names() {
     let project = Project::from_fixture("cfg/layers9");
@@ -518,9 +518,9 @@ fn test_config_show_prints_the_registration_as_a_map_of_names() {
         .contains("gamma: {}  # project/.ctxloom/config.yaml\n");
 }
 
-// OD-40 (OQ-3): outside a project a json answer is named under the home,
-// `users/me/config`, with no project to resolve, so no identity is minted
-// and nothing is written where the command ran.
+/// OD-40 (OQ-3): outside a project a json answer is named under the home,
+/// `users/me/config`, with no project to resolve, so no identity is minted
+/// and nothing is written where the command ran.
 #[test]
 fn test_outside_a_project_a_json_read_is_named_under_the_home_and_writes_nothing() {
     let project = Project::bare();
@@ -542,11 +542,11 @@ fn named_from(project: &Project, dir: &std::path::Path) -> String {
         .to_string()
 }
 
-// OD-40 (OQ-2): inside a project, a json read from a subdirectory names the
-// project of the nearest `.ctxloom` up from it, the one its root names, and
-// writes nothing: no identity of the subdirectory's own. The initialized
-// project carries the id `init` mints (one with none would get it at its
-// root, owner ruling 2026-11-14).
+/// OD-40 (OQ-2): inside a project, a json read from a subdirectory names the
+/// project of the nearest `.ctxloom` up from it, the one its root names, and
+/// writes nothing: no identity of the subdirectory's own. The initialized
+/// project carries the id `init` mints (one with none would get it at its
+/// root, owner ruling 2026-11-14).
 #[test]
 fn test_a_json_read_from_a_subdirectory_names_the_nearest_project_and_writes_nothing() {
     let project = Project::initialized();
@@ -563,9 +563,9 @@ fn test_a_json_read_from_a_subdirectory_names_the_nearest_project_and_writes_not
     );
 }
 
-// Owner ruling 2026-11-14 (revising 2026-11-13's): a first json read from a
-// subdirectory of a project nothing has named names the ROOT's project, and
-// writes its id at the root only, never in the subdirectory.
+/// Owner ruling 2026-11-14 (revising 2026-11-13's): a first json read from a
+/// subdirectory of a project nothing has named names the ROOT's project, and
+/// writes its id at the root only, never in the subdirectory.
 #[test]
 fn test_a_first_json_read_from_a_subdirectory_names_the_roots_project() {
     let project = Project::configured();

@@ -56,6 +56,8 @@ async fn pages(world: &World, cover: &Cover) -> usize {
     world.edge.events(cover, 0).await.unwrap().len()
 }
 
+/// A hook's capture fact on the caller's own session, sent with the user's bearer, is applied and
+/// adds one page to that stream.
 #[tokio::test]
 async fn a_capture_fact_on_the_callers_session_is_applied_to_the_stream() {
     let world = World::new().await;
@@ -75,6 +77,8 @@ async fn a_capture_fact_on_the_callers_session_is_applied_to_the_stream() {
     assert_eq!(pages(&world, &cover).await, before + 1);
 }
 
+/// Sending a capture fact with the same origin twice answers DUPLICATE the second time and writes
+/// no further page.
 #[tokio::test]
 async fn the_same_origin_is_a_duplicate_and_writes_no_page() {
     let world = World::new().await;
@@ -98,6 +102,8 @@ async fn the_same_origin_is_a_duplicate_and_writes_no_page() {
     assert_eq!(pages(&world, &cover).await, after_first);
 }
 
+/// A command body on the session domain, or a runner-lifecycle fact on the runs domain, is answered
+/// as an unknown domain, never reaches the kernel and writes nothing.
 #[tokio::test]
 async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_writes_nothing() {
     let world = World::new().await;
@@ -137,6 +143,8 @@ async fn what_the_users_allowlist_forbids_is_answered_as_an_unknown_domain_and_w
     assert_eq!(pages(&world, &mine_cover).await, before);
 }
 
+/// A bearer other than the user daemon's own is refused as unauthenticated when the coordinator
+/// session is opened.
 #[tokio::test]
 async fn a_bearer_that_is_not_the_users_is_unauthenticated() {
     let world = World::new().await;
@@ -154,6 +162,8 @@ async fn a_bearer_that_is_not_the_users_is_unauthenticated() {
     assert_eq!(refused.coded().code, Code::Unauthenticated);
 }
 
+/// A fact the kernel parks is answered with the fact-dead-lettered spec key and an Internal status,
+/// which reads back as Parked through the infrastructure root.
 #[tokio::test]
 async fn a_fact_the_kernel_parks_is_answered_with_its_spec_key() {
     let world = World::new().await;
@@ -179,6 +189,8 @@ async fn a_fact_the_kernel_parks_is_answered_with_its_spec_key() {
     );
 }
 
+/// An unknown domain is answered as InvalidArgument with an unknown-domain key and the domain as an
+/// arg, matching the kernel's malformed-book answer.
 #[tokio::test]
 async fn an_unknown_domain_is_answered_the_way_the_kernel_answers_a_malformed_book() {
     let world = World::new().await;
@@ -193,6 +205,8 @@ async fn an_unknown_domain_is_answered_the_way_the_kernel_answers_a_malformed_bo
     );
 }
 
+/// Only the session, run, trust, approvals and library domains are reachable, and only on this
+/// machine; the approval-names domain is not reached.
 #[tokio::test]
 async fn only_the_session_run_trust_approvals_and_library_domains_are_reached_and_on_this_machine()
 {
@@ -219,6 +233,8 @@ async fn only_the_session_run_trust_approvals_and_library_domains_are_reached_an
     );
 }
 
+/// An edge failure built from a coded answer answers that same coded, so a failure keeps its
+/// status, key and args.
 #[test]
 fn an_edge_failure_made_of_a_coded_answers_that_coded() {
     let coded = angzarr_coordinator::angzarr_coordinator_base::Coded::new(
@@ -295,9 +311,8 @@ impl Edge for SyncEdge {
     }
 }
 
-// T16: the command half's SIMPLE mode is the kernel's handle_sync through the
-// edge, from this machine: the projectors named reach it as named, and its
-// answer is core's Synced, the projections as the kernel answered them.
+/// A SIMPLE request goes through the edge's sync serve from this machine with the named projectors,
+/// and its answer comes back as Synced with the projections as the kernel gave them.
 #[tokio::test]
 async fn handle_sync_is_the_edges_serve_sync_answered_as_synced() {
     let projection = angzarr_embedded::v1::Projection {
@@ -338,8 +353,8 @@ async fn handle_sync_is_the_edges_serve_sync_answered_as_synced() {
     );
 }
 
-// A SIMPLE request the edge does not serve is answered as the kernel's
-// unknown domain, as a hidden domain is for `handle`.
+/// A SIMPLE request to a domain the edge hides is answered as the kernel's unknown domain, as a
+/// hidden domain is for a plain handle.
 #[tokio::test]
 async fn a_simple_request_the_edge_does_not_serve_is_answered_as_an_unknown_domain() {
     let edge = Arc::new(SyncEdge {
@@ -364,10 +379,8 @@ async fn a_simple_request_the_edge_does_not_serve_is_answered_as_an_unknown_doma
     assert_eq!(failure.coded(), hidden);
 }
 
-// s4-Q14, H3 follow-up (owner: a DISTINCT, typed answer, never "applied"): a
-// capture fact addressed to a session the daemon has no record of (its
-// stream holds none) is answered under the typed answer's status and key,
-// FactSessionUnknown; one on a live session is applied as ever.
+/// A capture fact addressed to a session with no record is answered with the distinct no-such-
+/// session status and key and writes nothing, while one on a live session still applies.
 #[tokio::test]
 async fn a_capture_fact_to_a_session_with_no_record_is_answered_no_such_session() {
     let world = World::new().await;

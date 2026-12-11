@@ -26,6 +26,7 @@ fn lifecycle(kind: v1::log_lifecycle::Kind, run: u32, cause: &str, engine: &str)
     }))
 }
 
+/// Transcript entries read as plain words saying who said what: user, assistant, tool with sizes, turn end, compaction, clear and gap.
 #[test]
 fn the_transcripts_entries_read_as_who_said_what() {
     let said = |arm| text_of(&entry(arm));
@@ -85,6 +86,7 @@ fn the_transcripts_entries_read_as_who_said_what() {
     );
 }
 
+/// Lifecycle entries read as what the daemon did: started, run ended, re-hosted, restarted, resumed, closed, reopened and launch failed.
 #[test]
 fn the_daemons_entries_read_as_what_it_did() {
     use v1::log_lifecycle::Kind;
@@ -109,6 +111,7 @@ fn the_daemons_entries_read_as_what_it_did() {
     );
 }
 
+/// An ask reads as asked, then how it ended: answered, expired or withdrawn.
 #[test]
 fn an_ask_reads_as_asked_then_how_it_ended() {
     use v1::log_ask::State;
@@ -130,7 +133,7 @@ fn an_ask_reads_as_asked_then_how_it_ended() {
     assert_eq!(said(State::Withdrawn, ""), "ask-a: withdrawn");
 }
 
-// An entry of a kind this ctxloom does not know says so, never its JSON.
+/// An entry of a kind this ctxloom does not know says so, never its JSON.
 #[test]
 fn an_entry_of_no_known_arm_says_so() {
     assert_eq!(
@@ -139,7 +142,7 @@ fn an_entry_of_no_known_arm_says_so() {
     );
 }
 
-// The engine's own data is not in the plain words.
+/// The engine's own data is not in the plain words.
 #[test]
 fn an_engines_extra_is_not_in_the_words() {
     let mut with = entry(Arm::TurnEnd(v1::LogTurnEnd::default()));
@@ -160,9 +163,7 @@ fn tool_with_path(tool: &str, key: &str, path: &str, input: u64, result: u64) ->
     with
 }
 
-// The owner's ruling of 2026-11-24: a file tool's entry shows the path its
-// adapter attached (`<engine>.path`), relative to the session's project root
-// when it is under it, else as given; sizes are said as people read them.
+/// A file tool's entry shows the path its adapter attached, relative to the project root when under it and as given otherwise; sizes are said as people read them.
 #[test]
 fn a_file_tools_path_is_shown_relative_to_the_project_root() {
     let of = Of {
@@ -196,9 +197,7 @@ fn a_file_tools_path_is_shown_relative_to_the_project_root() {
     );
 }
 
-// Owner ruling of 2026-12-04: the tool's input text is the history kept, so a
-// call that carries it says it, each line indented under the call. A call
-// recorded without the text (size and digest only) reads as before.
+/// A tool call that carries its input text says it, each line indented under the call; a call recorded without the text reads as sizes only.
 #[test]
 fn a_tool_calls_input_text_is_shown_under_the_call_when_recorded() {
     let tool = |input: &str| {
@@ -221,8 +220,8 @@ fn a_tool_calls_input_text_is_shown_under_the_call_when_recorded() {
     );
 }
 
-// Only the session's own engine's key is read; another's, or none, shows no
-// path, and the tool is still named.
+/// Only the session's own engine's key is read; another's, or none, shows no
+/// path, and the tool is still named.
 #[test]
 fn only_the_sessions_engines_path_is_shown() {
     let of = Of {
@@ -245,6 +244,7 @@ fn only_the_sessions_engines_path_is_shown() {
     );
 }
 
+/// Sizes are said in bytes below 1 KB, then in KB and MB with one decimal.
 #[test]
 fn sizes_are_said_in_bytes_kilobytes_and_megabytes() {
     let of = Of::default();
@@ -264,8 +264,8 @@ fn sizes_are_said_in_bytes_kilobytes_and_megabytes() {
     assert_eq!(said(1_572_864), "tool Bash, input 0 B, result 1.5 MB");
 }
 
-// Data yes, display no: the started entry carries its engine, and the words
-// do not say it.
+/// Data yes, display no: the started entry carries its engine, and the words
+/// do not say it.
 #[test]
 fn a_started_entry_keeps_its_engine_in_the_data_and_not_in_the_words() {
     let started = lifecycle(v1::log_lifecycle::Kind::Started, 0, "", "claude-code");
@@ -290,9 +290,7 @@ fn tool_with(tool: &str, engine_data: &[(&str, &str)]) -> v1::LogEntry {
     with
 }
 
-// The owner's ruling of 2026-11-25: a tool's summary (its engine's data,
-// `<engine>.summary`) is what the entry says of the call, its result's lines
-// follow indented, and a command's exit code ends the first line.
+/// A tool's summary is what the entry says of the call, its result's lines follow indented, and a command's exit code ends the first line.
 #[test]
 fn a_tools_summary_and_result_are_said_in_words() {
     let of = Of {
@@ -335,6 +333,7 @@ fn a_tools_summary_and_result_are_said_in_words() {
     );
 }
 
+/// A tool result with no summary follows the sizes on indented lines, and a file tool keeps its path.
 #[test]
 fn a_result_alone_follows_the_sizes_and_a_file_tool_keeps_its_path() {
     let of = Of {
@@ -360,6 +359,7 @@ fn a_result_alone_follows_the_sizes_and_a_file_tool_keeps_its_path() {
     );
 }
 
+/// Only the session's own engine's summary key is read; another engine's is ignored.
 #[test]
 fn another_engines_summary_is_not_read() {
     let of = Of {
@@ -372,8 +372,7 @@ fn another_engines_summary_is_not_read() {
     );
 }
 
-// Owner 2026-11-30: a tool's start is an entry of its own, its tool and, as
-// its engine's masked summary, what it was asked to do; never an input.
+/// A tool's start is an entry of its own, naming the tool and, as its engine's summary, what it was asked to do, never its input.
 #[test]
 fn a_tools_start_says_the_tool_and_its_summary() {
     let mut started = entry(Arm::ToolStarted(v1::LogToolStarted {
@@ -399,6 +398,7 @@ fn a_tools_start_says_the_tool_and_its_summary() {
     assert_eq!(super::tone_of(&started, &of), Some(Tone::Tool));
 }
 
+/// A failed tool reads as what failed, with its summary and result lines, or as interrupted when it was, in the fault tone.
 #[test]
 fn tool_failed_reads_as_what_failed_and_why() {
     let of = Of {
@@ -429,6 +429,7 @@ fn tool_failed_reads_as_what_failed_and_why() {
     assert_eq!(words_of(&interrupted, &of), "tool Bash interrupted");
 }
 
+/// A failed turn reads as the error and any result lines, in the fault tone.
 #[test]
 fn turn_failed_reads_as_words() {
     let of = Of {
@@ -450,6 +451,7 @@ fn turn_failed_reads_as_words() {
     assert_eq!(super::tone_of(&failed, &of), Some(Tone::Fault));
 }
 
+/// A subagent entry reads as started or finished with its type, or just started when it has none.
 #[test]
 fn subagent_started_reads_as_words() {
     let of = Of {
@@ -476,6 +478,7 @@ fn subagent_started_reads_as_words() {
     assert_eq!(super::tone_of(&started, &of), Some(Tone::Tool));
 }
 
+/// A notification reads with its type and its title or summary, in the strong tone.
 #[test]
 fn notified_reads_as_words() {
     let of = Of {
@@ -499,6 +502,7 @@ fn notified_reads_as_words() {
     assert_eq!(super::tone_of(&note, &of), Some(Tone::Strong));
 }
 
+/// A denied tool reads with its reason and summary, in the fault tone.
 #[test]
 fn tool_denied_reads_as_words() {
     let of = Of {
@@ -522,6 +526,7 @@ fn tool_denied_reads_as_words() {
     assert_eq!(super::tone_of(&denied, &of), Some(Tone::Fault));
 }
 
+/// An engine session end reads with its reason when it has one.
 #[test]
 fn engine_session_ended_reads_as_words() {
     let of = Of {
@@ -542,6 +547,7 @@ fn engine_session_ended_reads_as_words() {
     assert_eq!(super::tone_of(&ended("clear"), &of), Some(Tone::Quiet));
 }
 
+/// An elicitation reads as asked, with its prompt summary, or as answered with the action taken.
 #[test]
 fn elicitation_asked_reads_as_words() {
     let of = Of {
@@ -572,6 +578,7 @@ fn elicitation_asked_reads_as_words() {
     assert_eq!(super::tone_of(&answered, &of), Some(Tone::Tool));
 }
 
+/// A prompt expansion reads with its command, kind and size.
 #[test]
 fn prompt_expanded_reads_as_words() {
     let of = Of {
@@ -600,6 +607,7 @@ fn prompt_expanded_reads_as_words() {
     );
 }
 
+/// A loaded instructions file reads with its path relative to the project root, its type and why it loaded.
 #[test]
 fn instructions_loaded_reads_as_words() {
     let of = Of {
@@ -623,6 +631,7 @@ fn instructions_loaded_reads_as_words() {
     assert_eq!(super::tone_of(&loaded, &of), Some(Tone::Quiet));
 }
 
+/// A task entry reads as created or completed with its subject.
 #[test]
 fn task_created_reads_as_words() {
     let of = Of {
@@ -651,6 +660,7 @@ fn task_created_reads_as_words() {
     );
 }
 
+/// A slash command whose name already starts with a slash is not given a second one.
 #[test]
 fn a_slash_command_already_named_with_its_slash_gets_no_second_one() {
     let of = Of {
@@ -669,6 +679,7 @@ fn a_slash_command_already_named_with_its_slash_gets_no_second_one() {
     assert_eq!(said, "expanded /review (slash_command), 10 B");
 }
 
+/// A path is shown whole when there is no project root or the path has nothing beneath it.
 #[test]
 fn a_path_is_shown_whole_when_there_is_no_root_or_nothing_under_it() {
     let loaded = |root: &'static str, path: &str| {

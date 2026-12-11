@@ -45,6 +45,8 @@ fn run(
     }
 }
 
+/// A free approval name is claimed once, the same ask claiming it again records
+/// nothing, and a different approval claiming it is refused as taken.
 #[test]
 fn a_free_name_is_claimed_its_holder_again_records_nothing_and_another_is_refused() {
     let mut harness = claim();
@@ -68,6 +70,7 @@ fn a_free_name_is_claimed_its_holder_again_records_nothing_and_another_is_refuse
     assert_eq!(harness.state().state().approval, "a-1");
 }
 
+/// Restoring a name claim from its snapshot yields the claim the fold produced.
 #[test]
 fn a_claim_restored_from_its_snapshot_is_the_claim_the_fold_made() {
     use angzarr_embedded::markup::Snapshots;

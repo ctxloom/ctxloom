@@ -9,6 +9,8 @@ const RUNTIMES: [Runtime; 3] = [
     Runtime::Container(Ownership::Rootless),
 ];
 
+/// Every runtime parses back from its own word, and the words are the stable `host`,
+/// `container-rootless` and `container-rootful`.
 #[test]
 fn runtime_of_roundtrips_every_word() {
     for runtime in RUNTIMES {
@@ -25,6 +27,7 @@ fn runtime_of_roundtrips_every_word() {
     );
 }
 
+/// Every workspace parses back from its own word, `none` or `worktree`.
 #[test]
 fn workspace_of_roundtrips_every_word() {
     for workspace in [Workspace::None, Workspace::Worktree] {
@@ -34,6 +37,8 @@ fn workspace_of_roundtrips_every_word() {
     assert_eq!(Workspace::Worktree.word(), "worktree");
 }
 
+/// A runtime word that is empty, differently cased, partial or padded is refused as
+/// unknown, never guessed at.
 #[test]
 fn runtime_of_refuses_an_unknown_word() {
     for word in ["", "Host", "container", "docker", "container-rootless "] {
@@ -47,6 +52,8 @@ fn runtime_of_refuses_an_unknown_word() {
     }
 }
 
+/// A workspace word that is empty, differently cased or belongs to another axis is
+/// refused as unknown.
 #[test]
 fn workspace_of_refuses_an_unknown_word() {
     for word in ["", "None", "checkout", "host"] {
@@ -60,6 +67,8 @@ fn workspace_of_refuses_an_unknown_word() {
     }
 }
 
+/// Containment ranks host below rootful below rootless, and a child is allowed only
+/// when it is no less contained than its owner.
 #[test]
 fn no_less_contained_ranks_host_rootful_rootless() {
     let [host, rootful, rootless] = RUNTIMES;
@@ -85,8 +94,8 @@ fn no_less_contained_ranks_host_rootful_rootless() {
     }
 }
 
-// The workspace axis is not ranked: a worktree is not "more contained" than
-// the live directory, so the type offers no ordering for a caller to use.
+/// The workspace axis offers no ordering, because a worktree is not "more contained"
+/// than the live directory and no caller should compare them.
 #[test]
 fn workspace_does_not_rank() {
     use std::marker::PhantomData;
@@ -112,6 +121,8 @@ fn workspace_does_not_rank() {
     assert!(!workspace.ordered(), "Workspace must stay unordered");
 }
 
+/// The word lists, the host word and the container words agree with the types, so no
+/// consumer needs its own copy of an axis word.
 #[test]
 fn every_axis_word_comes_from_isolation_axes() {
     assert_eq!(Runtime::WORDS.len(), RUNTIMES.len());

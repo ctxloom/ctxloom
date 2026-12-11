@@ -149,9 +149,8 @@ fn run(ops: &TreeOperations, operation: &Operation) -> Operated {
         .expect("the operation")
 }
 
-// Another tool's file removed takes the directories it leaves empty. One
-// that something refilled after the listing is left, with what it holds, and
-// so is everything above it.
+/// A directory that something refills between the empty check and its removal is left in
+/// place with the new file, along with everything above it.
 #[test]
 fn a_directory_refilled_before_its_removal_is_not_deleted_with_what_was_put_in_it() {
     let late = in_project("a/b/late.md");
@@ -165,9 +164,8 @@ fn a_directory_refilled_before_its_removal_is_not_deleted_with_what_was_put_in_i
     assert!(root.exists(&in_project("a")).unwrap(), "a went");
 }
 
-// A tree made whole is built beside its final place; the directory beside it
-// goes when nothing is left in it. Another request's staging put there after
-// the listing keeps it.
+/// The staging directory beside the tree is not removed if another request put staging there
+/// after the listing, and that staging is kept.
 #[test]
 fn a_staging_directory_refilled_before_its_removal_keeps_the_other_requests_staging() {
     let beside = PathBuf::from(os::host().flavor().from_top("/proj/.ctxloom.staging"));

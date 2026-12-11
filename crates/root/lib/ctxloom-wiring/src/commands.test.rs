@@ -15,6 +15,8 @@ fn verbs(noun: &Command) -> Vec<String> {
         .collect()
 }
 
+/// The command line carries the library's nouns and the dependency ones, with `bundle` mounted once
+/// though two crates contribute verbs to it.
 #[test]
 fn test_the_nouns_are_the_librarys_and_the_dependency_ones() {
     let nouns = Commands::new(
@@ -29,6 +31,8 @@ fn test_the_nouns_are_the_librarys_and_the_dependency_ones() {
     assert_eq!(names.iter().filter(|n| **n == "bundle").count(), 1);
 }
 
+/// `push` and `move` are added to `bundle` alone, beside its library verbs, and never to `profile`
+/// or `agent`.
 #[test]
 fn test_only_the_bundle_noun_gains_the_publishing_verbs() {
     let nouns = Commands::new(
@@ -74,6 +78,8 @@ fn files_under(dir: &std::path::Path) -> Vec<String> {
     out
 }
 
+/// The composed engines are claude-code first, then opencode, then the mocks, in that order, since
+/// the order is the default pick.
 #[test]
 fn test_the_engines_composed_in_are_claude_first_then_opencode_then_the_mocks() {
     assert_eq!(
@@ -89,9 +95,8 @@ fn test_the_engines_composed_in_are_claude_first_then_opencode_then_the_mocks() 
     );
 }
 
-// Go's config-schema enum test: every engine the build names (the schema's
-// `type` branches, the valid-engines list) is registered, opencode with them
-// (ruling 58).
+/// Every engine the build names (the schema's `type` branches, the valid-engines list) is
+/// registered, opencode with them (ruling 58); Go's config-schema enum test.
 #[test]
 fn test_every_engine_the_build_names_is_registered() {
     let mut named: Vec<String> = ctxloom_compose::library_build::declared_engines()
@@ -105,6 +110,8 @@ fn test_every_engine_the_build_names_is_registered() {
     assert_eq!(registered, named);
 }
 
+/// A library verb that still runs in process answers over the world's home: a bare `agent default`
+/// says no default is set. The library's reads are the daemon's, and a unit test starts no daemon.
 #[test]
 fn test_a_library_command_is_run_over_the_home() {
     let world = World::new("library");
@@ -119,10 +126,10 @@ fn test_a_library_command_is_run_over_the_home() {
     );
 }
 
+/// `clean` is a daemon write (`Clean`), never run in process (step 10b U9): with no daemon to be
+/// had (this world has none), it fails and takes nothing. Its targets' paths are reclaim-
+/// application's to join.
 #[test]
-// Step 10b U9: `clean` is a daemon write (`Clean`), never run in process:
-// with no daemon to be had (this world has none), it fails and takes
-// nothing. Its targets' paths are reclaim-application's to join.
 fn test_clean_asks_the_daemon_and_takes_nothing_without_one() {
     let world = World::new("setup");
     let cached = world.dir.join("home/.ctxloom/cache/bundles/kept.txt");
@@ -141,9 +148,9 @@ fn test_clean_asks_the_daemon_and_takes_nothing_without_one() {
     assert!(crate::fixtures::exists(&cached), "nothing taken");
 }
 
-// cli-ux-review F5: a bare `project` is `project list`, as a bare noun lists:
-// it asks the daemon for the trusted projects (this world has none, so it
-// fails as `project list` does), and never succeeds silently doing nothing.
+/// A bare `project` is `project list`, as a bare noun lists: it asks the daemon for the trusted
+/// projects (this world has none, so it fails as `project list` does), and never succeeds silently
+/// doing nothing (cli-ux-review F5).
 #[test]
 fn test_a_bare_project_lists_as_project_list_does() {
     let code_of = |line: &[&str]| {
@@ -158,10 +165,9 @@ fn test_a_bare_project_lists_as_project_list_does() {
     assert_eq!(code_of(&["project"]), listed);
 }
 
-// `deps check`, `remote discover`, `bundle push` and `bundle move` are the
-// daemon's calls (CheckDependencies, DiscoverRemotes, PushBundle, MoveBundle),
-// never run in process: with no daemon to be had (this world has none) each
-// fails asking it.
+/// `deps check`, `remote discover`, `bundle push` and `bundle move` are the daemon's calls
+/// (CheckDependencies, DiscoverRemotes, PushBundle, MoveBundle), never run in process: with no
+/// daemon to be had (this world has none) each fails asking it.
 #[test]
 fn test_the_dependency_commands_that_run_git_ask_the_daemon_and_run_nothing_without_one() {
     let world = World::new("deps");
@@ -179,6 +185,8 @@ fn test_the_dependency_commands_that_run_git_ask_the_daemon_and_run_nothing_with
     }
 }
 
+/// The hook service answers through the engine's codec: known engine events yield an event or a
+/// missing-harp note, a stop answers `{}`, and an engine nobody knows is an error.
 #[test]
 fn test_the_hooks_answer_through_the_engines_codec() {
     use hook_cli::HookService;
@@ -209,6 +217,9 @@ fn planned(refresh: &Refresh) -> Vec<(String, Vec<String>, Vec<String>)> {
         .collect()
 }
 
+/// A refresh without consent only previews the project: it names the target and each engine, and
+/// writes no file. Everything rides claude's launch (owner ruling 2026-11-12), so with nothing at
+/// rest there is nothing to write or give back.
 #[test]
 fn test_a_refresh_without_consent_previews_the_project_and_writes_nothing() {
     let world = World::new("preview");
@@ -231,6 +242,8 @@ fn test_a_refresh_without_consent_previews_the_project_and_writes_nothing() {
     assert!(files_under(std::path::Path::new(&here)).is_empty());
 }
 
+/// A refresh plans for the engines the command's own flags choose (here a `--config-set` of the
+/// agent's engine), not the config alone.
 #[test]
 fn test_a_refresh_is_asked_for_the_flags_of_the_command() {
     let world = World::new("flags");
@@ -248,6 +261,9 @@ fn test_a_refresh_is_asked_for_the_flags_of_the_command() {
     assert_eq!(engines, ["mock"]);
 }
 
+/// A consented refresh gives back what an earlier materialize wrote at rest, which the launch
+/// carries now, and answers its target; the preview names the hooks it would release before it
+/// does.
 #[test]
 fn test_a_consented_refresh_writes_the_project_and_answers_its_target() {
     let world = World::new("write");
@@ -301,6 +317,7 @@ fn unpulled() -> (Arc<deps_application::fakes::FakeFiles>, DepsPuller) {
     (files, DepsPuller(Rc::new(deps)))
 }
 
+/// A pull answers how many bundles it installed: one the first time, none once they are in.
 #[test]
 fn test_the_pull_answers_how_many_it_installed() {
     let (_, puller) = unpulled();
@@ -308,6 +325,8 @@ fn test_the_pull_answers_how_many_it_installed() {
     assert_eq!(puller.pull(), Ok(0));
 }
 
+/// A pull whose install fails is the pull-failed error carrying how many it could not install,
+/// never a count that hides the failure.
 #[test]
 fn test_a_pull_that_could_not_install_is_an_error_not_a_count() {
     let (files, puller) = unpulled();
@@ -317,6 +336,8 @@ fn test_a_pull_that_could_not_install_is_an_error_not_a_count() {
     assert!(said.to_string().contains("count=1"), "{said}");
 }
 
+/// A pull drawing on a remote nobody registered is refused with the not-registered code instead of
+/// installing from a stranger.
 #[test]
 fn test_a_pull_that_is_refused_answers_the_refusal_code() {
     use deps_application::fakes::Fixture;
@@ -330,9 +351,9 @@ fn test_a_pull_that_is_refused_answers_the_refusal_code() {
     assert_eq!(said.code(), "deps-application-not-registered", "{said}");
 }
 
-// The daemon's own processes have no standard output: their stderr is their
-// log, so a death says why there (a spawned daemon that loses the lock says
-// `instance-held` in it). Their failure is never a document on stdout.
+/// The daemon's own processes have no standard output: their stderr is their log, so a death says
+/// why there (a spawned daemon that loses the lock says `instance-held` in it). Their failure is
+/// never a document on stdout; `daemon status` still answers one.
 #[test]
 fn test_the_daemons_own_verbs_say_their_failure_on_the_error_stream() {
     let commands = Commands::new(

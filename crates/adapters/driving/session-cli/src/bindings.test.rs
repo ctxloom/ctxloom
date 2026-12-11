@@ -10,6 +10,7 @@ fn joined(rows: &[String]) -> String {
     rows.join("\n")
 }
 
+/// The general hint row is one line naming tab and quit, the keys that work on every pane.
 #[test]
 fn test_the_general_row_names_tab_and_quit() {
     let rows = general_rows(WIDE);
@@ -18,6 +19,7 @@ fn test_the_general_row_names_tab_and_quit() {
     assert!(rows[0].contains("q quit"), "{rows:?}");
 }
 
+/// A pane's own hint rows never repeat the general tab and quit hints, which are drawn once on their own row.
 #[test]
 fn test_each_scopes_rows_hold_its_own_hints_and_not_the_general_ones() {
     for scope in SCOPES {
@@ -30,6 +32,7 @@ fn test_each_scopes_rows_hold_its_own_hints_and_not_the_general_ones() {
     assert!(!joined(&general_rows(WIDE)).contains("pgup"));
 }
 
+/// Each pane shows only its own keys, so the table's filter hint is not on the log and the log's paging hint is not on the table.
 #[test]
 fn test_a_scopes_hints_are_not_another_scopes() {
     let table = joined(&scope_rows(Scope::Table, true, WIDE));
@@ -40,6 +43,7 @@ fn test_a_scopes_hints_are_not_another_scopes() {
     assert!(joined(&scope_rows(Scope::Asks, true, WIDE)).contains("up/down ask"));
 }
 
+/// A hint row wider than the terminal wraps between hints onto more rows, so no hint is cut off or hidden.
 #[test]
 fn test_a_row_that_does_not_fit_wraps_onto_more_rows_and_loses_no_hint() {
     let whole = scope_rows(Scope::Table, true, WIDE);
@@ -62,6 +66,7 @@ fn test_a_row_that_does_not_fit_wraps_onto_more_rows_and_loses_no_hint() {
     assert!(!joined(&narrow).contains('\u{2026}'));
 }
 
+/// The bar draws the pane's own rows first and the general row last.
 #[test]
 fn test_the_general_rows_come_last_in_the_bar() {
     let bar = bar_rows(Scope::Table, true, 40);
@@ -71,6 +76,7 @@ fn test_the_general_rows_come_last_in_the_bar() {
     assert!(bar.last().unwrap().contains("q quit"), "{bar:?}");
 }
 
+/// At 80 columns every hint of every pane, with or without asks waiting, is still in the bar.
 #[test]
 fn test_at_80_columns_every_hint_of_every_scope_is_in_the_bar() {
     for scope in SCOPES {
@@ -93,6 +99,7 @@ fn test_at_80_columns_every_hint_of_every_scope_is_in_the_bar() {
     }
 }
 
+/// A binding with no keys would show a hint for a key that does nothing, so each names at least one.
 #[test]
 fn test_every_binding_names_at_least_one_key() {
     for binding in BINDINGS {
@@ -100,12 +107,14 @@ fn test_every_binding_names_at_least_one_key() {
     }
 }
 
+/// The answer hint appears only while an ask waits, since the digit keys do nothing otherwise.
 #[test]
 fn test_the_answer_hint_is_in_a_row_only_while_asks_wait() {
     assert!(joined(&scope_rows(Scope::Table, true, WIDE)).contains("1-9 answer"));
     assert!(!joined(&scope_rows(Scope::Table, false, WIDE)).contains("answer"));
 }
 
+/// The table names its two title keys by what they do: `t` sets a title by hand and `g` has one generated.
 #[test]
 fn test_the_two_title_hints_say_what_each_does() {
     let rows = joined(&scope_rows(Scope::Table, false, WIDE));

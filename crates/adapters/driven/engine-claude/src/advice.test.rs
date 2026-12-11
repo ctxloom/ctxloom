@@ -12,8 +12,7 @@ fn launching(os: &str, interactive: bool, credential_set: bool) -> Planned {
     }
 }
 
-// Owner ruling 2026-11-12: on Windows claude is token-only; the terminal
-// session with no token is told so through the engine's notice seam.
+/// A Windows terminal session with no token set is told through the notice seam that claude there is token-only and gets no login handed over.
 #[test]
 fn test_a_windows_terminal_session_with_no_token_is_told_it_is_handed_no_login() {
     let said = Claude::new().advise(&launching("windows", true, false));
@@ -22,6 +21,7 @@ fn test_a_windows_terminal_session_with_no_token_is_told_it_is_handed_no_login()
     assert!(said[0].args().is_empty());
 }
 
+/// The Windows token notice is not given when a token is set, on other operating systems, for non-interactive runs, or for a default plan.
 #[test]
 fn test_a_token_another_os_a_child_or_the_plan_is_told_nothing() {
     for planned in [
@@ -35,9 +35,7 @@ fn test_a_token_another_os_a_child_or_the_plan_is_told_nothing() {
     }
 }
 
-// The text is user-facing: it says why (a workaround for claude's own
-// credential handling, one session's rotation signing the others out) and
-// what to do (`claude setup-token`, then export the token).
+/// The catalog message for the notice says why (a workaround for claude's credential handling, one session's rotation signing the others out) and the fix says to run `claude setup-token` and export the token, with no placeholders.
 #[test]
 fn test_the_notice_says_why_and_what_to_do_in_the_catalog() {
     let (name, catalog) = EN_US;
@@ -68,7 +66,7 @@ fn test_the_notice_says_why_and_what_to_do_in_the_catalog() {
     assert!(!catalog.contains("{ $"), "the notice has no args");
 }
 
-// A notice displays as its code and args, as every diagnostic does.
+/// A notice displays as its code alone, as every diagnostic does, since the catalog renders the words.
 #[test]
 fn test_a_notice_displays_as_its_code() {
     assert_eq!(

@@ -165,6 +165,7 @@ fn due(model: &Model, now: i64) -> Vec<(u8, String, i64)> {
         .collect()
 }
 
+/// The due list holds the armed alarms whose instant is at or before now, ordered by instant, and an alarm is due exactly at its instant.
 #[test]
 fn due_lists_armed_alarms_at_or_before_now_in_at_order() {
     let mut p = Project::new();
@@ -187,6 +188,7 @@ fn due_lists_armed_alarms_at_or_before_now_in_at_order() {
     assert_eq!(due(&m, 10).len(), 1, "an alarm is due AT its instant");
 }
 
+/// Alarms due at the same instant are ordered by target and then alarm id, so the order is deterministic.
 #[test]
 fn due_breaks_an_instant_tie_by_target_text_then_alarm_id() {
     let mut p = Project::new();
@@ -205,6 +207,7 @@ fn due_breaks_an_instant_tie_by_target_text_then_alarm_id() {
     );
 }
 
+/// A cancelled alarm, one whose instant was reached and fired, and an old instant of a re-armed alarm are no longer due at their old time; a re-armed alarm is due at its new one.
 #[test]
 fn due_forgets_cancelled_reached_and_moved_instants() {
     let mut p = Project::new();
@@ -227,6 +230,7 @@ fn due_forgets_cancelled_reached_and_moved_instants() {
     );
 }
 
+/// The next wake-up is the earliest armed instant strictly after now, and none when nothing later is armed.
 #[test]
 fn due_next_after_is_the_earliest_future_at() {
     let mut p = Project::new();
@@ -242,6 +246,7 @@ fn due_next_after_is_the_earliest_future_at() {
     assert_eq!(next(40), None);
 }
 
+/// A model rebuilt from the store, as another process's would be, holds exactly what a model kept across commands does.
 #[test]
 fn a_fresh_model_rebuilt_from_the_store_holds_what_a_kept_one_does() {
     let mut p = Project::new();
@@ -255,6 +260,7 @@ fn a_fresh_model_rebuilt_from_the_store_holds_what_a_kept_one_does() {
     assert_eq!(due(&fresh, 100).len(), 2);
 }
 
+/// Purging an alarm's stream drops its alarms from the model and leaves other streams' alone.
 #[test]
 fn a_purged_stream_leaves_the_model() {
     let mut p = Project::new();
@@ -269,6 +275,7 @@ fn a_purged_stream_leaves_the_model() {
     assert_eq!(due(&m, 10), vec![(2, "b".to_string(), 10)]);
 }
 
+/// A due alarm keeps the correlation id of the event that armed it, so what fires it can be traced back.
 #[test]
 fn due_keeps_the_correlation_of_the_arming_event() {
     let mut p = Project::new();
@@ -311,6 +318,7 @@ fn armed(alarm_id: &str, seconds: i64) -> SchedulerEvent {
     .into()
 }
 
+/// A tombstone closes the stream, dropping the alarms folded before it, and what follows starts the stream afresh.
 #[test]
 fn a_tombstone_closes_the_stream_and_what_follows_starts_it_afresh() {
     let mut due = Due::new();
@@ -329,6 +337,7 @@ fn a_tombstone_closes_the_stream_and_what_follows_starts_it_afresh() {
     assert_eq!(alarms[0].alarm_id, "new");
 }
 
+/// A later book of the same stream adds to what the model already holds of it.
 #[test]
 fn a_later_book_adds_to_the_stream() {
     let mut due = Due::new();
@@ -339,6 +348,7 @@ fn a_later_book_adds_to_the_stream() {
     assert_eq!(due.due_at_or_before(&at(100)).len(), 2);
 }
 
+/// A tombstone forgets the stream, but an empty book changes nothing: nothing new is not gone.
 #[test]
 fn a_tombstone_forgets_the_stream_and_an_empty_book_does_not() {
     let mut due = Due::new();
@@ -358,6 +368,7 @@ fn a_tombstone_forgets_the_stream_and_an_empty_book_does_not() {
     assert_eq!(due.due_at_or_before(&at(100)).len(), 0);
 }
 
+/// A fired event removes the alarm it names from the due list.
 #[test]
 fn a_firing_removes_the_alarm_it_names() {
     let mut due = Due::new();
@@ -374,22 +385,7 @@ fn a_firing_removes_the_alarm_it_names() {
     assert!(due.due_at_or_before(&at(100)).is_empty());
 }
 
-#[test]
-fn an_event_the_scheduler_cannot_read_is_the_projectors_bug() {
-    let mut due = Due::new();
-    let stranger = EventPage {
-        sequence: 0,
-        body: Some(event_page::Body::Event(Any {
-            type_url: "/toy.v1.Stranger".to_string(),
-            value: vec![],
-        })),
-        meta: None,
-    };
-    assert!(due.project(&book(vec![stranger], 1)).is_err());
-}
-
-// A framework meta-event on a scheduler stream is no scheduler event: it is
-// not folded, and not the projector's bug.
+/// A framework meta-event on a scheduler stream is not a scheduler event: it is not folded and is not the projector's bug.
 #[test]
 fn a_meta_event_is_not_folded() {
     let mut due = Due::new();
@@ -404,6 +400,7 @@ fn a_meta_event_is_not_folded() {
     assert!(due.due_at_or_before(&at(100)).is_empty());
 }
 
+/// The due model is registered under the name `scheduler-due`.
 #[test]
 fn the_model_is_named_and_reads_the_scheduler_domain() {
     use angzarr_embedded::ProjectorHandler;
@@ -411,6 +408,7 @@ fn the_model_is_named_and_reads_the_scheduler_domain() {
     let _: Model = catch_up();
 }
 
+/// An event the scheduler cannot read is the projector's bug: dispatch fails with a coded error naming the offending type url.
 #[test]
 fn an_unreadable_event_fails_the_projector_with_a_code_and_the_type_url() {
     use angzarr_embedded::ProjectorHandler;
@@ -435,8 +433,7 @@ fn an_unreadable_event_fails_the_projector_with_a_code_and_the_type_url() {
     );
 }
 
-// A loop reads the model through `ReadsDue`: what it is given is the model
-// as it stands, what the projector folded.
+/// A loop reading the model through `ReadsDue` sees the model as the projector folded it.
 #[test]
 fn the_model_reads_as_what_it_folded() {
     use angzarr_embedded::ProjectorHandler;

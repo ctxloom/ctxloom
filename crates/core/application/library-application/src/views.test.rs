@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::{is_false, is_zero, no_entries, no_items, no_text};
 
-// Go's `omitempty`: an empty string, slice, map, false and zero are left out.
+/// Go's `omitempty`: an empty string, slice, map, false and zero are left out.
 #[test]
 fn test_omitempty_predicates_say_empty_only_for_empty() {
     assert!(no_text(""));
@@ -19,9 +19,9 @@ fn test_omitempty_predicates_say_empty_only_for_empty() {
     assert!(!is_zero(&1));
 }
 
-// Owner ruling 139: every display of an engine's permissions document says,
-// in these words, that ctxloom passes it to that engine as written and checks
-// nothing in it.
+/// Owner ruling 139: every display of an engine's permissions document says,
+/// in these words, that ctxloom passes it to that engine as written and checks
+/// nothing in it.
 #[test]
 fn test_passed_verbatim_names_the_engine_and_says_ctxloom_does_not_check_it() {
     assert_eq!(

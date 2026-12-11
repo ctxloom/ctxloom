@@ -132,7 +132,7 @@ async fn drained<T>(mut stream: ContainerStream<T>) -> Vec<Result<T, ApiError>> 
     all
 }
 
-// The check is the daemon's work, asked at the caller's directory.
+/// The check is the daemon's work, asked at the caller's directory.
 #[tokio::test]
 async fn a_check_is_answered_by_the_daemons_work_at_the_callers_directory() {
     let told = Arc::new(Told::default());
@@ -154,7 +154,7 @@ async fn a_check_is_answered_by_the_daemons_work_at_the_callers_directory() {
     assert_eq!(*told.sites.lock().unwrap(), vec!["/work/a".to_string()]);
 }
 
-// A build tells its output lines in order and then the image it built.
+/// A build tells its output lines in order and then the image it built.
 #[tokio::test]
 async fn a_build_streams_its_output_then_its_result() {
     let api = fixture(vec![])
@@ -182,7 +182,7 @@ async fn a_build_streams_its_output_then_its_result() {
     ));
 }
 
-// A build that fails ends its stream with the failure, after what it said.
+/// A build that fails ends its stream with the failure, after what it said.
 #[tokio::test]
 async fn a_failed_build_ends_the_stream_with_the_failure_after_its_output() {
     let api = fixture(vec![])
@@ -207,7 +207,7 @@ async fn a_failed_build_ends_the_stream_with_the_failure_after_its_output() {
     assert!(matches!(events[1], Err(ApiError::Failed { .. })));
 }
 
-// A prune is a plan unless it is told to apply.
+/// A prune is a plan unless it is told to apply.
 #[tokio::test]
 async fn a_prune_without_apply_says_what_would_be_removed() {
     let api = fixture(vec![])
@@ -232,7 +232,7 @@ async fn a_prune_without_apply_says_what_would_be_removed() {
     assert!(!removed.applied);
 }
 
-// A daemon wired with no container work refuses, never answers for nothing.
+/// A daemon wired with no container work refuses, never answers for nothing.
 #[tokio::test]
 async fn a_daemon_with_no_container_work_fails_the_call() {
     let api = fixture(vec![]).api.reading(Arc::new(Rooted));

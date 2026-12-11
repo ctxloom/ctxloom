@@ -5,6 +5,7 @@ use coded_diagnostic::Diagnostic;
 
 use super::CliError;
 
+/// A usage error is a refusal that carries the parser's detail.
 #[test]
 fn a_usage_error_is_a_refusal_with_its_detail() {
     let error = CliError::Usage {
@@ -17,6 +18,7 @@ fn a_usage_error_is_a_refusal_with_its_detail() {
     assert_eq!(error.args()[0].0, "ext_err_txt");
 }
 
+/// An unknown verb and an unknown format are both refusals, each with its own code and args.
 #[test]
 fn an_unknown_verb_and_an_unknown_format_are_refusals() {
     let verb = CliError::UnknownVerb {
@@ -40,6 +42,7 @@ fn an_unknown_verb_and_an_unknown_format_are_refusals() {
     assert_eq!(format.args()[0].0, "value");
 }
 
+/// An output error is a failure, exit class 1, not a refusal.
 #[test]
 fn an_output_error_fails_with_1() {
     let error = CliError::Output {
@@ -51,7 +54,7 @@ fn an_output_error_fails_with_1() {
     );
 }
 
-// A command's own failure is its diagnostic, with the exit code it asks for.
+/// A command's failure carries its own diagnostic's code and args, with the exit code the command asked for.
 #[test]
 fn a_commands_failure_is_its_diagnostic_and_its_exit_code() {
     let inner = CliError::Format {
@@ -66,7 +69,7 @@ fn a_commands_failure_is_its_diagnostic_and_its_exit_code() {
     assert_eq!(error.args().len(), 1);
 }
 
-// A catalog test elsewhere renders these: one value of each error here.
+/// The diagnostic samples are exactly one of each error this crate has, in order, so the catalog test covers them all.
 #[test]
 fn the_samples_are_one_of_each_error_here() {
     let codes: Vec<String> = super::diagnostic_samples()

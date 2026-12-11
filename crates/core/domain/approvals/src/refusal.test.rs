@@ -2,6 +2,8 @@ use angzarr_embedded::markup::{Failed, TypedRefusal};
 
 use super::*;
 
+/// Each typed refusal message converts back to its rejection variant carrying the same
+/// fields.
 #[test]
 fn each_refusal_reads_back_as_its_rejection_with_its_fields() {
     let settled = TypedRefusal::of(&ApprovalIsSettled {
@@ -47,6 +49,8 @@ fn each_refusal_reads_back_as_its_rejection_with_its_fields() {
     );
 }
 
+/// A refusal message belonging to another type is reported as not ours rather than
+/// misread.
 #[test]
 fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
     let other = TypedRefusal::of(&crate::RecordApprovalWithdrawn {
@@ -56,6 +60,8 @@ fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
     assert_eq!(ApprovalsRejection::try_from(&other), Err(NotOurs));
 }
 
+/// Each answer refusal is raised under the status its message type declares, and a
+/// name-taken refusal at answer time is a bug.
 #[test]
 fn each_answer_refusal_is_under_the_status_its_message_declares() {
     let status = |rejection| match answer_refused(rejection) {

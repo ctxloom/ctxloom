@@ -4,10 +4,10 @@ use std::path::Path;
 
 use super::{checkout_project, legacy_worktrees_root, session_worktrees, worktrees_root};
 
-// Owner ruling 2026-11-12 (Q1): a project's checkouts live under ctxloom's
-// home, one directory per session, outside the project; owner ruling
-// 2026-12-09: inside the project's own entry, so everything of a project is
-// in one place and one rename moves it.
+/// Owner ruling 2026-11-12 (Q1): a project's checkouts live under ctxloom's
+/// home, one directory per session, outside the project; owner ruling
+/// 2026-12-09: inside the project's own entry, so everything of a project is
+/// in one place and one rename moves it.
 #[test]
 fn a_sessions_checkouts_are_in_the_projects_entry_by_harp() {
     let home = Path::new("/h/.ctxloom");
@@ -21,8 +21,8 @@ fn a_sessions_checkouts_are_in_the_projects_entry_by_harp() {
     );
 }
 
-// Where checkouts were kept before they moved into the project's entry:
-// what the daemon-start move empties.
+/// Where checkouts were kept before they moved into the project's entry:
+/// what the daemon-start move empties.
 #[test]
 fn the_legacy_checkouts_root_is_the_homes_worktrees_by_project() {
     assert_eq!(
@@ -31,9 +31,9 @@ fn the_legacy_checkouts_root_is_the_homes_worktrees_by_project() {
     );
 }
 
-// A checkout of ctxloom's is one inside any project's worktrees, or inside
-// the legacy root a move has not emptied yet, and it names its project;
-// nothing else in the home is one, nor is either checkouts directory itself.
+/// A checkout of ctxloom's is one inside any project's worktrees, or inside
+/// the legacy root a move has not emptied yet, and it names its project;
+/// nothing else in the home is one, nor is either checkouts directory itself.
 #[test]
 fn a_checkout_names_its_project_in_its_entry_or_under_the_legacy_root() {
     let home = Path::new("/h/.ctxloom");
@@ -67,8 +67,8 @@ fn a_checkout_names_its_project_in_its_entry_or_under_the_legacy_root() {
     }
 }
 
-// The state directory (`~/.ctxloom` on a default install) is `home`: the
-// doc comments name `<home>/worktrees`, never `<home>/.ctxloom/worktrees`.
+/// The state directory (`~/.ctxloom` on a default install) is `home`: the
+/// doc comments name `<home>/worktrees`, never `<home>/.ctxloom/worktrees`.
 #[test]
 fn the_scratch_root_and_launch_lock_doc_comments_name_the_right_directory() {
     let source = include_str!("lib.rs");

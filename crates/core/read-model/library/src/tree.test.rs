@@ -13,9 +13,8 @@ fn read(files: &Files) -> Bundle {
     read_tree("code-quality", files).unwrap_or_else(|e| panic!("{}", e.english()))
 }
 
-// tree_test.go: TestBundle_RefsEnumeratesEveryKind: the exact set of items the
-// fixture holds, every kind, hooks by NAME; no sidecar is an item of its own
-// and a distilled form is not a second item.
+/// A tree holds exactly the items its files declare, of every kind, with hooks by name; a
+/// sidecar is not an item and a distilled form is not a second one.
 #[test]
 fn test_a_tree_holds_exactly_the_items_the_fixture_has() {
     let bundle = read(&code_quality());
@@ -40,7 +39,8 @@ fn test_a_tree_holds_exactly_the_items_the_fixture_has() {
     assert_eq!(bundle.description, "golden corpus code-quality");
 }
 
-// tree_test.go: TestSurfaces_DecodeAuthoredFields (fragments)
+/// A fragment reads its tags, body, notes, content hash and distilled form; front matter
+/// is not body, and a body holding its own rules is not corrupted.
 #[test]
 fn test_a_fragment_decodes_its_authored_fields_and_its_distilled_form() {
     let bundle = read(&code_quality());
@@ -80,8 +80,7 @@ fn test_a_fragment_decodes_its_authored_fields_and_its_distilled_form() {
     );
 }
 
-// Fragment file `description:` is the fragment's premise (surface_markdown.go
-// itemBody / bundles tree_read.go addFragment).
+/// A fragment file's `description` is its premise; a fragment without one has none.
 #[test]
 fn test_a_fragments_description_is_its_premise() {
     let tree = files(&[
@@ -97,7 +96,8 @@ fn test_a_fragments_description_is_its_premise() {
     assert_eq!(bundle.fragments["plain"].premise, "");
 }
 
-// tree_test.go: TestSurfaces_DecodeAuthoredFields (command and its engine blocks)
+/// A command carries every engine's export block as authored, including a disabled one
+/// and one for an engine this build never heard of.
 #[test]
 fn test_a_command_carries_every_engines_block_as_authored() {
     let bundle = read(&code_quality());
@@ -145,8 +145,8 @@ fn test_a_command_carries_every_engines_block_as_authored() {
     );
 }
 
-// tree_test.go: TestSurfaces_DecodeAuthoredFields (mcp); owner T27: what is
-// said about a server is in its one file, beside how it is reached.
+/// An MCP server's notes and installation are read from its one file, beside how it is
+/// reached.
 #[test]
 fn test_an_mcp_server_reads_its_notes_and_installation_from_its_own_file() {
     let bundle = read(&code_quality());
@@ -159,8 +159,8 @@ fn test_an_mcp_server_reads_its_notes_and_installation_from_its_own_file() {
     assert_eq!(postgres.installation, "brew install mcp-postgres");
 }
 
-// tree_test.go: TestSurfaces_DecodeAuthoredFields (skill); owner T27: the
-// metadata is `skills/<n>/.meta.yaml`, a file of the package, delivered with it.
+/// A skill package lists its files, and only those its metadata declares are executable;
+/// dropping the declaration drops the mode.
 #[test]
 fn test_a_skill_package_lists_its_files_and_its_meta_declares_the_executable() {
     let mut tree = code_quality();
@@ -205,8 +205,8 @@ fn test_a_skill_package_lists_its_files_and_its_meta_declares_the_executable() {
         .all(|f| !f.executable));
 }
 
-// hook_order_test.go + tree_test.go: TestHook_TwoHooksInOneEventHaveNameIdentity
-// and the decoded fields of the fixture's hooks.
+/// Hooks decode their tool, kind, command, timeout and prompt, and two hooks in one event
+/// keep their own identity by name.
 #[test]
 fn test_hooks_decode_their_fields_and_have_name_identity() {
     let bundle = read(&code_quality());
@@ -237,8 +237,7 @@ fn test_hooks_decode_their_fields_and_have_name_identity() {
     );
 }
 
-// hook_order_test.go: TestHookOrder_SortsByDeclaredOrderNotByName,
-// _AbsentSortsAfterEveryDeclaredOrder, _TiesBreakByName
+/// Hooks sort by declared order, ties by name, with undeclared ones last in name order.
 #[test]
 fn test_hooks_sort_by_declared_order_then_name_and_undeclared_last() {
     let tree = files(&[
@@ -263,8 +262,8 @@ fn test_hooks_sort_by_declared_order_then_name_and_undeclared_last() {
     assert_eq!(bundle.hooks[3].order, None);
 }
 
-// hook_tool_test.go: a hook narrows by tool CLASS only: an engine-native
-// matcher is refused, naming it.
+/// A hook narrows by tool class only, so an engine-native matcher is refused, naming it
+/// and the allowed classes.
 #[test]
 fn test_a_hook_with_an_engine_matcher_is_refused() {
     let tree = files(&[
@@ -284,7 +283,8 @@ fn test_a_hook_with_an_engine_matcher_is_refused() {
     );
 }
 
-// tree_test.go: TestProfile_PriorityOrderingRoundTrips (the decoded profile)
+/// A profile item decodes its parents, bundles and fragments with their priorities in
+/// order.
 #[test]
 fn test_a_profile_item_decodes_with_its_priorities() {
     let bundle = read(&code_quality());
@@ -300,8 +300,9 @@ fn test_a_profile_item_decodes_with_its_priorities() {
     assert_eq!(strict.bundles, ["code-quality#fragments/solid"]);
 }
 
-// tree_test.go: TestWalk_MalformedDirectoriesFailLoud: none of these may be
-// misread as an item, and none may be silently dropped.
+/// A malformed directory (a skill with no descriptor, one nested too deep, a foreign
+/// extension, a deep MCP file) is never misread as an item and never silently dropped;
+/// the error names the file.
 #[test]
 fn test_a_file_no_kind_claims_fails_loud_naming_it() {
     for (what, path, body) in [
@@ -337,7 +338,8 @@ fn test_a_file_no_kind_claims_fails_loud_naming_it() {
     }
 }
 
-// tree_test.go: TestDecode_RefusesUnexplainedSidecars
+/// A metadata sidecar beside a fragment or profile, which keep none, is refused with the
+/// reason the name is reserved.
 #[test]
 fn test_a_sidecar_on_a_kind_that_keeps_none_is_refused() {
     for (what, path, body) in [
@@ -361,10 +363,9 @@ fn test_a_sidecar_on_a_kind_that_keeps_none_is_refused() {
     }
 }
 
-// tree_read.go ReadTree: the three refusals. No envelope: nothing can supply
-// a version. An envelope that ALSO declares items inline: two answers for one
-// item. (A tree with no items at all is accepted: the project bundle holds
-// only profiles, and Go lists an envelope-only tree.)
+/// A tree with no envelope has nothing to supply a version and is refused, and one that
+/// also declares items inline gives two answers for one item and is refused; an envelope
+/// alone is a bundle.
 #[test]
 fn test_a_tree_without_an_envelope_or_with_inline_items_is_refused() {
     let no_envelope = files(&[("fragments/f.md", "ITEM\n")]);
@@ -389,8 +390,7 @@ fn test_a_tree_without_an_envelope_or_with_inline_items_is_refused() {
     assert!(bundle.fragments.is_empty() && bundle.profiles.is_empty());
 }
 
-// upgrade.go envelopeSteps: a tree reads at every generation 0 to 4 to the
-// same model; the envelope's stamp is the tree's.
+/// A tree reads to the same model whichever envelope generation, 0 to 4, stamps it.
 #[test]
 fn test_a_tree_reads_the_same_at_every_envelope_generation() {
     let mut models = Vec::new();
@@ -417,9 +417,8 @@ fn test_a_tree_reads_the_same_at_every_envelope_generation() {
     assert_eq!(models[0].fragments["f"].body.content.trim(), "BODY");
 }
 
-// schema_version_test.go + the bundle warning texts at 860336c4e: an envelope
-// newer than this build reads, one whose stamp is not an integer, an unknown
-// key, an empty file and a file that is not YAML are each refused by name.
+/// An envelope that is newer than this build, has a non-integer stamp, an unknown key, is
+/// empty or is not YAML is refused with its own message.
 #[test]
 fn test_a_malformed_envelope_is_refused_by_name() {
     let tree = |envelope: &str| files(&[("bundle.yaml", envelope), ("fragments/f.md", "ITEM\n")]);
@@ -468,8 +467,7 @@ fn test_a_malformed_envelope_is_refused_by_name() {
     assert!(not_yaml.contains("invalid bundle YAML"), "{not_yaml}");
 }
 
-// treewalk_characterization_test.go + testdata/golden/treewalk.txt: the tree
-// holds these 14 files (the golden's `file` lines), and dump lists them.
+/// A dump prints the envelope first, then every file in path order.
 #[test]
 fn test_dump_prints_the_envelope_then_every_file_by_path() {
     let tree = files(&[
@@ -495,9 +493,8 @@ fn unclaimed_path(extra: &str) -> String {
     }
 }
 
-// tree_read.go: a file no kind claims is refused by name, whatever its shape:
-// a nameless or hidden item, a package with no name or no file, a hook with
-// no name.
+/// A file no kind claims is refused by its path whatever its shape: nameless or hidden
+/// items, packages with no name or file, and nameless hooks.
 #[test]
 fn test_a_file_no_kind_claims_is_refused_by_its_path() {
     for extra in [
@@ -513,7 +510,7 @@ fn test_a_file_no_kind_claims_is_refused_by_its_path() {
     }
 }
 
-// tree_read.go: a blank metadata file is the empty document
+/// A blank skill metadata file reads as the empty document: no tags and no executables.
 #[test]
 fn test_a_blank_skill_meta_is_the_empty_document() {
     let mut tree = code_quality();
@@ -526,9 +523,8 @@ fn test_a_blank_skill_meta_is_the_empty_document() {
     assert!(skill.tags.is_empty() && skill.files.iter().all(|f| !f.executable));
 }
 
-// The old metadata layout is no diagnosis of its own: a sidecar beside an item
-// (`skills/.<n>.meta.yaml`, `mcp/.<n>.meta.yaml`) is a file no kind explains,
-// and the bundle is refused for it as for any other, never read or moved.
+/// The old metadata layout, a sidecar beside a skill or MCP item, is refused like any
+/// unexplained file and never read or moved.
 #[test]
 fn test_a_sidecar_beside_an_item_refuses_the_bundle_as_any_unexplained_file() {
     let mut tree = code_quality();
@@ -560,8 +556,8 @@ fn test_a_sidecar_beside_an_item_refuses_the_bundle_as_any_unexplained_file() {
     );
 }
 
-// T30: an item's source is read with its digest, and its distilled form with
-// the digest it records; the state is judged from the two.
+/// A tree item carries the digest of its source and the digest its distilled form
+/// records, from which it is judged fresh, stale or none.
 #[test]
 fn test_a_tree_item_carries_its_source_s_digest_and_the_one_its_distilled_form_records() {
     let raw = "---\ntags: [a]\n---\nlong form\n";

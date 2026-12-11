@@ -22,8 +22,7 @@ fn heavy() -> Session {
     }
 }
 
-// A listing row is who, what and where it stands: six fields, no bundle
-// lists, profiles, paths or uid.
+/// A listing row keeps only name, title, state, agent, engine and owner, dropping bundles, profiles, paths and uid.
 #[test]
 fn test_listed_keeps_only_name_title_state_agent_engine_owner() {
     let all = ListSessionsResponse {
@@ -43,7 +42,7 @@ fn test_listed_keeps_only_name_title_state_agent_engine_owner() {
     );
 }
 
-// A close is confirmed in a line: name, state and closed, closed even when false.
+/// A close answer is the name, state and closed flag, closed even when false.
 #[test]
 fn test_closed_answers_name_state_and_closed() {
     assert_eq!(
@@ -57,7 +56,7 @@ fn test_closed_answers_name_state_and_closed() {
     assert_eq!(closed(&open)["closed"], json!(false));
 }
 
-// The other writes name the session and its state, and nothing else.
+/// The other session writes answer the name and state only.
 #[test]
 fn test_touched_answers_name_and_state_only() {
     assert_eq!(
@@ -66,7 +65,7 @@ fn test_touched_answers_name_and_state_only() {
     );
 }
 
-// session_show is the full record without its tags, unless tags are asked for.
+/// `session_show` returns the full record without tags unless tags are asked for.
 #[test]
 fn test_shown_drops_tags_unless_asked() {
     let without = shown(&heavy(), false);

@@ -50,7 +50,7 @@ const DIR_MODE: u32 = 0o700;
 /// The discovery file: the user's alone (it holds the user bearer; other
 /// users are what the mode keeps out). On Windows the platform sets no mode:
 /// the profile directory's inherited ACL stands (M8).
-const FILE_MODE: u32 = 0o600;
+pub(super) const FILE_MODE: u32 = 0o600;
 
 /// The test-support variable naming the directory the single-instance lock
 /// and the discovery file are in, so each test's temporary home keeps its
@@ -89,7 +89,7 @@ pub fn lifeline_cut(fs: &dyn Fs, path: &Path) -> bool {
 /// The daemon's files of one home.
 #[derive(Clone)]
 pub struct DaemonFiles {
-    fs: Arc<dyn Fs>,
+    pub(super) fs: Arc<dyn Fs>,
     dir: PathBuf,
     lock: PathBuf,
     /// The lock and the discovery record, `local-instance`'s; why it could
@@ -132,8 +132,13 @@ impl DaemonFiles {
         self.instance.as_ref()
     }
 
+    /// The file system these files are on.
+    pub fn fs(&self) -> &dyn Fs {
+        self.fs.as_ref()
+    }
+
     /// The directory of the single-instance lock and the discovery file.
-    fn instance_dir(&self) -> &Path {
+    pub(super) fn instance_dir(&self) -> &Path {
         self.lock.parent().unwrap_or(&self.dir)
     }
 
@@ -328,7 +333,7 @@ impl DaemonFiles {
     /// The daemon's directory, made if missing and held to 0700 whoever made
     /// it (the single-instance lock may have, with the default mode; an older
     /// install's may be wider). Windows has no modes (M8).
-    fn private_dir(&self, dir: &Path) -> std::io::Result<()> {
+    pub(super) fn private_dir(&self, dir: &Path) -> std::io::Result<()> {
         self.fs.create_dir_all(dir, Mode::from_bits(DIR_MODE))?;
         self.fs.set_permissions(dir, Mode::from_bits(DIR_MODE))
     }

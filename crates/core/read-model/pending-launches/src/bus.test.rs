@@ -584,11 +584,13 @@ async fn equal_on<S: Backend>(store: &S) {
     }
 }
 
+/// A model fed by the bus's ephemeral subscription ends equal to one fed by the catch-up, over the in-memory store, so consumers can move onto the bus with the model unchanged.
 #[tokio::test]
 async fn a_bus_fed_model_equals_a_catch_up_fed_one_on_the_memory_store() {
     equal_on(&MemoryStore::new()).await;
 }
 
+/// A bus-fed model equals a catch-up-fed one over the SQLite store ctxloom actually runs.
 #[tokio::test]
 async fn a_bus_fed_model_equals_a_catch_up_fed_one_on_sqlite() {
     let db = Sqlite::new().await;
@@ -665,6 +667,7 @@ async fn purge_then_restart_on<S: Backend>(store: &S, rig: Rig) {
     assert!(shared.handled() < events_of(&initial()), "{rig:?}");
 }
 
+/// A stream purged under a live subscription is handed gone and leaves the bus-fed model as it leaves the catch-up one, under every wake and follow rig, on the in-memory store.
 #[tokio::test]
 async fn a_purge_under_a_live_subscription_leaves_both_models_equal_on_the_memory_store() {
     for rig in rigs() {
@@ -673,6 +676,7 @@ async fn a_purge_under_a_live_subscription_leaves_both_models_equal_on_the_memor
     }
 }
 
+/// The same live-purge equality holds on SQLite, writing from another handle where the bus is poll-only like another process's reader.
 #[tokio::test]
 async fn a_purge_under_a_live_subscription_leaves_both_models_equal_on_sqlite() {
     for rig in rigs() {
@@ -689,6 +693,7 @@ async fn a_purge_under_a_live_subscription_leaves_both_models_equal_on_sqlite() 
     }
 }
 
+/// A fresh subscription started after a purge agrees with a catch-up of the purged store, on the in-memory store.
 #[tokio::test]
 async fn a_new_subscription_after_a_purge_equals_a_catch_up_on_the_memory_store() {
     for rig in rigs() {
@@ -696,6 +701,7 @@ async fn a_new_subscription_after_a_purge_equals_a_catch_up_on_the_memory_store(
     }
 }
 
+/// A fresh subscription started after a purge agrees with a catch-up of the purged store, on SQLite.
 #[tokio::test]
 async fn a_new_subscription_after_a_purge_equals_a_catch_up_on_sqlite() {
     for rig in rigs() {
@@ -748,6 +754,7 @@ async fn restart_on<S: Backend>(store: &S, rig: Rig) {
     );
 }
 
+/// Dropping a serve mid-stream (a crash) leaves no mark under the model's name, and a fresh subscription folds from 0 to the same model, on the in-memory store.
 #[tokio::test]
 async fn a_subscription_dropped_mid_stream_and_restarted_folds_from_0_and_ends_equal_on_the_memory_store(
 ) {
@@ -756,6 +763,7 @@ async fn a_subscription_dropped_mid_stream_and_restarted_folds_from_0_and_ends_e
     }
 }
 
+/// Dropping a serve mid-stream leaves no mark and a fresh subscription folds from 0 to the same model, on SQLite.
 #[tokio::test]
 async fn a_subscription_dropped_mid_stream_and_restarted_folds_from_0_and_ends_equal_on_sqlite() {
     for rig in rigs() {
@@ -793,6 +801,7 @@ async fn stall_probe_on<S: Backend>(store: &S, writer: &S, rig: Rig) {
     .await;
 }
 
+/// Events appended after the subscription is live, to a delivered stream and to new ones, reach the model within a bounded wait under every rig, on the in-memory store (the stall probe).
 #[tokio::test]
 async fn a_commit_after_the_subscription_is_live_reaches_the_model_on_the_memory_store() {
     for rig in rigs() {
@@ -816,6 +825,7 @@ async fn stall_probe_sqlite(rig: Rig, other: bool) {
 macro_rules! probes {
     ($($name:ident: $follow:ident, $wake:ident, $other:expr;)*) => {
         $(
+            /// Events appended after the subscription is live reach the model within a bounded wait on SQLite, under the wake and follow mode and the writing handle this probe's name gives.
             #[tokio::test]
             async fn $name() {
                 let rig = Rig { follow: Follow::$follow, wake: Wake::$wake };
@@ -887,6 +897,7 @@ async fn commit_while_busy_on<S: Backend>(store: &S, rig: Rig) {
     .await;
 }
 
+/// A commit landing while every credit is inside a handler, so nothing is armed to hear it, still reaches the model once the handler is released, on the in-memory store.
 #[tokio::test]
 async fn a_commit_while_the_bus_is_busy_reaches_the_model_on_the_memory_store() {
     for rig in rigs() {
@@ -894,6 +905,7 @@ async fn a_commit_while_the_bus_is_busy_reaches_the_model_on_the_memory_store() 
     }
 }
 
+/// A commit landing while the bus is busy still reaches the model once the handler is released, on SQLite.
 #[tokio::test]
 async fn a_commit_while_the_bus_is_busy_reaches_the_model_on_sqlite() {
     for rig in rigs() {
@@ -914,11 +926,7 @@ fn hand(shared: &Shared, book: &EventBook) {
     .expect("the model folds it");
 }
 
-// The live purge waits for the history before it purges. The model's answers
-// cannot say the history is in: with session 1's `IncarnationOwed` still
-// undelivered they already equal the whole history's (its run is known, so
-// it would owe nothing), yet a purge of that run before it lands leaves the
-// session owing. The wait asks whether every page was handed.
+/// A model's answers can equal the whole history's while a page is still undelivered, so the live purge's wait asks whether every page was handed, not whether the answers match.
 #[test]
 fn a_model_whose_answers_equal_the_history_may_still_be_owed_a_page_of_it() {
     let whole = Shared::new(&Arc::new(PendingLaunches::default()));

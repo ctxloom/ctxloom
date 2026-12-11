@@ -1,6 +1,7 @@
 //! Step 10c U13: a change reacted to: a watcher's notice, and what a
 //! session is owed, collected.
 
+/// A recorded library change becomes a thin notice (tree, cause, request, paths and statuses, instant), intended or external, and only a watcher of its tree, by parent prefix, is sent it.
 #[test]
 fn a_recorded_change_is_a_thin_notice_to_a_watcher_of_its_tree() {
     use super::{notice_of, watches};
@@ -183,12 +184,12 @@ fn owed_at(sequence: u64) -> sessions::RecordLibraryChanged {
     }
 }
 
-// Step 10c U13 rework, the race forced: a change recorded while a context
-// is being re-assembled and handed is past the positions the delivery
-// covers (read before it was assembled), so it stays owed and the next
-// hook collects it. The old wall-clock mark (`context_since`, the
-// delivery's own instant) lost it. A batch handed again is a DUPLICATE,
-// and with nothing owed nothing is collected.
+/// Step 10c U13 rework, the race forced: a change recorded while a context
+/// is being re-assembled and handed is past the positions the delivery
+/// covers (read before it was assembled), so it stays owed and the next
+/// hook collects it. The old wall-clock mark (`context_since`, the
+/// delivery's own instant) lost it. A batch handed again is a DUPLICATE,
+/// and with nothing owed nothing is collected.
 #[tokio::test]
 async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
     let f = crate::server::tests::fixture(vec![]);
@@ -287,9 +288,9 @@ async fn test_a_change_recorded_while_a_context_is_handed_stays_owed() {
     assert_eq!(none, None);
 }
 
-// Rule 6: the engine's LLM is handed a context only after the delivery was
-// recorded, and a DUPLICATE (the same batch, collected by a second hook) never
-// reaches it: not a render thrown away, a feed that did not happen.
+/// Rule 6: the engine's LLM is handed a context only after the delivery was
+/// recorded, and a DUPLICATE (the same batch, collected by a second hook) never
+/// reaches it: not a render thrown away, a feed that did not happen.
 #[tokio::test]
 async fn test_a_duplicate_delivery_never_reaches_the_engines_feed() {
     let f = crate::server::tests::fixture(vec![]);
@@ -326,9 +327,9 @@ async fn test_a_duplicate_delivery_never_reaches_the_engines_feed() {
     assert_eq!(engine.handed(), 1, "the second batch is a DUPLICATE");
 }
 
-// Step 10c U13 rework (owner, 2026-11-18): over the hook's budget a
-// delivery is only the fragments that changed, each whole, asked of the
-// library only then (by the owed paths), and recorded as what was handed.
+/// Step 10c U13 rework (owner, 2026-11-18): over the hook's budget a
+/// delivery is only the fragments that changed, each whole, asked of the
+/// library only then (by the owed paths), and recorded as what was handed.
 #[tokio::test]
 async fn test_a_delivery_over_its_budget_gives_the_changed_fragments_alone() {
     let f = crate::server::tests::fixture(vec![]);
@@ -420,8 +421,8 @@ async fn test_a_delivery_over_its_budget_gives_the_changed_fragments_alone() {
         .is_empty());
 }
 
-// A request's budget: 0 is the whole hook budget; less is what it says;
-// more is the hook budget still.
+/// A request's budget: 0 is the whole hook budget; less is what it says;
+/// more is the hook budget still.
 #[test]
 fn test_a_requests_budget_is_at_most_the_hooks() {
     use super::budget_of;
@@ -455,10 +456,10 @@ async fn listed(world: &crate::server::tests::World, tree: &library_tree::TreeNa
         .unwrap();
 }
 
-// A watcher reads the checkout model's log from its cursor, awaiting the
-// model's position: a change recorded in a tree it watches is told once; a
-// change of a tree it does not watch tells it nothing and does not end its
-// wait; a watcher dropped leaves nothing behind.
+/// A watcher reads the checkout model's log from its cursor, awaiting the
+/// model's position: a change recorded in a tree it watches is told once; a
+/// change of a tree it does not watch tells it nothing and does not end its
+/// wait; a watcher dropped leaves nothing behind.
 #[tokio::test]
 async fn test_a_watcher_is_told_each_change_its_trees_record() {
     use std::sync::Arc;
@@ -501,9 +502,9 @@ async fn test_a_watcher_is_told_each_change_its_trees_record() {
     assert_eq!(told.len(), 1, "{told:?}");
 }
 
-// viewless-porridge: a watch is awaited on a task of the edge's, so the read
-// it makes of the checkout model each time it wakes takes the model's lock on
-// the blocking side, never on the async worker that polls it.
+/// viewless-porridge: a watch is awaited on a task of the edge's, so the read
+/// it makes of the checkout model each time it wakes takes the model's lock on
+/// the blocking side, never on the async worker that polls it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_library_watch_reads_the_checkout_model_on_the_blocking_side() {
     let mut tail = super::LibraryTail {

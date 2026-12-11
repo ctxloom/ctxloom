@@ -16,6 +16,8 @@ fn forge_of(registry: &Registry, name: &str) -> String {
     registry.get(name).expect("a remote").forge
 }
 
+/// An empty registry is written as just its stamp, lists no remotes, has no
+/// default, and offers the built-in forges.
 #[test]
 fn test_an_empty_registry_is_stamped_and_lists_nothing() {
     let registry = Registry::empty();
@@ -25,7 +27,8 @@ fn test_an_empty_registry_is_stamped_and_lists_nothing() {
     assert_eq!(registry.forge_labels(), vec!["git", "github"]);
 }
 
-// remote.feature: Registering a remote records it and it is listed back
+/// Registering a remote records it with its address and forge, writes it, and
+/// reads it back listed.
 #[test]
 fn test_registering_a_remote_records_it_and_it_is_listed_back() {
     let mut registry = Registry::empty();
@@ -46,7 +49,7 @@ fn test_registering_a_remote_records_it_and_it_is_listed_back() {
     assert_eq!(again.remotes(), vec![added]);
 }
 
-// remote.feature: Remotes are listed in name order
+/// Remotes are listed in name order, whatever order they were added in.
 #[test]
 fn test_remotes_are_listed_in_name_order() {
     let registry = with(&[("zeta", "file:///z.git"), ("alpha", "file:///a.git")]);
@@ -54,7 +57,8 @@ fn test_remotes_are_listed_in_name_order() {
     assert_eq!(names, vec!["alpha", "zeta"]);
 }
 
-// remote.feature: Registering an address that is already a remote is refused
+/// One repository is one remote: a second name for the same address or another
+/// spelling of it is refused, and an existing name is not reused.
 #[test]
 fn test_one_repository_is_one_remote() {
     let mut registry = with(&[("origin", URL)]);
@@ -80,7 +84,8 @@ fn test_one_repository_is_one_remote() {
     );
 }
 
-// remote.feature: Registering a remote bound to an unknown forge is refused
+/// Registering a remote bound to an unknown forge is refused and registers
+/// nothing.
 #[test]
 fn test_a_forge_that_nobody_configured_is_refused_and_nothing_is_registered() {
     let mut registry = Registry::empty();
@@ -94,6 +99,8 @@ fn test_a_forge_that_nobody_configured_is_refused_and_nothing_is_registered() {
     assert_eq!(registry.encode(), "schema_version: 2\n");
 }
 
+/// Registering an address that names no repository is refused and registers
+/// nothing.
 #[test]
 fn test_an_address_that_names_no_repository_is_refused() {
     let mut registry = Registry::empty();
@@ -107,6 +114,7 @@ fn test_an_address_that_names_no_repository_is_refused() {
     assert!(registry.remotes().is_empty());
 }
 
+/// A remote is removed by name; an unknown name is refused.
 #[test]
 fn test_a_remote_is_removed_by_name() {
     let mut registry = with(&[("origin", URL)]);
@@ -122,7 +130,8 @@ fn test_a_remote_is_removed_by_name() {
     assert_eq!(registry.encode(), "schema_version: 2\n");
 }
 
-// remote.feature: A remote can be made the default
+/// A remote can be made the default and the default cleared; an unknown remote
+/// cannot, leaving the default unchanged.
 #[test]
 fn test_a_remote_can_be_made_the_default_and_the_default_cleared() {
     let mut registry = with(&[("origin", URL)]);
@@ -141,7 +150,8 @@ fn test_a_remote_can_be_made_the_default_and_the_default_cleared() {
     assert!(!registry.encode().contains("default"));
 }
 
-// remote.feature: Correcting a remote's URL records the new address
+/// Editing a remote's URL records the new address and reports exactly what
+/// changed.
 #[test]
 fn test_an_edit_changes_the_url_and_reports_what_moved() {
     let mut registry = with(&[("origin", URL)]);
@@ -161,7 +171,8 @@ fn test_an_edit_changes_the_url_and_reports_what_moved() {
     assert!(!registry.encode().contains("acceptance-remote.git"));
 }
 
-// remote.feature: An edit restating a remote's own name and address is accepted
+/// An edit that restates a remote's own name and address is accepted and
+/// changes nothing.
 #[test]
 fn test_an_edit_restating_a_remote_s_own_name_and_address_changes_nothing() {
     let mut registry = with(&[("origin", URL)]);
@@ -180,7 +191,8 @@ fn test_an_edit_restating_a_remote_s_own_name_and_address_changes_nothing() {
     assert_eq!(registry.encode(), before);
 }
 
-// remote.feature: Moving a remote onto another remote's address is refused
+/// Moving a remote onto another remote's address is refused and leaves the
+/// registry as it was.
 #[test]
 fn test_an_edit_onto_another_remote_s_address_is_refused_and_changes_nothing() {
     let mut registry = with(&[
@@ -203,8 +215,8 @@ fn test_an_edit_onto_another_remote_s_address_is_refused_and_changes_nothing() {
     assert_eq!(registry.encode(), before);
 }
 
-// remote.feature: Rebinding a remote to an unknown forge is refused / records
-// the new binding
+/// A remote can be rebound only to a known forge label; an empty label clears
+/// the binding so the URL's host decides.
 #[test]
 fn test_a_forge_is_rebound_to_a_known_label_only() {
     let mut registry = with(&[("origin", URL)]);
@@ -247,7 +259,8 @@ fn test_a_forge_is_rebound_to_a_known_label_only() {
     assert!(!registry.encode().contains("forge"));
 }
 
-// remote.feature: Renaming the default remote carries the default with it
+/// Renaming the default remote carries the default with it; renaming another
+/// leaves the default alone.
 #[test]
 fn test_renaming_the_default_remote_carries_the_default() {
     let mut registry = with(&[("origin", URL), ("other", "file:///o.git")]);
@@ -280,6 +293,8 @@ fn test_renaming_the_default_remote_carries_the_default() {
     assert_eq!(registry.default_name(), "upstream");
 }
 
+/// An edit that cannot land (unknown remote, nothing to edit, empty name, name
+/// taken, or one bad field among good ones) changes nothing.
 #[test]
 fn test_an_edit_that_cannot_land_changes_nothing() {
     let mut registry = with(&[("origin", URL), ("other", "file:///o.git")]);
@@ -331,8 +346,9 @@ fn test_an_edit_that_cannot_land_changes_nothing() {
     assert_eq!(registry.encode(), before);
 }
 
-// remote.feature: A hand-configured forge can be bound, and survives the
-// rewrite
+/// A hand-written registry is read as written and rewritten without loss: its
+/// notes and extra keys survive, its forge is upcast, and keys are written
+/// sorted.
 #[test]
 fn test_a_registry_written_by_hand_is_read_as_written_and_rewritten_without_loss() {
     let text = "schema_version: 1
@@ -370,8 +386,9 @@ note: written by hand
     assert_eq!(keys, vec!["forges", "note", "remotes", "schema_version"]);
 }
 
-// Go writes `name: ""` in each remote; the entry is read, kept as it was
-// written, and the name is the key's.
+/// A registry as Go wrote it (empty name fields, generation 1) is read, the
+/// name coming from the key, and is rewritten as the current generation with
+/// nothing else changed.
 #[test]
 fn test_a_registry_go_wrote_is_read() {
     let text = "default: origin
@@ -399,7 +416,8 @@ schema_version: 1
     );
 }
 
-// remote.feature: A registry that declares no schema generation is refused
+/// A registry with no stamp or a newer one is refused with too-old or too-new,
+/// naming the generations.
 #[test]
 fn test_a_registry_of_another_generation_is_refused_naming_it() {
     let unstamped = Registry::decode(
@@ -428,6 +446,8 @@ fn test_a_registry_of_another_generation_is_refused_naming_it() {
     );
 }
 
+/// A registry with a malformed part (wrong shape, unreadable YAML or an unknown
+/// forge adapter) is refused rather than half-read.
 #[test]
 fn test_a_registry_with_a_bad_part_is_refused() {
     for text in [
@@ -461,6 +481,8 @@ fn test_a_registry_with_a_bad_part_is_refused() {
     );
 }
 
+/// The remote registered for a repository is found by any spelling of its
+/// address; an unregistered repository or a non-address finds none.
 #[test]
 fn test_the_remote_registered_for_a_repository_is_found_by_any_spelling() {
     let registry = with(&[
@@ -486,9 +508,8 @@ fn test_the_remote_registered_for_a_repository_is_found_by_any_spelling() {
     assert!(registry.lookup_url("bundles").is_none());
 }
 
-// What is no version at all is tidemark's to say, as for the lock: a stamp
-// that is no non-negative integer, and a root that is no mapping, are
-// refused as unreadable with tidemark's typed error as the cause.
+/// A stamp that is no non-negative integer, or a root that is no mapping, is
+/// refused as unreadable with tidemark's typed error as the cause.
 #[test]
 fn test_a_stamp_that_is_no_version_and_a_root_that_is_no_mapping_are_tidemarks_errors() {
     for (text, cause) in [
@@ -519,6 +540,8 @@ fn test_a_stamp_that_is_no_version_and_a_root_that_is_no_mapping_are_tidemarks_e
     }
 }
 
+/// A registry explicitly stamped version 0 is below the oldest generation and
+/// refused as too old.
 #[test]
 fn test_a_registry_stamped_below_the_oldest_generation_is_refused_naming_it() {
     assert_eq!(
@@ -532,6 +555,7 @@ fn test_a_registry_stamped_below_the_oldest_generation_is_refused_naming_it() {
     );
 }
 
+/// An empty default in a registry file is not written back out.
 #[test]
 fn test_an_empty_default_is_not_written_back() {
     let registry = Registry::decode(
@@ -546,6 +570,8 @@ fn test_an_empty_default_is_not_written_back() {
     );
 }
 
+/// Removing a remote other than the default keeps the default; removing the
+/// default clears it.
 #[test]
 fn test_removing_another_remote_keeps_the_default() {
     let mut registry = with(&[("a", "file:///a.git"), ("b", "file:///b.git")]);
@@ -564,6 +590,8 @@ fn test_removing_another_remote_keeps_the_default() {
     );
 }
 
+/// Remotes and forges are written in name order whatever order they were read
+/// in.
 #[test]
 fn test_remotes_and_forges_are_written_in_name_order_whatever_order_they_were_read_in() {
     let registry = Registry::decode(
@@ -582,6 +610,8 @@ fn test_remotes_and_forges_are_written_in_name_order_whatever_order_they_were_re
     );
 }
 
+/// An edit keeps what the author wrote inside the remote, such as notes, while
+/// changing the field edited.
 #[test]
 fn test_an_edit_keeps_what_the_author_wrote_inside_the_remote() {
     let mut registry = Registry::decode(
@@ -605,6 +635,8 @@ fn test_an_edit_keeps_what_the_author_wrote_inside_the_remote() {
     );
 }
 
+/// A remote whose address is empty is refused as a bad shape at
+/// remotes.<name>.url.
 #[test]
 fn test_a_remote_with_an_empty_address_is_refused() {
     let refused = Registry::decode(

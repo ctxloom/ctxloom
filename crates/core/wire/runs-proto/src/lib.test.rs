@@ -6,7 +6,7 @@
 use super::v1;
 use prost::{Message, Name};
 
-// NEW-DESIGN: the type URLs are what the fact allowlist matches on.
+/// Run messages carry their full package names as type URLs, which the fact allowlist matches on.
 #[test]
 fn the_wire_messages_are_named_by_their_full_names() {
     assert_eq!(v1::RunEnqueued::type_url(), "/ctxloom.runs.v1.RunEnqueued");
@@ -16,10 +16,7 @@ fn the_wire_messages_are_named_by_their_full_names() {
     );
 }
 
-// NEW-DESIGN (plan S5 red test "nothing on any message is a cross-stream
-// position (a proto lint over runs-proto)"): no field of any message in the
-// package is named like a store-wide or cross-stream position. The lint reads
-// the proto source, so a new message is held to it at once.
+/// No field of any message in the runs proto is named like a store-wide or cross-stream position, since no watch carries or needs a position across streams.
 #[test]
 fn no_message_carries_a_cross_stream_position() {
     const SOURCES: [&str; 1] = [include_str!(
@@ -42,6 +39,7 @@ fn no_message_carries_a_cross_stream_position() {
     }
 }
 
+/// The generated shared delivery, failure-class and session-reference types match the shared `type` proto's definitions.
 #[test]
 fn the_generated_shared_types_are_type_protos() {
     use crate::type_pin_support::{assert_matches_proto, assert_string_message_matches_proto};
@@ -62,9 +60,7 @@ fn the_generated_shared_types_are_type_protos() {
     assert_string_message_matches_proto("SessionRef", &session.encode_to_vec());
 }
 
-// Stored events are prost bytes: events written when the runs package held
-// its own `TurnDelivery`, `TurnFailureClass` and `Requester` (the same
-// numbers and fields) decode to the shared types.
+/// A turn-queued event written when the runs package had its own delivery enum still decodes to the shared delivery.
 #[test]
 fn a_turn_queued_written_with_the_old_turn_delivery_decodes_to_the_shared_delivery() {
     // prompt_ref = "p", message_ids = ["m"], delivery = 4.
@@ -75,6 +71,7 @@ fn a_turn_queued_written_with_the_old_turn_delivery_decodes_to_the_shared_delive
     assert_eq!(event.delivery(), v1::TurnDelivery::Interrupt);
 }
 
+/// A turn-failed event written with the runs package's own failure class still decodes to the shared class.
 #[test]
 fn a_turn_failed_written_with_the_old_failure_class_decodes_to_the_shared_class() {
     // turn = 1, class = 5 (the host was lost).
@@ -85,6 +82,7 @@ fn a_turn_failed_written_with_the_old_failure_class_decodes_to_the_shared_class(
     assert_eq!(event.class(), v1::TurnFailureClass::RunnerLost);
 }
 
+/// A turn-interrupted event written with the runs package's own requester still decodes to the shared session reference.
 #[test]
 fn a_turn_interrupted_written_with_the_old_requester_decodes_to_the_shared_session_ref() {
     // turn = 1, requester (field 3) = { "p", "s" }.

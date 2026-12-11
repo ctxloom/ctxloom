@@ -21,6 +21,7 @@ fn assert_stamped(version: &str) {
 /// What ctxloom's lock reaper requires of a running binary, at least.
 const LOCK_PROTOCOL_FLOOR: u64 = 2;
 
+/// `version --format json` is exactly the name, a whole stamp and a lock protocol at or above the floor, and the probe writes nothing under the home.
 #[test]
 fn test_version_in_json_is_name_version_and_lock_protocol() {
     let env = Env::new();
@@ -41,6 +42,7 @@ fn test_version_in_json_is_name_version_and_lock_protocol() {
     assert!(written.is_empty(), "the probe writes nothing: {written:?}");
 }
 
+/// `--version` (cobra's line, which the VS Code extension reads), `version` in text and json, and bare `version` all give the same stamp.
 #[test]
 fn test_every_spelling_of_version_agrees() {
     let env = Env::new();
@@ -71,6 +73,7 @@ fn test_every_spelling_of_version_agrees() {
     assert_eq!(bare.json(), json.json());
 }
 
+/// `-v` and `--verbose` are not flags: each is a usage refusal.
 #[test]
 fn test_v_is_no_flag() {
     let env = Env::new();

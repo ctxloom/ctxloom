@@ -1,9 +1,6 @@
 //! The setup use cases, wired.
 
-// Claim C (owner's principle): doctor sets up and evaluates with the machinery
-// of an actual run. An agent whose profile names a bundle installed from a
-// remote runs (the daemon's child plan and a hosted run read the remotes), so
-// doctor must not report it unresolvable.
+/// Doctor evaluates with the machinery of a real run, so an agent whose profile names a bundle installed from a remote is not reported unresolvable.
 #[test]
 fn doctor_resolves_an_agent_naming_a_remote_installed_bundle_as_a_run_does() {
     let (root, dir) = crate::fixtures::project_with_a_remote_bundle();
@@ -31,4 +28,51 @@ fn doctor_resolves_an_agent_naming_a_remote_installed_bundle_as_a_run_does() {
         .map(|c| format!("{} {:?}: {}", c.check, c.status, c.detail))
         .collect();
     assert!(rows.is_empty(), "doctor says: {rows:?} ({agents:?})");
+}
+
+/// What doctor says of the broker's sibling follows what the sibling is
+/// against the pin: each way it can be off carries what it found.
+#[test]
+fn the_broker_sibling_is_told_by_what_it_is_against_the_pin() {
+    use crate::daemon::broker_pin::Found;
+    use doctor_checks::Sibling;
+    let path = std::path::Path::new("/l/nats-server");
+    let at = || "/l/nats-server".to_string();
+    let said = |found| super::sibling_of_found(path, found, "v2.14.10");
+    assert_eq!(said(Found::Missing), Sibling::Missing { path: at() });
+    assert_eq!(
+        said(Found::Unreadable("denied".to_string())),
+        Sibling::Unreadable {
+            path: at(),
+            why: "denied".to_string()
+        }
+    );
+    assert_eq!(
+        said(Found::Version {
+            found: "v2.9.0".to_string()
+        }),
+        Sibling::Version {
+            path: at(),
+            found: "v2.9.0".to_string(),
+            expected: "v2.14.10".to_string()
+        }
+    );
+    assert_eq!(
+        said(Found::Altered {
+            found: "aa".to_string(),
+            expected: "bb".to_string()
+        }),
+        Sibling::Altered {
+            path: at(),
+            found: "aa".to_string(),
+            expected: "bb".to_string()
+        }
+    );
+    assert_eq!(
+        said(Found::Sound),
+        Sibling::Sound {
+            path: at(),
+            version: "v2.14.10".to_string()
+        }
+    );
 }

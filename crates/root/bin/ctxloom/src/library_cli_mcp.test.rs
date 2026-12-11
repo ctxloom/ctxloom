@@ -6,9 +6,9 @@ use super::library_cli::*;
 
 // ---------------------------------------------------------------- cli/mcp.feature
 
-// mcp.feature: Scenario: (the listing of a bundle's server, j000400 in the
-// same feature): the servers a profile's bundles ship are listed with their
-// command
+/// mcp.feature: Scenario: (the listing of a bundle's server, j000400 in the
+/// same feature): the servers a profile's bundles ship are listed with their
+/// command
 #[test]
 fn test_mcp_server_list_names_the_servers_the_default_agents_bundles_ship() {
     let project = Project::initialized().on_gos_catalog();
@@ -33,7 +33,7 @@ fn test_mcp_server_list_names_the_servers_the_default_agents_bundles_ship() {
     );
 }
 
-// mcp.feature: Scenario Outline: The config-level write leaves do not exist
+/// mcp.feature: Scenario Outline: The config-level write leaves do not exist
 #[test]
 fn test_the_config_level_mcp_write_leaves_do_not_exist() {
     for leaf in ["create", "remove"] {
@@ -45,7 +45,7 @@ fn test_the_config_level_mcp_write_leaves_do_not_exist() {
     }
 }
 
-// mcp.feature: Scenario: A native mcp: block fails the load and names the key
+/// mcp.feature: Scenario: A native mcp: block fails the load and names the key
 #[test]
 fn test_a_native_mcp_block_fails_the_load_and_names_the_key() {
     let project = Project::initialized().on_gos_catalog();

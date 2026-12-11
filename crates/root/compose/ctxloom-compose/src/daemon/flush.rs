@@ -203,6 +203,7 @@ pub fn held_flushed(
         }
         (runs_application::Left::OutOfTime, _) => Some("its time was spent".to_string()),
         (runs_application::Left::Rounds, _) => Some("facts kept arriving".to_string()),
+        (runs_application::Left::Slice, _) => Some("its slice was spent".to_string()),
     };
     daemon_application::HoldFlushed {
         delivered,

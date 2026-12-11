@@ -2,9 +2,7 @@
 
 use super::{diagnostic_samples, EN_US};
 
-// Every sample says its code (Display is the code then the args, never
-// English), its catalog message uses exactly its args, and the samples are
-// not empty.
+/// Every diagnostic displays its code (never English), and its en-US message references exactly its args, so no arg is unused and no placeholder is missing.
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     let catalogs: Vec<&str> = vec![EN_US.1];

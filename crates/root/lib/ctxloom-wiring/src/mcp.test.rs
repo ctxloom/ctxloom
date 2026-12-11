@@ -1,7 +1,7 @@
 //! `mcp serve` composed.
 
-// A wake's nonce is of the shape its line is read back by: a wake posted
-// with it is known as a wake by the prompt's hook.
+/// A wake's nonce is of the shape its line is read back by, so a wake posted with it is known as a
+/// wake by the prompt's hook, and each wake gets a fresh one.
 #[test]
 fn a_wakes_nonce_reads_back_from_its_line_and_each_is_fresh() {
     let nonce = super::nonce();
@@ -12,7 +12,8 @@ fn a_wakes_nonce_reads_back_from_its_line_and_each_is_fresh() {
     assert_ne!(super::nonce(), nonce);
 }
 
-// The argument the engine's entry carries is the one the server reads.
+/// The argument the engine's hosted entry carries parses in the MCP server and means it posts no
+/// wakes.
 #[test]
 fn test_the_hosted_entrys_flag_is_the_servers_no_wake() {
     let mut argv = surface_ports::hosted_server_args();
@@ -28,10 +29,14 @@ fn test_the_hosted_entrys_flag_is_the_servers_no_wake() {
 // wait) block, and a blocked worker serves no other call. Reached from a
 // runtime of one thread, with a daemon that accepts and never answers (its
 // probes run their whole second), a task beside the reach still runs.
+/// A session's reach waits for the daemon's restart up to its total (here
+/// one second by `CTXLOOM_DAEMON_WAIT`, against a quarter hour by default),
+/// so the test reaches its end; the runtime is still free all that time.
 #[tokio::test(flavor = "current_thread")]
 async fn test_a_reach_waiting_on_a_daemon_leaves_the_runtime_free_to_run_other_tasks() {
     use daemon_api_client::Daemons as _;
-    let world = crate::fixtures::World::new("reach-free");
+    let mut world = crate::fixtures::World::new("reach-free");
+    world.set(ctxloom_compose::daemon::WAIT_VARIABLE, "1");
     let wiring = world.wiring();
     let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let discovery = run_ports::Discovery {
@@ -72,10 +77,9 @@ async fn test_a_reach_waiting_on_a_daemon_leaves_the_runtime_free_to_run_other_t
     drop(holder);
 }
 
-// ONE catalog serves every edge: a diagnostic a tool call raises through the
-// MCP server reads as the message the CLI says, never as its bare code. The
-// library use cases' diagnostics are the ones the CLI's catalog held and the
-// MCP server's lacked.
+/// One catalog serves every edge: a diagnostic a tool call raises through the MCP server reads as
+/// the message the CLI says, never as its bare code. The library use cases' diagnostics are the
+/// ones the CLI's catalog held and the MCP server's lacked.
 #[test]
 fn test_the_mcp_servers_catalog_says_every_library_diagnostic_in_english() {
     let catalog = super::tool_catalog().expect("the catalog composes");
@@ -109,10 +113,9 @@ impl daemon_api_client::Daemons for Down {
     }
 }
 
-// A session's MCP server holds the writes it cannot deliver in its session's
-// hold under the home, where its hooks' facts are held and the next flush
-// delivers them: with no daemon, a message is answered queued and the
-// session's hold counts it.
+/// A session's MCP server holds the writes it cannot deliver in its session's hold under the home,
+/// where its hooks' facts are held and the next flush delivers them: with no daemon, a message is
+/// answered queued and the session's hold counts it.
 #[tokio::test]
 async fn test_a_message_with_no_daemon_waits_in_the_sessions_hold_under_the_home() {
     use run_ports::HeldFacts as _;
@@ -206,6 +209,8 @@ fn owner_launching(limit: u32) -> Result<(), String> {
     }
 }
 
+/// A session granted no children is refused a child launch at its aggregate and is never offered
+/// the `child_launch` tool, while one granted any limit has both, so the two ends of a grant agree.
 #[test]
 fn a_session_granted_no_children_is_refused_its_launch_and_never_offered_the_tool() {
     for (limit, admitted, listed) in GRANTS {
@@ -224,7 +229,8 @@ fn a_session_granted_no_children_is_refused_its_launch_and_never_offered_the_too
     }
 }
 
-// Nothing told lists every tool; a value that is no count grants none.
+/// Nothing told lists every tool; a value that is no count grants none, so a garbled limit fails
+/// closed.
 #[test]
 fn the_limit_the_daemon_tells_is_read_and_a_bad_one_grants_none() {
     assert_eq!(super::delegation_limit_of(None), None);

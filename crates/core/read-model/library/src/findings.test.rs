@@ -13,8 +13,8 @@ fn unresolved(reference: &str) -> Found {
     }
 }
 
-// A finding is its cause's code and args, and the words and remedy of that
-// cause: the catalog's, not a string a call site wrote.
+/// A finding carries its cause's code and args plus the catalog's words and remedy, not a
+/// string a call site wrote; a warning has no remedy.
 #[test]
 fn test_a_finding_is_its_cause_with_its_words_and_remedy() {
     let failed = Finding::fail("bundle", &not_loaded("kit"));
@@ -34,8 +34,8 @@ fn test_a_finding_is_its_cause_with_its_words_and_remedy() {
     assert_eq!(Finding::warn("bundle", &unresolved("kit")).remedy, "");
 }
 
-// hand-test 2 2026-11-11: a missing bundle was said by a failing finding and
-// again by a warning about the same bundle.
+/// A warning about a subject a failing finding of the same kind already covers is
+/// dropped, so one missing bundle is reported once; other subjects and kinds still show.
 #[test]
 fn test_a_warning_about_what_a_failure_is_about_is_not_said() {
     let failed = Finding::fail("bundle", &not_loaded("x")).about("x");
@@ -53,6 +53,7 @@ fn test_a_warning_about_what_a_failure_is_about_is_not_said() {
     assert_eq!(said(&findings), [&failed, &other, &plain, &elsewhere]);
 }
 
+/// A warning with no failure about the same subject is reported.
 #[test]
 fn test_a_warning_alone_is_said() {
     let echo = Finding::warn("bundle", &unresolved("x")).about("x");

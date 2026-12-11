@@ -50,9 +50,9 @@ impl Rig {
     }
 }
 
-// The turn: the run is owed a runner, the launcher drives the engine's command
-// and records the sign of life BEFORE it runs (so the same run is not launched
-// twice) and the end after.
+/// The turn: the run is owed a runner, the launcher drives the engine's command
+/// and records the sign of life BEFORE it runs (so the same run is not launched
+/// twice) and the end after.
 #[tokio::test]
 async fn an_owed_run_is_launched_once_and_its_turn_recorded_in_order() {
     let mut rig = rig(
@@ -106,10 +106,10 @@ fn now<T>(future: impl std::future::Future<Output = T>) -> T {
     }
 }
 
-// The double launch, forced and not waited for: the instant the command is
-// spawned (here: while it runs, silent, with no word of its own), the store
-// already holds the launcher's RecordRunnerStarted, and a catch-up that reads the
-// streams THEN does not owe the run a runner again.
+/// The double launch, forced and not waited for: the instant the command is
+/// spawned (here: while it runs, silent, with no word of its own), the store
+/// already holds the launcher's RecordRunnerStarted, and a catch-up that reads the
+/// streams THEN does not owe the run a runner again.
 #[tokio::test]
 async fn a_spawned_silent_turn_is_already_started_when_a_catch_up_reads_it() {
     let mut rig = rig(
@@ -145,6 +145,8 @@ async fn a_spawned_silent_turn_is_already_started_when_a_catch_up_reads_it() {
     assert_eq!(*owed, 0, "the run is not owed a runner while it runs");
 }
 
+/// The runner-started fact names the runtime the launcher started the command on (host), the
+/// workspace and the spawn's pid, not the engine's name.
 #[tokio::test]
 async fn runner_started_records_the_runtime_not_the_engine() {
     let mut rig = rig(
@@ -174,6 +176,8 @@ async fn runner_started_records_the_runtime_not_the_engine() {
     );
 }
 
+/// The command run is the engine's, given the order's prompt on stdin, its environment and
+/// working directory, and the context file in the session home.
 #[tokio::test]
 async fn the_command_is_the_engines_with_the_orders_prompt_environment_and_directory() {
     let mut rig = rig(
@@ -197,6 +201,8 @@ async fn the_command_is_the_engines_with_the_orders_prompt_environment_and_direc
     assert_eq!(command.cwd.as_deref(), Some("/work/proj"));
 }
 
+/// Whatever the engine prepares for its home, such as the context file, is written to the
+/// session's home before the command runs.
 #[tokio::test]
 async fn the_session_home_holds_what_the_engine_prepared() {
     let mut rig = rig(
@@ -212,10 +218,10 @@ async fn the_session_home_holds_what_the_engine_prepared() {
     );
 }
 
-// Owner ruling 112: the engine's HOME is its session home, so the home is
-// seeded with the user's git identity (`.gitconfig`, `[user]` only), and one
-// already there (a tool may have written it in an earlier run) is left as it
-// is.
+/// Owner ruling 112: the engine's HOME is its session home, so the home is
+/// seeded with the user's git identity (`.gitconfig`, `[user]` only), and one
+/// already there (a tool may have written it in an earlier run) is left as it
+/// is.
 #[tokio::test]
 async fn the_session_home_is_seeded_with_the_users_git_identity_once() {
     let user = run_ports::GitUser {
@@ -254,9 +260,9 @@ async fn the_session_home_is_seeded_with_the_users_git_identity_once() {
     );
 }
 
-// Owner ruling 113: an engine that keeps its own state in a home file is
-// handed what the home holds of it (a resumed session's home has it), and the
-// directory it runs in, so it merges its keys in rather than replace the file.
+/// Owner ruling 113: an engine that keeps its own state in a home file is
+/// handed what the home holds of it (a resumed session's home has it), and the
+/// directory it runs in, so it merges its keys in rather than replace the file.
 #[tokio::test]
 async fn an_engine_is_handed_the_home_files_it_merges_into() {
     use run_ports::SessionRecords;
@@ -274,9 +280,9 @@ async fn an_engine_is_handed_the_home_files_it_merges_into() {
     );
 }
 
-// Owner ruling 167: what an engine seeds its home with (opencode's: the
-// user's `model.json`) is written once, as the `.gitconfig` is; one already
-// there (the engine of an earlier run may have rewritten it) is left as it is.
+/// Owner ruling 167: what an engine seeds its home with (opencode's: the
+/// user's `model.json`) is written once, as the `.gitconfig` is; one already
+/// there (the engine of an earlier run may have rewritten it) is left as it is.
 #[tokio::test]
 async fn an_engines_seed_is_written_once_and_one_there_is_left_as_it_is() {
     use run_ports::SessionRecords;
@@ -308,8 +314,8 @@ async fn an_engines_seed_is_written_once_and_one_there_is_left_as_it_is() {
     );
 }
 
-// Owner ruling 169: a user settings file the engine left out of the home is
-// reported with the launch, by path, for the run to say.
+/// Owner ruling 169: a user settings file the engine left out of the home is
+/// reported with the launch, by path, for the run to say.
 #[tokio::test]
 async fn what_the_engine_left_out_of_the_home_is_reported_with_the_launch() {
     let mut rig = rig(
@@ -340,9 +346,9 @@ fn rig_plain() -> Rig {
     )
 }
 
-// Under `session_home: host` the engine's HOME is the user's own, which
-// already holds her git identity: the session home is not seeded with a
-// `.gitconfig` nothing reads.
+/// Under `session_home: host` the engine's HOME is the user's own, which
+/// already holds her git identity: the session home is not seeded with a
+/// `.gitconfig` nothing reads.
 #[tokio::test]
 async fn a_host_home_is_not_seeded_with_the_users_git_identity() {
     let mut host = order("fake");
@@ -361,6 +367,7 @@ async fn a_host_home_is_not_seeded_with_the_users_git_identity() {
     assert_eq!(rig.records.text(HARP, "home/.gitconfig"), None);
 }
 
+/// With no git identity in the order, the session home gets no .gitconfig.
 #[tokio::test]
 async fn no_known_git_identity_seeds_no_gitconfig() {
     let mut rig = rig(
@@ -373,11 +380,11 @@ async fn no_known_git_identity_seeds_no_gitconfig() {
     assert_eq!(rig.records.text(HARP, "home/.gitconfig"), None);
 }
 
-// Owner rulings 26 and 51: a child's hooks are the ONLY source of its prompt
-// and its words. The launcher records neither (it would be a second copy, under
-// other ids), so a turn whose hooks never fire has no conversation in its
-// transcript (the accepted cost); the reply its stream gave is still the
-// launch's answer, and the turn's completion still names the transcript.
+/// Owner rulings 26 and 51: a child's hooks are the ONLY source of its prompt
+/// and its words. The launcher records neither (it would be a second copy, under
+/// other ids), so a turn whose hooks never fire has no conversation in its
+/// transcript (the accepted cost); the reply its stream gave is still the
+/// launch's answer, and the turn's completion still names the transcript.
 #[tokio::test]
 async fn a_childs_turn_records_neither_its_prompt_nor_its_answer_and_still_answers() {
     let mut rig = rig(
@@ -421,6 +428,8 @@ async fn a_childs_turn_records_neither_its_prompt_nor_its_answer_and_still_answe
     assert_eq!(completed.turn, 1);
 }
 
+/// The engine's own session id is bound to the ctxloom session and named in the turn's
+/// completion, without naming a ctxloom transcript file.
 #[tokio::test]
 async fn the_engines_own_session_is_bound_to_the_session() {
     let mut rig = rig(
@@ -457,6 +466,7 @@ async fn the_engines_own_session_is_bound_to_the_session() {
     assert_eq!(completed.unwrap().native_key, "native-7");
 }
 
+/// The run ends with the cause runner-exit and the exit code of the command.
 #[tokio::test]
 async fn the_exit_code_is_the_commands_and_the_run_ends_by_it() {
     let mut rig = rig(
@@ -478,6 +488,8 @@ async fn the_exit_code_is_the_commands_and_the_run_ends_by_it() {
     assert_eq!(ended.exit_code, Some(0));
 }
 
+/// A run whose order this launcher does not hold is left untouched for whoever does: nothing is
+/// launched, recorded or written.
 #[tokio::test]
 async fn a_run_with_no_order_here_is_left_for_its_owner() {
     let mut rig = rig(
@@ -496,6 +508,8 @@ async fn a_run_with_no_order_here_is_left_for_its_owner() {
     assert!(rig.records.names(HARP).is_empty());
 }
 
+/// A turn the engine reports failed is recorded with its failure class and detail, the run
+/// ends, and no transcript line is written by the launcher.
 #[tokio::test]
 async fn a_failed_turn_is_recorded_with_its_class_and_says_nothing_in_the_transcript() {
     let engine = ScriptedEngine {
@@ -539,6 +553,7 @@ async fn a_failed_turn_is_recorded_with_its_class_and_says_nothing_in_the_transc
     assert_eq!(rig.records.text(HARP, "transcripts/transcript.jsonl"), None);
 }
 
+/// Each engine failure class maps to the run aggregate's matching turn-failure class.
 #[tokio::test]
 async fn each_failure_class_is_the_runs_own() {
     for (class, expected) in [
@@ -581,8 +596,8 @@ async fn each_failure_class_is_the_runs_own() {
     }
 }
 
-// A command that could not be started: the run ends with the cause the
-// aggregate gives a failed launch, and the reason is its detail.
+/// A command that could not be started: the run ends with the cause the
+/// aggregate gives a failed launch, and the reason is its detail.
 #[tokio::test]
 async fn a_command_that_could_not_start_ends_the_run_as_a_failed_launch() {
     let runner = ScriptedRunner::answering(TurnLaunch::NotStarted(LaunchFailure {
@@ -617,10 +632,10 @@ async fn a_command_that_could_not_start_ends_the_run_as_a_failed_launch() {
     );
 }
 
-// The ordering the truthful RecordRunnerStarted rests on, forced and not waited
-// for: INSIDE the spawn (the pid not yet given to the launcher) the store
-// holds no RecordRunnerStarted, and the moment the command runs it holds one with
-// the spawn's pid.
+/// The ordering the truthful RecordRunnerStarted rests on, forced and not waited
+/// for: INSIDE the spawn (the pid not yet given to the launcher) the store
+/// holds no RecordRunnerStarted, and the moment the command runs it holds one with
+/// the spawn's pid.
 #[tokio::test]
 async fn the_runner_start_is_recorded_after_the_spawn_and_not_before() {
     let mut rig = rig(
@@ -654,7 +669,7 @@ async fn the_runner_start_is_recorded_after_the_spawn_and_not_before() {
     assert!(running[0].0.contains(&"RunnerStarted"), "{:?}", running[0]);
 }
 
-// A command that cannot be spawned leaves the interactive run the same way.
+/// A command that cannot be spawned leaves the interactive run the same way.
 #[tokio::test]
 async fn an_interactive_command_that_could_not_start_records_no_runner_start() {
     let mut interactive = order("fake");
@@ -675,7 +690,7 @@ async fn an_interactive_command_that_could_not_start_records_no_runner_start() {
     );
 }
 
-// The interactive launch records the pid of its spawn too.
+/// The interactive launch records the pid of its spawn too.
 #[tokio::test]
 async fn an_interactive_runner_start_carries_the_pid_of_the_spawn() {
     let mut interactive = order("fake");
@@ -707,9 +722,9 @@ fn unknown_engine() -> runs::RunRejection {
     }
 }
 
-// Nothing was started when there is no engine of that name, or it will not
-// drive, or the home cannot be written: no sign of life is recorded and the
-// command is never run.
+/// Nothing was started when there is no engine of that name, or it will not
+/// drive, or the home cannot be written: no sign of life is recorded and the
+/// command is never run.
 #[tokio::test]
 async fn an_engine_that_is_not_there_starts_nothing() {
     let mut rig = rig(
@@ -729,6 +744,8 @@ async fn an_engine_that_is_not_there_starts_nothing() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
+/// An engine that refuses to build its command ends the launch as not started, records no
+/// runner start and runs nothing.
 #[tokio::test]
 async fn an_engine_that_will_not_drive_starts_nothing() {
     let engine = ScriptedEngine {
@@ -746,10 +763,10 @@ async fn an_engine_that_will_not_drive_starts_nothing() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
-// Owner ruling 2026-11-12: a terminal session whose opening prompt makes its
-// command too long for the platform is refused before the spawn, typed: the
-// run ends launch-failed and nothing is spawned. A prompt that fits is
-// spawned; a launcher told no OS checks nothing.
+/// Owner ruling 2026-11-12: a terminal session whose opening prompt makes its
+/// command too long for the platform is refused before the spawn, typed: the
+/// run ends launch-failed and nothing is spawned. A prompt that fits is
+/// spawned; a launcher told no OS checks nothing.
 #[tokio::test]
 async fn a_terminal_command_too_long_for_the_platform_is_refused_before_the_spawn() {
     let launch = |os: &str, prompt_len: usize| {
@@ -803,6 +820,8 @@ async fn a_terminal_command_too_long_for_the_platform_is_refused_before_the_spaw
     ));
 }
 
+/// A session home that cannot be written ends the launch as not started with the store's error,
+/// records no runner start and runs nothing.
 #[tokio::test]
 async fn a_home_that_cannot_be_written_starts_nothing() {
     let mut rig = rig(
@@ -824,6 +843,7 @@ async fn a_home_that_cannot_be_written_starts_nothing() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
+/// The launcher drives exactly the engines it was given and lists them by name.
 #[tokio::test]
 async fn an_order_names_the_engine_the_launcher_reports() {
     let rig = rig(
@@ -836,8 +856,8 @@ async fn an_order_names_the_engine_the_launcher_reports() {
     assert_eq!(rig.launcher.engines(), ["fake"]);
 }
 
-// The human's session: the engine's terminal command is given her terminal; no
-// turn is recorded, the run ends by the exit, and the home carries the hooks.
+/// The human's session: the engine's terminal command is given her terminal; no
+/// turn is recorded, the run ends by the exit, and the home carries the hooks.
 #[tokio::test]
 async fn an_interactive_launch_gives_the_terminal_to_the_engines_command_and_ends_by_its_exit() {
     let mut interactive = order("fake");
@@ -869,6 +889,8 @@ async fn an_interactive_launch_gives_the_terminal_to_the_engines_command_and_end
     assert!(rig.records.text(HARP, "home/ctx.md").is_some());
 }
 
+/// A terminal command that cannot be spawned is reported as not started with the failure's
+/// detail.
 #[tokio::test]
 async fn an_interactive_command_that_cannot_start_is_not_started() {
     let mut interactive = order("fake");
@@ -891,6 +913,8 @@ async fn an_interactive_command_that_cannot_start_is_not_started() {
     );
 }
 
+/// The launcher reports the credential needs of the engine of a given name, and none for a name
+/// it does not hold.
 #[test]
 fn the_launcher_hands_on_the_credentials_of_the_engine_it_holds() {
     use crate::fakes::Credentialed;
@@ -915,11 +939,11 @@ fn the_launcher_hands_on_the_credentials_of_the_engine_it_holds() {
     assert_eq!(launcher.credentials("other"), None);
 }
 
-// The terminal session's opening prompt is its hooks' to record, as every
-// other prompt is (ruling 26's principle): the engine submits it and its
-// UserPromptSubmit hook records it, so the launcher recording it too made it
-// twice in the transcript. The launcher records no prompt and no words of the
-// assistant's for the terminal session, only the run's own facts.
+/// The terminal session's opening prompt is its hooks' to record, as every
+/// other prompt is (ruling 26's principle): the engine submits it and its
+/// UserPromptSubmit hook records it, so the launcher recording it too made it
+/// twice in the transcript. The launcher records no prompt and no words of the
+/// assistant's for the terminal session, only the run's own facts.
 #[tokio::test]
 async fn the_terminal_sessions_opening_prompt_is_its_hooks_to_record_not_the_launchers() {
     let mut interactive = order("fake");
@@ -953,9 +977,9 @@ async fn the_terminal_sessions_opening_prompt_is_its_hooks_to_record_not_the_lau
     assert!(run.contains(&"RunEnded"), "{run:?}");
 }
 
-// A live probe (2026-11-09): the model the plan resolved never reached the
-// engine. The order carries it, and the engine's command is given it, for a
-// turn and for the terminal session alike; an order with none gives none.
+/// A live probe (2026-11-09): the model the plan resolved never reached the
+/// engine. The order carries it, and the engine's command is given it, for a
+/// turn and for the terminal session alike; an order with none gives none.
 #[tokio::test]
 async fn the_orders_model_reaches_the_engines_turn_and_terminal_command() {
     for interactive in [false, true] {
@@ -982,10 +1006,10 @@ async fn the_orders_model_reaches_the_engines_turn_and_terminal_command() {
     }
 }
 
-// Owner rulings 135, 137: the order's permissions document reaches the
-// engine's home as the engine is handed it, byte for byte, for a turn and for
-// the terminal session alike; none in the order, none for the engine. No
-// flag carries it (ruling 137 retired `--permission-mode`).
+/// Owner rulings 135, 137: the order's permissions document reaches the
+/// engine's home as the engine is handed it, byte for byte, for a turn and for
+/// the terminal session alike; none in the order, none for the engine. No
+/// flag carries it (ruling 137 retired `--permission-mode`).
 #[tokio::test]
 async fn the_orders_permissions_reach_the_engine_s_home_verbatim() {
     for interactive in [false, true] {
@@ -1015,10 +1039,10 @@ async fn the_orders_permissions_reach_the_engine_s_home_verbatim() {
     assert_eq!(rig.records.text(HARP, "home/permissions.json"), None);
 }
 
-// Owner T21: what the engine writes in the home (its permissions among it) is
-// written again at EVERY launch, a fresh one, a turn and a resume alike, from
-// the order (the user's config), over whatever the session's agent left there:
-// an agent's edit of its own permissions never survives into a launch.
+/// Owner T21: what the engine writes in the home (its permissions among it) is
+/// written again at EVERY launch, a fresh one, a turn and a resume alike, from
+/// the order (the user's config), over whatever the session's agent left there:
+/// an agent's edit of its own permissions never survives into a launch.
 #[tokio::test]
 async fn an_agents_edit_of_its_home_permissions_is_overwritten_at_every_launch() {
     use run_ports::SessionRecords;
@@ -1054,6 +1078,8 @@ async fn an_agents_edit_of_its_home_permissions_is_overwritten_at_every_launch()
     }
 }
 
+/// An order that names no model, effort or permissions adds no such argument to the engine's
+/// command, for a turn or a terminal.
 #[tokio::test]
 async fn an_order_with_no_model_or_effort_gives_the_engine_none() {
     for interactive in [false, true] {
@@ -1082,8 +1108,8 @@ async fn an_order_with_no_model_or_effort_gives_the_engine_none() {
     }
 }
 
-// The settings the plan resolved (`engines.<e>.command` and the rest) are in
-// the order, and reach the engine's request for a turn and for the terminal.
+/// The settings the plan resolved (`engines.<e>.command` and the rest) are in
+/// the order, and reach the engine's request for a turn and for the terminal.
 #[tokio::test]
 async fn the_orders_engine_settings_reach_the_engines_request() {
     for interactive in [false, true] {
@@ -1112,11 +1138,11 @@ async fn the_orders_engine_settings_reach_the_engines_request() {
     }
 }
 
-// Owner 2026-11-15 (SessionEnded is lost): a terminal session's exit
-// records only its run's facts, for every engine: no session end (opencode's
-// once was the launcher's) and no bind (claude's once came from its hooks'
-// end; its conversation is the one its SessionStart bound, delivered like
-// any capture fact).
+/// Owner 2026-11-15 (SessionEnded is lost): a terminal session's exit
+/// records only its run's facts, for every engine: no session end (opencode's
+/// once was the launcher's) and no bind (claude's once came from its hooks'
+/// end; its conversation is the one its SessionStart bound, delivered like
+/// any capture fact).
 #[tokio::test]
 async fn a_terminal_sessions_exit_records_its_runs_end_and_nothing_of_the_session() {
     let mut asked = order("fake");
@@ -1145,9 +1171,9 @@ async fn a_terminal_sessions_exit_records_its_runs_end_and_nothing_of_the_sessio
     );
 }
 
-// Owner ruling 2026-11-27: the engine's environment entries (templates) reach
-// the engine's command under the variable they name, a child's turn and the
-// terminal alike, whatever the engine passed; and the value is withheld from a Debug.
+/// Owner ruling 2026-11-27: the engine's environment entries (templates) reach
+/// the engine's command under the variable they name, a child's turn and the
+/// terminal alike, whatever the engine passed; and the value is withheld from a Debug.
 #[tokio::test]
 async fn an_entry_reaches_the_command_and_its_value_is_withheld_from_a_debug() {
     for interactive in [false, true] {
@@ -1183,9 +1209,9 @@ async fn an_entry_reaches_the_command_and_its_value_is_withheld_from_a_debug() {
     }
 }
 
-// Ruling 78b: an entry never replaces what the engine's adapter computed (here
-// a config dir it relocates) nor a name the run set (the order's `owned`); the
-// launch says each it ignored.
+/// Ruling 78b: an entry never replaces what the engine's adapter computed (here
+/// a config dir it relocates) nor a name the run set (the order's `owned`); the
+/// launch says each it ignored.
 #[tokio::test]
 async fn an_entry_never_replaces_what_the_adapter_or_the_run_set() {
     let mut placed = order("fake");
@@ -1323,9 +1349,9 @@ fn reaper(edge: &Arc<TestEdge>) -> crate::Reaper<TestEdge> {
     crate::Reaper::new(Arc::clone(edge))
 }
 
-// Ruling 100: a run owed a runner whose holder is proven gone is recorded
-// `RecordLaunchOrphaned` (no launch failed), which ends it and closes its
-// session's incarnation (ruling 85). Nothing is launched for it.
+/// Ruling 100: a run owed a runner whose holder is proven gone is recorded
+/// `RecordLaunchOrphaned` (no launch failed), which ends it and closes its
+/// session's incarnation (ruling 85). Nothing is launched for it.
 #[tokio::test]
 async fn a_run_proven_lost_before_its_runner_started_is_ended_orphaned_once() {
     let edge = Arc::new(TestEdge::new());
@@ -1362,9 +1388,9 @@ async fn a_bad_id_run_then_a_good_one(edge: &Arc<TestEdge>) -> Vec<crate::LostRu
     bad.into_iter().chain(good).collect()
 }
 
-// A lost run whose session id is no UUID has no session stream to record its
-// turns' failure or its incarnation's end on. Those are skipped, but the run
-// is ENDED and the sweep goes on: a later, ordinary lost run is reaped.
+/// A lost run whose session id is no UUID has no session stream to record its
+/// turns' failure or its incarnation's end on. Those are skipped, but the run
+/// is ENDED and the sweep goes on: a later, ordinary lost run is reaped.
 #[tokio::test]
 async fn a_bad_session_id_lost_run_does_not_abort_the_sweep_and_its_run_is_ended() {
     let edge = Arc::new(TestEdge::new());
@@ -1395,8 +1421,8 @@ async fn a_bad_session_id_lost_run_does_not_abort_the_sweep_and_its_run_is_ended
     );
 }
 
-// The skipped run comes back beside the swept ones, with its session text and
-// why that names no stream, so its caller can say it.
+/// The skipped run comes back beside the swept ones, with its session text and
+/// why that names no stream, so its caller can say it.
 #[tokio::test]
 async fn a_bad_session_id_lost_run_comes_back_skipped() {
     let edge = Arc::new(TestEdge::new());
@@ -1408,9 +1434,9 @@ async fn a_bad_session_id_lost_run_comes_back_skipped() {
     assert!(!reaped.skipped[0].why.is_empty());
 }
 
-// A skipped run is ENDED, so what it held is let go like a swept run's: its
-// checkout through the reaper's releases (told where it worked) and its
-// containers through the container leg (by its run). Owner ruling 2026-12-04.
+/// A skipped run is ENDED, so what it held is let go like a swept run's: its
+/// checkout through the reaper's releases (told where it worked) and its
+/// containers through the container leg (by its run). Owner ruling 2026-12-04.
 #[tokio::test]
 async fn a_skipped_runs_checkout_and_container_are_released() {
     let edge = Arc::new(TestEdge::new());
@@ -1454,8 +1480,8 @@ async fn a_skipped_runs_checkout_and_container_are_released() {
     );
 }
 
-// Ruling 95: a STARTED run whose holder is proven gone is ended
-// `RecordRunnerLost`, for runner loss, and its incarnation closed.
+/// Ruling 95: a STARTED run whose holder is proven gone is ended
+/// `RecordRunnerLost`, for runner loss, and its incarnation closed.
 #[tokio::test]
 async fn a_run_proven_lost_after_its_runner_started_is_ended_for_runner_loss() {
     let edge = Arc::new(TestEdge::new());
@@ -1470,9 +1496,9 @@ fn lost_end() -> (EndCause, String) {
     lost()
 }
 
-// The race forced: two processes find the same run lost; the second's record
-// is a DUPLICATE (keyed by the run), the run ends once, its incarnation is
-// closed once, neither fails.
+/// The race forced: two processes find the same run lost; the second's record
+/// is a DUPLICATE (keyed by the run), the run ends once, its incarnation is
+/// closed once, neither fails.
 #[tokio::test]
 async fn two_reapers_that_find_the_same_run_lost_end_it_once() {
     let edge = Arc::new(TestEdge::new());
@@ -1484,9 +1510,9 @@ async fn two_reapers_that_find_the_same_run_lost_end_it_once() {
     assert_eq!(closed(&edge).await.len(), 1);
 }
 
-// The re-read the reaper makes before it records: a run owed a runner whose
-// runner started since it was found is not orphaned, and a run that ended
-// since stays as it ended.
+/// The re-read the reaper makes before it records: a run owed a runner whose
+/// runner started since it was found is not orphaned, and a run that ended
+/// since stays as it ended.
 #[tokio::test]
 async fn a_run_whose_runner_started_since_it_was_found_is_not_ended() {
     let edge = Arc::new(TestEdge::new());
@@ -1505,9 +1531,9 @@ async fn a_run_whose_runner_started_since_it_was_found_is_not_ended() {
     assert!(ends(&edge).await.is_empty());
 }
 
-// S18: a lost run's turn in flight is ended failed, runner-lost, BEFORE the
-// run's end (after it the run records no turn's end), so its owner is told;
-// a second reap fails it no second time.
+/// S18: a lost run's turn in flight is ended failed, runner-lost, BEFORE the
+/// run's end (after it the run records no turn's end), so its owner is told;
+/// a second reap fails it no second time.
 #[tokio::test]
 async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
     let edge = Arc::new(TestEdge::new());
@@ -1546,9 +1572,9 @@ async fn a_lost_runs_turn_in_flight_ends_failed_before_the_run_ends() {
     );
 }
 
-// What a lease's lapse leaves: the run is ended already (by the scheduler's
-// alarm), and what follows it is owed: the session's incarnation closed
-// `orphaned`, once.
+/// What a lease's lapse leaves: the run is ended already (by the scheduler's
+/// alarm), and what follows it is owed: the session's incarnation closed
+/// `orphaned`, once.
 #[tokio::test]
 async fn a_run_the_lease_ended_is_followed_up_without_ending_it_again() {
     let edge = Arc::new(TestEdge::new());
@@ -1569,8 +1595,8 @@ async fn a_run_the_lease_ended_is_followed_up_without_ending_it_again() {
     assert_eq!(closed(&edge).await.len(), 1);
 }
 
-// Ownership (P5): a run whose lease this process holds is its own, launched
-// as ever; one another holder leased is left to that holder.
+/// Ownership (P5): a run whose lease this process holds is its own, launched
+/// as ever; one another holder leased is left to that holder.
 #[tokio::test]
 async fn a_run_whose_lease_this_process_holds_is_launched_and_another_holders_is_left() {
     let edge = Arc::new(TestEdge::new());
@@ -1647,8 +1673,8 @@ async fn owed_unminted(edge: &TestEdge, session: &str) {
     .unwrap();
 }
 
-// A run is launched once ITS session's mint and loadout are recorded: another
-// run's being so, even at the same incarnation, makes nothing else ready.
+/// A run is launched once ITS session's mint and loadout are recorded: another
+/// run's being so, even at the same incarnation, makes nothing else ready.
 #[tokio::test]
 async fn a_run_is_launchable_by_its_own_record_not_by_another_runs() {
     const UNMINTED: &str = "5f0c7a52-2222-5222-8222-000000000002";
@@ -1701,8 +1727,8 @@ impl crate::Releases for Releasing {
     }
 }
 
-// OD-19: what a lost run held is let go through the reaper's releases, told
-// where it worked, and what that came to is in its answer.
+/// OD-19: what a lost run held is let go through the reaper's releases, told
+/// where it worked, and what that came to is in its answer.
 #[tokio::test]
 async fn a_lost_runs_checkout_is_released_through_the_reapers_releases() {
     let edge = Arc::new(TestEdge::new());
@@ -1739,6 +1765,8 @@ impl isolation_ports::ContainerReleases for RemovesContainers {
     }
 }
 
+/// A lost run's containers are released through the container leg, asked by the run's id, and
+/// its answer is reported.
 #[tokio::test]
 async fn a_lost_runs_containers_are_released_through_the_container_leg_by_its_run() {
     let edge = Arc::new(TestEdge::new());
@@ -1803,9 +1831,9 @@ impl run_ports::Engine for TellsUserHome {
     }
 }
 
-// The user's home the composition root resolved (USERPROFILE on Windows)
-// reaches the engine from the order as it was placed: a `session_home: host`
-// engine is given it, never the environment's HOME.
+/// The user's home the composition root resolved (USERPROFILE on Windows)
+/// reaches the engine from the order as it was placed: a `session_home: host`
+/// engine is given it, never the environment's HOME.
 #[tokio::test]
 async fn the_users_home_reaches_the_engine_as_the_order_placed_it() {
     let mut placed = order("fake");
@@ -1849,10 +1877,10 @@ async fn started_in(edge: &Arc<TestEdge>) -> String {
         .expect("a runner started")
 }
 
-// j002200 "The same run lands in the workspace its axis dictates": the
-// engine is placed in the checkout, as every launch's setup is, in the
-// launcher's prepare: its home is prepared for it, its command runs in it,
-// and its start says so.
+/// j002200 "The same run lands in the workspace its axis dictates": the
+/// engine is placed in the checkout, as every launch's setup is, in the
+/// launcher's prepare: its home is prepared for it, its command runs in it,
+/// and its start says so.
 #[tokio::test]
 async fn a_worktree_run_is_prepared_driven_and_recorded_in_its_checkout() {
     use crate::fakes::{worktree_checkout, worktree_order, ScriptedWorkspaces, WORK_DIR};
@@ -1874,8 +1902,8 @@ async fn a_worktree_run_is_prepared_driven_and_recorded_in_its_checkout() {
     assert_eq!(asked[0].agent, "reviewer");
 }
 
-// A worktree is never replaced by the live project: outside git the launch
-// fails with the coded refusal and nothing starts.
+/// A worktree is never replaced by the live project: outside git the launch
+/// fails with the coded refusal and nothing starts.
 #[tokio::test]
 async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_project() {
     use crate::fakes::{worktree_order, worktree_unavailable, ScriptedWorkspaces};
@@ -1895,8 +1923,8 @@ async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_pr
     );
 }
 
-// The end a launch that prepared nothing records carries the cause as its
-// code and args, not only as the English `detail` of the same end.
+/// The end a launch that prepared nothing records carries the cause as its
+/// code and args, not only as the English `detail` of the same end.
 #[tokio::test]
 async fn a_launch_that_prepares_nothing_records_the_cause_as_a_code_and_args() {
     use crate::fakes::{worktree_order, worktree_unavailable, ScriptedWorkspaces};
@@ -1928,8 +1956,8 @@ async fn a_launch_that_prepares_nothing_records_the_cause_as_a_code_and_args() {
     );
 }
 
-// A worktree the port refuses (an occupant it will not adopt, a git that
-// hung) starts nothing: the launch fails, deterministically.
+/// A worktree the port refuses (an occupant it will not adopt, a git that
+/// hung) starts nothing: the launch fails, deterministically.
 #[tokio::test]
 async fn a_refused_worktree_ends_the_run_as_a_failed_launch() {
     use crate::fakes::{worktree_order, worktree_refused, ScriptedWorkspaces};
@@ -1951,8 +1979,8 @@ async fn a_refused_worktree_ends_the_run_as_a_failed_launch() {
         RunEvent::RunEnded(ended) if ended.cause == EndCause::LaunchFailed)));
 }
 
-// A launcher with no workspaces port refuses a worktree run; it is never
-// placed in the project.
+/// A launcher with no workspaces port refuses a worktree run; it is never
+/// placed in the project.
 #[tokio::test]
 async fn a_worktree_run_with_no_workspaces_port_is_refused() {
     let mut rig = rig(
@@ -1973,7 +2001,7 @@ async fn a_worktree_run_with_no_workspaces_port_is_refused() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
-// The live project asks the port nothing.
+/// The live project asks the port nothing.
 #[tokio::test]
 async fn a_run_in_the_project_asks_no_workspace() {
     use crate::fakes::{worktree_checkout, ScriptedWorkspaces};
@@ -1986,9 +2014,9 @@ async fn a_run_in_the_project_asks_no_workspace() {
     assert_eq!(started_in(&rig.edge).await, "/work/proj");
 }
 
-// Owner ruling 2026-11-12 (Q2): a checkout is let go once its engine is over:
-// removed when clean, through the workspaces port, which removes it
-// WIP-safely and says what it left.
+/// Owner ruling 2026-11-12 (Q2): a checkout is let go once its engine is over:
+/// removed when clean, through the workspaces port, which removes it
+/// WIP-safely and says what it left.
 #[tokio::test]
 async fn a_checkout_is_released_through_the_workspaces_port() {
     use crate::fakes::{worktree_checkout, worktree_order, ScriptedWorkspaces};
@@ -2011,7 +2039,7 @@ async fn a_checkout_is_released_through_the_workspaces_port() {
     );
 }
 
-// A launcher that makes no worktrees removes none.
+/// A launcher that makes no worktrees removes none.
 #[tokio::test]
 async fn a_launcher_with_no_workspaces_leaves_a_checkout() {
     let rig = rig(
@@ -2031,9 +2059,9 @@ async fn a_launcher_with_no_workspaces_leaves_a_checkout() {
     ));
 }
 
-// A placed engine works outside the project: the launch names the live
-// project to it, and so to its hook processes and the agent's own `ctxloom`
-// calls, as CTXLOOM_ROOT, over any the caller had, and no entry replaces it.
+/// A placed engine works outside the project: the launch names the live
+/// project to it, and so to its hook processes and the agent's own `ctxloom`
+/// calls, as CTXLOOM_ROOT, over any the caller had, and no entry replaces it.
 #[tokio::test]
 async fn the_engine_is_told_the_live_project_whatever_its_workspace() {
     use crate::fakes::{worktree_checkout, worktree_order, ScriptedWorkspaces};
@@ -2061,7 +2089,7 @@ async fn the_engine_is_told_the_live_project_whatever_its_workspace() {
     assert_ne!(seen[0].cwd.as_deref(), Some("/work/proj"), "placed");
 }
 
-// An order with no project names none.
+/// An order with no project names none.
 #[tokio::test]
 async fn an_order_with_no_project_names_no_root() {
     let mut order = order("fake");
@@ -2078,12 +2106,12 @@ async fn an_order_with_no_project_names_no_root() {
         .contains_key(run_ports::ROOT_VARIABLE));
 }
 
-// The trust entry (plan §6): an engine that keys its state by the directory
-// it runs in (claude's `.claude.json`, `projects.<cwd>.hasTrustDialogAccepted`,
-// which `seeded_state` writes from `PrepareRequest.cwd`) is prepared with the
-// checkout's path as the workspaces port gave it, which `GitWorkspaces`
-// resolves (macOS's `/private/var`), so the checkout is the directory
-// trusted, not the project.
+/// The trust entry (plan §6): an engine that keys its state by the directory
+/// it runs in (claude's `.claude.json`, `projects.<cwd>.hasTrustDialogAccepted`,
+/// which `seeded_state` writes from `PrepareRequest.cwd`) is prepared with the
+/// checkout's path as the workspaces port gave it, which `GitWorkspaces`
+/// resolves (macOS's `/private/var`), so the checkout is the directory
+/// trusted, not the project.
 #[tokio::test]
 async fn the_engines_state_is_keyed_by_the_checkout_it_is_placed_in() {
     use crate::fakes::{worktree_checkout, worktree_order, Merging, ScriptedWorkspaces, WORK_DIR};
@@ -2103,8 +2131,8 @@ async fn the_engines_state_is_keyed_by_the_checkout_it_is_placed_in() {
     );
 }
 
-// Owner ruling 2026-11-12: what the run's selection carries rides its launch,
-// handed to the engine's prepare whatever its workspace.
+/// Owner ruling 2026-11-12: what the run's selection carries rides its launch,
+/// handed to the engine's prepare whatever its workspace.
 #[tokio::test]
 async fn the_engine_is_prepared_with_the_launchs_surfaces() {
     let engine = ScriptedEngine::answering("A", None);
@@ -2123,9 +2151,9 @@ async fn the_engine_is_prepared_with_the_launchs_surfaces() {
     assert_eq!(prepared[0].surfaces, order.surfaces);
 }
 
-// Owner ruling 2026-11-12 (Q3): what a launch carries that its engine reads
-// only from where it works is written into the session's checkout, hidden
-// from git there, and taken out at its release, before the checkout goes.
+/// Owner ruling 2026-11-12 (Q3): what a launch carries that its engine reads
+/// only from where it works is written into the session's checkout, hidden
+/// from git there, and taken out at its release, before the checkout goes.
 #[tokio::test]
 async fn files_the_engine_reads_where_it_works_go_into_its_checkout_and_out_at_release() {
     use crate::fakes::{
@@ -2168,8 +2196,8 @@ async fn files_the_engine_reads_where_it_works_go_into_its_checkout_and_out_at_r
     );
 }
 
-// A file the engine says is executable (a skill's declared script, step 3)
-// is written executable in its home; every other one is not.
+/// A file the engine says is executable (a skill's declared script, step 3)
+/// is written executable in its home; every other one is not.
 #[tokio::test]
 async fn a_home_file_the_engine_says_is_executable_is_written_executable() {
     use crate::fakes::{Placing, PLACED_SCRIPT};
@@ -2189,8 +2217,8 @@ async fn a_home_file_the_engine_says_is_executable_is_written_executable() {
     assert!(!rig.records.is_executable(HARP, "home/ctx.md"));
 }
 
-// In the live project nothing of it is written: the project is not the
-// launch's to write.
+/// In the live project nothing of it is written: the project is not the
+/// launch's to write.
 #[tokio::test]
 async fn files_the_engine_reads_where_it_works_never_go_into_the_live_project() {
     use crate::fakes::{worktree_order, worktree_unavailable, Placing, ScriptedWorkspaces};
@@ -2207,9 +2235,9 @@ async fn files_the_engine_reads_where_it_works_never_go_into_the_live_project() 
     assert!(launched[0].checkout_files.is_empty());
 }
 
-// Owner, 2026-11-12 (Windows): std's spawn searches PATH for `<name>.exe`
-// alone, so the launch finds the program itself, on the command's own PATH,
-// and spawns the file found: a child's turn and the terminal's alike.
+/// Owner, 2026-11-12 (Windows): std's spawn searches PATH for `<name>.exe`
+/// alone, so the launch finds the program itself, on the command's own PATH,
+/// and spawns the file found: a child's turn and the terminal's alike.
 #[tokio::test]
 async fn the_program_found_is_the_file_spawned_for_a_turn_and_for_the_terminal() {
     for interactive in [false, true] {
@@ -2232,8 +2260,8 @@ async fn the_program_found_is_the_file_spawned_for_a_turn_and_for_the_terminal()
     }
 }
 
-// A program found on no directory of the PATH is not started, in the words
-// that say what was looked for and where; nothing is spawned.
+/// A program found on no directory of the PATH is not started, in the words
+/// that say what was looked for and where; nothing is spawned.
 #[tokio::test]
 async fn a_program_found_nowhere_is_not_started_naming_what_was_searched() {
     let missing = run_ports::ProgramNotFound {
@@ -2260,10 +2288,10 @@ async fn a_program_found_nowhere_is_not_started_naming_what_was_searched() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
-// std refuses a batch file an argument of more than one line ("batch file
-// arguments are invalid"): on Windows the terminal's multi-line opening
-// prompt to a `claude.cmd` is refused, typed, before the spawn. One line, an
-// executable, or another OS is spawned.
+/// std refuses a batch file an argument of more than one line ("batch file
+/// arguments are invalid"): on Windows the terminal's multi-line opening
+/// prompt to a `claude.cmd` is refused, typed, before the spawn. One line, an
+/// executable, or another OS is spawned.
 #[tokio::test]
 async fn a_batch_files_multi_line_prompt_is_refused_before_the_spawn_on_windows() {
     let launch = |os: &str, prompt: &str, found: &str| {
@@ -2307,8 +2335,8 @@ async fn a_batch_files_multi_line_prompt_is_refused_before_the_spawn_on_windows(
     }
 }
 
-// Ruling 168's seam at the launch: the launcher asks the engine of the name,
-// and an engine it cannot drive says nothing.
+/// Ruling 168's seam at the launch: the launcher asks the engine of the name,
+/// and an engine it cannot drive says nothing.
 #[test]
 fn the_launcher_asks_the_named_engine_for_its_advice() {
     let engine = ScriptedEngine {
@@ -2338,17 +2366,17 @@ fn rig_quiet() -> Rig {
     )
 }
 
-// Owner, 2026-11-19 evening: a turn is waited on by PARKING a thread, and
-// never a runtime worker (`finish` blocks). Forced, no sleep: a runtime of ONE
-// worker, a turn whose command is held at a point the test releases, and an
-// unrelated task that must run meanwhile. With the wait on the worker it
-// never does (the bound only turns that hang into a failure).
+/// Owner, 2026-11-19 evening: a turn is waited on by PARKING a thread, and
+/// never a runtime worker (`finish` blocks). Forced, no sleep: a runtime of ONE
+/// worker, a turn whose command is held at a point the test releases, and an
+/// unrelated task that must run meanwhile. With the wait on the worker it
+/// never does (the bound only turns that hang into a failure).
 #[test]
 fn a_parked_turn_does_not_take_the_only_worker() {
     parked_turn_leaves_the_worker(false);
 }
 
-// The terminal session is waited on the same way.
+/// The terminal session is waited on the same way.
 #[test]
 fn a_parked_terminal_session_does_not_take_the_only_worker() {
     parked_turn_leaves_the_worker(true);
@@ -2410,7 +2438,7 @@ impl run_ports::Parks for BlockingPool {
     }
 }
 
-// `parks_turns` says what `with_parks` set, and a new launcher parks nothing.
+/// `parks_turns` says what `with_parks` set, and a new launcher parks nothing.
 #[test]
 fn a_launcher_parks_its_turns_only_once_told_to() {
     let rig = rig(

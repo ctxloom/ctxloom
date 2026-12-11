@@ -1,8 +1,8 @@
 //! The `--format` matrix (D28): json and text only. A dropped format is
 //! refused like any unknown one: a usage refusal, exit 48, naming the formats
-//! there are. An empty list is `[]` in json and `(none)` in text. Off a
-//! terminal the format is json (a terminal is not testable here: a process
-//! run by these tests has a pipe for stdout).
+//! there are. Off a terminal the format is json (a terminal is not testable
+//! here: a process run by these tests has a pipe for stdout). How an empty
+//! list renders in each format is the wiring's `test sample` test.
 
 use super::{run, Ran};
 use serde_json::json;
@@ -18,6 +18,7 @@ fn sample(format: &str, empty: bool) -> Ran {
     run(&args)
 }
 
+/// `--format json` prints the sample list as its JSON document, with nothing on stderr.
 #[test]
 fn test_json_is_the_sample_document() {
     let ran = sample("json", false);
@@ -29,6 +30,7 @@ fn test_json_is_the_sample_document() {
     assert_eq!(ran.stderr, "");
 }
 
+/// `--format text` prints the rows for people, and what it prints is not JSON.
 #[test]
 fn test_text_is_for_people_not_json() {
     let ran = sample("text", false);
@@ -39,16 +41,7 @@ fn test_text_is_for_people_not_json() {
     assert_eq!(ran.stderr, "");
 }
 
-#[test]
-fn test_an_empty_list_is_brackets_in_json_and_none_in_text() {
-    let json = sample("json", true);
-    assert_eq!(json.code, 0, "{}", json.said());
-    assert_eq!(json.json(), json!([]));
-    let text = sample("text", true);
-    assert_eq!(text.code, 0, "{}", text.said());
-    assert_eq!(text.stdout.trim_end(), "(none)");
-}
-
+/// With no `--format`, output to a pipe is JSON, empty lists included.
 #[test]
 fn test_off_a_terminal_the_format_is_json() {
     let ran = run(&["test", "sample"]);
@@ -58,6 +51,7 @@ fn test_off_a_terminal_the_format_is_json() {
     assert_eq!(empty.json(), json!([]), "{}", empty.said());
 }
 
+/// The dropped formats (yaml, toml, markdown) are refused exactly as an unknown one is, before or after the verb: a usage refusal on stdout naming the format given and the two there are.
 #[test]
 fn test_the_dropped_formats_are_refused_like_any_unknown_one() {
     // A format nobody ever had: the shape every refusal must share.
@@ -87,6 +81,7 @@ fn test_the_dropped_formats_are_refused_like_any_unknown_one() {
     }
 }
 
+/// `--format=yaml` is refused as `--format yaml` is.
 #[test]
 fn test_the_equals_spelling_is_refused_the_same() {
     let ran = run(&["--format=yaml", "test", "sample"]);

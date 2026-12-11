@@ -77,9 +77,9 @@ fn detached() -> FeedError {
     }
 }
 
-// A message sent is a Feed down the runner's streams. The runner, not the
-// daemon, records it fed once it told the engine (one push down, one fact
-// up): to the daemon it is held, neither fed nor to be sent again.
+/// A message sent is a Feed down the runner's streams. The runner, not the
+/// daemon, records it fed once it told the engine (one push down, one fact
+/// up): to the daemon it is held, neither fed nor to be sent again.
 #[test]
 fn a_message_is_fed_down_the_runners_streams_and_held() {
     let streams = Arc::new(Streams::default());
@@ -104,8 +104,8 @@ fn a_message_is_fed_down_the_runners_streams_and_held() {
     );
 }
 
-// A steer joined to the turn in flight cites the page that joined it and
-// goes into the turn it joined.
+/// A steer joined to the turn in flight cites the page that joined it and
+/// goes into the turn it joined.
 #[test]
 fn a_joined_steer_is_fed_into_the_turn_it_joined() {
     let streams = Arc::new(Streams::default());
@@ -125,10 +125,10 @@ fn a_joined_steer_is_fed_into_the_turn_it_joined() {
     ));
 }
 
-// The risk of a synchronous feed over an asynchronous link: a runner that is
-// not attached, or has not read what it was sent, takes nothing. The send
-// answers at once with why, and hands the token back so a later round's
-// feed still holds the right.
+/// The risk of a synchronous feed over an asynchronous link: a runner that is
+/// not attached, or has not read what it was sent, takes nothing. The send
+/// answers at once with why, and hands the token back so a later round's
+/// feed still holds the right.
 #[test]
 fn a_runner_that_cannot_take_it_hands_the_token_back() {
     let backlogged = FeedError::RunnerBacklogged {
@@ -153,8 +153,8 @@ fn a_runner_that_cannot_take_it_hands_the_token_back() {
     }
 }
 
-// A clear is a Clear down the streams, naming its id and the page that
-// handed it, taken now; a runner that is not attached takes none.
+/// A clear is a Clear down the streams, naming its id and the page that
+/// handed it, taken now; a runner that is not attached takes none.
 #[test]
 fn a_clear_is_told_the_runner_with_its_id_and_page() {
     let clearing = Clearing {
@@ -182,8 +182,8 @@ fn a_clear_is_told_the_runner_with_its_id_and_page() {
     );
 }
 
-// An interrupt is told the runner citing the stop that asked it: asked, it
-// is true; a runner that is not attached was not asked.
+/// An interrupt is told the runner citing the stop that asked it: asked, it
+/// is true; a runner that is not attached was not asked.
 #[test]
 fn an_interrupt_is_told_the_runner() {
     let streams = Arc::new(Streams::default());
@@ -198,9 +198,9 @@ fn an_interrupt_is_told_the_runner() {
     );
 }
 
-// An end is a Close down the streams with its grace and the page that asked
-// it (none when nothing recorded did), answered at once: the engine's exit
-// is the runner's to record when it comes, so none is known here.
+/// An end is a Close down the streams with its grace and the page that asked
+/// it (none when nothing recorded did), answered at once: the engine's exit
+/// is the runner's to record when it comes, so none is known here.
 #[test]
 fn an_end_is_a_close_answered_without_waiting_for_the_exit() {
     let streams = Arc::new(Streams::default());
@@ -235,10 +235,4 @@ fn an_end_is_a_close_answered_without_waiting_for_the_exit() {
         child(&Streams::refusing(detached())).end(Duration::from_secs(5), None),
         Err(ChildError::Feed(detached()))
     );
-}
-
-// The pid is the one the runner's spawn gave.
-#[test]
-fn its_pid_is_the_runners() {
-    assert_eq!(child(&Arc::new(Streams::default())).pid(), 4242);
 }

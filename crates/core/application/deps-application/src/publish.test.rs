@@ -33,7 +33,8 @@ fn push(bundle: &str, remote: &str) -> PushRequest {
     }
 }
 
-// bundle.feature: Pushing a bundle to a plain git remote lands its tree there
+/// A push to a plain git remote lands the bundle's whole tree as one commit on top of the
+/// existing history, keeps the local source, and reports the target path, title and size.
 #[test]
 fn test_a_push_lands_the_whole_tree_as_one_commit_beside_what_was_there() {
     let fx = authored();
@@ -70,6 +71,7 @@ fn test_a_push_lands_the_whole_tree_as_one_commit_beside_what_was_there() {
     assert!(fx.files.has_authored("authored"), "a push keeps the source");
 }
 
+/// A push with no remote named goes to the default remote, and its message becomes the title.
 #[test]
 fn test_a_push_with_a_message_and_to_the_default_remote() {
     let fx = authored();
@@ -85,6 +87,8 @@ fn test_a_push_with_a_message_and_to_the_default_remote() {
     );
 }
 
+/// A push that changes nothing reports the commit already at the tip rather than making a new
+/// one.
 #[test]
 fn test_a_push_that_changes_nothing_reports_the_commit_already_at_the_tip() {
     let fx = authored();
@@ -94,6 +98,8 @@ fn test_a_push_that_changes_nothing_reports_the_commit_already_at_the_tip() {
     assert_eq!(first.commit_sha, second.commit_sha);
 }
 
+/// A push is refused with its own reason when --pr meets a plain git remote, no remote is given
+/// or known, the bundle is missing, or the remote is unreachable.
 #[test]
 fn test_a_push_that_cannot_go_is_refused_naming_why() {
     let fx = authored();
@@ -128,6 +134,8 @@ fn test_a_push_that_cannot_go_is_refused_naming_why() {
     }
 }
 
+/// A move to a remote publishes the bundle and leaves removing the source to the caller, once
+/// the remote holds it.
 #[test]
 fn test_a_move_to_a_remote_publishes_and_leaves_the_source_to_the_caller_to_take() {
     let fx = authored();
@@ -148,8 +156,8 @@ fn test_a_move_to_a_remote_publishes_and_leaves_the_source_to_the_caller_to_take
     );
 }
 
-// A preview resolves and refuses as the push would, and publishes nothing:
-// the remote's tip stays where it was and no commit is named.
+/// A push preview resolves and refuses as the push would, names the target, and publishes
+/// nothing: no commit is named and the tip stays put.
 #[test]
 fn test_a_push_preview_names_where_it_would_go_and_publishes_nothing() {
     let fx = authored();
@@ -174,7 +182,7 @@ fn test_a_push_preview_names_where_it_would_go_and_publishes_nothing() {
     assert!(matches!(refused, AppError::BundleNotFound { .. }));
 }
 
-// A move's preview publishes nothing either.
+/// A move preview names its destination and publishes nothing.
 #[test]
 fn test_a_move_preview_publishes_nothing() {
     let fx = authored();
@@ -190,8 +198,8 @@ fn test_a_move_preview_publishes_nothing() {
     assert_eq!(fx.remotes.head(URL), before);
 }
 
-// bundle.feature: A destination that is neither a remote nor a directory is
-// refused, and the source stays
+/// A move to a destination that is not a remote, a missing bundle or an unreachable remote is
+/// refused, naming the known remotes, and the source stays.
 #[test]
 fn test_a_move_that_cannot_land_leaves_the_source_alone() {
     let fx = authored();
@@ -264,9 +272,8 @@ fn pr(bundle: &str, remote: &str) -> PushRequest {
     }
 }
 
-// Plan 8.2 `bundle push --pr` via Forge: the tree is one commit on a new
-// branch of the remote's repository, and a pull request from it into the
-// default branch; nothing is pushed to the default branch.
+/// push --pr commits the tree to a new branch through the remote's forge and opens a pull
+/// request into the default branch, pushing nothing to the default branch.
 #[test]
 fn test_push_with_pr_opens_a_pull_request_through_the_remote_s_forge() {
     let fx = on_github();
@@ -314,8 +321,8 @@ fn test_push_with_pr_opens_a_pull_request_through_the_remote_s_forge() {
     );
 }
 
-// publish.go SplitTitleBody and buildPRBody: the message's first line is the
-// title, the rest the body, above the footer.
+/// A message's first line is the pull request's title and the rest its body, above the standard
+/// footer.
 #[test]
 fn test_the_message_s_first_line_is_the_title_and_the_rest_the_body() {
     let fx = on_github();
@@ -335,8 +342,8 @@ fn test_the_message_s_first_line_is_the_title_and_the_rest_the_body() {
     );
 }
 
-// publish.go fitPRTitle: a title over 72 characters is cut at a word and the
-// whole of it kept in the body.
+/// A title over 72 characters is cut at a word and kept whole in the body, while the commit
+/// keeps the whole subject.
 #[test]
 fn test_a_title_over_seventy_two_characters_is_cut_and_kept_whole_in_the_body() {
     let fx = on_github();
@@ -361,6 +368,7 @@ fn test_a_title_over_seventy_two_characters_is_cut_and_kept_whole_in_the_body() 
     assert_eq!(request.message, long, "the commit keeps the whole subject");
 }
 
+/// A title of exactly 72 characters is not cut and adds no full-title line.
 #[test]
 fn test_a_title_of_exactly_seventy_two_characters_is_not_cut() {
     let fx = on_github();
@@ -374,8 +382,7 @@ fn test_a_title_of_exactly_seventy_two_characters_is_not_cut() {
     assert!(!request.body.contains("Full title"));
 }
 
-// forge.go: a configured forge's API and token_env are honoured, and the
-// ambient GitHub token is not offered to another host.
+/// A configured forge's API URL and token variable are the ones used, not the public GitHub's.
 #[test]
 fn test_a_configured_forge_s_api_and_token_variable_are_the_ones_used() {
     let fx = authored();
@@ -392,7 +399,8 @@ fn test_a_configured_forge_s_api_and_token_variable_are_the_ones_used() {
     );
 }
 
-// publish.go pullRequestSupport: plain git has no API for it.
+/// push --pr to a plain git remote is refused because it has no API for pull requests, and
+/// nothing is opened or pushed.
 #[test]
 fn test_push_with_pr_to_a_plain_git_remote_is_refused_and_opens_nothing() {
     let fx = authored();
@@ -414,6 +422,8 @@ fn test_push_with_pr_to_a_plain_git_remote_is_refused_and_opens_nothing() {
     assert_eq!(fx.remotes.head(URL), head, "nothing was pushed either");
 }
 
+/// push --pr to an address that names no owner and repository is refused as a failed publish
+/// naming the address.
 #[test]
 fn test_push_with_pr_to_an_address_with_no_owner_and_repository_is_refused() {
     let fx = authored();
@@ -435,6 +445,8 @@ fn test_push_with_pr_to_an_address_with_no_owner_and_repository_is_refused() {
     assert!(fx.forge.opened().is_empty());
 }
 
+/// A forge failure while opening a pull request is a failed publish carrying the forge's
+/// reason.
 #[test]
 fn test_a_forge_that_fails_is_a_publish_that_failed_naming_why() {
     let fx = on_github();
@@ -457,8 +469,8 @@ fn test_a_forge_that_fails_is_a_publish_that_failed_naming_why() {
     }
 }
 
-// publish.go refuseEmptyPublish: a 0-byte file would replace the remote's
-// with nothing, by a pull request or by a push.
+/// A zero-byte file would replace the remote's with nothing, so it is refused before any push
+/// or pull request.
 #[test]
 fn test_a_file_with_nothing_in_it_is_refused_before_anything_is_published() {
     let fx = on_github();
@@ -481,7 +493,7 @@ fn test_a_file_with_nothing_in_it_is_refused_before_anything_is_published() {
     assert_eq!(fx.remotes.head(URL), head);
 }
 
-// `bundle move` to a remote publishes by git, as it did.
+/// A move to a GitHub remote publishes by git, never by pull request.
 #[test]
 fn test_a_move_to_a_github_remote_still_publishes_by_git_not_a_pull_request() {
     let fx = on_github();
@@ -497,9 +509,8 @@ fn test_a_move_to_a_github_remote_still_publishes_by_git_not_a_pull_request() {
     assert!(fx.forge.opened().is_empty());
 }
 
-// Owner ruling 2026-11-12: a push commits executable what the bundle's
-// skills' sidecars declare, by its path in the repository; a pull request
-// carries the same.
+/// A push and a pull request both commit as executable what the skills' sidecars declare, by
+/// path in the repository.
 #[test]
 fn test_a_push_and_a_pull_request_commit_executable_what_the_sidecars_declare() {
     let tree: &[(&str, &str)] = &[
@@ -526,9 +537,8 @@ fn test_a_push_and_a_pull_request_commit_executable_what_the_sidecars_declare() 
     assert_eq!(fx.forge.opened()[0].1.executable, want);
 }
 
-// Step 10b U9: `--to` is told apart before anything moves: a configured
-// remote is published here, a directory is the daemon's local move, and
-// anything else is refused naming the remotes there are.
+/// A move target is told apart before anything moves: a configured remote, a directory (the
+/// daemon's local move), or refused.
 #[test]
 fn test_a_move_target_is_a_remote_a_directory_or_refused() {
     let fx = Fixture::new();

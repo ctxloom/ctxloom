@@ -12,7 +12,8 @@ fn none_local(_: &str) -> bool {
     false
 }
 
-// shortname.go CanonicalizeShortRef: "<alias>/<bundle-path>[#<sel>/<item>]"
+/// A short reference of alias, bundle path and optional version and item
+/// expands to the canonical reference of that remote's repository.
 #[test]
 fn test_a_short_reference_expands_to_the_remote_s_canonical_reference() {
     for (short, canonical) in [
@@ -41,6 +42,8 @@ fn test_a_short_reference_expands_to_the_remote_s_canonical_reference() {
     }
 }
 
+/// Text that is not a short reference (no slash, unknown alias, empty parts, or
+/// already canonical) is returned unchanged.
 #[test]
 fn test_what_is_not_a_short_reference_is_left_as_it_is() {
     for raw in [
@@ -57,8 +60,8 @@ fn test_what_is_not_a_short_reference_is_left_as_it_is() {
     }
 }
 
-// A fetch address needs no registry: it is returned in the canonical
-// spelling (its repository path as written).
+/// A fetch address needs no registry: it is returned in the canonical spelling
+/// with its repository path as written.
 #[test]
 fn test_a_self_contained_address_is_respelled_without_the_registry() {
     assert_eq!(
@@ -79,7 +82,8 @@ fn test_a_self_contained_address_is_respelled_without_the_registry() {
     );
 }
 
-// Decision E: a project bundle spelled like a remote's wins.
+/// A project bundle spelled like a remote's short reference wins over the
+/// remote (decision E).
 #[test]
 fn test_a_local_bundle_of_the_same_spelling_wins_over_a_remote() {
     let local = |base: &str| base == "origin/demo";
@@ -90,8 +94,9 @@ fn test_a_local_bundle_of_the_same_spelling_wins_over_a_remote() {
     );
 }
 
-// reference.go ResolveRefString: a sibling named from a profile read out of a
-// repository is that repository's, at the commit the profile was read at.
+/// A sibling named from a profile read out of a repository belongs to that
+/// repository, at the commit the profile was read at, unless it carries its own
+/// version.
 #[test]
 fn test_a_sibling_reference_in_a_remote_profile_is_pinned_to_its_own_commit() {
     let within =
@@ -118,6 +123,8 @@ fn test_a_sibling_reference_in_a_remote_profile_is_pinned_to_its_own_commit() {
     }
 }
 
+/// A reference already naming its own source is not rewritten into the
+/// repository it was read from, and no source means no meaning.
 #[test]
 fn test_a_reference_that_names_its_own_source_is_left_alone() {
     let within = |reference: &str| within_repository(reference, "file:///srv/r.git", "abc1234");
@@ -138,8 +145,8 @@ fn test_a_reference_that_names_its_own_source_is_left_alone() {
     assert_eq!(within_repository("demo", "bundles", "abc1234"), "demo");
 }
 
-// A reference that is already self-contained is never read as an alias, even
-// where every alias would resolve.
+/// An already self-contained reference is never read as an alias, even where
+/// every alias would resolve.
 #[test]
 fn test_a_self_contained_reference_is_not_taken_for_an_alias() {
     let any = |_: &str| Some("https://github.com/x/y".to_string());
@@ -157,6 +164,8 @@ fn test_a_self_contained_reference_is_not_taken_for_an_alias() {
     }
 }
 
+/// A reference with an empty alias or an empty bundle is not an alias
+/// reference, even where every alias would resolve.
 #[test]
 fn test_an_empty_alias_or_bundle_is_not_an_alias_reference() {
     let any = |_: &str| Some("https://github.com/x/y".to_string());

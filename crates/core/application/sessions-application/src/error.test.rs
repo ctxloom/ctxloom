@@ -9,6 +9,7 @@ use sessions::SessionRejection;
 
 use super::{diagnostic_samples, AppError, Refusal, EN_US};
 
+/// Every diagnostic code of the crate starts with the crate's own name.
 #[test]
 fn the_codes_are_prefixed_with_the_crates_name() {
     let (name, _) = EN_US;
@@ -22,7 +23,8 @@ fn the_codes_are_prefixed_with_the_crates_name() {
     }
 }
 
-// Go: errNoSession: `no session named "x"`, with a fix naming the listing.
+/// A missing session is reported under its own code with the session name as its one arg, and exits
+/// as refused.
 #[test]
 fn no_session_names_the_harp() {
     let error = AppError::NoSession {
@@ -33,7 +35,7 @@ fn no_session_names_the_harp() {
     assert_eq!(error.exit(), Exit::REFUSED);
 }
 
-// A wrapper is its cause's diagnostic.
+/// A wrapped rejection or failure reports its cause's own code and args.
 #[test]
 fn a_wrapper_is_its_causes_diagnostic() {
     let rejection = SessionRejection::HarpInvalid {
@@ -47,9 +49,8 @@ fn a_wrapper_is_its_causes_diagnostic() {
     assert_eq!(failed.code(), "x-busy");
 }
 
-// The owner's rule for exit codes: 2 when the request is invalid on its own
-// content (a name no session may have), 1 when it ran against state and the
-// answer was negative.
+/// Exit codes follow the owner's rule: refused when the request is invalid on its own content or
+/// finds no session, failed when it ran against state and the answer was negative.
 #[test]
 fn exit_codes_follow_the_rule() {
     let invalid = AppError::Rejected(Report::of(&SessionRejection::HarpInvalid {
@@ -62,6 +63,8 @@ fn exit_codes_follow_the_rule() {
     assert_eq!(AppError::Failed(Report::new("x")).exit(), Exit::FAILED);
 }
 
+/// A dead-lettered error keeps its inner error's code and exit and carries the dead letters beside
+/// it.
 #[test]
 fn a_dead_lettered_error_is_its_errors_diagnostic_with_the_letters_beside_it() {
     let inner = AppError::NoSession {
@@ -77,7 +80,7 @@ fn a_dead_lettered_error_is_its_errors_diagnostic_with_the_letters_beside_it() {
     assert_eq!(error.dead_letters(), [letter]);
 }
 
-// Go: harpPurgeRefusal, each ends with what was NOT done.
+/// Each purge refusal (not proven dead, kept, retained, lock held) has its own stable code.
 #[test]
 fn the_refusals_have_codes_and_the_arg_their_fix_needs() {
     let dead = Refusal::NotProvenDead {
@@ -102,9 +105,8 @@ fn the_refusals_have_codes_and_the_arg_their_fix_needs() {
     assert_eq!(held.code(), "sessions-application-refused-lock-held");
 }
 
-// Every sample says its code (Display is the code then the args, never
-// English), its catalog message uses exactly its args, and the samples are
-// not empty.
+/// Every sample displays as its code (with args only when it has any), and its catalog message uses
+/// exactly its args.
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     let catalogs: Vec<&str> = crate::CATALOGS.iter().map(|(_, c)| *c).collect();

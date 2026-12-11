@@ -32,7 +32,7 @@ fn update(
     (out.result, mem)
 }
 
-// config_save.go saveLocked
+/// Replacing a config section writes it whole with sorted keys, and keeps every other part of the file.
 #[test]
 fn test_a_section_is_replaced_whole_sorted_and_the_rest_of_the_file_is_kept() {
     let layer = "# mine\nschema_version: 11\nsync:\n  on_run: none # kept\nagents:\n  b:\n    profiles: [x]\n";
@@ -52,6 +52,7 @@ fn test_a_section_is_replaced_whole_sorted_and_the_rest_of_the_file_is_kept() {
     );
 }
 
+/// The edit callback is given no current value when the section is absent, and what it returns is written.
 #[test]
 fn test_the_edit_sees_none_where_the_section_is_not_there() {
     let (out, mem) = update(&[CONFIG], Scope::Project, "companions", |current| {
@@ -68,6 +69,7 @@ fn test_the_edit_sees_none_where_the_section_is_not_there() {
     );
 }
 
+/// Editing a section of a missing config file creates it with the current schema_version stamp and returns its path.
 #[test]
 fn test_a_file_that_is_not_there_is_made_with_the_generation_stamp() {
     let (out, mem) = update(&[], Scope::Home, "companions", |_| {
@@ -84,6 +86,7 @@ fn test_a_file_that_is_not_there_is_made_with_the_generation_stamp() {
     assert_eq!(mem.config(Scope::Project), None);
 }
 
+/// An edit that returns no value removes that section from the file.
 #[test]
 fn test_a_section_taken_out_is_taken_out_of_the_file() {
     let (out, mem) = update(
@@ -96,6 +99,7 @@ fn test_a_section_taken_out_is_taken_out_of_the_file() {
     assert_eq!(mem.config(Scope::Project).unwrap(), "schema_version: 11\n");
 }
 
+/// An edit that returns the section as it was, or removes an absent one, writes no file.
 #[test]
 fn test_a_change_that_changes_nothing_writes_nothing() {
     let (out, mem) = update(
@@ -111,7 +115,7 @@ fn test_a_change_that_changes_nothing_writes_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
-// readExistingConfig: a file that does not parse is never replaced
+/// readExistingConfig: a file that does not parse is never replaced
 #[test]
 fn test_a_file_that_does_not_parse_is_refused_and_not_written() {
     // The library loads first and refuses a corrupt config before any write; a
@@ -134,6 +138,7 @@ fn test_a_file_that_does_not_parse_is_refused_and_not_written() {
     );
 }
 
+/// When the edit callback fails, its error is returned and nothing is written.
 #[test]
 fn test_an_edit_that_fails_writes_nothing() {
     let (out, mem) = update(&[CONFIG], Scope::Project, "agents", |_| {
@@ -143,6 +148,7 @@ fn test_an_edit_that_fails_writes_nothing() {
     assert_eq!(mem.writes(), 0);
 }
 
+/// An edit whose result breaks the config schema is refused and the file keeps its old content.
 #[test]
 fn test_a_result_that_breaks_the_schema_is_refused_and_not_written() {
     let (out, mem) = update(&[CONFIG], Scope::Project, "session_reap_age", |_| {

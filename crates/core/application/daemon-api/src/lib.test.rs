@@ -1,5 +1,5 @@
-// The catalog test of the binary reads these: one value of every diagnostic
-// of the crate, each this crate's code.
+/// The catalog test of the binary reads these: one value of every diagnostic
+/// of the crate, each this crate's code.
 #[test]
 fn the_samples_hold_every_diagnostic_of_the_crate() {
     let codes: Vec<String> = crate::diagnostic_samples()
@@ -19,6 +19,9 @@ fn the_samples_hold_every_diagnostic_of_the_crate() {
             "daemon-api-runner-not-attached",
             "daemon-api-runner-backlogged",
             "daemon-api-runner-open-missing",
+            "daemon-api-runner-stream-missing",
+            "daemon-api-runner-write-empty",
+            "daemon-api-runner-id-malformed",
             "daemon-api-library-watch-gap",
             "daemon-api-run-launch-failed-child",
             "daemon-api-run-launch-failed",

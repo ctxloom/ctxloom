@@ -26,6 +26,7 @@ fn base(path: &str, text: &str) -> Base {
     }
 }
 
+/// A plan with no changes shapes into no step at all.
 #[test]
 fn test_nothing_planned_is_no_step() {
     assert_eq!(shape(Vec::new()), Ok(None));
@@ -37,6 +38,7 @@ fn test_nothing_planned_is_no_step() {
     assert_eq!(shape(vec![empty]), Ok(None));
 }
 
+/// A new bundle is one new directory of its files in the content tree.
 #[test]
 fn test_a_new_bundle_is_one_new_directory_of_its_files() {
     let planned = Planned::NewBundle {
@@ -54,6 +56,7 @@ fn test_a_new_bundle_is_one_new_directory_of_its_files() {
     );
 }
 
+/// A config layer is its config file replaced in its own tree, written over the text the use case read.
 #[test]
 fn test_a_layer_is_its_config_file_replaced_in_its_tree() {
     let planned = Planned::Layer {
@@ -71,9 +74,7 @@ fn test_a_layer_is_its_config_file_replaced_in_its_tree() {
     ));
 }
 
-// Step 10c U5: a file the scaffold writes below the tree's `.ctxloom`
-// (`init`'s) is that one file replaced in the content
-// tree; several are more than one change.
+/// A scaffold file below the tree's .ctxloom is that one file replaced in the content tree; several at once are more than one change per call and refused.
 #[test]
 fn test_a_scaffold_file_is_that_file_replaced_in_the_content_tree() {
     let one = Planned::TreeFiles {
@@ -101,9 +102,7 @@ fn test_a_scaffold_file_is_that_file_replaced_in_the_content_tree() {
     ));
 }
 
-// Step 10c U6: a tree written whole where it was not (a first init's
-// scaffold) is ONE new directory, the tree's root itself, in the content
-// tree.
+/// A tree written whole where there was none, as in a first init, is one new directory at the tree's root.
 #[test]
 fn test_a_new_tree_is_one_new_directory_at_the_trees_root() {
     let files = vec![put("config.yaml", "a"), put("remotes.yaml", "b")];
@@ -122,8 +121,7 @@ fn test_a_new_tree_is_one_new_directory_at_the_trees_root() {
     );
 }
 
-// What a root create leaves is each of its files at its own path (no
-// leading separator), the tree's private state left out.
+/// A create at the tree's root expects each file at its own path with no leading separator, leaving out the tree's private state.
 #[test]
 fn test_a_root_create_expects_each_file_at_its_own_path() {
     let root = Shape::Create {
@@ -149,6 +147,7 @@ fn test_a_root_create_expects_each_file_at_its_own_path() {
     );
 }
 
+/// One file written is a replace step and one file taken away is a trash step, each at its path in the bundle with the content id it was read as.
 #[test]
 fn test_one_file_written_or_taken_away_is_that_one_step() {
     let write = Planned::Changed {
@@ -187,6 +186,7 @@ fn test_one_file_written_or_taken_away_is_that_one_step() {
     );
 }
 
+/// A bundle taken away is one trash of its directory listing each of its files as the plan read them.
 #[test]
 fn test_a_bundle_taken_away_lists_its_files() {
     let gone = Planned::BundleGone {
@@ -202,6 +202,7 @@ fn test_a_bundle_taken_away_lists_its_files() {
     );
 }
 
+/// Several files into a directory that does not exist are one new directory, but the same files into an existing one are more than one change and refused.
 #[test]
 fn test_several_files_into_a_directory_nobody_has_are_one_new_directory() {
     let skill = Planned::Changed {
@@ -241,6 +242,7 @@ fn test_several_files_into_a_directory_nobody_has_are_one_new_directory() {
     );
 }
 
+/// Two files of an existing bundle, or two different writes in one plan, are more than one change per call and refused.
 #[test]
 fn test_two_files_of_an_existing_bundle_are_one_change_per_call() {
     let two = Planned::Changed {
@@ -282,6 +284,7 @@ fn evidence() -> Evidence {
     }
 }
 
+/// A write's intent names the content ids of what it writes, and what it expects to find afterwards, based on the file the plan read.
 #[test]
 fn test_an_intent_names_the_content_ids_of_what_it_writes() {
     let create = Shape::Create {
@@ -320,6 +323,7 @@ fn test_an_intent_names_the_content_ids_of_what_it_writes() {
     assert_eq!(command.new_oid, library_tree::content_id(b"a"));
 }
 
+/// A trash expects each of its files gone, and a file still present afterwards is read back with its id so the record is truthful.
 #[test]
 fn test_a_trash_expects_each_of_its_files_gone_and_what_is_left_is_read_back() {
     let git = Tree::default().file("content/bundles/v2/demo/kept.md", "k");
@@ -339,6 +343,7 @@ fn test_a_trash_expects_each_of_its_files_gone_and_what_is_left_is_read_back() {
     assert_eq!(left[1].oid, "k", "a file still there is read back");
 }
 
+/// A write's command book carries its request id as the command id and the tree as its cover, and a step-done fact carries its own external id.
 #[test]
 fn test_a_writes_book_carries_its_request_id_as_the_command_id() {
     use angzarr_embedded::v1::command_page::Body;
@@ -374,9 +379,7 @@ fn test_a_writes_book_carries_its_request_id_as_the_command_id() {
     assert_eq!(fact.origin.unwrap().external_id, "done:r:0");
 }
 
-// The step is made by the one atomic operation of its kind (step 10b U8):
-// a file replaced, a new directory created, a path trashed, each at the
-// step's path below its tree.
+/// Each step is made by the one atomic operation of its kind, replace, create, trash or purge, at the step's path below its tree; a sequence is no single operation.
 #[test]
 fn test_each_step_is_made_by_the_atomic_operation_of_its_kind() {
     use ctxloom_ports::Operation;
@@ -420,8 +423,7 @@ fn test_each_step_is_made_by_the_atomic_operation_of_its_kind() {
     assert_eq!(operation(&Shape::Sequence(vec![Shape::Purge])), None);
 }
 
-// A file the use case wrote executable stays so, written whole or in a
-// new directory.
+/// A file the use case wrote executable stays executable, whether written whole or into a new directory.
 #[test]
 fn test_an_executable_file_stays_executable_in_its_operation() {
     use ctxloom_ports::Operation;
@@ -460,8 +462,7 @@ fn test_an_executable_file_stays_executable_in_its_operation() {
     );
 }
 
-// G12: a lone removal's trash is kept 7 days (then purged by the daemon);
-// only a sequence's own trash, which its last step removes, is not.
+/// A lone removal's trash is kept for a retention period, then purged by the daemon, so it can be undone.
 #[test]
 fn test_a_lone_removal_is_kept_in_the_trash() {
     let trash = Shape::Trash {
@@ -501,9 +502,7 @@ fn forced_import() -> Vec<Planned> {
     ]
 }
 
-// Step 10b U9 (T28): a bundle taken away and made anew in one plan (a
-// forced import) is the sequence: the old tree into the trash, the new
-// one renamed in, then the trash slot removed.
+/// A bundle taken away and made anew in one plan is the sequence of trashing the old tree, creating the new one and purging the trash slot; a bundle gone and another made is still two changes, refused.
 #[test]
 fn test_a_bundle_replaced_whole_is_the_sequence_trash_create_purge() {
     let shaped = shape(forced_import()).unwrap().unwrap();
@@ -543,9 +542,7 @@ fn test_a_bundle_replaced_whole_is_the_sequence_trash_create_purge() {
     ));
 }
 
-// A sequence's intent lists its steps in order: its trash NOT kept (its
-// last step removes it, G12(a)), its last the purge of the request's own
-// slot, its first path judged on the token the caller saw.
+/// A sequence's intent lists its steps in order, with its own trash not kept, its last step the purge, and its first path judged on the token the caller saw; each step records what it leaves.
 #[test]
 fn test_a_sequences_intent_lists_its_steps_its_trash_its_own() {
     let shaped = shape(forced_import()).unwrap().unwrap();
@@ -619,9 +616,7 @@ fn test_a_sequences_intent_lists_its_steps_its_trash_its_own() {
     assert!(sent.payload.unwrap().type_url.ends_with("RunSequence"));
 }
 
-// A resumed sequence (T28) makes its steps from the intent it recorded;
-// the content a step writes is the re-plan's step of the same kind at the
-// same path, none when the re-plan has none there.
+/// A resumed sequence takes the content a step writes from the re-plan's step of the same kind at the same path, and none when the re-plan has none there.
 #[test]
 fn test_a_resumed_step_takes_its_content_from_the_replans_step_at_its_path() {
     let shaped = shape(forced_import()).unwrap().unwrap();
@@ -653,9 +648,7 @@ fn test_a_resumed_step_takes_its_content_from_the_replans_step_at_its_path() {
     assert_eq!(content_for(&command.steps[1], &elsewhere), None);
 }
 
-// A recorded step's operation: its own path for a trash, a move or a
-// purge, which need no content; the plan's step's content for a file or a
-// new directory, none (it cannot be made) without one.
+/// A recorded step is made from its own path for a trash, move or purge, and from the plan's content for a file or a new directory; without that content it cannot be made.
 #[test]
 fn test_a_recorded_step_is_made_with_the_plans_content() {
     use ctxloom_ports::Operation;
@@ -690,9 +683,7 @@ fn test_a_recorded_step_is_made_with_the_plans_content() {
     );
 }
 
-// Step 10b U9 (G12): `clean` is a sequence of trashes with no purge, so
-// each is KEPT 7 days; only a sequence that ends purging its own slot
-// keeps none.
+/// A sequence that does not end by purging its own slot, such as clean, keeps each trash for the retention period.
 #[test]
 fn test_a_sequence_with_no_purge_keeps_its_trash() {
     let clean = Shape::Sequence(vec![
@@ -714,8 +705,7 @@ fn test_a_sequence_with_no_purge_keeps_its_trash() {
         .all(|step| step.trash.as_ref().is_some_and(|t| t.keep)));
 }
 
-// A step on a path outside the library's pathspec (`cache/`, `sessions/`,
-// `state/`) leaves nothing the record follows: git never sees it.
+/// A step on a path outside the library's pathspec, such as cache, sessions or state, expects nothing the record follows, since git never sees it.
 #[test]
 fn test_a_step_outside_the_library_expects_nothing() {
     let cache = Shape::Trash {
@@ -751,10 +741,7 @@ fn test_a_step_outside_the_library_expects_nothing() {
     }
 }
 
-// Step 10b U9 (T28): an item taken away with its distilled form is several
-// removals: the sequence of their trashes (each kept, as a removal's is),
-// never one change per call. (A skill is one directory, its metadata inside
-// it, owner T27: its removal is one trash.)
+/// Several removals of one item, its file and its distilled form, are a sequence of trashes, each kept, rather than one change per call.
 #[test]
 fn test_several_removals_are_the_sequence_of_their_trashes() {
     let bases = vec![
@@ -822,9 +809,7 @@ fn test_several_removals_are_the_sequence_of_their_trashes() {
     ));
 }
 
-// Each step of a sequence is based on its own files: an item's distilled
-// form removed beside it carries the id of the distilled file, never the
-// first step's.
+/// Each step of a sequence is based on its own file's id, so a distilled form's removal never carries the first step's.
 #[test]
 fn test_a_sequences_steps_each_carry_their_own_bases() {
     let item = Shape::Sequence(vec![
@@ -858,10 +843,7 @@ fn test_a_sequences_steps_each_carry_their_own_bases() {
     );
 }
 
-// Step 10b U9 (QUESTIONS 1(a)): a bundle moved into another project is one
-// Move out of this tree, naming the other tree; its intent's `to_tree` says
-// so, it expects only its own files gone (the arrival is the other tree's
-// to record), and its operation renames into that tree.
+/// A bundle moved into another project is one move out of this tree naming the other tree, expecting only its own files gone, and made by a rename into that tree.
 #[test]
 fn test_a_bundle_moved_into_another_tree_is_one_move_out_of_this_one() {
     let planned = Planned::MovedInto {
@@ -921,10 +903,7 @@ fn test_a_bundle_moved_into_another_tree_is_one_move_out_of_this_one() {
     );
 }
 
-// T29 (S52, owner): several removals are one change only when they are one
-// item's (its file and its distilled form); a fragment and a prompt taken
-// away together are two, refused, each named (bundle.feature's
-// `--remove-fragment example --remove-command example`).
+/// Removals of two different items at once are two changes and refused, each named, while one item's file and distilled form stay one change.
 #[test]
 fn test_two_items_removed_together_are_two_changes_refused() {
     let two = Planned::Changed {

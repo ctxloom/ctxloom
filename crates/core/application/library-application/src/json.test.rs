@@ -13,8 +13,8 @@ fn doc(text: &str) -> Value {
         .clone()
 }
 
-// mutants: a scalar reads as the type it looks like (Go's yaml decode:
-// booleans, integers, else text).
+/// a scalar reads as the type it looks like (Go's yaml decode:
+/// booleans, integers, else text).
 #[test]
 fn test_a_scalar_reads_as_what_it_looks_like() {
     assert_eq!(scalar("true"), json!(true));
@@ -26,8 +26,8 @@ fn test_a_scalar_reads_as_what_it_looks_like() {
     assert_eq!(scalar("1.5"), json!("1.5"));
 }
 
-// mutants: a permissions block is an object of typed values, nesting kept;
-// anything else is `{}`.
+/// a permissions block is an object of typed values, nesting kept;
+/// anything else is `{}`.
 #[test]
 fn test_a_permissions_block_is_an_object_and_anything_else_is_empty() {
     let block = doc(
@@ -49,8 +49,8 @@ fn test_a_permissions_block_is_an_object_and_anything_else_is_empty() {
     assert_eq!(permissions(&Value::Null), json!({}));
 }
 
-// Ruling 67: a value on one line in YAML's flow form, keys sorted as the
-// config writer writes them: what is shown is what is written.
+/// Ruling 67: a value on one line in YAML's flow form, keys sorted as the
+/// config writer writes them: what is shown is what is written.
 #[test]
 fn test_a_value_in_flow_form_sorts_its_keys_as_written() {
     assert_eq!(
@@ -66,9 +66,9 @@ fn test_a_value_in_flow_form_sorts_its_keys_as_written() {
     assert_eq!(flow(&Value::Null), "null");
 }
 
-// Owner rulings 135, 137: an engine's permissions document is handed on as
-// JSON in the order it was written, nesting and lists kept, each scalar as
-// what it reads as; a key or a text that needs escaping is escaped.
+/// Owner rulings 135, 137: an engine's permissions document is handed on as
+/// JSON in the order it was written, nesting and lists kept, each scalar as
+/// what it reads as; a key or a text that needs escaping is escaped.
 #[test]
 fn test_a_document_is_json_text_in_the_order_it_was_written() {
     use super::{document, document_text};

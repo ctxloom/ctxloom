@@ -24,6 +24,9 @@ fn corp(registry: &Registry) -> ForgeEntry {
         .expect("the corp forge")
 }
 
+/// Upcasting a generation-1 forge moves its type to use and its api_url and
+/// token_env into the github block, removing the old keys and stamping
+/// generation 2.
 #[test]
 fn test_a_generation_1_forge_lifts_its_type_to_use_and_its_github_keys_into_the_github_block() {
     let tree = upcast(GEN1, PATH).unwrap();
@@ -49,6 +52,7 @@ fn test_a_generation_1_forge_lifts_its_type_to_use_and_its_github_keys_into_the_
     assert_eq!(at(&tree, "schema_version").as_deref(), Some("2"));
 }
 
+/// A generation-1 forge that names no type upcasts to use: git.
 #[test]
 fn test_a_generation_1_forge_with_no_type_is_use_git() {
     let tree = upcast(GEN1, PATH).unwrap();
@@ -56,6 +60,8 @@ fn test_a_generation_1_forge_with_no_type_is_use_git() {
     assert_eq!(at(&tree, "forges.plain.use").as_deref(), Some("git"));
 }
 
+/// The upcaster keeps every key it does not name, such as a remote's note and
+/// forge.
 #[test]
 fn test_the_upcaster_keeps_every_key_it_does_not_name() {
     let tree = upcast(GEN1, PATH).unwrap();
@@ -63,6 +69,8 @@ fn test_the_upcaster_keeps_every_key_it_does_not_name() {
     assert_eq!(at(&tree, "remotes.origin.forge").as_deref(), Some("corp"));
 }
 
+/// A generation-2 file reads its forge's kind from use and its API and token
+/// from the github block.
 #[test]
 fn test_a_generation_2_file_reads_its_forge_from_use_and_the_github_block() {
     let registry = Registry::decode(GEN2, PATH).unwrap();
@@ -73,6 +81,8 @@ fn test_a_generation_2_file_reads_its_forge_from_use_and_the_github_block() {
     assert_eq!(forge.base_url, "https://git.corp.example");
 }
 
+/// A generation-1 file written as it always was reads to the same forge after
+/// the upcast.
 #[test]
 fn test_a_generation_1_file_reads_to_the_same_forge_it_always_did() {
     let registry = Registry::decode(GEN1, PATH).unwrap();
@@ -81,19 +91,9 @@ fn test_a_generation_1_file_reads_to_the_same_forge_it_always_did() {
     assert_eq!(forge.token_env, "CORP_TOKEN");
 }
 
+/// A registry is written stamped with the current generation, 2.
 #[test]
 fn test_a_written_registry_is_stamped_generation_2() {
     assert_eq!(VERSION, 2);
     assert_eq!(Registry::empty().encode(), "schema_version: 2\n");
-}
-
-// a forge's `use:` names a kind of the adapters; another is refused with the
-// code it has today
-#[test]
-fn test_a_forge_use_that_names_no_adapter_is_refused() {
-    let text = "schema_version: 2\nforges:\n  odd:\n    use: ftp\n";
-    assert!(matches!(
-        Registry::decode(text, PATH),
-        Err(DepsError::ForgeType { .. })
-    ));
 }

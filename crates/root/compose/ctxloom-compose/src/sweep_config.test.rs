@@ -50,6 +50,7 @@ fn age(layers: Vec<&'static str>, environ: &[(&str, &str)]) -> Result<Option<Str
     SweepSettings::new(Arc::new(Layers(layers)), environ).purge_age()
 }
 
+/// The sweep reads `session_purge_age` from the layered configuration.
 #[test]
 fn the_configured_purge_age_is_read() {
     assert_eq!(
@@ -58,18 +59,21 @@ fn the_configured_purge_age_is_read() {
     );
 }
 
+/// A config lacking the key, or no layers at all, yields no purge age, so nothing is swept by age.
 #[test]
 fn a_config_without_the_key_has_no_purge_age() {
     assert_eq!(age(vec!["workspace: worktree\n"], &[]).unwrap(), None);
     assert_eq!(age(vec![], &[]).unwrap(), None);
 }
 
+/// The project layer's purge age overrides the home layer's.
 #[test]
 fn the_project_layer_beats_the_home_layer() {
     let layers = vec!["session_purge_age: 90d\n", "session_purge_age: 30d\n"];
     assert_eq!(age(layers, &[]).unwrap(), Some("30d".to_string()));
 }
 
+/// A CTXLOOM_CONFIG__ environment override beats every config file.
 #[test]
 fn an_environment_override_beats_the_files() {
     let environ = [("CTXLOOM_CONFIG__SESSION_PURGE_AGE", "7d")];
@@ -79,6 +83,7 @@ fn an_environment_override_beats_the_files() {
     );
 }
 
+/// An unparseable config is an error, never silently treated as having no age.
 #[test]
 fn a_config_that_will_not_parse_is_an_error_not_no_age() {
     assert!(age(vec!["session_purge_age: [unclosed\n"], &[]).is_err());
@@ -95,8 +100,7 @@ fn retention(
     SweepSettings::new(Arc::new(Layers(layers)), environ).retention()
 }
 
-// The destroy's retention refusal honours the project's configured
-// `session_transcript_retention`, an override beating the files.
+/// The destroy's retention refusal honours the configured `session_transcript_retention`, with an environment override beating the files.
 #[test]
 fn the_configured_transcript_retention_is_read() {
     assert_eq!(
@@ -110,6 +114,7 @@ fn the_configured_transcript_retention_is_read() {
     );
 }
 
+/// No retention key means no retention; an unparseable config is an error rather than no retention.
 #[test]
 fn a_config_without_the_retention_has_none_and_a_broken_one_is_an_error() {
     assert_eq!(

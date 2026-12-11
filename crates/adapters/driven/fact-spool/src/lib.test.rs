@@ -71,6 +71,7 @@ fn hold_all(spool: &Spool, session: &Uuid, names: &[&str]) {
     }
 }
 
+/// A hold gives its records back in the order they were held, whole, and a take changes nothing until it is settled.
 #[test]
 fn a_hold_is_taken_in_the_order_held() {
     let (_fs, spool) = spool();
@@ -87,6 +88,7 @@ fn a_hold_is_taken_in_the_order_held() {
     );
 }
 
+/// Each session's hold, append lock and flush lock sit in the home's `held` directory under the session root's id, and the hold starts with the magic.
 #[test]
 fn a_hold_lives_under_the_homes_held_directory_named_by_its_session_root() {
     let (fs, spool) = spool();
@@ -104,6 +106,7 @@ fn a_hold_lives_under_the_homes_held_directory_named_by_its_session_root() {
     assert!(bytes.starts_with(MAGIC));
 }
 
+/// Cutting a delivered prefix keeps the rest, and cutting everything removes the hold file so the session is empty.
 #[test]
 fn a_cut_removes_the_delivered_prefix_and_a_whole_cut_the_hold() {
     let (fs, spool) = spool();
@@ -118,6 +121,7 @@ fn a_cut_removes_the_delivered_prefix_and_a_whole_cut_the_hold() {
     assert!(spool.is_empty(&s).unwrap());
 }
 
+/// A settle drops the records that were delivered, wherever they sit, and keeps the others in their original order.
 #[test]
 fn a_settle_keeps_what_was_not_delivered_in_its_place() {
     let (_fs, spool) = spool();
@@ -131,10 +135,7 @@ fn a_settle_keeps_what_was_not_delivered_in_its_place() {
     assert_eq!(held(&spool, &s), ["b", "d"]);
 }
 
-// s4-Q14, H3 (no silent drop): a record the flusher sets aside leaves the
-// hold for its set-aside part, the same as corruption: its frame kept as the
-// first free `<root>.held.corrupt-<n>` (0600), never taken again, and
-// counted by the survey; what was kept stays in its place.
+/// A record the flusher sets aside is kept as its frames in the next free private `.held.corrupt-<n>` file, never taken again and counted by the survey, while the rest stays held.
 #[test]
 fn a_record_set_aside_goes_to_the_holds_set_aside_part() {
     let (fs, spool) = spool();
@@ -164,7 +165,7 @@ fn a_record_set_aside_goes_to_the_holds_set_aside_part() {
     assert_eq!(survey[0].facts, 1);
 }
 
-// Nothing set aside, no set-aside part is made.
+/// Settling with every record cut creates no set-aside file.
 #[test]
 fn a_settle_that_sets_nothing_aside_makes_no_set_aside_part() {
     let (fs, spool) = spool();
@@ -177,6 +178,7 @@ fn a_settle_that_sets_nothing_aside_makes_no_set_aside_part() {
         .any(|n| n.contains("corrupt")));
 }
 
+/// A session with no hold file, or one holding only the magic, is empty and takes as an empty batch that settles to emptied.
 #[test]
 fn an_empty_hold_is_none_or_its_magic_alone() {
     let (fs, spool) = spool();
@@ -196,6 +198,7 @@ fn an_empty_hold_is_none_or_its_magic_alone() {
     assert_eq!(batch.cut(0).unwrap(), Settled::Emptied);
 }
 
+/// Taking a session that has no hold at all still succeeds, with no entries and a cut that reports emptied.
 #[test]
 fn taking_a_session_that_holds_nothing_takes_nothing() {
     let (_fs, spool) = spool();
@@ -204,6 +207,7 @@ fn taking_a_session_that_holds_nothing_takes_nothing() {
     assert_eq!(batch.cut(0).unwrap(), Settled::Emptied);
 }
 
+/// The held sessions are the roots of the hold files, sorted, ignoring stray names and set-aside parts and answering none before the directory exists.
 #[test]
 fn the_sessions_are_the_holds_roots_sorted() {
     let (fs, spool) = spool();
@@ -229,6 +233,7 @@ fn mode(fs: &Rooted, path: &Path) -> Option<u32> {
     fs.metadata(path).unwrap().mode.map(|m| m.bits())
 }
 
+/// The held directory is private to the owner (0700) and each hold file is 0600, including after a cut rewrites it.
 #[test]
 fn the_directory_is_0700_and_each_hold_0600() {
     let (fs, spool) = spool();
@@ -244,6 +249,7 @@ fn the_directory_is_0700_and_each_hold_0600() {
     }
 }
 
+/// Loosened permissions on the directory or a hold are tightened again by the next append or take.
 #[test]
 fn an_open_hold_is_tightened_at_every_use() {
     let (fs, spool) = spool();
@@ -272,6 +278,7 @@ fn framed(id: &str) -> u64 {
     frame::frame(&HeldEntry::Fact(fact(id))).len() as u64
 }
 
+/// Once a session's hold reaches its size bound the newest fact is dropped and a gap record naming it is kept, so the loss is visible.
 #[test]
 fn past_the_sessions_bound_the_newest_is_dropped_and_a_gap_kept() {
     let (_fs, spool) = spool();
@@ -289,6 +296,7 @@ fn past_the_sessions_bound_the_newest_is_dropped_and_a_gap_kept() {
     assert_eq!(held(&spool, &s), ["f0", "f1", "f2", "gap:f3:bound"]);
 }
 
+/// A single fact that alone exceeds the bound is never held, and only its gap is recorded.
 #[test]
 fn a_fact_larger_than_the_bound_is_never_held() {
     let (_fs, spool) = spool();
@@ -301,6 +309,7 @@ fn a_fact_larger_than_the_bound_is_never_held() {
     assert_eq!(held(&spool, &s), ["gap:a-long-external-id:bound"]);
 }
 
+/// Gap records may exceed the bound by a fixed slack so drops stay recorded, but no further, so the hold stays bounded.
 #[test]
 fn gaps_pass_the_bound_by_their_slack_and_no_more() {
     let (_fs, spool) = spool();
@@ -334,6 +343,7 @@ fn gap_entry() -> HeldEntry {
     })
 }
 
+/// When all holds together reach the home's bound, any session's newest fact is dropped with a gap, while the facts already held stay.
 #[test]
 fn past_the_homes_bound_every_session_drops_its_newest() {
     let (_fs, spool) = spool();
@@ -361,6 +371,7 @@ fn past_the_homes_bound_every_session_drops_its_newest() {
     assert_eq!(held(&spool, &root(3)), ["gap:f0:bound"]);
 }
 
+/// A new spool uses the standard session and home bounds.
 #[test]
 fn the_rulings_bounds_are_the_default() {
     let (_fs, spool) = spool();
@@ -387,8 +398,7 @@ fn names(fs: &Rooted, dir: &Path) -> Vec<String> {
     names
 }
 
-// (f) A torn append: the valid records are taken, the torn tail cut, and
-// nothing is set aside.
+/// A torn tail left by a crashed append is cut off on take, the whole records are kept, and nothing is set aside since it was never a complete record.
 #[test]
 fn a_torn_tail_is_cut_and_nothing_set_aside() {
     let (fs, spool) = spool();
@@ -408,6 +418,7 @@ fn a_torn_tail_is_cut_and_nothing_set_aside() {
         .any(|n| n.contains("corrupt")));
 }
 
+/// An append after a torn tail drops the torn bytes first, so the new record is whole and none is lost.
 #[test]
 fn an_append_after_a_torn_tail_starts_clean() {
     let (fs, spool) = spool();
@@ -418,6 +429,7 @@ fn an_append_after_a_torn_tail_starts_clean() {
     assert_eq!(held(&spool, &s), ["a", "b"]);
 }
 
+/// A hold file whose creation tore inside the magic counts as empty and accepts new records.
 #[test]
 fn a_hold_whose_creation_tore_is_empty_and_held_anew() {
     let (fs, spool) = spool();
@@ -438,6 +450,7 @@ fn corrupt_after(fs: &Rooted, spool: &Spool, s: &Uuid, good: &[&str]) -> Vec<u8>
     bad
 }
 
+/// On corruption the valid prefix is taken and the rest is set aside byte for byte in a private part file; later appends start clean behind the prefix and a second corruption gets its own part.
 #[test]
 fn a_corrupt_hold_gives_its_valid_prefix_and_sets_the_rest_aside() {
     let (fs, spool) = spool();
@@ -460,6 +473,7 @@ fn a_corrupt_hold_gives_its_valid_prefix_and_sets_the_rest_aside() {
         .unwrap());
 }
 
+/// An append to a corrupt hold first sets the corrupt remainder aside, so the new record never follows bad bytes.
 #[test]
 fn an_append_to_a_corrupt_hold_sets_the_rest_aside_first() {
     let (fs, spool) = spool();
@@ -472,6 +486,7 @@ fn an_append_to_a_corrupt_hold_sets_the_rest_aside_first() {
         .unwrap());
 }
 
+/// A hold of another format is refused with a format error by append, take and emptiness check, left byte for byte as it was, and nothing is set aside.
 #[test]
 fn a_hold_of_another_format_is_never_touched() {
     let (fs, spool) = spool();
@@ -497,6 +512,7 @@ fn a_hold_of_another_format_is_never_touched() {
 
 // --- discard and survey ----------------------------------------------------
 
+/// Discarding a session removes its hold and set-aside parts and returns the facts dropped, leaving other sessions' holds and a second discard counting zero.
 #[test]
 fn a_discard_removes_the_hold_and_its_set_asides_and_counts_its_facts() {
     let (fs, spool) = spool();
@@ -521,6 +537,7 @@ fn a_discard_removes_the_hold_and_its_set_asides_and_counts_its_facts() {
     assert_eq!(spool.discard(&s).unwrap(), 0, "nothing left");
 }
 
+/// The survey reports per hold its session, fact and gap counts, distinct stamps, oldest time, size and whether the tail is bad or the file unreadable, without repairing anything.
 #[test]
 fn a_survey_says_what_each_hold_holds() {
     use daemon_proto::google::protobuf::Timestamp;
@@ -574,8 +591,7 @@ fn a_survey_says_what_each_hold_holds() {
 
 // --- the races, forced -----------------------------------------------------
 
-// (a) Two appenders at once, each on its own handle (flock excludes
-// across handles): every record is kept, each appender's in its own order.
+/// Two appenders racing on separate handles keep every record and each keeps its own order.
 #[test]
 fn race_two_appenders_keep_every_record_each_in_its_order() {
     let (_fs, spool) = spool();
@@ -626,8 +642,7 @@ fn signalling() -> (
     (pauses, blocked_rx, go_tx)
 }
 
-// (b) An append that finds the append lock held waits through its pause,
-// appends nothing meanwhile, and appends once the lock is let go.
+/// An append that finds the append lock held waits and writes nothing meanwhile, then appends once the lock is released.
 #[test]
 fn race_an_append_waits_out_a_held_append_lock() {
     let (fs, spool) = spool();
@@ -653,7 +668,7 @@ fn race_an_append_waits_out_a_held_append_lock() {
     assert_eq!(held(&spool, &s), ["a", "b"]);
 }
 
-// An append whose pause gives up fails, said, and appends nothing.
+/// An append whose wait for the lock gives up fails with a lock error and appends nothing; the emptiness check fails the same way.
 #[test]
 fn race_an_append_that_cannot_have_the_lock_fails_and_appends_nothing() {
     let (fs, spool) = spool();
@@ -681,8 +696,7 @@ fn race_an_append_that_cannot_have_the_lock_fails_and_appends_nothing() {
     assert_eq!(held(&spool, &s), ["a"]);
 }
 
-// (c) An append between a take and its cut is kept, after what was kept of
-// the snapshot: nothing lost, nothing of the delivered prefix again.
+/// A record appended between a take and its cut is kept after what the cut leaves, and the delivered prefix is not delivered again.
 #[test]
 fn race_an_append_during_a_flush_is_kept_and_the_prefix_not_redelivered() {
     let (_fs, spool) = spool();
@@ -698,8 +712,8 @@ fn race_an_append_during_a_flush_is_kept_and_the_prefix_not_redelivered() {
     assert_eq!(held(&spool, &s), ["e"]);
 }
 
-// (d) Of several processes taking one hold at once exactly one takes it;
-// every other skips, at once, and changes nothing.
+/// (d) Of several processes taking one hold at once exactly one takes it;
+/// every other skips, at once, and changes nothing.
 #[test]
 fn race_one_taker_takes_a_hold_and_every_other_skips() {
     let (fs, spool) = spool();
@@ -715,15 +729,18 @@ fn race_one_taker_takes_a_hold_and_every_other_skips() {
     for other in others {
         assert!(other.join().unwrap(), "skipped");
     }
-    let before = fs.read(&spool.hold_path(&s)).unwrap();
+    let before = fs.read(&spool.index_path(&s)).unwrap();
     assert_eq!(first.cut(1).unwrap(), Settled::Cut { kept: 1 });
     let after = spool.take(&s).unwrap().expect("free once settled");
     assert_eq!(ids(after.entries()), ["b"], "cut once");
-    assert_ne!(before, fs.read(&spool.hold_path(&s)).unwrap());
+    assert_ne!(
+        before,
+        fs.read(&spool.index_path(&s)).unwrap(),
+        "a prefix cut moves the index's head"
+    );
 }
 
-// (d') A flush lock held by another process (here, by the test itself on
-// its own handle) is never waited for: the take skips.
+/// A take that finds the flush lock held by another skips at once rather than waiting.
 #[test]
 fn race_a_held_flush_lock_is_skipped_not_waited_for() {
     let (fs, spool) = spool();
@@ -736,9 +753,7 @@ fn race_a_held_flush_lock_is_skipped_not_waited_for() {
     assert_eq!(held(&spool, &s), ["a"]);
 }
 
-// (e) A taker that delivered and crashed before its cut (its batch dropped)
-// leaves the hold whole: the next taker delivers the same records again
-// (each a DUPLICATE by its external id), and cuts them once.
+/// A flusher that crashes after delivering and before cutting leaves the hold whole, so the next taker redelivers the same records (duplicates by external id) and cuts them once.
 #[test]
 fn race_a_crash_between_delivering_and_cutting_leaves_the_prefix() {
     let (_fs, spool) = spool();
@@ -756,8 +771,7 @@ fn race_a_crash_between_delivering_and_cutting_leaves_the_prefix() {
     assert!(spool.is_empty(&s).unwrap());
 }
 
-// (g) A discard between a take and its cut: the cut finds another hold
-// (held anew since) and leaves it as it is.
+/// A cut after a discard finds a different hold (or none) and leaves it untouched, reporting replaced.
 #[test]
 fn race_a_discard_during_a_flush_leaves_the_new_hold_alone() {
     let (_fs, spool) = spool();
@@ -775,8 +789,7 @@ fn race_a_discard_during_a_flush_leaves_the_new_hold_alone() {
     assert!(spool.is_empty(&s).unwrap());
 }
 
-// (g') Appenders racing discards on real locks: whatever is left is a
-// whole hold, never a torn or corrupt one.
+/// Appenders racing discards on real locks leave a hold that is whole, never torn or corrupt.
 #[test]
 fn race_appenders_and_discards_leave_a_whole_hold() {
     let (fs, spool) = spool();
@@ -946,16 +959,26 @@ fn hold_name(s: &Uuid) -> String {
     format!("{s}.held")
 }
 
+/// A hold that cannot be read or opened is an I/O error and is never mistaken for "no hold", so facts are not silently lost.
 #[test]
 fn a_hold_that_cannot_be_read_fails_and_is_never_taken_for_none() {
     let (fs, spool) = spool();
     let s = root(1);
     hold_all(&spool, &s, &["a"]);
-    let faulty = faulty(&fs, &[(Op::Read, hold_name(&s), DENIED)]);
+    // The hold is read whole, or opened to read from an offset: neither may
+    // be taken for "no hold".
+    let faulty = faulty(
+        &fs,
+        &[
+            (Op::Read, hold_name(&s), DENIED),
+            (Op::Open, hold_name(&s), DENIED),
+        ],
+    );
     is_io(faulty.is_empty(&s));
     is_io(faulty.take(&s).map(|b| b.map(|b| b.entries().len())));
 }
 
+/// A directory that cannot be listed makes listing sessions and the survey fail instead of reporting none.
 #[test]
 fn a_holds_directory_that_cannot_be_listed_fails_and_lists_no_sessions() {
     let (fs, spool) = spool();
@@ -965,6 +988,7 @@ fn a_holds_directory_that_cannot_be_listed_fails_and_lists_no_sessions() {
     is_io(faulty.survey().map(|s| s.len()));
 }
 
+/// If the set-aside part cannot be created the repair fails and no later part is taken in its place.
 #[test]
 fn a_set_aside_part_that_cannot_be_made_fails_the_repair() {
     let (fs, spool) = spool();
@@ -980,6 +1004,7 @@ fn a_set_aside_part_that_cannot_be_made_fails_the_repair() {
     );
 }
 
+/// An append fails with an I/O error when another session's hold cannot be measured for the home bound.
 #[test]
 fn another_hold_that_cannot_be_measured_fails_an_append() {
     let (fs, spool) = spool();
@@ -989,6 +1014,7 @@ fn another_hold_that_cannot_be_measured_fails_an_append() {
     is_io(faulty.hold(&s, fact("a")));
 }
 
+/// Another hold that disappears between listing and measuring counts as zero bytes and the append still succeeds.
 #[test]
 fn another_hold_gone_between_the_listing_and_the_look_takes_no_bytes() {
     let (fs, spool) = spool();
@@ -998,8 +1024,7 @@ fn another_hold_gone_between_the_listing_and_the_look_takes_no_bytes() {
     assert_eq!(faulty.hold(&s, fact("a")).unwrap(), Held::Kept);
 }
 
-// The home's bound counts every OTHER hold: never the session's own, and
-// nothing in the directory that is no hold (its locks, its set-aside parts).
+/// The home bound counts only other sessions' hold files, never the session's own hold, its locks or set-aside parts.
 #[test]
 fn the_homes_bound_counts_other_holds_alone() {
     let (fs, spool) = spool();
@@ -1017,6 +1042,7 @@ fn the_homes_bound_counts_other_holds_alone() {
     assert_eq!(held(&spool, &s), ["f0", "f1"]);
 }
 
+/// A hold that cannot be read fails the survey rather than being omitted.
 #[test]
 fn a_hold_that_cannot_be_surveyed_fails_the_survey() {
     let (fs, spool) = spool();
@@ -1026,6 +1052,7 @@ fn a_hold_that_cannot_be_surveyed_fails_the_survey() {
     is_io(faulty.survey().map(|s| s.len()));
 }
 
+/// A hold removed between the listing and the survey is left out of the survey without an error.
 #[test]
 fn a_hold_gone_between_the_listing_and_the_survey_is_passed_over() {
     let (fs, spool) = spool();
@@ -1037,6 +1064,7 @@ fn a_hold_gone_between_the_listing_and_the_survey_is_passed_over() {
     assert_eq!(survey.iter().map(|h| h.root).collect::<Vec<_>>(), [other]);
 }
 
+/// A discard that cannot remove the hold file fails with an I/O error and leaves the hold intact.
 #[test]
 fn a_hold_that_cannot_be_removed_fails_its_discard() {
     let (fs, spool) = spool();
@@ -1047,8 +1075,7 @@ fn a_hold_that_cannot_be_removed_fails_its_discard() {
     assert_eq!(held(&spool, &s), ["a"]);
 }
 
-// A creation that tore before its magic was whole is repaired to the
-// magic alone: an empty hold, never an empty file.
+/// A hold whose creation tore before its magic was whole is repaired on take to the magic alone, an empty hold and never an empty file.
 #[test]
 fn a_hold_whose_creation_tore_is_repaired_to_its_magic() {
     let (fs, spool) = spool();
@@ -1059,8 +1086,7 @@ fn a_hold_whose_creation_tore_is_repaired_to_its_magic() {
     assert_eq!(fs.read(&spool.hold_path(&s)).unwrap(), MAGIC);
 }
 
-// One time is earlier than another only when it is strictly before it,
-// nanoseconds breaking a tie of seconds.
+/// A time is earlier than another only when strictly before it, with nanoseconds breaking a tie of seconds.
 #[test]
 fn earlier_is_strictly_before() {
     use daemon_proto::google::protobuf::Timestamp;
@@ -1072,8 +1098,7 @@ fn earlier_is_strictly_before() {
     assert!(!super::earlier(&at(11, 0), &at(10, 9)));
 }
 
-// A survey's oldest is the earliest time a hold's records were held, in
-// whatever order they were held.
+/// The survey's oldest time is the earliest hold time in the file whatever order the records were held in.
 #[test]
 fn a_surveys_oldest_is_the_earliest_whatever_the_order() {
     use daemon_proto::google::protobuf::Timestamp;
@@ -1096,8 +1121,7 @@ fn a_surveys_oldest_is_the_earliest_whatever_the_order() {
     );
 }
 
-// A spool's Debug names its directory alone: never its file system, its
-// bounds or its pauses.
+/// A spool's debug output names only its directory, never its file system, bounds or pauses.
 #[test]
 fn a_spools_debug_names_its_directory_alone() {
     let (_fs, spool) = spool();
@@ -1117,7 +1141,7 @@ fn locks(fs: &Rooted, spool: &Spool) -> Vec<String> {
         .collect()
 }
 
-// A hold fully flushed leaves neither lock behind, however it ended.
+/// Once a hold is fully flushed and removed, its lock files are removed too, while a live hold keeps its append lock and a take holds both.
 #[test]
 fn a_hold_fully_flushed_leaves_no_lock_files() {
     let (fs, spool) = spool();
@@ -1131,8 +1155,7 @@ fn a_hold_fully_flushed_leaves_no_lock_files() {
     assert_eq!(locks(&fs, &spool), Vec::<String>::new());
 }
 
-// Asking after, taking or discarding a root that holds nothing makes no
-// lock to be left (the daemon's and every command's flush attempt).
+/// Asking after, taking or discarding a root that holds nothing creates no lock files.
 #[test]
 fn a_root_that_holds_nothing_leaves_no_lock_files() {
     let (fs, spool) = spool();
@@ -1150,7 +1173,7 @@ fn a_root_that_holds_nothing_leaves_no_lock_files() {
     assert_eq!(locks(&fs, &spool), Vec::<String>::new());
 }
 
-// Only the root whose hold is gone loses its locks; another's stay.
+/// Removing one session's hold reaps only that session's locks and leaves other sessions' alone.
 #[test]
 fn another_roots_locks_are_left_alone() {
     let (fs, spool) = spool();
@@ -1160,8 +1183,7 @@ fn another_roots_locks_are_left_alone() {
     assert_eq!(locks(&fs, &spool), [format!("{}.lock", root(2))]);
 }
 
-// A flusher holding the flush lock keeps it: a discard cannot reap what it
-// cannot lock, and the flusher's settle reaps both once it is done.
+/// A discard cannot reap a flush lock a flusher holds, and the flusher's settle reaps it when done.
 #[test]
 fn a_flush_lock_held_by_another_is_not_reaped_by_a_discard() {
     let (fs, spool) = spool();
@@ -1174,9 +1196,7 @@ fn a_flush_lock_held_by_another_is_not_reaped_by_a_discard() {
     assert_eq!(locks(&fs, &spool), Vec::<String>::new());
 }
 
-// A locker granted a lock whose file was unlinked meanwhile (a reaper's
-// removal, while it held the lock) takes the lock again, on the file now at
-// the path, and does its work under that one.
+/// A lock granted on a file that was unlinked meanwhile is retaken on the file now at the path, so two holders never share a lock that no longer names the same file.
 #[test]
 fn a_lock_granted_on_an_unlinked_file_is_taken_again() {
     let (fs, spool) = spool();
@@ -1275,8 +1295,7 @@ fn command(key: &str) -> HeldCommand {
     }
 }
 
-// Commands and facts share one hold and one order: what was sent first is
-// delivered first, whichever kind it is.
+/// Commands and facts share one hold and one order, so whichever was held first is delivered first.
 #[test]
 fn a_command_is_held_among_the_facts_in_the_order_held() {
     let (_fs, spool) = spool();
@@ -1287,8 +1306,7 @@ fn a_command_is_held_among_the_facts_in_the_order_held() {
     assert_eq!(held(&spool, &s), ["a", "cmd:m1", "b"]);
 }
 
-// A hook asks whether a printed delivery is still waiting for a daemon: a
-// command held under its key's prefix, in this session's hold alone.
+/// Whether a command is still waiting is found by its key's prefix in that session's hold only, and facts or other sessions do not match.
 #[test]
 fn a_held_command_is_found_by_its_keys_prefix_in_its_own_session_alone() {
     let (_fs, spool) = spool();
@@ -1308,8 +1326,7 @@ fn a_held_command_is_found_by_its_keys_prefix_in_its_own_session_alone() {
     );
 }
 
-// A command is never dropped for a gap: past the bound it is refused, as
-// full with no gap, and NOTHING is written, so its caller can say so at once.
+/// A command is never dropped for a gap: past the bound it is refused as full with no gap and nothing is written, so the caller can say so at once.
 #[test]
 fn a_command_past_the_bound_is_refused_and_nothing_is_written() {
     let (fs, spool) = spool();
@@ -1326,6 +1343,7 @@ fn a_command_past_the_bound_is_refused_and_nothing_is_written() {
     assert_eq!(held(&bounded, &s), ["a"]);
 }
 
+/// The survey counts commands separately from facts.
 #[test]
 fn a_survey_counts_the_commands_a_hold_holds() {
     let (_fs, spool) = spool();
@@ -1337,7 +1355,7 @@ fn a_survey_counts_the_commands_a_hold_holds() {
     assert_eq!((summary[0].facts, summary[0].commands), (1, 2));
 }
 
-// A command is appended like a fact, so it is synced like one (O8).
+/// A command append is synced to disk before the call answers, like a fact append, so a crash cannot lose an answered command.
 #[test]
 fn a_command_appended_to_an_existing_hold_is_synced_before_it_is_answered() {
     let rooted = Arc::new(Rooted::temp().unwrap());
@@ -1364,8 +1382,7 @@ fn magic_of(fs: &Rooted, spool: &Spool, session: &Uuid) -> Vec<u8> {
     fs.read(&spool.hold_path(session)).unwrap()[..8].to_vec()
 }
 
-// O5: a CTXHELD\x01 file (a frozen fixture) is taken through the revision-0
-// step, in order, and what its settle leaves is written \x03.
+/// A version 1 hold is taken in order through the revision-0 upcaster and what its settle leaves is rewritten in the current format with nothing lost.
 #[test]
 fn a_ctxheld_v1_file_reads_as_revision_zero_and_is_rewritten_current_at_settle() {
     let (fs, spool) = spool();
@@ -1390,9 +1407,7 @@ fn a_ctxheld_v1_file_reads_as_revision_zero_and_is_rewritten_current_at_settle()
     );
 }
 
-// A reader that knows only \x01 would take a command frame for a record of
-// no kind and set the rest aside as corruption, so a command is never
-// appended behind a \x01 magic: the file is made \x03 first.
+/// A command is never appended behind an old magic that cannot read commands, so the file is made current first and the old records are kept.
 #[test]
 fn a_command_appended_to_a_ctxheld_v1_file_makes_it_current() {
     let (fs, spool) = spool();
@@ -1406,6 +1421,7 @@ fn a_command_appended_to_a_ctxheld_v1_file_makes_it_current() {
     );
 }
 
+/// A fact appended to a version 1 hold makes it current and keeps the older records first in order.
 #[test]
 fn a_fact_appended_to_a_ctxheld_v1_file_keeps_the_order_and_makes_it_current() {
     let (fs, spool) = spool();
@@ -1419,7 +1435,7 @@ fn a_fact_appended_to_a_ctxheld_v1_file_keeps_the_order_and_makes_it_current() {
     );
 }
 
-// A hold that is only read (emptiness, a survey) is not rewritten.
+/// Reading a version 1 hold only for emptiness or a survey does not rewrite it.
 #[test]
 fn reading_a_ctxheld_v1_file_without_writing_leaves_it_as_it_was() {
     let (fs, spool) = spool();
@@ -1430,9 +1446,7 @@ fn reading_a_ctxheld_v1_file_without_writing_leaves_it_as_it_was() {
     assert_eq!(fs.read(&spool.hold_path(&s)).unwrap(), V1_FILE);
 }
 
-// The count a status line shows: the facts and commands a hold keeps, none
-// for a gap (a hole), none for no hold, and the hold is not touched or
-// locked by the asking.
+/// The count is the facts and commands held, ignoring gaps, zero when nothing is held, and reading it changes nothing on disk.
 #[test]
 fn a_count_is_the_facts_and_commands_held_and_changes_nothing() {
     let (fs, spool) = spool();
@@ -1451,8 +1465,7 @@ fn a_count_is_the_facts_and_commands_held_and_changes_nothing() {
     assert_eq!(spool.count(&root(2)).unwrap(), 0, "another session's hold");
 }
 
-// A hold another process is flushing (its flush lock) or appending to is
-// still counted: the status line never waits.
+/// Counting works while another process holds the flush lock, because the status line never waits.
 #[test]
 fn a_count_waits_for_no_lock() {
     let (fs, spool) = spool();
@@ -1463,7 +1476,7 @@ fn a_count_waits_for_no_lock() {
     assert_eq!(spool.count(&s).unwrap(), 1);
 }
 
-// A hold of a format this ctxloom does not know is an error, never zero.
+/// Counting a hold of an unknown format is a format error, never zero.
 #[test]
 fn a_count_of_a_hold_of_another_format_is_a_format_error() {
     let (fs, spool) = spool();
@@ -1476,4 +1489,273 @@ fn a_count_of_a_hold_of_another_format_is_a_format_error() {
         spool.count(&s).unwrap_err(),
         HoldError::Format { .. }
     ));
+}
+
+// --- H5: appends do not read the hold whole --------------------------------
+
+/// A file system that counts the bytes `read` hands back, so a test can say
+/// how much of a hold a call read.
+#[derive(Debug)]
+struct Counting {
+    inner: Arc<Rooted>,
+    read: std::sync::atomic::AtomicU64,
+}
+
+impl Counting {
+    fn over(inner: &Arc<Rooted>) -> Arc<Counting> {
+        Arc::new(Counting {
+            inner: Arc::clone(inner),
+            read: std::sync::atomic::AtomicU64::new(0),
+        })
+    }
+
+    /// The bytes read since the last call.
+    fn take_read(&self) -> u64 {
+        self.read.swap(0, std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl Fs for Counting {
+    fn cwd(&self) -> Result<&Path, file_system::CwdError> {
+        self.inner.cwd()
+    }
+    fn os(&self) -> &dyn os::Os {
+        self.inner.os()
+    }
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        let bytes = self.inner.read(path)?;
+        self.read
+            .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::SeqCst);
+        Ok(bytes)
+    }
+    fn read_to_string(&self, path: &Path) -> std::io::Result<String> {
+        let text = self.inner.read_to_string(path)?;
+        self.read
+            .fetch_add(text.len() as u64, std::sync::atomic::Ordering::SeqCst);
+        Ok(text)
+    }
+    fn write_atomic(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        perms: file_system::Perms,
+    ) -> std::io::Result<()> {
+        self.inner.write_atomic(path, bytes, perms)
+    }
+    fn open(&self, path: &Path, how: Open) -> std::io::Result<std::fs::File> {
+        self.inner.open(path, how)
+    }
+    fn create_dir_all(&self, path: &Path, mode: Mode) -> std::io::Result<()> {
+        self.inner.create_dir_all(path, mode)
+    }
+    fn remove_file(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir(path)
+    }
+    fn remove_dir_all(&self, path: &Path) -> std::io::Result<()> {
+        self.inner.remove_dir_all(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        self.inner.rename(from, to)
+    }
+    fn set_permissions(&self, path: &Path, mode: Mode) -> std::io::Result<()> {
+        self.inner.set_permissions(path, mode)
+    }
+    fn read_dir(&self, path: &Path) -> std::io::Result<Vec<file_system::Entry>> {
+        self.inner.read_dir(path)
+    }
+    fn metadata(&self, path: &Path) -> std::io::Result<file_system::Meta> {
+        self.inner.metadata(path)
+    }
+    fn symlink_metadata(&self, path: &Path) -> std::io::Result<file_system::Meta> {
+        self.inner.symlink_metadata(path)
+    }
+    fn exists(&self, path: &Path) -> std::io::Result<bool> {
+        self.inner.exists(path)
+    }
+    fn canonicalize(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.inner.canonicalize(path)
+    }
+    fn symlink_dir(&self, target: &Path, link: &Path) -> std::io::Result<()> {
+        self.inner.symlink_dir(target, link)
+    }
+    fn read_link(&self, link: &Path) -> std::io::Result<PathBuf> {
+        self.inner.read_link(link)
+    }
+    fn make_temp_dir(&self, parent: &Path, prefix: &str) -> std::io::Result<PathBuf> {
+        self.inner.make_temp_dir(parent, prefix)
+    }
+    fn real_path(&self, path: &Path) -> std::io::Result<PathBuf> {
+        self.inner.real_path(path)
+    }
+    fn same_file(&self, file: &std::fs::File, path: &Path) -> std::io::Result<bool> {
+        self.inner.same_file(file, path)
+    }
+}
+
+/// The most bytes a call that should cost O(1) may read through `Fs::read`:
+/// the small index beside a hold, not the hold.
+const CONSTANT_READ: u64 = 512;
+
+/// A hold of `n` records, over a counting file system.
+fn counted_hold(n: usize) -> (Arc<Rooted>, Arc<Counting>, Spool, Uuid) {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let counting = Counting::over(&rooted);
+    let spool = Spool::at_home(counting.clone(), &home());
+    let s = root(1);
+    for i in 0..n {
+        assert_eq!(spool.hold(&s, fact(&format!("r{i}"))).unwrap(), Held::Kept);
+    }
+    counting.take_read();
+    (rooted, counting, spool, s)
+}
+
+/// H5: appending one record to a hold reads O(1) bytes, whatever the hold's
+/// size: a hold of 20 and one of 400 records read the same few bytes.
+#[test]
+fn appending_one_record_to_a_hold_reads_a_constant_number_of_bytes() {
+    for n in [20, 400] {
+        let (_fs, counting, spool, s) = counted_hold(n);
+        assert_eq!(spool.hold(&s, fact("new")).unwrap(), Held::Kept);
+        let read = counting.take_read();
+        assert!(
+            read <= CONSTANT_READ,
+            "an append to a hold of {n} records read {read} bytes"
+        );
+    }
+}
+
+/// H5: the statusline's count and the emptiness check read O(1) bytes of a
+/// hold of many records, and still say how many it holds.
+#[test]
+fn counting_and_the_emptiness_check_read_a_constant_number_of_bytes() {
+    let (_fs, counting, spool, s) = counted_hold(400);
+    assert_eq!(spool.count(&s).unwrap(), 400);
+    assert!(counting.take_read() <= CONSTANT_READ, "count");
+    assert!(!spool.is_empty(&s).unwrap());
+    assert!(counting.take_read() <= CONSTANT_READ, "is_empty");
+    assert!(!spool.holds_command(&s, "msg:").unwrap());
+    assert!(counting.take_read() <= CONSTANT_READ, "holds_command");
+}
+
+/// H5: a settle that cuts a delivered prefix does not rewrite the hold: the
+/// hold file is never written atomically again, and the rest is taken in
+/// order.
+#[test]
+fn a_settle_that_cuts_a_prefix_does_not_rewrite_the_hold() {
+    let rooted = Arc::new(Rooted::temp().unwrap());
+    let recording = Arc::new(Recording::over(rooted));
+    let spool = Spool::at_home(recording.clone(), &home());
+    let s = root(1);
+    let names: Vec<String> = (0..40).map(|i| format!("r{i:02}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    hold_all(&spool, &s, &names);
+    let before = recording.calls().len();
+    let batch = spool.take(&s).unwrap().unwrap();
+    assert_eq!(batch.cut(10).unwrap(), Settled::Cut { kept: 30 });
+    let path = spool.hold_path(&s);
+    let rewrites = recording.calls()[before..]
+        .iter()
+        .filter(|c| **c == Call::WriteAtomic(path.clone()))
+        .count();
+    assert_eq!(rewrites, 0, "a prefix cut is an offset, not a rewrite");
+    assert_eq!(held(&spool, &s), names[10..]);
+    assert_eq!(spool.count(&s).unwrap(), 30);
+}
+
+/// H5: a hold written before the index existed (frames only, no sidecar) is
+/// still read whole, appended to, counted and settled, and gains an index.
+#[test]
+fn a_hold_with_no_index_is_read_appended_to_and_settled() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    fs.create_dir_all(spool.dir(), super::PRIVATE_DIR).unwrap();
+    let mut bytes = MAGIC.to_vec();
+    for id in ["a", "b", "c"] {
+        bytes.extend(frame::frame(&HeldEntry::Fact(fact(id))));
+    }
+    fs.write_atomic(
+        &spool.hold_path(&s),
+        &bytes,
+        file_system::Perms::Exact(Mode::PRIVATE_FILE),
+    )
+    .unwrap();
+    assert_eq!(spool.count(&s).unwrap(), 3);
+    hold_all(&spool, &s, &["d"]);
+    let batch = spool.take(&s).unwrap().unwrap();
+    assert_eq!(ids(batch.entries()), ["a", "b", "c", "d"]);
+    assert_eq!(batch.cut(2).unwrap(), Settled::Cut { kept: 2 });
+    assert_eq!(held(&spool, &s), ["c", "d"]);
+}
+
+/// H5: a record appended by a process that does not know the index (the file
+/// grew past what the index covers) is found, counted and taken in order.
+#[test]
+fn a_record_appended_behind_the_indexs_back_is_found() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a", "b"]);
+    let raw = frame::frame(&HeldEntry::Fact(fact("c")));
+    append_raw(&fs, &spool.hold_path(&s), &raw);
+    assert_eq!(spool.count(&s).unwrap(), 3);
+    hold_all(&spool, &s, &["d"]);
+    assert_eq!(held(&spool, &s), ["a", "b", "c", "d"]);
+}
+
+/// H5: a torn append past the index is cut by the next append, and nothing
+/// is set aside.
+#[test]
+fn a_torn_tail_past_the_index_is_cut_by_the_next_append() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a", "b"]);
+    let whole = frame::frame(&HeldEntry::Fact(fact("c")));
+    append_raw(&fs, &spool.hold_path(&s), &whole[..whole.len() - 3]);
+    hold_all(&spool, &s, &["d"]);
+    assert_eq!(held(&spool, &s), ["a", "b", "d"]);
+    assert_eq!(spool.count(&s).unwrap(), 3);
+    assert!(!names(&fs, spool.dir())
+        .iter()
+        .any(|n| n.contains("corrupt")));
+}
+
+/// H5: a hold replaced behind a stale index (another binary's rewrite) is
+/// read as it is now, not as the index remembers it.
+#[test]
+fn a_hold_rewritten_behind_a_stale_index_is_read_as_it_is() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    hold_all(&spool, &s, &["a", "b", "c"]);
+    let mut bytes = MAGIC.to_vec();
+    for id in ["x", "y"] {
+        bytes.extend(frame::frame(&HeldEntry::Fact(fact(id))));
+    }
+    fs.write_atomic(
+        &spool.hold_path(&s),
+        &bytes,
+        file_system::Perms::Exact(Mode::PRIVATE_FILE),
+    )
+    .unwrap();
+    assert_eq!(spool.count(&s).unwrap(), 2);
+    hold_all(&spool, &s, &["z"]);
+    assert_eq!(held(&spool, &s), ["x", "y", "z"]);
+}
+
+/// H5: records cut off the front are reclaimed: after many cuts the hold
+/// file does not keep every record ever held.
+#[test]
+fn a_hold_cut_again_and_again_does_not_grow_without_bound() {
+    let (fs, spool) = spool();
+    let s = root(1);
+    for round in 0..50 {
+        hold_all(&spool, &s, &[&format!("a{round}"), &format!("b{round}")]);
+        let batch = spool.take(&s).unwrap().unwrap();
+        let all_but_one = batch.entries().len() - 1;
+        batch.cut(all_but_one).unwrap();
+    }
+    let size = fs.read(&spool.hold_path(&s)).unwrap().len() as u64;
+    assert!(size < 10 * framed("a0"), "the hold file is {size} bytes");
+    assert_eq!(spool.count(&s).unwrap(), 1);
 }

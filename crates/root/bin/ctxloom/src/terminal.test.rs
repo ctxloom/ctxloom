@@ -449,6 +449,7 @@ mod tests {
         files::unix_only()
     }
 
+    /// A program started on the test terminal sees the rows and columns it was given.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -462,6 +463,7 @@ mod tests {
         term.expect("40 100", 10 * SECOND);
     }
 
+    /// The screen shows what is left after the program redraws text, while the raw log keeps every byte as printed.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -485,6 +487,7 @@ mod tests {
         );
     }
 
+    /// Keys sent reach the program, and Enter arrives as a carriage return the program reads as a line end.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -504,6 +507,7 @@ mod tests {
         term.expect("hi alice", 10 * SECOND);
     }
 
+    /// The cursor's row is the line the program is waiting on, not an earlier one.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -522,6 +526,7 @@ mod tests {
         assert_eq!(term.cursor_row(), "Keep it? [Y/n]");
     }
 
+    /// A wait on the cursor's row is satisfied only by the prompt where the cursor sits, not by the same text earlier on screen.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -543,6 +548,7 @@ mod tests {
         );
     }
 
+    /// A wait that runs out fails saying so, naming what it waited for and showing the screen.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -564,6 +570,7 @@ mod tests {
         assert!(message.contains("|on-screen"), "{message}");
     }
 
+    /// A wait on a program that has exited fails at once instead of sitting out its limit.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -583,6 +590,7 @@ mod tests {
         assert!(started.elapsed() < 10 * SECOND, "it waited out its limit");
     }
 
+    /// A wait for quiet returns only once the program has stopped printing.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -601,6 +609,7 @@ mod tests {
         assert!(term.screen().contains("tick5"), "{}", term.screen());
     }
 
+    /// A wait for quiet on a program that never stops printing fails at its limit.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -618,6 +627,7 @@ mod tests {
         assert!(failed.is_err());
     }
 
+    /// The session log holds output and keys on one clock in order, the keys in the order sent after the question, and every output byte exactly as read.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -666,6 +676,7 @@ mod tests {
         assert_eq!(term.size(), SIZE);
     }
 
+    /// The exit code reported is the program's own.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -679,6 +690,7 @@ mod tests {
         assert_eq!(term.exit(10 * SECOND), Some(7));
     }
 
+    /// A secret drawn on screen in pieces, never whole in the raw bytes, is still caught as leaked and kept out of the dump.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),
@@ -705,6 +717,7 @@ mod tests {
         assert!(!term.dump("x").contains("the-secret-value"));
     }
 
+    /// A screen that never shows a declared secret is not reported as leaked.
     #[test]
     #[cfg_attr(
         not(feature = "pty-unix"),

@@ -32,6 +32,7 @@ fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// A child turn is one `claude -p` command streaming JSON, carrying the context file, MCP config, hook settings and approval prompt tool, run in the project directory.
 #[test]
 fn a_turn_is_one_print_command_that_streams_json() {
     let command = Claude::new().drive_turn(&request()).unwrap();
@@ -56,10 +57,7 @@ fn a_turn_is_one_print_command_that_streams_json() {
     assert_eq!(command.cwd.as_deref(), Some("/p"));
 }
 
-// Step 8 (D7): a one-shot's asks go to ctxloom's approval prompt, a tool of
-// the ctxloom server its launch carries; a launch with no context carries no
-// server (OD-38), so it names no prompt claude would not find. The terminal
-// session asks at its own terminal (S28), and never names one.
+/// The approval prompt tool is named only for a turn whose launch carries ctxloom's server, so a launch with no context names no prompt claude could not find and the terminal session, which asks at its own terminal, never does.
 #[test]
 fn only_a_turn_that_carries_ctxloom_s_server_names_its_approval_prompt() {
     assert_eq!(crate::APPROVAL_PROMPT_TOOL, "mcp__ctxloom__approval_prompt");
@@ -84,6 +82,7 @@ fn only_a_turn_that_carries_ctxloom_s_server_names_its_approval_prompt() {
     );
 }
 
+/// A turn's prompt is written to stdin, never put on the command line where it could be exposed or mis-split.
 #[test]
 fn the_prompt_goes_on_stdin_and_never_on_the_command_line() {
     let command = Claude::new().drive_turn(&request()).unwrap();
@@ -91,6 +90,7 @@ fn the_prompt_goes_on_stdin_and_never_on_the_command_line() {
     assert!(!command.args.iter().any(|a| a.contains("expect of me")));
 }
 
+/// A turn after the first resumes claude's native session by id, and the first turn passes no resume flag.
 #[test]
 fn a_later_turn_resumes_the_native_session() {
     let mut later = request();
@@ -105,6 +105,7 @@ fn a_later_turn_resumes_the_native_session() {
         .contains(&"--resume".to_string()));
 }
 
+/// The engine's config dir is the session home even if the caller has its own `CLAUDE_CONFIG_DIR`, so the user's own claude state is never touched.
 #[test]
 fn the_config_dir_is_the_session_home() {
     let mut asked = request();
@@ -117,6 +118,7 @@ fn the_config_dir_is_the_session_home() {
     );
 }
 
+/// Only allowlisted variables reach claude (the child's token, proxy, HOME and PATH plus the config dir), and cloud credentials, the SSH agent and project-dir overrides do not.
 #[test]
 fn only_the_allowlisted_environment_is_passed_on() {
     let mut asked = request();
@@ -145,6 +147,7 @@ fn only_the_allowlisted_environment_is_passed_on() {
     assert_eq!(command.env["HOME"], "/home/alice");
 }
 
+/// Preparing a home writes the context file the command names plus the hooks, MCP config, permission settings and state files, and copies nothing from the user's own configuration.
 #[test]
 fn preparing_a_home_writes_the_context_file_it_names() {
     let prepared = Claude::new()
@@ -171,6 +174,7 @@ fn preparing_a_home_writes_the_context_file_it_names() {
     assert!(prepared.copy_in.is_empty());
 }
 
+/// The terminal session is plain `claude` (no print mode) with the context, MCP config and hook settings flags, no stdin, and a minimal environment.
 #[test]
 fn the_interactive_run_is_the_terminal_command_with_the_context_and_no_print_mode() {
     let mut asked = request();
@@ -200,6 +204,7 @@ fn the_interactive_run_is_the_terminal_command_with_the_context_and_no_print_mod
     );
 }
 
+/// An interactive run given a prompt opens on it, with the prompt as the command's last word.
 #[test]
 fn an_interactive_run_given_a_prompt_opens_on_it() {
     let command = Claude::new().drive_interactive(&request()).unwrap();
@@ -209,16 +214,13 @@ fn an_interactive_run_given_a_prompt_opens_on_it() {
     );
 }
 
-// The launcher picks an engine by this name.
+/// The launcher finds this engine by the name `claude-code`.
 #[test]
 fn the_run_engine_is_named_claude_code() {
     assert_eq!(Engine::name(&Claude::new()), "claude-code");
 }
 
-// Owner ruling 2026-12-08 (withdrawing ruling 112 for HOME): the engine's HOME
-// is the caller's own, the terminal's and a child's turn alike. Only
-// CLAUDE_CONFIG_DIR, the session home, isolates claude's own state. ctxloom's
-// own home still reaches the hook processes by name, as CTXLOOM_DATA_DIR.
+/// The engine's HOME is the caller's own for the terminal and a turn alike, and only the config dir isolates claude's state in the session home, while ctxloom's data dir still reaches hook processes.
 #[test]
 fn the_engines_home_is_the_callers_and_its_config_dir_is_the_session_home() {
     let mut asked = request();
@@ -245,7 +247,7 @@ fn the_engines_home_is_the_callers_and_its_config_dir_is_the_session_home() {
     }
 }
 
-// A caller with no HOME is given none: claude is not handed a made-up one.
+/// A caller with no HOME gives the engine none, so claude is never handed a made-up one.
 #[test]
 fn a_caller_without_a_home_gives_the_engine_none() {
     let mut asked = request();
@@ -270,8 +272,7 @@ fn prepared(interactive: bool) -> run_ports::Prepared {
         .unwrap()
 }
 
-// The terminal session's hooks are installed in its home's settings through
-// the engine's own spelling: `ctxloom hook claude-code execute <Event>`.
+/// The terminal session's hook settings install ctxloom's capture events in the form `ctxloom hook claude-code execute <Event>`.
 #[test]
 fn an_interactive_home_gets_settings_whose_hooks_call_ctxloom_execute() {
     let prepared = prepared(true);
@@ -358,11 +359,7 @@ fn registered_events(prepared: &run_ports::Prepared) -> Vec<String> {
     names
 }
 
-// Owner ruling 51 (after rulings 24, 26, 29): a one-shot child's turn is heard
-// through hooks too, so its home gets settings; but SessionStart and
-// SessionEnd fire once per `claude -p` PROCESS (every turn, child-probe), so a
-// child registers only the per-turn events: the prompt, a tool's start (PreToolUse), the batch, each
-// message, the turn's end and a compaction.
+/// A child's home registers only per-turn hook events, not SessionStart or SessionEnd, since `claude -p` fires those once per process and every turn would repeat them.
 #[test]
 fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
     let prepared = prepared(false);
@@ -395,9 +392,7 @@ fn a_childs_home_registers_the_per_turn_events_and_not_the_per_process_ones() {
     );
 }
 
-// The terminal session's set: it also hears the session begin. Owner
-// 2026-11-30: it also registers SessionEnd, a plain record of the engine's own
-// session ending (the ctxloom session's end is its run's, 2026-11-15).
+/// The terminal session registers the per-turn events plus the session start and end events and the notification and instruction-load events.
 #[test]
 fn an_interactive_home_registers_the_session_start_too() {
     assert_eq!(
@@ -428,6 +423,7 @@ fn an_interactive_home_registers_the_session_start_too() {
     );
 }
 
+/// A child gets only an environment credential and never the login file or the primary's token, and its credential variables are on the child allowlist.
 #[test]
 fn a_child_is_given_only_an_env_credential_and_never_the_login_file() {
     let mut asked = request();
@@ -450,10 +446,7 @@ fn a_child_is_given_only_an_env_credential_and_never_the_login_file() {
     }
 }
 
-// A hook an engine runs after the daemon that hosted it is gone starts a
-// daemon of its own, whose reaper is the lifeline of the test that began it
-// (`CTXLOOM_TEST_LIFELINE`, read only by a test-support build): an engine
-// not given it leaves that daemon to outlive the test, to its idle limit.
+/// The test lifeline variable is on both allowlists, so a daemon started by an engine's hook is reaped with the test that began it.
 #[test]
 fn a_tests_lifeline_reaches_every_engine_the_hooks_of_which_may_start_a_daemon() {
     for (list, which) in [
@@ -467,6 +460,7 @@ fn a_tests_lifeline_reaches_every_engine_the_hooks_of_which_may_start_a_daemon()
     }
 }
 
+/// The primary may authenticate through any of three credential variables, each reaches the terminal session, and its login file is `.credentials.json` under `.claude`.
 #[test]
 fn the_primary_may_be_authenticated_by_any_of_three_variables_and_is_passed_each() {
     let credentials = Claude::new().credentials();
@@ -485,9 +479,7 @@ fn the_primary_may_be_authenticated_by_any_of_three_variables_and_is_passed_each
     }
 }
 
-// The login is the config dir's own file (the session home is the config
-// dir), `HOME` alone places the user's, and a missing one is said with
-// claude's own ways to sign in.
+/// The login lives in the config dir itself, is required, and its absence is explained with claude's own ways to sign in; macOS and Windows are the no-link platforms and are never copied.
 #[test]
 fn the_login_is_the_homes_own_file_and_a_missing_one_says_how_to_sign_in() {
     let credentials = Claude::new().credentials();
@@ -503,12 +495,7 @@ fn the_login_is_the_homes_own_file_and_a_missing_one_says_how_to_sign_in() {
     assert!(credentials.copy_on.is_empty());
 }
 
-// Owner rulings 2026-11-08 item 9, 2026-11-09 item 16 and 51 (with 27): a
-// session's hook processes find the listener through the engine's
-// environment, so the terminal command AND a one-shot child's turn are passed
-// the endpoint, the bearer, the run, the listener's certificate (public) and
-// the session's harp. (Which values they are is the run's: an inherited one is
-// replaced before the engine is asked.)
+/// Both the terminal and a child's turn are passed the listener endpoint, bearer, run, certificate and data-dir variables so hook processes can find the daemon, and the retired session-harp variable is dropped.
 #[test]
 fn the_terminal_and_a_childs_turn_are_both_passed_the_listener_variables() {
     let mut asked = request();
@@ -539,7 +526,7 @@ fn the_terminal_and_a_childs_turn_are_both_passed_the_listener_variables() {
     }
 }
 
-// The turn carrying the bearer renders without it, as the terminal's does.
+/// A child's command debug output never shows the bearer secret, even though the variable is passed.
 #[test]
 fn a_childs_turn_never_renders_the_bearer() {
     let mut asked = request();
@@ -549,7 +536,7 @@ fn a_childs_turn_never_renders_the_bearer() {
     assert!(!format!("{command:?} {asked:?}").contains("TOPSECRET"));
 }
 
-// The command carrying the bearer renders without it.
+/// The terminal command's debug output never shows the bearer secret.
 #[test]
 fn the_interactive_command_never_renders_the_bearer() {
     let mut asked = request();
@@ -558,10 +545,7 @@ fn the_interactive_command_never_renders_the_bearer() {
     assert!(!format!("{command:?} {asked:?}").contains("TOPSECRET"));
 }
 
-// A live probe (2026-11-09): `llm.configs.claude-code.model` never reached
-// claude. A configured model is `--model <m>`, for a turn and for the terminal
-// session, and the prompt stays the interactive command's last word; none
-// configured is no flag at all.
+/// A configured model is passed as `--model` for both a turn and the terminal session, with the prompt still the terminal command's last word.
 #[test]
 fn a_configured_model_is_passed_to_claude_for_a_turn_and_for_the_terminal() {
     let mut asked = request();
@@ -578,6 +562,7 @@ fn a_configured_model_is_passed_to_claude_for_a_turn_and_for_the_terminal() {
     );
 }
 
+/// With no model configured, no `--model` flag is passed.
 #[test]
 fn no_configured_model_is_no_model_flag() {
     for command in [
@@ -588,9 +573,7 @@ fn no_configured_model_is_no_model_flag() {
     }
 }
 
-// `claude --effort <level>` (low, medium, high, xhigh, max; `claude --help`,
-// 2.1.321): passed for a turn and for the terminal session, none named is no
-// flag, and a level claude does not take is refused before it is launched.
+/// Each effort level claude accepts is passed as `--effort` for both a turn and the terminal session.
 #[test]
 fn a_configured_effort_is_passed_to_claude_for_a_turn_and_for_the_terminal() {
     for level in EFFORT_LEVELS {
@@ -606,6 +589,7 @@ fn a_configured_effort_is_passed_to_claude_for_a_turn_and_for_the_terminal() {
     }
 }
 
+/// With no effort configured, no `--effort` flag is passed.
 #[test]
 fn no_configured_effort_is_no_effort_flag() {
     for command in [
@@ -616,6 +600,7 @@ fn no_configured_effort_is_no_effort_flag() {
     }
 }
 
+/// An effort level claude does not accept is refused before launch with an error listing the known levels.
 #[test]
 fn an_effort_claude_does_not_take_is_refused_before_launch() {
     let mut asked = request();
@@ -669,23 +654,7 @@ fn prepare_home(
         .unwrap()
 }
 
-// Owner rulings 135, 137, 145: the agent's permissions document is the
-// `permissions` object of the user-scope `settings.json` of the session home
-// (the session's CLAUDE_CONFIG_DIR), exactly as handed (its order and its
-// words, the retired `mode` among them: nothing is checked), and NOT in the
-// `--settings` file that holds ctxloom's hooks: claude refuses a settings file
-// whole for one invalid value, hooks included, so a bad value in the block
-// must disable the block alone. Probe (claude 2.1.322, no credentials, no
-// model call; `env -i PATH HOME=<tmp> CLAUDE_CONFIG_DIR=<tmp>/cfg claude -p
-// --settings <tmp>/hooks.json hi`), with `{"permissions":{"defaultMode":
-// "bogusMode"}}` in <tmp>/cfg/settings.json:
-//   These settings files did not load, so nothing in them is in effect,
-//   including hooks and permission rules. [...]
-//     <tmp>/cfg/settings.json (permissions.defaultMode): Invalid value.
-//     Expected one of: "acceptEdits", "auto", "bypassPermissions", "default",
-//     "dontAsk", "plan"
-// (only that file is named: the hooks file loads); the same block inside the
-// hooks file names the hooks file, so its hooks are off.
+/// The agent's permissions document is written as the `permissions` of the session home's user settings exactly as handed, and never into the hooks file, because claude refuses a whole settings file for one invalid value and that would switch off the hooks.
 #[test]
 fn the_permissions_document_is_the_user_settings_and_never_the_hooks_file() {
     const DOCUMENT: &str = r#"{"mode":"nonsense","defaultMode":"plan","deny":["WebFetch","Bash(rm *)"],"allow":["Read"],"hooks":{"Stop":[]},"blockWritesOutsideWorkingDirectories":true,"n":7}"#;
@@ -736,10 +705,7 @@ fn the_permissions_document_is_the_user_settings_and_never_the_hooks_file() {
     }
 }
 
-// Owner T21: both files are written whole from what the launch is handed,
-// never merged into what the home holds (neither is a file claude merges
-// into), so an agent that loosened its own settings finds them regenerated at
-// its next launch, a terminal's, a turn's and a resume's.
+/// The settings and hooks files are written whole at every launch and never merged into what the home holds, so an agent's loosening of its own settings does not survive.
 #[test]
 fn the_settings_are_regenerated_whatever_the_home_holds() {
     for rel in ["settings.json", HOOKS_FILE] {
@@ -771,9 +737,7 @@ fn the_settings_are_regenerated_whatever_the_home_holds() {
     }
 }
 
-// No document: the user-scope settings hold ctxloom's own allowance alone
-// (OD-4; so nothing an agent wrote there lingers), and the hooks file holds
-// no permissions.
+/// With no permissions document the user settings hold only ctxloom's own tool allowance, nothing an agent wrote lingers, and the hooks file has no permissions.
 #[test]
 fn with_no_document_the_settings_hold_ctxlooms_allowance_alone() {
     for interactive in [false, true] {
@@ -789,8 +753,7 @@ fn with_no_document_the_settings_hold_ctxlooms_allowance_alone() {
     }
 }
 
-// A document that is not JSON (ctxloom's own rendering, so a caller's bug) is
-// refused before anything is written, in words.
+/// A permissions document that is not JSON is refused before anything is written.
 #[test]
 fn a_document_that_is_not_json_is_refused() {
     let refused = Claude::new().prepare(&PrepareRequest {
@@ -810,9 +773,7 @@ fn a_document_that_is_not_json_is_refused() {
     );
 }
 
-// Ruling 137 retires ruling 116's flag: no `--permission-mode` is passed, for
-// a turn or for the terminal, whatever the document says. (A turn's
-// `--permission-prompt-tool` names where its asks go, step 8: no mode.)
+/// No `--permission-mode` flag is ever passed for a turn or the terminal, whatever the document says.
 #[test]
 fn no_permission_mode_flag_is_ever_passed() {
     let asked = request();
@@ -842,6 +803,7 @@ fn names(of: &[&str]) -> Vec<String> {
     of.iter().map(ToString::to_string).collect()
 }
 
+/// A configured command path replaces `claude` for both a turn and the terminal session.
 #[test]
 fn the_configured_command_is_the_program_for_a_turn_and_for_the_terminal() {
     let mut asked = request();
@@ -865,34 +827,7 @@ fn the_configured_command_is_the_program_for_a_turn_and_for_the_terminal() {
     );
 }
 
-// The engine block's `env` entries are templates the one launch applies over
-// the command (`run_ports::apply_env`): the adapter passes the curated
-// variables and the credential's, and no entry's name besides.
-#[test]
-fn configured_env_entries_are_the_launchs_to_apply_and_not_the_adapters() {
-    let mut asked = request();
-    asked.settings = settings(|s| s.env = vec![run_ports::EnvEntry::pass_through("ALPHA_TOKEN")]);
-    asked.env = env(&[
-        ("PATH", "/usr/bin"),
-        ("ALPHA_TOKEN", "a"), // gitleaks:allow
-        ("BETA", "b"),
-    ]);
-    for command in [
-        Claude::new().drive_turn(&asked).unwrap(),
-        Claude::new().drive_interactive(&asked).unwrap(),
-    ] {
-        assert!(
-            !command.env.contains_key("ALPHA_TOKEN"),
-            "{:?}",
-            command.env
-        );
-        assert!(!command.env.contains_key("BETA"));
-    }
-}
-
-// Owner ruling 15 (2026-11-09): ANTHROPIC_AUTH_TOKEN is the primary's alone,
-// whatever the config lists; the hook variables are a child's too now
-// (ruling 51), so they are not "interactive only" any more.
+/// The primary's token is never given to a child even if the config lists it, while the other hook variables are given to a child and everything to the terminal session.
 #[test]
 fn the_primarys_token_is_never_a_childs_whatever_the_config_says() {
     let mut asked = request();
@@ -926,10 +861,7 @@ fn the_primarys_token_is_never_a_childs_whatever_the_config_says() {
     }
 }
 
-// Owner ruling: there is no env_host. What an engine gets is a bounded,
-// enumerable set (the container runtime will read it): the curated allowlist,
-// the credential's variables and the entries the config lists, never
-// "everything". The adapter's part is the allowlist.
+/// The adapter passes only its allowlist plus the config dir, never everything in the caller's environment and not the variables an env entry names.
 #[test]
 fn only_the_allowlist_is_passed_by_the_adapter() {
     let mut asked = request();
@@ -953,6 +885,7 @@ fn only_the_allowlist_is_passed_by_the_adapter() {
     }
 }
 
+/// The variables named by a configured credential source reach both a child's turn and the terminal session.
 #[test]
 fn the_configured_auth_variables_are_passed_to_a_child_and_to_the_primary() {
     let mut asked = request();
@@ -971,6 +904,7 @@ fn the_configured_auth_variables_are_passed_to_a_child_and_to_the_primary() {
     }
 }
 
+/// Under `session_home: host` the config dir is the user's own `~/.claude` and HOME is the user's home, for a turn and the terminal alike.
 #[test]
 fn a_host_session_home_is_the_users_own_claude_directory() {
     let mut asked = request();
@@ -987,6 +921,7 @@ fn a_host_session_home_is_the_users_own_claude_directory() {
     }
 }
 
+/// A host session home with no user home known is refused with a no-host-home error.
 #[test]
 fn a_host_session_home_with_no_home_in_the_environment_is_refused() {
     let mut asked = request();
@@ -1002,11 +937,7 @@ fn a_host_session_home_with_no_home_in_the_environment_is_refused() {
     );
 }
 
-// Owner: hooks work under session_home: host too. claude reads ONE --settings
-// file (the last wins) and ADDS its hooks to the config dir's own settings, so
-// the terminal session is always handed the ctxloom-owned file `prepare`
-// writes in the session dir, never a file in the user's ~/.claude. A child's
-// turn is handed the same file (ruling 51, below).
+/// The terminal session is always handed exactly one `--settings` file, the ctxloom-owned hooks file in the session dir, even under a host home, so hooks work without touching the user's `~/.claude`.
 #[test]
 fn the_terminal_session_reads_the_session_dirs_settings_in_both_home_modes() {
     for host in [false, true] {
@@ -1043,9 +974,7 @@ fn the_terminal_session_reads_the_session_dirs_settings_in_both_home_modes() {
     }
 }
 
-// Ruling 51: a child's turn reads the session dir's settings exactly as the
-// terminal session does: one `--settings`, the ctxloom-owned file, in both home
-// modes, and never a file in the user's ~/.claude.
+/// A child's turn, fresh or resumed, is handed the same single ctxloom-owned `--settings` file in both home modes.
 #[test]
 fn a_childs_turn_reads_the_session_dirs_settings_in_both_home_modes() {
     for host in [false, true] {
@@ -1108,11 +1037,7 @@ fn json(text: &str) -> serde_json::Value {
     serde_json::from_str(text).unwrap()
 }
 
-// Owner ruling 113: a session home's `.claude.json` (claude's state, in its
-// config dir) is seeded with the minimal keys claude 2.1.322 reads: the
-// onboarding done (no theme picker, no security notes) and the session's
-// project directory trusted (no "is this a project you trust?" prompt, whose
-// default is "No, exit"). Verified live in a fresh config dir.
+/// A fresh home's `.claude.json` is seeded with onboarding done and the session's project directory trusted, so claude shows no theme picker or trust prompt whose default is to exit.
 #[test]
 fn a_fresh_home_is_seeded_with_onboarding_done_and_the_project_trusted() {
     assert_eq!(Claude::new().merges(), [".claude.json"]);
@@ -1131,8 +1056,7 @@ fn a_fresh_home_is_seeded_with_onboarding_done_and_the_project_trusted() {
     );
 }
 
-// What claude keeps there itself (a resumed session's home has it) is kept:
-// the two keys are merged in, never the file replaced.
+/// The seed is merged into what claude already keeps in its state file, setting the two keys and keeping everything else.
 #[test]
 fn the_seed_merges_into_what_claude_keeps_there() {
     let existing = r#"{
@@ -1159,20 +1083,14 @@ fn the_seed_merges_into_what_claude_keeps_there() {
     );
 }
 
-// A state file that is not a JSON object is claude's to deal with: it is left
-// exactly as it is (the home gets no `.claude.json` to write).
+/// A state file that is not a JSON object is left exactly as it is and nothing is written.
 #[test]
 fn a_state_file_that_is_not_an_object_is_left_as_it_is() {
     assert_eq!(claude_state(Some("{not json"), Some("/p")), None);
     assert_eq!(claude_state(Some("[1, 2]"), Some("/p")), None);
 }
 
-// Owner ruling 145, under `session_home: host`: the config dir is the user's
-// own `~/.claude`, whose `settings.json` ctxloom never writes, so no
-// user-scope file is written at all and the agent's document stays the
-// `permissions` of ctxloom's hooks file (the cost, said in the docs: one
-// invalid value there disables the hooks too). A document that is not JSON
-// is refused in both modes.
+/// Under a host home no user settings file is written, so the agent's permissions document stays in ctxloom's hooks file, and a document that is not JSON is refused in both modes.
 #[test]
 fn under_a_host_home_the_block_stays_in_the_hooks_file_and_no_user_settings_are_written() {
     const DOCUMENT: &str = r#"{"defaultMode":"plan","allow":["Read"]}"#;
@@ -1218,8 +1136,7 @@ fn under_a_host_home_the_block_stays_in_the_hooks_file_and_no_user_settings_are_
     }
 }
 
-// Owner ruling 163: a session home's hooks call the running binary by its file
-// name, the terminal's and a child's turn's alike.
+/// A prepared home's hooks call the program the engine was told to call, by file name, for the terminal and a child's turn alike.
 #[test]
 fn a_home_prepared_by_a_claude_calling_another_program_calls_that_program() {
     for interactive in [true, false] {
@@ -1251,8 +1168,7 @@ fn a_home_prepared_by_a_claude_calling_another_program_calls_that_program() {
     }
 }
 
-// The terminal session is given the terminal's type and colour depth, so
-// claude draws in colour; a child's turn writes to a pipe and needs neither.
+/// The terminal session receives the terminal type and colour variables so claude draws in colour, and a child's turn, which writes to a pipe, gets none.
 #[test]
 fn the_terminal_session_is_told_the_terminal_and_its_colours() {
     let mut asked = request();
@@ -1332,12 +1248,7 @@ fn without_ours(mut settings: surface_ports::Json) -> surface_ports::Json {
     settings
 }
 
-// OD-4 (owner, 2026-11-13; amended 2026-11-14): ctxloom allows its own MCP
-// server's tools by laying `permissions.allow: [mcp__ctxloom__*]` INTO the
-// agent's document, where the document lives and as `deny_tools` is laid
-// into its `deny`: merged after the document's own allow, once. In the
-// session home that is the user-scope `settings.json`, and ctxloom's hooks
-// file holds no permissions; under `host` it is the hooks file's.
+/// ctxloom adds `mcp__ctxloom__*` to the agent's `allow` list once, after the document's own entries, in the user settings (or the hooks file under a host home), never in both.
 #[test]
 fn ctxloom_lays_its_own_allowance_into_the_document_where_it_lives() {
     let cases = [
@@ -1388,8 +1299,7 @@ fn ctxloom_lays_its_own_allowance_into_the_document_where_it_lives() {
     assert_eq!(OUR_TOOLS, "mcp__ctxloom__*");
 }
 
-// The allowance and `deny_tools` are laid into the one document together:
-// each list the document's own first, then ctxloom's.
+/// ctxloom's allowance and the carried `deny_tools` are laid into the one document together, each list keeping the document's own entries first.
 #[test]
 fn the_allowance_and_the_deny_list_are_laid_together() {
     let with = prepare_carrying(
@@ -1418,10 +1328,7 @@ fn doc(text: &str) -> surface_ports::Json {
     surface_ports::Json::parse(text).unwrap()
 }
 
-// Owner ruling 169: the session home's user-scope settings are the user's
-// own, ctxloom's values laid over them (its own tools' allowance, OD-4,
-// taken out here: `ctxloom_lays_its_own_allowance_...` holds it): her attribution (and model, env,
-// plugins, hooks, statusline, ...) reach the session as she wrote them.
+/// The session home's user settings start from the user's own settings, with the agent's document laid over them.
 #[test]
 fn the_users_own_settings_are_the_session_homes_base() {
     let prepared = prepare_over(
@@ -1440,8 +1347,7 @@ fn the_users_own_settings_are_the_session_homes_base() {
     assert!(prepared.left_out.is_empty());
 }
 
-// Ruling 169: `permissions` is the agent's document WHOLE, never a merge with
-// hers; with no document, none of hers is left either.
+/// The agent's permissions replace the user's `permissions` entirely rather than merging, and with no document none of the user's remain.
 #[test]
 fn the_agents_permissions_replace_the_users_whole() {
     let hers = r#"{"permissions":{"allow":["Bash(*)"],"defaultMode":"bypassPermissions"},"x":1}"#;
@@ -1458,9 +1364,7 @@ fn the_agents_permissions_replace_the_users_whole() {
     assert_eq!(without_ours(home_settings(&none)), doc(r#"{"x":1}"#));
 }
 
-// Ruling 169 (and 166, now a case of it): her acceptance of claude's
-// bypass-permissions warning is in her settings, so it crosses with them,
-// and a session she already accepted it for is not asked again.
+/// The user's acceptance of claude's bypass-permissions warning crosses with her settings, so a session she already accepted it for is not asked again.
 #[test]
 fn the_users_acceptance_of_the_bypass_warning_crosses_with_her_settings() {
     let prepared = prepare_over(
@@ -1476,8 +1380,7 @@ fn the_users_acceptance_of_the_bypass_warning_crosses_with_her_settings() {
     );
 }
 
-// Ruling 169: a file that is not a JSON object (or that could not be read) is
-// left out, named, never a refusal: the home starts from nothing of hers.
+/// A user settings file that is not a JSON object, is empty or could not be read is left out and reported by path, never a refusal.
 #[test]
 fn a_users_file_that_is_no_object_is_left_out_and_named() {
     let unread = run_ports::UserSettings {
@@ -1506,7 +1409,7 @@ fn a_users_file_that_is_no_object_is_left_out_and_named() {
     }
 }
 
-// Ruling 169: no file of hers is a start from `{}`, and nothing to say.
+/// With no user settings file the home starts from `{}` and nothing is reported.
 #[test]
 fn a_missing_users_file_is_a_start_from_nothing() {
     let prepared = prepare_over(
@@ -1523,10 +1426,7 @@ fn a_missing_users_file_is_a_start_from_nothing() {
     assert_eq!(without_ours(home_settings(&bare)), doc("{}"));
 }
 
-// T21 and ruling 169: the home's settings are rewritten whole from hers at
-// every launch (a file `prepare` writes, never one it merges into), so an
-// edit of hers reaches the next launch and the session's own edit does not
-// survive it.
+/// The user's settings are copied into the home afresh at every launch, so her edits reach the next launch and the session's own edits do not survive.
 #[test]
 fn the_users_settings_are_copied_afresh_at_every_launch() {
     assert!(!Claude::new().merges().contains(&"settings.json"));
@@ -1550,8 +1450,7 @@ fn the_users_settings_are_copied_afresh_at_every_launch() {
     );
 }
 
-// Ruling 169: under `session_home: host` the config dir IS hers, never
-// written: nothing of her settings is copied anywhere, and nothing is said.
+/// Under a host home the config dir is the user's own and never written, so none of her settings are copied anywhere and nothing is reported.
 #[test]
 fn under_a_host_home_nothing_of_her_settings_is_copied() {
     for user in [users(r#"{"attribution":{"commit":"MARK"}}"#), users("[1]")] {
@@ -1590,9 +1489,7 @@ fn windows_caller() -> BTreeMap<String, String> {
     ])
 }
 
-// On Windows a program cannot start without the system's directories, and
-// claude finds its home through USERPROFILE (node's `os.homedir()`): both
-// allowlists hold every startup and profile variable.
+/// Every Windows startup and profile variable is on both allowlists, since a program cannot start on Windows without them and claude finds its home through USERPROFILE.
 #[test]
 fn every_windows_startup_and_profile_variable_is_on_both_allowlists() {
     let profile = run_ports::WINDOWS_PROFILE_VARIABLES.iter().map(|(n, _)| n);
@@ -1605,8 +1502,7 @@ fn every_windows_startup_and_profile_variable_is_on_both_allowlists() {
     }
 }
 
-// On Windows the engine's profile is the caller's own (USERPROFILE, APPDATA,
-// LOCALAPPDATA pass on as they are), as is the system's.
+/// On Windows the caller's profile and system variables pass on to the engine unchanged, for a turn and the terminal.
 #[test]
 fn on_windows_the_profile_and_the_system_pass_on_as_the_caller_has_them() {
     let mut asked = request();
@@ -1625,9 +1521,7 @@ fn on_windows_the_profile_and_the_system_pass_on_as_the_caller_has_them() {
     }
 }
 
-// Under `session_home: host` her home is the one the composition root
-// resolved (USERPROFILE on Windows), never the environment's HOME (Git Bash
-// sets one of its own), and her profile variables pass on as they are.
+/// Under a host home HOME is the home the composition root resolved, not the environment's (Git Bash sets its own), and the profile variables pass on unchanged.
 #[test]
 fn a_host_session_home_is_the_resolved_home_and_her_profile_passes_on() {
     let mut asked = request();
@@ -1649,7 +1543,7 @@ fn a_host_session_home_is_the_resolved_home_and_her_profile_passes_on() {
     }
 }
 
-// Ruling 168: claude-code has nothing to say of a plan, a model or none.
+/// claude has no notice to give about a plan that names an agent.
 #[test]
 fn claude_advises_nothing_of_a_plan() {
     use run_ports::Engine;
@@ -1785,8 +1679,7 @@ fn commands_of(doc: &surface_ports::Json, event: &str) -> Vec<String> {
         .collect()
 }
 
-// The authored hooks and ctxloom's own callbacks are the hooks file's,
-// beside the capture events, each once.
+/// Authored hooks and ctxloom's own callbacks are written to the hooks file beside the capture events, each once, with a callback sharing the capture entry.
 #[test]
 fn the_authored_hooks_and_ctxlooms_callbacks_ride_the_hooks_file() {
     let prepared = prepare_carrying(true, SessionHome::Session, None, carried());
@@ -1808,8 +1701,7 @@ fn the_authored_hooks_and_ctxlooms_callbacks_ride_the_hooks_file() {
     assert!(!commands_of(&doc, "Stop").is_empty());
 }
 
-// A child's turn registers no SessionStart or SessionEnd (owner ruling 51:
-// `claude -p` fires them once per process), whatever the selection carries.
+/// A child's turn registers no session-start hook whatever the launch carries, but keeps its authored tool hooks.
 #[test]
 fn a_childs_turn_carries_no_session_start_hook() {
     let prepared = prepare_carrying(false, SessionHome::Session, None, carried());
@@ -1818,8 +1710,7 @@ fn a_childs_turn_carries_no_session_start_hook() {
     assert!(commands_of(&doc, "PreToolUse").contains(&"echo AUTHORED".to_string()));
 }
 
-// The statusline rides the hooks file (the `--settings` file outranks user
-// scope); none when the project manages none.
+/// The statusline is set in the hooks file, which outranks user scope, and is absent when the project manages none.
 #[test]
 fn the_statusline_rides_the_hooks_file() {
     let prepared = prepare_carrying(true, SessionHome::Session, None, carried());
@@ -1839,8 +1730,7 @@ fn the_statusline_rides_the_hooks_file() {
     assert!(hooks_doc(&none).get("statusLine").is_none());
 }
 
-// deny_tools is the session home's `permissions.deny`, laid over the agent's
-// document (its own deny kept, each once); with no document, the deny alone.
+/// `deny_tools` is added to `permissions.deny` of the user settings after the document's own denies, or into the hooks file's permissions under a host home.
 #[test]
 fn deny_tools_ride_the_permissions_where_the_document_lives() {
     let doc = |prepared: &run_ports::Prepared| {
@@ -1878,8 +1768,7 @@ fn deny_tools_ride_the_permissions_where_the_document_lives() {
     assert_eq!(deny(&hooks_doc(&host)), ["Bash", "WebFetch"]);
 }
 
-// The servers ride `ctxloom-mcp.json`, written at every launch (`{}` of
-// servers with none), which the command names with `--mcp-config`.
+/// The launch's servers are written to the MCP config file the command names with `--mcp-config`, with ctxloom's own server always present and winning over a bundle server of the same name, and an option rather than the prompt following the flag.
 #[test]
 fn the_servers_ride_an_mcp_config_the_command_names() {
     let prepared = prepare_carrying(false, SessionHome::Session, None, carried());
@@ -1949,12 +1838,7 @@ fn the_servers_ride_an_mcp_config_the_command_names() {
     }
 }
 
-// OD-38 (owner, 2026-11-13): "no context, no mcp server (mcp instructions
-// are context)". A launch with no context lists no server in
-// `ctxloom-mcp.json`, ctxloom's own included, and so allows none of its
-// tools: the agent's document stands as written where it lives (the
-// session home's `settings.json`, the hooks file under `host`); the hooks
-// stay.
+/// A launch with no context lists no MCP server (ctxloom's own included) and allows none of its tools, leaving the agent's document as written, while the hooks stay.
 #[test]
 fn a_launch_with_no_context_registers_no_server_and_allows_none_of_ours() {
     let bare = || surface_ports::Inputs {
@@ -1996,8 +1880,7 @@ fn a_launch_with_no_context_registers_no_server_and_allows_none_of_ours() {
     assert_eq!(hooks_doc(&none).get("permissions"), None);
 }
 
-// The commands and skills are the session home's (the session's
-// CLAUDE_CONFIG_DIR): claude's user-scope `commands/` and `skills/`.
+/// Commands and skills are written into the session home's user-scope `commands/` and `skills/`.
 #[test]
 fn the_commands_and_skills_ride_the_session_home() {
     let prepared = prepare_carrying(true, SessionHome::Session, None, carried());
@@ -2008,10 +1891,7 @@ fn the_commands_and_skills_ride_the_session_home() {
     assert!(file_of(&prepared, "skills/reviewer/SKILL.md").is_some());
 }
 
-// A skill rides the launch whole (step 3, M5): its script, which its sidecar
-// declares executable, is written executable where the launch puts it, the
-// session home's `skills/` and, under `host`, the checkout's; every other
-// file of it is not.
+/// A skill's declared script keeps its executable bit where the launch writes it (the session home, or the checkout under a host home) and no other file gets it.
 #[test]
 fn a_skills_declared_script_rides_the_launch_executable() {
     let mut surfaces = carried();
@@ -2042,11 +1922,7 @@ fn a_skills_declared_script_rides_the_launch_executable() {
     ));
 }
 
-// Owner ruling 2026-11-12 (Q3): under `session_home: host` the config dir is
-// the user's own `~/.claude`, never written, so the commands and skills the
-// launch carries are written into the checkout the engine works in (the
-// project's `.claude/`), hidden from git there; in a session home they are
-// its own.
+/// Under a host home commands and skills are written into the checkout's `.claude/` (hidden from git) instead of the user's own config dir, and a session home keeps them in itself.
 #[test]
 fn under_a_host_home_the_commands_and_skills_ride_into_the_checkout() {
     let host = prepare_carrying(true, SessionHome::Host, None, carried());
@@ -2074,8 +1950,7 @@ fn under_a_host_home_the_commands_and_skills_ride_into_the_checkout() {
         .is_empty());
 }
 
-// A hook the launch carries that claude cannot narrow (a tool class it has
-// no tool for) refuses the launch, never dropped unsaid (M6).
+/// A carried hook narrowed to a tool class claude has no tool for refuses the launch instead of being silently dropped.
 #[test]
 fn a_hook_claude_cannot_narrow_refuses_the_launch() {
     let mut surfaces = carried();
@@ -2108,8 +1983,7 @@ fn a_hook_claude_cannot_narrow_refuses_the_launch() {
 
 // ---- MCP_TOOL_TIMEOUT (owner ruling Q12, step 8) ----
 
-// Over 300 seconds, the limit is the ask's time plus a minute, in
-// milliseconds; at or under it (`now` among them), none.
+/// An MCP tool timeout is set only when the approval timeout exceeds 300 seconds, to that time plus a minute in milliseconds, and never at or under it.
 #[test]
 fn an_mcp_tool_timeout_is_set_only_past_three_hundred_seconds() {
     use crate::{mcp_tool_timeout, MCP_TOOL_TIMEOUT_FLOOR, MCP_TOOL_TIMEOUT_MARGIN};
@@ -2133,9 +2007,7 @@ fn an_mcp_tool_timeout_is_set_only_past_three_hundred_seconds() {
     }
 }
 
-// A child's turn is given the limit its approval_timeout needs, over
-// whatever the caller had; the terminal session, which asks at its own
-// terminal, never is; at the default, neither is.
+/// A child's turn and a hosted child get the MCP tool timeout a long approval timeout needs, over whatever the caller had, and the terminal session and the default case get none.
 #[test]
 fn a_childs_turn_is_given_an_mcp_tool_timeout_past_a_long_approval_timeout() {
     let mut asked = request();
@@ -2174,9 +2046,7 @@ fn a_childs_turn_is_given_an_mcp_tool_timeout_past_a_long_approval_timeout() {
     assert!(!turn.env.contains_key(crate::MCP_TOOL_TIMEOUT), "{turn:?}");
 }
 
-// Set by ctxloom, the name is owned (ruling 78b): an env entry of that name
-// is not applied by the launch (`run_ports::apply_env`), never the engine's;
-// unset, the entry may give one.
+/// When ctxloom sets the MCP tool timeout the name is owned and an env entry of that name is ignored with a notice, while when unset the entry may supply one.
 #[test]
 fn a_set_mcp_tool_timeout_is_owned_and_no_entry_replaces_it() {
     let caller = env(&[("PATH", "/usr/bin")]);
@@ -2231,11 +2101,7 @@ fn a_set_mcp_tool_timeout_is_owned_and_no_entry_replaces_it() {
     );
 }
 
-// Step 10c U13 (G6/G7, protos.md §3): claude is handed a re-assembled
-// context at its next UserPromptSubmit or PostToolUse, as the hook's
-// context (its codec writes `hookSpecificOutput.additionalContext`, which
-// claude 2.1.325's hook schema takes on both); any other hook is not the
-// place, and the session stays owed.
+/// A re-assembled context is handed to claude at its next prompt or tool result hook and at no other hook, which stays owed.
 #[test]
 fn a_context_is_handed_to_claude_at_its_next_prompt_or_tool_result() {
     use agent_feed_port::AgentFeed;
@@ -2260,9 +2126,7 @@ fn a_context_is_handed_to_claude_at_its_next_prompt_or_tool_result() {
     }
 }
 
-// ONE DELIVERY OWNER PER SESSION (owner ruling): the daemon feeds a hosted
-// child, so its `mcp serve` is constructed without the socket wake poster; a
-// terminal session's is the one the wake wakes.
+/// ctxloom's `mcp serve` entry carries the wake poster only for a terminal session, since the daemon is the one delivery owner for a hosted child.
 #[test]
 fn test_ctxloom_server_entry_has_the_wake_poster_only_for_a_terminal_session() {
     let args = |interactive: bool| {
@@ -2290,8 +2154,7 @@ fn test_ctxloom_server_entry_has_the_wake_poster_only_for_a_terminal_session() {
     );
 }
 
-// claude's SessionStart hook binds the native session, so an ended
-// interactive session resumes by it.
+/// An interactive claude session resumes by its native session, since its session-start hook binds it.
 #[test]
 fn test_an_interactive_session_resumes() {
     assert!(run_ports::Engine::resumes_interactive(&Claude::calling(

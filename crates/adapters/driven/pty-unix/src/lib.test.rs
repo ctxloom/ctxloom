@@ -107,6 +107,7 @@ impl Run {
     }
 }
 
+/// Without the `pty-process` feature every spawn is refused as Unsupported, naming the feature.
 #[cfg(not(feature = "pty-process"))]
 #[test]
 fn a_build_without_the_pty_refuses_as_unsupported() {
@@ -115,6 +116,7 @@ fn a_build_without_the_pty_refuses_as_unsupported() {
     assert!(refused.to_string().contains("pty-process"), "{refused}");
 }
 
+/// The terminal starts at the columns and rows the spawn asked for.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -126,6 +128,7 @@ fn the_terminal_is_the_size_it_was_spawned_at() {
     run.expect("40 100");
 }
 
+/// The program gets its arguments, only the environment it was given, and its working directory.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -148,6 +151,7 @@ fn the_program_gets_its_arguments_its_environment_alone_and_its_directory() {
     );
 }
 
+/// When the environment names a variable twice, the later value wins.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -162,6 +166,7 @@ fn a_later_variable_of_the_same_name_wins() {
     run.expect("<second>");
 }
 
+/// Bytes written to the terminal reach the program as typed keys.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -178,6 +183,7 @@ fn what_is_typed_reaches_the_program_as_keys() {
     run.expect("<hi alice>");
 }
 
+/// Each output chunk is stamped with its arrival time, and the stamps never go backwards.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -203,6 +209,7 @@ fn each_chunk_carries_when_it_came() {
     assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
 }
 
+/// Resizing the terminal signals the program with the new size.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -224,6 +231,7 @@ fn a_resize_reaches_the_program() {
     run.expect("10 50");
 }
 
+/// The program's exit code is reported as its own, and the terminal then closes after delivering its output.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -240,6 +248,7 @@ fn the_exit_code_is_the_programs_own_and_the_terminal_then_closes() {
     assert!(run.text().contains("bye"), "{:?}", run.text());
 }
 
+/// Waiting on a program that is still running returns none when the limit passes, rather than blocking.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -256,6 +265,7 @@ fn a_wait_on_a_running_program_ends_at_its_limit() {
     assert!(started.elapsed() < Duration::from_secs(3));
 }
 
+/// A killed program ends with no exit code and its terminal closes; killing it again is not an error.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -276,6 +286,7 @@ fn a_killed_program_ends_with_no_code_and_its_terminal_closes() {
         .expect("killing an ended program is no error");
 }
 
+/// The output stream can be taken only once.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -288,6 +299,7 @@ fn the_output_is_taken_once() {
     assert!(term.output().is_none());
 }
 
+/// Once the terminal has closed, further reads keep answering closed.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),
@@ -304,6 +316,7 @@ fn a_closed_terminal_stays_closed() {
     assert!(output.next_chunk().expect("read").is_none());
 }
 
+/// A missing program is a real spawn error, not the Unsupported refusal of a build without the pty.
 #[test]
 #[cfg_attr(
     not(feature = "pty-process"),

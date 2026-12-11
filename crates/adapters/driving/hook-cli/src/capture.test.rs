@@ -68,6 +68,8 @@ fn not_recorded(what: &str) -> Unrecorded {
     .into()
 }
 
+/// The hook records its observation after the application answers, passing the native name and
+/// harp, and prints the application's answer unchanged with no warnings.
 #[test]
 fn the_hook_records_after_the_application_answers() {
     let service = answering("{}\n");
@@ -92,6 +94,8 @@ fn the_hook_records_after_the_application_answers() {
     );
 }
 
+/// A fact that cannot be delivered never alters the engine's answer: stdout is the same with or
+/// without recording (fail open).
 #[test]
 fn a_failed_delivery_never_changes_the_engines_answer() {
     let service = answering("{\"decision\":\"x\"}\n");
@@ -115,6 +119,8 @@ fn a_failed_delivery_never_changes_the_engines_answer() {
     );
 }
 
+/// Each observation that could not be recorded is one warning on the diagnostic channel and never
+/// appears on stdout, which is the engine's alone.
 #[test]
 fn each_unrecorded_observation_is_one_warning_on_the_diagnostic_channel() {
     let recorder = Recorder {
@@ -149,6 +155,7 @@ fn each_unrecorded_observation_is_one_warning_on_the_diagnostic_channel() {
     );
 }
 
+/// A hook the application refuses is refused as before and asks nothing of the recording.
 #[test]
 fn a_refused_hook_records_nothing_and_is_refused_as_before() {
     let service = Service {
@@ -161,7 +168,8 @@ fn a_refused_hook_records_nothing_and_is_refused_as_before() {
     assert!(recorder.asked.borrow().is_empty());
 }
 
-// With no usable harp there is no session to address.
+/// With no usable harp there is no session to address: the recording is not asked and the no-
+/// usable-harp warning is returned.
 #[test]
 fn a_hook_with_no_usable_harp_records_nothing() {
     let service = Service {
@@ -183,8 +191,8 @@ fn a_hook_with_no_usable_harp_records_nothing() {
     );
 }
 
-// With no harp there is no session to address: the recording is not asked, and
-// nothing is warned (the answer is still the engine's).
+/// With an empty harp there is no session to address: the recording is not asked, nothing is
+/// warned, and the answer is still the engine's.
 #[test]
 fn a_hook_with_an_empty_harp_is_not_recorded_and_warns_of_nothing() {
     let recorder = Recorder {
@@ -205,9 +213,9 @@ fn a_hook_with_an_empty_harp_is_not_recorded_and_warns_of_nothing() {
     assert_eq!(out.stdout, "{}\n");
 }
 
-// s4-Q14 (H2): a fact held for later is said as held, and one held behind
-// its session's hold as held behind, each a warning on its own; the
-// engine's answer and the exit are what they were.
+/// A fact held for later is said as held, and one held behind its session's hold as held behind,
+/// each a warning with its own code (s4-Q14, H2); the engine's answer and the exit are what they
+/// were.
 #[test]
 fn a_held_fact_is_said_as_held_and_never_changes_the_answer() {
     let service = answering("{}\n");

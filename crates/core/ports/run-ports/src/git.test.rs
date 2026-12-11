@@ -7,8 +7,8 @@ fn user(name: &str, email: &str) -> GitUser {
     }
 }
 
-// Owner ruling 112: the session home's `.gitconfig` holds the user's identity
-// and nothing else, each value quoted as git reads it.
+/// The session home's .gitconfig holds the user's identity as a [user] section
+/// of quoted name and email, and nothing else (owner ruling 112).
 #[test]
 fn the_identity_is_a_user_section_of_name_and_email() {
     assert_eq!(GIT_CONFIG_FILE, ".gitconfig");
@@ -18,6 +18,7 @@ fn the_identity_is_a_user_section_of_name_and_email() {
     );
 }
 
+/// A quote or backslash in an identity value is escaped as git reads it.
 #[test]
 fn a_quote_or_backslash_in_a_value_is_escaped() {
     assert_eq!(
@@ -26,6 +27,8 @@ fn a_quote_or_backslash_in_a_value_is_escaped() {
     );
 }
 
+/// An unknown name or email is left out, and no identity at all produces no
+/// file.
 #[test]
 fn an_unknown_part_is_left_out_and_no_identity_is_no_file() {
     assert_eq!(
@@ -35,7 +38,8 @@ fn an_unknown_part_is_left_out_and_no_identity_is_no_file() {
     assert_eq!(git_config(&user("", "")), None);
 }
 
-// A value is one line: a newline in it would start another key.
+/// A line break in an identity value is dropped, since a newline would start
+/// another config key.
 #[test]
 fn a_line_break_in_a_value_is_dropped() {
     assert_eq!(

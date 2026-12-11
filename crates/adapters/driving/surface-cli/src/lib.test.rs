@@ -42,6 +42,7 @@ fn path_of(matches: &ArgMatches) -> Vec<String> {
     }
 }
 
+/// This crate adds one hidden noun, util, and exactly four project verbs.
 #[test]
 fn test_the_noun_is_a_hidden_util_and_the_project_verbs_are_four() {
     let nouns = nouns();
@@ -56,6 +57,8 @@ fn test_the_noun_is_a_hidden_util_and_the_project_verbs_are_four() {
     );
 }
 
+/// project materialize takes profiles, repeatable --engine and --surface, --to, and the
+/// --release, --yes and --dry-run switches, with --force and --diff off by default.
 #[test]
 fn test_materialize_takes_profiles_and_repeatable_engines_and_surfaces() {
     let m = parse(&[
@@ -86,6 +89,7 @@ fn test_materialize_takes_profiles_and_repeatable_engines_and_surfaces() {
     assert!(!flag(args, "force") && one(args, "diff").is_none());
 }
 
+/// --diff takes the file to compare against; a bare --diff is a usage error.
 #[test]
 fn test_diff_takes_a_file_not_a_switch() {
     let m = parse(&[
@@ -103,6 +107,8 @@ fn test_diff_takes_a_file_not_a_switch() {
     assert!(bare.is_err());
 }
 
+/// project hooks takes --event and repeatable --profile, and the removing verbs and util
+/// config-write parse with their flags.
 #[test]
 fn test_project_hooks_takes_an_event_and_profiles_and_the_removing_verbs_take_yes() {
     let m = parse(&[
@@ -128,6 +134,7 @@ fn test_project_hooks_takes_an_event_and_profiles_and_the_removing_verbs_take_ye
     }
 }
 
+/// util config-write refuses to parse without --file.
 #[test]
 fn test_config_write_requires_its_file() {
     let result = nouns()
@@ -137,6 +144,8 @@ fn test_config_write_requires_its_file() {
     assert!(result.is_err());
 }
 
+/// A setup error maps to the exit code its kind carries: a bad request is refused and refused
+/// findings are fatal findings.
 #[test]
 fn test_a_failure_carries_the_exit_code_of_the_error() {
     let refused = failed(SetupError::Request {
@@ -155,6 +164,7 @@ fn words(f: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> String {
     String::from_utf8(out).expect("text")
 }
 
+/// The hook list shows each hook with its origin and prints (none) for an event with no hooks.
 #[test]
 fn test_the_hook_list_names_each_hooks_origin_and_empty_events() {
     let list = setup_application::HooksList {
@@ -278,6 +288,8 @@ mod commands_run {
         ran
     }
 
+    /// A command path that names no known verb is refused with exit refused and says which
+    /// command it lacks.
     #[test]
     fn a_noun_the_line_does_not_carry_is_refused_with_exit_two() {
         let world = world(CONFIG);
@@ -319,6 +331,7 @@ mod commands_run {
         );
     }
 
+    /// With no format asked for, the answer is text at a terminal and json off one.
     #[test]
     fn the_format_is_the_terminals_text_unless_one_was_asked_for() {
         let world = world(CONFIG);
@@ -371,6 +384,7 @@ mod commands_run {
         assert!(String::from_utf8(out).unwrap().starts_with('{'));
     }
 
+    /// project hooks lists the events and prints no project header.
     #[test]
     fn manage_hooks_list_lists_the_events() {
         let ran = go(&["project", "hooks"], Format::Text);
@@ -398,8 +412,7 @@ mod commands_run {
         all
     }
 
-    /// Pins that `project hooks` over three stale distilled forms says ONE
-    /// count warning, never a warning per form.
+    /// Many stale distilled forms are one count warning, never one warning per form.
     #[test]
     fn project_hooks_over_three_stale_forms_says_one_count_line() {
         let mut out = Vec::new();
@@ -419,6 +432,7 @@ mod commands_run {
         );
     }
 
+    /// project uninstall --yes says it removed the harness and from which backends.
     #[test]
     fn manage_uninstall_names_what_it_removed() {
         let ran = go(&["project", "uninstall", "--yes"], Format::Text);
@@ -430,6 +444,7 @@ mod commands_run {
         );
     }
 
+    /// project statusline says enabled with how to apply it, and --undo --yes says disabled.
     #[test]
     fn manage_statusline_install_and_uninstall_say_the_new_state() {
         let on = go(&["project", "statusline"], Format::Text);
@@ -504,9 +519,8 @@ mod commands_run {
         String::from_utf8(out).unwrap()
     }
 
-    // `project statusline` is a config write the DAEMON makes (batch 12,
-    // stipulate-bulb): the key `config.statusline`, `ctxloom` to manage it and
-    // `none` to stop, as one `UpdateConfig`; this process writes no config.
+    /// The statusline verb is one UpdateConfig request to the daemon on config.statusline
+    /// (ctxloom to manage, none to stop); this process writes no config.
     #[test]
     fn the_statusline_is_a_config_write_the_daemon_makes() {
         let foreign = Configuring::default();
@@ -537,9 +551,8 @@ mod commands_run {
         );
     }
 
-    // Rulings 2026-12-03 (the review's F2 and vocabulary section 6): a verb
-    // that removes confirms. Without `--yes` the statusline is left as it is,
-    // and the answer says so.
+    /// A verb that removes confirms: without --yes the statusline is left as it is, the text
+    /// says nothing was changed, and json carries the previewed note and apply command.
     #[test]
     fn taking_the_statusline_back_without_yes_changes_nothing_and_says_so() {
         let said_first = go(&["project", "statusline"], Format::Text);
@@ -582,8 +595,8 @@ mod commands_run {
         assert!(!json.out.contains("would-disable"), "{}", json.out);
     }
 
-    // The same for the removal of the harness: without `--yes` the daemon is
-    // asked for the preview alone and the report says nothing was removed.
+    /// Uninstall without --yes asks the daemon for the preview alone and says nothing was
+    /// removed.
     #[test]
     fn uninstall_without_yes_asks_for_the_preview_and_says_nothing_was_removed() {
         let ran = go(&["project", "uninstall"], Format::Text);
@@ -717,6 +730,8 @@ mod commands_run {
         assert_eq!(document["value"], *expected, "{document}");
     }
 
+    /// Under json materialize prints the daemon's MaterializeResponse whole, as ctxloom.v2
+    /// JSON.
     #[test]
     fn materialize_prints_the_message_the_daemon_served() {
         let world = world(CONFIG);
@@ -741,6 +756,8 @@ mod commands_run {
         );
     }
 
+    /// A refused materialize still prints the served response, with the refusal as the
+    /// document's error.
     #[test]
     fn a_refused_materialize_prints_the_served_message_with_the_refusal() {
         let world = world(CONFIG);
@@ -762,6 +779,8 @@ mod commands_run {
         assert!(document["error"]["code"].is_string(), "{document}");
     }
 
+    /// Under json uninstall, previewed or applied, prints the daemon's UninstallManageResponse
+    /// whole.
     #[test]
     fn uninstall_prints_the_message_the_daemon_served() {
         let world = world(CONFIG);
@@ -775,6 +794,7 @@ mod commands_run {
         }
     }
 
+    /// Under json the statusline verb prints the daemon's UpdateConfigResponse whole.
     #[test]
     fn the_applied_statusline_prints_the_message_the_daemon_served() {
         let world = world(CONFIG);
@@ -789,6 +809,7 @@ mod commands_run {
         }
     }
 
+    /// Materialize delivers and says what each engine wrote; --dry-run delivers nothing.
     #[test]
     fn materialize_delivers_and_dry_run_only_plans() {
         let delivered = go(
@@ -870,6 +891,8 @@ mod commands_run {
         }
     }
 
+    /// materialize --diff prints a unified diff of the context against the file and delivers
+    /// and logs nothing.
     #[test]
     fn diff_prints_the_unified_diff_and_writes_nothing() {
         let ran = diff_go(
@@ -899,6 +922,8 @@ mod commands_run {
         assert!(state.log.is_empty(), "{:?}", state.log);
     }
 
+    /// When the file holds exactly the materialized context, --diff says there is no
+    /// difference.
     #[test]
     fn diff_over_the_same_context_says_there_is_no_difference() {
         let first = diff_go(
@@ -944,6 +969,8 @@ mod commands_run {
         );
     }
 
+    /// Under json --diff is one flat object with the profiles, the compared file, the identical
+    /// flag and the diff.
     #[test]
     fn diff_json_is_the_flat_object() {
         let ran = diff_go(
@@ -971,6 +998,7 @@ mod commands_run {
             .starts_with("--- bob.md\n+++ dev (materialized here)\n"));
     }
 
+    /// --diff over a file that does not exist is refused with a coded error and prints nothing.
     #[test]
     fn diff_over_a_missing_file_fails_naming_it() {
         let ran = diff_go(
@@ -991,6 +1019,7 @@ mod commands_run {
         assert_eq!(ran.out, "");
     }
 
+    /// A refused delivery still writes the report, then fails the command with exit refused.
     #[test]
     fn a_refused_delivery_fails_the_command_after_the_report() {
         let world = world(CONFIG);
@@ -1038,6 +1067,7 @@ mod commands_run {
         );
     }
 
+    /// Under json a refused delivery is one document holding both the report and the refusal.
     #[test]
     fn a_refused_delivery_in_json_is_one_document_with_the_report_and_the_refusal() {
         let world = world(CONFIG);
@@ -1084,6 +1114,8 @@ mod commands_run {
         assert!(document["error"]["code"].is_string(), "{document}");
     }
 
+    /// When the output stream cannot be written, the command fails with exit refused in text
+    /// and json alike.
     #[test]
     fn an_unwritable_answer_is_a_refused_request() {
         struct Broken;
@@ -1167,6 +1199,8 @@ mod commands_run {
 
         const WRITE: &[&str] = &["util", "config-write", "--file", "/x.json"];
 
+        /// util config-write merges the patch read from input into the file and says whether it
+        /// created it, in text and json.
         #[test]
         fn config_write_merges_the_patch_from_the_input() {
             let (exit, out, files) = util_with(WRITE, r#"{"a": {"b": 1}}"#, Format::Text);
@@ -1177,6 +1211,8 @@ mod commands_run {
             assert!(json.contains("\"file\": \"/x.json\""), "{json}");
         }
 
+        /// util config-write refuses an empty patch and an input that cannot be read, with
+        /// nothing printed.
         #[test]
         fn config_write_refuses_an_empty_patch_and_an_unreadable_input() {
             let (exit, out, _) = util_with(WRITE, "", Format::Text);
@@ -1205,6 +1241,7 @@ mod commands_run {
             assert_eq!(failure.cause.code(), "setup-application-config-write");
         }
 
+        /// util with no verb reads no input and succeeds.
         #[test]
         fn a_util_without_its_verb_reads_nothing_and_succeeds() {
             let matches = parse(&["util"]);

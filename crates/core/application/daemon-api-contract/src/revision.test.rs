@@ -30,6 +30,8 @@ fn offering(packages: &[&str]) -> String {
     packages.join(",")
 }
 
+/// A client offering exactly what this build offers is agreed every package,
+/// with nothing lifted.
 #[test]
 fn a_client_offering_what_this_build_offers_is_agreed_every_package() {
     let text = offer().text();
@@ -38,6 +40,8 @@ fn a_client_offering_what_this_build_offers_is_agreed_every_package() {
     assert!(agreed.lifted.is_empty());
 }
 
+/// The shared offer names every family the build accepts except the runner's,
+/// which only a runner offers.
 #[test]
 fn what_a_build_offers_names_every_family_it_accepts_but_the_runners() {
     let mut named: Vec<String> = accepts()
@@ -55,6 +59,8 @@ fn what_a_build_offers_names_every_family_it_accepts_but_the_runners() {
     assert_eq!(named.len(), FAMILIES.len() - 1);
 }
 
+/// A client offering a package newer than the daemon's current is refused with
+/// that package, the daemon's current revision and what it accepts.
 #[test]
 fn an_offer_naming_a_newer_package_than_the_daemons_current_is_refused_naming_it() {
     let text = offering(&["ctxloom.v1", "ctxloom.sessions.v2"]);
@@ -68,6 +74,8 @@ fn an_offer_naming_a_newer_package_than_the_daemons_current_is_refused_naming_it
     );
 }
 
+/// A client offering a package below the daemon's floor is refused as
+/// unliftable, naming the floor and what the daemon accepts.
 #[test]
 fn an_offer_below_the_floor_is_refused_naming_the_floor_and_what_is_accepted() {
     let accepting = vec![v1::PackageRange {
@@ -81,6 +89,8 @@ fn an_offer_below_the_floor_is_refused_naming_the_floor_and_what_is_accepted() {
     assert_eq!(refused.accepts, accepting);
 }
 
+/// An offer that leaves out the daemon API's own package is refused as below
+/// the floor, since every call rides on it.
 #[test]
 fn an_offer_with_no_daemon_api_is_refused_as_below_the_floor() {
     let refused = unliftable(negotiate(&accepts(), Some("ctxloom.sessions.v1")));
@@ -88,6 +98,8 @@ fn an_offer_with_no_daemon_api_is_refused_as_below_the_floor() {
     assert_eq!(refused.floor, 1);
 }
 
+/// A package from a family the daemon has never heard of reads as newer than
+/// its current, which is zero.
 #[test]
 fn a_family_the_daemon_does_not_know_is_a_newer_package_of_current_zero() {
     let text = offering(&["ctxloom.v1", "ctxloom.future.v1"]);
@@ -96,6 +108,8 @@ fn a_family_the_daemon_does_not_know_is_a_newer_package_of_current_zero() {
     assert_eq!(refused.current, 0);
 }
 
+/// A missing or blank offer is refused as unoffered, echoing what was sent and
+/// what the daemon accepts.
 #[test]
 fn no_offer_is_refused_naming_what_is_accepted() {
     for absent in [None, Some(""), Some("  ")] {
@@ -105,6 +119,8 @@ fn no_offer_is_refused_naming_what_is_accepted() {
     }
 }
 
+/// An offer that does not parse as package revisions is refused as unoffered,
+/// with its text echoed back.
 #[test]
 fn an_offer_that_does_not_read_is_refused_as_unoffered_with_its_text() {
     for text in [NO_VERSION, "ctxloom.v1,ctxloom.v2"] {
@@ -113,12 +129,15 @@ fn an_offer_that_does_not_read_is_refused_as_unoffered_with_its_text() {
     }
 }
 
+/// A client offering only the daemon API package is agreed that package alone.
 #[test]
 fn an_editor_offering_the_daemon_api_alone_is_agreed_it() {
     let agreed = negotiate(&accepts(), Some("ctxloom.v1")).unwrap();
     assert_eq!(agreed.packages, Packages::of(["ctxloom.v1"]));
 }
 
+/// The agreed packages come out in the family table's order whatever order the
+/// client offered them in.
 #[test]
 fn the_agreement_lists_the_packages_in_the_family_table_order() {
     let text = offering(&["ctxloom.trust.v1", "ctxloom.v1", "ctxloom.approvals.v1"]);
@@ -129,6 +148,8 @@ fn the_agreement_lists_the_packages_in_the_family_table_order() {
     );
 }
 
+/// A package below the daemon's current but at its floor is agreed and named as
+/// lifted, which the daemon says; a current client says nothing.
 #[test]
 fn a_package_below_current_and_at_the_floor_is_agreed_and_named_as_lifted() {
     let accepting = vec![
@@ -175,6 +196,8 @@ fn call_unoffered(refused: Result<Agreed, ApiRefusal>) -> v1::CallPackageUnoffer
         .expect("a CallPackageUnoffered")
 }
 
+/// The shared offer never names the runner family, so a daemon built before
+/// runners existed still agrees to a new client.
 #[test]
 fn the_shared_offer_never_names_the_runner_family() {
     assert!(
@@ -190,6 +213,8 @@ fn the_shared_offer_never_names_the_runner_family() {
     );
 }
 
+/// A runner's own offer is the runner's families only, the runner protocol
+/// first after the daemon API.
 #[test]
 fn a_runner_offers_its_families_alone_the_runner_protocol_first_among_them() {
     assert_eq!(
@@ -198,6 +223,7 @@ fn a_runner_offers_its_families_alone_the_runner_protocol_first_among_them() {
     );
 }
 
+/// A runner offering only its families is agreed on its control stream call.
 #[test]
 fn a_runner_offering_only_its_families_is_agreed_on_its_control_stream() {
     let agreed = negotiate_call(&accepts(), Some(&runner_offer().text()), RUNNER_ATTACH).unwrap();
@@ -205,6 +231,7 @@ fn a_runner_offering_only_its_families_is_agreed_on_its_control_stream() {
     assert!(agreed.lifted.is_empty());
 }
 
+/// A runner offering only its families is also agreed on a daemon API call.
 #[test]
 fn a_runner_offering_only_its_families_is_agreed_on_the_daemon_api() {
     let path = "/ctxloom.v2.CtxloomService/GetSession";
@@ -212,6 +239,8 @@ fn a_runner_offering_only_its_families_is_agreed_on_the_daemon_api() {
     assert_eq!(agreed.packages, runner_offer());
 }
 
+/// A call on the runner protocol by a client that did not offer it is refused
+/// as a call package unoffered, naming the package, with nothing agreed.
 #[test]
 fn a_call_on_the_runner_protocol_without_offering_it_is_refused_call_package_unoffered() {
     let refused = call_unoffered(negotiate_call(
@@ -224,6 +253,8 @@ fn a_call_on_the_runner_protocol_without_offering_it_is_refused_call_package_uno
     assert_eq!(refused.accepts, accepts());
 }
 
+/// A runner call on a protocol version it did not offer is refused naming the
+/// version called and what was agreed.
 #[test]
 fn a_runner_call_on_another_version_of_its_protocol_is_refused_naming_what_was_agreed() {
     let path = "/ctxloom.runner.v2.RunnerService/Attach";
@@ -245,6 +276,8 @@ fn a_runner_call_on_another_version_of_its_protocol_is_refused_naming_what_was_a
     assert_eq!(refused.agreed, ["ctxloom.runner.v1"]);
 }
 
+/// A daemon built before runners answers a runner's offer as a newer package of
+/// current zero, which is how a runner recognises it.
 #[test]
 fn an_old_daemon_answers_a_runners_offer_as_a_newer_package_it_does_not_know() {
     let refused = newer(negotiate_call(
@@ -256,6 +289,8 @@ fn an_old_daemon_answers_a_runners_offer_as_a_newer_package_it_does_not_know() {
     assert_eq!(refused.current, 0);
 }
 
+/// A runner reads an old daemon's refusal as "not yet", so it waits for the
+/// daemon rather than failing.
 #[test]
 fn a_runner_reads_an_old_daemons_refusal_as_not_yet() {
     let refused = negotiate_call(
@@ -268,6 +303,8 @@ fn a_runner_reads_an_old_daemons_refusal_as_not_yet() {
     assert_eq!(runner_reads(&read), Some(RunnerOfferRead::NotYet));
 }
 
+/// A runner reads a daemon whose floor is past the runner's revision as
+/// unliftable.
 #[test]
 fn a_runner_reads_a_daemon_past_its_floor_as_unliftable() {
     let accepting: Vec<v1::PackageRange> = accepts()
@@ -287,6 +324,8 @@ fn a_runner_reads_a_daemon_past_its_floor_as_unliftable() {
     assert_eq!(runner_reads(&read), Some(RunnerOfferRead::Unliftable));
 }
 
+/// A refusal that is not about the runner's offer reads as neither not-yet nor
+/// unliftable.
 #[test]
 fn a_runner_reads_a_refusal_that_is_not_about_its_offer_as_none() {
     let refused =

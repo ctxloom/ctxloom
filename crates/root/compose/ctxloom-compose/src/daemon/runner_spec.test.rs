@@ -7,7 +7,7 @@ use std::time::Duration;
 use daemon_proto::runner as v1;
 use run_ports::{AuthSetting, ChildPermissions, ChildSpec, EngineSettings, SessionHome};
 
-use super::{child_spec_of, child_spec_wire};
+use super::{child_spec_of, child_spec_wire, launch_context_wire};
 
 fn spec(auth: AuthSetting, session_home: SessionHome, permissions: ChildPermissions) -> ChildSpec {
     ChildSpec {
@@ -35,8 +35,7 @@ fn spec(auth: AuthSetting, session_home: SessionHome, permissions: ChildPermissi
     }
 }
 
-// Every field, every credential source, both homes and both answers to a
-// permission ask survive the wire.
+/// Every child-spec field, every credential source, both homes and both answers to a permission ask survive the runner wire unchanged, so a runner starts the engine as the daemon planned.
 #[test]
 fn a_child_spec_reads_back_as_it_was_sent() {
     let sources = [
@@ -59,13 +58,53 @@ fn a_child_spec_reads_back_as_it_was_sent() {
     }
 }
 
-// A spec that says nothing of a choice reads as the safe one: asks refused,
-// the session's own home, the engine's built-in credential, the default
-// approval timeout.
+/// A spec that says nothing of a choice reads as the safe one: asks refused, the session's own home, the built-in credential and the default approval timeout.
 #[test]
 fn a_child_spec_silent_on_a_choice_reads_as_the_safe_default() {
     let read = child_spec_of(v1::ChildSpec::default());
 
     assert_eq!(read.permissions, ChildPermissions::Refuse);
     assert_eq!(read.settings, EngineSettings::default());
+}
+
+/// A hosted child's launch of run `run`'s second incarnation.
+fn launch(run: &str) -> run_ports::Launch {
+    let mut launch = run_ports::Launch::new(
+        run_ports::LaunchKind::Child,
+        "claude-code",
+        run_ports::Stdio::StreamJson,
+        run_ports::TurnCommand {
+            program: "/usr/bin/claude".to_string(),
+            args: vec!["--input-format".to_string(), "stream-json".to_string()],
+            env: BTreeMap::from([("PATH".to_string(), "/usr/bin".to_string())]),
+            stdin: Vec::new(),
+            cwd: Some("/work".to_string()),
+        },
+    );
+    launch.at.run = run.to_string();
+    launch.at.incarnation = 2;
+    launch
+}
+
+/// The launch context a spawned runner is offered names the run and
+/// incarnation its launch is of, faces the engine as driven, is not a one-turn
+/// run, and carries the launch and the child spec the runner starts the engine
+/// from.
+#[test]
+fn the_launch_context_carries_the_runs_incarnation_launch_and_child_spec() {
+    let run = "5f0c7a52-1111-5111-8111-000000000001";
+    let child = spec(
+        AuthSetting::Builtin,
+        SessionHome::Session,
+        ChildPermissions::Refuse,
+    );
+    let context = launch_context_wire(&launch(run), &child).expect("it reads");
+    assert_eq!(context.incarnation, "2");
+    assert_eq!(context.run_root, run);
+    assert_eq!(context.face(), v1::Face::Driven);
+    let carried = context.launch.expect("the launch");
+    assert_eq!(carried.program, "/usr/bin/claude");
+    assert_eq!(carried.at.expect("its address").run, run);
+    assert_eq!(child_spec_of(context.child.expect("the child spec")), child);
+    assert!(!context.one_turn);
 }

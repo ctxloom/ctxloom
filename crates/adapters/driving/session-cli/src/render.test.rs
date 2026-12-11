@@ -4,8 +4,7 @@ use daemon_proto::v1;
 
 use super::{removal_text, worktrees_text};
 
-// A file the daemon calls machine-written is said machine; any other class is
-// a person's.
+/// A removal's file table names each file as machine-written or authored, so a person sees which of their own files go.
 #[test]
 fn a_removal_says_each_files_class() {
     let file = |rel: &str, class: v1::removal_file::Class| v1::RemovalFile {
@@ -36,8 +35,7 @@ fn a_removal_says_each_files_class() {
     assert_eq!(classes, ["machine", "authored"], "{text}");
 }
 
-// A listing removes nothing: it says the rows as the daemon said them, with
-// what a reap would leave (spared, skipped) counted from their verdicts.
+/// A worktree listing removes nothing and counts the spared and skipped rows from their verdicts.
 #[test]
 fn a_worktree_listing_counts_what_a_reap_would_leave() {
     let row = |verdict: &str| v1::ScratchWorktree {
@@ -106,9 +104,7 @@ fn read(entries: &[v1::LogEntry]) -> String {
     String::from_utf8(out).unwrap()
 }
 
-// A transcript reads as a conversation: each prompt, the assistant's message
-// joined from its pieces under the prompt of its own turn even when its words
-// came late, and nothing of the tool calls or turn ends.
+/// A transcript reads as a conversation: each prompt, then its assistant message joined from its pieces even when they arrive late, with tool calls and turn ends left out.
 #[test]
 fn a_conversation_reads_prompts_and_joined_messages_under_their_prompts() {
     let turn_end = entry(v1::log_entry::Entry::TurnEnd(v1::LogTurnEnd {
@@ -126,9 +122,7 @@ fn a_conversation_reads_prompts_and_joined_messages_under_their_prompts() {
     );
 }
 
-// s4-Q14, H3 (PROPOSAL, the owner's to word): a gap reads as a line of its
-// own, in its place in the conversation, saying that a fact is missing,
-// which, when it was dropped and why.
+/// A gap in a transcript reads as a line of its own, in its place, saying that a fact is missing, which, when it was dropped and why.
 #[test]
 fn a_gap_reads_as_a_line_of_its_own_in_its_place() {
     assert_eq!(
@@ -145,7 +139,7 @@ fn a_gap_reads_as_a_line_of_its_own_in_its_place() {
     );
 }
 
-// A gap whose why this ctxloom does not know (a later word) says it as it is.
+/// A gap whose reason this ctxloom does not know says the reason as the daemon gave it.
 #[test]
 fn a_gap_of_an_unknown_why_says_the_word() {
     assert_eq!(

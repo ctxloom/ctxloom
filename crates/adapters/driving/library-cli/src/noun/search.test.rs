@@ -3,10 +3,7 @@
 mod read {
     use crate::tests::*;
 
-    // search.feature: query, --tag, --kind, --local; --remote is refused here.
-    // OD-40 (design §5.9): the json is `SearchLibraryResponse`, each local
-    // hit named by `resource` and its kind the `ItemKind` value, a zero
-    // count left out.
+    /// Search narrows by `--tag`, `--kind` and `--local`, names each local hit by resource and kind, and refuses `--remote` here.
     #[test]
     fn test_search_filters_by_tag_and_type_and_refuses_remote() {
         let hits = json_of(&["search", "golang"]);
@@ -43,8 +40,7 @@ mod read {
         assert!(text_of(&["search", "golang"]).starts_with("Results (1):\n"));
     }
 
-    // OD-40: one hit is the `SearchHit` message, whole: no `name` (AIP-122
-    // reserves it), no `type`, the remote half and every default left out.
+    /// Search json is the whole `SearchLibraryResponse`: a hit with its resource, kind, tags, source and match, defaults left out, and a query that matched nothing is the query alone.
     #[test]
     fn test_a_search_json_is_the_search_library_response() {
         assert_eq!(
@@ -68,8 +64,7 @@ mod read {
         );
     }
 
-    // Every local kind is named under its bundle: a profile of the project's
-    // own under the bundle `project`, an MCP server under `mcpServers`.
+    /// Each local kind is named under its bundle: the project's own profile under `project`, an MCP server under `mcpServers`.
     #[test]
     fn test_each_local_kind_is_named_under_its_bundle() {
         let profile = json_of(&["search", "--kind", "profile", "dev"]);
@@ -86,8 +81,7 @@ mod read {
         );
     }
 
-    // OQ-3: outside a project the names root at `users/me`; a text answer
-    // asks no daemon for a name, and a json one fails when none answers.
+    /// Search resource names are rooted at the parent the daemon gives (`users/me` outside a project), and with no daemon text fails as json does.
     #[test]
     fn test_search_names_root_at_the_parent_the_daemon_gives() {
         let home = go_in(&["search", "golang"], JSON, BARE, &Home);
@@ -112,8 +106,7 @@ mod read {
 mod names {
     use library_api::names::item_name;
 
-    // A hit's bundle is named by catalog's names (B1's, which search
-    // shares): a remote's item below its remote's bundle.
+    /// A hit is named below its bundle by its origin: a remote's item below its remote's bundle.
     #[test]
     fn test_a_hit_is_named_below_its_bundle_by_its_origin() {
         assert_eq!(
@@ -126,7 +119,7 @@ mod names {
         );
     }
 
-    // OQ-12: a count is a uint32, saturating.
+    /// A count is a uint32 that saturates at its maximum instead of wrapping.
     #[test]
     fn test_a_count_is_a_uint32_saturating() {
         use library_api::resources::count;
@@ -136,12 +129,12 @@ mod names {
     }
 }
 
-// The remote hit's and the kinds' mapping to the message (OD-40): what the
-// binary's tests alone reached.
+// The remote hit's mapping to the message (OD-40): what the binary's tests
+// alone reached.
 mod mapping {
-    use super::super::*;
     use serde_json::json;
 
+    /// A remote bundle found maps to its whole message: remote, item, kind, tags, description, author and pull reference.
     #[test]
     fn test_a_remote_bundle_found_is_its_whole_message() {
         let found = library_application::RemoteFound {
@@ -174,24 +167,6 @@ mod mapping {
             })
         );
     }
-
-    #[test]
-    fn test_a_bundle_is_its_kind_in_its_collection() {
-        use library_api::resources::{item_kind, kind_word};
-        assert_eq!(item_kind("bundle"), (v1::ItemKind::Bundle, "bundles"));
-        for word in [
-            "fragment",
-            "command",
-            "skill",
-            "profile",
-            "mcp_server",
-            "bundle",
-        ] {
-            assert_eq!(kind_word(item_kind(word).0 as i32), word);
-        }
-        assert_eq!(item_kind("widget").0, v1::ItemKind::Unspecified);
-        assert_eq!(kind_word(0), "");
-    }
 }
 
 // Step 10a U2: the search's request carries the command's global flags.
@@ -201,6 +176,7 @@ mod asks {
     #[allow(unused_imports)]
     use daemon_proto::Carries as _;
 
+    /// The search request carries the query and the command's global flags.
     #[test]
     fn test_search_carries_the_globals() {
         let (_, request) = asked_once::<v1::SearchLibraryRequest>(&["search", "go"]);

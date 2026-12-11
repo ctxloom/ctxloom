@@ -40,9 +40,8 @@ fn write_key(home: &Path, id: &str, text: &str) {
     .unwrap();
 }
 
-// The memo's stamp is the digest of the stored key file's bytes: a key replaced
-// by hand while the daemon runs is read again, though the new key is as long
-// as the old and the file's time may not move; a project's `.env` plays no part.
+/// The key memo is stamped by a digest of the stored key file's bytes, so a key replaced by hand
+/// while the daemon runs is read again even at the same length.
 #[test]
 fn the_key_memo_rereads_a_key_replaced_by_hand() {
     let home = fixtures::root();
@@ -72,7 +71,8 @@ fn the_key_memo_rereads_a_key_replaced_by_hand() {
     );
 }
 
-// One identity for the memo and the key path: two projects, one memo, two sets.
+/// Two projects share one memo but never a key set: each project's keys are read once and kept
+/// apart.
 #[test]
 fn two_projects_share_a_memo_and_never_a_key_set() {
     let home = fixtures::root();
@@ -101,6 +101,7 @@ fn two_projects_share_a_memo_and_never_a_key_set() {
     assert_eq!(inner.0.load(Ordering::SeqCst), 2, "one read each");
 }
 
+/// A project the daemon has not registered yields no evidence for its keys.
 #[test]
 fn a_project_the_daemon_has_not_registered_has_no_evidence() {
     let registered = Registered {

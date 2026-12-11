@@ -60,6 +60,9 @@ pub struct Doctor {
     /// This home's holds (s4-Q14, H4), judged by this ctxloom's stamp at an
     /// instant; none wired, no row.
     holds: Option<Holds>,
+    /// What the supervisor's broker (a nats-server beside ctxloom) is,
+    /// asked when the report is made; none wired, no row.
+    broker: Option<Box<dyn Fn() -> checks::BrokerFindings>>,
 }
 
 /// The holds doctor reports: the port, this ctxloom's stamp, and now
@@ -100,6 +103,7 @@ impl Doctor {
             stale: None,
             companions: None,
             holds: None,
+            broker: None,
         }
     }
 
@@ -113,6 +117,14 @@ impl Doctor {
                 own: own.to_string(),
                 now,
             }),
+            ..self
+        }
+    }
+
+    /// This doctor, asking `broker` what the supervisor's nats-server is.
+    pub fn reporting_broker(self, broker: Box<dyn Fn() -> checks::BrokerFindings>) -> Doctor {
+        Doctor {
+            broker: Some(broker),
             ..self
         }
     }
@@ -289,6 +301,10 @@ impl Doctor {
         if let Some(ask) = &self.companions {
             let at = report.checks.len() - 1;
             report.checks.insert(at, checks::companions(&ask()));
+        }
+        if let Some(ask) = &self.broker {
+            let at = report.checks.len() - 1;
+            report.checks.insert(at, checks::broker(&ask()));
         }
         if let Some(holds) = &self.holds {
             let at = report.checks.len() - 1;

@@ -25,7 +25,7 @@ fn create(name: &str, url: &str) -> CreateRequest {
     }
 }
 
-// remote.feature: Registering a remote records it and it is listed back
+/// Creating a remote registers it in the registry file, clones it once, and lists it back.
 #[test]
 fn test_creating_a_remote_registers_it_and_clones_it() {
     let fx = Fixture::new();
@@ -48,7 +48,8 @@ fn test_creating_a_remote_registers_it_and_clones_it() {
     assert_eq!(listing.remotes[0].name, "origin");
 }
 
-// remote.feature: a clone that fails is a warning, not a refusal
+/// A clone that fails is a warning, not a refusal: the remote stays registered and the notice
+/// names it.
 #[test]
 fn test_a_clone_that_fails_leaves_the_remote_registered_with_a_warning() {
     let fx = Fixture::new();
@@ -65,9 +66,8 @@ fn test_a_clone_that_fails_leaves_the_remote_registered_with_a_warning() {
     assert!(fx.files.registry_text().expect("written").contains("gone:"));
 }
 
-// A remote registered whose content could not be fetched says so with a
-// coded notice (its remote, url and cause as args), not plain words, so a
-// client can tell it from any other warning.
+/// A remote whose content could not be fetched is reported with a coded notice carrying its
+/// remote and cause, so a client can tell it from other warnings.
 #[test]
 fn test_a_clone_that_fails_says_so_in_a_coded_notice() {
     use coded_diagnostic::Diagnostic as _;
@@ -85,6 +85,8 @@ fn test_a_clone_that_fails_says_so_in_a_coded_notice() {
     assert_eq!(args, ["remote", "cause"]);
 }
 
+/// Creating a remote requires a name, then an address, and writes nothing when either is
+/// missing.
 #[test]
 fn test_a_name_and_an_address_are_required_in_that_order() {
     let fx = Fixture::new();
@@ -97,8 +99,8 @@ fn test_a_name_and_an_address_are_required_in_that_order() {
     assert_eq!(fx.files.registry_writes(), 0);
 }
 
-// remote.feature: Registering an address that is already a remote is refused /
-// bound to an unknown forge is refused
+/// A remote whose address is already registered, whose name is taken, whose forge is unknown or
+/// whose address names no repository is refused with its own code and writes nothing.
 #[test]
 fn test_a_remote_that_cannot_be_registered_changes_nothing() {
     let fx = Fixture::new();
@@ -122,7 +124,8 @@ fn test_a_remote_that_cannot_be_registered_changes_nothing() {
     assert_eq!(fx.files.registry_writes(), writes);
 }
 
-// cli/remote.go: a local path is resolved to the repository there
+/// A local path is registered as the file URL of the repository there, and a path with no
+/// repository is refused and not registered.
 #[test]
 fn test_a_path_is_registered_as_the_file_url_of_the_repository_there() {
     let fx = Fixture::new();
@@ -144,6 +147,7 @@ fn test_a_path_is_registered_as_the_file_url_of_the_repository_there() {
         .contains("nowhere"));
 }
 
+/// Remotes are listed by name with their count and the default.
 #[test]
 fn test_remotes_are_listed_by_name_with_the_default() {
     let fx = Fixture::new();
@@ -158,7 +162,8 @@ fn test_remotes_are_listed_by_name_with_the_default() {
     assert_eq!(listing.count, 2);
 }
 
-// remote.feature: Correcting a remote's URL / An edit that asks for nothing
+/// An edit reports what moved with its before and after, writes only a real change, and an edit
+/// asking for nothing is refused.
 #[test]
 fn test_an_edit_reports_what_moved_and_writes_only_a_change() {
     let fx = Fixture::new();
@@ -188,6 +193,7 @@ fn test_an_edit_reports_what_moved_and_writes_only_a_change() {
     assert_eq!(err(edit(Edit::default())).code(), "deps-nothing-to-edit");
 }
 
+/// Renaming the default remote moves the default with it and says so.
 #[test]
 fn test_renaming_the_default_remote_says_the_default_followed() {
     let fx = Fixture::new();
@@ -205,6 +211,7 @@ fn test_renaming_the_default_remote_says_the_default_followed() {
     assert_eq!(ok(fx.deps.remote_list()).default, "upstream");
 }
 
+/// An edit to a local path resolves it to the repository's file URL, as create does.
 #[test]
 fn test_an_edit_resolves_a_path_too() {
     let fx = Fixture::new();
@@ -219,7 +226,7 @@ fn test_an_edit_resolves_a_path_too() {
     assert_eq!(edited.after.url, "file:///repos/new.git");
 }
 
-// remote.feature: Bare remote remove reports and destroys nothing
+/// A bare remote remove previews and destroys nothing; only --yes removes the remote.
 #[test]
 fn test_a_removal_previews_until_it_is_applied() {
     let fx = Fixture::new();
@@ -250,6 +257,7 @@ fn test_a_removal_previews_until_it_is_applied() {
     assert_eq!(ok(fx.deps.remote_list()).count, 0);
 }
 
+/// Removing a remote that is not registered is refused, previewed or applied.
 #[test]
 fn test_removing_a_remote_that_is_not_there_is_refused_either_way() {
     let fx = Fixture::new();
@@ -263,6 +271,8 @@ fn test_removing_a_remote_that_is_not_there_is_refused_either_way() {
     );
 }
 
+/// The default is set to a registered remote, refused for an unknown one, and cleared by naming
+/// none.
 #[test]
 fn test_the_default_is_set_to_a_remote_that_is_there_and_cleared() {
     let fx = Fixture::new();
@@ -278,7 +288,7 @@ fn test_the_default_is_set_to_a_remote_that_is_there_and_cleared() {
     assert_eq!(ok(fx.deps.remote_list()).default, "");
 }
 
-// remote.feature: Browsing a remote lists the bundles it publishes
+/// Showing a remote lists the bundles it publishes, each with the reference that installs it.
 #[test]
 fn test_showing_a_remote_lists_the_bundles_it_publishes_with_the_reference_that_installs_each() {
     let fx = Fixture::new();
@@ -296,6 +306,7 @@ fn test_showing_a_remote_lists_the_bundles_it_publishes_with_the_reference_that_
     assert!(shown.warnings.is_empty());
 }
 
+/// A remote that is unregistered or unreadable is an error naming it, not an empty listing.
 #[test]
 fn test_a_remote_that_cannot_be_browsed_is_not_an_empty_one() {
     let fx = Fixture::new();

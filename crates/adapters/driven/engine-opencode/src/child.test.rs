@@ -232,6 +232,7 @@ fn opened(native: &str) -> ChildObservation {
     }
 }
 
+/// The child runs `opencode acp` on a loopback listener in its worktree, with its own minted password (never the caller's, and never shown in a logged command) and the session home relocated; no `--mdns`/`--pure` and no inherited `OPENCODE_PURE`.
 #[test]
 fn the_child_command_is_acp_on_a_loopback_listener_with_a_password() {
     let mut asked = spec("");
@@ -290,6 +291,7 @@ fn the_child_command_is_acp_on_a_loopback_listener_with_a_password() {
     );
 }
 
+/// A child asked to use the host's home when none is known cannot be started and fails with an engine error.
 #[test]
 fn a_host_home_with_no_home_starts_nothing() {
     let mut asked = spec("");
@@ -300,6 +302,7 @@ fn a_host_home_with_no_home_starts_nothing() {
     ));
 }
 
+/// opencode children speak ACP over stdio, and each command gets a fresh 64-character password.
 #[test]
 fn a_child_speaks_acp_and_its_command_mints_its_password() {
     assert_eq!(Opencode::new().stdio(), Stdio::Acp);
@@ -309,6 +312,7 @@ fn a_child_speaks_acp_and_its_command_mints_its_password() {
     assert_ne!(first.env[PASSWORD_VARIABLE], second.env[PASSWORD_VARIABLE]);
 }
 
+/// A minted password is 64 hex digits and differs on every call, so no two children share one.
 #[test]
 fn every_child_gets_a_password_of_its_own() {
     let first = super::password().unwrap();
@@ -318,6 +322,7 @@ fn every_child_gets_a_password_of_its_own() {
     assert_ne!(first, second);
 }
 
+/// Of the recorded ACP session updates only the agent's message text is kept as words; thoughts, tool calls and usage are not, and the stop reasons read as end-of-turn then cancelled.
 #[test]
 fn the_spikes_updates_keep_the_agents_words_alone() {
     let mut said = Vec::new();
@@ -347,6 +352,7 @@ fn the_spikes_updates_keep_the_agents_words_alone() {
     assert_eq!(stops, vec![Stop::EndTurn, Stop::Cancelled]);
 }
 
+/// Each ACP stop reason maps to its own conversation stop.
 #[test]
 fn every_stop_reason_is_named() {
     for (reason, stop) in [
@@ -360,6 +366,7 @@ fn every_stop_reason_is_named() {
     }
 }
 
+/// A permission request is answered with the allow-once or reject-once option by the child's posture, and is cancelled when only the "always" options exist so no standing grant is ever made.
 #[test]
 fn a_permission_is_answered_once_by_the_posture_else_cancelled() {
     let request: RequestPermissionRequest = serde_json::from_str(
@@ -395,6 +402,7 @@ fn a_permission_is_answered_once_by_the_posture_else_cancelled() {
     }
 }
 
+/// One opencode process carries many turns: it is opened with initialize, session and model, answers each turn on the same session, ends cleanly on request, and then refuses further messages.
 #[test]
 fn a_child_carries_many_turns_in_one_process() {
     if !runs_scripts() {
@@ -463,6 +471,7 @@ fn a_child_carries_many_turns_in_one_process() {
     );
 }
 
+/// A steer sent mid-turn is written to the engine at once and joins the turn in flight, while an earlier wake is held back until that turn ends.
 #[test]
 fn a_steer_mid_turn_joins_it_and_a_held_wake_follows() {
     if !runs_scripts() {
@@ -498,8 +507,7 @@ fn a_steer_mid_turn_joins_it_and_a_held_wake_follows() {
     assert!(prompts[2].contains("held"));
 }
 
-// An interrupt with a turn in flight is asked of the engine, and says so:
-// the turn is cut.
+/// Interrupting a turn in flight reports true and the turn ends cut.
 #[test]
 fn an_interrupt_of_a_turn_in_flight_is_asked() {
     if !runs_scripts() {
@@ -523,6 +531,7 @@ fn an_interrupt_of_a_turn_in_flight_is_asked() {
     ));
 }
 
+/// An interrupt delivery cancels the running turn, is asked next and ahead of the held wake, and the cancel reaches the engine before it.
 #[test]
 fn an_interrupt_cancels_the_turn_and_is_the_next_turn() {
     if !runs_scripts() {
@@ -574,6 +583,7 @@ fn an_interrupt_cancels_the_turn_and_is_the_next_turn() {
     assert!(input[cancel + 1].contains("instead"), "{input:?}");
 }
 
+/// A clear starts a new session in the same engine process, and the message sent after it runs on that new session.
 #[test]
 fn a_clear_makes_a_new_session_on_the_same_process() {
     if !runs_scripts() {
@@ -611,6 +621,7 @@ fn a_clear_makes_a_new_session_on_the_same_process() {
     assert!(prompts[1].contains("\"sessionId\":\"S2\""), "{prompts:?}");
 }
 
+/// A resumed child sends `session/load` for the old session and continues on it.
 #[test]
 fn a_resumed_child_loads_its_session() {
     if !runs_scripts() {
@@ -630,6 +641,7 @@ fn a_resumed_child_loads_its_session() {
     );
 }
 
+/// An engine permission request is answered through the child's posture: refuse picks reject-once and allow picks allow-once.
 #[test]
 fn a_permission_request_is_answered_from_the_posture() {
     if !runs_scripts() {
@@ -656,6 +668,7 @@ fn a_permission_request_is_answered_from_the_posture() {
     }
 }
 
+/// Ending mid-turn cancels the turn before closing the input, hands back the messages still held, and refuses a second end.
 #[test]
 fn an_end_mid_turn_cancels_it_and_answers_what_was_held() {
     if !runs_scripts() {
@@ -699,6 +712,7 @@ fn an_end_mid_turn_cancels_it_and_answers_what_was_held() {
     );
 }
 
+/// When the engine exits mid-turn the turn is cut with its stderr text and the exit is reported, after which sends are refused.
 #[test]
 fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     if !runs_scripts() {
@@ -743,6 +757,7 @@ fn an_engine_that_exits_mid_turn_fails_the_turn_with_what_it_said() {
     );
 }
 
+/// An engine that ignores the end of its input is terminated by signal once the grace period passes.
 #[test]
 fn an_engine_deaf_to_its_input_end_is_stopped_after_the_grace() {
     if !runs_scripts() {
@@ -759,6 +774,7 @@ fn an_engine_deaf_to_its_input_end_is_stopped_after_the_grace() {
     assert!(ended.exit.signal.is_some(), "{ended:?}");
 }
 
+/// A program that is not on disk fails to start as a deterministic not-started error naming it.
 #[test]
 fn a_missing_program_starts_nothing() {
     if !runs_scripts() {
@@ -776,6 +792,7 @@ fn a_missing_program_starts_nothing() {
     );
 }
 
+/// Dropping the control closes the engine's input, so the engine exits and the observations end with its exit.
 #[test]
 fn a_dropped_control_closes_the_engines_input_and_it_exits() {
     if !runs_scripts() {
@@ -801,6 +818,7 @@ fn a_dropped_control_closes_the_engines_input_and_it_exits() {
     );
 }
 
+/// The exit detail is the failed-wait message when there is one, else the stderr text, else empty.
 #[test]
 fn the_exit_detail_is_a_failed_wait_else_stderr() {
     assert_eq!(detail_of(String::new(), Some("said".to_string())), "said");
@@ -811,6 +829,7 @@ fn the_exit_detail_is_a_failed_wait_else_stderr() {
     );
 }
 
+/// The control's pid is the engine's own pid, not a wrapper's.
 #[test]
 fn the_pid_is_the_engines_own() {
     if !runs_scripts() {
@@ -826,10 +845,7 @@ fn the_pid_is_the_engines_own() {
     assert!(shown.contains(&format!("pid: {pid}")), "{shown}");
 }
 
-// The engine ends its input through the stdin its launcher handed it: an end
-// closes that pipe, so the far end hears every line written and then the end
-// of input. The far end answers the opening, and every step waits on what
-// the other side did, never on a clock.
+/// An end closes the stdin pipe the launcher handed over, so the far end hears every written line followed by end of input, and a zero grace terminates the process.
 #[test]
 fn an_opencode_child_ends_its_input_through_the_handed_stdin() {
     let (process, mut peer) = scripted_process();
@@ -870,13 +886,7 @@ fn an_opencode_child_ends_its_input_through_the_handed_stdin() {
     while peer.heard().is_some() {}
 }
 
-// Owner ruling 2026-12-02: a hosted child delegates only through ctxloom's
-// children, so the document it runs on denies opencode's own subagent tool,
-// `task` (1.18.4 has no messaging tool of its own). opencode drops a tool from
-// what the model is sent when the LAST rule matching it is a `deny` of `*`,
-// so the deny is laid last: an agent's own `"*": "allow"` after it would give
-// the tool back. The document's other rules keep their order; its own `task`
-// rule gives way to the deny.
+/// A hosted child's permission document denies opencode's own `task` tool, laid last because opencode drops a tool only when the last matching rule denies it; other rules keep their order.
 #[test]
 fn a_hosted_childs_document_denies_opencodes_own_subagents_last() {
     let opencode = Opencode::new();
@@ -897,8 +907,7 @@ fn a_hosted_childs_document_denies_opencodes_own_subagents_last() {
 
 const BOTH: [NativeTool; 2] = [NativeTool::Subagents, NativeTool::NativeMessaging];
 
-// R9: opencode's subagents are denied only when the grant denies them; it has
-// no messaging tool, so denying messaging alone leaves the document as it was.
+/// The `task` deny is added only when the grant denies subagents; denying native messaging alone changes nothing since opencode has no such tool.
 #[test]
 fn a_childs_document_denies_subagents_only_when_its_grant_does() {
     let opencode = Opencode::new();
@@ -921,9 +930,7 @@ fn a_childs_document_denies_subagents_only_when_its_grant_does() {
     );
 }
 
-// opencode reads a bare action as the rule for every tool (1.18.4:
-// `"permission": "allow"` is `{"*": "allow"}`), so that is what it stays,
-// with the deny after it.
+/// A bare action document such as `"allow"` becomes the rule for every tool, with the `task` deny after it.
 #[test]
 fn a_bare_action_stays_the_rule_for_every_tool_before_the_deny() {
     assert_eq!(
@@ -934,10 +941,7 @@ fn a_bare_action_stays_the_rule_for_every_tool_before_the_deny() {
     );
 }
 
-// A document opencode cannot take (no JSON; JSON neither an object nor an
-// action) is handed on as it was: the launch's prepare refuses one that is no
-// JSON (`BadPermissions`), and opencode refuses to start on the other, so no
-// child runs on either.
+/// A permissions document that is not JSON or not an object or action is passed through unchanged so the launch refuses it.
 #[test]
 fn a_document_opencode_cannot_take_is_left_for_the_launch_to_refuse() {
     for document in ["{not json", "[1]"] {

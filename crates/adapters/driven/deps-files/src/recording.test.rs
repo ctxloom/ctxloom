@@ -53,9 +53,8 @@ fn demo() -> RepoTree {
     .collect()
 }
 
-// Step 10c U4: the registry and the lock a use case writes are recorded,
-// the last of each kept, and read back by the reads after; the files on
-// disk are left as they were.
+/// The recording files keep the last registry and lock a use case writes, return them to
+/// later reads, and leave the files on disk as they were.
 #[test]
 fn test_the_registry_and_the_lock_are_recorded_and_read_back_and_never_written() {
     let (recording, inner, fs) = recording();
@@ -85,10 +84,9 @@ fn test_the_registry_and_the_lock_are_recorded_and_read_back_and_never_written()
     assert_eq!(recorded.lock.as_deref(), Some("planned\n"));
 }
 
-// An install is recorded as the tree an install leaves (its files, the
-// declared executable, the identity marker), installed for the reads
-// after it, and the identity's tree at another commit recorded taken
-// away; nothing is written.
+/// An install is recorded as the tree it would leave (files, declared executables, identity
+/// marker), is visible to later reads, and records the other commit's tree as removed without
+/// writing anything.
 #[test]
 fn test_an_install_is_recorded_whole_and_replaces_the_identitys_other_commits() {
     let (recording, inner, fs) = recording();
@@ -134,8 +132,8 @@ fn test_an_install_is_recorded_whole_and_replaces_the_identitys_other_commits() 
     assert!(fs.exists(&old.join("bundle.yaml")).expect("asks"));
 }
 
-// A prune records what it would take, once each though an install named it
-// too, and answers the identities that would go; it removes nothing.
+/// A prune records what it would take once, even if an install named it too, reports the
+/// identities that would go, and removes nothing.
 #[test]
 fn test_a_prune_is_recorded_and_removes_nothing() {
     let (recording, _, fs) = recording();
@@ -162,9 +160,8 @@ fn test_a_prune_is_recorded_and_removes_nothing() {
     assert!(fs.exists(&old.join("bundle.yaml")).expect("asks"));
 }
 
-// A write is based on the file the use case READ, taken when it read it;
-// the file changing afterwards does not move the base. A file written
-// without being read is based on what is there when it is written.
+/// A write is based on the file the use case first read, not on later changes; a file written
+/// unread is based on what was there, or on none.
 #[test]
 fn test_a_registry_and_a_lock_are_based_on_what_the_use_case_first_read() {
     let (store, _, fs) = recording();
@@ -201,9 +198,8 @@ fn recording_with_a_lock(fs: &Arc<Rooted>) -> (RecordingDepsFiles, Arc<ProjectFi
     (RecordingDepsFiles::over(inner.clone()), inner, fs.clone())
 }
 
-// A tree taken away is recorded with the files it holds then, the identity
-// marker among them: what the removal is refused over if anything else is
-// there when it is made.
+/// A tree recorded as removed carries the files it held at that moment, including hand-made
+/// ones and the marker, so a later removal can be refused if anything else is there.
 #[test]
 fn test_a_removed_tree_is_recorded_with_the_files_it_held() {
     let (recording, inner, fs) = recording();

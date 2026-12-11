@@ -45,7 +45,8 @@ fn select_all(profiles: &[ResolvedProfile], request: &SelectRequest) -> Selectio
     select(profiles, &corpus(), request, &mut Vec::new())
 }
 
-// order_test.go: TestBookend_HighestFirstSecondHighestLast
+/// Fragments are bookended by priority: the highest leads, the second highest closes, and
+/// the rest sit between, keeping stable order on ties.
 #[test]
 fn test_bookend_places_the_highest_first_and_the_second_highest_last() {
     let cases: Vec<(&str, Vec<FragmentAsk>, Vec<&str>)> = vec![
@@ -86,7 +87,8 @@ fn test_bookend_places_the_highest_first_and_the_second_highest_last() {
     }
 }
 
-// order_test.go: TestDedupe_KeepsTheHighestPriorityPerName
+/// When a fragment is asked for twice, the higher priority is kept and first-occurrence
+/// order is preserved.
 #[test]
 fn test_dedupe_keeps_the_highest_priority_per_name() {
     let result = dedupe(vec![
@@ -108,7 +110,7 @@ fn test_dedupe_keeps_the_highest_priority_per_name() {
     assert_eq!(names(&result), ["a", "b", "c"], "first-occurrence order");
 }
 
-// order: an explicit version beats the default on a repeat
+/// A repeated ask keeps an explicit version pin over the default.
 #[test]
 fn test_dedupe_prefers_an_explicit_version() {
     let pinned = FragmentAsk {
@@ -120,7 +122,8 @@ fn test_dedupe_prefers_an_explicit_version() {
     assert_eq!(result[0].version, "abc123");
 }
 
-// select_test.go: TestSelect_FragmentsAreOneEntryPerItemBookendedByPriority
+/// Selection yields one entry per item, expanding whole-bundle asks, taking the highest
+/// priority of repeated asks and bookending by priority.
 #[test]
 fn test_select_is_one_entry_per_item_bookended_by_priority() {
     let p = profile(|p| {
@@ -145,7 +148,8 @@ fn test_select_is_one_entry_per_item_bookended_by_priority() {
     );
 }
 
-// select_test.go: TestSelect_ExclusionsApplyAndVersionPinsSplit
+/// Selection drops excluded fragments and splits a version pin into the version field,
+/// keeping the name version-agnostic.
 #[test]
 fn test_select_applies_exclusions_and_splits_version_pins() {
     let p = profile(|p| {
@@ -166,7 +170,8 @@ fn test_select_applies_exclusions_and_splits_version_pins() {
     );
 }
 
-// select_test.go: TestSelect_ExplicitAndTagAsksFoldIn
+/// Fragments and tags the caller names are folded into the selection, and requested tags
+/// that matched nothing are reported missing.
 #[test]
 fn test_select_folds_in_the_callers_named_and_tag_asks() {
     let request = SelectRequest {
@@ -195,7 +200,9 @@ fn test_select_folds_in_the_callers_named_and_tag_asks() {
     );
 }
 
-// select_test.go: TestSelect_CarriesTheProfileSetsDeclarations
+/// Selection carries the profile set's commands, skills, bundles, variables, denied tools
+/// and exclusions, with later profiles overriding earlier variables and first occurrences
+/// kept.
 #[test]
 fn test_select_carries_the_profile_sets_declarations() {
     let first = profile(|p| {
@@ -229,7 +236,8 @@ fn test_select_carries_the_profile_sets_declarations() {
     assert!(sel.exclusions.contains("db"));
 }
 
-// select: a whole-bundle ask for a bundle the catalog lacks is skipped and said
+/// A whole-bundle ask for a bundle the catalog lacks is skipped with a warning while the
+/// other bundles still load.
 #[test]
 fn test_select_skips_a_bundle_that_is_not_there_and_says_so() {
     let p = profile(|p| p.bundles = strings(&["alpha", "does-not-exist"]));
@@ -264,7 +272,8 @@ fn refs(items: &[Delivered]) -> Vec<&str> {
     items.iter().map(|i| i.reference.as_str()).collect()
 }
 
-// assemble_test.go: TestAssemble_ContextIsTheSelectionInOrderSubstituted
+/// The context is the selected fragments in order with variables substituted, ending with
+/// the index of what was held back; held-back fragments are not reported loaded.
 #[test]
 fn test_the_context_is_the_selection_in_order_substituted() {
     let pkg = package(
@@ -303,9 +312,8 @@ fn maybe_index() -> String {
     }])
 }
 
-// assemble_test.go: TestAssemble_PremisedFragmentsLoadWhenExplicitOrStatic;
-// `always` is the static assembly (config.premised, owner ruling of
-// 2026-11-12).
+/// A premised fragment loads when the caller names it or when the premised setting is
+/// `always`, and then no index is rendered.
 #[test]
 fn test_a_premised_fragment_loads_when_named_or_when_premised_is_always() {
     let named = package(
@@ -345,8 +353,8 @@ fn test_a_premised_fragment_loads_when_named_or_when_premised_is_always() {
     );
 }
 
-// config.premised `on-demand`: the index lists what THIS assembly held back,
-// sorted by name, once each; one the caller named is loaded, not listed.
+/// On demand, the index lists what this assembly held back, sorted by name and once each,
+/// and a premised fragment the caller named is loaded, not listed.
 #[test]
 fn test_on_demand_the_index_lists_what_was_held_back_sorted_once_each() {
     let catalog = crate::testdata::catalog_of(&[(
@@ -378,7 +386,7 @@ fn test_on_demand_the_index_lists_what_was_held_back_sorted_once_each() {
     assert_eq!(pkg.hash, crate::sha256::hex(pkg.context.as_bytes()));
 }
 
-// An assembly that loaded nothing but held something back is the index alone.
+/// An assembly that loaded nothing but held something back is the index alone.
 #[test]
 fn test_on_demand_an_assembly_of_held_back_fragments_alone_is_the_index() {
     let catalog = crate::testdata::catalog_of(&[(
@@ -399,7 +407,8 @@ fn test_on_demand_an_assembly_of_held_back_fragments_alone_is_the_index() {
     );
 }
 
-// assemble_test.go: TestAssemble_AnAskThatDoesNotLoadIsAFinding
+/// An ask that cannot load becomes a failing finding with its remedy, and the rest of the
+/// assembly continues.
 #[test]
 fn test_an_ask_that_does_not_load_is_a_finding_not_a_refusal() {
     let p = profile(|p| {
@@ -427,8 +436,7 @@ fn test_an_ask_that_does_not_load_is_a_finding_not_a_refusal() {
     );
 }
 
-// substitute_test.go via assembly: an undefined variable is a warning naming
-// the fragment, and the tag stays in the text.
+/// An undefined variable is a warning naming its fragment, and its tag stays in the text.
 #[test]
 fn test_an_undefined_variable_warns_naming_the_fragment_and_stays_in_the_text() {
     let p = profile(|p| p.bundles = strings(&["alpha"]));
@@ -450,7 +458,9 @@ fn test_an_undefined_variable_warns_naming_the_fragment_and_stays_in_the_text() 
     );
 }
 
-// ingest_test.go: TestIngest_DropReportsTheKeptRef
+/// An item that arrives again, even under another spelling or version, is dropped and the
+/// first reference is reported as kept; the same bytes from another source are another
+/// item.
 #[test]
 fn test_ingest_drops_a_re_arrival_of_the_same_item_and_reports_the_kept_reference() {
     let mut ingest = Ingest::new();
@@ -478,7 +488,7 @@ fn test_ingest_drops_a_re_arrival_of_the_same_item_and_reports_the_kept_referenc
     assert_eq!(ingest.join(), format!("RULES{SECTION_SEPARATOR}RULES"));
 }
 
-// ingest_test.go: TestIdentityKey_IsSourceQualifiedAndVersionless
+/// An item's identity depends on source, bundle, kind and name but not on version.
 #[test]
 fn test_identity_key_is_source_qualified_and_versionless() {
     let companion = identity_key("ctxloom+companion:isolation#fragments/isolation-axes");
@@ -511,7 +521,7 @@ fn test_identity_key_is_source_qualified_and_versionless() {
     );
 }
 
-// ingest_test.go: TestIngest_JoinOmitsBlankSections
+/// A blank section is left out of the joined context, so no stray separator is added.
 #[test]
 fn test_join_omits_blank_sections() {
     let mut ingest = Ingest::new();
@@ -528,12 +538,8 @@ fn test_join_omits_blank_sections() {
     );
 }
 
-// assemble_golden_test.go (the corpus golden): the context the Go golden
-// profile "golden-auto" assembled for the live consumer, byte for byte,
-// without the companion section. Fragments in `fragments_loaded` order;
-// `Project golden: always on.` has its variable substituted; the tricky
-// fragment's literal mustaches pass through. (The whole-corpus parity is the
-// binary's: fixtures/golden/gold-run-dry-auto-json.)
+/// A fragment's literal mustaches and horizontal rules pass through the assembly
+/// unchanged, each undefined name being reported.
 #[test]
 fn test_literal_mustaches_in_a_fragment_pass_through_unchanged() {
     use crate::testdata::catalog_of;
@@ -562,8 +568,8 @@ fn test_literal_mustaches_in_a_fragment_pass_through_unchanged() {
     );
 }
 
-// select: a profile's bundle entry may select one fragment, by `#` or by the
-// older `:fragments/` alias; any other kind of selector asks for nothing.
+/// A profile's bundle entry may select one fragment by `#` or by the older `:fragments/`
+/// alias; a selector for any other kind asks for nothing.
 #[test]
 fn test_a_bundle_entry_selects_one_fragment_by_hash_or_alias_and_only_a_fragment() {
     for entry in [
@@ -590,7 +596,7 @@ fn test_a_bundle_entry_selects_one_fragment_by_hash_or_alias_and_only_a_fragment
     }
 }
 
-// order: a version already explicit is kept over a later one
+/// When several asks pin different versions, the first explicit pin is kept.
 #[test]
 fn test_dedupe_keeps_the_first_explicit_version() {
     let pin = |v: &str| FragmentAsk {
@@ -602,7 +608,7 @@ fn test_dedupe_keeps_the_first_explicit_version() {
     assert_eq!(result[0].version, "one");
 }
 
-// assemble: the package carries the selection it assembled
+/// The assembled package carries the selection it was built from.
 #[test]
 fn test_the_package_carries_its_selection() {
     let cat = corpus();
@@ -615,9 +621,8 @@ fn test_the_package_carries_its_selection() {
     assert_eq!(package.selection, selection);
 }
 
-// ingest_test.go via assemble: the same item named two ways is assembled once
-// and the second naming is reported against the first; the same name twice
-// is not worth a finding.
+/// The same item named two ways is assembled once and reported against the first naming;
+/// naming it twice the same way is not worth a finding.
 #[test]
 fn test_a_duplicate_under_another_name_is_reported_and_under_the_same_name_is_not() {
     let cat = corpus();
@@ -660,6 +665,8 @@ fn companion_selection(catalog: &Catalog, profile_fragments: &[&str]) -> Selecti
     with_companion_asks(selection, catalog)
 }
 
+/// Companion fragments are appended after the profile-selected ones, at default priority
+/// and with no version.
 #[test]
 fn test_companion_fragments_follow_the_profile_selected_ones() {
     let catalog = corpus_with_companion();
@@ -678,6 +685,7 @@ fn test_companion_fragments_follow_the_profile_selected_ones() {
         .all(|a| a.priority == 0 && a.version.is_empty()));
 }
 
+/// With no companions registered, the selection is unchanged.
 #[test]
 fn test_without_companions_the_selection_is_as_it_was() {
     let catalog = corpus();
@@ -690,6 +698,8 @@ fn test_without_companions_the_selection_is_as_it_was() {
     assert_eq!(with_companion_asks(plain.clone(), &catalog), plain);
 }
 
+/// A companion's fragment is delivered in the context unless it has a premise, in which
+/// case it is held back and indexed.
 #[test]
 fn test_a_companion_fragment_is_delivered_unless_it_has_a_premise() {
     let catalog = corpus_with_companion();
@@ -715,6 +725,8 @@ fn test_a_companion_fragment_is_delivered_unless_it_has_a_premise() {
     assert!(package.findings.is_empty(), "{:?}", package.findings);
 }
 
+/// A premised companion fragment loads when the caller names it, and is then not held
+/// back.
 #[test]
 fn test_a_premised_companion_fragment_loads_when_named() {
     let catalog = corpus_with_companion();
@@ -727,6 +739,7 @@ fn test_a_premised_companion_fragment_loads_when_named() {
     assert!(package.premised.is_empty());
 }
 
+/// A companion fragment the profile also names is assembled once.
 #[test]
 fn test_a_companion_fragment_the_profile_names_too_is_assembled_once() {
     let catalog = corpus_with_companion();
@@ -778,6 +791,8 @@ fn pinned_at(version: &str) -> Selection {
     }
 }
 
+/// A pin at the commit a remote bundle was installed at is read from the installed
+/// content, since the bundle is that commit.
 #[test]
 fn test_a_pin_at_the_installed_commit_is_read_from_the_installed_bundle() {
     let package = assemble(
@@ -789,6 +804,8 @@ fn test_a_pin_at_the_installed_commit_is_read_from_the_installed_bundle() {
     assert_eq!(package.context, "Tagged body.");
 }
 
+/// A pin at any other commit cannot be read here, so the fragment is withheld and the
+/// finding names both the pinned and installed commits.
 #[test]
 fn test_a_pin_at_another_commit_is_withheld_and_says_which_is_installed() {
     let package = assemble(
@@ -803,7 +820,8 @@ fn test_a_pin_at_another_commit_is_withheld_and_says_which_is_installed() {
     assert!(text.contains(&"a".repeat(40)), "{text}");
 }
 
-// A pin on a bundle that is not installed from anywhere cannot be read.
+/// A pin on a bundle not installed from anywhere cannot be read and is withheld with a
+/// finding.
 #[test]
 fn test_a_pin_on_a_project_bundle_is_withheld() {
     let selection = Selection {
@@ -819,9 +837,9 @@ fn test_a_pin_on_a_project_bundle_is_withheld() {
     assert_eq!(package.findings.len(), 1);
 }
 
-// T30, S51: a fragment whose distilled form is preferred and stale is
-// delivered as its original, and said stale; one that is fresh is
-// delivered distilled; with the original preferred neither is stale.
+/// A fragment whose preferred distilled form is stale is delivered as its original and
+/// said stale, a fresh one is delivered distilled, and with the original preferred
+/// neither is stale.
 #[test]
 fn test_a_stale_distilled_form_is_delivered_as_its_original_and_said_stale() {
     use crate::distill::{distilled_file, source_digest};

@@ -5,7 +5,8 @@ use super::*;
 
 presentation::english_for!(&[crate::EN_US.1]);
 
-// refuri_test.go: TestHasScheme_KnowsEveryClass
+/// Every source class has a reference spelling that carries the ctxloom scheme and parses
+/// back to that class.
 #[test]
 fn test_has_scheme_knows_every_class() {
     assert_eq!(
@@ -29,7 +30,8 @@ fn test_has_scheme_knows_every_class() {
     }
 }
 
-// refuri_test.go: TestHasScheme_RejectsNonMembers
+/// Text that lacks the `ctxloom+` scheme, including bare names, URLs and the old
+/// `ctxloom:` form, is not a ctxloom reference.
 #[test]
 fn test_has_scheme_rejects_non_members() {
     for raw in [
@@ -46,7 +48,8 @@ fn test_has_scheme_rejects_non_members() {
     }
 }
 
-// refuri_test.go: TestParse_RoundTripsEveryClass
+/// Parsing then rendering a reference of any class gives back the same text, and parsing
+/// again is stable.
 #[test]
 fn test_parse_round_trips_every_class() {
     for raw in [
@@ -64,7 +67,8 @@ fn test_parse_round_trips_every_class() {
     }
 }
 
-// refuri_test.go: TestHasScheme_AdmitsUnknownClassesSoParseCanRefuseThem
+/// An unknown class under the `ctxloom+` scheme still claims the family so parsing can
+/// refuse it with a syntax error rather than treat it as a bare name.
 #[test]
 fn test_has_scheme_admits_unknown_classes_so_parse_can_refuse_them() {
     for raw in [
@@ -80,7 +84,8 @@ fn test_has_scheme_admits_unknown_classes_so_parse_can_refuse_them() {
     }
 }
 
-// refuri_test.go: TestBuilders_RenderCanonicalStrings
+/// The builders for git, file, local and companion references render their canonical
+/// strings.
 #[test]
 fn test_builders_render_canonical_strings() {
     let cases = [
@@ -101,7 +106,8 @@ fn test_builders_render_canonical_strings() {
     }
 }
 
-// refuri_test.go: TestMint_RefusesWhatParseRefuses
+/// Minting refuses what parsing refuses, such as an empty name or a git reference with no
+/// host, while a literal `@` in a name survives as data.
 #[test]
 fn test_mint_refuses_what_parse_refuses() {
     assert!(
@@ -156,7 +162,9 @@ const CONSTRAINT_VERSIONS: [&str; 24] = [
     "branch:feature/x",
 ];
 
-// refuri_test.go: TestParse_VersionIsDecodedAndRoundTrips
+/// Every version form (semver constraints, `kind:` prefixes, escaped or not) parses to
+/// the same reference and survives a render and re-parse, including an `@` inside a
+/// version.
 #[test]
 fn test_parse_version_is_decoded_and_round_trips() {
     let bases = [
@@ -185,7 +193,8 @@ fn test_parse_version_is_decoded_and_round_trips() {
     }
 }
 
-// refuri_test.go: TestParse_DotSegmentsInAVersionNeverReachTheBundle
+/// Dot segments in a version never move the bundle name; the version keeps them as
+/// written.
 #[test]
 fn test_dot_segments_in_a_version_never_reach_the_bundle() {
     for version in ["a/../b", "a/./b", "../b", "a/.."] {
@@ -200,8 +209,8 @@ fn test_dot_segments_in_a_version_never_reach_the_bundle() {
     }
 }
 
-// refgrammar: a canonical reference that is not well formed is refused, and
-// the refusal says why (Go's `malformed bundle reference: ...`).
+/// A malformed canonical reference is refused with a message naming why: empty, missing
+/// `//`, host problems, encoded slash, query string or a wrong prefix.
 #[test]
 fn test_a_malformed_reference_is_refused_with_the_reason() {
     for (raw, why) in [
@@ -223,8 +232,8 @@ fn test_a_malformed_reference_is_refused_with_the_reason() {
     }
 }
 
-// ident/itemref.go ParseSelector: `<kind>/<name>`; commands may be spelled
-// `commands` or `prompts`.
+/// A selector is `<kind>/<name>`, where commands may be spelled `commands` or `prompts`
+/// and hook names keep their event.
 #[test]
 fn test_a_selector_is_a_kind_and_a_name() {
     assert_eq!(
@@ -253,7 +262,8 @@ fn test_a_selector_is_a_kind_and_a_name() {
     );
 }
 
-// ident/itemref.go ParseSelector: the refusals, in Go's words.
+/// A selector with no name, an empty name or an unknown kind is refused with the original
+/// messages.
 #[test]
 fn test_a_bad_selector_is_refused_in_go_s_words() {
     let no_name = parse_selector("fragments").expect_err("no name");
@@ -270,8 +280,7 @@ fn test_a_bad_selector_is_refused_in_go_s_words() {
     );
 }
 
-// ItemKind: the directory is the canonical item reference's segment, and a
-// command's is `prompts` even though its selector says `commands`.
+/// A command's directory is `prompts` even though its selector says `commands`.
 #[test]
 fn test_a_commands_directory_is_prompts() {
     assert_eq!(ItemKind::Prompt.dir(), "prompts");
@@ -290,9 +299,8 @@ fn host_of(authority: &str) -> Result<String, String> {
         .map_err(|e| e.english())
 }
 
-// refuri.go canonicalGitHost (url.Parse, Hostname, Port, CanonicalAuthority):
-// the host folds to lower case, the https port drops, any other port stays, an
-// IPv6 literal is bracketed.
+/// A git host is folded to lower case, the https default port is dropped, any other port
+/// stays, and an IPv6 literal is bracketed.
 #[test]
 fn test_a_git_host_is_folded_and_a_default_port_dropped() {
     for (authority, want) in [
@@ -308,8 +316,8 @@ fn test_a_git_host_is_folded_and_a_default_port_dropped() {
     }
 }
 
-// refuri.go canonicalGitHost: Go's url.Parse takes an empty port for none,
-// refuses a port that is not digits, and a host that is nothing.
+/// An empty port counts as none, a port that is not digits is refused, and an authority
+/// with no host is refused.
 #[test]
 fn test_a_git_authority_with_an_odd_port_or_no_host_is_judged_as_go_judges_it() {
     assert_eq!(host_of("host:"), Ok("host".to_string()));
@@ -322,7 +330,7 @@ fn test_a_git_authority_with_an_odd_port_or_no_host_is_judged_as_go_judges_it() 
     }
 }
 
-// refuri.go Parse: a control character is refused where it stands
+/// A control character in a reference is refused, naming its byte position.
 #[test]
 fn test_a_control_character_is_refused_where_it_stands() {
     for raw in ["ctxloom+local:a\u{7f}b", "ctxloom+local:a\tb"] {
@@ -335,8 +343,8 @@ fn test_a_control_character_is_refused_where_it_stands() {
     }
 }
 
-// refuri.go Parse: the repository of a file reference, with and without the
-// authority slashes
+/// A file reference needs a repository path, with or without the authority slashes, and a
+/// git reference needs a host.
 #[test]
 fn test_a_file_reference_needs_a_repository_and_a_git_reference_a_host() {
     assert_eq!(
@@ -358,8 +366,8 @@ fn test_a_file_reference_needs_a_repository_and_a_git_reference_a_host() {
     );
 }
 
-// refuri.go: escapes of unreserved characters are decoded, the rest keep their
-// escape with the hex in capitals; a bad or cut escape is refused
+/// Escapes of unreserved characters are decoded, other escapes keep their form with
+/// capital hex, and a bad or cut escape is refused.
 #[test]
 fn test_percent_escapes_are_normalised_or_refused() {
     assert_eq!(decode_unreserved_escapes("%41"), Ok("A".to_string()));
@@ -394,7 +402,8 @@ fn test_percent_escapes_are_normalised_or_refused() {
     );
 }
 
-// Go's url.PathUnescape
+/// Path unescaping decodes every escape, leaves `+` alone, and refuses an invalid or
+/// truncated escape.
 #[test]
 fn test_path_unescape_decodes_every_escape_and_refuses_a_bad_one() {
     assert_eq!(path_unescape("%41%42"), Ok("AB".to_string()));
@@ -411,7 +420,8 @@ fn test_path_unescape_decodes_every_escape_and_refuses_a_bad_one() {
     }
 }
 
-// remote.IsFetchAddressRef: an http(s) or file URL, or an scp-like address
+/// A fetch address is an http(s) or file URL or an scp-like `user@host:path`; other
+/// spellings are not.
 #[test]
 fn test_a_fetch_address_is_a_url_or_an_scp_form() {
     for yes in ["https://a/b", "http://a/b", "file://a", "u@h:p"] {
@@ -426,8 +436,9 @@ fn test_a_fetch_address_is_a_url_or_an_scp_form() {
     assert!(!is_scp_form("https://u@h:p"));
 }
 
-// remote.CanonicalSpelling and repository_key: the same repository whatever
-// its spelling
+/// A fetch address is respelled as a canonical reference and keyed by its repository, so
+/// one repository has one key whatever its spelling; local and companion references have
+/// none.
 #[test]
 fn test_a_fetch_address_is_respelled_canonically_and_keys_by_repository() {
     for (raw, want, key) in [
@@ -488,9 +499,8 @@ fn test_a_fetch_address_is_respelled_canonically_and_keys_by_repository() {
     assert!(!same_repository("ctxloom+local:x", "ctxloom+local:x"));
 }
 
-// S3: a canonical reference to a repository whose path ends ".git" (Go keeps
-// it in the reference) keys as the URL of the same repository does, so a
-// remote profile's reference to its own repository is not refused for it.
+/// A canonical reference to a repository keys the same as that repository's URL, with or
+/// without `.git`, so a remote profile's reference to its own repository is not refused.
 #[test]
 fn test_a_canonical_reference_keys_like_the_url_of_its_repository() {
     for (reference, url) in [
@@ -518,8 +528,8 @@ fn test_a_canonical_reference_keys_like_the_url_of_its_repository() {
     ));
 }
 
-// A reference's item selector is what follows its `#`, in every spelling a
-// profile may write; a reference without one names a whole bundle.
+/// An item selector is whatever follows `#` in any reference spelling, and a reference
+/// without one names a whole bundle.
 #[test]
 fn test_an_item_selector_is_found_in_every_spelling_and_absent_for_a_whole_bundle() {
     for (raw, selector) in [

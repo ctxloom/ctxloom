@@ -12,6 +12,8 @@ fn over(code: Option<i32>, signal: Option<i32>, timed_out: bool) -> TurnLaunch {
     })
 }
 
+/// A new command has its program and no arguments, environment, input or
+/// working directory.
 #[test]
 fn a_command_starts_with_no_environment_and_no_input() {
     let command = TurnCommand::new("claude");
@@ -22,6 +24,8 @@ fn a_command_starts_with_no_environment_and_no_input() {
     assert_eq!(command.cwd, None);
 }
 
+/// Limits given a deadline default to a two-second drain grace and a 64 MiB
+/// output bound.
 #[test]
 fn limits_default_to_a_deadline_and_a_bound() {
     let limits = Limits::new(Duration::from_secs(9));
@@ -30,6 +34,8 @@ fn limits_default_to_a_deadline_and_a_bound() {
     assert_eq!(limits.max_bytes, 64 * 1024 * 1024);
 }
 
+/// A command that started and exited reports its exit code and signal as the
+/// run's exit.
 #[test]
 fn a_started_command_that_exits_reports_its_exit() {
     assert_eq!(
@@ -41,6 +47,8 @@ fn a_started_command_that_exits_reports_its_exit() {
     );
 }
 
+/// A command killed at its deadline reports a single exit with neither code nor
+/// signal.
 #[test]
 fn a_command_killed_at_its_deadline_exits_by_the_kill() {
     let events = over(None, None, true).events();
@@ -54,6 +62,8 @@ fn a_command_killed_at_its_deadline_exits_by_the_kill() {
     assert_eq!(events.len(), 1);
 }
 
+/// A command that never started reports only its launch failure, with its
+/// detail and whether it is deterministic.
 #[test]
 fn a_command_that_never_started_reports_only_the_failure() {
     let launch = TurnLaunch::NotStarted(LaunchFailure {
@@ -69,7 +79,8 @@ fn a_command_that_never_started_reports_only_the_failure() {
     );
 }
 
-// A command is logged without the bearer's value: the exact rendering.
+/// A command is logged with its environment names and every value withheld, so
+/// the bearer never reaches a log.
 #[test]
 fn a_command_renders_its_env_keys_and_never_the_bearer() {
     let mut command = TurnCommand::new("claude");
@@ -86,8 +97,8 @@ fn a_command_renders_its_env_keys_and_never_the_bearer() {
     );
 }
 
-// Credential values never render: a command's Debug names every variable and
-// shows no value, whatever the name (no list of sensitive names to keep).
+/// Whatever a variable is called, a command's Debug names it and shows no
+/// credential value, with no list of sensitive names to keep.
 #[test]
 fn a_commands_debug_shows_no_credential_value() {
     let mut command = TurnCommand::new("claude");
@@ -130,6 +141,8 @@ impl RunnerLauncher for Searchless {
     }
 }
 
+/// A launcher that searches no path spawns the program under the name it was
+/// given.
 #[test]
 fn a_launcher_that_searches_nothing_spawns_the_program_as_it_is_named() {
     let command = TurnCommand::new("claude");
@@ -166,9 +179,9 @@ fn launch_of_kind(kind: LaunchKind) -> Launch {
     )
 }
 
-// A child is started through the launcher's `start_child`; the three other
-// kinds are refused there, and a child is refused by `start`. Each refusal
-// started nothing and is deterministic.
+/// A child starts only through start_child and the three other launch kinds are
+/// refused there, while start refuses a child; each refusal starts nothing and
+/// is deterministic.
 #[test]
 fn start_child_refuses_a_one_shot_and_start_refuses_a_child() {
     let launcher = Piping {
@@ -202,8 +215,8 @@ fn start_child_refuses_a_one_shot_and_start_refuses_a_child() {
     assert!(refused.deterministic);
 }
 
-// The port's default is a launcher that hosts no piped process (a terminal's
-// launcher): the child is refused, never half-started.
+/// A launcher that hosts no piped process (a terminal's) refuses a child rather
+/// than half-starting it.
 #[test]
 fn a_launcher_that_hosts_no_piped_process_refuses_a_child() {
     let Err(refused) = Searchless.start_child(&launch_of_kind(LaunchKind::Child)) else {

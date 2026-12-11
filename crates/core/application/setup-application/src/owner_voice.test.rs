@@ -8,6 +8,8 @@ fn fnv(text: &str) -> u64 {
     })
 }
 
+/// The isolation fragments are the owner's text byte for byte, pinned by length and hash, so only
+/// an owner ruling changes them.
 #[test]
 fn test_the_isolation_fragment_is_the_owners_text_unedited() {
     assert_eq!(ISOLATION_AXES.len(), 1961);
@@ -20,9 +22,8 @@ fn test_the_isolation_fragment_is_the_owners_text_unedited() {
     }
 }
 
-// Nothing enforces a container runtime: the launcher starts every runner on
-// the host. Both texts say so, as the CLI's container guidance does, and claim
-// no refusal, no exit and no `--degraded` behaviour for it.
+/// Both isolation texts say container runtimes are not enforced and a container agent runs on the
+/// host, and make none of the false claims about refusals or exit codes.
 #[test]
 fn test_the_isolation_fragment_says_a_container_agent_runs_on_the_host() {
     for text in [ISOLATION_AXES, ISOLATION_AXES_DISTILLED] {
@@ -44,9 +45,8 @@ fn test_the_isolation_fragment_says_a_container_agent_runs_on_the_host() {
     }
 }
 
-// An agent name that resolves to no defined agent is refused by the launcher
-// (`Launcher::binding`, `AppError::LaunchNoAgent`); only `--degraded` runs
-// without one, and only where the undefined name is the default agent.
+/// Both isolation texts say an unknown agent is refused and that only the degraded flag lets a run
+/// go ahead with an undefined default agent.
 #[test]
 fn test_the_isolation_fragment_says_an_unknown_agent_is_refused() {
     for text in [ISOLATION_AXES, ISOLATION_AXES_DISTILLED] {
@@ -65,6 +65,8 @@ fn test_the_isolation_fragment_says_an_unknown_agent_is_refused() {
     }
 }
 
+/// The isolation fragment follows the context after a rule separator, the distilled form when a
+/// rule exists, and stands alone when the context is empty.
 #[test]
 fn test_the_fragment_follows_the_context_after_a_rule_and_stands_alone_in_an_empty_one() {
     let joined = with_own_fragment("CONTEXT", true);

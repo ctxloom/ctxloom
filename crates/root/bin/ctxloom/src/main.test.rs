@@ -94,10 +94,10 @@ fn take_own_lifeline(fs: &dyn file_system::Fs, path: &Path) -> file_lock::Locked
     file_lock::lock_within(fs, path, OWN_LIFELINE_WAIT).expect("this test process's lifeline")
 }
 
-// Run directly as a libtest binary with a cleared environment, the fallback
-// build compiled sqlx with the toolchain its own rust-toolchain.toml names
-// (1.78), which rejects the flags cargo passes. The compiler named beside
-// cargo is no rustup proxy: a directory's toolchain file does not choose it.
+/// Run directly as a libtest binary with a cleared environment, the fallback
+/// build compiled sqlx with the toolchain its own rust-toolchain.toml names
+/// (1.78), which rejects the flags cargo passes. The compiler named beside
+/// cargo is no rustup proxy: a directory's toolchain file does not choose it.
 #[test]
 fn test_the_rustc_beside_cargo_ignores_a_toolchain_file_of_the_directory_it_runs_in() {
     let cargo = Path::new(env!("CARGO"));
@@ -123,10 +123,10 @@ fn test_the_rustc_beside_cargo_ignores_a_toolchain_file_of_the_directory_it_runs
     assert!(String::from_utf8_lossy(&out.stdout).starts_with("rustc "));
 }
 
-// CI on macOS (2026-11-19): a test process took its new lifeline's lock
-// without waiting, and failed (`Timeout { waited_ms: 0 }`) because another
-// test process's reaper held it at that instant. The race forced: another
-// taker holds the lock when it is taken, and lets it go a moment later.
+/// CI on macOS (2026-11-19): a test process took its new lifeline's lock
+/// without waiting, and failed (`Timeout { waited_ms: 0 }`) because another
+/// test process's reaper held it at that instant. The race forced: another
+/// taker holds the lock when it is taken, and lets it go a moment later.
 #[test]
 fn a_lifeline_another_process_holds_for_an_instant_is_still_taken() {
     let fs = files::fs();

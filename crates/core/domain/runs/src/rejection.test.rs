@@ -23,9 +23,8 @@ fn cause() -> RunDiagnostic {
     }
 }
 
-// A finding that carries its typed cause is said as that cause: its code and
-// args, a wrapped cause nested and a count a number, so the catalog renders
-// it in its own words.
+/// A finding carrying its typed cause is said as that cause, with its code, string and
+/// integer args and a wrapped cause nested, so the catalog renders it in its own words.
 #[test]
 fn a_finding_with_its_cause_is_said_as_the_cause() {
     let finding = LaunchFinding {
@@ -46,8 +45,8 @@ fn a_finding_with_its_cause_is_said_as_the_cause() {
     assert!(matches!(&inner.args()[0].1, Arg::Str(path) if path == "/x"));
 }
 
-// A finding with no cause (said before one was carried) is said from its
-// English, as it always was.
+/// A finding with no typed cause falls back to its English text, with a distinct code
+/// when it has no remedy.
 #[test]
 fn a_finding_without_its_cause_is_said_from_its_text_and_remedy() {
     let finding = LaunchFinding {
@@ -73,8 +72,8 @@ struct FatalFindingBefore {
     remedy: String,
 }
 
-// Bytes of a finding with only its text and remedy still decode, the cause
-// left unset: nothing is lifted, and the reader falls back to the English.
+/// A finding stored with only its text and remedy still decodes with no cause, so the
+/// reader falls back to the English.
 #[test]
 fn a_finding_written_before_its_cause_was_carried_still_decodes() {
     let old = FatalFindingBefore {

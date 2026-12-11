@@ -210,7 +210,7 @@ impl<E: Edge + 'static> Api<E> {
         }
         Ok(RunStream::of(
             Arc::clone(&self.parts.edge),
-            self.parts.board.clone(),
+            Arc::clone(&self.parts.commits),
             run,
             request.from_position,
         ))

@@ -358,9 +358,38 @@ pub(crate) fn scan(bytes: &[u8], max: u64) -> Result<Scan, Unreadable> {
     let Some(revision) = revision_of(&bytes[..MAGIC.len()]) else {
         return Err(Unreadable);
     };
+    let (entries, at, tail) = frames(bytes, MAGIC.len(), max, revision);
+    Ok(Scan {
+        entries,
+        valid_end: at,
+        tail,
+        legacy: revision < CURRENT_REVISION,
+    })
+}
+
+/// `bytes`, whole frames of the current format with no magic before them (a
+/// hold read from an offset): each record with its frame's range in
+/// `bytes`, where the valid prefix ends, and what follows.
+pub(crate) fn scan_frames(bytes: &[u8], max: u64) -> Scan {
+    let (entries, at, tail) = frames(bytes, 0, max, CURRENT_REVISION);
+    Scan {
+        entries,
+        valid_end: at,
+        tail,
+        legacy: false,
+    }
+}
+
+/// The frames of `bytes` from `start`, read as `revision` writes them.
+fn frames(
+    bytes: &[u8],
+    start: usize,
+    max: u64,
+    revision: u32,
+) -> (Vec<(HeldEntry, Range<usize>)>, usize, Tail) {
     let (registry, decoders) = registry();
     let mut entries = Vec::new();
-    let mut at = MAGIC.len();
+    let mut at = start;
     let tail = loop {
         let rest = &bytes[at..];
         if rest.is_empty() {
@@ -393,12 +422,7 @@ pub(crate) fn scan(bytes: &[u8], max: u64) -> Result<Scan, Unreadable> {
         entries.push((entry, at..end));
         at = end;
     };
-    Ok(Scan {
-        entries,
-        valid_end: at,
-        tail,
-        legacy: revision < CURRENT_REVISION,
-    })
+    (entries, at, tail)
 }
 
 #[cfg(test)]

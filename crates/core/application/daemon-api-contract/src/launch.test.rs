@@ -30,6 +30,8 @@ fn launch(kind: LaunchKind, stdio: Stdio) -> Launch {
     launch
 }
 
+/// Every launch kind and stdio pairing survives the trip to the wire and back
+/// unchanged, so a launch recorded by one process is the launch another starts.
 #[test]
 fn every_kind_and_stdio_goes_to_the_wire_and_comes_back_as_it_was() {
     for (kind, stdio) in [
@@ -44,6 +46,9 @@ fn every_kind_and_stdio_goes_to_the_wire_and_comes_back_as_it_was() {
     }
 }
 
+/// The wire launch carries the kind, stdio, program, directory, sorted
+/// environment, position and kind-specific stop policy in the wire's own enums,
+/// with piped stdio left unspecified.
 #[test]
 fn the_wire_holds_the_launch_in_its_own_words() {
     let wire = to_wire(&launch(LaunchKind::Terminal, Stdio::Inherit));
@@ -72,6 +77,8 @@ fn the_wire_holds_the_launch_in_its_own_words() {
     assert_eq!(editor.stdio, v1::launch::Stdio::StreamJson as i32);
 }
 
+/// The prompt on stdin, the ignored variables and the left-out files are the
+/// launcher's own record and never travel, while the environment does.
 #[test]
 fn what_the_launch_said_and_its_input_never_cross_the_wire() {
     let mut sent = launch(LaunchKind::OneShot, Stdio::Piped);
@@ -90,6 +97,8 @@ fn what_the_launch_said_and_its_input_never_cross_the_wire() {
     assert_eq!(back.env, sent.env);
 }
 
+/// A wire launch without a directory reads as none, one without a stop policy
+/// takes its kind's own, and a given stop policy is read as sent.
 #[test]
 fn a_launch_with_no_directory_or_stop_reads_as_none_and_the_kinds_own() {
     let mut sent = launch(LaunchKind::Terminal, Stdio::Inherit);
@@ -113,6 +122,8 @@ fn a_launch_with_no_directory_or_stop_reads_as_none_and_the_kinds_own() {
     assert!(stop.close_stdin_first);
 }
 
+/// A wire launch whose kind is unspecified or unknown does not read back as a
+/// launch at all.
 #[test]
 fn a_launch_of_no_kind_it_knows_is_none() {
     let mut wire = to_wire(&launch(LaunchKind::Terminal, Stdio::Inherit));

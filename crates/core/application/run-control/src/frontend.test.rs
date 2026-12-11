@@ -284,6 +284,8 @@ fn timeline(rig: &Rig) -> Vec<String> {
     rig.timeline.lock().unwrap().clone()
 }
 
+/// The session lock is held before the terminal starts, the start and exit are each reported
+/// after their step, and the lock is released only once the exit is reported.
 #[tokio::test]
 async fn test_the_lock_is_taken_before_the_start_and_let_go_after_the_exit_is_reported() {
     let mut rig = rig(Vec::new());
@@ -307,6 +309,7 @@ async fn test_the_lock_is_taken_before_the_start_and_let_go_after_the_exit_is_re
     );
 }
 
+/// The terminal is started with the launch the daemon prepared, unchanged.
 #[tokio::test]
 async fn test_the_launch_is_started_exactly_as_the_daemon_said() {
     let mut rig = rig(Vec::new());
@@ -315,6 +318,7 @@ async fn test_the_launch_is_started_exactly_as_the_daemon_said() {
     assert_eq!(started, prepared().launch);
 }
 
+/// A terminal ended by a signal reports no exit code.
 #[tokio::test]
 async fn test_a_signal_s_end_is_reported_as_the_signal() {
     let mut rig = rig(Vec::new());
@@ -326,6 +330,8 @@ async fn test_a_signal_s_end_is_reported_as_the_signal() {
     assert_eq!(done.result.unwrap().code, None);
 }
 
+/// A session lock held by another process starts no terminal, ends the command with a lock
+/// error and reports the launch as not started.
 #[tokio::test]
 async fn test_a_lock_another_holds_starts_nothing_and_reports_the_launch_failed() {
     let mut rig = rig(Vec::new());
@@ -338,6 +344,8 @@ async fn test_a_lock_another_holds_starts_nothing_and_reports_the_launch_failed(
     assert_eq!(timeline(&rig), ["report not-started applied"]);
 }
 
+/// A terminal that fails to start is reported as not started, ends the command with that
+/// detail, and releases the session lock after the report.
 #[tokio::test]
 async fn test_a_launch_that_does_not_start_is_reported_and_its_lock_let_go() {
     let mut rig = rig(Vec::new());
@@ -358,9 +366,9 @@ async fn test_a_launch_that_does_not_start_is_reported_and_its_lock_let_go() {
 
 const HOLDER: &str = "frontend:4242";
 
-// The frontend takes the run's lease before its TUI starts; the exit it
-// reports is what lets the lease go (the run's own end), so it says no
-// release of its own.
+/// The frontend takes the run's lease before its TUI starts; the exit it
+/// reports is what lets the lease go (the run's own end), so it says no
+/// release of its own.
 #[tokio::test]
 async fn test_the_lease_is_taken_before_the_tui_starts_and_its_exit_alone_ends_it() {
     let mut rig = rig(Vec::new());
@@ -372,10 +380,10 @@ async fn test_the_lease_is_taken_before_the_tui_starts_and_its_exit_alone_ends_i
     assert_eq!(leases, [format!("{}:taken frontend:4242 60", at("spawn"))]);
 }
 
-// No daemon takes the start: it is HELD (one attempt, no retry), the run's
-// own lock kept, so a daemon started meanwhile reads the run's owner alive;
-// the exit's attempt delivers what is held first (the adapter's), and both
-// locks go once the exit is reported.
+/// No daemon takes the start: it is HELD (one attempt, no retry), the run's
+/// own lock kept, so a daemon started meanwhile reads the run's owner alive;
+/// the exit's attempt delivers what is held first (the adapter's), and both
+/// locks go once the exit is reported.
 #[tokio::test]
 async fn test_a_held_start_keeps_the_runs_lock_until_the_exit_is_reported() {
     let mut rig = rig(vec![held()]);
@@ -397,8 +405,8 @@ async fn test_a_held_start_keeps_the_runs_lock_until_the_exit_is_reported() {
     assert!(said.contains("held the session's start"), "{said}");
 }
 
-// A report is ONE attempt: one the daemon left unsettled is held by the
-// adapter, never retried here.
+/// A report is ONE attempt: one the daemon left unsettled is held by the
+/// adapter, never retried here.
 #[tokio::test]
 async fn test_a_report_is_one_attempt() {
     let mut rig = rig(vec![Reported::Delivered(Delivery::Applied), held()]);
@@ -415,8 +423,8 @@ async fn test_a_report_is_one_attempt() {
     assert!(said.contains("held the session's exit"), "{said}");
 }
 
-// A report neither recorded nor held is said, and changes nothing of the
-// TUI.
+/// A report neither recorded nor held is said, and changes nothing of the
+/// TUI.
 #[tokio::test]
 async fn test_a_report_neither_recorded_nor_held_is_said() {
     let mut rig = rig(vec![Reported::Lost {
@@ -428,33 +436,8 @@ async fn test_a_report_neither_recorded_nor_held_is_said() {
     assert!(said.contains("nor hold it: the hold is full"), "{said}");
 }
 
-// A launch refused its session's lock lets the run's own lock go after
-// reporting it.
-#[tokio::test]
-async fn test_a_lock_another_holds_lets_the_runs_lock_go_after_the_report() {
-    let mut rig = rig(Vec::new());
-    rig.locks.held_by_another = true;
-    let _ = run(&mut rig).await;
-    assert_eq!(timeline(&rig), ["report not-started applied"]);
-}
-
-// A launch that does not start lets the run's own lock go after reporting
-// it, before the session's.
-#[tokio::test]
-async fn test_a_launch_that_does_not_start_lets_both_locks_go_after_the_report() {
-    let mut rig = rig(Vec::new());
-    rig.tty.refuse = true;
-    let _ = run(&mut rig).await;
-    assert_eq!(
-        timeline(&rig),
-        [
-            "lock amber-quiet-heron",
-            "report not-started applied",
-            "unlock amber-quiet-heron",
-        ]
-    );
-}
-
+/// A start report the daemon refuses is told to the user with the daemon's reason, and is
+/// attempted only once.
 #[tokio::test]
 async fn test_a_refused_report_is_said_at_once_and_not_retried() {
     let mut rig = rig(vec![Reported::Delivered(Delivery::Refused {
@@ -475,6 +458,7 @@ async fn test_a_refused_report_is_said_at_once_and_not_retried() {
     );
 }
 
+/// A report the daemon parks rather than applies is told to the user.
 #[tokio::test]
 async fn test_a_parked_report_is_said() {
     let mut rig = rig(vec![
@@ -486,8 +470,8 @@ async fn test_a_parked_report_is_said() {
     assert!(format!("{:?}", told(&done)[0]).contains("parked"));
 }
 
-// s4-Q14, H3 follow-up: a report the daemon answers no such session is
-// final, and said as such.
+/// s4-Q14, H3 follow-up: a report the daemon answers no such session is
+/// final, and said as such.
 #[test]
 fn a_report_to_a_session_with_no_record_is_said_so() {
     let library_application::Notice::Finding { text, .. } =
@@ -522,6 +506,7 @@ fn ended_notices(started: &super::Started) -> Vec<String> {
         .collect()
 }
 
+/// After the exit is reported, the user is told once how to resume the ended session.
 #[tokio::test]
 async fn test_an_ended_session_is_told_how_to_resume_once_after_the_exit_is_reported() {
     let mut rig = rig(Vec::new());
@@ -532,6 +517,7 @@ async fn test_an_ended_session_is_told_how_to_resume_once_after_the_exit_is_repo
     );
 }
 
+/// A launch that never started gives no resume hint, since there is no session to resume.
 #[tokio::test]
 async fn test_a_launch_that_never_started_is_not_told_to_resume() {
     let mut rig = rig(Vec::new());
@@ -540,6 +526,7 @@ async fn test_a_launch_that_never_started_is_not_told_to_resume() {
     assert!(ended_notices(&started).is_empty());
 }
 
+/// An engine that cannot resume an interactive session gives no resume hint.
 #[tokio::test]
 async fn test_an_engine_that_binds_no_native_session_is_not_told_to_resume() {
     let mut rig = rig(Vec::new());
@@ -558,8 +545,8 @@ async fn test_an_engine_that_binds_no_native_session_is_not_told_to_resume() {
     assert!(ended_notices(&started).is_empty());
 }
 
-// The engine's own word decides, never its name: one called "opencode" that
-// resumes is told to be resumable.
+/// The engine's own word decides, never its name: one called "opencode" that
+/// resumes is told to be resumable.
 #[tokio::test]
 async fn test_an_engine_that_resumes_is_told_so_whatever_it_is_called() {
     let mut rig = rig(Vec::new());
@@ -581,8 +568,8 @@ async fn test_an_engine_that_resumes_is_told_so_whatever_it_is_called() {
     );
 }
 
-// An engine the composition does not know as a real one (a test engine) is
-// told as before: resumable.
+/// An engine the composition does not know as a real one (a test engine) is
+/// told as before: resumable.
 #[tokio::test]
 async fn test_an_engine_no_one_declares_is_told_to_resume() {
     let mut rig = rig(Vec::new());

@@ -786,43 +786,43 @@ fn check(prefix: &str) {
     );
 }
 
-// Go's acceptance features for each noun, on the fixture `lib`.
+/// Every noun's reads of the `lib` fixture answer as Go's acceptance features recorded them.
 #[test]
 fn test_lib_fixture_matches_go() {
     check("lib");
 }
 
-// internal/core/composite/assemble_golden_test.go's corpus.
+/// Assembling Go's golden corpus gives the context Go's assemble golden test recorded.
 #[test]
 fn test_gold_corpus_matches_go() {
     check("gold");
 }
 
-// internal/core/bundles/upgrade.go envelopeSteps: generations 0 to 4.
+/// Bundles of each envelope generation, 0 to 4, read as Go's upgrade steps read them.
 #[test]
 fn test_envelope_generations_match_go() {
     check("gens");
 }
 
-// fault_tolerance.feature: a malformed bundle is skipped and named.
+/// A malformed bundle is skipped and named as Go skips and names it.
 #[test]
 fn test_malformed_bundles_match_go() {
     check("bad");
 }
 
-// internal/core/profiles/profiles.go ResolveProfile, composite/select.go.
+/// Profiles resolve and select their content as Go's profile resolution does.
 #[test]
 fn test_profile_resolution_matches_go() {
     check("prof");
 }
 
-// config.feature, fault_tolerance.feature: schema 8 and older, layering.
+/// Configs of schema 8 and older, and the layering of home under project, read as Go read them.
 #[test]
 fn test_configs_match_go() {
     check("cfg/");
 }
 
-// empty_listing_hint, cli/agent.feature: nothing there.
+/// A project with nothing in it answers each listing as Go did.
 #[test]
 fn test_empty_projects_match_go() {
     check("empty");

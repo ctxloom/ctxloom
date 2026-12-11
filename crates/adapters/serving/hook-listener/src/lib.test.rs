@@ -290,6 +290,8 @@ impl World {
     }
 }
 
+/// A capture fact presented with the user's bearer is applied: it adds one page to the session's
+/// stream, the TurnEnded event, answers the events it caused, and touches no other watched stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_capture_fact_with_the_user_bearer_is_applied_to_the_session_stream() {
     let world = World::new().await;
@@ -362,8 +364,8 @@ where
     }
 }
 
-// What stands in front of the coordinator sees every request to it: the
-// daemon judges each call's offer there.
+/// What stands in front of the coordinator sees every request to it, so the daemon judges each
+/// call's offer there; one call is seen once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
     let world = World::new().await;
@@ -373,7 +375,7 @@ async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
         Arc::clone(&world.edge),
         runs_application::UserGate::new(&user()),
         LOOPBACK_ANY_PORT,
-        (identity(), user().digest()),
+        (identity(), crate::DaemonBearers::user(user().digest())),
         move |coordinator| Counting {
             inner: coordinator,
             seen: counted,
@@ -395,6 +397,8 @@ async fn the_front_stands_before_the_coordinator_and_sees_each_request() {
     listener.stop().await.unwrap();
 }
 
+/// A fact sent again under the same origin id answers Duplicate and writes no page, so a resend
+/// never doubles a record.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_same_origin_again_is_a_duplicate_and_writes_no_page() {
     let world = World::new().await;
@@ -418,6 +422,8 @@ async fn the_same_origin_again_is_a_duplicate_and_writes_no_page() {
     listener.stop().await.unwrap();
 }
 
+/// A missing, wrong, run-shaped, malformed or other-scheme credential is UNAUTHENTICATED and writes
+/// nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_credential_that_does_not_identify_is_unauthenticated_and_writes_nothing() {
     let world = World::new().await;
@@ -445,9 +451,9 @@ async fn a_credential_that_does_not_identify_is_unauthenticated_and_writes_nothi
     listener.stop().await.unwrap();
 }
 
-/// A refusal of the gate after identify is answered as the kernel answers a
-/// domain that is not there, whatever the reason: a probe learns nothing of
-/// which streams, types or domains exist.
+/// A refusal of the gate after identify is answered as the kernel answers a domain that is not
+/// there, whatever the reason, so a probe learns nothing of which streams, types or domains exist;
+/// nothing is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_the_gate_forbids_is_answered_as_an_unknown_domain_and_writes_nothing() {
     let world = World::new().await;
@@ -516,12 +522,8 @@ fn world_fact(session: &Uuid, id: &str) -> CommandBook {
     .book(session)
 }
 
-/// The run waits for its engine in a blocking call on the thread that drives
-/// it. Here that thread blocks until a hook's client, on a thread of its own,
-/// has delivered a fact: the answer exists only if the listener's tasks run
-/// on another worker meanwhile. The block is the forcing, so nothing waits for
-/// a time; a listener that depended on the blocked thread never answers and
-/// the test never ends (the join below is the hang it would be).
+/// The listener answers a hook's fact while the thread that drives the run is blocked waiting for
+/// its engine; one that depended on that thread would never answer and the test would hang.
 #[test]
 fn the_listener_serves_while_the_thread_that_drives_the_run_is_blocked() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -566,6 +568,8 @@ async fn tcp_client(addr: SocketAddr) -> CommandHandlerCoordinatorServiceClient<
     CommandHandlerCoordinatorServiceClient::new(connect(addr).await)
 }
 
+/// The listener serves over loopback TCP on the port it was given in place of port 0, and a capture
+/// fact sent to it adds one page to the session stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_capture_fact_over_tcp_is_applied_to_the_session_stream() {
     let world = World::new().await;
@@ -590,6 +594,7 @@ async fn a_capture_fact_over_tcp_is_applied_to_the_session_stream() {
     listener.stop().await.unwrap();
 }
 
+/// Two listeners asking for port 0 are given two different ports.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_listeners_on_port_zero_get_two_ports() {
     let world = World::new().await;
@@ -604,8 +609,8 @@ async fn two_listeners_on_port_zero_get_two_ports() {
     b.stop().await.unwrap();
 }
 
-// Owner additions (3): a request over the limit is refused before it is
-// decoded and writes nothing; the refusal says nothing of the token.
+/// A request over the size limit is refused as out of range before it is decoded, and writes
+/// nothing (owner additions, item 3).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_over_the_size_limit_is_refused_and_writes_nothing() {
     let world = World::new().await;
@@ -640,6 +645,8 @@ async fn a_request_over_the_size_limit_is_refused_and_writes_nothing() {
     listener.stop().await.unwrap();
 }
 
+/// An authentication failure's status shows neither the real token, its digest, nor the one
+/// attempted, so a refusal leaks nothing to a prober.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_authentication_failure_says_nothing_of_the_token_or_its_digest() {
     let world = World::new().await;
@@ -701,8 +708,8 @@ fn fact_of_encoded_size(world: &World, size: usize) -> CommandBook {
     panic!("no fact encodes to exactly {size} bytes");
 }
 
-// The limit is exactly 1 MiB: a request of that size is admitted, one byte
-// more is refused undecoded.
+/// The request limit is exactly 1 MiB: a request of that size is admitted, one byte more is refused
+/// undecoded.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_request_limit_is_exactly_one_mebibyte() {
     assert_eq!(crate::MAX_REQUEST_BYTES, 1_048_576);
@@ -728,11 +735,10 @@ async fn the_request_limit_is_exactly_one_mebibyte() {
     listener.stop().await.unwrap();
 }
 
-// The separation model: the daemon's listener has one principal, the user.
-// Her bearer is admitted for any session's facts and commands; a run's
-// composite bearer (`<run>.<hex>`, which no host run mints any more), and a
-// bearer it did not mint, are a bare UNAUTHENTICATED that says nothing of
-// why (S11).
+/// The daemon's listener has one principal, the user: the user's bearer is admitted for any
+/// session's facts, while a run's composite bearer, the user's secret in another form, a bearer it
+/// did not mint and garbage are each a bare UNAUTHENTICATED that says nothing of why and writes
+/// nothing (S11).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_daemons_listener_admits_the_user_bearer_alone() {
     let world = World::new().await;
@@ -787,9 +793,9 @@ async fn the_daemons_listener_admits_the_user_bearer_alone() {
     listener.stop().await.unwrap();
 }
 
-// The standard health probe is the one call the daemon's listener answers
-// with no token (liveness is asked by a client that has none yet); a command
-// with none is still refused, and nothing it carried is applied.
+/// The standard health probe is the one call answered with no token, since liveness is asked by a
+/// client that has none yet; a command with no token is still refused and nothing it carried is
+/// applied.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bare_health_probe_is_serving_and_a_bare_command_is_unauthenticated() {
     let world = World::new().await;
@@ -819,24 +825,21 @@ async fn a_bare_health_probe_is_serving_and_a_bare_command_is_unauthenticated() 
     listener.stop().await.unwrap();
 }
 
-// ---- the runners' gate in front of the coordinator -----------------------
-//
-// Driven in process through `Coordinator::open`/`handle`, the admission the
-// listener serves: the gate, the allowlist, `owns` and the stamp, then the
-// real kernel. The transport in front is the listener's.
+// ---- runners on the daemon's one listener (design 14) ---------------------
 
 mod runners {
-    use angzarr_coordinator::{Arrival, Coordinator, Credential};
+    use daemon_api_grpc::{ControlEvents, CoordinatedWrites, Registry, RunnerServer};
+    use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
+    use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
+    use daemon_proto::runner::{
+        attach_request, attach_response, AttachRequest, Hello, OwnStream, RecordRequest,
+        WriteDelivery,
+    };
     use runs_application::{
-        ChildEvidence, ChildPlans, EdgeCommands, MemoryRunRecords, RunFacts, RunGate, RunRecord,
-        RunRecords,
+        ChildEvidence, ChildPlans, MemoryRunRecords, RunFacts, RunGate, RunRecord, RunRecords,
     };
 
     use super::*;
-
-    fn request_with(book: CommandBook, authorization: &str) -> tonic::Request<CommandBook> {
-        request(book, Some(authorization))
-    }
 
     struct NoPlans;
 
@@ -846,187 +849,105 @@ mod runners {
         }
     }
 
-    struct Unminted;
+    fn key() -> Token {
+        Token::from_bytes([11; 32])
+    }
 
-    impl run_ports::TokenSource for Unminted {
+    fn boot() -> Token {
+        Token::from_bytes([1; 32])
+    }
+
+    struct Mints;
+
+    impl run_ports::TokenSource for Mints {
         fn mint(&self) -> Token {
-            Token::from_bytes([0; 32])
+            key()
         }
     }
 
-    fn key_of(session: &str) -> Token {
-        Token::from_bytes(if session == SESSION {
-            [11; 32]
-        } else {
-            [12; 32]
-        })
+    struct Quiet;
+
+    impl ControlEvents for Quiet {
+        fn alive(&self, _: &str) {}
+        fn applied(&self, _: &str, _: &daemon_proto::runner::Applied) {}
+        fn flushed(&self, _: &str) {}
     }
 
     fn text(id: &Uuid) -> String {
         uuid::Uuid::from_slice(&id.value).unwrap().to_string()
     }
 
-    /// Both of the world's runs launched, each holding its attach key and
-    /// the facts of its table: a turn's end on its session, a start on its
-    /// run.
-    fn gate(world: &World) -> RunGate {
+    fn with_bearer<T>(message: T, bearer: &str) -> tonic::Request<T> {
+        let mut request = tonic::Request::new(message);
+        request
+            .metadata_mut()
+            .insert("authorization", format!("Bearer {bearer}").parse().unwrap());
+        request
+    }
+
+    /// The daemon's listener as it serves runners: the coordinator behind the
+    /// user's gate, the runner service beside it, the transport admitting the
+    /// user's bearer and the runners the gate judges.
+    async fn serve_with_runners(world: &World) -> HookListener {
         let records = Arc::new(MemoryRunRecords::default());
-        for (session, run, harp) in [
-            (&world.session, &world.run, "amber-swift-owl"),
-            (&world.other_session, &world.other_run, "calm-otter-dawn"),
-        ] {
-            records.launched(
-                &text(run),
-                RunRecord {
-                    facts: RunFacts {
-                        identity: runs_application::Identity {
-                            run: run.clone(),
-                            session: session.clone(),
-                            incarnation: 1,
-                            harp: harp.to_string(),
-                            depth: 0,
-                        },
-                        project_id: "calm-otter".to_string(),
+        records.launched(
+            &text(&world.run),
+            RunRecord {
+                facts: RunFacts {
+                    identity: runs_application::Identity {
+                        run: world.run.clone(),
+                        session: world.session.clone(),
+                        incarnation: 1,
+                        harp: "amber-swift-owl".to_string(),
+                        depth: 0,
                     },
-                    delegation_limit: 3,
-                    fact_urls: vec![
-                        runs_application::message_url::<runs::RecordRunnerStarted>(),
-                        runs_application::message_url::<sessions::RecordTurnEnded>(),
-                    ],
-                    bootstrap: Token::from_bytes([1; 32]).digest(),
-                    attach: Some(key_of(&text(session)).digest()),
+                    project_id: "calm-otter".to_string(),
                 },
-            );
-        }
-        RunGate::new(records, Arc::new(NoPlans), Arc::new(Unminted))
-    }
-
-    /// `book` sent by the runner of `session` with its attach key; the
-    /// coordinator's answer, as its debug text.
-    async fn sent(world: &World, session: &str, book: CommandBook) -> Result<(), String> {
-        let coordinator =
-            Coordinator::new(EdgeCommands::new(Arc::clone(&world.edge)), (), gate(world));
-        let run = if session == SESSION {
-            &world.run
-        } else {
-            &world.other_run
-        };
-        let bearer = Bearer::compose(&text(run), &key_of(session));
-        let credential = Credential::bearer(bearer.expose().as_bytes());
-        let opened = coordinator
-            .open(Arrival::Loopback, Some(&credential))
-            .await
-            .map_err(|e| format!("{e:?}"))?;
-        opened
-            .handle(book)
-            .await
-            .map(|_| ())
-            .map_err(|e| format!("{e:?}"))
-    }
-
-    fn started() -> runs::RecordRunnerStarted {
-        runs::RecordRunnerStarted {
-            runtime: "container".to_string(),
-            workspace: String::new(),
-            pid: 7,
-        }
-    }
-
-    /// The answer for a domain the endpoint does not serve, as it gives it.
-    fn unserved(world: &World, domain: &str) -> String {
-        use angzarr_coordinator::Commands as _;
-        format!(
-            "{:?}",
-            EdgeCommands::new(Arc::clone(&world.edge)).unknown_domain(domain)
-        )
-    }
-
-    /// A run launched with its bootstrap token and nothing exchanged.
-    fn unexchanged(world: &World, boot: &Token) -> RunRecord {
-        RunRecord {
-            facts: RunFacts {
-                identity: runs_application::Identity {
-                    run: world.run.clone(),
-                    session: world.session.clone(),
-                    incarnation: 1,
-                    harp: "amber-swift-owl".to_string(),
-                    depth: 0,
-                },
-                project_id: "calm-otter".to_string(),
+                delegation_limit: 0,
+                fact_urls: vec![runs_application::message_url::<runs::RecordRunnerStarted>()],
+                bootstrap: boot().digest(),
+                attach: None,
             },
-            delegation_limit: 3,
-            fact_urls: vec![runs_application::message_url::<runs::RecordRunnerStarted>()],
-            bootstrap: boot.digest(),
-            attach: None,
-        }
-    }
-
-    /// A client channel to `server`, served over an in-memory duplex.
-    async fn duplex_channel(server: tonic::transport::server::Router) -> Channel {
-        let (client_io, server_io) = tokio::io::duplex(1 << 16);
-        tokio::spawn(
-            server.serve_with_incoming(tokio_stream::once(Ok::<_, std::io::Error>(server_io))),
         );
-        let client_io = Mutex::new(Some(client_io));
-        tonic::transport::Endpoint::try_from("http://runner.invalid")
-            .unwrap()
-            .connect_with_connector(tower::service_fn(move |_| {
-                let io = client_io.lock().unwrap().take().expect("one connection");
-                async move { Ok::<_, std::io::Error>(hyper_util::rt::TokioIo::new(io)) }
-            }))
-            .await
-            .unwrap()
-    }
-
-    // The runners' services as a listener would carry them, over an
-    // in-memory duplex (no socket, no transport bearer): the runner attaches
-    // with its bootstrap token, is answered the attach key, and writes a fact
-    // through the coordinator with it. A listener that leaves the bearer to
-    // the gate serves the same services unchanged.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_runner_attaches_by_bootstrap_and_writes_with_the_key_over_a_duplex() {
-        use daemon_api_grpc::{ControlEvents, Registry, RunnerServer};
-        use daemon_proto::runner::service::runner_service_client::RunnerServiceClient;
-        use daemon_proto::runner::service::runner_service_server::RunnerServiceServer;
-        use daemon_proto::runner::{attach_request, attach_response, AttachRequest, Hello};
-
-        struct Quiet;
-        impl ControlEvents for Quiet {
-            fn alive(&self, _: &str) {}
-            fn applied(&self, _: &str, _: &daemon_proto::runner::Applied) {}
-            fn flushed(&self, _: &str) {}
-        }
-        struct Mints;
-        impl run_ports::TokenSource for Mints {
-            fn mint(&self) -> Token {
-                key_of(SESSION)
-            }
-        }
-
-        let world = World::new().await;
-        let boot = Token::from_bytes([1; 32]);
-        let records = Arc::new(MemoryRunRecords::default());
-        records.launched(&text(&world.run), unexchanged(&world, &boot));
         let gate = RunGate::new(
-            Arc::clone(&records) as Arc<dyn RunRecords>,
+            records as Arc<dyn RunRecords>,
             Arc::new(NoPlans),
             Arc::new(Mints),
         );
-        let registry = Arc::new(Registry::default());
-        let attach = RunnerServer::new(
+        let runner = RunnerServer::new(
             Arc::new(gate.clone()),
-            Arc::clone(&registry),
+            Arc::new(Registry::default()),
             Arc::new(Quiet),
+            Arc::new(CoordinatedWrites::new(
+                Arc::clone(&world.edge),
+                gate.clone(),
+            )),
         );
-        let channel = duplex_channel(
-            tonic::transport::Server::builder()
-                .add_service(RunnerServiceServer::new(attach))
-                .add_service(crate::Arrived::new(crate::coordinator_service(
-                    Arc::clone(&world.edge),
-                    gate,
-                ))),
+        let listener = HookListener::serve_tcp_beside(
+            Arc::clone(&world.edge),
+            runs_application::UserGate::new(&user()),
+            LOOPBACK_ANY_PORT,
+            (
+                identity(),
+                crate::DaemonBearers::user(user().digest()).with_runners(Arc::new(gate)),
+            ),
+            |served| served,
+            [crate::Beside::new(RunnerServiceServer::new(runner))],
         )
-        .await;
+        .await
+        .expect("the listener starts");
+        *world.addr.lock().unwrap() = Some(listener.local_addr());
+        listener
+    }
+
+    /// A runner dials the daemon's one listener, attaches with its bootstrap token, is answered its
+    /// attach key and records a fact with it; the same key reaches nothing of the user's, since the
+    /// coordinator's Handle refuses it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_runner_attaches_and_records_over_the_listener_and_nothing_else() {
+        let world = World::new().await;
+        let listener = serve_with_runners(&world).await;
+        let channel = connect(world.addr()).await;
         let run = text(&world.run);
         let (up, receiver) = tokio::sync::mpsc::channel(4);
         up.send(AttachRequest {
@@ -1037,133 +958,77 @@ mod runners {
         })
         .await
         .unwrap();
-        let mut request =
-            tonic::Request::new(tokio_stream::wrappers::ReceiverStream::new(receiver));
-        request.metadata_mut().insert(
-            "authorization",
-            format!("Bearer {}", Bearer::compose(&run, &boot).expose())
-                .parse()
-                .unwrap(),
-        );
+        let boot_bearer = Bearer::compose(&run, &boot()).expose().to_string();
         let mut down = RunnerServiceClient::new(channel.clone())
-            .attach(request)
+            .attach(with_bearer(
+                tokio_stream::wrappers::ReceiverStream::new(receiver),
+                &boot_bearer,
+            ))
             .await
-            .unwrap()
+            .expect("the bootstrap token attaches")
             .into_inner();
-        let welcome = down.message().await.unwrap().unwrap();
-        let Some(attach_response::Kind::Welcome(welcome)) = welcome.kind else {
+        let Some(attach_response::Kind::Welcome(welcome)) =
+            down.message().await.unwrap().unwrap().kind
+        else {
             panic!("a welcome")
         };
-        assert!(registry.is_attached(&run));
-
         let before = world.pages(runs::RUN_DOMAIN, &world.run).await;
-        let book = fact(
-            cover(runs::RUN_DOMAIN, &world.run),
-            &started(),
-            "started:duplex",
-        );
-        let mut client = CommandHandlerCoordinatorServiceClient::new(channel);
-        let answered = client
-            .handle(request_with(
-                book,
-                &format!("Bearer {}", welcome.attach_key),
-            ))
-            .await
-            .expect("the attach key writes")
-            .into_inner();
-        assert_eq!(answered.delivery(), DeliveryOutcome::Applied);
-        assert_eq!(world.pages(runs::RUN_DOMAIN, &world.run).await, before + 1);
-        // The bootstrap token writes nothing.
-        let refused = client
-            .handle(request_with(
-                fact(
-                    cover(runs::RUN_DOMAIN, &world.run),
-                    &started(),
-                    "started:boot",
-                ),
-                &format!("Bearer {}", Bearer::compose(&run, &boot).expose()),
-            ))
-            .await
-            .expect_err("bootstrap admits no write");
-        assert_eq!(refused.code(), Code::Unauthenticated);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_runner_writes_a_fact_on_its_own_run_stream() {
-        let world = World::new().await;
-        let before = world.pages(runs::RUN_DOMAIN, &world.run).await;
-        let book = fact(
-            cover(runs::RUN_DOMAIN, &world.run),
-            &started(),
-            "started:own",
-        );
-        sent(&world, SESSION, book).await.expect("applied");
-        assert_eq!(world.pages(runs::RUN_DOMAIN, &world.run).await, before + 1);
-    }
-
-    // A command of the table addressed at another run's stream is not the
-    // sender's to address: answered as a domain the endpoint does not serve,
-    // exactly as a domain that is not there, and nothing is written.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_bearer_of_run_a_cannot_write_run_bs_stream() {
-        let world = World::new().await;
-        let held = world.watched().await;
-        let unknown = unserved(&world, runs::RUN_DOMAIN);
-        let title = sessions::SessionCommand::from(sessions::SetSessionTitle {
-            title: "t".to_string(),
-            requester: None,
-        });
-        let book = CommandBook::command_of(cover(runs::RUN_DOMAIN, &world.other_run), &title);
-        let refused = sent(&world, SESSION, book)
-            .await
-            .expect_err("not its stream");
-        assert_eq!(refused, unknown);
-        assert_eq!(world.watched().await, held, "nothing was written");
-    }
-
-    // A fact for another session's stream is a forged or buggy send: refused
-    // as a domain the endpoint does not serve, and nothing is written. The
-    // same fact for the sender's own session stream is applied.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_fact_addressed_at_another_sessions_stream_is_refused() {
-        let world = World::new().await;
-        let ended = || sessions::RecordTurnEnded {
-            prompt_id: "p".to_string(),
-            ..Default::default()
+        let started = runs::RecordRunnerStarted {
+            runtime: "host".to_string(),
+            workspace: String::new(),
+            pid: 7,
         };
-        let own = fact(
-            cover(sessions::SESSION_DOMAIN, &world.session),
-            &ended(),
-            "ended:own",
-        );
-        sent(&world, SESSION, own)
+        let packed =
+            Any::from_msg(&angzarr_embedded::markup::DomainMessage::to_wire(&started)).unwrap();
+        let recorded = RunnerServiceClient::new(channel.clone())
+            .record(with_bearer(
+                RecordRequest {
+                    stream: OwnStream::Run.into(),
+                    fact_id: "started:listener".to_string(),
+                    fact: Some(daemon_proto::google::protobuf::Any {
+                        type_url: packed.type_url,
+                        value: packed.value,
+                    }),
+                },
+                &welcome.attach_key,
+            ))
             .await
-            .expect("its own is applied");
-        let held = world.watched().await;
-        let forged = fact(
-            cover(sessions::SESSION_DOMAIN, &world.other_session),
-            &ended(),
-            "ended:forged",
+            .expect("the attach key records")
+            .into_inner();
+        assert_eq!(
+            recorded.accepted.map(|a| a.delivery()),
+            Some(WriteDelivery::Applied)
         );
-        let refused = sent(&world, SESSION, forged).await.expect_err("forged");
-        assert_eq!(refused, unserved(&world, sessions::SESSION_DOMAIN));
-        assert_eq!(world.watched().await, held, "nothing was written");
+        assert_eq!(world.pages(runs::RUN_DOMAIN, &world.run).await, before + 1);
+        let refused = CommandHandlerCoordinatorServiceClient::new(channel)
+            .handle(request(
+                world.turn_ended("runner"),
+                Some(&format!("Bearer {}", welcome.attach_key)),
+            ))
+            .await
+            .expect_err("a runner's key is not the user's");
+        assert_eq!(refused.code(), Code::Unauthenticated);
+        drop(up);
+        listener.stop().await.unwrap();
     }
 
-    // The allowlist is the record's: a fact type it does not list is refused
-    // as a domain that is not there, and nothing is written.
+    /// The user's bearer is not a runner's: the runner service refuses it as UNAUTHENTICATED.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_fact_type_off_the_allowlist_is_answered_as_an_unserved_domain() {
+    async fn the_users_bearer_records_nothing_as_a_runner() {
         let world = World::new().await;
-        let held = world.watched().await;
-        let unknown = unserved(&world, runs::RUN_DOMAIN);
-        let book = fact(
-            cover(runs::RUN_DOMAIN, &world.run),
-            &runs::RecordRunnerLost {},
-            "runner-lost:forged",
-        );
-        let refused = sent(&world, SESSION, book).await.expect_err("off the list");
-        assert_eq!(refused, unknown);
-        assert_eq!(world.watched().await, held, "nothing was written");
+        let listener = serve_with_runners(&world).await;
+        let refused = RunnerServiceClient::new(connect(world.addr()).await)
+            .record(with_bearer(
+                RecordRequest {
+                    stream: OwnStream::Run.into(),
+                    fact_id: "started:user".to_string(),
+                    fact: None,
+                },
+                &world.bearer,
+            ))
+            .await
+            .expect_err("the user is no runner");
+        assert_eq!(refused.code(), Code::Unauthenticated);
+        listener.stop().await.unwrap();
     }
 }

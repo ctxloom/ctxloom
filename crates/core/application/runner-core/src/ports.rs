@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use run_ports::{ChildError, Launch};
 
-use crate::fact::{Message, Queued, Up};
+use crate::fact::{Cause, Message, Queued, Up};
 
 /// The one engine process a runner supervises. Its observations come back
 /// through [`crate::Runner::observe`]; a write that fails shows there as the
@@ -14,13 +14,27 @@ pub trait Engine {
     /// started process's id.
     fn start(&mut self, launch: &Launch, resume: Option<&str>) -> Result<u32, ChildError>;
 
-    /// Give the engine `message`, as its delivery says. A user-facing engine
-    /// is woken and told it through its prompt hook. How the engine took it,
-    /// or why it would not (a diagnostic's code).
-    fn tell(&mut self, message: &Message) -> Result<Queued, String>;
+    /// Give the engine `message` of the turn the recorded page `cause`
+    /// queued, as its delivery says: the page is the right to feed it (design
+    /// D12 (i)). A user-facing engine is woken and told it through its prompt
+    /// hook. How the engine took it, or why it would not (a diagnostic's code).
+    fn tell(&mut self, cause: &Cause, message: &Message) -> Result<Queued, String>;
+
+    /// Give the engine the outage's warning `message`, or its withdrawal: the
+    /// one input recorded after it is given, so no recorded page is its right
+    /// (design D12 (ii)).
+    fn warn(&mut self, message: &Message) -> Result<Queued, String>;
 
     /// Close the engine's input, so it exits after the turn in flight.
     fn close_input(&mut self);
+
+    /// Cut the turn in flight, as the recorded page `cause` asked; the
+    /// engine lives.
+    fn interrupt(&mut self, cause: &Cause);
+
+    /// Clear the engine's conversation, as the clear `clear_id` the page
+    /// `cause` recorded handed.
+    fn clear(&mut self, clear_id: &str, cause: &Cause);
 
     /// End the engine gracefully: interrupt, close its input, wait, stop it.
     fn end(&mut self);

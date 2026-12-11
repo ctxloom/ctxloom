@@ -378,10 +378,10 @@ fn outside(daemons: &Fakes) -> Client<Fakes> {
     Client::new(daemons.clone(), None, caller("/tmp"))
 }
 
-// A listing reaches a daemon, resolves its project with it first (S6), and
-// lists under the project the daemon named; the resolve carries the
-// client's whole caller (its directory, environment and client, owner
-// 2026-11-18), the listing (a read by name) none.
+/// A listing reaches a daemon, resolves its project with it first (S6), and
+/// lists under the project the daemon named; the resolve carries the
+/// client's whole caller (its directory, environment and client, owner
+/// 2026-11-18), the listing (a read by name) none.
 #[tokio::test]
 async fn a_listing_resolves_its_project_first_and_sends_its_environment() {
     let daemons = Fakes::new();
@@ -396,9 +396,9 @@ async fn a_listing_resolves_its_project_first_and_sends_its_environment() {
     assert_eq!(envs, [Some(caller("/work")), None]);
 }
 
-// `session worktrees`: the project is resolved first, the listing is made under
-// the project the daemon named, and it carries the client's whole caller (the
-// environment git runs in, in the daemon) and the session asked for.
+/// `session worktrees`: the project is resolved first, the listing is made under
+/// the project the daemon named, and it carries the client's whole caller (the
+/// environment git runs in, in the daemon) and the session asked for.
 #[tokio::test]
 async fn a_worktree_listing_is_under_the_project_with_the_clients_caller() {
     let daemons = Fakes::new();
@@ -416,7 +416,7 @@ async fn a_worktree_listing_is_under_the_project_with_the_clients_caller() {
     assert_eq!(envs, [Some(caller("/work")), Some(caller("/work"))]);
 }
 
-// A project with no identity recorded nothing: no daemon is asked.
+/// A project with no identity recorded nothing: no daemon is asked.
 #[tokio::test]
 async fn a_worktree_listing_outside_a_project_asks_nothing() {
     let daemons = Fakes::new();
@@ -425,8 +425,8 @@ async fn a_worktree_listing_outside_a_project_asks_nothing() {
     assert!(daemons.asked().is_empty());
 }
 
-// The transcript inventory is not the listing: it names the ended sessions
-// too, whose transcripts are most of what it is for.
+/// The transcript inventory is not the listing: it names the ended sessions
+/// too, whose transcripts are most of what it is for.
 #[tokio::test]
 async fn the_transcript_listing_asks_for_the_ended_sessions_too() {
     let daemons = Fakes::new();
@@ -434,8 +434,8 @@ async fn the_transcript_listing_asks_for_the_ended_sessions_too() {
     assert_eq!(daemons.asked(), ["1:resolve", "1:list 0 true"]);
 }
 
-// --all lists every project's; in a project it is resolved all the same,
-// and outside one there is nothing to resolve.
+/// --all lists every project's; in a project it is resolved all the same,
+/// and outside one there is nothing to resolve.
 #[tokio::test]
 async fn every_projects_listing_is_the_wildcard_parent() {
     let daemons = Fakes::new();
@@ -454,8 +454,8 @@ async fn every_projects_listing_is_the_wildcard_parent() {
     assert_eq!(outside_daemons.names(), ["projects/-"]);
 }
 
-// Outside a project, a read of this project's is refused (exit 48) before
-// it asks the daemon anything but where it is.
+/// Outside a project, a read of this project's is refused (exit 48) before
+/// it asks the daemon anything but where it is.
 #[tokio::test]
 async fn outside_a_project_its_own_listing_is_refused() {
     let daemons = Fakes::new();
@@ -471,10 +471,10 @@ async fn outside_a_project_its_own_listing_is_refused() {
     assert!(daemons.asked().is_empty());
 }
 
-// Owner ruling 2026-11-14: a session read names no project, so it mints no
-// project id, and a project with none has recorded nothing. Its own listing and search are empty,
-// asked of no daemon; every project's listing is still every project's, and
-// what addresses one of its sessions is refused as outside a project.
+/// Owner ruling 2026-11-14: a session read names no project, so it mints no
+/// project id, and a project with none has recorded nothing. Its own listing and search are empty,
+/// asked of no daemon; every project's listing is still every project's, and
+/// what addresses one of its sessions is refused as outside a project.
 #[tokio::test]
 async fn an_unnamed_projects_own_listing_and_search_are_empty_and_ask_no_daemon() {
     let daemons = Fakes::new();
@@ -512,7 +512,7 @@ async fn an_unnamed_projects_own_listing_and_search_are_empty_and_ask_no_daemon(
     );
 }
 
-// A client in a named project is asked as ever, whatever `unnamed` says.
+/// A client in a named project is asked as ever, whatever `unnamed` says.
 #[tokio::test]
 async fn a_named_project_is_listed_by_its_daemon_even_marked_unnamed() {
     let daemons = Fakes::new();
@@ -524,7 +524,7 @@ async fn a_named_project_is_listed_by_its_daemon_even_marked_unnamed() {
     assert_eq!(daemons.asked(), ["1:resolve", "1:list 0 false"]);
 }
 
-// show and search address the project the daemon named.
+/// show and search address the project the daemon named.
 #[tokio::test]
 async fn show_and_search_address_the_resolved_project() {
     let daemons = Fakes::new();
@@ -557,8 +557,8 @@ async fn show_and_search_address_the_resolved_project() {
     );
 }
 
-// S8: a daemon that dies mid-call is replaced: the call is made once more,
-// whole, on the daemon reached again; and only once.
+/// S8: a daemon that dies mid-call is replaced: the call is made once more,
+/// whole, on the daemon reached again; and only once.
 #[tokio::test]
 async fn a_call_whose_daemon_dies_is_made_once_more_on_a_new_one() {
     let daemons = Fakes::new();
@@ -586,8 +586,8 @@ async fn a_call_whose_daemon_dies_is_made_once_more_on_a_new_one() {
     assert_eq!(twice.reaches(), 2, "retried once, not again");
 }
 
-// A daemon that could not be started is a failure (32); one that serves
-// and declines this client is a decline (48).
+/// A daemon that could not be started is a failure (32); one that serves
+/// and declines this client is a decline (48).
 #[tokio::test]
 async fn an_unreached_daemon_is_a_failure_or_a_decline() {
     let mut daemons = Fakes::new();
@@ -616,8 +616,8 @@ async fn an_unreached_daemon_is_a_failure_or_a_decline() {
     assert!(daemons.asked().is_empty());
 }
 
-// S14: status and stop never start a daemon: with none serving, status
-// says none and stop does nothing.
+/// S14: status and stop never start a daemon: with none serving, status
+/// says none and stop does nothing.
 #[tokio::test]
 async fn status_and_stop_start_no_daemon() {
     let mut daemons = Fakes::new();
@@ -641,10 +641,10 @@ async fn status_and_stop_start_no_daemon() {
     assert_eq!(daemons.reaches(), 0);
 }
 
-// OD-54 (3): `daemon stop --drain` (and `ctxloom daemon stop`, its timeout
-// sent) asks the serving daemon to drain (never `even_if_live`), its
-// environment sent; with none
-// serving it does nothing and starts none.
+/// OD-54 (3): `daemon stop --drain` (and `ctxloom daemon stop`, its timeout
+/// sent) asks the serving daemon to drain (never `even_if_live`), its
+/// environment sent; with none
+/// serving it does nothing and starts none.
 #[tokio::test]
 async fn a_drain_asks_the_serving_daemon_to_hand_over_and_starts_none() {
     let mut daemons = Fakes::new();
@@ -662,8 +662,8 @@ async fn a_drain_asks_the_serving_daemon_to_hand_over_and_starts_none() {
     assert_eq!(daemons.reaches(), 0, "it starts no daemon");
 }
 
-// A daemon found serving that no longer answers serves no more: status
-// says none, and stop has nothing to stop.
+/// A daemon found serving that no longer answers serves no more: status
+/// says none, and stop has nothing to stop.
 #[tokio::test]
 async fn a_daemon_gone_since_it_was_found_serves_no_more() {
     let daemons = Fakes::new();
@@ -672,8 +672,8 @@ async fn a_daemon_gone_since_it_was_found_serves_no_more() {
     assert_eq!(outside(&daemons).stop(false).await.unwrap(), None);
 }
 
-// `session remove`: the daemon's DeleteSession, of this project's session,
-// its preview `validate_only`, its override and the environment sent.
+/// `session remove`: the daemon's DeleteSession, of this project's session,
+/// its preview `validate_only`, its override and the environment sent.
 #[tokio::test]
 async fn a_removal_asks_the_daemon_of_this_projects_session() {
     let daemons = Fakes::new();
@@ -699,8 +699,8 @@ async fn a_removal_asks_the_daemon_of_this_projects_session() {
     assert_eq!(daemons.asked().last().unwrap(), "2:delete false false");
 }
 
-// Step 10c U11: the apply of a preview sends its tag and the answers, as
-// an apply (not `validate_only`), of this project's session.
+/// Step 10c U11: the apply of a preview sends its tag and the answers, as
+/// an apply (not `validate_only`), of this project's session.
 #[tokio::test]
 async fn a_removals_apply_sends_its_previews_tag_and_answers() {
     let daemons = Fakes::new();
@@ -725,7 +725,7 @@ async fn a_removals_apply_sends_its_previews_tag_and_answers() {
     );
 }
 
-// A refused removal is its plan and why, in the refusing use case's words.
+/// A refused removal is its plan and why, in the refusing use case's words.
 #[tokio::test]
 async fn a_refused_removal_carries_its_plan() {
     let daemons = Fakes::new();
@@ -746,8 +746,8 @@ async fn a_refused_removal_carries_its_plan() {
     assert_eq!(why.exit(), Exit::REFUSED);
 }
 
-// `session sweep`: this project's (or every project's) sessions, its
-// project named for its configuration, its age and preview sent.
+/// `session sweep`: this project's (or every project's) sessions, its
+/// project named for its configuration, its age and preview sent.
 #[tokio::test]
 async fn a_sweep_names_its_parent_and_its_project() {
     let daemons = Fakes::new();
@@ -781,9 +781,9 @@ fn numbering(daemons: &Fakes) -> Client<Fakes> {
     }))
 }
 
-// S8: a removal and a sweep each carry a request id the client chose, and
-// a call made once more on a new daemon carries the SAME id, so the daemon
-// can answer one already applied with its first result.
+/// S8: a removal and a sweep each carry a request id the client chose, and
+/// a call made once more on a new daemon carries the SAME id, so the daemon
+/// can answer one already applied with its first result.
 #[tokio::test]
 async fn a_write_retried_on_a_new_daemon_carries_the_same_request_id() {
     let daemons = Fakes::new();
@@ -800,8 +800,8 @@ async fn a_write_retried_on_a_new_daemon_carries_the_same_request_id() {
     );
 }
 
-// With no ids given, a client sends none (the daemon then answers a retry
-// as it finds the session).
+/// With no ids given, a client sends none (the daemon then answers a retry
+/// as it finds the session).
 #[tokio::test]
 async fn a_client_given_no_ids_sends_none() {
     let daemons = Fakes::new();
@@ -812,9 +812,9 @@ async fn a_client_given_no_ids_sends_none() {
     assert_eq!(daemons.template.request_ids.lock().unwrap().clone(), ["1:"]);
 }
 
-// OD-40 (OQ-2, OQ-3): a library verb's names are rooted at the project the
-// daemon's ResolveProject names, or at `users/me` outside a project, where
-// no daemon is reached.
+/// OD-40 (OQ-2, OQ-3): a library verb's names are rooted at the project the
+/// daemon's ResolveProject names, or at `users/me` outside a project, where
+/// no daemon is reached.
 #[tokio::test]
 async fn a_library_verbs_parent_is_the_resolved_project_or_the_home() {
     let daemons = Fakes::new();
@@ -827,11 +827,11 @@ async fn a_library_verbs_parent_is_the_resolved_project_or_the_home() {
     assert!(outside_daemons.asked().is_empty());
 }
 
-// Owner ruling 2026-11-14: every dry run calls the daemon, spawning it if
-// needed. Its parent is the resolved project's, `users/me` outside one, and
-// none in a project nothing has named (a dry run never mints); where there
-// is nothing to resolve, the daemon is reached and asked `GetDaemon`, so a
-// daemon that answers is proven, and one that cannot be had fails the call.
+/// Owner ruling 2026-11-14: every dry run calls the daemon, spawning it if
+/// needed. Its parent is the resolved project's, `users/me` outside one, and
+/// none in a project nothing has named (a dry run never mints); where there
+/// is nothing to resolve, the daemon is reached and asked `GetDaemon`, so a
+/// daemon that answers is proven, and one that cannot be had fails the call.
 #[tokio::test]
 async fn a_dry_runs_parent_reaches_the_daemon_even_with_nothing_to_resolve() {
     let daemons = Fakes::new();
@@ -870,9 +870,9 @@ async fn a_dry_runs_parent_reaches_the_daemon_even_with_nothing_to_resolve() {
     assert_eq!(failed.exit(), Exit::FAILED);
 }
 
-// Owner, H3 follow-up: `session transcript show` is a daemon read: it
-// addresses the session's transcript in the project the daemon named, and
-// is made once more on a new daemon if its own dies.
+/// Owner, H3 follow-up: `session transcript show` is a daemon read: it
+/// addresses the session's transcript in the project the daemon named, and
+/// is made once more on a new daemon if its own dies.
 #[tokio::test]
 async fn a_transcript_is_read_from_the_daemon_of_the_resolved_project() {
     let daemons = Fakes::new();
@@ -897,10 +897,10 @@ async fn a_transcript_is_read_from_the_daemon_of_the_resolved_project() {
     );
 }
 
-// Step 10a U2: an assembly and a dry run are asked of the daemon under the
-// library's parent (the resolved project, else the home), from the
-// caller's directory in its environment, a dry run validate-only; what the
-// daemon answers is answered.
+/// Step 10a U2: an assembly and a dry run are asked of the daemon under the
+/// library's parent (the resolved project, else the home), from the
+/// caller's directory in its environment, a dry run validate-only; what the
+/// daemon answers is answered.
 #[tokio::test]
 async fn an_assembly_and_a_dry_run_are_asked_under_the_library_parent_from_the_callers_place() {
     use super::LibraryReads;
@@ -942,10 +942,10 @@ async fn an_assembly_and_a_dry_run_are_asked_under_the_library_parent_from_the_c
     assert_eq!(home.names(), ["users/me", "cwd /tmp"]);
 }
 
-// E1, extended to the writes (2026-11-17): a write is asked under the
-// library's parent from the caller's directory, in its environment, as a
-// read is, so the daemon resolves the project and runs git as the caller
-// would.
+/// E1, extended to the writes (2026-11-17): a write is asked under the
+/// library's parent from the caller's directory, in its environment, as a
+/// read is, so the daemon resolves the project and runs git as the caller
+/// would.
 #[tokio::test]
 async fn a_write_is_asked_from_the_callers_directory_in_its_environment() {
     use super::LibraryWrites;
@@ -960,9 +960,9 @@ async fn a_write_is_asked_from_the_callers_directory_in_its_environment() {
     assert_eq!(envs[1], Some(caller("/work")));
 }
 
-// Owner, 2026-11-18: a command's own part of its caller (its flags, what it
-// can present) is kept, and the client fills the rest: its directory, its
-// environment and which client it is.
+/// Owner, 2026-11-18: a command's own part of its caller (its flags, what it
+/// can present) is kept, and the client fills the rest: its directory, its
+/// environment and which client it is.
 #[tokio::test]
 async fn a_write_keeps_its_own_flags_and_presentable_and_carries_the_clients_context() {
     use super::LibraryWrites;
@@ -996,9 +996,9 @@ async fn a_write_keeps_its_own_flags_and_presentable_and_carries_the_clients_con
     );
 }
 
-// Test-support's `CTXLOOM_TEST_NO_RETRY` (step 10b's harness): a client
-// that does not retry answers the first daemon's loss as it is, and never
-// reaches a second daemon, so what the killed one left is left.
+/// Test-support's `CTXLOOM_TEST_NO_RETRY` (step 10b's harness): a client
+/// that does not retry answers the first daemon's loss as it is, and never
+/// reaches a second daemon, so what the killed one left is left.
 #[tokio::test]
 async fn a_client_that_does_not_retry_reaches_one_daemon_only() {
     let daemons = Fakes::new();
@@ -1015,10 +1015,10 @@ async fn a_client_that_does_not_retry_reaches_one_daemon_only() {
     );
 }
 
-// Step 10c U13's harness (`CTXLOOM_TEST_BEFORE_RETRY`): what a client is
-// told to do before its one retry runs once, after the first daemon was
-// lost and before a second is reached (the race forced, never waited
-// for); a call that needs no retry never runs it.
+/// Step 10c U13's harness (`CTXLOOM_TEST_BEFORE_RETRY`): what a client is
+/// told to do before its one retry runs once, after the first daemon was
+/// lost and before a second is reached (the race forced, never waited
+/// for); a call that needs no retry never runs it.
 #[tokio::test]
 async fn what_runs_before_a_retry_runs_once_between_the_two_daemons() {
     let daemons = Fakes::new();
@@ -1046,9 +1046,9 @@ async fn what_runs_before_a_retry_runs_once_between_the_two_daemons() {
     assert_eq!(*none.lock().unwrap(), 0, "no retry, nothing run");
 }
 
-// Step 10c U13: a hook asks the daemon for what its session is owed, named
-// under its project as resolved, at its engine's hook, with the client's
-// directory and environment.
+/// Step 10c U13: a hook asks the daemon for what its session is owed, named
+/// under its project as resolved, at its engine's hook, with the client's
+/// directory and environment.
 #[tokio::test]
 async fn a_hook_asks_for_its_sessions_owed_context_by_name() {
     let daemons = Fakes::new();
@@ -1069,9 +1069,9 @@ async fn a_hook_asks_for_its_sessions_owed_context_by_name() {
     assert_eq!(envs[1], Some(caller("/work")));
 }
 
-// A name `session list` prints is a name `session show`, `transcript show`
-// and `remove` take back (AIP-122): the same session as its harp, and one in
-// another project refused with its code before the daemon is asked.
+/// A name `session list` prints is a name `session show`, `transcript show`
+/// and `remove` take back (AIP-122): the same session as its harp, and one in
+/// another project refused with its code before the daemon is asked.
 #[tokio::test]
 async fn a_full_session_name_is_the_session_its_harp_names() {
     let daemons = Fakes::new();
@@ -1099,6 +1099,9 @@ async fn a_full_session_name_is_the_session_its_harp_names() {
     assert_eq!(by_name.name, by_harp.name);
 }
 
+/// A session of another project is read from its own project but refused for
+/// removal, and a name of no session shape is refused as malformed, each before
+/// any removal reaches the daemon.
 #[tokio::test]
 async fn a_foreign_session_is_read_but_not_removed_and_no_shape_is_refused() {
     let daemons = Fakes::new();
@@ -1131,8 +1134,8 @@ async fn a_foreign_session_is_read_but_not_removed_and_no_shape_is_refused() {
     );
 }
 
-// A unary container verb is sent as a write is: once more on a new daemon
-// when the first is gone, the request id the same.
+/// A unary container verb is sent as a write is: once more on a new daemon
+/// when the first is gone, the request id the same.
 #[tokio::test]
 async fn a_container_check_is_retried_once_on_a_new_daemon_under_one_request_id() {
     let daemons = Fakes::new();
@@ -1150,8 +1153,8 @@ async fn a_container_check_is_retried_once_on_a_new_daemon_under_one_request_id(
     );
 }
 
-// A build is not idempotent: a daemon that is gone when it starts is the
-// call's failure, never a second build on another daemon.
+/// A build is not idempotent: a daemon that is gone when it starts is the
+/// call's failure, never a second build on another daemon.
 #[tokio::test]
 async fn a_started_container_build_is_never_sent_again() {
     let daemons = Fakes::new();

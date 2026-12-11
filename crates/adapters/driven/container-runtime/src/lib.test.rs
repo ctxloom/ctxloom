@@ -2,9 +2,8 @@
 
 use super::*;
 
-/// The bind-address planner (`bind_for`, `PlatformFacts`, `BindRefusal`) was
-/// deleted: nothing outside the crate used it (row unburned-charm, AD12). Its
-/// five diagnostics must not stay in the catalog or the message file.
+/// The removed bind-address planner's diagnostics stay out of the catalog and the message
+/// file, so no dead error codes linger.
 #[test]
 fn no_bind_planner_diagnostic_is_in_the_catalog_or_the_messages() {
     let planner_codes: Vec<String> = diagnostic_samples()

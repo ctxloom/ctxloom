@@ -289,10 +289,10 @@ fn child_run() -> String {
     uuid::Uuid::from_slice(&root.value).unwrap().to_string()
 }
 
-// The daemon starts a runner, not the engine: the runner is spawned for the
-// child's run with a bootstrap token minted for it, whose digest is on the
-// run's record before the runner can dial, so the runner gate admits its
-// exchange.
+/// The daemon starts a runner, not the engine: the runner is spawned for the
+/// child's run with a bootstrap token minted for it, whose digest is on the
+/// run's record before the runner can dial, so the runner gate admits its
+/// exchange.
 #[tokio::test]
 async fn a_runner_is_spawned_with_a_bootstrap_token_whose_digest_is_recorded() {
     UNDER_RUNNER.with(|under| under.set(true));
@@ -319,10 +319,10 @@ async fn a_runner_is_spawned_with_a_bootstrap_token_whose_digest_is_recorded() {
     );
 }
 
-// The risk of a synchronous feed over an asynchronous link: a turn owed a
-// child whose runner is not attached is not lost and does not hold the
-// daemon. Each round returns with the turn still owed; once the runner is
-// attached, the next round feeds it.
+/// The risk of a synchronous feed over an asynchronous link: a turn owed a
+/// child whose runner is not attached is not lost and does not hold the
+/// daemon. Each round returns with the turn still owed; once the runner is
+/// attached, the next round feeds it.
 #[tokio::test]
 async fn a_turn_for_a_detached_runner_stays_owed_and_the_rounds_go_on() {
     UNDER_RUNNER.with(|under| under.set(true));
@@ -352,11 +352,11 @@ async fn a_turn_for_a_detached_runner_stays_owed_and_the_rounds_go_on() {
     assert_eq!(sent, ["m1"]);
 }
 
-// A message the engine refuses goes back up as the runner's `Refused`, and
-// so does every later message of its turn, so none overtakes it. The daemon,
-// whose plan it is, un-holds them and sends them again on a later round; the
-// runner retries nothing of its own. The message fed before the refusal is
-// not sent again.
+/// A message the engine refuses goes back up as the runner's `Refused`, and
+/// so does every later message of its turn, so none overtakes it. The daemon,
+/// whose plan it is, un-holds them and sends them again on a later round; the
+/// runner retries nothing of its own. The message fed before the refusal is
+/// not sent again.
 #[tokio::test]
 async fn a_message_its_runner_refuses_is_sent_again_on_a_later_round() {
     UNDER_RUNNER.with(|under| under.set(true));
@@ -436,8 +436,8 @@ fn run_cover() -> Cover {
     }
 }
 
-// Every message down cites what the runner's record of it answers to: a
-// feed, the page that queued its turn.
+/// Every message down cites what the runner's record of it answers to: a
+/// feed, the page that queued its turn.
 #[tokio::test]
 async fn a_feed_cites_the_page_that_queued_its_turn() {
     UNDER_RUNNER.with(|under| under.set(true));
@@ -460,7 +460,7 @@ async fn a_feed_cites_the_page_that_queued_its_turn() {
     );
 }
 
-// A clear cites its id and the `ClearHanded` page that handed it.
+/// A clear cites its id and the `ClearHanded` page that handed it.
 #[tokio::test]
 async fn a_clear_cites_its_id_and_the_page_that_handed_it() {
     UNDER_RUNNER.with(|under| under.set(true));
@@ -492,7 +492,7 @@ async fn a_clear_cites_its_id_and_the_page_that_handed_it() {
     );
 }
 
-// A stop asked of the run closes its engine citing the `StopRequested` page.
+/// A stop asked of the run closes its engine citing the `StopRequested` page.
 #[tokio::test]
 async fn a_stop_closes_the_engine_citing_the_page_that_asked_it() {
     UNDER_RUNNER.with(|under| under.set(true));
@@ -526,10 +526,10 @@ async fn a_stop_closes_the_engine_citing_the_page_that_asked_it() {
     assert_eq!(closes, [Some(asked)]);
 }
 
-// One Turn stream per turn (design 3.3): a steer the run joined to the turn
-// in flight goes down that turn, in the round its joining is recorded,
-// citing the `MessagesJoined` page that recorded it, never a turn of its
-// own.
+/// One Turn stream per turn (design 3.3): a steer the run joined to the turn
+/// in flight goes down that turn, in the round its joining is recorded,
+/// citing the `MessagesJoined` page that recorded it, never a turn of its
+/// own.
 #[tokio::test]
 async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
     UNDER_RUNNER.with(|under| under.set(true));
@@ -573,8 +573,8 @@ async fn a_steer_joined_to_the_turn_in_flight_goes_down_that_turn() {
     );
 }
 
-// A restart owed of an idle child closes its engine citing the session's
-// `RestartOwed` page, the decision its end carries out.
+/// A restart owed of an idle child closes its engine citing the session's
+/// `RestartOwed` page, the decision its end carries out.
 #[tokio::test]
 async fn a_restart_closes_the_engine_citing_the_page_that_owed_it() {
     UNDER_RUNNER.with(|under| under.set(true));

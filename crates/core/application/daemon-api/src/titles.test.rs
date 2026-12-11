@@ -83,6 +83,7 @@ fn handed(env: &[(&str, &str)]) -> ChildInputs {
     }
 }
 
+/// The titler hosted for an owed title runs the agent the infrastructure map names for titling, as a no-context one-shot in the session's project with the caller's environment and the titling purpose attached.
 #[tokio::test]
 async fn the_agent_infrastructure_names_for_titling_hosts_a_no_context_one_shot() {
     let api = api(WITH_TITLER).await;
@@ -111,6 +112,7 @@ async fn the_agent_infrastructure_names_for_titling_hosts_a_no_context_one_shot(
     );
 }
 
+/// A project whose config names no titling agent hosts no titler and records nothing, since off is no failure.
 #[tokio::test]
 async fn a_project_whose_config_names_no_titling_agent_hosts_none_and_records_nothing() {
     let api = api(WITHOUT_TITLER).await;
@@ -158,6 +160,7 @@ async fn listed_failure(api: &Api<World>) -> String {
     listed.sessions[0].title_failure.clone()
 }
 
+/// Session show and list report titling as off for a session awaiting a title where no titling agent is named.
 #[tokio::test]
 async fn show_and_list_say_titling_is_off_for_a_session_awaiting_a_titler_where_no_agent_is_named()
 {
@@ -166,6 +169,7 @@ async fn show_and_list_say_titling_is_off_for_a_session_awaiting_a_titler_where_
     assert_eq!(listed_failure(&api).await, TITLING_OFF);
 }
 
+/// Where a titling agent is named, show and list say nothing of titling for a session awaiting a title.
 #[tokio::test]
 async fn show_and_list_say_nothing_of_titling_where_an_agent_is_named() {
     let (_f, api) = prompted_session(WITH_TITLER).await;
@@ -173,8 +177,8 @@ async fn show_and_list_say_nothing_of_titling_where_an_agent_is_named() {
     assert_eq!(listed_failure(&api).await, "");
 }
 
-// Only a session that awaits a titler is said to have none: its neighbour of
-// the same project that was never prompted is said nothing of.
+/// Only a session that awaits a titler is said to have none: its neighbour of
+/// the same project that was never prompted is said nothing of.
 #[tokio::test]
 async fn titling_is_said_off_of_the_session_that_awaits_one_and_not_of_its_neighbour() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -217,6 +221,7 @@ async fn titling_is_said_off_of_the_session_that_awaits_one_and_not_of_its_neigh
     );
 }
 
+/// A session never prompted owes no title, so show does not say titling is off for it.
 #[tokio::test]
 async fn a_session_with_no_prompt_is_not_said_to_await_a_titler() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -227,6 +232,7 @@ async fn a_session_with_no_prompt_is_not_said_to_await_a_titler() {
     assert_eq!(shown_failure(&api).await, "");
 }
 
+/// A title owed for a project nobody registered hosts no titler.
 #[tokio::test]
 async fn a_session_of_a_project_nobody_registered_is_titled_by_none() {
     let api = api(WITH_TITLER).await;

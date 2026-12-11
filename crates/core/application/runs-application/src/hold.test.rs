@@ -481,9 +481,8 @@ fn long() -> Clock {
 
 // ------------------------------------------------------------- the table
 
-// No daemon could be reached or started (H-Q2 (b)): every observation is
-// held, in order, by the hook's stamp and the session's name, and nothing
-// is delivered.
+/// When no daemon can be reached or started, every observation is held in order under the hook's
+/// stamp and the session's name, exactly as observed, and nothing is delivered.
 #[test]
 fn a_hook_that_reaches_no_daemon_holds_every_fact_in_order() {
     let memory = Memory::default();
@@ -517,8 +516,8 @@ fn a_hook_that_reaches_no_daemon_holds_every_fact_in_order() {
     assert!(report.flushed.is_empty());
 }
 
-// A daemon of an older version (H-Q1 (b)): held, nothing delivered, the
-// hold not even taken.
+/// A hook newer than its daemon holds its facts behind the existing hold and delivers nothing,
+/// without even taking the hold.
 #[test]
 fn a_hook_newer_than_its_daemon_holds_and_delivers_nothing() {
     let memory = Memory::holding(vec![held_of(&prompt("p0"), OWN)]);
@@ -544,8 +543,8 @@ fn a_hook_newer_than_its_daemon_holds_and_delivers_nothing() {
     assert!(!memory.calls().contains(&"take"));
 }
 
-// A daemon up to date for the hook, its session holding nothing: the facts
-// are delivered as before, and the hold is only looked at.
+/// A hook of the daemon's own version with an empty hold delivers its facts directly and only looks
+/// at the hold.
 #[test]
 fn a_hook_of_the_daemons_version_with_nothing_held_delivers_directly() {
     let memory = Memory::default();
@@ -566,7 +565,7 @@ fn a_hook_of_the_daemons_version_with_nothing_held_delivers_directly() {
     assert!(report.said().is_empty());
 }
 
-// A hook older than its daemon delivers (up to date is "not older").
+/// A hook older than its daemon delivers normally, since only a hook newer than the daemon is held.
 #[test]
 fn a_hook_older_than_its_daemon_delivers() {
     let memory = Memory::default();
@@ -584,9 +583,8 @@ fn a_hook_older_than_its_daemon_delivers() {
     assert_eq!(sink.delivered(), ids_of(&prompt("p1")));
 }
 
-// H-Q5 revised: an up-to-date hook that finds its session's hold non-empty
-// delivers it in held order, cuts it, then delivers its own facts; a gap
-// record is delivered as the gap fact in its place (H3).
+/// An up-to-date hook delivers its session's non-empty hold in held order (a gap record as the gap
+/// fact), cuts it, then delivers its own facts.
 #[test]
 fn an_up_to_date_hook_flushes_its_sessions_hold_in_order_then_delivers_its_own() {
     let memory = Memory::holding(vec![
@@ -624,8 +622,8 @@ fn an_up_to_date_hook_flushes_its_sessions_hold_in_order_then_delivers_its_own()
     assert!(report.said().is_empty());
 }
 
-// The hook's time runs out mid-flush: what was delivered is cut, the rest
-// stays, and the hook's own fact is held behind it.
+/// When the hook's time runs out mid-flush, what was delivered is cut, the rest stays held in
+/// order, and the hook's own fact goes behind it; each delivery waits only what time is left.
 #[test]
 fn a_budget_spent_mid_flush_cuts_what_was_delivered_and_holds_the_rest() {
     let memory = Memory::holding(vec![
@@ -657,8 +655,8 @@ fn a_budget_spent_mid_flush_cuts_what_was_delivered_and_holds_the_rest() {
     assert_eq!(outcomes(&report.own), vec![Outcome::HeldBehind]);
 }
 
-// A held fact's delivery left unsettled stops the flush: it and everything
-// after it stay, and the hook's own fact goes behind.
+/// A held fact whose delivery is left unsettled stops the flush: it and everything after it stay
+/// held and the hook's own fact is held behind, and said.
 #[test]
 fn an_unsettled_held_delivery_keeps_it_and_holds_the_hook_behind() {
     let memory = Memory::holding(vec![
@@ -680,9 +678,8 @@ fn an_unsettled_held_delivery_keeps_it_and_holds_the_hook_behind() {
     assert_eq!(report.said().len(), 1, "the own fact held behind is said");
 }
 
-// A final answer to a held fact (refused, parked) is settled: it leaves the
-// hold for its set-aside part (no silent drop, H3), is said, and is never
-// retried; what follows it is still delivered.
+/// A final answer to a held fact (refused, parked, no such session) settles it into the set-aside
+/// part, said and never retried, while what follows is still delivered.
 #[test]
 fn a_refused_or_parked_held_fact_is_set_aside_and_said() {
     for answer in [
@@ -725,8 +722,8 @@ fn a_refused_or_parked_held_fact_is_set_aside_and_said() {
     }
 }
 
-// An own delivery left unsettled (the daemon died under the hook) is held,
-// and every later one of the hook behind it (H-Q2).
+/// An own delivery left unsettled because the daemon died is held, and every later fact of the hook
+/// is held behind it without being tried.
 #[test]
 fn an_unsettled_own_delivery_is_held_and_the_rest_behind_it() {
     let event = batch_of(3);
@@ -750,7 +747,7 @@ fn an_unsettled_own_delivery_is_held_and_the_rest_behind_it() {
     assert_eq!(ids_held(&memory), ids_of(&event)[1..].to_vec());
 }
 
-// The hook's time already spent: its own fact is held, never sent.
+/// A hook with no time left holds its own fact and never sends it.
 #[test]
 fn an_own_fact_with_no_time_left_is_held() {
     let memory = Memory::default();
@@ -765,8 +762,8 @@ fn an_own_fact_with_no_time_left_is_held() {
     assert_eq!(outcomes(&report.own), vec![Outcome::Held(Why::OutOfTime)]);
 }
 
-// Another process is taking the hold (its flush lock is held): the hook
-// skips it, never waits, and holds its own fact behind.
+/// When another process holds the hold's flush lock, the hook never waits: it delivers nothing and
+/// holds its own fact behind.
 #[test]
 fn a_hold_another_process_is_taking_holds_the_hook_behind() {
     let memory = Memory::holding(vec![held_of(&prompt("p1"), OWN)]);
@@ -787,11 +784,9 @@ fn a_hold_another_process_is_taking_holds_the_hook_behind() {
     );
 }
 
-// Two hooks of one session at once, forced: the second fires INSIDE the
-// first one's delivery of the held fact. It finds the hold being taken and
-// holds behind; the first, once its cut is made, takes the hold again,
-// delivers the second's fact, then its own. Nothing is lost or delivered
-// twice, and the session's facts reach the stream in held order.
+/// Two hooks of one session racing keep its facts first in first out: the second finds the hold
+/// being taken and holds behind, and the first then delivers it, so nothing is lost or delivered
+/// twice.
 #[test]
 fn two_hooks_of_one_session_at_once_keep_its_facts_first_in_first_out() {
     let memory = Memory::holding(vec![held_of(&prompt("p1"), OWN)]);
@@ -836,9 +831,8 @@ fn two_hooks_of_one_session_at_once_keep_its_facts_first_in_first_out() {
     assert_eq!(first.flushed.len(), 2);
 }
 
-// A held record the daemon is not up to date for (held by a newer hook, a
-// downgrade) is kept and passed over: the records after it are delivered,
-// and so is the hook's own fact.
+/// A held record from a hook newer than the daemon is kept and passed over, while the records after
+/// it and the hook's own fact are delivered.
 #[test]
 fn a_record_held_for_a_newer_daemon_is_kept_and_blocks_nothing() {
     let memory = Memory::holding(vec![
@@ -863,8 +857,8 @@ fn a_record_held_for_a_newer_daemon_is_kept_and_blocks_nothing() {
     );
 }
 
-// A held record that is not a fact of this session (another stream's book,
-// or an external id not its book's) is dropped, said, and never sent.
+/// A held record that is not a fact of this session (another stream's book, or an id not its
+/// book's) is set aside and said, and never sent.
 #[test]
 fn a_held_record_of_another_stream_is_dropped_and_said() {
     let observation = &observe(&prompt("p1"))[0];
@@ -910,7 +904,8 @@ fn a_held_record_of_another_stream_is_dropped_and_said() {
     assert_eq!(report.said().len(), 2);
 }
 
-// A hold at its bound keeps nothing more: the fact is said as dropped.
+/// A hold at its size bound keeps nothing more, and the fact is reported as not held because the
+/// hold is full.
 #[test]
 fn a_hold_at_its_bound_drops_the_fact_and_says_so() {
     let memory = Memory::default();
@@ -932,7 +927,7 @@ fn a_hold_at_its_bound_drops_the_fact_and_says_so() {
     );
 }
 
-// A hold that cannot be used fails open: the fact is said, with the error.
+/// A hold that cannot be used fails open: the fact is reported not held, carrying the hold's error.
 #[test]
 fn a_hold_that_cannot_be_used_says_why() {
     let memory = Memory::default();
@@ -954,7 +949,8 @@ fn a_hold_that_cannot_be_used_says_why() {
     );
 }
 
-// An event that observes nothing touches nothing.
+/// An event that observes nothing leaves the hold untouched, makes no hold call and delivers
+/// nothing.
 #[test]
 fn an_event_of_no_observation_touches_no_hold() {
     let memory = Memory::holding(vec![held_of(&prompt("p1"), OWN)]);
@@ -972,10 +968,8 @@ fn an_event_of_no_observation_touches_no_hold() {
 
 // ------------------------------------------------- H3: the client's flush
 
-// A flush presents each held fact under the offer it was written under, not
-// the flusher's: one recorded none (a hold written before offers were) is
-// presented under none, which the sink reads as its own. A fact delivered live
-// presents none.
+/// A flush presents each held fact under the offer it was written under, not the flusher's, and a
+/// fact held with none is presented with none.
 #[test]
 fn a_flush_presents_each_fact_under_the_offer_it_was_held_under() {
     let written = daemon_proto::Packages::of(["ctxloom.v1", "ctxloom.sessions.v1"]);
@@ -998,7 +992,7 @@ fn a_flush_presents_each_fact_under_the_offer_it_was_held_under() {
     assert_eq!(offers, expected);
 }
 
-// A hold writes each fact recording the offer it was written under.
+/// A hold records on each fact the offer it was written under.
 #[test]
 fn a_fact_is_held_recording_the_offer_it_was_written_under() {
     let memory = Memory::default();
@@ -1023,9 +1017,8 @@ fn a_fact_is_held_recording_the_offer_it_was_written_under() {
     }
 }
 
-// A gap record is delivered as the gap fact, in its place in the order, on
-// the hold's own stream: which fact was dropped, why, when (the dropping
-// hook's clock) and by which hook (s4-Q14, H3).
+/// A gap record is delivered as the gap fact in its place in the order, on the session's own
+/// stream, naming what was dropped, why, when and by which hook.
 #[test]
 fn a_gap_is_delivered_as_the_gap_fact_in_its_place() {
     let memory = Memory::holding(vec![
@@ -1069,7 +1062,7 @@ fn a_gap_is_delivered_as_the_gap_fact_in_its_place() {
     assert_eq!(done.flushed.len(), 3);
 }
 
-// A gap held by a hook newer than the daemon waits, as a fact of it would.
+/// A gap held by a hook newer than the daemon waits, as a fact of that hook would.
 #[test]
 fn a_gap_held_by_a_newer_hook_is_kept() {
     let memory = Memory::holding(vec![gap_of("x", NEWER), held_of(&prompt("p1"), OWN)]);
@@ -1081,8 +1074,8 @@ fn a_gap_held_by_a_newer_hook_is_kept() {
     assert_eq!(done.left, Left::Nothing);
 }
 
-// A command flushes only when it is of an up-to-date version: not older than
-// the daemon's (semver; two builds of one version flush to each other).
+/// A held command flushes only when its version is not older than the daemon's; two builds of one
+/// version flush to each other.
 #[test]
 fn a_command_flushes_only_when_it_is_not_older_than_the_daemon() {
     assert!(command_flushes(OWN, OWN));
@@ -1161,8 +1154,8 @@ fn ids_on(on: &str, event: &HookEvent) -> Vec<String> {
         .collect()
 }
 
-// A command on its way in delivers what EVERY session's hold holds, each in
-// its own order, and leaves every hold it emptied empty.
+/// A command on its way in delivers every session's hold in each hold's own order and leaves each
+/// emptied hold empty.
 #[test]
 fn a_command_flushes_every_sessions_hold_in_order() {
     let many = Many(vec![
@@ -1200,9 +1193,8 @@ fn a_command_flushes_every_sessions_hold_in_order() {
     assert!(many.of(&other_root()).entries().is_empty());
 }
 
-// The flush's time runs out mid-flush (forced: each delivery spends a
-// second of two): what was delivered is cut, the rest stays in order, and a
-// hold the time never reached is untouched and said so.
+/// When the flush's time runs out mid-way, what was delivered is cut, the rest stays in order, and
+/// a hold the time never reached is untouched and reported out of time.
 #[test]
 fn a_bound_spent_mid_flush_cuts_what_went_and_leaves_the_rest() {
     let many = Many(vec![
@@ -1244,10 +1236,8 @@ fn a_bound_spent_mid_flush_cuts_what_went_and_leaves_the_rest() {
     assert!(many.of(&other_root()).calls().is_empty(), "never taken");
 }
 
-// Two commands at once, forced: the second runs INSIDE the first's first
-// delivery. It finds the first's hold being taken and skips it (never
-// waits), and delivers the other hold; the first then finds that one empty.
-// Every fact is delivered once.
+/// Two commands flushing at once never wait on each other: the second skips the hold the first is
+/// taking and delivers the other, so every fact is delivered once.
 #[test]
 fn two_commands_at_once_one_flushes_a_hold_the_other_skips_it() {
     let many = Many(vec![
@@ -1295,7 +1285,8 @@ fn two_commands_at_once_one_flushes_a_hold_the_other_skips_it() {
     assert!(many.of(&other_root()).entries().is_empty());
 }
 
-// A hold that cannot be used is said for itself, and the others still flush.
+/// A hold that cannot be read is reported failed for itself while the other sessions' holds still
+/// flush.
 #[test]
 fn a_hold_that_cannot_be_read_leaves_the_others_flushing() {
     struct Broken(Many);
@@ -1358,8 +1349,8 @@ fn a_hold_that_cannot_be_read_leaves_the_others_flushing() {
     assert_eq!(sink.delivered(), ids_on(SESSION_OTHER, &prompt("q1")));
 }
 
-// A command's flush names each hold's session (its first fact's name) and
-// what it set aside, so it is said once, by session (H3: no silent drop).
+/// A session's flush names the session by its first fact's name and lists what it set aside, so a
+/// refusal is said once per session with no silent drop.
 #[test]
 fn a_session_flush_names_its_session_and_what_it_set_aside() {
     let memory = Memory::holding(vec![
@@ -1423,8 +1414,8 @@ fn run_report(incarnation: u32, started: bool) -> RunReport {
     }
 }
 
-// A frontend's report no daemon takes is held in its session's hold, as a
-// hook's facts are, with the incarnation whose run it is.
+/// A frontend's run report that no daemon takes is held in its session's hold, as a hook's facts
+/// are, tagged with the incarnation of its run.
 #[test]
 fn a_frontends_report_no_daemon_takes_is_held_with_its_incarnation() {
     let memory = Memory::default();
@@ -1451,9 +1442,8 @@ fn a_frontends_report_no_daemon_takes_is_held_with_its_incarnation() {
     assert_eq!(fact.decode_book().unwrap(), started.book);
 }
 
-// The frontend's next attempt (its exit report) reaches an up-to-date
-// daemon: what the session's hold holds (its held start, behind a hook's
-// prompt) is delivered first, in order, then the exit.
+/// A frontend's next report to an up-to-date daemon delivers what the session's hold holds first,
+/// in order, and then the report itself.
 #[test]
 fn a_frontends_next_report_delivers_what_is_held_first_in_order() {
     let started = run_report(1, true);
@@ -1487,9 +1477,8 @@ fn a_frontends_next_report_delivers_what_is_held_first_in_order() {
     );
 }
 
-// A held run fact is this session's only on the run of the incarnation it
-// was held with: another incarnation's root, or a run fact held as the
-// session's own, is set aside.
+/// A held run fact belongs to this session only on the run of the incarnation it was held with;
+/// another incarnation's, or one held unmarked, is set aside.
 #[test]
 fn a_held_run_fact_of_another_run_is_set_aside() {
     let started = run_report(1, true);
@@ -1521,8 +1510,7 @@ fn a_held_run_fact_of_another_run_is_set_aside() {
     );
 }
 
-// An up-to-date daemon that leaves a report unsettled: it is held, for the
-// next attempt.
+/// A frontend's report that an up-to-date daemon leaves unsettled is held for the next attempt.
 #[test]
 fn a_frontends_report_left_unsettled_is_held() {
     let memory = Memory::default();
@@ -1587,10 +1575,10 @@ fn key_of(book: &CommandBook) -> String {
     external_id(book)
 }
 
-// Q-N4: a flush of a non-empty hold says "draining" LIVE before it delivers
-// the held batch, then "flushed" after it settled: draining carries how many
-// records it takes, the oldest's age and the first key; flushed carries what
-// became of them and what is still held, keyed by the last key delivered.
+/// Q-N4: a flush of a non-empty hold says "draining" LIVE once the first held
+/// record of the batch has settled, then "flushed" after it settled: draining carries how many
+/// records it takes, the oldest's age and the first key; flushed carries what
+/// became of them and what is still held, keyed by the last key delivered.
 #[test]
 fn a_flush_of_a_nonempty_hold_records_draining_then_flushed_with_the_counts() {
     let memory = Memory::holding(vec![
@@ -1615,19 +1603,19 @@ fn a_flush_of_a_nonempty_hold_records_draining_then_flushed_with_the_counts() {
     assert_eq!(
         *sink.order.borrow(),
         [
-            vec![key_of(&draining)],
             ids_of(&prompt("p1")),
+            vec![key_of(&draining)],
             ids_of(&prompt("p2")),
             vec![key_of(&flushed)],
         ]
         .concat(),
-        "draining first, flushed last, the held facts between"
+        "draining after the first record, flushed last"
     );
     assert_eq!(*sink.signals.borrow(), [draining, flushed]);
 }
 
-// The flushed fact counts each answer: applied, duplicate, and set aside
-// (a final refusal), and is keyed by the LAST key the flush went through.
+/// The flushed signal counts each answer as applied, duplicate or set aside, and is keyed by the
+/// last key the flush went through.
 #[test]
 fn a_flushed_fact_counts_applied_duplicate_and_set_aside() {
     let memory = Memory::holding(vec![
@@ -1660,9 +1648,8 @@ fn a_flushed_fact_counts_applied_duplicate_and_set_aside() {
     );
 }
 
-// A record the daemon is not up to date for stays held: the flush says how
-// many remain and how old the oldest is, so the outbox reads QUEUED again,
-// and draining counts only what it will deliver.
+/// A record the daemon is not up to date for stays held and the flush says how many remain and how
+/// old the oldest is, while draining counts only what it will deliver.
 #[test]
 fn a_flush_that_passes_a_record_over_says_how_many_remain() {
     let memory = Memory::holding(vec![
@@ -1690,9 +1677,8 @@ fn a_flush_that_passes_a_record_over_says_how_many_remain() {
     );
 }
 
-// Nothing to deliver says nothing: an empty hold, and one holding only what
-// the daemon is not up to date for. A "draining" that no "flushed" follows
-// would leave the outbox reading DRAINING for good.
+/// A flush with nothing to deliver, an empty hold or one holding only records the daemon is not up
+/// to date for, says nothing, so the outbox is never left draining.
 #[test]
 fn a_flush_with_nothing_to_deliver_records_no_signal() {
     for entries in [vec![], vec![held_of(&prompt("p1"), NEWER)]] {
@@ -1704,9 +1690,9 @@ fn a_flush_with_nothing_to_deliver_records_no_signal() {
     }
 }
 
-// "Draining" is never itself held, and a failed send of it stops the drain:
-// nothing is delivered, the hold is untouched (the queue stays queued), and
-// no "flushed" follows.
+/// "Draining" is never itself held, and a failed send of it stops the drain:
+/// the record that settled before it is cut, the rest stays (the queue stays
+/// queued), and no "flushed" follows.
 #[test]
 fn a_draining_that_is_not_settled_stops_the_flush_and_leaves_the_hold() {
     let memory = Memory::holding(vec![
@@ -1719,18 +1705,19 @@ fn a_draining_that_is_not_settled_stops_the_flush_and_leaves_the_hold() {
     assert_eq!(done.left, Left::Unsettled(Delivery::TimedOut));
     assert_eq!(
         *sink.order.borrow(),
-        vec![key_of(&draining_book(2, None, &prompt("p1")))]
+        [
+            ids_of(&prompt("p1")),
+            vec![key_of(&draining_book(2, None, &prompt("p1")))],
+        ]
+        .concat()
     );
-    assert_eq!(
-        ids_held(&memory),
-        [ids_of(&prompt("p1")), ids_of(&prompt("p2"))].concat()
-    );
+    assert_eq!(ids_held(&memory), ids_of(&prompt("p2")));
     assert!(!memory.calls().contains(&"hold"), "never itself held");
 }
 
-// A delivery left unsettled mid-batch means the daemon is not answering: no
-// "flushed" is sent into it. The next flush sends the same "draining" key
-// (a DUPLICATE) and its own "flushed".
+/// A delivery left unsettled mid-batch means the daemon is not answering: no
+/// "flushed" is sent into it. The next flush sends the same "draining" key
+/// (a DUPLICATE) and its own "flushed".
 #[test]
 fn an_unsettled_delivery_mid_batch_sends_no_flushed() {
     let memory = Memory::holding(vec![
@@ -1743,18 +1730,16 @@ fn an_unsettled_delivery_mid_batch_sends_no_flushed() {
     assert_eq!(
         *sink.order.borrow(),
         [
-            vec![key_of(&draining_book(2, None, &prompt("p1")))],
             ids_of(&prompt("p1")),
+            vec![key_of(&draining_book(2, None, &prompt("p1")))],
             ids_of(&prompt("p2")),
         ]
         .concat()
     );
 }
 
-// What a flush reports of the outbox it signalled (Q-N4): CLEAR when it
-// settled with nothing held, with what became of each record; QUEUED when it
-// settled with records passed over; DRAINING when it began and the daemon
-// stopped answering; nothing when it took nothing to deliver.
+/// A flush reports clear when it settled with nothing held, queued when records were passed over,
+/// draining when the daemon stopped answering, and nothing when it had nothing to deliver.
 #[test]
 fn a_flush_reports_where_it_left_the_outbox() {
     use sessions::OutboxPhase;
@@ -1802,8 +1787,8 @@ fn a_flush_reports_where_it_left_the_outbox() {
     );
 }
 
-// A hook's own flush reports the same: its HoldReport carries where the
-// hold of its session was left.
+/// A hook's own hold report carries the outbox state its flush left, the same as a command's flush
+/// does.
 #[test]
 fn a_hooks_hold_report_carries_where_its_flush_left_the_outbox() {
     let memory = Memory::holding(vec![held_of(&prompt("p1"), OLDER)]);
@@ -1836,9 +1821,8 @@ fn cmd(key: &str) -> String {
     format!("cmd:{key}")
 }
 
-// A held command is delivered in the place it was held, between the facts
-// around it, through the command sink: a command never overtakes a fact
-// recorded before it, and a fact never overtakes a command held before it.
+/// Held facts and commands are delivered in one first-in first-out order, so a command never
+/// overtakes an earlier fact and a fact never overtakes an earlier command.
 #[test]
 fn a_flush_delivers_facts_and_commands_in_the_order_they_were_held() {
     let memory = Memory::holding(vec![
@@ -1881,8 +1865,7 @@ fn a_flush_delivers_facts_and_commands_in_the_order_they_were_held() {
     );
 }
 
-// A command the daemon answers DUPLICATE is settled: it is cut, counted as
-// a duplicate and not retried.
+/// A held command the daemon answers DUPLICATE is cut, counted as a duplicate and not retried.
 #[test]
 fn a_command_the_daemon_has_is_settled() {
     let memory = Memory::holding(vec![command_of("msg:one", OWN)]);
@@ -1899,10 +1882,8 @@ fn a_command_the_daemon_has_is_settled() {
     );
 }
 
-// A command the domain refused is settled with its refusal said: it moves
-// to the hold's set-aside part (kept, not dropped), is reported as set
-// aside with the refusal's words, and is not retried: the facts behind it
-// go on.
+/// A held command the domain refused is moved to the set-aside part and reported with its refusal,
+/// once, while the facts behind it still go on.
 #[test]
 fn a_command_the_domain_refused_is_set_aside_with_its_refusal_said() {
     let memory = Memory::holding(vec![
@@ -1930,8 +1911,8 @@ fn a_command_the_domain_refused_is_set_aside_with_its_refusal_said() {
     assert_eq!(*sink.commands.borrow(), vec!["msg:one".to_string()], "once");
 }
 
-// An unreachable daemon leaves the command held, and everything behind it:
-// no fact overtakes it.
+/// An unreachable daemon leaves a held command and everything behind it held in order, so no fact
+/// overtakes it.
 #[test]
 fn an_unreachable_daemon_leaves_the_command_and_what_follows_held() {
     let memory = Memory::holding(vec![
@@ -1958,8 +1939,8 @@ fn an_unreachable_daemon_leaves_the_command_and_what_follows_held() {
     );
 }
 
-// A command held by a ctxloom newer than the daemon is passed over, as a
-// newer fact is: it waits for a daemon it is up to date for.
+/// A held command from a ctxloom newer than the daemon is passed over and waits for a daemon it is
+/// up to date for.
 #[test]
 fn a_command_of_a_newer_ctxloom_than_the_daemon_is_passed_over() {
     let memory = Memory::holding(vec![command_of("msg:one", NEWER)]);
@@ -1968,4 +1949,100 @@ fn a_command_of_a_newer_ctxloom_than_the_daemon_is_passed_over() {
     Flush::new(&memory, &clock).session(&root(), OWN, &sink);
     assert!(sink.commands.borrow().is_empty());
     assert_eq!(memory.entries(), vec![command_of("msg:one", NEWER)]);
+}
+
+/// H1: a hook spends at most one slice of its clock on its session's
+/// backlog, however large the hold: it delivers `HOOK_SLICE` held records,
+/// holds its own facts behind the rest and returns. The hold keeps its order.
+#[test]
+fn a_hook_of_a_session_with_a_large_hold_delivers_at_most_one_slice_of_it() {
+    let events: Vec<HookEvent> = (0..200).map(|i| prompt(&format!("h{i}"))).collect();
+    let mut delivered_by_size = Vec::new();
+    for n in [20, 200] {
+        let memory = Memory::holding(events[..n].iter().map(|e| held_of(e, OWN)).collect());
+        let clock = long();
+        let sink = Sink::new();
+        let report = Holding::new(&memory, &clock, OWN, NAME).record(
+            &session(),
+            &turn_end("p1"),
+            daemon(OWN, &sink),
+        );
+        delivered_by_size.push(sink.delivered().len());
+        assert_eq!(
+            outcomes(&report.own),
+            vec![Outcome::HeldBehind],
+            "the hook's own fact waits behind the rest of the hold"
+        );
+        let held = ids_held(&memory);
+        assert_eq!(
+            held.len(),
+            n - HOOK_SLICE + 1,
+            "the slice is cut, the rest stays, the own fact is last"
+        );
+        assert_eq!(held[0], ids_of(&events[HOOK_SLICE])[0], "held order kept");
+        assert_eq!(held.last(), ids_of(&turn_end("p1")).last());
+    }
+    assert_eq!(
+        delivered_by_size,
+        vec![HOOK_SLICE; 2],
+        "the slice does not grow with the hold"
+    );
+}
+
+/// H1: a hold of exactly one slice is cleared by the hook, so its own facts
+/// are delivered, not held.
+#[test]
+fn a_hold_no_larger_than_a_slice_is_cleared_and_the_hooks_own_facts_delivered() {
+    let events: Vec<HookEvent> = (0..HOOK_SLICE).map(|i| prompt(&format!("h{i}"))).collect();
+    let memory = Memory::holding(events.iter().map(|e| held_of(e, OWN)).collect());
+    let clock = long();
+    let sink = Sink::new();
+    let report = Holding::new(&memory, &clock, OWN, NAME).record(
+        &session(),
+        &turn_end("p1"),
+        daemon(OWN, &sink),
+    );
+    assert_eq!(
+        outcomes(&report.own),
+        vec![Outcome::Delivered(Delivery::Applied)]
+    );
+    assert!(memory.entries().is_empty());
+}
+
+/// H4: a flush whose first held delivery is not settled says no "draining":
+/// it adds no event to the session stream.
+#[test]
+fn a_flush_that_settles_no_record_says_no_draining() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OWN),
+        held_of(&prompt("p2"), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new().answering([Delivery::TimedOut]);
+    let done = Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    assert_eq!(done.left, Left::Unsettled(Delivery::TimedOut));
+    assert!(
+        sink.signals.borrow().is_empty(),
+        "no draining and no flushed for a flush that settled nothing"
+    );
+    assert_eq!(done.outbox, None);
+}
+
+/// H4: "draining" is said once per batch that settles at least one record,
+/// after the first record settled and before the next is delivered.
+#[test]
+fn draining_is_said_once_after_the_first_record_settles() {
+    let memory = Memory::holding(vec![
+        held_of(&prompt("p1"), OWN),
+        held_of(&prompt("p2"), OWN),
+    ]);
+    let clock = long();
+    let sink = Sink::new();
+    Flush::new(&memory, &clock).session(&root(), OWN, &sink);
+    let signals = sink.signals.borrow();
+    assert_eq!(signals.len(), 2, "one draining and one flushed");
+    assert_eq!(signals[0], draining_book(2, None, &prompt("p1")));
+    let order = sink.order.borrow();
+    assert_eq!(order[0], ids_of(&prompt("p1"))[0], "first record first");
+    assert_eq!(order[1], key_of(&signals[0]), "draining right behind it");
 }

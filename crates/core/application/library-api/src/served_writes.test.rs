@@ -30,6 +30,7 @@ fn create_request() -> v1::CreateBundleRequest {
     }
 }
 
+/// A bundle create plans the bundle the use case would make, carrying the description given.
 #[test]
 fn test_a_bundle_create_plans_the_use_cases_bundle_with_its_description() {
     let (library, _) = Setup {
@@ -52,6 +53,7 @@ fn test_a_bundle_create_plans_the_use_cases_bundle_with_its_description() {
     assert!(String::from_utf8_lossy(&envelope.bytes).contains("my notes"));
 }
 
+/// A bundle create answers its bundle, path and etag when done, and answers the same when the request is retried.
 #[test]
 fn test_a_bundle_create_answers_its_bundle_path_and_etag_done_or_retried() {
     let made = BundleCreated {
@@ -91,6 +93,7 @@ fn launching() -> Option<v1::Presentable> {
     })
 }
 
+/// A fragment created with a body stores it as given and asks the caller nothing.
 #[test]
 fn test_a_fragment_create_with_a_body_stores_it_and_asks_nothing() {
     let (library, recorder) = demo().recording();
@@ -123,9 +126,7 @@ fn test_a_fragment_create_with_a_body_stores_it_and_asks_nothing() {
     assert_eq!(put.bytes, b"be kind");
 }
 
-// Step 10b: Go's two-word form (`fragment|command create <bundle> <name>`,
-// the request's `placeholder`) is served: Go's placeholder written, no
-// editor asked; a bundle nobody has is refused, never made.
+/// The two-word create form writes a placeholder without asking for an editor, seeding a fragment or a command in its own directory, and refuses a bundle nobody has instead of making it.
 #[test]
 fn test_a_two_word_create_writes_gos_placeholder_and_refuses_a_missing_bundle() {
     // Go's directories: a command's is `prompts/` (command.feature).
@@ -204,6 +205,7 @@ fn test_a_two_word_create_writes_gos_placeholder_and_refuses_a_missing_bundle() 
     assert!(recorder.take().is_empty());
 }
 
+/// A fragment edit with no body asks for it as an edit need and applies the answer it gets.
 #[test]
 fn test_a_fragment_edit_with_no_body_asks_its_edit_need_and_applies_the_answer() {
     let name = "projects/amber-quiet-heron/bundles/demo/fragments/example";
@@ -252,6 +254,7 @@ fn test_a_fragment_edit_with_no_body_asks_its_edit_need_and_applies_the_answer()
     assert_eq!(response.fragment.unwrap().name, name);
 }
 
+/// An edit that refreshed the distilled form says it is fresh, and an edit that changed nothing applies nothing.
 #[test]
 fn test_an_edit_refreshed_says_its_distilled_form_fresh_and_one_unchanged_applies_nothing() {
     let edited = |status: &str, distilled: bool| super::Asked {
@@ -279,6 +282,7 @@ fn test_an_edit_refreshed_says_its_distilled_form_fresh_and_one_unchanged_applie
     assert_eq!(same.command.unwrap().distilled, 0);
 }
 
+/// A created skill answers its directory when done, and the same when retried.
 #[test]
 fn test_a_created_skill_answers_its_directory_done_or_retried() {
     let made = library_application::SkillCreated {
@@ -308,9 +312,7 @@ fn test_a_created_skill_answers_its_directory_done_or_retried() {
     assert_eq!(retried.path, "/work/demo/.ctxloom/content/bundles/v2/notes");
 }
 
-// Step 10b U3: a removal's preview asks its Confirm need, the target in
-// the use case's own words; a removal done, or retried once done, is
-// applied and asks nothing.
+/// A removal's preview asks a confirm need naming the target in the use case's words; a removal done, or retried once done, is applied and asks nothing.
 #[test]
 fn test_a_removals_preview_asks_its_confirm_need_and_a_removal_done_asks_none() {
     use library_application::{Preview, Removal};
@@ -339,8 +341,7 @@ fn test_a_removals_preview_asks_its_confirm_need_and_a_removal_done_asks_none() 
     assert!(!super::removed_of::<()>(None, false).applied);
 }
 
-// A bundle removal plans its bundle's whole tree gone, the bundle named by
-// its resource name, and previews it without planning anything gone.
+/// A bundle removal plans its whole tree gone when applied and plans nothing when only previewed, and answers the bundle by its resource name.
 #[test]
 fn test_a_bundle_removal_plans_its_bundle_gone_and_its_preview_nothing() {
     use super::delete_bundle;
@@ -390,8 +391,7 @@ fn test_a_bundle_removal_plans_its_bundle_gone_and_its_preview_nothing() {
     );
 }
 
-// Owner ruling 2026-11-19: a bundle removal's preview answers every profile
-// and agent that includes the bundle, by resource name, profiles first.
+/// A bundle removal's preview names every profile and agent that includes the bundle by resource name, profiles first.
 #[test]
 fn test_a_bundle_removals_preview_names_its_dependents_by_resource_name() {
     use super::delete_bundle;
@@ -435,8 +435,7 @@ fn test_a_bundle_removals_preview_names_its_dependents_by_resource_name() {
     assert!(applied.dependents.is_empty());
 }
 
-// A profile removal answers the profile's canonical name, the project
-// bundle's, whatever form it was asked by.
+/// A profile removal answers the profile's canonical name in the project bundle, whatever form it was asked by.
 #[test]
 fn test_a_profile_removal_answers_the_profiles_canonical_name() {
     let request = v1::DeleteProfileRequest {
@@ -451,10 +450,7 @@ fn test_a_profile_removal_answers_the_profiles_canonical_name() {
     assert_eq!(answered.applied, Some(true));
 }
 
-// Step 10b U3 (G4 superseded): an edit's preview with no text to give
-// still plans the one file its apply writes, so the daemon answers that
-// path's etag for the apply to send back (stale once the file moved);
-// it asks its Edit need all the same, and a preview performs nothing.
+/// An edit's preview with no text still plans the one file its apply writes, so the daemon can answer that file's etag, asks its edit need all the same and performs nothing.
 #[test]
 fn test_an_edits_preview_plans_its_file_for_its_etag_and_still_asks_the_edit_need() {
     let preview = v1::UpdateFragmentRequest {
@@ -525,6 +521,7 @@ fn planned_writes(
         .collect()
 }
 
+/// A bundle edit writes only the manifest fields its mask names, tags included, into the one manifest; a field given but not named is not written.
 #[test]
 fn test_a_bundle_edit_writes_the_fields_its_mask_names_and_its_tags_into_the_one_manifest() {
     let (library, recorder) = demo().recording();
@@ -548,6 +545,7 @@ fn test_a_bundle_edit_writes_the_fields_its_mask_names_and_its_tags_into_the_one
     assert!(!text.contains("9.9.9"), "{text}");
 }
 
+/// A bundle edit adds and removes each kind of item according to its lists.
 #[test]
 fn test_a_bundle_edit_adds_and_removes_each_kind_of_item_by_its_list() {
     let (library, recorder) = demo().recording();
@@ -591,6 +589,7 @@ fn test_a_bundle_edit_adds_and_removes_each_kind_of_item_by_its_list() {
     );
 }
 
+/// A bundle edit whose mask does not name a given field changes nothing.
 #[test]
 fn test_a_bundle_edit_with_no_mask_path_given_its_field_changes_nothing() {
     let (library, recorder) = demo().recording();
@@ -604,6 +603,7 @@ fn test_a_bundle_edit_with_no_mask_path_given_its_field_changes_nothing() {
     assert!(recorder.take().is_empty());
 }
 
+/// A bundle edit answers the changes it made and whether it applied; with nothing to change nothing is applied, and a retry of an applied edit says so.
 #[test]
 fn test_a_bundle_edit_answers_its_changes_and_whether_it_applied() {
     let request = bundle_edit(&["description"], |_| {});
@@ -642,9 +642,7 @@ fn test_a_bundle_edit_answers_its_changes_and_whether_it_applied() {
     assert_eq!(retried.path, "/work/demo/.ctxloom/content/bundles/v2/notes");
 }
 
-// Owner ruling 2026-11-18: several mask paths of the one manifest are one
-// step; a manifest field beside an item is two files, refused before any
-// command, naming both.
+/// Several mask paths of one manifest are one step, but a manifest field beside an item is two files and refused before any command, naming both.
 #[test]
 fn test_a_bundle_edit_of_the_manifest_alone_is_one_step_and_beside_an_item_is_refused() {
     let shaped = |request: &v1::UpdateBundleRequest| {
@@ -721,9 +719,7 @@ fn one_write(planned: &[library_application::write::recording::Planned]) -> (Str
     writes[0].clone()
 }
 
-// An update that may not create (`allow_missing` false) of a server its
-// bundle lacks is refused McpNotFound (at the API its proto refusal, as
-// `LibraryMcpNotFound`) and plans no write; the CLI's set sends true.
+/// An MCP server update that may not create is refused as not found when the bundle lacks the server, and plans no write.
 #[test]
 fn test_an_mcp_server_update_not_allowed_to_create_refuses_a_missing_one() {
     let (library, recorder) = tools().recording();
@@ -747,8 +743,7 @@ fn test_an_mcp_server_update_not_allowed_to_create_refuses_a_missing_one() {
     assert!(matches!(written, super::McpWritten::Set(_)), "{written:?}");
 }
 
-// `mcp server set`: the fields its mask names change, its env among them,
-// and the rest keep their value.
+/// An MCP server set changes the fields its mask names, env among them, and leaves the rest as they were.
 #[test]
 fn test_an_mcp_server_set_writes_the_fields_its_mask_names_env_included() {
     let (library, recorder) = tools().recording();
@@ -773,8 +768,7 @@ fn test_an_mcp_server_set_writes_the_fields_its_mask_names_env_included() {
     assert!(!text.contains("not.masked"), "{text}");
 }
 
-// A masked list or map given empty clears it; a set of a name the bundle
-// lacks creates it.
+/// A masked list or map given empty is cleared, and setting a server the bundle lacks creates it.
 #[test]
 fn test_an_mcp_server_set_clears_a_masked_field_given_empty_and_creates_a_missing_one() {
     let (library, recorder) = tools().recording();
@@ -805,8 +799,7 @@ fn test_an_mcp_server_set_clears_a_masked_field_given_empty_and_creates_a_missin
     assert_eq!(one_write(&recorder.take()).0, "mcp/fresh.yaml");
 }
 
-// `mcp server edit` (no mask): the server through the editor, the
-// preview's Edit need its document, the apply its answer.
+/// An MCP server edit without a mask sends the server through the editor: the preview asks its document as an edit need and the apply writes the answer.
 #[test]
 fn test_an_mcp_server_edit_asks_its_document_and_writes_the_answer() {
     let (library, recorder) = tools().recording();
@@ -852,6 +845,7 @@ fn test_an_mcp_server_edit_asks_its_document_and_writes_the_answer() {
     assert!(text.contains("EDITED-BY-TEST"), "{text}");
 }
 
+/// An MCP server write answers its server and whether it was created and applied; an editor that changed nothing applies nothing.
 #[test]
 fn test_an_mcp_server_write_answers_its_server_whether_created_and_applied() {
     let request = mcp_set(&["command"], |_| {});
@@ -931,9 +925,7 @@ fn agent_update(mask: &[&str], agent: impl FnOnce(&mut v1::Agent)) -> v1::Update
     }
 }
 
-// `agent create`: the binding its fields give (model and effort into its
-// engine's block, its surfaces and roots, its env), into the home config
-// when the request says `home`; answered with the agent written.
+/// An agent create writes the binding its fields give, model and effort into its engine's block, into the home config when the request says home, and answers the agent written.
 #[test]
 fn test_an_agent_create_writes_the_binding_its_fields_give_where_home_says() {
     let (library, recorder) = agents().recording();
@@ -978,8 +970,7 @@ fn test_an_agent_create_writes_the_binding_its_fields_give_where_home_says() {
     assert_eq!(one_layer(&recorder.take()).0, ctxloom_ports::Scope::Home);
 }
 
-// `agent edit`: only what its mask names changes (a field named and given
-// empty is cleared); a model goes to the agent's engine's block.
+/// An agent edit changes only what its mask names, clearing a field named and given empty, and a model goes to the agent's engine block.
 #[test]
 fn test_an_agent_edit_writes_the_fields_its_mask_names_alone() {
     let (library, recorder) = agents().recording();
@@ -1015,9 +1006,7 @@ fn test_an_agent_edit_writes_the_fields_its_mask_names_alone() {
     assert!(!text.contains("haiku"), "{text}");
 }
 
-// An edit answers the agent as written with whether it is the default; a
-// swap's preview answers its engines and what is given up, and the command
-// that applies it, applied false.
+/// An agent edit answers the agent as written with whether it is the default; an engine swap's preview answers the engines and what is given up, asks a confirm need and names the command that applies it, unapplied.
 #[test]
 fn test_an_agent_write_answers_the_agent_or_the_swaps_preview() {
     use library_application::{AgentRow, AgentWritten, SwapPreview};
@@ -1115,9 +1104,7 @@ fn config_edit(answers: Vec<v1::Answer>, validate_only: bool) -> v1::EditConfigR
     }
 }
 
-// `config edit`: its preview asks the config's text as an Edit need (and
-// plans the one layer, for its etag); its apply writes the need's answer
-// whole; an answer the same as the text applies nothing.
+/// A config edit's preview asks the config text as an edit need and plans the one layer for its etag; the apply writes the answer whole, and an answer equal to the text applies nothing.
 #[test]
 fn test_a_config_edit_asks_its_text_and_writes_the_answer_whole() {
     let (library, recorder) = agents().recording();
@@ -1175,9 +1162,7 @@ fn import_request(source: &str, force: bool) -> v1::ImportBundleRequest {
     }
 }
 
-// Step 10b U9: an import's source is the caller's path, so one given
-// relative is read from her working directory, never the daemon's; a
-// forced one over a bundle is planned as it gone, then the new one (T28).
+/// An import's relative source is read from the caller's working directory, never the daemon's, an absolute one where it says, and a forced import over an existing bundle is planned as the old one gone then the new one; unforced it is refused.
 #[test]
 fn test_a_bundle_import_reads_its_source_from_the_callers_directory() {
     use super::import_bundle;
@@ -1238,6 +1223,7 @@ fn test_a_bundle_import_reads_its_source_from_the_callers_directory() {
     .is_err());
 }
 
+/// A bundle import answers its bundle, counts and path when done, and its place and bundle name when retried.
 #[test]
 fn test_a_bundle_import_answers_its_bundle_counts_and_path_done_or_retried() {
     use super::import_bundle;
@@ -1299,9 +1285,7 @@ fn profile_create(parent: &str, profile: v1::Profile) -> v1::CreateProfileReques
     }
 }
 
-// Step 10b U3: `profile create` is served; a profile into the project's own
-// bundle, which no one made yet, is the bundle made with it (one new
-// directory, its manifest and the profile), its skills curated as given.
+/// A profile created into a project bundle nobody has made yet makes the bundle with it, as one new directory holding its manifest and the profile, with its skills curated as given.
 #[test]
 fn test_a_profile_create_makes_the_project_bundle_with_it_its_skills_given() {
     let (library, recorder) = demo().recording();
@@ -1332,7 +1316,7 @@ fn test_a_profile_create_makes_the_project_bundle_with_it_its_skills_given() {
     assert!(text.contains("day-to-day"), "{text}");
 }
 
-// The bundle its parent names (`--bundle`) is the one written into.
+/// A profile create whose parent names a bundle writes into that bundle.
 #[test]
 fn test_a_profile_create_under_a_bundle_writes_into_that_bundle() {
     let (library, recorder) = profiled().recording();
@@ -1360,6 +1344,7 @@ fn test_a_profile_create_under_a_bundle_writes_into_that_bundle() {
     assert_eq!(put.path, "profiles/clinic.yaml");
 }
 
+/// A profile create answers the profile named in its bundle when done, and names it alone and still applied when retried.
 #[test]
 fn test_a_profile_create_answers_the_profile_named_in_its_bundle_done_or_retried() {
     let request = profile_create(
@@ -1419,8 +1404,7 @@ fn profile_update(
     request
 }
 
-// A patch (`profile edit --add-bundle ...`) is the profile's one file
-// changed by its lists and the fields its mask names; it asks nothing.
+/// A profile patch changes the profile's one file by its lists and the fields its mask names, and asks nothing.
 #[test]
 fn test_a_profile_patch_writes_its_lists_and_masked_fields_into_its_one_file() {
     let (library, recorder) = profiled().recording();
@@ -1450,8 +1434,7 @@ fn test_a_profile_patch_writes_its_lists_and_masked_fields_into_its_one_file() {
     );
 }
 
-// A description given but not named by the mask is not written: nothing
-// to change, nothing applied.
+/// A profile patch with a description not named by the mask writes nothing and applies nothing.
 #[test]
 fn test_a_profile_patch_with_no_mask_path_for_its_field_changes_nothing() {
     let (library, recorder) = profiled().recording();
@@ -1469,9 +1452,7 @@ fn test_a_profile_patch_with_no_mask_path_for_its_field_changes_nothing() {
     assert_eq!(answered.applied, Some(false));
 }
 
-// With no mask path and no list, `profile edit` is the editor's round
-// trip: the preview asks its Edit need (the profile's text), the apply
-// writes the answer.
+/// A profile edit with no mask path and no list is the editor's round trip: the preview asks the profile's text and the apply writes the answer.
 #[test]
 fn test_a_profile_edit_with_nothing_given_asks_its_document_and_writes_the_answer() {
     let preview = profile_update(&[], |r| r.validate_only = true);
@@ -1520,8 +1501,7 @@ fn test_a_profile_edit_with_nothing_given_asks_its_document_and_writes_the_answe
     );
 }
 
-// `profile edit <name>` alone sends a mask naming nothing: a patch that
-// changes nothing, never the editor.
+/// A profile edit that sends a mask naming nothing is a patch that changes nothing and never opens the editor.
 #[test]
 fn test_a_profile_patch_of_an_empty_mask_asks_no_editor_and_changes_nothing() {
     let (library, recorder) = profiled().recording();
@@ -1539,9 +1519,7 @@ fn test_a_profile_patch_of_an_empty_mask_asks_no_editor_and_changes_nothing() {
     );
 }
 
-// Step 10b (D2's EXCEPTION): an export plans the bundle's tree outside the
-// trees, at her path below her working directory, and writes nothing; its
-// answer says the destination as she typed it.
+/// An export plans the bundle's tree outside the trees at the caller's path below her working directory and writes nothing, answers the destination as typed, answers a retry as before, and refuses a request with no destination.
 #[test]
 fn test_a_bundle_export_plans_its_tree_below_the_callers_directory_and_answers_it_as_typed() {
     let (library, recorder) = demo().recording();
@@ -1603,10 +1581,7 @@ fn test_a_bundle_export_plans_its_tree_below_the_callers_directory_and_answers_i
     assert!(recorder.take().is_empty(), "nothing was planned");
 }
 
-// Step 10b U9 (QUESTIONS 1(a)): a local move plans the bundle's one move
-// into the project at her directory, below her working directory, and
-// answers where it was and where it landed, as she typed it; a retry
-// (no answer) says where it landed by the layout.
+/// A local move plans the bundle's one move into the project at the caller's directory and answers where it was and where it landed as typed; a retry says where it landed by the layout.
 #[test]
 fn test_a_bundle_move_plans_its_one_move_and_answers_where_it_landed_as_typed() {
     let (library, recorder) = demo().recording();
@@ -1663,9 +1638,7 @@ fn companioned() -> (
     (library, mem)
 }
 
-// Step 10b U3: `companion add` is served; it probes the program the name
-// stands for and registers the name in the HOME config, one layer; its
-// answer is the companion, applied only when it was new.
+/// Adding a companion probes its program and registers its name in the home config as one layer, answering the companion, applied only when it was new.
 #[test]
 fn test_a_companion_add_registers_it_in_the_home_layer_and_answers_it() {
     let (library, _) = companioned();
@@ -1698,9 +1671,7 @@ fn test_a_companion_add_registers_it_in_the_home_layer_and_answers_it() {
     );
 }
 
-// Step 10b (owner 2026-11-18, night): `companion disable|enable` are
-// served writes of the HOME config, one layer; each answers the companion
-// as the write leaves it, applied only when its state changed.
+/// Disabling and enabling a companion each write the home config as one layer and answer the companion as left, applied only when its state changed, including on a retry.
 #[test]
 fn test_a_companion_disable_and_enable_write_the_home_layer_and_answer_it() {
     let (library, _) = companioned();
@@ -1766,9 +1737,7 @@ fn test_a_companion_disable_and_enable_write_the_home_layer_and_answer_it() {
     assert_eq!(retried.companion.unwrap().name, name);
 }
 
-// Step 10b U3: `agent default <name>` is served: the default written to
-// the project's config, one layer; its answer names the agent and whether
-// it is defined yet.
+/// Setting the default agent writes the project's config as one layer and answers the agent and whether it is defined yet.
 #[test]
 fn test_an_agent_default_set_writes_one_layer_and_says_whether_it_is_defined() {
     let (library, recorder) = agents().recording();
@@ -1813,6 +1782,7 @@ fn item_made() -> library_application::ItemCreated {
     }
 }
 
+/// A created fragment answers its name, path, needs and whether its bundle was made with it.
 #[test]
 fn test_a_created_fragment_answers_its_name_path_needs_and_whether_its_bundle_was_made() {
     let request = v1::CreateFragmentRequest {
@@ -1846,6 +1816,7 @@ fn test_a_created_fragment_answers_its_name_path_needs_and_whether_its_bundle_wa
     assert!(retried.needs.is_empty());
 }
 
+/// A created command answers its name, path, needs and whether its bundle was made with it.
 #[test]
 fn test_a_created_command_answers_its_name_path_needs_and_whether_its_bundle_was_made() {
     let request = v1::CreateCommandRequest {
@@ -1879,6 +1850,7 @@ fn test_a_created_command_answers_its_name_path_needs_and_whether_its_bundle_was
     assert!(!retried.bundle_created);
 }
 
+/// A config set answers its path, the change made, whether it applied and the notices it raised.
 #[test]
 fn test_a_config_set_answers_its_path_change_applied_and_notices() {
     let request = v1::UpdateConfigRequest {
@@ -1933,6 +1905,7 @@ fn a_preview() -> library_application::Removal<library_application::ItemRemoved>
     })
 }
 
+/// A removed item is named by what was done: the use case's own name and path when done, the asked name and location when retried, and the asked name with no path when only previewed.
 #[test]
 fn test_an_item_removed_names_its_resource_and_path_by_what_was_done() {
     let name = "projects/amber-quiet-heron/bundles/demo/commands/golang";
@@ -1963,6 +1936,7 @@ fn test_an_item_removed_names_its_resource_and_path_by_what_was_done() {
     );
 }
 
+/// A command removal answers its command's resource name, path, applied flag, etag and notices.
 #[test]
 fn test_a_command_removal_answers_its_resource_name_and_path() {
     let request = v1::DeleteCommandRequest {
@@ -1994,6 +1968,7 @@ fn skill_removed() -> library_application::SkillRemoved {
     }
 }
 
+/// A skill removal answers its skill and directory when done or retried, and no path when previewed.
 #[test]
 fn test_a_skill_removal_answers_its_skill_and_directory_done_retried_or_previewed() {
     let request = v1::DeleteSkillRequest {
@@ -2026,6 +2001,7 @@ fn test_a_skill_removal_answers_its_skill_and_directory_done_retried_or_previewe
     assert_eq!(previewed.applied, Some(false));
 }
 
+/// A bundle removal that was not applied answers no path and applied false.
 #[test]
 fn test_a_bundle_removal_not_applied_answers_no_path() {
     let request = v1::DeleteBundleRequest {
@@ -2048,6 +2024,7 @@ fn test_a_bundle_removal_not_applied_answers_no_path() {
     assert_eq!(answered.applied, Some(false));
 }
 
+/// A companion removal answers the companion by the name that was asked.
 #[test]
 fn test_a_companion_removal_answers_the_name_asked() {
     let request = v1::DeleteCompanionRequest {
@@ -2058,6 +2035,7 @@ fn test_a_companion_removal_answers_the_name_asked() {
     assert_eq!(answered.companion.unwrap().name, request.name);
 }
 
+/// An agent create answers its agent's resource name, path, applied flag, etag and notices.
 #[test]
 fn test_an_agent_create_answers_its_agent_path_and_notices() {
     let request = v1::CreateAgentRequest {
@@ -2081,6 +2059,7 @@ fn test_an_agent_create_answers_its_agent_path_and_notices() {
     assert_eq!(answered.notices, a_notice());
 }
 
+/// A created item is named in its bundle under its kind's collection.
 #[test]
 fn test_an_item_created_is_named_in_its_bundle_under_its_kind_directory() {
     assert_eq!(
@@ -2089,6 +2068,7 @@ fn test_an_item_created_is_named_in_its_bundle_under_its_kind_directory() {
     );
 }
 
+/// An edit that was not applied answers not applied, for fragments and commands alike, even when it would have changed something.
 #[test]
 fn test_an_edit_not_applied_answers_not_applied_even_when_it_would_have_changed() {
     let request = v1::UpdateFragmentRequest::default();
@@ -2107,6 +2087,7 @@ fn test_an_edit_not_applied_answers_not_applied_even_when_it_would_have_changed(
     );
 }
 
+/// A path is taken below the caller's directory only when it is relative; an empty one stays empty and an absolute one stays as given.
 #[test]
 fn test_a_path_is_taken_below_the_callers_directory_only_when_relative() {
     assert_eq!(super::below_cwd("/work", ""), "");
@@ -2115,6 +2096,7 @@ fn test_a_path_is_taken_below_the_callers_directory_only_when_relative() {
     assert_eq!(super::below_cwd("/work", "rel/dir"), "/work/rel/dir");
 }
 
+/// The daemon opens no editor itself and offers launching only to a client that presents itself as able to.
 #[test]
 fn test_the_daemon_opens_no_editor_and_launches_only_for_a_presentable_that_can() {
     use ctxloom_ports::{Editor, EditorCommand};
@@ -2133,6 +2115,7 @@ fn test_the_daemon_opens_no_editor_and_launches_only_for_a_presentable_that_can(
     assert!(!super::can_launch(None));
 }
 
+/// A companion add answers its program, state and whether it was new: one registered already is left and not applied, and a retry answers the name alone.
 #[test]
 fn test_a_companion_add_answers_its_program_state_and_whether_it_was_new() {
     let request = v1::CreateCompanionRequest {
@@ -2164,6 +2147,7 @@ fn test_a_companion_add_answers_its_program_state_and_whether_it_was_new() {
     assert_eq!(retried.applied, Some(true));
 }
 
+/// A fragment removal answers the name asked when retried and the use case's own when done, and an agent removal answers the agent asked.
 #[test]
 fn test_a_fragment_and_an_agent_removal_answer_the_names_asked_or_done() {
     let fragment = v1::DeleteFragmentRequest {

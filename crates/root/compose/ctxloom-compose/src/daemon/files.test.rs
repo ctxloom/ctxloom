@@ -29,10 +29,7 @@ fn sample() -> Discovery {
     }
 }
 
-// The daemon cluster's cap (owner ruling, 2026-11-18): a lock another holds
-// is told apart from one that cannot be taken at all (its directory cannot
-// be made), so a daemon that cannot start says so, and its spawner stops
-// waiting for it.
+/// A lock another holds is told apart from one that cannot be taken at all (its directory cannot be made), so a daemon that cannot start says so and its spawner stops waiting for it.
 #[test]
 fn a_lock_another_holds_is_told_apart_from_one_that_cannot_be_taken() {
     let (root, home) = home();
@@ -60,6 +57,7 @@ fn a_lock_another_holds_is_told_apart_from_one_that_cannot_be_taken() {
     );
 }
 
+/// The single-instance lock has one holder at a time and is released when its holder is dropped.
 #[test]
 fn the_single_instance_lock_is_one_holder_at_a_time() {
     let (root, home) = home();
@@ -79,6 +77,7 @@ fn the_single_instance_lock_is_one_holder_at_a_time() {
     assert!(files.dir().ends_with(".ctxloom/daemon"));
 }
 
+/// The discovery file is published owner-only in an owner-only directory, reads back as published, and is withdrawn, withdrawing twice being harmless.
 #[test]
 fn the_discovery_is_published_private_and_withdrawn() {
     let (root, home) = home();
@@ -101,10 +100,7 @@ fn the_discovery_is_published_private_and_withdrawn() {
     files.withdraw_own(&sample());
 }
 
-// The mode is the file's own after every publish, not only the first: a
-// discovery file left wide (an older install's, or another tool's) is
-// narrowed to 0600 when it is replaced. (The directory's narrowing is
-// `the_discovery_is_published_into_a_private_directory_whoever_made_it`'s.)
+/// Every publish leaves the file 0600, so a discovery file left wide by an older install or another tool is narrowed when replaced.
 #[test]
 fn a_published_discovery_narrows_a_wider_file_to_owner_only() {
     if os::host().flavor() != os::Flavor::Unix {
@@ -121,9 +117,7 @@ fn a_published_discovery_narrows_a_wider_file_to_owner_only() {
     assert_eq!(files.discovery(), Some(sample()));
 }
 
-// What cannot be read is no discovery: bytes that are not the message, and
-// the first half of a real one (a daemon cut off while writing), are the
-// daemon's absence, never an error and never a half-trusted record.
+/// A garbled or half-written discovery file is the daemon's absence, never an error and never a half-trusted record.
 #[test]
 fn a_discovery_file_that_is_garbled_or_cut_short_is_none() {
     let (root, home) = home();
@@ -145,9 +139,7 @@ fn a_discovery_file_that_is_garbled_or_cut_short_is_none() {
     assert_eq!(files.discovery(), Some(sample()), "a real one is read");
 }
 
-// The upcaster at the file: the discovery file an older daemon wrote (one
-// protobuf message) is still the daemon's advertisement, so a daemon running
-// when its client is upgraded is found.
+/// The discovery file an older daemon wrote (one older protobuf message) is still read, so a daemon running when its client is upgraded is found.
 #[test]
 fn a_discovery_file_an_older_daemon_wrote_is_still_read() {
     use prost::Message;
@@ -177,8 +169,7 @@ fn a_discovery_file_an_older_daemon_wrote_is_still_read() {
     assert_eq!(files.discovery(), Some(found));
 }
 
-// A record wider than owner-only could have been written by another user
-// and holds the bearer: it is no daemon, never read.
+/// A discovery record wider than owner-only could have been written by another user and holds the bearer, so it is no daemon and is never read.
 #[test]
 fn a_discovery_record_wider_than_owner_only_is_none() {
     if os::host().flavor() != os::Flavor::Unix {
@@ -194,8 +185,7 @@ fn a_discovery_record_wider_than_owner_only_is_none() {
     assert_eq!(files.discovery(), None);
 }
 
-// M11: a daemon that exits takes its own advertisement down, and never one
-// another daemon published over it.
+/// A daemon that exits withdraws its own advertisement and never one another daemon published over it.
 #[test]
 fn a_daemon_withdraws_its_own_advertisement_and_never_anothers() {
     let (root, home) = home();
@@ -213,8 +203,7 @@ fn a_daemon_withdraws_its_own_advertisement_and_never_anothers() {
     files.withdraw_own(&sample());
 }
 
-// The single-instance lock makes the directory first, with the default mode: the
-// publish holds it to 0700 all the same.
+/// The instance lock may make the daemon directory with the default mode; publishing still holds it to 0700.
 #[test]
 fn the_discovery_is_published_into_a_private_directory_whoever_made_it() {
     let (root, home) = home();
@@ -230,6 +219,7 @@ fn the_discovery_is_published_into_a_private_directory_whoever_made_it() {
     }
 }
 
+/// The daemon's log lives in `daemon/daemon.log` under the home.
 #[test]
 fn the_log_is_in_the_daemons_directory() {
     let (root, home) = home();
@@ -237,6 +227,7 @@ fn the_log_is_in_the_daemons_directory() {
     assert!(files.log_path().ends_with(".ctxloom/daemon/daemon.log"));
 }
 
+/// The instance lock path can be overridden, and the discovery file is then published beside it while the home's own daemon directory stays unchanged.
 #[test]
 fn the_instance_lock_is_where_the_override_says_and_the_discovery_beside_it() {
     let (root, home) = home();
@@ -261,7 +252,7 @@ fn the_instance_lock_is_where_the_override_says_and_the_discovery_beside_it() {
     assert_eq!(files.dir(), home.join("daemon"));
 }
 
-// Two ctxloom homes of one account share its one lock: one holder.
+/// Two ctxloom homes of one account share its one instance lock, so only one daemon holds it.
 #[test]
 fn two_homes_on_one_instance_lock_are_one_holder() {
     let (root, home) = home();
@@ -275,8 +266,7 @@ fn two_homes_on_one_instance_lock_are_one_holder() {
     assert!(second.hold_instance(Duration::ZERO).is_none());
 }
 
-// The replaced-lock gap: a lock file removed, or replaced, under its holder
-// excludes nobody, so the holder is told it no longer holds the lock.
+/// A lock file removed or replaced under its holder excludes nobody, so the holder is told it no longer holds the lock.
 #[test]
 fn a_lock_file_replaced_or_removed_under_its_holder_is_no_longer_held() {
     let (root, home) = home();
@@ -294,9 +284,7 @@ fn a_lock_file_replaced_or_removed_under_its_holder_is_no_longer_held() {
     assert!(files.still_holds(&replaced));
 }
 
-// OD-60: a daemon whose home is deleted exits, the single-instance lock
-// elsewhere or not; so its files say when the home's ctxloom directory is
-// gone, and only then.
+/// A daemon whose home is deleted exits, wherever the instance lock lives, so its files report the home gone only once its ctxloom directory is, leaving the lock elsewhere alone.
 #[test]
 fn the_home_is_gone_only_once_its_ctxloom_directory_is() {
     let (root, home) = home();
@@ -319,10 +307,7 @@ fn the_home_is_gone_only_once_its_ctxloom_directory_is() {
     );
 }
 
-// A daemon that holds the lock and advertises itself but does not answer
-// its health check is the silent holder `daemon status` reports; one that
-// answers, one whose lock is free (a stale file left by a killed daemon)
-// and one that advertises nothing are not.
+/// The silent holder `daemon status` reports is an advertised daemon that holds the lock and fails its health check; one that answers, one with a free lock (a stale file) and one advertising nothing are not.
 #[test]
 fn a_silent_holder_is_an_advertised_daemon_that_holds_the_lock_and_does_not_answer() {
     let (root, home) = home();
@@ -340,9 +325,7 @@ fn a_silent_holder_is_an_advertised_daemon_that_holds_the_lock_and_does_not_answ
     drop(held);
 }
 
-// The test-support switch files are read from the daemon's directory: each
-// is its file's presence or its one line, and none is there until a test
-// writes it.
+/// The test-support switch files are read from the daemon's directory: each is its file's presence or its one line, a malformed number holds nothing, and none exists until a test writes it.
 #[test]
 fn the_switch_files_say_what_they_hold_and_nothing_when_absent() {
     let (root, home) = home();
@@ -379,7 +362,7 @@ fn the_switch_files_say_what_they_hold_and_nothing_when_absent() {
     assert!(!files.take_die_after_apply(), "taken once");
 }
 
-// `test-die-at` is taken only by the step it names, and only once.
+/// The `test-die-at` switch is taken only by the step it names, and only once.
 #[test]
 fn the_die_at_switch_is_taken_by_its_own_step_alone() {
     let (root, home) = home();
@@ -395,8 +378,7 @@ fn the_die_at_switch_is_taken_by_its_own_step_alone() {
     assert!(!files.take_die_at("turn"), "taken once");
 }
 
-// A hold waits while the file names its point and returns once it does not;
-// it holds nothing for another point.
+/// A hold waits while the hold file names its point and returns once it no longer does; it holds nothing for another point.
 #[test]
 fn a_hold_waits_only_while_the_file_names_its_point() {
     let (root, home) = home();
@@ -424,7 +406,7 @@ fn a_hold_waits_only_while_the_file_names_its_point() {
     releaser.join().unwrap();
 }
 
-// The gone home is named as a person reads it, once it is gone.
+/// The gone home is named as a person reads it only once it is gone.
 #[test]
 fn the_gone_home_is_named_only_once_it_is_gone() {
     let (root, home) = home();
@@ -435,12 +417,7 @@ fn the_gone_home_is_named_only_once_it_is_gone() {
     assert_eq!(files.gone_home(), Some(home.display().to_string()));
 }
 
-// A supervisor holds its own lock and records its pid beside it: it is found
-// only while that lock is held by another, so a pid a killed supervisor left
-// is no supervisor (and its number, reused, is never signalled). The
-// single-instance lock is the server's and says nothing of the supervisor: a
-// server orphaned by a killed supervisor holds it with no supervisor, and a
-// supervisor whose server crashed holds none.
+/// A supervisor is found only while another process holds its own lock, so a pid a killed supervisor left is no supervisor and a reused number is never signalled; the server's instance lock says nothing of it.
 #[test]
 fn a_supervisor_is_its_recorded_pid_while_another_holds_the_supervisor_lock() {
     let (root, home) = home();
@@ -465,9 +442,7 @@ fn a_supervisor_is_its_recorded_pid_while_another_holds_the_supervisor_lock() {
     );
 }
 
-// One supervisor runs per daemon directory: a second finds the supervisor
-// lock held, told apart from a lock that cannot be had at all, and the
-// single-instance lock (the server's) is another lock altogether.
+/// One supervisor runs per daemon directory: a second finds the supervisor lock held, and the instance lock is a different lock.
 #[test]
 fn a_second_supervisor_finds_the_supervisor_lock_held() {
     let (root, home) = home();
@@ -486,7 +461,7 @@ fn a_second_supervisor_finds_the_supervisor_lock_held() {
     );
 }
 
-// The server's pid is recorded while it runs and cleared when it is gone.
+/// The server's pid is recorded while it runs and cleared when it is gone, clearing none being harmless.
 #[test]
 fn the_servers_pid_is_recorded_and_cleared() {
     let (root, home) = home();
@@ -499,9 +474,7 @@ fn the_servers_pid_is_recorded_and_cleared() {
     files.record_server(None).unwrap();
 }
 
-// A supervisor ending clears the pids it recorded, and only its own: a pid a
-// later supervisor recorded is left, so the one that ends last cannot erase
-// the one that serves.
+/// A supervisor ending clears only the pids it recorded, so a later supervisor's pid is left and the one that ends last cannot erase the one that serves.
 #[test]
 fn a_supervisor_clears_only_the_pids_it_recorded() {
     let (root, home) = home();
@@ -527,8 +500,7 @@ fn gave_up(stamp: &str) -> super::GiveUp {
     }
 }
 
-// The give-up record is written 0600 in the 0700 daemon directory, read back
-// whole, and cleared (clearing none is no failure).
+/// The give-up record is written 0600, read back whole, replaced by a later one, and cleared; clearing none is no failure.
 #[test]
 fn a_give_up_is_recorded_private_read_back_and_cleared() {
     let (root, home) = home();
@@ -548,8 +520,7 @@ fn a_give_up_is_recorded_private_read_back_and_cleared() {
     assert_eq!(files.give_up(), None);
 }
 
-// A file that is no record (a half-written or foreign one) is none, never a
-// refusal.
+/// A half-written or foreign give-up file reads as none, never a refusal.
 #[test]
 fn a_give_up_file_that_is_garbage_reads_as_none() {
     let (root, home) = home();
@@ -559,8 +530,7 @@ fn a_give_up_file_that_is_garbage_reads_as_none() {
     assert_eq!(files.give_up(), None);
 }
 
-// The build whose start last purged the snapshots is recorded beside the
-// log, whole, and read back; nothing is recorded until a purge says so.
+/// The build whose start last purged the snapshots is recorded beside the log and read back, a newer build replacing it, and nothing is recorded until a purge says so.
 #[test]
 fn the_build_that_last_purged_snapshots_is_recorded_and_read_back() {
     let (root, home) = home();
@@ -576,6 +546,7 @@ fn the_build_that_last_purged_snapshots_is_recorded_and_read_back() {
     );
 }
 
+/// The snapshot-build record is owner-only (0600).
 #[test]
 fn the_snapshot_build_file_is_the_users_alone() {
     let (root, home) = home();

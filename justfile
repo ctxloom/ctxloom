@@ -34,6 +34,15 @@ arch_lint_rev := ```
     fi
     printf '%s' "$revs"
     ```
+# The nats-server ctxloom ships beside itself carries its licence and the notices of
+# what it links (Apache-2.0 section 4): the checked-in notices were generated
+# from the pinned binary (scripts/nats-notices.sh, its self-test in `just selftest`).
+[group('check')]
+[doc("The nats-server notices were generated from the pinned binary")]
+[no-exit-message]
+lint-nats-notices:
+    @{{TOP}}/scripts/nats-notices.sh check {{TOP}}
+
 # Not in `lint` or a hook yet: it needs the pinned rust-support commit to carry
 # templates/gitleaks-apparent.toml.
 [group('check')]
@@ -244,7 +253,7 @@ _extract-plain-binary log rc:
 # installed binary stays (scripts/install-shutdown.sh, its self-test in
 # `just selftest`).
 [group('install')]
-[doc("Build the purge-flavour binary and the static guest ctxloom, install them as ~/.local/lib/ctxloom/{ctxloom,ctxloom-guest} behind ~/.local/bin/ctxloom (home ~/.ctxloom)")]
+[doc("Build the purge-flavour binary and the static guest ctxloom, install them (and the pinned nats-server) as ~/.local/lib/ctxloom/{ctxloom,ctxloom-guest,nats-server} behind ~/.local/bin/ctxloom (home ~/.ctxloom)")]
 [no-exit-message]
 install profile="dev":
     #!/usr/bin/env bash
@@ -284,9 +293,17 @@ install profile="dev":
     taskloom_dest=${TASKLOOM_RS_ROOT:-$HOME/.local/share/taskloom-rs}
     taskloom_stage="$target/taskloom-install"
     "{{TOP}}/scripts/taskloom-install.sh" stage {{TOP}} "${TASKLOOM_CHECKOUT:-$HOME/workspace/ctxloom/taskloom}" "$taskloom_stage" "$taskloom_dest"
+    # The supervisor's broker (`daemon.broker: on`) runs the nats-server BESIDE
+    # ctxloom, at the version the pin names: staged here, placed with taskloom
+    # in the stop window, so the old broker is gone (the stop script waits
+    # for broker.pid) before the new supervisor starts the pinned one
+    # (scripts/nats-install.sh, its self-test in `just selftest`).
+    nats_stage="$target/nats-install"
+    "{{TOP}}/scripts/nats-install.sh" stage {{TOP}} "$nats_stage" "$lib/nats-server"
     if cmp -s "$built" "$program"; then
         echo "ok   unchanged $program"
         "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
+        "{{TOP}}/scripts/nats-install.sh" place "$nats_stage" "$lib/nats-server"
     else
         # Beside it first; then the daemon is stopped by the new binary
         # (refused, the installed binary kept, while it hosts children), its
@@ -300,6 +317,7 @@ install profile="dev":
         mv -f "$program.new" "$program"
         echo "ok   installed $program"
         "{{TOP}}/scripts/taskloom-install.sh" place "$taskloom_stage" "$taskloom_dest"
+        "{{TOP}}/scripts/nats-install.sh" place "$nats_stage" "$lib/nats-server"
         # A session's MCP server that outlived the stop may have started the
         # OLD binary's daemon since: the new binary's `daemon ensure` replaces
         # an idle older daemon and starts its own. Not started, the next
@@ -640,7 +658,7 @@ lint-arch-staged:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check, after the gate scripts' own self-tests")]
 [no-exit-message]
-lint: lint-secret-rules lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-one-writer lint-projectors lint-containment selftest
+lint: lint-secret-rules lint-nats-notices lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-feed-cited lint-applier-skips lint-test-docs lint-test-locks lint-one-writer lint-projectors lint-containment selftest
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -692,6 +710,16 @@ lint-handoffs:
 lint-feed-pending:
     @{{TOP}}/scripts/feed-pending-check.sh
 
+# Rule 6's cited token (design D12 (i)): ast-grep (scripts/feed-cited-rules/)
+# refuses any `Recorded::cited`, tests included, outside the runner's engine
+# feed (ctxloom-compose's runner/engine.rs) and the constructor's own tests.
+# Part of `just lint`.
+[group('check')]
+[doc("Recorded::cited is taken only in the runner's engine feed (ast-grep, scripts/feed-cited-check.sh)")]
+[no-exit-message]
+lint-feed-cited:
+    @{{TOP}}/scripts/feed-cited-check.sh
+
 # No `mutants::skip` on an `#[applies]` whose event the domain's `apply` folds
 # into state: a skip claims the applier changes nothing, and on one that does it
 # blinds the mutation gate to that state. Part of `just lint`.
@@ -700,6 +728,26 @@ lint-feed-pending:
 [no-exit-message]
 lint-applier-skips:
     @{{TOP}}/scripts/applier-skip-check.sh
+
+# Owner ruling 2026-12-10: every Rust test carries a `///` doc comment saying in
+# English what it tests. ast-grep (scripts/test-doc-rules/) finds the test fns
+# under crates/; scripts/test-doc-check.sh refuses one with no doc directly
+# above it, past its attributes. Part of `just lint`.
+[group('check')]
+[doc("Every test fn has a /// doc comment (ast-grep, scripts/test-doc-check.sh)")]
+[no-exit-message]
+lint-test-docs:
+    @{{TOP}}/scripts/test-doc-check.sh
+
+# A reviewed red test is locked in .ltk/locks.yaml (`ltk lock`), and ltk's edit
+# hook refuses an agent's Edit of it. This catches a shell write the hook
+# cannot see: a locked file whose content differs, or that moved or was deleted,
+# fails. No lock file passes; one needs ltk on PATH. Part of `just lint`.
+[group('check')]
+[doc("A locked reviewed test is unchanged: ltk locks check (scripts/test-locks-check.sh)")]
+[no-exit-message]
+lint-test-locks:
+    @{{TOP}}/scripts/test-locks-check.sh
 
 # The client-boundary ledger (arch-rules.toml, owner ruling 2026-12-03) only
 # shrinks: no entry the merge-base lacks, each naming the RPC or unit that
@@ -1164,9 +1212,19 @@ trim-targets *args:
 cli-output-docs:
     @{{TOP}}/scripts/cli-output-docs.sh generate
 
+# The supervisor's broker (`daemon.broker: on`) is a pinned nats-server beside
+# ctxloom (crates/root/lib/ctxloom-wiring/nats-server.pin): fetched into
+# target/nats-server/<version>/ once, its archive checked against the pin's
+# SHA-256 (scripts/nats-server.sh, its self-test in `just selftest`).
+[group('build')]
+[doc("Fetch the pinned nats-server into target/nats-server/<version>/, its archive checked against the pin")]
+[no-exit-message]
+nats-server:
+    @{{TOP}}/scripts/nats-server.sh
+
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, test-locks check, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, feed-cited check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, nats-server fetch, install and notices, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -1182,6 +1240,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/closeout-ratchet.selftest.sh
     @{{TOP}}/scripts/ratchet-base.selftest.sh
     @{{TOP}}/scripts/ltk-rules-check.sh
+    @{{TOP}}/scripts/test-locks-check.selftest.sh
     @{{TOP}}/scripts/output-budget.selftest.sh
     @{{TOP}}/scripts/tests-exit.selftest.sh
     @{{TOP}}/scripts/container-lane-preflight.selftest.sh
@@ -1198,7 +1257,9 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh
     @{{TOP}}/scripts/feed-pending-check.selftest.sh
+    @{{TOP}}/scripts/feed-cited-check.selftest.sh
     @{{TOP}}/scripts/applier-skip-check.selftest.sh
+    @{{TOP}}/scripts/test-doc-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh
     @{{TOP}}/scripts/projector-check.selftest.sh
     @{{TOP}}/scripts/containment-check.selftest.sh
@@ -1214,6 +1275,9 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/mcp-env-probe.selftest.sh
     @{{TOP}}/scripts/install-shutdown.selftest.sh
     @{{TOP}}/scripts/project-move-once.selftest.sh
+    @{{TOP}}/scripts/nats-server.selftest.sh
+    @{{TOP}}/scripts/nats-install.selftest.sh
+    @{{TOP}}/scripts/nats-notices.selftest.sh
     @{{TOP}}/scripts/taskloom-install.selftest.sh
     @{{TOP}}/scripts/home-guard.selftest.sh
     @{{TOP}}/scripts/mutation-guard.selftest.sh

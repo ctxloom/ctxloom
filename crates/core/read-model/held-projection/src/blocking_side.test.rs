@@ -38,7 +38,7 @@ fn panic_text(joined: Result<(), tokio::task::JoinError>) -> String {
         .unwrap_or_default()
 }
 
-// A thread outside any task waits on no one's behalf.
+/// A thread outside any task may take a model's lock, since it waits on no one's behalf.
 #[test]
 fn test_a_lock_on_a_plain_thread_is_free() {
     let held: Held<Probed> = Held::default();
@@ -47,6 +47,7 @@ fn test_a_lock_on_a_plain_thread_is_free() {
     runtime.block_on(async { drop(held.lock()) });
 }
 
+/// A model's lock, try-lock and behind-read are all allowed inside a closure marked as the blocking side.
 #[test]
 fn test_a_lock_on_the_blocking_side_is_free() {
     let held: Held<Probed> = Held::default();
@@ -63,6 +64,7 @@ fn test_a_lock_on_the_blocking_side_is_free() {
     assert!(answered.unwrap().is_empty());
 }
 
+/// Taking a model's lock inside an async task panics and names the lock, so a fold can never park an async worker.
 #[test]
 fn test_a_lock_taken_in_a_task_is_refused_naming_the_lock() {
     let held: Held<Probed> = Held::default();
@@ -72,6 +74,7 @@ fn test_a_lock_taken_in_a_task_is_refused_naming_the_lock() {
     assert!(text.contains("`probed` locked inside a task"), "{text}");
 }
 
+/// The non-waiting `try_lock` and `try_behind` entry points are refused in a task just as `lock` is.
 #[test]
 fn test_a_try_lock_and_a_try_behind_in_a_task_are_refused_too() {
     let held: Held<Probed> = Held::default();
@@ -84,8 +87,7 @@ fn test_a_try_lock_and_a_try_behind_in_a_task_are_refused_too() {
     assert!(panic_text(behind).contains("`probed` locked inside a task"));
 }
 
-// A blocking-pool thread is not the blocking side until it is marked: the
-// pool runs every `spawn_blocking`, and a worker is one of its threads.
+/// A plain `spawn_blocking` thread is not the blocking side until the closure is marked, because the pool also runs work that is not a read model's.
 #[test]
 fn test_an_unmarked_blocking_task_is_refused() {
     let held: Held<Probed> = Held::default();
@@ -95,8 +97,7 @@ fn test_an_unmarked_blocking_task_is_refused() {
     assert!(panic_text(joined).contains("`probed` locked inside a task"));
 }
 
-// The mark is the closure's, not the thread's: the one pool thread, reused,
-// is refused again once the marked closure is done, even after a panic in it.
+/// The blocking-side mark belongs to the closure, not the pool thread: a reused thread is refused again once the marked closure ends, even if it panicked.
 #[test]
 fn test_the_mark_ends_with_the_marked_closure() {
     let held: Held<Probed> = Held::default();
@@ -112,6 +113,7 @@ fn test_the_mark_ends_with_the_marked_closure() {
     assert!(panic_text(joined).contains("`probed` locked inside a task"));
 }
 
+/// Nested blocking-side marks are fine and the lock is still allowed inside them.
 #[test]
 fn test_marks_nest() {
     let held: Held<Probed> = Held::default();
@@ -127,9 +129,7 @@ fn test_marks_nest() {
         .unwrap();
 }
 
-// viewless-porridge: the kernel hands a commit to the projector from whatever
-// task made it, so the fold's own lock is taken on the blocking side too,
-// whatever thread dispatch was called on.
+/// The kernel hands a commit to the projector from whatever task made it, so the fold takes its own lock on the blocking side whichever thread dispatch was called on.
 #[test]
 fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
     use angzarr_embedded::angzarr_router::hpb::ProjectRequest;
@@ -162,7 +162,7 @@ fn test_a_fold_dispatched_from_a_task_takes_its_lock_on_the_blocking_side() {
     folded.expect("the fold did not panic").expect("it folded");
 }
 
-// Every reader goes through the one entry path the guard sits on.
+/// Every reader of a model (behind, next_of, last_recorded) goes through the one guarded entry path, so each is refused in a task.
 #[test]
 fn test_every_reader_of_a_model_is_refused_in_a_task() {
     let held: Held<Probed> = Held::default();

@@ -5,6 +5,7 @@
 use super::answered;
 use cli_support::Exit;
 
+/// A bare Enter, with or without carriage return or spaces, accepts the `[Y/n]` restart offer.
 #[test]
 fn a_bare_enter_is_a_yes() {
     for enter in ["\n", "\r\n", "  \n"] {
@@ -12,6 +13,7 @@ fn a_bare_enter_is_a_yes() {
     }
 }
 
+/// `y` and `yes` accept the restart offer in any case and with surrounding whitespace.
 #[test]
 fn y_and_yes_are_a_yes_however_written() {
     for yes in ["y\n", "Y", "yes", " YES \n", "Yes\r\n"] {
@@ -19,6 +21,8 @@ fn y_and_yes_are_a_yes_however_written() {
     }
 }
 
+/// `n`, `no` and any other answer, including near misses like `yep` or `ye`, decline the restart
+/// offer, so only a clear yes restarts.
 #[test]
 fn n_and_no_and_anything_else_are_a_no() {
     for no in [
@@ -28,16 +32,17 @@ fn n_and_no_and_anything_else_are_a_no() {
     }
 }
 
+/// A closed input declines the restart offer, where a bare Enter accepts it, so a piped or detached
+/// run never restarts unasked.
 #[test]
 fn a_closed_input_is_a_no_though_a_bare_enter_is_a_yes() {
     assert!(!answered(None));
     assert!(answered(Some("\n")));
 }
 
-// A session init launches is the run's own: one the run refuses (a config of a
-// newer generation, as the daemon's plan refuses it) is a launch failure with
-// the run's exit, 48, never a session that ended; one that ended is its code
-// and what it noticed.
+/// A session init launches is the run's own: one the run refuses (a config of a newer generation,
+/// as the daemon's plan refuses it) is a launch failure with the run's exit, 48, never a session
+/// that ended; one that ended is its code and what it noticed.
 #[test]
 fn a_session_the_run_refuses_is_a_launch_failure_with_its_exit() {
     let refused = run_control::Done::<run_control::Ended> {

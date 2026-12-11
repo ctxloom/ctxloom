@@ -29,6 +29,7 @@ fn said(refresh: &v1::ProjectRefresh) -> String {
     String::from_utf8(out).expect("utf-8")
 }
 
+/// A skipped refresh names what it would write and release per engine, and its apply line limits materialize to exactly those surfaces.
 #[test]
 fn test_writes_and_releases_are_named_and_the_apply_line_limits_materialize_to_them() {
     assert_eq!(
@@ -39,6 +40,7 @@ fn test_writes_and_releases_are_named_and_the_apply_line_limits_materialize_to_t
     );
 }
 
+/// A refused kind is named with its reason and fix, and no apply line is offered.
 #[test]
 fn test_a_refused_kind_is_named_with_its_reason_and_fix_and_has_no_apply_line() {
     let said = said(&refresh(&[], &[], &["hooks"]));

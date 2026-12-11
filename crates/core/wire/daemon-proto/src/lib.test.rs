@@ -3,13 +3,13 @@
 use super::{accepts_text, v1, v2, SchemaName};
 use prost::Name;
 
+/// A projection's `Any` is read by its type URL, so a session resource is named `/ctxloom.v1.Session`.
 #[test]
 fn test_a_session_is_named_by_its_full_name() {
     assert_eq!(v1::Session::type_url(), "/ctxloom.v1.Session");
 }
 
-// Slice 2 step 5 (S11): a refusal's status is the one its proto declares,
-// generated, never spelled in Rust.
+/// A refusal's gRPC status is the one its proto declares, generated and never spelled in Rust.
 #[test]
 fn test_each_refusal_declares_the_status_its_proto_says() {
     use crate::Refusal;
@@ -25,8 +25,7 @@ fn json<T: serde::Serialize>(value: &T) -> serde_json::Value {
     serde_json::to_value(value).expect("serializes")
 }
 
-// OQ-7: a default is left out, but a yes/no fact with presence prints
-// false; a count is a JSON number (OQ-12).
+/// In JSON a yes/no fact with presence prints `false`, a default is left out, a count is a number, and a list response writes its list even when empty.
 #[test]
 fn test_a_fact_with_presence_prints_false_and_a_default_is_left_out() {
     let preview = v1::DeleteBundleResponse {
@@ -65,9 +64,7 @@ fn test_a_fact_with_presence_prints_false_and_a_default_is_left_out() {
     );
 }
 
-// OQ-11: a free-form document is the JSON value itself (a Value, owner
-// ruling 2026-11-13), so an object's paths keep their shape and what is no
-// object is printed as written; OQ-12: a byte size is a decimal string.
+/// A free-form document prints as the JSON value itself, so an object keeps its shape and a non-object prints as written, and a byte size prints as a decimal string.
 #[test]
 fn test_a_document_is_the_value_itself_and_bytes_a_decimal_string() {
     use crate::google::protobuf::{value::Kind, ListValue, Struct, Value};
@@ -116,9 +113,7 @@ fn test_a_document_is_the_value_itself_and_bytes_a_decimal_string() {
     assert_eq!(json(&exported), serde_json::json!({"bytes": "4096"}));
 }
 
-// Review 4: the client's whole environment may hold a credential, so the
-// Debug of a variable, of the list and of a `Caller` carrying it names each
-// variable and shows no value (the convention of `run_ports::RedactedEnv`).
+/// The client's whole environment may hold a credential, so the Debug output of a variable, the list and a `Caller` carrying it names each variable and shows no value.
 #[test]
 fn test_a_callers_debug_names_its_variables_and_shows_no_value() {
     let var = |name: &str, value: &str| v1::EnvVar {
@@ -149,8 +144,7 @@ fn test_a_callers_debug_names_its_variables_and_shows_no_value() {
     assert!(format!("{caller:?}").contains("/work/demo"));
 }
 
-// The approval's `agent` (field 17) is dropped: an approval stored or served
-// with it still decodes, the rest intact, and the field is no longer carried.
+/// An approval stored or served with the dropped agent field (17) still decodes with the rest intact and the field is no longer carried.
 #[test]
 fn an_approval_with_the_dropped_agent_field_still_decodes_without_it() {
     use prost::Message;
@@ -171,6 +165,7 @@ fn an_approval_with_the_dropped_agent_field_still_decodes_without_it() {
 // nothing called them).
 const DELETED_RPCS: &[&str] = &["WatchTranscript", "DraftFragmentPremise", "ScaffoldConfig"];
 
+/// The service declares none of the RPCs that were deleted because nothing served or called them, since a declared RPC advertises a capability the daemon lacks.
 #[test]
 fn test_the_service_declares_no_rpc_that_was_deleted_unserved() {
     let set = crate::descriptors().expect("the descriptor set decodes");
@@ -191,9 +186,7 @@ fn test_the_service_declares_no_rpc_that_was_deleted_unserved() {
     assert!(still.is_empty(), "these RPCs are still declared: {still:?}");
 }
 
-// The held command is the one ctxloom message that carries an `Any`: its
-// proto3 JSON (which pbjson generates over the hand `Any` mapping) must read
-// back what it wrote, and its protobuf encoding must too.
+/// A held command, the one message carrying an `Any`, reads back what it wrote through both its proto3 JSON and its protobuf encoding.
 #[test]
 fn test_a_held_command_with_a_request_any_round_trips_through_json_and_the_wire() {
     use prost::Message;
@@ -217,7 +210,7 @@ fn test_a_held_command_with_a_request_any_round_trips_through_json_and_the_wire(
     assert_eq!(wire, command);
 }
 
-// The ranges a refusal says it accepts are `family=floor-current` text.
+/// The package ranges a refusal says it accepts render as `family=floor-current` text.
 #[test]
 fn the_accepted_ranges_are_rendered_as_family_floor_current_text() {
     let ranges = vec![
@@ -236,8 +229,7 @@ fn the_accepted_ranges_are_rendered_as_family_floor_current_text() {
     assert_eq!(accepts_text(&[]), "");
 }
 
-// The second package is a client's JSON too: its enum values print by their
-// prefixed names, an empty list is `[]`, and it names itself `ctxloom.v2`.
+/// The second package's JSON prints enum values by their prefixed names and an empty list as `[]`, and it names itself `ctxloom.v2`.
 #[test]
 fn test_the_second_package_prints_its_prefixed_enum_names_and_names_itself() {
     let row = v2::PullResult {

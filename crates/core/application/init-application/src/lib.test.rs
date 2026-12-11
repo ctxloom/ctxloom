@@ -21,9 +21,7 @@ impl Prompts for Catalog {
     }
 }
 
-// init.feature: "Init prompt emits the whole setup interview body", as the
-// project's catalog holds it (owner ruling 128), a line after it as Go
-// prints it.
+/// The init prompt is the whole setup interview body as the project's catalog holds it, ending in a newline, read from the catalog once.
 #[test]
 fn the_prompt_is_the_catalog_s_setup_interview() {
     let catalog = Catalog(Some("THE BODY"), RefCell::default());
@@ -31,7 +29,7 @@ fn the_prompt_is_the_catalog_s_setup_interview() {
     assert_eq!(*catalog.1.borrow(), 1);
 }
 
-// One the catalog lacks is its refusal, exit and all: no fallback.
+/// A catalog without a setup interview refuses with its own error and exit, with no built-in fallback.
 #[test]
 fn a_prompt_the_catalog_lacks_is_refused() {
     let refused = prompt(&Catalog(None, RefCell::default())).expect_err("refused");
@@ -39,7 +37,7 @@ fn a_prompt_the_catalog_lacks_is_refused() {
     assert_eq!(refused.cause.code(), "deps-application-default-needs-name");
 }
 
-// A catalog that names no companion's guidance carries none.
+/// A catalog that names no companion guidance yields none.
 #[test]
 fn test_a_catalog_carries_no_companion_guidance_by_default() {
     let catalog = Catalog(Some("interview"), RefCell::new(0));

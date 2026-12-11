@@ -2,6 +2,8 @@ use angzarr_embedded::markup::Policy;
 
 use crate::{ArmsDeadline, DeliverToDummy};
 
+/// A delivery policy is named from the invoking crate's package and type, so lifting
+/// the scheduler does not rename it.
 #[test]
 fn delivery_name_is_the_consumers_package_and_type() {
     // From the INVOKING crate's package, not the scheduler's: it does not
@@ -77,6 +79,8 @@ mod dummy {
         .events();
     }
 
+    /// A reach of the dummy's open deadline alarm records DeadlinePassed once, and a
+    /// later reach records nothing.
     #[test]
     fn a_matching_reach_is_recorded_once() {
         let mut h = harness();
@@ -90,6 +94,8 @@ mod dummy {
         ));
     }
 
+    /// A reach is ignored when no deadline is set, the alarm id differs, the instant
+    /// differs or the dummy is closed.
     #[test]
     fn a_reach_that_does_not_match_is_not_recorded() {
         let mut h = harness();
@@ -101,8 +107,8 @@ mod dummy {
         assert_eq!(reach(&mut h, DEADLINE_ALARM, 100, "closed"), 0);
     }
 
-    // A snapshot of the folded dummy restores it whole: the deadline, and
-    // whether it was closed and had passed.
+    /// A snapshot restores the dummy whole (deadline, closed, passed), so its snapshot
+    /// path cannot silently drop state.
     #[test]
     fn a_dummy_restored_from_its_snapshot_is_the_dummy_the_fold_made() {
         use angzarr_embedded::markup::Snapshots;
@@ -132,6 +138,8 @@ mod dummy {
             .is_none());
     }
 
+    /// The dummy's state is the fold of its events: setting a deadline, reaching it and
+    /// closing each show in the state.
     #[test]
     fn the_state_follows_the_events() {
         let mut h = harness();

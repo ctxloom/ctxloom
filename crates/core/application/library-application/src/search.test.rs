@@ -59,9 +59,9 @@ fn located(kind: &str, query: &str) -> Vec<(String, Option<Located>)> {
         .collect()
 }
 
-// Each kind is located by its bundle's catalog name and its own name: a
-// skill without its row's `<bundle>/` prefix, a project profile in the bundle
-// `project`, an MCP server in the bundle that ships it.
+/// Each kind is located by its bundle's catalog name and its own name: a
+/// skill without its row's `<bundle>/` prefix, a project profile in the bundle
+/// `project`, an MCP server in the bundle that ships it.
 #[test]
 fn test_each_local_hit_is_located_in_its_bundle() {
     assert_eq!(
@@ -93,9 +93,9 @@ fn assembled(request: AssembleRequest) -> Assembled {
         .expect("assembled")
 }
 
-// An assembly's profiles are located by the key each ask resolved to, each
-// fragment it used by the reference it loaded by, with the form it used; and
-// its token estimate is the context's.
+/// An assembly's profiles are located by the key each ask resolved to, each
+/// fragment it used by the reference it loaded by, with the form it used; and
+/// its token estimate is the context's.
 #[test]
 fn test_an_assembly_locates_its_profiles_and_fragments_and_their_forms() {
     let by_profile = assembled(AssembleRequest {
@@ -130,9 +130,9 @@ fn test_an_assembly_locates_its_profiles_and_fragments_and_their_forms() {
     assert!(named.tokens > 0);
 }
 
-// A reference is located by its bundle as the catalog names it, however it
-// is spelled; a companion's by its own reference; one whose bundle the
-// catalog does not hold, or that names no item, nowhere.
+/// A reference is located by its bundle as the catalog names it, however it
+/// is spelled; a companion's by its own reference; one whose bundle the
+/// catalog does not hold, or that names no item, nowhere.
 #[test]
 fn test_a_reference_is_located_by_the_catalog_or_nowhere() {
     let found = library()
@@ -196,10 +196,10 @@ fn stale_notice(reference: &str) -> String {
     format!("fragment {reference}")
 }
 
-// atomic_writes.feature, "A distilled form is used only while it matches its
-// source" (T30, S51): a distilled form whose source changed since is not
-// used, its original is, and the assembly says it is stale; a fresh one is
-// used and nothing is said.
+/// atomic_writes.feature, "A distilled form is used only while it matches its
+/// source" (T30, S51): a distilled form whose source changed since is not
+/// used, its original is, and the assembly says it is stale; a fresh one is
+/// used and nothing is said.
 #[test]
 fn test_an_assembly_uses_a_stale_distilled_form_s_original_and_says_so() {
     let ask = AssembleRequest {
@@ -223,8 +223,8 @@ fn test_an_assembly_uses_a_stale_distilled_form_s_original_and_says_so() {
     assert_eq!(said(&none.notices), [stale_notice(&reference)]);
 }
 
-// A dry run says it as the assembly does, and preferring the original says
-// nothing of a stale form, since none was going to be used.
+/// A dry run says it as the assembly does, and preferring the original says
+/// nothing of a stale form, since none was going to be used.
 #[test]
 fn test_a_dry_run_says_a_stale_distilled_form_and_the_original_preferred_says_nothing() {
     let edited = || library_with(&[("fragments/dist.md", "long form, edited by hand\n")]);
@@ -258,9 +258,9 @@ fn test_a_dry_run_says_a_stale_distilled_form_and_the_original_preferred_says_no
     assert!(quiet.notices.is_empty(), "{:?}", quiet.notices);
 }
 
-// S51: `fragment show` judges the distilled form now: fresh is served when
-// asked for, stale is not (its original is, and it is said), and none is
-// none; doctor's listing names each stale form by its reference.
+/// S51: `fragment show` judges the distilled form now: fresh is served when
+/// asked for, stale is not (its original is, and it is said), and none is
+/// none; doctor's listing names each stale form by its reference.
 #[test]
 fn test_show_and_the_stale_listing_judge_the_distilled_form_now() {
     use library::distill::DistilledState;
@@ -314,8 +314,8 @@ fn test_show_and_the_stale_listing_judge_the_distilled_form_now() {
     );
 }
 
-// bundle show and bundle show: a stale form is said stale, and never viewed
-// as the distilled form.
+/// bundle show and bundle show: a stale form is said stale, and never viewed
+/// as the distilled form.
 #[test]
 fn test_bundle_show_says_a_stale_form_and_view_serves_its_original() {
     let edited = library_with(&[("fragments/dist.md", "edited\n")]);

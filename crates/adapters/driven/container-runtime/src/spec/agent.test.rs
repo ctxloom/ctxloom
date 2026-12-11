@@ -186,6 +186,8 @@ fn planned_with_secret(host: &str) -> (MountPlan, Chosen) {
     (mounts, chosen)
 }
 
+/// A secret file layer renders as a read-only bind at /run/secrets/NAME without exposing its
+/// contents, validates on both clis, and is refused if shown anywhere else.
 #[test]
 fn a_secret_file_renders_as_a_read_only_bind_at_run_secrets_and_validates() {
     let (plan, chosen) = planned_with_secret("/s/token");
@@ -209,6 +211,8 @@ fn a_secret_file_renders_as_a_read_only_bind_at_run_secrets_and_validates() {
     );
 }
 
+/// A planned project renders its project mount writable and its protected paths read-only,
+/// and validates on both podman and docker.
 #[test]
 fn a_plan_renders_every_mount_ro_where_planned_and_validates_on_both_clis() {
     let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -226,6 +230,8 @@ fn a_plan_renders_every_mount_ro_where_planned_and_validates_on_both_clis() {
     }
 }
 
+/// Env variables are rendered by name only, with interactive and the image and program at the
+/// end.
 #[test]
 fn the_env_names_are_rendered_without_values_and_the_create_flags_follow() {
     let (plan, _) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -235,6 +241,8 @@ fn the_env_names_are_rendered_without_values_and_the_create_flags_follow() {
     assert!(text.ends_with("ctxloom-agent:latest /ctxloom"), "{text}");
 }
 
+/// Podman renders all masks as one colon-joined mask option over the container paths, with no
+/// tmpfs.
 #[test]
 fn podman_renders_one_mask_option_with_the_container_paths() {
     let (plan, chosen) = planned(&tree("/h"), "/h", vec![]);
@@ -249,6 +257,8 @@ fn podman_renders_one_mask_option_with_the_container_paths() {
     assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
 }
 
+/// Docker has no mask option, so a masked file is covered by a read-only bind of the cover
+/// file and a masked directory by a read-only tmpfs.
 #[test]
 fn docker_renders_a_cover_file_bind_for_a_file_and_a_readonly_tmpfs_for_a_directory() {
     let (plan, chosen) = planned(&tree("/h"), "/h", vec![]);
@@ -267,6 +277,8 @@ fn docker_renders_a_cover_file_bind_for_a_file_and_a_readonly_tmpfs_for_a_direct
     assert_eq!(check(Cli::Docker, &plan, &chosen), Ok(()));
 }
 
+/// The daemon discovery file is hidden by masking its directory, and its name never appears
+/// in the argv.
 #[test]
 fn the_discovery_file_is_masked_through_its_directory_on_both_clis() {
     let (plan, _) = planned(&tree("/h"), "/h", vec![]);
@@ -277,6 +289,8 @@ fn the_discovery_file_is_masked_through_its_directory_on_both_clis() {
     }
 }
 
+/// A mask path containing a colon cannot be rendered in podman's colon-joined option and is
+/// refused there, while docker accepts it.
 #[test]
 fn a_mask_path_with_a_colon_is_refused_on_podman() {
     let (mut plan, _) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -289,6 +303,7 @@ fn a_mask_path_with_a_colon_is_refused_on_podman() {
     assert!(agent_of(Cli::Docker, plan).is_ok());
 }
 
+/// Masking a file on docker without a cover file to bind over it is refused as cover-missing.
 #[test]
 fn a_file_mask_on_docker_without_a_cover_file_is_refused() {
     let (plan, _) = planned(&tree("/h"), "/h", vec![]);
@@ -330,6 +345,8 @@ fn agent_fields(cli: Cli, plan: MountPlan) -> AgentSpec {
     }
 }
 
+/// A path variable such as HOME may be given a literal value, rendered as NAME=value, and
+/// validates.
 #[test]
 fn a_path_variable_is_rendered_as_a_literal_and_judged_allowed() {
     let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -346,6 +363,8 @@ fn a_path_variable_is_rendered_as_a_literal_and_judged_allowed() {
     assert_eq!(spec.validate(&chosen, &Protected::empty()), Ok(()));
 }
 
+/// A literal value for a name that is not a path variable is refused, and the secret does not
+/// appear in the error.
 #[test]
 fn a_literal_for_a_name_that_is_no_path_variable_is_refused() {
     let (plan, _) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -358,6 +377,8 @@ fn a_literal_for_a_name_that_is_no_path_variable_is_refused() {
     assert!(!format!("{refused:?}{refused}").contains("sk-secret"));
 }
 
+/// Validation refuses an argv in which a credential is passed as NAME=value, without echoing
+/// the value.
 #[test]
 fn a_credential_rendered_as_name_equals_value_is_refused_by_validate() {
     let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -376,6 +397,7 @@ fn a_credential_rendered_as_name_equals_value_is_refused_by_validate() {
 
 // ---- the proofs ---------------------------------------------------------
 
+/// A mount source that is not in canonical form (doubled or trailing slashes) is refused.
 #[test]
 fn a_src_that_is_not_canonical_is_refused() {
     let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -386,6 +408,8 @@ fn a_src_that_is_not_canonical_is_refused() {
     );
 }
 
+/// A mount that no user map or layer declaration chose is refused as not chosen, so the plan
+/// cannot add mounts the user did not ask for.
 #[test]
 fn a_mapped_mount_without_a_user_map_is_refused_and_a_layer_mount_without_a_declaration_is_refused()
 {
@@ -417,6 +441,8 @@ fn a_mapped_mount_without_a_user_map_is_refused_and_a_layer_mount_without_a_decl
     );
 }
 
+/// A protected path under a mount that has no overlay is refused as overlay-missing, naming
+/// the path.
 #[test]
 fn a_rendered_argv_missing_an_overlay_for_a_protected_path_under_a_mount_is_refused() {
     let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -431,6 +457,7 @@ fn a_rendered_argv_missing_an_overlay_for_a_protected_path_under_a_mount_is_refu
     );
 }
 
+/// An overlay of a protected path mounted writable instead of read-only is refused.
 #[test]
 fn an_overlay_with_the_wrong_mode_is_refused() {
     let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -438,6 +465,7 @@ fn an_overlay_with_the_wrong_mode_is_refused() {
     assert_eq!(why(check(Cli::Podman, &plan, &chosen)), Why::OverlayMode);
 }
 
+/// An overlay at a path that does not exist on the host is refused.
 #[test]
 fn an_overlay_at_an_absent_path_is_refused() {
     let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -450,6 +478,8 @@ fn an_overlay_at_an_absent_path_is_refused() {
     assert_eq!(found.why, Why::OverlayAtAbsent);
 }
 
+/// When a mount covers the ctxloom home, a missing mask over a sensitive path such as keys is
+/// refused, either as differing from the plan's masks or as missing.
 #[test]
 fn a_rendered_argv_missing_a_mask_under_a_mount_covering_the_ctxloom_home_is_refused() {
     let (mut plan, chosen) = planned(&tree("/h"), "/h", vec![]);
@@ -470,6 +500,7 @@ fn a_rendered_argv_missing_a_mask_under_a_mount_covering_the_ctxloom_home_is_ref
     );
 }
 
+/// A mask laid over another mount's destination is refused.
 #[test]
 fn a_mask_over_another_mounts_destination_is_refused() {
     let (mut plan, chosen) = planned(&tree("/h"), "/h", vec![]);
@@ -483,6 +514,7 @@ fn a_mask_over_another_mounts_destination_is_refused() {
     assert_eq!(found.why, Why::MaskOverMount);
 }
 
+/// A map that shows the home as-is needs no mask, and the plan validates without one.
 #[test]
 fn a_map_saying_as_is_needs_no_mask_under_it() {
     let (plan, chosen) = planned(
@@ -494,6 +526,8 @@ fn a_map_saying_as_is_needs_no_mask_under_it() {
     assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
 }
 
+/// A missing anchor mount for an ancestor of a protective mount is refused, naming the
+/// ancestor.
 #[test]
 fn a_rendered_argv_missing_an_anchor_for_an_ancestor_of_a_protective_mount_is_refused() {
     let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -507,6 +541,8 @@ fn a_rendered_argv_missing_an_anchor_for_an_ancestor_of_a_protective_mount_is_re
     );
 }
 
+/// A writable map over the home plans and validates on both clis, and removing an
+/// intermediate anchor is refused.
 #[test]
 fn a_rw_home_map_plans_and_then_validates() {
     let t = tree("/h/work/p");
@@ -527,6 +563,7 @@ fn a_rw_home_map_plans_and_then_validates() {
     );
 }
 
+/// A mount that protects nothing under a writable map needs no anchors above it.
 #[test]
 fn a_non_protective_mount_under_a_rw_map_needs_no_anchor() {
     let t = tree("/w/lp")
@@ -541,6 +578,7 @@ fn a_non_protective_mount_under_a_rw_map_needs_no_anchor() {
     assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
 }
 
+/// Two mounts at one destination in the rendered argv are refused.
 #[test]
 fn a_rendered_argv_with_two_mounts_at_one_destination_is_refused() {
     let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -552,6 +590,7 @@ fn a_rendered_argv_with_two_mounts_at_one_destination_is_refused() {
     );
 }
 
+/// A mount listed before its ancestor is refused, since the later ancestor would hide it.
 #[test]
 fn a_rendered_argv_listing_a_descendant_before_its_ancestor_is_refused() {
     let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -560,6 +599,8 @@ fn a_rendered_argv_listing_a_descendant_before_its_ancestor_is_refused() {
     assert_eq!(found, Why::AncestorAfterDescendant);
 }
 
+/// An overlay or anchor whose source is not derived from its enclosing mount's source is
+/// refused.
 #[test]
 fn a_rendered_argv_with_an_overlay_or_anchor_source_not_derived_from_its_mount_is_refused() {
     let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -576,6 +617,8 @@ fn a_rendered_argv_with_an_overlay_or_anchor_source_not_derived_from_its_mount_i
     );
 }
 
+/// Overlay sources under a map that remaps host to a different target derive from that map
+/// and validate.
 #[test]
 fn a_session_directory_style_overlay_under_a_non_identity_map_derives_from_that_map() {
     let t = tree("/w/p");
@@ -589,8 +632,8 @@ fn a_session_directory_style_overlay_under_a_non_identity_map_derives_from_that_
     assert_eq!(check(Cli::Podman, &plan, &chosen), Ok(()));
 }
 
-// An overlay the plan has no use for, because its protected path is not
-// there, is no refusal: only a mount AT that image is.
+/// A protected path that does not exist and is shown by no mount needs no overlay; only a
+/// mount at that path would be refused.
 #[test]
 fn a_protected_path_that_is_absent_and_shown_by_no_mount_is_no_refusal() {
     let (plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);
@@ -604,8 +647,8 @@ fn a_protected_path_that_is_absent_and_shown_by_no_mount_is_no_refusal() {
     );
 }
 
-// A map saying `masked` gets its mask however its host and target line up:
-// without the mask the ctxloom home shows through it.
+/// A masked map over the home is refused when a mask is missing, since otherwise the ctxloom
+/// home shows through it.
 #[test]
 fn a_masked_map_over_the_home_is_refused_when_its_mask_is_missing() {
     let t = tree("/h/work/p");
@@ -626,8 +669,8 @@ fn a_masked_map_over_the_home_is_refused_when_its_mask_is_missing() {
     );
 }
 
-// The project mount alone is protective under a writable map: each ancestor
-// must be a mount too, however many anchors the plan already lists above it.
+/// A project mount under a writable map needs each of its ancestors anchored, however many
+/// anchors the plan already lists above it.
 #[test]
 fn a_project_under_a_rw_map_is_protective_and_needs_its_ancestors_anchored() {
     let bare = FakeTree::new().dir("/r/a/b/p/.git/hooks");
@@ -647,8 +690,8 @@ fn a_project_under_a_rw_map_is_protective_and_needs_its_ancestors_anchored() {
     );
 }
 
-// A project mount whose nearest enclosing mount is no user map is not
-// protective: nothing under it needs anchoring.
+/// A checkout mounted under a project that has no user map above it is not protective and
+/// needs no anchor.
 #[test]
 fn a_checkout_under_a_project_and_no_map_needs_no_anchor() {
     let (mut plan, chosen) = planned(&tree("/w/p"), "/w/p", vec![]);

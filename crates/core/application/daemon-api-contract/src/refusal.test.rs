@@ -12,8 +12,8 @@ fn code_of(refusal: &Any) -> String {
         .unwrap_or_default()
 }
 
-// The daemon's own refusals, each under the status its proto declares, and
-// told in this crate's words.
+/// The daemon's own refusals, each under the status its proto declares, and
+/// told in this crate's words.
 #[test]
 fn the_daemons_own_refusals_are_told_in_its_words() {
     let hosting = ApiRefusal::of(&v1::DaemonHosting {
@@ -65,7 +65,7 @@ fn the_daemons_own_refusals_are_told_in_its_words() {
     }
 }
 
-// A registration's refusals are the sessions domain's, told in its words.
+/// A registration's refusals are the sessions domain's, told in its words.
 #[test]
 fn a_registrations_refusals_are_the_sessions_domains() {
     let changed = Any::from_msg(&sessions_proto::v1::ProjectIdentityMismatch {
@@ -80,7 +80,7 @@ fn a_registrations_refusals_are_the_sessions_domains() {
     assert_eq!(code_of(&mismatch), "sessions-project-harp-mismatch");
 }
 
-// A refusal of a type no crate here knows is none of these.
+/// A refusal of a type no crate here knows is none of these.
 #[test]
 fn an_unknown_refusal_is_none() {
     let other = Any {
@@ -90,8 +90,8 @@ fn an_unknown_refusal_is_none() {
     assert_eq!(rejection_of(&other), None);
 }
 
-// Step 10c U11: an apply's refusals, stale or unanswered, are the
-// daemon's own, carrying what they name.
+/// Step 10c U11: an apply's refusals, stale or unanswered, are the
+/// daemon's own, carrying what they name.
 #[test]
 fn an_applys_refusals_are_the_daemons() {
     let stale = Any::from_msg(&v1::PlanStale {
@@ -118,7 +118,7 @@ fn an_applys_refusals_are_the_daemons() {
     );
 }
 
-// A configuration's refusals are the daemon's own, told in its words.
+/// A configuration's refusals are the daemon's own, told in its words.
 #[test]
 fn a_configurations_refusals_are_the_daemons() {
     let age = Any::from_msg(&v1::AgeInvalid {
@@ -169,7 +169,7 @@ fn a_configurations_refusals_are_the_daemons() {
     );
 }
 
-// A project with no name is the sessions domain's refusal.
+/// A project with no name is the sessions domain's refusal.
 #[test]
 fn an_unnamed_project_is_the_sessions_domains() {
     let unnamed = Any::from_msg(&sessions_proto::v1::UnnamedProject {
@@ -199,8 +199,8 @@ fn kept(plan_harp: &str) -> Any {
     .unwrap()
 }
 
-// A refused removal names the session its plan names, else the one its
-// resource name ends with.
+/// A refused removal names the session its plan names, else the one its
+/// resource name ends with.
 #[test]
 fn a_refused_removal_names_its_session() {
     let removal = |harp: &str| {
@@ -217,7 +217,7 @@ fn a_refused_removal_names_its_session() {
     assert_eq!(rejection_of(&kept("")), removal("amber-swift-owl"));
 }
 
-// A refused request id says which id it refused, under its own code.
+/// A refused request id says which id it refused, under its own code.
 #[test]
 fn a_refused_request_id_displays_its_code_and_the_id() {
     let refused = ApiRejection::RequestIdInvalid {
@@ -230,7 +230,7 @@ fn a_refused_request_id_displays_its_code_and_the_id() {
     );
 }
 
-// A refused stream id says which id it refused, under its own code.
+/// A refused stream id says which id it refused, under its own code.
 #[test]
 fn a_refused_stream_id_displays_its_code_and_the_id() {
     let refused = ApiRejection::StreamIdInvalid {
@@ -243,7 +243,7 @@ fn a_refused_stream_id_displays_its_code_and_the_id() {
     );
 }
 
-// Each diagnostic displays as its code and its args.
+/// Each diagnostic displays as its code and its args.
 #[test]
 fn the_diagnostics_display_their_code_and_args() {
     let said = |d: &dyn std::fmt::Display| d.to_string();
@@ -345,9 +345,9 @@ fn the_diagnostics_display_their_code_and_args() {
     );
 }
 
-// A missing session is said by its harp, read from the resource name the
-// daemon holds it under (`SessionName`). A name that is not a session's is
-// said whole: its last segment is not a harp, and naming it as one misleads.
+/// A missing session is said by its harp, read from the resource name the
+/// daemon holds it under (`SessionName`). A name that is not a session's is
+/// said whole: its last segment is not a harp, and naming it as one misleads.
 #[test]
 fn test_a_missing_session_names_its_harp_only_when_the_name_is_a_session_name() {
     let said = |name: &str| {
@@ -366,10 +366,10 @@ fn test_a_missing_session_names_its_harp_only_when_the_name_is_a_session_name() 
     );
 }
 
-// Step 10a U2: a library read's refusal is the library domain's own typed
-// refusal, under its message's status, and the client maps it back by its
-// type to the same rejection (PlanRejected: what a read refuses); every
-// rejection packs.
+/// Step 10a U2: a library read's refusal is the library domain's own typed
+/// refusal, under its message's status, and the client maps it back by its
+/// type to the same rejection (PlanRejected: what a read refuses); every
+/// rejection packs.
 #[test]
 fn a_library_refusal_travels_as_the_domains_own_and_comes_back_by_its_type() {
     use library_tree::LibraryTreeRejection as Why;
@@ -429,10 +429,10 @@ fn cause_code() -> String {
     .to_string()
 }
 
-// Step 10a U2 (E5): a library read's decline is its typed refusal; an
-// adapter's failure is a failure, said in its own words (step 10b U9: its
-// code AND args, so a served import of a source that is not there names
-// it, as in process).
+/// Step 10a U2 (E5): a library read's decline is its typed refusal; an
+/// adapter's failure is a failure, said in its own words (step 10b U9: its
+/// code AND args, so a served import of a source that is not there names
+/// it, as in process).
 #[test]
 fn a_library_decline_is_refused_and_a_failure_failed() {
     let declined = super::app_error(&library_application::AppError::NoBundlesDir);
@@ -456,9 +456,9 @@ fn a_library_decline_is_refused_and_a_failure_failed() {
     assert!(args.iter().any(|arg| arg.value == "nowhere"), "{args:?}");
 }
 
-// A deps error that is no read model's decline, but declines, rides as
-// `LibraryDeclined` with its own code; one that failed is said in its own
-// words.
+/// A deps error that is no read model's decline, but declines, rides as
+/// `LibraryDeclined` with its own code; one that failed is said in its own
+/// words.
 #[test]
 fn a_deps_decline_rides_as_its_cause_and_a_failure_keeps_its_words() {
     let declined = super::deps_error(&deps_application::AppError::DefaultNeedsName);
@@ -494,11 +494,11 @@ fn a_deps_decline_rides_as_its_cause_and_a_failure_keeps_its_words() {
     );
 }
 
-// Step 10c U10: a setup use case's error is the call's, never in band: a
-// decline its typed refusal `SetupDeclined`, fatal findings
-// `SetupFatalFindings`, each its cause's own code and args; a failure said
-// in its own words. Back at the client each is its own diagnostic again,
-// at the exit its class says: 20, 21, 10.
+/// Step 10c U10: a setup use case's error is the call's, never in band: a
+/// decline its typed refusal `SetupDeclined`, fatal findings
+/// `SetupFatalFindings`, each its cause's own code and args; a failure said
+/// in its own words. Back at the client each is its own diagnostic again,
+/// at the exit its class says: 20, 21, 10.
 #[test]
 fn a_setup_error_is_the_calls_typed_refusal_or_failure_at_its_own_exit() {
     use exit_code::Exit;
@@ -525,8 +525,8 @@ fn a_setup_error_is_the_calls_typed_refusal_or_failure_at_its_own_exit() {
     }
 }
 
-// The session actions' refusals cross the wire as typed messages of their
-// own and read back as the API's rejections.
+/// The session actions' refusals cross the wire as typed messages of their
+/// own and read back as the API's rejections.
 #[test]
 fn the_session_actions_refusals_read_back_as_the_apis() {
     let harp = "brisk-copper-moth".to_string();
@@ -545,8 +545,8 @@ fn the_session_actions_refusals_read_back_as_the_apis() {
     }
 }
 
-// A client version mismatch names both stamps (`unknown` for a client that
-// named none) and the client's kind in a person's word.
+/// A client version mismatch names both stamps (`unknown` for a client that
+/// named none) and the client's kind in a person's word.
 #[test]
 fn a_client_revision_newer_names_the_package_and_the_daemons_current() {
     let wire = Any::from_msg(&v1::ClientRevisionNewer {
@@ -573,8 +573,8 @@ fn range(family: &str, floor: u32, current: u32) -> v1::PackageRange {
     }
 }
 
-// A request that offered nothing reads back with what it sent and what the
-// daemon accepts.
+/// A request that offered nothing reads back with what it sent and what the
+/// daemon accepts.
 #[test]
 fn a_client_revision_unoffered_names_the_offer_and_what_is_accepted() {
     let wire = Any::from_msg(&v1::ClientRevisionUnoffered {
@@ -591,6 +591,8 @@ fn a_client_revision_unoffered_names_the_offer_and_what_is_accepted() {
     );
 }
 
+/// A setup fatal-findings refusal reads back as the fatal-findings rejection
+/// carrying its cause's own code.
 #[test]
 fn a_setup_fatal_findings_refusal_reads_back_as_the_fatal_findings_cause() {
     let wire = Any::from_msg(&v1::SetupFatalFindings {
@@ -608,8 +610,8 @@ fn a_setup_fatal_findings_refusal_reads_back_as_the_fatal_findings_cause() {
     }
 }
 
-// A draining daemon, a client of another API revision and a home that is
-// gone are each their own rejection, with their fields.
+/// A draining daemon, a client of another API revision and a home that is
+/// gone are each their own rejection, with their fields.
 #[test]
 fn the_daemons_state_refusals_read_back_with_their_fields() {
     let draining = Any::from_msg(&v1::DaemonDraining {

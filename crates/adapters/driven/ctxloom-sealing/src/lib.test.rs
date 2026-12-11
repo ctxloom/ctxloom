@@ -75,6 +75,8 @@ fn keys(key: &str) -> KeySet {
         .unwrap()
 }
 
+/// A sealed value does not contain the plaintext and opens back to it with the same key set
+/// and field.
 #[test]
 fn a_secret_sealed_opens_with_the_same_set_and_is_not_the_secret() {
     let set = keys(KEY);
@@ -90,6 +92,7 @@ fn a_secret_sealed_opens_with_the_same_set_and_is_not_the_secret() {
     );
 }
 
+/// A sealed value is bound to its field name, so opening it under another field fails.
 #[test]
 fn a_sealed_value_opens_for_its_own_field_alone() {
     let set = keys(KEY);
@@ -100,6 +103,8 @@ fn a_sealed_value_opens_for_its_own_field_alone() {
     ));
 }
 
+/// Sealing the same plaintext twice gives different ciphertexts, so equal secrets are not
+/// recognisable.
 #[test]
 fn sealing_twice_gives_two_values() {
     let set = keys(KEY);
@@ -109,6 +114,8 @@ fn sealing_twice_gives_two_values() {
     );
 }
 
+/// Opening a value sealed to a key the current set no longer holds fails as an unknown key
+/// that names the missing key's id.
 #[test]
 fn a_value_sealed_to_a_key_the_set_lost_is_an_unknown_key_naming_its_id() {
     let old = keys(OLD);
@@ -121,6 +128,8 @@ fn a_value_sealed_to_a_key_the_set_lost_is_an_unknown_key_naming_its_id() {
     assert_eq!(key_id, old.current().id);
 }
 
+/// A key set identifies keys by id and fingerprint, its Debug output never shows key
+/// material, and announcing it happens once across all clones.
 #[test]
 fn a_key_set_names_its_keys_by_id_and_fingerprint_and_debug_shows_no_key() {
     let set = keys(KEY);
@@ -131,8 +140,8 @@ fn a_key_set_names_its_keys_by_id_and_fingerprint_and_debug_shows_no_key() {
     assert!(!set.clone().announce(), "told once, by any clone");
 }
 
-// Owner ruling 2026-11-27: ctxloom generates a project's key at its first
-// sealing and keeps it itself.
+/// A project's first sealing generates a 256-bit key and keeps it in ctxloom's home under the
+/// project's id, the same key thereafter and none in the repository.
 #[test]
 fn a_project_with_no_stored_key_gets_one_generated_and_kept() {
     let home = home();
@@ -153,6 +162,7 @@ fn a_project_with_no_stored_key_gets_one_generated_and_kept() {
     assert_eq!(host().read_dir(root.root()).unwrap().len(), 0);
 }
 
+/// The generated key file is readable by its owner alone (0600) where the host keeps modes.
 #[test]
 fn the_generated_key_is_private_to_its_owner() {
     let home = home();
@@ -169,26 +179,51 @@ fn the_generated_key_is_private_to_its_owner() {
     }
 }
 
-// The `.env` is not a key source: a project's `.env` naming seal keys, with
-// no env template anywhere, changes nothing about the key, and no key of it
-// rides beside the stored one.
+/// Plants a `.env` holding `text` in every directory `key_set` touches under `home`: ctxloom's
+/// home, `keys/`, the project's key directory and its legacy directory. A key read from any of
+/// them would be a key the stored file does not hold.
+fn plant_dotenvs(home: &Path, text: &str) -> Vec<std::path::PathBuf> {
+    let key_dir = stored_key_path(home, "p-1").parent().unwrap().to_path_buf();
+    let dirs = [
+        home.to_path_buf(),
+        key_dir.parent().unwrap().to_path_buf(),
+        key_dir,
+        legacy_key_path(home, "p-1").parent().unwrap().to_path_buf(),
+    ];
+    dirs.iter()
+        .map(|dir| {
+            let path = dir.join(".env");
+            put_at(&path, text);
+            path
+        })
+        .collect()
+}
+
+/// A `.env` naming seal keys, in every directory the key lookup touches, changes nothing: the
+/// stored key stands and no key from a `.env` rides beside it.
 #[test]
 fn the_canary_test_template_free() {
     let home = home();
     store_key(home.root(), KEY);
-    let root = project(Some(&format!(
-        "CTXLOOM_SEAL_KEY={OTHER}\nCTXLOOM_SEAL_KEY_PREVIOUS={OLD}\nexport CTXLOOM_SEAL_KEY={OTHER}\n"
-    )));
+    let dotenvs = plant_dotenvs(
+        home.root(),
+        &format!(
+            "CTXLOOM_SEAL_KEY={OTHER}\nCTXLOOM_SEAL_KEY_PREVIOUS={OLD}\nexport CTXLOOM_SEAL_KEY={OTHER}\n"
+        ),
+    );
     let set = StoredSecrets::new(host(), home.root())
         .key_set("demo", &evidence())
         .unwrap();
-    assert!(host().exists(&root.root().join(".env")).unwrap());
+    for dotenv in &dotenvs {
+        assert!(host().exists(dotenv).unwrap(), "{dotenv:?} is still there");
+    }
     assert_eq!(
         set.current().id,
         keys(KEY).current().id,
         "the stored key stands"
     );
     assert_ne!(set.current().id, keys(OTHER).current().id);
+    assert_ne!(set.current().id, keys(OLD).current().id);
     assert!(
         set.earlier().is_empty(),
         "no key of the .env rides beside it"
@@ -197,8 +232,8 @@ fn the_canary_test_template_free() {
     assert_eq!(AngzarrSealer.open(&set, "A", &sealed).unwrap(), b"v");
 }
 
-// Two first launches of one project race to ONE key: the file is moved in
-// without replacing, and each reads back the one that stands.
+/// Concurrent first sealings of one project settle on one key, since the file is moved in
+/// without replacing, and no loser's file is left.
 #[test]
 fn concurrent_first_sealings_make_one_key() {
     let home = Arc::new(home());
@@ -230,6 +265,8 @@ fn concurrent_first_sealings_make_one_key() {
     assert_eq!(kept, ["seal.key"], "no stray file of a loser");
 }
 
+/// A project id that is a path (such as `../escape`) is refused as a seal failure and no
+/// directory is made for it.
 #[test]
 fn a_project_name_that_is_a_path_has_no_key_directory() {
     let home = home();
@@ -243,8 +280,8 @@ fn a_project_name_that_is_a_path_has_no_key_directory() {
     assert!(!host().exists(&home.root().join("escape")).unwrap());
 }
 
-// A stored key that is no key is refused naming the project and the stored
-// key's path, never the value and never `.env`.
+/// A stored key that is not 64 hex characters is refused as a bad key naming the project and
+/// stored file, never the value or the .env.
 #[test]
 fn a_key_that_is_no_key_is_refused_naming_the_stored_path_not_the_value() {
     for bad in ["not hex", "0101", &"zz".repeat(32)] {
@@ -267,8 +304,8 @@ fn mode_of(path: &Path) -> Option<os::Mode> {
     host().metadata(path).unwrap().mode
 }
 
-// The key lives in `keys/<id>/`, a directory that holds only keys: both
-// directories 0700, the file 0600, nothing under `projects/`.
+/// The key lives at keys/<project id>/seal.key with private (0700) directories and nothing is
+/// put under projects/.
 #[test]
 fn the_key_is_made_under_keys_with_private_directories() {
     let home = home();
@@ -290,7 +327,8 @@ fn the_key_is_made_under_keys_with_private_directories() {
     }
 }
 
-// A key at the old place is moved once; afterwards the old place is never read.
+/// A key at the legacy location is moved to the new one once, and a file later reappearing at
+/// the old place is not a second source.
 #[test]
 fn a_key_at_the_old_place_is_moved_once_and_never_read_there_again() {
     let home = home();
@@ -308,7 +346,8 @@ fn a_key_at_the_old_place_is_moved_once_and_never_read_there_again() {
     );
 }
 
-// F2: one identity. An empty project id has no key; two projects have two keys.
+/// A project with an empty id has no key and makes no keys directory, while two projects with
+/// different ids get different keys.
 #[test]
 fn a_project_with_no_id_has_no_key_and_two_projects_have_two() {
     let home = home();
@@ -333,7 +372,8 @@ fn a_project_with_no_id_has_no_key_and_two_projects_have_two() {
     assert_ne!(a.current().id, b.current().id);
 }
 
-// A directory of the key's place that is a link is not followed.
+/// A key directory that is a symlink is not followed: sealing fails with no key and nothing
+/// is written through the link.
 #[test]
 fn a_linked_key_directory_is_refused_and_nothing_is_written_through_it() {
     let home = home();
@@ -351,7 +391,8 @@ fn a_linked_key_directory_is_refused_and_nothing_is_written_through_it() {
     assert!(host().read_dir(elsewhere.root()).unwrap().is_empty());
 }
 
-// A stored key readable by others is made private, not trusted as it is.
+/// A stored key found with looser permissions is tightened to 0600 rather than trusted as it
+/// is.
 #[test]
 fn a_stored_key_that_others_could_read_is_made_private() {
     let home = home();
@@ -369,18 +410,22 @@ fn a_stored_key_that_others_could_read_is_made_private() {
     assert_eq!(mode_of(&path).unwrap(), os::Mode::from_bits(0o600));
 }
 
-// With no stored key, a `.env` that names one is no help: the key is generated.
+/// With no stored key, a `.env` naming one, in every directory the key lookup touches, is no
+/// help: a key is generated instead, and it is the one stored.
 #[test]
 fn a_dotenv_naming_a_key_does_not_become_the_projects_key() {
     let home = home();
-    let _root = project(Some(&format!("CTXLOOM_SEAL_KEY={OTHER}\n")));
+    plant_dotenvs(home.root(), &format!("CTXLOOM_SEAL_KEY={OTHER}\n"));
     let set = StoredSecrets::new(host(), home.root())
         .key_set("demo", &evidence())
         .unwrap();
     assert_ne!(set.current().id, keys(OTHER).current().id);
+    let stored = read_text(&stored_key_path(home.root(), "p-1"));
+    assert_ne!(stored.trim(), OTHER, "the stored key is a generated one");
 }
 
-// F3: the memo's stamp is the key's content, so a same-length replacement differs.
+/// The key digest used as a memo stamp reflects the key's content, so a same-length
+/// replacement differs and an absent key has none.
 #[test]
 fn the_key_digest_tells_a_same_length_replacement_apart() {
     let home = home();
@@ -403,6 +448,8 @@ fn read_text(path: &Path) -> String {
     host().read_to_string(path).unwrap()
 }
 
+/// Export writes the key to a new 0600 file named by the caller and leaves the stored key
+/// untouched.
 #[test]
 fn export_writes_the_key_to_a_new_private_file_and_nothing_else() {
     let home = home();
@@ -417,6 +464,8 @@ fn export_writes_the_key_to_a_new_private_file_and_nothing_else() {
     assert_eq!(read_text(&stored_key_path(home.root(), "p-1")).trim(), KEY);
 }
 
+/// Export refuses an existing destination, leaves it as it was and does not put the key in
+/// the error.
 #[test]
 fn export_refuses_to_overwrite_a_file_and_leaves_it_as_it_was() {
     let home = home();
@@ -433,6 +482,8 @@ fn export_refuses_to_overwrite_a_file_and_leaves_it_as_it_was() {
     assert!(!error.to_string().contains(KEY));
 }
 
+/// Export of a project that has no key is a no-key refusal that writes no file and makes no
+/// key.
 #[test]
 fn export_of_a_project_with_no_key_is_a_no_key_refusal_and_writes_no_file() {
     let home = home();
@@ -447,8 +498,8 @@ fn export_of_a_project_with_no_key_is_a_no_key_refusal_and_writes_no_file() {
     );
 }
 
-// The backup survives a power loss only once its directory entry is durable:
-// the destination's parent is synced after the file is made.
+/// Export syncs the destination's directory after creating the file, so the backup survives a
+/// power loss.
 #[test]
 fn export_syncs_the_destinations_directory_after_creating_the_file() {
     let home = home();
@@ -471,9 +522,8 @@ fn export_syncs_the_destinations_directory_after_creating_the_file() {
     assert!(made < synced, "{calls:?}");
 }
 
-// `O_EXCL` does not follow a link at the final component: a dangling link in
-// the destination's place is an existing path, refused, and nothing is
-// written through it.
+/// Export onto a dangling symlink counts as an existing path and is refused, writing nothing
+/// through the link.
 #[test]
 fn export_onto_a_dangling_symlink_is_refused_and_writes_through_nothing() {
     let home = home();
@@ -493,6 +543,7 @@ fn export_onto_a_dangling_symlink_is_refused_and_writes_through_nothing() {
     );
 }
 
+/// Export into a directory that does not exist is a key-file refusal.
 #[test]
 fn export_into_a_missing_directory_is_a_key_file_refusal() {
     let home = home();
@@ -504,9 +555,8 @@ fn export_into_a_missing_directory_is_a_key_file_refusal() {
     assert!(matches!(error, SealingError::KeyFile { .. }), "{error:?}");
 }
 
-// An import source is read as a key file or not at all: a FIFO with no writer
-// would block the daemon's thread forever, a device or an enormous file would
-// exhaust its memory, and none of them is a key.
+/// Importing from a FIFO is refused promptly, rather than blocking the daemon's thread on a
+/// pipe with no writer.
 #[cfg(unix)]
 #[test]
 fn import_of_a_fifo_is_refused_without_blocking() {
@@ -534,6 +584,7 @@ fn import_of_a_fifo_is_refused_without_blocking() {
     );
 }
 
+/// Importing from a device file is refused and installs no key.
 #[cfg(unix)]
 #[test]
 fn import_of_a_device_is_refused_and_installs_nothing() {
@@ -545,6 +596,8 @@ fn import_of_a_device_is_refused_and_installs_nothing() {
     assert!(!host().exists(&stored_key_path(home.root(), "p-1")).unwrap());
 }
 
+/// Importing an oversized file is refused naming the file but not its content, and installs
+/// nothing.
 #[test]
 fn import_of_an_oversized_file_is_refused_naming_the_file_not_the_content() {
     let home = home();
@@ -560,8 +613,8 @@ fn import_of_an_oversized_file_is_refused_naming_the_file_not_the_content() {
     assert!(!host().exists(&stored_key_path(home.root(), "p-1")).unwrap());
 }
 
-// The cap is on the file, not the key: whitespace around a key is fine up to
-// 256 bytes and no further.
+/// The import size cap is on the file, not the key: 256 bytes (key plus whitespace) are
+/// accepted and 257 refused.
 #[test]
 fn import_reads_up_to_256_bytes_and_refuses_one_more() {
     let src = Rooted::temp().unwrap();
@@ -578,6 +631,8 @@ fn import_reads_up_to_256_bytes_and_refuses_one_more() {
     );
 }
 
+/// Importing into a project with no key installs it privately, and the project then seals
+/// with that key.
 #[test]
 fn import_installs_a_key_when_the_project_has_none() {
     let home = home();
@@ -602,6 +657,8 @@ fn import_installs_a_key_when_the_project_has_none() {
     );
 }
 
+/// Importing the key a project already has, in any hex case, is reported unchanged and
+/// changes nothing.
 #[test]
 fn import_of_the_same_key_changes_nothing() {
     let home = home();
@@ -615,6 +672,8 @@ fn import_of_the_same_key_changes_nothing() {
     assert_eq!(read_text(&stored_key_path(home.root(), "p-1")).trim(), KEY);
 }
 
+/// Importing a different key over an existing one is refused as a conflict, the stored key
+/// stands, and neither key appears in the error.
 #[test]
 fn import_of_a_different_key_is_refused_and_the_stored_key_stands() {
     let home = home();
@@ -632,6 +691,8 @@ fn import_of_a_different_key_is_refused_and_the_stored_key_stands() {
     assert!(!error.to_string().contains(OTHER) && !error.to_string().contains(KEY));
 }
 
+/// Importing a file that is not a key, or is missing, is refused naming the file and never
+/// the value, and installs nothing.
 #[test]
 fn import_of_a_file_that_is_no_key_or_is_missing_is_refused_naming_the_file_not_the_value() {
     let home = home();
@@ -651,6 +712,7 @@ fn import_of_a_file_that_is_no_key_or_is_missing_is_refused_naming_the_file_not_
     assert!(!host().exists(&stored_key_path(home.root(), "p-1")).unwrap());
 }
 
+/// A project with no id can neither export nor import a key.
 #[test]
 fn a_project_with_no_id_can_neither_export_nor_import() {
     let home = home();
@@ -666,6 +728,7 @@ fn a_project_with_no_id_can_neither_export_nor_import() {
     ));
 }
 
+/// A key exported from one home and imported into a fresh home yields the same key set there.
 #[test]
 fn export_then_import_on_a_fresh_home_gives_the_same_key() {
     let a = home();
@@ -679,8 +742,8 @@ fn export_then_import_on_a_fresh_home_gives_the_same_key() {
     assert_eq!(first.current().id, second.current().id);
 }
 
-// Replacing a key is destructive (what it sealed no longer opens): the purge
-// build's alone.
+/// Replacing installs a different key over the stored one with private permissions (purge
+/// build only, since what the old key sealed no longer opens).
 #[cfg(feature = "purge")]
 #[test]
 fn replace_installs_a_different_key_over_the_stored_one() {
@@ -706,8 +769,8 @@ fn exists(path: &Path) -> bool {
     host().symlink_metadata(path).is_ok()
 }
 
-// A crash between the temp's write and its move leaves `seal.key.<hex>.tmp`
-// beside the key: the sweep removes exactly that, and says how many.
+/// The sweep removes exactly the orphan seal.key.<hex>.tmp a crash leaves beside a key,
+/// reports how many, and leaves the key and every similarly named file.
 #[test]
 fn the_sweep_removes_an_orphan_temp_and_leaves_the_key_and_every_other_file() {
     let home = home();
@@ -738,6 +801,7 @@ fn the_sweep_removes_an_orphan_temp_and_leaves_the_key_and_every_other_file() {
     assert_eq!(sweep_orphan_temps(&*host(), home.root()), 0);
 }
 
+/// The sweep covers every project's key directory and counts every orphan.
 #[test]
 fn the_sweep_counts_each_orphan_in_every_project_directory() {
     let home = home();
@@ -753,6 +817,8 @@ fn the_sweep_counts_each_orphan_in_every_project_directory() {
     assert_eq!(sweep_orphan_temps(&*host(), home.root()), 4);
 }
 
+/// The sweep removes temp-named files only directly inside keys/<id>/, not at the legacy
+/// place, home, deeper or loose in keys/.
 #[test]
 fn the_sweep_touches_nothing_outside_keys() {
     let home = home();
@@ -771,8 +837,8 @@ fn the_sweep_touches_nothing_outside_keys() {
     }
 }
 
-// A link is never followed: not a keys directory that is one, and not a temp
-// that is one.
+/// The sweep never follows a linked project directory and never removes a temp that is itself
+/// a link.
 #[test]
 fn the_sweep_follows_no_link() {
     let home = home();
@@ -799,6 +865,8 @@ fn the_sweep_follows_no_link() {
     assert!(exists(&target));
 }
 
+/// A keys directory that is itself a symlink is not entered, so nothing outside it is
+/// removed.
 #[test]
 fn the_sweep_through_a_linked_keys_directory_removes_nothing() {
     let home = home();
@@ -812,6 +880,7 @@ fn the_sweep_through_a_linked_keys_directory_removes_nothing() {
     assert!(exists(&outside));
 }
 
+/// The sweep with no keys directory removes nothing and reports zero.
 #[test]
 fn the_sweep_with_no_keys_directory_is_zero() {
     let home = home();

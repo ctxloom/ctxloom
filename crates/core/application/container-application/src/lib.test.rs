@@ -237,7 +237,8 @@ fn with_images<'a>(
     )
 }
 
-// "An unknown backend is a usage error, and the real ones are named".
+/// An unknown backend is a usage error: check is refused with exit refused and names the real
+/// backends.
 #[test]
 fn check_of_an_unknown_backend_is_refused_naming_the_real_ones() {
     let files = Files::default();
@@ -252,8 +253,8 @@ fn check_of_an_unknown_backend_is_refused_naming_the_real_ones() {
     assert_eq!(error.exit(), Exit::REFUSED);
 }
 
-// "The text report labels every axis": with no runtime every axis still
-// answers, and no probe outcome fails the command.
+/// With no container runtime every axis of the check still answers and no probe outcome fails
+/// the command.
 #[test]
 fn check_with_no_runtime_still_answers_every_axis() {
     let files = Files::default();
@@ -279,8 +280,8 @@ fn check_with_no_runtime_still_answers_every_axis() {
     );
 }
 
-// "With no backend named, the text report still names one": the engine
-// default; "(unresolved)" only when there is none at all.
+/// With no backend named the check reports the engine default, and "(unresolved)" only when
+/// there is none at all.
 #[test]
 fn check_with_no_backend_resolves_the_default() {
     let files = Files::default();
@@ -296,8 +297,8 @@ fn check_with_no_backend_resolves_the_default() {
     assert_eq!(report.backend, "(unresolved)");
 }
 
-// "The capability check is diagnostic-only": the markers, the reachable
-// runtime and the agent image's presence are reported as found.
+/// The check reports as found: the in-container markers, the reachable runtime, the agent image
+/// and its presence, and the shared-fs probe, with no guidance needed.
 #[test]
 fn check_reports_the_runtime_the_markers_and_the_image() {
     let files = Files::default();
@@ -332,7 +333,8 @@ fn check_reports_the_runtime_the_markers_and_the_image() {
     assert!(report.guidance.is_empty(), "{:?}", report.guidance);
 }
 
-// "Build validates its backend before touching any daemon".
+/// Build validates its backend first, so an unknown one is refused before any runtime is
+/// touched.
 #[test]
 fn build_of_an_unknown_backend_is_refused_before_any_daemon_is_touched() {
     let files = Files::default();
@@ -342,8 +344,7 @@ fn build_of_an_unknown_backend_is_refused_before_any_daemon_is_touched() {
     assert!(matches!(error, ContainerError::UnknownBackend { .. }));
 }
 
-// prune: "A --runtime ctxloom does not know is refused, naming the ones it
-// does".
+/// A --runtime ctxloom does not know is refused with exit refused, naming the ones it does.
 #[test]
 fn prune_of_an_unknown_runtime_is_refused_naming_the_known_ones() {
     let files = Files::default();
@@ -358,8 +359,8 @@ fn prune_of_an_unknown_runtime_is_refused_naming_the_known_ones() {
     assert_eq!(error.exit(), Exit::REFUSED);
 }
 
-// prune: "With no container runtime on this machine, prune exits 3 rather
-// than reporting a clean sweep".
+/// With no container runtime on the machine, prune is refused rather than reporting a clean
+/// sweep, planned or applied.
 #[test]
 fn prune_with_no_runtime_is_refused() {
     let files = Files::default();
@@ -372,7 +373,8 @@ fn prune_with_no_runtime_is_refused() {
     }
 }
 
-// scaffold: "Scaffolding writes a devcontainer seeded from the default base".
+/// Scaffold writes a .devcontainer with the default base as its Dockerfile and the stock
+/// devcontainer.json.
 #[test]
 fn scaffold_writes_a_devcontainer_seeded_from_the_default_base() {
     let files = Files::default();
@@ -394,8 +396,7 @@ fn scaffold_writes_a_devcontainer_seeded_from_the_default_base() {
     assert!(BASE.contains("FROM"));
 }
 
-// scaffold: "An existing devcontainer is refused and left untouched" and "A
-// root .devcontainer.json is a devcontainer too".
+/// An existing devcontainer, folder or root .devcontainer.json, is refused and left untouched.
 #[test]
 fn scaffold_refuses_an_existing_devcontainer_and_writes_nothing() {
     for existing in [".devcontainer/Dockerfile", ".devcontainer.json"] {
@@ -420,8 +421,8 @@ fn scaffold_refuses_an_existing_devcontainer_and_writes_nothing() {
     }
 }
 
-// tooling: the instructions are the owner's words, with the registered
-// companions' declarations beside them.
+/// Tooling returns the owner's instructions with each registered companion's declaration beside
+/// them.
 #[test]
 fn tooling_carries_the_instructions_and_the_declarations() {
     let files = Files::default();
@@ -446,6 +447,8 @@ fn tooling_carries_the_instructions_and_the_declarations() {
     assert_eq!(report.declarations[0].content, "TOOLING-DECL-TOOLED");
 }
 
+/// With no companion declaring tooling, the report still carries the instructions and no
+/// declarations.
 #[test]
 fn tooling_with_nothing_declared_has_no_declarations() {
     let files = Files::default();
@@ -456,11 +459,8 @@ fn tooling_with_nothing_declared_has_no_declarations() {
     assert!(!report.instructions.is_empty());
 }
 
-// strung-faucet (the check-message half): a container demand IS enforced. A
-// child demanding a container starts through the daemon with no host
-// fallback, so with no runtime the guidance says the agent is refused rather
-// than started on the host (what `isolation-axes-no-runtime` says), never that
-// runtimes are "not enforced yet" or that the agent "runs on the host".
+/// A container demand is enforced, so with no runtime the guidance says the agent is refused
+/// rather than started on the host, never that it runs on the host or is not enforced yet.
 #[test]
 fn the_guidance_says_a_container_demand_is_refused_not_run_on_the_host() {
     let files = Files::default();
@@ -480,7 +480,8 @@ fn the_guidance_says_a_container_demand_is_refused_not_run_on_the_host() {
     }
 }
 
-// The same when a runtime is installed and its daemon does not answer.
+/// When a runtime is installed but its daemon does not answer, the guidance says so and that a
+/// container demand is refused, not run on the host.
 #[test]
 fn the_guidance_for_an_unanswering_runtime_says_the_demand_is_refused() {
     let files = Files::default();
@@ -518,7 +519,7 @@ fn beta() -> Machine {
     }
 }
 
-// Build with no runtime is refused as prune is: exit 48, not a clean build.
+/// Build with no runtime is refused as prune is, not reported as a clean build.
 #[test]
 fn build_with_no_runtime_is_refused() {
     let files = Files::default();
@@ -529,8 +530,8 @@ fn build_with_no_runtime_is_refused() {
     assert_eq!(error.exit(), Exit::REFUSED);
 }
 
-// `container build` builds the engine's image under the first reachable
-// runtime, and builds nothing when the image is already there.
+/// Build makes the engine's image under the first reachable runtime and builds nothing when the
+/// image is already there.
 #[test]
 fn build_builds_the_missing_image_and_leaves_a_present_one_alone() {
     let files = Files::default();
@@ -555,8 +556,8 @@ fn build_builds_the_missing_image_and_leaves_a_present_one_alone() {
     assert!(there.built.borrow().is_empty());
 }
 
-// The project's settings reach the choice: a compose devcontainer as the
-// base refuses the build with the port's own error, and nothing is built.
+/// The project's base settings reach the image choice: a compose devcontainer refuses the build
+/// with the port's own error and builds nothing, and a local base is chosen as local.
 #[test]
 fn build_passes_the_projects_base_settings_to_the_choice() {
     let files = Files::default();
@@ -587,8 +588,8 @@ fn build_passes_the_projects_base_settings_to_the_choice() {
     );
 }
 
-// prune: a dry run lists the superseded agent images and removes none;
-// `--yes` removes them; the current engines' images are never candidates.
+/// A prune dry run lists the superseded agent images and removes none, --yes removes them, and
+/// the current engines' images are never candidates.
 #[test]
 fn prune_plans_the_superseded_images_and_removes_them_only_when_told() {
     let files = Files::default();
@@ -618,7 +619,7 @@ fn prune_plans_the_superseded_images_and_removes_them_only_when_told() {
     assert!(done.failed.is_empty());
 }
 
-// A removal the runtime refuses is named and the rest are still removed.
+/// A removal the runtime refuses is named as failed and the remaining images are still removed.
 #[test]
 fn prune_names_an_image_it_could_not_remove_and_removes_the_rest() {
     let files = Files::default();
@@ -634,9 +635,8 @@ fn prune_names_an_image_it_could_not_remove_and_removes_the_rest() {
     assert_eq!(*images.removed.borrow(), ["old-b"]);
 }
 
-// untimed-buckwheat: each image's fate is told as it is known, so the first
-// removal is heard before the second image is touched (it was mapped from the
-// finished report, after every removal).
+/// Each image's fate is told as it is known, so the first removal is heard before the second
+/// image is touched.
 #[test]
 fn prune_tells_each_removal_before_the_next_image_is_touched() {
     let files = Files::default();
@@ -665,7 +665,7 @@ fn prune_tells_each_removal_before_the_next_image_is_touched() {
     );
 }
 
-// A refused removal is told as kept, a plan as would-remove.
+/// A refused removal is told as kept, a removed one as removed, and a plan as would-remove.
 #[test]
 fn prune_tells_a_refused_removal_as_kept_and_a_plan_as_would_remove() {
     let files = Files::default();
@@ -685,7 +685,7 @@ fn prune_tells_a_refused_removal_as_kept_and_a_plan_as_would_remove() {
     assert_eq!(outcomes(true), [PruneOutcome::Kept, PruneOutcome::Removed]);
 }
 
-// With no engine to build for there is nothing to build: a refusal.
+/// With no engine to build for there is nothing to build: a refusal.
 #[test]
 fn build_with_no_default_engine_is_refused() {
     let files = Files::default();
@@ -722,7 +722,7 @@ fn machine_rooted(runtimes: &[(&str, bool)], rootless: Option<&str>) -> Machine 
     }
 }
 
-// Only a runtime that answers can build, and `--runtime` narrows to that one.
+/// Only a runtime that answers can build, and --runtime narrows the choice to that one.
 #[test]
 fn build_considers_only_reachable_runtimes_narrowed_by_name() {
     let files = Files::default();
@@ -745,7 +745,8 @@ fn build_considers_only_reachable_runtimes_narrowed_by_name() {
     assert_eq!(build(&mixed, None).unwrap(), "beta");
 }
 
-// The check names an installed runtime whose daemon is down, and probes nothing.
+/// The check names an installed runtime whose daemon is down, says the probe is skipped, and
+/// probes no image.
 #[test]
 fn check_of_a_runtime_whose_daemon_is_down_says_so_and_probes_no_image() {
     let files = Files::default();
@@ -763,7 +764,7 @@ fn check_of_a_runtime_whose_daemon_is_down_says_so_and_probes_no_image() {
     assert_eq!(report.guidance.len(), 1);
 }
 
-// An absent image is guided to its build, not left silent.
+/// An absent agent image is guided to its build rather than left silent.
 #[test]
 fn check_of_a_reachable_runtime_without_the_image_says_how_to_get_it() {
     let files = Files::default();
@@ -783,7 +784,7 @@ fn check_of_a_reachable_runtime_without_the_image_says_how_to_get_it() {
     );
 }
 
-// What the runtime said while it built reaches the caller's log, line by line.
+/// What the runtime says while it builds reaches the caller's log line by line.
 #[test]
 fn build_tells_the_log_what_the_runtime_said() {
     let files = Files::default();
@@ -794,9 +795,8 @@ fn build_tells_the_log_what_the_runtime_said() {
     assert_eq!(lines, vec!["building img-mock".to_string()]);
 }
 
-// Every sample says its code under this crate's prefix (Display is the code
-// then the args, never English), and its catalog message uses exactly its
-// args.
+/// Every diagnostic sample displays its code under the crate prefix, and its catalog message
+/// uses exactly its args.
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     let samples = diagnostic_samples();
@@ -833,8 +833,8 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     }
 }
 
-// The shipped Containerfiles carry exactly the approved pins, and the base
-// asks no Node of a user base.
+/// The shipped base is debian trixie-slim pinned by index digest and asks no Node of a user
+/// base.
 #[test]
 fn the_base_is_debian_trixie_pinned_by_index_digest_without_node() {
     assert!(BASE.contains(
@@ -847,6 +847,8 @@ fn the_base_is_debian_trixie_pinned_by_index_digest_without_node() {
     assert!(words.contains("debian-family with apt and glibc"));
 }
 
+/// The claude layer pins the native binary by version and checksum, verifies it, and stops
+/// self-updates.
 #[test]
 fn the_claude_layer_pins_the_native_binary_by_checksum_and_stops_updates() {
     assert!(CLAUDE_CODE_LAYER.contains("ARG CLAUDE_VERSION=2.1.334\n"));
@@ -858,6 +860,8 @@ fn the_claude_layer_pins_the_native_binary_by_checksum_and_stops_updates() {
     assert!(CLAUDE_CODE_LAYER.contains("FROM ${BASE_IMAGE}\n"));
 }
 
+/// The opencode layer pins the glibc tarball by version and checksum and verifies it, with no
+/// musl or baseline build.
 #[test]
 fn the_opencode_layer_pins_the_glibc_tarball_by_checksum() {
     assert!(OPENCODE_LAYER.contains("ARG OPENCODE_VERSION=1.19.6\n"));
@@ -870,7 +874,7 @@ fn the_opencode_layer_pins_the_glibc_tarball_by_checksum() {
     assert!(OPENCODE_LAYER.contains("FROM ${BASE_IMAGE}\n"));
 }
 
-// With no backend there is no image to probe with.
+/// With no backend there is no image to probe with, and the check says so.
 #[test]
 fn check_with_no_backend_names_no_image_and_probes_nothing() {
     let files = Files::default();
@@ -886,10 +890,9 @@ fn check_with_no_backend_names_no_image_and_probes_nothing() {
     );
 }
 
-// `container build` with no `--container-tool` builds under the machine's rootless
-// runtime, the one the daemon starts a rootless child under, though another
-// runtime answers first. `--runtime` still overrides. A machine whose
-// answering runtimes are none rootless builds nothing.
+/// Build with no --runtime uses the machine's rootless selection, the runtime the daemon starts
+/// a rootless child under, not the first to answer; --runtime still overrides and no rootless
+/// runtime builds nothing.
 #[test]
 fn build_with_no_runtime_builds_under_the_rootless_selection_not_the_first_to_answer() {
     let files = Files::default();
@@ -907,8 +910,8 @@ fn build_with_no_runtime_builds_under_the_rootless_selection_not_the_first_to_an
     ));
 }
 
-// check reports about the runtime build and the launcher use: the machine's
-// rootless selection, not the first runtime that answers.
+/// When two runtimes answer, the check reports the same rootless runtime that build and launch
+/// use.
 #[test]
 fn check_reports_the_runtime_build_uses_when_two_answer() {
     let files = Files::default();
@@ -945,8 +948,8 @@ fn check_reports_the_runtime_build_uses_when_two_answer() {
     assert_eq!(built.runtime, report.runtime);
 }
 
-// With no rootless runtime answering, check still reports the one that
-// answers, and says build and launch will refuse.
+/// When no rootless runtime answers, the check still reports the one that does and says build
+/// and launch will refuse.
 #[test]
 fn check_says_when_no_rootless_runtime_answers_though_another_does() {
     let files = Files::default();

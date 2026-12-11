@@ -53,7 +53,9 @@ use tonic::server::NamedService;
 use tonic::{Code, Request, Response, Status};
 
 mod runner;
-pub use runner::{Attachment, ControlEvents, Registry, RunnerServer, Unsent};
+pub use runner::{
+    Attachment, ControlEvents, CoordinatedWrites, Registry, RunnerServer, RunnerWrites, Unsent,
+};
 
 /// How many of a watched run's events wait for its caller to read them.
 const WATCH_BUFFER: usize = 16;
@@ -1113,7 +1115,14 @@ impl Ctxloom for Served {
                     next = events.next_event() => next,
                     () = tell.closed() => return,
                 };
-                let Some(event) = next else { return };
+                let event = match next {
+                    Ok(Some(event)) => event,
+                    Ok(None) => return,
+                    Err(error) => {
+                        let _ = tell.send(Err(status_of_error(error))).await;
+                        return;
+                    }
+                };
                 if tell.send(Ok(event)).await.is_err() {
                     return;
                 }

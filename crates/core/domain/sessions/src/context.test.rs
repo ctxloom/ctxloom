@@ -4,9 +4,9 @@ fn paths(paths: &[&str]) -> Vec<String> {
     paths.iter().map(|path| path.to_string()).collect()
 }
 
-// A change touches a loadout where one of its paths is in a bundle the
-// loadout names, or is the tree's config (in every loadout): named
-// sorted, each once; a change of another bundle touches nothing.
+/// A change touches a loadout where one of its paths is in a bundle the
+/// loadout names, or is the tree's config (in every loadout): named
+/// sorted, each once; a change of another bundle touches nothing.
 #[test]
 fn a_change_touches_the_bundles_a_loadout_names_and_the_config() {
     let dev = vec!["demo".to_string()];
@@ -24,7 +24,7 @@ fn a_change_touches_the_bundles_a_loadout_names_and_the_config() {
     assert!(super::touched(&dev, &paths(&["remotes.yaml"])).is_empty());
 }
 
-// A path a loadout draws on is kept, sorted, each once; the rest is not.
+/// A path a loadout draws on is kept, sorted, each once; the rest is not.
 #[test]
 fn a_loadout_draws_on_the_paths_in_its_bundles_and_the_config() {
     let dev = vec!["demo".to_string()];
@@ -38,8 +38,8 @@ fn a_loadout_draws_on_the_paths_in_its_bundles_and_the_config() {
     );
 }
 
-// A change is owed past the covered position; with none covered, when it was
-// recorded after the loadout.
+/// A change is owed past the covered position; with none covered, when it was
+/// recorded after the loadout.
 #[test]
 fn a_change_is_owed_past_the_covered_position_or_after_the_loadout() {
     let at = |seconds| angzarr_embedded::Timestamp { seconds, nanos: 0 };

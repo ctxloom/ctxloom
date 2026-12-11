@@ -119,6 +119,7 @@ fn refused(archive: &[u8]) -> ArchiveError {
 
 // ---- packing
 
+/// A package packed and unpacked comes back byte for byte, with entries sorted by path.
 #[test]
 fn test_a_package_survives_a_round_trip_byte_for_byte() {
     let packed = pack("reviewer", &package()).unwrap();
@@ -129,6 +130,7 @@ fn test_a_package_survives_a_round_trip_byte_for_byte() {
     assert_eq!(got.entries, want);
 }
 
+/// Packing the same package gives the same bytes whatever order the files are given in.
 #[test]
 fn test_packing_is_deterministic_and_does_not_depend_on_the_order_given() {
     let mut reversed = package();
@@ -139,6 +141,8 @@ fn test_packing_is_deterministic_and_does_not_depend_on_the_order_given() {
     );
 }
 
+/// The archive is a zip with every entry under the package directory, and unix modes of
+/// 0644 for files and 0755 for executables.
 #[test]
 fn test_the_archive_is_the_skills_api_shape() {
     let packed = pack("reviewer", &package()).unwrap();
@@ -161,6 +165,7 @@ fn test_the_archive_is_the_skills_api_shape() {
     assert_eq!(modes, [0o100_644, 0o100_644, 0o100_755]);
 }
 
+/// Packing a package with no files is refused rather than producing an empty archive.
 #[test]
 fn test_there_is_nothing_to_pack_in_an_empty_package() {
     assert_eq!(
@@ -171,6 +176,7 @@ fn test_there_is_nothing_to_pack_in_an_empty_package() {
     );
 }
 
+/// An empty file and a large one both survive a round trip.
 #[test]
 fn test_an_empty_file_and_a_big_one_both_round_trip() {
     let big = vec![b'x'; 200_000];
@@ -181,6 +187,8 @@ fn test_an_empty_file_and_a_big_one_both_round_trip() {
 
 // ---- unpacking
 
+/// A stored (uncompressed) entry is read as well as a deflated one, and directory marker
+/// entries are skipped.
 #[test]
 fn test_a_stored_entry_is_read_as_well_as_a_deflated_one() {
     let archive = zip(&[
@@ -191,7 +199,8 @@ fn test_a_stored_entry_is_read_as_well_as_a_deflated_one() {
     assert_eq!(got.entries, [entry("SKILL.md", b"hello", false)]);
 }
 
-// Go: mode normalization keeps the exec bit and nothing else
+/// Of an entry's mode, only the executable bit is kept; any execute bit makes the file
+/// executable.
 #[test]
 fn test_the_mode_gives_the_exec_bit_and_nothing_else() {
     let archive = zip(&[
@@ -209,6 +218,7 @@ fn test_the_mode_gives_the_exec_bit_and_nothing_else() {
     assert_eq!(exec, [("a", true), ("b", false), ("c", true), ("d", true)]);
 }
 
+/// An archive from a host that keeps no unix mode gives no executable bit.
 #[test]
 fn test_an_archive_from_a_host_without_unix_modes_has_no_exec_bit() {
     let mut raw = Raw::file("p/a", b"1");
@@ -217,6 +227,7 @@ fn test_an_archive_from_a_host_without_unix_modes_has_no_exec_bit() {
     assert_eq!(got.entries, [entry("a", b"1", false)]);
 }
 
+/// Empty input, gzip or text that is not a zip is refused as unrecognized.
 #[test]
 fn test_what_is_no_zip_is_refused() {
     assert_eq!(
@@ -231,6 +242,8 @@ fn test_what_is_no_zip_is_refused() {
     assert_eq!(refused(b"PK"), ArchiveError::Unrecognized);
 }
 
+/// A truncated zip is refused as invalid, and a flipped data byte is caught by the
+/// checksum.
 #[test]
 fn test_a_truncated_or_corrupted_zip_is_refused() {
     let packed = pack("reviewer", &package()).unwrap();
@@ -257,6 +270,7 @@ fn test_a_truncated_or_corrupted_zip_is_refused() {
     );
 }
 
+/// An archive with no entries, or only a directory marker, holds no package.
 #[test]
 fn test_an_empty_archive_and_a_marker_alone_hold_no_package() {
     assert_eq!(refused(&zip(&[])), ArchiveError::Empty);
@@ -268,7 +282,8 @@ fn test_an_empty_archive_and_a_marker_alone_hold_no_package() {
     );
 }
 
-// Go: zip-slip, absolute paths, the second top-level name
+/// Absolute paths, parent-directory traversal and malformed names (backslashes, empty
+/// segments, NUL) are each refused with their own error.
 #[test]
 fn test_a_path_that_would_leave_the_package_is_refused() {
     for (name, want) in [
@@ -320,6 +335,8 @@ fn test_a_path_that_would_leave_the_package_is_refused() {
     }
 }
 
+/// Every entry must sit under the one top-level directory; a second directory or a loose
+/// file is refused.
 #[test]
 fn test_an_entry_outside_the_one_top_level_directory_is_refused() {
     let archive = zip(&[Raw::file("p/SKILL.md", b"a"), Raw::file("q/x", b"b")]);
@@ -335,6 +352,8 @@ fn test_an_entry_outside_the_one_top_level_directory_is_refused() {
     assert!(matches!(refused(&archive), ArchiveError::ForeignTop { .. }));
 }
 
+/// A symbolic link is refused as a link, and device, pipe and socket entries are refused
+/// as special files.
 #[test]
 fn test_a_link_or_a_special_file_is_refused() {
     for (mode, link) in [
@@ -361,6 +380,7 @@ fn test_a_link_or_a_special_file_is_refused() {
     }
 }
 
+/// The same path twice, or a path that is both a file and a directory, is refused.
 #[test]
 fn test_the_same_path_twice_is_refused() {
     let archive = zip(&[Raw::file("p/a", b"1"), Raw::file("p/a", b"2")]);
@@ -379,6 +399,7 @@ fn test_the_same_path_twice_is_refused() {
     );
 }
 
+/// More entries than the limit allows are refused, and exactly the limit is accepted.
 #[test]
 fn test_more_entries_than_allowed_are_refused() {
     let archive = zip(&[
@@ -401,7 +422,8 @@ fn test_more_entries_than_allowed_are_refused() {
     assert!(unpack(&archive, &limits).is_ok());
 }
 
-// Go: the archive's own size fields are never trusted
+/// The byte limit counts what is actually inflated, never the sizes the headers claim, so
+/// a small archive of zeros cannot expand past it.
 #[test]
 fn test_more_bytes_than_allowed_are_refused_by_what_is_read_not_what_is_claimed() {
     let big = vec![0u8; 5_000];
@@ -441,6 +463,7 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     encoder.finish().unwrap()
 }
 
+/// An encrypted entry or an unsupported compression method is refused, naming the entry.
 #[test]
 fn test_an_encrypted_entry_or_an_odd_method_is_refused() {
     let mut encrypted = Raw::file("p/SKILL.md", b"x");
@@ -462,6 +485,8 @@ fn test_an_encrypted_entry_or_an_odd_method_is_refused() {
     );
 }
 
+/// Every archive error has a code in the `library-archive-` namespace and a localizable
+/// message.
 #[test]
 fn test_every_error_is_localized() {
     for sample in diagnostic_samples() {
@@ -499,6 +524,8 @@ fn go_package() -> Vec<Entry> {
     ]
 }
 
+/// An archive written by Go's skill exporter, with data descriptors and pre-DOS dates,
+/// imports byte for byte.
 #[test]
 fn test_an_archive_written_by_gos_exporter_imports_byte_for_byte() {
     let got = unpack(GO_ARCHIVE, &Limits::default()).unwrap();
@@ -506,6 +533,8 @@ fn test_an_archive_written_by_gos_exporter_imports_byte_for_byte() {
     assert_eq!(got.entries, go_package());
 }
 
+/// The archive this build packs holds the same entries as the one Go's exporter packs for
+/// the same package.
 #[test]
 fn test_what_rust_packs_holds_what_gos_exporter_packs() {
     // Same package, names and modes: the two archives hold the same entries
@@ -594,8 +623,8 @@ fn zip64(entries: &[(&str, &[u8], Option<u64>)]) -> Vec<u8> {
     out
 }
 
-// A zip64 archive inside the limits is an archive like any other: the limits,
-// not the container's width, are the defence.
+/// A zip64 archive within the limits is read like any other: the limits, not the
+/// container's width, are the defence.
 #[test]
 fn test_a_zip64_archive_within_the_limits_is_taken() {
     let archive = zip64(&[("p/SKILL.md", b"hello", None), ("p/a/b", b"world", None)]);
@@ -610,6 +639,8 @@ fn test_a_zip64_archive_within_the_limits_is_taken() {
     );
 }
 
+/// A zip64 archive is held to the same byte limit, refused both on a size it claims and
+/// on what it holds.
 #[test]
 fn test_a_zip64_archive_is_held_to_the_same_limits() {
     // It claims eight GiB: refused on the claim, nothing allocated for it.
@@ -633,6 +664,7 @@ fn test_a_zip64_archive_is_held_to_the_same_limits() {
     );
 }
 
+/// A zip64 archive is held to the same path rules, so a traversal in it is refused.
 #[test]
 fn test_a_zip64_archive_holds_to_the_path_rules() {
     let archive = zip64(&[("p/SKILL.md", b"a", None), ("p/../../x", b"b", None)]);
@@ -642,9 +674,8 @@ fn test_a_zip64_archive_holds_to_the_path_rules() {
     ));
 }
 
-// The classic bomb: central entries naming one local entry under other names,
-// so a few kilobytes expand to far more than they hold. The local header's
-// name is not theirs: refused before any byte is inflated.
+/// Central entries that name one local stream under other names, the classic zip bomb,
+/// are refused before any byte is inflated.
 #[test]
 fn test_entries_that_share_one_stream_are_refused() {
     let big = vec![0u8; 4_000];
@@ -671,8 +702,8 @@ fn test_entries_that_share_one_stream_are_refused() {
     assert!(matches!(refused(&archive), ArchiveError::Invalid { .. }));
 }
 
-// Entries whose data overlap, with headers that agree: a stream's bytes would
-// count under two names. Refused for the overlap.
+/// Entries whose data overlap are refused, so a stream's bytes cannot count under two
+/// names.
 #[test]
 fn test_entries_whose_data_overlap_are_refused() {
     let mut archive = zip(&[Raw::file("p/a", b"1234"), Raw::file("p/b", b"5678")]);
@@ -691,8 +722,7 @@ fn test_entries_whose_data_overlap_are_refused() {
     assert_eq!(refused(&archive), ArchiveError::Overlap);
 }
 
-// An AES or password-protected entry is refused whole (no password is ever
-// asked for), however its method field reads.
+/// An AES or password-protected entry is refused whole whatever its method field says.
 #[test]
 fn test_an_aes_entry_is_refused_as_encrypted() {
     let mut aes = Raw::file("p/SKILL.md", b"x");
@@ -706,8 +736,7 @@ fn test_an_aes_entry_is_refused_as_encrypted() {
     );
 }
 
-// Other methods a general zip reader knows (bzip2, lzma, zstd, ppmd) are not
-// read.
+/// Entries using bzip2, lzma, zstd or ppmd are refused by method rather than read.
 #[test]
 fn test_bzip2_lzma_zstd_and_ppmd_entries_are_refused_by_method() {
     for method in [12, 14, 93, 98] {
@@ -724,8 +753,8 @@ fn test_bzip2_lzma_zstd_and_ppmd_entries_are_refused_by_method() {
     }
 }
 
-// Without the UTF-8 flag a library reader takes names as CP437; here a name is
-// UTF-8 bytes or the entry is refused, never re-read as another alphabet.
+/// A name that is not UTF-8 is refused whether or not the UTF-8 flag is set, never
+/// re-read as another alphabet.
 #[test]
 fn test_a_name_that_is_not_utf8_is_refused_with_or_without_the_flag() {
     for flags in [0x0800, 0] {
@@ -759,6 +788,9 @@ fn unicode_path(header: &str, alias: &str) -> Vec<u8> {
     extra
 }
 
+/// A Unicode-path extra field's name gets every path rule, so an alias that climbs out is
+/// refused, one that stays in is the entry's name, and one record carrying an alias the
+/// other lacks is refused as inconsistent.
 #[test]
 fn test_a_unicode_path_extra_field_is_held_to_the_path_rules() {
     let extra = unicode_path("p/a", "../../etc/x");
@@ -790,8 +822,8 @@ fn test_a_unicode_path_extra_field_is_held_to_the_path_rules() {
     assert!(matches!(refused(&archive), ArchiveError::Invalid { .. }));
 }
 
-// A zip64 end record that claims a trillion entries must be refused, not
-// allocated for.
+/// A zip64 end record that claims a trillion entries is refused without allocating for
+/// them.
 #[test]
 fn test_a_zip64_count_far_beyond_the_archive_is_refused_without_allocating() {
     let mut archive = zip64(&[("p/SKILL.md", b"hello", None)]);
@@ -821,8 +853,8 @@ fn unknown_field(len: usize) -> Vec<u8> {
     field
 }
 
-// A header's extra fields and a comment are skipped by their lengths: the
-// next entry and the entry's data are found after them.
+/// Extra fields and comments in the headers are skipped by their lengths, so the next
+/// entry and the data are found after them.
 #[test]
 fn test_extra_fields_and_comments_are_stepped_over() {
     let mut first = Raw::file("p/a", b"one");
@@ -840,8 +872,7 @@ fn test_extra_fields_and_comments_are_stepped_over() {
     );
 }
 
-// A stored entry is held to the budget by its length: the budget itself is
-// allowed, a byte past it is not, and nor is a long way past it.
+/// A stored entry may fill the byte budget exactly, but one byte past it is refused.
 #[test]
 fn test_a_stored_entry_may_fill_the_budget_exactly() {
     let limits = |max_total_bytes| Limits {

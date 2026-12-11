@@ -24,6 +24,7 @@ fn table() -> Vec<(TypedRefusal, SchedulerRejection)> {
     ]
 }
 
+/// Each typed refusal message converts back to its rejection variant.
 #[test]
 fn every_refusal_reads_back_as_its_rejection_by_its_type() {
     for (refusal, rejection) in table() {
@@ -31,6 +32,8 @@ fn every_refusal_reads_back_as_its_rejection_by_its_type() {
     }
 }
 
+/// A message belonging to another type is reported as not ours rather than misread as a
+/// refusal.
 #[test]
 fn a_message_that_is_no_refusal_of_ours_is_none_of_ours() {
     let other = TypedRefusal::of(&CancelAlarm {
@@ -48,6 +51,8 @@ fn arm_refuses(rejection: SchedulerRejection) -> Failed<Refuses<SchedulerAggrega
     )
 }
 
+/// A handler refusing with a rejection sends that rejection's message under the status
+/// its message type declares.
 #[test]
 fn a_handler_refuses_with_the_message_of_the_rejection_under_its_declared_status() {
     for (message, rejection) in table() {

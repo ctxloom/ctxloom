@@ -17,8 +17,8 @@ fn outcomes(report: &[daemon_proto::v1::ReadinessProbe]) -> Vec<(String, i32)> {
         .collect()
 }
 
-// The event store is in every daemon's list, and before anything ran it is
-// pending: a starting daemon's status shows what it is waiting on.
+/// The event store is in every daemon's probe list and is pending before anything ran, so a
+/// starting daemon's status shows what it waits on.
 #[test]
 fn the_event_store_is_always_probed_and_pending_before_it_runs() {
     let list = Probes::computed().pending();
@@ -29,7 +29,7 @@ fn the_event_store_is_always_probed_and_pending_before_it_runs() {
     assert!(!passed(&list), "a pending probe is not a pass");
 }
 
-// A store that answers its health passes, and the probe writes nothing.
+/// A store that answers its health check passes the probe, and the probe writes nothing to it.
 #[tokio::test]
 async fn a_healthy_store_passes_its_probe() {
     let store = FaultyStore::new(MemoryStore::new());
@@ -42,8 +42,8 @@ async fn a_healthy_store_passes_its_probe() {
     assert!(store.writes().is_empty());
 }
 
-// A store whose health fails (a read the store could not answer) fails the
-// probe and says why, in the store's own code.
+/// A store whose health read fails fails the probe and reports the store's own error code as the
+/// reason.
 #[tokio::test]
 async fn a_store_whose_health_fails_fails_its_probe_and_says_why() {
     let store = FaultyStore::new(MemoryStore::new());
@@ -58,7 +58,7 @@ async fn a_store_whose_health_fails_fails_its_probe_and_says_why() {
     assert_eq!(why.code, STORE_UNAVAILABLE, "{why:?}");
 }
 
-// No probe passed is not a pass of an empty list's opposite: every one must.
+/// Readiness passes only when every probe passed; one failure among passes fails it.
 #[test]
 fn one_failed_probe_among_passes_is_not_a_pass() {
     let one = |outcome: Outcome| daemon_proto::v1::ReadinessProbe {

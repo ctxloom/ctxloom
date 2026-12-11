@@ -16,7 +16,7 @@ daemon-proto.workspace = true
 run-ports.workspace = true
 prost.workspace = true
 prost-types.workspace = true
-local-dial.workspace = true
+hook-line.workspace = true
 # The client channel, TLS on ring (never aws-lc): the endpoint is https and the run's
 # certificate is the channel's sole root.
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-ring"] }

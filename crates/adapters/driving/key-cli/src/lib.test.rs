@@ -102,6 +102,7 @@ fn asked(fake: &Fake) -> Vec<String> {
     fake.asked.lock().unwrap().clone()
 }
 
+/// `key export` asks the daemon to write the caller's own project's key to the named file, then reports the key id, project and file.
 #[test]
 fn export_asks_the_daemon_for_the_project_and_an_absolute_file_and_says_the_key_id() {
     let fake = Fake::default();
@@ -118,6 +119,7 @@ fn export_asks_the_daemon_for_the_project_and_an_absolute_file_and_says_the_key_
     );
 }
 
+/// A relative file is made absolute against the caller's working directory before the daemon sees it, since the daemon's own directory is unrelated.
 #[test]
 fn a_relative_file_is_resolved_against_the_directory_the_command_ran_in() {
     let fake = Fake::default();
@@ -131,6 +133,7 @@ fn a_relative_file_is_resolved_against_the_directory_the_command_ran_in() {
     assert_eq!(asked(&fake), ["export - /work/here/k.out"]);
 }
 
+/// With no project named, the request carries none and the daemon uses the caller's own project.
 #[test]
 fn with_no_project_named_the_daemon_is_asked_for_the_callers_own() {
     let fake = Fake::default();
@@ -144,6 +147,7 @@ fn with_no_project_named_the_daemon_is_asked_for_the_callers_own() {
     assert!(out.contains("this project"), "{out}");
 }
 
+/// An import says "Installed" when a key was newly installed and that nothing changed when the same key was already there.
 #[test]
 fn an_import_says_installed_or_that_nothing_changed() {
     let fresh = Fake::default();
@@ -167,6 +171,7 @@ fn an_import_says_installed_or_that_nothing_changed() {
     assert!(out.contains("nothing changed"), "{out}");
 }
 
+/// JSON output is the API response message and carries only the key id, never key material.
 #[test]
 fn json_answers_are_the_api_messages_and_hold_the_key_id_only() {
     let fake = Fake::default();
@@ -184,6 +189,7 @@ fn json_answers_are_the_api_messages_and_hold_the_key_id_only() {
     assert_eq!(doc.as_object().unwrap().len(), 1, "{out}");
 }
 
+/// A failed daemon call ends the command with the failure exit and prints nothing on stdout.
 #[test]
 fn a_failed_call_ends_the_command_with_the_calls_own_exit() {
     let fake = Fake {
@@ -201,6 +207,7 @@ fn a_failed_call_ends_the_command_with_the_calls_own_exit() {
     assert!(out.is_empty(), "{out}");
 }
 
+/// A relative file with no known working directory is refused with the no-directory fault before any daemon call.
 #[test]
 fn a_relative_file_with_no_known_directory_is_refused_and_asks_nothing() {
     let fake = Fake::default();
@@ -223,6 +230,7 @@ fn a_relative_file_with_no_known_directory_is_refused_and_asks_nothing() {
     assert!(asked(&fake).is_empty());
 }
 
+/// An absolute file works even when the working directory is unknown, since nothing needs resolving.
 #[test]
 fn an_absolute_file_needs_no_known_directory() {
     let fake = Fake::default();
@@ -237,6 +245,7 @@ fn an_absolute_file_needs_no_known_directory() {
     assert_eq!(asked(&fake), ["export - /out/k"]);
 }
 
+/// `import --replace` asks the daemon to replace the key rather than import it, and says "Replaced".
 #[test]
 fn replace_asks_the_daemon_to_replace_and_not_to_import() {
     let fake = Fake::default();
@@ -251,6 +260,7 @@ fn replace_asks_the_daemon_to_replace_and_not_to_import() {
     assert!(out.starts_with("Replaced"), "{out}");
 }
 
+/// The help names export and import, and marks `--replace` as existing only in the destructive build.
 #[test]
 fn the_export_help_says_it_never_overwrites_and_replace_says_it_is_purge_only() {
     let mut key = commands::project_verbs().remove(0);

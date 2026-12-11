@@ -81,8 +81,8 @@ fn demo_tree(text: &str) -> RepoTree {
     ])
 }
 
-// remote.feature: Registering a first remote outside any project creates a
-// usable home registry
+/// The remotes registry reads as None until written, is then written atomically into a
+/// created app dir (owner-private), and a rewrite replaces it.
 #[test]
 fn test_the_registry_is_read_when_there_and_written_atomically_into_a_made_directory() {
     let (files, fs) = files();
@@ -113,9 +113,8 @@ fn test_the_registry_is_read_when_there_and_written_atomically_into_a_made_direc
     );
 }
 
-// Owner ruling 2026-12-06: the adapter checks whether the file is there, then
-// CREATES it (through tidemark's create path, stamped) or SAVES over it
-// (through tidemark's lossless save); the port stays text-in.
+/// The first write of the registry creates it as schema version 2 through tidemark, with the
+/// text as given.
 #[test]
 fn test_a_first_write_of_the_registry_creates_the_file_stamped_two() {
     let (files, _) = files();
@@ -135,6 +134,8 @@ fn test_a_first_write_of_the_registry_creates_the_file_stamped_two() {
     assert_eq!(version, 2);
 }
 
+/// A later registry write saves over the existing file, keeping the team's comments and any
+/// text it does not change.
 #[test]
 fn test_a_later_write_of_the_registry_saves_over_it_and_keeps_what_it_does_not_change() {
     let (files, fs) = files();
@@ -153,8 +154,8 @@ fn test_a_later_write_of_the_registry_saves_over_it_and_keeps_what_it_does_not_c
     assert!(text.contains("second:"), "{text}");
 }
 
-// An older registry on disk (generation 1, a forge's `type`) is lifted by the
-// save to the generation written, keeping the team's comment and keys.
+/// Writing over an older generation-1 registry lifts it to the written generation, keeping
+/// the team's comment and keys.
 #[test]
 fn test_a_write_over_a_generation_1_registry_lifts_it_and_keeps_what_it_does_not_change() {
     let (files, fs) = files();
@@ -176,6 +177,8 @@ fn test_a_write_over_a_generation_1_registry_lifts_it_and_keeps_what_it_does_not
     assert!(text.contains("note: kept"), "{text}");
 }
 
+/// A write over a registry at a newer schema version is refused and the file is left as it
+/// was.
 #[test]
 fn test_a_write_over_a_registry_of_another_version_is_refused_and_leaves_it() {
     let (files, fs) = files();
@@ -187,8 +190,7 @@ fn test_a_write_over_a_registry_of_another_version_is_refused_and_leaves_it() {
     assert_eq!(files.read_registry(), Ok(Some(newer.to_string())));
 }
 
-// The lock follows the registry: created stamped, saved losslessly, and a
-// write over a file at another version refused and left as it is.
+/// The first write of the lock creates it as schema version 3 through tidemark.
 #[test]
 fn test_a_first_write_of_the_lock_creates_the_file_stamped_three() {
     let (files, _) = files();
@@ -204,6 +206,7 @@ fn test_a_first_write_of_the_lock_creates_the_file_stamped_three() {
     assert_eq!(version, 3);
 }
 
+/// A later lock write saves over the file, keeping the team's comment.
 #[test]
 fn test_a_later_write_of_the_lock_saves_over_it_and_keeps_what_it_does_not_change() {
     let (files, fs) = files();
@@ -220,8 +223,8 @@ fn test_a_later_write_of_the_lock_saves_over_it_and_keeps_what_it_does_not_chang
     assert!(text.contains("sha: abc"), "{text}");
 }
 
-// An older lock is lifted, not refused: the write is the lock at the current
-// version, and the save stamps it so.
+/// Writing over a version-2 lock lifts it to version 3, dropping what 3 stopped recording,
+/// and keeps a pre-2 backup of the bytes it read.
 #[test]
 fn test_a_write_over_a_lock_of_version_two_stamps_it_three() {
     let (files, fs) = files();
@@ -246,10 +249,8 @@ fn test_a_write_over_a_lock_of_version_two_stamps_it_three() {
     assert!(kept.contains("locked_at"), "{kept}");
 }
 
-// A newer lock is not ours to downgrade: the adapter refuses it as tidemark
-// does and leaves it as it is. (The code a client matches, `deps-too-new`,
-// is the read model's, said before the port is reached: the application's
-// pull test pins it.)
+/// A newer-than-supported lock is refused with the tidemark migrate code and left untouched,
+/// since it is not ours to downgrade.
 #[test]
 fn test_a_write_over_a_lock_of_version_four_is_refused_and_leaves_it() {
     let (files, fs) = files();
@@ -262,8 +263,8 @@ fn test_a_write_over_a_lock_of_version_four_is_refused_and_leaves_it() {
     assert_eq!(files.read_lock(), Ok(Some(newer.to_string())));
 }
 
-// The read model reads a file holding no document as an empty lock, so a
-// write over one is a first write, not a refusal.
+/// A lock file holding no document (empty, blank or only a comment) is treated as a first
+/// write rather than refused.
 #[test]
 fn test_a_write_over_an_empty_lock_file_makes_it_stamped_three() {
     for empty in ["", "\n", "# nothing yet\n"] {
@@ -280,8 +281,7 @@ fn test_a_write_over_an_empty_lock_file_makes_it_stamped_three() {
     }
 }
 
-// What is written is a lock: a document that is no mapping is refused, and
-// nothing is made.
+/// Lock text that is not a mapping is refused and no file is made.
 #[test]
 fn test_a_lock_text_that_is_no_mapping_is_refused_and_makes_nothing() {
     let (files, _) = files();
@@ -289,6 +289,7 @@ fn test_a_lock_text_that_is_no_mapping_is_refused_and_makes_nothing() {
     assert_eq!(files.read_lock(), Ok(None));
 }
 
+/// The lock is its own file, separate from the registry, with its own path.
 #[test]
 fn test_the_lock_is_a_file_of_its_own() {
     let (files, _) = files();
@@ -302,6 +303,8 @@ fn test_the_lock_is_a_file_of_its_own() {
     assert_eq!(files.read_registry(), Ok(None));
 }
 
+/// A lock path that exists but cannot be read, such as a directory, is a read error rather
+/// than 'absent'.
 #[test]
 fn test_a_file_that_cannot_be_read_is_an_error_not_an_absence() {
     let (files, fs) = files();
@@ -314,6 +317,8 @@ fn test_a_file_that_cannot_be_read_is_an_error_not_an_absence() {
     assert_eq!(unreadable.code(), "deps-files-read", "{unreadable}");
 }
 
+/// An installed tree reads back as installed files without the identity marker, is installed
+/// only at its own commit, and has a path under the bundles cache.
 #[test]
 fn test_an_installed_tree_is_read_back_without_its_marker() {
     let (files, _) = files();
@@ -338,9 +343,7 @@ fn test_an_installed_tree_is_read_back_without_its_marker() {
     );
 }
 
-// Owner ruling 2026-11-12: the files the application names (its sidecars'
-// declaration) are written executable, a convenience for running them; the
-// rest are not, and no mode is read back.
+/// An install marks executable only the files it is told to and leaves the rest plain.
 #[test]
 fn test_an_install_writes_executable_the_files_it_is_told_and_no_others() {
     let (files, fs) = files();
@@ -364,6 +367,8 @@ fn test_an_install_writes_executable_the_files_it_is_told_and_no_others() {
     );
 }
 
+/// Installing a new commit removes that identity's older tree, leaves other identities alone,
+/// and reinstalling the same commit replaces its contents.
 #[test]
 fn test_installing_a_new_commit_replaces_what_was_installed_for_the_identity() {
     let (files, _) = files();
@@ -397,8 +402,8 @@ fn test_installing_a_new_commit_replaces_what_was_installed_for_the_identity() {
     assert_eq!(read["fragments/a.md"], b"C\n");
 }
 
-// The application works the place out of the address; the adapter keeps a
-// tree exactly under the segments it is handed, whatever the identity says.
+/// A tree is stored exactly under the repository and bundle segments given, whatever the
+/// identity string says, and another repository's same bundle path is a different place.
 #[test]
 fn test_a_tree_is_kept_exactly_under_the_segments_it_is_handed() {
     let (files, _) = files();
@@ -431,7 +436,8 @@ fn test_a_tree_is_kept_exactly_under_the_segments_it_is_handed() {
     assert_eq!(files.read_installed(&elsewhere, SHA), Ok(None));
 }
 
-// pull.go pruneUnlockedCheckouts
+/// Pruning removes installed trees the lock does not name, reports which identities went,
+/// keeps the named one, and removes emptied parent directories.
 #[test]
 fn test_pruning_removes_what_the_lock_does_not_name_and_says_which_identities_went() {
     let (files, _) = files();
@@ -458,6 +464,8 @@ fn test_pruning_removes_what_the_lock_does_not_name_and_says_which_identities_we
     assert!(files.exists("/proj/.ctxloom/cache/bundles/example.test/o/r/demo"));
 }
 
+/// Pruning a stray commit of an identity that is kept removes the tree but does not report
+/// the identity as gone.
 #[test]
 fn test_pruning_a_commit_of_a_kept_identity_removes_it_without_naming_the_identity() {
     let (files, fs) = files();
@@ -476,13 +484,15 @@ fn test_pruning_a_commit_of_a_kept_identity_removes_it_without_naming_the_identi
     assert!(!files.exists(&beside));
 }
 
+/// Pruning with nothing installed removes nothing and reports nothing.
 #[test]
 fn test_pruning_with_nothing_installed_is_nothing() {
     let (files, _) = files();
     assert_eq!(files.prune(&[]), Ok(Vec::new()));
 }
 
-// bundle.feature: the authored bundles
+/// A locally authored bundle is found by name and read whole, with its sidecars and nested
+/// files.
 #[test]
 fn test_an_authored_bundle_is_found_and_read_whole() {
     let (files, fs) = files();
@@ -508,6 +518,8 @@ fn test_an_authored_bundle_is_found_and_read_whole() {
     assert_eq!(read["fragments/example.md"], b"# Example\n");
 }
 
+/// Bundle names that are empty, absolute or climbing are refused with a not-bundle-name error
+/// when finding or reading a local bundle.
 #[test]
 fn test_a_bundle_name_cannot_climb_out_of_the_bundles_directory() {
     let (files, _) = files();
@@ -524,6 +536,8 @@ fn test_a_bundle_name_cannot_climb_out_of_the_bundles_directory() {
     }
 }
 
+/// is_directory is true only for a directory, and exists is true for files and directories
+/// alone.
 #[test]
 fn test_a_directory_is_told_from_a_file_and_from_nothing() {
     let (files, fs) = files();
@@ -535,6 +549,8 @@ fn test_a_directory_is_told_from_a_file_and_from_nothing() {
     assert!(!files.exists("/nowhere"));
 }
 
+/// Pruning also removes a tree stored under an abbreviated commit name, while keeping the
+/// lock's full-commit tree.
 #[test]
 fn test_a_commit_is_named_by_its_abbreviation_too() {
     let (files, fs) = files();
@@ -551,6 +567,7 @@ fn test_a_commit_is_named_by_its_abbreviation_too() {
     assert!(files.is_installed(&slot(IDENTITY), SHA));
 }
 
+/// Pruning everything removes the repository directories but leaves the bundles cache root.
 #[test]
 fn test_pruning_everything_leaves_the_cache_root() {
     let (files, _) = files();
@@ -563,6 +580,8 @@ fn test_pruning_everything_leaves_the_cache_root() {
     assert!(files.exists("/proj/.ctxloom/cache/bundles"));
 }
 
+/// Installing a commit removes the identity's trees of other commits however abbreviated,
+/// plus crashed-install staging, but not directories holding no identity marker.
 #[test]
 fn test_installing_a_commit_replaces_the_trees_of_other_commits_by_any_abbreviation() {
     let (files, fs) = files();
@@ -590,7 +609,8 @@ fn test_installing_a_commit_replaces_the_trees_of_other_commits_by_any_abbreviat
     assert!(files.is_installed(&slot(IDENTITY), SHA));
 }
 
-// Step 10c U4: what an install and a prune would do, planned, doing nothing.
+/// The planning queries report what an install would replace and a prune would take, as paths
+/// below the app dir, without removing anything.
 #[test]
 fn test_an_install_and_a_prune_are_planned_below_the_app_dir_and_remove_nothing() {
     let (files, fs) = files();

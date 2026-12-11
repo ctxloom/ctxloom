@@ -23,7 +23,8 @@ fn seq(items: &[&str]) -> Value {
     Value::Seq(items.iter().map(|i| scalar(i)).collect())
 }
 
-// plan §10 S2: sorted keys
+/// Every mapping, including those inside lists, is sorted by key bytes while list order
+/// is kept; scalars and null are unchanged.
 #[test]
 fn test_sorted_orders_every_mapping_by_bytes_and_keeps_list_order() {
     let value = map(&[
@@ -52,9 +53,9 @@ fn test_sorted_orders_every_mapping_by_bytes_and_keeps_list_order() {
     assert_eq!(sorted(&scalar("x")), scalar("x"));
 }
 
-// Owner rulings 135, 137: an agent's engine permissions document is the
-// engine's own and is written back in its own order; everything around it is
-// sorted as ever, and another section is sorted all the way down.
+/// An agent's engine permissions document is the engine's own and is written back in its
+/// own order, while everything around it is sorted and every other section is sorted all
+/// the way down.
 #[test]
 fn test_an_agents_section_keeps_each_engine_permissions_document_in_its_order() {
     let rules = map(&[
@@ -122,7 +123,7 @@ fn test_an_agents_section_keeps_each_engine_permissions_document_in_its_order() 
     );
 }
 
-// Go's fresh document: keys sorted, block style (config_save.go)
+/// A fresh document is written with sorted keys in block style.
 #[test]
 fn test_render_sorted_writes_a_fresh_document_sorted_in_block_style() {
     let doc = map(&[
@@ -142,7 +143,8 @@ fn test_render_sorted_writes_a_fresh_document_sorted_in_block_style() {
     );
 }
 
-// config_save.go: a first write has no existing bytes
+/// Setting a section on an empty, comments-only or newline-less file produces a document
+/// holding that section, supplying a line break where missing.
 #[test]
 fn test_a_section_set_on_nothing_is_a_document_of_that_section() {
     let value = map(&[("b", int(2)), ("a", int(1))]);
@@ -162,8 +164,8 @@ fn test_a_section_set_on_nothing_is_a_document_of_that_section() {
     );
 }
 
-// config_save.go: only the section whose content changed is re-encoded; the
-// comments and the order of the file survive
+/// Setting a section re-encodes only that section's lines, so the rest of the file, its
+/// comments and its order survive.
 #[test]
 fn test_a_section_set_replaces_only_its_own_lines() {
     let text = "# my config\nschema_version: 8\nzzz: kept # not modelled\nengines:\n  configs:\n    zeta:\n      type: mock\n    alpha:\n      type: mock\n# trailing\nauth: token\n";
@@ -183,6 +185,7 @@ fn test_a_section_set_replaces_only_its_own_lines() {
     );
 }
 
+/// A section the file does not have is appended at the end, after its existing content.
 #[test]
 fn test_a_section_set_appends_a_new_key_at_the_end() {
     let text = "schema_version: 8\n# note\nengines:\n  defaults:\n    primary: a\n";
@@ -196,6 +199,8 @@ fn test_a_section_set_appends_a_new_key_at_the_end() {
     );
 }
 
+/// Setting a section to the value it already holds leaves the file byte for byte
+/// unchanged, comments included.
 #[test]
 fn test_setting_what_is_there_changes_no_byte() {
     let text = "# c\nschema_version: 8\nagents:\n  dev: # mine\n    engine: x\n";
@@ -203,7 +208,7 @@ fn test_setting_what_is_there_changes_no_byte() {
     assert_eq!(set_section(text, "agents", &value).unwrap(), text);
 }
 
-// a value the writer must quote reads back as it was
+/// A value that needs quoting is quoted so it reads back exactly as written.
 #[test]
 fn test_a_value_that_needs_quotes_is_quoted() {
     let value = map(&[("note", scalar("a: b # c")), ("list", seq(&["x y", "7"]))]);
@@ -211,7 +216,8 @@ fn test_a_value_that_needs_quotes_is_quoted() {
     assert_eq!(section(&out, "agents").unwrap(), Some(sorted(&value)));
 }
 
-// readExistingConfig: a file that will not parse is refused, never rewritten
+/// A file that does not parse is refused with a syntax error on both set and remove,
+/// never rewritten.
 #[test]
 fn test_a_corrupt_file_is_refused_not_healed() {
     for corrupt in [
@@ -232,6 +238,8 @@ fn test_a_corrupt_file_is_refused_not_healed() {
     }
 }
 
+/// A file whose root is a list or a scalar is refused as not a mapping on both set and
+/// remove.
 #[test]
 fn test_a_root_that_is_not_a_mapping_is_refused() {
     for text in ["- a\n- b\n", "just a scalar\n"] {
@@ -248,6 +256,8 @@ fn test_a_root_that_is_not_a_mapping_is_refused() {
     }
 }
 
+/// Removing a section takes only its lines, and removing one that is absent leaves the
+/// text unchanged.
 #[test]
 fn test_removing_a_section_takes_its_lines_and_leaves_the_rest() {
     let text =
@@ -265,6 +275,8 @@ fn test_removing_a_section_takes_its_lines_and_leaves_the_rest() {
     );
 }
 
+/// A section is read where it sits; an absent section is none, and unparseable or
+/// non-mapping files are refused.
 #[test]
 fn test_a_section_is_read_where_it_is() {
     let text = "# c\nagents:\n  dev:\n    engine: x\nauth: token\n";
@@ -282,7 +294,8 @@ fn test_a_section_is_read_where_it_is() {
     assert_eq!(section("- a\n", "a").unwrap_err(), ConfigError::NotAMapping);
 }
 
-// config_save.go: a first write is a document of the generation this reads
+/// A file with no keys gets the current schema version stamp, while one that already has
+/// keys is left alone.
 #[test]
 fn test_a_file_with_no_key_is_stamped_and_one_with_keys_is_left() {
     assert_eq!(stamped("").unwrap(), "schema_version: 11\n");

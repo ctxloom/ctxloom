@@ -79,9 +79,9 @@ fn home_companions(project: &Project) -> String {
     project.read_home(HOME_CONFIG).unwrap_or_default()
 }
 
-// companion.feature: Scenario: A registered companion runs, and removing it
-// stops it (the registration and the removal: the home config holds the name
-// alone; doctor's execution is S12's)
+/// companion.feature: Scenario: A registered companion runs, and removing it
+/// stops it (the registration and the removal: the home config holds the name
+/// alone; doctor's execution is S12's)
 #[test]
 fn test_a_registered_companion_is_recorded_by_name_and_removing_it_unrecords_it() {
     if !files::runs_scripts() {
@@ -118,8 +118,8 @@ fn test_a_registered_companion_is_recorded_by_name_and_removing_it_unrecords_it(
     );
 }
 
-// companion.feature: Scenario: A project's companions are added to the home
-// registrations
+/// companion.feature: Scenario: A project's companions are added to the home
+/// registrations
 #[test]
 fn test_a_projects_companions_are_added_to_the_home_registrations_by_add() {
     if !files::runs_scripts() {
@@ -140,8 +140,8 @@ fn test_a_projects_companions_are_added_to_the_home_registrations_by_add() {
     assert!(reports_as(&doc, "companions.1.name").ends_with("/companions/beta"));
 }
 
-// companion.feature: Scenario: An empty project map does not unregister a
-// home companion
+/// companion.feature: Scenario: An empty project map does not unregister a
+/// home companion
 #[test]
 fn test_an_empty_project_map_does_not_unregister_a_home_companion_after_add() {
     if !files::runs_scripts() {
@@ -160,8 +160,8 @@ fn test_an_empty_project_map_does_not_unregister_a_home_companion_after_add() {
     assert!(reports_as(&ran.json(), "companions.0.name").ends_with("/companions/acme"));
 }
 
-// companion.feature: Scenario: A name with nothing on PATH is refused, naming
-// the program it looked for, and nothing is recorded
+/// companion.feature: Scenario: A name with nothing on PATH is refused, naming
+/// the program it looked for, and nothing is recorded
 #[test]
 fn test_a_name_whose_program_is_not_on_path_is_refused_naming_it() {
     let project = Project::initialized();
@@ -177,9 +177,9 @@ fn test_a_name_whose_program_is_not_on_path_is_refused_naming_it() {
         .contains("No companions registered");
 }
 
-// operations.AddCompanion (documented conditions): a name that is no name, a
-// program that does not answer the probe, one that answers nothing: each is
-// refused and records nothing. A shipped companion's program is its own name.
+/// operations.AddCompanion (documented conditions): a name that is no name, a
+/// program that does not answer the probe, one that answers nothing: each is
+/// refused and records nothing. A shipped companion's program is its own name.
 #[test]
 fn test_add_checks_the_companion_before_it_records_anything() {
     if !files::runs_scripts() {
@@ -213,9 +213,9 @@ fn test_add_checks_the_companion_before_it_records_anything() {
     assert_eq!(reports_as(&ran.json(), "companion.bin"), "ltk");
 }
 
-// operations.AddCompanion (documented condition): the answer, in each format,
-// a second add of the same name is not a second registration, and the probe
-// is run once.
+/// operations.AddCompanion (documented condition): the answer, in each format,
+/// a second add of the same name is not a second registration, and the probe
+/// is run once.
 #[test]
 fn test_add_answers_and_a_second_add_registers_nothing_twice() {
     if !files::runs_scripts() {
@@ -258,8 +258,8 @@ fn test_add_answers_and_a_second_add_registers_nothing_twice() {
     );
 }
 
-// companion.feature: Scenario: Remove without --yes names the apply command
-// and changes nothing
+/// companion.feature: Scenario: Remove without --yes names the apply command
+/// and changes nothing
 #[test]
 fn test_remove_without_yes_names_the_apply_command_and_changes_nothing() {
     if !files::runs_scripts() {
@@ -314,8 +314,8 @@ fn test_remove_without_yes_names_the_apply_command_and_changes_nothing() {
     }
 }
 
-// companion.feature: Scenario: List answers which program each registered
-// name resolves to (after add); the program is looked for, never run.
+/// companion.feature: Scenario: List answers which program each registered
+/// name resolves to (after add); the program is looked for, never run.
 #[test]
 fn test_list_answers_each_names_program_and_whether_it_resolves_after_add() {
     if !files::runs_scripts() {
@@ -350,8 +350,8 @@ fn test_list_answers_each_names_program_and_whether_it_resolves_after_add() {
     );
 }
 
-// companion.feature: Scenario: Bare companion lists the registered companions
-// (after add)
+/// companion.feature: Scenario: Bare companion lists the registered companions
+/// (after add)
 #[test]
 fn test_bare_companion_lists_the_registered_companions_after_add() {
     if !files::runs_scripts() {
@@ -369,8 +369,8 @@ fn test_bare_companion_lists_the_registered_companions_after_add() {
         .lacks("Available Commands:");
 }
 
-// companion.feature: Scenario: A companion an npm dependency drops on PATH is
-// never run (adding or removing a name runs only that name's program)
+/// companion.feature: Scenario: A companion an npm dependency drops on PATH is
+/// never run (adding or removing a name runs only that name's program)
 #[test]
 fn test_only_the_registered_name_is_ever_run_by_add() {
     if !files::runs_scripts() {
@@ -389,8 +389,8 @@ fn test_only_the_registered_name_is_ever_run_by_add() {
     assert_eq!(log.lines().count(), 1, "something else ran: {log}");
 }
 
-// companion.feature: disable keeps a companion registered and listed, its
-// state written as a word (OD-9); enable restores it.
+/// companion.feature: disable keeps a companion registered and listed, its
+/// state written as a word (OD-9); enable restores it.
 #[test]
 fn test_disable_and_enable_write_the_state_word_in_the_home() {
     if !files::runs_scripts() {

@@ -143,7 +143,7 @@ feature file; it belongs in git history.
   log); with `--format json`, or off a terminal, it is a stream of proto3 JSON lines
   (`TopEvent`), scoped to the whole list, one session or a subtree. It is served from a
   projection and pushed, never polled; it waits for a daemon rather than starting one.
-  Contract: `features/cli/deck.feature`; story: `features/journeys/j002900_watching_children.feature`.
+  Contract: `features/cli/deck_*.feature`; story: `features/journeys/j002900_watching_children.feature`.
 - **Dropped:**
   - `session adopt`;
   - the `bundle distill <path>` form;

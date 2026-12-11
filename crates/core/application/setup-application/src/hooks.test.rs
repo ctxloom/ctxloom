@@ -3,8 +3,8 @@
 use super::*;
 use crate::fakes::{world, CONFIG};
 
-// session_hooks.feature: the hook answers through the codec of the engine it
-// was registered under; an engine it does not know is refused by name.
+/// A session-start hook registered under an unknown engine is refused by name, listing the known
+/// engines.
 #[test]
 fn test_a_hook_under_an_unknown_engine_is_refused_by_name() {
     let w = world(CONFIG);
@@ -18,8 +18,8 @@ fn test_a_hook_under_an_unknown_engine_is_refused_by_name() {
     );
 }
 
-// Go's session-start: a payload it cannot read is an error (an engine shows a
-// failed hook, which is the truth).
+/// A hook payload that cannot be read is an error, so the engine shows a failed hook rather than a
+/// silent success.
 #[test]
 fn test_a_payload_that_does_not_read_fails_the_hook() {
     let w = world(CONFIG);
@@ -27,9 +27,8 @@ fn test_a_payload_that_does_not_read_fails_the_hook() {
     assert!(w.setup.skill_mates("claude-code", "not json").is_err());
 }
 
-// session_hooks.feature: Scenario: The SessionStart hook never hands the
-// engine the project's context - what it hands is a notice, and only when the
-// project has profiles and no agents.
+/// The session-start hook never hands the engine the project's context; it gives a notice only when
+/// the project has profiles and no agents.
 #[test]
 fn test_session_start_nudges_only_a_project_with_profiles_and_no_agents() {
     let none = world("schema_version: 8\n");
@@ -46,8 +45,8 @@ fn test_session_start_nudges_only_a_project_with_profiles_and_no_agents() {
     );
 }
 
-// post_tool_hooks.feature: Scenario: Completing one skill of a linked pair
-// names the other
+/// Completing one skill of a linked pair names the other skill that has not been invoked this
+/// session.
 #[test]
 fn test_completing_one_skill_names_the_linked_skill_not_yet_invoked() {
     let w = world(CONFIG);
@@ -61,8 +60,8 @@ fn test_completing_one_skill_names_the_linked_skill_not_yet_invoked() {
     );
 }
 
-// post_tool_hooks.feature: the transcript is where "already invoked" comes
-// from, so nothing is persisted to answer it.
+/// A linked skill the transcript shows already invoked is not named again, so nothing is persisted
+/// to answer it.
 #[test]
 fn test_a_mate_the_transcript_shows_invoked_is_not_named() {
     let w = world(CONFIG);
@@ -80,8 +79,7 @@ fn test_a_mate_the_transcript_shows_invoked_is_not_named() {
     assert_eq!(out, "context=;notice=\n");
 }
 
-// post_tool_hooks.feature: Scenario: A tool call that is not a skill is passed
-// over in silence
+/// A tool call that ran no skill is passed over in silence.
 #[test]
 fn test_a_call_that_ran_no_skill_is_silent() {
     let w = world(CONFIG);
@@ -91,7 +89,8 @@ fn test_a_call_that_ran_no_skill_is_silent() {
     );
 }
 
-// A skill in no group, or a skill the profile does not deliver, has no mates.
+/// A skill in no linked group, or one the profile does not deliver, has no mates and answers
+/// silence.
 #[test]
 fn test_a_skill_in_no_group_has_no_mates() {
     let w = world(CONFIG);
@@ -103,8 +102,8 @@ fn test_a_skill_in_no_group_has_no_mates() {
     );
 }
 
-// The hooks run degraded: a config the strict load refuses (an unknown key)
-// must not silence the nudge or the mates.
+/// The hooks run degraded, so a config the strict load refuses, such as one with an unknown key,
+/// does not silence the nudge or the skill mates.
 #[test]
 fn test_the_hooks_answer_from_a_config_that_a_strict_load_would_refuse() {
     let nudged = world("schema_version: 8\nbogus_key: 1\n");
@@ -132,6 +131,7 @@ fn test_the_hooks_answer_from_a_config_that_a_strict_load_would_refuse() {
 
 const MARKER: &str = r#"<ctxloom name="brisk-copper-moth" kind="harp" />"#;
 
+/// Executing a native hook of an unknown engine is refused by name, listing the known engines.
 #[test]
 fn test_executing_a_hook_of_an_unknown_engine_is_refused_listing_the_known_ones() {
     let w = world(CONFIG);
@@ -148,6 +148,8 @@ fn test_executing_a_hook_of_an_unknown_engine_is_refused_listing_the_known_ones(
     );
 }
 
+/// A session start answers the harp marker and the notice and carries its decoded event with the
+/// native session and transcript for the bind.
 #[test]
 fn test_a_session_start_answers_the_marker_and_the_notice_and_carries_its_event() {
     let w = world("schema_version: 8\n");
@@ -177,6 +179,8 @@ fn test_a_session_start_answers_the_marker_and_the_notice_and_carries_its_event(
     assert!(!answer.harp_missing);
 }
 
+/// A session start with no usable harp name (empty or one that would break the marker) emits no
+/// marker and flags the harp as missing.
 #[test]
 fn test_a_session_start_with_no_usable_harp_says_nothing() {
     let w = world(CONFIG);
@@ -190,6 +194,7 @@ fn test_a_session_start_with_no_usable_harp_says_nothing() {
     }
 }
 
+/// A post-tool hook answers exactly what the skill-mates callback answers for the same payload.
 #[test]
 fn test_a_post_tool_call_answers_what_skill_mates_does() {
     let w = world(CONFIG);
@@ -205,8 +210,8 @@ fn test_a_post_tool_call_answers_what_skill_mates_does() {
     );
 }
 
-// The primary agent's data events are recorded elsewhere (M2); here they are
-// silence on the wire and no bind.
+/// The events whose data is recorded elsewhere (stop, message display, tool batch, session end)
+/// answer silence on the wire and no missing harp.
 #[test]
 fn test_the_events_that_carry_data_answer_silence() {
     let w = world(CONFIG);
@@ -220,6 +225,7 @@ fn test_the_events_that_carry_data_answer_silence() {
     }
 }
 
+/// An executed native hook whose payload cannot be read fails rather than answering.
 #[test]
 fn test_a_payload_that_does_not_read_fails_the_executed_hook() {
     let w = world(CONFIG);
@@ -229,7 +235,7 @@ fn test_a_payload_that_does_not_read_fails_the_executed_hook() {
         .is_err());
 }
 
-// Go: harpmarker TestFormat.
+/// The harp marker element names the harp, and an empty harp has no marker.
 #[test]
 fn test_the_marker_names_the_harp() {
     assert_eq!(
@@ -239,17 +245,16 @@ fn test_the_marker_names_the_harp() {
     assert_eq!(harp_marker(""), None);
 }
 
-// Go: "A '\"' closes the name attribute early, so the element reads back as a
-// DIFFERENT, possibly real harp; a '>' closes the element before kind=\"harp\"
-// is reached ... a marker that names the wrong harp is worse than no marker".
+/// A harp containing a quote or angle bracket has no marker, since it would name a different harp
+/// or break the element.
 #[test]
 fn test_a_harp_the_marker_cannot_carry_has_no_marker() {
     assert_eq!(harp_marker("a\"b"), None);
     assert_eq!(harp_marker("a>b"), None);
 }
 
-// Hook capture (PROPOSAL, design/hook-capture): the answer carries the event
-// the codec decoded, so the caller that records it decodes nothing itself.
+/// A hook answer carries the event its codec decoded, so the caller that records it decodes nothing
+/// itself.
 #[test]
 fn test_the_answer_carries_the_decoded_event() {
     let w = world(CONFIG);
@@ -272,6 +277,7 @@ fn test_the_answer_carries_the_decoded_event() {
     );
 }
 
+/// The decoded event rides every kind of hook answer, not only the turn end.
 #[test]
 fn test_the_decoded_event_rides_every_answer_kind() {
     let w = world(CONFIG);
@@ -298,6 +304,8 @@ impl crate::HookLibrary for NoDaemon {
     }
 }
 
+/// When the daemon does not answer in time the hooks leave the engine's answer well formed and
+/// empty of the library, with no read in process.
 #[test]
 fn test_with_no_daemon_in_time_the_hooks_say_nothing_of_the_library() {
     let w = crate::fakes::world("schema_version: 8\n");
@@ -314,6 +322,8 @@ fn test_with_no_daemon_in_time_the_hooks_say_nothing_of_the_library() {
     );
 }
 
+/// A listed skill's bundle is the part of its resource name before the skills segment, and a name
+/// that is not a skill's is dropped.
 #[test]
 fn test_a_listed_skill_s_bundle_is_its_name_before_skills() {
     let listed = daemon_proto::v1::ListSkillsResponse {
@@ -340,11 +350,8 @@ fn test_a_listed_skill_s_bundle_is_its_name_before_skills() {
     );
 }
 
-// Owner ruling 2026-11-17 (U2 part 2's escalations): a skill's mates are
-// matched on its SKILL.md frontmatter `name:` (the `Skill`'s
-// `display_name`), as before the hooks read through the daemon, so a skill
-// whose directory and frontmatter name differ is still matched by the name
-// the engine reports.
+/// A skill's mates are matched on its frontmatter name, so a skill whose directory differs from
+/// that name is still matched by the name the engine reports.
 #[test]
 fn test_mates_are_matched_by_the_frontmatter_name_not_the_directory() {
     let mut owned = crate::fakes::bundles();
@@ -381,6 +388,7 @@ fn test_mates_are_matched_by_the_frontmatter_name_not_the_directory() {
     );
 }
 
+/// A listed skill is judged by its display name, falling back to the id in its resource name.
 #[test]
 fn test_a_listed_skill_is_judged_by_its_display_name_else_its_id() {
     let listed = daemon_proto::v1::ListSkillsResponse {
@@ -425,10 +433,8 @@ impl crate::HookContexts for Owes {
     }
 }
 
-// Step 10c U13 (G6/G7): at a prompt submitted or a tool's result, the hook
-// asks the daemon once (the lean hook RPC) what its session carries, by its
-// engine's own hook name, and carries it as its context; no other hook
-// asks.
+/// At a prompt or a tool result the hook asks the daemon once what its session is owed and carries
+/// it as context, with the whole budget, and no other hook asks.
 #[test]
 fn test_a_prompt_or_a_tool_result_carries_the_context_its_session_is_owed() {
     let owes = std::sync::Arc::new(Owes::default());
@@ -466,8 +472,8 @@ fn test_a_prompt_or_a_tool_result_carries_the_context_its_session_is_owed() {
     );
 }
 
-// A tool's result that completed a skill carries its mates' line and the
-// owed context both, the line first, the call given what the line left.
+/// A tool result that completed a skill carries the mates line first and then the owed context,
+/// which is given only the budget the line left.
 #[test]
 fn test_a_skills_mates_and_an_owed_context_are_carried_together() {
     struct Mates;

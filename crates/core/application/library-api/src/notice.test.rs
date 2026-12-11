@@ -2,6 +2,7 @@ use coded_diagnostic::Diagnostic;
 
 use super::{diagnostic_samples, LibraryApiNotice, EN_US};
 
+/// Every library-api notice has a code prefixed library-api- and a catalog message referencing exactly the args it carries.
 #[test]
 fn every_notice_has_a_message_using_exactly_its_args_and_its_code_is_prefixed() {
     let (name, catalog) = EN_US;
@@ -33,6 +34,7 @@ fn every_notice_has_a_message_using_exactly_its_args_and_its_code_is_prefixed() 
     }
 }
 
+/// A notice prints as its code followed by name=value args, never as English.
 #[test]
 fn a_notice_displays_as_its_code_and_args() {
     let notice = LibraryApiNotice::Trashed {
@@ -45,6 +47,7 @@ fn a_notice_displays_as_its_code_and_args() {
     );
 }
 
+/// The trashed notice carries its stable code and exposes both the path trashed and the trash slot it went to.
 #[test]
 fn the_trashed_notice_names_the_path_and_its_slot() {
     let notice = LibraryApiNotice::Trashed {

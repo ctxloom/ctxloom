@@ -7,6 +7,8 @@
 use super::tests_support::*;
 use crate::{SessionEvent, SessionRejection};
 
+/// A mint on a stream that already holds a session is refused as already
+/// existing and records nothing.
 #[test]
 fn a_mint_on_a_stream_with_history_is_refused_session_exists_and_records_nothing() {
     let mut session = Session::minted();
@@ -22,9 +24,9 @@ fn a_mint_on_a_stream_with_history_is_refused_session_exists_and_records_nothing
     assert_eq!(session.state().harp, HARP, "the session held is untouched");
 }
 
-// A purge keeps the stream and leaves a tombstone, which the framework folds
-// into the default state: a stream whose last event is a tombstone holds no
-// session, so its harp is free, though the stream has events.
+/// A purge keeps the stream and leaves a tombstone, which the framework folds
+/// into the default state: a stream whose last event is a tombstone holds no
+/// session, so its harp is free, though the stream has events.
 #[test]
 fn a_mint_on_a_stream_closed_by_a_purge_is_accepted_and_is_a_new_session() {
     let mut session = Session::minted();

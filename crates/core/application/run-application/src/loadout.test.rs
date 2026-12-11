@@ -6,8 +6,8 @@ fn paths(paths: &[&str]) -> Vec<String> {
     paths.iter().map(|p| p.to_string()).collect()
 }
 
-// A plan's loadout is its agent, its profiles and the bundles its
-// fragments came from, each once in the order first drawn on.
+/// A plan's loadout is its agent, its profiles and the bundles its
+/// fragments came from, each once in the order first drawn on.
 #[test]
 fn a_plans_loadout_names_the_bundles_its_fragments_came_from() {
     let fragments = paths(&[
@@ -21,11 +21,11 @@ fn a_plans_loadout_names_the_bundles_its_fragments_came_from() {
     assert_eq!(got.bundles, ["demo", "other"]);
 }
 
-// A plan names its fragments by canonical reference; its loadout names a
-// local bundle (`ctxloom+local:<b>`) as its tree holds it, the directory a
-// change's path is under (`content/bundles/v2/<b>/`), so a change to that
-// bundle alone touches the loadout. A bundle of no tree (a companion's, a
-// remote's) keeps its reference.
+/// A plan names its fragments by canonical reference; its loadout names a
+/// local bundle (`ctxloom+local:<b>`) as its tree holds it, the directory a
+/// change's path is under (`content/bundles/v2/<b>/`), so a change to that
+/// bundle alone touches the loadout. A bundle of no tree (a companion's, a
+/// remote's) keeps its reference.
 #[test]
 fn a_plans_loadout_names_a_local_bundle_by_its_directory() {
     let fragments = paths(&[

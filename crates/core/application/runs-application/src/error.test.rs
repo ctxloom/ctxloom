@@ -1,5 +1,7 @@
 use crate::{diagnostic_samples, AppError, EN_US};
 
+/// Every diagnostic code has a catalog message that uses exactly the arguments the error carries,
+/// no more and no fewer.
 #[test]
 fn every_diagnostic_has_a_message_using_exactly_its_args() {
     let (name, catalog) = EN_US;
@@ -28,7 +30,8 @@ fn every_diagnostic_has_a_message_using_exactly_its_args() {
     }
 }
 
-// NEW-DESIGN: an error is its code and args, and the catalog test has samples.
+/// An error displays as its stable code followed by its args, and the diagnostic samples the
+/// catalog check iterates are present.
 #[test]
 fn an_error_displays_its_code_and_the_samples_are_not_empty() {
     let failed = AppError::Failed {
@@ -83,6 +86,8 @@ mod domains {
         (code, args.into_iter().collect())
     }
 
+    /// A refusal from the runs aggregate is told by its stable runs code and args, read from the
+    /// refusal's type rather than its status.
     #[tokio::test]
     async fn a_runs_refusal_is_told_as_the_runs_rejection() {
         let queue = runs::RunCommand::from(runs::QueueTurn {
@@ -98,6 +103,8 @@ mod domains {
         );
     }
 
+    /// A refusal from the sessions aggregate is told by its stable sessions code and args, so the
+    /// edge serves both domains' rejections uniformly.
     #[tokio::test]
     async fn a_sessions_refusal_is_told_as_the_sessions_rejection() {
         let keep = sessions::SessionCommand::from(sessions::SetKept { kept: true });

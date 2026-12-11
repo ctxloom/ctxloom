@@ -6,8 +6,8 @@ use crate::{
     Recorded, Unsent,
 };
 
-// A medium implements what it takes; a feed it does not take is refused
-// and puts nothing anywhere.
+/// A medium implements what it takes; a feed it does not take is refused
+/// and puts nothing anywhere.
 #[test]
 fn a_feed_takes_only_the_inputs_it_implements() {
     let feed = NoFeed;
@@ -34,6 +34,8 @@ fn a_feed_takes_only_the_inputs_it_implements() {
     assert_eq!(feed.hand_context(token(), "UserPromptSubmit", "c"), None);
 }
 
+/// The feed port's errors carry the stable `agent-feed-port-` codes, in
+/// catalogue order.
 #[test]
 fn the_feed_errors_have_codes_of_their_own() {
     let codes: Vec<String> = crate::diagnostic_samples()
@@ -52,6 +54,8 @@ fn the_feed_errors_have_codes_of_their_own() {
     );
 }
 
+/// Each feed error has an en-US message that names exactly the args the error
+/// carries.
 #[test]
 fn every_feed_error_has_a_message_using_exactly_its_args() {
     let (name, catalog) = crate::EN_US;
@@ -79,8 +83,8 @@ fn every_feed_error_has_a_message_using_exactly_its_args() {
     }
 }
 
-// A cause names its page by the stream it is on, `<domain>/<root>`, and its
-// sequence there: what a runner keeps to know a cause cited again.
+/// A cause names its page by the stream it is on, `<domain>/<root>`, and its
+/// sequence there: what a runner keeps to know a cause cited again.
 #[test]
 fn a_cause_is_its_streams_domain_and_root_and_its_sequence() {
     let root = "5f0c7a52-1111-5111-8111-000000000001";
@@ -93,6 +97,8 @@ fn a_cause_is_its_streams_domain_and_root_and_its_sequence() {
     );
 }
 
+/// The four message urgencies carry the wire names wake, steer, urgent and
+/// interrupt.
 #[test]
 fn the_urgencies_are_named_as_the_design_names_them() {
     assert_eq!(MessageDelivery::Wake.name(), "wake");
@@ -101,6 +107,7 @@ fn the_urgencies_are_named_as_the_design_names_them() {
     assert_eq!(MessageDelivery::Interrupt.name(), "interrupt");
 }
 
+/// A child message keeps the id and the text it was built with, in that order.
 #[test]
 fn a_message_is_its_id_and_its_text() {
     let message = ChildMessage::new("m-1", "look at the build");

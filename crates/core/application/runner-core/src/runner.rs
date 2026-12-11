@@ -156,7 +156,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
                 why: coded_diagnostic::Diagnostic::code(&behind).to_string(),
             };
         }
-        match self.engine.tell(&message) {
+        match self.engine.tell(&cause, &message) {
             Err(why) => {
                 self.refusing.insert(cause, id);
                 Took::Refused { why }
@@ -186,6 +186,31 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
     /// Kill the engine, for good.
     pub fn stop(&mut self, cause: Cause) -> Applied {
         self.end_for_good(cause, Engine::kill)
+    }
+
+    /// Cut the turn in flight, once for `cause`; the engine lives. Not
+    /// applicable with no turn in flight.
+    pub fn interrupt(&mut self, cause: Cause) -> Applied {
+        if self.applied.contains(&cause) || self.phase != Phase::Running || !self.turn_open {
+            return Applied::NotApplicable;
+        }
+        self.engine.interrupt(&cause);
+        self.applied.insert(cause);
+        Applied::Done
+    }
+
+    /// Hand the engine the clear `clear_id`, once for `cause`: recorded
+    /// handed first. Not applicable unless the engine is running.
+    pub fn clear(&mut self, clear_id: &str, cause: Cause) -> Applied {
+        if self.applied.contains(&cause) || self.phase != Phase::Running {
+            return Applied::NotApplicable;
+        }
+        self.emit(Fact::ClearHanded {
+            clear_id: clear_id.to_string(),
+        });
+        self.engine.clear(clear_id, &cause);
+        self.applied.insert(cause);
+        Applied::Done
     }
 
     /// The engine called `ready_to_die`.
@@ -252,7 +277,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         if warned && self.phase == Phase::Running && !self.intended {
             // Nobody is told what the engine made of a warning: it is not a
             // feed, and the daemon is not the one asking.
-            let _ = self.engine.tell(&warning::withdrawn(self.outages));
+            let _ = self.engine.warn(&warning::withdrawn(self.outages));
         }
         if let Phase::Declined { exit } = self.phase.clone() {
             self.crashed(exit, Duration::ZERO);
@@ -417,7 +442,7 @@ impl<E: Engine, L: Link, C: Clock> Runner<E, L, C> {
         if self.phase == Phase::Running && !self.intended {
             let context = &self.context;
             let message = warning::grace(self.outages, context.outage.grace, &context.resume_note);
-            let _ = self.engine.tell(&message);
+            let _ = self.engine.warn(&message);
             self.emit(Fact::GraceWarned);
         }
     }

@@ -34,8 +34,8 @@ fn config(text: &str) -> Config {
     }
 }
 
-// Owner ruling 2026-12-01: a function of ctxloom's own runs the agent the
-// infrastructure map names for it; a function with no key is off.
+/// Owner ruling 2026-12-01: a function of ctxloom's own runs the agent the
+/// infrastructure map names for it; a function with no key is off.
 #[test]
 fn test_an_infrastructure_function_is_the_agent_named_for_it() {
     use super::Function;
@@ -50,6 +50,7 @@ fn test_an_infrastructure_function_is_the_agent_named_for_it() {
     );
 }
 
+/// A function of ctxloom's own with no entry in the infrastructure map, or no map at all, resolves to no agent and so stays off.
 #[test]
 fn test_an_infrastructure_function_with_no_key_is_off() {
     use super::Function;
@@ -61,8 +62,8 @@ fn test_an_infrastructure_function_with_no_key_is_off() {
     );
 }
 
-// An agent's `description` is what the listing and the refusal of an unnamed
-// child launch say it is for; none written is empty.
+/// An agent's `description` is what the listing and the refusal of an unnamed
+/// child launch say it is for; none written is empty.
 #[test]
 fn test_an_agent_row_carries_the_description_its_binding_says() {
     let c = config("agents:\n  dev:\n    description: Implements Rust changes\n  plain:\n    engine: { use: claude-code }\n");
@@ -73,7 +74,7 @@ fn test_an_agent_row_carries_the_description_its_binding_says() {
     assert_eq!(c.agent("plain").unwrap().row().description, "");
 }
 
-// config.content_form (owner ruling 59): distilled unless it says original.
+/// config.content_form (owner ruling 59): distilled unless it says original.
 #[test]
 fn test_distilled_forms_are_preferred_unless_the_content_form_is_original() {
     assert!(config("editor:\n  command: vim\n").prefers_distilled());
@@ -81,7 +82,7 @@ fn test_distilled_forms_are_preferred_unless_the_content_form_is_original() {
     assert!(!config("config:\n  content_form: original\n").prefers_distilled());
 }
 
-// config.statusline (ruling 59): ctxloom's unless it says none.
+/// config.statusline (ruling 59): ctxloom's unless it says none.
 #[test]
 fn test_ctxloom_manages_the_statusline_unless_it_says_none() {
     assert!(config("editor:\n  command: vim\n").statusline());
@@ -89,8 +90,8 @@ fn test_ctxloom_manages_the_statusline_unless_it_says_none() {
     assert!(!config("config:\n  statusline: none\n").statusline());
 }
 
-// sync.on_run (rulings 59, 60): a run installs what is missing unless it says
-// none.
+/// sync.on_run (rulings 59, 60): a run installs what is missing unless it says
+/// none.
 #[test]
 fn test_a_run_installs_missing_dependencies_unless_on_run_is_none() {
     use super::OnRun;
@@ -105,8 +106,8 @@ fn test_a_run_installs_missing_dependencies_unless_on_run_is_none() {
     assert_eq!(config("sync:\n  on_run: none\n").sync_on_run(), OnRun::None);
 }
 
-// config.premised (owner ruling of 2026-11-12): a premised fragment waits
-// for its premise unless the config says it loads always.
+/// config.premised (owner ruling of 2026-11-12): a premised fragment waits
+/// for its premise unless the config says it loads always.
 #[test]
 fn test_a_premised_fragment_loads_on_demand_unless_premised_says_always() {
     use library::compose::Premised;
@@ -124,8 +125,8 @@ fn test_a_premised_fragment_loads_on_demand_unless_premised_says_always() {
     );
 }
 
-// daemon.drain_timeout (owner, 2026-11-15): the span it says, `now` none
-// at all; unsaid, none (the daemon's own default stands).
+/// daemon.drain_timeout (owner, 2026-11-15): the span it says, `now` none
+/// at all; unsaid, none (the daemon's own default stands).
 #[test]
 fn test_the_drain_timeout_is_the_span_the_config_says() {
     use std::time::Duration;
@@ -144,8 +145,18 @@ fn test_the_drain_timeout_is_the_span_the_config_says() {
     );
 }
 
-// output.dir (rulings 89, 106): `ctxloom/` unless it says otherwise, as it
-// was written (the project root it is relative to is the caller's).
+/// daemon.broker (owner, 2026-12-10): the supervisor runs the broker only
+/// where the home config says `on`; unsaid or `off`, it does not.
+#[test]
+fn test_the_broker_is_off_unless_the_config_says_on() {
+    assert!(!config("editor:\n  command: vim\n").broker_on());
+    assert!(!config("daemon:\n  broker: off\n").broker_on());
+    assert!(config("daemon:\n  broker: on\n").broker_on());
+    assert!(!config("daemon:\n  drain_timeout: 5m\n").broker_on());
+}
+
+/// output.dir (rulings 89, 106): `ctxloom/` unless it says otherwise, as it
+/// was written (the project root it is relative to is the caller's).
 #[test]
 fn test_the_output_directory_is_ctxloom_unless_the_config_names_one() {
     assert_eq!(config("editor:\n  command: vim\n").output_dir(), "ctxloom/");
@@ -159,12 +170,12 @@ fn test_the_output_directory_is_ctxloom_unless_the_config_names_one() {
     );
 }
 
-// A config that fails to decode (a value of the wrong shape, in a layer or
-// after the overrides) is the defaults alone. Go parity, not a defect: Go's
-// Config.UnmarshalYAML (internal/core/config/config.go:449) returns the
-// decode error before fromDoc, so nothing of the document is applied, and
-// Builder.Decode (reading.go:64) only warns; an override's own key vanishes
-// with the rest.
+/// A config that fails to decode (a value of the wrong shape, in a layer or
+/// after the overrides) is the defaults alone. Go parity, not a defect: Go's
+/// Config.UnmarshalYAML (internal/core/config/config.go:449) returns the
+/// decode error before fromDoc, so nothing of the document is applied, and
+/// Builder.Decode (reading.go:64) only warns; an override's own key vanishes
+/// with the rest.
 #[test]
 fn test_an_unreadable_shape_reduces_the_config_to_nothing() {
     let declared = crate::fakes::declared();
@@ -188,8 +199,8 @@ fn test_an_unreadable_shape_reduces_the_config_to_nothing() {
     );
 }
 
-// The default layer says the generation this build writes: an empty config
-// shows it, and a layer that says another is upcast to it.
+/// The default layer says the generation this build writes: an empty config
+/// shows it, and a layer that says another is upcast to it.
 #[test]
 fn test_an_empty_config_carries_the_current_generation_from_the_default_layer() {
     let empty = Evaluated::new(Vec::new(), &crate::fakes::declared()).expect("a config");
@@ -283,8 +294,8 @@ mod loading {
 
     const SECRET_ENV: &str = "schema_version: 10\nengines:\n  opencode:\n    env:\n      OPENCODE_API_KEY: sk-ant-oat01-Zx9Qw3Lm7Rt2Vb5Nc8Hd1Kf4Gj6\n"; // gitleaks:allow
 
-    // owner ruling 2026-11-27 (Q6): a literal that looks like a secret is
-    // refused in the project's config and said of the home's, by path alone
+    /// owner ruling 2026-11-27 (Q6): a literal that looks like a secret is
+    /// refused in the project's config and said of the home's, by path alone
     #[test]
     fn test_a_secret_looking_literal_is_refused_in_the_project_and_said_of_the_home() {
         let (_, mem) = Setup {
@@ -330,8 +341,8 @@ mod loading {
         assert!(!format!("{notices:?}").contains("Zx9Qw3Lm7")); // gitleaks:allow
     }
 
-    // owner ruling 2026-11-17: `--raw` (GetConfig's SET) is what the layers
-    // set, home and project merged: no override, nothing filled in.
+    /// owner ruling 2026-11-17: `--raw` (GetConfig's SET) is what the layers
+    /// set, home and project merged: no override, nothing filled in.
     #[test]
     fn test_raw_is_the_layers_merged_with_nothing_filled_in() {
         let config = config_of(
@@ -359,8 +370,8 @@ mod loading {
         assert!(config.evaluated.said_at(&path!("sync")).is_some());
     }
 
-    // spec: a one-off entry is `--config-set 'engines.<e>.env.NAME=${env:OTHER}'`;
-    // the variable keeps its case, and a template that does not parse is refused
+    /// spec: a one-off entry is `--config-set 'engines.<e>.env.NAME=${env:OTHER}'`;
+    /// the variable keeps its case, and a template that does not parse is refused
     #[test]
     fn test_a_config_set_can_name_an_environment_entry_and_keeps_its_case() {
         let (value, said) = loaded(
@@ -387,6 +398,7 @@ mod loading {
         assert!(violations.contains("OPENCODE_API_KEY"), "{violations}");
     }
 
+    /// A `--config-set` with an empty path or no `=` is reported as a finding, and the valid ones beside it still take effect.
     #[test]
     fn test_a_blank_config_set_is_said_and_the_rest_still_apply() {
         let (value, said) = loaded(
@@ -409,6 +421,7 @@ mod loading {
 
     const WITH_AGENTS: &str = "schema_version: 10\nagents:\n  small:\n    engine: opencode\n"; // an old shape, upcast on read
 
+    /// An infrastructure function naming an agent that no layer declares is refused with a coded error that names the function and the agent.
     #[test]
     fn test_an_infrastructure_function_naming_an_undeclared_agent_is_refused_with_a_code() {
         use coded_diagnostic::Diagnostic as _;
@@ -447,6 +460,7 @@ mod loading {
         );
     }
 
+    /// The agent an infrastructure function names may be declared in a different layer than the function itself.
     #[test]
     fn test_an_infrastructure_agent_declared_in_another_layer_is_accepted() {
         let (value, _) = loaded(
@@ -493,8 +507,8 @@ mod loading {
         (error.code().to_string(), violations)
     }
 
-    // hand-test 2026-11-10: a `--config-set` the schema refuses is refused
-    // as a file saying it is, named `--config-set`; it only warned.
+    /// hand-test 2026-11-10: a `--config-set` the schema refuses is refused
+    /// as a file saying it is, named `--config-set`; it only warned.
     #[test]
     fn test_a_config_set_of_an_unknown_key_is_refused_as_a_file_is() {
         let (code, violations) = refused_by(&[STAMPED], &flags_with(&["sync.auto_sync=true"]));
@@ -505,6 +519,7 @@ mod loading {
         );
     }
 
+    /// A `--config-set` whose value breaks the schema is refused the way a config file saying it would be, naming `--config-set`.
     #[test]
     fn test_a_config_set_of_a_word_the_schema_refuses_is_refused_as_a_file_is() {
         let (code, violations) = refused_by(&[STAMPED], &flags_with(&["sync.on_run=true"]));
@@ -515,8 +530,8 @@ mod loading {
         );
     }
 
-    // hand-test 2 2026-11-11: a refused `--config-set` was said twice, as a
-    // warning and again in the refusal; the refusal alone says it.
+    /// hand-test 2 2026-11-11: a refused `--config-set` was said twice, as a
+    /// warning and again in the refusal; the refusal alone says it.
     #[test]
     fn test_a_refused_config_set_is_said_by_the_refusal_alone() {
         let (_, mem) = Setup {
@@ -539,8 +554,8 @@ mod loading {
         }
     }
 
-    // The Go-era `legacy.go` is no config key: any layer that says it is
-    // refused as an unknown key, never read and never dropped.
+    /// The Go-era `legacy.go` is no config key: any layer that says it is
+    /// refused as an unknown key, never read and never dropped.
     #[test]
     fn test_legacy_go_is_an_unknown_key_in_any_layer() {
         let said = "schema_version: 9\nlegacy:\n  go: retired\n";
@@ -550,9 +565,9 @@ mod loading {
         }
     }
 
-    // S3, config: a project's layer may say `isolation.base` and no more of the
-    // section. `isolation.projects` is refused with ONE coded error naming the
-    // key and the project file, and never honoured.
+    /// S3, config: a project's layer may say `isolation.base` and no more of the
+    /// section. `isolation.projects` is refused with ONE coded error naming the
+    /// key and the project file, and never honoured.
     #[test]
     fn a_project_layer_isolation_projects_is_refused_with_the_coded_error_and_never_honoured() {
         use coded_diagnostic::Diagnostic as _;
@@ -591,6 +606,7 @@ mod loading {
         );
     }
 
+    /// A project layer's old-shape `isolation.base` is still accepted and read as the container runtimes' `base`.
     #[test]
     fn a_project_layer_may_still_say_its_image_base() {
         // the old `isolation.base` is read as the container variants' `base`
@@ -608,6 +624,7 @@ mod loading {
         );
     }
 
+    /// `isolation.projects` is honoured in the home layer, the only layer allowed to say it.
     #[test]
     fn the_home_layer_may_say_isolation_projects() {
         let home = "schema_version: 10\nisolation:\n  wsl_distro: Ubuntu\n  projects:\n    p:\n      maps:\n        - host: /srv\n";
@@ -618,7 +635,7 @@ mod loading {
             .is_some());
     }
 
-    // `--degraded` carries on past a refused `--config-set`, as past a file.
+    /// `--degraded` carries on past a refused `--config-set`, as past a file.
     #[test]
     fn test_degraded_carries_on_past_a_refused_config_set() {
         let flags = Flags {
@@ -641,6 +658,7 @@ mod loading {
         .is_ok());
     }
 
+    /// An environment override of an unknown key is reported as a finding yet still applied.
     #[test]
     fn test_an_unknown_override_is_said_as_a_finding_and_is_set_anyway() {
         let (value, said) = loaded(
@@ -653,6 +671,7 @@ mod loading {
         assert!(value.entry("no").is_some(), "applied anyway");
     }
 
+    /// An environment override whose value breaks the schema is reported but the config is kept with the value set.
     #[test]
     fn test_a_value_the_schema_refuses_is_said_and_the_config_is_not_dropped() {
         let (value, said) = loaded(
@@ -675,6 +694,7 @@ mod loading {
         );
     }
 
+    /// With no override the merged config is just the layers, upcast and stamped, and nothing is reported.
     #[test]
     fn test_no_override_leaves_the_layers_and_says_nothing() {
         let (value, said) = loaded(&[STAMPED], &[("HOME", "/h")], &Flags::default());
@@ -686,6 +706,7 @@ mod loading {
         );
     }
 
+    /// Precedence for one key is flag over environment over file layer.
     #[test]
     fn test_the_flag_beats_the_environment_beats_the_layers() {
         let (value, _) = loaded(
@@ -710,8 +731,8 @@ mod loading {
     }
 }
 
-// generation 9: a companion is registered by name, with its state (OD-9,
-// OD-10); a generation 8 list is migrated, each name enabled.
+/// generation 9: a companion is registered by name, with its state (OD-9,
+/// OD-10); a generation 8 list is migrated, each name enabled.
 #[test]
 fn test_companions_are_read_by_name_with_their_states() {
     use library::companion::State;
@@ -744,8 +765,8 @@ fn test_companions_are_read_by_name_with_their_states() {
     assert!(config("editor:\n  command: vim\n").companions().is_empty());
 }
 
-// Ruling 67, 139: each engine block is one line in flow form, and says
-// whether it holds the engine's own permissions document.
+/// Ruling 67, 139: each engine block is one line in flow form, and says
+/// whether it holds the engine's own permissions document.
 #[test]
 fn test_each_engine_block_is_a_line_that_says_whether_it_holds_permissions() {
     let agent = super::Agent::of(
@@ -771,9 +792,9 @@ fn test_each_engine_block_is_a_line_that_says_whether_it_holds_permissions() {
     assert!(bare.row().engine_lines.is_empty());
 }
 
-// The refusal is an unknown key's when its FIRST violation is one, by the
-// violation's kind and never by its text: a file named like the words of
-// an unknown key's message does not make a broken schema one.
+/// The refusal is an unknown key's when its FIRST violation is one, by the
+/// violation's kind and never by its text: a file named like the words of
+/// an unknown key's message does not make a broken schema one.
 #[test]
 fn test_a_refusal_is_classed_by_its_violations_kind_not_its_text() {
     let breaks = Violation::Breaks {

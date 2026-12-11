@@ -44,7 +44,7 @@ fn request() -> v1::WatchTopRequest {
     }
 }
 
-// The top view leaves an internal one-shot out unless asked for, or scoped to.
+/// The top view leaves an internal one-shot out unless asked for, or scoped to.
 #[tokio::test]
 async fn the_top_view_leaves_out_the_oneshots_unless_asked_or_scoped_to() {
     let f = fixture(vec!["calm-quiet-heron"]);
@@ -112,9 +112,9 @@ fn applied(
     session
 }
 
-// Owner 2026-11-30: a turn in flight that waits on a tool is `waiting`, its
-// age counted from the tool's start, not the newest entry (words after the
-// start do not restart it); the tool is named in the message.
+/// Owner 2026-11-30: a turn in flight that waits on a tool is `waiting`, its
+/// age counted from the tool's start, not the newest entry (words after the
+/// start do not restart it); the tool is named in the message.
 #[test]
 fn test_a_live_session_waiting_on_a_tool_is_waiting_from_the_tools_start() {
     use v1::session::Activity;
@@ -125,6 +125,7 @@ fn test_a_live_session_waiting_on_a_tool_is_waiting_from_the_tools_start() {
     assert_eq!(waiting.state_change_time, stamped(250));
 }
 
+/// A live session whose turn is working with no tool wait names no tool and takes the newest entry's time, and a wait that outlived its turn counts as idle.
 #[test]
 fn test_a_session_not_waiting_names_no_tool_and_keeps_the_newest_entry() {
     use v1::session::Activity;
@@ -140,6 +141,7 @@ fn test_a_session_not_waiting_names_no_tool_and_keeps_the_newest_entry() {
     assert_eq!(idle.state_change_time, stamped(300));
 }
 
+/// An ended session is never said to be waiting on a tool: it has no activity or tool and takes the newest entry's time.
 #[test]
 fn test_a_session_that_is_not_live_is_not_waiting() {
     use v1::session::Activity;
@@ -150,6 +152,7 @@ fn test_a_session_that_is_not_live_is_not_waiting() {
     assert_eq!(said.state_change_time, stamped(300));
 }
 
+/// A top watch opens with a snapshot of the project's live sessions, leaving the ended out.
 #[tokio::test]
 async fn the_first_event_is_a_snapshot_of_the_projects_live_sessions() {
     let f = opened(&["amber-swift-owl", "ended-quiet-wren"]).await;
@@ -159,6 +162,7 @@ async fn the_first_event_is_a_snapshot_of_the_projects_live_sessions() {
     assert_eq!(snapshot.sessions[0].state, v1::session::State::Live as i32);
 }
 
+/// A session minted after the snapshot reaches the watch as a session-changed event once the index folds it.
 #[tokio::test]
 async fn a_session_that_is_minted_after_arrives_as_session_changed_when_the_index_folds() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -177,6 +181,7 @@ async fn a_session_that_is_minted_after_arrives_as_session_changed_when_the_inde
     }
 }
 
+/// A session lock let go just after the fold that woke the watch is still seen, so the session is removed from the view.
 #[tokio::test]
 async fn a_lock_let_go_just_after_the_fold_that_woke_the_watch_is_still_seen() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -217,6 +222,7 @@ async fn a_lock_let_go_just_after_the_fold_that_woke_the_watch_is_still_seen() {
     assert!(removed, "the released lock was never seen");
 }
 
+/// A lock let go long after every fold is seen once the index is notified, since nothing else would wake the watch.
 #[tokio::test]
 async fn a_lock_let_go_long_after_every_fold_is_seen_when_the_index_is_told() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -260,6 +266,7 @@ async fn a_lock_let_go_long_after_every_fold_is_seen_when_the_index_is_told() {
     reading.abort();
 }
 
+/// A session that stops matching the view (its lock was let go) is removed with the left-filter reason.
 #[tokio::test]
 async fn a_session_that_stops_matching_is_removed_with_the_reason_left_filter() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -288,6 +295,7 @@ async fn a_session_that_stops_matching_is_removed_with_the_reason_left_filter() 
     );
 }
 
+/// A view that names the ended state holds the ended sessions.
 #[tokio::test]
 async fn a_view_that_asks_for_ended_sessions_has_them() {
     let f = opened(&["amber-swift-owl", "ended-quiet-wren"]).await;
@@ -303,8 +311,8 @@ async fn a_view_that_asks_for_ended_sessions_has_them() {
     assert_eq!(names(&snapshot), vec![session_name("ended-quiet-wren")]);
 }
 
-// With no states named, the view holds every session but the ended, as a
-// listing does (the live and the unknown); `ended` adds the ended ones.
+/// With no states named, the view holds every session but the ended, as a
+/// listing does (the live and the unknown); `ended` adds the ended ones.
 #[tokio::test]
 async fn a_view_leaves_out_the_ended_unless_asked_with_the_flag() {
     let f = opened(&["amber-swift-owl", "ended-quiet-wren", "unknown-calm-wren"]).await;
@@ -340,6 +348,7 @@ async fn a_view_leaves_out_the_ended_unless_asked_with_the_flag() {
     );
 }
 
+/// A one-session scope holds that session and no other.
 #[tokio::test]
 async fn a_one_session_scope_holds_that_session_alone() {
     let f = opened(&["amber-swift-owl", "brisk-copper-moth"]).await;
@@ -355,6 +364,7 @@ async fn a_one_session_scope_holds_that_session_alone() {
     assert_eq!(names(&snapshot), vec![session_name("brisk-copper-moth")]);
 }
 
+/// A watch with nothing to say stays pending without ending or polling, and is dropped with its client.
 #[tokio::test]
 async fn a_watch_whose_client_is_gone_ends_with_its_drop_though_nothing_changes() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -371,6 +381,7 @@ async fn a_watch_whose_client_is_gone_ends_with_its_drop_though_nothing_changes(
     drop(stream);
 }
 
+/// An owner filter naming a session nobody has is refused as not found.
 #[tokio::test]
 async fn an_owner_filter_naming_a_session_nobody_has_is_refused() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -390,6 +401,7 @@ async fn an_owner_filter_naming_a_session_nobody_has_is_refused() {
     );
 }
 
+/// A one-session scope naming a session nobody has is refused as not found.
 #[tokio::test]
 async fn a_scope_naming_a_session_nobody_has_is_refused() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -405,6 +417,7 @@ async fn a_scope_naming_a_session_nobody_has_is_refused() {
     assert_eq!(missing.name, session_name("far-heron"));
 }
 
+/// A log watch of a session nobody has is refused at once, not waited for.
 #[tokio::test]
 async fn a_log_asked_for_a_session_nobody_has_is_refused_and_not_waited_for() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -420,21 +433,48 @@ async fn a_log_asked_for_a_session_nobody_has_is_refused_and_not_waited_for() {
     assert_eq!(missing.name, session_name("far-heron"));
 }
 
+/// An agent filter keeps only sessions whose loadout names that agent, so a session with no
+/// loadout, or another agent's, is left out; no filter keeps them all.
 #[tokio::test]
 async fn a_filter_on_an_agent_keeps_only_sessions_whose_loadout_names_it() {
-    let f = opened(&["amber-swift-owl"]).await;
-    let mut stream = f
-        .api
-        .watch_top(v1::WatchTopRequest {
-            agents: vec!["reviewer".to_string()],
-            ..request()
-        })
-        .await
-        .unwrap();
-    let snapshot = snapshot_of(next_of(&mut stream).await.unwrap());
-    assert!(snapshot.sessions.is_empty(), "no loadout, no agent");
+    let f = fixture(vec!["calm-quiet-heron"]);
+    f.api.resolve_project(resolve(COMMIT, "")).await.unwrap();
+    for harp in ["amber-swift-owl", "brisk-copper-moth", "calm-plain-wren"] {
+        f.mint(harp).await;
+    }
+    f.loadout("amber-swift-owl", "reviewer").await;
+    f.loadout("brisk-copper-moth", "writer").await;
+    f.catch_up().await;
+    let seen = |agents: Vec<String>| {
+        let api = &f.api;
+        async move {
+            let mut stream = api
+                .watch_top(v1::WatchTopRequest {
+                    agents,
+                    ..request()
+                })
+                .await
+                .unwrap();
+            let mut seen = names(&snapshot_of(next_of(&mut stream).await.unwrap()));
+            seen.sort();
+            seen
+        }
+    };
+    assert_eq!(
+        seen(vec!["reviewer".to_string()]).await,
+        [session_name("amber-swift-owl")]
+    );
+    assert_eq!(
+        seen(vec!["reviewer".to_string(), "writer".to_string()]).await,
+        [
+            session_name("amber-swift-owl"),
+            session_name("brisk-copper-moth")
+        ]
+    );
+    assert_eq!(seen(Vec::new()).await.len(), 3, "no filter, every session");
 }
 
+/// The snapshot of a project with no sessions holds no sessions and no approvals.
 #[tokio::test]
 async fn the_snapshot_of_a_project_with_nothing_hosted_is_empty() {
     let f = opened(&[]).await;
@@ -500,6 +540,7 @@ fn watching_every_log() -> v1::WatchTopRequest {
     }
 }
 
+/// A leaving session's pending log entries are told before its removal, so its last word is not lost.
 #[tokio::test]
 async fn a_leaving_sessions_pending_log_entries_are_told_before_its_removal() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -530,6 +571,7 @@ async fn a_leaving_sessions_pending_log_entries_are_told_before_its_removal() {
     );
 }
 
+/// A log entry folded after its session left the view is still told.
 #[tokio::test]
 async fn a_log_entry_folded_after_its_session_left_is_still_told() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -571,6 +613,7 @@ fn session_at(state: v1::session::State, start: i64, end: Option<i64>) -> v1::Se
     }
 }
 
+/// The state-change time is the timeline's newest entry's time.
 #[test]
 fn test_the_timelines_newest_entry_is_the_state_change_time() {
     let session = session_at(v1::session::State::Live, 100, None);
@@ -581,24 +624,28 @@ fn test_the_timelines_newest_entry_is_the_state_change_time() {
     assert_eq!(super::state_change_time(latest, &session), stamped(250));
 }
 
+/// With no status entry, a live session's state-change time is its start.
 #[test]
 fn test_with_no_status_entry_a_live_session_changed_state_when_it_started() {
     let session = session_at(v1::session::State::Live, 100, None);
     assert_eq!(super::state_change_time(None, &session), stamped(100));
 }
 
+/// With no status entry, an ended session's state-change time is its end.
 #[test]
 fn test_with_no_status_entry_an_ended_session_changed_state_when_it_ended() {
     let session = session_at(v1::session::State::Ended, 100, Some(400));
     assert_eq!(super::state_change_time(None, &session), stamped(400));
 }
 
+/// An ended session with no end time falls back to its start as its state-change time.
 #[test]
 fn test_an_ended_session_with_no_end_time_falls_back_to_its_start() {
     let session = session_at(v1::session::State::Ended, 100, None);
     assert_eq!(super::state_change_time(None, &session), stamped(100));
 }
 
+/// A live session is working while a turn is in flight, else idle.
 #[test]
 fn test_a_live_session_is_working_with_a_turn_in_flight_else_idle() {
     use v1::session::Activity;
@@ -607,6 +654,7 @@ fn test_a_live_session_is_working_with_a_turn_in_flight_else_idle() {
     assert_eq!(super::activity(false, &live), Activity::Idle);
 }
 
+/// A session that is not live (ended or unknown) has no activity either way.
 #[test]
 fn test_a_session_that_is_not_live_has_no_activity() {
     use v1::session::Activity;
@@ -617,6 +665,7 @@ fn test_a_session_that_is_not_live_has_no_activity() {
     }
 }
 
+/// The snapshot's state-change time for a new session is the time of its started log entry.
 #[tokio::test]
 async fn test_the_snapshot_carries_the_time_of_the_sessions_started_entry() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -633,8 +682,8 @@ async fn test_the_snapshot_carries_the_time_of_the_sessions_started_entry() {
     assert_eq!(snapshot.sessions[0].state_change_time, log.time);
 }
 
-// A watch resumed at a `seq` (owner 2026-11-27, Q5) tells the entries from it
-// on: what it heard before is not told again, and nothing after is lost.
+/// A watch resumed at a `seq` (owner 2026-11-27, Q5) tells the entries from it
+/// on: what it heard before is not told again, and nothing after is lost.
 #[tokio::test]
 async fn test_a_watch_resumed_at_a_log_seq_tells_the_entries_from_it_on() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -707,6 +756,7 @@ async fn mint_elsewhere(f: &Fixture, project_harp: &str, project_id: &str, harp:
         .unwrap();
 }
 
+/// An owner filter naming a session of another project is refused in the project that lacks it, and accepted in that project and under every project.
 #[tokio::test]
 async fn an_owner_filter_naming_a_session_of_another_project_is_refused_there_only() {
     let f = crate::server::tests::fixture(vec!["calm-quiet-heron", "far-heron"]);
@@ -741,6 +791,7 @@ async fn an_owner_filter_naming_a_session_of_another_project_is_refused_there_on
     assert!(f.api.watch_top(watched("projects/-")).await.is_ok());
 }
 
+/// An owner filter keeps the sessions that owner owns and no others.
 #[tokio::test]
 async fn an_owner_filter_keeps_the_sessions_that_owner_has_and_no_others() {
     let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
@@ -760,6 +811,7 @@ async fn an_owner_filter_keeps_the_sessions_that_owner_has_and_no_others() {
     );
 }
 
+/// The snapshot carries the approval asks waiting under the sessions in view.
 #[tokio::test]
 async fn the_snapshot_carries_the_asks_waiting_under_the_sessions_in_view() {
     let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
@@ -778,6 +830,7 @@ async fn the_snapshot_carries_the_asks_waiting_under_the_sessions_in_view() {
     );
 }
 
+/// A new ask made after the snapshot wakes the watch with an approval-asked event.
 #[tokio::test]
 async fn an_ask_made_after_the_snapshot_wakes_the_watch() {
     let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
@@ -799,6 +852,7 @@ async fn an_ask_made_after_the_snapshot_wakes_the_watch() {
     );
 }
 
+/// A session destroyed after it left the view is told as removed for destruction, and the watch of every session stays open for the next.
 #[tokio::test]
 async fn a_session_destroyed_after_leaving_the_view_does_not_end_a_watch_of_every_session() {
     let f = crate::server::tests::fixture_folding(vec!["calm-quiet-heron"]);
@@ -872,6 +926,7 @@ async fn asked_watch() -> (
     (f, api, index, stream, made)
 }
 
+/// An ask settled after the snapshot is told as settled, carrying the ask's new state.
 #[tokio::test]
 async fn an_ask_settled_after_the_snapshot_is_told_settled_with_its_answer() {
     let (f, api, index, mut stream, made) = asked_watch().await;
@@ -890,6 +945,7 @@ async fn an_ask_settled_after_the_snapshot_is_told_settled_with_its_answer() {
     }
 }
 
+/// An ask already told is not told again when another is made: only the new ask is.
 #[tokio::test]
 async fn an_ask_already_told_is_not_told_again_when_another_is_made() {
     let (f, api, index, mut stream, first) = asked_watch().await;
@@ -908,6 +964,7 @@ async fn an_ask_already_told_is_not_told_again_when_another_is_made() {
     }
 }
 
+/// A session destroyed while in view is told as removed, and the watch stays open while others remain.
 #[tokio::test]
 async fn a_session_destroyed_while_in_view_does_not_end_a_watch_with_others_left() {
     let f = crate::server::tests::fixture_folding(vec!["calm-quiet-heron"]);
@@ -949,6 +1006,7 @@ async fn a_session_destroyed_while_in_view_does_not_end_a_watch_with_others_left
     );
 }
 
+/// A subtree scope holds the whole chain of a session's descendants at any depth, and not unrelated sessions.
 #[tokio::test]
 async fn a_subtree_scope_holds_the_whole_chain_of_descendants() {
     let f = crate::server::tests::fixture(vec!["calm-quiet-heron"]);
@@ -1011,9 +1069,9 @@ async fn mint_owned(f: &Fixture, harp: &str, owner: &str) {
         .unwrap();
 }
 
-// A session awaiting a titler, in a project whose config names none, is said
-// to have titling off as the top view reads it; the config is read, nothing is
-// recorded on the session.
+/// A session awaiting a titler, in a project whose config names none, is said
+/// to have titling off as the top view reads it; the config is read, nothing is
+/// recorded on the session.
 #[tokio::test]
 async fn the_top_view_says_titling_is_off_where_the_config_names_no_titling_agent() {
     let failure_in = |layer: &'static str| async move {
@@ -1058,8 +1116,8 @@ fn with_outbox(outbox: Option<&sessions::OutboxState>) -> Option<v1::SessionOutb
     session.outbox
 }
 
-// A queued outbox is said on the row with how many records it holds and how
-// old the oldest is.
+/// A queued outbox is said on the row with how many records it holds and how
+/// old the oldest is.
 #[test]
 fn test_a_queued_outbox_is_said_with_its_count_and_its_oldest() {
     let said = with_outbox(Some(&outbox_in(sessions::OutboxPhase::Queued, 3)))
@@ -1069,6 +1127,7 @@ fn test_a_queued_outbox_is_said_with_its_count_and_its_oldest() {
     assert_eq!(said.oldest, stamped(120));
 }
 
+/// A draining outbox is said draining with its count, and a clear one clear.
 #[test]
 fn test_a_draining_and_a_clear_outbox_are_said_as_they_are() {
     let draining = with_outbox(Some(&outbox_in(sessions::OutboxPhase::Draining, 2))).unwrap();
@@ -1078,18 +1137,18 @@ fn test_a_draining_and_a_clear_outbox_are_said_as_they_are() {
     assert_eq!(clear.phase, v1::session_outbox::Phase::Clear as i32);
 }
 
-// No outbox fact, no outbox on the row: a session that never held a record
-// says nothing.
+/// No outbox fact, no outbox on the row: a session that never held a record
+/// says nothing.
 #[test]
 fn test_a_session_with_no_outbox_fact_says_no_outbox() {
     assert_eq!(with_outbox(None), None);
 }
 
-// viewless-porridge: a session's state is its lock file, read from disk. A
-// reader that probes it while holding the session index's lock blocks every
-// commit's fold (the fold needs that lock) for as many probes as there are
-// sessions: the index is copied out, let go, and only then are the states
-// probed.
+/// viewless-porridge: a session's state is its lock file, read from disk. A
+/// reader that probes it while holding the session index's lock blocks every
+/// commit's fold (the fold needs that lock) for as many probes as there are
+/// sessions: the index is copied out, let go, and only then are the states
+/// probed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_top_snapshot_probes_no_lock_file_while_it_holds_the_session_index() {
     let f = opened(&["amber-swift-owl", "kind-quiet-owl"]).await;
@@ -1103,8 +1162,8 @@ async fn a_top_snapshot_probes_no_lock_file_while_it_holds_the_session_index() {
     );
 }
 
-// The same for the listing and for one session: neither probes a lock file
-// with the session index held.
+/// The same for the listing and for one session: neither probes a lock file
+/// with the session index held.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_listing_and_a_get_probe_no_lock_file_while_they_hold_the_session_index() {
     let f = opened(&["amber-swift-owl", "kind-quiet-owl"]).await;
@@ -1170,9 +1229,9 @@ async fn changed_session(stream: &mut crate::TopStream, harp: &str) -> v1::Sessi
     }
 }
 
-// A transcript line that changes nothing a session's row shows (a prompt past
-// its first) folds into the session index but does not wake the session view:
-// a deck is not refreshed for every line an agent says.
+/// A transcript line that changes nothing a session's row shows (a prompt past
+/// its first) folds into the session index but does not wake the session view:
+/// a deck is not refreshed for every line an agent says.
 #[tokio::test]
 async fn a_transcript_only_fold_does_not_wake_the_session_view() {
     let f = opened(&["amber-swift-owl"]).await;
@@ -1188,8 +1247,8 @@ async fn a_transcript_only_fold_does_not_wake_the_session_view() {
     assert!(!woken(&mut stream), "a transcript-only fold woke the view");
 }
 
-// A change a row shows (the first prompt, the session's summary) wakes the
-// session view, and the change is told with the session's new row.
+/// A change a row shows (the first prompt, the session's summary) wakes the
+/// session view, and the change is told with the session's new row.
 #[tokio::test]
 async fn a_real_change_wakes_the_session_view_with_its_new_row() {
     let f = opened(&["amber-swift-owl"]).await;

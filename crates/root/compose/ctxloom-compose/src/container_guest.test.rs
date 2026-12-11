@@ -19,12 +19,14 @@ fn elf_with(kind: u32) -> Vec<u8> {
     bytes
 }
 
+/// A statically linked ELF passes the guest check.
 #[test]
 fn a_static_executable_is_a_runnable_guest() {
     let (fs, path) = with_file(&static_elf());
     assert_eq!(check(&fs, &path), Ok(()));
 }
 
+/// An ELF naming a dynamic interpreter cannot run in a bare container and is refused with the guest-unusable error.
 #[test]
 fn an_executable_that_names_a_dynamic_interpreter_is_not_a_guest() {
     const PT_INTERP: u32 = 3;
@@ -41,6 +43,7 @@ fn an_executable_that_names_a_dynamic_interpreter_is_not_a_guest() {
     );
 }
 
+/// A script or empty input is not a guest and is refused.
 #[test]
 fn a_file_that_is_not_an_elf_is_not_a_guest() {
     assert!(!is_static_elf(b"#!/bin/sh\nexec ctxloom\n"));
@@ -52,6 +55,7 @@ fn a_file_that_is_not_an_elf_is_not_a_guest() {
     ));
 }
 
+/// An ELF truncated inside its program headers is not read as static.
 #[test]
 fn a_program_header_table_cut_short_is_not_a_guest() {
     let mut bytes = static_elf();
@@ -59,6 +63,7 @@ fn a_program_header_table_cut_short_is_not_a_guest() {
     assert!(!is_static_elf(&bytes));
 }
 
+/// A missing guest file is refused with the same guest-unusable error.
 #[test]
 fn an_absent_guest_is_refused_with_the_same_code() {
     let fs = Rooted::temp().expect("a root");
@@ -69,6 +74,7 @@ fn an_absent_guest_is_refused_with_the_same_code() {
     ));
 }
 
+/// A loopback TCP daemon endpoint is flagged unreachable from inside a container, where loopback is the container's own.
 #[test]
 fn a_loopback_tcp_endpoint_is_unreachable_from_a_container() {
     for endpoint in [
@@ -82,6 +88,7 @@ fn a_loopback_tcp_endpoint_is_unreachable_from_a_container() {
     }
 }
 
+/// Unix sockets, named hosts, LAN addresses and unparseable endpoints are not flagged, so only loopback TCP is refused.
 #[test]
 fn an_endpoint_a_container_can_dial_is_not_refused() {
     for endpoint in [
@@ -96,6 +103,7 @@ fn an_endpoint_a_container_can_dial_is_not_refused() {
     }
 }
 
+/// The guest binary is looked for beside the daemon's own program; a path with no parent has none.
 #[test]
 fn the_guest_binary_is_installed_beside_the_daemons_own_program() {
     assert_eq!(

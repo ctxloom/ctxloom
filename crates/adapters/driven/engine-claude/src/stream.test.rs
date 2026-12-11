@@ -24,6 +24,7 @@ fn output(stdout: &str, code: Option<i32>) -> TurnOutput {
     }
 }
 
+/// A successful stream-json run answers with the final result text and the native session id.
 #[test]
 fn a_successful_stream_answers_with_the_result_and_the_native_session_id() {
     assert_eq!(
@@ -35,6 +36,7 @@ fn a_successful_stream_answers_with_the_result_and_the_native_session_id() {
     );
 }
 
+/// An error result is a failure classed by its API status: 429 is rate limited, a refused key is a refused credential, anything else is an engine error, each with the session id kept.
 #[test]
 fn an_error_result_is_a_failure_classed_by_its_status() {
     let native = Some("00000000-0000-4000-8000-000000000002".to_string());
@@ -58,6 +60,7 @@ fn an_error_result_is_a_failure_classed_by_its_status() {
     }
 }
 
+/// A result event followed by a non-zero exit is a failure, not an answer.
 #[test]
 fn a_result_that_exits_nonzero_is_not_an_answer() {
     let outcome = read_turn(&output(SUCCESS, Some(2)));
@@ -68,6 +71,7 @@ fn a_result_that_exits_nonzero_is_not_an_answer() {
     assert!(detail.contains("exit 2"), "{detail}");
 }
 
+/// A stream that ends before any result event is an engine failure that still carries the session id from the init event.
 #[test]
 fn a_stream_with_no_result_is_a_failure_that_keeps_the_session_id() {
     let init_only = SUCCESS.lines().next().unwrap();
@@ -82,6 +86,7 @@ fn a_stream_with_no_result_is_a_failure_that_keeps_the_session_id() {
     );
 }
 
+/// With no output and a non-zero exit, the failure detail is the exit code and what stderr said.
 #[test]
 fn an_empty_stream_with_a_nonzero_exit_says_what_stderr_said() {
     let mut out = output("", Some(127));
@@ -96,6 +101,7 @@ fn an_empty_stream_with_a_nonzero_exit_says_what_stderr_said() {
     );
 }
 
+/// A turn killed at its deadline or by a signal fails as interrupted, keeping the session id and naming the signal.
 #[test]
 fn a_turn_killed_at_its_deadline_or_by_a_signal_is_interrupted() {
     let mut out = output(SUCCESS.lines().next().unwrap(), None);
@@ -118,6 +124,7 @@ fn a_turn_killed_at_its_deadline_or_by_a_signal_is_interrupted() {
     assert!(detail.contains("signal 15"), "{detail}");
 }
 
+/// Blank, non-JSON and half-written lines in the stream are skipped, so the real result is still read.
 #[test]
 fn lines_that_are_not_events_are_skipped() {
     let noisy = format!("not json\n\n{{\"type\":\"result\"}}\n{SUCCESS}{{broken");
@@ -130,6 +137,7 @@ fn lines_that_are_not_events_are_skipped() {
     );
 }
 
+/// When there are several result events the last one wins, and a result with no text answers with an empty string.
 #[test]
 fn the_last_result_wins_and_a_result_without_text_answers_empty() {
     let two = r#"{"type":"result","is_error":false,"result":"first","session_id":"s1"}
@@ -144,6 +152,7 @@ fn the_last_result_wins_and_a_result_without_text_answers_empty() {
     );
 }
 
+/// A very long stderr is cut so the failure detail stays short.
 #[test]
 fn a_stderr_detail_is_bounded() {
     let mut out = output("", Some(1));
@@ -154,8 +163,7 @@ fn a_stderr_detail_is_bounded() {
     assert!(detail.len() < 600, "{}", detail.len());
 }
 
-// The cut falls back to the character boundary below the limit: 400 bytes of
-// three-byte characters ends mid-character, so 133 whole characters are kept.
+/// The stderr cut falls back to a character boundary below the byte limit, so multi-byte characters are never split.
 #[test]
 fn a_stderr_detail_is_cut_at_a_character_boundary_below_the_limit() {
     let mut out = output("", Some(1));

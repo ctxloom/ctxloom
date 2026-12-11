@@ -16,6 +16,7 @@ fn args(of: &[&str]) -> Vec<String> {
     of.iter().map(ToString::to_string).collect()
 }
 
+/// `version` answers JSON naming the program as invoked, with the stub version.
 #[test]
 fn version_answers_json_named_for_the_program() {
     let reply = answer(
@@ -30,6 +31,7 @@ fn version_answers_json_named_for_the_program() {
     );
 }
 
+/// `loadout` prints the program's loadout file verbatim.
 #[test]
 fn loadout_prints_the_loadout_file_verbatim() {
     let files = [("loadout", "run:\n  version: 1\n")];
@@ -44,6 +46,7 @@ fn loadout_prints_the_loadout_file_verbatim() {
     );
 }
 
+/// With no loadout file, `loadout` succeeds and prints nothing.
 #[test]
 fn loadout_without_a_file_is_a_clean_nothing() {
     let reply = answer(
@@ -54,6 +57,7 @@ fn loadout_without_a_file_is_a_clean_nothing() {
     assert_eq!((reply.code, reply.stdout.as_str()), (0, ""));
 }
 
+/// An exit file beside the program makes `loadout` fail with the code it holds and print nothing.
 #[test]
 fn an_exit_file_makes_the_loadout_fail_with_that_code() {
     let files = [("loadout", "run:\n"), ("exit", "7\n")];
@@ -65,6 +69,7 @@ fn an_exit_file_makes_the_loadout_fail_with_that_code() {
     assert_eq!((reply.code, reply.stdout.as_str()), (7, ""));
 }
 
+/// The loadout probe must be asked for yaml: any other form is a usage error.
 #[test]
 fn the_probe_must_be_asked_for_yaml() {
     let files = [("loadout", "run:\n")];
@@ -78,12 +83,14 @@ fn the_probe_must_be_asked_for_yaml() {
     }
 }
 
+/// No arguments, or any other command, is a usage error.
 #[test]
 fn anything_else_is_a_usage_error() {
     assert_eq!(answer("/x/p", &args(&[]), &beside(&[])).code, 2);
     assert_eq!(answer("/x/p", &args(&["serve"]), &beside(&[])).code, 2);
 }
 
+/// A hang file beside the program makes the stub hang rather than answer.
 #[test]
 fn a_hang_file_never_answers() {
     let files = [("hang", "")];
@@ -95,6 +102,7 @@ fn a_hang_file_never_answers() {
     assert!(reply.hang);
 }
 
+/// The program name is the last path segment, or the whole text when there is none.
 #[test]
 fn the_program_name_is_the_last_segment() {
     assert_eq!(
@@ -104,6 +112,7 @@ fn the_program_name_is_the_last_segment() {
     assert_eq!(program_name("reprise"), "reprise");
 }
 
+/// `--files <prefix>` says where the control files are and names the program by the prefix's last segment, and only files under that prefix are read.
 #[test]
 fn files_prefix_names_where_the_files_are_and_the_program() {
     let seen = std::cell::RefCell::new(Vec::new());
@@ -134,6 +143,7 @@ fn files_prefix_names_where_the_files_are_and_the_program() {
     );
 }
 
+/// `--files` with no prefix after it is a usage error.
 #[test]
 fn a_files_flag_with_nothing_after_it_is_a_usage_error() {
     assert_eq!(answer("/x/p", &args(&["--files"]), &beside(&[])).code, 2);

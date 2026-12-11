@@ -177,6 +177,12 @@ pub trait Harps: Send + Sync {
     fn fresh(&self) -> Vec<String>;
 }
 
+/// The daemon's link to the broker its supervisor runs, as `GetDaemon` says
+/// it: none where the home has no broker.
+pub trait BrokerLinks: Send + Sync {
+    fn link(&self) -> Option<v1::BrokerLink>;
+}
+
 /// What the daemon says of itself, fixed at its start.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct About {
@@ -197,10 +203,14 @@ pub struct Parts<E> {
     /// The board the daemon's kernel keeps warm (its policies plan from
     /// it), told of a destroy as the index is.
     pub board: daemon_board::Boards,
+    /// The store's commit signal, which a watch of a run waits on.
+    pub commits: Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
     pub hosting: Arc<dyn Hosting>,
     pub states: Arc<dyn SessionStates>,
     pub harps: Arc<dyn Harps>,
     pub about: About,
+    /// The daemon's connection to its broker, where it has one.
+    pub broker: Option<Arc<dyn BrokerLinks>>,
 }
 
 /// An answer of a use case, boxed: what the API's edge awaits.
@@ -543,7 +553,7 @@ fn not_served(method: &str) -> ApiError {
 
 /// Every call but `GetDaemon`, `StopDaemon`, `GetConfig`, the project's names
 /// (`ResolveProject`, `GetProject`) and the calls on work a client already
-/// started (`WatchRun`, `DeleteHandOff`) is taken only while the daemon is
+/// started (`WatchRun`) is taken only while the daemon is
 /// open ([`Api::open`]): a draining one refuses it. The names are served
 /// while it drains (owner, 2026-11-15): a command that only names its
 /// project (a config change, which must land while a drain runs) starts no
@@ -1336,7 +1346,7 @@ pub struct Api<E> {
     /// The one-shots the daemon hosts (U4); none, `CreateRun` fails.
     pub(crate) one_shots: Option<Arc<daemon_application::OneShots>>,
     /// Where a child's hand-off is planned and kept; none, `CreateHandOff`
-    /// and `DeleteHandOff` fail.
+    /// fails.
     pub(crate) launch_plans: Option<Arc<dyn crate::LaunchPlans>>,
     /// Seals what a launch's inputs hold that may be a secret, to the
     /// daemon's own key.
@@ -1749,6 +1759,7 @@ impl<E: Edge + 'static> Api<E> {
             accepts: daemon_api_contract::accepts(),
             phase: glance.phase,
             readiness: glance.readiness.clone(),
+            broker: self.parts.broker.as_ref().and_then(|links| links.link()),
         }
     }
 
@@ -1808,7 +1819,7 @@ impl<E: Edge + 'static> Api<E> {
     /// Whether the daemon takes a new call: not once it was asked to drain
     /// (OD-54, or a SIGTERM), when every call but `GetDaemon`, `StopDaemon`,
     /// the project's names and the calls on work already started
-    /// (`WatchRun`, `DeleteHandOff`) is refused
+    /// (`WatchRun`) is refused
     /// `DaemonDraining`, naming its stamp and what it still hosts.
     pub(crate) fn open(&self) -> Result<(), ApiError> {
         if !self.parts.hosting.draining() {

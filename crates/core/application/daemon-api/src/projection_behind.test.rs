@@ -10,8 +10,8 @@ fn behind() -> ProjectionBehind {
     }
 }
 
-// The notice a projector behind carries is this crate's code, the stream and
-// range as args, and its en-US text naming the projector.
+/// The notice a projector behind carries is this crate's code, the stream and
+/// range as args, and its en-US text naming the projector.
 #[test]
 fn the_notice_names_the_projector_the_stream_and_the_range() {
     let notice = behind().notice();
@@ -32,6 +32,7 @@ fn the_notice_names_the_projector_the_stream_and_the_range() {
     assert!(notice.text.contains("session-index"), "{}", notice.text);
 }
 
+/// The notice is built from the `Behind` a held projection reports, carrying the projector, stream and range unchanged.
 #[test]
 fn it_is_made_from_what_a_held_projection_says() {
     let from = Behind {

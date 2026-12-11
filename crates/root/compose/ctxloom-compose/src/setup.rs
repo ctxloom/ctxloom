@@ -6,7 +6,9 @@ use std::sync::Arc;
 use auth_application::Auth;
 use config_files::ConfigFilesFs;
 use content_fs::UserFilesFs;
-use doctor_checks::{Doctor, GitIdentity};
+use doctor_checks::{BrokerFindings, Doctor, GitIdentity, Sibling};
+
+use crate::daemon::broker_pin::{self, Found};
 
 use crate::{LibError, ProcessEnv, Wiring};
 
@@ -22,6 +24,47 @@ impl GitIdentity for GitIdentityIn {
     fn is_known(&self) -> bool {
         let user = self.git.user(&self.dir);
         !user.name.is_empty() && !user.email.is_empty()
+    }
+}
+
+/// What doctor says of the broker's sibling: `found`, what the sibling at
+/// `path` is, against the pinned `version`.
+pub(crate) fn sibling_of_found(path: &std::path::Path, found: Found, version: &str) -> Sibling {
+    let path = path.display().to_string();
+    match found {
+        Found::Missing => Sibling::Missing { path },
+        Found::Unreadable(why) => Sibling::Unreadable { path, why },
+        Found::Version { found } => Sibling::Version {
+            path,
+            found,
+            expected: version.to_string(),
+        },
+        Found::Altered { found, expected } => Sibling::Altered {
+            path,
+            found,
+            expected,
+        },
+        Found::Sound => Sibling::Sound {
+            path,
+            version: version.to_string(),
+        },
+    }
+}
+
+/// What doctor finds of the supervisor's broker: whether the home config
+/// runs one, and the nats-server beside the running executable.
+fn broker_findings(fs: &Arc<dyn file_system::Fs>, home: &std::path::Path) -> BrokerFindings {
+    let on = crate::daemon::home_config(fs, home).is_ok_and(|config| config.broker_on());
+    let path = broker_pin::sibling_of(&std::env::current_exe().unwrap_or_default());
+    let found = broker_pin::inspect(
+        fs.as_ref(),
+        &path,
+        broker_pin::pinned_version(),
+        broker_pin::pinned_binary_sha256(),
+    );
+    BrokerFindings {
+        on,
+        sibling: sibling_of_found(&path, found, broker_pin::pinned_version()),
     }
 }
 
@@ -102,6 +145,13 @@ impl SetupUseCases {
         .reporting_companions({
             let library = crate::library_build::build(wiring)?;
             Box::new(move || library.companion_inits(&client_args::Flags::default()))
+        })
+        // The supervisor's broker: the nats-server beside this executable
+        // exists, is the pinned version and is the pinned file.
+        .reporting_broker({
+            let fs = Arc::clone(&fs);
+            let home = home.clone();
+            Box::new(move || broker_findings(&fs, &home))
         })
         // This home's holds (s4-Q14, H4), judged as this binary's commands
         // flush them: by its own stamp (a test's under test-support).

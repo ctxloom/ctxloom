@@ -36,6 +36,8 @@ fn message_vars(id: &str) -> Option<BTreeSet<String>> {
     Some(found)
 }
 
+/// Every diagnostic sample's code carries the crate prefix, and its catalog message uses
+/// exactly the variables its args supply and renders to real English.
 #[test]
 fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     let samples = diagnostic_samples();
@@ -57,6 +59,8 @@ fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     }
 }
 
+/// Every message in the catalog has a diagnostic sample, so no message ships unrendered by the
+/// catalog test.
 #[test]
 fn test_every_message_of_the_catalog_has_a_sample() {
     let sampled: BTreeSet<String> = diagnostic_samples()
@@ -73,6 +77,7 @@ fn test_every_message_of_the_catalog_has_a_sample() {
     assert_eq!(sampled, messages);
 }
 
+/// An error and a notice display as their code followed by their args, never as English.
 #[test]
 fn test_display_is_the_code_and_the_args() {
     assert_eq!(
@@ -85,9 +90,8 @@ fn test_display_is_the_code_and_the_args() {
     );
 }
 
-// Ruling 152: what broke (an adapter, a file, a clone, a fetch, a publish, a
-// pull) is 10; what the request or the state declines is 20, the refused
-// consented refresh among them.
+/// What broke (an adapter, a file, a clone, a fetch, a publish, a pull) exits failed, and what
+/// the request or state declines exits refused.
 #[test]
 fn test_an_error_is_failed_or_declined_by_its_kind() {
     use exit_code::{Exit, ExitClass};

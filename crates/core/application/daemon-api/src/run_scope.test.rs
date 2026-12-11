@@ -37,6 +37,7 @@ const ADMITTED: &[&str] = &[
     "GetTrust",
 ];
 
+/// The run-scope table holds exactly the RPCs design 8.1 admits to a run's bearer, so any change to the table is also a change to the design list.
 #[test]
 fn the_table_is_the_rpcs_of_the_design() {
     let mut table = RUN_SCOPED.to_vec();
@@ -46,6 +47,7 @@ fn the_table_is_the_rpcs_of_the_design() {
     assert_eq!(table, design);
 }
 
+/// Each listed RPC is admitted both by its bare name and by its full gRPC path.
 #[test]
 fn a_listed_rpc_is_admitted_by_name_and_by_its_grpc_path() {
     for rpc in ADMITTED {
@@ -54,8 +56,8 @@ fn a_listed_rpc_is_admitted_by_name_and_by_its_grpc_path() {
     }
 }
 
-// The seal key's verbs are the user's alone: a run's bearer is refused each,
-// whatever else the table holds.
+/// The seal key's verbs are the user's alone: a run's bearer is refused each,
+/// whatever else the table holds.
 #[test]
 fn export_import_and_replace_seal_key_are_not_admitted_to_a_run_token() {
     for rpc in ["ExportSealKey", "ImportSealKey", "ReplaceSealKey"] {
@@ -64,9 +66,9 @@ fn export_import_and_replace_seal_key_are_not_admitted_to_a_run_token() {
     }
 }
 
-// Every RPC of the service that is not on the table is refused: deny by
-// default, so an RPC added to the service is refused until the table names
-// it. The destroy, stop, listing and administrative RPCs are among them.
+/// Every RPC of the service that is not on the table is refused: deny by
+/// default, so an RPC added to the service is refused until the table names
+/// it. The destroy, stop, listing and administrative RPCs are among them.
 #[test]
 fn every_rpc_of_the_service_not_on_the_table_is_refused() {
     let service = service_methods();
@@ -94,6 +96,7 @@ fn every_rpc_of_the_service_not_on_the_table_is_refused() {
     }
 }
 
+/// An unknown RPC name, an empty one, and paths of other services are refused.
 #[test]
 fn an_unknown_rpc_and_an_empty_one_are_refused() {
     for rpc in [
@@ -106,7 +109,7 @@ fn an_unknown_rpc_and_an_empty_one_are_refused() {
     }
 }
 
-// A name is matched whole: a prefix or a suffix of a listed name is not it.
+/// A name is matched whole: a prefix or a suffix of a listed name is not it.
 #[test]
 fn a_name_is_matched_whole() {
     for rpc in ["GetSessionX", "GetSessio", "getsession", "XGetSession"] {
@@ -124,6 +127,7 @@ fn service_methods() -> Vec<String> {
         .collect()
 }
 
+/// The outside-run-scope refusal is a diagnostic the daemon-api catalog names, with its code and its rpc arg.
 #[test]
 fn the_refusal_is_the_diagnostic_the_catalog_names() {
     let refused = OutsideRunScope {
@@ -329,7 +333,6 @@ fn writers() -> Vec<Writer> {
         writer("title", true),
         writer("retitle", true),
         writer("launch", true),
-        writer("deliver", true),
         writer("create_approval", true),
         // Not on the table until the session aggregate guards it by a
         // requester: `SetKept` carries none, so a run could keep alive any
@@ -367,7 +370,6 @@ async fn drive(method: &str, caller: &Caller<Reached>) {
                 })
                 .await,
         ),
-        "deliver" => drop(caller.deliver(&["m".to_string()], "n").await),
         "create_approval" => drop(caller.create_approval("Bash", "{}", "req").await),
         "keep" => drop(caller.keep(CHILD, true).await),
         "stop" => drop(caller.stop(CHILD).await),
@@ -390,9 +392,9 @@ async fn drive(method: &str, caller: &Caller<Reached>) {
     }
 }
 
-// design 8.1: every writing client method is driven and what it first sends
-// is on the table exactly when the design admits it. A method that sends
-// nothing is not driven, and the test fails on it.
+/// design 8.1: every writing client method is driven and what it first sends
+/// is on the table exactly when the design admits it. A method that sends
+/// nothing is not driven, and the test fails on it.
 #[tokio::test]
 async fn every_writing_client_method_is_on_the_table_or_refused_by_it() {
     for writer in writers() {
@@ -438,8 +440,8 @@ const NOT_WRITERS: &[&str] = &[
     "list_trusts",
 ];
 
-// A client method nobody classified fails here: add it to the writers (and
-// the table's verdict) or to the methods that do not write.
+/// A client method nobody classified fails here: add it to the writers (and
+/// the table's verdict) or to the methods that do not write.
 #[test]
 fn every_public_async_method_of_the_client_callers_is_classified() {
     let known: Vec<&str> = writers()

@@ -127,6 +127,33 @@ impl ControlEvents for Heard {
     }
 }
 
+/// Writes nothing: the control stream's tests make none.
+pub(crate) struct Unwritten;
+
+impl crate::RunnerWrites for Unwritten {
+    fn record<'a>(
+        &'a self,
+        _: &'a angzarr_coordinator::Credential,
+        _: daemon_proto::runner::RecordRequest,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
+        'a,
+        Result<daemon_proto::runner::RecordResponse, tonic::Status>,
+    > {
+        Box::pin(async { Err(tonic::Status::unimplemented("unwritten")) })
+    }
+
+    fn send<'a>(
+        &'a self,
+        _: &'a angzarr_coordinator::Credential,
+        _: daemon_proto::runner::SendRequest,
+    ) -> angzarr_coordinator::angzarr_ports::BoxFuture<
+        'a,
+        Result<daemon_proto::runner::SendResponse, tonic::Status>,
+    > {
+        Box::pin(async { Err(tonic::Status::unimplemented("unwritten")) })
+    }
+}
+
 /// A daemon over `store`: its gate and its registry are its own, and nothing
 /// else of it survives a stop.
 pub(crate) struct Daemon {
@@ -147,6 +174,7 @@ pub(crate) async fn daemon_over(store: &Arc<MemoryRunRecords>) -> Daemon {
         Arc::new(gate),
         Arc::clone(&registry),
         Arc::clone(&heard) as Arc<dyn ControlEvents>,
+        Arc::new(Unwritten),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -210,6 +238,8 @@ pub(crate) fn attach_key() -> Bearer {
     Bearer::compose(RUN, &key())
 }
 
+/// A runner presenting its attach key and a Hello for its own session is welcomed as message 1 and
+/// registered as attached.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_runner_with_its_attach_key_is_welcomed_and_registered() {
     let daemon = daemon_over(&store()).await;
@@ -225,6 +255,8 @@ async fn a_runner_with_its_attach_key_is_welcomed_and_registered() {
     assert!(daemon.registry.is_attached(RUN));
 }
 
+/// Another run's key and the user's bearer are UNAUTHENTICATED on Attach, and no runner is
+/// registered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn what_is_not_an_attach_key_is_unauthenticated() {
     let daemon = daemon_over(&store()).await;
@@ -246,9 +278,9 @@ async fn what_is_not_an_attach_key_is_unauthenticated() {
     assert!(!daemon.registry.is_attached(RUN));
 }
 
-// The first attach is made with the bootstrap token and answered with the
-// attach key; the key is what the runner presents from then on, and the
-// bootstrap token is void.
+/// The first attach is made with the bootstrap token and answered with the attach key; the key is
+/// what the runner presents from then on, and the bootstrap token is void and is answered no second
+/// key.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_bootstrap_token_is_exchanged_once_for_the_attach_key() {
     let store = unexchanged();
@@ -276,9 +308,8 @@ async fn the_bootstrap_token_is_exchanged_once_for_the_attach_key() {
     ));
 }
 
-// The exchange is spent only by a stream that went on to be served: a stream
-// that never says Hello, or says it for another session, leaves the
-// bootstrap token good.
+/// The exchange is spent only by a stream that went on to be served: a stream that never says
+/// Hello, or says it for another session, leaves the bootstrap token good.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_bootstrap_attach_that_fails_before_the_exchange_spends_nothing() {
     let store = unexchanged();
@@ -299,6 +330,8 @@ async fn a_bootstrap_attach_that_fails_before_the_exchange_spends_nothing() {
     assert!(dial(&daemon.channel, &boot, hello(SESSION)).await.is_ok());
 }
 
+/// An Attach stream whose first message is not Hello is refused as an invalid argument under its
+/// own hello-missing code, and registers nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_stream_that_does_not_begin_with_hello_is_refused_by_code() {
     let daemon = daemon_over(&store()).await;
@@ -314,6 +347,8 @@ async fn a_stream_that_does_not_begin_with_hello_is_refused_by_code() {
     assert!(!daemon.registry.is_attached(RUN));
 }
 
+/// A Hello naming a session other than the run's is dismissed as an unknown session, the stream
+/// ends and the runner is not registered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_hello_for_another_session_is_dismissed_unknown_and_not_registered() {
     let daemon = daemon_over(&store()).await;
@@ -329,6 +364,8 @@ async fn a_hello_for_another_session_is_dismissed_unknown_and_not_registered() {
     assert!(!daemon.registry.is_attached(RUN));
 }
 
+/// The daemon's messages to an attached runner are numbered in sequence, after the Welcome which is
+/// number 1.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_daemon_sends_to_an_attached_runner_numbered_from_one() {
     let daemon = daemon_over(&store()).await;
@@ -344,6 +381,8 @@ async fn the_daemon_sends_to_an_attached_runner_numbered_from_one() {
     assert_eq!((first.number, second.number), (2, 3));
 }
 
+/// A runner's Alive, Applied and Flushed messages reach the daemon's control events keyed by their
+/// run, in order.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn the_control_messages_up_reach_the_daemon_by_run() {
     let daemon = daemon_over(&store()).await;
@@ -374,9 +413,8 @@ async fn the_control_messages_up_reach_the_daemon_by_run() {
     );
 }
 
-// The owner's goal: the daemon is replaced while the runner lives. A daemon
-// built over the same store admits the key the first admitted, and the runner
-// is its attached runner; the first's registry knows nothing of it after.
+/// The daemon can be replaced while the runner lives: a daemon built over the same run records
+/// admits the key the first admitted and the runner becomes its attached runner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_replacement_daemon_over_the_same_records_admits_the_runners_redial() {
     let store = store();
@@ -397,6 +435,7 @@ async fn a_replacement_daemon_over_the_same_records_admits_the_runners_redial() 
     assert!(second.registry.is_attached(RUN));
 }
 
+/// Sending to a run with no runner attached is refused as not attached, under its stable code.
 #[test]
 fn sending_to_a_run_nothing_is_attached_for_is_refused_by_code() {
     let registry = Registry::default();
@@ -413,6 +452,8 @@ fn sending_to_a_run_nothing_is_attached_for_is_refused_by_code() {
     );
 }
 
+/// A later attach of a run replaces the earlier one: messages go to the later stream, and the
+/// earlier attachment ending does not detach the later runner.
 #[test]
 fn a_later_attach_of_a_run_takes_the_earlier_ones_place() {
     let registry = Arc::new(Registry::default());
@@ -430,6 +471,8 @@ fn a_later_attach_of_a_run_takes_the_earlier_ones_place() {
     assert!(!registry.is_attached(RUN));
 }
 
+/// The daemon never waits on a runner that does not read: past the control backlog a send is
+/// refused as backlogged.
 #[test]
 fn a_runner_that_does_not_read_is_refused_not_waited_for() {
     let registry = Arc::new(Registry::default());
@@ -446,8 +489,8 @@ fn a_runner_that_does_not_read_is_refused_not_waited_for() {
     );
 }
 
-// A refusal to send is its inner diagnostic, whole: its code, its args and
-// its rendering name the run.
+/// A refusal to send is its inner diagnostic, whole: its code, its args and its rendering name the
+/// run.
 #[test]
 fn a_refusal_to_send_carries_the_run_it_names() {
     let registry = Registry::default();
@@ -463,5 +506,95 @@ fn a_refusal_to_send_carries_the_run_it_names() {
     assert_eq!(
         refused.to_string(),
         format!("daemon-api-runner-not-attached run={RUN}")
+    );
+}
+
+/// The context offered for the run's first incarnation.
+fn offered() -> daemon_proto::runner::LaunchContext {
+    daemon_proto::runner::LaunchContext {
+        incarnation: "1".to_string(),
+        run_root: RUN.to_string(),
+        face: daemon_proto::runner::Face::Driven.into(),
+        ..Default::default()
+    }
+}
+
+/// The daemon says `Leaving` to the attached runner: a marker the tests read
+/// up to, so a message the attach did not send is seen as its absence, never
+/// waited for.
+fn mark(daemon: &Daemon) {
+    daemon
+        .registry
+        .send(RUN, attach_response::Kind::Leaving(Leaving::default()))
+        .unwrap();
+}
+
+/// A hello from a runner that holds `incarnation`'s context.
+fn hello_holding(incarnation: &str) -> AttachRequest {
+    AttachRequest {
+        kind: Some(attach_request::Kind::Hello(Hello {
+            runner_id: "runner-1".to_string(),
+            session: SESSION.to_string(),
+            state: Some(daemon_proto::runner::RunnerState {
+                incarnation: incarnation.to_string(),
+                ..Default::default()
+            }),
+            ..Hello::default()
+        })),
+    }
+}
+
+/// A runner that holds no launch context is sent the one offered for its run, right after its
+/// welcome.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runner_holding_no_context_is_sent_the_offered_one_after_its_welcome() {
+    let daemon = daemon_over(&store()).await;
+    daemon.registry.offer(RUN, offered());
+    let mut runner = dial(&daemon.channel, &attach_key(), hello(SESSION))
+        .await
+        .unwrap();
+    let welcome = runner.down.message().await.unwrap().unwrap();
+    assert!(matches!(
+        welcome.kind,
+        Some(attach_response::Kind::Welcome(_))
+    ));
+    // A marker after the attach: what the attach sent comes before it.
+    mark(&daemon);
+    let next = runner.down.message().await.unwrap().unwrap();
+    assert_eq!(next.number, 2);
+    assert_eq!(
+        next.kind,
+        Some(attach_response::Kind::LaunchContext(offered()))
+    );
+}
+
+/// A runner whose hello says it holds the offered incarnation's context is not sent it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runner_holding_the_offered_incarnation_is_not_sent_it_again() {
+    let daemon = daemon_over(&store()).await;
+    daemon.registry.offer(RUN, offered());
+    let mut runner = dial(&daemon.channel, &attach_key(), hello_holding("1"))
+        .await
+        .unwrap();
+    let _welcome = runner.down.message().await.unwrap().unwrap();
+    mark(&daemon);
+    let next = runner.down.message().await.unwrap().unwrap();
+    assert!(matches!(next.kind, Some(attach_response::Kind::Leaving(_))));
+}
+
+/// A runner that holds an earlier incarnation's context is sent the offered one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_runner_holding_another_incarnation_is_sent_the_offered_one() {
+    let daemon = daemon_over(&store()).await;
+    daemon.registry.offer(RUN, offered());
+    let mut runner = dial(&daemon.channel, &attach_key(), hello_holding("0"))
+        .await
+        .unwrap();
+    let _welcome = runner.down.message().await.unwrap().unwrap();
+    mark(&daemon);
+    let next = runner.down.message().await.unwrap().unwrap();
+    assert_eq!(
+        next.kind,
+        Some(attach_response::Kind::LaunchContext(offered()))
     );
 }

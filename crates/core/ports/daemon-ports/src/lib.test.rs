@@ -4,8 +4,8 @@ use prost::Name;
 
 use crate::{diagnostic_samples, Any, Called};
 
-// The catalog test of the binary reads these: one value of every way a call
-// can come to nothing, each a code of this crate's.
+/// The catalog test of the binary reads these: one value of every way a call
+/// can come to nothing, each a code of this crate's.
 #[test]
 fn the_samples_hold_a_value_of_every_outcome() {
     let codes: Vec<String> = diagnostic_samples()
@@ -27,8 +27,8 @@ fn the_samples_hold_a_value_of_every_outcome() {
     );
 }
 
-// S11: a refused call holds the typed refusal the daemon packed, read back
-// as its own message; any other outcome holds none.
+/// S11: a refused call holds the typed refusal the daemon packed, read back
+/// as its own message; any other outcome holds none.
 #[test]
 fn a_refused_call_holds_its_typed_refusal() {
     let hosting = v1::DaemonHosting {
@@ -48,14 +48,14 @@ fn a_refused_call_holds_its_typed_refusal() {
     assert_eq!(refusal.type_url, v1::DaemonHosting::type_url());
 }
 
-// An unauthenticated call says nothing of why, as the daemon said nothing.
+/// An unauthenticated call says nothing of why, as the daemon said nothing.
 #[test]
 fn an_unauthenticated_call_has_no_args() {
     assert!(Called::Unauthenticated.args().is_empty());
 }
 
-// A daemon that could not be started names its log; one that declines is
-// told in its own crate's words.
+/// A daemon that could not be started names its log; one that declines is
+/// told in its own crate's words.
 #[test]
 fn an_unreached_daemon_says_why_in_its_words() {
     use crate::Unreached;
@@ -69,8 +69,8 @@ fn an_unreached_daemon_says_why_in_its_words() {
     assert_ne!(declined, not_started);
 }
 
-// A daemon started that exited at once is told by how it exited and the end
-// of its log, and not shown by that log in a Debug.
+/// A daemon started that exited at once is told by how it exited and the end
+/// of its log, and not shown by that log in a Debug.
 #[test]
 fn an_exited_daemon_names_its_status_and_its_logs_end() {
     use crate::Unreached;
@@ -96,8 +96,8 @@ fn an_exited_daemon_names_its_status_and_its_logs_end() {
     );
 }
 
-// An outcome is shown as its code and its args, so a log names what the
-// call came to and with what.
+/// An outcome is shown as its code and its args, so a log names what the
+/// call came to and with what.
 #[test]
 fn an_unreached_daemon_is_shown_by_its_code_and_args() {
     use crate::Unreached;
@@ -125,6 +125,7 @@ fn an_unreached_daemon_is_shown_by_its_code_and_args() {
     );
 }
 
+/// Each failed-call outcome displays as its code followed by its args.
 #[test]
 fn a_call_that_came_to_nothing_is_shown_by_its_code_and_args() {
     let refused = Called::Refused {
@@ -173,8 +174,8 @@ fn projected(projector: &str, name: &str) -> crate::Projection {
     }
 }
 
-// A sync's projection is the named projector's, decoded; one nobody answered
-// is none.
+/// A sync's projection is the named projector's, decoded; one nobody answered
+/// is none.
 #[test]
 fn a_synced_projection_is_the_named_projectors() {
     let synced = crate::Synced {
@@ -189,10 +190,10 @@ fn a_synced_projection_is_the_named_projectors() {
     assert_eq!(synced.projection::<v1::Session>("absent"), None);
 }
 
-// D18-B+E: a failure the daemon said in a diagnostic carries a wrapped
-// cause as its code (the arg `<name>`) and its args (`<name>.<arg>`); it
-// reads back as that cause, so the catalog renders it from its own message
-// and not as a code in the outer one.
+/// D18-B+E: a failure the daemon said in a diagnostic carries a wrapped
+/// cause as its code (the arg `<name>`) and its args (`<name>.<arg>`); it
+/// reads back as that cause, so the catalog renders it from its own message
+/// and not as a code in the outer one.
 #[test]
 fn a_diagnosed_failure_reads_back_its_wrapped_cause_with_its_args() {
     let called = Called::Diagnosed {

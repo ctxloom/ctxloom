@@ -16,11 +16,11 @@ fn installed(sha: &str) -> DepsTree {
     }
 }
 
-// Step 10c U4 (protos.md §1.2): a pull is a new directory per tree (no
-// entries: the cache is presence and identity), then the lock on the
-// token it was planned against, then each tree it no longer keeps into
-// the trash and the purge of its own slot, then each engine file, foreign,
-// listed in the intent; every step under the pull's verb, on its tree.
+/// Step 10c U4 (protos.md §1.2): a pull is a new directory per tree (no
+/// entries: the cache is presence and identity), then the lock on the
+/// token it was planned against, then each tree it no longer keeps into
+/// the trash and the purge of its own slot, then each engine file, foreign,
+/// listed in the intent; every step under the pull's verb, on its tree.
 #[test]
 fn a_pull_is_its_trees_then_its_lock_then_what_it_takes_away_then_other_tools_files() {
     let evidence = evidence();
@@ -100,8 +100,8 @@ fn a_pull_is_its_trees_then_its_lock_then_what_it_takes_away_then_other_tools_fi
     }
 }
 
-// A pull that takes nothing away purges nothing; one that writes no lock
-// has no lock step.
+/// A pull that takes nothing away purges nothing; one that writes no lock
+/// has no lock step.
 #[test]
 fn a_pull_with_nothing_to_take_away_has_no_purge_and_one_with_no_lock_no_lock_step() {
     let sequence = pull_sequence(
@@ -116,9 +116,9 @@ fn a_pull_with_nothing_to_take_away_has_no_purge_and_one_with_no_lock_no_lock_st
     assert!(sequence.foreign.is_empty());
 }
 
-// The kill points after a pull's trees (atomic_writes.feature's): the
-// first tree's is `tree-installed`, the last's `trees-installed` too, so
-// a pull of one tree reaches both.
+/// The kill points after a pull's trees (atomic_writes.feature's): the
+/// first tree's is `tree-installed`, the last's `trees-installed` too, so
+/// a pull of one tree reaches both.
 #[test]
 fn the_first_tree_and_the_last_are_each_a_kill_point() {
     assert_eq!(tree_points(0, 2), ["tree-installed"]);
@@ -244,9 +244,9 @@ fn the_caller() -> Option<v1::Caller> {
 
 const PARENT: &str = "projects/calm-quiet-heron";
 
-// `deps hold <ref>` and `deps hold <ref> --undo` are daemon writes: each asks
-// the plan to set or clear the lock entry the person typed (a name or a
-// reference, as typed), and a preview (`validate_only`) writes nothing.
+/// `deps hold <ref>` and `deps hold <ref> --undo` are daemon writes: each asks
+/// the plan to set or clear the lock entry the person typed (a name or a
+/// reference, as typed), and a preview (`validate_only`) writes nothing.
 #[tokio::test]
 async fn a_hold_and_its_undo_ask_the_plan_for_the_typed_reference() {
     use crate::Calls;
@@ -290,8 +290,8 @@ async fn a_hold_and_its_undo_ask_the_plan_for_the_typed_reference() {
     assert_eq!((held.etag.as_str(), released.etag.as_str()), ("", ""));
 }
 
-// A remote edit writes the fields its mask names, as given (a forge
-// cleared too), and with no mask each field the remote carries.
+/// A remote edit writes the fields its mask names, as given (a forge
+/// cleared too), and with no mask each field the remote carries.
 #[tokio::test]
 async fn a_remote_edit_asks_the_fields_its_mask_names_or_all_it_carries() {
     use crate::Calls;
@@ -346,8 +346,8 @@ async fn a_remote_edit_asks_the_fields_its_mask_names_or_all_it_carries() {
     );
 }
 
-// `remote default` names the remote by its id, none named clears the
-// default; the registry's etag rides the answer.
+/// `remote default` names the remote by its id, none named clears the
+/// default; the registry's etag rides the answer.
 #[tokio::test]
 async fn a_default_remote_asks_its_id_or_none_and_answers_the_registrys_etag() {
     use crate::Calls;
@@ -378,8 +378,8 @@ async fn a_default_remote_asks_its_id_or_none_and_answers_the_registrys_etag() {
     );
 }
 
-// An upgrade names the dependency it moves, or none for them all, and is
-// applied only when it is not a validate-only call.
+/// An upgrade names the dependency it moves, or none for them all, and is
+/// applied only when it is not a validate-only call.
 #[tokio::test]
 async fn an_upgrade_asks_its_reference_or_none_and_applies_unless_validating() {
     use crate::Calls;
@@ -415,9 +415,9 @@ async fn an_upgrade_asks_its_reference_or_none_and_applies_unless_validating() {
     );
 }
 
-// A remote removal applies unless it is a validate-only call, and answers
-// the registry's etag; a pull asks its flags as given (the lock on by
-// default) and yes unless validating.
+/// A remote removal applies unless it is a validate-only call, and answers
+/// the registry's etag; a pull asks its flags as given (the lock on by
+/// default) and yes unless validating.
 #[tokio::test]
 async fn a_remote_removal_and_a_pull_ask_what_their_requests_say() {
     use crate::Calls;
@@ -473,10 +473,10 @@ async fn a_remote_removal_and_a_pull_ask_what_their_requests_say() {
     );
 }
 
-// `deps check [reference]` is a daemon call: with no reference it asks the plan
-// for the whole closure, with one for that reference as typed; it writes no
-// lock, so its answer carries no etag, and the plan's notices ride in the
-// response's own `notices`.
+/// `deps check [reference]` is a daemon call: with no reference it asks the plan
+/// for the whole closure, with one for that reference as typed; it writes no
+/// lock, so its answer carries no etag, and the plan's notices ride in the
+/// response's own `notices`.
 #[tokio::test]
 async fn a_check_asks_the_plan_for_the_closure_or_the_reference_and_says_its_notices() {
     use crate::Calls;
@@ -545,10 +545,10 @@ impl DepsPlans for OwnsRuntime {
     }
 }
 
-// A deps call's plan is synchronous and may own a runtime of its own (the
-// forge's blocking client does), so it never runs on the task that serves the
-// call, where dropping one panics: the gRPC layer runs the call under
-// `Handle::block_on` on a blocking thread, as here.
+/// A deps call's plan is synchronous and may own a runtime of its own (the
+/// forge's blocking client does), so it never runs on the task that serves the
+/// call, where dropping one panics: the gRPC layer runs the call under
+/// `Handle::block_on` on a blocking thread, as here.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plan_that_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
     use crate::Calls;
@@ -569,8 +569,8 @@ async fn a_plan_that_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
     answered.expect("a check is served");
 }
 
-// A deps WRITE plans as a call does: off the serving task, so a plan whose
-// client owns a runtime is served under the gRPC layer's `Handle::block_on`.
+/// A deps WRITE plans as a call does: off the serving task, so a plan whose
+/// client owns a runtime is served under the gRPC layer's `Handle::block_on`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_whose_plan_owns_a_runtime_is_served_where_dropping_one_is_allowed() {
     use crate::Calls;
@@ -596,9 +596,9 @@ async fn a_write_whose_plan_owns_a_runtime_is_served_where_dropping_one_is_allow
     answered.expect("a remote create is served");
 }
 
-// `remote discover` is a daemon call: the words, the forge and the bounds the
-// person gave reach the plan as given, the page size standing for `--limit`
-// (30 where none is given), and the plan's notices ride in the response.
+/// `remote discover` is a daemon call: the words, the forge and the bounds the
+/// person gave reach the plan as given, the page size standing for `--limit`
+/// (30 where none is given), and the plan's notices ride in the response.
 #[tokio::test]
 async fn a_discover_asks_the_plan_for_the_search_the_request_names() {
     use crate::Calls;
@@ -646,10 +646,10 @@ async fn a_discover_asks_the_plan_for_the_search_the_request_names() {
     assert!(codes(&defaulted.notices).contains(&"planned-discover"));
 }
 
-// `bundle push` is a daemon call: the bundle and the remote as the request names
-// them (a resource name or the plain text), the message and `--pr` reach the
-// plan, `validate_only` makes it a preview that publishes nothing, and a push
-// changes no file of the project, so its etag is empty.
+/// `bundle push` is a daemon call: the bundle and the remote as the request names
+/// them (a resource name or the plain text), the message and `--pr` reach the
+/// plan, `validate_only` makes it a preview that publishes nothing, and a push
+/// changes no file of the project, so its etag is empty.
 #[tokio::test]
 async fn a_push_asks_the_plan_to_publish_the_bundle_or_only_to_preview_it() {
     use crate::Calls;
@@ -728,10 +728,10 @@ fn move_to(destination: &str, validate_only: bool) -> v1::MoveBundleRequest {
     }
 }
 
-// `bundle move <bundle> --to <remote>` is a daemon write: the plan publishes
-// the bundle where the caller stands, and only once the remote holds it does
-// the daemon take the local bundle away, as one library write; the plan's
-// notices ride in the answer, which says the move applied.
+/// `bundle move <bundle> --to <remote>` is a daemon write: the plan publishes
+/// the bundle where the caller stands, and only once the remote holds it does
+/// the daemon take the local bundle away, as one library write; the plan's
+/// notices ride in the answer, which says the move applied.
 #[tokio::test]
 async fn a_move_to_a_remote_publishes_first_then_takes_the_local_bundle_away() {
     use crate::Calls;
@@ -757,8 +757,8 @@ async fn a_move_to_a_remote_publishes_first_then_takes_the_local_bundle_away() {
     assert!(codes(&moved.notices).contains(&"planned-publish"));
 }
 
-// A preview publishes nothing and takes nothing away: the plan is asked as a
-// preview and the local bundle stays.
+/// A preview publishes nothing and takes nothing away: the plan is asked as a
+/// preview and the local bundle stays.
 #[tokio::test]
 async fn a_move_to_a_remote_previewed_takes_nothing_away() {
     use crate::Calls;

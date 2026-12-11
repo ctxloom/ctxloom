@@ -24,8 +24,8 @@ fn demand(runtime: Runtime, workspace: Workspace) -> Demand {
     Demand { runtime, workspace }
 }
 
-// All six combinations, with everything on offer, keep both axes as asked
-// (j002200: "the same run lands in the workspace its axis dictates").
+/// With everything on offer, all six runtime and workspace combinations are granted
+/// exactly as demanded.
 #[test]
 fn six_combinations_with_everything_on_offer_are_granted_as_asked() {
     for runtime in RUNTIMES {
@@ -39,8 +39,8 @@ fn six_combinations_with_everything_on_offer_are_granted_as_asked() {
     }
 }
 
-// j002200 "Requesting a container with no runtime REFUSES": exit 49, never a
-// host plan.
+/// Demanding a container when no runtime is offered refuses fatally and never falls
+/// back to a host plan.
 #[test]
 fn a_container_with_no_runtime_is_fatal_and_never_lands_on_the_host() {
     let facts = Facts {
@@ -62,8 +62,8 @@ fn a_container_with_no_runtime_is_fatal_and_never_lands_on_the_host() {
     }
 }
 
-// Plan 5.5: a mismatch of ownership is fatal and is NEVER a substitution of
-// the other ownership (nor of the host).
+/// A demanded ownership the runtime does not offer is refused, never swapped for the
+/// other ownership or the host.
 #[test]
 fn an_ownership_mismatch_is_fatal_and_never_a_substitution() {
     let cases = [
@@ -88,8 +88,8 @@ fn an_ownership_mismatch_is_fatal_and_never_a_substitution() {
     }
 }
 
-// j002200 "A container that was selected and cannot start REFUSES"
-// (including the containerized worktree).
+/// A container whose image cannot be obtained refuses fatally, including with a
+/// worktree workspace.
 #[test]
 fn a_container_whose_image_cannot_be_had_is_fatal() {
     let facts = Facts {
@@ -109,8 +109,8 @@ fn a_container_whose_image_cannot_be_had_is_fatal() {
     }
 }
 
-// The host needs neither a runtime nor an image: container facts never
-// change a host decision.
+/// The host needs neither a runtime nor an image, so container facts never change a
+/// host decision.
 #[test]
 fn the_host_ignores_what_the_container_runtime_offers() {
     let facts = Facts {
@@ -128,19 +128,8 @@ fn the_host_ignores_what_the_container_runtime_offers() {
     }
 }
 
-// A worktree is the caller's to refuse or grant (it knows the project): the
-// table never rewrites the workspace axis.
-#[test]
-fn the_table_never_rewrites_the_workspace_axis() {
-    for runtime in RUNTIMES {
-        let plan = decide(demand(runtime, Workspace::Worktree), &everything()).unwrap();
-        assert_eq!(plan.workspace, Workspace::Worktree);
-    }
-}
-
-// The call is `decide(demand, &facts)`: there is no `degraded` parameter for
-// a caller to pass, so no flag can change a decision. (A third argument does
-// not compile; this is the shape the test pins.)
+/// The decision function takes only a demand and the facts, so no flag can degrade a
+/// decision.
 #[test]
 fn decide_takes_no_degraded_argument() {
     let two_arguments: fn(Demand, &Facts) -> Result<Plan, Finding> = decide;

@@ -8,10 +8,9 @@ use ctxloom_ports::LibraryScanner;
 use super::{Hashed, TreeScanner};
 use crate::fixtures;
 
-// Every file of the library's paths is found, by its path relative to the
-// tree with `/` between, its content id the SHA-256 of its bytes; what is
-// not the library (state, sessions, cache) is not; a tree with none of
-// them lists nothing. No git: the tree is in no repository.
+/// A scan lists every library file by its tree-relative path with the SHA-256 content id of its
+/// bytes, leaves out state, sessions and cache, lists nothing for a bare tree, and asks no git
+/// (step 10c U13 rework).
 #[test]
 fn a_scan_lists_every_library_file_with_its_content_id() {
     let root = fixtures::root();
@@ -56,9 +55,8 @@ fn a_scan_lists_every_library_file_with_its_content_id() {
         .is_empty());
 }
 
-// A file changed since its hash (its length or its time) is hashed again;
-// so is one hashed within SETTLED of its change (racily clean: its stat
-// may not move on a second change); a settled, unchanged one keeps it.
+/// A kept hash is reused only for a file whose length and time are unchanged and which was hashed
+/// at least the settle time after its change; a racily clean file is hashed again.
 #[test]
 fn a_hash_is_kept_only_for_a_settled_unchanged_file() {
     let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
@@ -86,8 +84,7 @@ fn a_hash_is_kept_only_for_a_settled_unchanged_file() {
     assert!(just.reusable(4, at), "settled at exactly SETTLED");
 }
 
-// A file edited after a scan is seen by the next (its stat moved), and
-// `forget` drops every hash kept.
+/// A file edited after a scan is seen by the next scan, and `forget` drops every hash kept.
 #[test]
 fn an_edit_is_seen_and_forget_drops_the_memo() {
     let root = fixtures::root();
@@ -109,11 +106,8 @@ fn an_edit_is_seen_and_forget_drops_the_memo() {
     assert!(scanner.memo.lock().unwrap().is_empty());
 }
 
-// Review 2: a link is never followed. A cloned repository's
-// `bundles/v2/x -> /` must not hash the disk into the journal, a link loop
-// must not fail every read (ELOOP), and a link to a file, or one above a
-// library path, reads as nothing. The write side refuses a path through a
-// link; a read skips it, so one hostile entry cannot refuse the rest.
+/// A scan never follows a link: links to directories, to the root, loops and to files read as
+/// nothing, so one hostile entry cannot hash the disk into the journal or refuse the rest.
 #[test]
 fn a_scan_skips_every_link_and_still_lists_the_rest() {
     if !fixtures::runs_scripts() {
@@ -159,8 +153,8 @@ fn a_scan_skips_every_link_and_still_lists_the_rest() {
     );
 }
 
-// A link ABOVE a library path (`content -> elsewhere`) is a link in the
-// path: nothing below it is read.
+/// A link above a library path (`content` pointing elsewhere) is a link in the path, so nothing
+/// below it is read.
 #[test]
 fn a_scan_reads_nothing_through_a_link_above_a_library_path() {
     if !fixtures::runs_scripts() {
@@ -183,9 +177,8 @@ fn a_scan_reads_nothing_through_a_link_above_a_library_path() {
         .is_empty());
 }
 
-// The bytes of the files a scan listed anew are read for the record, each
-// only while its content id is still the one the scan found: a file that
-// changed since is left out, and a path with no file is absent.
+/// Files are read for the record only while their content id is still the one the scan found; a
+/// changed file is left out and a missing path is absent.
 #[test]
 fn read_files_returns_the_bytes_whose_id_is_still_current() {
     let root = fixtures::root();
@@ -211,8 +204,8 @@ fn read_files_returns_the_bytes_whose_id_is_still_current() {
     );
 }
 
-// Only a path that is not there is nothing: any other error (a file where a
-// directory should be) is the scan's failure, never read as an empty tree.
+/// Only a path that is not there is nothing: a file where a directory should be fails the scan
+/// instead of reading as an empty library.
 #[test]
 fn a_path_through_a_file_is_an_error_not_an_empty_library() {
     let root = fixtures::root();
@@ -232,8 +225,8 @@ fn a_path_through_a_file_is_an_error_not_an_empty_library() {
     );
 }
 
-// The two path-keyed reads fail, never skip, on a path through a file, and
-// find a file only by its content id.
+/// The path-keyed reads fail rather than skip on a path through a file, and a file is read only by
+/// its current content id.
 #[test]
 fn path_reads_through_a_file_fail_and_a_changed_file_is_not_read() {
     let root = fixtures::root();

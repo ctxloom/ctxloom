@@ -18,6 +18,7 @@ const SETTINGS: &str = r#"{
   }
 }"#;
 
+/// Only a ctxloom hook entry running a subcommand this ctxloom no longer has is stale; foreign programs and live entries are not.
 #[test]
 fn only_ctxloom_hooks_that_are_gone_are_stale() {
     let found = stale(SETTINGS, "ctxloom");
@@ -28,6 +29,7 @@ fn only_ctxloom_hooks_that_are_gone_are_stale() {
     );
 }
 
+/// A live execute-form ctxloom hook, including one run by absolute path, and another program's hook that merely shares a subcommand name, are not stale.
 #[test]
 fn a_live_hook_and_a_foreign_program_are_not_stale() {
     let live = r#"{"hooks":{"SessionStart":[{"hooks":[
@@ -37,6 +39,7 @@ fn a_live_hook_and_a_foreign_program_are_not_stale() {
     assert!(stale(live, "ctxloom").is_empty());
 }
 
+/// A settings file counts as registered when any hook entry is ctxloom's; foreign hooks and unparseable settings do not.
 #[test]
 fn registered_means_any_ctxloom_hook_entry() {
     assert!(registered(SETTINGS, "ctxloom"));
@@ -47,8 +50,7 @@ fn registered_means_any_ctxloom_hook_entry() {
     assert!(!registered("not json", "ctxloom"));
 }
 
-// The engine-neutral verbs became `hook <engine> execute <name>`: an entry
-// still running one of them fails at every event.
+/// The retired engine-neutral hook verbs are stale, because an entry still running one fails at every event.
 #[test]
 fn the_retired_neutral_verbs_are_stale() {
     let old = r#"{"hooks":{"SessionStart":[{"hooks":[
@@ -59,9 +61,7 @@ fn the_retired_neutral_verbs_are_stale() {
     assert_eq!(subs, ["session-start", "skill-mates", "hud"]);
 }
 
-// A live entry is EXACTLY `ctxloom hook <engine> execute <Event>` (what
-// `prepare` writes, as one command line or as `command: ctxloom` with the
-// words in `args`); every other `ctxloom hook ...` entry is stale.
+/// A live entry is exactly `ctxloom hook <engine> execute <Event>`, as one command line or as command plus args; every other ctxloom hook shape is stale.
 #[test]
 fn a_live_entry_is_exactly_the_execute_form() {
     let live = r#"{"hooks":{"Stop":[{"hooks":[
@@ -88,8 +88,7 @@ fn a_live_entry_is_exactly_the_execute_form() {
     );
 }
 
-// An entry with its words in `args` is a ctxloom hook too: registered, and
-// stale when it is not the execute form.
+/// An entry whose words sit in args is read as a ctxloom hook, registered and stale when not the execute form, while a non-ctxloom command is never ours whatever its args.
 #[test]
 fn an_entry_in_args_form_is_read() {
     let args = r#"{"hooks":{"Stop":[{"hooks":[
@@ -106,9 +105,7 @@ fn an_entry_in_args_form_is_read() {
     ));
 }
 
-// Owner ruling 163: the running binary's own name is ctxloom too, for every
-// reading of its entries; `ctxloom` stays ctxloom's. Its live form is
-// `<name> hook <engine> execute <Event>`; anything else it runs is stale.
+/// The running binary's own name counts as ctxloom for reading entries, so ctxloom-other's entries are read as its own and plain ctxloom's are not.
 #[test]
 fn an_entry_running_the_binarys_own_name_is_ctxloom() {
     let settings = r#"{"hooks":{"SessionStart":[{"hooks":[

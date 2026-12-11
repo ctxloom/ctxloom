@@ -1,5 +1,6 @@
 use super::*;
 
+/// Each item word maps to its wire kind, mcp maps to the MCP-server kind, and an unknown word is unspecified.
 #[test]
 fn test_each_word_is_its_kind_and_mcp_is_an_mcp_server() {
     let kinds = [
@@ -17,6 +18,7 @@ fn test_each_word_is_its_kind_and_mcp_is_an_mcp_server() {
     }
 }
 
+/// A count too large for the wire's 32 bits saturates at the maximum instead of wrapping.
 #[test]
 fn test_a_count_saturates_at_the_32_bit_limit() {
     assert_eq!(count(7), 7);

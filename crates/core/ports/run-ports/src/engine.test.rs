@@ -1,5 +1,8 @@
 use super::*;
 
+/// What is copied into a session home is the allowlist met with what is
+/// offered: an unlisted file such as a secret is never copied, and an allowed
+/// file that is not offered is skipped.
 #[test]
 fn the_copy_in_is_the_allowlist_met_with_what_is_offered() {
     let offered = vec![
@@ -11,6 +14,8 @@ fn the_copy_in_is_the_allowlist_met_with_what_is_offered() {
     assert_eq!(copy_in(&allowed, &offered), vec!["a.json", "b.json"]);
 }
 
+/// A file not on the allowlist, an escaping path, or an empty allowlist copies
+/// nothing.
 #[test]
 fn nothing_is_copied_in_that_is_not_allowed() {
     let offered = vec!["../escape".to_string(), "x".to_string()];
@@ -18,6 +23,7 @@ fn nothing_is_copied_in_that_is_not_allowed() {
     assert!(copy_in(&[], &offered).is_empty());
 }
 
+/// Each turn failure class has its stable lowercase name.
 #[test]
 fn a_failure_class_is_named() {
     assert_eq!(FailureClass::RateLimited.name(), "rate_limited");
@@ -26,6 +32,8 @@ fn a_failure_class_is_named() {
     assert_eq!(FailureClass::Interrupted.name(), "interrupted");
 }
 
+/// An engine that does not yet support an operation says so with its code,
+/// engine and operation args.
 #[test]
 fn an_engine_that_cannot_yet_says_so_with_its_code() {
     let error = EngineError::NotYet {
@@ -59,18 +67,22 @@ impl Engine for Plain {
     }
 }
 
-// Ruling 113: an engine that keeps no state of its own in its home merges
-// into no file there (the launcher reads none for it).
+/// An engine that keeps no state of its own in its home does not resume its
+/// interactive session (ruling 113).
 #[test]
 fn an_engine_that_says_nothing_does_not_resume_its_interactive_session() {
     assert!(!Plain.resumes_interactive());
 }
 
+/// An engine that says nothing merges into no file of its home, so the launcher
+/// reads none for it (ruling 113).
 #[test]
 fn an_engine_that_says_nothing_merges_into_no_home_file() {
     assert!(Plain.merges().is_empty());
 }
 
+/// An engine that says nothing of credentials asks for none: no child or
+/// primary variables, no user directory and no login file.
 #[test]
 fn an_engine_that_says_nothing_asks_for_no_credential() {
     let none = Plain.credentials();
@@ -78,8 +90,8 @@ fn an_engine_that_says_nothing_asks_for_no_credential() {
     assert_eq!((none.user_dir, none.login_file), ("", None));
 }
 
-// A request is logged by its variables' names alone: every value is withheld
-// (credential values never render). The exact rendering.
+/// A turn request is logged by its variables' names alone, every value
+/// withheld, so the bearer never reaches a log.
 #[test]
 fn a_turn_request_renders_its_env_keys_and_never_the_bearer() {
     let request = TurnRequest {
@@ -104,15 +116,15 @@ fn a_turn_request_renders_its_env_keys_and_never_the_bearer() {
     );
 }
 
-// Ruling 168: an engine with nothing to say of a plan advises nothing, a plan
-// with no model included.
+/// An engine with nothing to say of a plan advises nothing, a plan with no
+/// model included (ruling 168).
 #[test]
 fn an_engine_that_says_nothing_advises_nothing() {
     assert!(Plain.advise(&crate::Planned::default()).is_empty());
 }
 
-// Ruling 169: a session home's files carry the user's own engine settings,
-// whose `env` may hold a secret, so a file renders by its path and size alone.
+/// A session-home file renders by path and size alone, since the user's engine
+/// settings may hold a secret in their env (ruling 169).
 #[test]
 fn a_home_file_renders_its_path_and_never_its_bytes() {
     let file = HomeFile {
@@ -126,8 +138,8 @@ fn a_home_file_renders_its_path_and_never_its_bytes() {
     );
 }
 
-// Ruling 169: the user's own settings are named by their path; what they say
-// never renders.
+/// The user's own settings render by path and size, or as unread, and what they
+/// say never renders (ruling 169).
 #[test]
 fn the_users_settings_render_their_path_and_never_their_bytes() {
     let read = crate::UserSettings {
@@ -148,8 +160,8 @@ fn the_users_settings_render_their_path_and_never_their_bytes() {
     );
 }
 
-// A launch's surfaces render by name: a server's environment and headers may
-// hold a credential, and none of their values is shown.
+/// A launch's surfaces render by name: a server's environment and header
+/// values, which may hold a credential, are never shown.
 #[test]
 fn launch_surfaces_render_their_names_and_withhold_every_value() {
     let surfaces = crate::LaunchSurfaces(surface_ports::Inputs {
@@ -171,6 +183,8 @@ fn launch_surfaces_render_their_names_and_withhold_every_value() {
     );
 }
 
+/// An engine that declares nothing offers its own name and the none
+/// authentication type.
 #[test]
 fn test_an_engine_that_declares_nothing_offers_its_name_and_the_none_type() {
     let declared = Plain.declared();

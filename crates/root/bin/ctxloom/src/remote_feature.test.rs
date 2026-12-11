@@ -31,7 +31,7 @@ fn with_origin() -> World {
     world
 }
 
-// remote.feature: Scenario: Registering a remote records it and it is listed back
+/// remote.feature: Scenario: Registering a remote records it and it is listed back
 #[test]
 fn test_registering_a_remote_records_it_and_it_is_listed_back() {
     let world = World::initialized();
@@ -43,7 +43,7 @@ fn test_registering_a_remote_records_it_and_it_is_listed_back() {
     world.run(&["remote", "list"]).succeeds().contains("origin");
 }
 
-// remote.feature: Scenario: Registering an address that is already a remote is refused
+/// remote.feature: Scenario: Registering an address that is already a remote is refused
 #[test]
 fn test_registering_an_address_that_is_already_a_remote_is_refused() {
     let world = with_origin();
@@ -54,7 +54,7 @@ fn test_registering_an_address_that_is_already_a_remote_is_refused() {
     lacks(&world, ".ctxloom/remotes.yaml", "mirror");
 }
 
-// remote.feature: Scenario: Registering a remote bound to an unknown forge is refused
+/// remote.feature: Scenario: Registering a remote bound to an unknown forge is refused
 #[test]
 fn test_registering_a_remote_bound_to_an_unknown_forge_is_refused() {
     let world = World::initialized();
@@ -72,7 +72,7 @@ fn test_registering_a_remote_bound_to_an_unknown_forge_is_refused() {
     lacks(&world, ".ctxloom/remotes.yaml", "no-such-forge");
 }
 
-// remote.feature: Scenario: Remotes are listed in name order
+/// remote.feature: Scenario: Remotes are listed in name order
 #[test]
 fn test_remotes_are_listed_in_name_order() {
     let world = World::initialized();
@@ -106,7 +106,7 @@ fn test_remotes_are_listed_in_name_order() {
     assert!(alpha < zeta, "alpha before zeta: {out}");
 }
 
-// remote.feature: Scenario: Bare remote lists the registry
+/// remote.feature: Scenario: Bare remote lists the registry
 #[test]
 fn test_bare_remote_lists_the_registry() {
     let world = with_origin();
@@ -117,7 +117,7 @@ fn test_bare_remote_lists_the_registry() {
         .lacks("Available Commands:");
 }
 
-// remote.feature: Scenario: A remote can be made the default
+/// remote.feature: Scenario: A remote can be made the default
 #[test]
 fn test_a_remote_can_be_made_the_default() {
     let world = with_origin();
@@ -125,7 +125,7 @@ fn test_a_remote_can_be_made_the_default() {
     has(&world, ".ctxloom/remotes.yaml", "default: origin");
 }
 
-// remote.feature: Scenario Outline: Bare remote remove reports and destroys nothing
+/// remote.feature: Scenario Outline: Bare remote remove reports and destroys nothing
 #[test]
 fn test_bare_remote_remove_reports_and_destroys_nothing() {
     let rows: [(&[&str], &str); 3] = [
@@ -158,7 +158,7 @@ fn test_bare_remote_remove_reports_and_destroys_nothing() {
     }
 }
 
-// remote.feature: Scenario: Removing a remote takes it out of the registry
+/// remote.feature: Scenario: Removing a remote takes it out of the registry
 #[test]
 fn test_removing_a_remote_takes_it_out_of_the_registry() {
     let world = with_origin();
@@ -168,7 +168,7 @@ fn test_removing_a_remote_takes_it_out_of_the_registry() {
     world.run(&["remote", "list"]).lacks("origin");
 }
 
-// remote.feature: Scenario: Correcting a remote's URL records the new address and drops the old
+/// remote.feature: Scenario: Correcting a remote's URL records the new address and drops the old
 #[test]
 fn test_correcting_a_remote_s_url_records_the_new_address_and_drops_the_old() {
     let world = with_origin();
@@ -185,7 +185,7 @@ fn test_correcting_a_remote_s_url_records_the_new_address_and_drops_the_old() {
     lacks(&world, ".ctxloom/remotes.yaml", "acceptance-remote.git");
 }
 
-// remote.feature: Scenario: An edit restating a remote's own name and address is accepted
+/// remote.feature: Scenario: An edit restating a remote's own name and address is accepted
 #[test]
 fn test_an_edit_restating_a_remote_s_own_name_and_address_is_accepted() {
     let world = with_origin();
@@ -195,7 +195,7 @@ fn test_an_edit_restating_a_remote_s_own_name_and_address_is_accepted() {
     has(&world, ".ctxloom/remotes.yaml", "origin");
 }
 
-// remote.feature: Scenario: Moving a remote onto another remote's address is refused
+/// remote.feature: Scenario: Moving a remote onto another remote's address is refused
 #[test]
 fn test_moving_a_remote_onto_another_remote_s_address_is_refused() {
     let world = with_origin();
@@ -216,7 +216,7 @@ fn test_moving_a_remote_onto_another_remote_s_address_is_refused() {
     has(&world, ".ctxloom/remotes.yaml", "acceptance-mirror.git");
 }
 
-// remote.feature: Scenario: Rebinding a remote to an unknown forge is refused
+/// remote.feature: Scenario: Rebinding a remote to an unknown forge is refused
 #[test]
 fn test_rebinding_a_remote_to_an_unknown_forge_is_refused() {
     let world = with_origin();
@@ -227,7 +227,7 @@ fn test_rebinding_a_remote_to_an_unknown_forge_is_refused() {
     lacks(&world, ".ctxloom/remotes.yaml", "no-such-forge");
 }
 
-// remote.feature: Scenario: Rebinding a remote's forge records the new binding
+/// remote.feature: Scenario: Rebinding a remote's forge records the new binding
 #[test]
 fn test_rebinding_a_remote_s_forge_records_the_new_binding() {
     let world = with_origin();
@@ -237,7 +237,7 @@ fn test_rebinding_a_remote_s_forge_records_the_new_binding() {
     has(&world, ".ctxloom/remotes.yaml", "forge: github");
 }
 
-// remote.feature: Scenario: Renaming the default remote carries the default with it
+/// remote.feature: Scenario: Renaming the default remote carries the default with it
 #[test]
 fn test_renaming_the_default_remote_carries_the_default_with_it() {
     let world = with_origin();
@@ -253,7 +253,7 @@ fn test_renaming_the_default_remote_carries_the_default_with_it() {
         .lacks("origin");
 }
 
-// remote.feature: Scenario: An edit that asks for nothing is refused
+/// remote.feature: Scenario: An edit that asks for nothing is refused
 #[test]
 fn test_an_edit_that_asks_for_nothing_is_refused() {
     let world = with_origin();
@@ -261,7 +261,7 @@ fn test_an_edit_that_asks_for_nothing_is_refused() {
     has(&world, ".ctxloom/remotes.yaml", "origin");
 }
 
-// remote.feature: Scenario: Browsing a remote lists the bundles it publishes
+/// remote.feature: Scenario: Browsing a remote lists the bundles it publishes
 #[test]
 fn test_browsing_a_remote_lists_the_bundles_it_publishes() {
     let mut world = World::initialized();
@@ -272,7 +272,7 @@ fn test_browsing_a_remote_lists_the_bundles_it_publishes() {
         .contains("//bundles/demo");
 }
 
-// remote.feature: Scenario: A hand-configured forge can be bound, and survives the rewrite
+/// remote.feature: Scenario: A hand-configured forge can be bound, and survives the rewrite
 #[test]
 fn test_a_hand_configured_forge_can_be_bound_and_survives_the_rewrite() {
     let world = World::initialized();
@@ -302,7 +302,7 @@ fn test_a_hand_configured_forge_can_be_bound_and_survives_the_rewrite() {
         .contains("mirror");
 }
 
-// remote.feature: Scenario: A registry that declares no schema generation is refused
+/// remote.feature: Scenario: A registry that declares no schema generation is refused
 #[test]
 fn test_a_registry_that_declares_no_schema_generation_is_refused() {
     let world = World::initialized();
@@ -316,7 +316,7 @@ fn test_a_registry_that_declares_no_schema_generation_is_refused() {
         .contains("schema_version 0");
 }
 
-// remote.feature: Scenario: A remote registered at the root is listed from a subdirectory
+/// remote.feature: Scenario: A remote registered at the root is listed from a subdirectory
 #[test]
 fn test_a_remote_registered_at_the_root_is_listed_from_a_subdirectory() {
     let world = with_origin();
@@ -329,7 +329,7 @@ fn test_a_remote_registered_at_the_root_is_listed_from_a_subdirectory() {
         .contains("origin");
 }
 
-// remote.feature: Scenario: Registering a first remote outside any project creates a usable home registry
+/// remote.feature: Scenario: Registering a first remote outside any project creates a usable home registry
 #[test]
 fn test_registering_a_first_remote_outside_any_project_creates_a_usable_home_registry() {
     let project = Project::bare();

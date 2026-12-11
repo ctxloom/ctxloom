@@ -3,7 +3,8 @@
 
 use super::*;
 
-// keymatch_test.go: Nearest suggests within the budget and never beyond it
+/// A misspelt key gets the nearest known key as a suggestion, and nothing when no key is
+/// close enough.
 #[test]
 fn test_nearest_suggests_within_the_budget_only() {
     let known = ["hooks", "mcp", "notes"];
@@ -17,13 +18,14 @@ fn test_nearest_suggests_within_the_budget_only() {
     assert_eq!(nearest("xyz", &known), "");
 }
 
-// keymatch.go: the first of equally near keys wins
+/// When several known keys are equally near, the first listed is suggested.
 #[test]
 fn test_the_first_of_equally_near_keys_wins() {
     assert_eq!(nearest("tag", &["tags", "tab"]), "tags");
 }
 
-// the line a key is on, by its path
+/// A key's line is found by its path through maps and lists, and an unknown path falls
+/// back to line one.
 #[test]
 fn test_key_line_finds_nested_keys() {
     let text = "version: 1\nmcp:\n  m:\n    command: x\n    note: y\nhooks:\n  pre_tool:\n    - command: a\n      bogus: 1\n";
@@ -33,7 +35,7 @@ fn test_key_line_finds_nested_keys() {
     assert_eq!(key_line(text, &["nope"]), 1);
 }
 
-// key_line: blank and comment lines between a parent and its child are skipped
+/// Blank and comment lines between a parent and its child do not hide the child's line.
 #[test]
 fn test_key_line_steps_over_blank_and_comment_lines() {
     let text = "mcp:\n# top comment\n\n  m:\n\n# c\n    command: x\n";
@@ -41,8 +43,8 @@ fn test_key_line_steps_over_blank_and_comment_lines() {
     assert_eq!(key_line(text, &["mcp", "m"]), 4);
 }
 
-// angzarr-yaml reads no `---`; the first non-comment line may be one, whatever
-// blank or comment lines come before it.
+/// A `---` document start is accepted even after blank or comment lines, which the
+/// underlying YAML reader does not do itself.
 #[test]
 fn test_a_document_start_after_blank_and_comment_lines_is_taken_in_stride() {
     for text in [
@@ -60,7 +62,8 @@ fn test_a_document_start_after_blank_and_comment_lines_is_taken_in_stride() {
     }
 }
 
-// decode: a boolean takes YAML 1.1's spellings in any case; a null is false
+/// Booleans read in every YAML 1.1 spelling and any case, null reads as false, and
+/// anything else is refused with a message naming what was found.
 #[test]
 fn test_a_boolean_takes_every_yaml_spelling() {
     let s = |t: &str| Value::Scalar(t.to_string());
@@ -81,7 +84,7 @@ fn test_a_boolean_takes_every_yaml_spelling() {
     );
 }
 
-// decode: a refusal names the kind of value it found
+/// A refusal describes the found value as nothing, a scalar, a list or a mapping.
 #[test]
 fn test_a_refusal_names_the_kind_of_value_found() {
     assert_eq!(kind(&Value::Null), "nothing");
@@ -90,7 +93,8 @@ fn test_a_refusal_names_the_kind_of_value_found() {
     assert_eq!(kind(&Value::Map(Vec::new())), "a mapping");
 }
 
-// keymatch.go: the budget is a third of the key's length, one at least, two at most
+/// The edit-distance budget for a suggestion is a third of the key's length, at least one
+/// and at most two.
 #[test]
 fn test_the_budget_is_a_third_of_the_keys_length_between_one_and_two() {
     assert_eq!(nearest("abc", &["axx"]), "");

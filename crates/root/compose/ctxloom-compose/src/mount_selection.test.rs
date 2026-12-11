@@ -32,6 +32,7 @@ fn project(tree: FakeTree, root: &str) -> FakeTree {
         .dir(&format!("{root}/.ctxloom"))
 }
 
+/// Every private-state pattern the library scaffolds becomes a read-only private-state mount, so the planner and the scaffold cannot drift apart.
 #[test]
 fn the_private_state_list_reaches_the_mount_table_from_compose() {
     let mut tree = project(FakeTree::new(), "/w/p");
@@ -63,6 +64,7 @@ fn the_private_state_list_reaches_the_mount_table_from_compose() {
     }
 }
 
+/// The masked set is built from the store file and keys directory compose is given plus the home's config and daemon entries, and the sensitive set includes the keys directory.
 #[test]
 fn the_mask_set_is_built_from_the_owners_constants_in_compose() {
     let tree = project(FakeTree::new(), "/h")
@@ -102,6 +104,7 @@ fn the_mask_set_is_built_from_the_owners_constants_in_compose() {
         .contains(&format!("{HOME}/seals")));
 }
 
+/// A project whose `.git` is a gitfile gets its common git directory mounted read-write as a layer.
 #[test]
 fn the_layer_list_is_built_here_so_a_gitfile_project_gets_its_common_git_dir() {
     let tree = FakeTree::new()
@@ -129,6 +132,7 @@ fn the_layer_list_is_built_here_so_a_gitfile_project_gets_its_common_git_dir() {
     assert_eq!(planned.chosen.layers.iter().count(), 1);
 }
 
+/// User maps passed in are carried into the chosen set and mounted as mapped mounts.
 #[test]
 fn the_maps_given_are_the_maps_chosen() {
     let tree = project(FakeTree::new(), "/w/p").dir("/data");
@@ -155,6 +159,7 @@ fn the_maps_given_are_the_maps_chosen() {
         .any(|m| m.kind == MountKind::Mapped && m.dst == "/data"));
 }
 
+/// A check is a dry run that creates nothing; prepare creates the missing leaves and plans again with nothing left to ensure.
 #[test]
 fn check_writes_nothing_and_prepare_makes_the_leaves_and_plans_again() {
     let tree = project(FakeTree::new(), "/w/p").writable(OnCreate::Make);
@@ -173,6 +178,7 @@ fn check_writes_nothing_and_prepare_makes_the_leaves_and_plans_again() {
     assert!(prepared.protected.ensure.is_empty());
 }
 
+/// A plan refusal, such as a map whose source is missing, is returned with its stable code.
 #[test]
 fn a_refusal_of_the_plan_is_returned_coded() {
     let tree = project(FakeTree::new(), "/w/p");
@@ -198,9 +204,7 @@ use coded_diagnostic::Diagnostic as _;
 
 const SESSION_HOME: &str = "/h/.ctxloom/projects/calm-otter/sessions/kid/home";
 
-// A contained child's prepared home is mounted: that one directory, rw, at
-// its identity path. Nothing above it in the ctxloom home is, and the home's
-// sensitive entries stay out.
+/// A contained child's prepared home is mounted alone, read-write at its identity path; nothing above it in the ctxloom home is, and the home's sensitive entries stay out.
 #[test]
 fn a_session_home_is_mounted_alone_and_nothing_above_it() {
     let tree = project(FakeTree::new(), "/w/p").dir(SESSION_HOME);
@@ -230,6 +234,7 @@ fn a_session_home_is_mounted_alone_and_nothing_above_it() {
     );
 }
 
+/// A session home that no longer exists refuses the plan rather than mounting nothing.
 #[test]
 fn a_session_home_that_is_gone_refuses_the_plan() {
     let tree = project(FakeTree::new(), "/w/p");

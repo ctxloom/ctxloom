@@ -460,6 +460,8 @@ mod features {
     macro_rules! features {
         ($($(#[$attr:meta])* $name:ident),* $(,)?) => {
             $(
+                /// Runs every scenario of the feature file this test is named
+                /// for, and fails if any of them fails.
                 #[test]
                 $(#[$attr])*
                 fn $name() {
@@ -492,7 +494,12 @@ mod features {
             coordination_contract,
             daemon,
             daemon_stop,
-            deck,
+            deck_query,
+            deck_scope,
+            deck_screen,
+            deck_screen_asks,
+            deck_screen_log,
+            deck_stream,
             deps,
             deps_pins,
             deps_trees,

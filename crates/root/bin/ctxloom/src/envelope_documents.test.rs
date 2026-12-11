@@ -33,6 +33,7 @@ fn assert_envelope_of(document: &Value, type_name: &str) {
     assert!(document["error"].is_null(), "{document}");
 }
 
+/// `loadout --format json` is one Loadout envelope whose value is exactly what the yaml form prints.
 #[test]
 fn test_loadout_under_json_is_one_envelope_whose_value_is_the_yaml_document() {
     let project = Project::initialized();
@@ -46,6 +47,7 @@ fn test_loadout_under_json_is_one_envelope_whose_value_is_the_yaml_document() {
     assert_eq!(document["value"], yaml.stdout.as_str(), "{document}");
 }
 
+/// Bare `loadout` prints the bare YAML document, not an envelope, and matches `--format yaml`.
 #[test]
 fn test_the_loadout_text_form_is_still_the_bare_yaml_document() {
     let project = Project::initialized();
@@ -67,6 +69,7 @@ fn test_the_loadout_text_form_is_still_the_bare_yaml_document() {
     );
 }
 
+/// `init prompt --format json` is one InitPrompt envelope whose value is exactly the text form.
 #[test]
 fn test_init_prompt_under_json_is_one_envelope_whose_value_is_the_interview_text() {
     let project = Project::initialized();
@@ -79,6 +82,7 @@ fn test_init_prompt_under_json_is_one_envelope_whose_value_is_the_interview_text
     assert_eq!(document["value"], text.stdout.as_str(), "{document}");
 }
 
+/// `init prompt`, bare or as text, prints the raw interview body, not an envelope.
 #[test]
 fn test_the_init_prompt_text_form_is_still_the_raw_body() {
     let project = Project::initialized();

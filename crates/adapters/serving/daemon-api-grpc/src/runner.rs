@@ -20,7 +20,8 @@ use daemon_api::{Backlogged, HelloMissing, Infrastructure, NotAttached, OpenMiss
 use daemon_proto::runner::service::runner_service_server::RunnerService;
 use daemon_proto::runner::{
     attach_request, attach_response, turn_request, Applied, AttachRequest, AttachResponse, Dismiss,
-    DismissReason, TurnRequest, TurnResponse, Welcome,
+    DismissReason, LaunchContext, RecordRequest, RecordResponse, SendRequest, SendResponse,
+    TurnRequest, TurnResponse, Welcome,
 };
 use runs_application::{RunGate, Runner};
 use tokio::sync::mpsc;
@@ -37,6 +38,11 @@ const TURN_BACKLOG: usize = 64;
 
 #[path = "runner_turn.rs"]
 mod turn;
+
+#[path = "runner_writes.rs"]
+mod writes;
+
+pub use writes::{CoordinatedWrites, RunnerWrites};
 
 /// What a runner's control stream tells the daemon, after the daemon has
 /// admitted it. Nothing is recorded by receiving it; what the daemon learns
@@ -97,6 +103,9 @@ struct Table {
     next_epoch: u64,
     runs: BTreeMap<String, Entry>,
     turns: turn::Turns,
+    /// The launch context offered for each run: sent to its runner on every
+    /// attach whose `Hello` holds another incarnation's, or none.
+    contexts: BTreeMap<String, LaunchContext>,
 }
 
 impl Table {
@@ -190,6 +199,29 @@ impl Registry {
         (attachment, receiver)
     }
 
+    /// Offer `context` to the runner of `run`, the context of the
+    /// incarnation it hosts: sent on each attach whose `Hello` does not hold
+    /// it, replacing an earlier offer.
+    pub fn offer(&self, run: &str, context: LaunchContext) {
+        self.table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contexts
+            .insert(run.to_string(), context);
+    }
+
+    /// The context offered to `run`'s runner, unless its runner holds that
+    /// incarnation's already (`held`, from its `Hello`).
+    fn owed(&self, run: &str, held: &str) -> Option<LaunchContext> {
+        self.table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contexts
+            .get(run)
+            .filter(|context| context.incarnation != held)
+            .cloned()
+    }
+
     /// Whether the runner of `run` is attached.
     pub fn is_attached(&self, run: &str) -> bool {
         self.table
@@ -211,11 +243,13 @@ impl Registry {
 }
 
 /// The `RunnerService` of the daemon: the runners' bearers behind
-/// [`RunGate`], the attached runners in [`Registry`].
+/// [`RunGate`], the attached runners in [`Registry`], their writes through
+/// [`RunnerWrites`].
 pub struct RunnerServer {
     gate: Arc<RunGate>,
     registry: Arc<Registry>,
     events: Arc<dyn ControlEvents>,
+    writes: Arc<dyn RunnerWrites>,
 }
 
 /// The attach key a request presents, as the gate's credential; none when
@@ -233,11 +267,13 @@ impl RunnerServer {
         gate: Arc<RunGate>,
         registry: Arc<Registry>,
         events: Arc<dyn ControlEvents>,
+        writes: Arc<dyn RunnerWrites>,
     ) -> RunnerServer {
         RunnerServer {
             gate,
             registry,
             events,
+            writes,
         }
     }
 
@@ -321,6 +357,14 @@ impl RunnerService for RunnerServer {
                 }),
             )
             .map_err(|unsent| crate::infrastructure(Infrastructure::Unavailable, unsent.code()))?;
+        let held = hello.state.as_ref().map_or("", |state| &state.incarnation);
+        if let Some(context) = self.registry.owed(&run, held) {
+            self.registry
+                .send(&run, attach_response::Kind::LaunchContext(context))
+                .map_err(|unsent| {
+                    crate::infrastructure(Infrastructure::Unavailable, unsent.code())
+                })?;
+        }
         let events = Arc::clone(&self.events);
         tokio::spawn(async move {
             while let Ok(Some(message)) = incoming.message().await {
@@ -376,6 +420,26 @@ impl RunnerService for RunnerServer {
         Ok(Response::new(Box::pin(
             ReceiverStream::new(receiver).map(Ok),
         )))
+    }
+
+    /// A fact of the runner's own, with its attach key.
+    async fn record(
+        &self,
+        request: Request<RecordRequest>,
+    ) -> Result<Response<RecordResponse>, Status> {
+        let credential = presented(request.metadata())?;
+        let answered = self
+            .writes
+            .record(&credential, request.into_inner())
+            .await?;
+        Ok(Response::new(answered))
+    }
+
+    /// A command of the runner's, with its attach key.
+    async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
+        let credential = presented(request.metadata())?;
+        let answered = self.writes.send(&credential, request.into_inner()).await?;
+        Ok(Response::new(answered))
     }
 }
 

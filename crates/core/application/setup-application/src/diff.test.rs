@@ -6,12 +6,14 @@ fn lines(range: std::ops::RangeInclusive<u32>) -> String {
     range.map(|n| format!("line {n}\n")).collect()
 }
 
+/// Identical texts, including two empty ones, produce no diff at all.
 #[test]
 fn test_the_same_text_has_no_diff() {
     assert_eq!(unified("a\nb\n", "a\nb\n", "x", "y"), "");
     assert_eq!(unified("", "", "x", "y"), "");
 }
 
+/// A line present only in the second text appears as an added line within its context.
 #[test]
 fn test_a_line_only_in_the_second_is_added() {
     assert_eq!(
@@ -20,6 +22,7 @@ fn test_a_line_only_in_the_second_is_added() {
     );
 }
 
+/// A line present only in the first text appears as a removed line within its context.
 #[test]
 fn test_a_line_only_in_the_first_is_removed() {
     assert_eq!(
@@ -28,6 +31,7 @@ fn test_a_line_only_in_the_first_is_removed() {
     );
 }
 
+/// A changed line appears as the old line removed and then the new line added.
 #[test]
 fn test_a_changed_line_is_removed_then_added() {
     assert_eq!(
@@ -36,6 +40,7 @@ fn test_a_changed_line_is_removed_then_added() {
     );
 }
 
+/// An empty side's hunk range is spelled with zero lines, as unified diff requires.
 #[test]
 fn test_an_empty_side_spells_its_range_as_zero_lines() {
     assert_eq!(
@@ -48,6 +53,7 @@ fn test_an_empty_side_spells_its_range_as_zero_lines() {
     );
 }
 
+/// A hunk carries three lines of context on each side of a change and no more.
 #[test]
 fn test_context_stops_at_three_lines() {
     let from = lines(1..=10);
@@ -58,6 +64,7 @@ fn test_context_stops_at_three_lines() {
     );
 }
 
+/// Changes far apart produce separate hunks, each with its own header.
 #[test]
 fn test_distant_changes_make_separate_hunks() {
     let from = lines(1..=20);
@@ -70,6 +77,8 @@ fn test_distant_changes_make_separate_hunks() {
     assert!(diff.contains("@@ -16,5 +16,5 @@\n"), "{diff}");
 }
 
+/// Two changes within twice the context of each other share one hunk, and changes one line further
+/// apart split into two.
 #[test]
 fn test_changes_within_two_contexts_share_a_hunk() {
     let from = lines(1..=12);
@@ -95,6 +104,8 @@ fn lcs(a: &[&str], b: &[&str]) -> usize {
     }
 }
 
+/// Over many generated line sequences the diff removes and adds exactly the lines outside the
+/// longest common subsequence, and short diffs reproduce both texts.
 #[test]
 fn test_the_edit_script_is_minimal_and_loses_no_line() {
     // A fixed generator over a three-letter alphabet: many repeated lines,
@@ -144,6 +155,8 @@ fn test_the_edit_script_is_minimal_and_loses_no_line() {
     }
 }
 
+/// A hunk header starts both sides at their own first line and counts every line of each side,
+/// which an earlier routine got wrong.
 #[test]
 fn test_a_hunk_header_counts_each_side_from_its_own_first_line() {
     // An earlier diff routine placed this pair's second side at line 2

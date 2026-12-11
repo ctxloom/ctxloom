@@ -54,7 +54,8 @@ fn assembled(premised: bool, fragments: &[&str]) -> (crate::compose::Package, Ve
     (pkg, withheld)
 }
 
-// premise_test.go: TestAssembleContext_PremiselessCorpusIsByteIdentical
+/// A corpus with no premised fragment assembles to exactly its bodies, with an empty
+/// index and all fragments loaded.
 #[test]
 fn test_a_premiseless_corpus_assembles_byte_identically() {
     let (pkg, withheld) = assembled(false, &[]);
@@ -75,7 +76,8 @@ fn test_a_premiseless_corpus_assembles_byte_identically() {
     }
 }
 
-// premise_test.go: TestAssembleContext_PremisedFragmentIsWithheldAndIndexed
+/// A premised fragment's body is withheld, so its cost is not paid, and the context ends
+/// with an index offering it by name and premise.
 #[test]
 fn test_a_premised_fragment_is_withheld_and_indexed() {
     let (pkg, withheld) = assembled(true, &[]);
@@ -100,7 +102,8 @@ fn test_a_premised_fragment_is_withheld_and_indexed() {
     assert_eq!(withheld[0].name, "ctxloom+local:sel#fragments/gamma");
 }
 
-// premise_test.go: TestAssembleContext_ExplicitAskLoadsPremisedFragment
+/// Naming a premised fragment explicitly loads it, since the ask is the selection, and
+/// nothing is then offered back.
 #[test]
 fn test_naming_a_premised_fragment_loads_it() {
     let (pkg, withheld) = assembled(true, &["ctxloom:local@bundles/sel#fragments/gamma"]);
@@ -114,7 +117,8 @@ fn test_naming_a_premised_fragment_loads_it() {
     );
 }
 
-// premise_test.go: TestAssembleContext_UnknownAskIsReportedMissing
+/// An ask for an unknown fragment is resolved to its qualified name and reported missing
+/// rather than silently dropped.
 #[test]
 fn test_an_unknown_ask_is_reported_not_silently_empty() {
     let (cat, profile) = selection_fixture(true);
@@ -135,7 +139,8 @@ fn test_an_unknown_ask_is_reported_not_silently_empty() {
         .contains(&"ctxloom+local:sel#fragments/nosuch".to_string()));
 }
 
-// premise_test.go: TestPremiseIndex_ListsOnlyPremisedFragments
+/// The index lists only premised fragments, by qualified name, since unconditional ones
+/// are not decisions.
 #[test]
 fn test_the_index_lists_only_premised_fragments_by_qualified_name() {
     let (cat, _) = selection_fixture(true);
@@ -151,8 +156,8 @@ fn test_the_index_lists_only_premised_fragments_by_qualified_name() {
     assert!(index(&plain).is_empty());
 }
 
-// premise_test.go: sorted by name so the same corpus always renders the same
-// index (a row order that moved would defeat prompt caching).
+/// The index is sorted by name so the same corpus always renders the same text, keeping
+/// prompt caching effective.
 #[test]
 fn test_the_index_is_sorted_by_name() {
     let cat = catalog_of(&[
@@ -166,13 +171,13 @@ fn test_the_index_is_sorted_by_name() {
     );
 }
 
-// premise_test.go: TestRenderPremiseIndex_EmptyRendersNothing
+/// An empty index renders as empty text, with no heading.
 #[test]
 fn test_an_empty_index_renders_nothing() {
     assert_eq!(render(&[]), "");
 }
 
-// premise_test.go: TestRenderPremiseIndex_CarriesNameAndPremiseOnly
+/// A row carries the name and the premise only, after the owner's fixed instruction text.
 #[test]
 fn test_a_row_carries_the_name_and_the_premise_only() {
     let out = render(&[Entry {
@@ -185,20 +190,8 @@ fn test_a_row_carries_the_name_and_the_premise_only() {
     );
 }
 
-// Owner ruling of 2026-11-12: the instruction points at the CLI, and at no
-// MCP tool, until T20 builds one.
-#[test]
-fn test_the_instruction_names_the_cli_and_no_mcp_tool() {
-    let said = selection_instruction();
-    assert!(
-        said.contains("ctxloom bundle fragment show <name>"),
-        "{said}"
-    );
-    assert!(!said.contains("assemble_context"), "{said}");
-    assert!(!said.contains("`bundles`"), "{said}");
-}
-
-// D24: the instruction is the owner's, byte for byte.
+/// The selection instruction is the owner's text byte for byte, so a rewording cannot
+/// slip in unnoticed.
 #[test]
 fn test_the_instruction_is_byte_identical_to_gos() {
     assert_eq!(selection_instruction(), GO_INSTRUCTION);
@@ -209,8 +202,8 @@ fn test_the_instruction_is_byte_identical_to_gos() {
 /// with the `context_assemble` tool; written out in full, as `GO_INSTRUCTION`.
 const LAUNCH_INSTRUCTION: &str = "# Conditional guidance\n\nSome of this project's guidance applies CONDITIONALLY. Each entry gives a\nfragment's NAME and the PREMISE under which it applies. Load any your\ncontext does not already carry.\n\nMatch against WHAT YOU ARE ABOUT TO DO -- the next action, not the whole\nconversation behind you. Take each premise ON ITS OWN and ask whether it\ndescribes that action; you are not picking the single best match, and\nseveral premises often apply at once.\n\nWhen it is a BORDERLINE call, include it. An unnecessary fragment costs a\nlittle context; one you withhold is never learned to exist and cannot be\nasked for.\n\nSelect on the premise, not on the name. Then for each name you chose, call\nthe ctxloom `context_assemble` tool with those names as its `bundles`\nargument.\n";
 
-// s3-Q5: the last clause follows the surface. At rest (no server) it is the
-// CLI's; on a launch it is ctxloom's own tool, and nothing else changes.
+/// The instruction's last clause follows the surface: the CLI at rest and ctxloom's own
+/// tool on a launch, with nothing else changing and no index when nothing is premised.
 #[test]
 fn test_the_instruction_s_last_clause_follows_the_surface() {
     assert_eq!(selection_instruction_on(Surface::AtRest), GO_INSTRUCTION);
@@ -234,8 +227,8 @@ fn test_the_instruction_s_last_clause_follows_the_surface() {
     assert_eq!(render_on(&[], Surface::Launch), "");
 }
 
-// A launch's assembly carries the launch's clause; an assembly at rest the
-// CLI's.
+/// An assembly on a launch carries the launch wording of the index, and one at rest
+/// carries the CLI wording.
 #[test]
 fn test_an_assembly_s_index_is_worded_for_its_surface() {
     let (cat, profile) = selection_fixture(true);
@@ -257,9 +250,8 @@ fn test_an_assembly_s_index_is_worded_for_its_surface() {
     assert!(rest.context.contains(GO_INSTRUCTION), "{}", rest.context);
 }
 
-// E2 (owner, 2026-11-17): an assembly whose caller renders the index at
-// its own presentation carries no index in its context, only the data of
-// what was held back.
+/// An assembly with no surface carries no index text in its context, only the data of
+/// what was held back, so the caller can render it itself.
 #[test]
 fn test_an_assembly_with_no_surface_holds_its_index_back_as_data() {
     let (cat, profile) = selection_fixture(true);
@@ -290,25 +282,4 @@ fn test_an_assembly_with_no_surface_holds_its_index_back_as_data() {
             render(&entries)
         )
     );
-}
-
-// premise_test.go: TestRenderPremiseIndex_KeepsTheThreeMeasuredProperties
-#[test]
-fn test_the_index_keeps_the_three_measured_properties() {
-    let got = render(&[Entry {
-        name: "alpha".into(),
-        premise: "You are about to do a thing.".into(),
-    }]);
-    for phrase in [
-        "ON ITS OWN",
-        "not picking the single best match",
-        "BORDERLINE",
-        "never learned to exist",
-        "ABOUT TO DO",
-        "not the whole",
-        "`ctxloom bundle fragment show <name>` for each name you chose",
-        "alpha: You are about to do a thing.",
-    ] {
-        assert!(got.contains(phrase), "{phrase}");
-    }
 }

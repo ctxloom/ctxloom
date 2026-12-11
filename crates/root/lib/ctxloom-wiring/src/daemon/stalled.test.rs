@@ -96,9 +96,9 @@ impl Drop for World {
     }
 }
 
-// Owner ruling D14c (stuck-boil): a daemon that stays silent for the whole
-// grace has its pid killed, and the process is gone when `end` says so. The
-// grace passes on the test's clock, never in real time.
+/// A daemon that stays silent for the whole grace has its pid killed, and the process is gone when
+/// `end` says so; the grace passes on the test's clock, never in real time (owner ruling D14c,
+/// stuck-boil).
 #[test]
 fn a_daemon_silent_for_the_whole_grace_is_killed() {
     let world = World::new();
@@ -111,8 +111,8 @@ fn a_daemon_silent_for_the_whole_grace_is_killed() {
     );
 }
 
-// The kill waits for the grace: a daemon looked at before it elapsed is not
-// killed, so one slow to answer is not ended for being slow.
+/// The kill waits for the grace: a daemon looked at before it elapsed is not killed, so one slow to
+/// answer is not ended for being slow.
 #[test]
 fn the_pid_is_not_killed_before_the_grace_has_passed() {
     let world = World::new();
@@ -123,8 +123,8 @@ fn the_pid_is_not_killed_before_the_grace_has_passed() {
     assert!(world.passed.get() < GRACE);
 }
 
-// A daemon that answers again within the grace is asked to stop as any
-// daemon, not killed: it may host runs.
+/// A daemon that answers again within the grace is asked to stop as any daemon, not killed, because
+/// it may host runs.
 #[test]
 fn a_daemon_that_answers_again_is_recovered_and_left_running() {
     let world = World::new();
@@ -138,7 +138,7 @@ fn a_daemon_that_answers_again_is_recovered_and_left_running() {
     );
 }
 
-// A kill that fails is a survivor, never reported as killed.
+/// A kill that fails is a survivor, never reported as killed.
 #[test]
 fn a_kill_that_fails_is_a_survivor() {
     let world = World::new();
@@ -146,7 +146,7 @@ fn a_kill_that_fails_is_a_survivor() {
     assert!(!world.exited());
 }
 
-// A process still there a grace after the kill is a survivor too.
+/// A process still there a grace after the kill is a survivor too.
 #[test]
 fn a_process_that_outlives_the_kill_is_a_survivor() {
     let world = World::new();
@@ -168,7 +168,7 @@ fn a_process_that_outlives_the_kill_is_a_survivor() {
     assert_eq!(ended, Ended::Survived);
 }
 
-// The look interval divides the grace, so the clock reaches it exactly.
+/// The look interval divides the grace, so the clock reaches it exactly.
 #[test]
 fn the_grace_is_a_whole_number_of_looks() {
     assert_eq!(GRACE.as_millis() % LOOK_EVERY.as_millis(), 0);

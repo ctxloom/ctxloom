@@ -26,6 +26,7 @@ fn skill(name: &str, description: &str) -> Skill {
     }
 }
 
+/// A skill's files are written under `.claude/skills/<name>/` keeping their executable bits, and a file path that escapes the package is left out.
 #[test]
 fn test_a_skill_package_is_written_under_its_name_with_its_exec_bits() {
     let mut planned = Planned::default();
@@ -47,6 +48,7 @@ fn test_a_skill_package_is_written_under_its_name_with_its_exec_bits() {
     ));
 }
 
+/// A skill with a missing, over-long, badly shaped or reserved name, or a missing or over-long description is refused whole and the skip message names the constraint broken.
 #[test]
 fn test_a_skill_that_breaks_the_standard_is_refused_by_name_and_constraint() {
     let long_name = "a".repeat(65);
@@ -78,6 +80,7 @@ fn test_a_skill_that_breaks_the_standard_is_refused_by_name_and_constraint() {
     }
 }
 
+/// A skill name made of lowercase letters, digits and inner hyphens is valid.
 #[test]
 fn test_a_name_of_digits_and_hyphens_is_a_name() {
     let mut planned = Planned::default();
@@ -85,6 +88,7 @@ fn test_a_name_of_digits_and_hyphens_is_a_name() {
     assert!(planned.skipped.is_empty());
 }
 
+/// A name of 64 and a description of 1024 characters are accepted and one more of either is refused, naming the length.
 #[test]
 fn test_a_name_or_description_at_its_limit_is_accepted_and_one_over_is_refused() {
     let ok = "a".repeat(64);
@@ -100,6 +104,7 @@ fn test_a_name_or_description_at_its_limit_is_accepted_and_one_over_is_refused()
         .contains("1025 chars"));
 }
 
+/// A skill file path is inside the package only when it is relative, with no empty, `.` or `..` segment and no backslash.
 #[test]
 fn test_a_package_file_is_inside_only_when_its_path_stays_in_the_package() {
     for good in ["SKILL.md", "a/b.sh", "..a", "a.b"] {

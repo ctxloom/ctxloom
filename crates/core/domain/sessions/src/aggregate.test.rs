@@ -262,9 +262,9 @@ fn rotation(native_id: &str, transcript_path: &str, rotated_at: Timestamp) -> Ro
 
 // ------------------------------------------------------------------- mint
 
-// Go: `AssignHarp` records the project dir and the backend; the output dir is
-// recorded at the mint, absolute; the start is `time.Now()`, here the
-// context's `recorded_at`, the one instant the application sampled.
+/// Go: `AssignHarp` records the project dir and the backend; the output dir is
+/// recorded at the mint, absolute; the start is `time.Now()`, here the
+/// context's `recorded_at`, the one instant the application sampled.
 #[test]
 fn a_mint_records_the_session_at_the_sampled_instant() {
     let mut session = Session::new();
@@ -296,8 +296,8 @@ fn a_mint_records_the_session_at_the_sampled_instant() {
     assert_eq!(state.ended_at, None);
 }
 
-// The importer mints a session Go started long ago: Go's `started_at`, read in
-// preference to the instant of the import (design: plan 9).
+/// The importer mints a session Go started long ago: Go's `started_at`, read in
+/// preference to the instant of the import (design: plan 9).
 #[test]
 fn a_mint_that_carries_a_start_is_started_then() {
     let mut session = Session::new();
@@ -311,7 +311,7 @@ fn a_mint_that_carries_a_start_is_started_then() {
     assert_eq!(session.state().started_at, started);
 }
 
-// Go: `harp.Validate` is the rule for every name that becomes a path component.
+/// Go: `harp.Validate` is the rule for every name that becomes a path component.
 #[test]
 fn a_mint_with_a_harp_that_cannot_be_a_name_is_refused_and_records_nothing() {
     let mut session = Session::new();
@@ -328,7 +328,7 @@ fn a_mint_with_a_harp_that_cannot_be_a_name_is_refused_and_records_nothing() {
 
 // ------------------------------------------------------------------- bind
 
-// Go: TestBindSession_FillsPendingEntry.
+/// Go: TestBindSession_FillsPendingEntry.
 #[test]
 fn a_bind_fills_the_pending_session() {
     let mut session = Session::minted();
@@ -345,8 +345,8 @@ fn a_bind_fills_the_pending_session() {
     assert!(state.rotations.is_empty());
 }
 
-// Go: TestBindSession_Idempotent. A repeat of the bound id records nothing:
-// the hook fires again on every resume.
+/// Go: TestBindSession_Idempotent. A repeat of the bound id records nothing:
+/// the hook fires again on every resume.
 #[test]
 fn a_bind_of_the_bound_id_records_nothing() {
     let mut session = Session::minted();
@@ -361,10 +361,10 @@ fn a_bind_of_the_bound_id_records_nothing() {
     );
 }
 
-// Go: TestBindSession_RotationRepointsTheBinding. A new id that arrives with a
-// transcript is the engine rotating its transcript under a live process
-// (claude-code's /clear): the binding follows it and the displaced one is kept
-// in the lineage, stamped when it was displaced.
+/// Go: TestBindSession_RotationRepointsTheBinding. A new id that arrives with a
+/// transcript is the engine rotating its transcript under a live process
+/// (claude-code's /clear): the binding follows it and the displaced one is kept
+/// in the lineage, stamped when it was displaced.
 #[test]
 fn a_bind_of_a_new_id_with_a_transcript_rotates_and_keeps_the_displaced_binding() {
     let mut session = Session::minted();
@@ -394,7 +394,7 @@ fn a_bind_of_a_new_id_with_a_transcript_rotates_and_keeps_the_displaced_binding(
     );
 }
 
-// Go: TestBindSession_MultipleRotationsAppendOldestFirst.
+/// Go: TestBindSession_MultipleRotationsAppendOldestFirst.
 #[test]
 fn rotations_accumulate_oldest_first() {
     let mut session = Session::minted();
@@ -411,9 +411,9 @@ fn rotations_accumulate_oldest_first() {
     assert_eq!(lineage, [("id-1", "/t1"), ("id-2", "/t2")]);
 }
 
-// Go: TestBindSession_IDOnlyBindNeverDisplacesALiveBinding. A binder that
-// knows an id but names no transcript (the compactor's backstop) must never
-// displace what the SessionStart hook established.
+/// Go: TestBindSession_IDOnlyBindNeverDisplacesALiveBinding. A binder that
+/// knows an id but names no transcript (the compactor's backstop) must never
+/// displace what the SessionStart hook established.
 #[test]
 fn a_bind_of_a_new_id_with_no_transcript_never_displaces_the_binding() {
     let mut session = Session::minted();
@@ -428,8 +428,8 @@ fn a_bind_of_a_new_id_with_no_transcript_never_displaces_the_binding() {
     assert!(state.rotations.is_empty());
 }
 
-// Go: BindSession short-circuits when both are empty, "the ordinary shape of
-// a hook payload that carried no session identifier at all".
+/// Go: BindSession short-circuits when both are empty, "the ordinary shape of
+/// a hook payload that carried no session identifier at all".
 #[test]
 fn a_bind_naming_neither_an_id_nor_a_transcript_records_nothing() {
     let mut session = Session::minted();
@@ -438,8 +438,8 @@ fn a_bind_naming_neither_an_id_nor_a_transcript_records_nothing() {
     assert_eq!(session.pages().len(), before);
 }
 
-// Go: BindSession on an unbound entry sets the transcript path when the id is
-// empty ("if transcriptPath != ''").
+/// Go: BindSession on an unbound entry sets the transcript path when the id is
+/// empty ("if transcriptPath != ''").
 #[test]
 fn a_bind_of_a_transcript_alone_binds_the_transcript() {
     let mut session = Session::minted();
@@ -449,8 +449,8 @@ fn a_bind_of_a_transcript_alone_binds_the_transcript() {
     assert_eq!(state.transcript_path, "/t0");
 }
 
-// Go: BindSession records the engine's version only with `RecordEngineVersion`;
-// here it rides the bind that learned it, and an empty one never blanks it.
+/// Go: BindSession records the engine's version only with `RecordEngineVersion`;
+/// here it rides the bind that learned it, and an empty one never blanks it.
 #[test]
 fn a_bind_records_the_engine_version_and_a_later_one_without_it_keeps_it() {
     let mut session = Session::minted();
@@ -465,9 +465,9 @@ fn a_bind_records_the_engine_version_and_a_later_one_without_it_keeps_it() {
     assert_eq!(session.state().engine_version, "2.1.229 (Claude Code)");
 }
 
-// Go: TestBindSession_UnknownHarpErrors. Updated per the owner ruling
-// 2026-11-04 (S5 review item 8): a bind is a fact now, never refused, so a
-// bind on a stream holding no session records nothing.
+/// Go: TestBindSession_UnknownHarpErrors. Updated per the owner ruling
+/// 2026-11-04 (S5 review item 8): a bind is a fact now, never refused, so a
+/// bind on a stream holding no session records nothing.
 #[test]
 fn a_bind_on_a_stream_holding_no_session_records_nothing() {
     let mut session = Session::new();
@@ -475,9 +475,9 @@ fn a_bind_on_a_stream_holding_no_session_records_nothing() {
     assert!(session.pages().is_empty());
 }
 
-// NEW-DESIGN, owner ruling 2026-11-04 (S5 review item 8; plan 3.1/4.3): the
-// bind is a fact whose external_id is `bind:<session>:<native_id>`, recorded on
-// the event's meta, and the same bind again is answered DUPLICATE.
+/// NEW-DESIGN, owner ruling 2026-11-04 (S5 review item 8; plan 3.1/4.3): the
+/// bind is a fact whose external_id is `bind:<session>:<native_id>`, recorded on
+/// the event's meta, and the same bind again is answered DUPLICATE.
 #[test]
 fn a_bind_fact_carries_its_external_id_and_a_repeat_is_a_duplicate() {
     let mut session = Session::minted();
@@ -500,8 +500,8 @@ fn a_bind_fact_carries_its_external_id_and_a_repeat_is_a_duplicate() {
     assert!(matches!(handled, angzarr_embedded::Handled::Duplicate(..)));
 }
 
-// NEW-DESIGN (same ruling): a bind that names no native id is keyed by its
-// transcript, so two different transcript-only binds are not one id.
+/// NEW-DESIGN (same ruling): a bind that names no native id is keyed by its
+/// transcript, so two different transcript-only binds are not one id.
 #[test]
 fn a_transcript_only_bind_is_identified_by_its_transcript() {
     let book = |path: &str| crate::bind_book(cover(), &bind("", path));
@@ -516,7 +516,7 @@ fn a_transcript_only_bind_is_identified_by_its_transcript() {
     assert_ne!(id(book("/t0")), id(book("/t1")));
 }
 
-// An engine version given empty never blanks the one held.
+/// An engine version given empty never blanks the one held.
 #[test]
 fn a_bind_naming_an_empty_engine_version_keeps_the_one_held() {
     let mut session = Session::minted();
@@ -535,7 +535,7 @@ fn a_bind_naming_an_empty_engine_version_keeps_the_one_held() {
     assert_eq!(session.state().engine_version, "2.1");
 }
 
-// A repeat of a transcript-only bind (an unbound session) changes nothing.
+/// A repeat of a transcript-only bind (an unbound session) changes nothing.
 #[test]
 fn a_repeat_of_a_transcript_only_bind_records_nothing() {
     let mut session = Session::minted();
@@ -556,7 +556,7 @@ fn a_repeat_of_a_transcript_only_bind_records_nothing() {
 
 // ------------------------------------------------------------------ adopt
 
-// One adopt naming a session twice records it once.
+/// One adopt naming a session twice records it once.
 #[test]
 fn an_adopt_naming_a_session_twice_records_it_once() {
     let mut session = Session::minted();
@@ -575,9 +575,9 @@ fn adopted(session: &mut Session, rotations: Vec<Rotation>) -> Vec<SessionEvent>
     session.run(AdoptRotations { rotations }).unwrap()
 }
 
-// Go: TestAppendRotations_InsertsBeforeExistingByRotatedAt. The adopted
-// rotation is chronologically earliest, so it sorts first; the live binding
-// is untouched.
+/// Go: TestAppendRotations_InsertsBeforeExistingByRotatedAt. The adopted
+/// rotation is chronologically earliest, so it sorts first; the live binding
+/// is untouched.
 #[test]
 fn an_adopted_rotation_is_ordered_by_when_it_rotated() {
     let mut session = Session::minted();
@@ -594,7 +594,7 @@ fn an_adopted_rotation_is_ordered_by_when_it_rotated() {
     assert_eq!(state.native_id, "id-3", "the live binding is untouched");
 }
 
-// Go: TestAppendRotations_SkipsSessionIDAlreadyInLineage.
+/// Go: TestAppendRotations_SkipsSessionIDAlreadyInLineage.
 #[test]
 fn an_adopt_skips_what_the_lineage_already_holds() {
     let mut session = Session::minted();
@@ -627,8 +627,8 @@ fn an_adopt_skips_what_the_lineage_already_holds() {
     assert_eq!(ids, ["id-1", "id-3"]);
 }
 
-// Go: TestAppendRotations_EmptyIsANoOp, and the repeat adopt "a safe no-op
-// rather than a duplicate-lineage hazard".
+/// Go: TestAppendRotations_EmptyIsANoOp, and the repeat adopt "a safe no-op
+/// rather than a duplicate-lineage hazard".
 #[test]
 fn an_adopt_of_nothing_new_records_nothing() {
     let mut session = Session::minted();
@@ -641,7 +641,7 @@ fn an_adopt_of_nothing_new_records_nothing() {
     assert_eq!(after_first, before + 1);
 }
 
-// Go: TestAppendRotations_UnknownHarpErrors.
+/// Go: TestAppendRotations_UnknownHarpErrors.
 #[test]
 fn an_adopt_on_a_stream_holding_no_session_is_refused() {
     let mut session = Session::new();
@@ -657,7 +657,7 @@ fn an_adopt_on_a_stream_holding_no_session_is_refused() {
 
 // ------------------------------------------------------------------- keep
 
-// Go: SetKeep: "Idempotent: an unchanged mark is not rewritten."
+/// Go: SetKeep: "Idempotent: an unchanged mark is not rewritten."
 #[test]
 fn keep_marks_and_unmarks_and_records_only_a_change() {
     let mut session = Session::minted();
@@ -688,8 +688,8 @@ fn title(text: &str) -> crate::SetSessionTitle {
     }
 }
 
-// S55 (owner, 2026-11-12, slice 2): `session title` sets the title; the
-// harp, the name and every place keyed by them stay as they were.
+/// S55 (owner, 2026-11-12, slice 2): `session title` sets the title; the
+/// harp, the name and every place keyed by them stay as they were.
 #[test]
 fn a_title_is_recorded_and_the_harp_and_places_are_untouched() {
     let mut session = Session::minted();
@@ -715,6 +715,8 @@ fn a_title_is_recorded_and_the_harp_and_places_are_untouched() {
     );
 }
 
+/// Setting the title already held records nothing, and an empty title clears
+/// it, except where there was no title to clear.
 #[test]
 fn the_title_held_again_records_nothing_and_an_empty_one_clears_it() {
     let mut session = Session::minted();
@@ -730,6 +732,7 @@ fn the_title_held_again_records_nothing_and_an_empty_one_clears_it() {
     );
 }
 
+/// A title is free text that a harp's rules could never allow.
 #[test]
 fn a_title_is_free_text_a_harp_could_never_be() {
     let mut session = Session::minted();
@@ -739,6 +742,7 @@ fn a_title_is_free_text_a_harp_could_never_be() {
     assert_eq!(session.state().harp, HARP);
 }
 
+/// A title on a stream with no session is refused.
 #[test]
 fn a_title_on_a_stream_with_no_session_is_refused() {
     assert_eq!(
@@ -756,6 +760,7 @@ fn suggest(text: &str, run: &str) -> crate::SuggestTitle {
     }
 }
 
+/// A suggested title on an untitled session is recorded as a generated title.
 #[test]
 fn a_suggested_title_is_recorded_on_an_untitled_session() {
     let mut session = Session::minted();
@@ -774,6 +779,8 @@ fn a_suggested_title_is_recorded_on_an_untitled_session() {
     assert!(state.titled && state.title_generated);
 }
 
+/// A suggestion arriving after the user renamed the session records nothing, so
+/// a generated title never overwrites an explicit one.
 #[test]
 fn a_suggested_title_loses_to_an_earlier_rename() {
     let mut session = Session::minted();
@@ -785,6 +792,7 @@ fn a_suggested_title_loses_to_an_earlier_rename() {
     assert!(!session.state().title_generated);
 }
 
+/// A rename after a generated title overwrites it and makes the title explicit.
 #[test]
 fn a_rename_after_a_generated_title_overwrites_it() {
     let mut session = Session::minted();
@@ -795,6 +803,8 @@ fn a_rename_after_a_generated_title_overwrites_it() {
     assert!(state.titled && !state.title_generated);
 }
 
+/// Renaming to the very text that was generated still records the rename and
+/// marks the title explicit.
 #[test]
 fn a_rename_to_the_generated_text_makes_it_explicit() {
     let mut session = Session::minted();
@@ -803,6 +813,8 @@ fn a_rename_to_the_generated_text_makes_it_explicit() {
     assert!(!session.state().title_generated);
 }
 
+/// A suggestion arriving after the user cleared the title records nothing,
+/// because the clear counts as the user's decision.
 #[test]
 fn a_suggested_title_after_a_user_clear_records_nothing() {
     let mut session = Session::minted();
@@ -813,6 +825,8 @@ fn a_suggested_title_after_a_user_clear_records_nothing() {
     assert_eq!(session.state().title, "");
 }
 
+/// A suggestion that is empty or only quotes and whitespace records nothing and
+/// leaves the session untitled.
 #[test]
 fn an_unusable_suggestion_records_nothing() {
     let mut session = Session::minted();
@@ -821,6 +835,7 @@ fn an_unusable_suggestion_records_nothing() {
     assert!(!session.state().titled);
 }
 
+/// A suggested title on a stream with no session is refused.
 #[test]
 fn a_suggested_title_on_a_stream_with_no_session_is_refused() {
     assert_eq!(
@@ -836,6 +851,8 @@ fn retitle(id: &str) -> crate::RequestRetitle {
     }
 }
 
+/// A retitle request lets the next suggestion replace even an explicit title,
+/// once; the request is answered once.
 #[test]
 fn a_retitle_of_a_titled_session_is_replaced_by_the_suggestion() {
     let mut session = Session::minted();
@@ -854,6 +871,8 @@ fn a_retitle_of_a_titled_session_is_replaced_by_the_suggestion() {
     );
 }
 
+/// A rename made after a retitle request cancels the request, so the late
+/// suggestion records nothing.
 #[test]
 fn a_rename_made_after_the_retitle_request_wins_over_its_answer() {
     let mut session = Session::minted();
@@ -865,6 +884,8 @@ fn a_rename_made_after_the_retitle_request_wins_over_its_answer() {
     assert_eq!(session.state().title, "mine");
 }
 
+/// The same retitle request again records nothing, and one on a stream with no
+/// session is refused.
 #[test]
 fn the_same_retitle_request_again_records_nothing_and_a_dead_stream_refuses() {
     let mut session = Session::minted();
@@ -876,6 +897,8 @@ fn the_same_retitle_request_again_records_nothing_and_a_dead_stream_refuses() {
     );
 }
 
+/// A mint carrying a title holds it as an explicit title, so a later suggestion
+/// records nothing.
 #[test]
 fn a_mint_with_a_title_holds_it_and_is_titled() {
     let mut session = Session::new();
@@ -891,6 +914,7 @@ fn a_mint_with_a_title_holds_it_and_is_titled() {
     assert!(session.run(suggest("later", "r1")).unwrap().is_empty());
 }
 
+/// A mint with no title leaves the session untitled.
 #[test]
 fn a_mint_without_a_title_is_untitled() {
     let session = Session::minted();
@@ -898,6 +922,8 @@ fn a_mint_without_a_title_is_untitled() {
     assert_eq!(session.state().title, "");
 }
 
+/// A stored title-set event from before generated titles existed reads as an
+/// explicit title.
 #[test]
 fn a_legacy_title_set_reads_as_explicit() {
     let mut state = SessionState::default();
@@ -915,8 +941,8 @@ fn a_legacy_title_set_reads_as_explicit() {
 
 // ------------------------------------------------------------------- end
 
-// Go: MarkEnded sets EndedAt. PROVISIONAL: the importer's record of Go's
-// ended_at (plan 9, open).
+/// Go: MarkEnded sets EndedAt. PROVISIONAL: the importer's record of Go's
+/// ended_at (plan 9, open).
 #[test]
 fn an_end_fact_records_when_the_last_run_ended() {
     let mut session = Session::minted();
@@ -930,6 +956,8 @@ fn an_end_fact_records_when_the_last_run_ended() {
 
 // ------------------------------------------------------------------ wire
 
+/// The session state, with its lineage, kept mark and lifeline, survives its
+/// wire form.
 #[test]
 fn the_state_round_trips_through_its_wire_form() {
     // Updated per the owner rulings 2026-11-04 (S5 review Q1, Q2): the wire
@@ -943,7 +971,7 @@ fn the_state_round_trips_through_its_wire_form() {
     assert_eq!(SessionState::try_from(wire).unwrap(), state);
 }
 
-// A stored event is read back by its type URL (the kernel's replay).
+/// A stored event is read back by its type URL (the kernel's replay).
 #[test]
 fn an_event_is_read_back_by_its_type_url() {
     let event = SessionEvent::from(EngineSessionBound {
@@ -956,10 +984,10 @@ fn an_event_is_read_back_by_its_type_url() {
     assert_eq!(SessionEvent::from_any(&any).unwrap(), event);
 }
 
-// Owner ruling 101: the session has no inbox. Mail's arrival, claim,
-// delivery and failure are angzarr's transport, not the session's states, so
-// none of them is a message the session takes: each is refused by the kernel
-// as no type it knows, and records nothing.
+/// Owner ruling 101: the session has no inbox. Mail's arrival, claim,
+/// delivery and failure are angzarr's transport, not the session's states, so
+/// none of them is a message the session takes: each is refused by the kernel
+/// as no type it knows, and records nothing.
 #[test]
 fn the_session_takes_no_inbox_message() {
     for kind in [
@@ -1038,10 +1066,10 @@ fn cleared_fact() -> RecordConversationCleared {
     }
 }
 
-// Owner 2026-11-15 (clears captured, typed): a clear is a
-// capture fact like the rest: recorded on a live session as its event,
-// once (a redelivery, the hook's and the driver's report of one clear, is
-// DUPLICATE), nothing on a stream with no session.
+/// Owner 2026-11-15 (clears captured, typed): a clear is a
+/// capture fact like the rest: recorded on a live session as its event,
+/// once (a redelivery, the hook's and the driver's report of one clear, is
+/// DUPLICATE), nothing on a stream with no session.
 #[test]
 fn a_clear_is_recorded_on_a_live_session_once() {
     let mut session = Session::minted();
@@ -1058,9 +1086,9 @@ fn a_clear_is_recorded_on_a_live_session_once() {
     assert!(none.fact(cleared_fact(), "hook:clear:x").is_empty());
 }
 
-// Owner 2026-11-15 (SessionEnded retired in place): a stream
-// that holds a SessionEnded (every interactive session recorded before)
-// still folds, and the session reads as it would without it.
+/// Owner 2026-11-15 (SessionEnded retired in place): a stream
+/// that holds a SessionEnded (every interactive session recorded before)
+/// still folds, and the session reads as it would without it.
 #[test]
 fn a_stream_holding_a_retired_session_end_folds_as_before() {
     let mut session = Session::minted();
@@ -1087,9 +1115,9 @@ fn gap_fact() -> RecordCaptureGap {
     }
 }
 
-// s4-Q14, H3: a fact a hook dropped is recorded as a gap, in its place, on a
-// live session: which fact, why, when and by which hook; redelivered, it is
-// a DUPLICATE; on a stream with no session it records nothing.
+/// s4-Q14, H3: a fact a hook dropped is recorded as a gap, in its place, on a
+/// live session: which fact, why, when and by which hook; redelivered, it is
+/// a DUPLICATE; on a stream with no session it records nothing.
 #[test]
 fn a_capture_gap_is_recorded_on_a_live_session_once() {
     let mut session = Session::minted();
@@ -1117,9 +1145,9 @@ fn oldest() -> angzarr_embedded::Timestamp {
     }
 }
 
-// The outbox signal's "draining": a flusher about to deliver a held batch
-// says so, as a fact on a live session; a redelivery is a DUPLICATE; on a
-// stream with no session it records nothing.
+/// The outbox signal's "draining": a flusher about to deliver a held batch
+/// says so, as a fact on a live session; a redelivery is a DUPLICATE; on a
+/// stream with no session it records nothing.
 #[test]
 fn an_outbox_draining_fact_is_recorded_on_a_live_session_once() {
     let fact = RecordOutboxDraining {
@@ -1140,9 +1168,9 @@ fn an_outbox_draining_fact_is_recorded_on_a_live_session_once() {
     assert!(Session::new().fact(fact, key).is_empty());
 }
 
-// The outbox signal's "flushed": what became of the batch and what is still
-// held, once per flush (keyed by its last key), nothing on a stream with no
-// session.
+/// The outbox signal's "flushed": what became of the batch and what is still
+/// held, once per flush (keyed by its last key), nothing on a stream with no
+/// session.
 #[test]
 fn an_outbox_flushed_fact_is_recorded_on_a_live_session_once() {
     let fact = RecordOutboxFlushed {
@@ -1170,10 +1198,10 @@ fn an_outbox_flushed_fact_is_recorded_on_a_live_session_once() {
     assert!(Session::new().fact(fact, key).is_empty());
 }
 
-// The fold: draining marks the outbox DRAINING with the batch's size; a
-// flush that left nothing makes it CLEAR and names the flush; one that left
-// records held makes it QUEUED again with how many remain. The session's
-// state is exactly this, and an event of neither kind leaves it alone.
+/// The fold: draining marks the outbox DRAINING with the batch's size; a
+/// flush that left nothing makes it CLEAR and names the flush; one that left
+/// records held makes it QUEUED again with how many remain. The session's
+/// state is exactly this, and an event of neither kind leaves it alone.
 #[test]
 fn outbox_facts_fold_into_the_sessions_outbox_phase() {
     let mut session = Session::minted();
@@ -1227,10 +1255,10 @@ fn outbox_facts_fold_into_the_sessions_outbox_phase() {
     assert_eq!(clear.flushed_key, "k3");
 }
 
-// The agent was handed the line that its outbox is clear: recorded on a live
-// session once (a redelivery is a DUPLICATE: the gate of rule 6), nothing on a
-// stream with no session; the fold keeps WHICH clear was said, and a later
-// flush, being a new clear, is not yet said.
+/// The agent was handed the line that its outbox is clear: recorded on a live
+/// session once (a redelivery is a DUPLICATE: the gate of rule 6), nothing on a
+/// stream with no session; the fold keeps WHICH clear was said, and a later
+/// flush, being a new clear, is not yet said.
 #[test]
 fn an_outbox_notice_said_is_recorded_once_and_folds_which_clear_was_said() {
     let said = || RecordOutboxNoticeSaid {
@@ -1269,10 +1297,10 @@ fn an_outbox_notice_said_is_recorded_once_and_folds_which_clear_was_said() {
     assert!(Session::new().fact(said(), key).is_empty());
 }
 
-// Rule 6, R1 (owner rulings 2026-12-04, Q-R2): the daemon's record that it
-// handed a clear to the engine is recorded on a live session once (a resend
-// is a DUPLICATE, and so no clear is handed twice), keyed by the session and
-// the clear, and nothing on a stream with no session.
+/// Rule 6, R1 (owner rulings 2026-12-04, Q-R2): the daemon's record that it
+/// handed a clear to the engine is recorded on a live session once (a resend
+/// is a DUPLICATE, and so no clear is handed twice), keyed by the session and
+/// the clear, and nothing on a stream with no session.
 #[test]
 fn a_clear_handed_is_recorded_once_per_clear() {
     let handed = |id: &str| RecordClearHanded {
@@ -1296,10 +1324,10 @@ fn a_clear_handed_is_recorded_once_per_clear() {
     assert!(Session::new().fact(handed("c1"), &key("c1")).is_empty());
 }
 
-// Rule 6, D28 (owner ruling 2026-12-05): the daemon's record that it is about
-// to launch a titler one-shot is recorded on a live session once per attempt
-// (a resend is a DUPLICATE, so no second launch), keyed by the session, the
-// retitle id and the attempt, and nothing on a stream with no session.
+/// Rule 6, D28 (owner ruling 2026-12-05): the daemon's record that it is about
+/// to launch a titler one-shot is recorded on a live session once per attempt
+/// (a resend is a DUPLICATE, so no second launch), keyed by the session, the
+/// retitle id and the attempt, and nothing on a stream with no session.
 #[test]
 fn a_titler_launch_handed_is_recorded_once_per_attempt() {
     let handed = |retitle: &str, attempt: u32| RecordOneShotHanded {
@@ -1359,8 +1387,8 @@ fn tool_fact() -> RecordToolCall {
     }
 }
 
-// Ruling 58: an engine that says how a call ended (opencode) has it recorded;
-// one that does not (claude) leaves it unspecified.
+/// Ruling 58: an engine that says how a call ended (opencode) has it recorded;
+/// one that does not (claude) leaves it unspecified.
 #[test]
 fn a_tool_call_records_how_it_ended() {
     for status in [
@@ -1383,6 +1411,8 @@ fn a_tool_call_records_how_it_ended() {
     }
 }
 
+/// Each engine observation (prompt, text, tool call, turn end, compaction) is
+/// recorded as its own event on a live session.
 #[test]
 fn every_observation_records_its_event_on_a_live_session() {
     let mut session = Session::minted();
@@ -1455,6 +1485,7 @@ fn every_observation_records_its_event_on_a_live_session() {
     );
 }
 
+/// A redelivered observation under the same external id records no second page.
 #[test]
 fn a_redelivered_observation_records_nothing_the_second_time() {
     let mut session = Session::minted();
@@ -1464,6 +1495,8 @@ fn a_redelivered_observation_records_nothing_the_second_time() {
     assert_eq!(session.pages().len(), pages, "DUPLICATE writes no page");
 }
 
+/// An observation on a stream with no session records nothing and is never
+/// refused.
 #[test]
 fn observations_on_a_stream_with_no_session_record_nothing() {
     let mut session = Session::new();
@@ -1471,6 +1504,8 @@ fn observations_on_a_stream_with_no_session_record_nothing() {
     assert!(session.pages().is_empty(), "a fact is never refused");
 }
 
+/// Observation events land in the stream in the order they were delivered,
+/// which is the transcript's order.
 #[test]
 fn the_stream_order_of_the_events_is_the_order_they_were_delivered_in() {
     let mut session = Session::minted();
@@ -1495,6 +1530,8 @@ fn the_stream_order_of_the_events_is_the_order_they_were_delivered_in() {
     assert_eq!(kinds, ["prompt", "text", "text", "tool"]);
 }
 
+/// Observations are transcript only and leave the session's folded state
+/// unchanged.
 #[test]
 fn an_observation_changes_nothing_the_session_holds() {
     let mut session = Session::minted();
@@ -1504,10 +1541,10 @@ fn an_observation_changes_nothing_the_session_holds() {
     assert_eq!(session.state(), before, "the transcript is the read side's");
 }
 
-// Step 10c U13 (protos.md §2): the re-assembled context a live session's
-// engine was handed is recorded in the session's own record, by size and
-// SHA-256 alone, once per change (its key names the change's cause), and
-// nothing on a stream with no session.
+/// Step 10c U13 (protos.md §2): the re-assembled context a live session's
+/// engine was handed is recorded in the session's own record, by size and
+/// SHA-256 alone, once per change (its key names the change's cause), and
+/// nothing on a stream with no session.
 #[test]
 fn a_redelivered_context_is_recorded_on_a_live_session_once() {
     let fact = crate::RecordContextRedelivered {
@@ -1540,8 +1577,8 @@ fn a_redelivered_context_is_recorded_on_a_live_session_once() {
     assert!(none.fact(fact, "reinject:x:h1").is_empty());
 }
 
-// Step 10c U13: a session's loadout, as its run was planned, is recorded on
-// it; a repeat is a DUPLICATE, and a stream with no session records none.
+/// Step 10c U13: a session's loadout, as its run was planned, is recorded on
+/// it; a repeat is a DUPLICATE, and a stream with no session records none.
 #[test]
 fn a_loadout_is_recorded_on_a_live_session_once() {
     let loadout = crate::SessionLoadout {
@@ -1572,10 +1609,10 @@ fn a_loadout_is_recorded_on_a_live_session_once() {
     assert!(none.fact(fact, "loadout:x:1").is_empty());
 }
 
-// Pins: the session aggregate handles no `RecordContextOwed` fact. The
-// daemon's OwedContexts runner sends `RecordLibraryChanged` and the session
-// decides what is owed; nothing sends a pre-decided owed record, so a book
-// carrying one is not a fact of this domain.
+/// Pins: the session aggregate handles no `RecordContextOwed` fact. The
+/// daemon's OwedContexts runner sends `RecordLibraryChanged` and the session
+/// decides what is owed; nothing sends a pre-decided owed record, so a book
+/// carrying one is not a fact of this domain.
 #[test]
 fn a_pre_decided_owed_record_is_not_a_fact_of_the_domain() {
     let mut session = Session::minted();
@@ -1646,6 +1683,8 @@ fn owed(sequence: u64, bundles: &[&str], paths: &[&str]) -> SessionEvent {
     })
 }
 
+/// A library change owes a session the bundles its loadout draws on, with only
+/// the matching paths.
 #[test]
 fn a_library_change_owes_a_session_whose_loadout_draws_on_it() {
     let mut session = Session::minted();
@@ -1660,6 +1699,7 @@ fn a_library_change_owes_a_session_whose_loadout_draws_on_it() {
     );
 }
 
+/// A library change that touches nothing the loadout draws on owes nothing.
 #[test]
 fn a_library_change_the_loadout_does_not_draw_on_owes_nothing() {
     let mut session = Session::minted();
@@ -1670,6 +1710,7 @@ fn a_library_change_the_loadout_does_not_draw_on_owes_nothing() {
         .is_empty());
 }
 
+/// A config change is owed to every loadout, under the name `config`.
 #[test]
 fn a_config_change_is_owed_to_every_loadout() {
     let mut session = Session::minted();
@@ -1684,6 +1725,8 @@ fn a_config_change_is_owed_to_every_loadout() {
     assert_eq!(owed.bundles, ["config"]);
 }
 
+/// A change at or below the position the handed context covered is already
+/// given and owes nothing; one past it is owed.
 #[test]
 fn a_library_change_the_handed_context_covers_owes_nothing() {
     let mut session = Session::minted();
@@ -1702,6 +1745,8 @@ fn a_library_change_the_handed_context_covers_owes_nothing() {
     );
 }
 
+/// A redelivery moves the covered position, so a change it already covers is no
+/// longer owed and a later one is.
 #[test]
 fn a_redelivery_moves_the_covered_position_a_change_is_judged_against() {
     let mut session = Session::minted();
@@ -1727,6 +1772,8 @@ fn a_redelivery_moves_the_covered_position_a_change_is_judged_against() {
     );
 }
 
+/// For a tree the context covers no position of, a change is owed only if it
+/// was recorded after the loadout.
 #[test]
 fn a_tree_the_context_covers_no_position_of_owes_what_was_recorded_after_the_loadout() {
     let mut session = Session::minted();
@@ -1741,6 +1788,8 @@ fn a_tree_the_context_covers_no_position_of_owes_what_was_recorded_after_the_loa
     );
 }
 
+/// A library change replayed under its key is a DUPLICATE and owes nothing a
+/// second time.
 #[test]
 fn a_replayed_library_change_is_a_duplicate() {
     let mut session = Session::minted();
@@ -1750,6 +1799,8 @@ fn a_replayed_library_change_is_a_duplicate() {
     assert!(session.fact(changed(4, &[DEMO], 10), &key).is_empty());
 }
 
+/// A library change owes nothing to a session with no loadout or a stream with
+/// no session.
 #[test]
 fn a_library_change_owes_a_session_with_no_loadout_or_no_session_nothing() {
     let mut session = Session::minted();
@@ -1762,8 +1813,8 @@ fn a_library_change_owes_a_session_with_no_loadout_or_no_session_nothing() {
         .is_empty());
 }
 
-// The engine extension point: what an adapter attached to an observation
-// reaches the event, beside the common fields and never in them.
+/// The engine extension point: what an adapter attached to an observation
+/// reaches the event, beside the common fields and never in them.
 #[test]
 fn an_observations_engine_extension_reaches_its_event() {
     let extra: BTreeMap<String, String> =
@@ -1791,8 +1842,8 @@ fn an_observations_engine_extension_reaches_its_event() {
     assert_eq!(prompt.extra, extra);
 }
 
-// A tool call's input size and digest reach its event; a call recorded
-// before them (an input text, no size) is as it was.
+/// A tool call's input size and digest reach its event; a call recorded
+/// before them (an input text, no size) is as it was.
 #[test]
 fn a_tool_calls_input_size_and_digest_reach_its_event() {
     let mut session = Session::minted();
@@ -1818,8 +1869,8 @@ fn a_tool_calls_input_size_and_digest_reach_its_event() {
     assert_eq!((old.input_bytes, old.input_sha256.clone()), (None, None));
 }
 
-// A tool's start is a capture fact like the rest: its event on a live
-// session, once, nothing on a stream with no session.
+/// A tool's start is a capture fact like the rest: its event on a live
+/// session, once, nothing on a stream with no session.
 #[test]
 fn a_tool_start_is_recorded_on_a_live_session_once() {
     use crate::{RecordToolStarted, ToolStarted};
@@ -1844,6 +1895,8 @@ fn a_tool_start_is_recorded_on_a_live_session_once() {
     assert!(none.fact(fact(), "hook:tool-start:x").is_empty());
 }
 
+/// A failed tool is recorded once on a live session and nothing on a stream
+/// with no session.
 #[test]
 fn tool_failed_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordToolFailed {
@@ -1860,6 +1913,8 @@ fn tool_failed_is_recorded_on_a_live_session_once() {
     assert!(Session::new().fact(fact(), "hook:tool-failed:x").is_empty());
 }
 
+/// A failed turn is recorded once on a live session and nothing on a stream
+/// with no session.
 #[test]
 fn turn_failed_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordTurnFailed {
@@ -1877,6 +1932,8 @@ fn turn_failed_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
+/// A subagent start is recorded once on a live session and nothing on a stream
+/// with no session.
 #[test]
 fn subagent_started_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordSubagentStarted {
@@ -1894,6 +1951,8 @@ fn subagent_started_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
+/// A subagent stop is recorded once on a live session and nothing on a stream
+/// with no session.
 #[test]
 fn subagent_stopped_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordSubagentStopped {
@@ -1911,6 +1970,8 @@ fn subagent_stopped_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
+/// A notification is recorded once on a live session and nothing on a stream
+/// with no session.
 #[test]
 fn notified_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordNotified {
@@ -1926,6 +1987,8 @@ fn notified_is_recorded_on_a_live_session_once() {
     assert!(Session::new().fact(fact(), "hook:notify:s:p1:x").is_empty());
 }
 
+/// A denied tool is recorded once on a live session and nothing on a stream
+/// with no session.
 #[test]
 fn tool_denied_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordToolDenied {
@@ -1943,6 +2006,8 @@ fn tool_denied_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
+/// The engine's own session end is recorded once on a live session and nothing
+/// on a stream with no session.
 #[test]
 fn engine_session_ended_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordEngineSessionEnded {
@@ -1960,8 +2025,8 @@ fn engine_session_ended_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
-// Owner ruling 2026-11-15: a session's end is its run's. The engine's own
-// SessionEnd, recorded, changes nothing of the session: it is as live after it.
+/// Owner ruling 2026-11-15: a session's end is its run's. The engine's own
+/// SessionEnd, recorded, changes nothing of the session: it is as live after it.
 #[test]
 fn engine_session_ended_leaves_the_session_live_and_recording() {
     let mut session = Session::minted();
@@ -1974,6 +2039,8 @@ fn engine_session_ended_leaves_the_session_live_and_recording() {
     assert_eq!(session.fact(prompt_fact(), "hook:prompt:s:after").len(), 1);
 }
 
+/// An elicitation question is recorded once on a live session and nothing on a
+/// stream with no session.
 #[test]
 fn elicitation_asked_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordElicitationAsked {
@@ -1989,6 +2056,8 @@ fn elicitation_asked_is_recorded_on_a_live_session_once() {
     assert!(Session::new().fact(fact(), "hook:elicit:s:e").is_empty());
 }
 
+/// An elicitation answer is recorded once on a live session and nothing on a
+/// stream with no session.
 #[test]
 fn elicitation_answered_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordElicitationAnswered {
@@ -2006,6 +2075,8 @@ fn elicitation_answered_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
+/// A prompt expansion is recorded once on a live session and nothing on a
+/// stream with no session.
 #[test]
 fn prompt_expanded_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordPromptExpanded {
@@ -2021,6 +2092,8 @@ fn prompt_expanded_is_recorded_on_a_live_session_once() {
     assert!(Session::new().fact(fact(), "hook:expand:s:p:c").is_empty());
 }
 
+/// Loaded instructions are recorded once on a live session and nothing on a
+/// stream with no session.
 #[test]
 fn instructions_loaded_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordInstructionsLoaded {
@@ -2038,6 +2111,8 @@ fn instructions_loaded_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
+/// A created task is recorded once on a live session and nothing on a stream
+/// with no session.
 #[test]
 fn task_created_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordTaskCreated {
@@ -2055,6 +2130,8 @@ fn task_created_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
+/// A completed task is recorded once on a live session and nothing on a stream
+/// with no session.
 #[test]
 fn task_completed_is_recorded_on_a_live_session_once() {
     let fact = || crate::RecordTaskCompleted {
@@ -2072,8 +2149,8 @@ fn task_completed_is_recorded_on_a_live_session_once() {
         .is_empty());
 }
 
-// On a bound session a bind that names no id, or an id with no transcript,
-// displaces nothing: only an id AND a transcript rotate the binding.
+/// On a bound session a bind that names no id, or an id with no transcript,
+/// displaces nothing: only an id AND a transcript rotate the binding.
 #[test]
 fn a_bind_on_a_bound_session_rotates_only_with_a_new_id_and_a_transcript() {
     let mut session = Session::minted();
@@ -2092,9 +2169,9 @@ fn a_bind_on_a_bound_session_rotates_only_with_a_new_id_and_a_transcript() {
     assert_eq!(session.state().native_id, "id-3");
 }
 
-// A bind that names no id on a session not yet bound is a change only when
-// something it carries differs: the engine's version alone is one, the same
-// again is none.
+/// A bind that names no id on a session not yet bound is a change only when
+/// something it carries differs: the engine's version alone is one, the same
+/// again is none.
 #[test]
 fn a_bind_on_an_unbound_session_records_a_new_engine_version_alone() {
     let held = crate::SessionState {
@@ -2132,6 +2209,8 @@ fn title_failed(
 const RETRYABLE: crate::TitleFailureKind = crate::TitleFailureKind::Retryable;
 const NEEDS_CHANGE: crate::TitleFailureKind = crate::TitleFailureKind::NeedsChange;
 
+/// A failed titler is recorded with its attempt, kind, reason and inputs, and
+/// the fold holds the failure.
 #[test]
 fn a_failed_titler_is_recorded_with_its_attempt_kind_and_inputs() {
     let mut session = Session::minted();
@@ -2155,6 +2234,8 @@ fn a_failed_titler_is_recorded_with_its_attempt_kind_and_inputs() {
     assert!(state.title_failed_at.is_some());
 }
 
+/// A title failure is recorded only for the attempt after the failures so far,
+/// so a skipped or repeated attempt, as from a racing daemon, counts once.
 #[test]
 fn a_failure_is_refused_unless_its_attempt_is_the_failures_so_far_plus_one() {
     let mut session = Session::minted();
@@ -2183,6 +2264,8 @@ fn a_failure_is_refused_unless_its_attempt_is_the_failures_so_far_plus_one() {
     assert_eq!(session.state().title_failures, 2);
 }
 
+/// Each retitle counts its own failures from one, setting a title ends them,
+/// and a stream with no session records none.
 #[test]
 fn a_retitle_counts_its_own_failures_and_a_title_ends_them() {
     let mut session = Session::minted();
@@ -2204,4 +2287,58 @@ fn a_retitle_counts_its_own_failures_and_a_title_ends_them() {
     assert!(Session::new()
         .fact(title_failed("", 1, RETRYABLE), "title-failed:s::1")
         .is_empty());
+}
+
+// ------------------------------------------------ the context epoch
+
+/// A compaction's fact in `phase`.
+fn compaction_fact(phase: CompactionPhase, prompt: &str) -> RecordCompaction {
+    RecordCompaction {
+        prompt_id: prompt.to_string(),
+        phase,
+        trigger: "auto".to_string(),
+        summary_bytes: 0,
+        summary_sha256: String::new(),
+        extra: Default::default(),
+    }
+}
+
+/// Tests that the context epoch (what a hook's delivery of messages is keyed
+/// by) starts at 0, grows by one for each clear and for each compaction that
+/// has finished, and does not move for a compaction that has only begun.
+#[test]
+fn the_context_epoch_counts_clears_and_finished_compactions() {
+    let mut session = Session::minted();
+    assert_eq!(session.state().context_epoch, 0);
+    session.fact(cleared_fact(), "hook:clear:s:n2");
+    assert_eq!(session.state().context_epoch, 1, "a clear is a new context");
+    session.fact(
+        compaction_fact(CompactionPhase::Before, "p1"),
+        "hook:compact:s:p1:auto:before",
+    );
+    assert_eq!(
+        session.state().context_epoch,
+        1,
+        "a compaction that has only begun leaves the context as it was"
+    );
+    session.fact(
+        compaction_fact(CompactionPhase::After, "p1"),
+        "hook:compact:s:p1:auto:after",
+    );
+    assert_eq!(session.state().context_epoch, 2, "a finished compaction");
+}
+
+/// Tests that a hook's delivery key names the session, the epoch, the wake
+/// and the ids, so the same messages in a new context epoch are a different
+/// delivery, and a repeat in the same epoch is the same one.
+#[test]
+fn a_hook_delivery_key_differs_by_context_epoch_and_repeats_within_one() {
+    use crate::hook_delivery_key;
+    let ids = vec!["m1".to_string(), "m2".to_string()];
+    let first = hook_delivery_key("s", 0, "", &ids);
+    assert_eq!(first, hook_delivery_key("s", 0, "", &ids));
+    assert_ne!(first, hook_delivery_key("s", 1, "", &ids));
+    assert_ne!(first, hook_delivery_key("t", 0, "", &ids));
+    assert_ne!(first, hook_delivery_key("s", 0, "0123456789abcdef", &ids));
+    assert_ne!(first, hook_delivery_key("s", 0, "", &ids[..1]));
 }

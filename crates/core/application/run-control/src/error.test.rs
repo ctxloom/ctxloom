@@ -7,6 +7,8 @@ use run_ports::LockError;
 
 use crate::{diagnostic_samples, RunControlError, EN_US};
 
+/// Each error has an en-US catalog line under this crate's prefix that uses exactly the args
+/// the error carries, so no message names a missing arg or drops one.
 #[test]
 fn every_diagnostic_has_a_message_using_exactly_its_args() {
     let (name, catalog) = EN_US;
@@ -35,9 +37,9 @@ fn every_diagnostic_has_a_message_using_exactly_its_args() {
     }
 }
 
-// A run a signal stopped (ruling 114) exits as a shell reports a process that
-// signal ended, says which signal it was, and its code is this crate's (it
-// moved here from run-application, so its code moved with it).
+/// A run a signal stopped (ruling 114) exits as a shell reports a process that
+/// signal ended, says which signal it was, and its code is this crate's (it
+/// moved here from run-application, so its code moved with it).
 #[test]
 fn a_run_stopped_by_a_signal_exits_with_its_status_and_names_it() {
     let stopped = RunControlError::Stopped {
@@ -49,6 +51,8 @@ fn a_run_stopped_by_a_signal_exits_with_its_status_and_names_it() {
     assert!(matches!(&stopped.args()[..], [("signal", Arg::Str(s))] if s == "SIGHUP"));
 }
 
+/// The client's own errors report codes under the run-control prefix, so a user can tell which
+/// layer failed.
 #[test]
 fn the_errors_the_client_makes_take_this_crates_prefix() {
     assert_eq!(
@@ -68,8 +72,8 @@ fn the_errors_the_client_makes_take_this_crates_prefix() {
     );
 }
 
-// A hosted run's diagnostic is the daemon's own code, whatever its prefix,
-// and its exit is the one the daemon said.
+/// A hosted run's diagnostic is the daemon's own code, whatever its prefix,
+/// and its exit is the one the daemon said.
 #[test]
 fn a_hosted_end_keeps_the_codes_and_exit_the_daemon_said() {
     let hosted = RunControlError::Hosted(Box::new(crate::HostedEnd {
@@ -83,6 +87,7 @@ fn a_hosted_end_keeps_the_codes_and_exit_the_daemon_said() {
     assert!(crate::EndedBy::refusals(&RunControlError::EmptyAnswer).is_empty());
 }
 
+/// An empty answer or a run that never started exits as a failure, not a refusal.
 #[test]
 fn what_went_wrong_in_the_client_is_failed() {
     for failed in [
@@ -95,8 +100,8 @@ fn what_went_wrong_in_the_client_is_failed() {
     }
 }
 
-// Ruling 152: a lock another process holds declines the run (the session or
-// run is live: 20); a lock file that cannot be made is a failure (32).
+/// Ruling 152: a lock another process holds declines the run (the session or
+/// run is live: 20); a lock file that cannot be made is a failure (32).
 #[test]
 fn a_lock_held_elsewhere_is_refused_and_one_that_cannot_be_made_failed() {
     let held = RunControlError::Lock(LockError::Held(Report::new("file-lock-timeout")));
@@ -117,7 +122,7 @@ fn said(error: &RunControlError) -> String {
     Said(error).to_string()
 }
 
-// A lock failure's report keeps its args too, for either kind of lock error.
+/// A lock failure's report keeps its args too, for either kind of lock error.
 #[test]
 fn a_lock_failure_carries_its_causes_args() {
     let held = RunControlError::Lock(LockError::Held(

@@ -47,18 +47,26 @@ impl<E: Edge + 'static> RunRecord for EdgeRunRecord<E> {
     }
 
     fn stop(&self, run: &str, reason: &str) {
-        let command = runs::RequestStop {
-            reason: reason.to_string(),
-            requester: None,
-            cause: String::new(),
-        };
-        let Ok(cover) = cover(run) else { return };
-        self.send(sessions::keyed_book(
-            cover,
-            &command,
-            &format!("stop:{run}"),
-        ));
+        if let Some(book) = stop_book(run, reason) {
+            self.send(book);
+        }
     }
+}
+
+/// `RequestStop` for `reason` on `run`'s stream, keyed by the run so a second
+/// is a duplicate; none for a run id that names no run.
+pub(crate) fn stop_book(run: &str, reason: &str) -> Option<angzarr_embedded::v1::CommandBook> {
+    let command = runs::RequestStop {
+        reason: reason.to_string(),
+        requester: None,
+        cause: String::new(),
+    };
+    let cover = cover(run).ok()?;
+    Some(sessions::keyed_book(
+        cover,
+        &command,
+        &format!("stop:{run}"),
+    ))
 }
 
 #[cfg(test)]

@@ -14,8 +14,8 @@ fn places(root: &file_system::Rooted) -> ProjectPlaces {
     )
 }
 
-// The configuration is read from the project's registered root (owner,
-// 2026-11-12), whatever the daemon's own directory: its purge age there.
+/// A project's purge age is read from the configuration at its registered root, whatever the
+/// daemon's own directory (owner ruling 2026-11-12).
 #[test]
 fn the_purge_age_is_read_from_the_registered_root() {
     let root = fixtures::root();
@@ -31,8 +31,8 @@ fn the_purge_age_is_read_from_the_registered_root() {
     assert_eq!(settings.purge_age().unwrap(), Some("45d".to_string()));
 }
 
-// A session's files are in the ctxloom home, under its project's id
-// (landlock design 8A), not in the project.
+/// A session's files live in the ctxloom home under its project's id, not in the project, so the
+/// survey of its files finds them there (landlock design 8A).
 #[test]
 fn a_sessions_files_are_its_projects_in_the_home() {
     let root = fixtures::root();
@@ -50,7 +50,7 @@ fn a_sessions_files_are_its_projects_in_the_home() {
     assert_eq!(rels, ["design-notes.md"]);
 }
 
-// Now is the clock's: after the epoch, and not a fixed instant.
+/// The places' notion of now is the real clock's, after the epoch and not a fixed instant.
 #[test]
 fn now_is_the_clocks() {
     let root = fixtures::root();
@@ -97,10 +97,9 @@ fn path() -> String {
         .to_string()
 }
 
-// Merge item 1 (main into the daemon line, 2026-11-13): a session's
-// checkouts are under the account's ctxloom home, by its project's id
-// (owner ruling 2026-11-12, Q1), so the daemon's destroy finds them there: a
-// checkout holding uncommitted work is spared, and keeps its session.
+/// A session's checkouts are under the account's ctxloom home by its project's id, so the daemon's
+/// destroy finds them there, and a checkout holding uncommitted work is spared and keeps its
+/// session (merge item 1; owner ruling 2026-11-12, Q1).
 #[test]
 fn a_sessions_checkout_under_the_account_home_is_found_and_spared() {
     let root = fixtures::root();
@@ -145,11 +144,9 @@ fn a_sessions_checkout_under_the_account_home_is_found_and_spared() {
     assert_eq!(report.spared, 1, "{report:?}");
 }
 
-// E2 (owner 2026-11-17): the daemon's assembly holds a premised fragment
-// back and answers the index as data; the MCP tool (a launch's edge) and
-// the CLI word it at their presentation (library_api::premise). Step 10a
-// U2: the assembly is a library read, over the library a process at the
-// project opens.
+/// The daemon's context assembly holds a premised fragment back and answers the index as data,
+/// leaving its wording to the MCP tool and the CLI at their presentation (E2, owner 2026-11-17;
+/// step 10a U2).
 #[test]
 fn an_assembly_answers_what_its_premises_held_back_as_data() {
     use daemon_api::Libraries;
@@ -212,8 +209,8 @@ fn an_assembly_answers_what_its_premises_held_back_as_data() {
     assert_eq!(premised[0].premise, "about to do the later thing");
 }
 
-// Step 10a U2: a read's checkout is named once, in its tree's
-// `state/checkout`, and read back after.
+/// A read's checkout is named once, in its tree's `state/checkout`, and read back after (step 10a
+/// U2).
 #[test]
 fn a_checkouts_harp_is_minted_once_into_its_tree() {
     use library_api::CheckoutHarps;
@@ -230,7 +227,7 @@ fn a_checkouts_harp_is_minted_once_into_its_tree() {
     assert_eq!(kept.trim(), first);
 }
 
-// Step 10a U2: the home's library is observed where the home has one.
+/// The home's library is observed as a tree only where the home has one (step 10a U2).
 #[test]
 fn a_reads_home_is_ctxloom_s_own() {
     use library_api::Observers;
@@ -247,9 +244,8 @@ fn a_reads_home_is_ctxloom_s_own() {
     assert_eq!(gits.home_tree(), Some(home.display().to_string()));
 }
 
-// Step 10a U2 (E1): a library read is opened where the caller is, as a
-// process there would open it: the nearest `.ctxloom` above its directory
-// (a worktree of the project is its own checkout), none outside a project.
+/// A library read opens the nearest `.ctxloom` above the caller's directory as a process there
+/// would, and none outside a project (E1; step 10a U2).
 #[test]
 fn a_reads_library_is_the_one_its_callers_directory_finds() {
     use daemon_api::Libraries;
@@ -300,9 +296,8 @@ fn a_reads_library_is_the_one_its_callers_directory_finds() {
     assert_eq!(profiles, ["dev"]);
 }
 
-// A session's trees: the project's checkout and each scratch checkout of the
-// session that has a harp of its own, once the project is named, then the
-// home's; none of a project not yet named.
+/// A session's trees are the project's checkout and each scratch checkout that has a harp, once the
+/// project is named, then the home's; a project not yet named has only the home's.
 #[test]
 fn a_sessions_trees_are_its_checkouts_then_the_homes() {
     use daemon_application::owed::SessionTrees;
@@ -332,7 +327,7 @@ fn a_sessions_trees_are_its_checkouts_then_the_homes() {
     assert_eq!(trees.trees(&session, None), [library_tree::HOME_TREE]);
 }
 
-// A read's fresh checkout harp is a minted name, never empty or a constant.
+/// A fresh checkout harp is a minted name, never empty and never a constant.
 #[test]
 fn a_fresh_checkout_harp_is_minted_each_time() {
     use library_api::CheckoutHarps;
@@ -341,8 +336,8 @@ fn a_fresh_checkout_harp_is_minted_each_time() {
     assert!(!one.is_empty() && one != two, "{one} {two}");
 }
 
-// A root's marker is the project's id as init reads it: the id it records,
-// none where no marker is written.
+/// A root's recorded project is the id its project-id marker holds, and none where no marker is
+/// written.
 #[test]
 fn a_roots_recorded_project_is_the_id_its_marker_holds() {
     use daemon_api::Libraries;

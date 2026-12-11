@@ -502,6 +502,8 @@ impl Fixture {
             index: self.index.clone(),
             pending: self.pending.clone(),
             board: self.board.clone(),
+            commits: Arc::clone(&self.world)
+                as Arc<dyn angzarr_embedded::angzarr_ports::CommitNotify>,
             hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
             states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
             harps: Arc::new(Offered(Vec::new())),

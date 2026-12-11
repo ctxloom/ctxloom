@@ -950,6 +950,20 @@ fn terminals_over(
     ))
 }
 
+/// The link to the broker its supervisor runs: read once, at the daemon's
+/// start, and held for the daemon's life by the API that says it. None with
+/// the switch off or no record, and the daemon is as it was.
+async fn broker_link(
+    fs: &Arc<dyn Fs>,
+    home: &Path,
+    files: &DaemonFiles,
+) -> Option<Arc<dyn daemon_api::BrokerLinks>> {
+    let on = ctxloom_compose::daemon::home_config(fs, home).is_ok_and(|config| config.broker_on());
+    crate::broker_link::connect(files, on)
+        .await
+        .map(|link| link as Arc<dyn daemon_api::BrokerLinks>)
+}
+
 /// The daemon started (its bearer and certificate minted, its listener
 /// serving the coordinator and the `Ctxloom` service, the launcher
 /// composed, the discovery file published): the listener, the launcher and
@@ -989,12 +1003,6 @@ async fn start(
     let liveness = Arc::new(daemon_application::Liveness::new(Arc::new(ProcessClock(
         Instant::now(),
     ))));
-    // The link to the broker its supervisor runs: read once, here, and held
-    // for the daemon's life by the API that says it. None with the switch
-    // off or no record, and the daemon is as it was.
-    let broker_on =
-        ctxloom_compose::daemon::home_config(fs, home).is_ok_and(|config| config.broker_on());
-    let broker = crate::broker_link::connect(files, broker_on).await;
     let api = daemon_api::Api::new(daemon_api::Parts {
         edge: Arc::clone(&edge),
         index: kept.index.clone().unwrap_or_default(),
@@ -1005,7 +1013,7 @@ async fn start(
         states: Arc::new(Locks::new(fs, home)),
         harps: Arc::new(FreshHarps),
         about: about(&stamp, seconds_now(), pace),
-        broker: broker.map(|link| link as Arc<dyn daemon_api::BrokerLinks>),
+        broker: broker_link(fs, home, files).await,
     })
     // The one-shots it hosts (U4).
     .hosting_one_shots(Arc::clone(one_shots))

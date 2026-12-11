@@ -34,6 +34,8 @@ fn message_vars(id: &str) -> Option<BTreeSet<String>> {
     Some(found)
 }
 
+/// Every diagnostic sample's code carries the crate prefix, and its catalog message uses
+/// exactly the variables its args supply and renders to real English.
 #[test]
 fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     let samples = diagnostic_samples();
@@ -55,6 +57,8 @@ fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     }
 }
 
+/// Every message in the catalog has a diagnostic sample, so no message ships unrendered by the
+/// catalog test.
 #[test]
 fn test_every_message_of_the_catalog_has_a_sample() {
     let sampled: BTreeSet<String> = diagnostic_samples()
@@ -71,8 +75,8 @@ fn test_every_message_of_the_catalog_has_a_sample() {
     assert_eq!(sampled, messages);
 }
 
-// CLAUDE_REMEDY, moved into the catalog verbatim: what it tells a person to do
-// with a credential is the words the tests of the doctor row pin.
+/// The Claude remedy lives in the catalog under its own code, in the words the doctor row's
+/// tests pin.
 #[test]
 fn test_the_claude_remedy_is_its_catalog_message() {
     assert_eq!(Note::ClaudeRemedy.code(), "auth-application-claude-remedy");
@@ -82,6 +86,8 @@ fn test_the_claude_remedy_is_its_catalog_message() {
     );
 }
 
+/// A child agent's remedy names the one variable to export, or one of several, with the claude
+/// setup-token hint where it applies.
 #[test]
 fn test_a_child_remedy_names_one_variable_or_one_of_several() {
     assert_eq!(

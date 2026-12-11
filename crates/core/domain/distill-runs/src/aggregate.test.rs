@@ -44,12 +44,16 @@ fn book(request_id: &str, key: &str) -> CommandBook {
     }
 }
 
+/// The idempotency key and root derive from the request id, so distinct requests never
+/// share a stream.
 #[test]
 fn the_key_names_the_request() {
     assert_eq!(distill_run_key("r-1"), "distill-run:r-1");
     assert_ne!(distill_run_root("r-1"), distill_run_root("r-2"));
 }
 
+/// The first handed fact for a request records DistillHanded, and a resend under the
+/// same key is a DUPLICATE.
 #[test]
 fn a_distill_handed_is_recorded_once_per_request() {
     let mut harness = harness("r-1");
@@ -67,6 +71,8 @@ fn a_distill_handed_is_recorded_once_per_request() {
     );
 }
 
+/// Restoring from a snapshot yields the same handed state the fold produced, and a
+/// fresh aggregate snapshots as not handed.
 #[test]
 fn a_distill_restored_from_its_snapshot_is_handed_as_the_fold_made_it() {
     use angzarr_embedded::markup::Snapshots;

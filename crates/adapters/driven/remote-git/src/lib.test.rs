@@ -197,8 +197,7 @@ fn demo(origin: &Origin) -> String {
     ])
 }
 
-// ADR 0015 / repo_cache.go: a clone is made once, below the cache root, by the
-// repository's host and path; an existing one is not fetched by `ensure`.
+/// `ensure` clones a repository once below the cache root, by host and path, and never re-fetches a clone it already has.
 #[test]
 fn test_ensure_clones_once_and_does_not_fetch_a_clone_it_has() {
     let origin = Origin::new();
@@ -232,6 +231,7 @@ fn test_ensure_clones_once_and_does_not_fetch_a_clone_it_has() {
     );
 }
 
+/// `refresh` clones what is missing, and a clone that fails leaves no partial directory behind.
 #[test]
 fn test_refresh_clones_what_is_not_there_and_a_failed_clone_leaves_nothing_behind() {
     let origin = Origin::new();
@@ -253,7 +253,7 @@ fn test_refresh_clones_what_is_not_there_and_a_failed_clone_leaves_nothing_behin
     assert!(c.remotes.refresh(&repo(&missing)).is_err());
 }
 
-// deps.feature: A stale local checkout never leaks into what's served
+/// A branch resolves to its remote-tracking tip, so a stale local checkout never leaks into what is served.
 #[test]
 fn test_a_branch_is_its_remote_tracking_tip_whatever_the_clone_has_checked_out() {
     let origin = Origin::new();
@@ -278,6 +278,7 @@ fn test_a_branch_is_its_remote_tracking_tip_whatever_the_clone_has_checked_out()
     assert_eq!(tree["fragments/a.md"], b"A2\n");
 }
 
+/// A version resolves as a branch first, then a tag, then a commit.
 #[test]
 fn test_versions_resolve_as_branch_then_tag_then_commit() {
     let origin = Origin::new();
@@ -349,6 +350,7 @@ fn test_versions_resolve_as_branch_then_tag_then_commit() {
     );
 }
 
+/// The default branch is what the remote HEAD points at, falling back to `main` then `master`.
 #[test]
 fn test_the_default_branch_is_what_the_remote_head_points_at_else_main_or_master() {
     let origin = Origin::new();
@@ -399,8 +401,7 @@ fn test_the_default_branch_is_what_the_remote_head_points_at_else_main_or_master
     );
 }
 
-// remotetree: a bundle's files with their bytes; no committed mode is read
-// (owner ruling 2026-11-12: a skill's sidecar says what is executable).
+/// A bundle is read at a commit with its files' bytes; no committed mode is read, since a skill's sidecar says what is executable.
 #[test]
 fn test_a_bundle_is_read_at_a_commit_with_its_bytes() {
     let origin = Origin::new();
@@ -446,10 +447,7 @@ fn test_a_bundle_is_read_at_a_commit_with_its_bytes() {
     assert_eq!(later["fragments/a.md"], b"A2\n");
 }
 
-// Step 10c U4: an installed tree is recorded as git's own id of the
-// bundle's tree at the commit, as git reports it (`ls-tree` of the commit
-// names it), a different commit's tree its own; a bundle the commit lacks
-// has none.
+/// A bundle's tree id is git's own for that path at the commit, differs between commits, and is absent when the commit lacks the bundle.
 #[test]
 fn test_a_bundles_tree_id_is_gits_own_at_the_commit() {
     let origin = Origin::new();
@@ -482,6 +480,7 @@ fn test_a_bundles_tree_id_is_gits_own_at_the_commit() {
     assert_ne!(later, tree);
 }
 
+/// Binary bytes are read back exactly, and a symlink is not counted as a file of the bundle.
 #[test]
 fn test_binary_bytes_survive_and_a_link_is_not_a_file_of_the_tree() {
     let origin = Origin::new();
@@ -505,6 +504,7 @@ fn test_binary_bytes_survive_and_a_link_is_not_a_file_of_the_tree() {
     assert!(!tree.contains_key("link"));
 }
 
+/// The bundles at the tip are listed, and each can be asked after by name.
 #[test]
 fn test_bundles_are_listed_and_asked_after_at_the_tip() {
     let origin = Origin::new();
@@ -568,8 +568,7 @@ fn git_calls(log: &std::path::Path) -> usize {
     }
 }
 
-// Asking after each of N bundles runs git a number of times that does not
-// grow with N (the daemon forked git once per bundle per pull).
+/// Asking after N bundles runs git a number of times that does not grow with N.
 #[test]
 fn test_asking_after_many_bundles_runs_git_a_constant_number_of_times() {
     if !runs_scripts() {
@@ -600,7 +599,7 @@ fn test_asking_after_many_bundles_runs_git_a_constant_number_of_times() {
     );
 }
 
-// deps.feature: A bundle deleted upstream: the answer follows the fetch
+/// A bundle deleted upstream stays readable until the next fetch and is gone after it.
 #[test]
 fn test_what_upstream_removed_is_gone_after_a_fetch_and_not_before() {
     let origin = Origin::new();
@@ -621,7 +620,7 @@ fn test_what_upstream_removed_is_gone_after_a_fetch_and_not_before() {
     assert!(!c.remotes.has_bundle(&repo(&url), "demo").expect("asks"));
 }
 
-// deps.feature: An unreachable remote
+/// An unreachable remote fails the fetch but leaves the existing clone readable.
 #[test]
 fn test_a_remote_that_cannot_be_read_fails_the_fetch_and_the_clone_stays_readable() {
     let origin = Origin::new();
@@ -644,6 +643,7 @@ fn test_a_remote_that_cannot_be_read_fails_the_fetch_and_the_clone_stays_readabl
         .is_some());
 }
 
+/// A repository that was never cloned cannot be read.
 #[test]
 fn test_what_was_never_cloned_cannot_be_read() {
     let origin = Origin::new();
@@ -663,8 +663,7 @@ fn test_what_was_never_cloned_cannot_be_read() {
     assert!(c.remotes.resolve_tag(&repo(&url), "x").is_err());
 }
 
-// The application works the place out of the address; the adapter clones
-// below the cache under exactly the segments it is handed.
+/// The adapter clones below the cache under exactly the path segments the application hands it.
 #[test]
 fn test_a_clone_is_kept_exactly_under_the_segments_it_is_handed() {
     let origin = Origin::new();
@@ -693,7 +692,7 @@ fn test_a_clone_is_kept_exactly_under_the_segments_it_is_handed() {
     );
 }
 
-// A file URL is the path as git reads one in a URL, on either host.
+/// A file URL spells the path with forward slashes from the top, on both Unix and Windows.
 #[test]
 fn test_a_file_url_spells_the_path_with_slashes_from_the_top() {
     assert_eq!(
@@ -706,9 +705,7 @@ fn test_a_file_url_spells_the_path_with_slashes_from_the_top() {
     );
 }
 
-// `canonicalize` on Windows returns the verbatim form (`\\?\C:\...`), which git
-// does not read in a URL: the prefix is dropped, and a verbatim UNC share
-// (`\\?\UNC\host\share`) is the host-form URL.
+/// A Windows verbatim path loses its `\\?\` prefix in a file URL, a verbatim UNC share becomes the host form, and Unix leaves such a name alone.
 #[test]
 fn test_a_windows_verbatim_path_is_a_file_url_without_its_prefix() {
     assert_eq!(
@@ -726,7 +723,7 @@ fn test_a_windows_verbatim_path_is_a_file_url_without_its_prefix() {
     );
 }
 
-// remote.go resolveLocalRepoURL
+/// A local path is turned into the file URL of the repository there, and a directory with no repository is refused.
 #[test]
 fn test_a_path_is_the_file_url_of_the_repository_there() {
     let origin = Origin::new();
@@ -747,7 +744,7 @@ fn test_a_path_is_the_file_url_of_the_repository_there() {
     assert_eq!(refused.code(), "remote-git-no-repository", "{refused}");
 }
 
-// bundle.feature: Pushing a bundle to a plain git remote lands its tree there
+/// Publishing lands the files as one new commit on top of the existing history of the plain git remote.
 #[test]
 fn test_a_publish_lands_files_as_one_commit_beside_the_history() {
     let origin = Origin::new();
@@ -817,9 +814,7 @@ fn test_a_publish_lands_files_as_one_commit_beside_the_history() {
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
 
-// Owner ruling 2026-11-12: the files the sidecars declare are committed
-// 100755 and every other 100644, on every OS (Windows keeps no mode on disk,
-// so the mode is the index's, set as each file is added).
+/// A publish commits the files declared executable as 100755 and every other file as 100644, on every OS.
 #[test]
 fn test_a_publish_commits_executable_the_files_it_is_told_and_no_others() {
     let origin = Origin::new();
@@ -851,6 +846,7 @@ fn test_a_publish_commits_executable_the_files_it_is_told_and_no_others() {
     assert_eq!(mode(&plain), "100644");
 }
 
+/// A publish to an unreachable repository fails and leaves no working clone.
 #[test]
 fn test_a_publish_to_a_repository_that_cannot_be_reached_fails_and_leaves_no_clone() {
     let origin = Origin::new();
@@ -867,8 +863,7 @@ fn test_a_publish_to_a_repository_that_cannot_be_reached_fails_and_leaves_no_clo
     assert_eq!(leftovers, 0);
 }
 
-// gitutil: the repository-location variables are stripped, so an inherited
-// GIT_DIR cannot redirect the clone
+/// An inherited `GIT_DIR` cannot redirect the clone, because repository-location variables are stripped.
 #[test]
 fn test_an_inherited_git_dir_does_not_steer_the_repository() {
     let origin = Origin::new();
@@ -894,10 +889,7 @@ fn test_an_inherited_git_dir_does_not_steer_the_repository() {
     );
 }
 
-// A clone clears the place it is made in first: that place is below the cache,
-// never the cache itself, an empty path (the working directory) or beyond. The
-// filesystem is a rooted one, so that a clone that is wrongly let through
-// clears only a temporary root.
+/// A clone only ever clears and fills a place below the cache, never the cache itself, an empty path or anything beyond.
 #[test]
 fn test_a_clone_is_made_only_in_a_place_of_the_cache() {
     let fs = Arc::new(file_system::Rooted::temp().expect("a rooted filesystem"));
@@ -957,6 +949,7 @@ mod credentials {
         }
     }
 
+    /// A private repository's token reaches git as extra-header configuration in the environment, not through arguments.
     #[test]
     fn test_the_header_reaches_git_as_configuration_from_the_environment() {
         let c = with_token(cache());
@@ -973,6 +966,7 @@ mod credentials {
         assert!(seen.starts_with("AUTHORIZATION: basic "), "{seen}");
     }
 
+    /// A failed authenticated clone's error contains neither the token nor its authorization header.
     #[test]
     fn test_a_failed_clone_names_neither_the_token_nor_its_header() {
         let c = with_token(cache());
@@ -990,6 +984,7 @@ mod credentials {
         assert!(err.starts_with("remote-git-said label=clone "), "{err}");
     }
 
+    /// A public clone with no token behaves as before and sends no credential.
     #[test]
     fn test_an_unauthenticated_public_clone_is_unchanged() {
         let origin = Origin::new();
@@ -1042,6 +1037,7 @@ mod hung_git {
         )
     }
 
+    /// A clone whose git hangs fails at the limit and leaves no partial clone.
     #[test]
     fn a_clone_that_hangs_fails_and_leaves_nothing_behind() {
         if !runs_scripts() {
@@ -1064,6 +1060,7 @@ mod hung_git {
         );
     }
 
+    /// A fetch whose git hangs fails at the limit and the existing clone stays readable.
     #[test]
     fn a_fetch_that_hangs_fails_and_the_clone_stays_readable() {
         if !runs_scripts() {
@@ -1082,6 +1079,7 @@ mod hung_git {
         assert!(c.remotes.tags(&repo(&origin.url())).is_ok());
     }
 
+    /// When git hangs on a directory, the answer is a timeout, not "no repository here".
     #[test]
     fn a_directory_whose_git_hangs_is_not_called_repository_free() {
         if !runs_scripts() {
@@ -1099,6 +1097,7 @@ mod hung_git {
         );
     }
 
+    /// A read whose git hangs fails at the limit instead of being taken as an answer about the repository.
     #[test]
     fn a_read_whose_git_hangs_fails_at_the_limit() {
         if !runs_scripts() {
@@ -1116,6 +1115,7 @@ mod hung_git {
         );
     }
 
+    /// A publish whose git hangs fails at the limit and clears its working clone.
     #[test]
     fn a_publish_whose_git_hangs_fails_and_clears_its_working_clone() {
         if !runs_scripts() {

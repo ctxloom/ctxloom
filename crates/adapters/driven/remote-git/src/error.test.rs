@@ -34,6 +34,7 @@ fn message_vars(id: &str) -> Option<BTreeSet<String>> {
     Some(found)
 }
 
+/// Each error code carries the crate prefix and its English message uses exactly the args the error supplies.
 #[test]
 fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     let samples = diagnostic_samples();
@@ -55,6 +56,7 @@ fn test_every_code_is_prefixed_and_its_message_uses_exactly_its_args() {
     }
 }
 
+/// Every message in the catalog has a diagnostic sample, so the code/args check covers it.
 #[test]
 fn test_every_message_of_the_catalog_has_a_sample() {
     let sampled: BTreeSet<String> = diagnostic_samples()
@@ -71,6 +73,7 @@ fn test_every_message_of_the_catalog_has_a_sample() {
     assert_eq!(sampled, messages);
 }
 
+/// `Display` renders the stable code and its args, not prose.
 #[test]
 fn test_display_is_the_code_and_the_args() {
     assert_eq!(

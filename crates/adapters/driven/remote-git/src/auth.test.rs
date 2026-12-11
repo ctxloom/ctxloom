@@ -27,8 +27,7 @@ fn pairs(credential: &Credential) -> Vec<(&str, &str)> {
         .collect()
 }
 
-// repo_cache.go authEnv: the token rides as an extraheader scoped to the clone
-// host, by GIT_CONFIG_COUNT/KEY/VALUE.
+/// An https URL gets the token as a basic-auth extra header scoped to the clone host, passed through the git config environment variables.
 #[test]
 fn test_https_url_gets_a_host_scoped_basic_header_through_the_environment() {
     let credential =
@@ -44,6 +43,7 @@ fn test_https_url_gets_a_host_scoped_basic_header_through_the_environment() {
     );
 }
 
+/// Of the named token variables, the first one that is set and non-empty supplies the token.
 #[test]
 fn test_first_variable_set_and_not_empty_wins() {
     let credential = auth(
@@ -60,18 +60,21 @@ fn test_first_variable_set_and_not_empty_wins() {
         .any(|(_, v)| v.ends_with(&basic(TOKEN))));
 }
 
+/// With none of the named variables set there is no credential.
 #[test]
 fn test_no_variable_set_is_no_credential() {
     let credential = auth(&["GH_TOKEN"], &[]).credential("https://github.com/o/r");
     assert!(credential.pairs().is_empty());
 }
 
+/// When the forge names no variable, no credential is made even if a token is in the environment.
 #[test]
 fn test_no_variables_named_is_no_credential() {
     let credential = auth(&[], &[("GH_TOKEN", TOKEN)]).credential("https://github.com/o/r");
     assert!(credential.pairs().is_empty());
 }
 
+/// Only https URLs are sent a token; http, ssh, scp-style, file and local paths are not.
 #[test]
 fn test_only_https_is_sent_a_token() {
     for url in [
@@ -87,6 +90,7 @@ fn test_only_https_is_sent_a_token() {
     }
 }
 
+/// The header is scoped to the lower-cased host and port with any userinfo, path and query dropped.
 #[test]
 fn test_scope_is_the_authority_without_userinfo_and_a_port_is_kept() {
     let credential =
@@ -100,6 +104,7 @@ fn test_scope_is_the_authority_without_userinfo_and_a_port_is_kept() {
     );
 }
 
+/// Neither `Debug` nor redaction output shows the token or its encoded form, and redaction keeps the rest of the message.
 #[test]
 fn test_debug_and_redaction_never_show_the_token() {
     let credential = auth(&["T"], &[("T", TOKEN)]).credential("https://github.com/o/r");
@@ -117,11 +122,13 @@ fn test_debug_and_redaction_never_show_the_token() {
     assert!(clean.starts_with("fatal: "), "{clean}");
 }
 
+/// Redacting with no credential returns the text unchanged.
 #[test]
 fn test_redacting_with_no_credential_changes_nothing() {
     assert_eq!(Credential::none().redact("fatal: x"), "fatal: x");
 }
 
+/// A credential's `Debug` shows only how many variables it holds.
 #[test]
 fn test_a_credential_debug_counts_its_variables_and_shows_no_secret() {
     let shown = format!(

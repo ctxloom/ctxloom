@@ -382,8 +382,8 @@ fn health_of(url: &str) -> Health {
     health(url, cert().public(), BUDGET, READINESS)
 }
 
-// The health check is tonic-health's (the owner, after step 3/4): its
-// messages and client, never a hand-written copy of them.
+/// The health check is tonic-health's own messages and client, never a hand-written copy of them
+/// (owner, after step 3/4).
 #[test]
 fn the_health_check_is_tonic_healths_not_a_hand_written_one() {
     let lib = include_str!("lib.rs");
@@ -394,9 +394,8 @@ fn the_health_check_is_tonic_healths_not_a_hand_written_one() {
     assert!(lib.contains("tonic_health"), "the client is tonic-health's");
 }
 
-// T16, M11: health is the standard health check over the pinned certificate,
-// and presents no bearer. Liveness is the empty service, readiness the one
-// the caller names.
+/// Health is the standard health check over the pinned certificate and presents no bearer: liveness
+/// is the empty service, readiness the one the caller names; both serving is ready (T16, M11).
 #[test]
 fn a_listener_serving_both_liveness_and_readiness_is_ready_and_hears_no_bearer() {
     let (server, seen) = serve_health_and(SERVING, Some(SERVING));
@@ -407,23 +406,23 @@ fn a_listener_serving_both_liveness_and_readiness_is_ready_and_hears_no_bearer()
     );
 }
 
+/// A listener whose liveness serves but whose named readiness does not is warming.
 #[test]
 fn a_listener_alive_whose_readiness_is_not_serving_is_warming() {
     let (server, _) = serve_health_and(SERVING, Some(NOT_SERVING));
     assert_eq!(health_of(&server.url), Health::Warming);
 }
 
-// A daemon that registers no readiness service refuses the check of it as
-// an unknown service: with liveness serving, that is ready, as such a daemon
-// is ready once it is bound.
+/// A daemon that registers no readiness service refuses the check of it as an unknown service; with
+/// liveness serving, that is ready, as such a daemon is ready once it is bound.
 #[test]
 fn a_listener_alive_that_registers_no_readiness_is_ready() {
     let (server, _) = serve_health(SERVING);
     assert_eq!(health_of(&server.url), Health::Ready);
 }
 
-// Liveness NOT_SERVING (a stalled loop, a shutdown begun) is a daemon that
-// answers and is not serving: told from one that does not answer at all.
+/// Liveness NOT_SERVING (a stalled loop, a shutdown begun) is a daemon that answers and is not
+/// serving, told from one that does not answer at all, whatever its readiness.
 #[test]
 fn a_listener_answering_liveness_not_serving_is_stalled_whatever_its_readiness() {
     let (server, _) = serve_health_and(NOT_SERVING, Some(SERVING));
@@ -432,6 +431,7 @@ fn a_listener_answering_liveness_not_serving_is_stalled_whatever_its_readiness()
     assert_eq!(health_of(&server.url), Health::Stalled);
 }
 
+/// A listener presenting a certificate other than the pinned one is down and receives no call.
 #[test]
 fn a_listener_whose_certificate_is_not_the_pinned_one_is_down_and_hears_nothing() {
     let (server, seen) = serve_health_and(SERVING, Some(SERVING));
@@ -442,6 +442,7 @@ fn a_listener_whose_certificate_is_not_the_pinned_one_is_down_and_hears_nothing(
     assert!(seen.lock().unwrap().is_empty(), "no call reached it");
 }
 
+/// A health check of a port nobody listens on is down.
 #[test]
 fn a_port_nobody_listens_on_is_down() {
     assert_eq!(
@@ -450,12 +451,14 @@ fn a_port_nobody_listens_on_is_down() {
     );
 }
 
+/// A listener that serves no health service is down.
 #[test]
 fn a_listener_with_no_health_service_is_down() {
     let server = serve(Answer::Result(DeliveryOutcome::Applied));
     assert_eq!(health_of(&server.url), Health::Down);
 }
 
+/// A plaintext endpoint is never health-checked: it is down and the listener hears nothing.
 #[test]
 fn a_plaintext_endpoint_is_never_checked() {
     let (server, seen) = serve_health(SERVING);
@@ -464,6 +467,8 @@ fn a_plaintext_endpoint_is_never_checked() {
     assert!(seen.lock().unwrap().is_empty());
 }
 
+/// A listener that accepts and never completes a handshake is down once the deadline passes, within
+/// a bound.
 #[test]
 fn a_listener_that_never_answers_is_down_once_the_deadline_passes() {
     // A TLS port that accepts and never completes a handshake.
@@ -482,6 +487,7 @@ fn a_listener_that_never_answers_is_down_once_the_deadline_passes() {
     assert!(started.elapsed() < Duration::from_secs(3), "bounded");
 }
 
+/// An applied fact is `Applied` and the call carries the sink's bearer.
 #[test]
 fn an_applied_fact_is_applied_and_carries_the_bearer() {
     let server = serve(Answer::Result(DeliveryOutcome::Applied));
@@ -499,9 +505,8 @@ fn an_applied_fact_is_applied_and_carries_the_bearer() {
     );
 }
 
-/// A hook's whole traffic to one listener (a health probe, then F fact
-/// deliveries) opens exactly one channel: the listener accepts one
-/// connection, not one per call.
+/// A hook's whole traffic to one listener (a health probe, then three fact deliveries) opens
+/// exactly one channel: the listener accepts one connection, not one per call.
 #[test]
 fn a_probe_and_three_deliveries_open_exactly_one_channel() {
     let fake_health = FakeHealth {
@@ -532,10 +537,9 @@ fn a_probe_and_three_deliveries_open_exactly_one_channel() {
     );
 }
 
-/// A connection that drops mid-hook costs at most ONE re-dial, made by the
-/// shared channel on the next call: the daemon restarted on the same port is
-/// reached over a second connection (one accepted by the new listener), and
-/// the hook's later deliveries share that one.
+/// A connection that drops mid-hook costs at most one re-dial, made by the shared channel on the
+/// next call: the daemon restarted on the same port is reached over a second connection, and the
+/// hook's later deliveries share that one.
 #[test]
 fn a_dropped_connection_is_redialed_once_and_then_shared() {
     let mut first = serve(Answer::Result(DeliveryOutcome::Applied));
@@ -568,6 +572,7 @@ fn a_dropped_connection_is_redialed_once_and_then_shared() {
     );
 }
 
+/// A DUPLICATE outcome is an answer, `Duplicate`, not an error.
 #[test]
 fn a_duplicate_is_an_answer_not_an_error() {
     let server = serve(Answer::Result(DeliveryOutcome::Duplicate));
@@ -578,6 +583,7 @@ fn a_duplicate_is_an_answer_not_an_error() {
     );
 }
 
+/// A result carrying no delivery outcome is refused.
 #[test]
 fn a_result_with_no_outcome_is_refused() {
     let server = serve(Answer::Result(DeliveryOutcome::Unspecified));
@@ -588,6 +594,8 @@ fn a_result_with_no_outcome_is_refused() {
     ));
 }
 
+/// An UNAUTHENTICATED call is `Refused` and its detail says why, naming the listener's key and the
+/// status.
 #[test]
 fn an_unauthenticated_call_is_refused_and_says_why() {
     let server = serve(Answer::Fail(
@@ -607,8 +615,8 @@ fn an_unauthenticated_call_is_refused_and_says_why() {
     }
 }
 
-// Every delivery offers the sink's packages in `ctxloom-api`: the daemon
-// judges the coordinator's calls as it does its own service's.
+/// Every delivery offers the sink's packages in `ctxloom-api`, so the daemon judges the
+/// coordinator's calls as it does its own service's.
 #[test]
 fn a_delivery_offers_the_sinks_packages() {
     let server = serve(Answer::Offered(OFFER));
@@ -618,8 +626,8 @@ fn a_delivery_offers_the_sinks_packages() {
     );
 }
 
-// A fact held under an offer is delivered under it, not the sink's own: a
-// flush by another process presents what the writer did.
+/// A fact held under an offer is delivered under it, not the sink's own, so a flush by another
+/// process presents what the writer did; with none given the sink's own is presented.
 #[test]
 fn a_delivery_presents_the_offer_it_is_given_instead_of_the_sinks_own() {
     let server = serve(Answer::Offered("ctxloom.v1"));
@@ -651,8 +659,8 @@ fn range() -> v1::PackageRange {
     }
 }
 
-// A daemon older than the client cannot take its fact YET: held, to be
-// delivered to a daemon of the client's revision.
+/// A daemon older than the client cannot take its fact yet: the delivery is `Unavailable`, naming
+/// what the daemon accepts, so the fact is held for a daemon of the client's revision.
 #[test]
 fn a_daemon_older_than_the_client_leaves_the_fact_held() {
     let server = serve(revision(&v1::ClientRevisionNewer {
@@ -669,9 +677,9 @@ fn a_daemon_older_than_the_client_leaves_the_fact_held() {
     }
 }
 
-// A client too old for the daemon (or one offering nothing) can never have
-// its fact taken: set aside, carrying the daemon's typed refusal whole, so
-// that its code and args reach the edge that says it.
+/// A client too old for the daemon, or one offering nothing, can never have its fact taken: it is
+/// `Unaccepted`, carrying the daemon's typed refusal whole so its code and args reach the edge that
+/// says it.
 #[test]
 fn a_fact_the_daemon_cannot_ever_take_is_set_aside_with_the_refusals_code_and_args() {
     let unliftable = v1::ClientRevisionUnliftable {
@@ -706,6 +714,8 @@ fn a_fact_the_daemon_cannot_ever_take_is_set_aside_with_the_refusals_code_and_ar
     );
 }
 
+/// Each gRPC status maps to its delivery by the table: permanent statuses are refused, transient
+/// ones unavailable, and deadline-exceeded timed out.
 #[test]
 fn each_status_maps_as_the_table_says() {
     let cases = [
@@ -734,6 +744,8 @@ fn each_status_maps_as_the_table_says() {
     }
 }
 
+/// A dead-lettered fact is parked whether the key is the status's message or its ErrorInfo reason,
+/// and only INTERNAL parks.
 #[test]
 fn a_dead_lettered_fact_is_parked_by_message_or_by_reason() {
     assert_eq!(
@@ -751,16 +763,8 @@ fn a_dead_lettered_fact_is_parked_by_message_or_by_reason() {
     ));
 }
 
-#[test]
-fn a_dead_lettered_fact_over_the_wire_is_parked() {
-    let server = serve(Answer::Fail(Code::Internal, DEAD_LETTERED));
-    let sink = server.sink();
-    assert_eq!(
-        sink.deliver(CommandBook::default(), None, BUDGET),
-        Delivery::Parked
-    );
-}
-
+/// The reason of a status's google.rpc.ErrorInfo detail is read, and a status with none has an
+/// empty reason.
 #[test]
 fn the_reason_of_an_error_info_detail_is_read() {
     let info = ErrorInfo {
@@ -779,6 +783,7 @@ fn the_reason_of_an_error_info_detail_is_read() {
     assert_eq!(reason_of(&Status::internal("plain")), "");
 }
 
+/// A DEADLINE_EXCEEDED status answered by the server is `TimedOut`.
 #[test]
 fn a_server_deadline_status_is_timed_out() {
     let server = serve(Answer::Fail(Code::DeadlineExceeded, "slow"));
@@ -789,6 +794,8 @@ fn a_server_deadline_status_is_timed_out() {
     );
 }
 
+/// A server that never answers times out within the budget: the call arrived, the deadline and not
+/// a refusal ended it, and it ended neither early nor far late.
 #[test]
 fn a_server_that_never_answers_times_out_within_the_budget() {
     let server = serve(Answer::Never);
@@ -806,6 +813,8 @@ fn a_server_that_never_answers_times_out_within_the_budget() {
     assert!(elapsed < budget + Duration::from_secs(2), "{elapsed:?}");
 }
 
+/// A delivery to a port nobody listens on is `Unavailable` as soon as the system says so, not at
+/// the budget.
 #[test]
 fn a_port_nobody_listens_on_is_unavailable_at_once() {
     let url = closed_url();
@@ -829,6 +838,7 @@ fn a_port_nobody_listens_on_is_unavailable_at_once() {
     );
 }
 
+/// A delivery to a server that has stopped is `Unavailable`.
 #[test]
 fn a_stopped_server_is_unavailable() {
     let own = own_cert();
@@ -842,6 +852,8 @@ fn a_stopped_server_is_unavailable() {
     ));
 }
 
+/// A socket path, an empty string, an http URL and a non-https scheme are not listener URLs: each
+/// is `Unavailable` and the detail names the endpoint.
 #[test]
 fn what_is_not_a_listener_url_is_unavailable_and_says_so() {
     for endpoint in ["/run/user/1000/ctxloom/a.sock", "", "http://h", "ftp://h:9"] {
@@ -855,9 +867,8 @@ fn what_is_not_a_listener_url_is_unavailable_and_says_so() {
     }
 }
 
-// No downgrade: an http endpoint is never dialed and nothing is sent, even to
-// a listener that would answer it. It is unavailable, not a refusal, so the
-// hook says it did not record.
+/// No downgrade: an http endpoint is never dialed and nothing is sent, even to a listener that
+/// would answer it; it is unavailable, not a refusal, so the hook says it did not record.
 #[test]
 fn a_plaintext_endpoint_is_never_dialed_and_nothing_is_sent() {
     let server = serve_as(Answer::Result(DeliveryOutcome::Applied), Serving::Plain);
@@ -869,8 +880,8 @@ fn a_plaintext_endpoint_is_never_dialed_and_nothing_is_sent() {
     assert!(server.seen.lock().unwrap().is_empty());
 }
 
-// The sink never falls back: an https endpoint whose listener speaks no TLS is
-// unavailable, and the bearer is never sent to it.
+/// The sink never falls back: an https endpoint whose listener speaks no TLS is unavailable and the
+/// bearer is never sent to it.
 #[test]
 fn a_listener_that_speaks_no_tls_is_unavailable_and_sees_nothing() {
     let server = serve_as(Answer::Result(DeliveryOutcome::Applied), Serving::Plain);
@@ -882,8 +893,8 @@ fn a_listener_that_speaks_no_tls_is_unavailable_and_sees_nothing() {
     assert!(server.seen.lock().unwrap().is_empty());
 }
 
-// The certificate is the sole root: a different one, for the same address, is
-// refused and nothing is sent; the pinned one, on the same server, is applied.
+/// The pinned certificate is the sole root: another one for the same address is refused and nothing
+/// is sent, while the pinned one on the same server is applied.
 #[test]
 fn a_listener_with_another_certificate_is_refused_and_sees_nothing() {
     let served = mint(SystemTime::now(), &["127.0.0.1"], &[]);
@@ -905,7 +916,7 @@ fn a_listener_with_another_certificate_is_refused_and_sees_nothing() {
     assert_eq!(server.seen.lock().unwrap().len(), seen, "nothing was sent");
 }
 
-// An expired certificate is refused even when it is the pinned root.
+/// An expired certificate is refused even when it is the pinned root, and nothing is sent.
 #[test]
 fn an_expired_certificate_is_refused_and_sees_nothing() {
     let expired = mint(
@@ -930,8 +941,8 @@ fn an_expired_certificate_is_refused_and_sees_nothing() {
     );
 }
 
-// An IP literal in the URL is checked against the certificate's IP names: a
-// certificate for another address does not serve this one.
+/// An IP literal in the URL is checked against the certificate's IP names: a certificate for
+/// another address does not serve it.
 #[test]
 fn an_ip_the_certificate_does_not_name_is_refused() {
     let wrong = mint(SystemTime::now(), &["127.0.0.2"], &[]);
@@ -946,8 +957,8 @@ fn an_ip_the_certificate_does_not_name_is_refused() {
     assert!(server.seen.lock().unwrap().is_empty());
 }
 
-// A host name in the URL (a runtime's host alias) is checked against the
-// certificate's DNS names.
+/// A host name in the URL, such as a runtime's host alias, is checked against the certificate's DNS
+/// names.
 #[test]
 fn a_dns_name_is_checked_against_the_certificate() {
     let named = mint(SystemTime::now(), &["127.0.0.1"], &["localhost"]);
@@ -971,8 +982,8 @@ fn a_dns_name_is_checked_against_the_certificate() {
     assert!(server.seen.lock().unwrap().is_empty());
 }
 
-// The bearer is still required over TLS: the listener's refusal comes back as
-// the same refusal, and the sink sent the bearer it holds.
+/// The bearer is still required over TLS: the listener's refusal comes back as `Refused`, and the
+/// sink sent the bearer it holds.
 #[test]
 fn a_wrong_bearer_over_tls_is_the_listeners_refusal() {
     let server = serve(Answer::Fail(
@@ -989,6 +1000,8 @@ fn a_wrong_bearer_over_tls_is_the_listeners_refusal() {
     );
 }
 
+/// A server that closes the connection mid-call is `Unavailable` at once, not `TimedOut` at the
+/// budget.
 #[test]
 fn a_server_that_closes_mid_call_is_unavailable_not_timed_out() {
     let mut server = serve(Answer::Never);
@@ -1012,6 +1025,8 @@ fn a_server_that_closes_mid_call_is_unavailable_not_timed_out() {
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 
+/// The bearer never appears in the sink's Debug or in any delivery detail: a server that echoes it
+/// in its refusal has it scrubbed.
 #[test]
 fn the_bearer_never_appears_in_a_debug_or_a_detail() {
     let secret = bearer().expose().to_string();
@@ -1034,6 +1049,7 @@ fn the_bearer_never_appears_in_a_debug_or_a_detail() {
     assert_eq!(sink.scrub("a b".to_string()), "a b");
 }
 
+/// A delivery can be made from inside a running async runtime without panicking.
 #[test]
 fn delivery_may_be_called_from_inside_a_runtime() {
     let server = serve(Answer::Result(DeliveryOutcome::Applied));
@@ -1046,6 +1062,7 @@ fn delivery_may_be_called_from_inside_a_runtime() {
     assert_eq!(delivery, Delivery::Applied);
 }
 
+/// A sink's Debug shows its endpoint and pinned certificate with the bearer redacted.
 #[test]
 fn a_sink_debugs_as_its_endpoint_with_the_bearer_redacted() {
     let sink = sink_to("https://127.0.0.1:9", cert());
@@ -1060,9 +1077,9 @@ fn a_sink_debugs_as_its_endpoint_with_the_bearer_redacted() {
     assert!(!shown.contains(bearer().expose()));
 }
 
-// s4-Q14, H3 follow-up: the daemon's typed answer to a fact addressed to a
-// session it has no record of is its own delivery, by the answer's key as
-// message or reason; another not-found stays a refusal.
+/// The daemon's typed answer to a fact addressed to a session it has no record of is its own
+/// delivery, `NoSuchSession`, by the answer's key as message or reason; another not-found stays a
+/// refusal (s4-Q14, H3 follow-up).
 #[test]
 fn a_fact_of_no_such_session_is_its_own_answer() {
     use run_ports::NO_SUCH_SESSION;
@@ -1080,16 +1097,6 @@ fn a_fact_of_no_such_session_is_its_own_answer() {
     ));
 }
 
-#[test]
-fn a_fact_of_no_such_session_over_the_wire_is_answered_so() {
-    let server = serve(Answer::Fail(Code::NotFound, run_ports::NO_SUCH_SESSION));
-    let sink = server.sink();
-    assert_eq!(
-        sink.deliver(CommandBook::default(), None, BUDGET),
-        Delivery::NoSuchSession
-    );
-}
-
 // One root for infrastructure errors (owner, 2026-11-14): a status a
 // listener answers through `run_ports::Infrastructure` (its code, and its
 // key as the message) is read back as the delivery each error means.
@@ -1100,6 +1107,8 @@ fn answered(error: run_ports::Infrastructure) -> Status {
     )
 }
 
+/// Each error a listener answers through `run_ports::Infrastructure` is read back as the delivery
+/// that error means (owner ruling 2026-11-14: one root for infrastructure errors).
 #[test]
 fn each_infrastructure_error_reads_back_as_its_delivery() {
     use run_ports::Infrastructure;
@@ -1134,6 +1143,8 @@ fn each_infrastructure_error_reads_back_as_its_delivery() {
     }
 }
 
+/// The keyed infrastructure errors, session-unknown and parked, read back as `NoSuchSession` and
+/// `Parked` over a real listener, not just from a status.
 #[test]
 fn the_keyed_infrastructure_errors_read_back_over_the_wire() {
     use run_ports::Infrastructure;

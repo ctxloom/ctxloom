@@ -33,8 +33,8 @@ fn public() -> Endpoint {
     }
 }
 
-// operations.DiscoverRemotes: the repositories, their count, and for each the
-// command that registers it (named by the repository, not its owner).
+/// Discover lists the repositories a forge finds with their count and, for each, the command
+/// that registers it, named by the repository.
 #[test]
 fn test_discover_lists_the_repositories_a_forge_finds_and_how_to_register_each() {
     let fx = found();
@@ -61,6 +61,7 @@ fn test_discover_lists_the_repositories_a_forge_finds_and_how_to_register_each()
     );
 }
 
+/// With no options discover asks the public GitHub for thirty repositories and an empty query.
 #[test]
 fn test_discover_asks_the_public_github_for_thirty_by_default() {
     let fx = found();
@@ -71,6 +72,7 @@ fn test_discover_asks_the_public_github_for_thirty_by_default() {
     assert_eq!(fx.forge.searches(), vec![(public(), String::new(), 30)]);
 }
 
+/// Discover passes the query and the limit on to the forge search.
 #[test]
 fn test_discover_passes_the_query_and_the_limit_on() {
     let fx = found();
@@ -89,7 +91,8 @@ fn test_discover_passes_the_query_and_the_limit_on() {
     );
 }
 
-// operations.DiscoverRemotes: r.Stars >= req.MinStars.
+/// Discover keeps only the repositories with at least the stars asked for, inclusive at the
+/// boundary.
 #[test]
 fn test_discover_keeps_the_repositories_with_at_least_the_stars_asked() {
     let fx = found();
@@ -123,7 +126,8 @@ fn test_discover_keeps_the_repositories_with_at_least_the_stars_asked() {
     assert_eq!((none.count, none.repositories.len()), (0, 0));
 }
 
-// operations.DiscoverRemotes: GitHub is the only searchable source.
+/// GitHub is the only searchable source: all, github and empty are accepted, and any other is
+/// refused as a usage error before anything is searched.
 #[test]
 fn test_discover_searches_only_github_and_refuses_any_other_source() {
     let fx = found();
@@ -153,8 +157,8 @@ fn test_discover_searches_only_github_and_refuses_any_other_source() {
     assert_eq!(fx.forge.searches().len(), searched, "nothing was searched");
 }
 
-// forge.go: a configured github forge replaces the built-in one, so an
-// Enterprise api_url and token_env are what discover reaches.
+/// A configured github forge replaces the built-in one, so discover reaches its API URL and
+/// token variable.
 #[test]
 fn test_discover_reaches_the_github_forge_the_registry_configures() {
     let fx = found();
@@ -170,9 +174,8 @@ fn test_discover_reaches_the_github_forge_the_registry_configures() {
     assert_eq!(endpoint.token_vars, vec!["CORP_TOKEN".to_string()]);
 }
 
-// remote_discover.go: a search that failed is no result, and is not an empty
-// one; the failure says why in its own words (it reaches a client as the
-// refusal's args, where a warning beside it would not).
+/// A search that failed is an error carrying its reason, not an empty result and not a warning
+/// beside one.
 #[test]
 fn test_a_search_that_failed_is_an_error_that_says_why() {
     use coded_diagnostic::Diagnostic;
@@ -193,6 +196,7 @@ fn test_a_search_that_failed_is_an_error_that_says_why() {
     assert_eq!(args[0].0, "cause");
 }
 
+/// A search that finds nothing is an empty result, not an error.
 #[test]
 fn test_a_search_that_finds_nothing_is_an_empty_result_not_an_error() {
     let fx = Fixture::new();
@@ -202,7 +206,7 @@ fn test_a_search_that_finds_nothing_is_an_empty_result_not_an_error() {
     assert_eq!((found.count, found.repositories.len()), (0, 0));
 }
 
-// A build that wired no forge says so rather than finding nothing.
+/// A build that wired no forge adapter says so rather than finding nothing.
 #[test]
 fn test_a_build_with_no_forge_adapter_says_so() {
     let fx = Fixture::new();

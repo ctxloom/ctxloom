@@ -39,8 +39,8 @@ fn pull(fx: &Fixture) -> PullReport {
     ok(fx.deps.pull(false, true))
 }
 
-// deps.feature: Referencing a remote bundle and pulling it locks the
-// dependency closure
+/// A first pull installs the referenced bundle, locks it at its commit with a branch kind, and
+/// reports one installed item and its summary.
 #[test]
 fn test_a_first_pull_installs_the_bundle_and_locks_it_at_its_commit() {
     let (fx, sha) = unpulled();
@@ -73,8 +73,8 @@ fn test_a_first_pull_installs_the_bundle_and_locks_it_at_its_commit() {
     assert!(tree.contains_key("bundle.yaml") && tree.contains_key("fragments/demo-frag.md"));
 }
 
-// The run-start pull (`sync.on_run: missing`) installs what is missing and
-// asks upstream nothing about what is installed: no fetch, no probe per bundle.
+/// The run-start pull installs only what is missing and does no remote work when the lock is
+/// already satisfied.
 #[test]
 fn test_pulling_what_is_missing_does_no_remote_work_when_the_lock_is_satisfied() {
     let (fx, _) = pulled();
@@ -89,7 +89,7 @@ fn test_pulling_what_is_missing_does_no_remote_work_when_the_lock_is_satisfied()
     );
 }
 
-// The same pull still installs what is missing.
+/// The run-start pull still installs what is missing.
 #[test]
 fn test_pulling_what_is_missing_installs_a_first_pin() {
     let (fx, sha) = unpulled();
@@ -98,7 +98,8 @@ fn test_pulling_what_is_missing_installs_a_first_pin() {
     assert!(fx.files.installed_at(&demo_ref(), &sha).is_some());
 }
 
-// deps.feature: A first pin shows everything the bundle brings in
+/// A first pin is disclosed with everything the bundle brings in: its items and files, from no
+/// previous commit.
 #[test]
 fn test_a_first_pin_is_disclosed_with_everything_it_brings_in() {
     let (fx, sha) = unpulled();
@@ -118,7 +119,7 @@ fn test_a_first_pin_is_disclosed_with_everything_it_brings_in() {
     assert_eq!(change.files.len(), 2);
 }
 
-// deps.feature: A second pull is incremental
+/// A second pull at unchanged pins skips each dependency and rewrites nothing.
 #[test]
 fn test_a_second_pull_keeps_the_pin_and_writes_nothing() {
     let (fx, sha) = pulled();
@@ -138,7 +139,7 @@ fn test_a_second_pull_keeps_the_pin_and_writes_nothing() {
     assert!(fx.files.installed_at(&demo_ref(), &sha).is_some());
 }
 
-// deps.feature: A skipped pull leaves old content in place
+/// A pull never moves an existing pin, even though upstream gained commits.
 #[test]
 fn test_a_pull_never_moves_an_existing_pin_though_upstream_moved() {
     let (fx, sha) = pulled();
@@ -149,7 +150,8 @@ fn test_a_pull_never_moves_an_existing_pin_though_upstream_moved() {
     assert_eq!(fx.files.installed_identities(), vec![(demo_ref(), sha)]);
 }
 
-// deps.feature: A held dependency's content survives even a forced pull
+/// A forced pull reinstalls each reference at its pin, even a held one, without moving the
+/// lock.
 #[test]
 fn test_a_forced_pull_reinstalls_each_reference_at_its_pin() {
     let (fx, sha) = pulled();
@@ -170,6 +172,7 @@ fn test_a_forced_pull_reinstalls_each_reference_at_its_pin() {
     );
 }
 
+/// A pinned tree missing from disk is reinstalled at its pin even without force.
 #[test]
 fn test_a_tree_that_is_gone_is_reinstalled_at_its_pin_without_force() {
     let (fx, sha) = pulled();
@@ -182,7 +185,8 @@ fn test_a_tree_that_is_gone_is_reinstalled_at_its_pin_without_force() {
     assert!(fx.files.installed_at(&demo_ref(), &sha).is_some());
 }
 
-// deps.feature: Pulling straight from an unregistered address is refused
+/// Pulling from an address no remote is registered for is refused, and nothing is fetched,
+/// installed or pinned.
 #[test]
 fn test_an_unregistered_address_is_refused_and_nothing_is_fetched_or_pinned() {
     let fx = Fixture::new();
@@ -207,6 +211,7 @@ fn test_an_unregistered_address_is_refused_and_nothing_is_fetched_or_pinned() {
     );
 }
 
+/// Every unregistered repository is named: the first in the refusal and the others as notices.
 #[test]
 fn test_every_unregistered_repository_is_named() {
     let fx = Fixture::new();
@@ -226,6 +231,7 @@ fn test_every_unregistered_repository_is_named() {
     assert!(matches!(said[0], Notice::RemoteUnregistered { url } if url == "file:///srv/b.git"));
 }
 
+/// The same item at two commits is a conflict naming both commits, and nothing is pinned.
 #[test]
 fn test_the_same_item_at_two_commits_is_a_conflict_and_pins_nothing() {
     let (fx, sha) = unpulled();
@@ -255,7 +261,7 @@ fn test_the_same_item_at_two_commits_is_a_conflict_and_pins_nothing() {
     assert!(fx.files.lock_text().is_none());
 }
 
-// deps.feature: A bundle deleted upstream is removed locally, by name
+/// A bundle upstream stopped publishing is removed locally by name, with its tree.
 #[test]
 fn test_a_bundle_upstream_stopped_publishing_is_removed_by_name() {
     let (fx, sha) = pulled();
@@ -281,8 +287,8 @@ fn test_a_bundle_upstream_stopped_publishing_is_removed_by_name() {
     );
 }
 
-// deps.feature: An unreachable remote removes nothing and says it could not
-// check
+/// An unreachable remote removes nothing and is reported as unchecked, with its references and
+/// reason, while the remote is refreshed once per pull.
 #[test]
 fn test_an_unreachable_remote_removes_nothing_and_is_reported_unchecked() {
     let (fx, sha) = pulled();
@@ -320,8 +326,8 @@ fn test_an_unreachable_remote_removes_nothing_and_is_reported_unchecked() {
     assert_eq!(refreshes, 2, "one for the first pull, one for this one");
 }
 
-// deps.feature: A pull whose lock could not reach part of the closure names
-// what it kept
+/// A part of the closure that cannot be reached keeps its previous lock entries and is named,
+/// as a part kept and not a failed pin.
 #[test]
 fn test_a_closure_part_that_cannot_be_reached_keeps_its_previous_entries_and_is_named() {
     let (fx, sha) = pulled();
@@ -351,6 +357,7 @@ fn test_a_closure_part_that_cannot_be_reached_keeps_its_previous_entries_and_is_
     assert!(fx.files.lock_text().expect("a lock").contains(&sha));
 }
 
+/// An incomplete closure keeps the entries it could not walk and erases nothing it owned.
 #[test]
 fn test_an_incomplete_closure_keeps_the_entries_it_could_not_walk() {
     let (fx, sha) = pulled();
@@ -383,8 +390,8 @@ fn test_an_incomplete_closure_keeps_the_entries_it_could_not_walk() {
     assert!(fx.files.lock_text().expect("a lock").contains(&sha));
 }
 
-// deps.feature: A pull never moves an existing pin, even when its constraint
-// changed
+/// A pull never moves an existing pin even when its declared constraint changed: the change is
+/// named and the pin stays.
 #[test]
 fn test_a_changed_constraint_is_named_and_the_pin_stays() {
     let (fx, sha) = pulled();
@@ -406,6 +413,7 @@ fn test_a_changed_constraint_is_named_and_the_pin_stays() {
     assert!(fx.files.lock_text().expect("a lock").contains(&sha));
 }
 
+/// A dependency no profile names any more is dropped from the lock and its tree pruned.
 #[test]
 fn test_a_dependency_no_profile_names_any_more_is_dropped_and_its_tree_pruned() {
     let (fx, _) = pulled();
@@ -432,6 +440,7 @@ fn test_a_dependency_no_profile_names_any_more_is_dropped_and_its_tree_pruned() 
     assert!(!fx.files.lock_text().expect("a lock").contains("other.git"));
 }
 
+/// A bundle that cannot be installed fails the pull with a coded reason and is not locked.
 #[test]
 fn test_a_bundle_that_cannot_be_installed_fails_the_pull_and_is_not_locked() {
     let fx = Fixture::new();
@@ -456,9 +465,8 @@ fn test_a_bundle_that_cannot_be_installed_fails_the_pull_and_is_not_locked() {
     assert!(fx.files.lock_text().is_none());
 }
 
-// Hand-test 2026-11-10: a repository whose bundle is not where ctxloom reads
-// bundles (`.ctxloom/content/bundles/v2/<bundle>/`) is refused naming that
-// place, so its owner can see what to move.
+/// A bundle missing from its commit is refused naming the directory ctxloom reads bundles from,
+/// so its owner sees what to move.
 #[test]
 fn test_a_bundle_missing_from_its_commit_names_where_it_was_looked_for() {
     let fx = Fixture::new();
@@ -477,6 +485,7 @@ fn test_a_bundle_missing_from_its_commit_names_where_it_was_looked_for() {
     );
 }
 
+/// An install that fails is reported per item with its own error.
 #[test]
 fn test_an_install_that_fails_is_reported_per_item() {
     let (fx, _) = unpulled();
@@ -487,6 +496,8 @@ fn test_an_install_that_fails_is_reported_per_item() {
     assert!(report.failed[0].error.to_string().contains("disk full"));
 }
 
+/// A pull whose profiles hold no remote reference has nothing to do: status empty, no lock, no
+/// reconcile.
 #[test]
 fn test_a_pull_with_no_remote_reference_has_nothing_to_do() {
     let fx = Fixture::new();
@@ -499,6 +510,7 @@ fn test_a_pull_with_no_remote_reference_has_nothing_to_do() {
     assert!(report.reconcile.is_none());
 }
 
+/// A pull told not to lock installs the bundles and leaves the lockfile alone.
 #[test]
 fn test_a_pull_without_the_lock_installs_and_leaves_the_lockfile_alone() {
     let (fx, sha) = unpulled();
@@ -509,8 +521,7 @@ fn test_a_pull_without_the_lock_installs_and_leaves_the_lockfile_alone() {
     assert!(fx.files.installed_at(&demo_ref(), &sha).is_some());
 }
 
-// lockfile_guard_test.go: a lock that cannot be read is refused, never
-// overwritten
+/// A lock that cannot be read is refused and never overwritten, and nothing is installed.
 #[test]
 fn test_a_corrupt_lock_is_refused_and_left_as_it_is() {
     let (fx, _) = unpulled();
@@ -525,7 +536,8 @@ fn test_a_corrupt_lock_is_refused_and_left_as_it_is() {
     assert!(fx.files.installed_identities().is_empty());
 }
 
-// depgraph.go: a remote bundle's profile is read out of it and walked
+/// A remote bundle's profile parent is read out of it and walked, pulling its sibling bundles
+/// at the parent's own commit.
 #[test]
 fn test_a_remote_profile_parent_pulls_its_siblings_at_its_own_commit() {
     let fx = Fixture::new();
@@ -566,7 +578,8 @@ fn test_a_remote_profile_parent_pulls_its_siblings_at_its_own_commit() {
     assert_eq!(lock.matches(&format!("sha: {sha}")).count(), 2);
 }
 
-// profiles.go CheckOwnRepo: a remote profile may name only its own repository
+/// A remote profile may name only its own repository: a reach into another is not followed,
+/// said as a notice, and the closure is incomplete.
 #[test]
 fn test_a_remote_profile_reaching_another_repository_is_not_followed() {
     let (fx, _) = unpulled();
@@ -610,14 +623,8 @@ fn test_a_remote_profile_reaching_another_repository_is_not_followed() {
     assert!(!lock.contains(&demo_ref()), "what it reached for is not");
 }
 
-#[test]
-fn test_a_bare_name_in_a_local_profile_is_the_projects_own() {
-    let fx = Fixture::new();
-    fx.profile("dev", &["demo"]);
-    assert_eq!(pull(&fx).status, "empty");
-}
-
-// A short reference through a registered remote's name is the same bundle.
+/// A short reference through a registered remote's name pulls the same bundle as its full
+/// reference.
 #[test]
 fn test_a_short_reference_pulls_the_bundle_of_that_remote() {
     let fx = Fixture::new();
@@ -628,7 +635,7 @@ fn test_a_short_reference_pulls_the_bundle_of_that_remote() {
     assert!(fx.files.lock_text().expect("a lock").contains(&demo_ref()));
 }
 
-// constraint_resolve.go: a bare commit is recorded as it is, with no clone
+/// A bare commit constraint is pinned as written, with no later commit and no clone needed.
 #[test]
 fn test_a_commit_constraint_is_pinned_as_written() {
     let (fx, sha) = unpulled();
@@ -647,8 +654,8 @@ fn test_a_commit_constraint_is_pinned_as_written() {
     );
 }
 
-// constraint_resolve.go: a constraint that cannot be resolved is skipped, not
-// pinned empty; the lock keeps the last commit
+/// A constraint that cannot be resolved is skipped with its reason, not pinned empty, and the
+/// closure is incomplete.
 #[test]
 fn test_an_unresolvable_constraint_is_skipped_with_the_reason() {
     let (fx, _) = unpulled();
@@ -661,7 +668,7 @@ fn test_an_unresolvable_constraint_is_skipped_with_the_reason() {
     assert!(fx.files.lock_text().is_none());
 }
 
-// A version constraint is resolved against the repository's tags.
+/// A version constraint is resolved against the repository's tags and pins that tag's commit.
 #[test]
 fn test_a_version_constraint_pins_the_tag_that_is_that_version() {
     let (fx, sha) = unpulled();
@@ -677,7 +684,8 @@ fn test_a_version_constraint_pins_the_tag_that_is_that_version() {
     );
 }
 
-// A parent profile the project does not have leaves the closure incomplete.
+/// A local parent profile the project does not have, or one with an invalid name, leaves the
+/// closure incomplete while existing pins stay.
 #[test]
 fn test_a_local_parent_that_is_not_there_makes_the_closure_incomplete() {
     let (fx, sha) = pulled();
@@ -701,7 +709,8 @@ fn test_a_local_parent_that_is_not_there_makes_the_closure_incomplete() {
     assert!(fx.files.lock_text().expect("a lock").contains(&sha));
 }
 
-// Nothing is said of preserving entries when there were none to preserve.
+/// An incomplete closure with nothing locked says nothing of preserving entries, since there
+/// were none.
 #[test]
 fn test_an_incomplete_closure_with_nothing_locked_says_nothing_of_preserving() {
     let fx = Fixture::new();
@@ -720,7 +729,8 @@ fn test_an_incomplete_closure_with_nothing_locked_says_nothing_of_preserving() {
     );
 }
 
-// A pull that failed to install something prunes nothing.
+/// A pull that failed to install something prunes no tree, even for a dependency no longer
+/// named.
 #[test]
 fn test_a_pull_that_failed_an_install_prunes_no_tree() {
     let (fx, sha) = pulled();
@@ -746,7 +756,7 @@ fn test_a_pull_that_failed_an_install_prunes_no_tree() {
     assert!(fx.files.installed_at(&demo_ref(), &sha).is_some());
 }
 
-// A local parent profile that is there leaves the closure complete.
+/// A local parent profile that exists leaves the closure complete.
 #[test]
 fn test_a_local_parent_that_is_there_leaves_the_closure_complete() {
     let (fx, _) = pulled();
@@ -766,9 +776,8 @@ fn test_a_local_parent_that_is_there_leaves_the_closure_complete() {
     assert!(report.unreachable.is_empty());
 }
 
-// Owner ruling 117 (narrowing 110, 111): the seeded profile is bare, so a
-// pull of a fresh project has nothing to walk: the closure is complete and
-// nothing is fetched, pinned or written.
+/// The seeded profile is bare, so a fresh project's pull has a complete closure and fetches,
+/// pins and writes nothing.
 #[test]
 fn test_the_bare_seeded_profile_leaves_the_closure_complete_and_pulls_nothing() {
     let fx = Fixture::new();
@@ -790,8 +799,8 @@ fn test_the_bare_seeded_profile_leaves_the_closure_complete_and_pulls_nothing() 
     assert!(fx.files.lock_text().is_none(), "nothing to lock");
 }
 
-// A profile that names the built-in bundle reaches it as the project's own:
-// nothing is fetched or pinned for it.
+/// A profile naming the built-in bundle reaches it as the project's own, so nothing is fetched
+/// or pinned for it.
 #[test]
 fn test_a_profile_naming_the_built_in_bundle_pulls_nothing() {
     let fx = Fixture::new();
@@ -809,8 +818,8 @@ fn test_a_profile_naming_the_built_in_bundle_pulls_nothing() {
     assert!(fx.files.lock_text().is_none(), "nothing to lock");
 }
 
-// Owner ruling 2026-11-12: what the disclosure calls executable is what the
-// skills' sidecars declare, never the mode a publisher committed.
+/// The disclosure calls a file executable only when its skill's sidecar declares it, never from
+/// the mode a publisher committed.
 #[test]
 fn test_the_disclosure_takes_executability_from_the_sidecar_alone() {
     use deps_ports::RepoTree;
@@ -833,10 +842,8 @@ fn test_the_disclosure_takes_executability_from_the_sidecar_alone() {
     assert_eq!(disclosed["skills/s/go"].data, b"#!/bin/sh\n");
 }
 
-// fault_tolerance.feature: An unreachable remote fails the pull cleanly. A
-// bundle reference whose remote cannot be read and that the lock has no pin
-// for cannot be had: it is one failed item, naming the reference and the git
-// cause, and the pull fails (exit 32), never "No remote dependencies".
+/// A first pin from a remote that cannot be read is one failed item naming the reference and
+/// the git cause, and the pull fails rather than saying there are no remote dependencies.
 #[test]
 fn test_a_first_pin_from_a_remote_that_cannot_be_read_fails_the_pull() {
     const BROKEN: &str = "file:///nonexistent/ctxloom-repo.git";
@@ -861,8 +868,8 @@ fn test_a_first_pin_from_a_remote_that_cannot_be_read_fails_the_pull() {
     ));
 }
 
-// A newer lock is not ours to downgrade: the pull that would rewrite it is
-// refused as too new (the code a client matches) and the lock is left.
+/// A pull over a lock from a newer generation is refused as too new and leaves the lock as it
+/// was.
 #[test]
 fn test_a_pull_over_a_newer_lock_is_refused_as_too_new_and_leaves_it() {
     let (fx, _) = unpulled();

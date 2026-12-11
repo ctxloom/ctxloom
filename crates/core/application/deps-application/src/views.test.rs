@@ -1,6 +1,7 @@
 use super::*;
 
-// The default pointer is said only when an edit moved it.
+/// An edited remote reports default_pointer_updated only when the edit moved the default
+/// pointer, and leaves the field out otherwise.
 #[test]
 fn test_an_edit_says_the_default_followed_only_when_it_did() {
     let state = |name: &str| RemoteState {

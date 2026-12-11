@@ -658,7 +658,7 @@ lint-arch-staged:
 [group('check')]
 [doc("Clippy, warnings denied, with the core's purity rules and the OS-cfg check, after the gate scripts' own self-tests")]
 [no-exit-message]
-lint: lint-secret-rules lint-nats-notices lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-applier-skips lint-test-docs lint-one-writer lint-projectors lint-containment selftest
+lint: lint-secret-rules lint-nats-notices lint-arch lint-client-boundary lint-path-deps lint-unused-deps lint-handoffs lint-feed-pending lint-feed-cited lint-applier-skips lint-test-docs lint-test-locks lint-one-writer lint-projectors lint-containment selftest
     #!/usr/bin/env bash
     set -euo pipefail
     root=$(grep '^excessive-nesting-threshold' {{TOP}}/clippy.toml)
@@ -710,6 +710,16 @@ lint-handoffs:
 lint-feed-pending:
     @{{TOP}}/scripts/feed-pending-check.sh
 
+# Rule 6's cited token (design D12 (i)): ast-grep (scripts/feed-cited-rules/)
+# refuses any `Recorded::cited`, tests included, outside the runner's engine
+# feed (ctxloom-compose's runner/engine.rs) and the constructor's own tests.
+# Part of `just lint`.
+[group('check')]
+[doc("Recorded::cited is taken only in the runner's engine feed (ast-grep, scripts/feed-cited-check.sh)")]
+[no-exit-message]
+lint-feed-cited:
+    @{{TOP}}/scripts/feed-cited-check.sh
+
 # No `mutants::skip` on an `#[applies]` whose event the domain's `apply` folds
 # into state: a skip claims the applier changes nothing, and on one that does it
 # blinds the mutation gate to that state. Part of `just lint`.
@@ -728,6 +738,16 @@ lint-applier-skips:
 [no-exit-message]
 lint-test-docs:
     @{{TOP}}/scripts/test-doc-check.sh
+
+# A reviewed red test is locked in .ltk/locks.yaml (`ltk lock`), and ltk's edit
+# hook refuses an agent's Edit of it. This catches a shell write the hook
+# cannot see: a locked file whose content differs, or that moved or was deleted,
+# fails. No lock file passes; one needs ltk on PATH. Part of `just lint`.
+[group('check')]
+[doc("A locked reviewed test is unchanged: ltk locks check (scripts/test-locks-check.sh)")]
+[no-exit-message]
+lint-test-locks:
+    @{{TOP}}/scripts/test-locks-check.sh
 
 # The client-boundary ledger (arch-rules.toml, owner ruling 2026-12-03) only
 # shrinks: no entry the merge-base lacks, each naming the RPC or unit that
@@ -1204,7 +1224,7 @@ nats-server:
 
 # The self-tests of this repository's scripts against fixture trees.
 [group('check')]
-[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, nats-server fetch, install and notices, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
+[doc("Self-tests of the scripts: drop-worktree, mutants-batch, mutants-verdict, cherenkov-outcomes, mutants-pr, mutants-inflight, memory cap, closeout, closeout-ratchet, ratchet-base, ltk rules, test-locks check, output budget, tests exit, test-staged, scratch-tree lock, staged deps and arch, machine-wide test lock, exec-mode check, apparent-secret rules, secret-rules pin check, cli-output docs gate, flat-isolation-key check, static-binary check, handoff check, feed-pending check, feed-cited check, applier-skip check, client-boundary ledger, rule 6 feed-port gate, one-writer debt check, projector check, containment check, path deps, unused-deps check, nats-server fetch, install and notices, vendored protos, proto-breaking, mcp-env probe, install shutdown and guard, bare-HOME guard, trim-targets, land-sweep, tree stamp")]
 [no-exit-message]
 selftest: _arch-lint-ready
     @ARCH_LINT={{arch_lint}} {{TOP}}/scripts/client-boundary-check.selftest.sh
@@ -1220,6 +1240,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/closeout-ratchet.selftest.sh
     @{{TOP}}/scripts/ratchet-base.selftest.sh
     @{{TOP}}/scripts/ltk-rules-check.sh
+    @{{TOP}}/scripts/test-locks-check.selftest.sh
     @{{TOP}}/scripts/output-budget.selftest.sh
     @{{TOP}}/scripts/tests-exit.selftest.sh
     @{{TOP}}/scripts/container-lane-preflight.selftest.sh
@@ -1236,6 +1257,7 @@ selftest: _arch-lint-ready
     @{{TOP}}/scripts/static-binary-check.selftest.sh
     @{{TOP}}/scripts/handoff-check.selftest.sh
     @{{TOP}}/scripts/feed-pending-check.selftest.sh
+    @{{TOP}}/scripts/feed-cited-check.selftest.sh
     @{{TOP}}/scripts/applier-skip-check.selftest.sh
     @{{TOP}}/scripts/test-doc-check.selftest.sh
     @{{TOP}}/scripts/one-writer-check.selftest.sh

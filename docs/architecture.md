@@ -108,6 +108,19 @@ The structure that holds this is one crate, `agent-feed-port` (`crates/core/feed
   `scripts/feed-pending-check.selftest.sh`) refuses any other path ending
   `Recorded::pending`, tests included. A test mints with
   `Recorded::applied(gate, true).expect(..)`.
+- `Recorded::cited(gate, cause)` is the token a session runner holds (design
+  D12 (i)): a driven child hosted by a `ctxloom runner` process is told to
+  feed or clear citing the page the daemon recorded for it (a `TurnQueued`, a
+  `ClearHanded`), and the runner acts on each cause once. It is none for any
+  other gate and for a cause that names no page. Only the runner's engine
+  feed (`ctxloom-compose`'s `runner/engine.rs`) and the constructor's own
+  tests may call it: `just lint-feed-cited` (`scripts/feed-cited-check.sh`,
+  selftest `scripts/feed-cited-check.selftest.sh`). A runner tells its engine
+  first and records `TurnFed` after (owner ruling 2026-12-09): a runner that
+  dies between the two leaves no record, the daemon sends the message again,
+  and the agent may see it twice. That window is the owner's amendment to
+  "at most once" for a runner-hosted turn, as the daemon's own feed has the
+  same window between its feed and its record.
 
 How each gate's token is made:
 

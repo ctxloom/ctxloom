@@ -1048,8 +1048,9 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
-    let served = (&calls, holders, kept);
-    let listener = listening(&edge, files, served, (&bearer, &identity), say).await?;
+    let runners = crate::runner_hosting::Runners::switched(env, &edge);
+    let minted = (&bearer, &identity, runners.as_ref());
+    let listener = listening(&edge, files, (&calls, holders, kept), minted, say).await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1075,6 +1076,7 @@ async fn start(
     .distilling(Arc::new(DistillWrites(distilling)))
     .titling(Arc::new(TitleHostings { calls: titling }))
     .dated(Arc::new(SystemClock));
+    let launcher = under_runners(launcher, runners, (fs, files, env), (&*endpoint, &identity));
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
@@ -1520,9 +1522,57 @@ impl runs_application::DelegationLimits for BoardLimits {
     }
 }
 
+/// Where each child's runner keeps its bootstrap token and its log, a
+/// directory per run, beside the daemon's log.
+const RUNNERS_DIR: &str = "runners";
+
+/// `launcher`, hosting its driven children under runner processes when the
+/// daemon has `runners` (the hosting switch), reaching it at `endpoint`
+/// with the certificate of `identity`; as it is otherwise.
+fn under_runners(
+    launcher: Daemon<CoreEdge>,
+    runners: Option<crate::runner_hosting::Runners>,
+    (fs, files, env): (&Arc<dyn Fs>, &DaemonFiles, &process_env::EnvSnapshot),
+    (endpoint, identity): (&str, &local_record::TlsIdentity),
+) -> Daemon<CoreEdge> {
+    let Some(runners) = runners else {
+        return launcher;
+    };
+    let reach = ctxloom_compose::daemon::DaemonReach {
+        endpoint: endpoint.to_string(),
+        cert: identity.public().clone(),
+    };
+    let dir = files.log_path().with_file_name(RUNNERS_DIR);
+    let hosts = runners.hosts(fs, (runner_program(), dir), reach, runner_env(env));
+    launcher.hosting_runners(Arc::new(hosts), Arc::new(OsTokenSource))
+}
+
+/// The binary a runner process runs: this one, its hidden runner verb.
+fn runner_program() -> PathBuf {
+    let running = ctxloom_compose::program::running();
+    Path::new(&running.dir).join(&running.name)
+}
+
+/// The environment a runner process is started with: its program's search
+/// path, and under test-support the test's lifeline. Everything its engine
+/// is started with travels in its launch.
+fn runner_env(env: &process_env::EnvSnapshot) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let mut kept = Vec::new();
+    if let Some(path) = env.var("PATH") {
+        kept.push(("PATH".into(), path.to_os_string()));
+    }
+    #[cfg(feature = "test-support")]
+    if let Some(line) = env.non_empty(run_ports::LIFELINE_VARIABLE) {
+        kept.push((run_ports::LIFELINE_VARIABLE.into(), line.to_os_string()));
+    }
+    kept
+}
+
 /// The listener: the coordinator and the `Ctxloom` service on one socket,
 /// each behind the user's bearer and then the judge of its calls' offers, as
-/// every RPC is judged (`daemon_api_grpc::Negotiated`).
+/// every RPC is judged (`daemon_api_grpc::Negotiated`). With runners, the
+/// runner service beside them, and the transport admitting a runner's
+/// bearer as the runner gate judges it (design section 14).
 async fn listening(
     edge: &Arc<CoreEdge>,
     files: &DaemonFiles,
@@ -1531,9 +1581,18 @@ async fn listening(
         &daemon_api::Holders,
         &Projectors,
     ),
-    (bearer, identity): (&run_ports::Token, &local_record::TlsIdentity),
+    (bearer, identity, runners): (
+        &run_ports::Token,
+        &local_record::TlsIdentity,
+        Option<&crate::runner_hosting::Runners>,
+    ),
     say: &Say,
 ) -> Result<HookListener, String> {
+    let bearers = hook_listener::DaemonBearers::user(bearer.digest());
+    let bearers = match runners {
+        Some(runners) => bearers.with_runners(Arc::clone(&runners.gate)),
+        None => bearers,
+    };
     let limits: Arc<dyn runs_application::DelegationLimits> =
         Arc::new(BoardLimits(kept.board.clone().unwrap_or_default()));
     let (first, second) =
@@ -1542,10 +1601,7 @@ async fn listening(
         coordinated(edge, files),
         UserGate::new(bearer).with_limits(Arc::clone(&limits)),
         SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-        (
-            identity.clone(),
-            hook_listener::DaemonBearers::user(bearer.digest()),
-        ),
+        (identity.clone(), bearers),
         |coordinator| {
             daemon_api_grpc::gated(
                 daemon_api_grpc::negotiated(coordinator, Arc::clone(calls)),
@@ -1553,16 +1609,19 @@ async fn listening(
             )
         },
         [
-            Beside::new(api_served(first, say)),
-            Beside::new(api_served(second, say)),
-        ],
+            Some(Beside::new(api_served(first, say))),
+            Some(Beside::new(api_served(second, say))),
+            runners.map(crate::runner_hosting::Runners::served),
+        ]
+        .into_iter()
+        .flatten(),
     )
     .await
     .map_err(|e| coded_diagnostic::Diagnostic::code(&e).to_string())
 }
 
 /// The edge of the daemon's core, which the launcher writes through.
-type CoreEdge = embedded_edge::EmbeddedEdge<crate::CoreStores<SqliteStore>>;
+pub(crate) type CoreEdge = embedded_edge::EmbeddedEdge<crate::CoreStores<SqliteStore>>;
 
 /// The edge the coordinator serves the clients' writes through: the core's.
 #[cfg(not(feature = "test-support"))]

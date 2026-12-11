@@ -33,8 +33,8 @@ fn every_diagnostic_has_a_message_using_exactly_its_args() {
     }
 }
 
-/// The runner's two errors (tool not granted, feed behind a refused message) keep their stable
-/// codes.
+/// The runner's errors (tool not granted, feed behind a refused message, feed citing no recorded
+/// page, outage warning with no token, no engine to take a feed) keep their stable codes.
 #[test]
 fn the_runners_errors_have_codes_of_their_own() {
     let codes: Vec<String> = diagnostic_samples()
@@ -45,7 +45,10 @@ fn the_runners_errors_have_codes_of_their_own() {
         codes,
         [
             "runner-core-tool-not-granted",
-            "runner-core-feed-behind-refused"
+            "runner-core-feed-behind-refused",
+            "runner-core-feed-uncited",
+            "runner-core-warning-untokened",
+            "runner-core-no-engine",
         ]
     );
 }

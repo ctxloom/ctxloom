@@ -11,6 +11,14 @@ pub enum RunnerError {
     /// A message of a turn was not fed: an earlier message of the same turn,
     /// `refused`, was refused by the engine and has not been taken since.
     FeedBehindRefused { refused: String },
+    /// A message was not fed: the order to feed it cites no recorded page,
+    /// which is the only right a runner has to feed its engine.
+    FeedUncited { message: String },
+    /// The outage's warning was not given: no token for it is held, the one
+    /// input recorded after it is given (design D12 (ii)).
+    WarningUntokened,
+    /// A message was not fed: no engine is running to take it.
+    NoEngine { message: String },
 }
 
 impl fmt::Display for RunnerError {
@@ -26,6 +34,9 @@ impl Diagnostic for RunnerError {
         match self {
             RunnerError::ToolNotGranted { .. } => code!("tool-not-granted"),
             RunnerError::FeedBehindRefused { .. } => code!("feed-behind-refused"),
+            RunnerError::FeedUncited { .. } => code!("feed-uncited"),
+            RunnerError::WarningUntokened => code!("warning-untokened"),
+            RunnerError::NoEngine { .. } => code!("no-engine"),
         }
     }
 
@@ -35,6 +46,10 @@ impl Diagnostic for RunnerError {
             RunnerError::FeedBehindRefused { refused } => {
                 vec![("refused", refused.as_str().into())]
             }
+            RunnerError::FeedUncited { message } | RunnerError::NoEngine { message } => {
+                vec![("message", message.as_str().into())]
+            }
+            RunnerError::WarningUntokened => Vec::new(),
         }
     }
 }
@@ -54,6 +69,13 @@ pub fn diagnostic_samples() -> Vec<Box<dyn Diagnostic>> {
         }),
         Box::new(RunnerError::FeedBehindRefused {
             refused: "m2".to_string(),
+        }),
+        Box::new(RunnerError::FeedUncited {
+            message: "m3".to_string(),
+        }),
+        Box::new(RunnerError::WarningUntokened),
+        Box::new(RunnerError::NoEngine {
+            message: "m4".to_string(),
         }),
     ]
 }

@@ -52,6 +52,10 @@ confidence-threshold = 0.9
 # SPDX expression with the additional term is not in `allow`, so each crate is
 # allowed by name.
 [[licenses.exceptions]]
+crate = "angzarr-bus-nats"
+allow = ["AGPL-3.0-only WITH AdditionRef-angzarr-runtime-exception"]
+
+[[licenses.exceptions]]
 crate = "angzarr-bus"
 allow = ["AGPL-3.0-only WITH AdditionRef-angzarr-runtime-exception"]
 

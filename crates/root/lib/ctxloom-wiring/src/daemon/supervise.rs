@@ -114,6 +114,7 @@ pub(crate) trait Server {
 pub(crate) struct Misread(pub Report);
 
 /// How the supervisor starts, looks at, waits on and ends its server.
+#[derive(Clone, Copy)]
 pub(crate) struct Means<'a> {
     /// Whether the home config reads: asked before every spawn.
     pub configured: &'a dyn Fn() -> Result<(), Misread>,

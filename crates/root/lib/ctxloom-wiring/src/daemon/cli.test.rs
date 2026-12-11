@@ -63,7 +63,7 @@ fn said_json(value: &impl presentation::Render) -> serde_json::Value {
 fn daemon_status_and_stop_json_are_a_list_of_daemons() {
     use super::{Status, Stopped, Stopping};
     assert_eq!(
-        said_json(&Status(None, Vec::new(), Vec::new(), None)),
+        said_json(&Status(None, Vec::new(), Vec::new(), None, None)),
         serde_json::json!({"daemons": []})
     );
     assert_eq!(
@@ -76,7 +76,13 @@ fn daemon_status_and_stop_json_are_a_list_of_daemons() {
         ..daemon_proto::v1::Daemon::default()
     };
     for json in [
-        said_json(&Status(Some(daemon.clone()), Vec::new(), Vec::new(), None)),
+        said_json(&Status(
+            Some(daemon.clone()),
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        )),
         said_json(&Stopped(Some(daemon.clone()), Stopping::Drain(None))),
     ] {
         let listed = json["daemons"].as_array().expect("a list");
@@ -103,6 +109,7 @@ fn daemon_status_text_names_the_phase() {
             }),
             Vec::new(),
             Vec::new(),
+            None,
             None,
         ))
     };
@@ -157,7 +164,7 @@ fn daemon_status_text_shows_each_readiness_probe_and_why_one_failed() {
         ..daemon_proto::v1::Daemon::default()
     };
     let whys = super::probe_whys(&daemon, &catalog);
-    let text = said_text(&super::Status(Some(daemon), Vec::new(), whys, None));
+    let text = said_text(&super::Status(Some(daemon), Vec::new(), whys, None, None));
     assert!(
         text.contains("probe event-store: failed: the store is unavailable: disk gone\n"),
         "{text}"
@@ -179,11 +186,17 @@ fn daemon_status_reports_a_not_serving_daemon_with_its_pid() {
         health: daemon_proto::v1::daemon::Health::NotServing as i32,
         ..daemon_proto::v1::Daemon::default()
     };
-    let text = said_text(&Status(Some(daemon.clone()), Vec::new(), Vec::new(), None));
+    let text = said_text(&Status(
+        Some(daemon.clone()),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+    ));
     assert!(text.contains("pid 4242"), "{text}");
     assert!(text.contains("NOT_SERVING"), "{text}");
     assert!(!text.contains("no ctxloom daemon is serving"), "{text}");
-    let json = said_json(&Status(Some(daemon), Vec::new(), Vec::new(), None));
+    let json = said_json(&Status(Some(daemon), Vec::new(), Vec::new(), None, None));
     assert_eq!(json["daemons"][0]["pid"], 4242, "{json}");
     assert_eq!(json["daemons"][0]["health"], "NOT_SERVING", "{json}");
     assert_eq!(json.as_object().unwrap().len(), 1, "{json}");
@@ -334,7 +347,13 @@ fn daemon_status_says_what_the_supervisor_gave_up_on() {
         at_unix_seconds: 1_796_638_500,
         why: "5 crashes with no 10 minutes of healthy service between".to_string(),
     };
-    let text = said_text(&Status(None, Vec::new(), Vec::new(), Some(gave_up.clone())));
+    let text = said_text(&Status(
+        None,
+        Vec::new(),
+        Vec::new(),
+        Some(gave_up.clone()),
+        None,
+    ));
     assert!(text.contains("no ctxloom daemon is serving"), "{text}");
     for said in [
         "v0.7.0-abc1234-20261207T101500",
@@ -344,10 +363,138 @@ fn daemon_status_says_what_the_supervisor_gave_up_on() {
     ] {
         assert!(text.contains(said), "{said} in {text}");
     }
-    let plain = said_text(&Status(None, Vec::new(), Vec::new(), None));
+    let plain = said_text(&Status(None, Vec::new(), Vec::new(), None, None));
     assert!(!plain.contains("gave up"), "{plain}");
     assert_eq!(
-        said_json(&Status(None, Vec::new(), Vec::new(), Some(gave_up))),
+        said_json(&Status(None, Vec::new(), Vec::new(), Some(gave_up), None)),
         serde_json::json!({"daemons": []})
     );
+}
+
+/// `daemon status` says the broker beside the daemon (or beside none), in
+/// text, and in json under `broker` next to `daemons`, with its code when it
+/// gave up; a home with no broker keeps `daemons` alone.
+#[test]
+fn daemon_status_says_the_broker_in_text_and_json() {
+    use super::broker_status::BrokerStatus;
+    use super::Status;
+    let ready = BrokerStatus {
+        state: "ready",
+        process: Some(4242),
+        version: Some("v2.14.10".to_string()),
+        url: Some("nats://127.0.0.1:4222".to_string()),
+        code: None,
+        why: None,
+    };
+    let gave_up = BrokerStatus {
+        state: "gave-up",
+        process: None,
+        version: None,
+        url: None,
+        code: Some("ctxloom-wiring-broker-missing".to_string()),
+        why: Some("no nats-server".to_string()),
+    };
+    let daemon = daemon_proto::v1::Daemon {
+        pid: 7,
+        version: "v0.1.0-abc1234".to_string(),
+        ..daemon_proto::v1::Daemon::default()
+    };
+    let with = |daemon: Option<daemon_proto::v1::Daemon>, broker| {
+        Status(daemon, Vec::new(), Vec::new(), None, Some(broker))
+    };
+    let text = said_text(&with(Some(daemon.clone()), ready.clone()));
+    assert!(
+        text.contains("broker: ready (pid 4242, nats-server v2.14.10) at nats://127.0.0.1:4222"),
+        "{text}"
+    );
+    let text = said_text(&with(None, gave_up.clone()));
+    assert!(text.contains("no ctxloom daemon is serving"), "{text}");
+    assert!(
+        text.contains("broker: gave up (ctxloom-wiring-broker-missing): no nats-server"),
+        "{text}"
+    );
+    let json = said_json(&with(Some(daemon), ready));
+    assert_eq!(json["broker"]["state"], "ready", "{json}");
+    assert_eq!(json["broker"]["process"], 4242, "{json}");
+    assert_eq!(json["daemons"].as_array().map(Vec::len), Some(1), "{json}");
+    let json = said_json(&with(None, gave_up));
+    assert_eq!(
+        json["broker"]["code"], "ctxloom-wiring-broker-missing",
+        "{json}"
+    );
+    assert_eq!(
+        said_json(&Status(None, Vec::new(), Vec::new(), None, None)),
+        serde_json::json!({"daemons": []})
+    );
+}
+
+/// `daemon status` says the daemon's own connection to its broker beside the
+/// supervisor's broker: where, whether connected, since when, and the names
+/// ctxloom gave its stream and subjects; a daemon with none says nothing of
+/// it, and the json carries it in the daemon's record.
+#[test]
+fn daemon_status_says_the_daemons_connection_to_its_broker() {
+    use super::Status;
+    let linked = |connected: bool| daemon_proto::v1::Daemon {
+        pid: 7,
+        version: "v0.1.0-abc1234".to_string(),
+        broker: Some(daemon_proto::v1::BrokerLink {
+            url: "nats://127.0.0.1:4222".to_string(),
+            connected,
+            since: connected.then(|| {
+                angzarr_embedded::Timestamp {
+                    seconds: 1_796_638_500,
+                    nanos: 0,
+                }
+                .into()
+            }),
+            stream: "CTXLOOM".to_string(),
+            prefix: "ctxloom".to_string(),
+        }),
+        ..daemon_proto::v1::Daemon::default()
+    };
+    let text = said_text(&Status(
+        Some(linked(true)),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+    ));
+    assert!(
+        text.contains(
+            "broker connection: connected to nats://127.0.0.1:4222 since 2026-12-07T10:15:00Z"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("stream CTXLOOM, subjects ctxloom.>"),
+        "{text}"
+    );
+    let text = said_text(&Status(
+        Some(linked(false)),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+    ));
+    assert!(
+        text.contains("broker connection: not connected to nats://127.0.0.1:4222"),
+        "{text}"
+    );
+    let plain = daemon_proto::v1::Daemon {
+        pid: 7,
+        ..daemon_proto::v1::Daemon::default()
+    };
+    let text = said_text(&Status(Some(plain), Vec::new(), Vec::new(), None, None));
+    assert!(!text.contains("broker connection"), "{text}");
+    let json = said_json(&Status(
+        Some(linked(true)),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+    ));
+    assert_eq!(json["daemons"][0]["broker"]["connected"], true, "{json}");
+    assert_eq!(json["daemons"][0]["broker"]["stream"], "CTXLOOM", "{json}");
+    assert!(!json.to_string().contains("token"), "{json}");
 }

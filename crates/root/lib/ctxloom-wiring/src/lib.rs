@@ -38,6 +38,7 @@ pub use ctxloom_compose::{store_verb, test_error};
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut all = ctxloom_compose::diagnostic_samples();
     all.extend(daemon::stop_error::samples());
+    all.extend(daemon::broker_error::samples());
     all.push(Box::new(RootOverridden {
         ctxloom_root: "/work/a".to_string(),
         cwd_repository: "/work/b".to_string(),

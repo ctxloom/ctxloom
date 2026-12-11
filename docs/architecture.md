@@ -283,6 +283,44 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   `ctxloom-compose`'s `files.rs`); `daemon.log` takes its stderr, and every line of it is one envelope (the daemon's and the supervisor's words are `ctxloom.cli.v1.DaemonLog` answers, a verb's note one with the diagnostic in `notes`, its failure the envelope carrying `error`), all written by `ctxloom-presentation`'s one writer. The clock, child,
   health reader, signals and kill are handed in (`Means`), so a test forces each
   race without waiting.
+- **The broker (`daemon.broker`).** With `daemon.broker: on` in the home config
+  (the home's alone; `off` is the default) the supervisor runs a pinned,
+  sha256-verified nats-server as the server's sibling: started first, ready
+  before the server is spawned, stopped last (`broker.rs`, `broker_run.rs`;
+  one set of docs for both builds, as it destroys no event-store history). The
+  program is `nats-server` BESIDE the ctxloom executable, never found on PATH,
+  and its version must be the one `nats-server.pin` names, or the watch gives
+  up with `ctxloom-wiring-broker-missing` or `-version`. It listens on
+  127.0.0.1 on a port it picks, takes a token minted at every start (in
+  `broker.conf`, 0600, never on the command line), and is READY when JetStream
+  answers an account-info request (`async-nats`), not when the process exists
+  (`ctxloom-wiring-broker-unready` past `READY_BOUND`). A client reads where it
+  is from the broker record `daemon/broker` (0600: pid, url, token, version),
+  written once it answers and removed when it is gone. Its store
+  (`daemon/broker-store/`) is a cache, wiped at EVERY broker start after any
+  broker an earlier supervisor left (`broker.pid`) is killed; its log is
+  `daemon/broker.log`. A broker crash or wedge is restarted under the
+  server's own policy (`backoff`, `crashes_after`, `CRASH_CAP`); a server
+  crash never touches it. Past the cap the supervisor gives up on the broker
+  (`broker.gaveup`, `ctxloom-wiring-broker-gave-up`) and KEEPS supervising the
+  server, which serves without a live broker until the next supervisor. At a
+  stop the server ends first, then the broker. `daemon status` says it
+  (`broker.rs`'s state read from `broker.pid`, the record and `broker.gaveup`:
+  starting, ready, restarting, gave-up with its code; json under `broker`
+  beside `daemons`, never the token), and `ctxloom doctor`'s `broker` row
+  checks the sibling exists, is the pinned version and is the pinned file
+  (SHA-256 of the file, the pin's `binary-sha256-*` rows; `-missing`,
+  `-version` and `-altered` codes in its detail). The DAEMON initialises its
+  own link (`ctxloom-daemon`'s `broker_link.rs`): at its start, with the
+  switch on and a record, it reads the record once, connects an async-nats
+  client with the token (the client reconnects by itself to the same address
+  and token when the broker restarts, as the supervisor keeps both for its
+  life), and builds angzarr's `NatsTransport` over it with ctxloom's own
+  stream `CTXLOOM` and subject prefix `ctxloom`; `daemon status` says the
+  connection (url, connected, since, the names) from `Daemon.broker`. It makes
+  no stream and publishes and subscribes nothing until angzarr's catch-up from
+  the store lands, and is not yet handed to angzarr's App. With the switch off
+  or no record the daemon is as it was.
 - **The stalled-stop kill.** A plain `daemon stop` of a daemon that holds the
   store but does not answer its health check waits `stalled::GRACE`, then kills
   its pid without verifying what the process is (`stalled::Ended`: `Recovered`,

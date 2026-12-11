@@ -750,6 +750,26 @@ fn test_home_only_keys_are_taken_out_of_a_layer() {
     assert_eq!(none, parse("daemon:\n  other: x\nworkspace: none\n"));
 }
 
+/// Owner, 2026-12-10: `daemon.broker` is the word `on` or `off`, and the
+/// home config's alone (taken out of a project layer).
+#[test]
+fn test_the_broker_switch_is_on_or_off_said_by_the_home_config_alone() {
+    for good in ["on", "off"] {
+        let doc = parse(&format!("daemon:\n  broker: {good}\n"));
+        assert!(validate(&doc).is_empty(), "{good}");
+    }
+    for bad in ["maybe", "true", "1"] {
+        let doc = parse(&format!("daemon:\n  broker: {bad}\n"));
+        assert!(!validate(&doc).is_empty(), "{bad}");
+    }
+    let mut layer = parse("daemon:\n  broker: on\n  drain_timeout: 5m\n");
+    assert_eq!(
+        take_home_only(&mut layer),
+        ["daemon.drain_timeout", "daemon.broker"]
+    );
+    assert_eq!(layer, parse("{}"));
+}
+
 // Owner, 2026-11-15: `daemon.drain_timeout` is a span of the one grammar,
 // or `now`, and the home config's alone (taken out of a project layer).
 #[test]
@@ -905,12 +925,13 @@ fn test_a_map_with_a_bad_shape_names_the_dotted_path() {
 }
 
 #[test]
-fn test_the_home_only_table_names_three_keys_each_with_reason_and_advice() {
+fn test_the_home_only_table_names_four_keys_each_with_reason_and_advice() {
     let pairs: Vec<(&str, &str)> = HOME_ONLY.iter().map(|e| (e.section, e.key)).collect();
     assert_eq!(
         pairs,
         [
             ("daemon", "drain_timeout"),
+            ("daemon", "broker"),
             ("isolation", "projects"),
             ("isolation", "wsl_distro"),
         ]

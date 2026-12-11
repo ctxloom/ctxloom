@@ -34,8 +34,8 @@ mod held;
 mod hooks;
 
 pub use checks::{
-    container, container_unprobed, engine_wiring, Check, ContainerFacts, EngineWiring, Status,
-    NAMES,
+    broker, container, container_unprobed, engine_wiring, BrokerFindings, Check, ContainerFacts,
+    EngineWiring, Sibling, Status, NAMES,
 };
 /// The ports' types the doctor's services speak, so a driving adapter's tests
 /// fake them without linking the ports.

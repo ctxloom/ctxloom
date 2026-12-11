@@ -32,3 +32,50 @@ fn doctor_resolves_an_agent_naming_a_remote_installed_bundle_as_a_run_does() {
         .collect();
     assert!(rows.is_empty(), "doctor says: {rows:?} ({agents:?})");
 }
+
+/// What doctor says of the broker's sibling follows what the sibling is
+/// against the pin: each way it can be off carries what it found.
+#[test]
+fn the_broker_sibling_is_told_by_what_it_is_against_the_pin() {
+    use crate::daemon::broker_pin::Found;
+    use doctor_checks::Sibling;
+    let path = std::path::Path::new("/l/nats-server");
+    let at = || "/l/nats-server".to_string();
+    let said = |found| super::sibling_of_found(path, found, "v2.14.10");
+    assert_eq!(said(Found::Missing), Sibling::Missing { path: at() });
+    assert_eq!(
+        said(Found::Unreadable("denied".to_string())),
+        Sibling::Unreadable {
+            path: at(),
+            why: "denied".to_string()
+        }
+    );
+    assert_eq!(
+        said(Found::Version {
+            found: "v2.9.0".to_string()
+        }),
+        Sibling::Version {
+            path: at(),
+            found: "v2.9.0".to_string(),
+            expected: "v2.14.10".to_string()
+        }
+    );
+    assert_eq!(
+        said(Found::Altered {
+            found: "aa".to_string(),
+            expected: "bb".to_string()
+        }),
+        Sibling::Altered {
+            path: at(),
+            found: "aa".to_string(),
+            expected: "bb".to_string()
+        }
+    );
+    assert_eq!(
+        said(Found::Sound),
+        Sibling::Sound {
+            path: at(),
+            version: "v2.14.10".to_string()
+        }
+    );
+}

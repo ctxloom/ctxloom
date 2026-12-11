@@ -10,6 +10,8 @@
 //! `daemon launch|send|close|clear` are gone (owner ruling s4-Q13, hard
 //! migrate).
 
+pub mod broker_files;
+pub mod broker_pin;
 pub mod drain;
 mod home_config;
 pub use home_config::{config_unreadable, home_config};

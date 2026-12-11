@@ -107,6 +107,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "angzarr-bus-nats"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=82f01b8c5e9a1d848562a0f9e9b08195e78c6549#82f01b8c5e9a1d848562a0f9e9b08195e78c6549"
+dependencies = [
+ "angzarr-bus",
+ "angzarr-proto",
+ "async-nats",
+ "coded-diagnostic",
+ "futures-util",
+ "prost",
+ "tokio",
+]
+
+[[package]]
 name = "angzarr-codegen"
 version = "0.1.0"
 source = "git+https://github.com/angzarr-io/angzarr?rev=82f01b8c5e9a1d848562a0f9e9b08195e78c6549#82f01b8c5e9a1d848562a0f9e9b08195e78c6549"
@@ -492,6 +506,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
+name = "async-nats"
+version = "0.53.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "486635b3139935dcea5b88d219c5998aefa3c5b99e9a204312b93ac3aa10b30f"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "memchr",
+ "pin-project",
+ "portable-atomic",
+ "rand 0.10.5",
+ "regex",
+ "ring",
+ "rustls-native-certs",
+ "rustls-pki-types",
+ "rustls-webpki",
+ "serde",
+ "serde_json",
+ "serde_nanos",
+ "serde_repr",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-stream",
+ "tokio-util",
+ "tracing",
+ "tryhard",
+ "url",
+]
+
+[[package]]
 name = "async-trait"
 version = "0.1.92"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -603,6 +650,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 [[package]]
 name = "bearer-token"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "sha2 0.10.9",
@@ -685,6 +733,9 @@ name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "cache-files"
@@ -729,6 +780,17 @@ name = "cfg_aliases"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
+name = "chacha20"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+ "rand_core 0.10.1",
+]
 
 [[package]]
 name = "chrono"
@@ -795,6 +857,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 [[package]]
 name = "cli-support"
 version = "0.2.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "clap",
  "coded-diagnostic",
@@ -811,6 +874,7 @@ version = "0.1.0"
 [[package]]
 name = "coded-diagnostic"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "tagma-core",
 ]
@@ -1244,6 +1308,7 @@ dependencies = [
  "harp-core",
  "harp-names",
  "held-projection",
+ "hex",
  "hook-line",
  "hook-relay",
  "hook-sink-grpc",
@@ -1278,12 +1343,14 @@ dependencies = [
  "runs-application",
  "scheduler",
  "scheduler-loop",
+ "serde",
  "serde_json",
  "session-files",
  "session-ports",
  "sessions",
  "sessions-application",
  "setup-application",
+ "sha2 0.10.9",
  "surface-files",
  "surface-ports",
  "taskloom-cli-client",
@@ -1302,9 +1369,11 @@ name = "ctxloom-daemon"
 version = "0.1.0"
 dependencies = [
  "agent-feed-port",
+ "angzarr-bus-nats",
  "angzarr-embedded",
  "angzarr-embedded-host",
  "approvals",
+ "async-nats",
  "cache-files",
  "cli-support",
  "client-args",
@@ -1457,6 +1526,7 @@ name = "ctxloom-wiring"
 version = "0.1.0"
 dependencies = [
  "angzarr-embedded",
+ "async-nats",
  "clap",
  "cli-support",
  "client-args",
@@ -1483,7 +1553,9 @@ dependencies = [
  "file-lock",
  "file-system",
  "fixture-program",
+ "getrandom 0.3.4",
  "harp-core",
+ "hex",
  "hook-cli",
  "hook-relay",
  "init-application",
@@ -1511,6 +1583,7 @@ dependencies = [
  "setup-cli",
  "surface-cli",
  "surface-ports",
+ "time",
  "tokio",
  "uuid",
 ]
@@ -2108,6 +2181,7 @@ dependencies = [
 [[package]]
 name = "doc-path"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
 ]
@@ -2157,6 +2231,7 @@ checksum = "669a445ee724c5c69b1b06fe0b63e70a1c84bc9bb7d9696cd4f4e3ec45050408"
 [[package]]
 name = "duration-text"
 version = "0.2.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "jiff",
@@ -2302,7 +2377,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2329,6 +2404,7 @@ dependencies = [
 [[package]]
 name = "exit-code"
 version = "0.2.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 
 [[package]]
 name = "fact-spool"
@@ -2362,6 +2438,7 @@ checksum = "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d"
 [[package]]
 name = "file-lock"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -2371,6 +2448,7 @@ dependencies = [
 [[package]]
 name = "file-system"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "os",
@@ -2392,6 +2470,7 @@ checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 [[package]]
 name = "fixture-program"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "file-system",
  "os",
@@ -2463,6 +2542,7 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 [[package]]
 name = "fnv-hash"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 
 [[package]]
 name = "foldhash"
@@ -2679,6 +2759,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi 6.0.0",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -3552,7 +3633,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3835,6 +3916,7 @@ dependencies = [
 [[package]]
 name = "local-dial"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "bearer-token",
  "coded-diagnostic",
@@ -3846,6 +3928,7 @@ dependencies = [
 [[package]]
 name = "local-instance"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "file-lock",
@@ -3857,6 +3940,7 @@ dependencies = [
 [[package]]
 name = "local-record"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "base64 0.22.1",
  "bearer-token",
@@ -3869,6 +3953,7 @@ dependencies = [
 [[package]]
 name = "local-serve"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "bearer-token",
  "coded-diagnostic",
@@ -3883,6 +3968,7 @@ dependencies = [
 [[package]]
 name = "local-tls"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "local-record",
@@ -4111,6 +4197,7 @@ dependencies = [
 [[package]]
 name = "occurrence"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
 ]
@@ -4136,6 +4223,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "os"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "fs4",
  "junction",
@@ -4414,6 +4502,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "ply"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "doc-path",
@@ -4426,6 +4515,7 @@ dependencies = [
 [[package]]
 name = "ply-macros"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "doc-path",
  "proc-macro2",
@@ -4496,6 +4586,7 @@ dependencies = [
 [[package]]
 name = "presentation"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "fluent-bundle",
@@ -4541,6 +4632,7 @@ dependencies = [
 [[package]]
 name = "process-env"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "os",
 ]
@@ -4559,6 +4651,7 @@ dependencies = [
 [[package]]
 name = "project-dir"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -4598,7 +4691,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
  "heck 0.5.0",
- "itertools 0.13.0",
+ "itertools 0.14.0",
  "log",
  "multimap",
  "petgraph",
@@ -4617,7 +4710,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.13.0",
+ "itertools 0.14.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -4706,6 +4799,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rand"
+version = "0.10.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
+dependencies = [
+ "chacha20",
+ "getrandom 0.4.3",
+ "rand_core 0.10.1",
+]
+
+[[package]]
 name = "rand_chacha"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4742,6 +4846,12 @@ checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
 dependencies = [
  "getrandom 0.3.4",
 ]
+
+[[package]]
+name = "rand_core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "ratatui"
@@ -5156,6 +5266,7 @@ dependencies = [
 [[package]]
 name = "run-within"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "file-system",
@@ -5252,7 +5363,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5500,6 +5611,7 @@ dependencies = [
 [[package]]
 name = "secret-mask"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 
 [[package]]
 name = "security-framework"
@@ -5616,6 +5728,26 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "serde_nanos"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a93142f0367a4cc53ae0fead1bcda39e85beccfad3dcd717656cacab94b12985"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "serde_repr"
+version = "0.1.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d3b1629de253c70a0508c3899572da79ca359fdab27c7920ff00406df418906"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -6492,10 +6624,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6505,12 +6637,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "test-dir"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 
 [[package]]
 name = "text-size"
@@ -6580,6 +6713,7 @@ dependencies = [
 [[package]]
 name = "tidemark"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
 ]
@@ -6587,6 +6721,7 @@ dependencies = [
 [[package]]
 name = "tidemark-files"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "coded-diagnostic",
  "doc-path",
@@ -6599,6 +6734,7 @@ dependencies = [
 [[package]]
 name = "tidemark-prost"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "prost",
  "tidemark",
@@ -6607,6 +6743,7 @@ dependencies = [
 [[package]]
 name = "tidemark-yaml"
 version = "0.1.0"
+source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
 dependencies = [
  "doc-path",
  "rowan",
@@ -6982,6 +7119,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "tryhard"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9fe58ebd5edd976e0fe0f8a14d2a04b7c81ef153ea9a54eebc42e67c2c23b4e5"
+dependencies = [
+ "pin-project-lite",
+ "tokio",
+]
+
+[[package]]
 name = "type-map"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7329,7 +7476,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

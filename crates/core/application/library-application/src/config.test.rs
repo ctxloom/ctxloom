@@ -144,6 +144,16 @@ fn test_the_drain_timeout_is_the_span_the_config_says() {
     );
 }
 
+/// daemon.broker (owner, 2026-12-10): the supervisor runs the broker only
+/// where the home config says `on`; unsaid or `off`, it does not.
+#[test]
+fn test_the_broker_is_off_unless_the_config_says_on() {
+    assert!(!config("editor:\n  command: vim\n").broker_on());
+    assert!(!config("daemon:\n  broker: off\n").broker_on());
+    assert!(config("daemon:\n  broker: on\n").broker_on());
+    assert!(!config("daemon:\n  drain_timeout: 5m\n").broker_on());
+}
+
 // output.dir (rulings 89, 106): `ctxloom/` unless it says otherwise, as it
 // was written (the project root it is relative to is the caller's).
 #[test]

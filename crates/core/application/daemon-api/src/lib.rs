@@ -134,7 +134,8 @@ pub use runner_attach::{
     Backlogged, HelloMissing, IdMalformed, NotAttached, OpenMissing, StreamMissing, WriteEmpty,
 };
 pub use server::{
-    About, Answer, Api, Calls, DaemonLog, Glance, Harps, Hosting, Observing, Parts, SessionStates,
+    About, Answer, Api, BrokerLinks, Calls, DaemonLog, Glance, Harps, Hosting, Observing, Parts,
+    SessionStates,
 };
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).

@@ -1,0 +1,24 @@
+# The nats-server the supervisor runs as the daemon server's sibling when
+# `daemon.broker` is `on`: ctxloom's own pin, matched to the version angzarr
+# tests its NATS adapter against (angzarr tells ctxloom when its version
+# moves). `just nats-server` (scripts/nats-server.sh) fetches it into
+# target/nats-server/<version>/; `just install` places it beside ctxloom. The
+# SHA-256s are the release's SHA256SUMS, of the archive. Move it on purpose,
+# in a commit of its own, with `scripts/nats-notices.sh generate` (the gate
+# `lint-nats-notices` fails on a pin the notices were not generated for).
+# The binary-sha256 rows are the SHA-256 of the nats-server file inside each
+# archive (the file `just install` places beside ctxloom), which `ctxloom
+# doctor` checks the installed one against.
+# The windows-amd64 row is read from the release's SHA256SUMS and is
+# unverified: no Windows machine has run this archive.
+version=v2.14.10
+sha256-linux-amd64=464f118a8aecf293e405514c1ab2c197a5d9209e58e36a5d05ad9577e5ee9b99
+sha256-linux-arm64=d86b596f7fb232e3ba297b5fb9d342d72af1e51feb37d9f777e54f3e02906451
+sha256-darwin-amd64=6f8112b3f739b351798eda9e21d242b59598bca1292685d1c8bcc5f75f2389c9
+sha256-darwin-arm64=b0d66c4461596cc4f09fb2a289eed19ecab6374130a108b586f46ea1a61615e8
+sha256-windows-amd64=883dd335053d92198fa57e16204109b7e5efb16bd906d2ec2250f2c7454d810b
+binary-sha256-linux-amd64=23d9e784fa45087238a5ff368632947f483fea09068f98b813df31faf908182e
+binary-sha256-linux-arm64=157aeb34db221754ad66101ab02629e7e8349db6d32436e94f52b8bcc2951b47
+binary-sha256-darwin-amd64=5a57e834c399a86d5ef9aecfddc02d9e13ec15b66ed81d737db4d80194745715
+binary-sha256-darwin-arm64=15bd74b9ba5d810c7836953b1f34bbcd2f6b355ac3e3669152d141da02d8f0cf
+binary-sha256-windows-amd64=f292d96a501bb12b315a84b10e5d8bdf0441c77b667edcf3223eda99115a2978

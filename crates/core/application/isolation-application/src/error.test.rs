@@ -2,9 +2,7 @@
 
 use super::{diagnostic_samples, CATALOGS};
 
-// Every sample says its code (Display is the code then the args, never
-// English), its catalog message uses exactly its args, and the samples are
-// not empty.
+/// Every diagnostic prints its stable code rather than English, and its catalog message references exactly the args the diagnostic carries, so no placeholder is missing or unused.
 #[test]
 fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     let catalogs: Vec<&str> = CATALOGS.iter().map(|c| c.1).collect();
@@ -37,8 +35,7 @@ fn every_sample_displays_its_code_and_its_message_uses_exactly_its_args() {
     }
 }
 
-// A session a worktree keeps is a decline (48): nothing was removed, and the
-// state, not ctxloom, forbade it.
+/// Refusing to remove a session that its worktrees keep is a decline (exit REFUSED) with its own code, since the state, not ctxloom, forbade it.
 #[test]
 fn a_session_its_worktrees_keep_is_refused() {
     use exit_code::{Exit, ExitClass};

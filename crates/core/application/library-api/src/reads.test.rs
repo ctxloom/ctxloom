@@ -42,6 +42,7 @@ fn library(layers: &[&str]) -> library_application::Library {
     .library()
 }
 
+/// Agents are answered as resources under the parent, each with its engine resource and whether it is the default.
 #[test]
 fn the_agents_are_answered_under_the_parent_the_default_marked() {
     let listed = list_agents(
@@ -59,6 +60,7 @@ fn the_agents_are_answered_under_the_parent_the_default_marked() {
     assert_eq!(dev.default, Some(true));
 }
 
+/// With no agents configured the listing is empty, not an error.
 #[test]
 fn no_agent_is_an_empty_listing() {
     let listed = list_agents(
@@ -72,6 +74,7 @@ fn no_agent_is_an_empty_listing() {
     assert!(listed.agents.is_empty());
 }
 
+/// Profiles are answered below the bundle that ships them.
 #[test]
 fn the_profiles_are_answered_below_the_bundle_that_ships_them() {
     let listed = list_profiles(
@@ -89,6 +92,7 @@ fn the_profiles_are_answered_below_the_bundle_that_ships_them() {
     );
 }
 
+/// Skills are answered below their bundle with their tags and both their id and frontmatter display name.
 #[test]
 fn the_skills_are_answered_with_their_tags_below_their_bundle() {
     let listed = list_skills(
@@ -118,6 +122,7 @@ fn the_skills_are_answered_with_their_tags_below_their_bundle() {
     );
 }
 
+/// An MCP server is answered by its name; a bundle with a single server answers it whatever id is asked, and a bundle without one is a missing view.
 #[test]
 fn a_bundles_server_is_answered_by_its_own_name() {
     let lib = library(&["schema_version: 9\n"]);
@@ -143,6 +148,7 @@ fn a_bundles_server_is_answered_by_its_own_name() {
     ));
 }
 
+/// Asking for an item path as a content view of a bundle is refused as the view refuses it.
 #[test]
 fn a_bundle_views_item_path_is_refused_as_the_view_refuses_it() {
     let lib = library(&["schema_version: 9\n"]);
@@ -161,6 +167,7 @@ fn a_bundle_views_item_path_is_refused_as_the_view_refuses_it() {
     );
 }
 
+/// The loadout is ctxloom's own, answered under the parent with its run bundle's version, tags, author and session-endpoint MCP server.
 #[test]
 fn the_loadout_is_ctxloom_s_own_answered_under_the_parent() {
     let read = get_loadout(
@@ -185,6 +192,7 @@ fn the_loadout_is_ctxloom_s_own_answered_under_the_parent() {
     );
 }
 
+/// Outside a project the loadout is answered under the home's parent.
 #[test]
 fn outside_a_project_the_loadout_is_the_home_s() {
     let loadout = get_loadout(
@@ -206,6 +214,7 @@ fn keys(document: &Option<daemon_proto::google::protobuf::Value>) -> Vec<String>
     }
 }
 
+/// The effective config is answered whole or as one named section under the parent.
 #[test]
 fn the_config_is_answered_whole_or_one_section_under_the_parent() {
     use daemon_proto::v1::{config::View, GetConfigRequest};
@@ -227,6 +236,7 @@ fn the_config_is_answered_whole_or_one_section_under_the_parent() {
     assert!(whole.contains(&"schema_version".to_string()), "{whole:?}");
 }
 
+/// Only the set view asks for what the layers explicitly set; the effective and unspecified views do not.
 #[test]
 fn only_the_set_view_asks_for_what_the_layers_set() {
     use daemon_proto::v1::{config::View, GetConfigRequest};
@@ -241,6 +251,7 @@ fn only_the_set_view_asks_for_what_the_layers_set() {
     assert!(!asked(View::Unspecified));
 }
 
+/// A read carries the request's degraded, no-companions and config-set flags, and a library notice becomes a wire notice with a code and its text.
 #[test]
 fn a_read_s_flags_and_notices_are_carried_as_the_request_and_answer_say_them() {
     let flags = Flags {
@@ -272,8 +283,7 @@ fn notice(code: &str, reference: &str) -> daemon_proto::v1::Notice {
     }
 }
 
-/// Library warnings are said in full by `doctor` alone: any other command
-/// that reads three stale distilled forms says one line, their count.
+/// Any command other than doctor says stale distilled forms as one count line instead of one notice each, leaving other notices as they were.
 #[test]
 fn test_stale_distilled_notices_are_said_as_one_count_line() {
     use coded_diagnostic::Diagnostic;
@@ -298,6 +308,7 @@ fn test_stale_distilled_notices_are_said_as_one_count_line() {
     );
 }
 
+/// When no stale-distilled notice is present no count line is added.
 #[test]
 fn test_no_stale_notice_says_no_count_line() {
     use coded_diagnostic::Diagnostic;
@@ -306,9 +317,7 @@ fn test_no_stale_notice_says_no_count_line() {
     assert_eq!(said[0].code(), "library-application-mcp-server-shadowed");
 }
 
-// Only a session's own MCP server holds a launch's context: its
-// `context_assemble` is assembled without the companions' fragments again; a
-// CLI's `context assemble` is the whole context (ungraded-appetite).
+/// Only a session's own MCP server asks as a launched session, so its context_assemble leaves out the companions' fragments again, while a CLI assemble is the whole context.
 #[test]
 fn only_a_sessions_mcp_server_asks_as_a_launched_session() {
     use daemon_proto::v1;

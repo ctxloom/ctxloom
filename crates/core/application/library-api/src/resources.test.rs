@@ -2,6 +2,7 @@ use daemon_proto::google::protobuf::value::Kind;
 
 use super::{agent, document, engine_ref, profile_id, profile_name, skill_name};
 
+/// A JSON document converts to the protobuf value with objects, lists, numbers, booleans and nulls kept as such.
 #[test]
 fn a_document_keeps_its_shape() {
     let value = document(&serde_json::json!({"allow": ["Read"], "n": 2, "on": true, "x": null}));
@@ -20,6 +21,7 @@ fn a_document_keeps_its_shape() {
     assert!(matches!(fields.fields["x"].kind, Some(Kind::NullValue(_))));
 }
 
+/// An agent that names no engine references none, and a named engine becomes an engine resource name.
 #[test]
 fn an_agent_that_names_no_engine_references_none() {
     assert_eq!(engine_ref("users/me", ""), "");
@@ -29,6 +31,7 @@ fn an_agent_that_names_no_engine_references_none() {
     );
 }
 
+/// A profile id is read from its reference and the profile is named below its bundle, the project's own bundle when none is given.
 #[test]
 fn a_profile_is_named_below_its_bundle_the_project_s_own_for_none() {
     assert_eq!(profile_id("demo#profiles/dev"), "dev");
@@ -43,6 +46,7 @@ fn a_profile_is_named_below_its_bundle_the_project_s_own_for_none() {
     );
 }
 
+/// A skill is named below the bundle that ships it.
 #[test]
 fn a_skill_is_named_below_its_bundle() {
     assert_eq!(
@@ -68,6 +72,7 @@ fn item_list(kind: &str) -> library_application::ItemList {
     }
 }
 
+/// Listed commands and fragments are named below their bundle and keep their reference and tags.
 #[test]
 fn a_listed_item_is_named_below_its_bundle_and_keeps_its_tags() {
     let commands = super::commands("projects/p", &item_list("command"));
@@ -85,6 +90,7 @@ fn a_listed_item_is_named_below_its_bundle_and_keeps_its_tags() {
     assert_eq!(fragments.fragments[0].tags, ["go"]);
 }
 
+/// A shown item carries its name, reference, body, whether the body is distilled and its distilled state, as a command and as a fragment.
 #[test]
 fn a_shown_item_is_its_whole_resource() {
     let show = library_application::ItemShow {
@@ -112,6 +118,7 @@ fn a_shown_item_is_its_whole_resource() {
     );
 }
 
+/// A premise index names each fragment by resource name where it has a reference and keeps a bare name as written.
 #[test]
 fn a_premise_index_names_each_fragment() {
     let premises = library_application::Premises {
@@ -137,9 +144,7 @@ fn a_premise_index_names_each_fragment() {
     assert_eq!(index.fragments[1].fragment, "no reference");
 }
 
-// step 10a U2 (owner ruling 2026-11-17): a profile's message carries its
-// select_tags, fragments (an item reference by its resource name, a bare
-// name as written), hooks and deny_tools
+/// A profile's message carries its selecting tags, fragments with priorities (references as resource names, bare names as written), unified and engine-specific hooks and denied tools; a profile with no hooks carries none.
 #[test]
 fn a_profile_s_message_carries_its_selecting_tags_fragments_hooks_and_denied_tools() {
     use library_application::{FragmentRef, Hook, ProfileHooks, ProfileShow};
@@ -210,6 +215,7 @@ fn a_profile_s_message_carries_its_selecting_tags_fragments_hooks_and_denied_too
     assert_eq!(none.hooks, None, "a profile with no hooks carries none");
 }
 
+/// A loadout is its run bundle field for field, with version, tags in order, author and MCP servers.
 #[test]
 fn a_loadout_is_its_run_bundle_field_for_field() {
     use library_application::loadout::{OwnLoadout, OwnServer};
@@ -281,6 +287,7 @@ fn listed_row() -> BundleRow {
     }
 }
 
+/// A listed bundle carries every field of its row, derives its origin from the catalog text, and says nothing about being held when it is not.
 #[test]
 fn a_listed_bundle_carries_every_field_of_its_row() {
     let list = BundleList {
@@ -320,6 +327,7 @@ fn a_listed_bundle_carries_every_field_of_its_row() {
     assert_eq!(builtin.held, None, "a bundle not held says nothing");
 }
 
+/// A count too large for the API's 32-bit width saturates at the maximum.
 #[test]
 fn a_count_saturates_at_the_api_s_width() {
     assert_eq!(super::count(5), 5);
@@ -344,6 +352,7 @@ fn agent_row() -> AgentRow {
     }
 }
 
+/// An agent carries its engine and profile resources, runtime, driving, env and session home, and each engine block with its model, effort and permissions.
 #[test]
 fn an_agent_carries_its_binding_and_its_engine_blocks() {
     let listed = super::agents(P, &[agent_row()], "other");
@@ -450,12 +459,14 @@ fn assert_settings(s: &v1::AgentSettings) {
     assert_eq!(sourced(&s.approval_timeout), ("30s", "default"));
 }
 
+/// Each agent setting is carried with the source it came from, and an unset effort is empty with its default source.
 #[test]
 fn an_agent_s_settings_carry_each_value_with_its_source() {
     assert_settings(&super::settings(&agent_settings()));
     assert_eq!(sourced(&super::text("v", "s")), ("v", "s"));
 }
 
+/// A shown agent carries its definition beside what it resolves to, any resolution or requirements error, its requirements and what its engine cannot carry.
 #[test]
 fn a_shown_agent_carries_what_it_resolves_to_beside_its_definition() {
     let show = AgentShow {
@@ -570,6 +581,7 @@ fn engine_row() -> EngineRow {
     }
 }
 
+/// An engine carries what its agents share (command, session home, runtime, env, approval timeout, auth) and each agent's own settings.
 #[test]
 fn an_engine_carries_what_its_agents_share_and_each_agent() {
     let listed = super::engines(P, &[engine_row()]);
@@ -605,6 +617,7 @@ fn an_engine_carries_what_its_agents_share_and_each_agent() {
     );
 }
 
+/// An engine's auth carries its selected type, its blocks and a state of present, missing, not needed or unspecified.
 #[test]
 fn an_engine_s_auth_is_its_type_its_blocks_and_its_state() {
     use v1::engine_auth::State;
@@ -637,6 +650,7 @@ fn mcp_row() -> McpRow {
     }
 }
 
+/// A shown MCP server carries its name below its bundle, command, args, env, URL, who serves it, notes and installation.
 #[test]
 fn a_shown_server_carries_every_field() {
     let shown = super::servers_shown(
@@ -662,6 +676,7 @@ fn a_shown_server_carries_every_field() {
     );
 }
 
+/// A listed MCP server carries its name below its bundle, command, args, URL and who serves it.
 #[test]
 fn a_listed_server_carries_its_listed_fields() {
     let listed = super::servers_listed(
@@ -685,6 +700,7 @@ fn a_listed_server_carries_its_listed_fields() {
     assert_eq!(s.served_by, "elsewhere");
 }
 
+/// A search names each local hit as a resource, keeps a hit that cannot be located under its own name, and carries each remote find with its pull reference and counts.
 #[test]
 fn a_search_names_each_local_hit_and_keeps_each_remote_find() {
     let results = SearchResults {
@@ -748,6 +764,7 @@ fn a_search_names_each_local_hit_and_keeps_each_remote_find() {
     assert_eq!(remote.pull_reference, "acme/rules");
 }
 
+/// Each kind word maps to its item kind and collection and back, and an unknown word is unspecified.
 #[test]
 fn each_kind_word_is_its_item_kind_and_back() {
     let kinds = [
@@ -766,6 +783,7 @@ fn each_kind_word_is_its_item_kind_and_back() {
     assert_eq!(super::kind_word(v1::ItemKind::Unspecified as i32), "");
 }
 
+/// A config is answered as its document under the parent's config name.
 #[test]
 fn a_config_is_its_document_under_the_parent() {
     let shown = library_application::ConfigShown {
@@ -780,6 +798,7 @@ fn a_config_is_its_document_under_the_parent() {
     );
 }
 
+/// A shown distilled form is fresh when a distilled form exists, stale when only a stale one does, and none otherwise.
 #[test]
 fn a_shown_distilled_form_is_stale_fresh_or_none() {
     use v1::DistilledState as S;
@@ -847,6 +866,7 @@ fn shown_bundle() -> BundleShow {
     }
 }
 
+/// A shown bundle carries its listing's fields plus its own author, notes, installation, version, description, tags and path, the show's path winning over the listing's.
 #[test]
 fn a_shown_bundle_carries_its_listing_and_its_own_fields() {
     let b = super::bundle_shown(P, &shown_bundle());
@@ -869,6 +889,7 @@ fn a_shown_bundle_carries_its_listing_and_its_own_fields() {
     assert_eq!(b.hooks, ["pre_tool"]);
 }
 
+/// A shown bundle's fragments and commands carry their tags, preview, distilled state, no-distill flag and premise or description.
 #[test]
 fn a_shown_bundle_s_fragments_and_commands_carry_every_field() {
     let b = super::bundle_shown(P, &shown_bundle());
@@ -887,6 +908,7 @@ fn a_shown_bundle_s_fragments_and_commands_carry_every_field() {
     assert_eq!(c.no_distill, Some(true));
 }
 
+/// A shown bundle's skills and MCP servers carry their tags, notes, path, command, args, env and installation.
 #[test]
 fn a_shown_bundle_s_skills_and_servers_carry_every_field() {
     let b = super::bundle_shown(P, &shown_bundle());
@@ -904,6 +926,7 @@ fn a_shown_bundle_s_skills_and_servers_carry_every_field() {
     assert_eq!((m.notes.as_str(), m.installation.as_str()), ("MN", "MI"));
 }
 
+/// A viewed bundle carries its files in order with their content, and a view of nothing has no files.
 #[test]
 fn a_viewed_bundle_carries_its_files_in_order() {
     let view = |viewed| BundleView {
@@ -972,6 +995,7 @@ fn a_plan() -> library_application::DryRun {
     plan
 }
 
+/// A planned run carries the plan's agent, engine and profiles named under the parent, with its context, tokens, findings, settings, workspace and runtime, settled axes, prompt and fragments.
 #[test]
 fn a_planned_run_carries_the_plan_named_under_its_parent() {
     let run = super::planned(Some(P), &a_plan());
@@ -1007,6 +1031,7 @@ fn a_planned_run_carries_the_plan_named_under_its_parent() {
     assert_eq!(super::planned(Some(P), &nameless).engine, "");
 }
 
+/// A planned run with no parent keeps the configured agent and engine text instead of resource names.
 #[test]
 fn a_planned_run_with_no_parent_keeps_its_configured_text() {
     let run = super::planned(None, &a_plan());
@@ -1015,6 +1040,7 @@ fn a_planned_run_with_no_parent_keeps_its_configured_text() {
     assert_eq!(run.engine, "claude-code");
 }
 
+/// A listed profile carries every field of its row, named below the remote bundle that ships it, with parents as resource names.
 #[test]
 fn a_listed_profile_carries_every_field_of_its_row() {
     let list = ProfileList {
@@ -1043,6 +1069,7 @@ fn a_listed_profile_carries_every_field_of_its_row() {
     assert_eq!(p.path, "/p/dev.yaml");
 }
 
+/// A shown profile carries its description, parents, tags, bundles, variables, exclusions, path and default flag.
 #[test]
 fn a_shown_profile_carries_every_field() {
     let show = ProfileShow {
@@ -1071,6 +1098,7 @@ fn a_shown_profile_carries_every_field() {
     assert_eq!(p.default, Some(true));
 }
 
+/// A profile with unified hooks and no engine-specific ones carries the unified hooks and an empty ext.
 #[test]
 fn a_profile_with_unified_hooks_alone_carries_them() {
     let mut hooks = library_application::ProfileHooks::default();
@@ -1083,6 +1111,7 @@ fn a_profile_with_unified_hooks_alone_carries_them() {
     assert!(mapped.ext.is_empty());
 }
 
+/// A skill carries every field and its file count, with each file marked executable from its mode.
 #[test]
 fn a_skill_carries_every_field_its_files_executable_by_their_mode() {
     let show = SkillShow {
@@ -1124,6 +1153,7 @@ fn a_skill_carries_every_field_its_files_executable_by_their_mode() {
     assert_eq!(files, [("run.sh", "aa", true), ("SKILL.md", "bb", false)]);
 }
 
+/// A listed skill is named below its bundle and carries its description and file count.
 #[test]
 fn a_listed_skill_carries_its_description_and_file_count() {
     let list = SkillList {
@@ -1144,6 +1174,7 @@ fn a_listed_skill_carries_its_description_and_file_count() {
     assert_eq!(s.file_count, 3);
 }
 
+/// A companion is named under the parent with its binary, whether it resolves and its enabled or disabled state.
 #[test]
 fn a_companion_is_named_under_the_parent_with_its_state() {
     let rows = [
@@ -1176,6 +1207,7 @@ fn a_companion_is_named_under_the_parent_with_its_state() {
     );
 }
 
+/// A listed command keeps its reference, and a shown fragment keeps its reference, body and distilled flag.
 #[test]
 fn a_listed_command_keeps_its_reference_and_a_fragment_its_body() {
     let commands = super::commands(P, &item_list("command"));
@@ -1196,6 +1228,7 @@ fn a_listed_command_keeps_its_reference_and_a_fragment_its_body() {
     assert!(fragment.body_is_distilled);
 }
 
+/// An assembly names the fragments and profiles it used, marks each as distilled or original, and keeps missing fragments, missing tags and premised entries.
 #[test]
 fn an_assembly_names_what_it_used_and_keeps_what_it_did_not_find() {
     let assembled = library_application::Assembled {
@@ -1261,8 +1294,7 @@ fn an_assembly_names_what_it_used_and_keeps_what_it_did_not_find() {
     );
 }
 
-// The listing answers what an agent says it is for, in the resource's
-// `description`; one that says nothing answers empty.
+/// An agent resource carries the description its binding gives, and answers empty when it gives none.
 #[test]
 fn an_agent_resource_carries_its_binding_s_description() {
     let said = AgentRow {
@@ -1276,9 +1308,7 @@ fn an_agent_resource_carries_its_binding_s_description() {
     assert_eq!(agent("users/me", &agent_row(), "").description, "");
 }
 
-// A plan's finding crosses as its typed cause (code and args) beside its
-// English, so the client renders it from its own catalog; one with no cause
-// carries none.
+/// A plan finding crosses with its typed cause (code and args) beside its English so the client can render from its own catalog; one with no cause carries none.
 #[test]
 fn a_finding_crosses_as_its_typed_cause_where_it_has_one() {
     let row = |cause| library_application::FindingRow {

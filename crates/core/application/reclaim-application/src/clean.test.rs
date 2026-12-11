@@ -50,6 +50,7 @@ fn cleaner(trees: &[(&str, u64)]) -> (Arc<Mem>, Cleaner) {
     (mem.clone(), Cleaner::new(mem))
 }
 
+/// Without confirmation the clean only reports: it measures each target, removes nothing and says how each is rebuilt.
 #[test]
 fn a_report_removes_nothing_and_names_each_rebuild() {
     let (mem, cleaner) = cleaner(&[("cache/context", 10), ("cache/repos", 5)]);
@@ -63,6 +64,7 @@ fn a_report_removes_nothing_and_names_each_rebuild() {
     assert_eq!(context.rebuild, "ctxloom run (a launch rewrites it)");
 }
 
+/// A cache target that does not exist is reported absent and counts no bytes.
 #[test]
 fn an_absent_target_is_reported_absent() {
     let (_, cleaner) = cleaner(&[]);
@@ -72,6 +74,7 @@ fn an_absent_target_is_reported_absent() {
     assert_eq!(report.bytes, 0);
 }
 
+/// With confirmation the clean removes each present target and marks it removed.
 #[test]
 fn yes_removes_what_it_reported() {
     let (mem, cleaner) = cleaner(&[("cache/context", 10), ("cache/bundles", 1)]);
@@ -81,9 +84,7 @@ fn yes_removes_what_it_reported() {
     assert_eq!(report.targets.iter().filter(|t| t.removed).count(), 2);
 }
 
-// Owner ruling 2026-11-12: a target's path is the app dir joined with the
-// platform's separator, one segment at a time (`/work/.ctxloom/cache/context`
-// on unix, `\` throughout on Windows), never a `/` pasted on.
+/// A target's path is the app dir joined segment by segment with the platform separator, never a pasted-on slash.
 #[test]
 fn a_targets_path_is_joined_as_the_platform_joins_it() {
     let (_, cleaner) = cleaner(&[]);

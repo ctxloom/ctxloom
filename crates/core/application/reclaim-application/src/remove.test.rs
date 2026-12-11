@@ -136,7 +136,7 @@ fn kept_counts(kept: &Option<IsolationError>) -> Option<(u64, u64)> {
     }
 }
 
-// The clean worktrees go, and only then the session.
+/// Both parts are planned first, then the clean worktrees are removed, and only then is the session destroyed.
 #[test]
 fn the_clean_worktrees_are_removed_and_only_then_the_session_destroyed() {
     let mut fake = Fake {
@@ -159,7 +159,7 @@ fn the_clean_worktrees_are_removed_and_only_then_the_session_destroyed() {
     assert!(done.kept.is_none());
 }
 
-// The safety scenario: a worktree with work in it keeps its whole session.
+/// A worktree holding work keeps its whole session: the plan reports it as kept and nothing is applied.
 #[test]
 fn a_spared_worktree_keeps_the_whole_session_and_nothing_is_applied() {
     let mut fake = Fake {
@@ -172,7 +172,7 @@ fn a_spared_worktree_keeps_the_whole_session_and_nothing_is_applied() {
     assert_eq!(fake.log, ["worktrees plan", "remove plan"]);
 }
 
-// --even-if-live is the session's override; it reaches no worktree.
+/// A skipped worktree keeps the session whether or not --even-if-live is given, since that override reaches no worktree.
 #[test]
 fn a_skipped_worktree_keeps_the_session_even_if_live() {
     for even_if_live in [false, true] {
@@ -187,7 +187,7 @@ fn a_skipped_worktree_keeps_the_session_even_if_live() {
     }
 }
 
-// A preview refuses as the removal would.
+/// A preview refuses as the removal would when a worktree keeps the session, and applies nothing.
 #[test]
 fn a_preview_a_worktree_keeps_is_kept_and_applies_nothing() {
     let mut fake = Fake {
@@ -199,7 +199,7 @@ fn a_preview_a_worktree_keeps_is_kept_and_applies_nothing() {
     assert_eq!(fake.log, ["worktrees plan", "remove plan"]);
 }
 
-// A clean preview plans both, and applies neither.
+/// A preview over clean worktrees plans both parts and applies neither.
 #[test]
 fn a_clean_preview_applies_nothing() {
     let mut fake = Fake {
@@ -211,8 +211,7 @@ fn a_clean_preview_applies_nothing() {
     assert_eq!(fake.log, ["worktrees plan", "remove plan"]);
 }
 
-// A worktree that went dirty between the plan and its removal keeps the
-// session.
+/// A worktree that went dirty between plan and removal keeps the session, which is then not destroyed.
 #[test]
 fn a_worktree_left_at_its_removal_keeps_the_session() {
     let mut fake = Fake {
@@ -229,8 +228,7 @@ fn a_worktree_left_at_its_removal_keeps_the_session() {
     );
 }
 
-// A session the sessions use case refuses reaps nothing; its worktrees are
-// still reported.
+/// When the sessions layer refuses the removal no worktree is reaped, but the worktrees are still reported.
 #[test]
 fn a_refused_session_reaps_nothing_and_reports_its_worktrees() {
     let mut fake = Fake {
@@ -247,7 +245,7 @@ fn a_refused_session_reaps_nothing_and_reports_its_worktrees() {
     assert_eq!(fake.log, ["worktrees plan", "remove plan"]);
 }
 
-// A session with no directory has no worktrees, and is removed as ever.
+/// A session with no directory has no worktrees and is removed as an ordinary session.
 #[test]
 fn a_session_with_no_worktrees_is_the_sessions_removal_alone() {
     let mut fake = Fake::default();
@@ -257,7 +255,7 @@ fn a_session_with_no_worktrees_is_the_sessions_removal_alone() {
     assert_eq!(fake.log, ["worktrees plan", "remove plan", "remove apply"]);
 }
 
-// An empty report is no worktrees either.
+/// An empty worktree report counts as no worktrees.
 #[test]
 fn an_empty_worktree_report_is_none() {
     let mut fake = Fake {
@@ -269,7 +267,7 @@ fn an_empty_worktree_report_is_none() {
     assert_eq!(fake.log, ["worktrees plan", "remove plan", "remove apply"]);
 }
 
-// A worktree leaf that failed is the removal's failure, and destroys nothing.
+/// A failure in the worktree step fails the removal and the session is never destroyed.
 #[test]
 fn a_worktree_failure_is_the_removals_and_destroys_nothing() {
     let mut fake = Fake {

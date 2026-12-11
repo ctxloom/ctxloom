@@ -2,6 +2,7 @@ use coded_diagnostic::Diagnostic;
 
 use super::NameRefused;
 
+/// Each name refusal has a library-api-prefixed code and a catalog message that mentions every arg it carries.
 #[test]
 fn test_each_refusal_has_a_prefixed_code_and_a_message_using_its_args() {
     let (_, catalog) = crate::EN_US;
@@ -40,6 +41,7 @@ fn test_each_refusal_has_a_prefixed_code_and_a_message_using_its_args() {
     }
 }
 
+/// A foreign-project refusal carries the name, the name's project and the acting project, in that order.
 #[test]
 fn test_a_foreign_name_says_both_projects() {
     let refused = NameRefused::ForeignProject {

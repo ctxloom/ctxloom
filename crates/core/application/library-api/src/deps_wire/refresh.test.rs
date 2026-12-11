@@ -31,8 +31,7 @@ fn refresh(wrote: &[&str], released: &[&str], refused: &[&str]) -> Refresh {
     }
 }
 
-// OD-40, B4: `ProjectRefresh`, each engine by name, a refused kind with
-// its reason and fix in words.
+/// A project-refresh message names each engine as a resource and, for a refused kind, carries the reason in words and the fix.
 #[test]
 fn test_the_message_carries_the_reason_and_fix_of_a_refused_kind() {
     let skipped = view(&refresh(&["hooks"], &[], &["settings"]), &catalog());
@@ -52,6 +51,7 @@ fn test_the_message_carries_the_reason_and_fix_of_a_refused_kind() {
     assert_eq!(message.target, "/p");
 }
 
+/// A refresh counts as applied only when it wrote or released something, never when everything was refused.
 #[test]
 fn test_it_applies_only_when_it_would_write_or_release() {
     let applies_to = |wrote: &[&str], released: &[&str], refused: &[&str]| {

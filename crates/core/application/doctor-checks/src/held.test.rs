@@ -34,6 +34,7 @@ fn hold(name: &str, facts: u64, stamps: &[&str], ago: i64) -> HoldSummary {
     }
 }
 
+/// With nothing held the row is OK, says no fact is held, and offers no remedy.
 #[test]
 fn nothing_held_is_ok() {
     let row = held_facts(&Ok(Vec::new()), OWN, NOW);
@@ -43,8 +44,7 @@ fn nothing_held_is_ok() {
     assert!(row.remedy.is_empty());
 }
 
-// Facts a daemon of their version takes, held a moment: the next command
-// delivers them, so the row informs and warns of nothing.
+/// Facts a daemon of this version can take, held only a moment, are informational: the row names the session, counts, bytes, version and oldest time without a remedy.
 #[test]
 fn facts_a_daemon_of_their_version_takes_held_a_moment_are_info() {
     let row = held_facts(&Ok(vec![hold(NAME, 3, &[OWN], 60)]), OWN, NOW);
@@ -61,14 +61,14 @@ fn facts_a_daemon_of_their_version_takes_held_a_moment_are_info() {
     assert!(row.remedy.is_empty(), "{}", row.remedy);
 }
 
-// An older version's facts are this version's to deliver too (H-Q1 (b)).
+/// Facts held by an older ctxloom are informational, since this version delivers them too.
 #[test]
 fn facts_of_an_older_ctxloom_are_info() {
     let row = held_facts(&Ok(vec![hold(NAME, 1, &["v0.3.9-def5678"], 60)]), OWN, NOW);
     assert_eq!(row.status, Status::Info, "{}", row.detail);
 }
 
-// Held more than an hour: something keeps them from a daemon.
+/// Facts held for more than an hour warn with a remedy because something keeps them from a daemon; exactly an hour is still informational.
 #[test]
 fn facts_held_more_than_an_hour_warn() {
     let row = held_facts(
@@ -92,8 +92,7 @@ fn facts_held_more_than_an_hour_warn() {
     );
 }
 
-// H-Q7 (a): facts of a newer ctxloom than this one, which no daemon of this
-// version takes (a downgrade), warn, naming the newer version.
+/// Facts of a newer ctxloom than this one, which no daemon of this version takes after a downgrade, warn and name the newer version.
 #[test]
 fn facts_of_a_newer_ctxloom_warn_naming_it() {
     let row = held_facts(&Ok(vec![hold(NAME, 3, &["v0.5.0-fed4321"], 60)]), OWN, NOW);
@@ -103,6 +102,7 @@ fn facts_of_a_newer_ctxloom_warn_naming_it() {
     }
 }
 
+/// Dropped facts, set-aside parts, an unreadable hold and a torn tail each warn with their own wording and a remedy.
 #[test]
 fn gaps_set_aside_parts_an_unreadable_hold_and_a_bad_tail_each_warn() {
     let gapped = HoldSummary {
@@ -137,7 +137,7 @@ fn gaps_set_aside_parts_an_unreadable_hold_and_a_bad_tail_each_warn() {
     }
 }
 
-// A hold whose session no fact names is named by its root.
+/// A hold with no session name is identified by its root id.
 #[test]
 fn a_hold_no_fact_names_is_named_by_its_root() {
     let summary = HoldSummary {
@@ -150,7 +150,7 @@ fn a_hold_no_fact_names_is_named_by_its_root() {
     assert!(row.detail.contains(&root), "{}", row.detail);
 }
 
-// Every hold is named; one warning makes the row a warning.
+/// Every hold is named in the row, and one warning among them makes the whole row a warning.
 #[test]
 fn each_hold_is_named_and_one_warning_warns() {
     let other = "projects/calm-otter/sessions/amber-swift-owl";
@@ -167,6 +167,7 @@ fn each_hold_is_named_and_one_warning_warns() {
     assert!(row.detail.contains("amber-swift-owl"), "{}", row.detail);
 }
 
+/// When the holds cannot be read the row warns and carries the underlying error.
 #[test]
 fn holds_that_cannot_be_read_warn_saying_why() {
     let row = held_facts(

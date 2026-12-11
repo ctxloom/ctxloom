@@ -12,6 +12,7 @@ const NOW: Timestamp = Timestamp {
     nanos: 7,
 };
 
+/// An age span such as 30d, 12w, 1h30m or 1.5h resolves to that long before now, keeping now's nanoseconds.
 #[test]
 fn an_age_is_that_long_before_now() {
     for (text, seconds) in [
@@ -31,18 +32,21 @@ fn an_age_is_that_long_before_now() {
     }
 }
 
+/// A calendar date means its midnight in UTC.
 #[test]
 fn a_date_is_its_midnight_in_utc() {
     let at = parse_age("--older-than", "2026-01-01", NOW).unwrap();
     assert_eq!((at.seconds, at.nanos), (1_767_225_600, 0));
 }
 
+/// A date before 1970 resolves to a negative timestamp.
 #[test]
 fn a_date_before_the_epoch_counts_back_from_it() {
     let at = parse_age("--older-than", "1969-12-31", NOW).unwrap();
     assert_eq!((at.seconds, at.nanos), (-86_400, 0));
 }
 
+/// An age that reaches before the epoch borrows from the seconds so the fractional part stays correct.
 #[test]
 fn an_age_reaching_before_the_epoch_keeps_its_fraction_of_a_second() {
     let now = Timestamp {
@@ -67,6 +71,7 @@ fn an_age_reaching_before_the_epoch_keeps_its_fraction_of_a_second() {
     assert_eq!((at.seconds, at.nanos), (-1, 250_000_000));
 }
 
+/// A now before the epoch is used as given, not clamped.
 #[test]
 fn a_now_before_the_epoch_is_read_as_it_is() {
     let now = Timestamp {
@@ -77,6 +82,7 @@ fn a_now_before_the_epoch_is_read_as_it_is() {
     assert_eq!((at.seconds, at.nanos), (-160, 500));
 }
 
+/// A now or span that cannot be represented is refused as out of range rather than wrapping.
 #[test]
 fn an_unrepresentable_now_or_span_is_refused_as_an_overflow() {
     for (now, text) in [
@@ -105,6 +111,7 @@ fn an_unrepresentable_now_or_span_is_refused_as_an_overflow() {
     }
 }
 
+/// Empty, malformed, fractional-day, negative, calendar-unit and invalid-date ages are refused, naming the flag and carrying the specific cause code.
 #[test]
 fn anything_else_is_refused_naming_the_flag_and_why() {
     // The grammar and its refusals are duration-text's (jiff's friendly
@@ -130,7 +137,7 @@ fn anything_else_is_refused_naming_the_flag_and_why() {
     }
 }
 
-// A `now` whose nanoseconds run past a second carries them into its seconds.
+/// A now whose nanoseconds exceed a second carries them into its seconds.
 #[test]
 fn a_now_with_more_than_a_second_of_nanoseconds_carries_them() {
     let now = Timestamp {

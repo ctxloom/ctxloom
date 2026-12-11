@@ -115,8 +115,7 @@ fn launches(interview_code: Option<i32>) -> Launches {
     }
 }
 
-// init.feature: off a terminal init launches nothing and asks nothing (what
-// makes the other scenarios hermetic).
+/// Off a terminal init launches no session, asks no question and reads no prompt, which keeps scripted runs hermetic.
 #[test]
 fn off_a_terminal_nothing_is_launched_or_asked() {
     let (who, sessions) = (person(false, true), launches(Some(0)));
@@ -128,8 +127,7 @@ fn off_a_terminal_nothing_is_launched_or_asked() {
     assert_eq!(*prompts.asked.borrow(), 0, "no prompt is read for nobody");
 }
 
-// j000300: the interview carries ctxloom's own setup guidance and then each
-// enabled companion's, composed in order; nothing replaces anything.
+/// The interview opens with ctxloom's own setup guidance followed by each enabled companion's, in order, separated by rules; blank guidance is dropped and nothing replaces anything.
 #[test]
 fn the_interview_opening_composes_each_companions_setup_guidance_after_ctxlooms() {
     let (who, sessions) = (person(true, false), launches(Some(0)));
@@ -146,8 +144,7 @@ fn the_interview_opening_composes_each_companions_setup_guidance_after_ctxlooms(
     );
 }
 
-// j000200 scenario 2: the interview opens with the setup interview's text,
-// then the offer is made, then her yes restarts her into the configured one.
+/// The interview opens with the catalog's setup text, then offers a restart, and a yes relaunches the user into the configured session.
 #[test]
 fn the_interview_opens_with_the_setup_text_and_a_yes_restarts() {
     let (who, sessions) = (person(true, true), launches(Some(0)));
@@ -163,7 +160,7 @@ fn the_interview_opens_with_the_setup_text_and_a_yes_restarts() {
     assert_eq!(*who.asked.borrow(), vec![RESTART_QUESTION.to_string()]);
 }
 
-// A no (a bare Enter, a closed input) leaves her where she is: one session.
+/// Declining the restart offer leaves the user in place with only the one session launched.
 #[test]
 fn a_no_launches_no_second_session() {
     let (who, sessions) = (person(true, false), launches(Some(0)));
@@ -172,8 +169,7 @@ fn a_no_launches_no_second_session() {
     assert_eq!(sessions.launched.borrow().len(), 1);
 }
 
-// An interview that did not end cleanly (she was killed, the engine failed)
-// has configured an unknown amount: no offer is made.
+/// An interview that exited non-zero or was killed has configured an unknown amount, so no restart is offered.
 #[test]
 fn an_interview_that_did_not_end_cleanly_offers_no_restart() {
     for code in [Some(1), None] {
@@ -185,7 +181,7 @@ fn an_interview_that_did_not_end_cleanly_offers_no_restart() {
     }
 }
 
-// An interview that could not start is the failure, and nothing is asked.
+/// An interview that cannot launch fails with the launch's own exit and asks nothing.
 #[test]
 fn an_interview_that_cannot_start_fails() {
     let who = person(true, true);
@@ -198,10 +194,7 @@ fn an_interview_that_cannot_start_fails() {
     assert!(who.asked.borrow().is_empty());
 }
 
-// Owner ruling 128: the interview opens with what the project's catalog
-// holds; a catalog that has no setup interview (a project bundle `ctxloom`
-// without one overrides the built-in one whole) is refused before anything
-// is launched or asked, with the refusal's own exit.
+/// A catalog with no setup interview is refused with its own exit before anything is launched or asked.
 #[test]
 fn an_interview_the_catalog_lacks_launches_nothing() {
     let (who, sessions) = (person(true, true), launches(Some(0)));

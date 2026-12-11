@@ -389,6 +389,7 @@ fn fixture_over(harps: Vec<&'static str>, inline: bool) -> Fixture {
             },
             idle_limit_seconds: 600,
         },
+        broker: None,
     })
     .destroying(
         Arc::new(Arc::clone(&places)) as Arc<dyn crate::Places>,
@@ -476,11 +477,28 @@ impl Fixture {
             states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
             harps: Arc::new(Offered(Vec::new())),
             about: About::default(),
+            broker: None,
         })
         .destroying(
             Arc::new(Arc::clone(&self.places)) as Arc<dyn crate::Places>,
             Arc::clone(&self.world) as Arc<dyn crate::Purges>,
         )
+    }
+
+    /// An API over this fixture's own models whose daemon is linked to a
+    /// broker as `links` say.
+    pub(crate) fn linked(&self, links: Arc<dyn crate::BrokerLinks>) -> Api<World> {
+        Api::new(Parts {
+            edge: Arc::clone(&self.world),
+            index: self.index.clone(),
+            pending: self.pending.clone(),
+            board: self.board.clone(),
+            hosting: Arc::clone(&self.hosting) as Arc<dyn Hosting>,
+            states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
+            harps: Arc::new(Offered(Vec::new())),
+            about: About::default(),
+            broker: Some(links),
+        })
     }
 
     /// An API over this fixture's own models, its library reads answered
@@ -495,6 +513,7 @@ impl Fixture {
             states: Arc::clone(&self.locks) as Arc<dyn SessionStates>,
             harps: Arc::new(Offered(Vec::new())),
             about: About::default(),
+            broker: None,
         })
         .timelining(self.timelines.clone())
         .reading(libraries)
@@ -2206,4 +2225,31 @@ fn the_api_says_each_lifted_offer_in_its_log_and_an_own_offer_nothing() {
     let said = log.0.lock().unwrap().clone();
     assert_eq!(said.len(), 1);
     assert!(said[0].contains("ctxloom.sessions.v1"), "{said:?}");
+}
+
+struct FakeLink(Option<v1::BrokerLink>);
+
+impl crate::BrokerLinks for FakeLink {
+    fn link(&self) -> Option<v1::BrokerLink> {
+        self.0.clone()
+    }
+}
+
+/// `GetDaemon` carries the daemon's link to its broker as the link says it,
+/// and none where the daemon has none (a home with no broker).
+#[tokio::test]
+async fn get_daemon_carries_the_daemons_link_to_its_broker() {
+    let fixture = fixture_over(Vec::new(), false);
+    let link = v1::BrokerLink {
+        url: "nats://127.0.0.1:4222".to_string(),
+        connected: true,
+        stream: "CTXLOOM".to_string(),
+        prefix: "ctxloom".to_string(),
+        ..v1::BrokerLink::default()
+    };
+    let api = fixture.linked(Arc::new(FakeLink(Some(link.clone()))));
+    assert_eq!(api.get_daemon().await.unwrap().broker, Some(link));
+    let none = fixture.linked(Arc::new(FakeLink(None)));
+    assert_eq!(none.get_daemon().await.unwrap().broker, None);
+    assert_eq!(fixture.api.get_daemon().await.unwrap().broker, None);
 }

@@ -248,8 +248,32 @@ impl Render for Status {
         for run in &daemon.runs {
             writeln!(out, "hosting {} ({})", run.harp, run.session)?;
         }
+        if let Some(link) = &daemon.broker {
+            writeln!(out, "{}", link_words(link))?;
+        }
         broker(out)
     }
+}
+
+/// What `status` says of the daemon's own connection to its broker: where,
+/// whether connected (and since when), and the names ctxloom gave its stream
+/// and subjects. Never the token.
+fn link_words(link: &daemon_proto::v1::BrokerLink) -> String {
+    use time::format_description::well_known::Rfc3339;
+    let since = link
+        .since
+        .as_ref()
+        .and_then(|at| time::OffsetDateTime::from_unix_timestamp(at.seconds).ok())
+        .and_then(|at| at.format(&Rfc3339).ok());
+    let state = match (link.connected, since) {
+        (true, Some(since)) => format!("connected to {} since {since}", link.url),
+        (true, None) => format!("connected to {}", link.url),
+        (false, _) => format!("not connected to {}", link.url),
+    };
+    format!(
+        "broker connection: {state} (stream {}, subjects {}.>)",
+        link.stream, link.prefix
+    )
 }
 
 /// What `status` says of one readiness probe: its outcome, and why when it

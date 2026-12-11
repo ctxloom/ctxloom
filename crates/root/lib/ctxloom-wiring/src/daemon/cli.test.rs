@@ -427,3 +427,74 @@ fn daemon_status_says_the_broker_in_text_and_json() {
         serde_json::json!({"daemons": []})
     );
 }
+
+/// `daemon status` says the daemon's own connection to its broker beside the
+/// supervisor's broker: where, whether connected, since when, and the names
+/// ctxloom gave its stream and subjects; a daemon with none says nothing of
+/// it, and the json carries it in the daemon's record.
+#[test]
+fn daemon_status_says_the_daemons_connection_to_its_broker() {
+    use super::Status;
+    let linked = |connected: bool| daemon_proto::v1::Daemon {
+        pid: 7,
+        version: "v0.1.0-abc1234".to_string(),
+        broker: Some(daemon_proto::v1::BrokerLink {
+            url: "nats://127.0.0.1:4222".to_string(),
+            connected,
+            since: connected.then(|| {
+                angzarr_embedded::Timestamp {
+                    seconds: 1_796_638_500,
+                    nanos: 0,
+                }
+                .into()
+            }),
+            stream: "CTXLOOM".to_string(),
+            prefix: "ctxloom".to_string(),
+        }),
+        ..daemon_proto::v1::Daemon::default()
+    };
+    let text = said_text(&Status(
+        Some(linked(true)),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+    ));
+    assert!(
+        text.contains(
+            "broker connection: connected to nats://127.0.0.1:4222 since 2026-12-07T10:15:00Z"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("stream CTXLOOM, subjects ctxloom.>"),
+        "{text}"
+    );
+    let text = said_text(&Status(
+        Some(linked(false)),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+    ));
+    assert!(
+        text.contains("broker connection: not connected to nats://127.0.0.1:4222"),
+        "{text}"
+    );
+    let plain = daemon_proto::v1::Daemon {
+        pid: 7,
+        ..daemon_proto::v1::Daemon::default()
+    };
+    let text = said_text(&Status(Some(plain), Vec::new(), Vec::new(), None, None));
+    assert!(!text.contains("broker connection"), "{text}");
+    let json = said_json(&Status(
+        Some(linked(true)),
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+    ));
+    assert_eq!(json["daemons"][0]["broker"]["connected"], true, "{json}");
+    assert_eq!(json["daemons"][0]["broker"]["stream"], "CTXLOOM", "{json}");
+    assert!(!json.to_string().contains("token"), "{json}");
+}

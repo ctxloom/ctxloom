@@ -4,6 +4,7 @@
 //! line ([`entry`]), whose wiring (`ctxloom-wiring`) is a client of it and
 //! opens no store.
 
+mod broker_link;
 pub mod containers;
 mod core_link;
 pub use core_link::{

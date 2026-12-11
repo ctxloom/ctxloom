@@ -48,6 +48,7 @@ duration-text.workspace = true
 async-nats.workspace = true
 getrandom.workspace = true
 hex.workspace = true
+time.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
 uuid.workspace = true
 sessions.workspace = true

@@ -368,3 +368,118 @@ pub fn world_without_programs(name: &str) -> World {
 // detailed code 1) is held by the binary's `library_cli_run.test.rs`: every
 // dry run reaches the daemon (owner ruling 2026-11-14), which an in-process
 // test cannot spawn (its program is the test harness).
+
+/// The pinned nats-server (`just nats-server`), found under
+/// `target/nats-server/<version>/` of the first directory above this crate
+/// that holds it, and fetched by the tree's own `scripts/nats-server.sh` when
+/// none does (a staged tree).
+pub fn pinned_nats_server() -> PathBuf {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let under = |root: &Path| {
+        root.join("target/nats-server")
+            .join(crate::daemon::broker_pin::pinned_version())
+            .join("nats-server")
+    };
+    let is_file = |path: &Path| matches!(fs().metadata(path), Ok(meta) if meta.kind == Kind::File);
+    if let Some(found) = manifest.ancestors().map(under).find(|path| is_file(path)) {
+        return found;
+    }
+    let root = manifest
+        .ancestors()
+        .find(|dir| is_file(&dir.join("scripts/nats-server.sh")))
+        .expect("the tree has scripts/nats-server.sh");
+    let fetched = std::process::Command::new(root.join("scripts/nats-server.sh"))
+        .status()
+        .expect("scripts/nats-server.sh runs");
+    assert!(fetched.success(), "run `just nats-server` to fetch the pin");
+    under(root)
+}
+
+/// A real nats-server on 127.0.0.1 taking `token`, its store and ports under
+/// `dir`, killed when dropped: what a test's broker is where it needs one
+/// without the supervisor.
+pub struct NatsFixture {
+    child: std::process::Child,
+    dir: PathBuf,
+    token: String,
+    /// Where it listens.
+    pub url: String,
+}
+
+impl NatsFixture {
+    /// Start one on `port` (a free one when none), waiting for its ports file.
+    pub fn start(dir: &Path, token: &str, port: Option<u16>) -> NatsFixture {
+        mkdirs(dir.join("ports"));
+        let conf = format!(
+            "host: 127.0.0.1\nport: {}\nauthorization {{\n  token: \"{token}\"\n}}\njetstream {{\n  store_dir: \"{}\"\n}}\n",
+            port.map_or("-1".to_string(), |port| port.to_string()),
+            dir.join("store").display()
+        );
+        put_mode(dir.join("nats.conf"), &conf, 0o600);
+        let child = std::process::Command::new(pinned_nats_server())
+            .arg("-c")
+            .arg(dir.join("nats.conf"))
+            .arg("--ports_file_dir")
+            .arg(dir.join("ports"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("a nats-server");
+        let ports = dir
+            .join("ports")
+            .join(format!("nats-server_{}.ports", child.id()));
+        let started = std::time::Instant::now();
+        let url = loop {
+            let said = fs().read(&ports).ok().and_then(|bytes| {
+                let found: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+                found.get("nats")?.get(0)?.as_str().map(str::to_string)
+            });
+            if let Some(url) = said {
+                break url;
+            }
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(20),
+                "no ports file"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        NatsFixture {
+            child,
+            dir: dir.to_path_buf(),
+            token: token.to_string(),
+            url,
+        }
+    }
+
+    /// The port it listens on.
+    pub fn port(&self) -> u16 {
+        self.url
+            .rsplit(':')
+            .next()
+            .and_then(|port| port.parse().ok())
+            .expect("a url with a port")
+    }
+
+    /// Kill it, as a crash does, and wait for it to be gone.
+    pub fn kill(&mut self) {
+        drop(self.child.kill());
+        drop(self.child.wait());
+    }
+
+    /// Start it again on the same port with the same token (a restart).
+    pub fn restart(&mut self) {
+        self.kill();
+        let port = self.port();
+        let dir = self.dir.clone();
+        let token = self.token.clone();
+        let mut fresh = NatsFixture::start(&dir, &token, Some(port));
+        std::mem::swap(&mut self.child, &mut fresh.child);
+    }
+}
+
+impl Drop for NatsFixture {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}

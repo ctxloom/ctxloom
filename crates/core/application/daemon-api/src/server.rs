@@ -177,6 +177,12 @@ pub trait Harps: Send + Sync {
     fn fresh(&self) -> Vec<String>;
 }
 
+/// The daemon's link to the broker its supervisor runs, as `GetDaemon` says
+/// it: none where the home has no broker.
+pub trait BrokerLinks: Send + Sync {
+    fn link(&self) -> Option<v1::BrokerLink>;
+}
+
 /// What the daemon says of itself, fixed at its start.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct About {
@@ -201,6 +207,8 @@ pub struct Parts<E> {
     pub states: Arc<dyn SessionStates>,
     pub harps: Arc<dyn Harps>,
     pub about: About,
+    /// The daemon's connection to its broker, where it has one.
+    pub broker: Option<Arc<dyn BrokerLinks>>,
 }
 
 /// An answer of a use case, boxed: what the API's edge awaits.
@@ -1749,6 +1757,7 @@ impl<E: Edge + 'static> Api<E> {
             accepts: daemon_api_contract::accepts(),
             phase: glance.phase,
             readiness: glance.readiness.clone(),
+            broker: self.parts.broker.as_ref().and_then(|links| links.link()),
         }
     }
 

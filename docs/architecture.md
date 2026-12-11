@@ -310,8 +310,17 @@ say whether NOT_SERVING means starting or leaving. `daemon status` shows it.
   beside `daemons`, never the token), and `ctxloom doctor`'s `broker` row
   checks the sibling exists, is the pinned version and is the pinned file
   (SHA-256 of the file, the pin's `binary-sha256-*` rows; `-missing`,
-  `-version` and `-altered` codes in its detail). Nothing in the daemon
-  publishes or subscribes through it yet: it is supervised and unused.
+  `-version` and `-altered` codes in its detail). The DAEMON initialises its
+  own link (`ctxloom-daemon`'s `broker_link.rs`): at its start, with the
+  switch on and a record, it reads the record once, connects an async-nats
+  client with the token (the client reconnects by itself to the same address
+  and token when the broker restarts, as the supervisor keeps both for its
+  life), and builds angzarr's `NatsTransport` over it with ctxloom's own
+  stream `CTXLOOM` and subject prefix `ctxloom`; `daemon status` says the
+  connection (url, connected, since, the names) from `Daemon.broker`. It makes
+  no stream and publishes and subscribes nothing until angzarr's catch-up from
+  the store lands, and is not yet handed to angzarr's App. With the switch off
+  or no record the daemon is as it was.
 - **The stalled-stop kill.** A plain `daemon stop` of a daemon that holds the
   store but does not answer its health check waits `stalled::GRACE`, then kills
   its pid without verifying what the process is (`stalled::Ended`: `Recovered`,

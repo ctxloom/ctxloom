@@ -277,6 +277,7 @@ impl Extension for Commands {
         nouns.push(project_noun());
         nouns.extend(sessions::nouns());
         nouns.push(crate::daemon::cli::noun());
+        nouns.push(ctxloom_cli::shaped(store_cli::command()));
         #[cfg(feature = "test-support")]
         nouns.push(crate::test_commands::noun());
         nouns
@@ -440,6 +441,15 @@ impl Commands {
                 || Wiring::new(env),
                 &self.version,
                 (self.samples, self.entry.store_tests.hook()),
+                call,
+                speaker,
+                out,
+            ));
+        }
+        if noun == store_cli::NOUN {
+            return Some(crate::store::run(
+                &self.env,
+                &self.version,
                 call,
                 speaker,
                 out,

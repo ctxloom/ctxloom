@@ -40,6 +40,7 @@ mod seed;
 mod serve;
 mod setup_reads;
 mod snapshots;
+mod store_export;
 #[cfg(feature = "test-support")]
 mod store_tests;
 
@@ -96,6 +97,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         ctxloom_store_sqlite::OPENER_EN_US,
         daemon_api::EN_US,
         project_move::EN_US,
+        angzarr_store_transfer::EN_US,
     ]
 }
 
@@ -105,6 +107,8 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
 pub fn diagnostic_samples() -> Vec<Box<dyn coded_diagnostic::Diagnostic>> {
     let mut samples = ctxloom_store_sqlite::diagnostic_samples();
     samples.extend(project_move::diagnostic_samples());
+    samples.extend(store_export::diagnostic_samples());
+    samples.extend(angzarr_store_transfer::diagnostic_samples());
     samples
 }
 

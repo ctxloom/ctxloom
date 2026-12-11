@@ -40,7 +40,8 @@ pub struct DaemonClient {
     cert: PublicCert,
     bearer: Token,
     within: Duration,
-    /// A destroy's deadline (`DeleteSession`, `SweepSessions`).
+    /// A long call's deadline: a destroy's (`DeleteSession`, `SweepSessions`),
+    /// a seal key's move and a store's export (`ExportStore`).
     destroying: Duration,
     /// What is told the warnings each answer carries (OD-55), if anything.
     hears: Option<Hears>,
@@ -981,6 +982,13 @@ impl DaemonApi for DaemonClient {
             request,
             self.destroying
         )
+    }
+
+    async fn export_store(
+        &self,
+        request: v1::ExportStoreRequest,
+    ) -> Result<v1::ExportStoreResponse, Called> {
+        call!(self, export_store, "ExportStore", request, self.destroying)
     }
 
     async fn replace_seal_key(

@@ -14,6 +14,12 @@ pub mod ctxloom {
 /// `ctxloom.trust.v1`.
 pub use ctxloom::trust::v1;
 
+/// The encoded `google.protobuf.FileDescriptorSet` of this crate's protos and
+/// everything they import, as `wire` compiled them: what a store export reads
+/// the package's stored messages through, by name.
+pub const FILE_DESCRIPTOR_SET: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"));
+
 #[cfg(test)]
 #[path = "lib.test.rs"]
 mod tests;

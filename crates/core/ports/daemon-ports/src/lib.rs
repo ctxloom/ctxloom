@@ -404,6 +404,16 @@ pub trait DaemonApi: Send + Sync {
         async { Err(unserved("ImportSealKey")) }
     }
 
+    /// `ExportStore`: the user's store written by the daemon to a new
+    /// directory, for a build of another proto generation to import.
+    fn export_store(
+        &self,
+        request: v1::ExportStoreRequest,
+    ) -> impl Future<Output = Result<v1::ExportStoreResponse, Called>> + Send {
+        let _ = request;
+        async { Err(unserved("ExportStore")) }
+    }
+
     /// `ReplaceSealKey`, a `purge` build's; as `DeleteSession`, a daemon of
     /// another build does not serve it.
     fn replace_seal_key(

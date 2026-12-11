@@ -42,6 +42,7 @@ file-lock.workspace = true
 file-system.workspace = true
 container-cli.workspace = true
 key-cli.workspace = true
+store-cli.workspace = true
 os.workspace = true
 process-env.workspace = true
 duration-text.workspace = true

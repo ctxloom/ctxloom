@@ -16,7 +16,8 @@
 //!   the daemon's `accepts` (revision admission is `admit`'s);
 //! - [`Caller`]: a SESSION as the daemon's client (slice 3, ctxloom's MCP
 //!   server's), or the USER's child verbs (slice 4 U3), the user's trust
-//!   ([`TrustWrites`]) and approvals ([`ApprovalAnswers`]);
+//!   ([`TrustWrites`]), approvals ([`ApprovalAnswers`]), seal keys
+//!   ([`KeyWrites`]) and the store's export ([`StoreWrites`]);
 //! - [`Waker`]: a primary terminal session's wake (step 9);
 //! - [`CallError`]: what a call came to.
 //!
@@ -30,6 +31,7 @@ mod caller_wake;
 mod client;
 mod keys;
 mod session_client;
+mod store;
 mod trust;
 mod waker;
 
@@ -56,6 +58,7 @@ pub use session_client::{
 /// The one joiner and placer of a log's words, for the screen and `session
 /// transcript show` alike (`session_index::conversation`).
 pub use session_index::conversation;
+pub use store::StoreWrites;
 pub use trust::{TrustWrites, Trusted};
 pub use waker::{WakeAct, Waker, DISARM_AFTER};
 

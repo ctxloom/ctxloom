@@ -15,6 +15,7 @@ pub mod library;
 pub mod mcp;
 pub(crate) mod routing;
 pub mod sessions;
+mod store;
 #[cfg(feature = "test-support")]
 pub mod test_commands;
 
@@ -100,6 +101,7 @@ pub fn catalog_sources() -> Vec<presentation::Source> {
         mcp_server::EN_US,
         container_cli::EN_US,
         key_cli::EN_US,
+        store_cli::EN_US,
         run_cli::EN_US,
         ctxloom_cli::EN_US,
         ctxloom_presentation::EN_US,

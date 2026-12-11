@@ -120,6 +120,19 @@ daemon-api-contract.workspace = true
 fact-spool.workspace = true
 # The test-only commands' sample list and the daemon's answers.
 serde_json.workspace = true
+# The store's export (owner ruling D1, 2026-12-11): its JSONL and its re-fold
+# digest, the descriptors the stored messages are read through (each wire
+# crate's set, merged with prost-types'), and the manifest's SHA-256 of each
+# file.
+angzarr-store-transfer.workspace = true
+approvals-proto.workspace = true
+runs-proto.workspace = true
+scheduler-proto.workspace = true
+sessions-proto.workspace = true
+trust-proto.workspace = true
+user-settings-proto.workspace = true
+prost-types.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 # The token a test feed takes (rule 6).

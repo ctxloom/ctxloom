@@ -226,6 +226,14 @@ service Ctxloom {
   // `key import --replace`: as `ImportSealKey`, over a different key; what the
   // old key sealed no longer opens. Served only in a `purge` build.
   rpc ReplaceSealKey(ReplaceSealKeyRequest) returns (ReplaceSealKeyResponse);
+  // `store export`: the user's store written by the DAEMON (ONE WRITER) to a
+  // NEW directory, for a build of another proto generation to import: every
+  // row as JSONL, each aggregate's re-fold digest, the descriptors the rows
+  // are read through and a manifest naming each file, written last. A store
+  // with a pending outbox entry, or whose migration ledger is not this
+  // build's, is refused, and nothing is left behind. It reads the store and
+  // writes nothing to it, so it is in every build.
+  rpc ExportStore(ExportStoreRequest) returns (ExportStoreResponse);
   // `session send`, `message_send`, `top`'s `m`: a message to a session, its
   // delivery judged on what the target takes (the engine's modes; a steer,
   // urgent or interrupt only from its owner or the user), refused to a closed
@@ -1602,6 +1610,32 @@ message ExportSealKeyRequest {
 message ExportSealKeyResponse {
   // The id of the exported key (derived from its public half), never the key.
   string key_id = 1;
+}
+
+// `store export [--to DIR]`.
+message ExportStoreRequest {
+  // Where the DAEMON writes the export: an absolute path of a directory that
+  // does not exist yet. Empty: `<ctxloom home>/ctxloom.db.export`, beside the
+  // store. A relative path is refused.
+  string path = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The client's id for this write (AIP-155).
+  string request_id = 90 [(google.api.field_behavior) = OPTIONAL];
+  // Who asks (every request made on a user's behalf carries it).
+  Caller caller = 98 [(google.api.field_behavior) = REQUIRED];
+}
+
+// What an export wrote.
+message ExportStoreResponse {
+  // The directory the export is in.
+  string path = 1;
+  // The files in it, by name, the manifest last.
+  repeated string files = 2;
+  // How many rows the JSONL holds (between its header and its end).
+  uint64 records = 3;
+  // How many streams it holds.
+  uint64 streams = 4;
+  // How many streams the digest holds: those holding events of their own.
+  uint64 digested = 5;
 }
 
 // `key import [--project P] <file>`.

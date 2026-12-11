@@ -1298,6 +1298,16 @@ impl Ctxloom for Served {
         .await
     }
 
+    async fn export_store(
+        &self,
+        request: Request<v1::ExportStoreRequest>,
+    ) -> Result<Response<v1::ExportStoreResponse>, Status> {
+        self.answer(request, |calls, message| async move {
+            calls.export_store(message).await
+        })
+        .await
+    }
+
     #[cfg(feature = "purge")]
     async fn replace_seal_key(
         &self,

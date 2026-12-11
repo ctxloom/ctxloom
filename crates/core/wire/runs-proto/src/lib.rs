@@ -26,6 +26,12 @@ pub mod ctxloom {
 /// `ctxloom.runs.v1`.
 pub use ctxloom::runs::v1;
 
+/// The encoded `google.protobuf.FileDescriptorSet` of this crate's protos and
+/// everything they import, as `wire` compiled them: what a store export reads
+/// the package's stored messages through, by name.
+pub const FILE_DESCRIPTOR_SET: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/angzarr.descriptors"));
+
 #[cfg(test)]
 #[path = "../../daemon-proto/src/type_pin_support.rs"]
 mod type_pin_support;

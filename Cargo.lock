@@ -381,6 +381,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "angzarr-store-transfer"
+version = "0.1.0"
+source = "git+https://github.com/angzarr-io/angzarr?rev=82f01b8c5e9a1d848562a0f9e9b08195e78c6549#82f01b8c5e9a1d848562a0f9e9b08195e78c6549"
+dependencies = [
+ "angzarr-ports",
+ "coded-diagnostic",
+ "prost",
+ "prost-reflect",
+ "prost-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "angzarr-yaml"
 version = "0.1.0"
 source = "git+https://github.com/angzarr-io/angzarr?rev=82f01b8c5e9a1d848562a0f9e9b08195e78c6549#82f01b8c5e9a1d848562a0f9e9b08195e78c6549"
@@ -1236,6 +1250,7 @@ dependencies = [
  "sessions-application",
  "setup-application",
  "setup-cli",
+ "store-cli",
  "surface-ports",
  "tasks-ports",
  "time",
@@ -1371,7 +1386,9 @@ dependencies = [
  "angzarr-bus-nats",
  "angzarr-embedded",
  "angzarr-embedded-host",
+ "angzarr-store-transfer",
  "approvals",
+ "approvals-proto",
  "async-nats",
  "cache-files",
  "cli-support",
@@ -1432,6 +1449,7 @@ dependencies = [
  "process-env",
  "project-registry",
  "prost",
+ "prost-types",
  "reclaim-application",
  "run-application",
  "run-control",
@@ -1439,11 +1457,13 @@ dependencies = [
  "run-ports",
  "runs",
  "runs-application",
+ "runs-proto",
  "scheduler",
  "scheduler-due",
  "scheduler-fixture",
  "scheduler-loop",
  "scheduler-ports",
+ "scheduler-proto",
  "sealing-application",
  "serde_json",
  "session-files",
@@ -1453,8 +1473,10 @@ dependencies = [
  "session-timeline",
  "sessions",
  "sessions-application",
+ "sessions-proto",
  "setup-api",
  "setup-application",
+ "sha2 0.10.9",
  "store-migrations",
  "surface-api",
  "surface-files",
@@ -1464,7 +1486,9 @@ dependencies = [
  "tokio",
  "trust",
  "trust-index",
+ "trust-proto",
  "user-settings",
+ "user-settings-proto",
  "uuid",
  "worktree-git",
 ]
@@ -1580,6 +1604,7 @@ dependencies = [
  "sessions",
  "setup-application",
  "setup-cli",
+ "store-cli",
  "surface-cli",
  "surface-ports",
  "time",
@@ -2376,7 +2401,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3632,7 +3657,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4220,6 +4245,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
+name = "ordered-float"
+version = "2.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68f19d67e5a2795c94e73e0bb1cc1a7edeb2e28efd39e2e1c9b7a40c1108b11c"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "os"
 version = "0.1.0"
 source = "git+https://github.com/benjaminabbitt/rust-support?rev=861d784b8058f24d3f8d06da653a9782c8080817#861d784b8058f24d3f8d06da653a9782c8080817"
@@ -4690,7 +4724,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042"
 dependencies = [
  "heck 0.5.0",
- "itertools 0.14.0",
+ "itertools 0.13.0",
  "log",
  "multimap",
  "petgraph",
@@ -4709,7 +4743,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.13.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -4721,8 +4755,11 @@ version = "0.16.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "01b80ea363c31af2de2b92e3c07ed1156628f7838c4afb4df75ee78a37fedbd1"
 dependencies = [
+ "base64 0.22.1",
  "prost",
  "prost-types",
+ "serde",
+ "serde-value",
 ]
 
 [[package]]
@@ -5362,7 +5399,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5681,6 +5718,16 @@ dependencies = [
  "serde_core",
  "smallvec",
  "zmij",
+]
+
+[[package]]
+name = "serde-value"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c"
+dependencies = [
+ "ordered-float",
+ "serde",
 ]
 
 [[package]]
@@ -6377,6 +6424,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "store-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "cli-support",
+ "coded-diagnostic",
+ "ctxloom-presentation",
+ "daemon-api-client",
+ "daemon-proto",
+ "presentation",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "store-migrations"
 version = "0.1.0"
 dependencies = [
@@ -6623,10 +6685,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6636,7 +6698,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7475,7 +7537,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

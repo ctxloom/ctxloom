@@ -32,6 +32,11 @@ angzarr-sealed = { git = "https://github.com/angzarr-io/angzarr", rev = "82f01b8
 # edge adapter wraps. At the pin the rest of the lock shares.
 angzarr-embedded-host = { git = "https://github.com/angzarr-io/angzarr", rev = "82f01b8c5e9a1d848562a0f9e9b08195e78c6549" }
 angzarr-embedded-macros = { git = "https://github.com/angzarr-io/angzarr", rev = "82f01b8c5e9a1d848562a0f9e9b08195e78c6549" }
+# The store's JSONL export and its re-fold digest (owner ruling D1, 2026-12-11):
+# what the daemon writes so a build of another proto generation can import the
+# store. At the pin the rest of the lock shares: only a build of the store's
+# own generation can read it.
+angzarr-store-transfer = { git = "https://github.com/angzarr-io/angzarr", rev = "82f01b8c5e9a1d848562a0f9e9b08195e78c6549" }
 # The kernel runner (retry, dead letters, typed refusals) every context sends
 # its commands through, at the one angzarr-embedded rev.
 angzarr-embedded-runner = { git = "https://github.com/angzarr-io/angzarr", rev = "82f01b8c5e9a1d848562a0f9e9b08195e78c6549" }
@@ -232,6 +237,7 @@ taskloom-cli-client = { path = "crates/adapters/driven/taskloom-cli-client" }
 container-runtime = { path = "crates/adapters/driven/container-runtime" }
 container-cli = { path = "crates/adapters/driving/container-cli" }
 key-cli = { path = "crates/adapters/driving/key-cli" }
+store-cli = { path = "crates/adapters/driving/store-cli" }
 # rust-support, the shared substrate (S2): the driving edge's call, failure, notices
 # and argument shims. Pinned by full commit over https, as taskloom pins it;
 # it is on the same angzarr-free substrate as the pins above.

@@ -209,10 +209,12 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
     // A crate with diagnostics joins the binary's samples (CLAUDE.md), and
     // this list: a crate left out of `diagnostic_samples()` is missed here.
     // "angzarr-ports" is the store's own error the opener carries
-    // (`OpenError::Store`), sampled with the opener's. "ctxloom" is the
+    // (`OpenError::Store`), sampled with the opener's; "angzarr-store-transfer"
+    // is a store export's refusal, which the daemon says in its own code. "ctxloom" is the
     // binary's own (an unusable version stamp).
     let composed = [
         "angzarr-ports",
+        "angzarr-store-transfer",
         "auth-application",
         "bearer-token",
         "cache-files",
@@ -266,6 +268,7 @@ fn test_the_binary_reports_the_diagnostics_of_every_crate_composed_in() {
         "setup-application",
         "setup-cli",
         "sqlite-store-opener",
+        "store-cli",
         "surface-ports",
         "tasks-ports",
         "worktree-git",

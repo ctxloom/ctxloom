@@ -356,6 +356,21 @@ impl DaemonApi for Fake {
         })
     }
 
+    async fn export_store(
+        &self,
+        r: v1::ExportStoreRequest,
+    ) -> Result<v1::ExportStoreResponse, Called> {
+        assert!(
+            r.caller.is_some(),
+            "a request made for the user carries the caller"
+        );
+        self.ask(&format!("export-store [{}] {}", r.path, r.request_id));
+        Ok(v1::ExportStoreResponse {
+            path: r.path,
+            ..Default::default()
+        })
+    }
+
     async fn export_seal_key(
         &self,
         r: v1::ExportSealKeyRequest,
@@ -2034,6 +2049,21 @@ async fn a_key_export_is_asked_of_the_daemon_for_the_named_project_under_the_cal
         "{asked:?}"
     );
     assert!(!asked[1].contains("other-project"), "{asked:?}");
+}
+
+/// A store export is the daemon's: it is asked the absolute path given, or
+/// none for the place beside the store, under an id minted for the call.
+#[tokio::test]
+async fn test_store_export_is_asked_of_the_daemon_with_the_path_under_the_calls_id() {
+    use crate::StoreWrites as _;
+    let world = World::new();
+    let caller = world.user(false);
+    let named = caller.export_store(Some("/out/x")).await.unwrap();
+    assert_eq!(named.path, "/out/x");
+    caller.export_store(None).await.unwrap();
+    let asked = world.asked();
+    assert_eq!(asked[0], "1:export-store [/out/x] id-1");
+    assert!(asked[1].ends_with(":export-store [] id-2"), "{asked:?}");
 }
 
 /// An imported key is asked of the daemon for the named project and path under

@@ -261,6 +261,11 @@ pub trait Calls: Send + Sync {
         let _ = request;
         Box::pin(async { Err(not_served("ImportSealKey")) })
     }
+    /// `ExportStore` (ONE WRITER): an edge that serves none fails it.
+    fn export_store(&self, request: v1::ExportStoreRequest) -> Answer<'_, v1::ExportStoreResponse> {
+        let _ = request;
+        Box::pin(async { Err(not_served("ExportStore")) })
+    }
     /// `ReplaceSealKey`: an edge serves it only in a `purge` build.
     #[cfg(feature = "purge")]
     fn replace_seal_key(
@@ -675,6 +680,13 @@ impl<E: Edge + 'static> Calls for Api<E> {
         Box::pin(async move {
             self.open()?;
             Api::import_seal_key(self, request).await
+        })
+    }
+
+    fn export_store(&self, request: v1::ExportStoreRequest) -> Answer<'_, v1::ExportStoreResponse> {
+        Box::pin(async move {
+            self.open()?;
+            Api::export_store(self, request).await
         })
     }
 
@@ -1354,6 +1366,8 @@ pub struct Api<E> {
     /// What moves a project's seal key to and from a file (ONE WRITER); none,
     /// the key RPCs fail.
     pub(crate) keys: Option<Arc<dyn crate::Keys>>,
+    /// What exports the store (`ExportStore`), if this daemon does.
+    pub(crate) exports: Option<Arc<dyn crate::StoreExports>>,
     /// The interactive sessions the daemon prepares (U5); none, a TERMINAL
     /// `CreateRun` fails.
     pub(crate) terminals: Option<Arc<daemon_application::Terminals>>,
@@ -1436,6 +1450,7 @@ impl<E: Edge + 'static> Api<E> {
             launch_plans: None,
             sealing: None,
             keys: None,
+            exports: None,
             terminals: None,
             trusting: None,
             approving: None,

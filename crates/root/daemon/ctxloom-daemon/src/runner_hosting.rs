@@ -63,6 +63,16 @@ pub(crate) struct Runners {
 }
 
 impl Runners {
+    /// The runners of the daemon whose core's edge is `edge`, when the
+    /// hosting switch in `env` says it hosts its driven children under
+    /// runners; none when it hosts them itself.
+    pub(crate) fn switched(
+        env: &process_env::EnvSnapshot,
+        edge: &Arc<CoreEdge>,
+    ) -> Option<Runners> {
+        hosting_runners(env).then(|| Runners::over(edge))
+    }
+
     /// The runners of the daemon whose core's edge is `edge`: their records
     /// read from its store, so a runner is judged by what its run recorded.
     pub(crate) fn over(edge: &Arc<CoreEdge>) -> Runners {
@@ -94,14 +104,14 @@ impl Runners {
     /// runner verb, its directory under `dir`, told to reach the daemon at
     /// `reach`, started with `env`.
     pub(crate) fn hosts(
-        &self,
+        self,
         fs: &Arc<dyn Fs>,
         (program, dir): (PathBuf, PathBuf),
         reach: ctxloom_compose::daemon::DaemonReach,
         env: Vec<(OsString, OsString)>,
     ) -> ctxloom_compose::daemon::ProcessHosts {
         ctxloom_compose::daemon::ProcessHosts {
-            registry: Arc::clone(&self.registry),
+            registry: self.registry,
             fs: Arc::clone(fs),
             program,
             dir,

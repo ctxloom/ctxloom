@@ -1048,18 +1048,9 @@ async fn start(
         (&engines, terminals, kept, sealing),
     );
     let (distilling, titling) = (Arc::clone(&calls), Arc::clone(&calls));
-    let served = (&calls, holders, kept);
-    // Its driven children under runners, behind the hosting switch (R4).
-    let runners = crate::runner_hosting::hosting_runners(env)
-        .then(|| crate::runner_hosting::Runners::over(&edge));
-    let listener = listening(
-        &edge,
-        files,
-        served,
-        (&bearer, &identity, runners.as_ref()),
-        say,
-    )
-    .await?;
+    let runners = crate::runner_hosting::Runners::switched(env, &edge);
+    let minted = (&bearer, &identity, runners.as_ref());
+    let listener = listening(&edge, files, (&calls, holders, kept), minted, say).await?;
     said(say, &phases.lap("the listener bound"));
     let readiness = Readiness::registered_on(&listener).await;
     let (listener, endpoint) = endpoint_of(listener).await?;
@@ -1085,24 +1076,7 @@ async fn start(
     .distilling(Arc::new(DistillWrites(distilling)))
     .titling(Arc::new(TitleHostings { calls: titling }))
     .dated(Arc::new(SystemClock));
-    let launcher = match &runners {
-        Some(runners) => {
-            let hosts = runners.hosts(
-                fs,
-                (
-                    runner_program(),
-                    files.log_path().with_file_name(RUNNERS_DIR),
-                ),
-                ctxloom_compose::daemon::DaemonReach {
-                    endpoint: endpoint.clone(),
-                    cert: identity.public().clone(),
-                },
-                runner_env(env),
-            );
-            launcher.hosting_runners(Arc::new(hosts), Arc::new(OsTokenSource))
-        }
-        None => launcher,
-    };
+    let launcher = under_runners(launcher, runners, (fs, files, env), (&*endpoint, &identity));
     let launcher = timed(launcher, pace)
         // OD-59 (2), the ONE named exception to "the daemon never reads a
         // hold": its start delivers a judged run's session's hold first.
@@ -1551,6 +1525,27 @@ impl runs_application::DelegationLimits for BoardLimits {
 /// Where each child's runner keeps its bootstrap token and its log, a
 /// directory per run, beside the daemon's log.
 const RUNNERS_DIR: &str = "runners";
+
+/// `launcher`, hosting its driven children under runner processes when the
+/// daemon has `runners` (the hosting switch), reaching it at `endpoint`
+/// with the certificate of `identity`; as it is otherwise.
+fn under_runners(
+    launcher: Daemon<CoreEdge>,
+    runners: Option<crate::runner_hosting::Runners>,
+    (fs, files, env): (&Arc<dyn Fs>, &DaemonFiles, &process_env::EnvSnapshot),
+    (endpoint, identity): (&str, &local_record::TlsIdentity),
+) -> Daemon<CoreEdge> {
+    let Some(runners) = runners else {
+        return launcher;
+    };
+    let reach = ctxloom_compose::daemon::DaemonReach {
+        endpoint: endpoint.to_string(),
+        cert: identity.public().clone(),
+    };
+    let dir = files.log_path().with_file_name(RUNNERS_DIR);
+    let hosts = runners.hosts(fs, (runner_program(), dir), reach, runner_env(env));
+    launcher.hosting_runners(Arc::new(hosts), Arc::new(OsTokenSource))
+}
 
 /// The binary a runner process runs: this one, its hidden runner verb.
 fn runner_program() -> PathBuf {

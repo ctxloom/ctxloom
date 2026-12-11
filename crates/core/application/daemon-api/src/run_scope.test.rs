@@ -329,7 +329,6 @@ fn writers() -> Vec<Writer> {
         writer("title", true),
         writer("retitle", true),
         writer("launch", true),
-        writer("deliver", true),
         writer("create_approval", true),
         // Not on the table until the session aggregate guards it by a
         // requester: `SetKept` carries none, so a run could keep alive any
@@ -367,7 +366,6 @@ async fn drive(method: &str, caller: &Caller<Reached>) {
                 })
                 .await,
         ),
-        "deliver" => drop(caller.deliver(&["m".to_string()], "n").await),
         "create_approval" => drop(caller.create_approval("Bash", "{}", "req").await),
         "keep" => drop(caller.keep(CHILD, true).await),
         "stop" => drop(caller.stop(CHILD).await),

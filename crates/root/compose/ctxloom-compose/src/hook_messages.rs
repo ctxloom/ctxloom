@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use daemon_api_client::Caller;
-use hook_relay::Offered;
 use process_env::EnvSnapshot;
 use setup_application::{HookCarried, HookContexts, Unanswered};
 
@@ -37,30 +36,10 @@ impl DaemonHookContexts {
     }
 }
 
-/// Whether a delivery the hook printed is still held for want of a daemon
-/// (owner ruling 2026-12-05, R4): a command in the session's hold keyed
-/// `deliver:<session>:`. Not read (the hold unreadable) is not waiting: the
-/// hook fails open, and a message offered twice is tolerated, never lost.
-fn printed_waits(held: &dyn run_ports::HeldFacts, session: &sessions::SessionName) -> bool {
-    held.holds_command(&session.id(), &format!("deliver:{}:", session.uid()))
-        .unwrap_or(false)
-}
-
-/// What a hook asks the daemon to offer: `urgencies`, unless a printed
-/// delivery waits in its hold, in which case no message (the daemon's record
-/// of what was printed is behind, so it would offer it again).
-fn deliveries_asked<'a>(waiting: bool, urgencies: &'a [&'a str]) -> &'a [&'a str] {
-    if waiting {
-        &[]
-    } else {
-        urgencies
-    }
-}
-
 impl DaemonHookContexts {
     /// The hook's session as a caller of the user's daemon, and the
     /// working directory it speaks from; None with no session named.
-    fn caller(&self) -> Option<(Caller<HookDaemons>, String, Arc<fact_spool::Spool>)> {
+    fn caller(&self) -> Option<(Caller<HookDaemons>, String)> {
         let session = self.env.non_empty(run_ports::SESSION_VARIABLE)?;
         let session = session.to_string_lossy().into_owned();
         let starts = self
@@ -68,29 +47,19 @@ impl DaemonHookContexts {
             .utf8(run_ports::ENDPOINT_VARIABLE)
             .is_none_or(str::is_empty);
         let daemons = HookDaemons::trusting(Arc::clone(&self.env), &self.stamp, self.until, starts);
-        // Its session's hold, as its facts are held: what it prints is
-        // recorded as a fact, and held there while no daemon serves.
-        let wiring = crate::Wiring::new(Arc::clone(&self.env)).ok()?;
-        let spool = Arc::new(fact_spool::Spool::at_home(wiring.fs(), wiring.home()));
         let caller = Caller::new(
             daemons,
             &session,
             crate::daemon::caller_of(&self.env, daemon_proto::v1::client::Kind::Hook, &self.stamp),
             Box::new(crate::daemon::request_id),
         )
-        .ok()?
-        .outboxed(daemon_api_client::Outbox::new(
-            Arc::clone(&spool) as Arc<dyn run_ports::HeldFacts>,
-            crate::daemon::own_stamp(&self.env, &self.stamp),
-            crate::daemon::own_offer(&self.env),
-            crate::capture::held_at,
-        ));
+        .ok()?;
         let cwd = self
             .env
             .cwd()
             .map(|cwd| cwd.display().to_string())
             .unwrap_or_default();
-        Some((caller, cwd, spool))
+        Some((caller, cwd))
     }
 
     /// `call` on the process's runtime ([`hook_line::HookLine`], the one
@@ -115,13 +84,7 @@ impl HookContexts for DaemonHookContexts {
         if self.env.non_empty(run_ports::SESSION_VARIABLE).is_none() {
             return Ok(HookCarried::default());
         }
-        let (caller, cwd, spool) = self.caller().ok_or(Unanswered)?;
-        // A printed delivery still waiting for a daemon: ask for no messages
-        // (R4); the wake and what is owed go on as ever.
-        let waiting = caller
-            .session()
-            .is_some_and(|session| printed_waits(&*spool, session));
-        let urgencies = deliveries_asked(waiting, urgencies);
+        let (caller, cwd) = self.caller().ok_or(Unanswered)?;
         let answered = self
             .within(caller.hook_context(hook, (urgencies, wake), budget, &cwd))
             .ok_or(Unanswered)?
@@ -130,19 +93,6 @@ impl HookContexts for DaemonHookContexts {
             context: answered.context,
             offered: answered.offered,
         })
-    }
-
-    /// What the hook printed, recorded as a fact AFTER it printed and
-    /// flushed (owner ruling 2026-12-05: at-least-once, "printed" is a fact):
-    /// through the session's outbox, so a daemon that is not there is no
-    /// error and the fact is held and flushed later. Not answered in time, it
-    /// is not recorded: the messages stay pending and are offered again.
-    fn acknowledge(&self, offered: &Offered) -> bool {
-        let Some((caller, _, _)) = self.caller() else {
-            return false;
-        };
-        self.within(caller.deliver(&offered.ids, &offered.wake))
-            .is_some_and(|printed| printed.is_ok())
     }
 }
 

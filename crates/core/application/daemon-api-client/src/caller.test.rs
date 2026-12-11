@@ -1755,88 +1755,6 @@ async fn a_wake_is_issued_and_disarmed_on_the_sessions_own_stream() {
     );
 }
 
-// A hook's delivery: the messages it gave its engine, and the wake its
-// prompt was, keyed by both, so a redelivered hook is one delivery.
-#[tokio::test]
-async fn a_delivery_names_its_messages_and_wake_on_the_sessions_own_stream() {
-    let me = sessions::SessionName::parse(ME).unwrap();
-    let world = World::new();
-    let ids = vec!["m1".to_string(), "m2".to_string()];
-    world
-        .caller(false)
-        .deliver(&ids, "0123456789abcdef")
-        .await
-        .unwrap();
-    let packed = the_command(&world);
-    assert!(
-        packed
-            .type_url
-            .ends_with("/ctxloom.sessions.v1.DeliverMessages"),
-        "{packed:?}"
-    );
-    let delivered = wire::DeliverMessages::decode(packed.value.as_slice()).unwrap();
-    assert_eq!(delivered.message_ids, ids);
-    assert_eq!(delivered.wake_nonce, "0123456789abcdef");
-    assert_eq!(
-        world.command_ids(),
-        [sessions::command_id(&format!(
-            "deliver:{}:0123456789abcdef:m1,m2",
-            me.uid()
-        ))]
-    );
-}
-
-// Owner ruling 2026-12-05 (D22/R4): "printed" is a fact, at-least-once. With no
-// daemon to take it the fact is HELD in the session's outbox, silently, keyed
-// by the session, the wake and the ids (so a resend is a DUPLICATE); it is no
-// error.
-#[tokio::test]
-async fn a_printed_delivery_with_no_daemon_is_held_not_failed() {
-    let world = World::new();
-    let spool = Arc::new(Spool::default());
-    let me = sessions::SessionName::parse(ME).unwrap();
-    let caller = session_caller(&world, &down(), Some(&spool));
-    let ids = vec!["m1".to_string(), "m2".to_string()];
-    let printed = caller.deliver(&ids, "").await;
-    assert!(
-        matches!(printed, Ok(crate::Printed::Held)),
-        "held, not an error: {printed:?}"
-    );
-    let key = format!("deliver:{}::m1,m2", me.uid());
-    let held = spool.commands.lock().unwrap();
-    assert_eq!(held.len(), 1);
-    assert_eq!(held[0].1.key, key);
-    let run_ports::HeldBody::Book(bytes) = &held[0].1.body else {
-        panic!("a coordinator book")
-    };
-    let book = angzarr_embedded::v1::CommandBook::decode(bytes.as_slice()).unwrap();
-    assert_eq!(book.cover.unwrap().root, Some(me.root()));
-}
-
-// A caller with no outbox has nowhere to hold it: the failure stands, and
-// nothing is recorded.
-#[tokio::test]
-async fn a_printed_delivery_with_no_daemon_and_no_outbox_fails() {
-    let world = World::new();
-    let caller = session_caller(&world, &down(), None);
-    let printed = caller.deliver(&["m1".to_string()], "").await;
-    assert!(printed.is_err(), "{printed:?}");
-}
-
-// With a daemon it is recorded, and a resend of it is a DUPLICATE.
-#[tokio::test]
-async fn a_printed_delivery_with_a_daemon_is_recorded_not_held() {
-    let world = World::new();
-    let spool = Arc::new(Spool::default());
-    let caller = session_caller(&world, &up(), Some(&spool));
-    let printed = caller.deliver(&["m1".to_string()], "").await;
-    assert!(
-        matches!(printed, Ok(crate::Printed::Recorded { .. })),
-        "{printed:?}"
-    );
-    assert!(spool.commands.lock().unwrap().is_empty(), "nothing held");
-}
-
 // The terminal wake: a wake to a primary nobody watches (no ctxloom MCP
 // server connected, as with `--no-context`) is refused by the daemon, the
 // sender told it takes an inform; an inform goes as ever.
@@ -2240,10 +2158,6 @@ fn session_caller(
 
 fn down() -> Arc<std::sync::atomic::AtomicBool> {
     Arc::default()
-}
-
-fn up() -> Arc<std::sync::atomic::AtomicBool> {
-    Arc::new(std::sync::atomic::AtomicBool::new(true))
 }
 
 // `message_send` with no daemon to reach holds the request in its session's

@@ -173,10 +173,17 @@ pub fn apply(state: &mut SessionState, event: &SessionEvent, recorded_at: Timest
         | SessionEvent::ToolFailed(_)
         | SessionEvent::TurnEnded(_)
         | SessionEvent::SessionEnded(_)
-        | SessionEvent::Compacted(_)
-        | SessionEvent::ConversationCleared(_)
         | SessionEvent::CaptureGapped(_)
         | SessionEvent::ContextOwed(_) => {}
+        // A new context: a clear, and a compaction once finished (its
+        // BEFORE leaves the context as it was). What a hook's delivery of
+        // messages is keyed by (`hook_delivery_key`).
+        SessionEvent::ConversationCleared(_) => state.context_epoch += 1,
+        SessionEvent::Compacted(compacted) => {
+            if compacted.phase == CompactionPhase::After {
+                state.context_epoch += 1;
+            }
+        }
         // What the session's context covers: its loadout, and each
         // re-assembly's positions (the session decides what a library change
         // owes it on these).
@@ -572,6 +579,15 @@ pub fn loadout_key(session: &str, incarnation: u32) -> String {
 pub fn redelivery_key(session: &str, cause: &str) -> String {
     let hashed = uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, cause.as_bytes());
     format!("reinject:{session}:{hashed}")
+}
+
+/// The external id of a hook's delivery of pending messages `ids` to
+/// `session` in its context epoch `epoch`, with the wake `nonce` its prompt
+/// was (empty: none): `handed:<session>:<epoch>:<nonce>:<ids, comma-joined>`.
+/// A repeat of one delivery in one context is a DUPLICATE; a new context
+/// epoch (a clear, a finished compaction) is a new delivery under a new key.
+pub fn hook_delivery_key(session: &str, epoch: u32, nonce: &str, ids: &[String]) -> String {
+    format!("handed:{session}:{epoch}:{nonce}:{}", ids.join(","))
 }
 
 /// Tree positions as one text, each `<tree>@<sequence>`, sorted by tree,

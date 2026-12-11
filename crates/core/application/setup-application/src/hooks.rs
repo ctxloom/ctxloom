@@ -114,7 +114,6 @@ impl Setup {
                     stdout,
                     harp_missing: !usable,
                     event: Some(event),
-                    ..HookAnswer::default()
                 })
             }
             // The terminal wake: a prompt delivers the informs and wakes
@@ -122,8 +121,7 @@ impl Setup {
             // 10c U13), in ONE daemon call (the lean hook RPC), which joins
             // them by `compose_context` within the one budget.
             "turn_start" => {
-                let (carried, offered, block) =
-                    self.prompt_delivery(&event.prompt, native, remaining(&[]));
+                let (carried, block) = self.prompt_delivery(&event.prompt, native, remaining(&[]));
                 let response = HookResponse {
                     context: compose_context(&[&carried]),
                     block,
@@ -136,7 +134,6 @@ impl Setup {
                 Ok(HookAnswer {
                     stdout: encode(&response)?,
                     event: Some(event),
-                    offered,
                     ..HookAnswer::default()
                 })
             }

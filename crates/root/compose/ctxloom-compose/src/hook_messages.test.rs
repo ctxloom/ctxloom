@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 use daemon_ports::Daemons;
 
 use crate::hook_library::HookDaemons;
-use crate::hook_messages::{deliveries_asked, printed_waits};
 
 // Its first reach is the discovery file's daemon, unprobed; a second (the
 // first answered unreachable) probes, and a daemon that is not live, with
@@ -42,46 +41,4 @@ fn test_a_hooks_first_reach_trusts_the_discovery_file_and_a_second_probes() {
         assert!(daemons.reach().await.is_ok(), "trusted, unprobed");
         assert!(daemons.reach().await.is_err(), "probed: not live");
     });
-}
-
-// Owner ruling 2026-12-05, R4: a hook whose session holds a printed delivery
-// for want of a daemon asks for no messages (the daemon's record is behind,
-// so it would offer what was printed again); another session's, or another
-// kind of held record, does not stop it.
-#[test]
-fn a_printed_delivery_held_stops_a_hook_asking_for_messages() {
-    let world = crate::fixtures::World::new("hook-printed-held");
-    let wiring = world.wiring();
-    let spool = fact_spool::Spool::at_home(wiring.fs(), wiring.home());
-    let me = sessions::SessionName::parse("projects/p/sessions/brisk-copper-moth").unwrap();
-    let other = sessions::SessionName::parse("projects/p/sessions/calm-quiet-heron").unwrap();
-    assert!(!printed_waits(&spool, &me), "nothing held");
-    let command = |session: &sessions::SessionName, key: String| run_ports::HeldCommand {
-        offer: None,
-        stamp: "v0.2.0-abcdef0".to_string(),
-        session: session.to_string(),
-        key,
-        held_at: None,
-        body: run_ports::HeldBody::Request {
-            type_url: "type.googleapis.com/x".to_string(),
-            value: Vec::new(),
-        },
-    };
-    run_ports::HeldFacts::hold_command(
-        &spool,
-        &me.id(),
-        command(&me, format!("retitle:{}:c1", me.uid())),
-    )
-    .unwrap();
-    assert!(!printed_waits(&spool, &me), "another kind of record");
-    run_ports::HeldFacts::hold_command(
-        &spool,
-        &me.id(),
-        command(&me, format!("deliver:{}::m1", me.uid())),
-    )
-    .unwrap();
-    assert!(printed_waits(&spool, &me));
-    assert!(!printed_waits(&spool, &other), "another session's hold");
-    assert_eq!(deliveries_asked(true, &["inform"]), &[] as &[&str]);
-    assert_eq!(deliveries_asked(false, &["inform"]), &["inform"]);
 }

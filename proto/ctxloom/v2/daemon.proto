@@ -2012,16 +2012,19 @@ message HookContext {
   // The bundles (and `config`) whose change the owed context answers,
   // sorted.
   repeated string changed = 3;
-  // Message delivery (owner 2026-11-19): `DeliverHookContext` marks nothing
-  // delivered, so `delivered` (2) is no longer set. The ids of the messages
-  // whose elements `context` carries, in the order sent; the hook sends
-  // them in `AcknowledgeHookDelivery` once it has printed them. (A wake
-  // prompt with none offered is stale.)
+  // Message delivery (owner 2026-12-10): `DeliverHookContext` records the
+  // messages delivered BEFORE it returns them, keyed by the session's context
+  // epoch, and hands only the ids whose record was not a DUPLICATE. `offered`
+  // is the ids of the messages whose elements `context` carries, in the order
+  // sent (the same ids as `delivered` (2)); the hook sends nothing
+  // afterwards. (A wake prompt with none offered is stale.)
   repeated string offered = 4;
 }
 
 // (-- region message-delivery-ack --)
 // Message delivery (owner 2026-11-19): the hook's ack after it printed.
+// LEGACY since 2026-12-10: `DeliverHookContext` records what it hands, and a
+// current hook sends no ack; kept for a hook of an earlier build.
 message AcknowledgeHookDeliveryRequest {
   // `projects/{project}/sessions/{session}`.
   string name = 1 [(google.api.field_behavior) = REQUIRED];

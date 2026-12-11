@@ -7,9 +7,9 @@ use run_ports::{Sealing, TestSealing};
 
 use super::{child_env_field, ChildInputs, Program};
 
-// Review 4: a launcher's inputs hold its environment and its user's
-// settings, either of which may hold a credential; the Debug names each
-// variable and shows no value.
+/// Review 4: a launcher's inputs hold its environment and its user's
+/// settings, either of which may hold a credential; the Debug names each
+/// variable and shows no value.
 #[test]
 fn test_a_childs_inputs_debug_names_its_variables_and_shows_no_value() {
     let handed = ChildInputs {
@@ -39,9 +39,9 @@ fn entry(name: &str, sealed: &[u8], plain: &str) -> sessions::ChildEnvEntry {
     }
 }
 
-// What a launch recorded is what a start reads: a sealed value opened for its
-// variable, a plain one (a path that places her settings) as it is, the
-// program and the agent.
+/// What a launch recorded is what a start reads: a sealed value opened for its
+/// variable, a plain one (a path that places her settings) as it is, the
+/// program and the agent.
 #[test]
 fn a_launch_recorded_reads_back_as_the_childs_inputs() {
     let launched = sessions::AgentLaunch {
@@ -73,8 +73,8 @@ fn a_launch_recorded_reads_back_as_the_childs_inputs() {
     );
 }
 
-// A value sealed for another variable does not open: a child is never given
-// a secret moved from one name to another.
+/// A value sealed for another variable does not open: a child is never given
+/// a secret moved from one name to another.
 #[test]
 fn a_value_sealed_for_another_variable_is_refused() {
     let moved = TestSealing
@@ -87,7 +87,7 @@ fn a_value_sealed_for_another_variable_is_refused() {
     assert!(ChildInputs::of_launched(&launched, "", &TestSealing).is_err());
 }
 
-// A launch that named no program and no places gives none.
+/// A launch that named no program and no places gives none.
 #[test]
 fn a_launch_recording_no_program_gives_none() {
     let read =
@@ -95,8 +95,8 @@ fn a_launch_recording_no_program_gives_none() {
     assert_eq!(read, ChildInputs::default());
 }
 
-// A program named by its file name alone (no directory) is still a program:
-// either part named is one.
+/// A program named by its file name alone (no directory) is still a program:
+/// either part named is one.
 #[test]
 fn a_program_named_without_a_directory_is_still_the_program() {
     let launched = sessions::AgentLaunch {
@@ -116,8 +116,8 @@ fn a_program_named_without_a_directory_is_still_the_program() {
     );
 }
 
-// A hold flushed whole is one with nothing set aside AND nothing left: either
-// one alone is not whole.
+/// A hold flushed whole is one with nothing set aside AND nothing left: either
+/// one alone is not whole.
 #[test]
 fn a_hold_is_whole_only_with_nothing_set_aside_and_nothing_left() {
     use super::HoldFlushed;
@@ -134,9 +134,9 @@ fn a_hold_is_whole_only_with_nothing_set_aside_and_nothing_left() {
     assert!(!left.whole());
 }
 
-// R9: what a child's engine denies it is its launch's grant; a launch with no
-// grant is an owned child's (denied its engine's subagents and messaging)
-// when an owner launched it, and a root's (denied nothing) when none did.
+/// R9: what a child's engine denies it is its launch's grant; a launch with no
+/// grant is an owned child's (denied its engine's subagents and messaging)
+/// when an owner launched it, and a root's (denied nothing) when none did.
 #[test]
 fn a_launch_reads_back_the_native_tools_its_grant_denies() {
     let granted = sessions::AgentLaunch {

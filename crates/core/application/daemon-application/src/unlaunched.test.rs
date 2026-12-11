@@ -2,8 +2,8 @@ use run_ports::{Launch, LaunchKind, RunnerLauncher, Stdio, TurnCommand};
 
 use super::Unlaunched;
 
-// A daemon with no launcher starts no child: the refusal is deterministic
-// (trying again fails the same way) and nothing spawned.
+/// A daemon with no launcher starts no child: the refusal is deterministic
+/// (trying again fails the same way) and nothing spawned.
 #[test]
 fn a_daemon_given_no_launcher_starts_no_child() {
     let launch = Launch::new(

@@ -8,8 +8,8 @@ fn paths(paths: &[&str]) -> Vec<String> {
     paths.iter().map(|p| p.to_string()).collect()
 }
 
-// An assembly's loadout is the same, its fragments named as resources
-// (`.../bundles/<b>/fragments/<f>`), those a premise held back included.
+/// An assembly's loadout is the same, its fragments named as resources
+/// (`.../bundles/<b>/fragments/<f>`), those a premise held back included.
 #[test]
 fn an_assemblys_loadout_names_its_fragments_bundles_held_back_ones_too() {
     let assembled = v1::AssembledContext {
@@ -28,8 +28,8 @@ fn an_assemblys_loadout_names_its_fragments_bundles_held_back_ones_too() {
     assert_eq!(got.profiles, ["dev"]);
 }
 
-// A changed path names its fragment under its tree's parent: a checkout's
-// project's, or the home's; a path that is no fragment's names none.
+/// A changed path names its fragment under its tree's parent: a checkout's
+/// project's, or the home's; a path that is no fragment's names none.
 #[test]
 fn a_fragment_s_path_names_its_resource_under_its_tree() {
     let at = "content/bundles/v2/demo/fragments/example.md";

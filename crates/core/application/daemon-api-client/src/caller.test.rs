@@ -772,6 +772,8 @@ impl World {
     }
 }
 
+/// A caller built from a bare harp rather than a session's full resource name
+/// is refused as an invalid name.
 #[test]
 fn a_caller_is_a_sessions_resource_name_and_nothing_else() {
     let refused = Caller::new(
@@ -796,6 +798,8 @@ fn a_caller_is_a_sessions_resource_name_and_nothing_else() {
     );
 }
 
+/// A target given as a harp resolves under the caller's own project, a full
+/// name stands as given, and anything else, including empty, is refused.
 #[test]
 fn a_target_is_a_harp_of_the_callers_project_or_a_full_name() {
     let world = World::new();
@@ -816,6 +820,8 @@ fn a_target_is_a_harp_of_the_callers_project_or_a_full_name() {
     assert!(caller.target("").is_err());
 }
 
+/// Only wake, steer, urgent and interrupt read as deliveries; any other word is
+/// none.
 #[test]
 fn a_delivery_is_one_of_four_words() {
     assert_eq!(delivery_of("wake"), Some(sessions::Delivery::Wake));
@@ -829,7 +835,7 @@ fn a_delivery_is_one_of_four_words() {
     assert_eq!(delivery_of("shout"), None);
 }
 
-// OD-2: the reads are under the project the caller's name names.
+/// OD-2: the reads are under the project the caller's name names.
 #[tokio::test]
 async fn the_reads_ask_in_the_callers_own_project() {
     let world = World::new();
@@ -855,10 +861,10 @@ async fn the_reads_ask_in_the_callers_own_project() {
     assert_eq!(world.asked(), expected);
 }
 
-// The user's `top` reads the agents of the project of the session it shows,
-// each with what it says it is for, and writes one's description as `agent
-// edit --description` does: the Agent named by its resource name, the mask
-// naming `description` alone, the project's config (not `--home`), applied.
+/// The user's `top` reads the agents of the project of the session it shows,
+/// each with what it says it is for, and writes one's description as `agent
+/// edit --description` does: the Agent named by its resource name, the mask
+/// naming `description` alone, the project's config (not `--home`), applied.
 #[tokio::test]
 async fn the_agents_of_a_named_project_are_read_and_a_description_written() {
     let world = World::new();
@@ -880,10 +886,10 @@ async fn the_agents_of_a_named_project_are_read_and_a_description_written() {
     );
 }
 
-// A send names the target by its resource name and the sender by its own;
-// the id the caller minted is the message's, and the daemon answers with the
-// target as it has it. The command, its key and the evidence are the
-// daemon's.
+/// A send names the target by its resource name and the sender by its own;
+/// the id the caller minted is the message's, and the daemon answers with the
+/// target as it has it. The command, its key and the evidence are the
+/// daemon's.
 #[tokio::test]
 async fn a_send_names_its_target_and_sender_and_keeps_the_id_it_minted() {
     let world = World::new();
@@ -911,9 +917,9 @@ async fn a_send_names_its_target_and_sender_and_keeps_the_id_it_minted() {
     );
 }
 
-// S8: a daemon killed after it applied the write is reached again, and the
-// SAME request is sent to the new one; the daemon keys it by the session, so
-// the second is the first's duplicate.
+/// S8: a daemon killed after it applied the write is reached again, and the
+/// SAME request is sent to the new one; the daemon keys it by the session, so
+/// the second is the first's duplicate.
 #[tokio::test]
 async fn a_write_whose_daemon_dies_is_sent_once_more_to_the_next_daemon() {
     let world = World::new();
@@ -932,10 +938,10 @@ async fn a_write_whose_daemon_dies_is_sent_once_more_to_the_next_daemon() {
     );
 }
 
-// T14: a daemon that was reached and did not answer in time may have applied
-// the write: it is asked once, never again on the next daemon (whose
-// DUPLICATE answer would read as "not mine"), and the caller is told it was
-// not answered.
+/// T14: a daemon that was reached and did not answer in time may have applied
+/// the write: it is asked once, never again on the next daemon (whose
+/// DUPLICATE answer would read as "not mine"), and the caller is told it was
+/// not answered.
 #[tokio::test]
 async fn a_write_not_answered_in_time_is_sent_once_and_fails_unanswered() {
     let world = World::new();
@@ -949,6 +955,8 @@ async fn a_write_not_answered_in_time_is_sent_once_and_fails_unanswered() {
     assert_eq!(world.asked(), [format!("1:close {CHILD} [{ME}]")]);
 }
 
+/// A clear is a ClearChild command carrying the id minted for the call, which
+/// also keys its command id so a resend is one clear.
 #[tokio::test]
 async fn a_clear_is_keyed_by_the_id_minted_for_it() {
     let world = World::new();
@@ -977,9 +985,9 @@ fn written_in_order(world: &World) -> Vec<(String, angzarr_embedded::v1::Uuid)> 
         .collect()
 }
 
-// A retitle asks the session's own stream to be owed a title again, as the
-// user, keyed from the one id minted for the call. Whether the project's
-// config names a titling agent is the daemon's to say, on the session.
+/// A retitle asks the session's own stream to be owed a title again, as the
+/// user, keyed from the one id minted for the call. Whether the project's
+/// config names a titling agent is the daemon's to say, on the session.
 #[tokio::test]
 async fn a_retitle_is_requested_keyed_from_one_id() {
     let world = World::new();
@@ -999,9 +1007,9 @@ async fn a_retitle_is_requested_keyed_from_one_id() {
     );
 }
 
-// `child_repurpose`: one call clears the child, sets its title, then sends
-// its task as a wake, in that order, each command keyed from the ONE id
-// minted for the call; answered with the child as the projection has it.
+/// `child_repurpose`: one call clears the child, sets its title, then sends
+/// its task as a wake, in that order, each command keyed from the ONE id
+/// minted for the call; answered with the child as the projection has it.
 #[tokio::test]
 async fn a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id() {
     let world = World::new();
@@ -1038,9 +1046,9 @@ async fn a_repurpose_clears_then_titles_then_wakes_each_keyed_from_one_id() {
     );
 }
 
-// Only the caller's own child is repurposed: the clear is first, so the
-// domain's refusal of a session that is not its child comes before a title
-// or a task is written.
+/// Only the caller's own child is repurposed: the clear is first, so the
+/// domain's refusal of a session that is not its child comes before a title
+/// or a task is written.
 #[tokio::test]
 async fn a_repurpose_of_a_session_that_is_not_its_callers_writes_nothing_after_the_refusal() {
     let world = World::new();
@@ -1057,6 +1065,8 @@ async fn a_repurpose_of_a_session_that_is_not_its_callers_writes_nothing_after_t
     );
 }
 
+/// Repurposing a closed child is refused as session-closed and writes no
+/// command.
 #[tokio::test]
 async fn a_repurpose_of_a_closed_child_is_refused_and_writes_nothing() {
     let world = World::new();
@@ -1074,9 +1084,9 @@ async fn a_repurpose_of_a_closed_child_is_refused_and_writes_nothing() {
     assert!(world.commands().is_empty());
 }
 
-// A daemon killed after it applied the clear: the clear is sent again to
-// the next daemon under the SAME command id, and the title and the task
-// follow once each, so a retry is a duplicate, never a second clear.
+/// A daemon killed after it applied the clear: the clear is sent again to
+/// the next daemon under the SAME command id, and the title and the task
+/// follow once each, so a retry is a duplicate, never a second clear.
 #[tokio::test]
 async fn a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_clear() {
     let world = World::new();
@@ -1094,8 +1104,8 @@ async fn a_repurposes_retry_on_a_new_daemon_repeats_a_command_id_never_a_second_
     assert_eq!(names, ["ClearChild", "ClearChild", "SetSessionTitle"]);
 }
 
-// S19's `session stop` (OD-57): the session is named, and the daemon asks
-// its CURRENT run to stop, keyed by that run; the client sends no command.
+/// S19's `session stop` (OD-57): the session is named, and the daemon asks
+/// its CURRENT run to stop, keyed by that run; the client sends no command.
 #[tokio::test]
 async fn a_stop_names_the_session_and_sends_no_command_of_its_own() {
     let world = World::new();
@@ -1109,10 +1119,10 @@ async fn a_stop_names_the_session_and_sends_no_command_of_its_own() {
     assert!(world.commands().is_empty());
 }
 
-// Step 10e Stage 2a, `session restart`: the operator asks the session, which
-// decides (the domain's `RequestRestart`, reason operator, the note), keyed by
-// the incarnation it asks of, so a replay is the first's duplicate and a
-// restart of the next incarnation is a new one.
+/// Step 10e Stage 2a, `session restart`: the operator asks the session, which
+/// decides (the domain's `RequestRestart`, reason operator, the note), keyed by
+/// the incarnation it asks of, so a replay is the first's duplicate and a
+/// restart of the next incarnation is a new one.
 #[tokio::test]
 async fn a_restart_asks_the_session_keyed_by_the_incarnation_it_asks_of() {
     let world = World::new();
@@ -1148,8 +1158,8 @@ async fn a_restart_asks_the_session_keyed_by_the_incarnation_it_asks_of() {
     );
 }
 
-// A terminal session's engine is held by its own `ctxloom run`, not the
-// daemon: refused before anything is written.
+/// A terminal session's engine is held by its own `ctxloom run`, not the
+/// daemon: refused before anything is written.
 #[tokio::test]
 async fn a_restart_of_a_primary_is_refused_and_writes_nothing() {
     let world = World::new();
@@ -1166,10 +1176,10 @@ async fn a_restart_of_a_primary_is_refused_and_writes_nothing() {
     assert!(world.commands().is_empty());
 }
 
-// `session stop` (MVP, owner 2026-11-20): a stop is a child's run's; a
-// terminal session (a primary, no owner) is stopped from its terminal or
-// closed, so the stop is refused before any command is sent, in the
-// stopper's words.
+/// `session stop` (MVP, owner 2026-11-20): a stop is a child's run's; a
+/// terminal session (a primary, no owner) is stopped from its terminal or
+/// closed, so the stop is refused before any command is sent, in the
+/// stopper's words.
 #[tokio::test]
 async fn a_stop_of_a_terminal_session_is_refused_before_anything_is_sent() {
     let world = World::new();
@@ -1188,8 +1198,8 @@ async fn a_stop_of_a_terminal_session_is_refused_before_anything_is_sent() {
     assert!(world.commands().is_empty(), "nothing sent");
 }
 
-// An ended one-shot is no terminal session: stop and restart say its run has
-// ended, and that it resumes, before anything is sent.
+/// An ended one-shot is no terminal session: stop and restart say its run has
+/// ended, and that it resumes, before anything is sent.
 #[tokio::test]
 async fn a_stop_or_restart_of_an_ended_primary_says_its_run_ended() {
     let world = World::new();
@@ -1210,7 +1220,7 @@ async fn a_stop_or_restart_of_an_ended_primary_says_its_run_ended() {
     assert!(world.commands().is_empty());
 }
 
-// A refused name says why: the harp grammar's reason, or its shape.
+/// A refused name says why: the harp grammar's reason, or its shape.
 #[test]
 fn a_refused_names_reason_is_the_one_it_was_refused_for() {
     let malformed = sessions::SessionRejection::NameMalformed {
@@ -1226,8 +1236,8 @@ fn a_refused_names_reason_is_the_one_it_was_refused_for() {
     assert_eq!(reason_of(&sessions::SessionRejection::NoSession), "shape");
 }
 
-// Slice 4 U3 (S2, D25): the user's writes name no requester, and a message
-// is keyed by the id she gave, so the same id again is one message.
+/// Slice 4 U3 (S2, D25): the user's writes name no requester, and a message
+/// is keyed by the id she gave, so the same id again is one message.
 #[tokio::test]
 async fn the_users_writes_name_no_requester_and_keep_the_id_she_gave() {
     let world = World::new();
@@ -1260,9 +1270,9 @@ async fn the_users_writes_name_no_requester_and_keep_the_id_she_gave() {
     );
 }
 
-// Slice 4 U3 (T6, S10): a launch hands the daemon its environment first,
-// then sends the owner's LaunchChild, keyed by the owner and the child; the
-// answer is the child as the daemon has it.
+/// Slice 4 U3 (T6, S10): a launch hands the daemon its environment first,
+/// then sends the owner's LaunchChild, keyed by the owner and the child; the
+/// answer is the child as the daemon has it.
 #[tokio::test]
 async fn a_launch_is_the_hand_off_then_the_owners_launch_child() {
     let world = World::new();
@@ -1329,10 +1339,10 @@ async fn a_launch_is_the_hand_off_then_the_owners_launch_child() {
     );
 }
 
-// Step 8 Q1, D8: a launch into another project registers it (the
-// caller's resolution of the directory), hands off into it, and names the
-// child there: its project's id and root, and the daemon's word on the
-// target's trust.
+/// Step 8 Q1, D8: a launch into another project registers it (the
+/// caller's resolution of the directory), hands off into it, and names the
+/// child there: its project's id and root, and the daemon's word on the
+/// target's trust.
 #[tokio::test]
 async fn a_launch_into_another_project_names_the_child_there_with_its_trust() {
     let world = World::new();
@@ -1389,8 +1399,8 @@ async fn a_launch_into_another_project_names_the_child_there_with_its_trust() {
     assert!(trust.trusted);
 }
 
-// A caller that resolves no directory refuses a launch into another
-// project, as a directory in no project is refused, and asks nothing.
+/// A caller that resolves no directory refuses a launch into another
+/// project, as a directory in no project is refused, and asks nothing.
 #[tokio::test]
 async fn a_launch_into_another_project_with_no_resolution_is_refused() {
     let world = World::new();
@@ -1412,8 +1422,8 @@ async fn a_launch_into_another_project_with_no_resolution_is_refused() {
     assert!(world.asked().is_empty(), "{:?}", world.asked());
 }
 
-// Step 8 Q7: a chosen name of the ask form is refused before anything is
-// asked of the daemon, in the sessions domain's words.
+/// Step 8 Q7: a chosen name of the ask form is refused before anything is
+/// asked of the daemon, in the sessions domain's words.
 #[tokio::test]
 async fn a_launch_naming_its_child_as_an_ask_is_refused_and_asks_nothing() {
     let world = World::new();
@@ -1436,9 +1446,9 @@ async fn a_launch_naming_its_child_as_an_ask_is_refused_and_asks_nothing() {
     assert!(world.asked().is_empty(), "{:?}", world.asked());
 }
 
-// A refused LaunchChild leaves nothing to take back: the hand-off kept
-// nothing (its inputs ride the `LaunchChild` that was refused), and the
-// refusal is the sessions domain's own.
+/// A refused LaunchChild leaves nothing to take back: the hand-off kept
+/// nothing (its inputs ride the `LaunchChild` that was refused), and the
+/// refusal is the sessions domain's own.
 #[tokio::test]
 async fn a_refused_launch_is_refused_in_the_sessions_domains_words() {
     let world = World::new();
@@ -1465,8 +1475,8 @@ async fn a_refused_launch_is_refused_in_the_sessions_domains_words() {
     );
 }
 
-// A session's own launch is its child's (the owner itself, its requester),
-// its harp minted where none is named.
+/// A session's own launch is its child's (the owner itself, its requester),
+/// its harp minted where none is named.
 #[tokio::test]
 async fn a_sessions_launch_is_of_its_own_child_named_when_unnamed() {
     let world = World::new();
@@ -1488,9 +1498,9 @@ async fn a_sessions_launch_is_of_its_own_child_named_when_unnamed() {
     );
 }
 
-// A message, a clear and a close to a closed session: the first two are
-// refused in the domain's words, naming it, and nothing is written; a
-// close of one says it was closed already.
+/// A message, a clear and a close to a closed session: the first two are
+/// refused in the domain's words, naming it, and nothing is written; a
+/// close of one says it was closed already.
 #[tokio::test]
 async fn a_closed_session_takes_no_message_or_clear_and_its_close_says_so() {
     let world = World::new();
@@ -1521,10 +1531,10 @@ fn a_launch() -> super::Launch {
     }
 }
 
-// container-children U5: two launches of one child, forced to interleave (the
-// first parked inside its `CreateHandOff` until the second has finished), make
-// ONE child. The daemon keys `LaunchChild`, so the second to write is a
-// duplicate: `applied: false`, never a refusal. No lock is taken.
+/// container-children U5: two launches of one child, forced to interleave (the
+/// first parked inside its `CreateHandOff` until the second has finished), make
+/// ONE child. The daemon keys `LaunchChild`, so the second to write is a
+/// duplicate: `applied: false`, never a refusal. No lock is taken.
 #[tokio::test]
 async fn two_concurrent_launches_of_one_child_make_one_child_and_the_second_is_a_duplicate() {
     let world = World::new();
@@ -1559,8 +1569,8 @@ async fn two_concurrent_launches_of_one_child_make_one_child_and_the_second_is_a
     assert_eq!(ids[0], ids[1], "one command id: one child");
 }
 
-// U5: a wait retried on a new daemon (the first died while it waited) ends
-// at the same instant as the first would have, never a second span later.
+/// U5: a wait retried on a new daemon (the first died while it waited) ends
+/// at the same instant as the first would have, never a second span later.
 #[tokio::test]
 async fn a_wait_retried_on_a_new_daemon_ends_when_the_first_would_have() {
     let w = World::new();
@@ -1582,8 +1592,8 @@ async fn a_wait_retried_on_a_new_daemon_ends_when_the_first_would_have() {
     );
 }
 
-// Step 8 Q1: a `project` that resolves to the owner's own project is the
-// same project: its trust is unread, as with no project named.
+/// Step 8 Q1: a `project` that resolves to the owner's own project is the
+/// same project: its trust is unread, as with no project named.
 #[tokio::test]
 async fn a_launch_into_its_owners_own_project_is_the_same_project() {
     let world = World::new();
@@ -1626,8 +1636,8 @@ async fn a_launch_into_its_owners_own_project_is_the_same_project() {
 /// A notice as its code, its args by name and its text.
 type Said = (String, Vec<(String, String)>, String);
 
-// What an assembly did not find is said as the MCP tool's notices: each
-// missing fragment, then each missing tag, its name the arg.
+/// What an assembly did not find is said as the MCP tool's notices: each
+/// missing fragment, then each missing tag, its name the arg.
 #[test]
 fn an_assemblys_missing_fragments_and_tags_are_its_notices() {
     let assembled = v1::AssembledContext {
@@ -1679,7 +1689,7 @@ fn the_command(world: &World) -> prost_types::Any {
     packed.clone()
 }
 
-// The terminal wake: a session's MCP server watches its OWN session.
+/// The terminal wake: a session's MCP server watches its OWN session.
 #[tokio::test]
 async fn a_session_watches_its_own_session() {
     let world = World::new();
@@ -1699,8 +1709,8 @@ async fn a_session_watches_its_own_session() {
         .any(|asked| asked.ends_with(&format!("watch {ME}"))));
 }
 
-// Its wake's issue and disarm are its own stream's commands, keyed by its
-// session and the nonce, so a redelivery is one wake.
+/// Its wake's issue and disarm are its own stream's commands, keyed by its
+/// session and the nonce, so a redelivery is one wake.
 #[tokio::test]
 async fn a_wake_is_issued_and_disarmed_on_the_sessions_own_stream() {
     let me = sessions::SessionName::parse(ME).unwrap();
@@ -1755,9 +1765,9 @@ async fn a_wake_is_issued_and_disarmed_on_the_sessions_own_stream() {
     );
 }
 
-// The terminal wake: a wake to a primary nobody watches (no ctxloom MCP
-// server connected, as with `--no-context`) is refused by the daemon, the
-// sender told it takes an inform; an inform goes as ever.
+/// The terminal wake: a wake to a primary nobody watches (no ctxloom MCP
+/// server connected, as with `--no-context`) is refused by the daemon, the
+/// sender told it takes an inform; an inform goes as ever.
 #[tokio::test]
 async fn a_wake_to_a_primary_nobody_watches_is_refused_in_the_senders_words() {
     let world = World::new();
@@ -1783,9 +1793,9 @@ async fn a_wake_to_a_primary_nobody_watches_is_refused_in_the_senders_words() {
     assert_eq!(awake.asked().len(), 1, "an awake primary takes the wake");
 }
 
-// Step 10c U11, D16 (S40): a close that takes open children with it asks
-// to confirm, naming each it takes, nearest first, and none closed already;
-// a close that takes none asks nothing.
+/// Step 10c U11, D16 (S40): a close that takes open children with it asks
+/// to confirm, naming each it takes, nearest first, and none closed already;
+/// a close that takes none asks nothing.
 #[tokio::test]
 async fn a_close_that_takes_children_asks_to_confirm_naming_each() {
     let world = World::new();
@@ -1818,8 +1828,8 @@ async fn a_close_that_takes_children_asks_to_confirm_naming_each() {
         .is_empty());
 }
 
-// The test build's tools' calls (step 10c U11): a removal and a fragment's
-// creation, each of this caller's project, under an id minted for it.
+/// The test build's tools' calls (step 10c U11): a removal and a fragment's
+/// creation, each of this caller's project, under an id minted for it.
 #[tokio::test]
 async fn a_removal_and_a_fragment_are_asked_in_the_callers_project() {
     let world = World::new();
@@ -1848,8 +1858,8 @@ async fn a_removal_and_a_fragment_are_asked_in_the_callers_project() {
     );
 }
 
-// A send refused because its sender is not the target's owner is the
-// domain's `NotOwner`, as the daemon said it, naming the sender.
+/// A send refused because its sender is not the target's owner is the
+/// domain's `NotOwner`, as the daemon said it, naming the sender.
 #[tokio::test]
 async fn a_not_owner_refusal_of_a_send_names_its_requester() {
     let world = World::new();
@@ -1869,9 +1879,9 @@ async fn a_not_owner_refusal_of_a_send_names_its_requester() {
     );
 }
 
-// Only an empty NotOwner is told its requester: one that carries it, any
-// other refusal, any other call, and the user (who names none) are as they
-// came.
+/// Only an empty NotOwner is told its requester: one that carries it, any
+/// other refusal, any other call, and the user (who names none) are as they
+/// came.
 #[test]
 fn only_an_empty_not_owner_is_told_its_requester() {
     let world = World::new();
@@ -1903,8 +1913,8 @@ fn only_an_empty_not_owner_is_told_its_requester() {
     assert_eq!(world.user(false).naming_requester(bare.clone()), bare);
 }
 
-// A repurpose is applied when ANY of its steps was: a clear and a title
-// already recorded, a task still new.
+/// A repurpose is applied when ANY of its steps was: a clear and a title
+/// already recorded, a task still new.
 #[tokio::test]
 async fn a_repurpose_is_applied_when_only_its_task_was_new() {
     let world = World::new();
@@ -1917,9 +1927,9 @@ async fn a_repurpose_is_applied_when_only_its_task_was_new() {
     assert!(written.applied, "the wake was sent, so the call applied");
 }
 
-// Each step alone makes the call applied: a clear new while the title and
-// the task are recorded, a title new while the clear and the task are
-// recorded.
+/// Each step alone makes the call applied: a clear new while the title and
+/// the task are recorded, a title new while the clear and the task are
+/// recorded.
 #[tokio::test]
 async fn a_repurpose_is_applied_when_only_its_clear_or_only_its_title_was_new() {
     for (recorded, new) in [
@@ -1941,8 +1951,8 @@ async fn a_repurpose_is_applied_when_only_its_clear_or_only_its_title_was_new() 
     }
 }
 
-// A hook's two calls carry the caller's own context (its client) with the
-// hook's working directory laid over it.
+/// A hook's two calls carry the caller's own context (its client) with the
+/// hook's working directory laid over it.
 #[tokio::test]
 async fn a_hooks_context_and_acknowledgement_carry_the_callers_client_and_the_hooks_cwd() {
     let world = World::new();
@@ -1966,7 +1976,7 @@ async fn a_hooks_context_and_acknowledgement_carry_the_callers_client_and_the_ho
     );
 }
 
-// The caller's owner is the owner its own session names; the user has none.
+/// The caller's owner is the owner its own session names; the user has none.
 #[tokio::test]
 async fn a_callers_parent_is_the_owner_its_session_names_and_the_user_has_none() {
     let world = World::new();
@@ -1988,8 +1998,8 @@ async fn a_callers_parent_is_the_owner_its_session_names_and_the_user_has_none()
     assert!(primary.parent().await.is_err(), "a primary has no owner");
 }
 
-// A keep is the domain's `SetKept` on the target under the call's id, and
-// answers the session as the projection has it.
+/// A keep is the domain's `SetKept` on the target under the call's id, and
+/// answers the session as the projection has it.
 #[tokio::test]
 async fn a_keep_sends_set_kept_and_answers_the_projected_session() {
     let world = World::new();
@@ -2003,9 +2013,9 @@ async fn a_keep_sends_set_kept_and_answers_the_projected_session() {
     assert!(kept.kept);
 }
 
-// A key export is the daemon's: it is asked the project named, else the
-// caller's own, the absolute path and an id minted for the call; the answer
-// holds the key's id.
+/// A key export is the daemon's: it is asked the project named, else the
+/// caller's own, the absolute path and an id minted for the call; the answer
+/// holds the key's id.
 #[tokio::test]
 async fn a_key_export_is_asked_of_the_daemon_for_the_named_project_under_the_calls_id() {
     let world = World::new();
@@ -2026,6 +2036,8 @@ async fn a_key_export_is_asked_of_the_daemon_for_the_named_project_under_the_cal
     assert!(!asked[1].contains("other-project"), "{asked:?}");
 }
 
+/// An imported key is asked of the daemon for the named project and path under
+/// the call's own request id, and the answer says it was installed.
 #[tokio::test]
 async fn a_key_import_is_asked_of_the_daemon_under_the_calls_id() {
     let world = World::new();
@@ -2160,11 +2172,11 @@ fn down() -> Arc<std::sync::atomic::AtomicBool> {
     Arc::default()
 }
 
-// `message_send` with no daemon to reach holds the request in its session's
-// outbox, under the message's id, and answers `queued{key}` with a notice:
-// not applied, not an error. The held record is the request as the daemon
-// will be sent it (its name, text, requester and `request_id`), for the
-// session's root, under the session's stamp.
+/// `message_send` with no daemon to reach holds the request in its session's
+/// outbox, under the message's id, and answers `queued{key}` with a notice:
+/// not applied, not an error. The held record is the request as the daemon
+/// will be sent it (its name, text, requester and `request_id`), for the
+/// session's root, under the session's stamp.
 #[tokio::test]
 async fn a_message_with_no_daemon_is_held_and_answered_queued() {
     let world = World::new();
@@ -2212,7 +2224,7 @@ async fn a_message_with_no_daemon_is_held_and_answered_queued() {
     );
 }
 
-// Without an outbox (a person's command) nothing is held: it fails as it did.
+/// Without an outbox (a person's command) nothing is held: it fails as it did.
 #[tokio::test]
 async fn a_message_with_no_daemon_and_no_outbox_fails_as_before() {
     let world = World::new();
@@ -2224,8 +2236,8 @@ async fn a_message_with_no_daemon_and_no_outbox_fails_as_before() {
     assert!(matches!(error, CallError::Unreached(_)), "{error:?}");
 }
 
-// A hold at its bound refuses the command, and nothing is answered queued
-// that is not on disk: the caller sees the failure it would have seen.
+/// A hold at its bound refuses the command, and nothing is answered queued
+/// that is not on disk: the caller sees the failure it would have seen.
 #[tokio::test]
 async fn a_full_outbox_does_not_answer_queued() {
     let world = World::new();
@@ -2242,7 +2254,8 @@ async fn a_full_outbox_does_not_answer_queued() {
     assert!(spool.commands.lock().unwrap().is_empty());
 }
 
-// A daemon that is up delivers, and holds nothing.
+/// A message sent while a daemon is up is delivered and not queued, so nothing
+/// lands in the outbox.
 #[tokio::test]
 async fn a_message_with_a_daemon_is_sent_and_not_held() {
     let world = World::new();
@@ -2257,9 +2270,9 @@ async fn a_message_with_a_daemon_is_sent_and_not_held() {
     assert!(spool.commands.lock().unwrap().is_empty());
 }
 
-// Q-N3: a message to `parent` is held addressed by NAME. The owner the
-// daemon once said is kept, so a send to `parent` after the daemon is gone
-// needs no read: the held request names the owner.
+/// Q-N3: a message to `parent` is held addressed by NAME. The owner the
+/// daemon once said is kept, so a send to `parent` after the daemon is gone
+/// needs no read: the held request names the owner.
 #[tokio::test]
 async fn a_message_to_the_parent_is_held_by_the_parents_name() {
     let world = World::new();
@@ -2275,9 +2288,9 @@ async fn a_message_to_the_parent_is_held_by_the_parents_name() {
     );
 }
 
-// `child_retitle` with no daemon holds the command, its book built as it
-// is sent (the session's stream, keyed `retitle:<uid>:<call>`), and answers
-// queued under that key.
+/// `child_retitle` with no daemon holds the command, its book built as it
+/// is sent (the session's stream, keyed `retitle:<uid>:<call>`), and answers
+/// queued under that key.
 #[tokio::test]
 async fn a_retitle_with_no_daemon_is_held_and_answered_queued() {
     let world = World::new();

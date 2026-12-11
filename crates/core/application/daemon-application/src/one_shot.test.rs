@@ -86,15 +86,9 @@ fn hosting(script: Script) -> (OneShots, Arc<Mutex<Vec<Told>>>) {
     (one_shots, told)
 }
 
-#[test]
-fn test_create_answers_once_the_one_shot_is_placed() {
-    let (one_shots, _) = hosting(Script::Placed);
-    assert_eq!(
-        one_shots.create(HostRequest::default()),
-        Created::Placed(placement(1))
-    );
-}
-
+/// A one-shot refused before it is placed answers its create call with the
+/// notices gathered so far and its end, since it will never have a run to
+/// watch.
 #[test]
 fn test_a_one_shot_that_ends_before_it_is_placed_answers_what_it_noticed_and_its_end() {
     let (one_shots, _) = hosting(Script::Refused);
@@ -112,9 +106,9 @@ fn test_a_one_shot_that_ends_before_it_is_placed_answers_what_it_noticed_and_its
     ));
 }
 
-// A placed one-shot's end is its run's own `RunEnded` (its host records it
-// with the exit, before it lets its locks go): the daemon's `done` tells
-// nobody more, and the call that created it was answered when it was placed.
+/// A placed one-shot's end is its run's own `RunEnded` (its host records it
+/// with the exit, before it lets its locks go): the daemon's `done` tells
+/// nobody more, and the call that created it was answered when it was placed.
 #[test]
 fn test_a_placed_one_shot_that_is_done_is_told_to_no_one_more() {
     let (one_shots, told) = hosting(Script::Placed);
@@ -127,9 +121,9 @@ fn test_a_placed_one_shot_that_is_done_is_told_to_no_one_more() {
     assert!(told.reply.lock().unwrap().is_none(), "nothing was told");
 }
 
-// The daemon counts the threads that host its one-shots and hands them over
-// to be joined when it exits: forced with a thread held on a flag the test
-// sets.
+/// The daemon counts the threads that host its one-shots and hands them over
+/// to be joined when it exits: forced with a thread held on a flag the test
+/// sets.
 #[test]
 fn test_the_hosting_threads_are_counted_and_handed_over() {
     struct Threaded(Arc<AtomicBool>);

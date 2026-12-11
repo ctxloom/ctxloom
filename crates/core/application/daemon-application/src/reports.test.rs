@@ -20,6 +20,8 @@ fn answered(text: &str) -> Done<Answer> {
     }
 }
 
+/// An answered run tells its watchers the notices first, then the reply, then
+/// the end, in that order.
 #[test]
 fn test_an_answered_run_says_its_notices_its_reply_then_its_end() {
     let events = events_of(&answered("HELLO"), Some("HELLO"));
@@ -38,6 +40,7 @@ fn test_an_answered_run_says_its_notices_its_reply_then_its_end() {
     );
 }
 
+/// A session that ended without an answer sends no reply event, only its end.
 #[test]
 fn test_a_session_that_ended_says_no_reply() {
     let ended = Done::<Ended> {
@@ -53,6 +56,7 @@ fn test_a_session_that_ended_says_no_reply() {
     assert_eq!(events.len(), 1);
 }
 
+/// A failed run reports its error code as the end event instead of a reply.
 #[test]
 fn test_a_run_that_failed_says_its_error_as_its_end() {
     let failed = Done::<Answer> {

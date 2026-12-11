@@ -15,7 +15,7 @@ use sessions::{
 
 use daemon_proto::v1::{log_ask, log_entry::Entry as Arm, log_lifecycle, LogEntry};
 
-use crate::{Entry, TimelineIndex};
+use crate::{Entry, TimelineIndex, CLONES};
 
 fn session_id(n: u8) -> String {
     uuid::Uuid::from_bytes([n; 16]).hyphenated().to_string()
@@ -323,6 +323,23 @@ fn after_gives_what_arrived_since_the_last_told_entry() {
     let later = timeline.after(&session_id(1), told);
     assert_eq!(words(&later), ["closed"]);
     assert!(timeline.after(&session_id(1), later[0].n).is_empty());
+}
+
+/// A read after `n` clones only the entries newer than `n`, not the whole
+/// timeline to filter it: what the open deck's refresh costs under the lock
+/// every hook's projector update also needs.
+#[test]
+fn after_clones_only_the_entries_newer_than_the_told_one() {
+    let mut timeline = TimelineIndex::default();
+    let many: Vec<(i64, SessionEvent)> = (0..50).map(|i| (100 + i, ended("x"))).collect();
+    timeline.project(&book(SESSION_DOMAIN, 1, 0, many)).unwrap();
+    let all = timeline.entries(&session_id(1));
+    let told = all[all.len() - 3].n;
+    let before = CLONES.with(|count| count.get());
+    let later = timeline.after(&session_id(1), told);
+    let cloned = CLONES.with(|count| count.get()) - before;
+    assert_eq!(later, all[all.len() - 2..]);
+    assert_eq!(cloned, 2, "cloned {cloned} entries for 2 newer ones");
 }
 
 #[test]

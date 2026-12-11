@@ -4,6 +4,7 @@
 use super::v1;
 use prost::Name;
 
+/// Every library domain message's type URL is in the `ctxloom.library.v1` package, since a stored event's type URL must never change.
 #[test]
 fn every_message_is_in_the_library_package() {
     for url in [
@@ -28,6 +29,7 @@ fn every_message_is_in_the_library_package() {
     }
 }
 
+/// A step's arms and a tree observation's cause are optional fields, but one arm set encodes as that single field exactly as a oneof's arm does, so a later oneof reads stored data.
 #[test]
 fn a_steps_arms_are_the_field_numbers_a_oneof_would_give_them() {
     use prost::Message;

@@ -53,8 +53,7 @@ fn windows_path(dirs: &[PathBuf]) -> String {
         .join(";")
 }
 
-// The owner's report (2026-11-12): claude installed by npm is `claude.cmd`,
-// which std's spawn, trying `claude.exe` alone, called "program not found".
+/// An npm-installed `claude.cmd` shim is found by trying PATHEXT extensions on Windows, where a bare `.exe` lookup said "program not found".
 #[test]
 fn an_npm_shim_is_found_through_pathext_on_windows() {
     let (fs, dirs) = machine(&["/npm", "/bin"]);
@@ -66,6 +65,7 @@ fn an_npm_shim_is_found_through_pathext_on_windows() {
     );
 }
 
+/// A `.EXE` on a later PATH directory beats a `.CMD` shim on an earlier one.
 #[test]
 fn an_executable_is_preferred_to_a_batch_file_earlier_on_the_path() {
     let (fs, dirs) = machine(&["/npm", "/native"]);
@@ -78,6 +78,7 @@ fn an_executable_is_preferred_to_a_batch_file_earlier_on_the_path() {
     );
 }
 
+/// Between executables the earlier PATH directory wins, and within one directory PATHEXT order decides (`.COM` before `.EXE`).
 #[test]
 fn among_executables_the_path_decides_then_pathext() {
     let (fs, dirs) = machine(&["/first", "/second"]);
@@ -99,6 +100,7 @@ fn among_executables_the_path_decides_then_pathext() {
     );
 }
 
+/// The PATHEXT in the command's own environment, not the default list, decides which extensions are tried.
 #[test]
 fn the_commands_own_pathext_is_the_one_tried() {
     let (fs, dirs) = machine(&["/bin"]);
@@ -114,6 +116,7 @@ fn the_commands_own_pathext_is_the_one_tried() {
     );
 }
 
+/// The `PATH` and `PATHEXT` variables are found whatever their capitalisation, as Windows treats them.
 #[test]
 fn a_windows_path_is_read_whatever_its_names_spelling() {
     let (fs, dirs) = machine(&["/bin"]);
@@ -128,6 +131,7 @@ fn a_windows_path_is_read_whatever_its_names_spelling() {
     );
 }
 
+/// A program found nowhere reports the names tried and the directories searched.
 #[test]
 fn a_program_on_no_directory_names_what_was_looked_for_and_where() {
     let (fs, dirs) = machine(&["/a", "/b"]);
@@ -145,6 +149,7 @@ fn a_program_on_no_directory_names_what_was_looked_for_and_where() {
     );
 }
 
+/// A command with no `PATH` searches no directory and reports an empty directory list.
 #[test]
 fn a_command_with_no_path_searches_no_directory() {
     let (fs, _) = machine(&[]);
@@ -160,6 +165,7 @@ fn a_command_with_no_path_searches_no_directory() {
     );
 }
 
+/// A directory named like the program is skipped, so a later real file is still found.
 #[test]
 fn a_directory_on_the_path_is_not_a_program() {
     let (fs, dirs) = machine(&["/a", "/b"]);
@@ -173,6 +179,7 @@ fn a_directory_on_the_path_is_not_a_program() {
     );
 }
 
+/// A program given with its directory is looked up there with PATHEXT tried; one that is not there is passed through as named for the spawn to report.
 #[test]
 fn a_program_named_with_its_directory_is_that_file_with_pathext_tried() {
     let (fs, dirs) = machine(&["/opt"]);
@@ -187,8 +194,7 @@ fn a_program_named_with_its_directory_is_that_file_with_pathext_tried() {
     );
 }
 
-// Unix: the name itself, on the PATH's directories, a file with an execute
-// bit. A file without one is passed over, as the shell passes it over.
+/// On Unix the first file with an execute bit on the PATH wins; a plain file of that name is passed over, as the shell does.
 #[test]
 fn on_unix_the_first_executable_file_of_the_name_is_found() {
     if !crate::tests::runs_scripts() {
@@ -221,8 +227,7 @@ fn on_unix_the_first_executable_file_of_the_name_is_found() {
     );
 }
 
-// The launcher searches through the filesystem it was given, by its OS's
-// rules; given none, it spawns the program as named.
+/// The launcher searches through the filesystem it was given by its OS's rules, and with none it spawns the program as named.
 #[test]
 fn the_launcher_finds_through_its_filesystem_and_without_one_searches_nothing() {
     use run_ports::RunnerLauncher;

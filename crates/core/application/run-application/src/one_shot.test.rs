@@ -658,8 +658,8 @@ fn ask() -> OneShot {
     OneShot::default()
 }
 
-// Owner ruling 112: the engine's HOME is its session home, which the run seeds
-// with the user's git identity, so a commit its tools make has an author.
+/// Owner ruling 112: the engine's HOME is its session home, which the run seeds
+/// with the user's git identity, so a commit its tools make has an author.
 #[tokio::test]
 async fn the_session_home_is_seeded_with_the_users_git_identity() {
     let user = run_ports::GitUser {
@@ -682,6 +682,8 @@ async fn the_session_home_is_seeded_with_the_users_git_identity() {
     assert!(rig.records.text(&answer.harp, "home/.gitconfig").is_some());
 }
 
+/// A one-shot answers with the engine's reply on a session minted for it, and the session and
+/// run streams record the mint, the turn and the end in order.
 #[tokio::test]
 async fn a_one_shot_answers_with_the_engines_reply_on_a_session_of_its_own() {
     let mut rig = rig(Script::answering());
@@ -718,8 +720,8 @@ async fn a_one_shot_answers_with_the_engines_reply_on_a_session_of_its_own() {
     );
 }
 
-// Owner ruling 2026-11-20: a one-shot journals the grant record a hosted
-// child's launch does (what it was permitted), for `session show`.
+/// Owner ruling 2026-11-20: a one-shot journals the grant record a hosted
+/// child's launch does (what it was permitted), for `session show`.
 #[tokio::test]
 async fn a_one_shots_run_journals_what_it_was_granted() {
     let mut script = Script::answering();
@@ -736,9 +738,8 @@ async fn a_one_shots_run_journals_what_it_was_granted() {
     assert_eq!(grant.permissions, r#"{"defaultMode":"plan"}"#);
 }
 
-// P3 (owner ruling 2026-11-25): the grant is journaled for a terminal
-// session too, as a child's and a one-shot's are (it was left unset for the
-// human's own session). RED: the enqueue still leaves it out.
+/// A terminal session's run journals the grant it was given, the ctxloom server among it, as a
+/// child's and a one-shot's do.
 #[tokio::test]
 async fn a_terminal_sessions_run_journals_its_grant_too() {
     let mut rig = rig(Script::answering());
@@ -752,10 +753,10 @@ async fn a_terminal_sessions_run_journals_its_grant_too() {
     assert_eq!(grant.mcp_servers, ["ctxloom"]);
 }
 
-// Step 8 (D7): a one-shot's engine asks through ctxloom's approval prompt,
-// so the daemon that hosts it is told, with where it was placed, the agent it
-// was planned for and how long its asks wait; the terminal's is told it is
-// one (its asks are her terminal's, S28).
+/// Step 8 (D7): a one-shot's engine asks through ctxloom's approval prompt,
+/// so the daemon that hosts it is told, with where it was placed, the agent it
+/// was planned for and how long its asks wait; the terminal's is told it is
+/// one (its asks are her terminal's, S28).
 #[tokio::test]
 async fn a_placement_tells_the_agent_and_the_approval_timeout_its_asks_take() {
     let told = Arc::new(Mutex::new(Vec::new()));
@@ -787,6 +788,8 @@ async fn a_placement_tells_the_agent_and_the_approval_timeout_its_asks_take() {
     assert!(told[1].interactive);
 }
 
+/// The engine is run with the plan's prompt on stdin, in the project directory, with the
+/// caller's environment, and the plan's context is written to the session home.
 #[tokio::test]
 async fn the_engine_is_handed_the_plans_context_and_prompt_and_the_callers_environment() {
     let mut rig = rig(Script::answering());
@@ -808,9 +811,9 @@ async fn the_engine_is_handed_the_plans_context_and_prompt_and_the_callers_envir
     );
 }
 
-// Ruling 87a: the session's events are its record, in the store; nothing of
-// them is projected into its directory (no `metadata.json`, no `records/`, no
-// transcript, no position). What is left is the session home the engine needs.
+/// Ruling 87a: the session's events are its record, in the store; nothing of
+/// them is projected into its directory (no `metadata.json`, no `records/`, no
+/// transcript, no position). What is left is the session home the engine needs.
 #[tokio::test]
 async fn the_session_directory_holds_only_the_session_home() {
     for interactive in [false, true] {
@@ -841,6 +844,8 @@ async fn the_session_directory_holds_only_the_session_home() {
     }
 }
 
+/// The plan is made from the caller's request, and what the plan noticed is passed back to the
+/// caller.
 #[tokio::test]
 async fn the_plan_is_asked_with_the_request_and_its_notices_come_back() {
     let mut rig = rig(Script::answering());
@@ -861,6 +866,8 @@ async fn the_plan_is_asked_with_the_request_and_its_notices_come_back() {
     assert_eq!(done.notices.len(), 1);
 }
 
+/// A plan that fails ends the run with the plan's own error and exit, still reports what the
+/// plan noticed, and starts no engine.
 #[tokio::test]
 async fn a_plan_that_is_refused_starts_nothing_and_keeps_its_error() {
     let mut rig = rig(Script {
@@ -880,6 +887,8 @@ async fn a_plan_that_is_refused_starts_nothing_and_keeps_its_error() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
+/// A plan carrying a fatal finding refuses the run with the fatal-findings exit at the enqueue,
+/// before any name is claimed or session minted.
 #[tokio::test]
 async fn a_fatal_startup_finding_refuses_the_run_before_any_session() {
     let mut rig = rig(Script {
@@ -909,7 +918,7 @@ async fn a_fatal_startup_finding_refuses_the_run_before_any_session() {
     assert_eq!(edge_timeline(&rig), ["EnqueueRun refused"]);
 }
 
-// A one-shot gets exactly one turn: an empty prompt asks nothing.
+/// A one-shot gets exactly one turn: an empty prompt asks nothing.
 #[tokio::test]
 async fn a_one_shot_with_no_prompt_refuses_before_a_session_exists() {
     for prompt in ["", "  \n"] {
@@ -934,9 +943,9 @@ async fn a_one_shot_with_no_prompt_refuses_before_a_session_exists() {
     }
 }
 
-// Step 8 U2 (ruling 142): the untrusted project settings the plan says the
-// launch reads are its evidence, and the run is refused on them before a
-// session exists, a one-shot and the terminal alike.
+/// Step 8 U2 (ruling 142): the untrusted project settings the plan says the
+/// launch reads are its evidence, and the run is refused on them before a
+/// session exists, a one-shot and the terminal alike.
 #[tokio::test]
 async fn untrusted_project_settings_refuse_the_run_before_a_session_exists() {
     for interactive in [false, true] {
@@ -974,6 +983,8 @@ async fn untrusted_project_settings_refuse_the_run_before_a_session_exists() {
     }
 }
 
+/// An engine this build cannot drive is refused with a message naming it and the engines that
+/// can be driven, and nothing is run.
 #[tokio::test]
 async fn an_engine_that_cannot_be_driven_is_refused_naming_it_and_the_ones_that_can() {
     let mut rig = rig(Script {
@@ -997,6 +1008,8 @@ async fn an_engine_that_cannot_be_driven_is_refused_naming_it_and_the_ones_that_
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
+/// An engine named on the line overrides the plan's engine; a name nobody drives is refused,
+/// though the plan is still asked first.
 #[tokio::test]
 async fn the_engine_flag_overrides_the_plans() {
     let mut rig = rig(Script {
@@ -1036,9 +1049,8 @@ async fn the_engine_flag_overrides_the_plans() {
     );
 }
 
-// Closeout survivor on main f5e9f713f (`Runs::plan`'s `||` as `&&`): an
-// engine the build drives, named on the line, is planned as the line named it;
-// only an engine nobody drives is planned on the agent's own (ruling 73d).
+/// An engine the build drives, named on the line, is planned as named; only an engine nobody
+/// drives is planned on the agent's own.
 #[tokio::test]
 async fn a_driven_engine_named_on_the_line_is_planned_as_named() {
     let mut rig = rig(Script::answering());
@@ -1066,6 +1078,8 @@ async fn a_driven_engine_named_on_the_line_is_planned_as_named() {
     );
 }
 
+/// When the project cannot be identified, the enqueued run is ended as a failed launch, so no
+/// run stays owed a runner, and no name is claimed.
 #[tokio::test]
 async fn a_project_that_cannot_be_told_starts_nothing() {
     let mut rig = rig(Script {
@@ -1091,8 +1105,8 @@ async fn a_project_that_cannot_be_told_starts_nothing() {
     );
 }
 
-// The mint is the first thing that can fail, and the name is claimed first: a
-// name another session holds is not taken, and another is tried.
+/// The mint is the first thing that can fail, and the name is claimed first: a
+/// name another session holds is not taken, and another is tried.
 #[tokio::test]
 async fn a_name_already_claimed_is_passed_over_for_the_next() {
     let mut rig = rig(Script::answering());
@@ -1112,6 +1126,8 @@ async fn a_name_already_claimed_is_passed_over_for_the_next() {
     assert_eq!(answer.harp, "calm-quiet-fox");
 }
 
+/// When every candidate name is already claimed, the run is refused with the names-taken
+/// refusal naming the last name tried, and its enqueued run is ended.
 #[tokio::test]
 async fn names_that_are_all_taken_refuse_the_run_with_the_kernels_refusal() {
     let mut rig = rig(Script {
@@ -1164,9 +1180,9 @@ fn names_taken_of(error: &RunError) -> String {
     }
 }
 
-// A name chosen free that another run claims first is the claim refused
-// `NamesTaken`, read by the refusal's type: the run's refusal for names taken,
-// not an unexplained failure, and no other name is tried.
+/// A name chosen free that another run claims first is the claim refused
+/// `NamesTaken`, read by the refusal's type: the run's refusal for names taken,
+/// not an unexplained failure, and no other name is tried.
 #[tokio::test]
 async fn a_claim_lost_to_another_run_is_the_names_taken_refusal() {
     let mut rig = rig(Script::answering());
@@ -1187,6 +1203,7 @@ async fn a_claim_lost_to_another_run_is_the_names_taken_refusal() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
+/// A rate-limited turn surfaces as a turn error with the engine's detail and a failed exit.
 #[tokio::test]
 async fn a_rate_limited_turn_is_that_error_and_the_run_still_ended() {
     let engine = ScriptedEngine {
@@ -1213,6 +1230,8 @@ async fn a_rate_limited_turn_is_that_error_and_the_run_still_ended() {
     assert_eq!(error.exit(), Exit::FAILED);
 }
 
+/// A turn the engine fails for a refused credential surfaces as a credential-refused turn
+/// error.
 #[tokio::test]
 async fn a_credential_the_engine_refused_is_that_error() {
     let engine = ScriptedEngine {
@@ -1242,6 +1261,8 @@ async fn a_credential_the_engine_refused_is_that_error() {
     ));
 }
 
+/// A command that could not be spawned surfaces as a not-started error carrying the launch
+/// failure's detail.
 #[tokio::test]
 async fn a_command_that_never_started_is_that_error() {
     let runner = ScriptedRunner::answering(run_ports::TurnLaunch::NotStarted(
@@ -1263,6 +1284,7 @@ async fn a_command_that_never_started_is_that_error() {
     assert!(matches!(&error, RunError::NotStarted { detail } if detail == "claude: not found"));
 }
 
+/// A turn whose reply is blank is an empty-answer error, never a successful empty answer.
 #[tokio::test]
 async fn an_answer_of_nothing_is_an_error_not_an_empty_success() {
     let mut rig = rig(Script {
@@ -1278,9 +1300,8 @@ async fn an_answer_of_nothing_is_an_error_not_an_empty_success() {
     assert!(matches!(error, RunError::EmptyAnswer));
 }
 
-// Review finding 7: a name claimed for a session whose mint then fails is
-// given back, so no name is held for a session that never existed; the mint's
-// refusal is the run's error, and the run it enqueued is ended.
+/// A name claimed for a session whose mint then fails is given back, the mint's refusal is the
+/// run's error, and the enqueued run is ended.
 #[tokio::test]
 async fn a_name_claimed_for_a_mint_that_fails_is_released() {
     let mut rig = rig(Script::answering());
@@ -1354,8 +1375,8 @@ async fn claim(edge: &TestEdge, harp: &str, session: &str) {
         .unwrap();
 }
 
-// The human's session: the same plan and the same launch, her terminal given to
-// the engine's command, no prompt needed, ended by her leaving it.
+/// The human's session: the same plan and the same launch, her terminal given to
+/// the engine's command, no prompt needed, ended by her leaving it.
 #[tokio::test]
 async fn an_interactive_run_gives_her_terminal_to_the_engine_and_ends_by_its_exit() {
     let mut script = Script::answering();
@@ -1385,6 +1406,7 @@ async fn an_interactive_run_gives_her_terminal_to_the_engine_and_ends_by_its_exi
     );
 }
 
+/// A terminal session whose engine cannot be spawned ends with a not-started error.
 #[tokio::test]
 async fn an_interactive_run_that_cannot_start_its_engine_says_so() {
     let mut script = Script::answering();
@@ -1399,8 +1421,8 @@ async fn an_interactive_run_that_cannot_start_its_engine_says_so() {
     assert!(matches!(done.result, Err(RunError::NotStarted { .. })));
 }
 
-// A refusal of the claim that is not the name being taken is the run's error
-// at once: another name would be refused the same way.
+/// A refusal of the claim that is not the name being taken is the run's error
+/// at once: another name would be refused the same way.
 #[tokio::test]
 async fn a_claim_refused_for_another_reason_is_not_tried_again_with_another_name() {
     let mut rig = rig(Script::answering());
@@ -1424,8 +1446,8 @@ async fn a_claim_refused_for_another_reason_is_not_tried_again_with_another_name
     );
 }
 
-// A launch that left no end to the run in its stream is an error naming the
-// run, even though the engine answered.
+/// A launch that left no end to the run in its stream is an error naming the
+/// run, even though the engine answered.
 #[tokio::test]
 async fn a_run_whose_stream_holds_no_end_is_an_error_naming_it() {
     let mut rig = rig(Script::answering());
@@ -1478,9 +1500,9 @@ fn needing_a_token() -> Script {
     }
 }
 
-// A child agent is given an environment credential and nothing else: without
-// one it is refused, before a name is claimed, a session made or an engine
-// started.
+/// A child agent is given an environment credential and nothing else: without
+/// one it is refused, before a name is claimed, a session made or an engine
+/// started.
 #[tokio::test]
 async fn a_one_shot_with_no_env_credential_is_refused_before_anything_is_made() {
     let mut rig = rig(needing_a_token());
@@ -1500,6 +1522,8 @@ async fn a_one_shot_with_no_env_credential_is_refused_before_anything_is_made() 
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
+/// A child with a credential variable in its environment runs, and is never handed the user's
+/// login file.
 #[tokio::test]
 async fn a_one_shot_with_an_env_credential_runs() {
     let mut script = needing_a_token();
@@ -1530,10 +1554,10 @@ fn file_only() -> Script {
     script
 }
 
-// Ruling 53: a child of an engine whose source is a file alone is refused with
-// the typed refusal naming the engine and the variables to export, even with
-// one of them exported (the source names none, so the engine would not be
-// given it): no name claimed, no engine spawned.
+/// Ruling 53: a child of an engine whose source is a file alone is refused with
+/// the typed refusal naming the engine and the variables to export, even with
+/// one of them exported (the source names none, so the engine would not be
+/// given it): no name claimed, no engine spawned.
 #[tokio::test]
 async fn a_one_shot_on_a_file_only_source_is_refused_before_its_session() {
     let mut script = file_only();
@@ -1556,7 +1580,7 @@ async fn a_one_shot_on_a_file_only_source_is_refused_before_its_session() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
-// The primary is unchanged: her session may share the file.
+/// The primary is unchanged: her session may share the file.
 #[tokio::test]
 async fn the_primary_on_a_file_only_source_runs() {
     let mut script = file_only();
@@ -1566,17 +1590,8 @@ async fn the_primary_on_a_file_only_source_runs() {
     assert!(done.result.is_ok(), "{:?}", done.result.err());
 }
 
-// A child with no env credential at all is refused before its session is
-// made, as a file-only one is.
-#[tokio::test]
-async fn a_one_shot_with_no_env_credential_makes_no_session() {
-    let mut rig = rig(needing_a_token());
-    let done = rig.runs.one_shot(&Flags::default(), &ask()).await;
-    assert!(done.result.is_err());
-    assert_eq!(rig.runs.core.0.claims.load(Ordering::SeqCst), 0);
-    assert!(rig.runner.seen.lock().unwrap().is_empty());
-}
-
+/// A terminal session with no env credential links the user's login file into its session home
+/// and runs.
 #[tokio::test]
 async fn the_primary_with_no_env_credential_is_linked_to_her_login_and_runs() {
     let mut script = needing_a_token();
@@ -1594,6 +1609,7 @@ async fn the_primary_with_no_env_credential_is_linked_to_her_login_and_runs() {
     );
 }
 
+/// A terminal session with a token exported runs without linking any login file.
 #[tokio::test]
 async fn the_primary_with_a_token_exported_is_not_linked() {
     let mut script = needing_a_token();
@@ -1604,6 +1620,8 @@ async fn the_primary_with_a_token_exported_is_not_linked() {
     assert!(rig.links.made.lock().unwrap().is_empty());
 }
 
+/// A terminal session with no credential and no login file still runs, and a notice tells the
+/// user how to sign in.
 #[tokio::test]
 async fn the_primary_with_no_login_to_link_runs_and_the_notice_says_what_to_do() {
     let mut script = needing_a_token();
@@ -1617,6 +1635,7 @@ async fn the_primary_with_no_login_to_link_runs_and_the_notice_says_what_to_do()
         if text.contains("no login at ~/.claude/.credentials.json") && remedy.contains("claude setup-token"))));
 }
 
+/// On macOS the login is never linked, and the user is told to export a token instead.
 #[tokio::test]
 async fn the_primary_on_macos_is_not_linked_and_is_told_to_set_a_token() {
     let mut script = needing_a_token();
@@ -1629,10 +1648,10 @@ async fn the_primary_on_macos_is_not_linked_and_is_told_to_set_a_token() {
         Notice::Finding { remedy, .. } if remedy.contains("CLAUDE_CODE_OAUTH_TOKEN"))));
 }
 
-// Owner ruling 2026-11-12: the terminal session's engine is asked how it is
-// signed in, by the OS the wiring passes, whether a primary credential is
-// set (by name) and that it is the terminal; where it advises (claude on
-// Windows with no token), its notice is said and no login is shared.
+/// Owner ruling 2026-11-12: the terminal session's engine is asked how it is
+/// signed in, by the OS the wiring passes, whether a primary credential is
+/// set (by name) and that it is the terminal; where it advises (claude on
+/// Windows with no token), its notice is said and no login is shared.
 #[tokio::test]
 async fn the_terminal_sessions_engine_is_asked_and_its_advice_replaces_the_login() {
     let mut script = needing_a_token();
@@ -1664,8 +1683,8 @@ async fn the_terminal_sessions_engine_is_asked_and_its_advice_replaces_the_login
     );
 }
 
-// A primary credential set is told by name; an engine that does not advise
-// leaves the login shared as before.
+/// A primary credential set is told by name; an engine that does not advise
+/// leaves the login shared as before.
 #[tokio::test]
 async fn an_engine_asked_with_a_token_set_and_no_advice_shares_the_login_as_before() {
     let mut script = needing_a_token();
@@ -1708,6 +1727,7 @@ async fn an_engine_asked_with_a_token_set_and_no_advice_shares_the_login_as_befo
     );
 }
 
+/// An engine that needs no credential links nothing and adds no notice beyond the plan's own.
 #[tokio::test]
 async fn an_engine_that_asks_for_nothing_shares_nothing_and_notices_nothing_of_it() {
     let mut script = Script::answering();
@@ -1759,9 +1779,9 @@ fn names_the_run_alone(
     }
 }
 
-// Slice 4 U7 (s4-Q3, OD-13): the terminal session's engine is told its run
-// and its session, and no endpoint, bearer or certificate: what the caller
-// inherited from another session is never passed on.
+/// Slice 4 U7 (s4-Q3, OD-13): the terminal session's engine is told its run
+/// and its session, and no endpoint, bearer or certificate: what the caller
+/// inherited from another session is never passed on.
 #[tokio::test]
 async fn an_interactive_run_names_its_run_and_session_and_no_listener() {
     let mut script = Script::answering();
@@ -1782,8 +1802,8 @@ async fn an_interactive_run_names_its_run_and_session_and_no_listener() {
     names_the_run_alone(&env, &ended.session, &ended.harp);
 }
 
-// Ruling 51 with slice 4 U7: a one-shot CHILD's turn is told the same: its
-// run and its session, no listener, nothing inherited.
+/// Ruling 51 with slice 4 U7: a one-shot CHILD's turn is told the same: its
+/// run and its session, no listener, nothing inherited.
 #[tokio::test]
 async fn a_childs_turn_names_its_run_and_session_and_no_listener() {
     let mut script = Script::answering();
@@ -1819,6 +1839,8 @@ async fn interactive_path(script: Script) -> String {
     env["PATH"].clone()
 }
 
+/// The directory of the running ctxloom binary comes first on the terminal session's PATH, so
+/// its hooks run this binary, followed by the inherited PATH.
 #[tokio::test]
 async fn the_running_binarys_directory_leads_the_interactive_path_and_the_inherited_path_follows() {
     assert_eq!(
@@ -1827,6 +1849,7 @@ async fn the_running_binarys_directory_leads_the_interactive_path_and_the_inheri
     );
 }
 
+/// With no inherited PATH, the terminal session's PATH is just the binary's directory.
 #[tokio::test]
 async fn with_no_inherited_path_the_interactive_path_is_just_the_directory() {
     let mut bare = Script::answering();
@@ -1834,6 +1857,7 @@ async fn with_no_inherited_path_the_interactive_path_is_just_the_directory() {
     assert_eq!(interactive_path(bare).await, "/opt/ctxloom/bin");
 }
 
+/// When the binary's directory is unknown, the inherited PATH is passed on unchanged.
 #[tokio::test]
 async fn a_binary_whose_directory_is_unknown_leaves_the_path_as_it_was() {
     let mut unknown = Script::answering();
@@ -1841,8 +1865,8 @@ async fn a_binary_whose_directory_is_unknown_leaves_the_path_as_it_was() {
     assert_eq!(interactive_path(unknown).await, "/bin");
 }
 
-// On Windows PATH's directories are joined by `;`: the running binary's
-// directory leads the inherited PATH as the platform joins it.
+/// On Windows PATH's directories are joined by `;`: the running binary's
+/// directory leads the inherited PATH as the platform joins it.
 #[tokio::test]
 async fn on_windows_the_running_binarys_directory_leads_the_path_with_a_semicolon() {
     let mut windows = Script::answering();
@@ -1855,8 +1879,8 @@ async fn on_windows_the_running_binarys_directory_leads_the_path_with_a_semicolo
     );
 }
 
-// Ruling 51: a child's hooks are the bare `ctxloom` too, so the running
-// binary's directory leads a child's PATH as it leads the terminal's.
+/// Ruling 51: a child's hooks are the bare `ctxloom` too, so the running
+/// binary's directory leads a child's PATH as it leads the terminal's.
 #[tokio::test]
 async fn the_running_binarys_directory_leads_a_childs_path() {
     let mut rig = rig_again_with(Script::answering());
@@ -1871,9 +1895,9 @@ async fn the_running_binarys_directory_leads_a_childs_path() {
     );
 }
 
-// A live probe (2026-11-09): a model never reached claude. The agent's model
-// and effort the plan resolved are the order's, for the turn and for the
-// terminal session.
+/// A live probe (2026-11-09): a model never reached claude. The agent's model
+/// and effort the plan resolved are the order's, for the turn and for the
+/// terminal session.
 #[tokio::test]
 async fn the_plans_model_and_effort_are_handed_to_the_engine_for_a_turn_and_for_the_terminal() {
     let mut script = Script::answering();
@@ -1903,10 +1927,10 @@ async fn the_plans_model_and_effort_are_handed_to_the_engine_for_a_turn_and_for_
     assert!(args.contains(&"--effort=low".to_string()), "{args:?}");
 }
 
-// Owner rulings 135, 137: the agent's permissions document the plan
-// resolved is the order's, handed to the engine's home verbatim for the turn
-// and for the terminal session; a plan with none gives the engine none, and
-// no flag carries it.
+/// Owner rulings 135, 137: the agent's permissions document the plan
+/// resolved is the order's, handed to the engine's home verbatim for the turn
+/// and for the terminal session; a plan with none gives the engine none, and
+/// no flag carries it.
 #[tokio::test]
 async fn the_plans_permissions_are_handed_to_the_engine_for_a_turn_and_for_the_terminal() {
     const DOCUMENT: &str = r#"{"defaultMode":"plan","allow":["Read"]}"#;
@@ -1957,9 +1981,9 @@ async fn the_plans_permissions_are_handed_to_the_engine_for_a_turn_and_for_the_t
     );
 }
 
-// Ruling 73f with slice 4 U7: a run that fails after its session was made
-// (here its session's lock is held elsewhere) ends the run, starts no
-// engine, and its session's directory says so.
+/// Ruling 73f with slice 4 U7: a run that fails after its session was made
+/// (here its session's lock is held elsewhere) ends the run, starts no
+/// engine, and its session's directory says so.
 #[tokio::test]
 async fn a_failure_after_the_mint_ends_the_run_its_session_was_made_for() {
     for interactive in [false, true] {
@@ -2008,7 +2032,7 @@ fn names(of: &[&str]) -> Vec<String> {
     of.iter().map(ToString::to_string).collect()
 }
 
-// The program the plan resolved is the program the runner is given.
+/// The program the plan resolved is the program the runner is given.
 #[tokio::test]
 async fn the_configured_command_is_the_program_run_for_a_turn_and_the_terminal() {
     for interactive in [false, true] {
@@ -2033,8 +2057,8 @@ async fn the_configured_command_is_the_program_run_for_a_turn_and_the_terminal()
     }
 }
 
-// A configured env source replaces the engine's built-in variables: a child
-// is refused without ONE OF ITS names, whatever else is exported.
+/// A configured env source replaces the engine's built-in variables: a child
+/// is refused without ONE OF ITS names, whatever else is exported.
 #[tokio::test]
 async fn a_child_is_refused_without_a_variable_of_the_configured_source() {
     let drive = Drive {
@@ -2068,7 +2092,7 @@ async fn a_child_is_refused_without_a_variable_of_the_configured_source() {
     assert!(answer.is_ok(), "{answer:?}");
 }
 
-// `auth: none` and `auth: login` ask a child for no variable.
+/// `auth: none` and `auth: login` ask a child for no variable.
 #[tokio::test]
 async fn a_source_of_none_or_login_refuses_no_child() {
     for auth in [AuthSource::None, AuthSource::Login] {
@@ -2082,7 +2106,7 @@ async fn a_source_of_none_or_login_refuses_no_child() {
     }
 }
 
-// The primary shares the file the source names, and only when it names one.
+/// The primary shares the file the source names, and only when it names one.
 #[tokio::test]
 async fn the_primary_is_linked_to_the_file_the_source_names() {
     let drive = Drive {
@@ -2107,6 +2131,7 @@ async fn the_primary_is_linked_to_the_file_the_source_names() {
     );
 }
 
+/// A configured auth source with no file links no login file for a terminal session.
 #[tokio::test]
 async fn a_source_with_no_file_links_no_login_for_the_primary() {
     let drive = Drive {
@@ -2124,7 +2149,7 @@ async fn a_source_with_no_file_links_no_login_for_the_primary() {
     assert!(rig.links.made.lock().unwrap().is_empty());
 }
 
-// The host's own home has its own login: nothing is linked into it.
+/// The host's own home has its own login: nothing is linked into it.
 #[tokio::test]
 async fn a_host_session_home_is_linked_no_login() {
     let drive = Drive {
@@ -2139,8 +2164,8 @@ async fn a_host_session_home_is_linked_no_login() {
     assert!(rig.links.made.lock().unwrap().is_empty());
 }
 
-// The settings of one engine are not another's: a run forced onto a different
-// engine than the plan resolved is run on that engine's built-ins.
+/// The settings of one engine are not another's: a run forced onto a different
+/// engine than the plan resolved is run on that engine's built-ins.
 #[tokio::test]
 async fn the_settings_of_the_planned_engine_are_not_applied_to_another() {
     let drive = Drive {
@@ -2157,10 +2182,10 @@ async fn the_settings_of_the_planned_engine_are_not_applied_to_another() {
     assert_eq!(rig.runner.seen.lock().unwrap()[0].program, "fake");
 }
 
-// Owner, 2026-11-12 (Windows): claude found as an npm `claude.cmd` cannot be
-// handed a multi-line opening prompt (std: "batch file arguments are
-// invalid"), so the session is refused before the spawn, typed and
-// crate-prefixed, exit 48, its fix naming claude's native build.
+/// Owner, 2026-11-12 (Windows): claude found as an npm `claude.cmd` cannot be
+/// handed a multi-line opening prompt (std: "batch file arguments are
+/// invalid"), so the session is refused before the spawn, typed and
+/// crate-prefixed, exit 48, its fix naming claude's native build.
 #[tokio::test]
 async fn a_batch_file_session_with_a_multi_line_opening_prompt_is_refused() {
     let mut script = Script::answering();
@@ -2183,9 +2208,9 @@ async fn a_batch_file_session_with_a_multi_line_opening_prompt_is_refused() {
     assert!(rig.runner.seen_terminal.lock().unwrap().is_empty());
 }
 
-// Owner, 2026-11-12 (Windows: "the engine was not started: program not
-// found"): a program on no directory of the engine's PATH is not started,
-// typed, naming what was looked for and where; a failure (32), as before.
+/// Owner, 2026-11-12 (Windows: "the engine was not started: program not
+/// found"): a program on no directory of the engine's PATH is not started,
+/// typed, naming what was looked for and where; a failure (32), as before.
 #[tokio::test]
 async fn a_program_found_nowhere_is_not_started_naming_what_was_searched() {
     for interactive in [false, true] {
@@ -2221,9 +2246,9 @@ async fn a_program_found_nowhere_is_not_started_naming_what_was_searched() {
     }
 }
 
-// Owner ruling 2026-11-12: a terminal session whose opening prompt is too long
-// for the platform's command line is refused before the spawn, typed and
-// crate-prefixed, exit 48, its fix naming the ways around it.
+/// Owner ruling 2026-11-12: a terminal session whose opening prompt is too long
+/// for the platform's command line is refused before the spawn, typed and
+/// crate-prefixed, exit 48, its fix naming the ways around it.
 #[tokio::test]
 async fn a_session_whose_opening_prompt_is_too_long_is_refused() {
     let mut script = Script::answering();
@@ -2244,8 +2269,8 @@ async fn a_session_whose_opening_prompt_is_too_long_is_refused() {
     assert!(rig.runner.seen_terminal.lock().unwrap().is_empty());
 }
 
-// Ruling 169: a user settings file the engine left out of its home is said,
-// by its path, for a child and the primary alike.
+/// Ruling 169: a user settings file the engine left out of its home is said,
+/// by its path, for a child and the primary alike.
 #[tokio::test]
 async fn a_users_settings_file_left_out_of_the_home_is_said_by_its_path() {
     for interactive in [false, true] {
@@ -2269,10 +2294,10 @@ async fn a_users_settings_file_left_out_of_the_home_is_said_by_its_path() {
     }
 }
 
-// Ruling 78b: the PATH the run builds (its program's directory first, for the
-// hooks) and HOME (ctxloom's own home, which its hook processes read) are the
-// run's: a `CTXLOOM_PERMIT_<NAME>` variable is no setting, the engine is given
-// ctxloom's.
+/// Ruling 78b: the PATH the run builds (its program's directory first, for the
+/// hooks) and HOME (ctxloom's own home, which its hook processes read) are the
+/// run's: a `CTXLOOM_PERMIT_<NAME>` variable is no setting, the engine is given
+/// ctxloom's.
 #[tokio::test]
 async fn a_permit_spelling_for_the_path_the_run_builds_or_for_home_changes_nothing() {
     for interactive in [false, true] {
@@ -2349,8 +2374,8 @@ fn no_credential_of_fake() -> runs::RunRejection {
     }
 }
 
-// Rulings 73, 73b: a one-shot with no prompt and no credential is refused for
-// both at once, in check order, as one refusal: exit 48.
+/// Rulings 73, 73b: a one-shot with no prompt and no credential is refused for
+/// both at once, in check order, as one refusal: exit 48.
 #[tokio::test]
 async fn two_failing_checks_are_refused_together_in_check_order() {
     let mut script = needing_a_token();
@@ -2372,9 +2397,9 @@ async fn two_failing_checks_are_refused_together_in_check_order() {
     assert_eq!(codes_of(&error), ["runs-no-prompt", "runs-no-credential"]);
 }
 
-// Ruling 73a: fatal findings beside a refusal make the exit 49; the findings
-// are said as warnings beside it (the plan leaves a fatal finding to the
-// refusal that lists it, and this one does not), the refusal is the run's.
+/// Ruling 73a: fatal findings beside a refusal make the exit 49; the findings
+/// are said as warnings beside it (the plan leaves a fatal finding to the
+/// refusal that lists it, and this one does not), the refusal is the run's.
 #[tokio::test]
 async fn fatal_findings_beside_a_refusal_are_exit_21_and_the_refusal_is_kept() {
     let mut script = needing_a_token();
@@ -2398,8 +2423,8 @@ async fn fatal_findings_beside_a_refusal_are_exit_21_and_the_refusal_is_kept() {
     assert!(said[1].contains("no such bundle"), "{said:?}");
 }
 
-// A single failing check is the plain refusal it always was (rulings 73a,
-// 73c): its own code, exit 48, standing for itself alone.
+/// A single failing check is the plain refusal it always was (rulings 73a,
+/// 73c): its own code, exit 48, standing for itself alone.
 #[tokio::test]
 async fn one_failing_check_is_its_own_refusal_standing_for_itself() {
     let mut rig = rig(needing_a_token());
@@ -2417,8 +2442,8 @@ async fn one_failing_check_is_its_own_refusal_standing_for_itself() {
     );
 }
 
-// Ruling 73d: an engine nobody drives is planned anyway, so the prompt is
-// still judged; its credential is not (its policy is its launcher's).
+/// Ruling 73d: an engine nobody drives is planned anyway, so the prompt is
+/// still judged; its credential is not (its policy is its launcher's).
 #[tokio::test]
 async fn an_undriven_engine_is_planned_and_the_prompt_still_judged() {
     let mut script = needing_a_token();
@@ -2452,8 +2477,8 @@ async fn an_undriven_engine_is_planned_and_the_prompt_still_judged() {
     assert_eq!(error.exit(), Exit::REFUSED);
 }
 
-// Ruling 73d: at most three failures in one run, the fatal findings, the
-// prompt and the engine; with the findings among them, exit 49.
+/// Ruling 73d: at most three failures in one run, the fatal findings, the
+/// prompt and the engine; with the findings among them, exit 49.
 #[tokio::test]
 async fn the_findings_the_prompt_and_the_engine_fail_together() {
     let mut script = needing_a_token();
@@ -2474,10 +2499,10 @@ async fn the_findings_the_prompt_and_the_engine_fail_together() {
     assert_eq!(error.exit(), Exit::FATAL_FINDINGS);
 }
 
-// The proposal for ruling 73f's residue: the enqueue is sent before a name is
-// claimed or a session minted, so a REFUSED run leaves nothing: no name, no
-// session in the store or on disk, no run event (a refusal journals nothing),
-// The user sees the refusal and nothing else.
+/// The proposal for ruling 73f's residue: the enqueue is sent before a name is
+/// claimed or a session minted, so a REFUSED run leaves nothing: no name, no
+/// session in the store or on disk, no run event (a refusal journals nothing),
+/// The user sees the refusal and nothing else.
 #[tokio::test]
 async fn a_refused_run_claims_no_name_and_mints_no_session() {
     for interactive in [false, true] {
@@ -2512,9 +2537,9 @@ async fn a_refused_run_claims_no_name_and_mints_no_session() {
     }
 }
 
-// Ruling 73f's order for a run that starts: enqueued (its checks judged),
-// then named and minted; no certificate is minted and no listener served
-// (slice 4 U7).
+/// Ruling 73f's order for a run that starts: enqueued (its checks judged),
+/// then named and minted; no certificate is minted and no listener served
+/// (slice 4 U7).
 #[tokio::test]
 async fn a_run_is_enqueued_then_named_and_minted() {
     for interactive in [false, true] {
@@ -2546,9 +2571,9 @@ async fn a_run_is_enqueued_then_named_and_minted() {
     }
 }
 
-// The evidence the enqueue is judged on is what the ports said: the engine
-// asked for, every engine the launcher drives, and a child's credential by
-// the NAMES of its variables (never a value).
+/// The evidence the enqueue is judged on is what the ports said: the engine
+/// asked for, every engine the launcher drives, and a child's credential by
+/// the NAMES of its variables (never a value).
 #[tokio::test]
 async fn the_enqueue_is_judged_on_the_engines_driven_and_the_credentials_names() {
     let mut script = needing_a_token();
@@ -2581,10 +2606,8 @@ fn session_name(harp: &str) -> String {
     format!("projects/{PROJECT_HARP}/sessions/{harp}")
 }
 
-// Review finding 6 (ruling 87): the engine is told its run's SESSION, by its
-// resource name (s3-Q3, once its stable id), so a hook addresses its facts to it without reading anything in
-// the session's directory; an inherited one (a run started inside another
-// session) is replaced by this run's. The terminal and a child's turn alike.
+/// The engine is told its own run's session by resource name, replacing any session variable
+/// inherited from an enclosing session, for a terminal and a one-shot alike.
 #[tokio::test]
 async fn the_engine_is_told_the_runs_session_by_its_id_never_an_inherited_one() {
     for interactive in [false, true] {
@@ -2616,9 +2639,8 @@ async fn the_engine_is_told_the_runs_session_by_its_id_never_an_inherited_one() 
     }
 }
 
-// Defect 1: the run holds its session's lock for its life: taken once the
-// session is minted and before the engine starts, let go only after the
-// engine exited. Interactive and one-shot alike.
+/// The run takes its session's lock once the session is minted and before the engine starts,
+/// and lets it go only after the engine has exited.
 #[tokio::test]
 async fn the_run_holds_its_sessions_lock_from_its_mint_until_after_its_engine() {
     for interactive in [false, true] {
@@ -2655,8 +2677,8 @@ async fn the_run_holds_its_sessions_lock_from_its_mint_until_after_its_engine() 
     }
 }
 
-// Defect 1: a refused run makes nothing, so it takes no lock; a run that fails
-// after its session is minted lets its lock go.
+/// A refused run takes no lock, and a run that fails after its mint releases every lock it
+/// took.
 #[tokio::test]
 async fn a_refused_run_takes_no_lock_and_a_failed_one_lets_its_lock_go() {
     let mut refused = rig(Script {
@@ -2681,10 +2703,8 @@ async fn a_refused_run_takes_no_lock_and_a_failed_one_lets_its_lock_go() {
     assert_eq!(held, released, "every lock taken was let go");
 }
 
-// Defect 3: a mint never takes a harp whose session directory exists (the
-// store lost, recreated, or a clone with `sessions/` force-added: no claim
-// says the name is taken, the directory does). It is passed over for the
-// next, unclaimed: no claim is made on it.
+/// A name whose session directory already exists on disk is passed over for the next name
+/// without being claimed.
 #[tokio::test]
 async fn a_name_whose_directory_exists_is_passed_over_unclaimed() {
     let mut rig = rig(Script::answering());
@@ -2709,9 +2729,8 @@ async fn a_name_whose_directory_exists_is_passed_over_unclaimed() {
     );
 }
 
-// Defect 3: when every name tried has a directory, the run is refused as a
-// taken name is (`sessions-names-taken`), no session is minted, and the run
-// it enqueued is ended.
+/// When every candidate name already has a session directory, the run is refused as names-
+/// taken, no session is minted and the enqueued run is ended.
 #[tokio::test]
 async fn names_whose_directories_all_exist_refuse_the_run_as_taken() {
     let mut rig = rig(Script {
@@ -2765,9 +2784,8 @@ fn enqueued_session(rig: &Rig) -> String {
     enqueued.expect("a run was enqueued").session
 }
 
-// Ruling 85: when a run ends, its session is told (`RecordIncarnationEnded`),
-// so no incarnation stays open. PROPOSAL: the cause is `runner-exit` (Go's
-// `CauseRunnerExit`) for a run whose engine ran and exited.
+/// When a run's engine has run and exited, its session's incarnation is closed with the runner-
+/// exit cause, for a one-shot and a terminal session alike.
 #[tokio::test]
 async fn a_runs_end_closes_its_sessions_incarnation() {
     for interactive in [false, true] {
@@ -2794,10 +2812,8 @@ async fn a_runs_end_closes_its_sessions_incarnation() {
     }
 }
 
-// Ruling 85: a run that ends before its engine starts (here its session's
-// lock is held elsewhere, after its session was minted) closes its
-// incarnation too.
-// PROPOSAL: the cause is `launch-failed`.
+/// A run that fails after its session was minted but before its engine starts closes the
+/// incarnation as a failed launch.
 #[tokio::test]
 async fn a_run_that_fails_after_its_mint_closes_its_incarnation() {
     let mut rig = rig(Script {
@@ -2812,8 +2828,7 @@ async fn a_run_that_fails_after_its_mint_closes_its_incarnation() {
     );
 }
 
-// Ruling 85 with 73g: a refused run mints nothing, so its session has no
-// stream and no incarnation to close (this passes today, and pins it).
+/// A refused run mints nothing, so its session has no stream and no incarnation to close.
 #[tokio::test]
 async fn a_refused_run_has_no_incarnation_to_close() {
     let mut rig = rig(Script {
@@ -2825,8 +2840,8 @@ async fn a_refused_run_has_no_incarnation_to_close() {
     assert!(session_events(&rig.edge, &session).await.is_empty());
 }
 
-// Ruling 85: a run whose engine's command never started closes its
-// incarnation as a launch that failed, not as a runner that exited.
+/// Ruling 85: a run whose engine's command never started closes its
+/// incarnation as a launch that failed, not as a runner that exited.
 #[tokio::test]
 async fn a_run_whose_command_never_started_closes_its_incarnation_as_launch_failed() {
     let mut script = Script::answering();
@@ -2889,10 +2904,10 @@ fn refused_code(error: &RunError) -> String {
     }
 }
 
-// Owner ruling 115: `run --session <harp>` resumes the session: the engine is
-// handed its native session (claude's `--resume`), in the same session home,
-// as a new incarnation (the second) on the same session stream, whose run is
-// the stream UUIDv5(session, 2).
+/// Owner ruling 115: `run --session <harp>` resumes the session: the engine is
+/// handed its native session (claude's `--resume`), in the same session home,
+/// as a new incarnation (the second) on the same session stream, whose run is
+/// the stream UUIDv5(session, 2).
 #[tokio::test]
 async fn a_resume_is_the_next_incarnation_of_the_same_session_resuming_its_native_one() {
     let mut rig = rig(Script::answering());
@@ -2945,8 +2960,8 @@ async fn a_resume_is_the_next_incarnation_of_the_same_session_resuming_its_nativ
     );
 }
 
-// The human's terminal resumes the same way: its command resumes the native
-// session.
+/// The human's terminal resumes the same way: its command resumes the native
+/// session.
 #[tokio::test]
 async fn an_interactive_resume_hands_the_terminal_the_native_session() {
     let mut rig = rig(Script::answering());
@@ -2971,6 +2986,7 @@ async fn an_interactive_resume_hands_the_terminal_the_native_session() {
     );
 }
 
+/// Resuming a name no session holds is refused as an unknown session and launches nothing.
 #[tokio::test]
 async fn a_resume_of_a_name_no_session_holds_is_refused_and_launches_nothing() {
     let mut rig = rig(Script::answering());
@@ -2984,7 +3000,7 @@ async fn a_resume_of_a_name_no_session_holds_is_refused_and_launches_nothing() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
-// A destroyed session's name stays claimed (ruling 94c); its stream is gone.
+/// A destroyed session's name stays claimed (ruling 94c); its stream is gone.
 #[tokio::test]
 async fn a_resume_of_a_destroyed_session_is_refused() {
     let mut rig = rig(Script::answering());
@@ -3004,6 +3020,8 @@ async fn a_resume_of_a_destroyed_session_is_refused() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
+/// Resuming a session whose engine never gave a native session id is refused, launches nothing
+/// and owes no second incarnation.
 #[tokio::test]
 async fn a_resume_of_a_session_with_no_native_id_is_refused() {
     let mut rig = rig(Script {
@@ -3060,11 +3078,11 @@ async fn started_in(rig: &Rig, session: &str) -> String {
         .expect("a runner started")
 }
 
-// j002200 "The same run lands in the workspace its axis dictates": the axis
-// the plan settles on (the flag, else the config's default: `axes.0`) asks
-// the launcher for the session's checkout for its agent, under the
-// project's checkouts directory; the engine runs there, and its start says
-// so.
+/// j002200 "The same run lands in the workspace its axis dictates": the axis
+/// the plan settles on (the flag, else the config's default: `axes.0`) asks
+/// the launcher for the session's checkout for its agent, under the
+/// project's checkouts directory; the engine runs there, and its start says
+/// so.
 #[tokio::test]
 async fn a_worktree_run_works_in_its_sessions_checkout_for_its_agent() {
     let (script, workspaces) = placing("worktree", run_launcher::fakes::worktree_checkout);
@@ -3087,7 +3105,7 @@ async fn a_worktree_run_works_in_its_sessions_checkout_for_its_agent() {
     assert_eq!(asked[0].agent, "reviewer");
 }
 
-// The live project (`none`, or no axis at all) asks for no checkout.
+/// The live project (`none`, or no axis at all) asks for no checkout.
 #[tokio::test]
 async fn a_run_in_the_project_asks_for_no_checkout() {
     for axis in ["none", ""] {
@@ -3106,8 +3124,8 @@ async fn a_run_in_the_project_asks_for_no_checkout() {
     }
 }
 
-// A worktree is never replaced by the live project: where none can be had the
-// launch fails and no engine starts.
+/// A worktree is never replaced by the live project: where none can be had the
+/// launch fails and no engine starts.
 #[tokio::test]
 async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_project() {
     let (script, _) = placing("worktree", run_launcher::fakes::worktree_unavailable);
@@ -3122,7 +3140,7 @@ async fn a_worktree_that_cannot_be_had_fails_the_launch_and_never_runs_in_the_pr
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
-// A worktree the port refuses starts no engine: the run's launch failed.
+/// A worktree the port refuses starts no engine: the run's launch failed.
 #[tokio::test]
 async fn a_refused_worktree_fails_the_launch() {
     let (script, _) = placing("worktree", run_launcher::fakes::worktree_refused);
@@ -3137,8 +3155,8 @@ async fn a_refused_worktree_fails_the_launch() {
     assert!(rig.runner.seen.lock().unwrap().is_empty());
 }
 
-// Owner ruling 2026-11-12: the workspace axis is a session trait, recorded at
-// its mint as the plan settled it.
+/// Owner ruling 2026-11-12: the workspace axis is a session trait, recorded at
+/// its mint as the plan settled it.
 #[tokio::test]
 async fn a_session_is_minted_on_the_workspace_its_plan_settled() {
     for (axis, recorded) in [("worktree", "worktree"), ("none", "none"), ("", "none")] {
@@ -3159,9 +3177,9 @@ async fn a_session_is_minted_on_the_workspace_its_plan_settled() {
     }
 }
 
-// A one-shot's title is its session's, held from its mint; none given, none
-// is held (a title is generated for a person's or an agent's, never a
-// one-shot's).
+/// A one-shot's title is its session's, held from its mint; none given, none
+/// is held (a title is generated for a person's or an agent's, never a
+/// one-shot's).
 #[tokio::test]
 async fn a_one_shot_is_minted_with_the_title_it_was_asked_for() {
     let mut rig = rig(Script::answering());
@@ -3198,8 +3216,8 @@ async fn a_one_shot_is_minted_with_the_title_it_was_asked_for() {
     );
 }
 
-// What a titler run is FOR rides its enqueue, so its answer is offered to the
-// session it titles by a policy on the record.
+/// What a titler run is FOR rides its enqueue, so its answer is offered to the
+/// session it titles by a policy on the record.
 #[tokio::test]
 async fn a_titlers_enqueue_carries_the_session_it_titles() {
     let mut rig = rig(Script::answering());
@@ -3225,9 +3243,9 @@ async fn a_titlers_enqueue_carries_the_session_it_titles() {
     assert_eq!(purpose.map(|p| p.session), Some("s".to_string()));
 }
 
-// A session is minted for who it is for: a person's own non-interactive run
-// is `Oneshot` (listed by default), a titler's or a distill's, which ctxloom
-// mints for itself, is `Internal` (left out of listings unless asked).
+/// A session is minted for who it is for: a person's own non-interactive run
+/// is `Oneshot` (listed by default), a titler's or a distill's, which ctxloom
+/// mints for itself, is `Internal` (left out of listings unless asked).
 #[tokio::test]
 async fn a_persons_run_is_minted_a_oneshot_and_ctxloom_s_own_runs_internal() {
     let minted = |request: OneShot| async move {
@@ -3265,8 +3283,8 @@ async fn a_persons_run_is_minted_a_oneshot_and_ctxloom_s_own_runs_internal() {
     assert_eq!(minted(distill).await, Some(sessions::Origin::Internal));
 }
 
-// A resume works where its session worked: planned on the session's axis
-// when no `--workspace` is given, and in the same checkout for its agent.
+/// A resume works where its session worked: planned on the session's axis
+/// when no `--workspace` is given, and in the same checkout for its agent.
 #[tokio::test]
 async fn a_resume_works_in_its_sessions_workspace_and_checkout() {
     let (script, workspaces) = placing("worktree", run_launcher::fakes::worktree_checkout);
@@ -3290,8 +3308,8 @@ async fn a_resume_works_in_its_sessions_workspace_and_checkout() {
     assert_eq!(seen[0].cwd, seen[1].cwd);
 }
 
-// A resume asked for another workspace than its session's is refused by the
-// session, and owes nothing.
+/// A resume asked for another workspace than its session's is refused by the
+/// session, and owes nothing.
 #[tokio::test]
 async fn a_resume_in_another_workspace_is_refused() {
     let (script, _) = placing("worktree", run_launcher::fakes::worktree_checkout);
@@ -3314,8 +3332,8 @@ async fn a_resume_in_another_workspace_is_refused() {
     assert_eq!(rig.runner.seen.lock().unwrap().len(), 1, "nothing launched");
 }
 
-// Owner ruling 2026-11-12 (Q2): a run's checkout is let go once its engine
-// has exited, while the session's lock is still held: removed when clean.
+/// Owner ruling 2026-11-12 (Q2): a run's checkout is let go once its engine
+/// has exited, while the session's lock is still held: removed when clean.
 #[tokio::test]
 async fn a_runs_clean_checkout_is_removed_after_the_engine_and_before_the_lock() {
     let (script, workspaces) = placing("worktree", run_launcher::fakes::worktree_checkout);
@@ -3343,8 +3361,8 @@ async fn a_runs_clean_checkout_is_removed_after_the_engine_and_before_the_lock()
         .any(|n| matches!(n, Notice::CheckoutLeft { .. })));
 }
 
-// A checkout holding work (or that would not go) is left, and the run says
-// where it is, its branch, and why.
+/// A checkout holding work (or that would not go) is left, and the run says
+/// where it is, its branch, and why.
 #[tokio::test]
 async fn a_checkout_left_at_the_runs_end_is_said_by_path_and_branch() {
     let workspaces = Arc::new(
@@ -3373,7 +3391,7 @@ async fn a_checkout_left_at_the_runs_end_is_said_by_path_and_branch() {
     assert!(left.2.contains("uncommitted"));
 }
 
-// A run in the project has no checkout to let go.
+/// A run in the project has no checkout to let go.
 #[tokio::test]
 async fn a_run_in_the_project_releases_nothing() {
     let (script, workspaces) = placing("none", run_launcher::fakes::worktree_checkout);
@@ -3386,8 +3404,8 @@ async fn a_run_in_the_project_releases_nothing() {
     assert!(workspaces.removed.lock().unwrap().is_empty());
 }
 
-// What the plan says the run's selection carries is what its engine is
-// prepared with.
+/// What the plan says the run's selection carries is what its engine is
+/// prepared with.
 #[tokio::test]
 async fn the_plans_surfaces_reach_the_engines_prepare() {
     let script = Script::answering();
@@ -3402,9 +3420,9 @@ async fn the_plans_surfaces_reach_the_engines_prepare() {
     assert_eq!(prepared[0].surfaces.0.deny_tools, ["PLANNED-DENY"]);
 }
 
-// Step 10c U13: a run's session records what its plan draws on (its agent,
-// profiles and the bundles its fragments came from), as its incarnation's
-// loadout, so a change to one of them is told the session.
+/// Step 10c U13: a run's session records what its plan draws on (its agent,
+/// profiles and the bundles its fragments came from), as its incarnation's
+/// loadout, so a change to one of them is told the session.
 #[tokio::test]
 async fn a_runs_session_records_its_plans_loadout() {
     let mut rig = rig(Script::answering());
@@ -3424,6 +3442,8 @@ async fn a_runs_session_records_its_plans_loadout() {
     assert_eq!(loadouts[0].loadout.bundles, ["demo"]);
 }
 
+/// A reply is wrapped as a message from its session, trimmed, with markup in the text escaped
+/// so it cannot close the wrapper.
 #[test]
 fn a_reply_is_contained_trimmed_and_escaped() {
     let answer = super::Answer {
@@ -3438,11 +3458,9 @@ fn a_reply_is_contained_trimmed_and_escaped() {
     ));
 }
 
-// P3 (owner rulings 2026-11-25): what the plan decided is recorded on the
-// event the enqueue emits, from the plan the run application made, so the
-// launcher acts on the record and no caller hands it an order. RED: the
-// enqueue sends no spec.
-
+/// The enqueue records the plan's model, effort, context, prompt, git identity and runtime,
+/// with the environment values sealed rather than in the clear, so the launcher acts on the
+/// record.
 #[tokio::test]
 async fn the_enqueue_carries_what_the_plan_decided() {
     let mut script = Script::answering();
@@ -3481,6 +3499,7 @@ async fn the_enqueue_carries_what_the_plan_decided() {
     assert_eq!(spec.runtime, "host");
 }
 
+/// A terminal session's enqueue records the plan's context and its opening prompt.
 #[tokio::test]
 async fn a_terminal_sessions_enqueue_carries_its_plan_and_its_opening_prompt() {
     let mut rig = rig(Script::answering());
@@ -3497,8 +3516,8 @@ async fn a_terminal_sessions_enqueue_carries_its_plan_and_its_opening_prompt() {
     assert_eq!(spec.prompt, "THE-PROMPT");
 }
 
-// The turn's answer is a fact of the run's stream: the caller follows the
-// stream for it, and the distill reaction is a policy on it.
+/// The turn's answer is a fact of the run's stream: the caller follows the
+/// stream for it, and the distill reaction is a policy on it.
 #[tokio::test]
 async fn a_one_shots_turn_records_its_answer_on_the_run_stream() {
     let mut rig = rig(Script::answering());
@@ -3519,9 +3538,9 @@ async fn a_one_shots_turn_records_its_answer_on_the_run_stream() {
     assert_eq!(answers, ["THE-ANSWER"], "{events:?}");
 }
 
-// The loadout is no longer best effort: the launcher acts only once the
-// session's mint AND loadout are recorded, so a loadout that cannot be
-// recorded fails the launch (the run ends launch-failed), never a log line.
+/// The loadout is no longer best effort: the launcher acts only once the
+/// session's mint AND loadout are recorded, so a loadout that cannot be
+/// recorded fails the launch (the run ends launch-failed), never a log line.
 #[tokio::test]
 async fn a_loadout_that_cannot_be_recorded_fails_the_launch() {
     let mut rig = rig(Script::answering());
@@ -3538,8 +3557,8 @@ async fn a_loadout_that_cannot_be_recorded_fails_the_launch() {
     );
 }
 
-// A resume works where its session was minted (`SessionMinted.project_dir`),
-// not where the command was typed.
+/// A resume works where its session was minted (`SessionMinted.project_dir`),
+/// not where the command was typed.
 #[tokio::test]
 async fn a_resume_launches_in_the_directory_its_session_was_minted_in() {
     let mut rig = rig(Script::answering());
@@ -3571,9 +3590,9 @@ async fn a_resume_launches_in_the_directory_its_session_was_minted_in() {
 /// The holder the rig's launcher is.
 const HOLDER: &str = "daemon:7";
 
-// P5: the process that enqueues a run takes its lease at once, so it is the
-// run's holder (and launches it); the lease is the first fact after the
-// enqueue, never a lock file.
+/// P5: the process that enqueues a run takes its lease at once, so it is the
+/// run's holder (and launches it); the lease is the first fact after the
+/// enqueue, never a lock file.
 #[tokio::test]
 async fn the_process_that_enqueues_a_run_takes_its_lease() {
     for interactive in [false, true] {
@@ -3621,8 +3640,8 @@ fn session_of(harp: &str) -> String {
         .uid()
 }
 
-// The end a deferred host records is the run's one end, recorded BEFORE its
-// session's lock is let go (the session reads live until the end is known).
+/// The end a deferred host records is the run's one end, recorded BEFORE its
+/// session's lock is let go (the session reads live until the end is known).
 #[tokio::test]
 async fn the_hosts_end_is_recorded_before_the_session_lock_is_let_go() {
     let mut rig = rig(Script::answering());
@@ -3649,8 +3668,8 @@ async fn the_hosts_end_is_recorded_before_the_session_lock_is_let_go() {
     assert!(end < unlock, "{timeline:?}");
 }
 
-// What the end carries: the notices the run said, and, for a run that did
-// not answer, the exit its command ends with and the diagnostic.
+/// What the end carries: the notices the run said, and, for a run that did
+/// not answer, the exit its command ends with and the diagnostic.
 #[tokio::test]
 async fn the_end_a_host_records_carries_how_the_run_ended_and_what_it_said() {
     let mut answering = rig(Script::answering());
@@ -3687,9 +3706,9 @@ async fn the_end_a_host_records_carries_how_the_run_ended_and_what_it_said() {
     assert_eq!(ended.exit_status, i32::from(error.exit().code(true)));
 }
 
-// A stop asked of the run (`RequestStop`, on its own stream) is its end's
-// diagnostic, whatever its turn came to (ruling 114): read from the stream
-// by the host that records the end.
+/// A stop asked of the run (`RequestStop`, on its own stream) is its end's
+/// diagnostic, whatever its turn came to (ruling 114): read from the stream
+/// by the host that records the end.
 #[tokio::test]
 async fn a_stop_recorded_on_the_run_is_how_its_end_says_it_ended() {
     let mut rig = rig(Script::answering());
@@ -3735,8 +3754,8 @@ async fn a_stop_recorded_on_the_run_is_how_its_end_says_it_ended() {
     assert_eq!(ended.exit_status, 143);
 }
 
-// A session's stream is the one its id names: an id that is no UUID names
-// none, and is refused rather than read as the nil UUID's stream.
+/// A session's stream is the one its id names: an id that is no UUID names
+/// none, and is refused rather than read as the nil UUID's stream.
 #[test]
 fn a_session_id_that_is_no_uuid_has_no_cover() {
     use crate::one_shot::session_cover;
@@ -3745,9 +3764,9 @@ fn a_session_id_that_is_no_uuid_has_no_cover() {
     assert!(session_cover("0195f0a4-7b1e-7000-8000-000000000001").is_ok());
 }
 
-// The fatal findings said beside a refusal are said from their typed cause
-// where they have one (its code, rendered from the catalog), from their
-// English where they do not.
+/// The fatal findings said beside a refusal are said from their typed cause
+/// where they have one (its code, rendered from the catalog), from their
+/// English where they do not.
 #[test]
 fn findings_beside_a_refusal_are_said_from_their_cause() {
     let row = |cause| FindingRow {

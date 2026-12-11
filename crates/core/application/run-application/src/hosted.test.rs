@@ -76,6 +76,8 @@ fn drivable() -> Vec<String> {
     vec!["claude-code".to_string()]
 }
 
+/// A hosted child is started with the plan's context, model, effort, engine command, env
+/// entries and auth setting.
 #[test]
 fn the_child_is_started_with_the_plans_context_model_effort_and_settings() {
     let child = hosted_child(
@@ -96,6 +98,8 @@ fn the_child_is_started_with_the_plans_context_model_effort_and_settings() {
     assert_eq!(child.settings.auth, AuthSetting::Builtin);
 }
 
+/// A hosted child is judged as a one-shot child is: prompt given, engine, drivable engines,
+/// fatal findings, untrusted settings and credential, on the environment its launcher sent.
 #[test]
 fn the_evidence_is_a_one_shot_childs_judged_on_the_environment_sent() {
     let child = hosted_child(
@@ -121,6 +125,7 @@ fn the_evidence_is_a_one_shot_childs_judged_on_the_environment_sent() {
     );
 }
 
+/// An empty credential variable in the child's environment counts as no credential set.
 #[test]
 fn a_child_sent_no_credential_has_none_set() {
     let child = hosted_child(
@@ -134,6 +139,7 @@ fn a_child_sent_no_credential_has_none_set() {
     assert!(!credential.accepted_set);
 }
 
+/// An auth source that is a file with no env variable is judged file-only.
 #[test]
 fn a_file_alone_is_a_file_only_credential() {
     let file = Sourced {
@@ -154,6 +160,8 @@ fn a_file_alone_is_a_file_only_credential() {
     assert!(credential.file_only);
 }
 
+/// A child on an engine other than the one the plan resolved runs on that engine's default
+/// settings, not the plan's.
 #[test]
 fn a_plan_for_another_engine_runs_on_the_engines_built_ins() {
     let child = hosted_child(
@@ -166,8 +174,8 @@ fn a_plan_for_another_engine_runs_on_the_engines_built_ins() {
     assert_eq!(child.settings, run_ports::EngineSettings::default());
 }
 
-// Rulings 133-137: the agent's own permissions document for the engine is
-// the child's, as the plan carries it, verbatim; none, the engine's default.
+/// Rulings 133-137: the agent's own permissions document for the engine is
+/// the child's, as the plan carries it, verbatim; none, the engine's default.
 #[test]
 fn the_child_carries_its_agents_permissions_document() {
     let mut plan = previewed("claude-code", builtin(), 0);
@@ -185,8 +193,8 @@ fn the_child_carries_its_agents_permissions_document() {
     assert_eq!(plain.permissions, None);
 }
 
-// Merge item 3 (main into the daemon line, 2026-11-13): a hosted child's
-// plan carries the run agent's surfaces, as every launch's plan does.
+/// Merge item 3 (main into the daemon line, 2026-11-13): a hosted child's
+/// plan carries the run agent's surfaces, as every launch's plan does.
 #[test]
 fn the_child_carries_its_agents_surfaces() {
     let mut planned = previewed("claude-code", builtin(), 0);
@@ -195,8 +203,8 @@ fn the_child_carries_its_agents_surfaces() {
     assert_eq!(child.surfaces.0.deny_tools, ["Bash"]);
 }
 
-// OD-41 (T21): the engine's approval_timeout is read with the child's plan,
-// at each launch and re-host, and carried in its settings; `now` is zero.
+/// OD-41 (T21): the engine's approval_timeout is read with the child's plan,
+/// at each launch and re-host, and carried in its settings; `now` is zero.
 #[test]
 fn the_child_is_started_with_its_engines_approval_timeout() {
     for (said, carried) in [
@@ -247,10 +255,10 @@ fn server(name: &str) -> surface_ports::McpServer {
     }
 }
 
-// Step 9 (owner ruling 2026-11-17): what a hosted child is given is its
-// servers' NAMES, ctxloom's own among them, sorted, and its permissions
-// document as the plan wrote it; never a server's command, arguments or
-// environment (a trust rule).
+/// Step 9 (owner ruling 2026-11-17): what a hosted child is given is its
+/// servers' NAMES, ctxloom's own among them, sorted, and its permissions
+/// document as the plan wrote it; never a server's command, arguments or
+/// environment (a trust rule).
 #[test]
 fn the_grant_names_the_servers_carried_and_ctxlooms_own_and_the_permissions_document() {
     let mut planned = previewed("claude-code", builtin(), 0);
@@ -271,9 +279,9 @@ fn the_grant_names_the_servers_carried_and_ctxlooms_own_and_the_permissions_docu
     }
 }
 
-// A carried server named `ctxloom` is shadowed by ctxloom's own (OD-6): one
-// name in the record. A launch with no context carries no server at all
-// (OD-38), and a plan with no document records none.
+/// A carried server named `ctxloom` is shadowed by ctxloom's own (OD-6): one
+/// name in the record. A launch with no context carries no server at all
+/// (OD-38), and a plan with no document records none.
 #[test]
 fn the_grant_names_ctxloom_once_and_no_server_for_a_launch_with_no_context() {
     let mut planned = previewed("claude-code", builtin(), 0);
@@ -286,9 +294,9 @@ fn the_grant_names_ctxloom_once_and_no_server_for_a_launch_with_no_context() {
     assert!(bare.grant().mcp_servers.is_empty(), "{:?}", bare.grant());
 }
 
-// The findings a child's launch carries are the library's typed causes (code
-// and flattened args), so the refusal that lists them is rendered from the
-// catalog.
+/// The findings a child's launch carries are the library's typed causes (code
+/// and flattened args), so the refusal that lists them is rendered from the
+/// catalog.
 #[test]
 fn the_childs_fatal_findings_carry_their_typed_cause() {
     let child = hosted_child(

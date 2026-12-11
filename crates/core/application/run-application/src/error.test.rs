@@ -10,6 +10,8 @@ use run_control::EndedBy as _;
 
 use crate::{diagnostic_samples, RunError, EN_US};
 
+/// Each run-application error has an en-US catalog line under this crate's prefix that uses
+/// exactly the args the error carries.
 #[test]
 fn every_diagnostic_has_a_message_using_exactly_its_args() {
     let (name, catalog) = EN_US;
@@ -38,8 +40,8 @@ fn every_diagnostic_has_a_message_using_exactly_its_args() {
     }
 }
 
-// The conflict of flags is the library's, with its own code and its exit 48;
-// the startup abort its exit 49.
+/// The conflict of flags is the library's, with its own code and its exit 48;
+/// the startup abort its exit 49.
 #[test]
 fn a_plan_error_keeps_its_own_code_and_exit() {
     let conflict = RunError::Plan(Box::new(PlanError::AgentExclusive {
@@ -60,6 +62,8 @@ fn a_plan_error_keeps_its_own_code_and_exit() {
     assert_eq!(aborted.exit(), Exit::FATAL_FINDINGS);
 }
 
+/// A run that cannot be started, or a session that refuses, exits refused; a failure inside a
+/// run exits failed.
 #[test]
 fn what_cannot_be_run_is_refused_and_what_went_wrong_in_a_run_failed() {
     assert_eq!(
@@ -94,9 +98,9 @@ fn what_cannot_be_run_is_refused_and_what_went_wrong_in_a_run_failed() {
     }
 }
 
-// A session or run id that is no UUID is a typed error of its own, in the
-// shared parse's code and args, so a caller matches the variant and not a
-// string.
+/// A session or run id that is no UUID is a typed error of its own, in the
+/// shared parse's code and args, so a caller matches the variant and not a
+/// string.
 #[test]
 fn an_id_that_is_no_uuid_is_a_typed_error_in_the_parses_own_code() {
     let error = RunError::from(sessions::IdInvalid {
@@ -110,8 +114,8 @@ fn an_id_that_is_no_uuid_is_a_typed_error_in_the_parses_own_code() {
     assert!(matches!(&error.args()[0].1, Arg::Str(id) if id == "not a uuid"));
 }
 
-// A run a stop was asked of (ruling 114) ends as a shell reports a process that
-// signal ended, and says which signal it was.
+/// A run a stop was asked of (ruling 114) ends as a shell reports a process that
+/// signal ended, and says which signal it was.
 #[test]
 fn a_run_stopped_by_a_signal_exits_with_its_status_and_names_it() {
     let stopped = RunError::Stopped {
@@ -123,6 +127,7 @@ fn a_run_stopped_by_a_signal_exits_with_its_status_and_names_it() {
     assert!(matches!(&stopped.args()[..], [("signal", Arg::Str(s))] if s == "SIGHUP"));
 }
 
+/// Each engine turn-failure class reports a distinct error code.
 #[test]
 fn each_turn_failure_class_has_a_code_of_its_own() {
     let code_of = |class| {
@@ -145,7 +150,7 @@ fn each_turn_failure_class_has_a_code_of_its_own() {
     assert_eq!(unique.len(), 4, "{codes:?}");
 }
 
-// The samples are the catalog test's only input: one of every code, none empty.
+/// The samples are the catalog test's only input: one of every code, none empty.
 #[test]
 fn the_samples_hold_a_value_of_every_code() {
     let codes: Vec<String> = diagnostic_samples()
@@ -160,7 +165,7 @@ fn the_samples_hold_a_value_of_every_code() {
     }
 }
 
-// An error displays as its code and its args.
+/// An error displays as its code and its args.
 #[test]
 fn an_error_displays_as_its_code_and_args() {
     assert_eq!(
@@ -173,8 +178,8 @@ fn an_error_displays_as_its_code_and_args() {
     );
 }
 
-// Ruling 73c, hard migrate: the prompt and the engine are the runs domain's
-// refusals now, and no code of this crate's names them.
+/// Ruling 73c, hard migrate: the prompt and the engine are the runs domain's
+/// refusals now, and no code of this crate's names them.
 #[test]
 fn no_prompt_and_an_unknown_engine_are_no_codes_of_this_crate() {
     let codes: Vec<String> = diagnostic_samples()
@@ -193,9 +198,9 @@ fn no_prompt_and_an_unknown_engine_are_no_codes_of_this_crate() {
     }
 }
 
-// Ruling 73a: most severe wins. An aggregate with the plan's fatal findings
-// among its failures is exit 49, without them exit 48; every refusal it holds
-// is said, in check order. A single refusal holds no list (ruling 73b).
+/// Ruling 73a: most severe wins. An aggregate with the plan's fatal findings
+/// among its failures is exit 49, without them exit 48; every refusal it holds
+/// is said, in check order. A single refusal holds no list (ruling 73b).
 #[test]
 fn an_aggregate_is_exit_21_with_fatal_findings_and_says_each_refusal_in_order() {
     let aggregate = |fatal_findings| {
@@ -226,8 +231,8 @@ fn an_aggregate_is_exit_21_with_fatal_findings_and_says_each_refusal_in_order() 
     assert!(RunError::EmptyAnswer.refusals().is_empty());
 }
 
-// Owner ruling 115: a resume refused is the session domain's own refusal, its
-// code and args as the domain says them, a refusal's exit.
+/// Owner ruling 115: a resume refused is the session domain's own refusal, its
+/// code and args as the domain says them, a refusal's exit.
 #[test]
 fn a_resume_refused_is_the_session_domains_own_refusal() {
     let error = RunError::Resume(sessions::SessionRejection::SessionUnknown {
@@ -239,8 +244,8 @@ fn a_resume_refused_is_the_session_domains_own_refusal() {
     assert_eq!(args, ["harp"]);
 }
 
-// Ruling 152: a lock another process holds declines the run (the session or
-// run is live: 20); a lock file that cannot be made is a failure (32).
+/// Ruling 152: a lock another process holds declines the run (the session or
+/// run is live: 20); a lock file that cannot be made is a failure (32).
 #[test]
 fn a_lock_held_elsewhere_is_refused_and_one_that_cannot_be_made_failed() {
     use coded_diagnostic::Report;
@@ -263,9 +268,9 @@ fn said(error: &RunError) -> String {
     Said(error).to_string()
 }
 
-// A launch failure's cause is the launcher's own coded error, kept whole as a
-// nested diagnostic: its code and args reach the message, not a flattened
-// string (the store's text was once lost here).
+/// A launch failure's cause is the launcher's own coded error, kept whole as a
+/// nested diagnostic: its code and args reach the message, not a flattened
+/// string (the store's text was once lost here).
 #[test]
 fn a_launch_failure_carries_its_cause_as_a_nested_diagnostic() {
     let cause = run_launcher::LaunchError::CatchUp {
@@ -282,7 +287,7 @@ fn a_launch_failure_carries_its_cause_as_a_nested_diagnostic() {
     assert!(said(&error).contains("ext_err_txt=\"the store is locked\""));
 }
 
-// The project's failure is a report with its own args; they reach the message.
+/// The project's failure is a report with its own args; they reach the message.
 #[test]
 fn a_project_failure_carries_its_causes_args() {
     let error = RunError::Project(
@@ -295,7 +300,7 @@ fn a_project_failure_carries_its_causes_args() {
     );
 }
 
-// A lock failure's report keeps its args too, for either kind of lock error.
+/// A lock failure's report keeps its args too, for either kind of lock error.
 #[test]
 fn a_lock_failure_carries_its_causes_args() {
     use coded_diagnostic::Report;

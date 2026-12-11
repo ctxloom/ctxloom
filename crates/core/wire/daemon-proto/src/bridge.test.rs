@@ -1,5 +1,6 @@
 use crate::{lift, v1, v2, Lifted, Lifts};
 
+/// The second package's response wrapper carries the first package's resource in its one field and gives it back unchanged, including for a response of another name.
 #[test]
 fn a_resource_rides_in_its_responses_one_field_and_comes_back() {
     let daemon = v1::Daemon {
@@ -15,6 +16,7 @@ fn a_resource_rides_in_its_responses_one_field_and_comes_back() {
     assert_eq!(stopped.into_v1().unwrap(), daemon);
 }
 
+/// A response that arrives without its resource is the daemon's fault and the error names the response.
 #[test]
 fn a_response_without_its_resource_is_the_daemons_fault_named_by_the_response() {
     let refused = v2::GetBundleResponse::default().into_v1().unwrap_err();
@@ -25,6 +27,7 @@ fn a_response_without_its_resource_is_the_daemons_fault_named_by_the_response() 
     );
 }
 
+/// A search response carries the same pages of results a list response does and converts back unchanged.
 #[test]
 fn a_search_answers_the_pages_a_list_does() {
     let listed = v1::ListSessionsResponse {
@@ -35,6 +38,7 @@ fn a_search_answers_the_pages_a_list_does() {
     assert_eq!(found.into_v1().unwrap(), listed);
 }
 
+/// An enum crosses between the two packages by its number.
 #[test]
 fn an_enum_crosses_by_its_number() {
     let live = v1::Session {
@@ -51,6 +55,7 @@ fn an_enum_crosses_by_its_number() {
     );
 }
 
+/// The bridge crosses bytes, so it holds only while the two packages' messages agree on number, name, type and label; the second package adds only response wrappers and drops only file formats.
 #[test]
 fn every_message_of_the_second_package_has_the_first_ones_fields() {
     // The bridge crosses bytes: it holds only where the two packages' messages

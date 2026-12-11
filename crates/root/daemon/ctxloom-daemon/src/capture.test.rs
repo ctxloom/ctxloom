@@ -705,13 +705,20 @@ fn external_ids(event: &HookEvent) -> Vec<String> {
 }
 
 /// `delivered`, the capture facts one flush of the session's hold sent, as
-/// the stream records them: the outbox signal's "draining" first, keyed by
-/// the first, and its "flushed" last, keyed by the last.
+/// the stream records them: the outbox signal's "draining" right after the
+/// first (said once a record settled), keyed by it, and its "flushed" last,
+/// keyed by the last.
 fn signalled(delivered: Vec<String>) -> Vec<String> {
     let root = root().hyphenated().to_string();
     let draining = format!("outbox-draining:{root}:{}", delivered[0]);
     let flushed = format!("outbox-flushed:{root}:{}", delivered[delivered.len() - 1]);
-    [vec![draining], delivered, vec![flushed]].concat()
+    [
+        delivered[..1].to_vec(),
+        vec![draining],
+        delivered[1..].to_vec(),
+        vec![flushed],
+    ]
+    .concat()
 }
 
 /// The external ids of the facts the session's stream recorded, in order.
@@ -904,20 +911,12 @@ async fn two_hooks_of_one_session_at_once_record_each_fact_once_in_held_order() 
     assert_eq!(
         now[before.len()..].to_vec(),
         [
-            // Two takes of one flush: each says its own "draining"; the one
-            // "flushed" closes the flush, keyed by the last key it went through.
-            vec![format!(
-                "outbox-draining:{}:{}",
-                root().hyphenated(),
-                external_ids(&prompt("p1"))[0]
-            )],
-            external_ids(&prompt("p1")),
-            vec![format!(
-                "outbox-draining:{}:{}",
-                root().hyphenated(),
-                external_ids(&prompt("p2"))[0]
-            )],
-            signalled(external_ids(&prompt("p2")))[1..].to_vec(),
+            // Two takes of one flush: each says its own "draining", after its
+            // first record settled; the one "flushed" closes the flush, keyed by
+            // the last key it went through.
+            signalled(external_ids(&prompt("p1")))[..2].to_vec(),
+            external_ids(&prompt("p1"))[1..].to_vec(),
+            signalled(external_ids(&prompt("p2"))),
             external_ids(&batch())
         ]
         .concat()

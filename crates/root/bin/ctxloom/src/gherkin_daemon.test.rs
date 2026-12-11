@@ -3813,12 +3813,6 @@ fn hook_delivered(w: &mut World) {
     );
 }
 
-#[then("a ctxloom daemon serves for this home, started by that hook")]
-fn started_by_hook(w: &mut World) {
-    assert!(serving_now(w), "{}", daemon_log_text(w));
-    assert_eq!(daemons_logged(w), 1, "{}", daemon_log_text(w));
-}
-
 /// The session's transcript, as `session transcript show` gives it.
 fn transcript_lines(w: &World, harp: &str) -> Vec<Value> {
     let ran = run_now(
@@ -6691,24 +6685,40 @@ fn tool_call(w: &mut World, owner: String, tool: String, child: String) {
     engine_calls(w, &owner, &tool, json!({ key: child }));
 }
 
-#[then("the tool answered once the new daemon had the close, and the close was applied once")]
-fn tool_retried(w: &mut World) {
-    let session = tool_session(w);
-    assert_eq!(session["closed"], true, "{session}");
+/// A session's MCP server never starts a daemon (owner, 2026-12-05), so a
+/// daemon killed under its write is replaced only by the daemon's own
+/// supervisor, which restarts it after a crash. The server's retry meets one
+/// of two states, by timing, and each is held to what it must be: no daemon
+/// yet (the tool declines with `code`, and the discovery file still names the
+/// killed daemon), or the supervisor's restart already serving (the tool is
+/// answered `closed`, by a daemon of another pid). Either way the close was
+/// applied once.
+#[then(
+    expr = "the tool declined with {string}, or was answered by the supervisor's restart, and the close was applied once"
+)]
+fn tool_declined_or_supervised(w: &mut World, code: String) {
+    let answered = w.daemon_spec.tool.clone().expect("a tool was called");
     let old = w
         .daemon_spec
         .before_kill
         .clone()
         .expect("a daemon was killed");
-    let now = discovery_now(w);
-    assert_ne!(
-        now.pid, old.pid,
-        "the tool's retry was answered by a new daemon"
-    );
-    assert!(
-        !files::exists(daemon_dir(w).join(DIE_AFTER_APPLY)),
-        "the switch was taken"
-    );
+    if answered["isError"] == true {
+        assert!(answered.to_string().contains(&code), "{code}: {answered}");
+        assert_eq!(
+            discovery_now(w).pid,
+            old.pid,
+            "the tool started no daemon: {}",
+            daemon_log_text(w)
+        );
+    } else {
+        assert_eq!(tool_session(w)["closed"], true, "{answered}");
+        assert_ne!(
+            discovery_now(w).pid,
+            old.pid,
+            "the restart is another daemon"
+        );
+    }
     let events = session_events(w, "brisk-copper-moth");
     assert_eq!(count_of(&events, "SessionClosed"), 1, "{events:?}");
 }

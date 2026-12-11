@@ -12,7 +12,9 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
   the same resources, sending the same domain commands through the same
   command coordinator, and presenting the daemon's questions, as MCP
   elicitations, to the engine. A tool's write carries the id the server
-  chose, and is retried once on a new daemon.
+  chose. The server runs in a session, so it only connects: a daemon killed
+  under a tool's write is not replaced by the server: the tool declines, or the
+  daemon's supervisor has restarted it by the retry and answers.
 
   Its tools: a child's launch (in the owner's project, or in another by
   `project`, a directory, relative to the calling session's project root),
@@ -115,13 +117,13 @@ Feature: ctxloom's own MCP server — an engine's way to the daemon, through the
       When the engine of "amber-quiet-heron" calls "child_launch" for "one-too-many" with agent "dev", project "." and task "review"
       Then the tool failed with "sessions-delegation-limit", naming "this session holds 16 open children, and its limit is 16"
 
-    Scenario: A tool whose daemon is killed under it is retried once on a new daemon
-      # new: the retry is the server's too.
+    Scenario: A tool whose daemon is killed under it starts no daemon: it declines, or the supervisor's restart answers
+      # changed: the owner's ruling (2026-12-03, 2026-12-05): an MCP server never starts a daemon. The retry on a new daemon is the CLI's (daemon.feature).
       Given an initialized ctxloom project
       And a child "brisk-copper-moth" of "amber-quiet-heron" that is open and idle
       And the daemon will be killed outright after the write is applied, before it is answered
       When the engine of "amber-quiet-heron" calls "child_close" for "brisk-copper-moth"
-      Then the tool answered once the new daemon had the close, and the close was applied once
+      Then the tool declined with "child-daemon-unreachable", or was answered by the supervisor's restart, and the close was applied once
 
     Scenario: An edit the daemon asks for is answered with the document's new text
       # new: an Edit need to a client that is not a terminal.

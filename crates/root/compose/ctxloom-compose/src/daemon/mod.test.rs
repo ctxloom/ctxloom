@@ -1166,8 +1166,9 @@ async fn a_childs_reach_with_no_daemon_is_a_coded_decline_that_spawns_nothing() 
     assert!(!crate::fixtures::exists(instance_lock(&wiring)));
 }
 
-// The owner's terminal (no CTXLOOM_SESSION) keeps spawning: its reach is not
-// the child's decline.
+/// The owner's terminal (no `CTXLOOM_SESSION`) keeps spawning: a command's
+/// reach that finds no daemon is never the in-session child's
+/// `child-daemon-unreachable` decline.
 #[tokio::test]
 async fn a_commands_reach_with_no_daemon_is_not_the_childs_decline() {
     use daemon_ports::{Daemons, Unreached};
@@ -1514,12 +1515,13 @@ fn a_hook_with_a_refused_autostart_finds_no_daemon() {
     );
 }
 
-// Owner, 2026-12-05: a hook never starts a daemon. A hook run inside a
-// session (CTXLOOM_SESSION set) that finds none is handed none (its callers
-// then hold their facts) and makes no start attempt. The attempt shows as a
-// side effect: a start removes the give-up record of another build (see
-// `an_autostart_removes_a_give_up_of_another_build_and_goes_on`), so the
-// child's hook leaves it standing, and creates no discovery file, log or lock.
+/// Owner, 2026-12-05: a hook never starts a daemon, and never waits. A hook
+/// run inside a session (`CTXLOOM_SESSION` set, its client's wait set to ten
+/// minutes) that finds no daemon is handed none within seconds (its callers
+/// then hold their facts) and makes no start attempt. The attempt would show
+/// as a side effect: a start removes the give-up record of another build (see
+/// `an_autostart_removes_a_give_up_of_another_build_and_goes_on`), so the
+/// hook leaves it standing, and creates no discovery file, log or lock.
 #[test]
 fn a_hook_of_a_session_with_no_daemon_finds_none_and_spawns_nothing() {
     let mut child = crate::fixtures::World::new("hook-child-connect-only");

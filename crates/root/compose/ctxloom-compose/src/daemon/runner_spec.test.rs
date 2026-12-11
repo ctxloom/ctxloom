@@ -86,9 +86,10 @@ fn launch(run: &str) -> run_ports::Launch {
     launch
 }
 
-// The context a spawned runner is offered names the incarnation and run its
-// launch is of, faces the engine as driven, and carries the launch and the
-// child spec the runner starts the engine from.
+/// The launch context a spawned runner is offered names the run and
+/// incarnation its launch is of, faces the engine as driven, is not a one-turn
+/// run, and carries the launch and the child spec the runner starts the engine
+/// from.
 #[test]
 fn the_launch_context_carries_the_runs_incarnation_launch_and_child_spec() {
     let run = "5f0c7a52-1111-5111-8111-000000000001";

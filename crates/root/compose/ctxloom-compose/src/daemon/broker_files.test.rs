@@ -31,8 +31,9 @@ fn mode_of(path: impl AsRef<std::path::Path>) -> u32 {
         & 0o777
 }
 
-// The record is what a client reads to reach the broker, and it holds the
-// token: the user's alone.
+/// A published broker record reads back as written, and because it holds the
+/// token a client reaches the broker with, its file is 0600 in a 0700 daemon
+/// directory: the user's alone.
 #[test]
 fn a_published_broker_record_reads_back_and_is_private() {
     let (_root, files, home) = files();
@@ -43,7 +44,8 @@ fn a_published_broker_record_reads_back_and_is_private() {
     assert_eq!(mode_of(path.parent().expect("a directory")), 0o700);
 }
 
-// A record of a format newer than this build reads is no record it can use.
+/// A broker record of a format newer than this build reads is no record it
+/// can use: it reads as none.
 #[test]
 fn a_broker_record_of_a_newer_format_reads_as_none() {
     let (_root, files, _) = files();
@@ -56,7 +58,8 @@ fn a_broker_record_of_a_newer_format_reads_as_none() {
     assert_eq!(files.broker_record(), None);
 }
 
-// A file that is no record is none, not a failure.
+/// A broker record file that is not a record (not JSON) reads as none, not as
+/// a failure.
 #[test]
 fn a_broker_record_that_is_garbage_reads_as_none() {
     let (_root, files, home) = files();
@@ -69,8 +72,8 @@ fn a_broker_record_that_is_garbage_reads_as_none() {
     assert_eq!(files.broker_record(), None);
 }
 
-// A broker that is down loses its pid and keeps its record: a restart keeps
-// its address, so a client's reconnect finds the same one.
+/// A broker marked down loses its pid and keeps its record: a restart keeps
+/// its address, so a client's reconnect finds the same one.
 #[test]
 fn a_broker_that_is_down_keeps_its_record_and_loses_its_pid() {
     let (_root, files, _) = files();
@@ -81,8 +84,8 @@ fn a_broker_that_is_down_keeps_its_record_and_loses_its_pid() {
     assert_eq!(files.broker_record(), Some(record()));
 }
 
-// Withdrawing removes every file that says there is a broker, and leaves
-// the log.
+/// Withdrawing the broker removes every file that says there is one (its
+/// record, pid, config and give-up), and leaves its log.
 #[test]
 fn withdrawing_the_broker_removes_its_record_pid_config_and_give_up() {
     let (_root, files, home) = files();
@@ -101,6 +104,8 @@ fn withdrawing_the_broker_removes_its_record_pid_config_and_give_up() {
     assert!(fixtures::exists(files.broker_log_path()), "the log stays");
 }
 
+/// The broker's pid reads as none until one is recorded, then as the pid
+/// recorded, in a file of mode 0600.
 #[test]
 fn the_broker_pid_is_the_one_recorded() {
     let (_root, files, home) = files();
@@ -110,7 +115,7 @@ fn the_broker_pid_is_the_one_recorded() {
     assert_eq!(mode_of(home.join("daemon").join(BROKER_PID_FILE)), 0o600);
 }
 
-// The give-up says its code and why.
+/// A recorded broker give-up reads back with its code and why.
 #[test]
 fn a_broker_give_up_reads_back() {
     let (_root, files, _) = files();
@@ -122,8 +127,9 @@ fn a_broker_give_up_reads_back() {
     assert_eq!(gave_up.why, "5 crashes");
 }
 
-// The store is a cache: wiping empties it, clearing empties the ports directory, and
-// asking again with nothing there is no failure.
+/// The broker store is a cache: wiping it with nothing there is no failure;
+/// with files there it empties the store and leaves the ports directory, which
+/// clearing the ports then empties.
 #[test]
 fn wiping_the_broker_store_empties_it_and_is_safe_when_there_is_none() {
     let (_root, files, _) = files();

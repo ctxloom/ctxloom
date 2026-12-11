@@ -4,6 +4,7 @@
 use super::v1;
 use prost::Name;
 
+/// Every approvals message's type URL is in the `ctxloom.approvals.v1` package, since a stored event's type URL must never change.
 #[test]
 fn every_message_is_in_the_approvals_package() {
     for url in [
@@ -35,9 +36,7 @@ fn legacy_string_field(number: u32, text: &str) -> Vec<u8> {
     bytes
 }
 
-// The asking session's agent (field 16) was only for a rule written into its
-// config, which no longer exists: an event stored with it still decodes, the
-// rest intact, and the field is no longer carried.
+/// An ask event stored with the dropped agent field (16) still decodes with the rest intact and the field is no longer carried.
 #[test]
 fn an_ask_event_stored_with_the_dropped_agent_field_still_decodes_without_it() {
     use prost::Message;
@@ -53,6 +52,7 @@ fn an_ask_event_stored_with_the_dropped_agent_field_still_decodes_without_it() {
     assert_eq!(read.encode_to_vec(), current.encode_to_vec());
 }
 
+/// A record-ask fact stored with the dropped agent field (16) still decodes without it and the rest intact.
 #[test]
 fn a_record_command_stored_with_the_dropped_agent_field_still_decodes_without_it() {
     use prost::Message;
@@ -68,6 +68,7 @@ fn a_record_command_stored_with_the_dropped_agent_field_still_decodes_without_it
     assert_eq!(read.encode_to_vec(), current.encode_to_vec());
 }
 
+/// The generated session reference matches the shared `type` proto's definition.
 #[test]
 fn the_generated_session_ref_is_type_protos() {
     use prost::Message;
@@ -82,9 +83,7 @@ fn the_generated_session_ref_is_type_protos() {
     );
 }
 
-// Stored facts are prost bytes: an ask recorded when the session reference
-// was `ctxloom.approvals.v1.SessionRef` (the same two string fields) still
-// decodes to the shared reference.
+/// A stored ask recorded when the session reference lived in the approvals package (the same two string fields) still decodes to the shared reference.
 #[test]
 fn a_record_approval_asked_written_with_the_old_session_ref_decodes_to_the_shared_one() {
     use prost::Message;
@@ -102,6 +101,7 @@ fn a_record_approval_asked_written_with_the_old_session_ref_decodes_to_the_share
     );
 }
 
+/// The generated delivery and turn-failure-class enums match the shared `type` proto's definitions.
 #[test]
 fn the_generated_delivery_and_failure_class_are_type_protos() {
     use crate::ctxloom::r#type::v1::{Delivery, TurnFailureClass};

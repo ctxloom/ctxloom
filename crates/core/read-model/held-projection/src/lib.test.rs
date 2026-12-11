@@ -96,8 +96,7 @@ fn folded(held: &Held<Pages>) -> Vec<(u8, u64)> {
     held.lock().folded.clone()
 }
 
-// The kernel hands a commit inline, then the catch-up hands the stream from
-// 0: the pages already folded are passed over, so each is folded once.
+/// The kernel hands a commit inline and the catch-up then hands the stream from 0; pages already folded are passed over so each page is folded once.
 #[test]
 fn a_page_both_drivers_hand_is_folded_once() {
     let held = Held::<Pages>::default();
@@ -108,7 +107,7 @@ fn a_page_both_drivers_hand_is_folded_once() {
     assert_eq!(folded(&held), [(1, 0), (1, 1), (1, 2), (1, 3)]);
 }
 
-// The view answered is the model's, of the book's stream, after the fold.
+/// A dispatch answers with the model's view of the book's own stream, taken after the fold.
 #[test]
 fn the_projection_is_the_models_view_of_the_books_stream() {
     let held = Held::<Pages>::default();
@@ -117,9 +116,7 @@ fn the_projection_is_the_models_view_of_the_books_stream() {
     assert_eq!(view.value, [3]);
 }
 
-// A purge keeps the stream and leaves a tombstone: the book holding it
-// restarts the stream there, the pages below it (deleted) owed nothing, and
-// what follows is folded after it.
+/// A purge leaves a tombstone: the stream restarts there, the deleted pages below it are owed nothing, the model is told of the tombstone, and what follows folds after it.
 #[test]
 fn a_stream_closed_by_a_tombstone_is_folded_afresh_from_it() {
     let held = Held::<Pages>::default();
@@ -133,8 +130,7 @@ fn a_stream_closed_by_a_tombstone_is_folded_afresh_from_it() {
     assert_eq!(folded(&held), [(1, 4)]);
 }
 
-// A tombstone ahead of where the fold is (the events between are deleted)
-// owes no gap: it is the next event of the stream, handed with no fill.
+/// A tombstone ahead of the fold (the events between are deleted) is the stream's next event, not a gap, so no fill is asked of the store.
 #[test]
 fn a_tombstone_past_the_fold_is_no_gap() {
     let store = Arc::new(Store {
@@ -153,8 +149,7 @@ fn a_tombstone_past_the_fold_is_no_gap() {
     assert_eq!(folded(&held), [(1, 6)], "folded after the tombstone");
 }
 
-// A tombstone already folded (the other driver handed it) is passed over,
-// and resets nothing a second time.
+/// A tombstone the other driver already handed is passed over and resets the model only once.
 #[test]
 fn a_tombstone_folded_already_is_passed_over() {
     let held = Held::<Pages>::default();
@@ -168,8 +163,7 @@ fn a_tombstone_folded_already_is_passed_over() {
     assert_eq!(folded(&held), [(1, 1)]);
 }
 
-// Without a fill, a book past where the fold is waits for the catch-up,
-// which hands the stream in order.
+/// Without a fill, a book past the fold is not folded out of order; it waits for the catch-up to hand the stream in order.
 #[test]
 fn a_gap_with_no_fill_waits_for_the_catch_up() {
     let held = Held::<Pages>::default();
@@ -206,7 +200,7 @@ impl Fill for Store {
     }
 }
 
-// With a fill, the pages a gap is owed are read and folded first.
+/// With a fill, the pages a gap is owed are read from the store and folded before the book that revealed the gap.
 #[test]
 fn a_gap_is_filled_from_the_store_first() {
     let store = Arc::new(Store {
@@ -221,10 +215,7 @@ fn a_gap_is_filled_from_the_store_first() {
     assert_eq!(view.value, [4]);
 }
 
-// A fill that fails folds nothing out of order and says so, loudly: the
-// handler's error is the coded `held-projection-gap-unfilled` (the kernel
-// reports it and dead-letters the book), the model keeps its state, and the
-// next book, with a fill that works, folds the gap. Nothing panics.
+/// A failing fill folds nothing out of order and returns the coded `held-projection-gap-unfilled` error with the stream and range; the model keeps its state and the next book retries the fill.
 #[test]
 fn a_fill_that_fails_is_said_and_the_next_book_retries_it() {
     let store = Arc::new(Store {
@@ -270,13 +261,13 @@ fn a_fill_that_fails_is_said_and_the_next_book_retries_it() {
     assert_eq!(folded(&held), [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4)]);
 }
 
+/// A held projector is registered under its model's name.
 #[test]
 fn the_projector_is_named_by_its_model() {
     assert_eq!(Held::<Pages>::default().name(), "pages");
 }
 
-// A page no store recorded (no cause, no instant) is folded once: the
-// sequence alone says where the fold is.
+/// Pages with no cause and no instant (never stored) are still folded once, since the sequence alone says where the fold is.
 #[test]
 fn a_book_of_pages_no_store_recorded_is_folded_once() {
     let held = Held::<Pages>::default();
@@ -319,8 +310,7 @@ fn hand_counted(held: &Held<Counted>, book: EventBook) {
     block_on_ready(held.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
 }
 
-// A book from 0 handed again (the catch-up after the kernel) reaches the
-// model only for what it was not handed.
+/// A stream re-handed from 0 (the catch-up after the kernel) reaches the model only for the pages it was not already given.
 #[test]
 fn a_stream_handed_again_from_0_reaches_the_model_once() {
     let held = Held::<Counted>::default();
@@ -329,7 +319,7 @@ fn a_stream_handed_again_from_0_reaches_the_model_once() {
     assert_eq!(counted(&held), 3);
 }
 
-// An event the model cannot read is the port's bug, naming its type.
+/// An event the model cannot read is reported as the port's bug and names the offending type url.
 #[test]
 fn a_bug_names_the_type_the_model_could_not_read() {
     let error = PayloadError::UnknownType {
@@ -363,6 +353,7 @@ fn poll_once<F: std::future::Future + Unpin>(
     std::future::Future::poll(std::pin::Pin::new(future), &mut cx)
 }
 
+/// A waiter on the position stays pending until a fold moves it, then is woken once and resolves to the new position.
 #[test]
 fn test_a_change_awaited_resolves_when_a_fold_moves_the_position_and_wakes_its_task() {
     let held: Held<Pages> = Held::default();
@@ -379,6 +370,7 @@ fn test_a_change_awaited_resolves_when_a_fold_moves_the_position_and_wakes_its_t
     assert!(held.position() > since);
 }
 
+/// A fold landing between reading the position and starting to wait still resolves the wait, so no change is lost.
 #[test]
 fn test_a_change_between_a_read_and_the_wait_is_not_lost() {
     let held: Held<Pages> = Held::default();
@@ -389,6 +381,7 @@ fn test_a_change_between_a_read_and_the_wait_is_not_lost() {
     assert!(poll_once(&mut changed, &counting).is_ready());
 }
 
+/// A book the fold passes over changes nothing, so it neither moves the position nor wakes a waiter.
 #[test]
 fn test_a_book_the_fold_passes_over_wakes_no_task_and_moves_no_position() {
     let held: Held<Pages> = Held::default();
@@ -402,6 +395,7 @@ fn test_a_book_the_fold_passes_over_wakes_no_task_and_moves_no_position() {
     assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
+/// A notice that something the model reads from beyond its events changed moves the position and wakes waiters.
 #[test]
 fn test_a_notify_moves_the_position_and_wakes_a_task() {
     let held: Held<Pages> = Held::default();
@@ -412,6 +406,7 @@ fn test_a_notify_moves_the_position_and_wakes_a_task() {
     assert!(poll_once(&mut changed, &counting).is_ready());
 }
 
+/// The next sequence owed is the count folded on that stream and 0 for a stream, root or domain never seen.
 #[test]
 fn test_the_next_sequence_owed_on_a_stream_is_ordered_and_zero_for_one_unseen() {
     let held: Held<Pages> = Held::default();
@@ -447,6 +442,7 @@ fn panic_text(result: std::thread::Result<()>) -> String {
         .unwrap_or_default()
 }
 
+/// Locking a second projection while holding the first panics in either order on one thread, so the lock order a deadlock needs is refused where it is taken without two threads having to meet.
 #[test]
 fn test_a_second_projection_locked_under_the_first_is_refused_whatever_the_interleaving() {
     let pages: Held<Pages> = Held::new(None);
@@ -473,6 +469,7 @@ fn test_a_second_projection_locked_under_the_first_is_refused_whatever_the_inter
     );
 }
 
+/// Re-locking a projection under its own guard panics instead of deadlocking.
 #[test]
 fn test_a_projection_locked_again_under_itself_is_refused_not_deadlocked() {
     let pages: Held<Pages> = Held::new(None);
@@ -483,6 +480,7 @@ fn test_a_projection_locked_again_under_itself_is_refused_not_deadlocked() {
     assert!(panic_text(again).contains("`pages` locked while this thread holds `pages`"));
 }
 
+/// Locking projections one after the other, each guard dropped first, is allowed.
 #[test]
 fn test_projections_locked_one_after_the_other_are_free() {
     let pages: Held<Pages> = Held::new(None);
@@ -497,10 +495,7 @@ fn test_projections_locked_one_after_the_other_are_free() {
     drop(other.lock());
 }
 
-// A projector whose gap fill failed is BEHIND on that stream: the mark names
-// the stream and the missing range, is state of the fold itself, and is gone
-// once a later fold has filled the range. A gap with no fill to ask is not
-// a failure and is no mark.
+/// A projector whose gap fill failed reports itself behind, naming the stream and missing range, until a later fold fills the range.
 #[test]
 fn a_projector_behind_after_a_failed_fill_says_where_until_a_fold_fills_it() {
     let store = Arc::new(Store {
@@ -534,6 +529,7 @@ fn a_projector_behind_after_a_failed_fill_says_where_until_a_fold_fills_it() {
     assert!(held.behind().is_empty(), "{:?}", held.behind());
 }
 
+/// A gap with no fill to ask is not a failure, so the projector is not marked behind.
 #[test]
 fn a_gap_nobody_fills_is_no_mark() {
     let held = Held::<Pages>::default();
@@ -542,7 +538,7 @@ fn a_gap_nobody_fills_is_no_mark() {
     assert!(held.behind().is_empty());
 }
 
-// A stream the catch-up hands whole again recovers the projector too.
+/// A stream the catch-up hands whole again recovers a projector that was behind on it.
 #[test]
 fn a_catch_up_that_hands_the_stream_whole_clears_the_mark() {
     let store = Arc::new(Store {
@@ -563,9 +559,7 @@ fn at(seconds: i64) -> Option<Timestamp> {
     Some(Timestamp { seconds, nanos: 0 })
 }
 
-// The fold keeps, per stream, the newest instant its events were recorded:
-// how current the model is on that stream. A stream it has folded nothing of
-// has none.
+/// The fold keeps, per stream, the newest instant its events were recorded (how current the model is there); a stream with nothing folded has none.
 #[test]
 fn the_newest_instant_folded_is_kept_per_stream() {
     let held = Held::<Pages>::default();
@@ -580,7 +574,7 @@ fn the_newest_instant_folded_is_kept_per_stream() {
     assert_eq!(held.last_recorded("d", &[1; 16]), at(5));
 }
 
-// A page folded again, or passed over, moves nothing back.
+/// A page folded again or passed over never moves a stream's newest instant backwards.
 #[test]
 fn a_book_handed_again_does_not_move_the_instant() {
     let held = Held::<Pages>::default();
@@ -589,8 +583,7 @@ fn a_book_handed_again_does_not_move_the_instant() {
     assert_eq!(held.last_recorded("d", &[1; 16]), at(4));
 }
 
-// A projector behind says how current it is on the stream: the newest
-// instant it folded there.
+/// A projector reported behind carries the newest instant it folded on that stream, so a reader can say how stale it is.
 #[test]
 fn a_projector_behind_says_the_instant_it_folded_to() {
     let store = Arc::new(Store {
@@ -607,8 +600,7 @@ fn a_projector_behind_says_the_instant_it_folded_to() {
     assert_eq!(behind[0].as_of, at(2));
 }
 
-// A model's lock is a registered hold while its guard lives: a watcher names
-// the model and the thread that holds it, and the hold ends with the guard.
+/// A model's lock is a registered hold while its guard lives, naming the model and thread, and the hold ends when the guard drops.
 #[test]
 fn a_locked_model_is_a_live_hold_until_its_guard_drops() {
     let held: Held<Pages> = Held::default();
@@ -649,8 +641,7 @@ impl Model for Watching {
     }
 }
 
-// The fold a kernel dispatch makes holds the model's lock, which can be the
-// long hold of a wedge: it is registered like a `lock()`.
+/// The fold a kernel dispatch makes holds the model's lock, which can be the long hold of a wedge, so it is registered as a hold like `lock()` is.
 #[test]
 fn the_fold_of_a_dispatch_is_a_live_hold() {
     let held = Held::<Watching>::default();
@@ -661,8 +652,7 @@ fn the_fold_of_a_dispatch_is_a_live_hold() {
     assert!(FOLD_SAW_ITS_HOLD.load(Ordering::SeqCst));
 }
 
-// A status read must never queue behind a fold or a long hold: with the
-// model's lock held, `try_behind` answers at once that it cannot say.
+/// A status read must never queue behind a fold or a long hold: with the lock held `try_behind` answers at once that it cannot say, directly and through the trait.
 #[test]
 fn try_behind_does_not_wait_for_a_held_lock() {
     use super::Behindness;
@@ -675,10 +665,7 @@ fn try_behind_does_not_wait_for_a_held_lock() {
     assert_eq!(held.try_behind(), Some(Vec::new()));
 }
 
-// viewless-porridge: `behind` takes the model's lock with no limit, so a read
-// of how current a model is waits for as long as the model is held. The
-// daemon's `as_of` reaches it through `projections_behind`, from an async
-// worker; this is the wait that thread is in. It answers once the lock is let go.
+/// The blocking `behind` read queues for as long as the model is held and answers once the lock is let go, which is the wait an async worker's `as_of` can fall into.
 #[test]
 fn behind_waits_for_a_held_model_lock_and_answers_once_it_is_let_go() {
     use std::sync::mpsc;
@@ -716,9 +703,7 @@ fn dispatch_other(held: &Held<Other>) {
     .unwrap();
 }
 
-// viewless-porridge: the fold path takes the model's mutex too, so it is a
-// nesting like `lock`: another model's fold under this thread's lock is
-// refused, not left to deadlock with a thread that takes them the other way.
+/// A fold path takes the model's mutex too, so another model's fold under this thread's lock is refused rather than left to deadlock with a thread locking them the other way.
 #[test]
 fn test_a_fold_under_another_projections_lock_is_refused() {
     let pages: Held<Pages> = Held::new(None);
@@ -756,6 +741,7 @@ impl Model for Reaching {
     }
 }
 
+/// A model whose fold reaches for another projection's lock is refused, naming both, since a fold section can hide that nesting.
 #[test]
 fn test_a_lock_taken_inside_a_fold_is_refused() {
     let reaching: Held<Reaching> = Held::new(None);
@@ -774,7 +760,7 @@ fn test_a_lock_taken_inside_a_fold_is_refused() {
     REACHED.with(|reached| *reached.borrow_mut() = None);
 }
 
-// The tracking has no build gate: it is the same in a release build.
+/// The nesting tracking has no build gate: a second entry on a thread is refused in a release build too, and allowed again after the first is dropped.
 #[test]
 fn test_the_tracking_itself_refuses_a_second_entry_in_any_build() {
     let first = super::nesting::enter(1, "a");
@@ -814,9 +800,7 @@ fn hand_revised(held: &Held<Revised>, book: EventBook) {
     block_on_ready(held.dispatch(&ProjectRequest { events: Some(book) })).unwrap();
 }
 
-// A fold that leaves the model's rows as they were moves its position (every
-// watcher of the model is woken) but not its revision: a view of the rows is
-// not woken by it.
+/// A fold that leaves the model's rows as they were moves the position (every watcher is woken) but not the revision, so a view of the rows is not woken.
 #[test]
 fn test_a_fold_that_leaves_the_rows_wakes_no_view_of_them() {
     let held: Held<Revised> = Held::default();
@@ -832,7 +816,7 @@ fn test_a_fold_that_leaves_the_rows_wakes_no_view_of_them() {
     assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
-// A fold that changes the rows wakes a view of them.
+/// A fold that changes the model's rows moves its revision and wakes a view of them.
 #[test]
 fn test_a_fold_that_changes_the_rows_wakes_a_view_of_them() {
     let held: Held<Revised> = Held::default();
@@ -846,8 +830,7 @@ fn test_a_fold_that_changes_the_rows_wakes_a_view_of_them() {
     assert!(held.revision_position() > at);
 }
 
-// A notice (what the model reads from beyond its events changed) wakes a view
-// of the rows too: the rows may show it.
+/// A notice that what the model reads from beyond its events changed also wakes a view of the rows, which may show it.
 #[test]
 fn test_a_notify_wakes_a_view_of_the_rows() {
     let held: Held<Revised> = Held::default();

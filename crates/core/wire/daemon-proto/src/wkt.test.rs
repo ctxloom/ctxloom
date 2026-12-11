@@ -8,6 +8,7 @@ fn json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).expect("serializes")
 }
 
+/// A timestamp prints as RFC 3339 in UTC with a fraction of 0, 3, 6 or 9 digits, as proto3 JSON requires.
 #[test]
 fn test_a_timestamp_is_rfc3339_in_utc_with_a_fraction_of_0_3_6_or_9_digits() {
     let at = |nanos| Timestamp {
@@ -23,6 +24,7 @@ fn test_a_timestamp_is_rfc3339_in_utc_with_a_fraction_of_0_3_6_or_9_digits() {
     );
 }
 
+/// A timestamp reads back what it wrote, reads a time with an offset as UTC, and refuses text that is not a time.
 #[test]
 fn test_a_timestamp_reads_back_what_it_wrote_and_an_offset_as_utc() {
     let at = Timestamp {
@@ -36,6 +38,7 @@ fn test_a_timestamp_reads_back_what_it_wrote_and_an_offset_as_utc() {
     assert!(serde_json::from_str::<Timestamp>(r#""yesterday""#).is_err());
 }
 
+/// Our timestamp converts to and from the prost-types timestamp without loss.
 #[test]
 fn test_a_timestamp_converts_to_and_from_prost_types() {
     let ours = Timestamp {
@@ -47,6 +50,7 @@ fn test_a_timestamp_converts_to_and_from_prost_types() {
     assert_eq!(Timestamp::from(theirs), ours);
 }
 
+/// A field mask prints as its paths in camelCase joined by commas and reads back, an empty string being no paths.
 #[test]
 fn test_a_field_mask_is_its_camel_case_paths_joined() {
     let mask = FieldMask {
@@ -65,6 +69,7 @@ fn number(n: f64) -> Value {
     }
 }
 
+/// A struct prints as the JSON object itself with its keys in order, reads back the same, and refuses text that is not an object or list.
 #[test]
 fn test_a_struct_is_the_object_itself_its_keys_in_order() {
     let mut fields = BTreeMap::new();
@@ -100,6 +105,7 @@ fn test_a_struct_is_the_object_itself_its_keys_in_order() {
     assert!(serde_json::from_str::<ListValue>("{}").is_err());
 }
 
+/// A number JSON cannot hold, NaN or an infinity, prints as its word, while ordinary numbers print as numbers.
 #[test]
 fn test_a_number_no_double_holds_as_json_is_its_word() {
     assert_eq!(json(&number(f64::NAN)), r#""NaN""#);
@@ -109,9 +115,7 @@ fn test_a_number_no_double_holds_as_json_is_its_word() {
     assert_eq!(json(&number(1e300)), "1e+300");
 }
 
-// A free-form document is a `Value` (OQ-11): any JSON value reads in and
-// is written back as it was, its numbers read under serde_json's
-// `arbitrary_precision` (as the binary builds it).
+/// A free-form document is a `Value`: any JSON value reads in and is written back as it was, with numbers read under serde_json's arbitrary precision as the binary builds it.
 #[test]
 fn test_a_value_reads_back_any_json_value_it_wrote() {
     for written in [
@@ -128,10 +132,7 @@ fn test_a_value_reads_back_any_json_value_it_wrote() {
     }
 }
 
-// serde_json under `arbitrary_precision` (as the binary builds it) hands a
-// number to a visitor as a one-entry map holding its digits. A `Value` must
-// read that as a number, and an object whose only key merely resembles it
-// stays an object.
+/// Under arbitrary precision serde_json hands a number to the visitor as a one-entry map of its digits; a `Value` reads that as a number, while an object that merely resembles it stays an object.
 #[test]
 fn test_a_value_reads_serde_jsons_arbitrary_precision_number_map_as_a_number() {
     use serde::Deserialize;
@@ -144,9 +145,7 @@ fn test_a_value_reads_serde_jsons_arbitrary_precision_number_map_as_a_number() {
     assert!(matches!(object.kind, Some(Kind::StructValue(_))));
 }
 
-// proto3 requires a Timestamp outside 0001-01-01T00:00:00Z ..
-// 9999-12-31T23:59:59Z, or with nanos outside 0..=999_999_999, to be an
-// error rather than a wrong date.
+/// A timestamp outside year 1 to 9999 or with nanos out of range is an error rather than a wrong date, as proto3 requires, and the first and last valid instants serialize.
 #[test]
 fn test_a_timestamp_outside_the_proto3_range_does_not_serialize() {
     let refused = |seconds, nanos| serde_json::to_string(&Timestamp { seconds, nanos }).is_err();
@@ -163,6 +162,7 @@ fn test_a_timestamp_outside_the_proto3_range_does_not_serialize() {
     assert!(!refused(-62_135_596_800, 0), "the first instant");
 }
 
+/// An `Any` keeps its type url and bytes through JSON.
 #[test]
 fn test_an_any_round_trips_its_type_url_and_bytes_through_json() {
     let any = Any {
@@ -174,6 +174,7 @@ fn test_an_any_round_trips_its_type_url_and_bytes_through_json() {
     assert_eq!(read, any, "{text}");
 }
 
+/// An `Any` prints as an object of its `@type` and its bytes in base64.
 #[test]
 fn test_an_any_is_an_object_of_its_type_url_and_its_bytes_in_base64() {
     let any = Any {
@@ -186,6 +187,7 @@ fn test_an_any_is_an_object_of_its_type_url_and_its_bytes_in_base64() {
     );
 }
 
+/// An `Any` with no bytes leaves `value` out of its JSON and reads back empty.
 #[test]
 fn test_an_any_with_no_bytes_leaves_value_out_and_reads_back_empty() {
     let any = Any {
@@ -197,6 +199,7 @@ fn test_an_any_with_no_bytes_leaves_value_out_and_reads_back_empty() {
     assert_eq!(read, any);
 }
 
+/// An `Any` with no type url, bad base64 or a non-object form is refused.
 #[test]
 fn test_an_any_without_a_type_url_or_with_bad_base64_is_refused() {
     assert!(serde_json::from_str::<Any>(r#"{"value":"AQID"}"#).is_err());

@@ -3,8 +3,7 @@
 use super::with_unresolved_names;
 use crate::v1;
 
-// A name that resolved prints as it is; one that did not is `null`, first,
-// never left out.
+/// A name that resolved prints as it is, and one that did not prints as `null`, first, never left out.
 #[test]
 fn test_an_unresolved_name_is_null_and_a_resolved_one_is_kept() {
     let unresolved = v1::Dependency::default();
@@ -31,8 +30,7 @@ fn test_an_unresolved_name_is_null_and_a_resolved_one_is_kept() {
     assert_eq!(printed["name"], serde_json::Value::Null);
 }
 
-// A name below a message that is not there: the message is there, holding
-// the null name, first (`bundle.name` of a move into a directory).
+/// A name below a message that is not there brings the message with it, holding the null name first, as `bundle.name` of a move into a directory does.
 #[test]
 fn test_a_nested_name_brings_its_message() {
     let moved = v1::MoveBundleResponse {

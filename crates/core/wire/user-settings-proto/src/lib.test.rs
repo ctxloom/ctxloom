@@ -4,6 +4,7 @@
 use super::v1;
 use prost::Name;
 
+/// Every user-settings message's type URL is in the `ctxloom.settings.v1` package, since a stored event's type URL must never change.
 #[test]
 fn every_message_is_in_the_settings_package() {
     for url in [

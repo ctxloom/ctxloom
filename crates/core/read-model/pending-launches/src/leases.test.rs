@@ -1,5 +1,5 @@
-//! The open leases, by the run events that open and close them. RED: the
-//! fold is a skeleton. Each test names what it replaces: the lock files a
+//! The open leases, by the run events that open and close them.
+//! Each test names what it replaces: the lock files a
 //! start-up sweep, the adoption and `ctxloom daemon stop`'s frontend scan
 //! probed (`RunLocks::probe`, `RunLocks::session`, `FrontendLocks::live`).
 
@@ -87,11 +87,13 @@ fn lease(holder: &str, started: bool) -> OpenLease {
     }
 }
 
+/// A run that was enqueued but never leased holds no open lease.
 #[test]
 fn a_run_enqueued_and_never_leased_holds_nothing() {
     assert_eq!(open(vec![enqueued()]), vec![]);
 }
 
+/// A taken lease is listed with its session, incarnation, holder and ttl, not yet marked started.
 #[test]
 fn a_taken_lease_is_listed_with_its_holder_and_time() {
     assert_eq!(
@@ -100,6 +102,7 @@ fn a_taken_lease_is_listed_with_its_holder_and_time() {
     );
 }
 
+/// A lease on a run whose runner started is listed as started.
 #[test]
 fn a_lease_of_a_started_run_says_so() {
     assert_eq!(
@@ -108,6 +111,7 @@ fn a_lease_of_a_started_run_says_so() {
     );
 }
 
+/// A renewal or a grace leaves the open lease listed unchanged.
 #[test]
 fn a_renewal_and_a_grace_keep_it_listed_as_it_was() {
     let events = vec![
@@ -119,6 +123,7 @@ fn a_renewal_and_a_grace_keep_it_listed_as_it_was() {
     assert_eq!(open(events), vec![lease("frontend:4242", false)]);
 }
 
+/// Releasing a lease, or the run ending, closes it.
 #[test]
 fn a_release_and_a_runs_end_close_it() {
     let released = vec![
@@ -145,6 +150,7 @@ fn a_release_and_a_runs_end_close_it() {
     assert_eq!(open(ended), vec![]);
 }
 
+/// A tombstone on the run's stream drops its open lease.
 #[test]
 fn a_purge_forgets_the_run_and_what_follows_starts_afresh() {
     let mut model = Leases::new();

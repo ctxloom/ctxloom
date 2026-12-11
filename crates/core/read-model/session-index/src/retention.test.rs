@@ -30,7 +30,7 @@ fn record(ended_at: Option<i64>, kept: bool, origin: Origin) -> SessionRecord {
     }
 }
 
-// Go: TestRetention_ReclaimableOnlyOnceEndedPastTheCutoffAndNotKept.
+/// A transcript is reclaimable only once ended at or before the cutoff and not kept; a more recent end is retained as recent, and a keep mark wins over age.
 #[test]
 fn a_transcript_is_reclaimable_only_once_ended_past_the_cutoff_and_not_kept() {
     let (before, after) = (CUTOFF - HOUR, CUTOFF + HOUR);
@@ -70,7 +70,7 @@ fn a_transcript_is_reclaimable_only_once_ended_past_the_cutoff_and_not_kept() {
     );
 }
 
-// Go: TestRetention_EndIsTheLaterOfRecordedEndAndLastActivity.
+/// A session's end is the later of its recorded end and its last activity; with no recorded end the last activity is its end, and with neither nothing proves it ended so it is retained.
 #[test]
 fn the_end_is_the_later_of_the_recorded_end_and_the_last_activity() {
     let (old, recent) = (CUTOFF - 48 * HOUR, CUTOFF + HOUR);
@@ -97,7 +97,7 @@ fn the_end_is_the_later_of_the_recorded_end_and_the_last_activity() {
     );
 }
 
-// ctxloom's own one-shot is as reclaimable as a person's.
+/// ctxloom's own internal one-shot sessions are as reclaimable as a person's, whatever their age.
 #[test]
 fn an_internal_one_shot_is_reclaimable_at_any_age() {
     let recent = CUTOFF + HOUR;
@@ -110,7 +110,7 @@ fn an_internal_one_shot_is_reclaimable_at_any_age() {
     );
 }
 
-// Go: TestRetention_OneShotIsReclaimableAtAnyAgeUnlessKept.
+/// A one-shot session is reclaimable at any age unless kept, while a delegated child's session is a record like a human's and ages normally.
 #[test]
 fn a_one_shot_is_reclaimable_at_any_age_unless_kept() {
     let recent = CUTOFF + HOUR;
@@ -141,7 +141,7 @@ fn a_one_shot_is_reclaimable_at_any_age_unless_kept() {
     );
 }
 
-// Go: TestRetention_ZeroCutoffRefuses.
+/// With no cutoff configured nothing is reclaimable: the answer is that there is no bound.
 #[test]
 fn no_cutoff_is_no_rule() {
     let old = at(1_577_836_800);
@@ -154,7 +154,7 @@ fn no_cutoff_is_no_rule() {
     );
 }
 
-// Go: TestRetention_NilEntryIsJudgedByActivityAlone.
+/// A session with no record is judged by its activity alone: old activity is reclaimable, recent activity or none is retained.
 #[test]
 fn a_session_with_no_record_is_judged_by_its_activity_alone() {
     let (old, recent) = (CUTOFF - HOUR, CUTOFF + HOUR);

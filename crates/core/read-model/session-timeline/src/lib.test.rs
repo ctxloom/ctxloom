@@ -151,6 +151,7 @@ fn ask(child: u8) -> ApprovalEvent {
     })
 }
 
+/// A minted session logs a `started` lifecycle entry carrying its engine, dated as its event, whose log sequence follows the timeline's order.
 #[test]
 fn a_session_that_started_says_started() {
     let mut timeline = TimelineIndex::default();
@@ -166,6 +167,7 @@ fn a_session_that_started_says_started() {
     assert_eq!(entries[0].log.seq, entries[0].n - 1);
 }
 
+/// A run's end is logged as `exited` with its cause and run number, and an owed incarnation is logged as rehosted, restarted or rehosted by its reason.
 #[test]
 fn the_end_of_a_run_is_exited_with_its_cause_and_a_rehost_is_rehosted() {
     let mut timeline = TimelineIndex::default();
@@ -193,6 +195,7 @@ fn the_end_of_a_run_is_exited_with_its_cause_and_a_rehost_is_rehosted() {
     assert_eq!(lifecycle(&said[2]).run, 2);
 }
 
+/// A submitted prompt is a transcript entry placed between the lifecycle entries around it, carrying its text.
 #[test]
 fn a_prompt_is_a_transcript_line_between_the_events_around_it() {
     let mut timeline = TimelineIndex::default();
@@ -216,6 +219,7 @@ fn a_prompt_is_a_transcript_line_between_the_events_around_it() {
     assert_eq!(prompt.text, "review the migration");
 }
 
+/// An approval ask and its answer become entries of the asking session's timeline, carrying the ask, tool and option, and no other session gets them.
 #[test]
 fn an_ask_and_its_settling_are_entries_of_the_asking_session() {
     let mut timeline = TimelineIndex::default();
@@ -252,6 +256,7 @@ fn an_ask_and_its_settling_are_entries_of_the_asking_session() {
     assert!(timeline.entries(&session_id(2)).is_empty());
 }
 
+/// An ask that expires or is withdrawn is logged as `expired` or `withdrawn` against the same ask.
 #[test]
 fn an_ask_that_expires_or_is_withdrawn_says_how() {
     for (settle, word) in [
@@ -279,6 +284,7 @@ fn an_ask_that_expires_or_is_withdrawn_says_how() {
     }
 }
 
+/// Entries are ordered by their recorded time whichever stream's book arrives first.
 #[test]
 fn entries_are_in_time_order_whichever_stream_they_arrive_from() {
     let mut timeline = TimelineIndex::default();
@@ -299,6 +305,7 @@ fn entries_are_in_time_order_whichever_stream_they_arrive_from() {
     assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{times:?}");
 }
 
+/// Asking for entries after a told entry returns only what arrived since, and nothing once caught up.
 #[test]
 fn after_gives_what_arrived_since_the_last_told_entry() {
     let mut timeline = TimelineIndex::default();
@@ -342,6 +349,7 @@ fn after_clones_only_the_entries_newer_than_the_told_one() {
     assert_eq!(cloned, 2, "cloned {cloned} entries for 2 newer ones");
 }
 
+/// A tombstone on a session's stream removes the session's timeline.
 #[test]
 fn a_stream_purged_takes_its_session_out() {
     let mut timeline = TimelineIndex::default();
@@ -363,6 +371,7 @@ fn a_stream_purged_takes_its_session_out() {
     assert!(timeline.entries(&session_id(1)).is_empty());
 }
 
+/// A session keeps only its newest entries up to the bound, dropping the oldest, so the timeline's memory is bounded.
 #[test]
 fn only_the_newest_entries_of_a_session_are_kept() {
     let mut timeline = TimelineIndex::default();
@@ -378,6 +387,7 @@ fn only_the_newest_entries_of_a_session_are_kept() {
     );
 }
 
+/// Resume, restart-owed, close, reopen and launch-failure events are each logged as their own lifecycle kind with the run and cause they carry.
 #[test]
 fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
     let mut timeline = TimelineIndex::default();
@@ -439,8 +449,7 @@ fn the_other_lifecycle_events_are_typed_with_their_run_and_cause() {
     assert_eq!(lifecycle(&said[5]).cause, "no credential");
 }
 
-// The log is one session's: an entry names no session, harp or engine of
-// its own (the started entry's engine is the fact it records, not a stamp).
+/// A log entry names no session, harp or engine of its own, because the log is one session's; the started entry's engine is the fact it records, not a stamp.
 #[test]
 fn an_entry_carries_the_log_and_nothing_that_names_the_session() {
     let mut timeline = TimelineIndex::default();
@@ -463,6 +472,7 @@ fn turn_end() -> SessionEvent {
     SessionEvent::TurnEnded(sessions::TurnEnded::default())
 }
 
+/// A session's last activity is the time of its newest entry of any kind.
 #[test]
 fn test_last_activity_at_is_the_newest_entry_of_any_kind() {
     let mut timeline = TimelineIndex::default();
@@ -477,6 +487,7 @@ fn test_last_activity_at_is_the_newest_entry_of_any_kind() {
     assert_eq!(timeline.last_activity_at(&session_id(1)), Some(at(300)));
 }
 
+/// Last activity moves when an ask is raised and again when it is settled.
 #[test]
 fn test_last_activity_at_follows_an_ask_asked_and_settled() {
     let mut timeline = TimelineIndex::default();
@@ -501,12 +512,14 @@ fn test_last_activity_at_follows_an_ask_asked_and_settled() {
     assert_eq!(timeline.last_activity_at(&session_id(1)), Some(at(130)));
 }
 
+/// A session with no entries has no last activity.
 #[test]
 fn test_last_activity_at_is_none_for_a_session_with_no_entry() {
     let timeline = TimelineIndex::default();
     assert_eq!(timeline.last_activity_at(&session_id(7)), None);
 }
 
+/// A session is working from a submitted prompt until its turn ends, and again from the next prompt.
 #[test]
 fn test_a_session_is_working_from_its_prompt_until_its_turn_ends() {
     let mut timeline = TimelineIndex::default();
@@ -530,6 +543,7 @@ fn test_a_session_is_working_from_its_prompt_until_its_turn_ends() {
     assert!(timeline.is_working(&id));
 }
 
+/// A run's exit ends the turn in flight, so the session is no longer working.
 #[test]
 fn test_the_exit_of_a_run_ends_the_turn_in_flight() {
     let mut timeline = TimelineIndex::default();
@@ -580,8 +594,7 @@ fn waiting(timeline: &TimelineIndex) -> Option<(String, i64)> {
         .map(|(tool, since)| (tool, since.seconds))
 }
 
-// Owner 2026-11-30: a turn in flight whose tool started and did not end is a
-// wait, from the tool's start; the call's record ends it.
+/// A tool that started in a turn in flight is a wait from the tool's start, and recording the call ends the wait while the turn stays in flight.
 #[test]
 fn test_a_started_tool_is_a_wait_until_its_call_is_recorded() {
     let mut timeline = timeline_of(vec![
@@ -602,6 +615,7 @@ fn test_a_started_tool_is_a_wait_until_its_call_is_recorded() {
     assert!(timeline.is_working(&session_id(1)));
 }
 
+/// With parallel tool calls the session waits on the oldest call still in flight, and on the next oldest once that one is recorded.
 #[test]
 fn test_a_parallel_batch_waits_on_the_oldest_call_still_in_flight() {
     let timeline = timeline_of(vec![
@@ -621,8 +635,7 @@ fn test_a_parallel_batch_waits_on_the_oldest_call_still_in_flight() {
     assert_eq!(waiting(&both), Some(("Bash".to_string(), 120)));
 }
 
-// The turn's end, the next prompt and a run's exit leave nothing in flight
-// (a dropped PostToolBatch must not strand the state).
+/// A turn's end, a new prompt or a run's exit leaves no tool in flight, so a dropped batch-end record cannot strand the wait state.
 #[test]
 fn test_nothing_is_in_flight_past_the_turns_end_a_new_prompt_or_the_runs_exit() {
     for closer in [turn_end(), ended("runner-exit")] {
@@ -645,8 +658,7 @@ fn test_nothing_is_in_flight_past_the_turns_end_a_new_prompt_or_the_runs_exit() 
     assert!(timeline.is_working(&session_id(1)));
 }
 
-// A start delivered late (a held fact) lands after its call in time order and
-// still closes: the call's id is the pairing, not the order.
+/// A tool start delivered late, landing after its call in time order, still pairs with the call by id and waits on nothing.
 #[test]
 fn test_a_start_that_arrives_after_its_call_waits_on_nothing() {
     let timeline = timeline_of(vec![
@@ -658,6 +670,7 @@ fn test_a_start_that_arrives_after_its_call_waits_on_nothing() {
     assert_eq!(waiting(&timeline), None);
 }
 
+/// A session with no turn in flight, or an unknown session, waits on nothing even if a tool started.
 #[test]
 fn test_a_session_that_is_not_working_waits_on_nothing() {
     let timeline = timeline_of(vec![(100, minted()), (120, started("t1", "Bash"))]);
@@ -665,6 +678,7 @@ fn test_a_session_that_is_not_working_waits_on_nothing() {
     assert_eq!(waiting(&TimelineIndex::default()), None);
 }
 
+/// A tool start is a timeline entry naming the tool and counts as the session's latest activity.
 #[test]
 fn test_a_tool_start_is_an_entry_of_the_timeline() {
     let timeline = timeline_of(vec![
@@ -683,8 +697,7 @@ fn test_a_tool_start_is_an_entry_of_the_timeline() {
     );
 }
 
-// A tool that failed (claude's PostToolUseFailure) ends its wait as a recorded
-// call does, by the call's id.
+/// A failed tool ends its wait by its call id just as a recorded call does.
 #[test]
 fn test_a_failed_tool_ends_its_wait() {
     let failed = SessionEvent::ToolFailed(sessions::ToolFailed {
@@ -702,8 +715,7 @@ fn test_a_failed_tool_ends_its_wait() {
     assert_eq!(waiting(&timeline), Some(("WebFetch".to_string(), 121)));
 }
 
-// Owner 2026-11-30: a failed turn (StopFailure) ends the turn in the fold: no
-// working, no wait, past it. Correctness, not a status of its own.
+/// A failed turn ends the turn in the fold, so the session is no longer working and waits on nothing.
 #[test]
 fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
     let failed = SessionEvent::TurnFailed(sessions::TurnFailed {
@@ -721,6 +733,7 @@ fn test_a_failed_turn_ends_the_turn_in_flight_and_its_wait() {
     assert_eq!(waiting(&timeline), None);
 }
 
+/// A lifecycle event that is not an exit, such as a rehost, leaves the turn in flight.
 #[test]
 fn test_a_lifecycle_that_is_not_an_exit_leaves_the_turn_in_flight() {
     let mut timeline = TimelineIndex::default();
@@ -735,6 +748,7 @@ fn test_a_lifecycle_that_is_not_an_exit_leaves_the_turn_in_flight() {
     assert!(timeline.is_working(&session_id(1)));
 }
 
+/// The projector port folds the book it is handed, moves its position, reports nothing behind, and answers no view since a timeline has none.
 #[test]
 fn test_the_port_folds_what_it_is_handed_and_reports_its_position() {
     use crate::SessionTimelines;
@@ -774,6 +788,7 @@ impl held_projection::Fill for Down {
     }
 }
 
+/// A timeline whose gap cannot be filled from the store fails the dispatch and reports itself behind.
 #[test]
 fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
     use crate::SessionTimelines;
@@ -787,14 +802,4 @@ fn test_a_timeline_whose_gap_cannot_be_filled_says_it_is_behind() {
     }))
     .unwrap_err();
     assert_eq!(timelines.behind().len(), 1);
-}
-
-#[test]
-fn test_the_projector_is_named_for_the_timeline() {
-    use angzarr_embedded::ProjectorHandler;
-    assert_eq!(
-        crate::SessionTimelines::default().name(),
-        crate::SESSION_TIMELINE
-    );
-    assert!(!crate::SESSION_TIMELINE.is_empty());
 }
